@@ -17,8 +17,8 @@ node's last event the row's end gives the shape (`rowLiveFit`,
 `rowEntryTargetsFit`, `openStateFit`).
 
 `rowShapeStart_of_openState` gives the first boundary its shape from the
-frame's agreement on entry, `OpenStateShapedOnEntry` and
-`EntryKeySetsHeldOnEntry`.
+frame's agreement on entry and `OpenStateShapedOnEntry`, which
+`OpenStateShaped.lean` proves.
 -/
 
 namespace Kernel.RowShape
@@ -1026,9 +1026,8 @@ theorem mem_of_guard {α : Type} {g : Prop} [Decidable g] {z : α} {l : List α}
   · simp [hg] at h
 
 /-- After the node's last event the row's end is shaped but at the pending
-destination, where the arguments' key sets are held. -/
-theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) (keys : EntryKeySetsHeld d s) :
-    BoundaryShaped d pre s := by
+destination. -/
+theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) : BoundaryShaped d pre s := by
   subst split
   have last : d.snapshot (d.captures d.node.evs).accesses = some d.store :=
     (d.toRowRun.position_of_boundary _ _ _ d.finalBoundary).2.2.2.1
@@ -1038,7 +1037,7 @@ theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) (ke
   have holes : boundaryHoles d d.node.evs = d.ctl.pendingDest := by simp [boundaryHoles]
   unfold BoundaryShaped
   rw [holes]
-  refine ⟨?_, rowEntryTargetsFit C P Ty d, fun x t q hb hd ho => ?_, keys⟩
+  refine ⟨?_, rowEntryTargetsFit C P Ty d, fun x t q hb hd ho => ?_⟩
   · have fit := rowLiveFit C P Ty d
     rw [d.output_after, ← (d.capturePositions d.node.evs).2.2.1] at fit
     exact fit
@@ -1069,9 +1068,8 @@ theorem start_cut (cut : d.boundary [] s prior) : s = d.m.store ∧ prior = [] :
 end Row
 
 /-- The first boundary is shaped where the open statement's state is on
-entry, and the arguments' key sets are held there. -/
-theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) (keys : EntryKeySetsHeldOnEntry) :
-    RowShapeStart := by
+entry. -/
+theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeStart := by
   intro C P Ty _ _ d s prior cut
   obtain ⟨rfl, _⟩ := start_cut cut
   have agrees := d.agrees
@@ -1080,20 +1078,20 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) (keys : Ent
   have entries := agrees.1.1.1.1.2
   have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
   by_cases empty : d.node.evs = []
-  · exact shaped_end empty cut (keys C P Ty d)
+  · exact shaped_end empty cut
   · have holes : boundaryHoles d [] = [] := by
       have pos : 0 < d.node.evs.length := List.length_pos_iff.mpr empty
       simp [boundaryHoles, pos]
     unfold BoundaryShaped
     rw [holes, input]
-    exact ⟨live, entries, opened C P Ty d, keys C P Ty d⟩
+    exact ⟨live, entries, opened C P Ty d⟩
 
 /-- An event keeps the boundary shaped. -/
 theorem rowShapeStep : RowShapeStep := by
   intro C P Ty _ _ d pre e post s s' prior prior' split cut cut' shaped selected occupied
   by_cases next : post = []
   · subst next
-    exact shaped_end split cut' (entry_keys_kept cut cut' shaped.2.2.2)
+    exact shaped_end split cut'
   · have noBegin := no_begin split next
     exact Here.step ⟨split, cut, RowFormedStep.before_at split cut noBegin shaped, selected, occupied⟩ next cut'
 

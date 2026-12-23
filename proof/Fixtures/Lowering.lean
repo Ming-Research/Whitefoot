@@ -1003,8 +1003,9 @@ def keySetsHeld (b : Body T) (act : ActId) (s : Store) (held : Held) : Bool :=
 block D's part 4c: `BoundaryShaped` where a live own-mode binding of the
 analysis's state there, an entry target the row reaches or the state of the
 statement open on entry does not have its declared shape but, after the
-node's last event, at the row's pending destination (`boundaryHoles`), or
-where a parameter's entry binding depends on a key set `keySetsHeld` refuses,
+node's last event, at the row's pending destination (`boundaryHoles`),
+`EntryKeySetsHeld` where a parameter's entry binding depends on a key set
+`keySetsHeld` refuses,
 `BoundarySelected` where the reference a valid reference variable of that state
 holds depends on such a key set or does not fit outside the activation but at
 the same boundary's holes (`boundarySelectionHoles`), `EntryInnerFilled` where a place
@@ -1049,8 +1050,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
             | none => true
           let entryKeys := b.params.all fun p =>
             (s.root? (.binding f.act (entryName p.1))).all (keySetsHeld b f.act s)
-          let shaped := liveFit cells s b f.act holes a && entryTargetsFit cells s b f.act holes && openFits &&
-            entryKeys
+          let shaped := liveFit cells s b f.act holes a && entryTargetsFit cells s b f.act holes && openFits
           let inner := (b.params.filter fun p => b.inRow p.1).all fun p =>
             match rootSel s f.act (.refParam p.1) with
             | some x =>
@@ -1069,6 +1069,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
               slotFilled cells m.store (stackRootTy L.prog (fun p => some p) st.frames m.store) t) ||
               slotFilled cells s rt t
           (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
+            (if entryKeys then [] else [("EntryKeySetsHeld", s!"{here}: boundary {n}")]) ++
             (if selectedFits then [] else [("BoundarySelected", s!"{here}: boundary {n}")]) ++
             (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")]) ++
             (if kept then [] else [("EntryOccupancyKept", s!"{here}: boundary {n}")])
@@ -1715,7 +1716,7 @@ boundaries, those of `rowFindings` but part 4's on what the row leaves
 (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["BoundaryShaped", "BoundarySelected", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding",
+    ["BoundaryShaped", "EntryKeySetsHeld", "BoundarySelected", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding",
       "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept",
       "RowBoundarySelected"].contains k
 

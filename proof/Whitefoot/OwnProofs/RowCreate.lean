@@ -2276,7 +2276,7 @@ theorem createStepAgrees_of_obligations
   obtain ⟨extra, pass⟩ := Joins.final_pass real.1 real.2.1 hb
   have hj := (List.getElem?_eq_some_iff.mp hn).1
   have out := Realized.outAt_of (R := R) hb (pass.atNode hj).after
-  have rest := suspended C P Ty R m s st f callers store es _ hf.1 run hfr before.1 before.2 hf.2.2.2.2 res
+  have rest := suspended C P Ty R m s st f callers store es _ hf.1 run hfr before.1 before.2 hf.2.2.2.2.2 res
   have kept := waiting C P Ty R m m' s st f callers store es w x _ n hf hp hm hfr res rest
   obtain ⟨fn', j', b', a', p', bdy, inp, hag⟩ := before.1
   obtain ⟨ef, ej⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans p'))
@@ -2287,7 +2287,8 @@ theorem createStepAgrees_of_obligations
   subst b'
   subst a'
   have after := row C P Ty R m s st f fn j b node input _ store es _ hf.1 run point hb hn
-    (ordinary form last) state out hag (Realized.shares_of_running hf.2.2.2.2 run point hb state) res
+    (ordinary form last) state out hag (Realized.shares_of_running hf.2.2.2.2.1 run point hb state)
+    hf.2.2.2.2.2 res
   obtain ⟨ty', dest⟩ := destination (R := R) (callers := callers) (store := store) hseq real point hb hn form last state out
   rw [← hfr] at dest
   have outside : passedRefsOutside store f.act = true := by

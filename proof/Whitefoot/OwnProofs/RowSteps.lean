@@ -859,7 +859,8 @@ end
 /-- The complete row conclusion, from the thirteen statements of block D
 it takes, some of them still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
-hypothesis of the statement, which `Realized.StepFrom` supplies. The typed
+hypothesis of the statement, as are both invariants at the machines before
+the row, and `Realized.StepFrom` supplies them. The typed
 position of each valid holder at the row's end is `RowSelected`'s, and the
 shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)
@@ -870,9 +871,10 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
     (heldFit : RowHeldFit) :
     RowEventsAgreeShared := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
-    hr hrun hp hb hn ht ha ho hag hsh hok
+    hr hrun hp hb hn ht ha ho hag hsh hist hok
   let d : RowContext C P Ty :=
-    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hag, hsh⟩
+    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hag,
+      hsh, hist⟩
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
     exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩

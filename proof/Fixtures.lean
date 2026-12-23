@@ -128,6 +128,7 @@ import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
+import Fixtures.OpenStatesFit
 import Fixtures.DraftReferenceGaps
 import Fixtures.DraftReferenceGapsTesting
 import Fixtures.StateRootsHeld

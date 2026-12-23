@@ -17,8 +17,9 @@ boundary's own holes and its key sets).
 The statements here speak of one event boundary, so that the boundary
 induction can use them at every binding. `RowShapeStep` is proved in
 `RowShape.lean`, which also proves `RowShapeStart` from
-`OpenStateShapedOnEntry` and `EntryKeySetsHeldOnEntry`, still open;
-`RowFormedStep` (#1638) is proved in `RowFormedStep.lean` and `EntryOccupancyKept` (#1636) in `EntryOccupancy.lean`.
+`OpenStateShapedOnEntry`; `OpenStateShaped.lean` (#1708) proves that one from
+the run before the row. `RowFormedStep` (#1638) is proved in
+`RowFormedStep.lean` and `EntryOccupancyKept` (#1636) in `EntryOccupancy.lean`.
 `RowBoundary.lean` (#1575) proves the boundary clauses together and derives
 `RowFormedPlacesPresent` from them and `RowFormedStep`.
 -/
@@ -54,8 +55,7 @@ destination after the node's last event (`boundaryHoles`): each live own-mode
 binding of the state there has its declared shape (`liveFit`), each entry
 target the row reaches has its parameter's (`entryTargetsFit`), and the state
 of the statement open on entry has the shape of its binding's type
-(`holdsFitExcept`) [OWN-17, EFF-1, SHARE-2, WIN-1]. The key sets a reference
-parameter was passed with are held too (`EntryKeySetsHeld`) [PRE-1]. These are what a read at
+(`holdsFitExcept`) [OWN-17, EFF-1, SHARE-2, WIN-1]. These are what a read at
 the boundary reaches outside a valid reference's own fit, which
 `selectionHoles` exempts at an intermediate cut. -/
 def BoundaryShaped (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop :=
@@ -63,8 +63,7 @@ def BoundaryShaped (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Pr
   entryTargetsFit d.R.tc s d.b d.f.act (boundaryHoles d pre) = true ∧
   (∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
     d.b.openState d.j d.m.store d.f.act = some q →
-    holdsFitExcept d.R.tc s t q (boundaryHoles d pre) = true) ∧
-  EntryKeySetsHeld d s
+    holdsFitExcept d.R.tc s t q (boundaryHoles d pre) = true)
 
 /-- What the fit of a selection outside the activation leaves alone at the
 event boundary `pre`: the places `selectionHoles` exempts, the row's pending
@@ -92,10 +91,9 @@ def BoundarySelected (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (p
 end Boundaries
 
 /-- The row's first boundary is shaped: the frame's agreement on entry gives
-the live bindings' and the reached entry targets' fits (`fitsIn`),
-`OpenStateShapedOnEntry` the open statement's state's, and
-`EntryKeySetsHeldOnEntry` the arguments' key sets, from which
-`RowShape.rowShapeStart_of_openState` proves it. -/
+the live bindings' and the reached entry targets' fits (`fitsIn`), and
+`OpenStateShapedOnEntry` the open statement's state's
+(`RowShape.rowShapeStart_of_openState`). `rowShapeStart` proves it. -/
 def RowShapeStart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (s : Store) (prior : List RowEvent),
     d.boundary [] s prior → BoundaryShaped d [] s
@@ -103,8 +101,9 @@ def RowShapeStart : Prop :=
 /-- On entry to a row the state of the statement open there has the shape of
 the type its binding declares, every part filled [SHARE-2, WIN-1]. The
 frame's agreement tells it only of a binding that is still a valid holder,
-and an ending statement's edge can invalidate it. `RowShapeStart` follows
-(`RowShape.rowShapeStart_of_openState`). -/
+and an ending statement's edge can invalidate it. A callee may have written
+the state at an earlier step, so `openStateShapedOnEntry` proves it by an
+induction over the run before the row (`RowContext.history`). -/
 def OpenStateShapedOnEntry : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : String) (t : Ty) (q : Place),
     d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
@@ -115,7 +114,8 @@ def OpenStateShapedOnEntry : Prop :=
 are held [PRE-1]. A call checks them when it passes the argument, and
 `entryKeysApart` keeps the activation's own writes from them; what keeps them
 held while the activation is suspended is the stack's, not this row's.
-`RowShapeStart` follows (`RowShape.rowShapeStart_of_openState`). -/
+The row keeps them (`RowShape.entry_keys_kept`), so they are held at each of
+its boundaries, which `RowFormedStep` asks. -/
 def EntryKeySetsHeldOnEntry : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), EntryKeySetsHeld d d.m.store
 
@@ -133,8 +133,8 @@ def RowShapeStep : Prop :=
     BoundaryShaped d pre s → BoundarySelected d pre s prior → RowOccupied.BoundaryOccupied d pre s →
     BoundaryShaped d (pre ++ [e]) s'
 
-/-- Where the boundary before an event is shaped and its valid references
-selected, `RowFormedPlacesPresent`'s conclusion holds at each access of the
+/-- Where the boundary before an event is shaped, its valid references
+selected and the parameters' key sets held, `RowFormedPlacesPresent`'s conclusion holds at each access of the
 event (`FormedPlacesPresentAt`): a place a formation selects exists, from the
 fit and typed path of what it starts at, and fits outside the activation
 [REF-1, REF-4, OP-4, WIN-1]. `RowFormedStep.rowFormedStep` proves it. -/
@@ -142,7 +142,7 @@ def RowFormedStep : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
     d.node.evs = pre ++ e :: post → d.boundary pre s prior →
-    BoundaryShaped d pre s → BoundarySelected d pre s prior →
+    BoundaryShaped d pre s → EntryKeySetsHeld d s → BoundarySelected d pre s prior →
     ∀ x : RowAccess d.toRowRun,
       (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length →
       (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses →

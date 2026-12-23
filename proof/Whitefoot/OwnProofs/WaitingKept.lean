@@ -361,7 +361,9 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
     have parts := above_narrow (R := R) .structural reach run res mem pointA body
     exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same nd (holders fn r b a w) whole parts held
 
-private theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
+/-- The type a stack gives an object's state is the declared type of a
+statement binding that names the object. -/
+theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
     (h : R.rootTy gs m.store (.state o) = some u) :
     StatementBindings.BinderNames R m o (some (u, .ref)) := by
   simp only [Realized.rootTy, stackRootTy] at h
@@ -750,7 +752,7 @@ theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
     · exact over
     · rw [eq] at lt
       exact (Nat.lt_irrefl _ lt).elim
-  rcases keys z mem valid v root y hy with entry | ⟨dep, _, _, val, reads⟩
+  rcases keys z mem valid v root y hy with entry | ⟨dep, _, _, val, _, reads⟩
   · obtain ⟨away, clear⟩ := passed y entry
     refine ⟨out, .inl fun p covered _ x cover lt hit => ?_⟩
     have top := ov_covers_trans hit (above x cover lt)
@@ -1154,16 +1156,21 @@ theorem agrees (left : ∀ q ∈ L, Left d q)
     have typedZ : bindingTyped d.R.tc d.m.store (startTy d) g.act t z.name = true := by
       have was := List.all_eq_true.mp typedParts.2 z mem
       simpa [valid, holderTyped, decl] using was
+    have both : selFitsExcept d.R.tc d.m.store L t w.held.sel? = true ∧
+        selectorRootsLive d.m.store w.held = true := by simpa [heldFits, decl] using fits
     have fits' : selFitsExcept d.R.tc d.store (d.ctl.pendingDest ++ L) t w.held.sel? = true :=
-      sel_fits left root typedZ (fun q hq => keptTargets q (by simpa [targets] using hq))
-        (by simpa [heldFits, decl] using fits)
+      sel_fits left root typedZ (fun q hq => keptTargets q (by simpa [targets] using hq)) both.1
+    have live : selectorRootsLive d.store w.held = true := List.all_eq_true.mpr fun y hy =>
+      (chain d).sameHead (h.key_kept mem valid root targets full hy) (ov_covers_below y _) below_lt
+        (Q := fun x => selectorBacked x = true) (fun same old => same.backed_eq.trans old)
+        (List.all_eq_true.mp both.2 y hy)
     simp only [Option.isSome_none, Bool.false_or, known'.1, targets, Bool.and_eq_true]
     refine ⟨⟨⟨List.any_eq_true.mpr ⟨w.loc, known.2.2.1, known'.2.2.2.1⟩, ?_⟩, ?_⟩, ?_⟩
     · exact List.all_eq_true.mpr fun q hq => (chain d).existsAt (keptTargets q hq) (List.all_eq_true.mp exist q hq)
     · exact row_valid (respects d) still keptTargets keptBase
         (fun _ hy => h.key_kept mem valid root targets full hy) last ref
     · simp only [heldFits, decl, referentHoles]
-      exact fits'
+      exact Bool.and_eq_true_iff.mpr ⟨fits', live⟩
 
 /-! ### The places written later -/
 

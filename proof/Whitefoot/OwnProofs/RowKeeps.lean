@@ -367,7 +367,7 @@ theorem Here.shaped_of (H : Here d pre e post s prior) (next : post ≠ []) {u :
       (fun x h => h.trans (RowFormedStep.advance_consts x.advance)) cut'
   unfold BoundaryShaped
   rw [holes]
-  refine ⟨?_, ?_, ?_, entry_keys_kept H.cut cut' H.before.keys⟩
+  refine ⟨?_, ?_, ?_⟩
   · unfold liveFit
     rw [List.all_eq_true]
     intro n hn

@@ -381,7 +381,7 @@ theorem rowPopShares : RowPopShares := by
       (fun z hz => RowEditClass.proper_of_covers (targets z hz)) base)
       (RowEditAccess.typed_bindings_kept (a := k.window) events member witness.1 sameRoot typed)
       (slots_below kind typed covers htargets hbase)
-      (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage, 
+      (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage,
         storage_excluded witness.1.2.1 witness.1.2.2.2.1 witness.reads hd nd htargets hbase⟩)))
 
 /-- An end take's two window edits keep every selection of a holder the take
