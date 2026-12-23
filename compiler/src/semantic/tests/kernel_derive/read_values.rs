@@ -233,24 +233,27 @@ fn a_value_read_back_states_what_the_written_value_does_but_has_no_interval() {
     }
     assert!(faults.is_empty(), "{faults:#?}");
 
-    let exit = "fn probe(n: u64, k: u64) -> result: Result<u8, NarrowError> pure contract {\n  requires k < 8_u64;\n  ensures when Ok(value: payload): payload <= 7_u8;\n} {\n  let a = cvt.checked::<u64, u8>(k);\n  let b = cvt.checked::<u64, u8>(3_u64);\n  let given = cvt.checked::<u64, u8>(k);\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = given;\n  let y = k;\n  invariant same: y < 8_u64;\n  return q^;\n}\n";
-    let posed = Posed::of(exit, "probe");
-    let mut state = posed.kept.state().expect("the state forms");
-    let (sources, _) = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
-    let exits = sources
-        .answers
-        .iter()
-        .filter_map(|slot| match slot {
-            Slot::Exits(exits) => Some(exits),
-            _ => None,
-        })
-        .flatten()
-        .map(|exit| match exit {
-            ExitAnswer::Judged { answer, .. } => answer.outcome.clone(),
-            ExitAnswer::NotSelected { .. } => panic!("the exit may return an Ok"),
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(exits, [Outcome::Proved]);
+    let conversion = "fn probe(n: u64, k: u64) -> result: Result<u8, NarrowError> pure contract {\n  requires k < 8_u64;\n  ensures when Ok(value: payload): payload <= 7_u8;\n} {\n  let a = cvt.checked::<u64, u8>(k);\n  let b = cvt.checked::<u64, u8>(3_u64);\n  let given = cvt.checked::<u64, u8>(k);\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = given;\n  let y = k;\n  invariant same: y < 8_u64;\n  return q^;\n}\n";
+    let remainder = "fn probe(n: u64, k: u64, m: u64) -> result: Result<u64, DivError> pure contract {\n  ensures when Ok(value: payload): payload < m;\n} {\n  let a = n %checked m;\n  let b = n %checked m;\n  let given = k %checked m;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = given;\n  let y = n;\n  invariant same: y == n;\n  return q^;\n}\n";
+    for exit in [conversion, remainder] {
+        let posed = Posed::of(exit, "probe");
+        let mut state = posed.kept.state().expect("the state forms");
+        let (sources, _) = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+        let exits = sources
+            .answers
+            .iter()
+            .filter_map(|slot| match slot {
+                Slot::Exits(exits) => Some(exits),
+                _ => None,
+            })
+            .flatten()
+            .map(|exit| match exit {
+                ExitAnswer::Judged { answer, .. } => answer.outcome.clone(),
+                ExitAnswer::NotSelected { .. } => panic!("the exit may return an Ok"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(exits, [Outcome::Proved]);
+    }
 
     let product = "fn probe(n: u64, k: u64) -> result: unit pure contract {\n  requires k < 8_u64;\n} {\n  let a = 3_u64;\n  let b = 3_u64;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = 3_u64;\n  let z = q^;\n  let y = k *wrap z;\n  invariant same: y <= 21_u64;\n  return unit;\n}\n";
     let posed = Posed::of(product, "probe");

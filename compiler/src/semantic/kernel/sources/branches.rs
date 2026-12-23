@@ -71,8 +71,9 @@ pub(crate) fn terminator(
 /// A value read back is defined as the written one, so it gives what that one
 /// gives. A judgment that opens no definition takes nothing from it: what a
 /// joined value's input gives is under the join's condition already, which such
-/// a judgment does not decide, and what any other written value gives is under
-/// the condition that it holds the variant.
+/// a judgment does not decide; each relation any other written value gives is
+/// under the condition that it holds the variant; and such a judgment reads no
+/// clause under a condition and no family.
 pub(crate) fn where_variant(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -84,7 +85,16 @@ pub(crate) fn where_variant(
     let given = written(state, value);
     let Node::Select { join, arms } = state.node(given).clone() else {
         let row = row_ok(Some(walk), state, given, tag)?;
-        facts.extend(if given == value { row } else { where_held(given, tag, row) });
+        if given == value {
+            facts.extend(row);
+        } else {
+            // The value read back holds the variant here, and so does the
+            // written one: what the row states under a condition of its own,
+            // or for each integer, holds with no further one.
+            let (relations, conditional) = row.into_iter().partition(|fact| matches!(fact, Fact::Relation(_)));
+            facts.extend(where_held(given, tag, relations));
+            facts.extend::<Vec<Fact>>(conditional);
+        }
         return Ok(facts);
     };
     let sources = state.arm_sources(join);
