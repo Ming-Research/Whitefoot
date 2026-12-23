@@ -3520,3 +3520,35 @@ fn nested(statements: &str) -> String {
         .map(|line| format!("  {line}\n"))
         .collect()
 }
+
+/// A bound or a range formation guarded by a bound that only the range walk
+/// proves has no answer: an unsupported form and no compiler failure, with or
+/// without a `let` between [OP-4, REF-4].
+#[test]
+fn a_goal_guarded_by_a_range_proved_bound_is_an_explicit_capability() {
+    let source = |rows: &str, body: &str| {
+        field_range_program(&format!(
+            "fn probe(ids: &[u64], rows: &{rows}, k: u64) -> result: u64 reads(ids), reads(rows) contract {{\n  requires k < ids^.len;\n  requires forall inner(j in 0_u64..ids^.len): ids^[j] < ids^.len;\n  requires forall small(j in 0_u64..ids^.len): ids^[j] < 4_u64;\n  requires forall bounded(j in 0_u64..ids^.len): ids^[j] < rows^.len;\n}} {{\n{body}}}\n"
+        ))
+    };
+    let runs = "[Array<u64, 4>]";
+    let arrays = "Slots<Array<u64, 4>, 16>";
+    for (rows, body) in [
+        ("[u64]", "  return rows^[ids^[ids^[k]]];\n"),
+        (runs, "  return rows^[ids^[k]][ids^[k]];\n"),
+        (runs, "  let at = ids^[k];\n  return rows^[at][at];\n"),
+        (
+            arrays,
+            "  let part = &rows^[ids^[k]][1_u64..3_u64];\n  return part^[0_u64];\n",
+        ),
+        (
+            arrays,
+            "  let at = ids^[k];\n  let part = &rows^[at][1_u64..3_u64];\n  return part^[0_u64];\n",
+        ),
+    ] {
+        super::assert_unsupported(
+            &source(rows, body),
+            crate::UnsupportedSemanticFeature::RangeOrdinaryGoal,
+        );
+    }
+}
