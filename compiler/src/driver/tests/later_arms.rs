@@ -39,13 +39,10 @@ fn later_arm_fails(source: &str, (held, failing): (&str, &str), text: &str) {
 /// whatever run of the array the element is named through, one whose equal
 /// literal endpoints make it empty included.
 #[test]
-fn an_element_an_update_took_is_not_read_again_through_its_range() {
-    for (run, by) in [
-        ("0_u64..2_u64", "run^[0_u64].inner"),
-        ("2_u64..2_u64", "run^[0_u64].inner"),
-    ] {
+fn an_element_an_update_took_is_not_measured_again_through_its_range() {
+    for run in ["0_u64..2_u64", "2_u64..2_u64"] {
         let source = format!(
-            "{BUMPED}fn update(values: &Array<Box<u64>, 4>) -> result: unit writes(values) {{\n  let run = &values^[{run}];\n  if 0_u64 < run^.len {{\n    set run^[0_u64] = bumped(current: move run^[0_u64], by: {by});\n  }}\n  return unit;\n}}\n"
+            "fn cut(current: Slots<u64, 4>, by: u64) -> result: Slots<u64, 4> pure {{\n  clear(window: &current);\n  return move current;\n}}\n\nfn update(values: &Array<Slots<u64, 4>, 4>) -> result: unit writes(values) {{\n  let run = &values^[{run}];\n  if 0_u64 < run^.len {{\n    set run^[0_u64] = cut(current: move run^[0_u64], by: run^[0_u64].len);\n  }}\n  return unit;\n}}\n"
         );
         let text = rejection(&source);
         assert!(
@@ -53,7 +50,7 @@ fn an_element_an_update_took_is_not_read_again_through_its_range() {
                 .is_some_and(|text| text.contains("error[OWN-1]: UseAfterMove")),
             "{source}\n{text:?}"
         );
-        let beside = source.replace("by: run^[0_u64].inner", "by: 1_u64");
+        let beside = source.replace("by: run^[0_u64].len", "by: 1_u64");
         assert_eq!(rejection(&beside), None, "{beside}");
     }
 }
@@ -64,9 +61,9 @@ fn an_element_an_update_took_is_not_read_again_through_its_range() {
 fn a_value_an_update_may_have_taken_through_a_later_arm_is_not_read_again() {
     later_arm_fails(
         &format!(
-            "struct Row {{\n  left: Box<u64>;\n  right: Box<u64>;\n  other: Box<u64>;\n}}\n\n{BUMPED}fn update(row: &Row, n: u64) -> result: unit writes(row) {{\n  let chosen = &row^.left;\n  if n > 0_u64 {{\n    set chosen = &row^.right;\n  }}\n  set chosen^ = bumped(current: move chosen^, by: row^.other.inner);\n  return unit;\n}}\n"
+            "struct Held {{\n  value: Box<u64>;\n}}\n\nstruct Row {{\n  left: Held;\n  right: Held;\n  other: Held;\n}}\n\n{BUMPED}fn update(row: &Row, n: u64) -> result: unit writes(row) {{\n  let chosen = &row^.left;\n  if n > 0_u64 {{\n    set chosen = &row^.right;\n  }}\n  set chosen^.value = bumped(current: move chosen^.value, by: row^.other.value.inner);\n  return unit;\n}}\n"
         ),
-        ("row^.other.inner", "row^.right.inner"),
+        ("row^.other.value", "row^.right.value"),
         "",
     );
 }
@@ -77,7 +74,9 @@ fn a_write_through_a_later_arm_that_names_a_constant_is_rejected() {
     later_arm_fails(
         "const first: u64 = 2_u64;\n\nfn store(value: &u64, other: &u64, n: u64) -> result: unit writes(value), writes(other) {\n  let chosen = value;\n  if n > 0_u64 {\n    set chosen = &other^;\n  }\n  set chosen^ = first;\n  set other^ = 1_u64;\n  return unit;\n}\n",
         ("set chosen = &other^;", "set chosen = &first;"),
-        "",
+        r#"later.wf:8:7: error[CONST-2]: ImmutableSetTarget
+  source:   set chosen^ = first;
+  marker:       ^^^^^^^"#,
     );
 }
 
@@ -88,7 +87,12 @@ fn a_payload_is_not_selected_after_a_write_to_a_later_arm() {
     later_arm_fails(
         "struct Row {\n  left: Option<u64>;\n  right: Option<u64>;\n  other: Option<u64>;\n}\n\nfn select(row: &Row, n: u64) -> result: unit writes(row) {\n  let chosen = &row^.left;\n  if n > 0_u64 {\n    set chosen = &row^.right;\n  }\n  match chosen^ {\n    None() => {\n    }\n    Some(..) => {\n      set row^.other = None<u64>();\n      let item = &chosen^.Some.value;\n      set item^ = 5_u64;\n    }\n  }\n  return unit;\n}\n",
         ("set row^.other", "set row^.right"),
-        "",
+        r#"later.wf:17:26: error[REF-1]: UnestablishedPayloadVariant
+  source:       let item = &chosen^.Some.value;
+  marker:                          ^^^^^^^^^^^
+  place: chosen^
+  variant: Some
+  mechanical_fix: match the enum again and select the payload inside its variant arm before any overlapping write"#,
     );
 }
 
@@ -98,7 +102,12 @@ fn a_reference_ends_with_the_scope_of_a_later_arms_local() {
     later_arm_fails(
         "struct Cell {\n  a: u64;\n  b: u64;\n}\n\nfn store(cell: &Cell, n: u64) -> result: unit writes(cell) {\n  let outer = Cell(a: 0_u64, b: 0_u64);\n  let chosen = &cell^.a;\n  if n > 0_u64 {\n    let inner = Cell(a: 1_u64, b: 1_u64);\n    set outer.b = inner.a;\n    set chosen = &outer.a;\n  }\n  set chosen^ = 1_u64;\n  return unit;\n}\n",
         ("set chosen = &outer.a;", "set chosen = &inner.a;"),
-        "",
+        r#"later.wf:14:7: error[REF-2]: InvalidReferenceUse
+  source:   set chosen^ = 1_u64;
+  marker:       ^^^^^^^
+  binder: chosen
+  event: the scope of the local variable the path starts at ended
+  mechanical_fix: form the reference again after that event"#,
     );
 }
 
@@ -108,7 +117,12 @@ fn a_reference_ends_with_the_move_of_a_later_arms_owner() {
     later_arm_fails(
         "fn store(n: u64) -> result: u64 pure {\n  let left = box_new::<u64>(value: 1_u64);\n  let right = box_new::<u64>(value: 2_u64);\n  let other = box_new::<u64>(value: 3_u64);\n  let chosen = &left.inner;\n  if n > 0_u64 {\n    set chosen = &right.inner;\n  }\n  let taken = move other;\n  set chosen^ = taken.inner;\n  return taken.inner;\n}\n",
         ("move other", "move right"),
-        "",
+        r#"later.wf:10:7: error[REF-2]: InvalidReferenceUse
+  source:   set chosen^ = taken.inner;
+  marker:       ^^^^^^^
+  binder: chosen
+  event: the reference's path or a prefix of it was moved out of
+  mechanical_fix: form the reference again after that event"#,
     );
 }
 
@@ -118,7 +132,12 @@ fn a_reference_ends_with_a_removal_from_a_later_arms_window() {
     later_arm_fails(
         "fn store(left: &Slots<u64, 4>, right: &Slots<u64, 4>, other: &Slots<u64, 4>, n: u64) -> result: u64 writes(left), writes(right), writes(other) contract {\n  requires 1_u64 < left^.len;\n  requires 1_u64 < right^.len;\n  requires 1_u64 < other^.len;\n} {\n  let chosen = &left^[0_u64];\n  if n > 0_u64 {\n    set chosen = &right^[0_u64];\n  }\n  let taken = take_back(window: other);\n  set chosen^ = taken;\n  set left^[0_u64] = 1_u64;\n  set right^[0_u64] = 1_u64;\n  return taken;\n}\n",
         ("window: other)", "window: right)"),
-        "",
+        r#"later.wf:11:7: error[REF-2]: InvalidReferenceUse
+  source:   set chosen^ = taken;
+  marker:       ^^^^^^^
+  binder: chosen
+  event: a window operation moved the boundary or origin the reference was formed under
+  mechanical_fix: form the reference again after that event"#,
     );
 }
 
@@ -128,9 +147,9 @@ fn a_reference_ends_with_a_removal_from_a_later_arms_window() {
 fn a_write_through_a_run_ends_a_reference_below_a_later_arms_element() {
     later_arm_fails(
         &format!(
-            "{CELLS}fn keep(cells: &Array<Cell, 4>, n: u64, i: u64, j: u64) -> result: unit writes(cells) contract {{\n  requires i < 4_u64;\n  requires j < 4_u64;\n  requires 2_u64 <= i;\n  requires 2_u64 <= j;\n}} {{\n  let chosen = &cells^[i].a;\n  if n > 0_u64 {{\n    set chosen = &cells^[j].a;\n  }}\n  let run = &cells^[0_u64..2_u64];\n  reset(cell: &run^[1_u64]);\n  set chosen^ = 1_u64;\n  return unit;\n}}\n"
+            "{CELLS}fn keep(cells: &Array<Cell, 4>, n: u64) -> result: unit writes(cells) {{\n  let chosen = &cells^[2_u64].a;\n  if n > 0_u64 {{\n    set chosen = &cells^[3_u64].a;\n  }}\n  let run = &cells^[0_u64..2_u64];\n  reset(cell: &run^[1_u64]);\n  set chosen^ = 1_u64;\n  return unit;\n}}\n"
         ),
-        ("  requires 2_u64 <= j;\n", ""),
+        ("cells^[3_u64]", "cells^[1_u64]"),
         "",
     );
 }
