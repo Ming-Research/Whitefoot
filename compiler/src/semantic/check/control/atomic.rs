@@ -1,15 +1,15 @@
 //! Atomic targets and their ordinary reference, effect and scope judgments [SHARE-2].
 use super::super::super::model::{
-    BindingId, CheckedCallSeparation, CheckedCallSeparationPositions, CheckedExpression, CheckedMode,
-    CheckedNominalKind, CheckedSeparationOccasion, CheckedShared, CheckedStatePath, CheckedStatement,
+    BindingId, CheckedCallSeparationPositions, CheckedExpression, CheckedMode, CheckedNominalKind,
+    CheckedShared, CheckedStatePath, CheckedStatement,
     CheckedTarget, CheckedTargetKind, CheckedType, IntegerType, expression_children,
 };
 use super::super::super::places::{
-    CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations,
-    places_overlap,
+    CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places, ResolvedPlace,
 };
 use super::super::expressions::calls::user::WAIT1_DECLARE_THE_CALLER_WAITING;
 use super::super::references::{HandleWatch, ReferenceInfo, ReferenceKind};
+use super::super::separations::{OpenPairs, OpenRule, atomic_comparison};
 use super::super::types::SelectedPlaceType;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
 use super::{ControlCounters, ControlScope, StatementResult};
@@ -48,7 +48,7 @@ struct IndexHeader {
 /// targets read one value, as two equal literals do; the occurrence that
 /// distinguishes them elsewhere, in `CapturedValue::provably_same`, names
 /// no write between them here.
-fn one_value_where_the_statement_begins(position: &CheckedCallSeparationPositions) -> bool {
+pub(in crate::semantic::check) fn one_value_where_the_statement_begins(position: &CheckedCallSeparationPositions) -> bool {
     let CheckedCallSeparationPositions::Indices(left, right) = position else {
         return false;
     };
@@ -129,7 +129,7 @@ impl Checker<'_, '_> {
         let mut block_bindings = bindings.clone();
         let mut effects = EffectSet::NONE;
         let mut targets: Vec<CheckedTarget> = Vec::new();
-        let mut handles: Vec<Vec<ResolvedPlace>> = Vec::new();
+        let mut handles: Vec<Places> = Vec::new();
         let mut watches: Vec<Option<Rc<HandleWatch>>> = Vec::new();
         let mut statement_roots = Vec::new();
         for (place, declaration) in places.iter().zip(&declarations) {
@@ -200,7 +200,7 @@ impl Checker<'_, '_> {
                 .as_ref()
                 .map(|r| r.paths.clone())
                 .unwrap_or_default();
-            if paths.iter().any(|p| matches!(p.root, PlaceRoot::Binding(root) if targets.iter().any(|t| t.binding == root))) || target.effects.reads.iter().any(|p| statement_roots.contains(&p.root)) {
+            if paths.roots().iter().any(|root| matches!(root, PlaceRoot::Binding(root) if targets.iter().any(|t| t.binding == *root))) || target.effects.reads.iter().any(|(root, _)| statement_roots.contains(root)) {
                 return self.types.declarations.issue_node(SemanticRule::Share2, *place, SemanticIssueKind::AtomicKeyReadsTheState { mechanical_fix: SHARE2_KEY_BEFORE_THE_STATEMENT });
             }
             let Some((state, read_only)) = self.shared_handle_state(&target)? else {
@@ -235,40 +235,28 @@ impl Checker<'_, '_> {
                 {
                     continue;
                 }
-                for a in prior {
-                    for b in &paths {
-                        if !places_overlap(&UnprovedSeparations, a, b) {
-                            continue;
-                        }
-                        let Some((positions, window)) = Checker::separable_by_position(a, b)
-                            .filter(|(positions, _)| {
-                                !positions.iter().all(one_value_where_the_statement_begins)
-                            })
-                        else {
-                            return self.types.declarations.issue_node(
-                                SemanticRule::Share2,
-                                *place,
-                                SemanticIssueKind::AtomicTargetNotShared {
-                                    found: "a whole target beside another target on an overlapping handle place".to_owned(),
-                                    mechanical_fix: SHARE2_HOLD_A_HANDLE_ONCE,
-                                },
-                            );
-                        };
-                        self.body.call_separations.push(CheckedCallSeparation {
-                            site: node_path.clone(),
-                            occasion: CheckedSeparationOccasion::AtomicTargets(
-                                self.types.declarations.tree.path(*place)?.clone(),
-                            ),
-                            reference_use: None,
-                            held_use: None,
-                            positions,
-                            window,
-                            left_spelling: self.types.render_resolved_place(a, &block_bindings)?,
-                            right_spelling: self.types.render_resolved_place(b, &block_bindings)?,
-                            one_argument: false,
-                            contract_indices: Vec::new(),
-                        });
-                    }
+                let ends = Places::ends(prior, &paths, &atomic_comparison());
+                if ends.iter().any(|meeting| !meeting.admitted()) {
+                    return self.types.declarations.issue_node(
+                        SemanticRule::Share2,
+                        *place,
+                        SemanticIssueKind::AtomicTargetNotShared {
+                            found: "a whole target beside another target on an overlapping handle place".to_owned(),
+                            mechanical_fix: SHARE2_HOLD_A_HANDLE_ONCE,
+                        },
+                    );
+                }
+                if !ends.is_empty() {
+                    let open = OpenPairs {
+                        site: node_path.clone(),
+                        names: self.types.event_names([prior, &paths], &block_bindings),
+                        rule: OpenRule::Atomic {
+                            prior: prior.clone(),
+                            later: paths.clone(),
+                            target: self.types.declarations.tree.path(*place)?.clone(),
+                        },
+                    };
+                    self.body.open_pairs.push(open);
                 }
             }
             // [SHARE-1, SHARE-2] a handle place that only the statement's own
@@ -281,25 +269,24 @@ impl Checker<'_, '_> {
             // its handles before it holds a state and no atomic statement
             // enclosing another.
             let rooted = paths
+                .roots()
                 .iter()
-                .all(|path| matches!(path.root, PlaceRoot::Binding(_)));
+                .all(|root| matches!(root, PlaceRoot::Binding(_)));
             let watch = if rooted && !paths.is_empty() {
                 Some(Rc::new(HandleWatch::new(paths.clone())))
             } else {
                 None
             };
             effects = effects.union(target.effects.clone());
-            for p in &paths {
-                for path in self.effect_paths_for_place(node, p, &block_bindings)? {
-                    effects.add_read(path);
-                }
+            for path in self.effect_paths_for_place(&paths, &block_bindings) {
+                effects.add_read(path);
             }
             let map_entry = self.table_entry_type(state);
             let earlier = targets.iter().map(|t| t.binding).collect::<Vec<_>>();
             let (kind, referent, anchors) = match (map_entry, atom) {
-                (Some(entry), Some(_)) => self.check_target_index(context, node, &header, &earlier, &statement_roots, &mut block_bindings, scope.loops.len(), &mut effects, entry)?,
-                (Some(_), None) => (CheckedTargetKind::MapWhole, state, Vec::new()),
-                (None, None) => (CheckedTargetKind::Object, state, Vec::new()),
+                (Some(entry), Some(_)) => self.check_target_index(context, &header, &earlier, &statement_roots, &mut block_bindings, scope.loops.len(), &mut effects, entry)?,
+                (Some(_), None) => (CheckedTargetKind::MapWhole, state, Places::default()),
+                (None, None) => (CheckedTargetKind::Object, state, Places::default()),
                 (None, Some(_)) => return self.types.declarations.issue_node(SemanticRule::Share2, *place, SemanticIssueKind::AtomicTargetNotShared { found: "an indexed handle whose state is no concurrent hash map".to_owned(), mechanical_fix: "write the target as `name = &handle` and reach the state through `name^`; an index step names entries of a `ConcurrentHashMap<V>` state alone" }),
             };
             let binding = self.bind_atomic_reference(
@@ -324,9 +311,9 @@ impl Checker<'_, '_> {
                     kind,
                     CheckedTargetKind::MapEntry(_) | CheckedTargetKind::MapSet(_)
                 ) {
-                    reference.paths[0]
-                        .path
-                        .push(PlaceStep::Index(CapturedValue::unknown()));
+                    reference.paths = reference
+                        .paths
+                        .below([PlaceStep::Index(CapturedValue::unknown())]);
                 }
                 self.body.record_reference(binding, reference);
             }
@@ -387,10 +374,8 @@ impl Checker<'_, '_> {
                 .get_mut(&declaration.id())
                 .and_then(|l| l.reference.as_mut())
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            for path in &mut reference.paths {
-                path.atomic_aliases.clone_from(&aliases);
-            }
-            self.body.reference_origins[target.binding.0 as usize].clear();
+            reference.paths = reference.paths.with_aliases(&aliases);
+            self.body.reference_origins[target.binding.0 as usize] = Places::default();
             self.body.record_reference(target.binding, reference);
         }
         // Each target's aliases as the header relates them: a body that
@@ -455,7 +440,7 @@ impl Checker<'_, '_> {
                 .writes
                 .iter()
                 .chain(guard.iter().flat_map(|g| g.1.writes.iter()))
-                .any(|p| aliases.contains(&p.root));
+                .any(|(root, _)| aliases.contains(root));
             // Resolved writes retain payload containment before effect rows
             // truncate dynamic selectors. Unknown/whole writes are variant writes.
             if matches!(target.kind, CheckedTargetKind::MapEntry(_)) {
@@ -477,10 +462,9 @@ impl Checker<'_, '_> {
                         .cloned();
             }
         }
-        let held = |path: &CheckedStatePath| statement_roots.contains(&path.root);
         for set in std::iter::once(&mut checked.effects).chain(guard.iter_mut().map(|g| &mut g.1)) {
-            set.reads.retain(|p| !held(p));
-            set.writes.retain(|p| !held(p));
+            set.reads.retain(|(root, _)| !statement_roots.contains(root));
+            set.writes.retain(|(root, _)| !statement_roots.contains(root));
             set.variant_writes
                 .retain(|root| !statement_roots.contains(root));
         }
@@ -578,8 +562,11 @@ impl Checker<'_, '_> {
         counters
             .binding_names
             .push(declaration.spelling().to_owned());
-        let reference =
-            ReferenceInfo::formed(ReferenceKind::Single, ResolvedPlace::binding(binding), None);
+        let reference = ReferenceInfo::formed(
+            ReferenceKind::Single,
+            self.types.places.one(&ResolvedPlace::binding(binding)),
+            None,
+        );
         self.body.record_reference(binding, &reference);
         self.body.note_anchor(binding, declaration.id());
         bindings.insert(
@@ -605,7 +592,6 @@ impl Checker<'_, '_> {
     fn check_target_index(
         &mut self,
         context: FunctionContext<'_, '_>,
-        node: NodeId,
         header: &IndexHeader,
         earlier: &[BindingId],
         statement_roots: &[DeclarationId],
@@ -613,7 +599,7 @@ impl Checker<'_, '_> {
         loop_depth: usize,
         effects: &mut EffectSet,
         entry_type: CheckedType,
-    ) -> Result<(CheckedTargetKind, CheckedType, Vec<ResolvedPlace>), CheckStop> {
+    ) -> Result<(CheckedTargetKind, CheckedType, Places), CheckStop> {
         let FunctionContext { check_context, .. } = context;
         let atom = header
             .atom
@@ -643,12 +629,13 @@ impl Checker<'_, '_> {
                 .reads
                 .iter()
                 .chain(&effects.writes)
-                .any(|path| statement_roots.contains(&path.root))
+                .any(|(root, _)| statement_roots.contains(root))
         };
-        let reads_the_state = |places: &[ResolvedPlace]| {
-            places.iter().any(
-                |place| matches!(place.root, PlaceRoot::Binding(root) if earlier.contains(&root)),
-            )
+        let reads_the_state = |places: &Places| {
+            places
+                .roots()
+                .iter()
+                .any(|root| matches!(root, PlaceRoot::Binding(root) if earlier.contains(root)))
         };
         // The index atom: a reference variable or borrow of one key, or a
         // place holding a key set, which the statement borrows.
@@ -717,10 +704,8 @@ impl Checker<'_, '_> {
                     },
                 );
             }
-            for place in &places {
-                for path in self.effect_paths_for_place(node, place, block_bindings)? {
-                    effects.add_read(path);
-                }
+            for path in self.effect_paths_for_place(&places, block_bindings) {
+                effects.add_read(path);
             }
             *effects = effects.clone().union(set.effects.clone());
             let referent = CheckedType::Entries {
@@ -729,18 +714,10 @@ impl Checker<'_, '_> {
             // [SHARE-2] the entries follow the set, one step inside so that a
             // write of the set itself ends the binding, and what the
             // reference the set is reached through follows.
-            let anchors = places
-                .into_iter()
-                .map(|mut place| {
-                    place.path.push(PlaceStep::Index(CapturedValue::unknown()));
-                    place
-                })
-                .chain(
-                    set.reference
-                        .into_iter()
-                        .flat_map(|reference| reference.anchors),
-                )
-                .collect();
+            let anchors = Places::join(
+                std::iter::once(places.below([PlaceStep::Index(CapturedValue::unknown())]))
+                    .chain(set.reference.map(|reference| reference.anchors)),
+            );
             (
                 CheckedTargetKind::MapSet(Box::new(set.expression)),
                 referent,
@@ -763,13 +740,12 @@ impl Checker<'_, '_> {
                     },
                 );
             }
-            if reads_the_state(
-                key.reference
-                    .as_ref()
-                    .map(|reference| reference.paths.as_slice())
-                    .unwrap_or_default(),
-            ) || touches_the_state(&key.effects)
-            {
+            let key_bytes = key
+                .reference
+                .as_ref()
+                .map(|reference| reference.paths.clone())
+                .unwrap_or_default();
+            if reads_the_state(&key_bytes) || touches_the_state(&key.effects) {
                 return self.types.declarations.issue_node(
                     SemanticRule::Share2,
                     atom,
@@ -779,21 +755,14 @@ impl Checker<'_, '_> {
                 );
             }
             // [SHARE-2] the statement reads the bytes the key names.
-            for place in key
-                .reference
-                .as_ref()
-                .map(|reference| reference.paths.as_slice())
-                .unwrap_or_default()
-            {
-                for path in self.effect_paths_for_place(node, place, block_bindings)? {
-                    effects.add_read(path);
-                }
+            for path in self.effect_paths_for_place(&key_bytes, block_bindings) {
+                effects.add_read(path);
             }
             *effects = effects.clone().union(key.effects.clone());
             (
                 CheckedTargetKind::MapEntry(Box::new(key.expression)),
                 entry_type,
-                Vec::new(),
+                Places::default(),
             )
         };
         Ok((index, referent, anchors))
@@ -1009,8 +978,8 @@ fn targets_alias_declarations(
         .filter_map(|d| bindings.get(&d.id()))
         .find(|l| l.binding == binding)
         .and_then(|l| l.reference.as_ref())
-        .and_then(|r| r.paths.first())
-        .map(|p| p.atomic_aliases.as_slice())
+        .and_then(|r| r.paths.leading())
+        .map(|place| place.atomic_aliases)
         .unwrap_or_default();
     declarations
         .iter()

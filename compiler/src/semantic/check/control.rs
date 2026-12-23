@@ -5,7 +5,7 @@ use crate::semantic::check::TypeContext;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-mod atomic;
+pub(super) mod atomic;
 mod commit;
 mod loops;
 mod matches;

@@ -2822,6 +2822,7 @@ mod range_argument_kill_tests {
     ) -> R {
         let constant_ids = HashMap::new();
         let const_parameter_types = HashMap::new();
+        let sets = std::sync::Arc::<crate::semantic::places::PlaceSets>::default();
         let captured_places = crate::semantic::places::CapturedPlaceTable::default();
         let context = EntailmentContext {
             source_spellings: &HashMap::new(),
@@ -2869,7 +2870,10 @@ mod range_argument_kill_tests {
             postconditions: Vec::new(),
             range_facts: Default::default(),
             body: None,
-            reference_origins,
+            reference_origins: reference_origins
+                .iter()
+                .map(|places| sets.all(places))
+                .collect(),
             reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
