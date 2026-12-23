@@ -7536,10 +7536,10 @@ private theorem UpdateRead.bindingFit {tc : TypeCells Ty} {rt : Root → Option 
   by_cases same : dest.root = .binding act name
   · rcases h.first with ⟨_, clear, _⟩ | ⟨_, rfl⟩
     · obtain ⟨v, put, _, reads⟩ := CallReplay.restoreTake h.read clear
-      have full := CallFill.binding (u := v) (.inr ⟨_, put⟩) same pos
+      have full := CallFill.binding (u := v) (.inr ⟨_, put⟩) (fun c h => nomatch same.symm.trans h) pos
         ((reads dest).trans h.read) fit decl after
       simpa only [holdsFitExcept, reads] using full
-    · exact CallFill.binding (.inl rfl) same pos h.read fit decl after
+    · exact CallFill.binding (.inl rfl) (fun c h => nomatch same.symm.trans h) pos h.read fit decl after
   have eq : t.root? (.binding act name) = s.root? (.binding act name) := by
     rcases h.first with ⟨_, clear, _⟩ | ⟨_, rfl⟩
     · obtain ⟨_, set, _⟩ := FrameStep.put_root clear
@@ -8638,7 +8638,8 @@ private theorem fillNested {tc : TypeCells Ty} {s : Store} {rt : Root → Option
     by_cases under : q.covers H = true
     · obtain ⟨e, w, pos, get, fits⟩ := inner H List.mem_cons_self under
       have rootH : H.root = .binding act name := (ov_covers_iff.mp under).1.trans root
-      exact tail (CallFill.fill (show RowKept.Edit s s H from Or.inl rfl) rootH pos get fits here
+      exact tail (CallFill.fill (show RowKept.Edit s s H from Or.inl rfl)
+        (fun c h => nomatch rootH.symm.trans h) pos get fits here
         (fun _ _ => addr) (fun cover => by rw [apart H List.mem_cons_self] at cover; cases cover) fit)
     · rw [holdsFitExcept_drop (Bool.eq_false_iff.mpr under) (apart H List.mem_cons_self)] at fit
       exact tail fit
@@ -9143,7 +9144,7 @@ private theorem RowContext.entryTargetUpdate (d : RowContext C P Ty) (seq : d.R.
       · exact ⟨mid, .inl rfl, fun _ => rfl⟩
     have value : u.get? dest = some (.owned old) :=
       (StateProof.get?_of_same_root dest (roots dest.root)).trans read.read
-    have filled := CallFill.fill (holes := []) edit root posT value fit typedT
+    have filled := CallFill.fill (holes := []) edit (fun c h => nomatch root.symm.trans h) posT value fit typedT
       (fun cover _ => CallFill.typed_address ((ov_covers_iff.mp cover).1.symm.trans root) typedT)
       (fun c => absurd c under) fitT
     have typedU := edit.typed (RowKept.protect (fun c => absurd c under)) typedT
