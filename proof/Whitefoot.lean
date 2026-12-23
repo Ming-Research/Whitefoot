@@ -569,6 +569,8 @@ import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.ReleaseWalks
 import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.OwnProofs.StrandJoins
+import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.Reachability
 import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.OwnProofs.StateOrigins
