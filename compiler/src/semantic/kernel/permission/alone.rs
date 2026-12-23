@@ -317,11 +317,17 @@ impl Nest<'_, '_> {
                 continue;
             }
             let inside = match &drafted.owed {
-                Some((site, _)) => self.inside(region, site),
+                Some(owed) => self.inside(region, &owed.site),
                 None => entry.is_some_and(|entry| iteration.state.dominates(entry, drafted.point.block)),
             };
             if inside {
-                let at = drafted.owed.as_ref().map_or_else(|| self.tree.origin(drafted.point), |(_, clause)| clause.clone());
+                // A callee's clause is not of this function, so its call is named.
+                let at = match &drafted.owed {
+                    Some(owed) if !matches!(drafted.kind, DraftKind::RangeRequirement | DraftKind::MovedRequirement) => {
+                        owed.clause.clone()
+                    }
+                    _ => self.tree.origin(drafted.point),
+                };
                 return Ok(Some(Resting::Obligation { at, what: draft_name(drafted.kind) }));
             }
         }
@@ -424,12 +430,17 @@ const fn record_name(kind: RecordKind) -> &'static str {
 /// What the obligation of a goal with no record is.
 const fn draft_name(kind: DraftKind) -> &'static str {
     match kind {
-        DraftKind::RequirementReads => record_name(RecordKind::Bounds),
+        DraftKind::RequirementReads
+        | DraftKind::PostconditionReads
+        | DraftKind::MovedRequirementReads
+        | DraftKind::MovedPostconditionReads => record_name(RecordKind::Bounds),
         DraftKind::IntegerDomain | DraftKind::ConversionDomain => record_name(RecordKind::IntegerDomain),
-        DraftKind::CallRequirement | DraftKind::RangeRequirement => record_name(RecordKind::CallRequirement),
+        DraftKind::CallRequirement | DraftKind::RangeRequirement | DraftKind::MovedRequirement => {
+            record_name(RecordKind::CallRequirement)
+        }
         DraftKind::CarriedInvariant => record_name(RecordKind::Construction),
         DraftKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
         DraftKind::RangeHeaderInvariant => record_name(RecordKind::HeaderInvariant),
-        DraftKind::RangePostcondition => record_name(RecordKind::Postcondition),
+        DraftKind::RangePostcondition | DraftKind::MovedPostcondition => record_name(RecordKind::Postcondition),
     }
 }
