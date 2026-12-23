@@ -291,9 +291,9 @@ fn a_place_several_arms_name_counts_once() {
 /// are one value.
 #[test]
 fn a_value_past_the_ceiling_says_nothing_of_what_does_not_read_it() {
-    let body = "  let c = 1_u64;\n  let x = q0^;\n  set c = 2_u64;\n  if n > 90_u64 {\n    set c = 3_u64;\n  }\n  let y = q0^;\n  invariant beside: c >= 2_u64;\n  invariant one: x == y;\n  invariant first: x == 5_u64;\n  invariant second: y == 5_u64;\n  set root^.a.a.a = 1_u64;\n";
-    let posed = Posed::of(&descents(3, false, &["q"], body), "descents");
-    for (ceiling, over) in [(8, false), (7, true)] {
+    let body = "  let c = 1_u64;\n  let x = q0^;\n  set c = 2_u64;\n  if n > 90_u64 {\n    set c = 3_u64;\n  }\n  let y = q0^;\n  invariant beside: c >= 2_u64;\n  invariant one: x == y;\n  invariant first: x == 5_u64;\n  invariant second: y == 5_u64;\n  set root^.a.a.a.a.a = 1_u64;\n";
+    let posed = Posed::of(&descents(5, false, &["q"], body), "descents");
+    for (ceiling, over) in [(32, false), (31, true)] {
         let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
         let [first, second] = ["first", "second"].map(|name| {
             let (_, goal) = posed.goal(&mut state, name);
