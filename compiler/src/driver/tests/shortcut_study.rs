@@ -739,47 +739,64 @@ fn the_old_new_comparison_classifies_each_record_of_a_run() {
     assert!(only_active.only_active.values().map(Vec::len).sum::<usize>() >= 1 && only_active.only_new.is_empty());
 }
 
-/// A subscript a postcondition reads is compared at each of its exits: one
-/// exit the new checker leaves open is one difference where the active
-/// checker discharged the read, and one it proves is one where the active
-/// checker did not.
+/// A subscript a postcondition reads has one record for each exit, and each
+/// is compared: one the new checker leaves open or unanswered is one
+/// difference where the active checker discharged it, and one it proves is
+/// one where the active checker did not.
 #[test]
 fn the_old_new_comparison_pairs_a_postcondition_s_subscript_exit_by_exit() {
+    #[derive(Clone, Copy)]
+    enum Second {
+        Proved,
+        Open,
+        Unanswered,
+    }
     let source = format!(
         "fn probe(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n  ensures r <= rows^[i].len;\n}} {{\n  if i > 0_u64 {{\n    return 0_u64;\n  }}\n  return 0_u64;\n}}\n\n{BUMP}"
     );
     let records = recorded(|| check_source(&source)).expect("the program is accepted");
     let record = records.into_iter().find(|record| record.function == "probe").expect("probe is judged");
-    let reads = |record: &StateRecord, discharged: bool, open: Option<usize>| {
+    // How many exits are compared, and the differences each way, where the
+    // second exit's answer is `second`.
+    let compared = |discharged: bool, second: Second| {
         let mut record = record.clone();
         let Some(Ok(judged)) = &mut record.judged else {
             panic!("probe's sources are judged");
         };
-        let index = judged
-            .kinds
-            .iter()
-            .position(|kind| *kind == obligations::RecordKind::RelationBounds(RelationPlace::Postcondition))
-            .expect("the read's record");
-        let Slot::Exits(exits) = &mut judged.sources.answers[index] else {
-            panic!("the read is answered at its exits");
+        let reads = (0..judged.kinds.len())
+            .filter(|index| judged.kinds[*index] == obligations::RecordKind::RelationBounds(RelationPlace::Postcondition))
+            .collect::<Vec<_>>();
+        assert_eq!(reads.len(), 2, "a record for each return");
+        let Slot::Exits(exits) = &mut judged.sources.answers[reads[1]] else {
+            panic!("the read is answered at its exit");
         };
-        assert_eq!(exits.len(), 2);
-        if let Some(open) = open {
-            let ExitAnswer::Judged { answer, .. } = &mut exits[open] else {
-                panic!("the exit owes the read");
-            };
-            answer.outcome = Outcome::Open { undecided: Vec::new() };
+        match second {
+            Second::Proved => {}
+            Second::Open => {
+                let [ExitAnswer::Judged { answer, .. }] = exits.as_mut_slice() else {
+                    panic!("the exit owes the read");
+                };
+                answer.outcome = Outcome::Open { undecided: Vec::new() };
+            }
+            Second::Unanswered => {
+                exits.clear();
+                let record = u32::try_from(reads[1]).expect("few records");
+                judged.sources.unanswered.push((record, sources::Unsupported::Unreached));
+            }
         }
-        record.active.as_mut().expect("the active checker answered probe").discharged[index] = Some(discharged);
+        let active = record.active.as_mut().expect("the active checker answered probe");
+        for read in reads {
+            active.discharged[read] = Some(discharged);
+        }
         let compared = compare_old_new("run", &[record]);
-        assert_eq!(compared.postcondition_reads, 2);
         let of = |lines: &std::collections::BTreeMap<String, Vec<String>>| lines.get("RelationBounds(Postcondition)").map_or(0, Vec::len);
-        (of(&compared.only_active), of(&compared.only_new))
+        (compared.postcondition_reads, of(&compared.only_active), of(&compared.only_new))
     };
-    assert_eq!(reads(&record, true, None), (0, 0));
-    assert_eq!(reads(&record, true, Some(1)), (1, 0));
-    assert_eq!(reads(&record, false, None), (0, 2));
-    assert_eq!(reads(&record, false, Some(0)), (0, 1));
+    assert_eq!(compared(true, Second::Proved), (2, 0, 0));
+    assert_eq!(compared(true, Second::Open), (2, 1, 0));
+    assert_eq!(compared(true, Second::Unanswered), (1, 1, 0));
+    assert_eq!(compared(false, Second::Proved), (2, 0, 2));
+    assert_eq!(compared(false, Second::Open), (2, 0, 1));
 }
 
 /// The comparison runs over a real check: the records the active checker

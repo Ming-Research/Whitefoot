@@ -26,6 +26,8 @@ jobs:
             args: --test corpus -- conformance::adapter::ledger
           - part: ready
             args: --test corpus -- conformance::adapter::ledger::the_ledger_reaches --nocapture
+          - part: ledger-cases
+            args: --lib -- driver::tests::kernel_corpus::no_obligation driver::tests::kernel_corpus::the_sources --nocapture
     name: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
@@ -44,11 +46,27 @@ jobs:
           (ledger / 't3.jsonl').write_text((ledger / 't3.jsonl').read_text() + '\n'.join(added) + '\n')
           PY
           fi
+          # The two checkers compared over the draft's own cases.
+          if [ "${{ matrix.part }}" = ledger-cases ]; then
+            cp -R tests/conformance/next/cases/. tests/conformance/cases/
+          fi
           perl .github/run-check.pl tmp-1774 cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} >"$RUNNER_TEMP/out" 2>&1
           code=$?
           grep -nE '^(error|warning)' -A12 "$RUNNER_TEMP/out" | head -200
-          grep -aE 'records (discharged|proved by)|^  .*Postcondition|subscripts postconditions|refuted records by|ready lines' "$RUNNER_TEMP/out" | cut -c1-600 | head -150
+          grep -aE 'records (discharged|proved by)|^  .*(Postcondition|ensures|unanswered)|subscripts postconditions|refuted records by|ready lines' "$RUNNER_TEMP/out" | cut -c1-600 | head -150
           awk '/^failures:/{f=1} f' "$RUNNER_TEMP/out" | cut -c1-1500 | head -600
+          if [ "${{ matrix.part }}" = ready ]; then
+            python3 - "$RUNNER_TEMP/out" <<'PY'
+          import json, pathlib, re, sys
+          out = pathlib.Path(sys.argv[1]).read_text(errors='replace')
+          ready = pathlib.Path('research/investigations/spec-redesign/T3-READY-LINES.jsonl').read_text().splitlines()
+          failed = set(re.findall(r'entry (\S+) FAILED', out))
+          for line in ready:
+              name = json.loads(line)['id']
+              if name not in failed:
+                  print('ready line at its target or already held:', name)
+          PY
+          fi
           grep -E '^test result|FAILED|tmp-1774' "$RUNNER_TEMP/out" | tail -40
           exit $code
 

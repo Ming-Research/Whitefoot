@@ -307,10 +307,10 @@ pub(super) struct OldNew {
 const POSTCONDITION_READ: RecordKind = RecordKind::RelationBounds(RelationPlace::Postcondition);
 
 impl OldNew {
-    /// Compares one read's answer at each exit that owes it with whether the
-    /// active checker discharged the read, which it does at every exit or
-    /// not at all. An exit whose state is contradictory owes nothing, so a
-    /// proof there is no proof of the new checker's alone.
+    /// Compares the answer of one read's record, which belongs to one exit,
+    /// with whether the active checker discharged the record. An exit whose
+    /// state is contradictory owes nothing, so a proof there is no proof of
+    /// the new checker's alone.
     fn compare_exits(&mut self, exits: &[ExitAnswer], discharged: bool, line: impl Fn() -> String) {
         for exit in exits {
             let ExitAnswer::Judged { point, answer } = exit else {
@@ -356,6 +356,15 @@ pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
             if *kind == POSTCONDITION_READ
                 && let Slot::Exits(exits) = slot
             {
+                // A read the walk stopped at holds no answer to compare.
+                if let Some((_, why)) = judged.sources.unanswered.iter().find(|(unanswered, _)| *unanswered as usize == index) {
+                    compared.unanswered_records += 1;
+                    if *discharged {
+                        let lost = format!("{}\tunanswered: {why:?}", line());
+                        compared.only_active.entry(kind_name(*kind)).or_default().push(lost);
+                    }
+                    continue;
+                }
                 compared.compare_exits(exits, *discharged, line);
                 continue;
             }
