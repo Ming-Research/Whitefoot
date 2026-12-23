@@ -339,14 +339,14 @@ const CONSTRUCTED_AFTER: &str = r#"struct Zeroes {
 }
 
 fn settled(value: u64) -> result: u64 pure contract {
-  ensures value == 0_u64;
+  ensures result == value;
+  ensures result == 0_u64;
 } {
-  if value != 0_u64 {
-    loop @spin {
-      let idle = 0_u64;
+  loop @spin {
+    if value == 0_u64 {
+      return value;
     }
   }
-  return 1_u64;
 }
 
 fn built(value: u64) -> result: u64 pure {

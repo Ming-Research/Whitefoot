@@ -6,59 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  probes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - run: sh .github/host-toolchain.sh start sanitizers
-      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - run: cargo build --manifest-path compiler/Cargo.toml --release --locked --offline
-      - run: sh .github/host-toolchain.sh wait sanitizers
-      - name: Run each probe in order, overlapped and under ThreadSanitizer
-        shell: bash
-        run: |
-          set +e
-          compiler=$PWD/compiler/target/release/whitefootc
-          nproc
-          for source in research/investigations/apart-iteration-facts/probes/*.wf; do
-            name=$(basename "$source" .wf)
-            echo "=== $name"
-            "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | head -40
-            for mode in order par; do
-              flag=
-              [ "$mode" = par ] && flag=--par
-              plain=$RUNNER_TEMP/$name.$mode
-              "$compiler" $flag -o "$plain" "$source" 2>&1 | head -20
-              [ -x "$plain" ] || continue
-              for try in 1 2 3 4 5; do
-                WF_WORKERS=4 timeout 60 "$plain"
-                echo "$mode run $try: exit $?"
-              done
-              "$compiler" $flag --sanitize thread -o "$plain.tsan" "$source" 2>&1 | head -20
-              WF_WORKERS=4 timeout 300 "$plain.tsan" > "$plain.log" 2>&1
-              echo "$mode ThreadSanitizer: exit $?"
-              grep -c 'WARNING: ThreadSanitizer' "$plain.log"
-              head -30 "$plain.log"
-            done
-          done
-          # In order these programs never end: 124 is right, and a signal is not.
-          ulimit -c 0
-          for source in research/investigations/apart-iteration-facts/probes/diverging/*.wf; do
-            name=$(basename "$source" .wf)
-            echo "=== $name"
-            "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | grep -v pair | head -20
-            for mode in order par; do
-              flag=
-              [ "$mode" = par ] && flag=--par
-              plain=$RUNNER_TEMP/$name.$mode
-              "$compiler" $flag -o "$plain" "$source" 2>&1 | head -20
-              for try in 1 2 3; do
-                WF_WORKERS=4 timeout 5 "$plain"
-                echo "$mode run $try: exit $?"
-              done
-            done
-          done
   verdicts:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -91,6 +38,20 @@ jobs:
           nested = nested.replace('for (\n    p in 0_u64..count,\n    invariant ' + fact + '\n  ) {', 'for (p in 0_u64..count) {')
           nested = nested.replace('  requires count <= order^.len;\n', '  requires count <= order^.len;\n  requires ' + fact.replace('..p', '..count') + ';\n')
           sources['REQUIRED_CERTIFICATE'] = nested
+          write = "let at = order^[k];\n    if at < out^.len {\n      set out^[at] = k;\n    }\n"
+          small = "struct Small {\n  amount: u64;\n  invariant low(small): small.amount == 0_u64;\n}\n\n"
+          read = small + "fn amount_of(small: &Small) -> slot: u64 reads(small.amount) contract {\n  ensures slot == small^.amount;\n  ensures slot == 0_u64;\n} {\n  return small^.amount;\n}\n\n"
+          make = small + "fn make(value: u64) -> made: Small pure contract {\n  requires value == 0_u64;\n  ensures made.amount == value;\n} {\n  return Small(amount: value);\n}\n\n"
+          for name, items, body in (
+              ('OPERATION', '', 'let room = 0_u64 - k;\n    '),
+              ('CONVERSION', '', 'let wide = k + 255_u64;\n    let tight = cvt::<u64, u8>(wide);\n    '),
+              ('RANGE_LENGTH', '', 'let part = &order^[k..0_u64];\n    let length = part^.len;\n    '),
+              ('LOCAL_ZERO', '', 'invariant none: k == 0_u64;\n    '),
+              ('ARGUMENT_TYPE', read, 'let small = Small(amount: k);\n    let got = amount_of(small: &small);\n    '),
+              ('RESULT_TYPE', make, 'let small = make(value: k);\n    let got = small.amount;\n    ')):
+              sources['REST_' + name] = items + 'fn stall(order: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) contract {\n  requires order^.len <= 1000_u64;\n} {\n  let count = order^.len;\n  for (\n    k in 0_u64..count,\n    invariant first: k == 0_u64,\n    apart(i, j) {\n    }\n  ) {\n    ' + body + write + '    loop {\n      continue;\n    }\n  }\n  return unit;\n}\n'
+          level = 'fn level(value: u64, limit: &u64) -> slot: u64 pure contract {\n  requires value <= limit^;\n  ensures slot <= limit^;\n  ensures slot == value;\n} {\n  return value;\n}\n\n'
+          sources['REST_CALL'] = level + sources['LOCAL'].replace('    invariant near: k <= done;\n', '    let y = level(value: k, limit: &done);\n    if 0_u64 < y {\n').replace('    set done', '    }\n    set done')
           scratch = os.environ['RUNNER_TEMP']
           for name, source in sources.items():
               if 'fn ' not in source or 'main' in source:

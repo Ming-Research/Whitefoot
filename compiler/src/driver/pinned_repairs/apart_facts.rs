@@ -29,7 +29,7 @@ pub(super) const APART_FACTS: &[RepairPair] = &[
       if at < out^.len {
         set out^[at] = k;
       }
-      set y = y +wrap 1_u64;
+      set y = r + 1_u64;
     }
     set done = done +wrap 1_u64;
   }
@@ -66,7 +66,7 @@ fn main() -> status: std::process::ExitStatus pure {
       if at < out^.len {
         set out^[at] = k;
       }
-      set y = y +wrap 1_u64;
+      set y = r + 1_u64;
     }
     set done = done +wrap 1_u64;
   }
@@ -95,7 +95,7 @@ fn main() -> status: std::process::ExitStatus pure {
       if at < out^.len {
         set out^[at] = k;
       }
-      set y = y +wrap 1_u64;
+      set y = r + 1_u64;
     }
     set done = done +wrap 1_u64;
   }
@@ -176,7 +176,7 @@ fn main() -> status: std::process::ExitStatus pure {
       return done;
     }
     invariant follows: done <= k;
-    set done = done +wrap 1_u64;
+    set done = k + 1_u64;
   }
   return done;
 }
@@ -187,7 +187,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "RANGE-5",
         sentences: &[
-            "\n  mechanical_fix: remove `apart` to leave the loop sequential, or state the fact ahead of the reads it does not need\n",
+            "\n  mechanical_fix: remove `apart` to leave the loop sequential, or move it ahead of the reads its proof does not need\n",
             " in one iteration by itself reached the 256 instances of one fact one problem holds\n",
         ],
         repaired: &[
@@ -254,7 +254,7 @@ fn main() -> status: std::process::ExitStatus pure {
       return done;
     }
     invariant follows: done <= k;
-    set done = done +wrap 1_u64;
+    set done = k + 1_u64;
   }
   return done;
 }
@@ -328,7 +328,7 @@ fn main() -> status: std::process::ExitStatus pure {
     if cells^[16_u64] > 5_u64 {
       return done;
     }
-    set done = done +wrap 1_u64;
+    set done = k + 1_u64;
   }
   return done;
 }

@@ -1191,7 +1191,7 @@ pub(super) const APART_UNPROVED_INVARIANT: &str = "state each invariant one iter
 
 /// [RANGE-5] a fact of the body whose proof in one iteration by itself reached
 /// a structural ceiling [RANGE-3].
-pub(super) const APART_BODY_CAPACITY: &str = "remove `apart` to leave the loop sequential, or state the fact ahead of the reads it does not need";
+pub(super) const APART_BODY_CAPACITY: &str = "remove `apart` to leave the loop sequential, or move it ahead of the reads its proof does not need";
 
 /// [OP-2] an exact integer operation's `.defined` domain.
 pub(super) fn integer_domain(case: &GoalCase<'_>, forms: Option<&str>) -> String {
