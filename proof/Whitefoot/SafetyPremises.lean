@@ -104,7 +104,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   overlap, and #1891 that both select and neither covers the other's range
   base. The relation admits no
   overlapped run, self-tail transfer, host call, host input or end of the
-  execution, so it is false of a program that reaches one (#1888).
+  execution (#1888), and no closing of a shared handle and no creation of a
+  frozen object or a one-word cell (no item yet), so it is false of a program
+  that reaches one.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads and #1877 connects).

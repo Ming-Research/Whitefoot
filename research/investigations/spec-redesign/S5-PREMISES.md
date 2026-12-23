@@ -31,7 +31,7 @@ condition of acceptance.
 | `realizes`, `callsTyped` | GRAM-8's argument count, L3's typing, L5's `judgeOp12`, L6's `returnCheck` and `fn10Check`; the same | #1877 |
 | `realizes`, `nodeOf` of the entry | the map between the two views' nodes | #1877 |
 | `realizes`, `entryTakesNothing` | the composition's entry takes nothing; an entry with parameters is #1824's | #1824 |
-| `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input` and `.endExecution` (below) | #1876 for `.host`, `.input` and `.endExecution`, #1889 for `.tail`, #1890 for `.overlap`; #1225 for the rows |
+| `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input`, `.endExecution`, `.close`, `.create .frozen` and `.create .word` (below) | #1876 for `.host`, `.input` and `.endExecution`, #1889 for `.tail`, #1890 for `.overlap`; no item yet for `.close`, `.create .frozen` and `.create .word`; #1225 for the rows |
 | `realizes`, `joinsTakeUnboundStarts` | the rows of a join | #1225 |
 | `realizes`, `apartGround`, that a covering pair of entries was compared | EFF-5's judgment at the caller | #1877 up to its limit, #1891 beyond it |
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
@@ -129,7 +129,7 @@ owners read their conclusions, and they take these.
 
 | Item | Owns | Leaves to |
 | --- | --- | --- |
-| #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1225: that the rows meet the relation |
+| #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1896: host functions that create, share or end a handle; #1225: that the rows meet the relation. `.close`, `.create .frozen` and `.create .word` have no item yet |
 | #1877 | the map between the nodes of chapter 7's and chapter 9's views, and every premise the tables give it: the two views read one program | #762: the views themselves; #508: the reads; #1891: calls that chapter 7's coarser row does not separate, and that the paths `apartGround` compares select places and miss each other's range bases; #814: that those places do not overlap |
 | #1897 | `measuresKept`: chapter 7's proofs cover references to a measure such as a length | none |
 | #1878 | the premise on stuck rows that `StopsExcluded .ownership` needs, and the three statements it follows from | #1893, #1894, #1895: the proofs of the three; #814: the statements of L4 they use; #1225: that the rows meet the premise |
@@ -145,14 +145,26 @@ to the item whose other work it needs.
 
 ## Two answers the items need
 
-**Chapter 7's realization excludes five controls.** `controlMatches`
-(`proof/Whitefoot/Realizes.lean`) ends in a default case that is false, and
-no case names `.overlap`, `.tail`, `.host`, `.input` or `.endExecution`. So
-`RealizesProgram` is false of the code of a program that reaches an
-overlapped run, a self-tail transfer, a host call, an input of the host or an
-end of the execution, and `OwnershipPremises.realizes` cannot be proved of
-it, whatever the rows are. #1888 admits all five, in the parts #1876, #1889 and
-#1890; #814 and #1225 come after it.
+**Chapter 7's realization excludes eight controls.** `controlMatches`
+(`proof/Whitefoot/Realizes.lean`) ends in a default case that is false. No
+case names the controls below, and its one case for a creation is
+`.create .shared`. `RealizesProgram` asks every running frame to be at a node
+whose step it realizes, so it is false of the code of a program that reaches
+one of them, and `OwnershipPremises.realizes` cannot be proved of it, whatever
+the rows are.
+
+| Control | What reaches it | Owner |
+| --- | --- | --- |
+| `.host`, `.input`, `.endExecution` | a host call, an input of the host, an end of the execution | #1876 |
+| `.tail` | a self-tail transfer | #1889 |
+| `.overlap` | an overlapped run | #1890 |
+| `.create .frozen` | a call of `frozen_new`, which the construct table's own row makes (`Prelude.objectOp`, `ObjectOp.apply`) | no item yet |
+| `.create .word` | the supplied definition of `decision_cell_new` (`Prelude/Supplied.lean`) | no item yet |
+| `.close` | the supplied definition of `shared_close` (`Prelude/Supplied.lean`) | no item yet |
+
+#1888 covers the first three lines only; #814 and #1225 come after it. Until
+the last three have an owner too, `realizes` stays unproved of the programs
+that reach them once #1888 and #1225 are done.
 
 **Safety needs a written value to fit its place, not to equal its source.**
 `writesMatchSources` compares the value a write leaves with its source's
