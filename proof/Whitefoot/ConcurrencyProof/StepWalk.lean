@@ -796,7 +796,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · cases ok
     · cases ok
       exact w.counts (w.emit (w.ended h) (by simp [EvKind.touchesObject])) ho
-        (congrArg Counts.acts (counts_emit _ _ _ _).symm) (congrArg Counts.started (counts_emit _ _ _ _).symm)
+        (by rw [counts_emit] <;> rfl) (by rw [counts_emit] <;> rfl)
         (by rw [counts_emit]; exact Nat.le_refl _)
 
 theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .next n es)
