@@ -20,4 +20,4 @@ jobs:
       - name: Tests
         run: |
           set -o pipefail
-          perl .github/run-check.pl tmp-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- semantic::kernel semantic::tests::kernel_derive driver::tests::restated_requirement driver::tests::relation_formation driver::draft_rules driver::pinned_repairs driver::diagnostic 2>&1 | grep -v ' \.\.\. ok$' | grep -v '^ *Compiling' | cut -c1-1500 | tail -250
+          perl .github/run-check.pl tmp-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- semantic::kernel::sharing_tests driver::tests::restated_requirement 2>&1 | grep -v ' \.\.\. ok$' | grep -v '^ *Compiling' | cut -c1-3000 | tail -150

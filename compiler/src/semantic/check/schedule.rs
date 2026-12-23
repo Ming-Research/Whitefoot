@@ -730,6 +730,29 @@ impl<'t> CheckerNames<'t> {
         functions: &'t [CheckedFunctionInventory],
         supplied: &'t [bool],
     ) -> Self {
+        // Each function's declarations: its definition and, where an
+        // interface declares it too, that one [MOD-7].
+        let resolved = &types.declarations.resolved;
+        let interfaces = resolved
+            .interface_functions()
+            .iter()
+            .filter_map(|function| Some((function.definition()?, function.declaration())))
+            .collect::<HashMap<_, _>>();
+        let declared = functions
+            .iter()
+            .map(|checked| {
+                let definition = checked.function.declaration;
+                [Some(definition), interfaces.get(&definition).copied()]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|id| resolved.declaration(id))
+                    .map(|record| {
+                        let origin = record.origin();
+                        (origin.node().clone(), origin.coordinate().source())
+                    })
+                    .collect()
+            })
+            .collect::<Vec<Vec<_>>>();
         Self {
             tree: &types.declarations.tree,
             bundle: types
@@ -740,32 +763,10 @@ impl<'t> CheckerNames<'t> {
                 .source_bundle(),
             functions,
             supplied,
-            declared: {
-                let resolved = &types.declarations.resolved;
-                let interfaces = resolved
-                    .interface_functions()
-                    .iter()
-                    .filter_map(|function| Some((function.definition()?, function.declaration())))
-                    .collect::<HashMap<_, _>>();
-                functions
-                    .iter()
-                    .map(|checked| {
-                        let definition = checked.function.declaration;
-                        [Some(definition), interfaces.get(&definition).copied()]
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|id| resolved.declaration(id))
-                            .map(|record| {
-                                let origin = record.origin();
-                                (origin.node().clone(), origin.coordinate().source())
-                            })
-                            .collect()
-                    })
-                    .collect()
-            },
             result_names: functions
                 .iter()
-                .map(|checked| {
+                .zip(&declared)
+                .map(|(checked, declarations)| {
                     let resolved = &types.declarations.resolved;
                     let tree = &types.declarations.tree;
                     let Some(record) = resolved.declaration(checked.function.declaration) else {
@@ -784,12 +785,13 @@ impl<'t> CheckerNames<'t> {
                     });
                     let clauses = resolved.postconditions().iter();
                     let routes = clauses
-                        .filter(|clause| clause.function == *function)
+                        .filter(|clause| declarations.iter().any(|(node, _)| *node == clause.function))
                         .flat_map(|clause| &clause.fields)
                         .map(|field| field.candidate.spelling.clone());
                     results.chain(routes).collect()
                 })
                 .collect(),
+            declared,
             module_values: types
                 .declarations
                 .resolved

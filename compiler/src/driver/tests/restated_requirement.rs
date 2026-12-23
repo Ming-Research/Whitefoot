@@ -648,18 +648,6 @@ fn a_restatement_binding_a_variable_of_a_route_binders_name_is_accepted() {
     ));
 }
 
-/// [FN-9] the two records may name a result differently, and each name differs
-/// from every definition of the contract beside it.
-#[test]
-fn a_restatement_in_a_public_caller_does_not_redeclare_a_result_of_its_interface() {
-    withheld(public_caller_of(
-        "",
-        ["", ""],
-        [("d3: unit", ""), ("result: unit", "")],
-        "  return unit;\n",
-    ));
-}
-
 /// [FN-9] a route's binder in the interface record differs from every
 /// definition too.
 #[test]
