@@ -11,5 +11,4 @@ The structural checker and the new checker's overlap permission and loop writes 
 
 ### decision relation-values-are-shared
 The new checker forms each `define` once and holds, compares and evaluates once each application or subscript offset it forms, however often it is used.
-- rejected: an agent proposed forming each `define` once without sharing the formed values; the architect rejected it, because `+wrap` and subscript chains would still double with each `define`, against decision `checking-work-never-grows-exponentially`.
-- rejected: an agent proposed one table of terms for the whole compilation; an agent rejected it, because only the values within one formed relation repeat, and a table would change every reader of a relation's reads.
+- rejected: an agent proposed forming each `define` once without sharing the formed values; the architect rejected it for the owner, because `+wrap` and subscript chains would still double with each `define`, against decision `checking-work-never-grows-exponentially`.

@@ -3,8 +3,7 @@
 //! the state stands for, so its text is the written clause's: at a call each
 //! parameter of the callee is replaced by the argument passed for it, and
 //! each name the callee's contract defines by what it is defined as [REL-1],
-//! or, where that is too long to write out, by words that name it
-//! (decision `long-definitions-are-named-in-payloads`).
+//! or, where that is too long to write out, by words that name it.
 
 use std::collections::{HashMap, HashSet};
 
