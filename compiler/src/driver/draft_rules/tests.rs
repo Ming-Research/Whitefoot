@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 mod joined_references;
+mod range_clauses;
 mod refusals;
 mod requirement_subscripts;
 mod sources;
