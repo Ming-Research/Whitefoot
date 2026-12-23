@@ -365,16 +365,23 @@ fn range_routes(
     };
     let called = formed.kind == RecordKind::CallRequirement;
     let entry_values = !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0));
-    // The goal as written serves only where each parameter it names and passes
-    // by value still holds what it held at entry: a requirement's `n` is the
-    // entry's, not the value the body has since assigned.
+    // The goal as written serves only where each parameter it names still
+    // means what it meant at entry: a requirement's `n` is the entry's, not
+    // the value the body has since assigned, and its `v^` the referent `v`
+    // named then, not one the body has since set `v` to. A referent written in
+    // place is already not held from entry.
     let mut named_at_entry = true;
     if called && written && entry_values {
         for name in range_text::free_names(obligation) {
             let parameters = &walk.context.function.parameters;
-            if parameters.iter().any(|parameter| parameter.name == name && parameter.mode == CheckedMode::Own) {
-                named_at_entry &= holds_entry(walk, state, point, name)?;
-            }
+            let Some(parameter) = parameters.iter().find(|parameter| parameter.name == name) else {
+                continue;
+            };
+            named_at_entry &= if parameter.mode == CheckedMode::Own {
+                holds_entry(walk, state, point, name)?
+            } else {
+                state.names_entry_path(point, parameter.binding)
+            };
         }
     }
     let requirement = if called && written && entry_values && named_at_entry && states(obligation) {
