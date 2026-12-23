@@ -456,6 +456,8 @@ void wf__shared_seen(unsigned moment);
 #define WF_TABLE_ENTRY_ALIGN 8u
 #define WF_TABLE_HOLD_SIZE 304u
 #define WF_TABLE_HOLD_ALIGN 8u
+/* The first position of entries selected to be read, which no hold reaches. */
+#define WF_TABLE_READ_FIRST 18446744073709551615u
 struct wf_key_set;
 struct wf_table_entry;
 void wf__key_set_new(struct wf_key_set *out, uint64_t capacity);
@@ -512,7 +514,10 @@ uint64_t wf__keyed_table_release_reserve(void *table);
 
 /* One key: locks the entry, or reads it beside other readers when `read`
  * is nonzero, and returns its `Option<V>` slot, filled with zeros, `None`,
- * when the entry was absent; the unlock keeps the entry when `present`. */
+ * when the entry was absent; the unlock keeps the entry when `present`. The
+ * unlock wakes the table's watches unless it held no cell; a statement that
+ * writes nothing through the entry, as one whose guard alone reads it, uses
+ * the unwritten one, which wakes none. */
 void *wf__table_lock_entry(
     void *table,
     const unsigned char *key,
@@ -521,6 +526,7 @@ void *wf__table_lock_entry(
     struct wf_table_entry *entry
 );
 void wf__table_unlock_entry(struct wf_table_entry *entry, uint32_t present);
+void wf__table_unlock_entry_unwritten(struct wf_table_entry *entry, uint32_t present);
 
 /* Several keys, or the whole table: begin, ask for the whole table or add
  * keys, each answering its position (a set's key i at the answer plus i),
@@ -541,21 +547,38 @@ void wf__atomic_group_take(void *record, uint64_t count);
 int wf__atomic_group_acquire(void *record, uint64_t count, void *frame);
 /* Each group has one entry layout; object-only groups consume no metadata.
  * A record's target is its object, its table hold or null, and a 32-bit
- * flag saying whether the statement may write that ordinary object; the
+ * flag saying whether the statement may write that object or map; the
  * release gives up an object no target may write as
- * `wf__shared_unlock_unwritten` does. */
+ * `wf__shared_unlock_unwritten` does, and a map as `wf__table_hold_release`
+ * does. */
 void wf__atomic_group_release(void *record, uint64_t count, uint64_t tag_offset,
                               uint32_t tag_width, uint64_t none_tag);
 void wf__table_hold_read(void *hold);
 void *wf__table_held_entry(void *table, const unsigned char *key, uint64_t length, uint32_t write);
-void wf__table_held_entries(void *table, const struct wf_key_set *set, uint64_t *entries, void *read_record);
+/* The entries a set's keys name in a map the caller's statement holds whole,
+ * selected to be written: puts each at a position of the map's hold, and
+ * writes the hold and the position of the set's first key to `out`. A
+ * selection to read calls nothing: it is the table and WF_TABLE_READ_FIRST. */
+struct wf_table_selection {
+    void *base;
+    uint64_t first;
+};
+void wf__table_held_entries(void *table, const struct wf_key_set *set, struct wf_table_selection *out);
+/* The entry of the key at `index`, below the set's count, of the entries
+ * selected at `first` of `base`: a hold's slot, or, for a selection to read,
+ * the table's, the shared `None` when it has no such key. */
+void *wf__table_entries_slot(void *base, uint64_t first, const struct wf_key_set *set, uint64_t index);
 void wf__table_hold_begin(void *hold, void *table);
 void wf__table_hold_whole(void *hold);
 uint64_t wf__table_hold_key(void *hold, const unsigned char *key, uint64_t length);
 uint64_t wf__table_hold_keys(void *hold, const struct wf_key_set *set);
 void wf__table_hold_take(void *hold);
 void *wf__table_hold_slot(void *hold, uint64_t position);
+/* Gives up a hold and wakes no watch: its statement wrote nothing. */
 void wf__table_hold_release(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
+/* The same for a statement that may have written the table: it wakes the
+ * table's watches. */
+void wf__table_hold_release_written(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
 
 /* A guard that reads a table [SHARE-2, SHARE-3]: after it reads false, its
  * statement begins a watch reserved in its frame, registers it on each unit

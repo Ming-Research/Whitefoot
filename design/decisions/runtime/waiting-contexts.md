@@ -39,7 +39,7 @@ A spawn lowers to a synthesized wrapper whose frame and argument block the new c
 - rejected: an agent proposed reusing the compute lanes for spawns; the owner rejected it, because they refuse an offer by running it on the caller, and running a spawned call inline would wait for it, while [WAIT-3] makes it run beside its starter.
 
 ### decision bound-spawn-joins-at-first-use
-A bound spawn returns its result into a slot of the starting frame and joins before the first later statement of its block that may leave the block or names the binding, else at the block's end.
+A bound spawn writes its result into a slot of the starting frame and joins at the point fixed by decision a-spawn-joins-at-a-fixed-point.
 - replaced: Joining before every statement whose overlap footprint is refused or not resolved was on main; the owner changed it, because a starter then waited for a context whose guard only that statement would make true, before the point [WAIT-3] fixes.
 - rejected: an agent proposed joining at the next statement; the owner rejected it, because that serializes a gather.
 - rejected: an agent proposed joining inside the statement that uses the binding, on the path that reaches the use; the owner rejected it, because later code would then have a joined and an unjoined path to merge.

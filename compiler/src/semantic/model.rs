@@ -1,7 +1,11 @@
 use crate::{BuiltinPreludeId, DeclarationId, NodePath};
 
+pub(crate) use super::cell_content::{CellContent, ExclusiveContent};
+
 mod atomic;
+mod mentions;
 pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
+pub(crate) use mentions::{FunctionMentions, expression_children};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FunctionId(pub(crate) u32);
@@ -415,6 +419,20 @@ impl IntegerType {
     pub(crate) const fn converts_totally_to(self, destination: Self) -> bool {
         self.width() < destination.width()
             && (self.signed() == destination.signed() || (!self.signed() && destination.signed()))
+    }
+
+    /// The type's source spelling, a literal's suffix [TYPE-12].
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::I8 => "i8",
+            Self::I16 => "i16",
+            Self::I32 => "i32",
+            Self::I64 => "i64",
+            Self::U8 => "u8",
+            Self::U16 => "u16",
+            Self::U32 => "u32",
+            Self::U64 => "u64",
+        }
     }
 }
 
@@ -1038,14 +1056,11 @@ pub(crate) enum CheckedNominalKind {
         variants: Vec<CheckedVariant>,
     },
     /// One pointer whose `inner` lives outside the binding: an owned Box
-    /// cell or a Frozen handle. The release class distinguishes ownership and
-    /// immutable shared storage; both use the ordinary content path support.
+    /// cell or a Frozen handle. The content names which of the two it is;
+    /// both use the ordinary content path support.
     Box {
-        referent: CheckedType,
+        content: CellContent,
         region: Option<DeclarationId>,
-        /// [PROV-6, STOR-3, SHARE-1] release an owned cell or count out a
-        /// frozen handle; only its last handle releases the immutable value.
-        release: CheckedReleaseClass,
     },
     /// An ordinary opaque nominal has no fields or constructor.
     Opaque,
@@ -1088,6 +1103,10 @@ pub(crate) struct CheckedNominal {
     /// invariants, which an enum payload of its type carries across a
     /// function boundary.
     pub(crate) type_invariant: bool,
+    /// [FN-1, CALL-4] whether this is the one value a function's ordered
+    /// result list is handed back in, a struct no source declares: each of
+    /// its fields is a result, whose type is the written one.
+    pub(crate) result_list: bool,
 }
 
 impl CheckedNominal {
@@ -2292,7 +2311,7 @@ fn selects_readonly_fragment_field(
                     .get(nominal.0 as usize)
                     .map(|nominal| &nominal.kind)
                 {
-                    Some(CheckedNominalKind::Box { referent, .. }) => *referent,
+                    Some(CheckedNominalKind::Box { content, .. }) => content.read(),
                     _ => return false,
                 }
             }
@@ -2529,8 +2548,8 @@ pub(crate) enum CheckedExpression {
         obligation: NodePath,
         target_domain: CheckedTargetDomainObligation,
     },
-    /// [TYPE-9, WIN-3] move an owned path through Box content. The whole root
-    /// is consumed; the selected value survives while the ordered cleanup
+    /// [TYPE-9, WIN-3] move an owned path through Box content or an enum's
+    /// active payload. The whole root is consumed; the selected value survives while the ordered cleanup
     /// releases its residual parts and enclosing cells.
     BoxTake {
         carrier: NodePath,
@@ -2843,7 +2862,7 @@ pub(crate) enum CheckedOwnedTakeCleanup {
     BoxShell {
         path: Vec<CheckedPlaceStep>,
         nominal: NominalId,
-        referent: CheckedType,
+        content: ExclusiveContent,
     },
 }
 
@@ -3231,6 +3250,9 @@ pub(crate) struct CheckedFunction {
     pub(crate) parameters: Vec<CheckedParameter>,
     pub(crate) result_mode: CheckedMode,
     pub(crate) result: CheckedType,
+    /// Each declared result's `rtype`, in written order: one, or one for
+    /// each field of the result list `result` holds [CALL-4].
+    pub(crate) result_nodes: Vec<NodePath>,
     /// Formal state paths named by `writes(...)`.
     pub(crate) declared_state_writes: Vec<CheckedStatePath>,
     /// Formal state paths named by `reads(...)`.
@@ -3294,8 +3316,7 @@ pub(crate) struct CheckedFunction {
 /// [WAIT-1, WAIT-3] the waiting facts of one function body, in source order.
 ///
 /// Permission reads `calls` to deny overlap to a statement that waits, and
-/// plans the joins of `context_starts`. Lowering reads `waits`,
-/// `context_starts` and `context_awaits`; nothing else here reaches it.
+/// the proof walks and lowering share the source join plan.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct CheckedWaiting {
     /// Whether the declaration writes `waits` [WAIT-1].
@@ -3306,12 +3327,10 @@ pub(crate) struct CheckedWaiting {
     /// Every `expr_stmt` or `let_stmt` whose call is a spawn, which starts a
     /// context [WAIT-3].
     pub(crate) context_starts: Vec<NodePath>,
-    /// Where each `let_stmt` of `context_starts` waits for its context: the
-    /// number of statements after it in its block at which the binding is
-    /// first named or the block may be left, or `None` when no later
-    /// statement of the block is either, so the context is joined at the
-    /// block's end, as [WAIT-3] places the join. The permission analysis
-    /// fills it after the checker.
+    /// Each bound start joins before the first later executable statement
+    /// in its block whose executable subtree names the binding or can leave
+    /// the block, or at block end [WAIT-3]. Proof annotations at any depth
+    /// have no part in choosing the site.
     pub(crate) context_awaits: Vec<CheckedContextAwait>,
 }
 
@@ -3320,9 +3339,26 @@ pub(crate) struct CheckedWaiting {
 pub(crate) struct CheckedContextAwait {
     /// The started `let_stmt`.
     pub(crate) statement: NodePath,
-    /// How many statements after it the join stands before, within its
-    /// block; `None` joins at the block's end.
+    /// Offset from the starting `let_stmt` to the joining statement in the
+    /// same block, counting all source statements including local proofs.
+    /// `None` denotes the block's end.
     pub(crate) before: Option<u32>,
+    /// Whether executable code at the site names the binding.
+    pub(crate) named: bool,
+}
+
+impl CheckedContextAwait {
+    /// [WAIT-3, INV-1] An uninterrupted run of local proofs belongs to the
+    /// following executable statement (or to the end of this block). Both
+    /// proof walks deliver the result before the first such proof. Lowering
+    /// keeps the executable position in `before`.
+    pub(crate) fn proof_index(&self, start: usize, block: &[CheckedStatement]) -> usize {
+        let mut index = self.before.map_or(block.len(), |n| start + n as usize);
+        while index > start + 1 && matches!(block[index - 1], CheckedStatement::Proof(_)) {
+            index -= 1;
+        }
+        index
+    }
 }
 
 /// One position question the checker could not settle by syntax.
@@ -3569,6 +3605,11 @@ pub(crate) struct CheckedProgramData {
     /// Presentation-only descriptions of guard waits and planned context joins.
     /// Source coordinates are resolved while the canonical tree is retained.
     pub(crate) wait_report_sources: std::collections::HashMap<NodePath, crate::SourceDescription>,
+    /// Under the draft's rules, each goal the new checker proved only in a
+    /// contradictory state, described, by the function it decided, for a
+    /// test [STATE-1].
+    #[cfg(test)]
+    pub(crate) draft_contradictions: Vec<(FunctionId, String)>,
 }
 
 impl CheckedProgramData {
@@ -3628,336 +3669,4 @@ pub(crate) struct CheckedBoundPostcondition {
     pub(crate) relation: super::postcondition::RelationTemplate,
     pub(crate) query: ContractQueryId,
     pub(crate) actual_premises: Vec<u32>,
-}
-
-/// Every direct subexpression, for uniform recursion.
-pub(crate) fn expression_children(expression: &CheckedExpression) -> Vec<&CheckedExpression> {
-    match expression {
-        CheckedExpression::Constant(_)
-        | CheckedExpression::NamedConstant { .. }
-        | CheckedExpression::Binding { .. }
-        | CheckedExpression::ArrayMeasure { .. }
-        | CheckedExpression::BufferMeasure { .. }
-        | CheckedExpression::DerefAddressed { .. }
-        | CheckedExpression::Project { .. } => Vec::new(),
-        CheckedExpression::RangeMeasure { root, .. } => {
-            root.formation.as_deref().into_iter().collect()
-        }
-        CheckedExpression::BorrowAddressed { root, .. }
-        | CheckedExpression::ContainerMeasure { root, .. }
-        | CheckedExpression::ReadStorage { root, .. } => root.offsets().collect(),
-        CheckedExpression::BorrowSegment { root, segment, .. } => {
-            root.offsets().chain(segment.offset()).collect()
-        }
-        CheckedExpression::UserCall { arguments, .. }
-        | CheckedExpression::IntegerOperation { arguments, .. }
-        | CheckedExpression::FloatOperation { arguments, .. }
-        | CheckedExpression::BooleanOperation { arguments, .. }
-        | CheckedExpression::ValueEquality { arguments, .. } => arguments.iter().collect(),
-        CheckedExpression::NumericConversion { value, .. }
-        | CheckedExpression::Reinterpret { value, .. }
-        | CheckedExpression::BoxDeref { value, .. }
-        | CheckedExpression::ProjectValue { value, .. } => vec![value.as_ref()],
-        CheckedExpression::BoxTake { .. } => Vec::new(),
-        CheckedExpression::ArrayIndex { offset, .. } => vec![offset.as_ref()],
-        CheckedExpression::BufferIndex { offset, .. } => vec![offset.as_ref()],
-        CheckedExpression::RangeElementMeasure { place, .. } => place.offsets().collect(),
-        CheckedExpression::RangeIndex { place, .. }
-        | CheckedExpression::BorrowRangeIndex { place, .. } => place.offsets().collect(),
-        // [REF-4] both endpoints are evaluated once where the range is
-        // formed, in written order, and the source place's own offsets are
-        // read with them.
-        CheckedExpression::RangeOf {
-            source, start, end, ..
-        } => match source {
-            CheckedRangeSource::Storage(root) => root
-                .offsets()
-                .chain([start.as_ref(), end.as_ref()])
-                .collect(),
-            CheckedRangeSource::Range(_) => vec![start.as_ref(), end.as_ref()],
-            CheckedRangeSource::Element(place) => place
-                .offsets()
-                .chain([start.as_ref(), end.as_ref()])
-                .collect(),
-        },
-        CheckedExpression::ConstructStruct { fields, .. }
-        | CheckedExpression::ConstructEnum { fields, .. } => fields.iter().collect(),
-    }
-}
-
-/// One call a checked body makes: its callee and the call's node path.
-#[derive(Clone)]
-pub(crate) struct MentionedCall {
-    pub(crate) callee: FunctionId,
-    pub(crate) path: NodePath,
-}
-
-/// What one checked function's own layout and body name: the type of each
-/// parameter, of the result and of every value the body evaluates, binds or
-/// releases, the interned elements its range places read, and every call it
-/// makes. The [STOR-8] heap judgment and lowering's executable inventory read
-/// the same walk.
-#[derive(Default)]
-pub(crate) struct FunctionMentions {
-    pub(crate) types: Vec<CheckedType>,
-    pub(crate) elements: Vec<CheckedElement>,
-    pub(crate) calls: Vec<MentionedCall>,
-}
-
-impl FunctionMentions {
-    pub(crate) fn collect(function: &CheckedFunction) -> Self {
-        let mut dependencies = Self::default();
-        dependencies.types.push(function.result);
-        dependencies.elements.extend(function.prelude_element);
-        dependencies
-            .types
-            .extend(function.parameters.iter().map(|parameter| parameter.ty));
-        if matches!(function.body_disposition, CheckedBodyDisposition::Inhabited) {
-            dependencies.statements(function.body.as_deref().unwrap_or_default());
-        }
-        dependencies
-    }
-
-    fn statements(&mut self, statements: &[CheckedStatement]) {
-        for statement in statements {
-            match statement {
-                CheckedStatement::Let { value, .. }
-                | CheckedStatement::Evaluate { value, .. }
-                | CheckedStatement::DropExpression { value, .. } => self.expression(value),
-                CheckedStatement::DestructuringLet {
-                    bindings,
-                    nominal,
-                    value,
-                    ..
-                } => {
-                    self.types.push(CheckedType::Nominal(*nominal));
-                    self.types.extend(bindings.iter().map(|(_, ty, _)| *ty));
-                    self.expression(value);
-                }
-                CheckedStatement::PropagateLet {
-                    scrutinee,
-                    result_nominal,
-                    return_nominal,
-                    ok_type,
-                    error_type,
-                    error_drops,
-                    ..
-                } => {
-                    self.types.extend([
-                        CheckedType::Nominal(*result_nominal),
-                        CheckedType::Nominal(*return_nominal),
-                        *ok_type,
-                        *error_type,
-                    ]);
-                    self.types.extend(error_drops.iter().map(|drop| drop.ty));
-                    self.expression(scrutinee);
-                }
-                CheckedStatement::Set { target, value, .. } => {
-                    self.target(target);
-                    self.expression(value);
-                }
-                CheckedStatement::Proof(_) => {}
-                CheckedStatement::Return { value, drops, .. }
-                | CheckedStatement::Give { value, drops, .. } => {
-                    self.expression(value);
-                    self.types.extend(drops.iter().map(|drop| drop.ty));
-                }
-                CheckedStatement::Match {
-                    scrutinee,
-                    match_type,
-                    arms,
-                    ..
-                }
-                | CheckedStatement::ValueMatchLet {
-                    scrutinee,
-                    match_type,
-                    arms,
-                    ..
-                } => {
-                    if let CheckedStatement::ValueMatchLet {
-                        result_type,
-                        result_range_element,
-                        ..
-                    } = statement
-                    {
-                        self.types.push(*result_type);
-                        self.elements.extend(result_range_element.iter().copied());
-                    }
-                    match match_type {
-                        CheckedMatchType::Enum(CheckedEnumType::Nominal(nominal)) => {
-                            self.types.push(CheckedType::Nominal(*nominal));
-                        }
-                        CheckedMatchType::Integer(ty) => self.types.push(*ty),
-                        CheckedMatchType::Enum(CheckedEnumType::Bool) => {}
-                    }
-                    self.expression(scrutinee);
-                    for arm in arms {
-                        self.types
-                            .extend(arm.binders.iter().map(|binder| binder.ty));
-                        self.types.extend(arm.covered.iter().map(|drop| drop.ty));
-                        self.types
-                            .extend(arm.fallthrough_drops.iter().map(|drop| drop.ty));
-                        self.statements(&arm.body);
-                    }
-                }
-                CheckedStatement::Loop {
-                    body,
-                    backedge_drops,
-                    ..
-                }
-                | CheckedStatement::CountedRange {
-                    body,
-                    backedge_drops,
-                    ..
-                } => {
-                    if let CheckedStatement::CountedRange { lower, upper, .. } = statement {
-                        self.expression(lower);
-                        self.expression(upper);
-                    }
-                    self.types.extend(backedge_drops.iter().map(|drop| drop.ty));
-                    self.statements(body);
-                }
-                CheckedStatement::Break { drops, .. }
-                | CheckedStatement::Continue { drops, .. } => {
-                    self.types.extend(drops.iter().map(|drop| drop.ty));
-                }
-                CheckedStatement::Atomic {
-                    targets,
-                    guard,
-                    body,
-                    fallthrough_drops,
-                    ..
-                } => {
-                    self.types.extend(targets.iter().map(|t| t.state));
-                    // A key-set target builds an Entries descriptor when it
-                    // acquires the map, even if only erased proofs name it.
-                    self.types.extend(targets.iter().filter_map(|target| {
-                        matches!(target.kind, CheckedTargetKind::MapSet(_))
-                            .then_some(target.referent)
-                    }));
-                    for key in targets
-                        .iter()
-                        .flat_map(crate::semantic::CheckedTarget::expressions)
-                    {
-                        self.expression(key);
-                    }
-                    if let Some(guard) = guard {
-                        self.expression(guard);
-                    }
-                    self.types
-                        .extend(fallthrough_drops.iter().map(|drop| drop.ty));
-                    self.statements(body);
-                }
-            }
-        }
-    }
-
-    fn expression(&mut self, expression: &CheckedExpression) {
-        self.types.push(expression.ty());
-        match expression {
-            CheckedExpression::UserCall {
-                function,
-                call,
-                goal_regions,
-                ..
-            } => {
-                debug_assert!(
-                    goal_regions.is_empty(),
-                    "[STOR-8] no call carries a region argument"
-                );
-                self.calls.push(MentionedCall {
-                    callee: *function,
-                    path: call.clone(),
-                });
-            }
-            CheckedExpression::BoxDeref { nominal, .. }
-            | CheckedExpression::ProjectValue { nominal, .. } => {
-                self.types.push(CheckedType::Nominal(*nominal));
-            }
-            CheckedExpression::BoxTake { path, cleanup, .. } => {
-                self.steps(path);
-                for action in cleanup {
-                    match action {
-                        CheckedOwnedTakeCleanup::Drop { path, ty } => {
-                            self.types.push(*ty);
-                            self.steps(path);
-                        }
-                        CheckedOwnedTakeCleanup::BoxShell {
-                            path,
-                            nominal,
-                            referent,
-                        } => {
-                            self.types
-                                .extend([CheckedType::Nominal(*nominal), *referent]);
-                            self.steps(path);
-                        }
-                    }
-                }
-            }
-            CheckedExpression::Project { residual_drops, .. } => {
-                self.types.extend(residual_drops.iter().map(|drop| drop.ty));
-            }
-            CheckedExpression::ContainerMeasure { root, .. }
-            | CheckedExpression::ReadStorage { root, .. }
-            | CheckedExpression::BorrowAddressed { root, .. } => self.root_types(root),
-            CheckedExpression::BorrowRangeIndex { place, .. }
-            | CheckedExpression::RangeIndex { place, .. } => {
-                self.types.push(place.root.element_type);
-                self.steps(&place.path);
-            }
-            CheckedExpression::RangeElementMeasure { place, .. } => {
-                self.types.push(place.root.element_type);
-                self.types.push(place.ty);
-                self.steps(&place.path);
-            }
-            _ => {}
-        }
-        for child in expression_children(expression) {
-            self.expression(child);
-        }
-    }
-
-    fn target(&mut self, target: &CheckedSetTarget) {
-        self.types.push(target.ty());
-        match target {
-            CheckedSetTarget::Place(_) => {}
-            CheckedSetTarget::RangeIndex(target) => {
-                self.types.push(target.root.element_type);
-                for offset in target.offsets() {
-                    self.expression(offset);
-                }
-                self.steps(&target.path);
-            }
-            CheckedSetTarget::Storage(root) => {
-                self.root_types(root);
-                for offset in root.offsets() {
-                    self.expression(offset);
-                }
-            }
-        }
-    }
-
-    fn root_types(&mut self, root: &CheckedContainerRoot) {
-        self.types.push(root.ty);
-        self.steps(&root.path);
-    }
-
-    fn steps(&mut self, steps: &[CheckedPlaceStep]) {
-        for step in steps {
-            match step {
-                CheckedPlaceStep::Field(_) | CheckedPlaceStep::Measure(_) => {}
-                CheckedPlaceStep::Payload { nominal, .. } => {
-                    self.types.push(CheckedType::Nominal(*nominal));
-                }
-                CheckedPlaceStep::BoxReferent(nominal) => {
-                    self.types.push(CheckedType::Nominal(*nominal));
-                }
-                CheckedPlaceStep::Subscript(subscript) => {
-                    self.types
-                        .extend([subscript.base_type, subscript.element_type]);
-                    self.expression(&subscript.offset);
-                }
-            }
-        }
-    }
 }

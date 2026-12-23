@@ -1,5 +1,5 @@
-//! Block-parameter simplification: dead-parameter elimination shared by
-//! ordinary lowering and chunk captures, and the merge of parameters whose
+//! Block-parameter simplification: dead-parameter elimination of every
+//! function's blocks and of chunk captures, and the merge of parameters whose
 //! every incoming edge carries one value.
 
 use crate::{IrFunction, IrInstruction, IrTerminator, IrValueId, LoweringFailure};
@@ -19,8 +19,8 @@ use crate::{IrFunction, IrInstruction, IrTerminator, IrValueId, LoweringFailure}
 /// Function parameters and all IDs stay stable. The caller alone may prune a
 /// synthesized capture ABI; source-call, overlap and counted-range identities
 /// are not renumbered. No cleanup action, ordering or storage lifetime changes.
-/// Only a parameter and its incoming arguments are removed: no instruction
-/// operand is rewritten (see [`merge_equal_block_parameters`] for that).
+/// Dead reconstructions leave with their sources. No instruction operand
+/// is rewritten (see [`merge_equal_block_parameters`] for that).
 pub(super) fn prune_block_parameters(
     function: &mut IrFunction,
     reconstruction_count: usize,
@@ -90,13 +90,14 @@ pub(super) fn prune_block_parameters(
             let mut keep = block_parameters[target.index()].iter();
             arguments.retain(|_| *keep.next().expect("checked jump arity"));
         }
-        if block_index == 0 {
-            let mut index = 0;
-            block.instructions.retain(|instruction| {
-                let reconstruction = index < reconstruction_count;
-                index += 1;
-                !reconstruction || matches!(instruction, IrInstruction::Define { result, .. } if needed[result.index()])
-            });
+        if block_index == 0 && reconstruction_count != 0 {
+            let keep = block.instructions.iter().take(reconstruction_count)
+                .map(|instruction| matches!(instruction, IrInstruction::Define { result, .. } if needed[result.index()]))
+                .collect::<Vec<_>>();
+            let mut instructions = keep.iter();
+            block.instructions.retain(|_| instructions.next().copied().unwrap_or(true));
+            let mut sources = keep.into_iter();
+            block.sources.retain(|_| sources.next().unwrap_or(true));
         }
     }
     Ok(needed)
@@ -478,6 +479,7 @@ mod tests {
             waits: false,
             blocks: vec![
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: Vec::new(),
@@ -489,6 +491,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: parameters(8..16),
@@ -525,6 +528,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: Vec::new(),
@@ -536,6 +540,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: Vec::new(),
@@ -546,6 +551,7 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    sources: Vec::new(),
                     origins: Vec::new(),
                     parameter_roles: Vec::new(),
                     parameters: parameters(16..24),
@@ -664,6 +670,7 @@ mod tests {
         terminator: IrTerminator,
     ) -> IrBlock {
         IrBlock {
+            sources: Vec::new(),
             origins: Vec::new(),
             parameter_roles: Vec::new(),
             parameters: parameters

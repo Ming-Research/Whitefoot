@@ -32,7 +32,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::literal::{AtomId, Lin, Literal, Rel, gaps};
-use super::number::Num;
+use super::super::number::Num;
 use super::theory::{AtomKind, Tags, Theory, TheoryWork, Unit};
 
 /// A join's choice: which input the join took.
@@ -84,6 +84,7 @@ pub(crate) struct Problem {
 
 /// What the decision found of a problem.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests decide a problem with no goal"))]
 pub(crate) enum Verdict {
     /// Every branch is contradictory.
     Contradictory,
@@ -138,6 +139,7 @@ struct Run<'p> {
 impl Problem {
     /// Decides the problem: contradictory in every branch, or open, naming
     /// each join whose choice is undecided once the root is probed [DER-1].
+    #[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests decide a problem with no goal"))]
     pub(crate) fn decide(&self) -> (Verdict, Work) {
         let (contradictory, mut work) = self.contradictory();
         if contradictory {
@@ -317,7 +319,13 @@ impl Run<'_> {
                         }
                         changed = true;
                         // A case probing added may make a newer join near.
-                        break;
+                        // A definition's case goes to the choices after it
+                        // in the same pass, so a chain of definitions, each
+                        // opened after the one that names it, is decided in
+                        // one.
+                        if choice.join.is_some() {
+                            break;
+                        }
                     }
                     _ => {}
                 }

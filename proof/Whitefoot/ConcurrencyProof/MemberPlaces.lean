@@ -1,4 +1,9 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.MemberLineage
+import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.ConcurrencyProof.MemberPlaceSources
 
 /-! # Protection of prospective accesses and pending reduction targets (#1032)
 
@@ -53,7 +58,7 @@ isolated strand, even if the need has no access event. -/
 private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (pos : MemberPosition c env m y k st start n) {p : Place} (need : MemberNeeds c env n y p)
     (kept : OutsidePreserves c env start m y p ∧
-      ∀ o, p.root = .frozen o → FrozenRetained m n o) : PlaceAgrees m.store n.store p := by
+      ∀ o, (p.root = .frozen o ∨ p.root = .word o) → ObjectRetained m n o) : PlaceAgrees m.store n.store p := by
   obtain ⟨t, ht, _, agree⟩ := pos.control
   obtain ⟨r, hr, storage, _⟩ := need
   have eq : r = t := Option.some.inj (hr.symm.trans ht)
@@ -61,7 +66,8 @@ private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {s
   refine agree p ?_ kept.1
   unfold MemberRetained
   cases root : p.root with
-  | frozen o => exact kept.2 o root
+  | frozen o => exact kept.2 o (.inl root)
+  | word o => exact kept.2 o (.inr root)
   | _ => exact storage
 
 /-- A mark can write and an operation also reads, even with no
@@ -89,8 +95,7 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
       intro p need kind
       refine agrees pos need ⟨preserves frame (path.tail (s := .strand starter) step) (apart p need kind), ?_⟩
       intro o root
-      rw [root] at kind
-      exact False.elim kind
+      rcases root with root | root <;> (rw [root] at kind; exact False.elim kind)
     have kept := objects C P Q c env J V den T m facts y k st start n hist pos src base
     intro p need
     cases root : p.root with
@@ -111,5 +116,9 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
     intro cl listed a access
     rw [reductionPlace b.starter cl a access]
     exact preserves frame (entry.tail (s := .strand b.starter.id) launch) (apart cl listed)
+
+theorem memberPlacesStable : MemberPlacesStable :=
+  memberPlacesStable_of memberPlaceFrame memberLineage memberPlaceSources memberOrdinaryPlaces
+    memberObjectPlaces
 
 end Kernel

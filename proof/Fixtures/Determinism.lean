@@ -1,3 +1,4 @@
+import Whitefoot.Determinism
 import Fixtures.Orders
 
 /-!
@@ -95,7 +96,7 @@ def hiddenStuck : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .read p fun _ => .finish (.goto (1, 1))
+      | .ref p _ => .read p fun _ => .finish (.goto (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.endExecution "exit_now" [] (status 4)) ]
 ]⟩
@@ -279,6 +280,11 @@ def ownedKey : Owned → List Int
   | .unit => [1]
   | .handle o => [2, Int.ofNat o.2, Int.ofNat o.1.length] ++ o.1.map Int.ofNat
   | .agg heap tag parts => [3, if heap then 1 else 0, Int.ofNat tag] ++ partsKey parts
+  | .keyed entries => 8 :: sparseKey entries
+
+def sparseKey : Sparse → List Int
+  | .nil => [9]
+  | .cell gap ps rest => 10 :: Int.ofNat gap :: (partsKey ps ++ sparseKey rest)
 
 /-- Parts as a list of numbers. -/
 def partsKey : Parts → List Int
@@ -289,8 +295,8 @@ end
 
 def heldSame : Held → Held → Bool
   | .owned v, .owned w => ownedKey v == ownedKey w
-  | .ref p, .ref q => p == q
-  | .range b ps, .range c qs => b == c && ps == qs
+  | .ref p ks, .ref q js => p == q && ks == js
+  | .range b ps ks, .range c qs js => b == c && ps == qs && ks == js
   | _, _ => false
 
 def listSame {α : Type} (p : α → α → Bool) : List α → List α → Bool
@@ -558,7 +564,7 @@ def racingEnd : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .read p fun x =>
+      | .ref p _ => .read p fun x =>
         (match x with
          | .owned (.int _ _ n) => .finish (.endExecution "exit_now" [] (status n))
          | _ => .outside "not a u8")

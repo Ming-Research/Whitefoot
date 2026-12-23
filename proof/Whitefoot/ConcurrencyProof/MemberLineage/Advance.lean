@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
 import Whitefoot.ConcurrencyProof.MemberLineage.Lookup
+import Whitefoot.ConcurrencyProof.MemberLineage.Access
 
 /-! # Preserving the state when one strand steps
 
@@ -64,7 +65,7 @@ theorem Turn.progress (d : Turn c env last m n st) (upd : Update m n t extra)
 
 theorem Sound.moveStack (h : Sound m st) (g : Growth m n)
     (stack : Stack n st.id st.frames) : Sound n st := by
-  refine ⟨g.reserved h.used, h.result, h.redirects, h.within, h.empty, stack, h.running,
+  refine ⟨g.reserved h.used, h.result, h.redirects, h.within, h.empty, stack, h.draining,
     h.finished, h.pending, h.host, h.atomic, ?_⟩
   intro js cells next mode
   obtain ⟨kids, targets⟩ := h.joining _ _ _ mode
@@ -114,7 +115,8 @@ theorem Turn.finish (d : Turn c env last m n st) (upd : Update m n t extra)
     (growth : Growth m n) (roots : Roots n.store) (sound : Sound n t)
     (keep : ∀ x, Active m x → x ≠ st.id → Survives m n x)
     (added : Added c env last m n st extra)
-    (protect : ∀ x, Active m x → ¬ x <+: st.origin → Protected m n x) :
+    (locality : ∃ ids, Trace st.origin ids m n ∧ Changes m n st.origin ids ∧
+      (∀ x ∈ ids, Child m st.origin x) ∧ Clear m ids) :
     Advance c env last m n st.id := by
   have g := d.progress upd same records
   have old : ∀ v : Strand P, n.strand? v.id = some v → v ∉ extra →
@@ -124,7 +126,7 @@ theorem Turn.finish (d : Turn c env last m n st) (upd : Update m n t extra)
     · exact ⟨st, by rw [same.id]; exact d.get, same⟩
     · exact ⟨v, ha, .refl _⟩
     · contradiction
-  refine ⟨g, ?_, ?_, ⟨st, d.get, d.live, d.clear⟩, ?_⟩
+  refine ⟨g, ?_, ?_, ⟨st, d.get, d.live, d.clear⟩, ?_, ?_⟩
   · refine ⟨roots, fun o => Nat.lt_of_lt_of_le (d.state.positive o) (growth.numbers o),
       ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro v hv
@@ -182,6 +184,11 @@ theorem Turn.finish (d : Turn c env last m n st) (upd : Update m n t extra)
     exact ⟨b, occ, eq, starts⟩
   · unfold Machine.originOf
     rw [d.get]
-    exact protect
+    obtain ⟨ids, trace, changes, children, done⟩ := locality
+    exact fun x live outside =>
+      protect trace changes children done live (d.state.used live.present) outside
+  · unfold Machine.originOf
+    rw [d.get]
+    exact locality
 
 end Kernel.Lineage

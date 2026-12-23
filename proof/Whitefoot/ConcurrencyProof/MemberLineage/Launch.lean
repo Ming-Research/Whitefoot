@@ -25,13 +25,13 @@ theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
       by_cases h : d.1 = o
       · have miss : (d.1 == x) = false := by simp [h, Ne.symm eq]
         have drop : (d.1 != o) = false := by simp [h]
-        rw [List.filter_cons, if_neg (by simp [drop])]
+        rw [List.filter_cons, ite_eq_right (by simp [drop])]
         rw [List.find?_cons, miss]
         exact ih
       · have keep : (d.1 != o) = true := by simp [h]
-        rw [List.filter_cons, if_pos keep]
+        rw [List.filter_cons, ite_eq_left keep]
         simp only [List.find?_cons, ih]
-  simp [Machine.setCounts, Machine.counts, eq, Ne.symm eq, List.find?, filter]
+  simp [Machine.setCounts, Machine.counts, eq, Ne.symm eq, filter]
 
 def Recorded (o : StrandId) (base len site k : Nat) (taken : Bool)
     (d : StrandId × MemberKey) : Prop :=
@@ -146,7 +146,7 @@ private theorem copyArgs (o : StrandId) (cells : List Cell) :
   obtain ⟨h, hh, rfl⟩ := eq
   cases kind : cl.family <;> simp [kind, Family.initialCopy] at hh
   subst h
-  simp [Held.places, Held.targets, Held.base]
+  simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
 theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
     {entries : List (P × List (String × Held))} {ids : List StrandId}

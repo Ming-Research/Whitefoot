@@ -1,0 +1,25 @@
+struct Group {
+  keys: KeySet;
+}
+
+fn clear_one(slot: &Option<Group>) -> result: unit writes(slot) {
+  set slot^ = None<Group>();
+  return unit;
+}
+
+fn call(groups: &ConcurrentHashMap<Group>, m: &ConcurrentHashMap<u8>, key: &[u8], other: &[u8]) -> result: u64 reads(m), reads(key), reads(other), writes(groups) {
+  match groups^[key] {
+    Some(value: group) => {
+      let entries = &m^[group^.keys];
+      clear_one(slot: &groups^[other]);
+      return entries^.len;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

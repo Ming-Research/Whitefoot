@@ -78,23 +78,24 @@ def CheckedConsts (sc : NameScope) (ρ : List CArg) : Prop :=
       bad = condRej "CONST-1" 4 (slot.sites.instanceSite.getD site) (slot.value.spelling :: fault.payload)
 
 def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejection :=
-  let places := (fnPlaces (typeDecl sc inv).2).map fun (t, s) =>
-    (⟨.value (AtInstance i t), s, .targ⟩ : PlaceQuestion)
-  constQuestions sc (constants i.args) ++ ((judgeType9 inv places).toRejection sc.d.site).toList
+  let ρ := constants i.args
+  let places := functionQuestions (typeDecl sc inv).2 (some (typeParts i.args, ρ, fnParts i.args))
+  constQuestions sc ρ ++ placementReports inv places
 
 def FunctionReadback (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
   let inv := Inventory.ofProgram pr l3 p
   let key := enc.pack i
   let errors := chapter6InstanceCheck pr l3 (p.typed pr l3) key
-  (Modules.definitionOf p i.fn = none → errors = []) ∧
-  ∀ sc, Defined pr l3 p i.fn sc →
+  (instanceScope pr l3 p i.fn = none → errors = []) ∧
+  ∀ sc, instanceScope pr l3 p i.fn = some sc →
     instanceArgs inv (typeBinders sc.d.header.generics).length key.tys =
       some (typeParts i.args, constants i.args) ∧
+    instanceFns inv key.fns = some (fnParts i.args) ∧
     errors = questionsAt sc inv i
 
 def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
   FunctionReadback enc pr l3 p i ∧
-    ∀ sc, Defined pr l3 p i.fn sc → CheckedConsts sc (constants i.args)
+    ∀ sc, instanceScope pr l3 p i.fn = some sc → CheckedConsts sc (constants i.args)
 
 /-- Assign the visits of one entry by the index of their requesting
 function in the breadth-first traversal. The visits are a walk of their
@@ -151,14 +152,14 @@ def RequestAt (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
       Reachable pr l3 p r i ∧ Requested pr l3 p i d
 
 /-- Check coverage on the rows L13 inspected, independently of the
-encoding used to identify their callers. The keys are compared up to
-`Argument.erase`, as the instance key is: a nominal check reads the type
-and const arguments alone (`nominalFaults`). -/
+encoding used to identify their callers. A key is the nominal's complete
+argument list, so two applications that differ in a function argument are
+two visits. -/
 def CheckedNominals (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
     (run : Modules.EntryRun NominalDemand) : Prop :=
   let visits := inspectedNominals run
-  let keys := (visitKeys visits).map Argument.erase
-  keys.Nodup ∧ (∀ key, key ∈ keys ↔ ∃ needed, Needed pr l3 p r needed ∧ key = needed.erase) ∧
+  let keys := visitKeys visits
+  keys.Nodup ∧ (∀ key, key ∈ keys ↔ Needed pr l3 p r key) ∧
   ∀ k d, (k, d) ∈ visits →
     RequestAt pr l3 p r run.functions k d ∧
     fullArgument d.scope [] d.term = true ∧
@@ -329,7 +330,8 @@ def HeapWalkDecides : Prop :=
       let typed := p.typed pr l3
       ∀ fuel b, Modules.usesHeapOnOwn pr fuel typed (enc.pack i) = some b →
         (∀ more, fuel ≤ more → Modules.usesHeapOnOwn pr more typed (enc.pack i) = some b) ∧
-        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.EntrySuccess enc pr l3 p r →
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.ExternalResults pr l3 p →
+          L3.EntrySuccess enc pr l3 p r →
           (b = true ↔ L3.UsesHeap pr l3 p enc i))
 
 end Kernel

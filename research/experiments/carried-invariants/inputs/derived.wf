@@ -1,0 +1,40 @@
+struct Block {
+  entry_slot: u32;
+  normal_y: i32;
+}
+
+enum Flow {
+  Open(block: u32);
+}
+
+struct Context {
+  order: Box<Paged<Flow>>;
+  targets: Box<Slots<Block>>;
+  invariant(c): forall inv(k in 0_u64..c^.order.inner.len) when c^.order.inner[k].Open.block < c^.targets.inner.len: c^.targets.inner[c^.order.inner[k].Open.block].entry_slot == k;
+}
+
+struct Module {
+  code: Box<Array<u8>>;
+  brtab: Box<Array<u64>>;
+  invariant same_length(m): m.code.inner.len == m.brtab.inner.len;
+  invariant(m): forall targets(k in 0_u64..m^.brtab.inner.len): m^.brtab.inner[k] < m^.code.inner.len;
+}
+
+struct Holder {
+  context: Context;
+  modules: Array<Module, 2>;
+  boxed: Box<Module>;
+}
+
+fn look(holder: &Holder) -> r: unit pure {
+  return unit;
+}
+
+fn pass(holder: Holder) -> r: unit pure {
+  look(holder: &holder);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

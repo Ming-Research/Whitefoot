@@ -90,8 +90,8 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             // to one addresses that storage [TYPE-9, REF-1].
             | IrAddressed::Array { .. }
             | IrAddressed::Window { .. }
-            | IrAddressed::KeySet
-            | IrAddressed::Entries { .. } => true,
+            | IrAddressed::KeySet => true,
+            IrAddressed::Entries { .. } => false,
         })
     }
 

@@ -382,3 +382,104 @@ current table's capacity (the concurrent map's owner's change, also ruled A),
 releasing a map's spare before a program evicts data under memory pressure,
 and letting a program defer table growth near its limit. The last two need
 new Whitefoot capabilities and are not part of this correction.
+
+## Waiting-frame reserves and address checking
+
+The baseline at `a9870ce9f` runs the native program
+[`memory_frame_spare.wf`](../../../tests/programs/memory_frame_spare.wf)
+with `WF_DRIVERS=1`. Its two 256-level calls both return 256. The first
+call leaves the heap reading 8,192 bytes above the baseline, and the
+second leaves it at the same reading. Exit status 8 in the
+[Linux test run](https://github.com/Ming-Research/Whitefoot/actions/runs/50589526182)
+identifies that combination. `wf_context_release` moves the empty
+secondary arena block into the context's spare. The pool records the
+grant until `wf_pool_give`, so the spare still contributes to the reading.
+The owner's choice for #1535 is to exclude that block while it is a spare
+and count its granted size again when it holds frames.
+
+A source audit at the same revision found no ASan poison calls in the
+runtime. Separately, the [Linux ASan/UBSan run](https://github.com/Ming-Research/Whitefoot/actions/runs/50592618343)
+compiled and executed `frame_pool_poison_test.c` against the real bridge.
+The live-access control passed. The four probes completed without an ASan
+report: the uncarved-region write and the unused arena-tail read exited
+with 0, and the returned-block and spare-frame reads exited with the byte
+value 1. The Make target failed because each probe was required to produce
+an ASan `use-after-poison` report and exit with 86. The probes used mapped
+addresses whose logical lifetimes were known to the pool or arena, with
+no corresponding accessibility marks in ASan.
+
+After the change the runtime meters a frame block while it belongs to a
+context's active arena and releases its grant from the reading while it is
+the context's spare. The same program, built on the old runtime and on the
+new one, gives these results (the test is
+`recursive_waiting_calls_return_to_the_initial_heap_reading`):
+
+| Runtime | Linux run | Result |
+| --- | --- | --- |
+| before | [50612875672](https://github.com/Ming-Research/Whitefoot/actions/runs/50612875672) | exit status 2: the reading after the first call differs from the reading before it |
+| after | [50612880465](https://github.com/Ming-Research/Whitefoot/actions/runs/50612880465) | exit status 0: both calls return 256 and both readings equal the reading before |
+
+The pool and arena also mark their address ranges for ASan: the uncarved
+rest of a region, a block returned to the pool, the tail of an arena block
+that no frame uses, and the range of a released frame are poisoned, and a
+block taken or a frame allocated is unpoisoned over its granted or
+requested bytes. A free-list link is accessible only while the pool lock is
+held. In the [Linux run](https://github.com/Ming-Research/Whitefoot/actions/runs/50612877496)
+of the probes, `live`, `accounting` and `shadow` exited with 0, and the four
+fault probes each exited with 86 and reported `use-after-poison` at the
+probe's own line. `shadow` checks that a block returned to the pool has its
+whole link field poisoned, that the last of two frames in one block is
+poisoned after its release while the earlier frame stays accessible, and
+that allocating again at the same place makes it accessible. In the same
+run, the sanitized corpus tests of `programs::memory::`,
+`programs::contexts::`, `programs::stream::` and `programs::driver_count::`
+(28 passed, 1 ignored) ran waiting functions through frame allocation and
+release with no report. In the
+[earlier run](https://github.com/Ming-Research/Whitefoot/actions/runs/50593971499),
+`bridge.c` compiled without the sanitizer, with debug information stripped,
+was byte-identical (107,416 bytes) with and without the marks, with the
+meter changes held equal.
+
+Three further probes cover the corners of the same accounting. `corners`
+parks a frame block that has its own host mapping as the spare, reuses it for
+a small frame, replaces it with a larger one and repeats, with an exact
+reading after every step. `threads` has four threads fill, unwind and
+release contexts that another thread filled, in lockstep rounds, while a
+fifth thread reads the exact total between steps. A spare is reused by a
+thread other than the one that parked it, so a grant or a deduction that lands
+twice or not at all in any thread's counter gives a wrong sum. `frame-padding`
+reads the byte just past a frame's requested size, inside its 16-byte
+rounding, and ASan reports it. In the
+[Linux run](https://github.com/Ming-Research/Whitefoot/actions/runs/50615221973)
+`corners` and `threads` exited with 0 and `frame-padding` with 86 under
+ASan/UBSan, `accounting`, `corners` and `threads` passed under
+ThreadSanitizer, the three program tests of this change
+(`recursive_waiting_calls_return_to_the_initial_heap_reading`,
+`concurrent_contexts_return_to_their_initial_heap_reading` and
+`parked_contexts_with_frame_spares_read_the_same_heap_as_shallow_ones`,
+which parks sixteen contexts mid-recursion on one, two and four drivers and
+compares the reading with that of sixteen contexts that never recursed)
+passed under both sanitizers, and fifteen repeats of the last test on the
+optimized build passed.
+
+The frame probes exercised the shared pool and frame arena. The following
+scope assessment comes from the runtime source and build rules. This work
+does not mark the regions below. No probe showed a missed access in them,
+and a mark needs the lifetime rules of each region (a map's reclamation, the
+ring protocol, the capsule's boundary), which the pool and arena do not
+supply.
+
+- The concurrent map gets small cell arrays from the shared pool. The
+  proposed pool annotations would cover their block lifetime. Large arrays
+  and entry chunks have their own mappings. Readers can still access retired tables
+  until reclamation, and a spare can outlive the table that used it.
+  Those internal lifetimes need checks at the map's own transitions.
+- The `io_uring` submission and completion mappings are shared with the
+  kernel. An address check for those mappings would need to follow the
+  ring protocol and the ownership of its entries.
+- The build excludes `fork_capsule.c` and `snapshot_export.c` from sanitizer
+  instrumentation. Their restricted child path needs a separate form of
+  evidence that respects the capsule's execution boundary.
+- A pool block larger than 2 MiB has a dedicated mapping. Returning it
+  releases the mapping. Arena annotations can still mark an unused range
+  inside a large frame block while the mapping is held.

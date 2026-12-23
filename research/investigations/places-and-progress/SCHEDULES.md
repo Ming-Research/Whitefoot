@@ -215,3 +215,81 @@ nor the draft.
   commit `9f2fe6703`, run 49540426739). That proof replaces the
   periodicity probe of that variant; the probe of the variant with a
   waiting host call stays.
+
+## Which starts can complete under the implicit joins
+
+The following comparisons derive dependencies from WAIT-2 and WAIT-3
+in the [draft](../../../spec/next/kernel-spec.md). Hold the initial data
+and external events fixed. A completion path here is a finite sequence of
+enabled steps that lets the participants finish and their starter pass its
+joins. Assume no exhaustion or external end. A report cannot complete a
+join, and classifying a wait as legal or a schedule as fair supplies no
+enabling step.
+
+### The only enabling write
+
+In [the first case](../../../tests/programs/bound_context_block_end.wf),
+the child can reach its guard at zero. The parent's atomic statement
+neither names the binding nor leaves the block. The parent can write 1,
+the child can write 2 and return, and the parent can finish the loop-body
+join and exit with 0. A local proof mentioning the binding before the
+write would fail there. A proof at the body's end can read it after that
+join. Neither changes the order. The source bytes and the derivation of
+the start and join in [FirstCase](../../../proof/Whitefoot/FirstCase.lean)
+stay the same.
+
+With a statement reading the binding before the write, the parent waits
+for the child before it can change zero. Only the parent can enable the
+child. No order of steps can finish both, even from the initial state.
+[FirstCaseProgress](../../../proof/Fixtures/FirstCaseProgress.lean) checks
+the early read from source, including the absence of the parent's effect.
+
+### Room for the ninth item
+
+[The queue](../../../tests/programs/deadlock_loop_join.wf) starts one
+bound producer in a loop. The consumer starts after the loop, so the
+loop-body join requires the producer to finish all nine puts first.
+
+| Capacity and placement | Steps available |
+| --- | --- |
+| 8, bound producer | Eight puts fill the queue. The ninth needs a take, the first take needs the join and the join needs the ninth put. No completion path exists. |
+| 9, bound producer | Nine puts fit. The producer returns, the join completes, the consumer starts and takes nine items. The entry activation can complete its exit join and return 0. |
+| 8, unbound producer alone in a helper that must return before the consumer starts | The helper's implicit exit join replaces the loop-body join in the same cycle. |
+| 8, both starts unbound in one activation before it returns | After eight puts the consumer can take one item. The ninth put and eight remaining takes can finish, then both exit joins can complete. |
+
+The first two rows also have the interpreter controls above. The helper
+variants follow by moving the required exit join. In either blocked
+example an independent periodic timer can keep taking steps or waiting
+on the host. It cannot change the cell, remove an item or start the
+consumer. The same blocked subset remains even when the whole execution
+does not meet the report condition.
+
+### Losing a possible completion
+
+Start two takers with one token. Each atomically waits for and removes
+one token. Only R returns a token in a second atomic step before finishing.
+The other taker D finishes without returning one. With both children
+started, the order R takes, R puts, D takes permits both to finish. If D
+takes first, R cannot take and its put is unreachable. This prefix loses
+a completion that existed initially. These schedules have different
+shared-effect orders under EXEC-7, even with identical external events.
+
+The proposal B in [PROGRESS](PROGRESS.md) would exclude a closed local
+wait in both situations. It does not distinguish an initially impossible
+completion from a choice that destroys an opportunity. The design decision
+`concurrency-is-no-worse-than-one-driver` compares many drivers with one.
+Draft EXEC-8 classifies stops and allows a report when all unfinished
+strands wait on false guards or on other strands with no host operation
+outstanding. It gives neither that comparison nor a completion guarantee
+for a subset. Both token orders are possible on one driver. What progress
+to require remains open.
+
+### One result per iteration and a batch at return
+
+In [the worker program](../../../tests/programs/context_starts_concurrent.wf)
+each bound tick joins before the addition that uses it. The helper starts
+sixteen unbound workers, then waits at activation exit. Each worker can
+increment the ready count before waiting for 16. Joining each worker in
+the starting loop would prevent the second start. With the exit joins,
+all sixteen can finish, each adding the sum of 0 through 9,999, for a
+total of 799,920,000 and a completion count of 16.

@@ -1,4 +1,5 @@
 import Whitefoot.OpJudgments
+import Whitefoot.Sparse
 
 /-!
 # The statements of part L5
@@ -51,15 +52,15 @@ def ResultsInResultType : Prop :=
 def FactCtx.Admits (c : FactCtx) (vs : List Owned) : Prop :=
   ∀ (i : Nat) (b : Nat) (s : Bool) (z : Int), vs[i]? = some (.int b s z) → (c.itv i).mem z = true
 
-/-- Each Result fact a row publishes holds of the application it publishes
-it for, at operand values in the step's intervals where the Domain holds
+/-- Each Result fact a row publishes at a step (`ScalarRow.stepFacts`) holds of
+the application it publishes it for, at operand values in the step's intervals where the Domain holds
 [OP-17]. -/
 def ResultFactsSound : Prop :=
   ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
     (lay : Layouts) (c : FactCtx) (vs : List Owned) (v : Owned),
     o.select? inv [] targs tys = some (row, rt) → c.tys = tys → c.targs = targs → c.Admits vs →
       OperandsTyped inv tys vs → row.eval n o targs vs = some v →
-        ∀ f ∈ row.facts o c, f.Holds inv [] n lay (appEnv tys vs rt v)
+        ∀ f ∈ row.stepFacts o c, f.Holds inv [] n lay (appEnv tys vs rt v)
 
 /-- Whether a list of integers takes each operand's value from that operand's
 parts. -/
@@ -604,6 +605,11 @@ theorem Owned.setAt_of_at? : ∀ (rest : Path) (v : Owned) (i : Nat) (x : Owned)
           simp [Owned.at?, hg] at hx
           rw [← hx]
           simp [Owned.setAt, Parts.set?_of_get? ps i c hg]
+    case keyed s =>
+      have e : s.get i = some x := by
+        cases hg : s.get i <;> simpa [Owned.at?, hg] using hx
+      rw [Owned.setAt, ← e]
+      exact s.set_get i
     all_goals simp [Owned.at?] at hx
   | cons j rest ih =>
     intro v i x hx
@@ -617,6 +623,14 @@ theorem Owned.setAt_of_at? : ∀ (rest : Path) (v : Owned) (i : Nat) (x : Owned)
         | some c =>
           simp only [Owned.at?, hg] at hx
           simp [Owned.setAt, hg, ih c j x hx, Parts.set?_of_get? ps i c hg]
+    case keyed s =>
+      cases hg : s.get i with
+      | none => simp [Owned.at?, hg] at hx
+      | some c =>
+        simp only [Owned.at?, hg] at hx
+        have he := s.set_get i
+        rw [hg] at he
+        simp [Owned.setAt, hg, ih c j x hx, he]
     all_goals simp [Owned.at?] at hx
 
 /-- Filtering by a predicate every sought element meets leaves the first

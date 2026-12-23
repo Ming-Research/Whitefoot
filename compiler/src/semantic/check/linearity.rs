@@ -111,7 +111,7 @@ impl<'unit> TypeContext<'unit> {
                 .iter()
                 .flat_map(|variant| variant.fields.iter().map(|field| field.ty))
                 .collect(),
-            CheckedNominalKind::Box { referent, .. } => vec![*referent],
+            CheckedNominalKind::Box { content, .. } => vec![content.read()],
             // A handle to a linear state is linear, since the handle whose
             // `shared_close` is last receives the state [PROV-6, SHARE-1];
             // its release action stays the handle's own leaf [STOR-3]. The
@@ -371,8 +371,26 @@ impl<'unit> TypeContext<'unit> {
         let Some(marked) = self.linear_release_obligation(check_context, ty)? else {
             return Ok(());
         };
+        let kind = self.linear_value_kind(check_context, ty)?;
+        self.declarations.issue_node::<()>(
+            SemanticRule::Prov6,
+            node,
+            SemanticIssueKind::LinearValueNotConsumed {
+                binding: name.to_owned(),
+                obligation: marked,
+                mechanical_fix: super::repairs::linear_scope_exit_repair(kind, name),
+            },
+        )?;
+        Ok(())
+    }
+    /// Which forms can consume a value at the site being diagnosed.
+    fn linear_value_kind(
+        &self,
+        check_context: &CheckContext<'_>,
+        ty: CheckedType,
+    ) -> Result<super::repairs::LinearValueKind, CheckStop> {
         use super::repairs::LinearValueKind;
-        let kind = match ty {
+        Ok(match ty {
             CheckedType::Nominal(id) => match &self.nominal(id)?.kind {
                 CheckedNominalKind::Opaque => LinearValueKind::Host,
                 CheckedNominalKind::Enum { variants }
@@ -396,25 +414,16 @@ impl<'unit> TypeContext<'unit> {
                 {
                     LinearValueKind::Struct
                 }
-                CheckedNominalKind::Box {
-                    referent: CheckedType::Window { capacity: None, .. },
-                    ..
-                } => LinearValueKind::Window,
+                CheckedNominalKind::Box { content, .. }
+                    if matches!(content.read(), CheckedType::Window { capacity: None, .. }) =>
+                {
+                    LinearValueKind::Window
+                }
                 _ => LinearValueKind::Whole,
             },
             CheckedType::Window { .. } => LinearValueKind::Window,
             _ => LinearValueKind::Whole,
-        };
-        self.declarations.issue_node::<()>(
-            SemanticRule::Prov6,
-            node,
-            SemanticIssueKind::LinearValueNotConsumed {
-                binding: name.to_owned(),
-                obligation: marked,
-                mechanical_fix: super::repairs::linear_scope_exit_repair(kind, name),
-            },
-        )?;
-        Ok(())
+        })
     }
     /// A diagnostic may suggest binding fields only where those fields are
     /// available under the same module rules as a destructuring consume.
@@ -444,9 +453,32 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(true)
     }
-    /// [PROV-6, WIN-3] a field consume kills its whole owner. Only the
-    /// unselected residual needs drop; linearity of the moved field does
-    /// not make an otherwise droppable residual an error.
+    /// [PROV-6] The declaration itself requires a whole consume even
+    /// when no other field remains. The owner is the residual in this case.
+    pub(super) fn reject_nodrop_projection(
+        &self,
+        check_context: &CheckContext<'_>,
+        owner: Option<NominalId>,
+        node: NodeId,
+    ) -> Result<(), CheckStop> {
+        let Some(id) = owner else {
+            return Ok(());
+        };
+        let ty = CheckedType::Nominal(id);
+        let obligation = self.checked_type_name(ty)?;
+        let kind = self.linear_value_kind(check_context, ty)?;
+        self.declarations.issue_node(
+            SemanticRule::Prov6,
+            node,
+            SemanticIssueKind::LinearValuePartiallyConsumed {
+                residual: obligation.clone(),
+                obligation,
+                mechanical_fix: super::repairs::nodrop_projection_repair(kind),
+            },
+        )
+    }
+    /// [PROV-6, WIN-3] Check the unselected parts independently of the
+    /// declaration. The moved field itself needs no drop capability.
     pub(in crate::semantic) fn reject_partial_consume(
         &self,
         check_context: &CheckContext<'_>,

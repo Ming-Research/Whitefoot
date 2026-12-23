@@ -8,8 +8,9 @@ Every fact a source needs is machine-checked before acceptance and erased before
 - rejected: an agent proposed admitting panics as a language feature; the owner rejected it, because any escape a writer can reach becomes a failure edge in the generated code that no one can audit.
 
 ### decision checking-work-never-grows-exponentially
-Compiling and proof checking never need work that grows exponentially with the size of the program or of its written proofs.
+Checking one module never takes work exponential in the program or its written proofs; checks and builds aim to be about as fast as Rust's and C++'s, and incremental builds must be fast.
 - rejected: an agent proposed admitting exponential families and keeping them practical with timeouts or work budgets; the owner rejected it, because the target projects must stay practical to iterate on, and a checker that is sure to end is not usable for that alone.
+- replaced: the same demand on compiling and checking a whole program was on main; the owner changed it, because a library's body change must not stop an unchanged user from compiling, incremental builds must be fast, and growth over levels in separate modules is an accepted cost.
 
 ### decision an-accepted-program-has-one-behavior
 An accepted program has one observable behavior fixed by the language; no build mode, flag, optimization or backend changes what it does.
@@ -66,6 +67,10 @@ In the redesigned specification each rule that rejects states the stage that jud
 ### decision one-node-rejections-cite-the-first-defined-rule
 In the redesigned specification rejections at one node cite the established rule that the new document defines first, so its chapter order decides the citation.
 - rejected: an agent proposed a separate precedence list that keeps the active specification's citations; the owner rejected it, because a second order beside the chapter order must follow every added or moved rule and drifts, and it states one fact twice.
+
+### decision relation-subscripts-are-rejected-at-rel-6
+In the redesigned specification a contract's or invariant's subscript whose bound is not derived is rejected at REL-6, naming the clause; one the body evaluates is rejected at OP-4.
+- rejected: an agent proposed citing OP-4 for every subscript out of bounds wherever it is written; the overseer rejected it for the owner, because the draft's REL-6 would have to change, and one failed contract would cite either of two rules by the part that fails.
 
 ### decision a-rule-lists-its-rejection-conditions
 In the redesigned specification a rule whose one judgment fails on several conditions lists them with their sites and fields, and its one Rejection line names the failed condition's site.

@@ -1,3 +1,4 @@
+import Whitefoot.RelStatements
 import Fixtures.Relations
 
 /-!
@@ -40,6 +41,7 @@ def bitsSetting : RelSetting where
   accessible := tAccessible
   referent := tReferent
   element := tElement
+  slotsPath := tSlotsPath
   slot := tSlot
   hasMeasure ty m := m == "bits" || tHasMeasure ty m
   measure ty m w :=
@@ -288,6 +290,7 @@ def lenSetting : RelSetting where
   accessible := tAccessible
   referent := tReferent
   element := tElement
+  slotsPath := tSlotsPath
   slot := tSlot
   hasMeasure _ m := m == "len"
   measure := tMeasure

@@ -148,8 +148,8 @@ is fixed at monomorphization, so a form at a parameter has no pair until then;
 a run has none. `fuel` bounds the nesting the walk descends (`HasLayout`). -/
 def layoutPair (inv : Inventory) : Nat → Ty → Option (Nat × Nat)
   | 0, _ => none
-  | n + 1, .named d ts cs =>
-    cellPair (rowOf inv (.named d ts cs)).layout (inv.find? d) (ownedStepTys inv (.named d ts cs)) ts.head? cs
+  | n + 1, .named d ts cs fs =>
+    cellPair (rowOf inv (.named d ts cs fs)).layout (inv.find? d) (ownedStepTys inv (.named d ts cs fs)) ts.head? cs
       (layoutPair inv n)
   | _ + 1, t => (rowOf inv t).layout.pair?
 
@@ -163,9 +163,9 @@ def layoutStepTys (inv : Inventory) (t : Ty) : List Ty :=
   match (rowOf inv t).layout, t with
   | .fieldsInSequence, _ => ownedStepTys inv t
   | .tagThenPayloads, _ => ownedStepTys inv t
-  | .elementsRepeated, .named _ ts _ => ts.take 1
-  | .elementsRepeatedThenWord, .named _ ts _ => ts.take 1
-  | .elementsRepeatedThenTwoWords, .named _ ts _ => ts.take 1
+  | .elementsRepeated, .named _ ts _ _ => ts.take 1
+  | .elementsRepeatedThenWord, .named _ ts _ _ => ts.take 1
+  | .elementsRepeatedThenTwoWords, .named _ ts _ _ => ts.take 1
   | _, _ => []
 
 /-- Which type parameters' pairs a declaration's Layout ceiling cell reads, at
@@ -183,11 +183,11 @@ is never walked. -/
 def layoutIn (inv : Inventory) (R : Table) : Nat → List (Option (Nat × Nat)) → Ty → Option (Nat × Nat)
   | 0, _, _ => none
   | _ + 1, env, .param k => env.getD k none
-  | n + 1, env, .named d ts cs =>
+  | n + 1, env, .named d ts cs fs =>
     let needs := (R.get (d, capOf cs)).needs
     let env' := (List.range ts.length).map fun j =>
       if needs.contains j then layoutIn inv R n env (ts.getD j .unit) else none
-    let generic : Ty := .named d ((List.range ts.length).map Ty.param) cs
+    let generic : Ty := .named d ((List.range ts.length).map Ty.param) cs fs
     cellPair (rowOf inv generic).layout (inv.find? d) (ownedStepTys inv generic) (ts.head?.map fun _ => Ty.param 0) cs
       (layoutIn inv R n env')
   | _ + 1, _, t => (rowOf inv t).layout.pair?

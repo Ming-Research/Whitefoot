@@ -170,6 +170,11 @@ impl Checker<'_, '_> {
                 .declarations
                 .relation_postcondition_selectors(selectors)?
             {
+                // The new checker's sources read a callee's postconditions
+                // at a call checked before the callee's body: its relation
+                // is kept in the unit's contract table here, with no record
+                // and no rejection, which the body's own check gives.
+                let _ = self.shadow_postcondition(context, &selector, &bindings);
                 let (expression, _) = self.expand_postcondition_clause(
                     context,
                     &selector,

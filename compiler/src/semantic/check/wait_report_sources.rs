@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::semantic::model::{BindingId, CheckedFunction, CheckedStatement, FunctionId};
+use crate::semantic::model::{CheckedFunction, CheckedStatement, FunctionId};
 use crate::{NodePath, Production, SourceDescription};
 
 use super::DeclarationInventory;
@@ -18,7 +18,7 @@ impl DeclarationInventory<'_> {
             let function = &functions[id.0 as usize];
             let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
             while let Some(block) = blocks.pop() {
-                for (index, statement) in block.iter().enumerate() {
+                for statement in block {
                     match statement {
                         CheckedStatement::Atomic {
                             node_path, body, ..
@@ -48,9 +48,7 @@ impl DeclarationInventory<'_> {
                                 sources.insert(context.node_path.clone(), site);
                             }
                         }
-                        CheckedStatement::Let {
-                            node_path, binding, ..
-                        } => {
+                        CheckedStatement::Let { node_path, .. } => {
                             let Some(plan) = function
                                 .waiting
                                 .context_awaits
@@ -67,13 +65,8 @@ impl DeclarationInventory<'_> {
                             else {
                                 continue;
                             };
-                            let uses_binding = plan.before.is_some_and(|offset| {
-                                block
-                                    .get(index + offset as usize)
-                                    .is_some_and(|later| names_binding(later, *binding))
-                            });
                             let kind = match plan.before {
-                                Some(_) if uses_binding => "explicit use of the binding",
+                                Some(_) if plan.named => "explicit use of the binding",
                                 Some(_) => "implicit join before leaving this block",
                                 None if loop_body => {
                                     "implicit join at the end of this loop iteration"
@@ -124,53 +117,19 @@ impl DeclarationInventory<'_> {
             statement = self.tree.parent(statement).ok()??;
         }
         let owner = self.tree.parent(statement).ok()??;
+        let (statements, end) = self.tree.statement_block(owner, statement).ok()?;
         let coordinate = if let Some(offset) = before {
-            let statements = self.tree.children_with(owner, Production::Stmt).ok()?;
             let index = statements.iter().position(|node| *node == statement)?;
             self.tree
                 .coordinate(*statements.get(index + offset as usize)?)
                 .ok()?
         } else {
-            self.tree.closing_brace_coordinate(owner).ok()?
+            end
         };
         let loop_body = matches!(
             self.tree.production(owner).ok()?,
             Production::LoopStmt | Production::ForStmt
         );
         Some((self.lock_ledger_site(coordinate), loop_body))
-    }
-}
-
-/// Distinguish a written use from a leaving edge after the existing plan has
-/// selected the join; this answer never places or removes a join.
-fn names_binding(statement: &CheckedStatement, binding: BindingId) -> bool {
-    use crate::semantic::permission::{expression_names, leaf_names};
-    let block = |body: &[CheckedStatement]| body.iter().any(|item| names_binding(item, binding));
-    match statement {
-        CheckedStatement::Match { scrutinee, arms, .. }
-        | CheckedStatement::ValueMatchLet { scrutinee, arms, .. } => {
-            expression_names(scrutinee, binding) || arms.iter().any(|arm| block(&arm.body))
-        }
-        CheckedStatement::Loop { body, .. } => block(body),
-        CheckedStatement::CountedRange {
-            lower, upper, body, ..
-        } => {
-            expression_names(lower, binding)
-                || expression_names(upper, binding)
-                || block(body)
-        }
-        CheckedStatement::Atomic {
-            targets, guard, body, ..
-        } => {
-            targets
-                .iter()
-                .flat_map(crate::semantic::CheckedTarget::expressions)
-                .any(|value| expression_names(value, binding))
-                || guard
-                    .as_deref()
-                    .is_some_and(|value| expression_names(value, binding))
-                || block(body)
-        }
-        _ => leaf_names(statement, binding),
     }
 }

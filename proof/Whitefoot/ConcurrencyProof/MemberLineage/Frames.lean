@@ -23,7 +23,7 @@ theorem Sound.resumed (h : Sound m st) (live : st.completed = false)
     (g : Growth m n) (stack : Stack n st.id (f :: fs)) :
     Sound n (resumeWith st (f :: fs)) := by
   refine ⟨g.reserved h.used, h.result, h.redirects, h.within, h.empty, stack,
-    fun _ => ⟨f, fs, rfl⟩, ?_, ?_, ?_, ?_, ?_⟩
+    by simp [resumeWith], ?_, ?_, ?_, ?_, ?_⟩
   · intro done
     exact False.elim (Bool.false_ne_true (live.symm.trans done))
   · simp [Queue, resumeWith, Lineage.running]
@@ -38,10 +38,10 @@ theorem Stack.nextAct {s : StrandId} (stack : Stack m s fs) (o : StrandId) :
   rw [← ok.origin, eq] at lt
   exact Nat.lt_irrefl _ lt
 
-theorem Sound.withPending (h : Sound m st) {ps : List Pending}
+theorem Sound.withPending (h : Sound m st) {ps : List Pending} (frames : st.frames = f :: fs)
     (queue : Queue st.origin (st.frames.map Frame.act) ps) :
     Sound m { st with pending := ps } :=
-  ⟨h.used, h.result, h.redirects, h.within, h.empty, h.stack, h.running, h.finished,
+  ⟨h.used, h.result, h.redirects, h.within, h.empty, h.stack, by simp [frames], h.finished,
    queue, h.host, h.atomic, h.joining⟩
 
 theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
@@ -115,21 +115,20 @@ theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
     rw [r.quiet.count]
     exact callers.nextAct o
   have sound : Sound n t :=
-    (r.turn.ok.resumed r.turn.live g ((callers.move g (keep _)).cons frame fresh)).withPending queue
+    (r.turn.ok.resumed r.turn.live g ((callers.move g (keep _)).cons frame fresh)).withPending rfl queue
   have members : n.members = m.members := by
     rw [run]
     exact q.members.trans r.quiet.members
   refine r.turn.finish upd ⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩
     (fun d hd => by rw [members]; exact hd) g
     (by rw [run]; exact post.1) sound (fun _ _ _ => keep _) (.none members) ?_
-  intro x live outside
   have trace : Trace st.origin [] m n := by
     rw [run]
     exact r.quiet.trace.trans ((Trace.same (m := u) (n := v) rfl).trans q.trace)
   have changed : Changes m n st.origin [] := by
     rw [r.origin]
     exact .call acts
-  exact protect trace changed (by simp) (by simp [Clear]) live (r.turn.state.used live.present) outside
+  exact ⟨[], trace, changed, by simp, by simp [Clear]⟩
 
 theorem Executing.call {entry pt : P} {args : List (String × Held)} {dests : List Place}
     (r : Executing c env last m n u st f fs (.call entry args dests pt))
@@ -185,15 +184,14 @@ theorem endedImpossible {value : Held} {s : StrandId} {ks : List EvKind}
   split at openEnd <;> cases openEnd
 
 def popped (u : Machine P) (s : StrandId) (a : ActId) : Machine P :=
-  let w := u.emit s (activationEnd u.store a)
-  { w with store := w.store.dropActivation a }
+  (u.emit s (activationEnd u a)).dropActivation a
 
 theorem Executing.pop {g : Frame P} {w : Machine P}
     (r : Executing c env last m n u st f (g :: fs) ctl)
     (q : Quiet st.origin [] (popped u st.id f.act) w)
     (eq : n = commit (w.setStrand (resumeWith st (g :: fs))) eff) :
     Advance c env last m n st.id := by
-  let v := u.emit st.id (activationEnd u.store f.act)
+  let v := u.emit st.id (activationEnd u f.act)
   have first : Quiet st.origin [] m v :=
     r.quiet.trans (.emit _ _ _ (scopeKinds _ _))
   have pre := first.store r.turn.state.roots
@@ -224,14 +222,13 @@ theorem Executing.pop {g : Frame P} {w : Machine P}
     (by rw [eq]; exact post.1) (r.turn.ok.resumed r.turn.live growth stack)
     (fun _ live ne => survivesPop r.stack.head.act r.turn.present live.present ne keep)
     (.none members) ?_
-  intro x live outside
   have trace : Trace st.origin [] m n := by
     rw [eq]
     exact first.trace.trans ((Trace.same (m := v) (n := popped u st.id f.act) rfl).trans q.trace)
   have changed : Changes m n st.origin [] := by
     rw [r.origin]
     exact .pop r.stack.head.origin keep
-  exact protect trace changed (by simp) (by simp [Clear]) live (r.turn.state.used live.present) outside
+  exact ⟨[], trace, changed, by simp, by simp [Clear]⟩
 
 theorem Edit.complete (h : Sound m st) (res : Option Held)
     (owned : ∀ v, res = some v → v.targets = none) :
@@ -239,6 +236,65 @@ theorem Edit.complete (h : Sound m st) (res : Option Held)
   refine ⟨⟨rfl, rfl, by simp, fun _ => rfl, rfl⟩, h.used, ⟨h.result.1, owned⟩,
     h.redirects, h.within, h.empty, ⟨by simp, by simp⟩, by simp, by simp, ?_, ?_, ?_, ?_⟩
   all_goals simp [running, Queue]
+
+/-- A completed strand at a later machine: no frame, nothing owed, its first
+result kept. -/
+theorem Sound.completed (h : Sound m st) (g : Growth m n) (res : Option Held)
+    (owned : ∀ v, res = some v → v.targets = none) :
+    Sound n { Lineage.running st with completed := true, frames := [], result := res } := by
+  refine ⟨g.reserved h.used, ⟨h.result.1, owned⟩, h.redirects, h.within, h.empty,
+    ⟨by simp, by simp⟩, by simp, by simp, ?_, ?_, ?_, ?_⟩
+  all_goals simp [Lineage.running, Queue]
+
+/-- A last return completes the strand. Where a self-tail transfer began the
+running activation, the return ends it, as `Executing.pop` ends a callee's
+(`Machine.lastReturn`). -/
+theorem Executing.lastRet {res : Option Held}
+    (r : Executing c env last m n u st f [] ctl)
+    (owned : ∀ v, res = some v → v.targets = none)
+    (eq : n = commit ((u.lastReturn st.id f.act).setStrand
+      { running st with completed := true, frames := [], result := res }) eff) :
+    Advance c env last m n st.id := by
+  have edit := Edit.complete r.turn.ok res owned
+  rcases Machine.lastReturn_cases u st.id f.act with ⟨_, same⟩ | ⟨_, dropped⟩
+  · rw [same] at eq
+    exact r.turn.quiet r.quiet edit eq
+  rw [dropped] at eq
+  let v := u.emit st.id (activationEnd u f.act)
+  have first : Quiet st.origin [] m v :=
+    r.quiet.trans (.emit _ _ _ (scopeKinds _ _))
+  have pre := first.store r.turn.state.roots
+  have post := pre.1.drop f.act
+  have upd : Update m n { running st with completed := true, frames := [], result := res } [] := by
+    refine ⟨?_, r.turn.present, by simp⟩
+    rw [eq]
+    simp only [commit, Machine.setStrand, List.append_nil]
+    change (v.strands.map _) = _
+    rw [first.strands]
+  have counts : ∀ x, n.counts x = m.counts x := by
+    intro x
+    rw [eq]
+    exact first.count x
+  have growth := upd.growth (fun x => by simp [counts]) (fun x => by simp [counts])
+  have members : n.members = m.members := by
+    rw [eq]
+    exact first.members
+  have keep : ∀ a, a ≠ f.act → (a ∈ m.store.acts ↔ a ∈ n.store.acts) := by
+    intro a ne
+    rw [eq]
+    change _ ↔ a ∈ (v.store.dropActivation f.act).acts
+    simp [Store.dropActivation, pre.2, ne]
+  refine r.turn.finish upd edit.same (fun d hd => by rw [members]; exact hd) growth
+    (by rw [eq]; exact post) (r.turn.ok.completed growth res owned)
+    (fun _ live ne => survivesPop r.stack.head.act r.turn.present live.present ne keep)
+    (.none members) ?_
+  have trace : Trace st.origin [] m n := by
+    rw [eq]
+    exact first.trace.trans (Trace.same (m := v) (n := v.dropActivation f.act) rfl)
+  have changed : Changes m n st.origin [] := by
+    rw [r.origin]
+    exact .pop r.stack.head.origin keep
+  exact ⟨[], trace, changed, by simp, by simp [Clear]⟩
 
 /-- The first of a return's results, as the completed strand keeps it, holds
 no reference. -/
@@ -271,6 +327,36 @@ theorem ownedPairs (ps : List Place) (vs : List Owned) :
       · rfl
       · exact ih vs _ tail
 
+private theorem discardedResultLocal (o : StrandId) (act : ActId) (origin : act.1 = o) :
+    Local o (discardedResultPlace act) := by
+  intro a name eq
+  change Root.binding act "%spawn-result" = .binding a name at eq
+  cases eq
+  rw [origin]
+  exact self _
+
+theorem Executing.discardResult {results : List Owned} {walk : Owned → List ObjId}
+    {v : Owned} {w : Machine P}
+    (r : Executing c env last m n u st f [] (.ret results)) (origin : f.act.1 = st.id)
+    (write : lifecycleWrite u st.id st.writes (discardedResultPlace f.act) (.owned v) = .ok w)
+    (eq : n = commit (w.setStrand { running st with
+      frames := []
+      resultRelease := none
+      pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) eff) :
+    Advance c env last m n st.id := by
+  have localSlot := discardedResultLocal st.origin f.act (r.stack.head.origin.trans r.origin.symm)
+  have q := r.quiet.trans (Quiet.write (.inl localSlot) rfl write)
+  refine r.turn.quiet q ?_ eq
+  have ok := r.turn.ok
+  refine ⟨⟨rfl, rfl, id, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
+    ok.empty, ⟨by simp, by simp⟩, ?_, by simp, ?_, by simp [running], by simp [running], by simp [running]⟩
+  · exact fun _ _ => ⟨[.release (discardedResultPlace f.act) walk], f.act, rfl⟩
+  · intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact discardedResultLocal st.id f.act origin
+    · exact ⟨origin, by simp⟩
+
 theorem Executing.ret {results : List Owned}
     (r : Executing c env last m n u st f fs (.ret results)) (openEnd : last.ended = none)
     (run : Yields n (applyControl env u (running st) f fs (.ret results) accs eff)) :
@@ -282,9 +368,10 @@ theorem Executing.ret {results : List Owned}
     all_goals first
       | (cases run; done)
       | exact False.elim (endedImpossible (r.turn.notEnded openEnd) run)
-      | exact r.turn.quiet r.quiet (.complete r.turn.ok _ (firstOwned results)) run
-      | exact r.turn.quiet r.quiet (.complete r.turn.ok _ (firstOwnedIf _ results)) run
-      | exact r.turn.quiet r.quiet (.complete r.turn.ok none (fun _ h => by cases h)) run
+      | exact r.discardResult (by assumption) (by assumption) run
+      | exact r.lastRet (firstOwned results) run
+      | exact r.lastRet (firstOwnedIf _ results) run
+      | exact r.lastRet (res := none) (fun _ h => by cases h) run
   | cons g gs =>
     -- With a caller, the results go to the caller's destinations and the
     -- execution does not end.

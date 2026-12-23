@@ -2207,6 +2207,24 @@ impl Reasoning<'_, '_, '_> {
                     },
                 };
                 if let Some((formal, captured_datum)) = formal {
+                    // A deferred substitution must never read a mutable
+                    // actual again at delivery [CALL-6, ENT-3.S13].
+                    if !captured_datum
+                        && !self.vocabulary.immortal_term(term)
+                        && self
+                            .input
+                            .function
+                            .waiting
+                            .context_awaits
+                            .iter()
+                            .any(|plan| {
+                                call_path
+                                    .components()
+                                    .starts_with(plan.statement.components())
+                            })
+                    {
+                        return None;
+                    }
                     substitutions.push(PostconditionCallSubstitution {
                         operand: u32::try_from(operand)
                             .expect("postcondition operands exceed the u32 identity space"),

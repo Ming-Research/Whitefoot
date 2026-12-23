@@ -1,0 +1,688 @@
+## empty variant by depth 0..12, + marks supplementary setup
+empty	prune	+reach	3	8	13	18	23	28	33	38	43	48	53	58	63
+ratios empty prune +reach from=0 2.6667 1.6250 1.3846 1.2778 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 max=2.6667 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty prune +reach
+empty	prune	+seed	2	4	6	8	10	12	14	16	18	20	22	24	26
+ratios empty prune +seed from=0 2.0000 1.5000 1.3333 1.2500 1.2000 1.1667 1.1429 1.1250 1.1111 1.1000 1.0909 1.0833 max=2.0 offending_from=[0, 1, 2, 3] unmeasured_from=[]
+CRITERION FAILS: empty prune +seed
+empty	prune	construction	3	8	13	18	23	28	33	38	43	48	53	58	63
+ratios empty prune construction from=0 2.6667 1.6250 1.3846 1.2778 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 max=2.6667 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty prune construction
+empty	prune	consumption	1	1	1	1	1	1	1	1	1	1	1	1	1
+ratios empty prune consumption from=0 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 max=1.0 offending_from=[] unmeasured_from=[]
+CRITERION holds: empty prune consumption
+empty	prune	historical	4	9	14	19	24	29	34	39	44	49	54	59	64
+ratios empty prune historical from=0 2.2500 1.5556 1.3571 1.2632 1.2083 1.1724 1.1471 1.1282 1.1136 1.1020 1.0926 1.0847 max=2.25 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty prune historical
+empty	prune	inclusive	9	21	33	45	57	69	81	93	105	117	129	141	153
+ratios empty prune inclusive from=0 2.3333 1.5714 1.3636 1.2667 1.2105 1.1739 1.1481 1.1290 1.1143 1.1026 1.0930 1.0851 max=2.3333 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty prune inclusive
+empty	prune	probes	1	1	1	1	1	1	1	1	1	1	1	1	1
+ratios empty prune probes from=0 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 max=1.0 offending_from=[] unmeasured_from=[]
+CRITERION holds: empty prune probes
+empty	prune	supplement	5	12	19	26	33	40	47	54	61	68	75	82	89
+ratios empty prune supplement from=0 2.4000 1.5833 1.3684 1.2692 1.2121 1.1750 1.1489 1.1296 1.1148 1.1029 1.0933 1.0854 max=2.4 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty prune supplement
+CRITERION FAILS: empty prune all counters
+empty	shared	+reach	3	8	13	18	23	28	33	38	43	48	53	58	63
+ratios empty shared +reach from=0 2.6667 1.6250 1.3846 1.2778 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 max=2.6667 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty shared +reach
+empty	shared	+seed	2	4	6	8	10	12	14	16	18	20	22	24	26
+ratios empty shared +seed from=0 2.0000 1.5000 1.3333 1.2500 1.2000 1.1667 1.1429 1.1250 1.1111 1.1000 1.0909 1.0833 max=2.0 offending_from=[0, 1, 2, 3] unmeasured_from=[]
+CRITERION FAILS: empty shared +seed
+empty	shared	construction	3	8	13	18	23	28	33	38	43	48	53	58	63
+ratios empty shared construction from=0 2.6667 1.6250 1.3846 1.2778 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 max=2.6667 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty shared construction
+empty	shared	consumption	1	1	1	1	1	1	1	1	1	1	1	1	1
+ratios empty shared consumption from=0 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 max=1.0 offending_from=[] unmeasured_from=[]
+CRITERION holds: empty shared consumption
+empty	shared	historical	4	9	14	19	24	29	34	39	44	49	54	59	64
+ratios empty shared historical from=0 2.2500 1.5556 1.3571 1.2632 1.2083 1.1724 1.1471 1.1282 1.1136 1.1020 1.0926 1.0847 max=2.25 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty shared historical
+empty	shared	inclusive	9	21	33	45	57	69	81	93	105	117	129	141	153
+ratios empty shared inclusive from=0 2.3333 1.5714 1.3636 1.2667 1.2105 1.1739 1.1481 1.1290 1.1143 1.1026 1.0930 1.0851 max=2.3333 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty shared inclusive
+empty	shared	probes	1	1	1	1	1	1	1	1	1	1	1	1	1
+ratios empty shared probes from=0 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 max=1.0 offending_from=[] unmeasured_from=[]
+CRITERION holds: empty shared probes
+empty	shared	supplement	5	12	19	26	33	40	47	54	61	68	75	82	89
+ratios empty shared supplement from=0 2.4000 1.5833 1.3684 1.2692 1.2121 1.1750 1.1489 1.1296 1.1148 1.1029 1.0933 1.0854 max=2.4 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty shared supplement
+CRITERION FAILS: empty shared all counters
+empty	queue	+adjust	4	8	12	16	20	24	28	32	36	40	44	48	52
+ratios empty queue +adjust from=0 2.0000 1.5000 1.3333 1.2500 1.2000 1.1667 1.1429 1.1250 1.1111 1.1000 1.0909 1.0833 max=2.0 offending_from=[0, 1, 2, 3] unmeasured_from=[]
+CRITERION FAILS: empty queue +adjust
+empty	queue	+init	6	12	18	24	30	36	42	48	54	60	66	72	78
+ratios empty queue +init from=0 2.0000 1.5000 1.3333 1.2500 1.2000 1.1667 1.1429 1.1250 1.1111 1.1000 1.0909 1.0833 max=2.0 offending_from=[0, 1, 2, 3] unmeasured_from=[]
+CRITERION FAILS: empty queue +init
+empty	queue	+reach	3	8	13	18	23	28	33	38	43	48	53	58	63
+ratios empty queue +reach from=0 2.6667 1.6250 1.3846 1.2778 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 max=2.6667 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty queue +reach
+empty	queue	construction	3	8	13	18	23	28	33	38	43	48	53	58	63
+ratios empty queue construction from=0 2.6667 1.6250 1.3846 1.2778 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 max=2.6667 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty queue construction
+empty	queue	consumption	1	1	1	1	1	1	1	1	1	1	1	1	1
+ratios empty queue consumption from=0 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 max=1.0 offending_from=[] unmeasured_from=[]
+CRITERION holds: empty queue consumption
+empty	queue	historical	4	9	14	19	24	29	34	39	44	49	54	59	64
+ratios empty queue historical from=0 2.2500 1.5556 1.3571 1.2632 1.2083 1.1724 1.1471 1.1282 1.1136 1.1020 1.0926 1.0847 max=2.25 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty queue historical
+empty	queue	inclusive	17	37	57	77	97	117	137	157	177	197	217	237	257
+ratios empty queue inclusive from=0 2.1765 1.5405 1.3509 1.2597 1.2062 1.1709 1.1460 1.1274 1.1130 1.1015 1.0922 1.0844 max=2.1765 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty queue inclusive
+empty	queue	probes	1	1	1	1	1	1	1	1	1	1	1	1	1
+ratios empty queue probes from=0 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 max=1.0 offending_from=[] unmeasured_from=[]
+CRITERION holds: empty queue probes
+empty	queue	supplement	13	28	43	58	73	88	103	118	133	148	163	178	193
+ratios empty queue supplement from=0 2.1538 1.5357 1.3488 1.2586 1.2055 1.1705 1.1456 1.1271 1.1128 1.1014 1.0920 1.0843 max=2.1538 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty queue supplement
+CRITERION FAILS: empty queue all counters
+empty	stack	+reach	3	8	13	18	23	28	33	38	43	48	53	58	63
+ratios empty stack +reach from=0 2.6667 1.6250 1.3846 1.2778 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 max=2.6667 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty stack +reach
+empty	stack	+seed	2	4	6	8	10	12	14	16	18	20	22	24	26
+ratios empty stack +seed from=0 2.0000 1.5000 1.3333 1.2500 1.2000 1.1667 1.1429 1.1250 1.1111 1.1000 1.0909 1.0833 max=2.0 offending_from=[0, 1, 2, 3] unmeasured_from=[]
+CRITERION FAILS: empty stack +seed
+empty	stack	construction	3	8	13	18	23	28	33	38	43	48	53	58	63
+ratios empty stack construction from=0 2.6667 1.6250 1.3846 1.2778 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 max=2.6667 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty stack construction
+empty	stack	consumption	1	1	1	1	1	1	1	1	1	1	1	1	1
+ratios empty stack consumption from=0 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 max=1.0 offending_from=[] unmeasured_from=[]
+CRITERION holds: empty stack consumption
+empty	stack	historical	4	9	14	19	24	29	34	39	44	49	54	59	64
+ratios empty stack historical from=0 2.2500 1.5556 1.3571 1.2632 1.2083 1.1724 1.1471 1.1282 1.1136 1.1020 1.0926 1.0847 max=2.25 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty stack historical
+empty	stack	inclusive	9	21	33	45	57	69	81	93	105	117	129	141	153
+ratios empty stack inclusive from=0 2.3333 1.5714 1.3636 1.2667 1.2105 1.1739 1.1481 1.1290 1.1143 1.1026 1.0930 1.0851 max=2.3333 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty stack inclusive
+empty	stack	probes	1	1	1	1	1	1	1	1	1	1	1	1	1
+ratios empty stack probes from=0 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 max=1.0 offending_from=[] unmeasured_from=[]
+CRITERION holds: empty stack probes
+empty	stack	supplement	5	12	19	26	33	40	47	54	61	68	75	82	89
+ratios empty stack supplement from=0 2.4000 1.5833 1.3684 1.2692 1.2121 1.1750 1.1489 1.1296 1.1148 1.1029 1.0933 1.0854 max=2.4 offending_from=[0, 1, 2, 3, 4] unmeasured_from=[]
+CRITERION FAILS: empty stack supplement
+CRITERION FAILS: empty stack all counters
+empty	saturated	+acyclic_edges	1	4	7	10	13	16	19	22	25	28	31	34	37
+empty	saturated	+collect	1	3	5	7	9	11	13	15	17	19	21	23	25
+empty	saturated	+count_decl	0	0	0	0	0	0	0	0	0	0	0	0	0
+empty	saturated	+nonempty	2	3	3	3	3	3	3	3	3	3	3	3	3
+empty	saturated	+pair_start	1	1	1	1	1	1	1	1	1	1	1	1	1
+empty	saturated	probes	3	12	21	30	39	48	57	66	75	84	93	102	111
+empty	saturated	setup	4	11	18	25	32	39	46	53	60	67	74	81	88
+empty	saturated	states	6	12	18	24	30	36	42	48	54	60	66	72	78
+empty	walk	prefixes	2	7	17	37	77	157	317	637	1277	2557	5117	10237	20477
+empty	walk	probes	1	6	16	36	76	156	316	636	1276	2556	5116	10236	20476
+empty	walk	retained	1	12	54	178	506	1322	3274	7818	18186	41482	93194	206858	454666
+## refusal work by depth, component columns with + are additional charges
+components A K=1 queue	depth	old	full	+acyclic_edges	+adjust	+collect	+fit_decl	+init	+pair_decl	+pair_start	+reach	comparisons	construction	outputs	pops	probes	queue	retained	setup	witness
+A	1	queue	1	64	104	4	8	3	3	12	1	1	8	2	8	2	5	6	2	6	29	4
+A	1	queue	2	119	179	7	12	5	3	18	1	1	13	8	13	2	7	9	3	18	51	8
+A	1	queue	3	185	265	10	16	7	3	24	1	1	18	19	18	2	9	12	4	36	73	12
+A	1	queue	4	261	361	13	20	9	3	30	1	1	23	34	23	2	11	15	5	60	95	16
+A	1	queue	5	340	460	16	24	11	3	36	1	1	28	46	28	2	13	18	6	90	117	20
+A	1	queue	6	423	563	19	28	13	3	42	1	1	33	56	33	2	15	21	7	126	139	24
+A	1	queue	7	518	678	22	32	15	3	48	1	1	38	72	38	2	17	24	8	168	161	28
+A	1	queue	8	621	801	25	36	17	3	54	1	1	43	90	43	2	19	27	9	216	183	32
+A	1	queue	9	729	929	28	40	19	3	60	1	1	48	107	48	2	21	30	10	270	205	36
+A	1	queue	10	841	1061	31	44	21	3	66	1	1	53	122	53	2	23	33	11	330	227	40
+A	1	queue	11	961	1201	34	48	23	3	72	1	1	58	139	58	2	25	36	12	396	249	44
+A	1	queue	12	1085	1345	37	52	25	3	78	1	1	63	154	63	2	27	39	13	468	271	48
+A	1	queue	13	1217	1497	40	56	27	3	84	1	1	68	171	68	2	29	42	14	546	293	52
+A	1	queue	14	1353	1653	43	60	29	3	90	1	1	73	186	73	2	31	45	15	630	315	56
+A	1	queue	15	1501	1821	46	64	31	3	96	1	1	78	207	78	2	33	48	16	720	337	60
+A	1	queue	16	1657	1997	49	68	33	3	102	1	1	83	230	83	2	35	51	17	816	359	64
+ratios A K=1 queue original from=4 1.3027 1.2441 1.2246 1.1988 1.1739 1.1536 1.1427 1.1290 1.1217 1.1118 1.1094 1.1039 max=1.3027 offending_from=[4, 5, 6] unmeasured_from=[]
+CRITERION FAILS: A K=1 queue original
+ratios A K=1 queue inclusive from=4 1.2742 1.2239 1.2043 1.1814 1.1598 1.1421 1.1320 1.1199 1.1130 1.1042 1.1016 1.0967 max=1.2742 offending_from=[4, 5, 6] unmeasured_from=[]
+CRITERION FAILS: A K=1 queue inclusive
+components A K=1 saturated	depth	old	full	+acyclic_edges	+collect	+count_decl	+nonempty	+pair_decl	+pair_start	probes	setup	states
+A	1	saturated	1	35	50	4	3	3	3	1	1	12	11	12
+A	1	saturated	2	57	77	7	5	3	3	1	1	21	18	18
+A	1	saturated	3	79	104	10	7	3	3	1	1	30	25	24
+A	1	saturated	4	101	131	13	9	3	3	1	1	39	32	30
+A	1	saturated	5	123	158	16	11	3	3	1	1	48	39	36
+A	1	saturated	6	145	185	19	13	3	3	1	1	57	46	42
+A	1	saturated	7	167	212	22	15	3	3	1	1	66	53	48
+A	1	saturated	8	189	239	25	17	3	3	1	1	75	60	54
+A	1	saturated	9	211	266	28	19	3	3	1	1	84	67	60
+A	1	saturated	10	233	293	31	21	3	3	1	1	93	74	66
+A	1	saturated	11	255	320	34	23	3	3	1	1	102	81	72
+A	1	saturated	12	277	347	37	25	3	3	1	1	111	88	78
+A	1	saturated	13	299	374	40	27	3	3	1	1	120	95	84
+A	1	saturated	14	321	401	43	29	3	3	1	1	129	102	90
+A	1	saturated	15	343	428	46	31	3	3	1	1	138	109	96
+A	1	saturated	16	365	455	49	33	3	3	1	1	147	116	102
+ratios A K=1 saturated original from=4 1.2178 1.1789 1.1517 1.1317 1.1164 1.1043 1.0944 1.0863 1.0794 1.0736 1.0685 1.0641 max=1.2178 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: A K=1 saturated original
+ratios A K=1 saturated inclusive from=4 1.2061 1.1709 1.1459 1.1274 1.1130 1.1015 1.0922 1.0844 1.0778 1.0722 1.0673 1.0631 max=1.2061 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: A K=1 saturated inclusive
+components A K=1 stack	depth	old	full	+acyclic_edges	+collect	+pair_decl	+pair_start	+reach	+seed	+seed_decl	construction	outputs	pops	probes	queue	reconstruct	retained	setup
+A	1	stack	1	48	70	4	3	1	1	8	4	1	8	2	5	6	2	4	4	17
+A	1	stack	2	78	112	7	5	1	1	13	6	1	13	2	7	9	3	8	7	29
+A	1	stack	3	108	154	10	7	1	1	18	8	1	18	2	9	12	4	12	10	41
+A	1	stack	4	138	196	13	9	1	1	23	10	1	23	2	11	15	5	16	13	53
+A	1	stack	5	168	238	16	11	1	1	28	12	1	28	2	13	18	6	20	16	65
+A	1	stack	6	198	280	19	13	1	1	33	14	1	33	2	15	21	7	24	19	77
+A	1	stack	7	228	322	22	15	1	1	38	16	1	38	2	17	24	8	28	22	89
+A	1	stack	8	258	364	25	17	1	1	43	18	1	43	2	19	27	9	32	25	101
+A	1	stack	9	288	406	28	19	1	1	48	20	1	48	2	21	30	10	36	28	113
+A	1	stack	10	318	448	31	21	1	1	53	22	1	53	2	23	33	11	40	31	125
+A	1	stack	11	348	490	34	23	1	1	58	24	1	58	2	25	36	12	44	34	137
+A	1	stack	12	378	532	37	25	1	1	63	26	1	63	2	27	39	13	48	37	149
+A	1	stack	13	408	574	40	27	1	1	68	28	1	68	2	29	42	14	52	40	161
+A	1	stack	14	438	616	43	29	1	1	73	30	1	73	2	31	45	15	56	43	173
+A	1	stack	15	468	658	46	31	1	1	78	32	1	78	2	33	48	16	60	46	185
+A	1	stack	16	498	700	49	33	1	1	83	34	1	83	2	35	51	17	64	49	197
+ratios A K=1 stack original from=4 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 1.0794 1.0735 1.0685 1.0641 max=1.2174 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: A K=1 stack original
+ratios A K=1 stack inclusive from=4 1.2143 1.1765 1.1500 1.1304 1.1154 1.1034 1.0938 1.0857 1.0789 1.0732 1.0682 1.0638 max=1.2143 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: A K=1 stack inclusive
+components A K=2 queue	depth	old	full	+acyclic_edges	+adjust	+collect	+fit_decl	+init	+pair_decl	+pair_start	+reach	comparisons	construction	outputs	pops	probes	queue	retained	setup	witness
+A	2	queue	1	61	101	4	8	3	3	12	1	1	8	2	8	2	5	7	2	6	29	0
+A	2	queue	2	147	207	7	12	5	3	18	1	1	13	10	13	3	11	14	3	30	51	12
+A	2	queue	3	227	307	10	16	7	3	24	1	1	18	25	18	3	13	17	4	56	73	18
+A	2	queue	4	319	419	13	20	9	3	30	1	1	23	46	23	3	15	20	5	88	95	24
+A	2	queue	5	414	534	16	24	11	3	36	1	1	28	64	28	3	17	23	6	126	117	30
+A	2	queue	6	507	647	19	28	13	3	42	1	1	33	74	33	3	19	26	7	170	139	36
+A	2	queue	7	612	772	22	32	15	3	48	1	1	38	90	38	3	21	29	8	220	161	42
+A	2	queue	8	729	909	25	36	17	3	54	1	1	43	112	43	3	23	32	9	276	183	48
+A	2	queue	9	851	1051	28	40	19	3	60	1	1	48	133	48	3	25	35	10	338	205	54
+A	2	queue	10	973	1193	31	44	21	3	66	1	1	53	148	53	3	27	38	11	406	227	60
+A	2	queue	11	1103	1343	34	48	23	3	72	1	1	58	165	58	3	29	41	12	480	249	66
+A	2	queue	12	1237	1497	37	52	25	3	78	1	1	63	180	63	3	31	44	13	560	271	72
+A	2	queue	13	1379	1659	40	56	27	3	84	1	1	68	197	68	3	33	47	14	646	293	78
+A	2	queue	14	1525	1825	43	60	29	3	90	1	1	73	212	73	3	35	50	15	738	315	84
+A	2	queue	15	1683	2003	46	64	31	3	96	1	1	78	233	78	3	37	53	16	836	337	90
+A	2	queue	16	1853	2193	49	68	33	3	102	1	1	83	260	83	3	39	56	17	940	359	96
+ratios A K=2 queue original from=4 1.2978 1.2246 1.2071 1.1912 1.1674 1.1434 1.1336 1.1215 1.1148 1.1059 1.1036 1.1010 max=1.2978 offending_from=[4, 5, 6] unmeasured_from=[]
+CRITERION FAILS: A K=2 queue original
+ratios A K=2 queue inclusive from=4 1.2745 1.2116 1.1932 1.1775 1.1562 1.1351 1.1257 1.1147 1.1082 1.1001 1.0975 1.0949 max=1.2745 offending_from=[4, 5] unmeasured_from=[]
+CRITERION FAILS: A K=2 queue inclusive
+components A K=2 saturated	depth	old	full	+acyclic_edges	+collect	+count_decl	+nonempty	+pair_decl	+pair_start	probes	setup	states
+A	2	saturated	1	35	50	4	3	3	3	1	1	12	11	12
+A	2	saturated	2	57	77	7	5	3	3	1	1	21	18	18
+A	2	saturated	3	79	104	10	7	3	3	1	1	30	25	24
+A	2	saturated	4	101	131	13	9	3	3	1	1	39	32	30
+A	2	saturated	5	123	158	16	11	3	3	1	1	48	39	36
+A	2	saturated	6	145	185	19	13	3	3	1	1	57	46	42
+A	2	saturated	7	167	212	22	15	3	3	1	1	66	53	48
+A	2	saturated	8	189	239	25	17	3	3	1	1	75	60	54
+A	2	saturated	9	211	266	28	19	3	3	1	1	84	67	60
+A	2	saturated	10	233	293	31	21	3	3	1	1	93	74	66
+A	2	saturated	11	255	320	34	23	3	3	1	1	102	81	72
+A	2	saturated	12	277	347	37	25	3	3	1	1	111	88	78
+A	2	saturated	13	299	374	40	27	3	3	1	1	120	95	84
+A	2	saturated	14	321	401	43	29	3	3	1	1	129	102	90
+A	2	saturated	15	343	428	46	31	3	3	1	1	138	109	96
+A	2	saturated	16	365	455	49	33	3	3	1	1	147	116	102
+ratios A K=2 saturated original from=4 1.2178 1.1789 1.1517 1.1317 1.1164 1.1043 1.0944 1.0863 1.0794 1.0736 1.0685 1.0641 max=1.2178 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: A K=2 saturated original
+ratios A K=2 saturated inclusive from=4 1.2061 1.1709 1.1459 1.1274 1.1130 1.1015 1.0922 1.0844 1.0778 1.0722 1.0673 1.0631 max=1.2061 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: A K=2 saturated inclusive
+components A K=2 stack	depth	old	full	+acyclic_edges	+collect	+pair_decl	+pair_start	+reach	+seed	+seed_decl	comparisons	construction	outputs	pops	probes	queue	reconstruct	retained	setup
+A	2	stack	1	50	72	4	3	1	1	8	4	1	1	8	2	5	7	2	4	4	17
+A	2	stack	2	96	130	7	5	1	1	13	6	1	0	13	3	11	14	3	12	11	29
+A	2	stack	3	128	174	10	7	1	1	18	8	1	0	18	3	13	17	4	18	14	41
+A	2	stack	4	160	218	13	9	1	1	23	10	1	0	23	3	15	20	5	24	17	53
+A	2	stack	5	192	262	16	11	1	1	28	12	1	0	28	3	17	23	6	30	20	65
+A	2	stack	6	224	306	19	13	1	1	33	14	1	0	33	3	19	26	7	36	23	77
+A	2	stack	7	256	350	22	15	1	1	38	16	1	0	38	3	21	29	8	42	26	89
+A	2	stack	8	288	394	25	17	1	1	43	18	1	0	43	3	23	32	9	48	29	101
+A	2	stack	9	320	438	28	19	1	1	48	20	1	0	48	3	25	35	10	54	32	113
+A	2	stack	10	352	482	31	21	1	1	53	22	1	0	53	3	27	38	11	60	35	125
+A	2	stack	11	384	526	34	23	1	1	58	24	1	0	58	3	29	41	12	66	38	137
+A	2	stack	12	416	570	37	25	1	1	63	26	1	0	63	3	31	44	13	72	41	149
+A	2	stack	13	448	614	40	27	1	1	68	28	1	0	68	3	33	47	14	78	44	161
+A	2	stack	14	480	658	43	29	1	1	73	30	1	0	73	3	35	50	15	84	47	173
+A	2	stack	15	512	702	46	31	1	1	78	32	1	0	78	3	37	53	16	90	50	185
+A	2	stack	16	544	746	49	33	1	1	83	34	1	0	83	3	39	56	17	96	53	197
+ratios A K=2 stack original from=4 1.2000 1.1667 1.1429 1.1250 1.1111 1.1000 1.0909 1.0833 1.0769 1.0714 1.0667 1.0625 max=1.2 offending_from=[] unmeasured_from=[]
+CRITERION holds: A K=2 stack original
+ratios A K=2 stack inclusive from=4 1.2018 1.1679 1.1438 1.1257 1.1117 1.1005 1.0913 1.0837 1.0772 1.0717 1.0669 1.0627 max=1.2018 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: A K=2 stack inclusive
+CHANGED A K=2 stack original=True inclusive=False
+components A K=4 queue	depth	old	full	+acyclic_edges	+adjust	+collect	+fit_decl	+init	+pair_decl	+pair_start	+reach	comparisons	construction	outputs	pops	probes	queue	retained	setup	witness
+A	4	queue	1	61	101	4	8	3	3	12	1	1	8	2	8	2	5	7	2	6	29	0
+A	4	queue	2	145	205	7	12	5	3	18	1	1	13	10	13	4	13	17	3	34	51	0
+A	4	queue	3	301	381	10	16	7	3	24	1	1	18	33	18	5	21	27	4	90	73	30
+A	4	queue	4	423	523	13	20	9	3	30	1	1	23	64	23	5	23	30	5	138	95	40
+A	4	queue	5	550	670	16	24	11	3	36	1	1	28	94	28	5	25	33	6	192	117	50
+A	4	queue	6	669	809	19	28	13	3	42	1	1	33	110	33	5	27	36	7	252	139	60
+A	4	queue	7	794	954	22	32	15	3	48	1	1	38	126	38	5	29	39	8	318	161	70
+A	4	queue	8	935	1115	25	36	17	3	54	1	1	43	152	43	5	31	42	9	390	183	80
+A	4	queue	9	1085	1285	28	40	19	3	60	1	1	48	181	48	5	33	45	10	468	205	90
+A	4	queue	10	1231	1451	31	44	21	3	66	1	1	53	200	53	5	35	48	11	552	227	100
+A	4	queue	11	1381	1621	34	48	23	3	72	1	1	58	217	58	5	37	51	12	642	249	110
+A	4	queue	12	1535	1795	37	52	25	3	78	1	1	63	232	63	5	39	54	13	738	271	120
+A	4	queue	13	1697	1977	40	56	27	3	84	1	1	68	249	68	5	41	57	14	840	293	130
+A	4	queue	14	1863	2163	43	60	29	3	90	1	1	73	264	73	5	43	60	15	948	315	140
+A	4	queue	15	2041	2361	46	64	31	3	96	1	1	78	285	78	5	45	63	16	1062	337	150
+A	4	queue	16	2235	2575	49	68	33	3	102	1	1	83	316	83	5	47	66	17	1182	359	160
+ratios A K=4 queue original from=4 1.3002 1.2164 1.1868 1.1776 1.1604 1.1346 1.1219 1.1115 1.1055 1.0978 1.0955 1.0951 max=1.3002 offending_from=[4, 5] unmeasured_from=[]
+CRITERION FAILS: A K=4 queue original
+ratios A K=4 queue inclusive from=4 1.2811 1.2075 1.1792 1.1688 1.1525 1.1292 1.1172 1.1073 1.1014 1.0941 1.0915 1.0906 max=1.2811 offending_from=[4, 5] unmeasured_from=[]
+CRITERION FAILS: A K=4 queue inclusive
+components A K=4 saturated	depth	old	full	+acyclic_edges	+collect	+count_decl	+nonempty	+pair_decl	+pair_start	probes	setup	states
+A	4	saturated	1	35	50	4	3	3	3	1	1	12	11	12
+A	4	saturated	2	57	77	7	5	3	3	1	1	21	18	18
+A	4	saturated	3	79	104	10	7	3	3	1	1	30	25	24
+A	4	saturated	4	101	131	13	9	3	3	1	1	39	32	30
+A	4	saturated	5	123	158	16	11	3	3	1	1	48	39	36
+A	4	saturated	6	145	185	19	13	3	3	1	1	57	46	42
+A	4	saturated	7	167	212	22	15	3	3	1	1	66	53	48
+A	4	saturated	8	189	239	25	17	3	3	1	1	75	60	54
+A	4	saturated	9	211	266	28	19	3	3	1	1	84	67	60
+A	4	saturated	10	233	293	31	21	3	3	1	1	93	74	66
+A	4	saturated	11	255	320	34	23	3	3	1	1	102	81	72
+A	4	saturated	12	277	347	37	25	3	3	1	1	111	88	78
+A	4	saturated	13	299	374	40	27	3	3	1	1	120	95	84
+A	4	saturated	14	321	401	43	29	3	3	1	1	129	102	90
+A	4	saturated	15	343	428	46	31	3	3	1	1	138	109	96
+A	4	saturated	16	365	455	49	33	3	3	1	1	147	116	102
+ratios A K=4 saturated original from=4 1.2178 1.1789 1.1517 1.1317 1.1164 1.1043 1.0944 1.0863 1.0794 1.0736 1.0685 1.0641 max=1.2178 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: A K=4 saturated original
+ratios A K=4 saturated inclusive from=4 1.2061 1.1709 1.1459 1.1274 1.1130 1.1015 1.0922 1.0844 1.0778 1.0722 1.0673 1.0631 max=1.2061 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: A K=4 saturated inclusive
+components A K=4 stack	depth	old	full	+acyclic_edges	+collect	+pair_decl	+pair_start	+reach	+seed	+seed_decl	comparisons	construction	outputs	pops	probes	queue	reconstruct	retained	setup
+A	4	stack	1	50	72	4	3	1	1	8	4	1	1	8	2	5	7	2	4	4	17
+A	4	stack	2	110	144	7	5	1	1	13	6	1	3	13	4	13	17	3	16	12	29
+A	4	stack	3	168	214	10	7	1	1	18	8	1	0	18	5	21	27	4	30	22	41
+A	4	stack	4	204	262	13	9	1	1	23	10	1	0	23	5	23	30	5	40	25	53
+A	4	stack	5	240	310	16	11	1	1	28	12	1	0	28	5	25	33	6	50	28	65
+A	4	stack	6	276	358	19	13	1	1	33	14	1	0	33	5	27	36	7	60	31	77
+A	4	stack	7	312	406	22	15	1	1	38	16	1	0	38	5	29	39	8	70	34	89
+A	4	stack	8	348	454	25	17	1	1	43	18	1	0	43	5	31	42	9	80	37	101
+A	4	stack	9	384	502	28	19	1	1	48	20	1	0	48	5	33	45	10	90	40	113
+A	4	stack	10	420	550	31	21	1	1	53	22	1	0	53	5	35	48	11	100	43	125
+A	4	stack	11	456	598	34	23	1	1	58	24	1	0	58	5	37	51	12	110	46	137
+A	4	stack	12	492	646	37	25	1	1	63	26	1	0	63	5	39	54	13	120	49	149
+A	4	stack	13	528	694	40	27	1	1	68	28	1	0	68	5	41	57	14	130	52	161
+A	4	stack	14	564	742	43	29	1	1	73	30	1	0	73	5	43	60	15	140	55	173
+A	4	stack	15	600	790	46	31	1	1	78	32	1	0	78	5	45	63	16	150	58	185
+A	4	stack	16	636	838	49	33	1	1	83	34	1	0	83	5	47	66	17	160	61	197
+ratios A K=4 stack original from=4 1.1765 1.1500 1.1304 1.1154 1.1034 1.0938 1.0857 1.0789 1.0732 1.0682 1.0638 1.0600 max=1.1765 offending_from=[] unmeasured_from=[]
+CRITERION holds: A K=4 stack original
+ratios A K=4 stack inclusive from=4 1.1832 1.1548 1.1341 1.1182 1.1057 1.0956 1.0873 1.0803 1.0743 1.0692 1.0647 1.0608 max=1.1832 offending_from=[] unmeasured_from=[]
+CRITERION holds: A K=4 stack inclusive
+components B K=1 queue	depth	old	full	+acyclic_edges	+adjust	+collect	+fit_decl	+init	+pair_decl	+pair_start	+reach	comparisons	construction	outputs	pops	probes	queue	retained	setup	witness
+B	1	queue	1	64	104	4	8	3	3	12	1	1	8	2	8	2	5	6	2	6	29	4
+B	1	queue	2	119	179	7	12	5	3	18	1	1	13	8	13	2	7	9	3	18	51	8
+B	1	queue	3	185	265	10	16	7	3	24	1	1	18	19	18	2	9	12	4	36	73	12
+B	1	queue	4	261	361	13	20	9	3	30	1	1	23	34	23	2	11	15	5	60	95	16
+B	1	queue	5	340	460	16	24	11	3	36	1	1	28	46	28	2	13	18	6	90	117	20
+B	1	queue	6	423	563	19	28	13	3	42	1	1	33	56	33	2	15	21	7	126	139	24
+B	1	queue	7	518	678	22	32	15	3	48	1	1	38	72	38	2	17	24	8	168	161	28
+B	1	queue	8	621	801	25	36	17	3	54	1	1	43	90	43	2	19	27	9	216	183	32
+B	1	queue	9	729	929	28	40	19	3	60	1	1	48	107	48	2	21	30	10	270	205	36
+B	1	queue	10	841	1061	31	44	21	3	66	1	1	53	122	53	2	23	33	11	330	227	40
+B	1	queue	11	961	1201	34	48	23	3	72	1	1	58	139	58	2	25	36	12	396	249	44
+B	1	queue	12	1085	1345	37	52	25	3	78	1	1	63	154	63	2	27	39	13	468	271	48
+B	1	queue	13	1217	1497	40	56	27	3	84	1	1	68	171	68	2	29	42	14	546	293	52
+B	1	queue	14	1353	1653	43	60	29	3	90	1	1	73	186	73	2	31	45	15	630	315	56
+B	1	queue	15	1501	1821	46	64	31	3	96	1	1	78	207	78	2	33	48	16	720	337	60
+B	1	queue	16	1657	1997	49	68	33	3	102	1	1	83	230	83	2	35	51	17	816	359	64
+ratios B K=1 queue original from=4 1.3027 1.2441 1.2246 1.1988 1.1739 1.1536 1.1427 1.1290 1.1217 1.1118 1.1094 1.1039 max=1.3027 offending_from=[4, 5, 6] unmeasured_from=[]
+CRITERION FAILS: B K=1 queue original
+ratios B K=1 queue inclusive from=4 1.2742 1.2239 1.2043 1.1814 1.1598 1.1421 1.1320 1.1199 1.1130 1.1042 1.1016 1.0967 max=1.2742 offending_from=[4, 5, 6] unmeasured_from=[]
+CRITERION FAILS: B K=1 queue inclusive
+components B K=1 saturated	depth	old	full	+acyclic_edges	+collect	+count_decl	+nonempty	+pair_decl	+pair_start	probes	setup	states
+B	1	saturated	1	35	50	4	3	3	3	1	1	12	11	12
+B	1	saturated	2	57	77	7	5	3	3	1	1	21	18	18
+B	1	saturated	3	79	104	10	7	3	3	1	1	30	25	24
+B	1	saturated	4	101	131	13	9	3	3	1	1	39	32	30
+B	1	saturated	5	123	158	16	11	3	3	1	1	48	39	36
+B	1	saturated	6	145	185	19	13	3	3	1	1	57	46	42
+B	1	saturated	7	167	212	22	15	3	3	1	1	66	53	48
+B	1	saturated	8	189	239	25	17	3	3	1	1	75	60	54
+B	1	saturated	9	211	266	28	19	3	3	1	1	84	67	60
+B	1	saturated	10	233	293	31	21	3	3	1	1	93	74	66
+B	1	saturated	11	255	320	34	23	3	3	1	1	102	81	72
+B	1	saturated	12	277	347	37	25	3	3	1	1	111	88	78
+B	1	saturated	13	299	374	40	27	3	3	1	1	120	95	84
+B	1	saturated	14	321	401	43	29	3	3	1	1	129	102	90
+B	1	saturated	15	343	428	46	31	3	3	1	1	138	109	96
+B	1	saturated	16	365	455	49	33	3	3	1	1	147	116	102
+ratios B K=1 saturated original from=4 1.2178 1.1789 1.1517 1.1317 1.1164 1.1043 1.0944 1.0863 1.0794 1.0736 1.0685 1.0641 max=1.2178 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: B K=1 saturated original
+ratios B K=1 saturated inclusive from=4 1.2061 1.1709 1.1459 1.1274 1.1130 1.1015 1.0922 1.0844 1.0778 1.0722 1.0673 1.0631 max=1.2061 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: B K=1 saturated inclusive
+components B K=1 stack	depth	old	full	+acyclic_edges	+collect	+pair_decl	+pair_start	+reach	+seed	+seed_decl	construction	outputs	pops	probes	queue	reconstruct	retained	setup
+B	1	stack	1	48	70	4	3	1	1	8	4	1	8	2	5	6	2	4	4	17
+B	1	stack	2	78	112	7	5	1	1	13	6	1	13	2	7	9	3	8	7	29
+B	1	stack	3	108	154	10	7	1	1	18	8	1	18	2	9	12	4	12	10	41
+B	1	stack	4	138	196	13	9	1	1	23	10	1	23	2	11	15	5	16	13	53
+B	1	stack	5	168	238	16	11	1	1	28	12	1	28	2	13	18	6	20	16	65
+B	1	stack	6	198	280	19	13	1	1	33	14	1	33	2	15	21	7	24	19	77
+B	1	stack	7	228	322	22	15	1	1	38	16	1	38	2	17	24	8	28	22	89
+B	1	stack	8	258	364	25	17	1	1	43	18	1	43	2	19	27	9	32	25	101
+B	1	stack	9	288	406	28	19	1	1	48	20	1	48	2	21	30	10	36	28	113
+B	1	stack	10	318	448	31	21	1	1	53	22	1	53	2	23	33	11	40	31	125
+B	1	stack	11	348	490	34	23	1	1	58	24	1	58	2	25	36	12	44	34	137
+B	1	stack	12	378	532	37	25	1	1	63	26	1	63	2	27	39	13	48	37	149
+B	1	stack	13	408	574	40	27	1	1	68	28	1	68	2	29	42	14	52	40	161
+B	1	stack	14	438	616	43	29	1	1	73	30	1	73	2	31	45	15	56	43	173
+B	1	stack	15	468	658	46	31	1	1	78	32	1	78	2	33	48	16	60	46	185
+B	1	stack	16	498	700	49	33	1	1	83	34	1	83	2	35	51	17	64	49	197
+ratios B K=1 stack original from=4 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 1.0794 1.0735 1.0685 1.0641 max=1.2174 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: B K=1 stack original
+ratios B K=1 stack inclusive from=4 1.2143 1.1765 1.1500 1.1304 1.1154 1.1034 1.0938 1.0857 1.0789 1.0732 1.0682 1.0638 max=1.2143 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: B K=1 stack inclusive
+components B K=2 queue	depth	old	full	+acyclic_edges	+adjust	+collect	+fit_decl	+init	+pair_decl	+pair_start	+reach	comparisons	construction	outputs	pops	probes	queue	retained	setup	witness
+B	2	queue	1	61	101	4	8	3	3	12	1	1	8	2	8	2	5	7	2	6	29	0
+B	2	queue	2	147	207	7	12	5	3	18	1	1	13	10	13	3	11	14	3	30	51	12
+B	2	queue	3	227	307	10	16	7	3	24	1	1	18	25	18	3	13	17	4	56	73	18
+B	2	queue	4	319	419	13	20	9	3	30	1	1	23	46	23	3	15	20	5	88	95	24
+B	2	queue	5	414	534	16	24	11	3	36	1	1	28	64	28	3	17	23	6	126	117	30
+B	2	queue	6	507	647	19	28	13	3	42	1	1	33	74	33	3	19	26	7	170	139	36
+B	2	queue	7	612	772	22	32	15	3	48	1	1	38	90	38	3	21	29	8	220	161	42
+B	2	queue	8	729	909	25	36	17	3	54	1	1	43	112	43	3	23	32	9	276	183	48
+B	2	queue	9	851	1051	28	40	19	3	60	1	1	48	133	48	3	25	35	10	338	205	54
+B	2	queue	10	973	1193	31	44	21	3	66	1	1	53	148	53	3	27	38	11	406	227	60
+B	2	queue	11	1103	1343	34	48	23	3	72	1	1	58	165	58	3	29	41	12	480	249	66
+B	2	queue	12	1237	1497	37	52	25	3	78	1	1	63	180	63	3	31	44	13	560	271	72
+B	2	queue	13	1379	1659	40	56	27	3	84	1	1	68	197	68	3	33	47	14	646	293	78
+B	2	queue	14	1525	1825	43	60	29	3	90	1	1	73	212	73	3	35	50	15	738	315	84
+B	2	queue	15	1683	2003	46	64	31	3	96	1	1	78	233	78	3	37	53	16	836	337	90
+B	2	queue	16	1853	2193	49	68	33	3	102	1	1	83	260	83	3	39	56	17	940	359	96
+ratios B K=2 queue original from=4 1.2978 1.2246 1.2071 1.1912 1.1674 1.1434 1.1336 1.1215 1.1148 1.1059 1.1036 1.1010 max=1.2978 offending_from=[4, 5, 6] unmeasured_from=[]
+CRITERION FAILS: B K=2 queue original
+ratios B K=2 queue inclusive from=4 1.2745 1.2116 1.1932 1.1775 1.1562 1.1351 1.1257 1.1147 1.1082 1.1001 1.0975 1.0949 max=1.2745 offending_from=[4, 5] unmeasured_from=[]
+CRITERION FAILS: B K=2 queue inclusive
+components B K=2 saturated	depth	old	full	+acyclic_edges	+collect	+count_decl	+nonempty	+pair_decl	+pair_start	probes	setup	states
+B	2	saturated	1	35	50	4	3	3	3	1	1	12	11	12
+B	2	saturated	2	57	77	7	5	3	3	1	1	21	18	18
+B	2	saturated	3	79	104	10	7	3	3	1	1	30	25	24
+B	2	saturated	4	101	131	13	9	3	3	1	1	39	32	30
+B	2	saturated	5	123	158	16	11	3	3	1	1	48	39	36
+B	2	saturated	6	145	185	19	13	3	3	1	1	57	46	42
+B	2	saturated	7	167	212	22	15	3	3	1	1	66	53	48
+B	2	saturated	8	189	239	25	17	3	3	1	1	75	60	54
+B	2	saturated	9	211	266	28	19	3	3	1	1	84	67	60
+B	2	saturated	10	233	293	31	21	3	3	1	1	93	74	66
+B	2	saturated	11	255	320	34	23	3	3	1	1	102	81	72
+B	2	saturated	12	277	347	37	25	3	3	1	1	111	88	78
+B	2	saturated	13	299	374	40	27	3	3	1	1	120	95	84
+B	2	saturated	14	321	401	43	29	3	3	1	1	129	102	90
+B	2	saturated	15	343	428	46	31	3	3	1	1	138	109	96
+B	2	saturated	16	365	455	49	33	3	3	1	1	147	116	102
+ratios B K=2 saturated original from=4 1.2178 1.1789 1.1517 1.1317 1.1164 1.1043 1.0944 1.0863 1.0794 1.0736 1.0685 1.0641 max=1.2178 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: B K=2 saturated original
+ratios B K=2 saturated inclusive from=4 1.2061 1.1709 1.1459 1.1274 1.1130 1.1015 1.0922 1.0844 1.0778 1.0722 1.0673 1.0631 max=1.2061 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: B K=2 saturated inclusive
+components B K=2 stack	depth	old	full	+acyclic_edges	+collect	+pair_decl	+pair_start	+reach	+seed	+seed_decl	comparisons	construction	outputs	pops	probes	queue	reconstruct	retained	setup
+B	2	stack	1	50	72	4	3	1	1	8	4	1	1	8	2	5	7	2	4	4	17
+B	2	stack	2	96	130	7	5	1	1	13	6	1	0	13	3	11	14	3	12	11	29
+B	2	stack	3	128	174	10	7	1	1	18	8	1	0	18	3	13	17	4	18	14	41
+B	2	stack	4	160	218	13	9	1	1	23	10	1	0	23	3	15	20	5	24	17	53
+B	2	stack	5	192	262	16	11	1	1	28	12	1	0	28	3	17	23	6	30	20	65
+B	2	stack	6	224	306	19	13	1	1	33	14	1	0	33	3	19	26	7	36	23	77
+B	2	stack	7	256	350	22	15	1	1	38	16	1	0	38	3	21	29	8	42	26	89
+B	2	stack	8	288	394	25	17	1	1	43	18	1	0	43	3	23	32	9	48	29	101
+B	2	stack	9	320	438	28	19	1	1	48	20	1	0	48	3	25	35	10	54	32	113
+B	2	stack	10	352	482	31	21	1	1	53	22	1	0	53	3	27	38	11	60	35	125
+B	2	stack	11	384	526	34	23	1	1	58	24	1	0	58	3	29	41	12	66	38	137
+B	2	stack	12	416	570	37	25	1	1	63	26	1	0	63	3	31	44	13	72	41	149
+B	2	stack	13	448	614	40	27	1	1	68	28	1	0	68	3	33	47	14	78	44	161
+B	2	stack	14	480	658	43	29	1	1	73	30	1	0	73	3	35	50	15	84	47	173
+B	2	stack	15	512	702	46	31	1	1	78	32	1	0	78	3	37	53	16	90	50	185
+B	2	stack	16	544	746	49	33	1	1	83	34	1	0	83	3	39	56	17	96	53	197
+ratios B K=2 stack original from=4 1.2000 1.1667 1.1429 1.1250 1.1111 1.1000 1.0909 1.0833 1.0769 1.0714 1.0667 1.0625 max=1.2 offending_from=[] unmeasured_from=[]
+CRITERION holds: B K=2 stack original
+ratios B K=2 stack inclusive from=4 1.2018 1.1679 1.1438 1.1257 1.1117 1.1005 1.0913 1.0837 1.0772 1.0717 1.0669 1.0627 max=1.2018 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: B K=2 stack inclusive
+CHANGED B K=2 stack original=True inclusive=False
+components B K=4 queue	depth	old	full	+acyclic_edges	+adjust	+collect	+fit_decl	+init	+pair_decl	+pair_start	+reach	comparisons	construction	outputs	pops	probes	queue	retained	setup	witness
+B	4	queue	1	61	101	4	8	3	3	12	1	1	8	2	8	2	5	7	2	6	29	0
+B	4	queue	2	145	205	7	12	5	3	18	1	1	13	10	13	4	13	17	3	34	51	0
+B	4	queue	3	301	381	10	16	7	3	24	1	1	18	33	18	5	21	27	4	90	73	30
+B	4	queue	4	423	523	13	20	9	3	30	1	1	23	64	23	5	23	30	5	138	95	40
+B	4	queue	5	550	670	16	24	11	3	36	1	1	28	94	28	5	25	33	6	192	117	50
+B	4	queue	6	669	809	19	28	13	3	42	1	1	33	110	33	5	27	36	7	252	139	60
+B	4	queue	7	794	954	22	32	15	3	48	1	1	38	126	38	5	29	39	8	318	161	70
+B	4	queue	8	935	1115	25	36	17	3	54	1	1	43	152	43	5	31	42	9	390	183	80
+B	4	queue	9	1085	1285	28	40	19	3	60	1	1	48	181	48	5	33	45	10	468	205	90
+B	4	queue	10	1231	1451	31	44	21	3	66	1	1	53	200	53	5	35	48	11	552	227	100
+B	4	queue	11	1381	1621	34	48	23	3	72	1	1	58	217	58	5	37	51	12	642	249	110
+B	4	queue	12	1535	1795	37	52	25	3	78	1	1	63	232	63	5	39	54	13	738	271	120
+B	4	queue	13	1697	1977	40	56	27	3	84	1	1	68	249	68	5	41	57	14	840	293	130
+B	4	queue	14	1863	2163	43	60	29	3	90	1	1	73	264	73	5	43	60	15	948	315	140
+B	4	queue	15	2041	2361	46	64	31	3	96	1	1	78	285	78	5	45	63	16	1062	337	150
+B	4	queue	16	2235	2575	49	68	33	3	102	1	1	83	316	83	5	47	66	17	1182	359	160
+ratios B K=4 queue original from=4 1.3002 1.2164 1.1868 1.1776 1.1604 1.1346 1.1219 1.1115 1.1055 1.0978 1.0955 1.0951 max=1.3002 offending_from=[4, 5] unmeasured_from=[]
+CRITERION FAILS: B K=4 queue original
+ratios B K=4 queue inclusive from=4 1.2811 1.2075 1.1792 1.1688 1.1525 1.1292 1.1172 1.1073 1.1014 1.0941 1.0915 1.0906 max=1.2811 offending_from=[4, 5] unmeasured_from=[]
+CRITERION FAILS: B K=4 queue inclusive
+components B K=4 saturated	depth	old	full	+acyclic_edges	+collect	+count_decl	+nonempty	+pair_decl	+pair_start	probes	setup	states
+B	4	saturated	1	35	50	4	3	3	3	1	1	12	11	12
+B	4	saturated	2	57	77	7	5	3	3	1	1	21	18	18
+B	4	saturated	3	79	104	10	7	3	3	1	1	30	25	24
+B	4	saturated	4	101	131	13	9	3	3	1	1	39	32	30
+B	4	saturated	5	123	158	16	11	3	3	1	1	48	39	36
+B	4	saturated	6	145	185	19	13	3	3	1	1	57	46	42
+B	4	saturated	7	167	212	22	15	3	3	1	1	66	53	48
+B	4	saturated	8	189	239	25	17	3	3	1	1	75	60	54
+B	4	saturated	9	211	266	28	19	3	3	1	1	84	67	60
+B	4	saturated	10	233	293	31	21	3	3	1	1	93	74	66
+B	4	saturated	11	255	320	34	23	3	3	1	1	102	81	72
+B	4	saturated	12	277	347	37	25	3	3	1	1	111	88	78
+B	4	saturated	13	299	374	40	27	3	3	1	1	120	95	84
+B	4	saturated	14	321	401	43	29	3	3	1	1	129	102	90
+B	4	saturated	15	343	428	46	31	3	3	1	1	138	109	96
+B	4	saturated	16	365	455	49	33	3	3	1	1	147	116	102
+ratios B K=4 saturated original from=4 1.2178 1.1789 1.1517 1.1317 1.1164 1.1043 1.0944 1.0863 1.0794 1.0736 1.0685 1.0641 max=1.2178 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: B K=4 saturated original
+ratios B K=4 saturated inclusive from=4 1.2061 1.1709 1.1459 1.1274 1.1130 1.1015 1.0922 1.0844 1.0778 1.0722 1.0673 1.0631 max=1.2061 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: B K=4 saturated inclusive
+components B K=4 stack	depth	old	full	+acyclic_edges	+collect	+pair_decl	+pair_start	+reach	+seed	+seed_decl	comparisons	construction	outputs	pops	probes	queue	reconstruct	retained	setup
+B	4	stack	1	50	72	4	3	1	1	8	4	1	1	8	2	5	7	2	4	4	17
+B	4	stack	2	110	144	7	5	1	1	13	6	1	3	13	4	13	17	3	16	12	29
+B	4	stack	3	168	214	10	7	1	1	18	8	1	0	18	5	21	27	4	30	22	41
+B	4	stack	4	204	262	13	9	1	1	23	10	1	0	23	5	23	30	5	40	25	53
+B	4	stack	5	240	310	16	11	1	1	28	12	1	0	28	5	25	33	6	50	28	65
+B	4	stack	6	276	358	19	13	1	1	33	14	1	0	33	5	27	36	7	60	31	77
+B	4	stack	7	312	406	22	15	1	1	38	16	1	0	38	5	29	39	8	70	34	89
+B	4	stack	8	348	454	25	17	1	1	43	18	1	0	43	5	31	42	9	80	37	101
+B	4	stack	9	384	502	28	19	1	1	48	20	1	0	48	5	33	45	10	90	40	113
+B	4	stack	10	420	550	31	21	1	1	53	22	1	0	53	5	35	48	11	100	43	125
+B	4	stack	11	456	598	34	23	1	1	58	24	1	0	58	5	37	51	12	110	46	137
+B	4	stack	12	492	646	37	25	1	1	63	26	1	0	63	5	39	54	13	120	49	149
+B	4	stack	13	528	694	40	27	1	1	68	28	1	0	68	5	41	57	14	130	52	161
+B	4	stack	14	564	742	43	29	1	1	73	30	1	0	73	5	43	60	15	140	55	173
+B	4	stack	15	600	790	46	31	1	1	78	32	1	0	78	5	45	63	16	150	58	185
+B	4	stack	16	636	838	49	33	1	1	83	34	1	0	83	5	47	66	17	160	61	197
+ratios B K=4 stack original from=4 1.1765 1.1500 1.1304 1.1154 1.1034 1.0938 1.0857 1.0789 1.0732 1.0682 1.0638 1.0600 max=1.1765 offending_from=[] unmeasured_from=[]
+CRITERION holds: B K=4 stack original
+ratios B K=4 stack inclusive from=4 1.1832 1.1548 1.1341 1.1182 1.1057 1.0956 1.0873 1.0803 1.0743 1.0692 1.0647 1.0608 max=1.1832 offending_from=[] unmeasured_from=[]
+CRITERION holds: B K=4 stack inclusive
+components C K=1 queue	depth	old	full	+acyclic_edges	+adjust	+collect	+fit_decl	+init	+pair_decl	+pair_start	+reach	comparisons	construction	outputs	pops	probes	queue	retained	setup	witness
+C	1	queue	1	64	104	4	8	3	3	12	1	1	8	2	8	2	5	6	2	6	29	4
+C	1	queue	2	119	179	7	12	5	3	18	1	1	13	8	13	2	7	9	3	18	51	8
+C	1	queue	3	185	265	10	16	7	3	24	1	1	18	19	18	2	9	12	4	36	73	12
+C	1	queue	4	261	361	13	20	9	3	30	1	1	23	34	23	2	11	15	5	60	95	16
+C	1	queue	5	340	460	16	24	11	3	36	1	1	28	46	28	2	13	18	6	90	117	20
+C	1	queue	6	423	563	19	28	13	3	42	1	1	33	56	33	2	15	21	7	126	139	24
+C	1	queue	7	518	678	22	32	15	3	48	1	1	38	72	38	2	17	24	8	168	161	28
+C	1	queue	8	621	801	25	36	17	3	54	1	1	43	90	43	2	19	27	9	216	183	32
+C	1	queue	9	729	929	28	40	19	3	60	1	1	48	107	48	2	21	30	10	270	205	36
+C	1	queue	10	841	1061	31	44	21	3	66	1	1	53	122	53	2	23	33	11	330	227	40
+C	1	queue	11	961	1201	34	48	23	3	72	1	1	58	139	58	2	25	36	12	396	249	44
+C	1	queue	12	1085	1345	37	52	25	3	78	1	1	63	154	63	2	27	39	13	468	271	48
+C	1	queue	13	1217	1497	40	56	27	3	84	1	1	68	171	68	2	29	42	14	546	293	52
+C	1	queue	14	1353	1653	43	60	29	3	90	1	1	73	186	73	2	31	45	15	630	315	56
+C	1	queue	15	1501	1821	46	64	31	3	96	1	1	78	207	78	2	33	48	16	720	337	60
+C	1	queue	16	1657	1997	49	68	33	3	102	1	1	83	230	83	2	35	51	17	816	359	64
+ratios C K=1 queue original from=4 1.3027 1.2441 1.2246 1.1988 1.1739 1.1536 1.1427 1.1290 1.1217 1.1118 1.1094 1.1039 max=1.3027 offending_from=[4, 5, 6] unmeasured_from=[]
+CRITERION FAILS: C K=1 queue original
+ratios C K=1 queue inclusive from=4 1.2742 1.2239 1.2043 1.1814 1.1598 1.1421 1.1320 1.1199 1.1130 1.1042 1.1016 1.0967 max=1.2742 offending_from=[4, 5, 6] unmeasured_from=[]
+CRITERION FAILS: C K=1 queue inclusive
+components C K=1 saturated	depth	old	full	+acyclic_edges	+collect	+count_decl	+nonempty	+pair_decl	+pair_start	probes	setup	states
+C	1	saturated	1	35	50	4	3	3	3	1	1	12	11	12
+C	1	saturated	2	57	77	7	5	3	3	1	1	21	18	18
+C	1	saturated	3	79	104	10	7	3	3	1	1	30	25	24
+C	1	saturated	4	101	131	13	9	3	3	1	1	39	32	30
+C	1	saturated	5	123	158	16	11	3	3	1	1	48	39	36
+C	1	saturated	6	145	185	19	13	3	3	1	1	57	46	42
+C	1	saturated	7	167	212	22	15	3	3	1	1	66	53	48
+C	1	saturated	8	189	239	25	17	3	3	1	1	75	60	54
+C	1	saturated	9	211	266	28	19	3	3	1	1	84	67	60
+C	1	saturated	10	233	293	31	21	3	3	1	1	93	74	66
+C	1	saturated	11	255	320	34	23	3	3	1	1	102	81	72
+C	1	saturated	12	277	347	37	25	3	3	1	1	111	88	78
+C	1	saturated	13	299	374	40	27	3	3	1	1	120	95	84
+C	1	saturated	14	321	401	43	29	3	3	1	1	129	102	90
+C	1	saturated	15	343	428	46	31	3	3	1	1	138	109	96
+C	1	saturated	16	365	455	49	33	3	3	1	1	147	116	102
+ratios C K=1 saturated original from=4 1.2178 1.1789 1.1517 1.1317 1.1164 1.1043 1.0944 1.0863 1.0794 1.0736 1.0685 1.0641 max=1.2178 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: C K=1 saturated original
+ratios C K=1 saturated inclusive from=4 1.2061 1.1709 1.1459 1.1274 1.1130 1.1015 1.0922 1.0844 1.0778 1.0722 1.0673 1.0631 max=1.2061 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: C K=1 saturated inclusive
+components C K=1 stack	depth	old	full	+acyclic_edges	+collect	+pair_decl	+pair_start	+reach	+seed	+seed_decl	construction	outputs	pops	probes	queue	reconstruct	retained	setup
+C	1	stack	1	48	70	4	3	1	1	8	4	1	8	2	5	6	2	4	4	17
+C	1	stack	2	78	112	7	5	1	1	13	6	1	13	2	7	9	3	8	7	29
+C	1	stack	3	108	154	10	7	1	1	18	8	1	18	2	9	12	4	12	10	41
+C	1	stack	4	138	196	13	9	1	1	23	10	1	23	2	11	15	5	16	13	53
+C	1	stack	5	168	238	16	11	1	1	28	12	1	28	2	13	18	6	20	16	65
+C	1	stack	6	198	280	19	13	1	1	33	14	1	33	2	15	21	7	24	19	77
+C	1	stack	7	228	322	22	15	1	1	38	16	1	38	2	17	24	8	28	22	89
+C	1	stack	8	258	364	25	17	1	1	43	18	1	43	2	19	27	9	32	25	101
+C	1	stack	9	288	406	28	19	1	1	48	20	1	48	2	21	30	10	36	28	113
+C	1	stack	10	318	448	31	21	1	1	53	22	1	53	2	23	33	11	40	31	125
+C	1	stack	11	348	490	34	23	1	1	58	24	1	58	2	25	36	12	44	34	137
+C	1	stack	12	378	532	37	25	1	1	63	26	1	63	2	27	39	13	48	37	149
+C	1	stack	13	408	574	40	27	1	1	68	28	1	68	2	29	42	14	52	40	161
+C	1	stack	14	438	616	43	29	1	1	73	30	1	73	2	31	45	15	56	43	173
+C	1	stack	15	468	658	46	31	1	1	78	32	1	78	2	33	48	16	60	46	185
+C	1	stack	16	498	700	49	33	1	1	83	34	1	83	2	35	51	17	64	49	197
+ratios C K=1 stack original from=4 1.2174 1.1786 1.1515 1.1316 1.1163 1.1042 1.0943 1.0862 1.0794 1.0735 1.0685 1.0641 max=1.2174 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: C K=1 stack original
+ratios C K=1 stack inclusive from=4 1.2143 1.1765 1.1500 1.1304 1.1154 1.1034 1.0938 1.0857 1.0789 1.0732 1.0682 1.0638 max=1.2143 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: C K=1 stack inclusive
+components C K=2 queue	depth	old	full	+acyclic_edges	+adjust	+collect	+fit_decl	+init	+pair_decl	+pair_start	+reach	comparisons	construction	outputs	pops	probes	queue	retained	setup	witness
+C	2	queue	1	61	101	4	8	3	3	12	1	1	8	2	8	2	5	7	2	6	29	0
+C	2	queue	2	147	207	7	12	5	3	18	1	1	13	10	13	3	11	14	3	30	51	12
+C	2	queue	3	227	307	10	16	7	3	24	1	1	18	25	18	3	13	17	4	56	73	18
+C	2	queue	4	319	419	13	20	9	3	30	1	1	23	46	23	3	15	20	5	88	95	24
+C	2	queue	5	414	534	16	24	11	3	36	1	1	28	64	28	3	17	23	6	126	117	30
+C	2	queue	6	507	647	19	28	13	3	42	1	1	33	74	33	3	19	26	7	170	139	36
+C	2	queue	7	612	772	22	32	15	3	48	1	1	38	90	38	3	21	29	8	220	161	42
+C	2	queue	8	729	909	25	36	17	3	54	1	1	43	112	43	3	23	32	9	276	183	48
+C	2	queue	9	851	1051	28	40	19	3	60	1	1	48	133	48	3	25	35	10	338	205	54
+C	2	queue	10	973	1193	31	44	21	3	66	1	1	53	148	53	3	27	38	11	406	227	60
+C	2	queue	11	1103	1343	34	48	23	3	72	1	1	58	165	58	3	29	41	12	480	249	66
+C	2	queue	12	1237	1497	37	52	25	3	78	1	1	63	180	63	3	31	44	13	560	271	72
+C	2	queue	13	1379	1659	40	56	27	3	84	1	1	68	197	68	3	33	47	14	646	293	78
+C	2	queue	14	1525	1825	43	60	29	3	90	1	1	73	212	73	3	35	50	15	738	315	84
+C	2	queue	15	1683	2003	46	64	31	3	96	1	1	78	233	78	3	37	53	16	836	337	90
+C	2	queue	16	1853	2193	49	68	33	3	102	1	1	83	260	83	3	39	56	17	940	359	96
+ratios C K=2 queue original from=4 1.2978 1.2246 1.2071 1.1912 1.1674 1.1434 1.1336 1.1215 1.1148 1.1059 1.1036 1.1010 max=1.2978 offending_from=[4, 5, 6] unmeasured_from=[]
+CRITERION FAILS: C K=2 queue original
+ratios C K=2 queue inclusive from=4 1.2745 1.2116 1.1932 1.1775 1.1562 1.1351 1.1257 1.1147 1.1082 1.1001 1.0975 1.0949 max=1.2745 offending_from=[4, 5] unmeasured_from=[]
+CRITERION FAILS: C K=2 queue inclusive
+components C K=2 saturated	depth	old	full	+acyclic_edges	+collect	+count_decl	+nonempty	+pair_decl	+pair_start	probes	setup	states
+C	2	saturated	1	35	50	4	3	3	3	1	1	12	11	12
+C	2	saturated	2	57	77	7	5	3	3	1	1	21	18	18
+C	2	saturated	3	79	104	10	7	3	3	1	1	30	25	24
+C	2	saturated	4	101	131	13	9	3	3	1	1	39	32	30
+C	2	saturated	5	123	158	16	11	3	3	1	1	48	39	36
+C	2	saturated	6	145	185	19	13	3	3	1	1	57	46	42
+C	2	saturated	7	167	212	22	15	3	3	1	1	66	53	48
+C	2	saturated	8	189	239	25	17	3	3	1	1	75	60	54
+C	2	saturated	9	211	266	28	19	3	3	1	1	84	67	60
+C	2	saturated	10	233	293	31	21	3	3	1	1	93	74	66
+C	2	saturated	11	255	320	34	23	3	3	1	1	102	81	72
+C	2	saturated	12	277	347	37	25	3	3	1	1	111	88	78
+C	2	saturated	13	299	374	40	27	3	3	1	1	120	95	84
+C	2	saturated	14	321	401	43	29	3	3	1	1	129	102	90
+C	2	saturated	15	343	428	46	31	3	3	1	1	138	109	96
+C	2	saturated	16	365	455	49	33	3	3	1	1	147	116	102
+ratios C K=2 saturated original from=4 1.2178 1.1789 1.1517 1.1317 1.1164 1.1043 1.0944 1.0863 1.0794 1.0736 1.0685 1.0641 max=1.2178 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: C K=2 saturated original
+ratios C K=2 saturated inclusive from=4 1.2061 1.1709 1.1459 1.1274 1.1130 1.1015 1.0922 1.0844 1.0778 1.0722 1.0673 1.0631 max=1.2061 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: C K=2 saturated inclusive
+components C K=2 stack	depth	old	full	+acyclic_edges	+collect	+pair_decl	+pair_start	+reach	+seed	+seed_decl	comparisons	construction	outputs	pops	probes	queue	reconstruct	retained	setup
+C	2	stack	1	50	72	4	3	1	1	8	4	1	1	8	2	5	7	2	4	4	17
+C	2	stack	2	96	130	7	5	1	1	13	6	1	0	13	3	11	14	3	12	11	29
+C	2	stack	3	128	174	10	7	1	1	18	8	1	0	18	3	13	17	4	18	14	41
+C	2	stack	4	160	218	13	9	1	1	23	10	1	0	23	3	15	20	5	24	17	53
+C	2	stack	5	192	262	16	11	1	1	28	12	1	0	28	3	17	23	6	30	20	65
+C	2	stack	6	224	306	19	13	1	1	33	14	1	0	33	3	19	26	7	36	23	77
+C	2	stack	7	256	350	22	15	1	1	38	16	1	0	38	3	21	29	8	42	26	89
+C	2	stack	8	288	394	25	17	1	1	43	18	1	0	43	3	23	32	9	48	29	101
+C	2	stack	9	320	438	28	19	1	1	48	20	1	0	48	3	25	35	10	54	32	113
+C	2	stack	10	352	482	31	21	1	1	53	22	1	0	53	3	27	38	11	60	35	125
+C	2	stack	11	384	526	34	23	1	1	58	24	1	0	58	3	29	41	12	66	38	137
+C	2	stack	12	416	570	37	25	1	1	63	26	1	0	63	3	31	44	13	72	41	149
+C	2	stack	13	448	614	40	27	1	1	68	28	1	0	68	3	33	47	14	78	44	161
+C	2	stack	14	480	658	43	29	1	1	73	30	1	0	73	3	35	50	15	84	47	173
+C	2	stack	15	512	702	46	31	1	1	78	32	1	0	78	3	37	53	16	90	50	185
+C	2	stack	16	544	746	49	33	1	1	83	34	1	0	83	3	39	56	17	96	53	197
+ratios C K=2 stack original from=4 1.2000 1.1667 1.1429 1.1250 1.1111 1.1000 1.0909 1.0833 1.0769 1.0714 1.0667 1.0625 max=1.2 offending_from=[] unmeasured_from=[]
+CRITERION holds: C K=2 stack original
+ratios C K=2 stack inclusive from=4 1.2018 1.1679 1.1438 1.1257 1.1117 1.1005 1.0913 1.0837 1.0772 1.0717 1.0669 1.0627 max=1.2018 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: C K=2 stack inclusive
+CHANGED C K=2 stack original=True inclusive=False
+components C K=4 queue	depth	old	full	+acyclic_edges	+adjust	+collect	+fit_decl	+init	+pair_decl	+pair_start	+reach	comparisons	construction	outputs	pops	probes	queue	retained	setup	witness
+C	4	queue	1	61	101	4	8	3	3	12	1	1	8	2	8	2	5	7	2	6	29	0
+C	4	queue	2	145	205	7	12	5	3	18	1	1	13	10	13	4	13	17	3	34	51	0
+C	4	queue	3	301	381	10	16	7	3	24	1	1	18	33	18	5	21	27	4	90	73	30
+C	4	queue	4	423	523	13	20	9	3	30	1	1	23	64	23	5	23	30	5	138	95	40
+C	4	queue	5	550	670	16	24	11	3	36	1	1	28	94	28	5	25	33	6	192	117	50
+C	4	queue	6	669	809	19	28	13	3	42	1	1	33	110	33	5	27	36	7	252	139	60
+C	4	queue	7	794	954	22	32	15	3	48	1	1	38	126	38	5	29	39	8	318	161	70
+C	4	queue	8	935	1115	25	36	17	3	54	1	1	43	152	43	5	31	42	9	390	183	80
+C	4	queue	9	1085	1285	28	40	19	3	60	1	1	48	181	48	5	33	45	10	468	205	90
+C	4	queue	10	1231	1451	31	44	21	3	66	1	1	53	200	53	5	35	48	11	552	227	100
+C	4	queue	11	1381	1621	34	48	23	3	72	1	1	58	217	58	5	37	51	12	642	249	110
+C	4	queue	12	1535	1795	37	52	25	3	78	1	1	63	232	63	5	39	54	13	738	271	120
+C	4	queue	13	1697	1977	40	56	27	3	84	1	1	68	249	68	5	41	57	14	840	293	130
+C	4	queue	14	1863	2163	43	60	29	3	90	1	1	73	264	73	5	43	60	15	948	315	140
+C	4	queue	15	2041	2361	46	64	31	3	96	1	1	78	285	78	5	45	63	16	1062	337	150
+C	4	queue	16	2235	2575	49	68	33	3	102	1	1	83	316	83	5	47	66	17	1182	359	160
+ratios C K=4 queue original from=4 1.3002 1.2164 1.1868 1.1776 1.1604 1.1346 1.1219 1.1115 1.1055 1.0978 1.0955 1.0951 max=1.3002 offending_from=[4, 5] unmeasured_from=[]
+CRITERION FAILS: C K=4 queue original
+ratios C K=4 queue inclusive from=4 1.2811 1.2075 1.1792 1.1688 1.1525 1.1292 1.1172 1.1073 1.1014 1.0941 1.0915 1.0906 max=1.2811 offending_from=[4, 5] unmeasured_from=[]
+CRITERION FAILS: C K=4 queue inclusive
+components C K=4 saturated	depth	old	full	+acyclic_edges	+collect	+count_decl	+nonempty	+pair_decl	+pair_start	probes	setup	states
+C	4	saturated	1	35	50	4	3	3	3	1	1	12	11	12
+C	4	saturated	2	57	77	7	5	3	3	1	1	21	18	18
+C	4	saturated	3	79	104	10	7	3	3	1	1	30	25	24
+C	4	saturated	4	101	131	13	9	3	3	1	1	39	32	30
+C	4	saturated	5	123	158	16	11	3	3	1	1	48	39	36
+C	4	saturated	6	145	185	19	13	3	3	1	1	57	46	42
+C	4	saturated	7	167	212	22	15	3	3	1	1	66	53	48
+C	4	saturated	8	189	239	25	17	3	3	1	1	75	60	54
+C	4	saturated	9	211	266	28	19	3	3	1	1	84	67	60
+C	4	saturated	10	233	293	31	21	3	3	1	1	93	74	66
+C	4	saturated	11	255	320	34	23	3	3	1	1	102	81	72
+C	4	saturated	12	277	347	37	25	3	3	1	1	111	88	78
+C	4	saturated	13	299	374	40	27	3	3	1	1	120	95	84
+C	4	saturated	14	321	401	43	29	3	3	1	1	129	102	90
+C	4	saturated	15	343	428	46	31	3	3	1	1	138	109	96
+C	4	saturated	16	365	455	49	33	3	3	1	1	147	116	102
+ratios C K=4 saturated original from=4 1.2178 1.1789 1.1517 1.1317 1.1164 1.1043 1.0944 1.0863 1.0794 1.0736 1.0685 1.0641 max=1.2178 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: C K=4 saturated original
+ratios C K=4 saturated inclusive from=4 1.2061 1.1709 1.1459 1.1274 1.1130 1.1015 1.0922 1.0844 1.0778 1.0722 1.0673 1.0631 max=1.2061 offending_from=[4] unmeasured_from=[]
+CRITERION FAILS: C K=4 saturated inclusive
+components C K=4 stack	depth	old	full	+acyclic_edges	+collect	+pair_decl	+pair_start	+reach	+seed	+seed_decl	comparisons	construction	outputs	pops	probes	queue	reconstruct	retained	setup
+C	4	stack	1	50	72	4	3	1	1	8	4	1	1	8	2	5	7	2	4	4	17
+C	4	stack	2	110	144	7	5	1	1	13	6	1	3	13	4	13	17	3	16	12	29
+C	4	stack	3	168	214	10	7	1	1	18	8	1	0	18	5	21	27	4	30	22	41
+C	4	stack	4	204	262	13	9	1	1	23	10	1	0	23	5	23	30	5	40	25	53
+C	4	stack	5	240	310	16	11	1	1	28	12	1	0	28	5	25	33	6	50	28	65
+C	4	stack	6	276	358	19	13	1	1	33	14	1	0	33	5	27	36	7	60	31	77
+C	4	stack	7	312	406	22	15	1	1	38	16	1	0	38	5	29	39	8	70	34	89
+C	4	stack	8	348	454	25	17	1	1	43	18	1	0	43	5	31	42	9	80	37	101
+C	4	stack	9	384	502	28	19	1	1	48	20	1	0	48	5	33	45	10	90	40	113
+C	4	stack	10	420	550	31	21	1	1	53	22	1	0	53	5	35	48	11	100	43	125
+C	4	stack	11	456	598	34	23	1	1	58	24	1	0	58	5	37	51	12	110	46	137
+C	4	stack	12	492	646	37	25	1	1	63	26	1	0	63	5	39	54	13	120	49	149
+C	4	stack	13	528	694	40	27	1	1	68	28	1	0	68	5	41	57	14	130	52	161
+C	4	stack	14	564	742	43	29	1	1	73	30	1	0	73	5	43	60	15	140	55	173
+C	4	stack	15	600	790	46	31	1	1	78	32	1	0	78	5	45	63	16	150	58	185
+C	4	stack	16	636	838	49	33	1	1	83	34	1	0	83	5	47	66	17	160	61	197
+ratios C K=4 stack original from=4 1.1765 1.1500 1.1304 1.1154 1.1034 1.0938 1.0857 1.0789 1.0732 1.0682 1.0638 1.0600 max=1.1765 offending_from=[] unmeasured_from=[]
+CRITERION holds: C K=4 stack original
+ratios C K=4 stack inclusive from=4 1.1832 1.1548 1.1341 1.1182 1.1057 1.0956 1.0873 1.0803 1.0743 1.0692 1.0647 1.0608 max=1.1832 offending_from=[] unmeasured_from=[]
+CRITERION holds: C K=4 stack inclusive
+refusal failures out of 27: {'original': 21, 'inclusive': 24}
+0 failures; criteria: 17 hold, 74 fail

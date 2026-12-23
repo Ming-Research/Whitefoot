@@ -37,8 +37,8 @@ theorem initial (c : C) (env : Env) (last : Machine P) : State c env last (Machi
     ?_, by simp [Machine.start], by simp [Taken, Machine.start], ?_, ?_, ?_⟩
   · intro t get
     obtain rfl := only t get
-    exact ⟨used, by simp [Result, root], by simp [Redirects, root], fun _ => rfl,
-      fun _ => rfl, ⟨by simp [root], by simpa [root] using frame⟩, fun _ => ⟨f, [], rfl⟩,
+    exact ⟨used, by simp [Result, root], by simp [Redirects, root], fun _ => ⟨rfl, rfl⟩,
+      fun _ => rfl, ⟨by simp [root], by simpa [root] using frame⟩, by simp [root],
       by simp [root], by simp [root, Queue], by simp [root], by simp [root], by simp [root]⟩
   · intro t get
     rw [only t get]
@@ -114,7 +114,7 @@ theorem State.holder (h : State c env last m) (get : m.strand? st.id = some st)
     refine ⟨t, List.mem_of_find?_eq_some ht, self _, ?_⟩
     unfold Strand.reach at ho
     split at ho
-    · simp [(h.get ht).within ctx] at ho
+    · simp [((h.get ht).within ctx).1] at ho
     · exact ho
   · intro t _ _ _ site par js _ _ wait ih o ho
     rw [wait.holding] at ho

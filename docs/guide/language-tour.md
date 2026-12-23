@@ -990,12 +990,17 @@ fn main() -> status: ExitStatus pure waits {
 }
 ```
 
-A spawned context ends before the function that started it returns. A
-spawn bound by `let` is joined at the first later statement that names the
-binding, so `pending` is ready by the time `answer` is computed. A `when`
-clause on an `atomic` statement makes it wait until a condition on the
-object holds, which is how a bounded queue between a producer and a
-consumer is written:
+A spawned context ends before the function that started it returns. For a
+`spawn` bound by `let`, the caller waits at the start of the first later
+statement in the same block whose executable code names the binding or can
+leave the block. This includes code nested inside that statement. If no
+statement qualifies, the caller waits at block end. Mentioning the binding
+in a proof never moves the wait. Here the caller waits for `tick` before
+computing `answer` from `pending`.
+
+A `when` clause on an `atomic` statement makes it wait until a condition
+on the object holds. A producer can use it to wait for room in a bounded
+queue.
 
 ```text
 atomic items = &queue when items^.len < items^.cap {

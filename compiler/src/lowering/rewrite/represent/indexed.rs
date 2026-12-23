@@ -1,12 +1,12 @@
 //! Indexed families in the run phase [PAR-2]: what each family of a range
 //! split hands its leaves where the split stands, and its cells in the
 //! chunk, addressed in the leaf's range and private storage and marked
-//! there, as today's lowering addresses them.
+//! there.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use super::{Capture, CaptureSource, ChunkSignature, Deferred, Representation, RewriteFailure, State, Storage, U64};
+use super::{Capture, CaptureSource, ChunkSignature, Deferred, Output, Representation, RewriteFailure, State, Storage, U64};
 use crate::ir::{IrIndexedProjection, IrIndexedRootReference};
 use crate::semantic::{
     CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace, CheckedResolvedStep, CheckedTargetDomainObligation,
@@ -21,7 +21,7 @@ use crate::{
 /// One indexed family as a chunk reaches it [PAR-2]: an element of the run
 /// that resolves to `resolved` [OWN-7], then its fields, is a cell of the
 /// range the capture at `range` gives, which the flag at `private` says is
-/// private, as today's lowering addresses it.
+/// private.
 #[derive(Clone, Debug)]
 pub(crate) struct ChunkFamily {
     pub(crate) resolved: CheckedResolvedPlace,
@@ -111,8 +111,7 @@ impl Representation<'_, '_> {
     /// The indexed family a cell of which `place` names in a chunk, and the
     /// cell's element offset and the target domain the element owes: an
     /// element of a run that resolves to the family's [OWN-7], then the
-    /// family's fields, the last such family first, as today's lowering
-    /// finds it [PAR-2].
+    /// family's fields, the last such family first [PAR-2].
     fn family_cell(&self, place: &IrPlace) -> Option<(usize, IrValueId, CheckedTargetDomainObligation)> {
         let places = self.places.as_ref()?;
         let (binding, steps) = match self.function.analysis.roots.get(place.base.index())?.key {
@@ -156,11 +155,11 @@ impl Representation<'_, '_> {
     }
 
     /// The address of the indexed family's cell `place` names in a chunk,
-    /// in the leaf's range and its private storage, as today's lowering
-    /// addresses it, its offset put back first; or none for another place.
+    /// in the leaf's range and its private storage, its offset put back
+    /// first; or none for another place.
     pub(super) fn indexed_access(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &IrPlace,
         deferred: &mut Deferred,
     ) -> Result<Option<(IrValueId, IrAddressed)>, RewriteFailure> {
@@ -195,8 +194,8 @@ impl Representation<'_, '_> {
     /// the run, once for each block; a flag that the range or the copy is
     /// not a private one; and, once for each run the split reduces, the
     /// run's length. Each is defined where the split stands, the address
-    /// projected anew for each, as today's lowering defines them; in a chunk,
-    /// what the chunk's leaf is given for a family or a block is passed on.
+    /// projected anew for each; in a chunk, what the chunk's leaf is given
+    /// for a family or a block is passed on.
     pub(super) fn indexed_captures(
         &mut self,
         outlined: &[OutlinedFamily],
@@ -233,10 +232,10 @@ impl Representation<'_, '_> {
                             Some(block) => ((Vec::new(), block.copies), block.referent),
                             None => {
                                 let owner_place = self.place(owner.place)?.clone();
-                                let mut out = Vec::new();
+                                let mut out = Output::default();
                                 let (address, referent) = self.owner_address(&mut out, &owner_place, state)?;
                                 let copies = self.define(&mut out, ty, IrOperation::IndexedBlocks { address })?;
-                                ((out, copies), referent)
+                                ((out.instructions, copies), referent)
                             }
                         };
                         let range_at = push(captures, &mut built, copies, ty);
@@ -254,9 +253,9 @@ impl Representation<'_, '_> {
                             ((Vec::new(), given.0), IrType::Range { element })
                         }
                         None => {
-                            let mut out = Vec::new();
+                            let mut out = Output::default();
                             let (range, ty) = self.run_range(&mut out, &place, state)?;
-                            ((out, range), ty)
+                            ((out.instructions, range), ty)
                         }
                     };
                     let range_at = push(captures, &mut built, range.0, range.1);
@@ -269,13 +268,13 @@ impl Representation<'_, '_> {
                 _ if !family.counted => None,
                 Some((_, at)) => Some(*at),
                 None => {
-                    let mut out = Vec::new();
+                    let mut out = Output::default();
                     let slice = match self.given_family(family) {
                         Some((slice, _)) => slice,
                         None => self.run_range(&mut out, &place, state)?.0,
                     };
                     let count = self.define(&mut out, U64, IrOperation::SliceMeasure { slice })?;
-                    let at = push(captures, &mut built, (out, count), U64);
+                    let at = push(captures, &mut built, (out.instructions, count), U64);
                     counts.push((family.run, at));
                     Some(at)
                 }
@@ -312,9 +311,9 @@ impl Representation<'_, '_> {
         if let Some((_, private)) = self.given_family(family) {
             return Ok((Vec::new(), private));
         }
-        let mut out = Vec::new();
+        let mut out = Output::default();
         let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
-        Ok((out, flag))
+        Ok((out.instructions, flag))
     }
 
     /// The element of a run that holds `referent`.
@@ -323,17 +322,17 @@ impl Representation<'_, '_> {
             IrAddressed::Buffer { element } | IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
                 Ok(element)
             }
-            _ => Err(RewriteFailure::Unsupported("an indexed family's run")),
+            _ => Err(RewriteFailure::unsupported("an indexed family's run")),
         }
     }
 
-    /// The address of the block an indexed family's owner place names and
-    /// what it holds: from the binding's slot, the address its reference
-    /// holds, or the address of the value it holds, then the steps to the
-    /// block, as today's lowering finds the block its leaves copy [PAR-2].
+    /// The address of the block an indexed family's owner place names, which
+    /// its leaves copy, and what it holds: from the binding's slot, the
+    /// address its reference holds, or the address of the value it holds,
+    /// then the steps to the block [PAR-2].
     fn owner_address(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
@@ -354,14 +353,14 @@ impl Representation<'_, '_> {
     /// The leaf's copies of the blocks a chunk's families lie in [PAR-2],
     /// each taken from the capture that gives them, then each such family's
     /// range in its copy and a flag that the range is not a private one: the
-    /// instructions that define them, which go after the captures are rebuilt
-    /// at the chunk's entry, as today's lowering enters a chunk.
+    /// instructions that define them, which go at the chunk's entry, after
+    /// the captures are rebuilt.
     pub(super) fn enter_blocks(
         &mut self,
         chunk: &ChunkSignature,
         parameters: &[IrValueId],
     ) -> Result<Vec<IrInstruction>, RewriteFailure> {
-        let mut out = Vec::new();
+        let mut out = Output::default();
         let mut copies = chunk
             .families
             .iter()
@@ -397,7 +396,7 @@ impl Representation<'_, '_> {
                 IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
                     (element, IrOperation::SliceFromRun { run })
                 }
-                _ => return Err(RewriteFailure::Unsupported("an indexed family's run")),
+                _ => return Err(RewriteFailure::unsupported("an indexed family's run")),
             };
             let slice = self.define(&mut out, IrType::Range { element }, operation)?;
             let private = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
@@ -420,12 +419,12 @@ impl Representation<'_, '_> {
                 });
             }
         }
-        Ok(out)
+        Ok(out.instructions)
     }
 
     /// The leaf's copy of the block `place` lies in, in a chunk, and the
     /// steps below it [PAR-2]: the storage a block owns is reached in the
-    /// leaf's copy, as today's lowering reaches it.
+    /// leaf's copy.
     pub(super) fn block_base<'p>(
         &self,
         place: &'p IrPlace,
@@ -458,8 +457,8 @@ impl Representation<'_, '_> {
             return Ok(None);
         };
         // A block above the storage a reference names is reached by the
-        // fields between them and then the place's own steps, one path, as
-        // today's lowering projects it.
+        // fields between them and then the place's own steps, projected as
+        // one path.
         let Some(skip) = block.resolved.path.len().checked_sub(base.path.len()) else {
             let mut path = base.path[block.resolved.path.len()..]
                 .iter()
@@ -478,11 +477,11 @@ impl Representation<'_, '_> {
     /// The arguments of the call at `site` that pass storage a leaf's block
     /// copy holds or owns [PAR-2]: the address in the copy, or the argument
     /// with the copies put around it, each defined in `rewritten` after the
-    /// argument it stands for is evaluated, as today's lowering defines it;
-    /// `spans` gives where each value's evaluation stands in the block.
+    /// argument it stands for is evaluated; `spans` gives where each value's
+    /// evaluation stands in the block.
     pub(super) fn block_arguments(
         &mut self,
-        rewritten: &mut Vec<IrInstruction>,
+        rewritten: &mut Output,
         spans: &HashMap<IrValueId, (usize, usize)>,
         site: &NodePath,
         given: Vec<IrValueId>,
@@ -504,7 +503,7 @@ impl Representation<'_, '_> {
             if calls.is_empty() {
                 continue;
             }
-            let mut out = Vec::new();
+            let mut out = Output::default();
             let mut roots = Vec::new();
             let mut replaced = None;
             for call in calls {
@@ -516,7 +515,7 @@ impl Representation<'_, '_> {
                         .map(|step| match step {
                             CheckedResolvedStep::Field(field) => Ok(IrStep::Field(*field)),
                             CheckedResolvedStep::Deref => Ok(IrStep::Deref),
-                            _ => Err(RewriteFailure::Unsupported("an argument below a payload of a leaf's block")),
+                            _ => Err(RewriteFailure::unsupported("an argument below a payload of a leaf's block")),
                         })
                         .collect::<Result<Vec<_>, _>>()?;
                     let mut deferred = Vec::new();
@@ -567,19 +566,19 @@ impl Representation<'_, '_> {
                 .map(|(_, end)| end)
                 .max()
                 .or_else(|| given[argument + 1..].iter().filter_map(span).map(|(from, _)| from).min())
-                .unwrap_or(rewritten.len());
-            inserts.push((position, argument, out));
+                .unwrap_or(rewritten.instructions.len());
+            inserts.push((position, argument, out.instructions));
         }
         inserts.sort_by_key(|(position, argument, _)| std::cmp::Reverse((*position, *argument)));
         for (position, _, out) in inserts {
-            rewritten.splice(position..position, out);
+            rewritten.insert(position, out);
         }
         Ok(arguments)
     }
 
-    /// The step `step` makes from storage of type `ty` in a leaf's block,
-    /// and the type it reaches, as today's lowering types the path to a
-    /// block a call is given [PAR-2].
+    /// The step `step` makes from storage of type `ty`, and the type it
+    /// reaches, on the path from the storage a call's argument passes to the
+    /// leaf's block it owns [PAR-2].
     fn block_step(&self, ty: IrType, step: &CheckedPlaceStep) -> Result<(IrPlaceStep, IrType), RewriteFailure> {
         let IrType::Nominal(nominal) = ty else {
             return Err(RewriteFailure::malformed());
@@ -626,7 +625,7 @@ impl Representation<'_, '_> {
     /// type.
     fn run_range(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrType), RewriteFailure> {
@@ -636,7 +635,7 @@ impl Representation<'_, '_> {
             IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
                 (element, IrOperation::SliceFromRun { run: address })
             }
-            _ => return Err(RewriteFailure::Unsupported("an indexed family's run")),
+            _ => return Err(RewriteFailure::unsupported("an indexed family's run")),
         };
         let ty = IrType::Range { element };
         Ok((self.define(out, ty, operation)?, ty))

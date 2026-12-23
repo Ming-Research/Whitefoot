@@ -15,6 +15,10 @@
 //! front end rejects comes back from `entry_verdict` as a verdict, not as an
 //! error, so each verdict's outcome is read.
 //!
+//! With `WHITEFOOT_CONFORMANCE_SHARD=INDEX/COUNT` the test takes every
+//! COUNT-th accepted case from the INDEX-th, so that the three walk parts of
+//! the gate run each accepted case once between them; unset it takes them all.
+//!
 //! What it cannot see is a key that changes only when the unit's dense
 //! numbering changes, since both checks read the same bytes; the compiler's
 //! own tests of the key's spelling cover that.
@@ -200,10 +204,13 @@ fn fails_when_a_named_entry_is_rejected() {
 /// the receipt an earlier check recorded.
 #[test]
 fn every_accepted_analysis_is_taken_from_its_receipt_under_other_paths() {
-    let cases = corpus::load()
-        .into_iter()
-        .filter(|case| matches!(case.expect, Expectation::Accept | Expectation::Run(_)))
-        .collect::<Vec<_>>();
+    // Every accepted case, or the part of them `WHITEFOOT_CONFORMANCE_SHARD`
+    // names (`corpus::shard`), as the conformance walk's part of the cases.
+    let cases = corpus::shard(
+        corpus::load()
+            .into_iter()
+            .filter(|case| matches!(case.expect, Expectation::Accept | Expectation::Run(_))),
+    );
     let directory =
         std::env::temp_dir().join(format!("whitefoot-receipt-coverage-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);

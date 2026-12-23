@@ -273,7 +273,7 @@ impl<'unit> DeclarationInventory<'unit> {
                             repairs::counted_element_invariant(
                                 &outcome.name,
                                 element,
-                                &failure.extent,
+                                Some(&failure.extent),
                             )
                         }
                         _ => repairs::loop_invariant_formation(&outcome.name),
@@ -462,11 +462,33 @@ impl<'unit> TypeContext<'unit> {
     /// what a failed obligation guards. Unanswered records alone, or a
     /// judgment answering none, are the checker and the engine disagreeing,
     /// and the function is not accepted.
+    ///
+    /// This is the active checker's verdict under either rule set: a bodyless
+    /// [FN-4] query and the replay of a callee's rejection read it.
     pub(super) fn entailment_rejection(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
-        self.entailment_rejection_after_range(function, &[], &[])
+        self.active_rejection(function, &[], &[])
     }
 
+    /// The verdict of a function the analysis judged, after the range walk
+    /// judged `discharged` and `inconclusive`: under the draft's rules the
+    /// new checker's where it decides the function, and otherwise the
+    /// active checker's [`Self::entailment_rejection`], to which the new
+    /// checker adds a postcondition it finds no exit selects [REL-5].
     pub(super) fn entailment_rejection_after_range(
+        &self,
+        function: &CheckedFunction,
+        discharged: &[usize],
+        inconclusive: &[usize],
+    ) -> Result<(), CheckStop> {
+        if let Some(verdict) = self.draft_verdict(function, discharged, inconclusive) {
+            return verdict;
+        }
+        self.active_rejection(function, discharged, inconclusive)
+    }
+
+    /// [`Self::entailment_rejection`], with the records the range walk judged
+    /// left out.
+    pub(super) fn active_rejection(
         &self,
         function: &CheckedFunction,
         discharged: &[usize],
@@ -523,10 +545,20 @@ impl<'unit> TypeContext<'unit> {
             .map(|(_, record, answer)| (record, answer))
             .or_else(|| relations.into_iter().next());
         if let Some((record, answer)) = selected {
-            return Err(CheckStop::source_issue(
-                self.undischarged_issue(function, record, answer)?,
-            ));
+            let issue = self.undischarged_issue(function, record, answer)?;
+            #[cfg(test)]
+            super::super::kernel::state::recording::answered(
+                function,
+                function
+                    .obligations
+                    .iter()
+                    .position(|listed| std::ptr::eq(listed, record))
+                    .map(|index| (index, format!("{:?}", issue.kind))),
+            );
+            return Err(CheckStop::source_issue(issue));
         }
+        #[cfg(test)]
+        super::super::kernel::state::recording::answered(function, None);
         if inconclusive.is_empty() && entailment.answers.iter().any(Option::is_none) {
             return Err(SemanticCompilerFailure::ObligationContract.into());
         }
@@ -535,6 +567,17 @@ impl<'unit> TypeContext<'unit> {
     /// The issue one undischarged record reports: its rule selects the kind,
     /// and the record with the judgment that answered it fill it in.
     pub(super) fn undischarged_issue(
+        &self,
+        function: &CheckedFunction,
+        record: &ObligationRecord,
+        answer: RecordAnswer,
+    ) -> Result<SemanticIssue, CheckStop> {
+        let issue = self.answered_issue(function, record, answer)?;
+        self.cited(record, issue)
+    }
+
+    /// [`Self::undischarged_issue`] as the active rules cite it.
+    fn answered_issue(
         &self,
         function: &CheckedFunction,
         record: &ObligationRecord,
@@ -1004,7 +1047,10 @@ impl<'unit> TypeContext<'unit> {
                         clause: requires_clause,
                         instance: outcome.rendered_goal.clone(),
                         atom: outcome.rendered_goal.clone(),
-                        disposition,
+                        disposition: match disposition {
+                            crate::CallRequirementDisposition::Refuted => crate::DerivedDisposition::Refuted,
+                            crate::CallRequirementDisposition::Unproved => crate::DerivedDisposition::Unproved,
+                        },
                         mechanical_fix,
                     },
                     request: None,
@@ -1126,6 +1172,24 @@ impl<'unit> TypeContext<'unit> {
             }
         }
     }
+    /// The rejection under `rule` of a postcondition no exit selects, at its
+    /// `selector`.
+    pub(super) fn no_selected_exit(
+        &self,
+        rule: SemanticRule,
+        selector: &NodePath,
+    ) -> Result<SemanticIssue, CheckStop> {
+        Ok(SemanticIssue {
+            rule,
+            location: self.declarations.source_location(selector)?,
+            kind: SemanticIssueKind::NoSelectedNormalExit {
+                residual: "no selected normal exit",
+                mechanical_fix: repairs::NO_SELECTED_EXIT,
+            },
+            request: None,
+        })
+    }
+
     /// [FN-9] the first failed exit of one relation, or its missing exit.
     fn undischarged_postcondition(
         &self,
@@ -1164,15 +1228,7 @@ impl<'unit> TypeContext<'unit> {
                     node: self.declarations.source_location(&proof.block)?,
                 }));
             }
-            return Ok(SemanticIssue {
-                rule: SemanticRule::Fn9,
-                location: self.declarations.source_location(&proof.selector)?,
-                kind: SemanticIssueKind::NoSelectedNormalExit {
-                    residual: "no selected normal exit",
-                    mechanical_fix: repairs::NO_SELECTED_EXIT,
-                },
-                request: None,
-            });
+            return self.no_selected_exit(SemanticRule::Fn9, &proof.selector);
         };
         let (disposition, repair) = match exit.disposition {
             PostconditionDisposition::Discharged => {

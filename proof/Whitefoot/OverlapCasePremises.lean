@@ -193,7 +193,8 @@ theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
     lawful := overlapCaseCellsLawful T env m
     names := hw.names m
     sites := hsites
-    resources := hw.resources m }
+    resources := hw.resources m
+    soloHandles := hw.soloHandles m }
 
 theorem overlapCaseTakenFaithful : OverlapCaseTakenFaithful := by
   intro T env m hno hr hc hnt

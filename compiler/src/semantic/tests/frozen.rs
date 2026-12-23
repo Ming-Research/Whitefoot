@@ -123,6 +123,28 @@ fn frozen_content_consumes_follow_diag1_rule_definition_order() {
     }
 }
 
+/// [SHARE-1, WIN-3] a payload move ends its whole root, and a frozen value
+/// anywhere on the path still belongs to its other handles: the payload may
+/// lie inside the frozen value, or the frozen value inside the payload.
+#[test]
+fn a_payload_move_never_crosses_a_frozen_value() {
+    for source in [
+        "fn denied(value: Frozen<Option<Box<u8>>>) -> result: u8 pure {\n  match &value.inner {\n    Some(..) => {\n      let taken = move value.inner.Some.value;\n      return taken.inner;\n    }\n    None() => {\n      return 0_u8;\n    }\n  }\n}\n",
+        "fn denied(value: Option<Frozen<Box<u8>>>) -> result: u8 pure {\n  match &value {\n    Some(..) => {\n      let taken = move value.Some.value.inner;\n      return taken.inner;\n    }\n    None() => {\n      return 0_u8;\n    }\n  }\n}\n",
+    ] {
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue } = outcome else {
+                panic!("{outcome:?}");
+            };
+            assert_eq!(issue.rule_id(), "SHARE-1");
+            assert!(matches!(
+                issue.kind(),
+                SemanticIssueKind::FrozenContentConsume { .. }
+            ));
+        });
+    }
+}
+
 #[test]
 fn frozen_storage_measure_reads_are_copy_observations() {
     let source = b"fn length(value: &Frozen<Box<Array<u8>>>) -> result: u64 reads(value) {\n  return value^.inner.inner.len;\n}\n";
@@ -171,6 +193,62 @@ fn frozen_loop_alias_writes_and_moves_follow_diag1() {
                 panic!("{outcome:?}");
             };
             assert_eq!(issue.rule_id(), rule);
+        });
+    }
+}
+
+/// [TYPE-2, SHARE-1] the writability judgment admits no place through a frozen
+/// value, whatever the write names: the value itself, a field or an element of
+/// it, a field that holds the handle, an alias of any of these, or the place a
+/// call writes through. The first program is the same write of an owned cell,
+/// which it admits.
+#[test]
+fn no_write_is_admitted_through_a_frozen_value() {
+    let owned = "struct Pair {\n  left: u8;\n  right: u8;\n}\n\nfn write(value: &Box<Pair>) -> result: unit writes(value) {\n  set value^.inner.left = 1_u8;\n  return unit;\n}\n";
+    with_semantics(owned.as_bytes(), |outcome| {
+        assert!(
+            matches!(outcome, SemanticOutcome::Complete(_)),
+            "{outcome:?}"
+        );
+    });
+    let declarations = "struct Pair {\n  left: u8;\n  right: u8;\n}\n\nstruct Holder {\n  part: Frozen<Pair>;\n}\n\nfn update(byte: &u8) -> result: unit writes(byte) {\n  set byte^ = 1_u8;\n  return unit;\n}\n\n";
+    for (parameter, body) in [
+        ("Frozen<u8>", "  set value^.inner = 1_u8;\n"),
+        ("Frozen<Pair>", "  set value^.inner.left = 1_u8;\n"),
+        ("Holder", "  set value^.part.inner.left = 1_u8;\n"),
+        (
+            "Frozen<Array<u8, 4>>",
+            "  set value^.inner[0_u64] = 1_u8;\n",
+        ),
+        (
+            "Array<Frozen<u8>, 4>",
+            "  set value^[0_u64].inner = 1_u8;\n",
+        ),
+        (
+            "Frozen<Array<u8, 4>>",
+            "  let view = &value^.inner[0_u64..2_u64];\n  set view^[0_u64] = 1_u8;\n",
+        ),
+        (
+            "Frozen<Pair>",
+            "  let view = &value^.inner.left;\n  set view^ = 1_u8;\n",
+        ),
+        (
+            "Holder",
+            "  let view = &value^.part.inner.left;\n  update(byte: view);\n",
+        ),
+    ] {
+        let source = format!(
+            "{declarations}fn denied(value: &{parameter}) -> result: unit writes(value) {{\n{body}  return unit;\n}}\n"
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue } = outcome else {
+                panic!("{source}{outcome:?}");
+            };
+            assert_eq!(issue.rule_id(), "TYPE-2", "{source}");
+            assert!(
+                matches!(issue.kind(), SemanticIssueKind::ReadonlyWriteTarget { .. }),
+                "{source}"
+            );
         });
     }
 }

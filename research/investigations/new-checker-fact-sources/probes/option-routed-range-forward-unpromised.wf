@@ -1,0 +1,18 @@
+fn plain_ramp(n: u64) -> result: Option<Box<Array<u64>>> pure {
+  if n > 1000_u64 {
+    return None<Box<Array<u64>>>();
+  }
+  let cells = box_array_filled::<u64>(count: n, value: 0_u64);
+  return Some<Box<Array<u64>>>(value: move cells);
+}
+
+fn forward(n: u64) -> result: Option<Box<Array<u64>>> pure contract {
+  ensures when Some(value: made): forall up(k in 0_u64..made.inner.len): made.inner[k] == k;
+} {
+  let got = plain_ramp(n: n);
+  return move got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
