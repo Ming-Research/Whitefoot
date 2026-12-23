@@ -276,7 +276,8 @@ environment. -/
 theorem hostValuesFit_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
-    (hfree : ∀ x, node x = true → envFree c x = true) (env : Env) : HostValuesFit c env tc prog nodeOf := by
+    (hfree : ∀ x, node x = true → envFree c x = true) (env : Env) (val : Machine P → Frame P → Valuation) :
+    HostValuesFit c env tc pr prog nodeOf val := by
   intro m s st f store evs ctl fn j b node' run live res _ _ _
   have quiet := readsEnv_free (hfree m (walk_live_node hw hfree (reaches_unordered run.1) run.2.1)) s
   obtain ⟨_, hend, hst, hpend, hmode, rest, hframes⟩ := run
@@ -346,7 +347,7 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
         fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
     · intro g hg hinv hr
       exact absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv)
-  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   exact ⟨fun _ _ fn j b a _ hb ha => key fn j b a hb ha _ _ _,
     fun _ _ _ _ _ _ fn j b a _ hb ha => key fn j b a hb ha _ _ _,
     fun _ _ _ _ _ _ _ _ => rfl⟩
@@ -375,7 +376,7 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hstatic
   refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, h11,
     fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode hground env hrun,
-    ⟨⟨hcreate env, hostValuesFit_of_walk hw (fun x h => (hnode x h).1) env⟩, ?_⟩,
+    ⟨⟨hcreate env, hostValuesFit_of_walk hw (fun x h => (hnode x h).1) env _⟩, ?_⟩,
     ⟨capturesKept_const hcap, statementObjectsLive_of_walk hw (fun x h => (hnode x h).1) hlive env⟩, hcells⟩
   intro m reach live st mem
   have hx := walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered reach) live

@@ -362,9 +362,9 @@ private theorem running_agrees (frames : R.ReachableFrames) (hr : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
-  obtain ⟨_, hend, hs, hp, _, rest, he⟩ := run
+  obtain ⟨_, hend, hs, hp, hm, rest, he⟩ := run
   have stack := (frames m hr).2 hend s st hs
-  rw [hp, he] at stack
+  rw [Strand.awaited_run hm, hp, he] at stack
   rw [he]
   simp only [Realized.StackAgrees, pendingPlaces, List.filterMap_nil] at stack
   obtain ⟨⟨fn', j', b', a', hn', hb', ha', hag⟩, _⟩ := stack

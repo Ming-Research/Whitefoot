@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Calls
+import Whitefoot.OwnProofs.HostSteps
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.StepShares
@@ -15,8 +16,8 @@ import Whitefoot.OwnProofs.TargetIdentities
 Every obligation of the second invariant, `Realized.AllShare`, is proved, so
 the induction on a run (`allAgree_of_reached`) asks only for the frame
 invariant's: those of a row step's controls and of a strand that waits, which
-these theorems take as premises. The start's, the owed steps' and the host
-steps' are proved.
+these theorems take as premises. The start's, the owed steps' and those of the
+host and the inputs are proved.
 -/
 
 namespace Kernel
@@ -32,9 +33,11 @@ theorem allAgree_of_agreeing (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgre
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m :=
   allAgree_of_reached startAgrees owedStepAgrees hGoto hExit hCreate hCall hRet hOther hStartStep hJoinStep
-    hShareStep hBeginStep hEndStep hostStepsAgree startShares owedStepShares gotoStepShares scopeExitStepShares
+    hShareStep hBeginStep hEndStep hostStepsAgree inputStepAgrees
+    endExecutionStepAgrees hostCallStepAgrees hostResumeAgrees startShares owedStepShares gotoStepShares scopeExitStepShares
     createStepShares callEntryShares returnShares otherStepsShare startStepShares joinStepShares shareStepShares
-    atomicBeginStepShares atomicEndStepShares hostStepsShare R m hp
+    atomicBeginStepShares atomicEndStepShares hostStepsShare inputStepShares endExecutionStepShares hostCallStepShares
+    hostResumeShares R m hp
 
 /-- The frame invariant of every realized run, from its step obligations
 alone. -/

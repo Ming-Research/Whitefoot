@@ -297,7 +297,7 @@ theorem start_machine (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fra
     ∃ (S X : Strand P) (mc : Machine P) (e : List Effect), m' = commit (mc.setStrand X) e ∧
       mc.strands = d.m.strands ++ [S] ∧
       (S.id = child d ∧ S.pending = [] ∧ S.mode = .run ∧ S.frames = [started d entry]) ∧
-      (X.id = d.st.id ∧ X.pending = d.st.pending ∧
+      (X.id = d.st.id ∧ X.mode = d.st.mode ∧ X.pending = d.st.pending ∧
         X.frames = { d.f with point := n, children := d.f.children ++ [child d] } :: callers) ∧
       mc.store = bindArgs d.store (child d, 0) args ∧
       ∃ new : List Event, mc.trace = (rowMachine d).trace ++ new.toArray ∧
@@ -308,7 +308,7 @@ theorem start_machine (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fra
   simp only [applyControl, Machine.afterRow_counts] at control
   cases control
   refine ⟨{ id := child d, frames := [started d entry], resultTo := dest, resultRelease := walk }, _, _, _, eq, ?_,
-    ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ?_, ?_⟩
+    ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, ?_, ?_⟩
   · rw [Machine.emit_strands]
     show (d.m.afterRow d.strand d.store d.events).strands ++ _ = _
     rw [Machine.afterRow_strands]
@@ -329,7 +329,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have live := d.running.2.1
   have next := next_reached h
   obtain ⟨fa, cb, given⟩ := start_args d ctl
-  obtain ⟨S, X, mc, e, eq, strands, ⟨sid, spend, smode, sframes⟩, ⟨xid, xpend, xframes⟩, stored, new, grows,
+  obtain ⟨S, X, mc, e, eq, strands, ⟨sid, spend, smode, sframes⟩, ⟨xid, xmode, xpend, xframes⟩, stored, new, grows,
     kinds⟩ := start_machine d h frames ctl
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   have own : d.st.id = d.strand := ExitOthers.strand_id d.running.2.2.1
@@ -449,7 +449,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     exact List.mem_cons_self
   refine allAgree_of_others others h found (fun _ => ?_) (fun live' t x old now => ?_)
   · -- the starting strand
-    rw [xpend, pend]
+    rw [Strand.awaited_run (xmode.trans d.running.2.2.2.2.1), xpend, pend]
     refine advance d h frames goes.2.2 found xframes ?_ ?_
     · rw [reads.types (R := d.R)]
       exact reads.agrees top (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after)
@@ -466,7 +466,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       rw [frames]
       exact List.mem_cons_of_mem _ hg
   · -- the new strand
-    rw [only t x old now, spend, sframes]
+    rw [only t x old now, Strand.awaited_run smode, spend, sframes]
     refine ⟨?_, by simp [Realized.SuspendedAgree]⟩
     have run : RunningFrame d.R.code d.R.env m' (child d) S (started d entry) :=
       ⟨next.2.2.1, live', there, spend, smode, [], sframes⟩

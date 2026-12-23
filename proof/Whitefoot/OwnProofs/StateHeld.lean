@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.StateRuns
 import Whitefoot.OwnProofs.ExitHolding
 import Whitefoot.OwnProofs.ExitDests
+import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.ExitSeparate
 
 /-!
@@ -292,6 +293,33 @@ private theorem ordinary_uses (tin : TrackedIn d) {entry n : P} {args : List (St
         · contradiction
       · contradiction
 
+/-- Where the outcome of a host call goes is in a state only as an update's
+target is: the frame's own open statement's, or one it names. -/
+private theorem ordinary_host (tin : TrackedIn d) {name : String} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {n : P} (ctl : d.ctl = .host name args waits dest writes n) {o : ObjId}
+    (root : dest.root = .state o) : o ∈ d.st.holding ∨ Names d.m.trace d.f o := by
+  have control := ordinary_control d
+  rw [ctl] at control
+  rcases (controlMatches_host control).2 with ⟨_, _, _, x, _, _, eq⟩ | ⟨p, g, actual, ws, last, _⟩
+  · rw [eq] at root
+    cases root
+  · have cm := (stepLeaves_parts d.stepChecks.2).callArgsMatch
+    rw [ctl] at cm
+    simp only [callArgsMatch, last, Bool.and_eq_true] at cm
+    have taken := cm.1
+    split at taken
+    · have target := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp taken).1).2
+      unfold updateMatches at target
+      split at target
+      · rename_i q' res
+        have saved : [dest] = [q'] := beq_iff_eq.mp (Bool.and_eq_true_iff.mp target).1
+        rw [List.singleton_inj.mp saved] at root
+        rcases target_origin d tin last res root with ⟨_, _, held⟩ | records
+        · exact .inl held
+        · exact .inr (ordinary_names d (.inl records))
+      · contradiction
+    · contradiction
+
 private theorem ordinary_calls (tin : TrackedIn d) {entry n : P} {args : List (String × Held)}
     {dests : List Place} (ctl : d.ctl = .call entry args dests n) {o : ObjId}
     (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
@@ -545,9 +573,44 @@ theorem named_held (H : AtomicStackHolds) (reach : R.Reached m) (live : m.ended 
         exact ((show NamesHeld R _ _ _ _ from k) o named).1
   | host => simp only [mode] at ready
 
+/-- The place a strand waits for the host's outcome at is in no state but one
+the strand holds. -/
+theorem awaited_held (H : AtomicStackHolds) (reach : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ d ∈ st.awaited, stateHeld st.holding d.root := by
+  intro q hq
+  cases mode : st.mode with
+  | host k dest writes next produced =>
+    obtain ⟨m₀, _, s, x, f, callers, store, evs, name, args, d, ws, n, out, made, _, _, eq, _⟩ :=
+      HostCalls.hostCall_made reach.1 reach.2.2.1 mem ⟨_, _, _, _, _, mode⟩
+    subst eq
+    rw [List.mem_singleton.mp hq]
+    show stateHeld x.holding d.root
+    have reach₀ : R.Reached m₀ := ⟨reach.1, reach.2.1, made.running.1, reach.2.2.2⟩
+    obtain ⟨r, rR, rm, rs, rst, rf, rstore, revs, rctl⟩ :=
+      ExitOthers.row_run reach₀ made.running made.row (fun _ e => by cases e)
+    subst rR rm rs rst rf rstore revs
+    have tin := tracked_in H r.reached r.running made.frames _ _ _ _ r.point r.body r.state
+    cases root : d.root with
+    | state o =>
+      show o ∈ r.st.holding
+      rcases ordinary_host r tin rctl root with held | named
+      · exact held
+      · exact named_held H r.reached r.running.2.1 r.running.2.2.1 r.f
+          (by rw [made.frames]; exact List.mem_cons_self) o named
+    | _ => exact True.intro
+  | _ =>
+    unfold Strand.awaited at hq
+    rw [mode] at hq
+    cases hq
+
 end Kernel.StateHeld
 
 namespace Kernel
+
+/-- `AwaitedStatesHeld`, from what each strand's holding is accounted for by. -/
+theorem awaitedStatesHeld : AwaitedStatesHeld :=
+  fun _ _ _ _ _ _ _ _ _ reach _ found =>
+    StateHeld.awaited_held atomicStackHolds reach (List.mem_of_find?_eq_some found)
 
 open ExitFacts ExitHistory StateHeld
 

@@ -68,13 +68,13 @@ private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Strand
   subst k'
   obtain rfl := Option.some.inj (hb.symm.trans body)
   have carried : CapturesCarried R.tc (reboundAt b k) a (R.val m f) (R.val m' g) m'.store f.act :=
-    ((capturesKept_of_realizes real m m' s s s st z f g reach step hst (by rw [hfr]; exact List.mem_cons_self)
+    ((capturesKept_step real m m' s s s st z f g reach step hst (by rw [hfr]; exact List.mem_cons_self)
       here rfl).1 callers rfl fn k b a hk hb (Realized.ins_of_stateAt hb input)).1
   have types : R.rootTy (g :: callers) = R.rootTy st.frames := by
     rw [hfr]
     exact stackRootTy_point hj hk
-  change R.StackAgrees m' (pendingPlaces st.pending) (g :: callers)
-  rw [hp]
+  change R.StackAgrees m' z.awaited (pendingPlaces st.pending) (g :: callers)
+  rw [Strand.awaited_run (show z.mode = .run from hm), hp]
   change R.FrameAgreesAt m' (g :: callers) g [] [] ∧ R.SuspendedAgree m' (g :: callers) [] g callers
   constructor
   · refine ⟨fn, k, b, a, hk, hb, input, ?_⟩
@@ -123,7 +123,7 @@ private theorem frames_before {R : Realized C P Ty} {m m' : Machine P} {s : Stra
   have live := (stepStrand_next_shape hss).1
   refine ⟨⟨hfrom.1.2.2.1, live, hfrom.2.2.1, hp, hm, callers, hfr⟩, ?_⟩
   have stack := hfrom.2.1.2 live s st hfrom.2.2.1
-  rw [hp] at stack
+  rw [Strand.awaited_run hm, hp] at stack
   rw [hfr] at stack ⊢
   exact stack
 

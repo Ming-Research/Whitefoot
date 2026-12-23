@@ -715,7 +715,7 @@ theorem carried (reach : R.Reached m) (step : stepBy R.code R.env m s = some m')
     rcases place with ⟨rfl, _⟩ | ⟨mem, _⟩
     · exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ mem
-  have kept := capturesKept_of_realizes reach.1 m m' s t t' o o' g g' reach.2.2.1 step ho mem ho' act
+  have kept := capturesKept_step reach.1 m m' s t t' o o' g g' reach.2.2.1 step ho mem ho' act
   rcases place with ⟨rfl, rfl⟩ | ⟨mem, mem'⟩
   · exact .inl (kept.1 rest' after)
   · exact .inr (kept.2.2 f0 rest f1 rest' before mem after mem')
@@ -776,7 +776,7 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
   obtain ⟨a, state⟩ : ∃ a, R.stateAt fn k = some a :=
     ⟨_, Realized.stateAt_of (R := R) body (pass.atNode inside).before⟩
   have mem : f ∈ o.frames := by rw [before]; exact List.mem_cons_self
-  have kept := capturesKept_of_realizes reach.1 m m' s t t' o o' f f' reach.2.2.1 step ho mem ho' act
+  have kept := capturesKept_step reach.1 m m' s t t' o o' f f' reach.2.2.1 step ho mem ho' act
   have ins := Realized.ins_of_stateAt body state
   obtain ⟨carry, layouts⟩ :
       CapturesCarried R.tc (reboundAt b k) a (R.val m f) (R.val m' f') m'.store f'.act ∧
@@ -1152,7 +1152,7 @@ theorem agrees_top (agree : R.AllAgree m) (run : RunningFrame R.code R.env m s s
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
       R.SuspendedAgree m st.frames [] f callers := by
   have all := agree.2 run.2.1 s st run.2.2.1
-  rw [run.2.2.2.1, hfr] at all
+  rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, hfr] at all
   obtain ⟨⟨fn', j', b', a', point', body', state', held⟩, waiting⟩ := all
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')

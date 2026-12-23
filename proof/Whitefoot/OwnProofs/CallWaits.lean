@@ -1570,9 +1570,10 @@ theorem RowContext.updateNotConstant (d : RowContext C P Ty)
   rw [same] at roots
   rw [heldRowPlaces_same e.path roots] at hr
   have write := entryWrite he hw hr
-  obtain ⟨_, ended, found, _, _, callers, frames⟩ := d.running
+  obtain ⟨_, ended, found, _, mode, callers, frames⟩ := d.running
   have stack := d.reached.stack ended found
   have agree := all.2 ended d.strand d.st found
+  rw [Strand.awaited_run mode] at agree
   rw [frames] at agree stack
   obtain ⟨_, suspended⟩ := agree
   exact writesNotConstant d.reached callers [] d.f _ suspended stack d.fn d.j d.b d.point d.body r write c

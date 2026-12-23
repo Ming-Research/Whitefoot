@@ -243,7 +243,7 @@ theorem running_agrees (run : R.AgreedRun m) (running : RunningFrame R.code R.en
     (stack : st.frames = f :: callers) :
     R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
   have all := run.agree.2 running.2.1 s st running.2.2.1
-  rw [running.2.2.2.1, stack] at all
+  rw [Strand.awaited_run running.2.2.2.2.1, running.2.2.2.1, stack] at all
   rw [stack]
   exact all
 

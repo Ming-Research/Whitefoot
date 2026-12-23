@@ -556,7 +556,7 @@ private theorem row_ranges (hfrom : R.StepFrom m s st m') (run : RunningFrame R.
         ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true := by
   obtain ⟨reach, agree, found, _, share, history⟩ := hfrom
   have stack := agree.2 run.2.1 s st found
-  rw [run.2.2.2.1, frames] at stack
+  rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, frames] at stack
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := stack
   rw [← frames] at agrees
   have old := ExitOthers.rangesWellFormed_of_frameAgrees agrees
@@ -687,7 +687,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
     | nil => exact (waits rfl).elim
     | cons g rest =>
       have stack := agree.2 live s st found
-      rw [frames] at stack
+      rw [Strand.awaited_run run.2.2.2.2.1, frames] at stack
       obtain ⟨_, _, _, ⟨_, ready⟩, _⟩ := stack
       obtain ⟨_, _, _, _, _, _, _, position⟩ := ready d hd
       rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with
@@ -710,7 +710,7 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
   obtain ⟨reach, agree, found, _⟩ := hfrom
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have stack := agree.2 run.2.1 s st found
-  rw [run.2.2.2.1, frames] at stack
+  rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, frames] at stack
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := stack
   rw [← frames] at agrees
   have fid : f.act.1 = s :=

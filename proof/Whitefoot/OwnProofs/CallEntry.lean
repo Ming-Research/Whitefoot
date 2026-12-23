@@ -60,7 +60,7 @@ theorem Realized.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : Realized C P
   have hend := (stepStrand_next_shape hnext).1
   have hrun : RunningFrame R.code R.env m s st f := ⟨hreach, hend, hst, hp, hm, rest, hs⟩
   have hstack := hagree.2 hend s st hst
-  rw [hs] at hstack
+  rw [Strand.awaited_run hm, hs] at hstack
   obtain ⟨_, _, _, _, _, _, _, hf⟩ := hstack.1
   simp only [frameAgrees, Bool.and_eq_true] at hf
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
@@ -3934,7 +3934,7 @@ theorem Realized.StepFrom.beforeRow {rest : List (Frame P)}
     (hs : st.frames = f :: rest) :
     R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f rest := by
   have ha := h.2.1.2 (h.running hp hm hs).2.1 s st h.2.2.1
-  rw [hp, hs] at ha
+  rw [Strand.awaited_run hm, hp, hs] at ha
   rw [hs]
   exact ha
 

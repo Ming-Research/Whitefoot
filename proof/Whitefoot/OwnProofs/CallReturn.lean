@@ -52,14 +52,14 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
 omit [Code C P] in
 private theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' s frames)
     (others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
-      R.StackAgrees m' (pendingPlaces y.pending) y.frames)
+      R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames)
     (ha : R.StackAgrees m' [] frames) : R.AllAgree m' := by
-  obtain ⟨hr, x, found, hp, _, hx⟩ := hi
+  obtain ⟨hr, x, found, hp, mode, hx⟩ := hi
   refine ⟨hr, fun live t y hy => ?_⟩
   by_cases same : t = s
   · subst t
     obtain rfl := Option.some.inj (hy.symm.trans found)
-    rw [hp, hx]
+    rw [Strand.awaited_run mode, hp, hx]
     exact ha
   · exact others live t y same hy
 
@@ -169,7 +169,7 @@ private theorem Realized.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Fr
     (hi : Installed m' s (f :: fs)) {x y : Frame P} (hx : x ∈ rest)
     (hy : y ∈ fs) (ha : y.act = x.act) : R.val m' y = R.val m x := by
   obtain ⟨_, t, hs, _, _, hf⟩ := hi
-  exact (capturesKept_of_realizes h.1.1 m m' s s s st t x y h.1.2.2.1 h.2.2.2.1
+  exact (capturesKept_step h.1.1 m m' s s s st t x y h.1.2.2.1 h.2.2.2.1
     h.2.2.1 (by rw [hs0]; exact List.mem_cons_of_mem _ hx) hs ha).2.2 x0 rest f fs hs0 hx hf hy
 
 /-- A call leaves its caller waiting at the resume node, whose valuation
@@ -182,7 +182,7 @@ private theorem Realized.StepFrom.resumeCarried (h : R.StepFrom m s st m')
     (hu : R.stateAt fn k = some u) :
     CapturesCarried R.tc (reboundAt b k) u (R.val m f) (R.val m' g) m'.store g.act := by
   obtain ⟨_, t, hst, _, _, hf⟩ := hi
-  exact ((capturesKept_of_realizes h.1.1 m m' s s s st t f g h.1.2.2.1 h.2.2.2.1
+  exact ((capturesKept_step h.1.1 m m' s s s st t f g h.1.2.2.1 h.2.2.2.1
     h.2.2.1 (by rw [hs]; exact List.mem_cons_self) hst ha).2.1 fs callee (g :: fs) hs hf
     List.mem_cons_self fn k b u hk hb (Realized.ins_of_stateAt hb hu)).1
 
@@ -477,7 +477,7 @@ private theorem Realized.StepFrom.callVal (h : R.StepFrom m s st m')
     (hu : R.stateAt fn k = some a) (callee : Frame P)
     (hi : Installed m' s (callee :: g :: fs))
     (others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
-      R.StackAgrees m' (pendingPlaces y.pending) y.frames)
+      R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames)
     (head : R.FrameAgreesAt m' (callee :: g :: fs) callee [] [])
     (caller : frameAgrees R.tc (R.val m' g) m'.store m'.trace (R.rootTy (callee :: g :: fs) m'.store)
       b g.act callee.dests [] a = true)
@@ -547,7 +547,7 @@ theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × H
     exact hlt z (by rw [hs]; exact List.mem_cons_of_mem _ hz)
   have carried := h.resumeCarried (g := caller) hs hi rfl hk hb hu
   have others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
-      R.StackAgrees m' (pendingPlaces y.pending) y.frames := by
+      R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames := by
     intro live t y ne found
     rw [h.callOthers hp hm hs hr ne] at found
     exact (hothers C P Ty R m m' s t st y h live ne found).2

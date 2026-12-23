@@ -282,8 +282,10 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
       rw [h2]
       exact strandAt_setL_self (EntryKeys.strand_of reach S.hmem) rfl
     have mem' := List.mem_of_find?_eq_some stands
-    have waits : R.SuspendedAgree (commit m₂ e) _ [] _ ({ f with point := resume } :: callers) :=
-      (agree.2 ended _ _ stands).2
+    have waits : R.SuspendedAgree (commit m₂ e) _ [] _ ({ f with point := resume } :: callers) := by
+      have both := agree.2 ended _ _ stands
+      simp only [Strand.awaited, running.2.2.2.2.1] at both
+      exact both.2
     have live : EntryKeys.Backed m₂.store q := waiting_live _ _ _ waits g hg q key
     have hd : dest ∈ dests := hd
     refine Bool.eq_false_iff.mpr fun cover => ?_

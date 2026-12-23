@@ -205,7 +205,8 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     cases own
   refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
     (fun _ t x old new => none_started h eq strands rfl t x old new)
-  show d.R.StackAgrees m' (pendingPlaces d.st.pending) _
+  refine stack_quiet (Strand.awaited_run d.running.2.2.2.2.1) ?_
+  show d.R.StackAgrees m' [] (pendingPlaces d.st.pending) _
   have settled : pendingPlaces d.st.pending = [] := by rw [pend]; rfl
   rw [settled]
   refine advance d h frames (cs := d.f.children) goes.2 (acting_found h eq strands rfl) rfl ?_ ?_

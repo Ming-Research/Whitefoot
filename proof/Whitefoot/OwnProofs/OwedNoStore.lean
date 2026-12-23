@@ -56,7 +56,7 @@ theorem allAgree_of_valuedAt_kept {R : Realized C P Ty} {m m' : Machine P} {s : 
     obtain ⟨⟨fn, j, b, a, hn, hb, ha, hf⟩, hsus⟩ := hag
     refine ⟨?_, ?_⟩
     · exact frameAgreesAt_of_valued hreach.1 hreach.2.2.1 hstep hst0 hfr0 hst' hfr' rfl hn hb ha hf
-    · exact (suspendedAgree_after hreach.1 hreach.2.2.1 hstep hst0 hfr0 hst' hfr' (f' :: rest) []).mp hsus
+    · exact (suspendedAgree_after hreach.1 hreach.2.2.1 hstep hst0 hfr0 hst' hfr' (f' :: rest) st'.awaited).mp hsus
 
 end
 

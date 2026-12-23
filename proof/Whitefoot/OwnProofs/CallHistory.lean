@@ -1590,10 +1590,11 @@ theorem RowContext.entrySlot (d : RowContext C P Ty)
   apply slotFilled_of_storage
   intro base j u shape storage
   subst shape
-  obtain ⟨_, ended, found, _, _, callers, frames⟩ := d.running
+  obtain ⟨_, ended, found, _, mode, callers, frames⟩ := d.running
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some found
   have stack := d.reached.stack ended found
   have agree := all.2 ended d.strand d.st found
+  rw [Strand.awaited_run mode] at agree
   have fits := OpenStates.openFit d.reached d.history d.st mem
   have typed : ∀ younger g older, d.st.frames = younger ++ g :: older → ∀ t, OpenStates.OpenAs d.R g t →
       ∀ o ∈ d.st.holding, d.R.rootTy d.st.frames d.m.store (.state o) = some t :=

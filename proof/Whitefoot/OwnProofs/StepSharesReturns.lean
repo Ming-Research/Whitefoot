@@ -375,7 +375,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         exact ⟨wf, keeps⟩
       have agree : R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f (g :: rest) := by
         have ha := hfrom.2.1.2 live s st hs
-        rw [hp, hfr] at ha
+        rw [Strand.awaited_run hm, hp, hfr] at ha
         rw [hfr]
         exact ha
       have waits := suspendedFramesAgree C P Ty R m s st f (g :: rest) store evs (.ret r) reach run hfr agree.1
@@ -487,7 +487,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       have keep := lands h hh
       rcases List.mem_cons.mp hh with eq | hr
       · rw [eq] at keep ⊢
-        have carry := (capturesKept_of_realizes reach.1 m (commit m1 e) s s s st X g g reach.2.2.1 hfrom.2.2.2.1 hs
+        have carry := (capturesKept_step reach.1 m (commit m1 e) s s s st X g g reach.2.2.1 hfrom.2.2.2.1 hs
           (sub g List.mem_cons_self) own rfl).1 rest stack
         rw [stack] at carry
         exact keep.land reach final (.inl carry)

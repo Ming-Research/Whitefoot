@@ -185,6 +185,24 @@ theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
   exact ⟨node, _, _, hnd, ordinary, Realized.stateAt_of (R := R) hb hi,
     Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
 
+/-- The row of a step whose control is no jump, with the node it is at. -/
+theorem row_run {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n) :
+    ∃ d : RowRun C P Ty, d.R = R ∧ d.m = m ∧ d.strand = s ∧ d.st = st ∧ d.f = f ∧ d.store = store ∧
+      d.events = evs ∧ d.ctl = ctl := by
+  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  have exec := res
+  unfold Realized.result at exec
+  rw [exec] at hz
+  obtain ⟨_, _, _, hat, _⟩ := stepRealizes_ok hz
+  obtain ⟨b, body, _⟩ := nodeAt?_some hat
+  obtain ⟨node, a, o, atNode, ordinary, state, out⟩ := row_node reach run res plain point body
+  exact ⟨{ R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
+           reached := reach, running := run, point, body, atNode, ordinary, state, out, result := res },
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- Whether a waiting call can install its result at a place reads the store
 only under the place's root. -/
 theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s s') {tc : TypeCells Ty}
@@ -247,7 +265,7 @@ were, where the store agrees before and after at every root `t` reads, the
 events the step adds are apart from those roots, and the range references stay
 well formed. -/
 theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    {m m' : Machine P} {s t : StrandId} {other other' : Strand P} {releasing : List Place}
+    {m m' : Machine P} {s t : StrandId} {other other' : Strand P} {holes releasing : List Place}
     (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
     (step : stepBy R.code R.env m s = some m') (hother : m.strand? t = some other)
     (hother' : m'.strand? t = some other') (hfr : other'.frames = other.frames)
@@ -257,7 +275,7 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
       ∀ e ∈ new1, EvApart (Readable t other.holding) e)
-    (old : R.StackAgrees m releasing other.frames) : R.StackAgrees m' releasing other.frames := by
+    (old : R.StackAgrees m holes releasing other.frames) : R.StackAgrees m' holes releasing other.frames := by
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
   have hids : ∀ g ∈ other.frames, g.act.1 = t :=
     fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (ExitOthers.strand_id hother)

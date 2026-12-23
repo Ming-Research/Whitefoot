@@ -379,7 +379,7 @@ theorem scopeExitStepAgrees_of_obligations
   have run : RunningFrame R.code R.env m s st f := ⟨reach, hend, hst, hp, hm, callers, hfr⟩
   have hred : st.redirect = [] := (exitStackOrigins C P Ty R m s st hfrom.1 hend hst).1
   have stack := hag.2 hend s st hst
-  rw [hp] at stack
+  rw [Strand.awaited_run hm, hp] at stack
   have both : R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
     rw [hfr] at stack ⊢
     exact stack
@@ -435,7 +435,7 @@ theorem scopeExitStepAgrees_of_obligations
       exact ScopeExit.frameAgrees_push ev es hev recs.1 aft
   have carried : CapturesCarried R.tc (reboundAt b k) a' (R.val m f) (R.val m' { f with point := n })
       store f.act := by
-    have hc := (capturesKept_of_realizes real m m' s s s st X f { f with point := n } reach step hst
+    have hc := (capturesKept_step real m m' s s s st X f { f with point := n } reach step hst
       (by rw [hfr]; exact List.mem_cons_self) hnew rfl).1 callers hXfr fn k b a' hk hb
       (Realized.ins_of_stateAt hb ha')
     rw [hstore] at hc
