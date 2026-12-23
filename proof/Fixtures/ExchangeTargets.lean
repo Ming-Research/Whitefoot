@@ -2,6 +2,7 @@ import Fixtures.OwnershipProbes
 import Fixtures.OwnershipCounterexamples
 import Fixtures.Chapter6Testing
 import Whitefoot.ExchangeOf
+import Whitefoot.TypeProof.Storage
 
 /-! Probe: exchanges run through the fixtures' ordinary lowering. -/
 
@@ -126,12 +127,67 @@ private def oneCapture : Lowered :=
         nd [retStatus 0] []] }],
     facts := bound }
 
+/-- `f(a: &WinNode, b: &WinNode) writes(a), writes(b)` exchanges its parameters' referents. -/
+private def twoParams (told : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "WinNode", .own), ("y", "WinNode", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit leafNode)), .init "y" (.leaf (lit (over leafNode)))] [1],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x", B "y"] none false] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("a", "WinNode", .ref), ("b", "WinNode", .ref)], row := [rowWrites "a", rowWrites "b"],
+        nodes := [nd [.swap (via "a") (via "b"), .scopeExit []] [1], nd [retUnit] []] }],
+    facts := if told then apartBoth 1 ⟨.refParam "a", []⟩ ⟨.refParam "b", []⟩ else [] }
+
+/-- `f(&x.0, &x)` with `writes(a), writes(b.1)` exchanges `a^` and `b^.1`. -/
+private def besideParam : Lowered :=
+  { prog := [{
+      locals := [("x", "OuterPair", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [out1 1 2, out1 3 4])))] [1],
+        nd [.call 1 [.ref (at_ "x" [.field 0]), .ref (B "x")] [at_ "x" [.field 0], at_ "x" [.field 1]] none false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("a", "Outer", .ref), ("b", "OuterPair", .ref)], row := [rowWrites "a", rowWrites "b" [.field 1]],
+        nodes := [nd [.swap (via "a") (via "b" [.field 1]), .scopeExit []] [1], nd [retUnit] []] }],
+    facts := apartBoth 1 ⟨.refParam "a", []⟩ ⟨.refParam "b", [.field 1]⟩ }
+
+section
+open Kernel.Modules Kernel.Modules.Fixtures
+local instance : DecidableEq Ty := Ty.decEq
+
+private def groupTy := Ty.named (.program bundleModule "Group") [] [] []
+private def mapTy := Ty.prelude "ConcurrentHashMap" [groupTy]
+private def entriesTy := Ty.prelude "Entries" [groupTy]
+private def groupCells := L3.actualCells (Inventory.of [("Group", {
+  fields := [{ name := "keys", ty := keySetTy }] })]) (fun _ => none)
+
+/-- `entries = &m^[k]`, `swap(&entries^[8], &entries^[9])`, with `k` the set of an entry of `m` or a local. -/
+private def entrySwap (inside : Bool) : String :=
+  let c : Ctx Ty := {
+    tc := groupCells
+    body := { params := [("m", mapTy, .own), ("keys", keySetTy, .own)], locals := [("entries", entriesTy, .ref)] }
+    node := 0
+    pr := fun _ q => match q with
+      | .ltLen .. | .variant .. => true
+      | _ => false }
+  let set : RPlace Ty := if inside then ⟨.binding "m", [.key 1, .payload 1 0, .field 0]⟩ else ⟨.binding "keys", []⟩
+  let entry := fun i => (⟨.binding "entries", [.deref, .index entriesTy i]⟩ : RPlace Ty)
+  let (s, formed) := evStep c (entryState c.body) (.formEntries "entries" ⟨.binding "m", []⟩ set 7)
+  let e := Ev.swap (entry 8) (entry 9)
+  s!"\nentries, set inside {inside}: formed {formed.length} step {(evStep c s e).2.map (·.rule)} apart {argumentsApart c s e} " ++
+  s!"op11 {(judgeOp11 (exchangeOf c s (entry 8) (entry 9))).accepts} " ++
+  s!"old {(accessRejection c (writeEffect c s (entry 8)) (entry 9)).isNone}"
+
+end
+
 private def row1 (name : String) (L : Lowered) : String :=
   s!"\n{name}: rejections {rejectionsOf L}; formed {programFormed cells L.pr L.prog}; argsApart " ++
   s!"{programArgsApart cells L.pr L.prog}; missed {premisesMissed L}; unrealized {firstUnrealized L}; " ++
   s!"exit {(checkRun L).exit}; findings {(checkRun L).findings.length}; pairs {verdicts L}; op11 {judged L}"
 
-#eval show IO Unit from throw (IO.userError (String.join [
+#eval show IO Unit from IO.println (String.join [
   row1 "root,below deep" (direct (over (over leafNode)) (B "x") below),
   row1 "root,below shallow" (direct (over leafNode) (B "x") below),
   row1 "below,root deep" (direct (over (over leafNode)) below (B "x")),
@@ -150,6 +206,10 @@ private def row1 (name : String) (L : Lowered) : String :=
   row1 "one capture" oneCapture,
   row1 "same slot" swapSamePlace.low,
   s!"\nsource types differ: {(source (tyP "u64") (tyP "u8")).map fun r => (r.2.rule, r.2.payload)}",
-  s!"\nsource copy: {(source (tyP "u64") (tyP "u64")).map fun r => (r.2.rule, r.2.payload)}"]))
+  s!"\nsource copy: {(source (tyP "u64") (tyP "u64")).map fun r => (r.2.rule, r.2.payload)}",
+  row1 "two parameters told" (twoParams true),
+  row1 "two parameters untold" (twoParams false),
+  row1 "beside parameter" besideParam,
+  entrySwap true, entrySwap false])
 
 end ExchangeTargets

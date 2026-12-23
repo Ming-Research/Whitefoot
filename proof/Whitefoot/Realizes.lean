@@ -572,23 +572,33 @@ def Ev.argPlaces (c : Ctx Ty) (e : Ev Ty) : List (Bool × RPlace Ty) :=
   | _ => []
 
 /-- Every possible pair of an exchange's two targets, in the state before it
-[OP-11]. Two operands through one reference variable go through the one
-target it captured, so each of its locations is paired with itself. -/
-def exchangePairs (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : List (Loc Ty × Loc Ty) :=
-  if (holderOf c p).isSome && holderOf c p == holderOf c q then (resolve st p).zip (resolve st q)
-  else (resolve st p).flatMap fun l => (resolve st q).map fun m => (l, m)
+[OP-11]: each location the first operand may name with each the second may
+name [REF-1]. -/
+def exchangePairs (st : AState Ty) (p q : RPlace Ty) : List (Loc Ty × Loc Ty) :=
+  (resolve st p).flatMap fun l => (resolve st q).map fun m => (l, m)
 
 /-- Whether OWN-7 shows every possible pair equal or disjoint, so that
 neither target is possibly a proper ancestor of the other [OP-11]. -/
 def exchangeTargetsApart (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Bool :=
-  (exchangePairs c st p q).all fun x => judgeLoc c.tc c.proves x.1 x.2 != .overlap
+  (exchangePairs st p q).all fun x => judgeLoc c.tc c.proves x.1 x.2 != .overlap
 
-/-- Whether an exchange's first write leaves valid the reference its second
-operand goes through, so that its second write still selects the place its
-read selected. Chapter 7 judges both operands of an exchange in the state
-before it (`evStep`). Every other event passes. -/
+/-- Whether an exchange's first write reaches no proper prefix of a target of
+the reference its second operand goes through, so that its second write still
+selects the place its read selected. A write of a primitive place ends no
+reference [REF-2]. A key set that selects the reference is not asked about: an
+exchange has no body that uses the entries after its first write [EFF-5]. -/
+def exchangeHeld (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Bool :=
+  ((c.body.placeTy c.tc p).map c.tc.primitive).getD false ||
+  match (holderOf c q).bind fun r => st.holders.find? (·.name == r) with
+  | some h => (resolve st p).all fun w => h.targets.all fun t => !mayProperPrefix c.tc c.proves w t
+  | none => true
+
+/-- Whether an exchange's targets are equal or disjoint in every possible
+pair, and its first write leaves the target of its second operand's reference
+in place. Chapter 7 judges both operands of an exchange in the state before
+it (`evStep`). Every other event passes. -/
 def exchangeKept (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
-  | .swap p q => exchangeTargetsApart c st p q && (accessRejection c (writeEffect c st p) q).isNone
+  | .swap p q => exchangeTargetsApart c st p q && exchangeHeld c st p q
   | _ => true
 
 /-- Whether every argument of an event that consumes its place is apart, by

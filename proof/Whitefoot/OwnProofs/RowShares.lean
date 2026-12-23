@@ -864,6 +864,16 @@ theorem swap_checked {c : Ctx Ty} {a : AState Ty} {p q : RPlace Ty}
   | none => rfl
   | some r => simp [evStep, h] at clean
 
+theorem swap_second_checked {c : Ctx Ty} {a : AState Ty} {p q : RPlace Ty}
+    (clean : (evStep c a (.swap p q)).2 = []) : accessRejection c a q = none := by
+  apply swapOperandAccess
+  cases hp : swapOperandRejection c a p with
+  | some r => simp [evStep, hp] at clean
+  | none =>
+    cases hq : swapOperandRejection c a q with
+    | none => rfl
+    | some r => simp [evStep, hp, hq] at clean
+
 private theorem nodeArgs_split (c : Ctx Ty) : ∀ (pre : List (Ev Ty)) (st : AState Ty) (e : Ev Ty)
     (post : List (Ev Ty)), nodeArgsApart c st (pre ++ e :: post) = true →
       argumentsApart c (pre.foldl (fun a d => (evStep c a d).1) st) e = true
@@ -1533,16 +1543,27 @@ theorem args_apart_at {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs
   rw [(d.capturePositions pre).2.2.1]
   exact nodeArgs_split d.context pre d.input e post aj
 
-/-- An exchange's first write leaves valid the reference its second operand
-goes through (`exchangeKept`). -/
+/-- An exchange's first write reaches no proper prefix of a target of the
+reference its second operand goes through (`exchangeHeld`). -/
 theorem exchange_kept_at {pre post : List (Ev Ty)} {p q : RPlace Ty}
-    (events : d.node.evs = pre ++ .swap p q :: post) :
-    accessRejection d.context (writeEffect d.context (d.captures pre).input p) q = none := by
-  have h := args_apart_at events
-  unfold argumentsApart at h
-  have k := (Bool.and_eq_true_iff.mp h).2
+    (events : d.node.evs = pre ++ .swap p q :: post) {r : String} {h : Holder Ty}
+    (hr : holderOf d.context q = some r)
+    (found : (d.captures pre).input.holders.find? (·.name == r) = some h)
+    (np : ¬ RowEditEvents.Prim d.context p) :
+    ∀ w ∈ resolve (d.captures pre).input p, ∀ t ∈ h.targets,
+      mayProperPrefix d.context.tc d.context.proves w t = false := by
+  have a := args_apart_at events
+  unfold argumentsApart at a
+  have k := (Bool.and_eq_true_iff.mp a).2
   simp only [exchangeKept, Bool.and_eq_true] at k
-  simpa using k.2
+  have e := k.2
+  unfold exchangeHeld at e
+  rw [Bool.or_eq_true] at e
+  rcases e with prim | e
+  · exact absurd prim np
+  · simp only [hr, Option.bind_some, found] at e
+    intro w hw t ht
+    simpa using List.all_eq_true.mp (List.all_eq_true.mp e w hw) t ht
 
 /-- Every claim access before an access records a value with no targets. -/
 theorem access_claims (x : RowAccess d.toRowRun) :
@@ -1561,8 +1582,8 @@ theorem access_claims (x : RowAccess d.toRowRun) :
 the access theorems carry up to the access: an atomic update's target and an
 exchange's first write follow reads only, an assignment's write follows the
 uses of its operands, which leave that reference valid [OWN-1, REF-2], and an
-exchange's second write follows its first, which the argument premise has
-keep the reference valid (`exchangeKept`, the part of [OP-11] a run needs). A
+exchange's second write follows its first, which the argument premise keeps
+off every proper prefix of the reference's targets (`exchangeHeld`). A
 consumption of an operand goes through no reference (`unheld_of_consumed`). -/
 theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)}
     {sa : SAccess Ty} (events : d.node.evs = pre ++ e :: post)
@@ -1689,10 +1710,19 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
       · simp only [List.cons_append, List.nil_append, List.cons.injEq] at hy
         obtain ⟨rfl, rfl, rfl, rfl, _⟩ := hy
         cases hp
-        obtain ⟨h, found, valid⟩ := held_valid (exchange_kept_at events) hr
-        obtain ⟨e1, t1, w1⟩ := RowEditEvents.writeInfo_steps d.context (d.captures pre).input p
-        obtain ⟨found', member, passed⟩ := lift t1 found valid
-        refine ⟨h, found', passes_of inside0 member valid (by simp [refWrites, Ev.boundRefs])
+        obtain ⟨h, found, valid⟩ := held_valid (swap_second_checked clean) hr
+        have answered : ∃ evs : List (InvEv (Loc Ty) String),
+            (∀ ev ∈ evs, ∀ l ∈ h.targets, invalidates (staticRel d.context) ev l = false) ∧
+              RowEditEvents.WriteInfo d.context (d.captures pre).input p evs := by
+          by_cases prim : RowEditEvents.Prim d.context p
+          · exact ⟨[], by simp, fun np => absurd prim np⟩
+          · refine ⟨(resolve (d.captures pre).input p).map .write, fun ev hev l hl => ?_,
+              fun _ w hw => List.mem_map.mpr ⟨w, hw, rfl⟩⟩
+            obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hev
+            simpa [invalidates, staticRel] using exchange_kept_at events hr found prim w hw l hl
+        obtain ⟨e1, passed, w1⟩ := answered
+        refine ⟨h, found, passes_of inside0 (List.mem_of_find?_eq_some found) valid
+          (by simp [refWrites, Ev.boundRefs])
           (fun _ _ he => by cases he) ?_⟩
         intro y hy
         rw [hl] at hy
