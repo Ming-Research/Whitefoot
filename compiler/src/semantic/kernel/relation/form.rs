@@ -434,6 +434,12 @@ struct Former<'env> {
     domain: DomainSide,
     /// The `define`s being expanded, innermost last.
     defines: Vec<NodeId>,
+    /// The value of each `define` formed so far with the suffixes its use
+    /// wrote, so that each is formed once however often it is named. What
+    /// forming one records, the reads, names and subscripts it meets, is
+    /// recorded once by the first use. Emptied where a range endpoint or a
+    /// range relation begins, which record their own.
+    defined: HashMap<(NodeId, Vec<NodeId>), Value>,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
     /// Whether that is a conclusion.
@@ -465,6 +471,7 @@ impl<'env> Former<'env> {
             binders: HashMap::new(),
             domain: env.domain_side(),
             defines: Vec::new(),
+            defined: HashMap::new(),
             in_range_relation: false,
             in_conclusion: false,
             range_reads: Vec::new(),
@@ -795,6 +802,7 @@ impl Former<'_> {
         scope: usize,
         endpoints: &mut Vec<Endpoint<Read>>,
     ) -> Formation<(Sum<Read>, CheckedType)> {
+        self.defined.clear();
         self.read_checks = Some(Vec::new());
         let value = self.atom(node)?;
         let checks = self.read_checks.take().expect("an endpoint cannot contain a range clause");
@@ -813,6 +821,7 @@ impl Former<'_> {
         node: NodeId,
         is_guard: bool,
     ) -> Formation<(Vec<Relation<Read>>, Variants)> {
+        self.defined.clear();
         self.in_range_relation = true;
         self.in_conclusion = !is_guard;
         self.variants = Variants::default();
@@ -1299,11 +1308,18 @@ impl Former<'_> {
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
+                let named = (expression, suffixes);
+                if let Some(value) = self.defined.get(&named) {
+                    return Ok(value.clone());
+                }
                 self.defines.push(expression);
                 #[cfg(test)]
                 tallies::add(Tally::Define);
-                let value = self.define(expression, &suffixes);
+                let value = self.define(expression, &named.1);
                 self.defines.pop();
+                if let Ok(value) = &value {
+                    self.defined.insert(named, value.clone());
+                }
                 value
             }
             Name::Value { root, selected } => {

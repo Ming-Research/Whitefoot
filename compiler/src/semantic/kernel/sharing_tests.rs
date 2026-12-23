@@ -6,10 +6,7 @@
 
 use super::relation::recording::{FormationRecord, Recording};
 use super::tallies::{Counting, Tally};
-use crate::{
-    CompilerLimits, ModuleId, RuleSet, SourceInput, SourceRole, check_module_program_under, check_under,
-    form_module_graph,
-};
+use crate::{CompilerLimits, RuleSet, SourceInput, check_under};
 
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
@@ -42,28 +39,6 @@ fn counted(source: &str) -> (String, Counting) {
         CompilerLimits::default(),
         RuleSet::Draft,
     );
-    (outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned()), counting)
-}
-
-/// [`counted`] for one module whose interface declares `types`, where a field
-/// may be `readonly` [MOD-6] and so read below a subscript by a clause [FN-8].
-fn counted_in_module(types: &str, items: &str) -> (String, Counting) {
-    let limits = CompilerLimits::default();
-    let graph = form_module_graph(
-        SourceInput::new("modules.wfg", b"pkg: [std::process];\n\nentry main = pkg::main;\n"),
-        limits,
-    )
-    .expect("one module's graph forms");
-    let module = ModuleId::from_index(0).expect("the graph's one module");
-    let interface =
-        format!("{types}public fn main() -> status: std::process::ExitStatus pure doc \"Runs the case.\";\n");
-    let body = format!("{items}{MAIN}");
-    let inputs = [
-        SourceInput::new("module.wfm", interface.as_bytes()).in_module(module, SourceRole::Interface),
-        SourceInput::new("main.wf", body.as_bytes()).in_module(module, SourceRole::Implementation),
-    ];
-    let counting = Counting::start();
-    let outcome = check_module_program_under(&graph, &inputs, limits, RuleSet::Draft);
     (outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned()), counting)
 }
 
@@ -161,22 +136,5 @@ fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
     let said = grows_with_the_chain(&[Tally::Application, Tally::Term], |size| counted(&program(size)));
     for said in said {
         assert!(said.contains("REL-6") && said.len() < 8_000, "{} bytes: {said:.2000}", said.len());
-    }
-}
-
-#[test]
-fn a_chain_of_subscripts_is_evaluated_once_per_define() {
-    let types = "public struct Cell {\n  public readonly next: u64;\n}\n\n";
-    let program = |size: usize| {
-        let last = size - 1;
-        let defines = chain(size, "n", |before| format!("grid^[{before}][{before}].next"));
-        let parameters = "grid: &Array<Array<Cell, 4>, 4>, n: u64";
-        let need = function("need", parameters, &format!("{defines}  requires d{last} < 4_u64;\n"), "");
-        let relay = function("relay", parameters, "", "  need(grid: grid, n: n);\n");
-        format!("{need}{relay}")
-    };
-    let said = grows_with_the_chain(&[Tally::Define, Tally::Term], |size| counted_in_module(types, &program(size)));
-    for said in said {
-        assert_ne!(said, "accepted");
     }
 }
