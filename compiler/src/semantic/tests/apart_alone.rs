@@ -703,7 +703,7 @@ fn a_ceiling_met_proving_a_body_fact_again_is_a_rejection_that_names_it() {
     assert!(pair.contains("256 instances"), "{pair}");
     assert!(pair.contains("done <= k"), "{pair}");
     // What an operation requires is proved again at the same cost, and moving
-    // the operation ahead of the reads admits the loop, as the repair says.
+    // every operation ahead of the reads admits the loop, as the repair says.
     let follows = "    invariant follows: done <= k;\n";
     let next = "    let next = k + 1_u64;\n";
     let pair = not_apart(&crowded(300).replace(follows, next));
@@ -712,8 +712,9 @@ fn a_ceiling_met_proving_a_body_fact_again_is_a_rejection_that_names_it() {
     let write = "    set out^[k] = 1_u64;\n";
     let ahead = crowded(300)
         .replace(follows, "")
+        .replace("set done = done +wrap 1_u64;", "set done = next;")
         .replace(write, &format!("{next}{write}"));
-    assert_eq!(ahead.matches(next).count(), 1);
+    assert!(ahead.contains(next) && ahead.contains("set done = next;"));
     permissions(&ahead, "trail");
 }
 

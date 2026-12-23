@@ -301,6 +301,7 @@ fn main() -> status: std::process::ExitStatus pure {
     apart(i, j) {
     }
   ) {
+    let next = k + 1_u64;
     set out^[k] = 1_u64;
     if cells^[0_u64] > 5_u64 {
       return done;
@@ -354,7 +355,7 @@ fn main() -> status: std::process::ExitStatus pure {
       return done;
     }
     invariant follows: done <= k;
-    set done = done +wrap 1_u64;
+    set done = next;
   }
   return done;
 }
@@ -379,6 +380,7 @@ fn main() -> status: std::process::ExitStatus pure {
     k in 0_u64..count,
     invariant counted: done == k
   ) {
+    let next = k + 1_u64;
     set out^[k] = 1_u64;
     if cells^[0_u64] > 5_u64 {
       return done;
@@ -432,7 +434,7 @@ fn main() -> status: std::process::ExitStatus pure {
       return done;
     }
     invariant follows: done <= k;
-    set done = done +wrap 1_u64;
+    set done = next;
   }
   return done;
 }
@@ -453,6 +455,7 @@ fn main() -> status: std::process::ExitStatus pure {
     apart(i, j) {
     }
   ) {
+    let next = k + 1_u64;
     set out^[k] = 1_u64;
     invariant follows: done <= k;
     if cells^[0_u64] > 5_u64 {
@@ -506,7 +509,7 @@ fn main() -> status: std::process::ExitStatus pure {
     if cells^[16_u64] > 5_u64 {
       return done;
     }
-    set done = done +wrap 1_u64;
+    set done = next;
   }
   return done;
 }
