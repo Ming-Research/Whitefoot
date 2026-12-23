@@ -199,7 +199,16 @@ theorem stepRealizes_atomicSources {P : Type} {tc : TypeCells Ty} {val : Valuati
     (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
     atomicSources c st store act a n (callersOutsideState (nodeAt? tc prog pr) nodeOf (frames.drop 1) st) = true := by
   simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
-  exact h.2.2
+  exact h.2.2.1
+
+theorem stepRealizes_atomicSelectors {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
+    (hn : nodeAt? tc prog pr fn j = some (c, a, n)) : atomicSelectors c st act a n = true := by
+  simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
+  exact h.2.2.2
 
 /-- The same traversal covers the elements and the base of a range,
 including a range with no elements. -/
@@ -738,6 +747,8 @@ structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : 
   refBindsMatch : refBindsMatch c val st store act st0 node.evs evs
     (nodeCaptures c val act before st0 node.evs) = true
   boundRefsHeld : boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true
+  boundSelectorsCovered : boundSelectorsCovered c.tc val st store act
+    (capturesThrough c val act before st0 node.evs).input (nodeCaptures c val act before st0 node.evs) = true
   callArgsMatch : callArgsMatch c prog val store act st0 node.evs evs ctl = true
   entryHeld : entryHeld c store act node.evs = true
   transferLeaves : transferLeaves c st store act node.evs = true
@@ -758,10 +769,20 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : V
   intros
   constructor <;> assumption
 
+/-- The key sets each name the node binds holds are those its holder after
+the node records. -/
+theorem stepLeaves_selectors {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {st : Store}
+    {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {before : Nat → Option Store}
+    (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
+    boundSelectorsCovered c.tc val st store act (capturesThrough c val act before st0 node.evs).input
+      (nodeCaptures c val act before st0 node.evs) = true :=
+  (stepLeaves_parts h).boundSelectorsCovered
+
 /-- A record an atomic statement's begin accounts for writes the statement's
 binding of the step's activation, at a node whose last event begins it. -/
 theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
-    {base : Option Place} (h : atomicBindMatches act evs r ts base = true) :
+    {base : RefSupport} (h : atomicBindMatches act evs r ts base = true) :
     ∃ x q g, evs.getLast? = some (.atomicBegin x q g) ∧ r = .binding act x := by
   unfold atomicBindMatches at h
   cases hl : evs.getLast? with
@@ -776,8 +797,8 @@ theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts
 /-- Each binding record of a successful match came from a source
 formation in this row or from a checked transfer. -/
 theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
-    {transfer : Root → List Place → Option Place → Bool} {bs : List (RefCapture Ty)}
-    {rows : List RowEvent} {r : Root} {ts : List Place} {base : Option Place}
+    {transfer : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
+    {rows : List RowEvent} {r : Root} {ts : List Place} {base : RefSupport}
     (h : matchRefRecords tc val st act transfer bs rows = true)
     (hm : RowEvent.refBind r ts base ∈ rows) :
     (∃ b ∈ bs, r = .binding act b.name ∧ b.matchesRecord tc val st act ts base = true) ∨
@@ -884,7 +905,7 @@ theorem selStep_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} (sel : 
   | deref => cases sel <;> rfl
   | field _ => cases sel <;> rfl
   | payload _ _ => cases sel <;> rfl
-  | index t i =>
+  | key i | keys i | index _ i =>
     have hi : v i = w i := h i (by simp [StepR.syms])
     cases sel <;> simp only [selStep, hi]
   | segment t i =>
@@ -966,7 +987,7 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
     | range t lo hi =>
       have hh : v hi = w hi := hsyms hi (by simp [StepR.syms])
       simp only [Query.holds, hlen, hh]
-    | segAll _ => rfl
+    | key _ | keys _ | segAll _ => rfl
     | page t i =>
       have hi : v i = w i := hsyms i (by simp [StepR.syms])
       simp only [Query.holds, concretize_congr (p.take n) hpre, hi]

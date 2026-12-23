@@ -146,21 +146,19 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
           rw [eq]
           exact sameRoot (q := c) cover
         exact (no_slots eq address el (CallFill.address_of_typed fixed typedX)).elim
-    · intro h mem c t e cover eq address el hp tag ps held
+    · intro h mem c t e cover eq address el w held
       rcases List.mem_append.mp mem with pending | old
       · rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
         · have len := congrArg (fun q : Place => q.path.length) (own.symm.trans eq)
           simp [Place.binding, Place.below] at len
         · rw [empty] at held
           cases held
-        · have agg := primitive_of_agg (shape _ held)
-          rw [prim] at agg
-          cases agg
+        · exact slotsPart_of_primitive prim (shape _ held)
       · obtain ⟨_, typedH⟩ := holes h old
         have fixed : ∀ k, h.root ≠ .constant k := by
           rw [eq]
           exact sameRoot (q := c) cover
-        exact no_slots eq address el (CallFill.address_of_typed fixed typedH)
+        exact (no_slots eq address el (CallFill.address_of_typed fixed typedH)).elim
     · intro h mem
       rcases List.mem_append.mp mem with entry | old
       · exact List.mem_append_right _ entry

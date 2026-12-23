@@ -202,7 +202,7 @@ def wrongRef : Lowered :=
         nd [retStatus 0] []] }],
     patch := [((0, 2), patchRow (fun p v =>
       match p.root, v with
-      | .binding act _, .ref _ => .ref ⟨.binding act "y", [5]⟩
+      | .binding act _, .ref _ _ => .ref ⟨.binding act "y", [5]⟩
       | _, v => v) id)] }
 
 /-- Whether, at the step at `pt`, the written place `p` resolves at run time
@@ -241,7 +241,7 @@ def shortRange : Lowered :=
     facts := [(0, .le 0 2), (0, .leLen 2 (B "values"))],
     patch := [((0, 1), patchRow (fun _ v =>
       match v with
-      | .range b es => .range b (es.take 1)
+      | .range b es _ => .range b (es.take 1)
       | v => v) id)] }
 
 /-- The number of elements the range reference `r` holds after the step at
@@ -250,7 +250,7 @@ def rangeLenAfter (L : Lowered) (pt : Pt) (r : String) : Option Nat :=
   match stepAt L pt with
   | some (_, f, .ok store _ _) =>
     match store.root? (.binding f.act r) with
-    | some (.range _ es) => some es.length
+    | some (.range _ es _) => some es.length
     | _ => none
   | _ => none
 
@@ -272,7 +272,7 @@ def rangeAsValue : Lowered :=
   { shortRange with
     patch := [((0, 1), patchRow (fun _ v =>
       match v with
-      | .range _ _ => .owned (u 0)
+      | .range _ _ _ => .owned (u 0)
       | v => v) id)] }
 
 #guard premisesHold rangeAsValue
@@ -332,7 +332,7 @@ def rangeThroughCover : Lowered :=
       (0, .leLen 3 ⟨.binding "values", [headRange 3 "cur" (.binding "values") "Array<u8>"]⟩)],
     patch := [((0, 4), patchRow (fun _ v =>
       match v with
-      | .range b _ => .range b []
+      | .range b _ _ => .range b []
       | v => v) id)] }
 
 /-- Whether the analysis's state on entry to node `j` of function `fn`
@@ -359,7 +359,7 @@ def rangeOutsideCover : Lowered :=
   { rangeThroughCover with
     patch := [((0, 4), patchRow (fun _ v =>
       match v with
-      | .range b _ => .range b [b.below [Layout.slots, 7]]
+      | .range b _ _ => .range b [b.below [Layout.slots, 7]]
       | v => v) id)] }
 
 #guard premisesHold rangeOutsideCover
@@ -774,7 +774,7 @@ def wrongArg : Lowered :=
       | .call e args d r =>
         .call e (args.map fun (n, h) =>
           match h with
-          | .ref ⟨.binding a _, _⟩ => (n, .ref (Place.binding a "y"))
+          | .ref ⟨.binding a _, _⟩ _ => (n, .ref (Place.binding a "y"))
           | h => (n, h)) d r
       | c => c)] }
 
@@ -953,7 +953,7 @@ def paramMisfitAt (L : Lowered) (pt : Pt) (x : String) (t : T) : Bool :=
   match stepAt L pt with
   | some (m, f, _) =>
     match m.store.root? (.binding f.act x) with
-    | some (.ref q) =>
+    | some (.ref q _) =>
       match m.store.get? q with
       | some (.owned v) => !fitsTy cells t v
       | _ => false
@@ -2209,7 +2209,7 @@ def primitiveHandleCells : TypeCells T :=
 example : ¬ LawfulCells primitiveHandleCells := by
   intro h
   have disjoint : ∀ t, primitiveHandleCells.primitive t = true → primitiveHandleCells.handle t = false := by
-    exact h.2.2.2.2.2.1
+    exact fun t ht => (h.2.2.2.2.2.1 t ht).1
   have impossible : true = false := disjoint "Shared" (by decide)
   contradiction
 
@@ -3746,7 +3746,7 @@ def otherBranchTemporary : Lowered :=
 #guard (match stepAt otherBranchTemporary (1, 5) with
   | some (_, f, .ok store _ (.goto (1, 0))) =>
     (match store.root? (.binding f.act "p") with
-     | some (.ref q) => q == Place.binding ([], 0) "y"
+     | some (.ref q _) => q == Place.binding ([], 0) "y"
      | _ => false)
   | _ => false)
 
@@ -4363,7 +4363,7 @@ def checkReboundCapture (ranges chain : Bool) : IO Unit := do
     if ranges then Sel.elems q [] else Sel.one q
   let stale : Lowered := { L with patch := [((1, 4), patchRow (fun q v =>
     match q with
-    | ⟨.binding _ x, []⟩ => if x == changed then heldOf (sel "a") else v
+    | ⟨.binding _ x, []⟩ => if x == changed then (sel "a").capture [] else v
     | _ => v) id)] }
   let observed := fun (run : Lowered) (target : String) =>
     match stepAt run (1, 4) with
@@ -4460,7 +4460,7 @@ def checkRepeatedCapture (alias stale : Bool) : IO Unit := do
     | some (m, f, .ok store rows _), some (after, g) =>
       let tmp := Root.binding f.act arg
       let writes := rows.filterMap fun
-        | .refBind r ts none => if r == tmp then some ts else none
+        | .refBind r ts ⟨none, []⟩ => if r == tmp then some ts else none
         | _ => none
       heldTargets m.store (.binding f.act x) == [first] &&
         heldTargets store (.binding f.act x) == [second] && writes == [[first], [target]] &&
@@ -4701,7 +4701,7 @@ def rebindEdge (b : Body T) (h : Nat) (extra : Root × Held) : Option (Bool × B
   let y : Place := ⟨.constant "Y", []⟩
   let r := Root.binding oneAct "r"
   let st : Store := { roots := [(r, .ref y), (.constant "Y", .owned (u 1)), extra], acts := [oneAct] }
-  let trace : History := #[⟨[], .refBind r [y] none, [], false⟩]
+  let trace : History := #[⟨[], .refBind r [y] ⟨none, []⟩, [], false⟩]
   let agrees := frameAgrees cells ringVal st trace (fun _ => none) b oneAct [] []
   return (agrees (← R.outAt 0 h), agrees (← R.stateAt 0 h))
 
@@ -5150,8 +5150,8 @@ def headSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (m, f, .ok s es _) ← stepAt L (0, 2) | none
   let (st, _) ← rootFrame m
   let r := Root.binding f.act "r"
-  let some (.ref q) := m.store.root? r | none
-  let some (.ref q') := s.root? r | none
+  let some (.ref q _) := m.store.root? r | none
+  let some (.ref q' _) := s.root? r | none
   let b ← L.prog[0]?
   let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
   let h ← out.holders.find? (·.name == "r")
@@ -5413,7 +5413,7 @@ def armSelection (L : Lowered) : Option (Bool × Bool) := do
   let h ← out.holders.find? (·.name == "r")
   let [l] := h.targets | none
   let r := Root.binding f.act "r"
-  let some (.ref q) := mid.root? r | none
+  let some (.ref q _) := mid.root? r | none
   guard (h.invalid.isNone && heldTargets s r == [q] && mid.placeExists q &&
     locHolds cells Sym.own mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
   guard (fitsIn cells s b f.act [] out && refValid (m.afterRow st.id s es).trace r)
@@ -6188,7 +6188,7 @@ def rebindRecord (L : Lowered) : Option Bool := do
   let some h := o.holders.find? (·.name == "r") | none
   guard (h.invalid.isNone && !a.holders.contains h)
   return evs.any fun
-    | .refBind r ts base => r == root && ts == [y] && base.isNone
+    | .refBind r ts base => r == root && ts == [y] && base == ⟨none, []⟩
     | .access .. => false
 
 #guard premisesHold claimRebind && agreesIn claimRebind (0, 2) (fun _ s => s)
@@ -6213,7 +6213,7 @@ def claimKeepsRef : Lowered :=
     let r := Place.binding f.act "r"
     let x := Place.binding f.act "x"
     match m.store.get? r, store.get? r with
-    | some (.ref p), some (.ref q) => a.claim && a.place == r && p == x && q == x
+    | some (.ref p _), some (.ref q _) => a.claim && a.place == r && p == x && q == x
     | _, _ => false
   | _ => false)
 #eval expectEq "claim leaves the target unchanged without recording its formation"
@@ -6273,12 +6273,12 @@ private def guardedEntryRecords : Option (List Bool) := do
       nd [.atomicEnd "v"] [3], nd [.scopeExit [["v"], ["h"]]] [4], nd [retStatus 0] []] }] }
   let (m, f, .ok store rows ctl) ← stepAt l (0, 1) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 1
-  let some (.refBind r [p] none) := rows.getLast? | none
+  let some (.refBind r [p] ⟨none, []⟩) := rows.getLast? | none
   let check := fun es => stepLeaves c l.prog Sym.own m.store f.act (stepStoreBefore l m) a node store es ctl
   let other := Root.binding (f.act.1, f.act.2 + 1) "v"
-  return [check rows, check (rows.dropLast ++ [.refBind other [p] none]),
-    check (rows.dropLast ++ [.refBind r [p] (some p)]),
-    check (rows ++ [.refBind other [p] none]), check rows.dropLast]
+  return [check rows, check (rows.dropLast ++ [.refBind other [p] ⟨none, []⟩]),
+    check (rows.dropLast ++ [.refBind r [p] ⟨some p, []⟩]),
+    check (rows ++ [.refBind other [p] ⟨none, []⟩]), check rows.dropLast]
 
 #eval expectEq "guarded atomic: whole state, other activation, range, extra record, missing record"
   guardedEntryRecords (some [true, false, false, false, false])
@@ -6359,7 +6359,7 @@ def claimRepeatedSlot : Lowered := claimAtExit fun b =>
     let q := x.below [Layout.slots, 0]
     let old := Place.binding f.act (tempName "old" 1)
     match store.get? x, (analyzeBody cells (claimRepeatedSlot.pr 0) b).pass.outs[0]? with
-    | some (.range base es), some (some o) =>
+    | some (.range base es _), some (some o) =>
       base == x && es == [q, q] && (RowEvent.accesses evs).any (fun a => a.claim && a.place == x) &&
         ctl.releasedPlaces == [old, x] && !o.live.contains "x" && fitsIn cells store b f.act [] o &&
         passedRefsOutside store f.act && !rangesWellFormed store && !heldWellFormed store f.act
@@ -6899,8 +6899,8 @@ statement open, or lies under such a place of the waiting frame's own row
 (`coverHeld`). It writes only live bindings in that activation (`liveHeld`)
 and stays apart from any protected destination (`apartFromDest`). A
 structural one, at a type with parts, is covered so by the structural
-entries of the waiting frame's row alone and preserves each valid reference
-and range base (`protectHeld`).
+entries of the waiting frame's row alone and preserves each valid reference,
+range base and key set a reference depends on (`protectHeld`).
 `stackChecks` checks each pair on accepted runs. The guards below isolate
 the first three checks. `OwnershipPayloadWrites.lean` checks which writes the
 last is asked of. `OwnershipTesting.lean` exercises the destination and
@@ -6944,8 +6944,10 @@ only reads. -/
 /- `protectHeld` refuses a store that breaks it: in `heldAtWrite`, while `f`
 runs, its row writes `p^.0`, `main`'s `x.0`, the place `main`'s `r` selects;
 with `r` rewritten to select `x.0.0`, a place below it, the write could
-replace what `r` names. The write is primitive, so the clause does not ask
-this of it; the guard reads the condition by itself. -/
+replace what `r` names. With `r` rewritten to select `x.1`, the write reaches
+only a key set `r` depends on, at `x.0` or below it [PRE-1]. The write is
+primitive, so the clause does not ask this of it; the guard reads the
+condition by itself. -/
 #guard (match stepAt heldAtWrite.low (1, 0) with
   | some (m, f, _) =>
     match m.strands.head?, heldAtWrite.low.prog[0]?, heldAtWrite.low.prog[1]? with
@@ -6957,9 +6959,13 @@ this of it; the guard reads the condition by itself. -/
             let below := m.store.setRoot (.binding main.act "r") (some (.ref ⟨.binding main.act "x", [0, 0]⟩))
             let base := (Place.binding main.act "x").below [0]
             let emptyAt := fun p => m.store.setRoot (.binding main.act "r") (some (.range p []))
+            let selectedBy := fun k =>
+              m.store.setRoot (.binding main.act "r") (some (.ref ⟨.binding main.act "x", [1]⟩ [k]))
             let protectedAt := fun s =>
               (writeEntryPlaces s bf f.act).all (protectHeld (waitingRefs s a main.act))
             protectedAt m.store && !protectedAt below &&
+              !protectedAt (selectedBy base) && !protectedAt (selectedBy (base.below [0])) &&
+              protectedAt (selectedBy ((Place.binding main.act "x").below [1])) &&
               !protectedAt (emptyAt base) && !protectedAt (emptyAt (base.below [0])) &&
               protectedAt (emptyAt ((Place.binding main.act "x").below [1]))
           | none => false)
@@ -7509,7 +7515,7 @@ def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
     segmented := fun _ => false }
 
 private theorem selectionCellsLawful (words : Bool) : LawfulCells (selectionCells 0 words) := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7789,7 +7795,7 @@ def pairStorageCells : TypeCells T :=
     elem := fun t => if t == "Pair" then some "u64" else (selectionCells 0 false).elem t }
 
 example : LawfulCells pairStorageCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7825,7 +7831,7 @@ def primitivePartCells : TypeCells T :=
     fields := fun t => if t == "u64" then ["u64"] else (selectionCells 0 false).fields t }
 
 example : LawfulCells primitivePartCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7848,6 +7854,7 @@ example : LawfulCells handleElementCells := by
   · intro t h
     cases h
   · intro t ht
+    refine ⟨?_, rfl⟩
     show (t == "Shared") = false
     cases hs : t == "Shared" with
     | false => rfl
@@ -7879,7 +7886,7 @@ def primitivePayloadCells : TypeCells T :=
     variants := fun t => if t == "u64" then [["u64"]] else (selectionCells 0 false).variants t }
 
 example : LawfulCells primitivePayloadCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -9482,7 +9489,7 @@ private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool)
       selPlaces cells (ownAt L (0, 4)) m.store f.act path == [field.below [Layout.slots, i]])
     (some (n, 0, n), some (1, 1, 2), true)
   let recorded := rows.any fun
-    | .refBind r [q] none => r == .binding f.act "z" && q == p
+    | .refBind r [q] ⟨none, []⟩ => r == .binding f.act "z" && q == p
     | _ => false
   let occupied := slot == 1
   expectEq (label ++ " captured slot, binding, existence, value and fit")
@@ -9852,7 +9859,7 @@ def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Bool × Option 
 reference the machine actually wrote. -/
 def changeFirstRange (change : Place → List Place → Place × List Place) : Row Pt → Row Pt
   | .read p k => .read p fun h => changeFirstRange change (k h)
-  | .write p (.range b es) next =>
+  | .write p (.range b es _) next =>
     let (b', es') := change b es
     .write p (.range b' es') next
   | row => row
@@ -9877,9 +9884,9 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
   let some (m, f, .ok store rows _) := stepAt l (0, 4) | throw (IO.userError "no formation step")
   let some (c, a, _) := nodeAt? cells l.prog l.pr 0 4 | throw (IO.userError "no formation node")
   let root := Root.binding f.act "cur"
-  let some (.range base [p, q]) := m.store.root? root | throw (IO.userError "expected two elements")
+  let some (.range base [p, q] _) := m.store.root? root | throw (IO.userError "expected two elements")
   let writes := rows.filterMap fun
-    | .refBind r es (some b) => if r == root then some (b, es) else none
+    | .refBind r es ⟨some b, []⟩ => if r == root then some (b, es) else none
     | _ => none
   let first := change base [p, q]
   expectEq "second slice reads the first write, third restores the input"
@@ -9966,7 +9973,7 @@ def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
     | .call _ args _ _ => args.lookup "p"
     | .scopeExit .. => store.root? (.binding f.act (tempName "arg" 1))
     | _ => none
-  let some (.range _ [_]) := arg | throw (IO.userError "expected one element in the argument")
+  let some (.range _ [_] _) := arg | throw (IO.userError "expected one element in the argument")
   let ok := callArgsMatch c l.prog val store f.act a node.evs rows ctl &&
     tailArgsHeld c val store f.act a node.evs
   let run := checkRun l
@@ -10178,7 +10185,7 @@ example {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty} {s : Store}
     (survives : h ∈ (evStep d.context (d.captures pre).input e).1.holders)
     (valid : h.invalid = none) (unbound : h.name ∉ e.boundRefs)
     (witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h) :
-    x.Keeps h w :=
+    x.KeepsPath h w :=
   (RowEditAccess.rowEditShares C P Ty d pre e s prior G x sa h w boundary prefixFacts event facts pop cmp sel
     roots begin shared member survives valid unbound witness).1
 
@@ -11279,11 +11286,23 @@ private def consumedElsewhere : Place := ⟨.binding ([], 0) "y", []⟩
 
 /-- A reference to `consumedTarget` is bound, then `consumed` is consumed. -/
 private def bindThenConsume (consumed : Place) : History :=
-  #[{ strand := [], kind := .refBind consumedHolder [consumedTarget] none, origin := [] },
+  #[{ strand := [], kind := .refBind consumedHolder [consumedTarget] ⟨none, []⟩, origin := [] },
     { strand := [], kind := .access { kind := .consume, place := consumed }, origin := [] }]
 
 #guard refValid (bindThenConsume consumedTarget) consumedHolder == false
 #guard refValid (bindThenConsume consumedElsewhere) consumedHolder == true
+
+private def consumedKeys : Place := ⟨.binding ([], 0) "ks", []⟩
+
+/-- The same reference, selected through the key set `consumedKeys`: the
+release of the set ends it, so `refValid_extend` also asks the key sets a
+reference depends on to lie outside the consumed root [PRE-1]. -/
+private def bindSelectedThenConsume (consumed : Place) : History :=
+  #[{ strand := [], kind := .refBind consumedHolder [consumedTarget] ⟨none, [consumedKeys]⟩, origin := [] },
+    { strand := [], kind := .access { kind := .consume, place := consumed }, origin := [] }]
+
+#guard refValid (bindSelectedThenConsume consumedKeys) consumedHolder == false
+#guard refValid (bindSelectedThenConsume consumedElsewhere) consumedHolder == true
 
 /-- A dead binding of activation `([], 0)` that still holds a handle: a value
 whose release does work. -/
