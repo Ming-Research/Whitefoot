@@ -115,7 +115,7 @@ theorem write_target {tc : TypeCells Ty} {cb : Body Ty} {hs : List Held} {y : Pl
     | some i =>
       cases held : hs[i]? with
       | none => simp [index, held, heldRowPlaces, rowSels_none] at hq
-      | some v => exact ⟨i, v, rfl, rfl, by simpa [index, held] using hq⟩
+      | some v => exact ⟨i, v, rfl, held, by simpa [index, held] using hq⟩
   · simp [cat] at h
 
 end HostCalls

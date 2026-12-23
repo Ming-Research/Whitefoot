@@ -392,7 +392,7 @@ theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
 update's target, writes, of the places it writes after its row, only bindings
 of the running activation. -/
 theorem dest_own (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs ctl) (other : ∀ entry args dests n, ctl ≠ .call entry args dests n) :
+    (res : R.result m st f = .ok store evs ctl) (other : ctl.sends = false) :
     ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
   have exec := res

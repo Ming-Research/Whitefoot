@@ -280,14 +280,14 @@ theorem bindings (h : StartArgs d entry args fa cb)
     have mode : m = .own := h.own _ (List.of_mem_zip hz).1
     subst mode
     rfl
-  show (cb.host.isNone && (((args.drop cb.params.length).map (·.2)).length ==
+  show ((((args.drop cb.params.length).map (·.2)).length ==
       ((cb.params.zip (args.take cb.params.length)).filterMap
         (fun (p, (_, w)) => if p.2.2 == BindMode.ref then some w else none)).length &&
     (((args.drop cb.params.length).map (·.2)).zip
       ((cb.params.zip (args.take cb.params.length)).filterMap
         (fun (p, (_, w)) => if p.2.2 == BindMode.ref then some w else none))).all
       fun (a, b) => a.sameRef b)) = true
-  rw [rest, want, h.host]
+  rw [rest, want]
   rfl
 
 end StartArgs

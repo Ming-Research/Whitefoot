@@ -838,6 +838,7 @@ private theorem host_dests (hr : R.Reached m) (hb : R.prog[fn]? = some b)
       afterEvents (ctxAt R.tc (R.pr fn) b j) a pre := by
     unfold stateBeforeLast
     rw [he, drop_last]
+    rfl
   rw [state] at hloc
   have one := List.all_eq_true.mp here (l.extend (r.path.steps.map RowStep.toStepR))
     (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hloc)

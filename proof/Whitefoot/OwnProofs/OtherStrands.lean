@@ -539,7 +539,7 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
     · cases ok
       refine Quiet.same (m := ({ m with ended := some status } : Machine P).emit st.id
         [.hostCall name args (m.counts f.origin).hostCalls, .ended]) ?_ rfl rfl rfl
-      refine Quiet.emit (h.same rfl rfl rfl) _ _ fun k hk => ?_
+      refine Quiet.emit (m := { m with ended := some status }) (h.same rfl rfl rfl) _ _ fun k hk => ?_
       rcases List.mem_cons.mp hk with rfl | hk
       · exact plain_kind (by simp) (by simp) (by simp)
       · rw [List.mem_singleton.mp hk]
