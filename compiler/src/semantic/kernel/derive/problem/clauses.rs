@@ -287,7 +287,7 @@ impl Former<'_, '_> {
         written: Option<&Bound<Read>>,
     ) -> Result<Option<Vec<TemplateLiteral>>, StateFailure> {
         let Some(bound) = written else {
-            return self.literals(at, roots, relation, true);
+            return self.clause_literals(at, roots, relation, true);
         };
         let (terms, constant) = bound.sum.parts();
         let mut lin = Template::constant(constant.clone());
@@ -330,7 +330,7 @@ impl Former<'_, '_> {
 
     /// The literals whose conjunction is `relation`, or its negation where
     /// not `positive`; `None` for a relation that is no such conjunction.
-    fn literals(
+    fn clause_literals(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
@@ -344,11 +344,11 @@ impl Former<'_, '_> {
                 lin: Template::constant(Num::ONE),
                 rel: Rel::Le,
             }]),
-            Relation::Not(inner) => self.literals(at, roots, inner, !positive)?,
+            Relation::Not(inner) => self.clause_literals(at, roots, inner, !positive)?,
             Relation::And(parts) if positive => {
                 let mut all = Vec::new();
                 for part in parts {
-                    let Some(literals) = self.literals(at, roots, part, true)? else {
+                    let Some(literals) = self.clause_literals(at, roots, part, true)? else {
                         return Ok(None);
                     };
                     all.extend(literals);

@@ -62,6 +62,7 @@ impl Former<'_, '_> {
         }
         Ok(match relation {
             Relation::True | Relation::False if matches!(relation, Relation::True) != positive => Vec::new(),
+            Relation::True | Relation::False => vec![Vec::new()],
             _ => vec![self.literals(relation, positive)?],
         })
     }

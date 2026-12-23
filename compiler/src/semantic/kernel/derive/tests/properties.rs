@@ -21,7 +21,7 @@ use super::{Stream, c, has_model_in_box, n, plain, x};
 
 /// Atoms 0 and 1 are plain; atoms 2 and 3, where present, are plain or
 /// reads of one version at an affine subscript over atoms 0 and 1.
-fn atoms(stream: &mut Stream) -> Vec<AtomKind> {
+pub(super) fn atoms(stream: &mut Stream) -> Vec<AtomKind> {
     let count = 2 + stream.next(3) as usize;
     (0..count)
         .map(|atom| {
@@ -63,7 +63,7 @@ fn literal(stream: &mut Stream, count: usize, domains: bool) -> Literal {
     }
 }
 
-fn literals(stream: &mut Stream, count: usize, domains: bool, most: u64) -> Vec<Literal> {
+pub(super) fn literals(stream: &mut Stream, count: usize, domains: bool, most: u64) -> Vec<Literal> {
     (0..1 + stream.next(most)).map(|_| literal(stream, count, domains)).collect()
 }
 
@@ -122,7 +122,7 @@ impl Renaming {
     }
 }
 
-fn shuffle<T>(stream: &mut Stream, items: &mut [T]) {
+pub(super) fn shuffle<T>(stream: &mut Stream, items: &mut [T]) {
     for index in (1..items.len()).rev() {
         items.swap(index, stream.next(index as u64 + 1) as usize);
     }
@@ -300,7 +300,7 @@ fn problem(stream: &mut Stream, domains: bool) -> Problem {
 }
 
 /// A generated problem over the atoms `atoms`, as [`problem`] makes one.
-fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: bool) -> Problem {
+pub(super) fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: bool) -> Problem {
     let count = atoms.len();
     let given = literals(stream, count, domains, 3)
         .into_iter()

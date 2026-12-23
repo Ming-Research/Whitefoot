@@ -285,6 +285,18 @@ impl Problem {
         (refuted, run.work)
     }
 
+    /// [`Self::contradictory_within`] with no branch followed down before the
+    /// trials.
+    #[cfg(test)]
+    pub(crate) fn contradictory_trying_all(&self, level: u8) -> bool {
+        let mut run = self.run();
+        run.follow = false;
+        match run.root() {
+            Err(_) => true,
+            Ok(mut root) => run.refuted(&mut root, level, 0).is_err(),
+        }
+    }
+
     /// The joins whose choice is undecided once the problem is settled,
     /// newest first [DER-1].
     pub(crate) fn undecided(&self) -> (Vec<u32>, Work) {

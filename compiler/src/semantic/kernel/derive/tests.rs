@@ -14,6 +14,7 @@ use super::super::state::StateFailure;
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 
+mod levels;
 mod properties;
 
 fn n(value: i128) -> Num {

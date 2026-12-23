@@ -105,7 +105,7 @@ impl<'a> Held<'a> {
     pub(crate) fn refutes<'l>(
         &self,
         literals: impl IntoIterator<Item = &'l Literal>,
-        tags: &Tags,
+        tags: &'l Tags,
         work: &mut TheoryWork,
     ) -> Option<Tags> {
         self.clone().add(literals.into_iter().map(|literal| (literal, tags)), work)

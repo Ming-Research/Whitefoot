@@ -654,7 +654,7 @@ fn the_shortcut_proves_obligations_of_the_probes() {
 /// joins' included.
 fn counts(work: &Work) -> [usize; 3] {
     [
-        work.probes_root + work.probes_below,
+        work.probes + work.trials,
         work.theory.calls,
         work.theory.literals,
     ]
@@ -759,11 +759,11 @@ fn exchanged_references(k: usize) -> (String, usize) {
 }
 
 /// [DER-1, STATE-3] a write through a reference that repeated joins give one
-/// of two places is proved with splits that grow with the joins, not with
+/// of two places is proved with trials that grow with the joins, not with
 /// the paths through them.
 #[test]
-fn a_write_through_repeatedly_joined_references_splits_with_the_joins() {
-    let splits = [4, 8].map(|k| {
+fn a_write_through_repeatedly_joined_references_tries_cases_with_the_joins() {
+    let trials = [4, 8].map(|k| {
         let (source, _) = exchanged_references(k);
         let walked = judged(&source, Shortcuts::Off);
         assert!(
@@ -771,7 +771,7 @@ fn a_write_through_repeatedly_joined_references_splits_with_the_joins() {
             "at {k}: {:?}",
             walked.invariants
         );
-        walked.work.splits
+        walked.work.trials
     });
-    assert!(splits[1] <= 4 * splits[0].max(1), "splits at 4 and 8 exchanges: {splits:?}");
+    assert!(trials[1] <= 4 * trials[0].max(1), "trials at 4 and 8 exchanges: {trials:?}");
 }
