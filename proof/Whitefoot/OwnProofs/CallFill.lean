@@ -520,11 +520,11 @@ theorem position_root [DecidableEq Ty] (same : u.root? d.root = s.root? d.root) 
   refine ⟨physical p, ?_⟩
   rw [pendingPosition, pendingPosition, filled, typed_root (d := ⟨r, p⟩) same]
 
-variable [DecidableEq Ty] {act : ActId} {name : String} {holes : List Place}
+variable [DecidableEq Ty] {holes : List Place}
 
 /-- Reuse the row transport for the first half of filling. Its exemption
 is still present, so the shape of the replacement is immaterial here. -/
-private theorem keep (edit : Edit s u d) (root : d.root = .binding act name)
+private theorem keep (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c)
     (here : typedAt tc s rt t q = true) (there : typedAt tc s rt e d = true)
     (prior : holdsFitExcept tc s t q (d :: holes) = true) :
     holdsFitExcept tc u t q (d :: holes) = true := by
@@ -534,9 +534,8 @@ private theorem keep (edit : Edit s u d) (root : d.root = .binding act name)
   have safe : d.covers q ≠ true := fun h => free (exempt List.mem_cons_self h)
   rcases edit.at_place safe with eq | ⟨v, v', l, w, hv, hv', addr, changed⟩
   · rw [← eq]; exact prior
-  have hr : q.root = .binding act name := by rw [addr] at root; exact root
   have under : q.covers d = true := by rw [addr]; exact ov_covers_below ..
-  obtain ⟨path, hp, ty⟩ := relative (fun c h => by rw [hr] at h; cases h) here there under hv
+  obtain ⟨path, hp, ty⟩ := relative (fun c h => nc c (by rw [addr]; exact h)) here there under hv
   have eq : path = l := by
     rw [addr] at hp
     exact List.append_cancel_left hp.symm
@@ -553,7 +552,7 @@ private theorem keep (edit : Edit s u d) (root : d.root = .binding act name)
 /-- Remove precisely the first exemption. The selected position can be
 the enclosing value, a field or a slot at arbitrary depth, or disjoint.
 A valid reference cannot start strictly inside the replacement. -/
-theorem fill {w : Owned} (edit : Edit s u d) (root : d.root = .binding act name)
+theorem fill {w : Owned} (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c)
     (pos : pendingPosition tc s rt e d = true)
     (value : u.get? d = some (.owned w)) (fit : fitsTy tc e w = true)
     (here : typedAt tc s rt t q = true)
@@ -562,16 +561,15 @@ theorem fill {w : Owned} (edit : Edit s u d) (root : d.root = .binding act name)
     (prior : holdsFitExcept tc s t q (d :: holes) = true) :
     holdsFitExcept tc u t q holes = true := by
   obtain ⟨there, filled⟩ := Bool.and_eq_true_iff.mp pos
-  have after := keep edit root here there prior
+  have after := keep edit nc here there prior
   by_cases under : q.covers d = true
   · have hr := (ov_covers_iff.mp under).1
-    have binding := hr.symm.trans root
     have ht := edit.typed (protect (fun h => by rw [safe h]; exact Nat.le_refl _)) here
     have hd := edit.typed (protect (fun _ => Nat.le_refl _)) there
     by_cases eq : q = d
     · subst q
-      obtain ⟨a, ha, ta⟩ := typed_binding root ht
-      obtain ⟨b, hb, tb⟩ := typed_binding root hd
+      obtain ⟨a, ha, ta⟩ := typed_walk ht nc
+      obtain ⟨b, hb, tb⟩ := typed_walk hd nc
       cases ha.symm.trans hb
       have := Option.some.inj (ta.symm.trans tb)
       subst t
@@ -605,7 +603,7 @@ theorem fill {w : Owned} (edit : Edit s u d) (root : d.root = .binding act name)
     have old := (Bool.or_eq_true_iff.mp after).resolve_left no
     split at old
     · rename_i v get
-      obtain ⟨suffix, hs, ty⟩ := relative (fun c h => by rw [binding] at h; cases h) ht hd under get
+      obtain ⟨suffix, hs, ty⟩ := relative (fun c h => nc c (hr.trans h)) ht hd under get
       obtain rfl := List.append_cancel_left (path.trans hs)
       rw [dest, below get] at value
       obtain ⟨v', read, same⟩ := Option.map_eq_some_iff.mp value
@@ -621,12 +619,12 @@ theorem fill {w : Owned} (edit : Edit s u d) (root : d.root = .binding act name)
 /-- At a whole binding both typing judgments start at the declaration.
 No saved result can be a strict ancestor of the binding. -/
 theorem binding {w : Owned} {a : ActId} {x : String} (edit : Edit s u d)
-    (root : d.root = .binding act name) (pos : pendingPosition tc s rt e d = true)
+    (nc : ∀ c, d.root ≠ .constant c) (pos : pendingPosition tc s rt e d = true)
     (value : u.get? d = some (.owned w)) (fit : fitsTy tc e w = true)
     (decl : rt (.binding a x) = some t)
     (prior : holdsFitExcept tc s t (Place.binding a x) (d :: holes) = true) :
     holdsFitExcept tc u t (Place.binding a x) holes = true := by
-  refine fill edit root pos value fit ?_ ?_ ?_ prior
+  refine fill edit nc pos value fit ?_ ?_ ?_ prior
   · simp [typedAt, typeUnder, Place.binding, Place.covers, decl]
   · intro _ _
     simp [RowEdit.addressTy, Place.binding, decl, RowEdit.route]
