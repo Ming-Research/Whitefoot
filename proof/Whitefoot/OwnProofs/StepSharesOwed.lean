@@ -185,7 +185,7 @@ theorem _root_.Kernel.owedStepShares : OwedStepShares := by
       · rw [eq] at ho'
         exact same_stacks hs id frames strands ho'
       · rw [stored]
-        exact dropped_ranges wf
+        exact RootKept.dropActivation_ranges a wf
       · rw [stored]
         refine RootKept.dropActivation_same m.store a ?_
         rintro x rfl

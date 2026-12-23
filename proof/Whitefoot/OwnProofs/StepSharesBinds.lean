@@ -410,23 +410,6 @@ theorem started_after {S X : Strand P} (strands : m'.strands = Strands.setL (m.s
       have eq : y = S := List.mem_singleton.mp (List.mem_of_find?_eq_some hy)
       exact .inr (.inr ⟨by rw [← eq, idy], eq⟩)
 
-/-- The record a start's step adds. -/
-theorem started {env : Env} {m1 m2 : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
-    {entry n : P} {args : List (String × Held)} {dest : Option Place} {walk : Option (Owned → List ObjId)}
-    {accs : List Access} {eff e : List Effect}
-    (h : applyControl env m1 st f callers (.start entry args dest n walk) accs eff = .next m2 e) :
-    ∃ S : Strand P, m2.strands = Strands.setL (m1.strands ++ [S])
-        { st with frames := { f with point := n, children := f.children ++ [S.id] } :: callers } ∧
-      S.id = f.origin ++ [(m1.counts f.origin).started] ∧
-      S.frames = [{ point := entry, act := (S.id, 0), origin := S.id }] ∧ S.mode = .run ∧ S.pending = [] := by
-  simp only [applyControl] at h
-  cases h
-  refine ⟨{ id := f.origin ++ [(m1.counts f.origin).started],
-            frames := [{ point := entry, act := (f.origin ++ [(m1.counts f.origin).started], 0),
-                         origin := f.origin ++ [(m1.counts f.origin).started] }],
-            resultTo := dest, resultRelease := walk }, ?_, rfl, rfl, rfl, rfl⟩
-  (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl
-
 /-- A row that starts a strand. -/
 theorem _root_.Kernel.startStepShares : StartStepShares := by
   intro C P Ty _ _ R m m' s st f callers store evs entry args dest n walk hfrom hp hm hfr hres ended
@@ -440,7 +423,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
   have reached : R.Reached m' :=
     ⟨reach.1, reach.2.1, Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1, reach.2.2.2⟩
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
-  obtain ⟨S, strands, idS, framesS, modeS, pendingS⟩ := started step
+  obtain ⟨S, strands, idS, framesS, modeS, pendingS, _⟩ := Hold.start_out step
   have stored := start_store step
   rw [Machine.afterRow_strands] at strands
   rw [Machine.afterRow_counts] at idS

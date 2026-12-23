@@ -46,73 +46,6 @@ theorem start_binding (outside : passedRefsOutside s act = true) {r : SRoot} {z 
     obtain ⟨o, same⟩ := (ok : ∃ o, Root.binding act x = Root.state o)
     cases same
 
-theorem invalidated_kept {a : AState Ty} {e : InvEv (Loc Ty) String} {why : String}
-    (mem : h ∈ (a.invalidate c e why).holders) (valid : h.invalid = none) : h ∈ a.holders := by
-  obtain ⟨g, hg, eq⟩ := List.mem_map.mp mem
-  split at eq
-  · subst h
-    cases valid
-  · subst h
-    exact hg
-
-/-- A holder valid after a write was held before it. -/
-theorem written_kept {a : AState Ty} {p : RPlace Ty} (mem : h ∈ (writeEffect c a p).holders)
-    (valid : h.invalid = none) : h ∈ a.holders := by
-  have fold : ∀ (ws : List (Loc Ty)) (a : AState Ty),
-      h ∈ (ws.foldl (fun s w => s.invalidate c (.write w) "a write of a proper prefix of its path") a).holders →
-        h ∈ a.holders := by
-    intro ws
-    induction ws with
-    | nil => exact fun _ mem => mem
-    | cons x ws ih => exact fun a mem => invalidated_kept (ih _ mem) valid
-  simp only [writeEffect, AState.recordWrite] at mem
-  split at mem
-  · exact mem
-  · exact fold _ _ mem
-
-/-- A place of a primitive type has no reference strictly inside. -/
-theorem primitive_clear {tc : TypeCells Ty} {b : Body Ty} {d : Place} {holder : String} {t : Ty} {x : Held}
-    (address : RowEdit.addressTy tc s rt d = some t) (prim : tc.primitive t = true)
-    (qualified : x.qualified tc s rt b holder = true) : x.selectsInside d = false := by
-  cases hd : b.decl? holder with
-  | none => simp [Held.qualified, hd] at qualified
-  | some pair =>
-    obtain ⟨u, mode⟩ := pair
-    cases mode with
-    | own => simp [Held.qualified, hd] at qualified
-    | ref =>
-      cases x with
-      | owned v => rfl
-      | ref q _ =>
-        simp only [Held.qualified, hd, Held.sel?, RowEdit.selectionTyped, beq_iff_eq] at qualified
-        have no := RowEditAccess.primitive_no_proper prim address qualified
-        cases under : d.covers q with
-        | false => simp [Held.selectsInside, under]
-        | true =>
-          obtain ⟨same, tail, path⟩ := ov_covers_iff.mp under
-          have empty : tail = [] := by
-            cases tail with
-            | nil => rfl
-            | cons i tail =>
-              have proper : machineRel.properPrefix d q = true := by
-                simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
-                  List.isPrefixOf_iff_prefix]
-                exact ⟨⟨same.symm, by rw [← path, List.length_append, List.length_cons]; omega⟩, _, path⟩
-              rw [proper] at no
-              cases no
-          have eq : q = d := by
-            obtain ⟨r, l⟩ := d
-            obtain ⟨r', l'⟩ := q
-            subst empty
-            simp only [List.append_nil] at path
-            simp only at same
-            rw [same, path]
-          simp [Held.selectsInside, eq]
-      | range q es _ =>
-        cases base : RowEdit.storageAt tc s rt q with
-        | none => simp [Held.qualified, hd, Held.sel?, RowEdit.selectionTyped, base] at qualified
-        | some a => exact RowEditAccess.primitive_no_cover prim address base
-
 /-- A reference the analysis holds valid after a write of a whole own-mode
 binding selects nothing strictly inside of it. -/
 theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.decl? x = some (T, .own))
@@ -122,7 +55,7 @@ theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.dec
     (outside : passedRefsOutside s act = true) : w.held.selectsInside (Place.binding act x) = false := by
   cases prim : c.tc.primitive T with
   | true =>
-    refine primitive_clear (t := T) ?_ prim hw.1.2.2.2.2.1
+    refine RowEditAccess.primitive_clear (t := T) ?_ prim hw.1.2.2.2.2.1
     simp [RowEdit.addressTy, Place.binding, typed, RowEdit.route]
   | false =>
     have before := Creation.valid_after_write (c := c) decl prim mem valid hw.1.2.2.1

@@ -550,7 +550,7 @@ theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
       simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hf
       exact hf.1.2.2.2
     rw [hstore, ← hrow]
-    exact BelowView.dropRanges f.act before
+    exact RootKept.dropActivation_ranges f.act before
   refine ⟨⟨fn, j, b, a, hn, hb, hu, view.frame middle closed ty keys (BelowView.noChange _) valid ranges hf⟩,
     view.pendingHeld (R := R.valuedAt m) older pending, ?_⟩
   exact view.suspended (R := R) (above := g) (next := g) closed keys ty valid ranges

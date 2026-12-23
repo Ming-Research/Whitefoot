@@ -28,20 +28,6 @@ open RowShares SharesKept
 
 /-! ## The stores a return leaves -/
 
-/-- Dropping an activation keeps every other root. -/
-theorem dropped_other (s : Store) {act : ActId} {r : Root} (h : ∀ x, r ≠ .binding act x) :
-    (s.dropActivation act).root? r = s.root? r := by
-  simp only [Store.dropActivation, Store.root?]
-  rw [own_find?_filter_of_keeps]
-  rintro ⟨r', v⟩ hy
-  have e : r' = r := by simpa using hy
-  cases r with
-  | binding a x =>
-    have ne : a ≠ act := fun eq => h x (by rw [eq])
-    subst e
-    simpa using ne
-  | _ => subst e; rfl
-
 /-- Putting an owned value keeps the range references well formed. -/
 theorem put_ranges {s t : Store} {p : Place} {v : Owned} (wf : rangesWellFormed s = true)
     (put : s.put p (some (.owned v)) = some t) : rangesWellFormed t = true := by
@@ -99,7 +85,7 @@ theorem last_local (m1 : Machine P) (s : StrandId) (act : ActId) :
   · rw [eq]
     exact ⟨fun _ _ => rfl, id⟩
   · rw [eq, Machine.dropActivation_store, Machine.emit_store]
-    exact ⟨fun _ away => dropped_other _ away, dropped_ranges⟩
+    exact ⟨fun _ away => RootKept.dropActivation_same _ _ away, RootKept.dropActivation_ranges _⟩
 
 /-- A strand's last return that does not end the machine leaves the strand no
 frame and changes only its activation's bindings. -/
@@ -282,36 +268,6 @@ theorem pending_clear {N : Machine P} {frames : List (Frame P)} {d : Place} :
       simpa using is
     · exact pending_clear rest _ h (List.mem_append_left _ mem) below g hg
 
-/-- The first frame of an activation in a stack of distinct activations. -/
-theorem find_frame : ∀ {fs : List (Frame P)}, fs.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) →
-    ∀ g ∈ fs, fs.find? (·.act == g.act) = some g
-  | [], _, g, hg => by cases hg
-  | x :: xs, order, g, hg => by
-    obtain ⟨first, order⟩ := List.pairwise_cons.mp order
-    rcases List.mem_cons.mp hg with rfl | hg
-    · simp
-    · have lt := (first g hg).2
-      have ne : (x.act == g.act) = false := by
-        refine beq_false_of_ne fun eq => ?_
-        rw [eq] at lt
-        exact Nat.lt_irrefl _ lt
-      simp only [List.find?_cons, ne]
-      exact find_frame order g hg
-
-omit [Code C P] [DecidableEq Ty] in
-/-- A binding of a stack's frame has a type where its function declares it to
-own a value. -/
-theorem own_declared {fs : List (Frame P)} {u : Store} {fn j : Nat}
-    (order : fs.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2)) {g : Frame P} (hg : g ∈ fs)
-    {x : String} {T : Ty} (typed : R.rootTy fs u (.binding g.act x) = some T) {b : Body Ty}
-    (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b) : b.decl? x = some (T, .own) := by
-  simp only [Realized.rootTy, stackRootTy, find_frame order g hg, point, Option.bind_some, body] at typed
-  split at typed
-  · rename_i t decl
-    cases typed
-    exact decl
-  · cases typed
-
 omit [Code C P] in
 theorem typed_some {tc : TypeCells Ty} {rt : Root → Option Ty} {u : Store} {T : Ty} {q : Place}
     (fixed : ∀ c, q.root ≠ .constant c) (typed : typedAt tc u rt T q = true) : ∃ t, rt q.root = some t := by
@@ -387,7 +343,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     have sub : ∀ h ∈ g :: rest, h ∈ st.frames := fun h hh => by rw [hfr]; exact List.mem_cons_of_mem _ hh
     have other : ∀ q, (∀ x, q ≠ .binding f.act x) → u.root? q = store.root? q := fun q no => by
       rw [dropEq]
-      exact dropped_other store no
+      exact RootKept.dropActivation_same store f.act no
     have below : ∀ h ∈ g :: rest, ∀ q, ExitFacts.accessible h.act q → ∀ x, q ≠ .binding f.act x := by
       intro h hh q acc x eq
       subst eq
@@ -400,7 +356,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     have typesLow : R.rootTy (g :: rest) store = R.rootTy (g :: rest) m.store :=
       WaitingKept.types_kept reach run hres at'.point at'.body at'.atNode sub fun _ _ _ => noBegin
     have typesDrop : R.rootTy (g :: rest) u = R.rootTy (g :: rest) store := rootTy_same bindings
-    have wf : rangesWellFormed u = true := by rw [dropEq]; exact dropped_ranges after.ranges
+    have wf : rangesWellFormed u = true := by rw [dropEq]; exact RootKept.dropActivation_ranges f.act after.ranges
     have keeps : ∀ h ∈ g :: rest, Keeps R (R.val m h) u (g :: rest) h := by
       intro h hh
       have back : ∀ q, Named R store h q → Named R m.store h q := fun _ => named_back live shares hs hfr after hh
@@ -440,7 +396,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         rw [same] at declared
         obtain ⟨⟨i, k⟩, point, body⟩ := Option.bind_eq_some_iff.mp hc
         have body : R.prog[i]? = some c := body
-        have own := own_declared order hh declared point body
+        have own := StackOrder.own_declared (order.imp fun h => h.2) hh declared point body
         obtain ⟨t, ref⟩ := Guards.binder_ref reach.1.2.2.2.1 body hn
         rw [own] at ref
         cases ref
@@ -452,7 +408,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       refine (keeps h hh).put reach law wf put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_ (idle h hh)
       · intro n held ts root targets eq
         rw [eq] at declared
-        have own := own_declared order hh declared point body
+        have own := StackOrder.own_declared (order.imp fun h => h.2) hh declared point body
         have ready := FrameSteps.ready (ReferenceNames.nameTracking R) reach live mem
         obtain ⟨_, names⟩ := (ready.running hm).mem h (sub h hh)
         have names : ReferenceNames.NamesAt R m.store h := names

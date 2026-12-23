@@ -116,9 +116,6 @@ theorem HeadKeyed.keep {old new : List (Holder Ty)} (ho : HeadKeyed rb old) (hn 
     | some y => exact hn y (List.mem_of_find?_eq_some hf)
   · exact hn x (List.mem_filter.mp hm).1
 
-theorem addBack_name (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) :
-    (addBack g h acc s).name = acc.name := rfl
-
 theorem HeadKeyed.header {old : List (Holder Ty)} (ho : HeadKeyed rb old) (cur : List (Holder Ty)) (h : Nat)
     {backs : List (AState Ty)} (hb : ∀ s ∈ backs, HeadKeyed rb s.holders) :
     HeadKeyed rb (headerHolders old cur h backs) := by

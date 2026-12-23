@@ -110,55 +110,6 @@ private theorem RowContext.qualifiedAfter (d : RowContext C P Ty) :
   rw [same]
   exact hw.1.2.2.2.2.1
 
-omit [Code C P] in
-/-- A primitive has no field or slot. Checking the base of a range here
-matters even when the range has no elements. -/
-private theorem primitiveClear {tc : TypeCells Ty} {rt : Root → Option Ty}
-    {b : Body Ty} {dest : Place} {holder : String} {t : Ty} {x : Held}
-    (addr : RowEdit.addressTy tc store rt dest = some t) (prim : tc.primitive t = true)
-    (qualified : x.qualified tc store rt b holder = true) :
-    x.selectsInside dest = false := by
-  have leaf (q : Place) (a : Ty) (physical : RowEdit.addressTy tc store rt q = some a)
-      (under : dest.covers q = true) : q = dest := by
-    obtain ⟨r, path⟩ := dest
-    obtain ⟨r', path'⟩ := q
-    obtain ⟨same, tail, eq⟩ := ov_covers_iff.mp under
-    change r' = r at same
-    change path ++ tail = path' at eq
-    subst r' path'
-    cases root : rt r with
-    | none => simp [RowEdit.addressTy, root] at addr
-    | some u =>
-      simp only [RowEdit.addressTy, root, Option.bind_some] at addr physical
-      have nil := RowEdit.primitive_leaf prim (RowEdit.route_cut addr physical)
-      simp [nil]
-  cases hd : b.decl? holder with
-  | none => simp [Held.qualified, hd] at qualified
-  | some pair =>
-    obtain ⟨u, mode⟩ := pair
-    cases mode with
-    | own => simp [Held.qualified, hd] at qualified
-    | ref =>
-      cases x with
-      | owned => rfl
-      | ref q =>
-        simp only [Held.qualified, hd, Held.sel?, RowEdit.selectionTyped, beq_iff_eq] at qualified
-        cases under : dest.covers q with
-        | false => simp [Held.selectsInside, under]
-        | true => simp [Held.selectsInside, leaf q u qualified under]
-      | range q es =>
-        cases base : RowEdit.storageAt tc store rt q with
-        | none => simp [Held.qualified, hd, Held.sel?, RowEdit.selectionTyped, base] at qualified
-        | some a =>
-          obtain ⟨physical, nonprim, _⟩ := RowEdit.storage_facts base
-          change dest.covers q = false
-          cases under : dest.covers q with
-          | false => rfl
-          | true =>
-            obtain rfl := leaf q a physical under
-            obtain rfl := Option.some.inj (physical.symm.trans addr)
-            simp [prim] at nonprim
-
 private theorem clearOfComparison {x : Held} {left right : Sel} {dest : Place}
     (mem : dest ∈ left.places) (held : x.sel? = some right)
     (no : RowComparison.NoProper left right) : x.selectsInside dest = false := by
@@ -212,7 +163,7 @@ private theorem RowContext.updateClear (d : RowContext C P Ty)
       x.selectsInside dest = false := by
   intro z hz hv x found
   cases prim : d.R.tc.primitive t with
-  | true => exact primitiveClear addr prim (d.qualifiedAfter z hz hv x found)
+  | true => exact RowEditAccess.primitive_clear addr prim (d.qualifiedAfter z hz hv x found)
   | false =>
     rw [out] at hz
     obtain ⟨live, passed⟩ := survivesUpdate ok hz hv
@@ -274,7 +225,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
   case true =>
     have root : R.rootTy st.frames store (.binding f.act name) = some t := by
       simp [Realized.rootTy, stackRootTy, hs, point, hb, decl]
-    refine primitiveClear ?_ np (qualified np y0 hy0 vy x hx0)
+    refine RowEditAccess.primitive_clear ?_ np (qualified np y0 hy0 vy x hx0)
     simp [RowEdit.addressTy, Place.binding, root, RowEdit.route]
   obtain ⟨x', ts, hx', ht, locs, _, _, _⟩ := holder_of_frameAgrees hag hy0 vy
   obtain rfl := Option.some.inj (hx0.symm.trans hx')

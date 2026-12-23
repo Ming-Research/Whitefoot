@@ -584,7 +584,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
         z ∈ a.holders := by
       intro z hz valid
       rw [output] at hz
-      exact written_kept hz valid
+      exact (RowEditAccess.write_survives _ _ _ z valid hz).1
     have outPaths : ∀ z ∈ (passEvents (ctxAt R.tc (R.pr fn) b j) a node.evs).1.holders, z.invalid = none →
         ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved :=
       fun z hz valid => paths z (kept z hz valid)
