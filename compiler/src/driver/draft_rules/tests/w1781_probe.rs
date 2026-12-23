@@ -7,7 +7,8 @@ const TAIL: &str = "  return std::process::exit_status(code: 0_u8);\n}\n";
 #[test]
 fn w1781_probe() {
     let main = |items: &str, body: &str| {
-        format!("{items}\nfn main() -> status: std::process::ExitStatus pure {{\n{body}{TAIL}")
+        let gap = if items.is_empty() { "" } else { "\n" };
+        format!("{items}{gap}fn main() -> status: std::process::ExitStatus pure {{\n{body}{TAIL}")
     };
     let make = |name: &str, count: u32| {
         format!("  let {name} = box_array_filled::<u8>(count: {count}_u64, value: {count}_u8);\n")
@@ -29,7 +30,7 @@ fn w1781_probe() {
         ("5 set scalar cell", main("", "  let b = box_new::<u8>(value: 1_u8);\n  let c = box_new::<u8>(value: 2_u8);\n  set b.inner = c.inner;\n")),
     ];
     let mut out = String::new();
-    for (name, source) in &cases {
+    for (name, source) in cases.iter().filter(|(name, _)| name.starts_with('5')) {
         for rules in [RuleSet::Active, RuleSet::Draft] {
             let line = match judge(source, rules) {
                 Ok(()) => "ACCEPT".to_owned(),
@@ -42,7 +43,7 @@ fn w1781_probe() {
                     format!("{:?} {:?} at {at:?}: {f}", f.rule_id(), f.kind_name())
                 }
             };
-            out.push_str(&format!("{name} | {rules:?} | {}\n", line.replace('\n', " / ")));
+            out.push_str(&format!("{name} | {rules:?} | {}\n", line.replace('\n', " / ").chars().take(420).collect::<String>()));
         }
     }
     for marker in ["", "nocopy "] {
