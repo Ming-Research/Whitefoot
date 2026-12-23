@@ -834,25 +834,14 @@ const POKE: &str = "fn poke(cell: &u64, value: u64) -> result: unit writes(cell)
 #[test]
 fn of_two_runs_beside_each_other_only_the_one_the_certificate_needs_yields() {
     let source = format!(
-        "{SETTLED}{POKE}{}{}",
+        "{POKE}{}{}",
         beside("named", "plain"),
-        spread(
-            "",
-            "    let at = seen^[0_u64];
-    if at < 1000000_u64 {
-      let p = base + at;
-      let far = base + 9000_u64;
-      if p < out^.len {
-        if far < out^.len {
-          let one = settled(value: at);
-          invariant small: at < 4_u64;
-          let two = peek(cell: &out^[p]);
-          let next = named(value: one);
-          poke(cell: &out^[far], value: k);
-        }
-      }
-    }
-"
+        called(
+            "        invariant small: at < 4_u64;
+        let two = peek(cell: &out^[p]);
+        let next = named(value: one);
+        poke(cell: &out^[base], value: k);
+",
         )
     );
     let judged = permissions(&source, "spread");
@@ -860,7 +849,14 @@ fn of_two_runs_beside_each_other_only_the_one_the_certificate_needs_yields() {
     let kept = verdict(&judged, "named", "poke");
     assert!(kept.is_eligible(), "{kept:?}");
     // The read begins a run: `settled` keeps only the proof statement.
-    assert_eq!(members_beside(&judged, "settled"), 2, "{judged:?}");
+    let split = verdict(&judged, "a proof statement", "peek");
+    assert!(
+        matches!(
+            split,
+            PermissionVerdict::Denied(Denial::SeparatesOuterIterations { judged: true, .. })
+        ),
+        "{split:?}"
+    );
 }
 
 /// Both reads need what `settled` ensures. Once the first begins a run, the
