@@ -28,7 +28,7 @@ private def fnP (n : String) (params : List Param := []) : Generic :=
 private def constP (n : String) : Generic := { name := n, kind := "const", ty := tyP "u64" }
 
 private def record (n : String) (g : Generic) (a : Nat) : DeclView :=
-  { kind := .struct, name := n, isPublic := true, generic := true, site := at' a (a + 9), header := { generics := [g] },
+  { kind := .struct, name := n, isPublic := true, site := at' a (a + 9), header := { generics := [g] },
     fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' (a + 2) (a + 4) }] }
 
 private def group (n : String) (s : Site) (gs : List Generic := []) : DeclView :=
@@ -39,7 +39,7 @@ private def bound (n : String) (fn : Path) (s : Site) : DeclView :=
   { bindingView n "I" [] [{ member := "run", fn, site := { s with start := s.start + 1 } }] s with isPublic := true }
 
 private def helper (n : String) (s : Site) (gs : List Generic := []) : DeclView :=
-  { kind := .func, name := n, isPublic := true, doc := true, generic := !gs.isEmpty, site := s,
+  { kind := .func, name := n, isPublic := true, doc := true, site := s,
     header := { generics := gs, results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } }
 
 /-- `struct S<fn apply() -> r: unit pure>`, `struct A<const w: u64>`,
@@ -64,11 +64,10 @@ name through a module. -/
 private def program (declared defined : Sig) (extra : List DeclView := []) (ia da : List ItemView := [])
     (iu du : List Path := []) : Program :=
   let declaration : DeclView :=
-    { kind := .func, name := "f", isPublic := true, doc := true, generic := !declared.generics.isEmpty,
+    { kind := .func, name := "f", isPublic := true, doc := true,
       header := declared, site := at' 400 409 }
   let definition : DeclView :=
-    { fnDef "f" rootMain 50 70 [retAtom (lit "0" "u8" (mainAt 80 84)) (mainAt 73 85)] defined with
-      generic := !defined.generics.isEmpty }
+    fnDef "f" rootMain 50 70 [retAtom (lit "0" "u8" (mainAt 80 84)) (mainAt 73 85)] defined
   { host := { dirs := [[], ["data"]], files := [graphFile, rootIface, rootMain, dataIface] }, stdRoot := ["lib"],
     graphs := [([], { rows := [row ["data"] [], row [] [pkgP ["data"]]] })], main := .graph [],
     records := [(rootIface, { items := ia ++ (base ++ extra ++ [declaration]).map .decl, uses := groupUses rootIface iu }),

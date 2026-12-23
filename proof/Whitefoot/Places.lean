@@ -131,9 +131,21 @@ inductive Loc (Ty : Type) where
   | cover (anchor : RPlace Ty) (target : Nat × String) (suffix : List (StepR Ty))
   deriving DecidableEq, Repr
 
+/-- What of a page a reference selects, as far as the filled window must reach
+to hold it [OP-10]: the element at an offset of the page, the elements of the
+page up to an offset, or the whole extent the page's formation captured, where
+the reference held at a place is one to that page [REF-4]. A variable that may
+name several pages owes each page only what a reference to it captured. -/
+inductive PagePart (Ty : Type) where
+  | index (i : Sym)
+  | upto (hi : Sym)
+  | whole (held : RPlace Ty)
+  deriving DecidableEq, Repr
+
 /-- A question the overlap judgment asks of the state at the point it judges:
 two captured values are distinct, one is below another or at most another, a
-captured value is below or at most a base's `len` or below its page count, the enum at a place holds a
+captured value is below or at most a base's `len` or below its page count, a
+part of a base's page lies below its `len`, the enum at a place holds a
 variant, or two places with different roots that no root separates select
 disjoint storage, and neither covers the base of a range the other selects
 (`Query.holds`). The state and the one derivation answer the questions about values
@@ -156,6 +168,7 @@ inductive Query (Ty : Type) where
   | ltLen (i : Sym) (base : RPlace Ty)
   | leLen (i : Sym) (base : RPlace Ty)
   | ltPageCount (t : Ty) (i : Sym) (base : RPlace Ty)
+  | pageFilled (t : Ty) (k : Sym) (part : PagePart Ty) (base : RPlace Ty)
   | variant (p : RPlace Ty) (v : Nat)
   | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
@@ -412,14 +425,14 @@ storage. -/
 def rootsApartFor (p q : RPlace Ty) : Bool := rootsApart p.root q.root && !p.hasDeref && !q.hasDeref
 
 -- spec OWN-7 ac82a01eafe85cfe
--- spec OWN-7 02d878ace106abd6
 /-- The judgment of two resolved places. It is over complete paths: with
 `k < l` proved, `rows^[a][k]` and `rows^[b][l]` are disjoint whatever `a` and
 `b` are; with only `k <= l` proved they are equal or disjoint, so they
 overlap; and `grid[k]` against `grid[i][j]` is decided at `k` against `i`. Two
-places of one length whose every position is transparent are equal or
-disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. Two places
-with different roots that `rootsApart` does not separate, such as the
+places of one length whose every position is transparent are one place or
+separate storages, which the judgment does not tell apart (`sameOrDisjoint`).
+The exchange reads `equalOrDisjoint` besides (`exchangeVerdict`). Two places with different roots
+that `rootsApart` does not separate, such as the
 referents of two reference parameters, are disjoint where the state answers
 that they are apart (`Query.apart`): the referent of each reference parameter
 [STATE-6] and the state an atomic statement opens [STATE-3] are each a root of
@@ -431,6 +444,34 @@ def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathV
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
   else if rootsApartFor p q then .disjoint
   else if pr (.apart p q) then .disjoint else .overlap
+
+/-- Whether two steps at one position are identical or both index steps. A
+subscript of segments, one of a map by a key and one by a key set are index
+steps too, and two index steps below one base carry the base's one type. The
+entry under a key beside the entries under a key set is left out: the two
+begin places of different kinds, which no exchange takes [OP-11]. -/
+def StepR.sameOrIndex (a b : StepR Ty) : Bool :=
+  a == b || match a, b with
+    | .index t _, .index u _ => t == u
+    | .segment t _, .segment u _ => t == u
+    | .key _, .key _ | .keys _, .keys _ => true
+    | _, _ => false
+
+/-- Whether two step lists have one length and `sameOrIndex` holds at every
+position. -/
+def sameOrIndexSteps : List (StepR Ty) → List (StepR Ty) → Bool
+  | [], [] => true
+  | a :: as, b :: bs => a.sameOrIndex b && sameOrIndexSteps as bs
+  | _, _ => false
+
+-- spec OWN-7 03d558ae4f516e43
+/-- Whether two places are equal or disjoint, whatever their offsets are,
+which the exchange reads [OP-11]: they have one root and one length, and at
+every position their steps are identical or both index steps. No property of
+the subscript enters: two index steps of one base select one slot or two. It
+separates no pair, so `judge` does not read it. -/
+def equalOrDisjoint (p q : RPlace Ty) : Bool :=
+  p.root == q.root && sameOrIndexSteps p.steps q.steps
 
 -- spec OWN-7 b21a9cd8a7e30d38
 /-- Two resolved places overlap exactly when the judgment does not separate
@@ -461,6 +502,22 @@ def judgeLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty �
     else if separatedBefore tc pr a b then .disjoint else .overlap
   | .cover a _ _, .path q => if separatedBefore tc pr a q then .disjoint else .overlap
   | .path q, .cover a _ _ => if separatedBefore tc pr a q then .disjoint else .overlap
+
+/-- `equalOrDisjoint` for two locations. Two covers of one captured current
+target compare their finite relative suffixes, as in `judgeLoc`; of any other
+pair with a cover, nothing shows the two equal or disjoint. -/
+def equalOrDisjointLoc : Loc Ty → Loc Ty → Bool
+  | .path p, .path q => equalOrDisjoint p q
+  | .cover _ t s, .cover _ u s' => t == u && sameOrIndexSteps s s'
+  | _, _ => false
+
+/-- OWN-7's verdict on a possible pair of an exchange's targets [OP-11]: the
+judgment's own, and equal or disjoint where only the steps show it, as for two
+entries of one map, which no offsets separate. -/
+def exchangeVerdict (tc : TypeCells Ty) (pr : Query Ty → Bool) (l m : Loc Ty) : PathVerdict :=
+  match judgeLoc tc pr l m with
+  | .overlap => if equalOrDisjointLoc l m then .sameOrDisjoint else .overlap
+  | v => v
 
 -- spec OWN-7 244898c52d92d4fd
 /-- Whether two locations overlap: a pair the judgment does not separate
@@ -614,7 +671,7 @@ inductive Sel where
   | one (p : Place)
   | elems (base : Place) (es : List Place)
 
--- spec PRE-1 ceeb7ea59a9e33a2
+-- spec PRE-1 9bbe4bdafe57ebd3
 /-- A map subscript uses the bytes themselves, independently of a scan
 position, capacity or the presence of any other key. -/
 def Place.entry (p : Place) (key : Prelude.MapKey) : Place :=
@@ -932,6 +989,18 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     | some n => decide (val i ≤ n)
     | none => false
   | .ltPageCount t i b => (concretize tc val st act b).any (Sel.pageBound tc st t (val i))
+  | .pageFilled t k part b =>
+    let first := val k * tc.pageSize t
+    match part with
+    | .index i => (lenOf tc val st act b).any fun n => decide (first + val i < n)
+    | .upto hi => (lenOf tc val st act b).any fun n => decide (first + val hi ≤ n)
+    | .whole held =>
+      match concretize tc val st act b, concretize tc val st act held with
+      | some (.one q), some (.elems base es) =>
+        (descriptor st q).any fun (n, h, c) =>
+          let page := slotPlaces (tc.subscript t) q h c (offsets first (first + tc.pageSize t))
+          !(base == q && !es.isEmpty && es.isPrefixOf page) || decide (first + es.length ≤ n)
+      | _, _ => false
   | .variant p v =>
     match concretize tc val st act p with
     | some (.one q) =>

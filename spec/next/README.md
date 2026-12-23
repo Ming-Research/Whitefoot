@@ -67,15 +67,12 @@ headings whose slugs are equal would make two blocks of one name, which the
 check refuses, so a heading with lines before its first rule has a title no
 other such heading has.
 
-An S item that adds a rule, or a lead block, adds `pending ID Lk` in the same
-change, `Lk` being the part of the Lean model that SKELETON.md's table gives
-the block's chapter, or, for a block of an appendix, which that table does not
-list, the part whose subject the block states.
-An L item that models a block turns its entry into `rule ID`, after which every
-counted line of the block, a table's data rows included, is marked or listed
-outside like a rule's line: a row added to a table whose block is `rule` needs
-its mark or its listing in the same change. The list's own header gives the
-entries' forms.
+A change that adds a rule, or a lead block, adds `rule ID` in the same change,
+and every counted line of the block, a table's data rows included, is marked
+in the model or listed outside with its reason: a line or a row added to a
+block needs its mark or its listing in the same change. The check refuses a
+block left out as a whole or put off. The list's own header gives the entries'
+forms and the grounds a line may be outside on.
 
 ## The fixed rule form
 

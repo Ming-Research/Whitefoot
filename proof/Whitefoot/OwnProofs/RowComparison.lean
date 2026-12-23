@@ -863,17 +863,10 @@ theorem sameTarget (f : Facts tc pr val entry now act) {id : Nat × String}
 
 /-! ## Pairs the judgment leaves equal or disjoint -/
 
-/-- Where OWN-7's judgment of two locations is no overlap, each place one
-selects is a place the other selects or overlaps none of them. The comparison
-`apart` answers a disjoint pair; the other two answers walk both suffixes
-from one selection. -/
-theorem equalOrApart (apart : overlapsLoc tc pr l r = false → x.beside y)
-    (hwf : rangesWellFormed now = true)
-    (hx : Selected tc val now act G l x) (hy : Selected tc val now act G r y)
-    (h : judgeLoc tc pr l r ≠ .overlap) : EqOrApart (some x) (some y) := by
-  by_cases hd : judgeLoc tc pr l r = .disjoint
-  · have b := apart (by simp [overlapsLoc, hd])
-    exact fun w hw z hz => .inr (b.1 w hw z hz)
+/-- Where OWN-7's judgment of two locations is neither an overlap nor
+disjoint, their steps alone show them equal or disjoint. -/
+theorem equalOrDisjoint_of_judge (h : judgeLoc tc pr l r ≠ .overlap) (hd : judgeLoc tc pr l r ≠ .disjoint) :
+    equalOrDisjointLoc l r = true := by
   have one : judgeLoc tc pr l r = .same ∨ judgeLoc tc pr l r = .sameOrDisjoint := by
     cases e : judgeLoc tc pr l r with
     | same => exact .inl rfl
@@ -888,56 +881,86 @@ theorem equalOrApart (apart : overlapsLoc tc pr l r = false → x.beside y)
     cases r with
     | cover q id t => exact (mixed one).elim
     | path q =>
-      obtain ⟨u, x', hu, ex, px⟩ := hx.origin
-      obtain ⟨v, y', hv, ey, py⟩ := hy.origin
-      have shared : p.root = q.root ∧
-          (judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true = .same ∨
-            judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true = .sameOrDisjoint) := by
-        change judge tc pr p q = .same ∨ judge tc pr p q = .sameOrDisjoint at one
-        unfold judge at one
-        by_cases eq : (p.root == q.root) = true
-        · rw [if_pos eq] at one
-          exact ⟨beq_iff_eq.mp eq, one⟩
-        · rw [if_neg eq] at one
-          by_cases far : rootsApartFor p q = true
-          · rw [if_pos far] at one
-            simp at one
-          · rw [if_neg far] at one
-            exact (mixed one).elim
-      rw [← shared.1, hu] at hv
-      have eq := Option.some.inj hv
-      subst v
-      have start := (ov_root_sibs (act := act) hwf p.root).1
-      rw [hu] at start
-      have both := ov_walk2From (val := val) hwf p.steps q.steps _ true _ _ shared.2 (.inl ⟨rfl, start⟩)
-      rw [ex, ey] at both
-      exact fun w hw z hz => both w (px.places_subset hw) z (py.places_subset hz)
+      change judge tc pr p q = .same ∨ judge tc pr p q = .sameOrDisjoint at one
+      unfold judge at one
+      by_cases eq : (p.root == q.root) = true
+      · rw [if_pos eq] at one
+        exact Bool.and_eq_true_iff.mpr ⟨eq, ov_transparent_steps _ _ _ _ one⟩
+      · rw [if_neg eq] at one
+        by_cases far : rootsApartFor p q = true
+        · rw [if_pos far] at one
+          simp at one
+        · rw [if_neg far] at one
+          exact (mixed one).elim
   | cover p i s =>
     cases r with
     | path q => exact (mixed one).elim
     | cover q j t =>
       by_cases eq : i = j
       · subst j
-        obtain ⟨z, hz, wf, x', ex, mx⟩ := hx.mapped
-        obtain ⟨z', hz', _, y', ey, my⟩ := hy.mapped
-        have px := Sel.matchesCapture_prefix mx
-        have py := Sel.matchesCapture_prefix my
-        have same := Option.some.inj (hz'.symm.trans hz)
-        subst z'
-        have start : SibsO (some z) := by
-          cases z with
-          | one => exact trivial
-          | elems b es => exact (ov_range_ok (r := b.root) (keys := []) wf).1
         have steps : judgeSteps tc pr p s t true = .same ∨ judgeSteps tc pr p s t true = .sameOrDisjoint := by
           simpa [judgeLoc] using one
-        have both := ov_walk2From (val := val) hwf s t _ true _ _ steps (.inl ⟨rfl, start⟩)
-        rw [(ov_stepsFrom ex (shaped ex)).1, (ov_stepsFrom ey (shaped ey)).1] at both
-        exact fun w hw z hz => both w (px.places_subset hw) z (py.places_subset hz)
+        simpa [equalOrDisjointLoc] using ov_transparent_steps _ _ _ _ steps
       · have other : judgeLoc tc pr (.cover p i s) (.cover q j t) =
             if separatedBefore tc pr p q = true then .disjoint else .overlap := by
           simp [judgeLoc, eq]
         rw [other] at one
         exact (mixed one).elim
+
+/-- Where OWN-7's verdict on two targets of an exchange is no overlap, each
+place one selects is a place the other selects or overlaps none of them. The
+comparison `apart` answers a disjoint pair; any other walks both suffixes from
+one selection. -/
+theorem equalOrApart (apart : overlapsLoc tc pr l r = false → x.beside y)
+    (hwf : rangesWellFormed now = true)
+    (hx : Selected tc val now act G l x) (hy : Selected tc val now act G r y)
+    (h : exchangeVerdict tc pr l r ≠ .overlap) : EqOrApart (some x) (some y) := by
+  by_cases hd : judgeLoc tc pr l r = .disjoint
+  · have b := apart (by simp [overlapsLoc, hd])
+    exact fun w hw z hz => .inr (b.1 w hw z hz)
+  have shape : equalOrDisjointLoc l r = true := by
+    by_cases e : judgeLoc tc pr l r = .overlap
+    · cases steps : equalOrDisjointLoc l r with
+      | true => rfl
+      | false => exact (h (by simp [exchangeVerdict, e, steps])).elim
+    · exact equalOrDisjoint_of_judge e hd
+  cases l with
+  | path p =>
+    cases r with
+    | cover q id t => simp [equalOrDisjointLoc] at shape
+    | path q =>
+      obtain ⟨u, x', hu, ex, px⟩ := hx.origin
+      obtain ⟨v, y', hv, ey, py⟩ := hy.origin
+      simp only [equalOrDisjointLoc, equalOrDisjoint, Bool.and_eq_true, beq_iff_eq] at shape
+      rw [← shape.1, hu] at hv
+      have eq := Option.some.inj hv
+      subst v
+      have start := (ov_root_sibs (act := act) hwf p.root).1
+      rw [hu] at start
+      have both := ov_walk_equalFrom (tc := tc) (val := val) hwf p.steps q.steps _ _ shape.2
+        (.inl ⟨rfl, start⟩)
+      rw [ex, ey] at both
+      exact fun w hw z hz => both w (px.places_subset hw) z (py.places_subset hz)
+  | cover p i s =>
+    cases r with
+    | path q => simp [equalOrDisjointLoc] at shape
+    | cover q j t =>
+      simp only [equalOrDisjointLoc, Bool.and_eq_true, beq_iff_eq] at shape
+      obtain ⟨eq, steps⟩ := shape
+      subst j
+      obtain ⟨z, hz, wf, x', ex, mx⟩ := hx.mapped
+      obtain ⟨z', hz', _, y', ey, my⟩ := hy.mapped
+      have px := Sel.matchesCapture_prefix mx
+      have py := Sel.matchesCapture_prefix my
+      have same := Option.some.inj (hz'.symm.trans hz)
+      subst z'
+      have start : SibsO (some z) := by
+        cases z with
+        | one => exact trivial
+        | elems b es => exact (ov_range_ok (r := b.root) (keys := []) wf).1
+      have both := ov_walk_equalFrom (tc := tc) (val := val) hwf s t _ _ steps (.inl ⟨rfl, start⟩)
+      rw [(ov_stepsFrom ex (shaped ex)).1, (ov_stepsFrom ey (shaped ey)).1] at both
+      exact fun w hw z hz => both w (px.places_subset hw) z (py.places_subset hz)
 
 omit [DecidableEq Ty] in
 /-- A place equal to or apart from every place `z` selects, where `z` selects

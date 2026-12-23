@@ -606,7 +606,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   both successful construction and the complete `actualCells` projection.
   The latter must agree with `ownedStepTys` on concrete types, including
   the map's owned `Option<V>` entries. A measure adds no owned child,
-  and the `Entries` view retains its non-injective subscript.
+  and the `Entries` view's subscript is injective, since the keys of one set
+  are distinct (#1766).
 
 Only the join supplies those implementations to the consumers and applies
 the implications in dependency order. It checks each new hypothesis at
@@ -4762,8 +4763,8 @@ from `ConstApplicationSources` alone. Its other inputs are proved:
 source format `ModulesPass` carries. An example in
 `TypeProof/BoundaryTypes.lean` composes it with `rootArgumentsLiteral_of`
 and `boundaryConstsQuiet` (#1658), so `RootArgumentsLiteral` now rests on
-`ConstApplicationSources`, whose receivers (#1385) are open, and
-`ModuleVerdictSources`.
+`ConstApplicationSources`, which #1385 derives from `ConstructionHeaders`,
+and `ModuleVerdictSources`.
 `ConstsTraced` stays open in the theorem table until those premises are
 proved.
 
@@ -6450,7 +6451,8 @@ statement. A second counterexample, in types that are no integer type, led
 - `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
   joins from `ConstApplicationExpansions` (#1383, proved),
   `ConstApplicationPositions` (proved by #1384) and
-  `ConstApplicationReceivers` (#1385), the one still open;
+  `ConstApplicationReceivers`, which #1385's `constApplicationReceivers_of`
+  gives from `ConstructionHeaders`, the premise still open;
 - `ModuleVerdictSources`, stated by #1269 and finished by #1326 from the
   parts #1327 to #1330;
 - `ExpandedArguments`, which #1415's `expandedArguments_of_graph` gives
@@ -7680,6 +7682,130 @@ in place of the removed `WrittenValues`.
    capacity cannot change an existing index. Keep the independent
    reporting guarantees of piece 9b on arbitrary records.
 
+#### A callable name without its receiving declaration (#1385)
+
+At `c3013d536`, [the proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/50568377736/job/156034340189)
+checked `CallHeads.PreludeReceiver` in
+[`ConstSources.lean`](../../../proof/Fixtures/ConstSources.lean).
+The model records describe a function with `const n: u64` calling
+`slots_new::<u8, n>()`. Both inputs advertise the same callable. The
+second deletes only its signature from `l3Fixture.prelSig`.
+
+| Input | Source record checks | Module reports and verdict | Expanded argument at index 1 | Collected receiver |
+| --- | --- | --- | --- | --- |
+| Fixture signature | pass | empty, no rejection | `.constant (.param 0)` | `u64` |
+| Signature removed | pass | empty, no rejection | `.constant (.param 0)` | absent |
+
+The guards check the record shape, the actual module judgments, the
+call root and head, the slot's elaboration and the full reader's result.
+The Lean example proves that no type satisfies `ReceivesConst` for the
+second call. Resolution still selects the prelude function. In
+[`Typing.lean`](../../../proof/Whitefoot/Typing.lean), `callTy` checks
+the operands of a non-exchange prelude call with no signature and returns
+no result. In [`Sources.lean`](../../../proof/Whitefoot/TypeProof/Sources.lean),
+the callable prelude branch of `ReceivesConst` requires that signature.
+This is executable evidence for the failing input and a proof of the
+missing receiver, not a kernel proof of the negation of
+`ConstApplicationReceivers`.
+
+[PRE-1](../../../spec/next/kernel-appendix.md) gives `slots_new` its
+complete signature. A writer cannot remove it. #766, merged after that
+run, derives both the callable entries of `moduleNames` and `signature`
+from `Prelude.functions` in
+[`Prelude/Records.lean`](../../../proof/Whitefoot/Prelude/Records.lean),
+and `L3Params.prelSig` reads that lookup. The second input above can no
+longer be stated. The fixture now derives a signature for every callable
+in `moduleNames` and keeps the call as a control, with the symbolic `n`
+and with the literal 3.
+
+A mismatch at a prelude operation needs the call's own typing.
+`TargetOf` covers a prelude callee only where it is the exchange or
+`L3Params.opKind` gives it no kind, so the last clause of `DirectChecks`
+says nothing about a callee that the supplier classifies as an operation.
+`callTy` still compares the written kinds with the PRE-1 header there.
+
+**A construction whose head declares no parameter.** The integrated
+prelude leaves one more application without a receiver. In `RunMember`
+of [`ConstSources.lean`](../../../proof/Fixtures/ConstSources.lean),
+`let x = Run<3>::V();` passes the source record checks, and its module
+has no report and no rejection. The full reader returns the constant at
+index 0, and the collected slot has no receiver. The same holds with a
+symbolic argument. An example proves that no type satisfies
+`ReceivesConst` at that head. The same call on an enum with a `const`
+parameter receives `u64`
+([proof run 51269242742](https://github.com/Ming-Research/Whitefoot/actions/runs/51269242742)
+at `45e6bb7b3`). The guards evaluate the verdict, so this is again
+executable evidence, not a kernel proof of the negation of
+`ConstApplicationReceivers`.
+
+This is the construction with no header that #1415 found, now with an
+argument. `ConstructionHeaders` rules it out and stays open until the
+draft rejects such a callee, which #1307 covers. The receiver proof
+therefore takes `ConstructionHeaders` as its premise, as the proof of
+`ArgumentKindsAndScope` does.
+
+**A const argument after the member.** `extraProg "Run"` in the same
+fixture is `Run::V::<3>()`. TYPE-5 admits no argument there, but without a
+header the construction has no report. The argument's head is the path
+`Run` read as a callable, which module resolution does not find, so
+`ConstHeadAgrees` fails too, and an example proves that. On `Chosen`,
+which has a header, the same call is refused. This is why the statement
+about heads below has a second alternative for a collected argument.
+
+**A construction through an alias of a variant.** With
+`Picked = pkg::Chosen::V`, where the enum `Chosen` has a `const`
+parameter, `Picked<3>()` names a variant, which receives no argument.
+MOD-4 refuses the alias because the enum is generic. `DeclView` held that
+fact twice, as the field `generic`, which MOD-4 read, and as
+`header.generics`, which TYPE-5 reads, and no source record check compared
+them. A record with a `const` parameter and `generic := false` had no
+report and no receiver, although `Chosen` has a header
+([proof run 51287374378](https://github.com/Ming-Research/Whitefoot/actions/runs/51287374378)
+at `f51b48069`). `DeclView.generic` is now computed from `header.generics`,
+so that record cannot be written, and `picked` in `RunMember` has the
+MOD-4 report.
+
+#### The receiver of each const argument (#1385)
+
+[ConstReceivers.lean](../../../proof/Whitefoot/TypeProof/ConstReceivers.lean)
+proves `ConstApplicationReceivers` from `ConstructionHeaders`
+(`constApplicationReceivers_of`), and from it `ConstApplicationSources`
+(`constApplicationSources_of_headers`).
+
+- **Lookup.** `Listed.agrees`: where a type can receive a const at a head,
+  module resolution and TYPE-6 lookup select the same declaration. MOD-4
+  and the inventory conditions of TYPE-6 leave no local declaration and no
+  second target of the spelling.
+- **Form of the head.** `head_place` finds, from the place of a head in a
+  root's tokens, whether it is an item of a written type, a binding's
+  interface, a construction, a call or a binding entry.
+- **Receiver.** Each form has a check of the kinds of the whole list
+  against the header of its head: FN-2, FN-3 and FN-5, and TYPE-5 for a
+  construction. The kind at the argument's index then gives the parameter,
+  whose type is the declared one, or `u64` for a prelude capacity. A list
+  that omits a runtime capacity is shorter and moves no index.
+- **Calls.** The report of a call is empty in an accepted module, so its
+  callee is found, is no operation, function parameter or member where it
+  has a const argument, and constructs no opaque prelude type.
+
+`Known.receives` states the result for one declaration without
+`ConstructionHeaders`: the argument has a receiver, or the declaration
+constructs a nominal without a header. `constApplicationHeads` gives the
+agreement of the two lookups from it, also without that premise: they agree
+at every const argument except at a callable head in such a declaration.
+`writtenConstHeads` gives agreement for each `WrittenConst` with no
+exception. `constApplicationReceivers_of` uses `ConstructionHeaders` only
+to exclude the declarations with such a construction.
+
+**Premises left for #1043.** `ConstApplicationReceivers` and
+`ConstApplicationSources` leave `ConstructionHeaders` alone, which needs a
+rule of the draft that rejects a callee without an inventory row (#1307).
+`entryConstChecks_of` then also takes `ModuleVerdictSources` and
+`WrittenConstsEvaluate`, the second of which follows from
+`ConstApplicationSources` and `ConstNameValues`, proved.
+`InventoryConditionsGiveOnce` is proved. An example at the end of the file
+applies them.
+
 ### Module inputs (#1063)
 
 `Chapter6Statements.lean` asks for two different comparisons. For any
@@ -7901,8 +8027,9 @@ The specialization `constApplicationPositions` uses only proved lemmas,
 including `constArgumentSources` and `moduleReportSources`. It leaves
 no chapter premise for #1043. In particular it does not use
 `BindingCycleChecks`. The composition for #1341 takes
-`ConstApplicationExpansions` (#1383), which is proved, and still needs
-`ConstApplicationReceivers` (#1385). The other inputs to
+`ConstApplicationExpansions` (#1383), which is proved, and
+`ConstApplicationReceivers`, which #1385 derives from
+`ConstructionHeaders`. The other inputs to
 `entryConstChecks_of` remain `ModuleVerdictSources`,
 `InventoryConditionsGiveOnce` and `WrittenConstsEvaluate`.
 
@@ -8104,7 +8231,7 @@ its application. #1318 drops the premise from both statements.
 #1384's `constApplicationPositions`, merged on main at `23cf406cd`,
 introduced the closedness binder without using it, so the merge drops
 that binder and changes nothing else in the proof.
-`ConstApplicationReceivers` is still open. `written_of_slot` and `slot_of_written` in `EntryConsts.lean`
+`written_of_slot` and `slot_of_written` in `EntryConsts.lean`
 lose their closedness argument.
 
 #### Prelude value names
@@ -8212,8 +8339,8 @@ CONST-2's evaluation of the const's own module gives that const.
   Expecting 8 for the five-const chain failed that guard alone
   ([run 50634630175](https://github.com/Ming-Research/Whitefoot/actions/runs/50634630175)).
 - `WrittenConstsEvaluate` stays open for #1043 while
-  `ConstApplicationSources` is: `ConstApplicationReceivers` (#1385) is its
-  open part.
+  `ConstApplicationSources` is, which #1385 derives from
+  `ConstructionHeaders`.
   `ConstNameValues` itself leaves no chapter premise.
 - Size: `ConstNames.lean` has 1,374 lines and the fixture 167, against
   the estimate of 600 to 1,100 for the proof.

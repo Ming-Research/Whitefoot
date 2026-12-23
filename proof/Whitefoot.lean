@@ -894,6 +894,7 @@ import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.ConstExpansions
+import Whitefoot.TypeProof.ConstReceivers
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
@@ -916,6 +917,12 @@ import Whitefoot.TypeProof.BoundaryTypes
 import Whitefoot.TypeProof.ViewSources
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
+import Whitefoot.StuckOwners
+import Whitefoot.TargetLayout
+import Whitefoot.Safety
+import Whitefoot.SafetyMachine
+import Whitefoot.SafetyPremises
+import Whitefoot.SafetyProof
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
@@ -974,7 +981,15 @@ come from `Prelude.decls` in `Types.lean` and the function records in
 `Sparse.lean` proves stability of map entries. `Prelude/Maps.lean` and
 `Prelude/MapRows.lean` give key-set and scan behavior, including the
 inputs an execution can choose. Part L14 covers chapter 1's safety
-statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
+statement and STOR-6. `Safety.lean` states the three theorems for every
+program, over a reader that gives each chapter's view of it, with the trusted
+base they rest on. `SafetyPremises.lean` lists what each chapter's statements
+still take, `StuckOwners.lean` the part that excludes each stuck reason, and
+`SafetyProof.lean` proves that the chapters' statements give the three
+theorems for an entry that takes nothing. `SafetyMachine.lean` proves what
+the machine alone gives them, and `TargetLayout.lean` states what target
+qualification gives [STOR-6]. The statement was first made of one program,
+`tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
 whose arrivals are those of `Arrivals.lean` and whose symbolic code is
 `FirstCaseState.lean`'s, with the kernel's checks of
