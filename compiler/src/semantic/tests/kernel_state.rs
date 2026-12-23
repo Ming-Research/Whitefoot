@@ -1999,6 +1999,34 @@ fn a_loop_that_grows_a_cell_keeps_what_no_other_write_of_it_reaches() {
     }
 }
 
+/// A loop that places or takes at a ring's front keeps, at its header, the
+/// capacity the ring had on entering it: the rows' cells give the old one,
+/// though their effect row writes the whole window [OP-17, STATE-5]. The
+/// length, the head and every logical index are renewed.
+#[test]
+fn a_loop_of_front_rows_keeps_the_ring_capacity() {
+    let place = "    if cell^.inner.len < cell^.inner.cap {\n      place_front(window: &cell^.inner, value: k);\n    }\n";
+    let take = "    if cell^.inner.len > 0_u64 {\n      let gone = take_front(window: &cell^.inner);\n    }\n";
+    for body in [place, take] {
+        let items = format!(
+            "fn turn(cell: &Box<Ring<u64>>, rounds: u64, k: u64) -> result: u64 writes(cell.inner) {{\n  for (round in 0_u64..rounds) {{\n{body}  }}\n  return k;\n}}\n"
+        );
+        with_state_of(&items, "turn", |kept, state| {
+            let cell = root(&kept.form, storage(parameter(&kept.function, "cell")));
+            let k = parameter_value(kept, state, "k");
+            let exit = return_point(&kept.form);
+            let mut entered = |step: Step| {
+                let value = state.value_at(exit, cell, &[Step::Deref, step]).expect("a value").expect("cell holds a value");
+                matches!(state.node(value), Node::Entry { .. })
+            };
+            assert!(!entered(Step::Measure(CheckedMeasure::Length)), "the length after `{body}`");
+            assert!(!entered(Step::Measure(CheckedMeasure::Head)), "the head after `{body}`");
+            assert!(!entered(Step::Index(k)), "the element after `{body}`");
+            assert!(entered(Step::Measure(CheckedMeasure::Capacity)), "the capacity after `{body}`");
+        });
+    }
+}
+
 /// [REF-1, STATE-1] a reference the loop rebinds names, at its write in the
 /// body, what it named on entry or what the previous iteration rebound it
 /// to: after the loop, both targets' written field may have changed, and
