@@ -424,8 +424,7 @@ fn an_entry_former_around_a_place_and_around_its_root_form_one_read() {
 }
 
 /// [REL-2] a field of a subscripted element forms under a postcondition's
-/// environment. The active checker admits the read of a field that is not
-/// readonly in a range clause alone.
+/// environment. The active checker admits the read in a range clause alone.
 #[test]
 fn a_postcondition_forms_a_read_of_an_element_s_field() {
     let record = record_in(

@@ -11,6 +11,7 @@ use super::super::{Answer, ExitAnswer, Slot, Sources};
 use super::{forms_of, kept, with_sources_of};
 use crate::ir::IrTerminator;
 use crate::semantic::RelationPlace;
+use crate::semantic::kernel::relation::{Formed, Read, Root, Step, Sum, Version, Written, compare};
 use crate::semantic::kernel::state::recording::KeptForm;
 
 fn one() -> One {
@@ -99,6 +100,58 @@ fn each_exit_answers_the_reads_it_owes() {
     assert_held(&probe("u64", &bounded, "  return 0_u64;\n"), &[Held::Proved]);
     let short = format!("  requires i <= 4_u64;\n{WIDTH}");
     assert_held(&probe("u64", &short, "  return 0_u64;\n"), &[Held::NotProved]);
+}
+
+/// [REL-2, REL-4] the subscript of an element whose field a postcondition
+/// reads owes its bound at the exit. The active checker refuses the clause
+/// `r <= nodes^[i].count`, so the walk is given its contract in the place of
+/// the one written, whose array is longer: the read has the steps
+/// `a_postcondition_forms_a_read_of_an_element_s_field` finds the formation
+/// to give it.
+#[test]
+fn an_exit_owes_the_subscript_of_an_element_whose_field_is_read() {
+    for (bound, expected) in [("i < 4_u64", Held::Proved), ("i <= 4_u64", Held::NotProved)] {
+        let items = format!(
+            "struct Node {{\n  first: u64;\n  count: u64;\n}}\n\nfn probe(rows: &Array<Slots<u8, 8>, 8>, nodes: &Array<Node, 4>, i: u64) -> r: u64 pure contract {{\n  requires {bound};\n  ensures r <= rows^[i].len;\n}} {{\n  return 0_u64;\n}}\n"
+        );
+        let forms = forms_of(&items, &["probe"]);
+        let form = kept(&forms, "probe");
+        let mut contracts = ContractTable::default();
+        for contract in form.contracts.requirements(form.function.id) {
+            contracts.add(form.function.id, ClauseKind::Requires, contract.clone());
+        }
+        let [written] = form.contracts.postconditions(form.function.id) else {
+            panic!("one postcondition");
+        };
+        let mut contract = written.clone();
+        let [subscript] = contract.subscripts.as_mut_slice() else {
+            panic!("one subscript: {written:?}");
+        };
+        subscript.base.root = Root::Parameter(1);
+        subscript.base_text = "nodes^".to_owned();
+        let mut count = subscript.base.clone();
+        count.steps.extend([Step::Index(subscript.offset.clone()), Step::Field(1)]);
+        let result = Read {
+            root: Root::Result(0),
+            steps: Vec::new(),
+            version: Version::Exit,
+            domain: count.domain,
+        };
+        contract.reads = vec![(count.clone(), "nodes^[i].count".to_owned())];
+        contract.formed = Ok(Formed::Plain(compare(&Sum::term(result), Written::LessEqual, &Sum::term(count))));
+        contracts.add(form.function.id, ClauseKind::Ensures, contract);
+
+        let mut state = form.state().expect("the state forms");
+        let context = super::super::Context {
+            contracts: &contracts,
+            ..form.context()
+        };
+        let sources = super::super::form(&mut state, &mut one(), &context).expect("the sources form");
+        assert!(sources.unanswered.is_empty(), "{bound}: {:?}", sources.unanswered);
+        assert_eq!(held(form, &sources), [expected], "{bound}");
+        let defects = audit(&mut state, &form.function, &sources).expect("the audit runs").defects;
+        assert_eq!(defects, Vec::<String>::new(), "{bound}");
+    }
 }
 
 /// [REL-6] an exit that returns another variant than the route's owes the

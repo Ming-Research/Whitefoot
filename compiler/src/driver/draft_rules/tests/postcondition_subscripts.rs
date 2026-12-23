@@ -4,7 +4,6 @@
 //! its base's length, each at the version the clause names [MSR-3], in the
 //! state of the exit, before the clause's own instance.
 
-use super::refusals::module_verdict_of;
 use super::requirement_subscripts::{decided, decided_of, field};
 use super::{MAIN, span};
 
@@ -79,28 +78,6 @@ fn a_page_selector_in_a_postcondition_is_bounded_by_the_page_count() {
     let verdict = decided_of(bounded, "page_width");
     assert!(verdict.is_ok(), "{verdict:?}");
     refused(case!("rel4-neg-a-page-length-in-an-ensures-unbounded"), "page_width", "[k]");
-}
-
-/// [REL-2, REL-4] the subscript of an element whose field a postcondition
-/// reads owes its bound at the exit. The active formation keeps a plain
-/// postcondition over an element's field only where the field is readonly
-/// [ENT-2], which only a module's interface declares [MOD-6]; the relation
-/// reads it by the same step as any other field.
-#[test]
-fn an_element_s_field_in_a_postcondition_owes_its_subscript() {
-    let node = "public struct Node {\n  public readonly first: u64;\n  public readonly count: u64;\n}\n\n";
-    for (bound, holds) in [("i < 4_u64", true), ("i <= 4_u64", false)] {
-        let items = format!(
-            "fn probe(nodes: &Array<Node, 4>, i: u64) -> r: u64 pure contract {{\n  requires {bound};\n  ensures r <= nodes^[i].count;\n}} {{\n  return 0_u64;\n}}\n"
-        );
-        let (accepted, said) = module_verdict_of(node, &items);
-        assert_eq!(accepted, holds, "{bound}: {said}");
-        assert!(said.contains(&format!("[Decided {{ accepted: {holds} }}]")), "{bound}: {said}");
-        if !holds {
-            assert_eq!(field(&said, "place"), "Postcondition", "{said}");
-            assert_eq!(field(&said, "instance"), "i < nodes^.len", "{said}");
-        }
-    }
 }
 
 /// An exit the route does not select and one a propagated error takes [ERR-3]
