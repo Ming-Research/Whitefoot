@@ -268,7 +268,7 @@ theorem Base.read_mem (B : Base E v entry now hist) {x : String} {path : SPath} 
     obtain ⟨⟨m, el⟩, h2, hr⟩ := rel_bind_some hr
     rw [ht] at h1
     cases h1
-    obtain ⟨w1, h3, h4⟩ := rel_map_some hr
+    obtain ⟨w1, h3, h4⟩ := rel_map_some (show (w0.at? m).map Held.owned = some (.owned w) from hr)
     cases h4
     have hel : el = ty := by
       have := walk_ty _ _ _ _ _ h2
@@ -543,7 +543,9 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       have h2 := Frames.evalVal_agree g [] t fun y hy => by
         have h3 : (C.bound.lookup y).isSome = false := by
           rw [List.any_eq_false] at hb
-          simpa using hb y (Frames.occ_names hy)
+          cases hq : (C.bound.lookup y).isSome with
+          | false => rfl
+          | true => exact absurd hq (hb y (Frames.occ_names hy))
         rw [U.bound y]
         cases h4 : C.bound.lookup y with
         | none => rfl
@@ -639,7 +641,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       fun hd hh => h2 z hd rfl hh
     simp only [evalVal, hb, hl, constRead, hc, hnow]
     cases hg : now.get? ⟨.constant x, []⟩ with
-    | none => simp
+    | none => simp [hg]
     | some hd =>
       obtain ⟨b, s, rfl⟩ := h2' hd hg
       simp [Cursor.value?, hg, Val.ofOwned]
@@ -1037,7 +1039,7 @@ theorem writtenTr_ok (laws : StateLaws σ) {ty : σ.Ty} {place : SPath} {w : Wri
       E.ver (.node y) = .ok n ∧ pathTy σ ty place = some t ∧ E.st.tyOf y = some t := by
   cases w with
   | value y =>
-    unfold writtenTr at h
+    simp only [writtenTr] at h
     split at h
     · next hy =>
       obtain ⟨n, hn, h⟩ := bind_ok h
@@ -1138,8 +1140,7 @@ theorem arity_joined {name j : String} {ins : List String} {ty : σ.Ty}
   unfold Env.arity
   refine Nat.le_trans ?_ (fold_ge (fun n e => ?_) E.st.joins _)
   · refine fold_mem (fun n m => ?_) (fun n => ?_) E.st.nodes 0 h
-    · dsimp only
-      split
+    · split
       · split
         · exact Nat.le_max_left _ _
         · exact Nat.le_refl _
@@ -1155,8 +1156,7 @@ theorem arity_recorded {c : Cond} {j : String} {is : List Nat} {i : Nat} (h : (c
     (hi : i ∈ is) : i < E.arity j := by
   unfold Env.arity
   refine fold_mem (k := i + 1) (fun n e => ?_) (fun n => ?_) E.st.joins _ h
-  · dsimp only
-    split
+  · split
     · exact arity_inputs n _
     · exact Nat.le_refl _
   · dsimp only
@@ -1309,7 +1309,10 @@ theorem Base.vers_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
     {n : SNode σ} (hn : n ∈ E.st.nodes) {ds : List (Nat × Der.VerDef)} (h : verTr E n = .ok ds) :
     ∀ d ∈ ds, Der.VerDef.holds J d.1 js d.2 := by
   unfold verTr at h
-  obtain ⟨self, hself, h⟩ := bind_ok h
+  obtain ⟨self, hself, h'⟩ := bind_ok h
+  clear h
+  have h := h'
+  clear h'
   cases hc : E.copyOf n with
   | some c =>
     rw [hc] at h
@@ -1509,6 +1512,7 @@ theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
       omega
     · intro l hl
       rw [getD_of (by rw [List.getElem?_map, List.getElem?_range (by omega)]; rfl)] at hl
+      dsimp only at hl
       rw [if_pos] at hl
       · cases hl
       · rw [List.all_eq_true]

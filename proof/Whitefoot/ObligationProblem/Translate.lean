@@ -586,7 +586,7 @@ def routeTr (E : Env σ) (c : Cond) : Option (String × String) → Tr σ (Optio
 domain atoms, and what the Measures cells state of the measures it reads. -/
 def relFacts (E : Env σ) (C : Ctx) (r : Rel) : Tr σ (List Lit) := do
   let x ← relTr E C r
-  let ms ← skipAll (relTr E C) ((measuresOf σ E.st.tyOf [r]).flatMap (measureRels σ E.st.tyOf))
+  let ms ← skipAll (relTr E C) ((measuresOf σ (E.typeName C) [r]).flatMap (measureRels σ (E.typeName C)))
   return x.lit :: x.made ++ ms.map (·.lit)
 
 /-- A fact's condition and what it states under it, a relation alone. -/
@@ -774,11 +774,11 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
 
 /-! ## Facts of nodes -/
 
-/-- Whether a node is the result of a comparison row that exists wherever the
-state holds, and tags are asked for. -/
+/-- Whether a node is the result of a comparison row over values that exists
+wherever the state holds, and tags are asked for. -/
 def Env.computed (E : Env σ) (n : SNode σ) : Bool :=
   (labelAt E.labels .tag).isSome && E.valued [] n.name && match n.kind with
-    | .val (.row r [_, _]) => (σ.rowCmp r).isSome
+    | .val (.row r [a, b]) => (σ.rowCmp r).isSome && E.st.isVal a && E.st.isVal b
     | _ => false
 
 /-- What a node's definition says of its integers with no version written: a
@@ -881,7 +881,7 @@ def typedFacts (E : Env σ) : Tr σ (List Lit) := do
       | .rel r => some r
       | .range _ => none
     | _ => []
-  let exs := E.typed.filterMap fun x => (findAt Key.same E.keys (.ex x)).map exists_
+  let exs := (E.typed.filter E.st.isVal).filterMap fun x => (findAt Key.same E.keys (.ex x)).map exists_
   return (← skipAll (relTr E {}) rs).map (·.lit) ++ exs
 
 /-- What the Measures cells and a measure's type state of the measures of
@@ -893,11 +893,11 @@ def measureFactsTr (E : Env σ) (todo : List (Term × String)) : Tr σ (List Lit
     match r.need with
     | none => .error .none
     | some ds => do
-      let rs ← skipAll (relTr E {}) (measureRels σ E.st.tyOf p)
+      let rs ← skipAll (relTr E {}) (measureRels σ (E.typeName {}) p)
       let ends := match σ.range (σ.int 64 false) with
         | some (lo, hi) => if r.typed then [Lit.le (Affine.ofConst lo - e), Lit.le (e - Affine.ofConst hi)] else []
         | none => []
-      return (ends ++ rs.map (·.lit)).map (under ds)) (measureClosure σ E.st.tyOf 256 [] todo)
+      return (ends ++ rs.map (·.lit)).map (under ds)) (measureClosure σ (E.typeName {}) 256 [] todo)
   return ls.flatten
 
 /-- The reads of a clause that name none of its bound variables. -/

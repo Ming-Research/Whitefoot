@@ -464,7 +464,7 @@ theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Te
       exact ⟨op.eval m n, by simp only [evalRel, hm, hn']⟩
 
 /-- A term whose translation's needs hold has a value. -/
-theorem Den.valued (R : Reading E C f I) {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs = true)
+theorem Den.valued {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs = true)
     {ds : List Lit} (hd : r.need = some ds) (hh : ∀ d ∈ ds, d.holds I) :
     ∃ v, evalVal σ.toRelSetting f t = some v := by
   cases hs : r.shape with
@@ -504,7 +504,7 @@ theorem paired_den (laws : StateLaws σ) (R : Reading E C f I) {a b : Term} {x :
         rw [hv v h1] at htr
         cases htr
         exact ⟨fun _ => rfl, fun _ => ht⟩
-    · obtain ⟨v, h1⟩ := Dy.valued R hn hds hh
+    · obtain ⟨v, h1⟩ := Dy.valued hn hds hh
       exact ⟨true, hv v h1⟩
   · obtain ⟨z, hz, h⟩ := bind_ok h
     split at h
