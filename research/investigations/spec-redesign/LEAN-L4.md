@@ -7486,7 +7486,9 @@ might be above `b` itself, though the caller has shown it apart from `b.1`.
 [OP-11] admits that exchange, so the premise did not follow from it.
 
 The premise is now `exchangeTargetsApart`: each location the first operand may
-name against each the second may name, none judged `.overlap` by `judgeLoc`.
+name against each the second may name, none with the verdict `.overlap`
+(`exchangeVerdict`): `judgeLoc`'s own, or equal or disjoint where only the
+steps show it (`equalOrDisjointLoc`), as for two entries of one map.
 `judgeOp11` reads the same pairs (`exchangeOf`), and `judgeOp11_accepts` shows
 that it admits an exchange exactly where the type is no copy type and the
 premise holds. In `RowShares.lean` the first write is then equal to or apart

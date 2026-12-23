@@ -33,7 +33,7 @@ def Answers (c : Ctx Ty) (h : Holder Ty) (sa : SAccess Ty) (l' : Loc Ty)
     (reach : List (StepR Ty) → Prop) : Prop :=
   ((sa.kind = .write ∨ (sa.kind = .consume ∧ sa.updateTarget = true)) →
     (∀ l ∈ h.targets, mayProperPrefix c.tc c.proves l' l = false) ∨
-    (∃ s, reach s ∧ ∀ l ∈ h.targets, judgeLoc c.tc c.proves l' (l.extend s) ≠ .overlap) ∨
+    (∃ s, reach s ∧ ∀ l ∈ h.targets, exchangeVerdict c.tc c.proves l' (l.extend s) ≠ .overlap) ∨
     (∃ (p : RPlace Ty) (t : Ty), sa.place = some p ∧ c.body.placeTy c.tc p = some t ∧
       c.tc.primitive t = true ∧ ∀ i, p.steps.getLast? ≠ some (.measure i)) ∨
     (∃ y, sa.place = none ∧ l' = bindingLoc y ∧

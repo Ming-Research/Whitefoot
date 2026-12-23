@@ -1601,7 +1601,7 @@ theorem args_apart_at {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs
 theorem exchange_kept_at {pre post : List (Ev Ty)} {p q : RPlace Ty}
     (events : d.node.evs = pre ++ .swap p q :: post) :
     ∀ l ∈ resolve (d.captures pre).input p, ∀ m ∈ resolve (d.captures pre).input q,
-      judgeLoc d.context.tc d.context.proves l m ≠ .overlap := by
+      exchangeVerdict d.context.tc d.context.proves l m ≠ .overlap := by
   have a := args_apart_at events
   unfold argumentsApart at a
   have k : exchangeTargetsApart d.context (d.captures pre).input p q = true := (Bool.and_eq_true_iff.mp a).2
