@@ -218,15 +218,12 @@ delivered by a context, plus the atomic statements on it that have begun
 and not completed. A host termination leaves the count unchanged. `ChapterTwelveRaceFree`
 takes it of every machine the execution passed. Part L4's
 `ReleasedExactlyOnce` counts ends over the trace. That bound alone cannot
-give the count in the store. For the fragment admitted by `controlMatches`,
-[block H](LEAN-L4.md#block-hs-parts) proves `Realized.CountHandles` in
-`countHandles_of_suspended` (item 1038). Its conclusion supplies
-`StepsFaithful.counted` without assuming race freedom. It takes reachable
-machine and frame agreement facts, including `SuspendedFramesAgree` for
-return destinations with the second invariant (`Realized.AllShare`) at
-every reached machine, and L2's `RowsKeepHandles` and `ExitsWalkTheirType`.
-The proof uses the fragment's bound of one handle per object. Sharing
-existing objects and starting strands are outside this fragment.
+give the count in the store. [Block H](LEAN-L4.md#block-hs-parts) proves
+`Realized.CountHandles` of every realized program in `countHandles` (items
+1038 and 1798). Its conclusion supplies `StepsFaithful.counted` without
+assuming race freedom. It takes reachable machine and frame agreement facts
+with the second invariant (`Realized.AgreedRun`) at every reached machine,
+and L2's `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType`.
 
 **Separation at a certified loop.** Part L10 merged after this note was
 first written (PR693): `SeparationSound` now takes the views and admits the
@@ -2700,9 +2697,9 @@ lines) walks the child's run alone from the actual launch with the child's
 reach fixed, and `JoinChildSources.lean` proves `own`, `held`, `kept` and
 `cells` from it and composes `memberChildSources`; the theorem table marks
 `MemberChildSources` proved. The walk splits a step with #1600's `stepSplit`
-and `rowSplit`, treats the steps the child owes itself, in the form of
-`ReplayChildWrites.lean`'s `keepStep` (#1170), whose trace lemmas it reuses,
-and reads the controls from the two shared splits; `ChildLocal.walk` (#1596) is not extended but read at
+and `rowSplit`, reads the controls from the two shared splits, and treats the
+steps the child owes itself, with the lifecycle and trace lemmas of
+`ChildQueue.lean`; `ChildLocal.walk` (#1596) is not extended but read at
 every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
 - each event after the launch is no access, an access at a place the child's
   redirects give whose object state the child's reach holds (`Good`), the
@@ -2719,7 +2716,7 @@ every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
   it a handle, and `OtherStep.Life` keeps a live object with a handle alive).
 
 The child's record at the launch comes from `Launch.childRecord`
-(`JoinLaunch.lean`, beside `Launch.childMode`): it runs, owes nothing, is a
+(`JoinLaunch.lean`, beside `Launch.childStart`): it runs, owes nothing, is a
 member, holds no statement, reaches the starter's holding through `within`,
 and its redirects are the site's cells to its copies ahead of the starter's
 redirects. A control that does not wait and ends no atomic statement keeps the
@@ -3213,7 +3210,7 @@ following evidence.
 | #1167 | `MemberReplayAccess` | For a step of the running child that owes nothing, give the starter's step beside it, the starter's row reaching each operand at the target in place of the copy, with the child's control, and keep the storage relation through the control's destinations, releases and creations. It may take `FrozenRootKept`, with `liveRoot` from `HandleSources` on the starter's side. |
 | #1168 | `MemberReplayControl` | Given `FrozenRootKept` and the access and cleanup statements, advance one varied step to a new position by a finite starter segment. Handle calls, nested in-order entries, origin-indexed effects and both kinds of return. |
 | #1614 | `MemberReplayCleanup` | Supply the pending-step transfer and the lifetime facts of objects born during the replay. Allow finite unmatched cleanup of older objects on either side: the starter's ends after finitely many steps, and the child's needs no starter step. Carry no lifetime agreement for older objects. |
-| #1170 | `MemberReplayStorage` | From the completed position recover the copy values and both other-storage clauses at that endpoint. It takes `FrozenRootKept` as a premise, liveness at the endpoint from `MemberFacts.soloHandles` on the starter's solo path from its birth, and the selection through `Store.handleAtRoot`. Proved in `ConcurrencyProof/ReplayStorage.lean` (`memberReplayStorage`). An older object's frozen value or word is compared only where no ordinary write of the child reaches it; `ChildWrites.olderWrites` (`ReplayChildWrites.lean`) proves none does, over the child's run alone: a row writes a word only by a claim of a private word, a creation names an object of the child's origin, a queued release is admitted as a consumption, and a release of an older frozen value or word comes at the head of the child's owed steps right after its object's end of life, so it is the machine's release (`Machine.objectReleaseAt`). These facts are no `StepWalk` instance, since that walk's emission obligation admits events of any kind from any strand. |
+| #1170 | `MemberReplayStorage` | From the completed position recover the copy values and both other-storage clauses at that endpoint. It takes `FrozenRootKept` as a premise, liveness at the endpoint from `MemberFacts.soloHandles` on the starter's solo path from its birth, and the selection through `Store.handleAtRoot`. Proved in `ConcurrencyProof/ReplayStorage.lean` (`memberReplayStorage`). An older object's frozen value or word is compared only where no ordinary write of the child reaches it; `ChildWrites.olderWrites` (`ReplayChildWrites.lean`) proves none does from the classification of the child's accesses at frozen values and words that `ChildEvents.childObjectEvents` (`ChildObjectEvents.lean`, #1600) proves over the child's run alone: such an access is of an object born in the child's subtree, a read of a frozen value that lives, or the machine's release (`Machine.objectReleaseAt`); a write is no read. (`olderWrites` first carried a walk of its own, which #1650 removed.) |
 
 `memberJoinReplay_of` initializes the position with #1166 and inducts
 over the finite `StepsAlone` derivation in
@@ -3602,11 +3599,10 @@ on commit 985cb15c0). What they prove:
   read, no claim): `controlEvents` lists what each control that does not
   wait and ends no atomic statement appends (`ControlKind`), its return in
   `returnEvents`, and `controlAdds` reads from it that those events are
-  quiet; `pendingAdds` takes the steps a strand owes. `controlFine`,
-  `controlFresh` and `controlSourced` read the same split. For the steps a
-  control queues, `controlQueue`, `controlFresh` and `controlSourced` read
-  `controlOwes` (`ChildQueue.lean`), so a new control is treated once in
-  each. The only `.close` event comes from `close`
+  quiet; `pendingAdds` takes the steps a strand owes. `controlFine` and
+  `controlSourced` read the same split. For the steps a control queues,
+  `controlQueue` and `controlSourced` read `controlOwes`
+  (`ChildQueue.lean`), so a new control is treated once in each. The only `.close` event comes from `close`
   (`Objects.lean` line 301), a waiting control, and a shared access is a
   read or claim of a word (`Access.shared`, `Store.lean` line 141), so a
   shared access is always one of a row's. `actualEvents` proves by
