@@ -7,6 +7,7 @@ use std::ops::Range;
 
 mod constants;
 mod corners;
+mod expansion;
 mod joined_references;
 mod refusals;
 mod relation_subscripts;

@@ -1,0 +1,4 @@
+public struct Link<T: drop> {
+  public left: Option<Box<pkg::m4::Link<Option<T>>>>;
+  public right: Option<Box<pkg::m4::Link<Box<T>>>>;
+}

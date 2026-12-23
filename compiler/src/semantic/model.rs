@@ -324,6 +324,18 @@ pub(crate) enum ConstOperation {
 }
 
 impl ConstOperation {
+    /// The operation a bare operator spells.
+    pub(crate) fn of(operator: &[u8]) -> Option<Self> {
+        match operator {
+            b"+" => Some(Self::Add),
+            b"-" => Some(Self::Subtract),
+            b"*" => Some(Self::Multiply),
+            b"/" => Some(Self::Divide),
+            b"%" => Some(Self::Remainder),
+            _ => None,
+        }
+    }
+
     pub(crate) const fn spelling(self) -> &'static str {
         match self {
             Self::Add => "+",

@@ -46,6 +46,7 @@ pub(super) fn contradictory_successes_under(
         None,
         CompilerLimits::default(),
         FrontEnd::under(rule_set),
+        crate::VerdictScope::BUNDLE,
         |program, _| Ok(program.contradictory_successes(&functions)),
     )
     .map_err(|failure| failure.to_string())
@@ -358,13 +359,18 @@ pub(super) fn run() -> &'static Run {
 }
 
 /// Every pair the draft's rules judge: those of its shared-state rules, of
-/// its relation formation and of the new checker's answers.
+/// its relation formation, of the new checker's answers and of its limit on
+/// generic expansion, and one of the grammar both rule sets share.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
         .chain(super::draft_relations::DRAFT_RELATIONS)
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(std::iter::once(super::draft_sources::over_ceiling()))
+        .chain(super::draft_expansion::draft_expansion())
+        .chain(std::iter::once(
+            &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
+        ))
 }
 
 /// Checks the draft's pairs [`draft_pairs`] under the draft's rules once for
