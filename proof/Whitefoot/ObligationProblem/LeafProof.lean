@@ -125,7 +125,7 @@ theorem leaf_reach : ∀ (p q : List PathVal) (w w' : Owned) (ty el : σ.Ty) (t 
             cases he
             rw [rel_at?_append, hc, Option.bind_some] at ha
             rw [List.cons_append, leaf_step hs hp hc]
-            exact leaf_reach p q c w' el1 el r hr ha
+            exact leaf_reach p q c w' el1 _ r hr ha
 
 /-- A step into a value finds the same part after a write below another
 part, or below its own. -/
@@ -228,7 +228,7 @@ theorem reach_cons {s : PathVal} {p : List PathVal} {w w' : Owned} {ty el : σ.T
           · exact absurd h1 hrne
           · rw [hc] at h1
             cases h1
-            exact ⟨b, rfl, h2, hr, h3⟩
+            exact ⟨b, hc, h2, hr, h3⟩
 
 /-- At and below the place written, a value holds what was written. -/
 theorem leaf_put (laws : StateLaws σ) : ∀ (p q : List PathVal) (w w' y : Owned) (ty el : σ.Ty) (t : Path),
@@ -340,7 +340,7 @@ theorem walk_reach {idx : String → Option Int} {val : String → Int} (hidx : 
           dsimp only at h4 ⊢
           obtain ⟨⟨r, el2⟩, hr1, hr2⟩ := Option.map_eq_some_iff.1 h4
           cases hr2
-          rw [walk_reach hidx rest q w' el1 el r h3 hr1]
+          rw [walk_reach hidx rest q w' el1 _ r h3 hr1]
           rfl
     cases s with
     | field f =>
