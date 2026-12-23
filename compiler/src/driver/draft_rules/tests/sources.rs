@@ -644,7 +644,7 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
         matches!(of(&decisions, "separated")[..], [Decision::Kept { why: Kept::Apart, .. }]),
         "{decisions:?}"
     );
-    let constant = "const turned: Pair<Bool> = Pair<Bool>(first: True(), second: False());\n\n";
+    let constant = "const turned: Pair<Bool> = Pair<Bool>(first: True(), second: False());\n";
     let verdict = judge(&format!("{pair}{constant}{MAIN}"), RuleSet::Draft);
     assert!(verdict.is_ok(), "{verdict:?}");
 }
@@ -664,7 +664,6 @@ fn a_constant_of_an_invariant_only_the_new_checker_judges_stops_as_unsupported()
 }}
 
 const low: Below<u8> = Below<u8>(value: 1_u8, v: {value}_u64);
-
 {MAIN}"
         )
     };
