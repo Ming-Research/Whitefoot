@@ -287,6 +287,7 @@ theorem consumed_arg {c : Ctx T} {e : Ev T} {g off : Nat} {args : List (Arg T)}
 
 /-! ## A tail call's reference arguments -/
 
+omit [DecidableEq T] [ContractReads K] in
 /-- FN-10's second condition at an accepted transfer: each reference argument
 and each key set it depends on is rooted at a reference parameter. -/
 theorem rooted_args {self : Boundary T K} {site : CallSite} {facts : TailFacts} (h : fn10Check self site facts = none)

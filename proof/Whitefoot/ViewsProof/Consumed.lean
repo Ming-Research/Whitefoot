@@ -89,6 +89,7 @@ def placeOf : Arg T → Option (Bool × RPlace T)
   | .ref q => some (false, q)
   | .own (.lit _) => none
 
+omit [DecidableEq T] in
 /-- An event has the places of the arguments of the call it makes, or none. -/
 theorem argPlaces_made (c : Ctx T) (e : Ev T) :
     e.argPlaces c = [] ∨ ∃ g args off, e.madeCall c = some (g, args, off) ∧ e.argPlaces c = args.filterMap placeOf ∧

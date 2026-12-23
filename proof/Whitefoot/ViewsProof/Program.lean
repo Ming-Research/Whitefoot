@@ -97,6 +97,7 @@ theorem evsAll_and {ok ok' : Nat → Body T → Ctx T → AState T → Ev T → 
 
 variable [ContractReads K] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
+omit [DecidableEq T] [ContractReads K] in
 theorem viewAt_some {fn j : Nat} {f : Fn T K} {v : BodyView T} {n : Nat} {o : OverlapAt T}
     (h : viewAt prog states vm fn j = some (f, v, n, o)) :
     prog.fn? (vm.name fn) = some f ∧ f.body = some v ∧ n = vm.node fn j ∧
@@ -118,6 +119,7 @@ theorem fn_name {name : String} {f : Fn T K} (h : prog.fn? name = some f) : f �
   have named := List.find?_some h
   exact ⟨List.mem_of_find?_eq_some h, by simpa using named⟩
 
+omit [DecidableEq T] [ContractReads K] in
 theorem functionsAll_at {ok : Nat → Body T → Fn T K → Bool} (h : functionsAll bodies prog vm ok = true) {k : Nat}
     {b : Body T} {f : Fn T K} (hb : bodies[k]? = some b) (hf : prog.fn? (vm.name k) = some f) : ok k b f = true := by
   obtain ⟨hk, _⟩ := List.getElem?_eq_some_iff.mp hb

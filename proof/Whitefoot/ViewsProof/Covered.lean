@@ -130,7 +130,7 @@ theorem stepwise_at {o : OverlapAt T} {a : CodePath} (h : o.stepwise a = true) {
     rw [hl] at h
     exact beq_iff_eq.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 k (List.mem_range.mpr (by omega)))
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [ContractReads K] in
 /-- What a node contributes is exhibited, projected. -/
 theorem contributes_exhibited {self : Boundary T K} {v : BodyView T} {n : Nat} (hn : n < v.nodes.length)
     {a a' : PathAccess} (ha : a ∈ nodeContributes prog v n) (hp : project self.valueParams a = some a') :

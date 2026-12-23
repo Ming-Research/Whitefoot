@@ -189,6 +189,7 @@ theorem bound_result {ty : Ty → T} {b : Body T} {d : String} {result : Option 
       have bound : t = ty u := bound
       exact ⟨r, isResult, by rw [decl, bound, made]⟩
 
+omit [DecidableEq T] in
 theorem updated_result {ty : Ty → T} {b : Body T} {p : RPlace T} {result : Option T}
     (h : UpdatesInPlace ty tc b p result) : ∃ t, b.placeTy tc p = some t ∧ result = some t := by
   obtain ⟨u, exits, place, results⟩ := h
@@ -207,6 +208,7 @@ theorem updated_result {ty : Ty → T} {b : Body T} {p : RPlace T} {result : Opt
       have same : ty r :: rest.map ty = [t] := results
       rw [← first, (List.cons.inj same).1]
 
+omit [DecidableEq T] in
 theorem discarded_drops {result : Option T} (h : StartsStrand tc none result) {r : T} (hr : result = some r) :
     tc.drop r = true := by
   obtain ⟨s, accepted, place, drops⟩ := h
