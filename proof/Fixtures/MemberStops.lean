@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.MembersNeverWait
+import Whitefoot.StuckOwners
 import Fixtures.ConcurrencyCounterexamples
 
 /-!

@@ -1,0 +1,169 @@
+# Who gives each premise of the safety composition
+
+`chaptersGiveSafety` (`proof/Whitefoot/SafetyProof.lean`) proves SAFE-1 to
+SAFE-3 of one accepted program from `ChapterPremises`
+(`proof/Whitefoot/SafetyPremises.lean`) and three open statements:
+`CallStepsProgress`, `StepStaysCovered` and `ChapterTwelveRaceFree`. This
+record says of each premise what gives it: a statement of
+`proof/Whitefoot/theorems.txt` (named with its status there), an item that
+owes the proof, or a statement nobody has written yet and the item that
+writes it. The items of the second table cite it as the boundary between
+them. It is deleted when item 516, which composes the final theorem, merges.
+
+An item "owes" a premise when its result is a proof of it for the code
+`sourceCode` builds and the views the reader of item 762 gives. Until then
+the safety of an accepted program is not proved; no premise here is a
+condition of acceptance.
+
+## The premises
+
+### Chapter 7: `OwnershipPremises`
+
+| Premise | What gives it | Owner |
+| --- | --- | --- |
+| `realizes`, `accepted` | acceptance; the field takes it | none |
+| `realizes`, `programFormed`, `namesFormed` | L2's construct table for the bodies the reader gives | #762 |
+| `realizes`, `measuresKept` | L6's judgment of TYPE-2 over the same program | #1877 |
+| `realizes`, `programArgsApart`, `refArgsApart` | EFF-5's judgment (`eff5Check`); no statement carries it to chapter 7's view | #1877 |
+| `realizes`, `tailArgsFromParams` | FN-10's judgment (`fn10Check`); the same statement is missing | #1877 |
+| `realizes`, `rowsCover` | EFF-1's and EFF-2's judgments (`eff1Check`, `eff2Check`); the same | #1877 |
+| `realizes`, `writesFromRows` | the substituted row EFF-2 and EFF-5 read (`eff2Check`); the same | #1877 |
+| `realizes`, `callsTyped` | GRAM-8's argument count, L3's typing, L5's `judgeOp12`, L6's `returnCheck` and `fn10Check`; the same | #1877 |
+| `realizes`, `nodeOf` of the entry | the map between the two views' nodes | #1877 |
+| `realizes`, `entryTakesNothing` | the composition's entry takes nothing; an entry with parameters is #1824's | #1824 |
+| `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input` and `.endExecution` (below) | #1876 for these controls, #1225 for the rows |
+| `realizes`, `joinsTakeUnboundStarts` | the rows of a join | #1225 |
+| `realizes`, `apartGround` | the comparisons EFF-5 made at the caller | #1877 |
+| `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
+| `realizes`, `StatementObjectsLive` | `HeldObjectsLive` (L12, open), from the count of handles | #827; #1884 states it of machines already passed, so that it and the count are proved in one induction |
+| `realizes`, `LawfulCells` | L3's type property table | #762 |
+| `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
+| `constants` | L3's folded constants | #762 |
+| `stops` | no statement: `stepRealizes` is true of a row that is `.stuck`, so it does not follow from `realizes` | #1878 |
+
+### Chapter 9: `CallPremises`
+
+| Premise | What gives it | Owner |
+| --- | --- | --- |
+| `realizes`, `NodeRealized` at each placed point | the construct table's rows | #1225 |
+| `realizes`, `DestinationsRealized` | the same rows, with the nodes' paths read from one program | #1225, with #762's view |
+| `structural` | the rows' continuations. `BodyView.numbered` is the structural graph's | #1225; `numbered` #1877 |
+| `members` | the rows' points inside a member and at its end. The witness reads both classes from a point of the source: `SourcePt.phase` is `memberReturnPhase` at a member's end, and the site a point lies in says whether it is in a member | #1225 for the rows, #762 for the classes |
+| `values`, `exact` | L3's typing of values; no statement of L3 speaks of a machine's values | #1879 |
+| `ReturnsLeaveNoReleaseWork`, `DestinationsExist` | the composition derives them from chapter 7's `stops` | #1878 |
+| `ChildrenJoinedBeforeLeave` | the composition derives it from chapter 12's `stops` | #1882 |
+
+### Chapters 8, 10 and 11: `StatePremises`
+
+| Premise | What gives it | Owner |
+| --- | --- | --- |
+| `laws`: `theory_sound`, `theory_sup`, `sup_holds` | L9's theory step | #1205 |
+| `laws`: `row_facts`, `row_cmp`, `row_truth`, `row_query`, `row_facts_names`, `row_facts_stable`, `projection_row_slots` | L5's operation table | #1880 |
+| `laws`: `measure_facts_names`, `measure_facts_stable`, `measures`, `measure_inside`, `element_len` | L3's measures | #1880 |
+| `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl` | L3's types and constants | #1880 |
+| `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
+| `sound` | `DerivesSound`: L9's composition | #1205 |
+| `formed` | `CodeFormed`: no statement says the symbolic code of an accepted source is formed | #1881 |
+| `describes` | `Describes`: no statement. It needs `ReadUse.available`, `ReturnSelectionSource`, `writesAlike`, `shownAlike` and `PlaceApart` at each step | #1881, for executions that take no overlap permission; #893 for the others |
+| `stops` | the obligation of each applied row and subscript, derived in a covering state | #1881 |
+
+`DescribedRunsCovered` (L8, proved) then covers every ready strand, given
+`StepStaysCovered` (L8, open).
+
+### Chapter 12: `ContextPremises`
+
+| Premise | What gives it | Owner |
+| --- | --- | --- |
+| `separation` | `SeparationSound`: L9 for the derivation, L10 for a certificate's steps | #508 |
+| `faithful`, `covered` | `CoveredIn`: `EffectCover` (L4, proved) for the writes, the map between the views, and the read half | #1882, from #508's read half |
+| `faithful`, `sites` | `SitesFaithfulIn`: the rows of an overlapped run and their sites | #1882 |
+| `faithful`, `stayLocal` | `RowsStayLocalIn`: no row names a place its frame may not name | #1882 |
+| `faithful`, `counted` | `HandlesCountedIn` at each machine passed | #1798 |
+| `faithful`, `firstFrame` | `FirstFrameTailsIn`: PAR-1 lets no member with a tail transfer overlap | #1882 |
+| `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
+| `stops`, every other reason of chapter 12's | that contexts are joined, that statements begin on live objects, and that no row gives one of these texts of its own | #1882 |
+
+### The other reasons a row gives: `RowPremises`
+
+| Premise | What gives it | Owner |
+| --- | --- | --- |
+| `form` | L2's recognition and L13's names, for each row | #1879 |
+| `typing` | L3's typing of each operand | #1879 |
+| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1848, #1872, #1834, #1840, #1843 and #762 among them |
+| `named` | the texts of the operations and outcomes the reader supplies (`Params`) | #762 |
+
+A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So
+every `stops` premise, `form` and `typing` also says that no row outside the
+owner's gives one of the owner's texts.
+
+### Premises of the chapters' statements that no field names
+
+`CallStepsProgress` takes only what the tables above give. The other
+statements of L6 are not part of the composition, but L4's, L8's and L12's
+owners read their conclusions, and they take these.
+
+| Premise | What gives it | Owner |
+| --- | --- | --- |
+| `ResolvedOverlapSound` | `OverlapSound` (L4, proved), through the map between the views | #1877 |
+| `RowCoverHyp`, the writes | `EffectCover` (L4, proved), through the same map | #1877 |
+| `RowCoverHyp`, the reads | no statement | #508 |
+| `CoversSelectCallPlaces` | false of some correct programs as it stands (`LEAN-L6.md`); it is restated with `RowApartSound` | #508 |
+| `ConstArgsUnwritten` | CONST-2's judgment (`ConstProgram.writes`) | #1877 |
+| `EntryReferentsApart` | the trusted base (`EntryMeets`, `Safety.lean`) | #1824 |
+| `ParametersMissOpenedStates` | `ParameterStateApart` of L4, through the map | #1877 |
+| `RowsFollowRenaming` | the rows use identities only as names | #1225 |
+| `SafeRuns` | the composition itself (`NeverStuckAt`, `RaceFreeAt`) | #516 |
+| `LicensedCreatesNone`, `LicensedSharesNone`, `LicensedReadsNone`, `LicensedStartsNone` | conditions EFF-3 sets on a licensed call | #822 |
+| `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state at the deduplicated call | #893 |
+| `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1877 |
+| `LocalDerivationSound` | `DerivesSound`, at the frames of the run | #1205 |
+| `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1877 |
+| `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
+
+## What each item owns
+
+| Item | Owns | Leaves to |
+| --- | --- | --- |
+| #1876 | `RealizesProgram` admits the five controls, and the proved theorems of chapter 7 still follow | #1225: that the rows meet it |
+| #1877 | the map between the nodes of chapter 7's and chapter 9's views, and every premise the tables give it: the two views read one program | #762: the views themselves; #508: the reads |
+| #1878 | `StopsExcluded .ownership` | #814: the statements of L4 it may use |
+| #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
+| #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
+| #1881 | `Describes`, `CodeFormed` and `StopsExcluded .operations`, for executions that take no overlap permission | #893: overlapped programs |
+| #1882 | `covered`, `sites`, `stayLocal` and `firstFrame` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
+
+No premise has two of these items as its owner. `CodeFormed`,
+`ValuesWellTyped`, `TypeValuesExact`, `measuresKept` and `apartGround` were
+named by the background of none of them when this was written; the table
+gives each to the item whose other work it needs.
+
+## Two answers the items need
+
+**Chapter 7's realization excludes five controls.** `controlMatches`
+(`proof/Whitefoot/Realizes.lean`) ends in a default case that is false, and
+no case names `.overlap`, `.tail`, `.host`, `.input` or `.endExecution`. So
+`RealizesProgram` is false of the code of a program that reaches an
+overlapped run, a self-tail transfer, a host call, an input of the host or an
+end of the execution, and `OwnershipPremises.realizes` cannot be proved of
+it, whatever the rows are. #1876 admits them; #814 and #1225 come after it.
+
+**Safety needs a written value to fit its place, not to equal its source.**
+`writesMatchSources` compares the value a write leaves with its source's
+operands (`srcGives`): equal for one operand and for an aggregate, and only
+of the result's shape (`fitsTy`) for an operation, whose value chapter 7 does
+not know. The uses in chapter 7's proofs are these.
+
+- Every use of `srcGives` ends in `FitEdit.source_fit`, whose conclusion is
+  that the value fits the destination's type. The equality of the first two
+  cases only carries the operands' fit to it
+  (`proof/Whitefoot/OwnProofs/RowKeeps.lean`, `Here.source_step` and
+  `Here.init`).
+- The writes that are no source's are used as values: the new `len` of an end
+  take (`OwnProofs/RowShape.lean`), and what `evWrites` says a transfer and a
+  selection's binders receive (`OwnProofs/RowKeeps.lean`, `Here.binds`).
+  These are places and shapes the ownership state tracks.
+
+So chapter 7's safety needs no equality for an operation's result, and
+`fitsTy` there is enough. Which value an operation gives matters to the facts
+of chapter 8, and `Describes` says it: each machine row makes its symbolic
+step's acts. Neither statement is to be strengthened for the other.
