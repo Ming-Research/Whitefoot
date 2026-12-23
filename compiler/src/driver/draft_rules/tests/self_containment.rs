@@ -5,13 +5,9 @@
 //! read the payload. Expected answers are read off TYPE-2, OWN-15 and the
 //! Parts and Layout ceiling cells of TYPE-12.
 
-use std::path::Path;
-
 use super::{MAIN, assert_accepted, rejected};
-use crate::{
-    CompilerLimits, RuleSet, SourceInput, check_module_program_under, discover_module_sources,
-    form_module_program_graph,
-};
+use crate::source::SourceRole;
+use crate::{CompilerLimits, RuleSet, SourceInput, check_module_program_under, form_module_graph};
 
 /// A program's items, the field refused and the cycle from its declarer on.
 type Shape = (&'static str, &'static str, &'static str);
@@ -140,22 +136,39 @@ fn a_type_that_reaches_itself_below_a_handle_is_accepted() {
 /// two modules.
 #[test]
 fn a_cycle_through_another_module_is_refused_at_that_module_s_field() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../tests/conformance/next/cases/type2-neg-a-cycle-passes-through-another-module");
     let limits = CompilerLimits::default();
-    let graph = form_module_program_graph(&root.join("modules.wfg"), limits).expect("the graph forms");
-    let sources = discover_module_sources(&root, &graph).expect("the records are found");
-    let inputs: Vec<_> = sources
-        .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role)
-        })
-        .collect();
-    let failure = check_module_program_under(&graph, &inputs, limits, RuleSet::Draft)
-        .expect_err("a type that holds itself is refused");
+    let graph = form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::a: [];\npkg: [pkg::a, std::process];\n\nentry main = pkg::main;\n",
+        ),
+        limits,
+    )
+    .expect("the graph forms");
+    let module = |name: &str| graph.module_named(name).expect("a registered module");
+    let (wrap, root) = (module("pkg::a"), module("pkg"));
+    let program = |held: &str| {
+        let main = format!("struct Node {{\n  weight: u64;\n  next: {held};\n}}\n{MAIN}");
+        let inputs = [
+            SourceInput::new(
+                "a/module.wfm",
+                b"public struct Wrap<T: drop> {\n  public label: u8;\n  public value: Option<T>;\n}\n",
+            )
+            .in_module(wrap, SourceRole::Interface),
+            SourceInput::new(
+                "module.wfm",
+                b"public fn main() -> status: std::process::ExitStatus pure doc \"Runs nothing.\";\n",
+            )
+            .in_module(root, SourceRole::Interface),
+            SourceInput::new("main.wf", main.as_bytes()).in_module(root, SourceRole::Implementation),
+        ];
+        check_module_program_under(&graph, &inputs, limits, RuleSet::Draft)
+    };
+    program("pkg::a::Wrap<Box<Node>>").expect("a `Box` breaks the cycle");
+    let failure = program("pkg::a::Wrap<Node>").expect_err("a type that holds itself is refused");
     assert_eq!(failure.rule_id(), Some("TYPE-2"), "{failure}");
     let at = failure.location().expect("a rejection has a location");
-    assert!(at.path().ends_with("a/module.wfm") && at.line() == 3, "{failure}");
+    assert_eq!((at.path(), at.line()), ("a/module.wfm", 3), "{failure}");
 }
 
 /// [DIAG-5] The printed repair, carried out at a cycle written after the
