@@ -3,8 +3,7 @@ import Whitefoot.ConcurrencyLemmas
 /-!
 # Block X of part L12's proofs (#832)
 
-Proves `StepsExchange`, `StepsExchangeDiamond`, `AlikeRespectsSteps` and
-`OrdersReadBack`, each as `x_of (h₁ : S₁) … : X` with `X` left open in
+Proves `StepsExchange`, `StepsExchangeDiamond` and `OrdersReadBack`, each as `x_of (h₁ : S₁) … : X` with `X` left open in
 `theorems.txt`. May take as premises: the frame statements, the invariants
 (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7). Its
 proof takes the shared statements of `ConcurrencyLemmas.lean` as premises and

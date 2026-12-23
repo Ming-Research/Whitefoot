@@ -206,6 +206,8 @@ import Whitefoot.DeclaredInvariantProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
+import Whitefoot.Alike
+import Whitefoot.StepCongr
 import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
@@ -363,6 +365,9 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
+import Whitefoot.ConcurrencyProof.AlikeProof
+import Whitefoot.ConcurrencyProof.StrandOrigins
+import Whitefoot.ConcurrencyProof.DeterminismSteps
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.FactsStep
 import Whitefoot.FactsClosure
@@ -1036,6 +1041,9 @@ and each member evaluates its arguments as its ordinary source call does.
 `OverlapStall.lean` compares executions when the first member loops.
 `WalkClosure.lean` covers every prefix using the step lemma of
 `ForgetProof.lean` to set aside internal events and strand step counts.
+That lemma, and those of `ConcurrencyProof/AlikeProof.lean` and
+`ConcurrencyProof/DeterminismSteps.lean`, compare two machines by the one
+walk over the step function in `StepCongr.lean`.
 Part L12's premises of each machine on that case: a finite check of each
 premise in `PremiseForms.lean`, each sound by `PremiseFormsProof.lean`, a
 walk of them carried to every environment by `PremiseWalk.lean`, the
