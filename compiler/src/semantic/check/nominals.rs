@@ -260,7 +260,14 @@ impl<'unit> TypeContext<'unit> {
     /// Each field a source declaration writes for this nominal, a struct's
     /// fields or an enum's payload fields, with its node, in source order; a
     /// nominal no source declares, and one with no fields, has none.
+    ///
+    /// A nominal not complete yet has none either: the type arguments of
+    /// its fields are judged before its own fields are kept, so no cycle
+    /// found by then passes through it.
     fn source_fields(&self, id: NominalId) -> Result<Vec<(NodeId, &CheckedField)>, CheckStop> {
+        if self.nominal_states.get(id.0 as usize).copied() != Some(2) {
+            return Ok(Vec::new());
+        }
         let Some((template, _)) = self
             .source_nominal_instances
             .get(id.0 as usize)
