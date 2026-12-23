@@ -55,7 +55,7 @@ merged. The rows are descriptions of one root at a header that a loop rebinds.
 
 | Programs | Entering shapes 0 | 1 | 2 | Run |
 | --- | --- | --- | --- | --- |
-| conformance cases | 11 | 31 | 0 | 51410309051, commit `0cd2d5429` |
+| conformance cases | 11 | 31 | 0 | 51415175117, commit `097d61dc5` |
 | the draft's cases that this rule did not add | 15 | 44 | 0 | the same |
 | the draft's cases that this rule added | 0 | 1 | 2 | the same |
 | whole programs | 0 | 6 | 0 | the same |
