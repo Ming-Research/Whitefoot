@@ -14,6 +14,38 @@ use super::{compile_and_run_with, emit, emit_with_overlap};
 
 const LENGTHS: [u64; 5] = [4, 14, 15, 17, 64];
 
+/// `source` in the layout [FORM-2] requires: two spaces a nesting level and
+/// no run of blank lines, so the programs can be assembled from parts.
+fn laid_out(source: &str) -> String {
+    let mut text = String::new();
+    let mut depth = 0_usize;
+    let mut blank = false;
+    for line in source.lines().map(str::trim) {
+        if line.is_empty() {
+            blank = !text.is_empty();
+            continue;
+        }
+        if std::mem::take(&mut blank) {
+            text.push('\n');
+        }
+        let closing = line
+            .chars()
+            .take_while(|c| matches!(c, '}' | ')' | ']'))
+            .count();
+        text += &"  ".repeat(depth.saturating_sub(closing));
+        text += line;
+        text.push('\n');
+        for c in line.chars() {
+            match c {
+                '{' | '(' | '[' => depth += 1,
+                '}' | ')' | ']' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    text
+}
+
 /// Runs `source` at every length and reports each length that does not exit 0,
 /// so one wrong length does not hide the others. The exit status of a program
 /// names its first failed check.
@@ -25,9 +57,11 @@ fn assert_every_length(source: &str, emit_source: fn(&[u8]) -> String) {
                 .map(|index| format!("{index}_u64"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let program = source
-                .replace("@TABLE@", &table)
-                .replace("@N@", &length.to_string());
+            let program = laid_out(
+                &source
+                    .replace("@TABLE@", &table)
+                    .replace("@N@", &length.to_string()),
+            );
             let output = compile_and_run_with(&emit_source(program.as_bytes()), &[]);
             (output.status.code() != Some(0))
                 .then(|| format!("length {length}: {:?}", output.status))
@@ -150,9 +184,9 @@ fn main() -> status: std::process::ExitStatus pure {
     main += &expect(3, "a", 2);
     main += &expect(4, "b", 1);
     main += "  for (turn in 0_u64..3_u64) {
-    let held = a;
+    let stock = a;
     set a = b;
-    set b = held;
+    set b = stock;
   }
 ";
     main += &expect(5, "a", 1);
@@ -266,23 +300,23 @@ fn main() -> status: std::process::ExitStatus pure {
   let one = make(seed: 1_u64);
   let two = make(seed: 2_u64);
   let three = make(seed: 3_u64);
-  let held = slots_new::<Big, 4>();
-  place_back(window: &held, value: one);
-  place_back(window: &held, value: two);
-  insert_at(window: &held, index: 0_u64, value: three);
+  let stock = slots_new::<Big, 4>();
+  place_back(window: &stock, value: one);
+  place_back(window: &stock, value: two);
+  insert_at(window: &stock, index: 0_u64, value: three);
 ",
     );
-    main += &expect(1, "held[0_u64]", 3);
-    main += &expect(2, "held[1_u64]", 1);
-    main += &expect(3, "held[2_u64]", 2);
-    main += "  let gone = remove_at(window: &held, index: 1_u64);
+    main += &expect(1, "stock[0_u64]", 3);
+    main += &expect(2, "stock[1_u64]", 1);
+    main += &expect(3, "stock[2_u64]", 2);
+    main += "  let gone = remove_at(window: &stock, index: 1_u64);
 ";
     main += &expect(4, "gone", 1);
-    main += &expect(5, "held[1_u64]", 2);
-    main += "  let last = take_back(window: &held);
+    main += &expect(5, "stock[1_u64]", 2);
+    main += "  let last = take_back(window: &stock);
 ";
     main += &expect(6, "last", 2);
-    main += &expect(7, "held[0_u64]", 3);
+    main += &expect(7, "stock[0_u64]", 3);
     main += "  let ring = ring_new::<Big, 3>();
   place_back(window: &ring, value: one);
   place_front(window: &ring, value: two);
@@ -462,16 +496,16 @@ fn optional() -> result: u64 pure {
 }
 
 fn filled() -> result: Slots<Box<u64>, @N@> pure {
-  let held = slots_new::<Box<u64>, @N@>();
+  let stock = slots_new::<Box<u64>, @N@>();
   let one = box_new::<u64>(value: 1_u64);
-  place_back(window: &held, value: move one);
+  place_back(window: &stock, value: move one);
   let two = box_new::<u64>(value: 2_u64);
-  place_back(window: &held, value: move two);
-  return move held;
+  place_back(window: &stock, value: move two);
+  return move stock;
 }
 
 fn windows() -> result: u64 pure {
-  let held = filled();
+  let stock = filled();
   let ring = ring_new::<Box<u64>, @N@>();
   let three = box_new::<u64>(value: 3_u64);
   place_front(window: &ring, value: move three);
@@ -488,7 +522,7 @@ fn windows() -> result: u64 pure {
   let third = owner(seed: 90_u64);
   place_back(window: &heap.inner, value: move third);
   let unused = owner(seed: 95_u64);
-  let back = take_back(window: &held);
+  let back = take_back(window: &stock);
   if back.inner != 2_u64 {
     return 1_u64;
   }
