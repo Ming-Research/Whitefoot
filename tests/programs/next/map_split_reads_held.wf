@@ -26,9 +26,11 @@ fn count_up(pair: Shared<Pair>) -> result: unit pure waits {
   for (round in 0_u64..400_u64) {
     atomic p = &pair {
       let left = worth(slot: p^.left[a]);
-      set p^.left[a] = Some<u64>(value: left +wrap 1_u64);
+      let more_left = left +wrap 1_u64;
+      set p^.left[a] = Some<u64>(value: more_left);
       let right = worth(slot: p^.right[a]);
-      set p^.right[a] = Some<u64>(value: right +wrap 1_u64);
+      let more_right = right +wrap 1_u64;
+      set p^.right[a] = Some<u64>(value: more_right);
     }
   }
   atomic p = &pair {
