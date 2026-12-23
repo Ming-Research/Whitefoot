@@ -604,21 +604,22 @@ theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {pa
     exact h2.trans (addRel_wf h2.2 s!"{name}:formation" .formation
       (.cmp (name_ok (addValue_isVal hlen1.value)) (he.mono h2.1.adds.kept))).quiet
 
-theorem payloadRef_wf {st : State σ} (w : WF st) {name scrutinee variant field : String} {ty : σ.Ty}
-    (hn : VersionName st name) : QuietWF st (st.payloadRef name scrutinee variant field ty) := by
-  unfold State.payloadRef
+theorem refPart_wf {st : State σ} (w : WF st) {name ref : String} {path : SPath} {ty : σ.Ty}
+    (hn : VersionName st name) (hsub : path.subscripts.all st.readsVal = true) :
+    QuietWF st (st.refPart name ref path ty) := by
+  unfold State.refPart
   dsimp only
   refine addValue_wf w fun _ => hn.node (ref_reads fun u hu => ?_) rfl
   obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
   obtain ⟨ver, hv, he⟩ := Option.map_eq_some_iff.1 hm
-  have ho := targetsOf_ok w st.nodes.length scrutinee t ht
+  have ho := targetsOf_ok w st.nodes.length ref t ht
   rw [← he]
   refine ⟨has_of_isVer (root_isVer w hv), fun i hi => ?_, ho.operands⟩
-  have hi' : i ∈ SPath.subscripts (t.path ++ [.payload variant field]) := hi
+  have hi' : i ∈ SPath.subscripts (t.path ++ path.canonical st.canon) := hi
   rw [subscripts_append] at hi'
   rcases List.mem_append.1 hi' with hi' | hi'
   · exact ho.path i hi'
-  · cases hi'
+  · exact subscripts_has hsub i hi'
 
 /-! ## Declarations and writes -/
 
@@ -931,9 +932,9 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     unfold State.referenceRange at h4
     rw [Bool.and_eq_true] at h4
     exact (formRange_wf w (fresh_name h1) (fresh_name h2) (bne_iff_ne.1 h3) h4.1 h5 (termReads_ok h6)).addsWF
-  | payloadRef name s v f ty =>
+  | refPart name ref path ty =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact (payloadRef_wf w (fresh_name hf.1.1.1)).addsWF
+    exact (refPart_wf w (fresh_name hf.1.1.1.1) hf.1.1.2).addsWF
   | declare x root v ver =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     exact declare_wf hl w (fresh_name hf.1.1) hf.1.2 hf.2

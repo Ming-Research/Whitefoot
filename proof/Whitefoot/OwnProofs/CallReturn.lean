@@ -276,7 +276,6 @@ theorem UpdatePush.oldValue (u : UpdatePush R) :
 boundary, with the same interpretation of covers. Taking a value compares
 the whole argument. Copying compares only the storage its write selects. -/
 private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequential = true)
-    (boundaries : RowBoundaryWitnesses)
     (selected : resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
       some (.one u.dest)) :
     u.writeSelections := by
@@ -307,7 +306,7 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
   obtain ⟨_, out, _⟩ := u.step.1.edgeStates hb hn ha u.last edge
   let row := u.step.callContext u.pending u.mode u.frames u.result u.point hb hn ha out
     u.last (fa := u.fa) (ws := u.written) rfl
-  obtain ⟨G, now, prior, _, cut, good, shared, facts, _⟩ := row.sharedBeforeLast boundaries u.last
+  obtain ⟨G, now, prior, _, cut, good, shared, facts, _⟩ := row.sharedBeforeLast u.last
   have ready := updateReady (accepted_last_event u.step.1.1.1 u.lookup u.last)
   rw [ctx] at ready
   obtain ⟨_, _, old, _, _, _, _, _, _, valid⟩ := u.oldValue
@@ -343,10 +342,9 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
 /-- Both sides of the call-site comparison are interpreted at the
 boundary before the update. Sharing at later boundaries alone would
 lose a holder invalidated by this very event. -/
-theorem updateEntryApart_of_sequential (boundaries : RowBoundaryWitnesses)
-    (hseq : R.prog.sequential = true) (u : UpdatePush R) :
+theorem updateEntryApart_of_sequential (hseq : R.prog.sequential = true) (u : UpdatePush R) :
     (writeEntryPlaces u.after.store u.body u.callee.act).all (apartFromDest [u.dest]) = true :=
-  updateEntryApart_of_push u (u.matchWrites hseq boundaries)
+  updateEntryApart_of_push u (u.matchWrites hseq)
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The same lookup equality applies when pushing a frame and when
@@ -552,7 +550,7 @@ theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
       simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hf
       exact hf.1.2.2.2
     rw [hstore, ← hrow]
-    exact BelowView.dropRanges f.act before
+    exact RootKept.dropActivation_ranges f.act before
   refine ⟨⟨fn, j, b, a, hn, hb, hu, view.frame middle closed ty keys (BelowView.noChange _) valid ranges hf⟩,
     view.pendingHeld (R := R.valuedAt m) older pending, ?_⟩
   exact view.suspended (R := R) (above := g) (next := g) closed keys ty valid ranges
@@ -924,7 +922,7 @@ private theorem wholeTargets_of_no_inner {a : AState Ty} {act : ActId} {name : S
     Creation.WholeTargets tc val u act a name := by
   intro z hz hv l hl
   obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
-  refine ⟨nd, by rw [Joins.known_root]; exact root, ?_⟩
+  refine ⟨nd, by rw [Joins.known_root]; exact root name, ?_⟩
   intro same x ts hx ht hit
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
   have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
