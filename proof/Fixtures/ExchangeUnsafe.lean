@@ -1,12 +1,20 @@
 import Fixtures.ExchangeCounterexamples
 
 /-!
-# The exchange statements at states of code that is not safe (#1873)
+# The exchange statements at every reached machine (#1873)
 
-`Good` asks that no execution of the code has a race or a stuck strand. Each
-script here breaks that, and the forms of the exchange statements are decided
-at every state its executions reach, with the host's termination left out as
-`terminationClear` says.
+The exchange statements ask of the machine that an execution with every order
+open reaches it, and nothing of the code's other executions. Eight scripts
+here have an execution with a stuck strand or a race, and the forms of the
+statements hold at every state their executions reach (`exchangesHold`). Two
+of the eight, `stuckMember` and `lateRelease`, reach no state with two
+independent steps, so they are no evidence for the exchange; the other six
+each have some.
+
+Three more scripts have the pairs of steps that change one array, one object
+or one word in two ways that commute. The facts of a step the proof of the
+exchange rests on are decided at every state of all of them, and each form
+refuses a machine altered to break it.
 -/
 
 namespace Probe.ExchangeUnsafe
@@ -16,52 +24,51 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyC
 
 abbrev M := Machine Pt
 
-/-- The host's termination has not come at the places the two steps' host
-effects take. -/
-def terminationClear (u : Env) (m ma mb : M) : Bool :=
-  (List.range (((stepEvents m ma).filter Event.host).length + ((stepEvents m mb).filter Event.host).length)).all
-    fun i => !terminatesBy u (m.hostDone + i)
+/-! ## The facts of a step -/
 
-/-- `StepsExchangeDiamond` at one machine, of two steps before the host's
-termination. -/
-def diamondClear (c : Script) (u : Env) (m : M) : Bool :=
-  let steps := stepsFrom c u m
-  steps.all fun (a, ma) => steps.all fun (b, mb) =>
-    a == b || !terminationClear u m ma mb || !independentB (stepLabelOf m ma a) (stepLabelOf m mb b) ||
-      match stepAt c u ma b, stepAt c u mb a with
-      | some mab, some mba =>
-        labelAlikeB (stepLabelOf ma mab b) (stepLabelOf m mb b) && labelAlikeB (stepLabelOf mb mba a) (stepLabelOf m ma a) &&
-          alikeB mab mba
-      | _, _ => false
-
-/-- A step adds to each count of ordered effects the number of its events of
-that kind; the end by the host's termination is one of both. -/
-def countsAt (c : Script) (u : Env) (m : M) : Bool :=
-  (stepsFrom c u m).all fun (_, n) =>
-    let k (p : Event → Bool) := ((stepEvents m n).filter p).length
-    n.shared == m.shared + k Event.shared && n.hostDone == m.hostDone + k Event.host &&
-      n.ends == m.ends + k Event.ending
-
-/-- Every frame's activation exists, and one a step begins is a frame's of its
-strand or of one it starts. -/
+/-- `FrameActivationsExist` at one machine. -/
 def framesLive (m : M) : Bool :=
   m.strands.all fun st => st.frames.all fun f => m.store.acts.contains f.act
 
-def begunByFrames (c : Script) (u : Env) (m : M) : Bool :=
-  (stepsFrom c u m).all fun (s, n) => n.store.acts.all fun act =>
-    m.store.acts.contains act || n.strands.any fun st =>
-      (st.id == s.concerns || (m.strand? st.id).isNone) && st.frames.any (·.act == act)
+/-- `StepCountsFromEvents` for one step. -/
+def countsAdd (m n : M) : Bool :=
+  let k (p : Event → Bool) := (stepEvents m n).countP p
+  n.shared == m.shared + k Event.shared && n.hostDone == m.hostDone + k Event.host &&
+    n.ends == m.ends + k Event.ending
 
-/-- What fails of the statements at the states of `c`, by name, with the
-number of states and whether the code is safe. -/
-def report (name : String) (c : Script) (env : Env) (fuel : Nat) : String :=
+/-- For the step of strand `s` from `m` to `n`: each activation numbered by
+the counts it raised exists at `n` or is one the step compares
+(`StepActs.born_compared`), and each new activation is one of those
+(`StepActs.Begins`). -/
+def numberedBegin (m n : M) (s : StrandId) : Bool :=
+  let o := m.originOf s
+  let k := m.counts o
+  let k' := n.counts o
+  let numbered : List ActId :=
+    ((List.range k'.acts).filter (k.acts ≤ ·)).map (fun i => (o, i)) ++
+      ((List.range k'.started).filter (k.started ≤ ·)).map fun i => (o ++ [i], 0)
+  numbered.all (fun act => n.store.acts.contains act || (m.stepActs n s).contains act) &&
+    n.store.acts.all fun act => m.store.acts.contains act || numbered.contains act
+
+/-- `StepActs.stepActs_same` for one step taken from `m` to `m'` and from `n`
+to `n'`. -/
+def sameActs (m m' n n' : M) (s : StrandId) : Bool :=
+  (m.stepActs m' s).all ((n.stepActs n' s).contains ·) && (n.stepActs n' s).all ((m.stepActs m' s).contains ·)
+
+/-- These facts at every state of `c`, the last of every two steps one of
+which reads alike after the other. -/
+def stepFactsHold (c : Script) (env : Env) (fuel : Nat) : Bool :=
   let u := env.unordered
-  let ms := statesOf c u fuel
-  let bad (what : String) (p : M → Bool) := (ms.filter fun m => !p m).length |> fun k => if k == 0 then "" else s!" {what}:{k}"
-  s!"PROBE {name} states {ms.length} pairs {independentPairs c u fuel} safe {Probe.Determinism.safe c u fuel}" ++
-    bad "diamond" (diamondClear c u) ++ bad "sequence" (sequenceAt c u) ++ bad "respects" (respectsAt c u) ++
-    bad "repeats" (frameRepeatsAt c u) ++ bad "reads" (readsKeptAt c u) ++ bad "counts" (countsAt c u) ++
-    bad "live" framesLive ++ bad "begun" (begunByFrames c u)
+  (statesOf c u fuel).all fun m =>
+    let steps := stepsFrom c u m
+    framesLive m && steps.all fun (s, m') =>
+      countsAdd m m' && numberedBegin m m' s.concerns && steps.all fun (t, n) =>
+        s == t || !readsAgreeB u m n m' s.concerns ||
+          match stepAt c u n s with
+          | some n' => sameActs m m' n n' s.concerns
+          | none => false
+
+/-! ## Code with a stuck strand or a race -/
 
 /-- The root puts a handle of one object in another of kind `kind`, and gives
 each of two members a handle of the outer one. -/
@@ -84,27 +91,113 @@ def nestedStuck : Script := ⟨[
   [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (2, 1)),
     fun _ => .finish (.ret []) ] ]⟩
 
-#eval IO.println (report "stuckMember" stuckMember takeAll 14)
-#eval IO.println (report "lateRelease" lateRelease takeAll 14)
-#eval IO.println (report "nestedStuck" nestedStuck takeAll 18)
-#eval IO.println (report "foreignBinding" foreignBinding {} 14)
-#eval IO.println (report "racing" racing {} 14)
-#eval IO.println (report "hiddenStuck" Probe.Determinism.hiddenStuck {} 12)
-#eval IO.println (report "racingEnd" Probe.Determinism.racingEnd {} 12)
-#eval IO.println (report "shareBesideLastEnd" Probe.Determinism.shareBesideLastEnd {} 12)
-#eval IO.println (report "exhaustBesideEnd" Probe.Determinism.exhaustBesideEnd {} 12)
-#eval IO.println (report "silentBind" Probe.Determinism.silentBind {} 12)
-#eval IO.println (report "boundThenRead" Probe.Determinism.boundThenRead {} 12)
-#eval IO.println (report "lateStuck" lateStuck takeAll 14)
-#eval IO.println (report "nestedLateStuck" nestedLateStuck takeAll 14)
-#eval IO.println (report "twoStuckSites" twoStuckSites takeAll 14)
-#eval IO.println (report "memberEnds" memberEnds takeAll 14)
-#eval IO.println (report "memberCreates" memberCreates takeAll 14)
-#eval IO.println (report "guardForeign" guardForeign takeAll 14)
-#eval IO.println (report "guardBesideStatement" guardBesideStatement {} 20)
-#eval IO.println (report "foreignScopeEnd" foreignScopeEnd {} 14)
-#eval IO.println (report "oneHostEffect" twoHosts oneHostEffect 16)
-#eval IO.println (report "localWrite" localWrite takeAll 16)
-#eval IO.println (report "reduction" reduction takeAll 16)
+/-- Some execution of `c` has a stuck strand or a race, and the statements hold
+at every state its executions reach. -/
+def holdsUnsafe (c : Script) (env : Env) (fuel : Nat) : Bool :=
+  !Probe.Determinism.safe c env.unordered fuel && exchangesHold c env fuel && stepFactsHold c env fuel
+
+#guard holdsUnsafe nestedStuck takeAll 18
+#guard holdsUnsafe racing {} 14
+#guard holdsUnsafe foreignBinding {} 14
+#guard holdsUnsafe twoStuckSites takeAll 14
+#guard holdsUnsafe nestedLateStuck takeAll 14
+#guard holdsUnsafe guardForeign takeAll 14
+#guard holdsUnsafe stuckMember takeAll 14
+#guard holdsUnsafe lateRelease takeAll 14
+#guard [independentPairs nestedStuck takeAll.unordered 18, independentPairs racing (Env.unordered {}) 14,
+  independentPairs foreignBinding (Env.unordered {}) 14, independentPairs twoStuckSites takeAll.unordered 14,
+  independentPairs nestedLateStuck takeAll.unordered 14, independentPairs guardForeign takeAll.unordered 14].all
+    (· != 0)
+
+/-! ## Pairs that change one thing in two ways -/
+
+/-- Whether some event of one step and some event of the other are as `p`
+says. -/
+def someEvents (p : EvKind → EvKind → Bool) (x y : StepLabel) : Bool :=
+  x.events.any fun e => y.events.any fun e' => p e.kind e'.kind
+
+/-- Two writes of two parts of one root. -/
+def twoParts : EvKind → EvKind → Bool
+  | .access a, .access b => a.writes && b.writes && a.place.root == b.place.root && a.place != b.place
+  | _, _ => false
+
+/-- Two shares of one object. -/
+def oneObject : EvKind → EvKind → Bool
+  | .share o, .share o' => o == o'
+  | _, _ => false
+
+/-- A share of a one-word cell and a claim of its word. -/
+def shareAndClaim : EvKind → EvKind → Bool
+  | .share o, .access a => a.claim && a.place.root == .word o
+  | _, _ => false
+
+/-- The root and the started context each share the root's first object. -/
+def twoShares : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "a") (0, 1)),
+    fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun a => .finish (.share firstObject (v a "b") (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .finish (.share firstObject (v a "g") (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The root shares a one-word cell while the started context claims its
+word. -/
+def shareBesideClaim : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun a => .finish (.share firstObject (v a "w2") (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .claim ⟨.word firstObject, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+-- The two members of `localWrite` each write one element of the root's `A`.
+#guard someIndependent (someEvents twoParts) localWrite takeAll.unordered 16
+#guard stepFactsHold localWrite takeAll 16
+#guard someIndependent (someEvents oneObject) twoShares (Env.unordered {}) 14
+#guard exchangesHold twoShares {} 14 && stepFactsHold twoShares {} 14
+#guard someIndependent (someEvents shareAndClaim) shareBesideClaim (Env.unordered {}) 14
+#guard exchangesHold shareBesideClaim {} 14 && stepFactsHold shareBesideClaim {} 14
+
+/-! ## Machines the forms refuse -/
+
+/-- `m` with one activation more, or without one. -/
+def withAct (m : M) (act : ActId) : M := { m with store := { m.store with acts := act :: m.store.acts } }
+def withoutAct (m : M) (act : ActId) : M :=
+  { m with store := { m.store with acts := m.store.acts.filter (· != act) } }
+
+-- A machine without the activation of a frame.
+#guard framesLive (Machine.start localWrite : M)
+#guard !framesLive (withoutAct (Machine.start localWrite) ([], 0))
+
+/-- The steps of `localWrite` from every state its executions reach. -/
+def localSteps : List (M × StepSource × M) :=
+  (statesOf localWrite takeAll.unordered 16).flatMap fun m =>
+    (stepsFrom localWrite takeAll.unordered m).map fun (s, n) => (m, s, n)
+
+#guard !localSteps.isEmpty
+-- Each count of ordered effects off by one.
+#guard localSteps.all fun (m, _, n) => !countsAdd m { n with shared := n.shared + 1 } &&
+  !countsAdd m { n with hostDone := n.hostDone + 1 } && !countsAdd m { n with ends := n.ends + 1 }
+-- An activation no count numbers, and a count that numbers one that does not
+-- exist.
+#guard localSteps.all fun (m, s, n) => !numberedBegin m (withAct n ([7], 3)) s.concerns &&
+  !numberedBegin m (n.setCounts (m.originOf s.concerns)
+    { n.counts (m.originOf s.concerns) with acts := (n.counts (m.originOf s.concerns)).acts + 1 }) s.concerns
+-- One of two alike steps that begins an activation more.
+#guard localSteps.all fun (m, s, n) => sameActs m n m n s.concerns &&
+  !sameActs m n m (withAct n ([7], 3)) s.concerns
+
+/-- `m` with `x` as every root's value that is `y` there. -/
+def withValue (m : M) (y x : Held) : M :=
+  { m with store := { m.store with roots := m.store.roots.map fun (r, h) => (r, if h == y then x else h) } }
+
+-- Alike machines hold the same at every element of an array, not only at the
+-- one a step writes.
+#guard (statesOf localWrite takeAll.unordered 16).any fun m =>
+  alikeB m m && !alikeB m (withValue m (.owned (pair 0 0)) (.owned (pair 0 9)))
 
 end Probe.ExchangeUnsafe
