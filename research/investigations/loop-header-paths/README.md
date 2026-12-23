@@ -47,13 +47,57 @@ at 2, five functions of `tests/programs/owned_link_cursors.wf` among them.
 These do not enter, and the draft made one cover of them before the rule
 changed, too.
 
-`ref1-pos-wildcard-three-holder-join`, one of these programs, is accepted, and
-`ref2-neg-wildcard-three-holder-join` is refused at [REF-2], under the active
-and the draft's rules alike, with the rule (run 51321817972) and with the
-headers as they were before it (run 51321824543). The others are to be
-compared in the same way.
+## The count with the rule
 
-The count is to be run once more on this rule's branch after #1664 merges.
+#1751's counter reads what enters a header before the rule makes one
+description of it. It was run on this rule's branch with #1751 and #1664
+merged. The rows are descriptions of one root at a header that a loop rebinds.
+
+| Programs | Entering shapes 0 | 1 | 2 | Run |
+| --- | --- | --- | --- | --- |
+| conformance cases | 11 | 31 | 0 | 51410309051, commit `0cd2d5429` |
+| the draft's cases that this rule did not add | 15 | 44 | 0 | the same |
+| the draft's cases that this rule added | 0 | 1 | 2 | the same |
+| whole programs | 0 | 6 | 0 | the same |
+| Firn, Halo and Snowghost at `.github/measure-programs.pin` | 0 | 0 | 0 | 51399555226, commit `c73e2f5b6` |
+
+No header of an existing program is entered by more than one shape of one
+root. Two of the cases added are, each with 2 shapes, as they were written to
+be: `ref2-pos-loop-entered-on-two-fields-reference-formed-again` and
+`ref2-pos-loop-cover-below-two-elements-keeps-the-element-step`. The one with
+1 is `ref2-pos-loop-entered-on-two-elements-is-one-shape`; the fourth, refused
+at [REF-2], has no row. After the rule every header holds one description of
+each root.
+
+Not counted: `rel6-pos-instances-of-two-rounds-at-the-ceiling` and
+`rel6-neg-instances-of-two-rounds-past-the-ceiling`, which did not finish in
+3,000 s (run 51399555226), and three functions of the draft's cases whose
+types pass the INV limit.
+
+A loop's own back edges bring more than one shape at these programs, 3 at
+`edge` of `owned_link_cursors` and at `state5-neg-loop-references-pass-targets-on`,
+and 2 at the others. The draft made one cover of them before the rule, too.
+
+- conformance: `op2-neg-wildcard-cover-is-not-identity`,
+  `ref1-pos-iterative-owned-link-descent`,
+  `ref1-pos-wildcard-alias-content-write`, `ref1-pos-wildcard-range-descent`,
+  `ref1-pos-wildcard-three-holder-join`;
+- the draft's cases: `ref4-pos-loop-cursor-length-kept-across-a-field-write`,
+  `state5-neg-inner-loop-writes-through-outer-cursor`,
+  `state5-neg-loop-cursors-in-one-subtree-lose-a-fact`,
+  `state5-neg-loop-references-pass-targets-on`,
+  `state5-pos-loop-cursors-in-separate-fields-keep-a-fact`,
+  `type11-neg-loop-reference-cover`, `type11-pos-loop-reference-restored`;
+- whole programs: `edge`, `raise_values`, `remove_even`, `repeated_sum` and
+  `sum` of `tests/programs/owned_link_cursors.wf`.
+
+Each of them, and `ref2-neg-wildcard-three-holder-join`, was checked by the
+compiler of main before the rule (`f4af5d114`) and with it (`0cd2d5429`),
+under the active and the draft's rules (run 51410309051). Verdict and message
+are the same in every case. Among the rule's own four cases, checked the same
+way, one differs, under the draft's rules only:
+`ref2-neg-loop-entered-on-two-fields-covers-a-third`, accepted before and
+refused at [REF-2] now.
 
 ## The counter counts, and the program that changes
 
