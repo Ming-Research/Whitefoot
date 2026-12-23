@@ -235,7 +235,6 @@ fn both(cell: Shared<u8>) -> (boxed: Box<u8>, before: u8, after: u8) pure waits 
     set value^ = 7_u8;
     return box_new::<u8>(value: seen), low(x: seen), value^;
   }
-  return box_new::<u8>(value: 0_u8), 0_u8, 0_u8;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
@@ -266,7 +265,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 -- (7 * 2 + 5) * 3 + 5 + 5 + 7.
 #eval expectNone "calls whose results leave an atomic block" (ends leavingWithCalls
-  [("box_new", [u8], []), ("box_new", [u8], []), ("shared_new", [u8], []), ("shared_share", [u8], []),
+  [("box_new", [u8], []), ("shared_new", [u8], []), ("shared_share", [u8], []),
     ("box_new", [u8], []), ("box_new", [u8], [])] 74 [("both", "cell"), ("main", binderName "cell" [0])] (also := allEnded 1))
 
 /-- A loop whose body discards a box and then a handle, so that one hidden
