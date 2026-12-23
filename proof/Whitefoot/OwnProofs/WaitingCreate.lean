@@ -103,19 +103,6 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     rw [he]
     exact written
 
-/-- The object a creation makes is none its strand holds: those exist, and
-their identities are below the origin's count. -/
-theorem unheld (reach : R.Reached m) (hs : m.strand? s = some st) (z : StrandId) :
-    (z, (m.counts z).creations) ∉ st.holding := by
-  intro held
-  obtain ⟨ob, found, _⟩ := statementObjectsLive_of_realizes reach.1 m reach.2.2.1 st
-    (List.mem_of_find?_eq_some hs) _ (.inl held)
-  obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
-  have same : q = (z, (m.counts z).creations) := by simpa using List.find?_some hq
-  subst same
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
-  exact Nat.lt_irrefl _ (wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq))
-
 /-- The handle goes to a declared own-mode binding of the running frame. -/
 theorem destination (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (hres : R.result m st f = .ok store evs (.create .shared w v d n)) :
@@ -412,7 +399,7 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
       exact ExitOthers.rangesWellFormed_of_frameAgrees agree
   have step := step_of hfrom run hfr hres
   obtain ⟨name, fn, j, b, hd, user, point, body, own⟩ := destination reach run hres
-  have fresh := unheld reach hfrom.2.2.1 f.origin
+  have fresh := Hold.unheld reach hfrom.2.2.1 f.origin
   have written := after_state hfrom run hfr hres step ⟨name, hd⟩ fresh ranges
     ((m.afterRow s store evs).originOf s) old
   have order := StackOrder.activationOrder reach mem

@@ -15,10 +15,11 @@ its trace, and the second invariant (`Realized.AllShare`) nothing.
 `OtherSteps.lean` proves `OtherStepsAgree` (#1811).
 
 Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
-Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930),
-which joins `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`,
-`CallReturn.lean` and `UpdateReturn.lean`, for sequential programs. The last
-is the return to a caller waiting at an update (`UpdateReturnAgrees`, #1674).
+Part 3 covers `CallEntryAgrees` (#1796) and, for sequential programs,
+`ReturnAgrees` (#930) in `CallSteps.lean`, which joins `CallEntry.lean`,
+`CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean` and
+`UpdateReturn.lean`. The last is the return to a caller waiting at an update
+(`UpdateReturnAgrees`, #1674).
 Part 4 shares the argument and resume-edge corrections (#931) between
 the waiting and call aliasing proofs. The call checks and lemmas in
 `Waiting.lean` (#1082) support the stack order (#1146) used by

@@ -896,6 +896,7 @@ import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.ConstExpansions
+import Whitefoot.TypeProof.ConstReceivers
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles

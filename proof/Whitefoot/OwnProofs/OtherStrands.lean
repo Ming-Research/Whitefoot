@@ -709,7 +709,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
   · intro kind named
     rw [Machine.afterRow_counts] at named
     cases kind with
-    | shared => exact WaitingCreate.unheld reach hother f.origin named
+    | shared => exact Hold.unheld reach hother f.origin named
     | _ => exact named
   · rintro kind w v d n rfl
     cases kind with
