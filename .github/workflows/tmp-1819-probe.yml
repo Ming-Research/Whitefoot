@@ -11,8 +11,13 @@ jobs:
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Build as is
         run: perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
-      - name: Probe as is
-        run: sh research/investigations/quantified-correspondence/probe.sh compiler/target/gate/whitefootc
+      - name: Cases as is
+        run: |
+          for id in mod7-neg-define-field-differs mod7-neg-element-clause-name-differs mod7-neg-element-clause-range-differs mod7-neg-element-clause-variable-differs mod7-pos-contract-local-names-renamed mod7-pos-element-clauses-repeated; do
+            out=$(compiler/target/gate/whitefootc --graph tests/conformance/cases/$id/modules.wfg --check-modules 2>&1)
+            echo "== $id exit=$?"
+            echo "$out" | head -6
+          done
       - name: Apply the trial fix
         run: |
           python3 - <<'PY'
@@ -98,5 +103,10 @@ jobs:
           PY
       - name: Build with the trial fix
         run: perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
-      - name: Probe with the trial fix
-        run: sh research/investigations/quantified-correspondence/probe.sh compiler/target/gate/whitefootc
+      - name: Cases with the trial fix
+        run: |
+          for id in mod7-neg-define-field-differs mod7-neg-element-clause-name-differs mod7-neg-element-clause-range-differs mod7-neg-element-clause-variable-differs mod7-pos-contract-local-names-renamed mod7-pos-element-clauses-repeated; do
+            out=$(compiler/target/gate/whitefootc --graph tests/conformance/cases/$id/modules.wfg --check-modules 2>&1)
+            echo "== $id exit=$?"
+            echo "$out" | head -6
+          done
