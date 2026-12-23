@@ -48,8 +48,8 @@ private theorem fold_and (c : Ctx T) (ok ok' : AState T → Ev T → Bool) (evs 
 /-- `programEvsAll` node by node. -/
 theorem evsAll_iff {ok : Nat → Body T → Ctx T → AState T → Ev T → Bool} :
     programEvsAll tc pr bodies ok = true ↔
-      ∀ fn b j node st, bodies[fn]? = some b → b.nodes[j]? = some node →
-        ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id = some st →
+      ∀ (fn : Nat) (b : Body T) (j : Nat) (node : Node T) (st : AState T), bodies[fn]? = some b →
+        b.nodes[j]? = some node → ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id = some st →
         (node.evs.foldl (fun (acc : Bool × AState T) e =>
           (acc.1 && ok fn b (ctxAt tc (pr fn) b j) acc.2 e, (evStep (ctxAt tc (pr fn) b j) acc.2 e).1))
           (true, st)).1 = true := by
@@ -115,7 +115,8 @@ theorem viewAt_some {fn j : Nat} {f : Fn T K} {v : BodyView T} {n : Nat} {o : Ov
 omit [DecidableEq T] [ContractReads K] in
 theorem fn_name {name : String} {f : Fn T K} (h : prog.fn? name = some f) : f ∈ prog ∧ f.name = name := by
   unfold Prog.fn? at h
-  exact ⟨List.mem_of_find?_eq_some h, beq_iff_eq.mp (List.find?_some h)⟩
+  have named := List.find?_some h
+  exact ⟨List.mem_of_find?_eq_some h, by simpa using named⟩
 
 theorem functionsAll_at {ok : Nat → Body T → Fn T K → Bool} (h : functionsAll bodies prog vm ok = true) {k : Nat}
     {b : Body T} {f : Fn T K} (hb : bodies[k]? = some b) (hf : prog.fn? (vm.name k) = some f) : ok k b f = true := by
@@ -159,6 +160,7 @@ theorem accepted_call (accepts : Accepted prog states) {f : Fn T K} (hf : f ∈ 
   have h := (accepted_function accepts hf hb).1 i hi
   rw [hn] at h
   unfold nodeCheck at h
+  dsimp only at h
   cases e : fn10Check f.boundary site facts with
   | none => rfl
   | some x => rw [e] at h; cases h

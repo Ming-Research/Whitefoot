@@ -16,10 +16,10 @@ namespace ViewsProof
 theorem const2_writes {inv : Inventory} {p : ConstProgram} (h : judgeConst2 inv p = .accept) : p.writes = [] := by
   unfold judgeConst2 at h
   dsimp only at h
-  repeat (first | (split at h) | (cases h; done))
+  repeat' split at h
   all_goals first
-    | cases h
     | assumption
+    | cases h
 
 variable {T K : Type}
 
