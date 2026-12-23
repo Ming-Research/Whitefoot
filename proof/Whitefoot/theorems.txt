@@ -1039,10 +1039,11 @@ FramesAgree L4 open
 RowStopsExcluded L4 open
 HandleStopsExcluded L4 open
 ReleaseStopsExcluded L4 open
-FirstAccessesDefined L4 proved firstAccessesDefined
 MachineStopsExcluded L4 proved machineStopsExcluded
 UnadmittedStopsExcluded L4 proved unadmittedStopsExcluded
 OwnershipStepsProgress L4 open
+# OwnProofs/FirstAccess.lean: firstAccessesDefined takes FramesAgree.
+FirstAccessesDefined L4 open
 
 # #798 DerivationProof/Solve.lean
 DerSolveEqsExact L9 proved derSolveEqsExact

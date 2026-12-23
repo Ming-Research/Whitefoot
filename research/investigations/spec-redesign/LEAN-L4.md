@@ -15964,7 +15964,7 @@ an attempt is defined.
 **How far the first is checked.** It is not too strict: a completed row that
 makes no claim and realizes its node meets it (`attempts_of_realized`,
 transfers included). It is strong enough for the first access of every row
-(`firstAccessesDefined`, from `FramesAgree`). For an ordinary node the frame
+(`firstAccessesDefined`, given `FramesAgree`, which is open). For an ordinary node the frame
 invariant's store at the start of the row decides that access. For a transfer
 the argument temporaries have to be there: `TransferArguments.lean` proves it
 as an instance of the induction of `FrameSteps.lean`, whose keeping steps now
