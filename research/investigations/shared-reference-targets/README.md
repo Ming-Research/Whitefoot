@@ -10,8 +10,9 @@ judgment, or a walk whose work is not polynomial in the graph.
 
 The new checker's permission, its access lists and the writes it finds in a
 loop now walk such a graph (`compiler/src/semantic/place_graph.rs`), one
-position at a time. The active checker's structural comparison still lists
-paths.
+position at a time. The structural checker walks
+the same graph since #1765: reference validity, effect rows, call overlap,
+exchange, window bounds and the regions of atomic statements.
 
 ## What grew with the lists (counts)
 
@@ -117,7 +118,7 @@ already taken.
   that reads through another reference grows about 13 times per level in the
   search over cases, which the bounded case analysis (#1749) replaces.
 
-## Where the active checker's time goes
+## Where the active checker's time went
 
 `whitefootc --check` in seconds, run 51187935386, commit `29f0e10eb`. "Hash" is
 a probe that keeps the paths of a join and the published origins apart by a
@@ -149,11 +150,47 @@ The last row lists the paths for itself, so while it decides verdicts the
 whole check of *write*, *call* and *keep* keeps growing 4-fold per level from
 that part alone.
 
+## After the structural checker walks the graph
+
+`whitefootc --check` in seconds, both compilers in one job, one run each, run
+51204309142: "before" is main at `1eb894f82`, "after" is
+`99dd8ff53`.
+
+| Shape | | n=8 | n=9 | n=10 | n=11 |
+| --- | --- | --- | --- | --- | --- |
+| fields | before | 0.028 | 0.059 | 0.194 | 0.793 |
+| | after | 0.018 | 0.024 | 0.034 | 0.048 |
+| write | before | 0.203 | 0.792 | 3.432 | 15.067 |
+| | after | 0.073 | 0.235 | 0.967 | 3.740 |
+| call | before | 2.014 | 8.819 | 40.572 | over 60 |
+| | after | 2.065 | 9.304 | 44.639 | over 60 |
+| keep | before | 0.242 | 0.990 | 4.290 | 18.599 |
+| | after | 0.105 | 0.351 | 1.436 | 6.170 |
+
+*fields* now grows 1.4 times per level, against 4 times. The subscript shapes
+still grow about 4 times per level. *call* does not get faster: at 8 levels it
+leaves 131,072 questions to the active flow in the two passes of a check, one
+for each pair of paths.
+
+Where paths are still listed:
+
+- The structural checker lists them for a loop header's description of a
+  rebound reference and for a rejection's text.
+- `check/separations.rs` lists the open pairs of paths, one question each, for
+  the active flow, and goes with it.
+- The active flow takes the paths each function writes and the places of each
+  reference holder as lists, and lowering lists the places of a chunked loop.
+
+The tests in `compiler/src/semantic/tests/shared_references.rs` hold the rest
+to the levels: pairs of nodes compared, at 4, 6 and 8 levels, are 161, 265 and
+401 for *fields*, 581, 1,077 and 1,733 for *write*, 1,327, 2,407 and 3,807 for
+*call*, and 853, 1,513 and 2,365 for *keep*.
+
 ## Limits
 
 - One shape of program, a descent through nested structs with fields or
   subscripts. No downstream program was counted; #1751 counts those.
 - A loop header that gathers the paths of a rebound reference still lists
   them; #1750 bounds that.
-- The times of the structural checker's parts below are of one run on a hosted
+- The times and shares of the active checker above are of one run on a hosted
   runner, on four shapes of generated program.

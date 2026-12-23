@@ -73,11 +73,11 @@ fn declaration_class_phrase(class: DeclarationClass) -> &'static str {
 
 /// One exact-target identity and every storage path a place may name.
 ///
-/// A reference with one resolved member uses that member as `identity`, so
+/// A reference that names one place uses that place as `identity`, so
 /// distinct holders known to name the same place satisfy exact same-target
 /// judgments. A true join carries one selected address at run time but no
 /// statically selected member, so its identity remains rooted at the holder.
-/// Structural judgments always range over `members`: effects, readonly
+/// Structural judgments always range over all of `members`: effects, readonly
 /// provenance, reference invalidation and overlap may not select one incoming
 /// path or replace several roots by a common prefix [REF-1].
 #[derive(Clone)]
@@ -123,10 +123,10 @@ pub(in crate::semantic::check) struct MutationTarget {
     /// binding for a `^` target, whose [REF-2] validity is rechecked at
     /// the commit.
     pub(in crate::semantic::check) declaration: DeclarationId,
-    /// The exact-target identity and complete resolved path set this target writes
+    /// The exact-target identity and complete set of places this target writes
     /// [REF-1, OWN-7].
     pub(in crate::semantic::check) place: ResolvedPlaceSet,
-    /// The writability judgment's admission of the members of `place`, which
+    /// The writability judgment's admission of the places of `place`, which
     /// the commit asks for.
     pub(in crate::semantic::check) admission: WriteAdmission,
     /// The reference binding the target is reached through, when it is
