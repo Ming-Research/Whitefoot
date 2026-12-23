@@ -897,9 +897,36 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// [SHARE-3, WAIT-2] every form a statement can write a map in wakes the
+/// guards on it: through a key set, as the target or in a map held whole;
+/// through callees, a generic statement and a function parameter; through the
+/// second of two handles on one map, by entry and whole; before a return, a
+/// break, a give and a propagated error leave the block; through a reference
+/// a branch chose; and by an exchange with a local. The release trusts the
+/// checker's write effects alone, so a form judged a read leaves both
+/// contexts waiting.
+#[test]
+fn every_form_of_a_map_write_wakes_its_guards() {
+    let program = build_program(&compile_program("map_write_forms.wf"));
+    let mut failed = Vec::new();
+    for form in 0..13 {
+        let arguments = vec![b"form".as_slice(); form];
+        for drivers in ["1", "4"] {
+            let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", drivers)], &arguments);
+            if output.status.code() != Some(0) {
+                failed.push(format!("form {form}, drivers {drivers}: {:?}", output.status));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
 /// [SHARE-3] a statement that only reads a map wakes no guard on it: beside
 /// eight reads of the whole map or of one entry, each with a guard or
-/// without, a context waiting for a value is woken once, by the one write. A
+/// without, or guarded reads of a key set or of two entries, a context
+/// waiting for a value is woken once, by the one write. In the last form a
+/// statement over two maps, which would write them, parks beside it: its
+/// false guard wakes nobody, so the write wakes those two alone. A
 /// guarded read holds its entry alone, and its release once woke the map's
 /// guards as a write does (two wakes). One driver runs the woken context
 /// before the write, so an early wake is a wake of its own.
@@ -908,7 +935,7 @@ fn reads_of_a_map_wake_no_guard() {
     let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n";
     let program = build_program_with_guard_counters(&compile_program("map_read_wakes.wf"), clock);
     let mut woken = Vec::new();
-    for form in 0..4 {
+    for form in 0..7 {
         let arguments = vec![b"form".as_slice(); form];
         let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
         assert_eq!(output.status.code(), Some(0), "form {form}: {output:?}");
@@ -919,5 +946,9 @@ fn reads_of_a_map_wake_no_guard() {
             .expect("the bridge reports its guard counters");
         woken.push(counters.split(',').next().expect("the count of woken guards").to_owned());
     }
-    assert_eq!(woken, ["1"; 4], "whole, entry, guarded whole, guarded entry");
+    assert_eq!(
+        woken,
+        ["1", "1", "1", "1", "1", "1", "2"],
+        "whole, entry, guarded whole, guarded entry, guarded key set, guarded pair of entries, false guard over two maps"
+    );
 }
