@@ -35,7 +35,7 @@ impl Checker<'_, '_> {
             results: Vec::new(),
             result_list: None,
             effects_node: invariant,
-            declared_effects: EffectSet::default(),
+            declared_effects: EffectRow::default(),
             contract_reads: None,
             waits: false,
             held_parameters: Vec::new(),
@@ -44,7 +44,7 @@ impl Checker<'_, '_> {
         };
         let bindings = HashMap::from([(
             binder.id(),
-            Checker::parameter_local(&parameter, BindingId(0))?,
+            self.types.parameter_local(&parameter, BindingId(0))?,
         )]);
         let check_context = CheckContext {
             writing_module: self

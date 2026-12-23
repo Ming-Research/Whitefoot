@@ -1,0 +1,24 @@
+fn chained(s: Outer) -> r: unit pure contract {
+  requires s.inner.a < 10_u64;
+} {
+  return unit;
+}
+
+fn indexed(a: Array<u64, 4>) -> r: unit pure contract {
+  requires forall low(x in 0_u64..4_u64): a[x] < 10_u64;
+} {
+  return unit;
+}
+
+fn ordered(n: &[u8]) -> r: unit pure contract {
+  requires forall sorted(j in 0_u64..n^.len, i in 0_u64..j): n^[i] <= n^[j];
+} {
+  return unit;
+}
+
+fn routed(m: u64) -> r: Option<u64> pure contract {
+  ensures when Some(value: w): w <= m;
+  ensures when Some(value: v): v <= v;
+} {
+  return Some<u64>(value: 0_u64);
+}
