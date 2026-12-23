@@ -130,7 +130,7 @@ fn a_payload_s_integer_is_bounded_up_to_the_last_place() {
 
 fn make(block: Block, last: u64) -> result: Held pure contract {
   requires last <= 7_u64;
-  ensures when Found(last: at, ..): at <= 7_u64;
+  ensures when Found(block: b, last: at): at <= 7_u64;
 } {
   return Held::Found(block: block, last: last);
 }
