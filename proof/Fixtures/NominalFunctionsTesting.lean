@@ -283,7 +283,7 @@ private def innerActual (got : String) : Program :=
 giving `Result<Tag<fn got>, u8>`; `t` goes to `take(t: &Tag<fn one>)`. -/
 private def propagated (got : String) : Program :=
   let ok := fun (args : List TyW) (v : AtomW) (a : Nat) =>
-    { callW (here "Result") (cat a (a + 7)) [("value", v)] (member := some "Ok") with bare := args }
+    { callW (here "Ok") (cat a (a + 7)) [("value", v)] with bare := args }
   let res := [tagW (fnW got), tyP "u8"]
   program [give got (tyN "Result" res) [.call (ok res (rd "x" (cat 193 194)) 191)], takes (tagW (fnW "one")),
     .decl (fnView "mid" { results := [{ name := "r", ty := tyN "Result" [tyP "u8", tyP "u8"] }], row := [.lit "pure"] }
