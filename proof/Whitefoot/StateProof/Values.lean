@@ -70,7 +70,7 @@ theorem sourceFactsHold_of_pieces (hv : ValueActsCovered) (he : EdgeActsCovered)
     exact hv σ st a a' v _ hl hwf hf hc
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         (Or.inr (Or.inr (Or.inl ⟨_, _, _, _, rfl⟩)))))))))))) htk
-  | extent n r =>
+  | lengthOf n r =>
     exact hv σ st a a' v _ hl hwf hf hc
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         (Or.inr (Or.inr (Or.inr ⟨_, _, rfl⟩)))))))))))) htk
@@ -1015,11 +1015,11 @@ theorem measureAt_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
   exact measureOf_covers hl hw hw' (N.canon hy2 (wf_canon hw)) (N.has hne (fresh_parts hfr).1)
     ((N.aliases name hne).trans (fresh_alias hfr)) (fresh_ne_entry hfr) N.spec N.value hcont' hc
 
-theorem extent_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
+theorem lengthOf_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name ref : String} (hw : st.WellFormed = true)
-    (hf : (Act.extent name ref : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
-    (htk : ActTaken σ st v a a' (.extent name ref)) :
-    ∃ u, CoversUnder σ (st.perform (.extent name ref)) a' u ∧ ActOutput st (.extent name ref) v u := by
+    (hf : (Act.lengthOf name ref : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
+    (htk : ActTaken σ st v a a' (.lengthOf name ref)) :
+    ∃ u, CoversUnder σ (st.perform (.lengthOf name ref)) a' u ∧ ActOutput st (.lengthOf name ref) v u := by
   obtain ⟨rfl, _, _, hcont⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
@@ -2114,7 +2114,7 @@ theorem valueActsCovered (hT : TransfersExtend) : ValueActsCovered := by
   · exact refPart_covered hT hl hw hf hc htk
   · exact construct_covered hT hl hw hf hc htk
   · exact measureAt_covered hT hl hw hf hc htk
-  · exact extent_covered hT hl hw hf hc htk
+  · exact lengthOf_covered hT hl hw hf hc htk
 
 end ValueActs
 end StateProof

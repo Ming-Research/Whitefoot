@@ -1052,7 +1052,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
       exact absurd he (h n hnm)
     · rw [← he]
       exact h1.2.isVal_of_kind hnm hk
-  | extent name ref =>
+  | lengthOf name ref =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     have hn := fresh_name hf.1.1.1
     have R := addSame_wf w (sv := .extent (st.canon ref)) (ty := σ.int 64 false) hn (hn.node (fun y hy => by

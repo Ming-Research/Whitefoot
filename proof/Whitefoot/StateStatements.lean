@@ -667,7 +667,7 @@ def ValueActsCovered : Prop :=
       (∃ name len root path ty sel e, act = .formRange name len root path ty sel e) ∨
       (∃ name ref path ty, act = .refPart name ref path ty) ∨
       (∃ name tag fields ty, act = .construct name tag fields ty) ∨
-      (∃ name root path m, act = .measureAt name root path m) ∨ (∃ name ref, act = .extent name ref) →
+      (∃ name root path m, act = .measureAt name root path m) ∨ (∃ name ref, act = .lengthOf name ref) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- Two arrivals agree on what a state reads of the store, the roots of

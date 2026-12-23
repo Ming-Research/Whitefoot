@@ -272,11 +272,11 @@ def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat →
   | 0, _, _, _ => none
   | fuel + 1, p, b, .elements =>
     match runBorrow? b with
-    | some run => (runActs rd (name ++ " run") fuel run (borrowOf b)).map fun (as, _) => as ++ [.extent name (name ++ " run")]
+    | some run => (runActs rd (name ++ " run") fuel run (borrowOf b)).map fun (as, _) => as ++ [.lengthOf name (name ++ " run")]
     | none => do
       let (as, q) ← placeActs rd name fuel b
       guard q.path.isEmpty
-      return as ++ [.extent name (← q.through)]
+      return as ++ [.lengthOf name (← q.through)]
   | fuel + 1, p, b, _ => do
     let m ← p.tokens.getLast?
     let (as, q) ← placeActs rd name fuel b

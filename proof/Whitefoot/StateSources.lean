@@ -1108,7 +1108,7 @@ inductive Act (σ : StateSetting) where
   | construct (name : String) (tag : Nat) (fields : List (SStep × String)) (ty : σ.Ty)
   | measure (name x m : String)
   | measureAt (name root : String) (path : SPath) (m : String)
-  | extent (name ref : String)
+  | lengthOf (name ref : String)
   | constant (name c : String)
   | own (name : String) (ty : σ.Ty)
   | form (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term)
@@ -1330,7 +1330,7 @@ def perform (st : State σ) : Act σ → State σ
   | .measure name x m => st.measureOf name x m
   | .measureAt name root path m =>
     (st.readMeasured (st.measuredName name) root path m).measureOf name (st.measuredName name) m
-  | .extent name ref => st.addSame name (.extent (st.canon ref)) (σ.int 64 false)
+  | .lengthOf name ref => st.addSame name (.extent (st.canon ref)) (σ.int 64 false)
   | .constant name c => st.constRead name c
   | .own name ty => st.addValue name .own ty
   | .form name root path ty extent => st.formRef name root path ty extent
@@ -1474,7 +1474,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       (st.formal? root).all fun d => d.mode.isNone || match path with
         | .index _ :: _ => true
         | _ => false
-  | .extent name ref =>
+  | .lengthOf name ref =>
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.readsVal ref && !targets.isEmpty && targets.all fun t => t.capture.mode?.isSome
   | .constant name k => st.fresh name && st.constantFormed k

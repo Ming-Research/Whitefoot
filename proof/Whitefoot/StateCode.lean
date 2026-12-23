@@ -585,9 +585,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       (st.versionRead root path || st.measureKnown root path m ||
         independentRead σ st v a (st.measuredName name) root path) = true ∧
       (contentIn (evalAll σ v next) (next.canon name)).isSome = true
-  | .extent name ref =>
-    let next := st.perform (.extent name ref)
-    a' = a ∧ NewNodesTaken σ st v (.extent name ref) ∧ referenceValid st a v ref = true ∧
+  | .lengthOf name ref =>
+    let next := st.perform (.lengthOf name ref)
+    a' = a ∧ NewNodesTaken σ st v (.lengthOf name ref) ∧ referenceValid st a v ref = true ∧
       (contentIn (evalAll σ v next) (next.canon name)).isSome = true
   | .form name root path ty extent =>
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
