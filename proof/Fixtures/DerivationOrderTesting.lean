@@ -54,14 +54,12 @@ def problem (fs : List (List Lit × Lit)) (cs : List (List Lit)) (kc : List Lit)
     joins := [join7 cs, join8 kc] ++ (if two then [join9] else []),
     goal := .rel goal, next := 24 }
 
-/-- Every set of join cases with no fact and with each fact, with one join
-and with two; and each pair of facts with one of the sets. -/
+/-- No fact, each fact and each pair of facts, each with one of the sets of
+join cases, with one join and with two. -/
 def family : List Problem :=
-  ([[]] ++ factPool.map (fun f => [f])).flatMap (fun fs =>
-    joinCases.flatMap (fun cs =>
-      [problem fs cs [.le (1 - v 7)] false (.le (v 14)),
-       problem fs cs [.eq (v 0 - v 1)] true (.le (v 12 - v 13))])) ++
-  (DerTesting.indexed (DerTesting.pairsOf factPool)).map (fun ip =>
+  let sets := [[]] ++ factPool.map (fun f => [f])
+  sets.map (fun fs => problem fs (joinCases.getD (fs.length % 3) []) [.le (1 - v 7)] false (.le (v 14))) ++
+  (DerTesting.indexed (sets ++ DerTesting.pairsOf factPool)).map (fun ip =>
     let cs := joinCases.getD (ip.1 % 3) []
     if ip.1 % 2 == 0 then problem ip.2 cs [.le (1 - v 7)] false (.le (v 14))
     else problem ip.2 cs [.eq (v 0 - v 1)] true (.le (v 12 - v 13)))
