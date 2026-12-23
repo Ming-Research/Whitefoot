@@ -58,7 +58,6 @@ import Fixtures.SyntaxStatementChecks
 import Fixtures.TablesChecks
 import Fixtures.RenderLexChecks
 import Fixtures.Rows
-import Fixtures.CallFormsProbe
 import Fixtures.RowsRealized
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
