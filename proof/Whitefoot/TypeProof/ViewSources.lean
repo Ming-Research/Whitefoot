@@ -346,7 +346,7 @@ private theorem refers_of (unique : ∀ k a b, O k a → O k b → a = b) (nt : 
     refine .entry (fun k eq => ?_) children ih
     have held := known k eq
     have ex : ∃ a, O k a := ⟨_, held⟩
-    rw [subtree, dif_pos ex, unique k _ _ ex.choose_spec held, functionRefs, ← refs]
+    rw [subtree, dite_eq_left ex, unique k _ _ ex.choose_spec held, functionRefs, ← refs]
     rfl
 
 end Projection
@@ -364,7 +364,7 @@ theorem reads_call (passed : ModulesPass pr l3 sel p u)
       (written_marks (pr := pr) (l3 := l3) (p := p) (u := w))
       ⟨unit, ⟨here.params, here.tables, here.program⟩, (Selection.written_call call).2⟩ read
     exact functionView_of resolved done.toProjects.types done.toProjects.consts
-      (refers_of (fun _ _ _ => Supplies.unique passed bound) nt done)
+      (refers_of (O := Supplies pr l3 p w) (fun _ _ _ => Supplies.unique passed bound) nt done)
   · intro ce view
     obtain ⟨as, resolved, _⟩ := Option.bind_eq_some_iff.mp view
     obtain ⟨ys, ok⟩ := ExpansionMemo.expanded resolved
