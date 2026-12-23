@@ -43,11 +43,11 @@ namespace Kernel
 /-- `ResultFactsSound` at one row's facts cell: each Result fact the cell
 publishes holds of the application it publishes it for. -/
 def RowFactsSound (row : ScalarRow) : Prop :=
-  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (rt : Ty) (n : NanRule)
+  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (rt : Ty)
     (lay : Layouts) (c : FactCtx) (vs : List Owned) (v : Owned),
     o.select? inv [] targs tys = some (row, rt) → c.tys = tys → c.targs = targs → c.Admits vs →
-      OperandsTyped inv tys vs → row.eval n o targs vs = some v →
-        ∀ f ∈ row.facts o c, f.Holds inv [] n lay (appEnv tys vs rt v)
+      OperandsTyped inv tys vs → row.eval o targs vs = some v →
+        ∀ f ∈ row.facts o c, f.Holds inv [] lay (appEnv tys vs rt v)
 
 /-- An element `List.findSome?` gives some value for is one of the list's. -/
 theorem mem_of_findSome? {α : Type u} {β : Type v} {f : α → Option β} {b : β} :
@@ -110,9 +110,9 @@ theorem IntTy.ofShape?_some {b : Nat} {s : Bool} {t : IntTy} (h : IntTy.ofShape?
 
 /-- A row has a value only at operands it decodes, where its Domain holds,
 and the value is its Result value there. -/
-theorem ScalarRow.eval_some {row : ScalarRow} {n : NanRule} {o : Op} {targs : List Ty}
-    {vs : List Owned} {v : Owned} (h : row.eval n o targs vs = some v) :
-    ∃ d, row.decode o targs vs = some d ∧ row.domain o d = true ∧ row.valueAt n o d = v := by
+theorem ScalarRow.eval_some {row : ScalarRow} {o : Op} {targs : List Ty}
+    {vs : List Owned} {v : Owned} (h : row.eval o targs vs = some v) :
+    ∃ d, row.decode o targs vs = some d ∧ row.domain o d = true ∧ row.value o d = v := by
   unfold ScalarRow.eval at h
   cases hd : row.decode o targs vs with
   | none => simp [hd] at h
@@ -278,7 +278,7 @@ theorem atIntTy_of {c : FactCtx} {t : IntTy} (h : c.intTy? = some t) (k : IntTy 
 
 section Meaning
 
-variable {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : Layouts}
+variable {inv : Inventory} {ctx : List Bound} {lay : Layouts}
 
 /-- The integer a name of an environment holds, when it holds an integer. -/
 def envInt (env : FactEnv) (x : String) : Option Int :=
@@ -321,26 +321,26 @@ theorem envInt_appEnv2_b (t u rt : Ty) (s : IntTy) (x : Owned) (y : Int) (r : Ow
     envInt_cons_ne (x := "b") (y := "a") (by first | decide | simp), envInt_cons_self]
   rfl
 
-theorem factFrame_bound (env : FactEnv) : (factFrame inv ctx n lay env).bound = [] := rfl
+theorem factFrame_bound (env : FactEnv) : (factFrame inv ctx lay env).bound = [] := rfl
 
-theorem factSetting_constant (x : String) : (factSetting inv ctx n lay).constant x = none := rfl
+theorem factSetting_constant (x : String) : (factSetting inv ctx lay).constant x = none := rfl
 
 end Meaning
 
 /-- The root of a name in an environment's frame: the first entry of that
 name, holding its value. -/
-theorem factFrame_lookup {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : Layouts} (x : String) :
-    ∀ env : FactEnv, (factFrame inv ctx n lay env).lookup x =
+theorem factFrame_lookup {inv : Inventory} {ctx : List Bound} {lay : Layouts} (x : String) :
+    ∀ env : FactEnv, (factFrame inv ctx lay env).lookup x =
       (List.lookup x env).map fun p =>
         ({ name := x, root := .binding ([], 0) x, held := .owned p.1, ty := p.2 } :
-          RootEntry (factSetting inv ctx n lay))
+          RootEntry (factSetting inv ctx lay))
   | [] => rfl
   | (y, v, t) :: rest => by
-    have ih := factFrame_lookup (inv := inv) (ctx := ctx) (n := n) (lay := lay) x rest
+    have ih := factFrame_lookup (inv := inv) (ctx := ctx) (lay := lay) x rest
     unfold RelFrame.lookup at ih ⊢
     show List.find? (fun e => e.name == x)
-        ((⟨y, .binding ([], 0) y, .owned v, t⟩ : RootEntry (factSetting inv ctx n lay)) ::
-          (factFrame inv ctx n lay rest).roots) = _
+        ((⟨y, .binding ([], 0) y, .owned v, t⟩ : RootEntry (factSetting inv ctx lay)) ::
+          (factFrame inv ctx lay rest).roots) = _
     first | rw [List.find?_cons] | simp only [List.find?]
     by_cases hxy : x = y
     · subst hxy
@@ -352,21 +352,21 @@ theorem factFrame_lookup {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay
 
 section Meaning
 
-variable {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : Layouts}
+variable {inv : Inventory} {ctx : List Bound} {lay : Layouts}
 
 /-- A read of a name in an environment's frame: the name's root, holding its
 value. -/
 theorem readAt_name_of {env : FactEnv} {x : String} {w : Owned} {t : Ty}
     (hx : List.lookup x env = some (w, t)) (b : Bool) :
-    readAt (factSetting inv ctx n lay) (factFrame inv ctx n lay env) b (.name x) =
+    readAt (factSetting inv ctx lay) (factFrame inv ctx lay env) b (.name x) =
       some (.held (.binding ([], 0) x) (.owned w), t, false) := by
-  have hl := factFrame_lookup (inv := inv) (ctx := ctx) (n := n) (lay := lay) x env
+  have hl := factFrame_lookup (inv := inv) (ctx := ctx) (lay := lay) x env
   rw [hx] at hl
-  have hb : List.lookup x (factFrame inv ctx n lay env).bound = none := by
+  have hb : List.lookup x (factFrame inv ctx lay env).bound = none := by
     first | rfl | simp [factFrame_bound]
-  have hl' : (factFrame inv ctx n lay env).lookup x =
+  have hl' : (factFrame inv ctx lay env).lookup x =
       some ({ name := x, root := .binding ([], 0) x, held := .owned w, ty := t } :
-        RootEntry (factSetting inv ctx n lay)) := hl
+        RootEntry (factSetting inv ctx lay)) := hl
   -- The two sides agree up to the setting's type of types, which `rfl`
   -- unfolds.
   first
@@ -377,10 +377,10 @@ theorem readAt_name_of {env : FactEnv} {x : String} {w : Owned} {t : Ty}
 
 /-- A name's value in an environment's frame. -/
 theorem evalVal_name (env : FactEnv) (x : String) :
-    evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (.name x) =
+    evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) (.name x) =
       (List.lookup x env).map fun p => Val.ofOwned p.1 := by
-  have hl := factFrame_lookup (inv := inv) (ctx := ctx) (n := n) (lay := lay) x env
-  have hb := factFrame_bound (inv := inv) (ctx := ctx) (n := n) (lay := lay) env
+  have hl := factFrame_lookup (inv := inv) (ctx := ctx) (lay := lay) x env
+  have hb := factFrame_bound (inv := inv) (ctx := ctx) (lay := lay) env
   cases hk : List.lookup x env with
   | none =>
     rw [hk] at hl
@@ -390,7 +390,7 @@ theorem evalVal_name (env : FactEnv) (x : String) :
     simp [evalVal, hb, hl]
 
 theorem evalVal_name_int {env : FactEnv} {x : String} {z : Int} (h : envInt env x = some z) :
-    evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (.name x) = some (.int z) := by
+    evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) (.name x) = some (.int z) := by
   rw [evalVal_name]
   unfold envInt at h
   cases hk : List.lookup x env with
@@ -441,9 +441,9 @@ def Term.arith (ρ : String → Option Int) : Term → Option Int
 
 /-- A term of literals, names, `+`, `-` and `*` has the value `Term.arith`
 gives it, its names read in the environment. -/
-theorem evalVal_arith {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : Layouts} {env : FactEnv} :
+theorem evalVal_arith {inv : Inventory} {ctx : List Bound} {lay : Layouts} {env : FactEnv} :
     ∀ (t : Term) (z : Int), t.arith (envInt env) = some z →
-      evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) t = some (.int z)
+      evalVal (factSetting inv ctx lay) (factFrame inv ctx lay env) t = some (.int z)
   | .lit _ _ z', z, h => by
     have hz : z' = z := by simpa [Term.arith] using h
     subst hz
@@ -460,8 +460,8 @@ theorem evalVal_arith {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : 
       | some y =>
         rw [Term.arith_add, ha, hb] at h
         have hz : x + y = z := Option.some.inj h
-        have iha := evalVal_arith (inv := inv) (ctx := ctx) (n := n) (lay := lay) a x ha
-        have ihb := evalVal_arith (inv := inv) (ctx := ctx) (n := n) (lay := lay) b y hb
+        have iha := evalVal_arith (inv := inv) (ctx := ctx) (lay := lay) a x ha
+        have ihb := evalVal_arith (inv := inv) (ctx := ctx) (lay := lay) b y hb
         simp [evalVal, iha, ihb, Val.asInt, hz]
   | .sub a b, z, h => by
     cases ha : a.arith (envInt env) with
@@ -472,8 +472,8 @@ theorem evalVal_arith {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : 
       | some y =>
         rw [Term.arith_sub, ha, hb] at h
         have hz : x - y = z := Option.some.inj h
-        have iha := evalVal_arith (inv := inv) (ctx := ctx) (n := n) (lay := lay) a x ha
-        have ihb := evalVal_arith (inv := inv) (ctx := ctx) (n := n) (lay := lay) b y hb
+        have iha := evalVal_arith (inv := inv) (ctx := ctx) (lay := lay) a x ha
+        have ihb := evalVal_arith (inv := inv) (ctx := ctx) (lay := lay) b y hb
         simp [evalVal, iha, ihb, Val.asInt, hz]
   | .mul a b, z, h => by
     cases ha : a.arith (envInt env) with
@@ -484,8 +484,8 @@ theorem evalVal_arith {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : 
       | some y =>
         rw [Term.arith_mul, ha, hb] at h
         have hz : x * y = z := Option.some.inj h
-        have iha := evalVal_arith (inv := inv) (ctx := ctx) (n := n) (lay := lay) a x ha
-        have ihb := evalVal_arith (inv := inv) (ctx := ctx) (n := n) (lay := lay) b y hb
+        have iha := evalVal_arith (inv := inv) (ctx := ctx) (lay := lay) a x ha
+        have ihb := evalVal_arith (inv := inv) (ctx := ctx) (lay := lay) b y hb
         simp [evalVal, iha, ihb, Val.asInt, hz]
   | .entry _, _, h => by simp [Term.arith] at h
   | .field .., _, h => by simp [Term.arith] at h
@@ -497,27 +497,27 @@ theorem evalVal_arith {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : 
 
 section Meaning
 
-variable {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : Layouts}
+variable {inv : Inventory} {ctx : List Bound} {lay : Layouts}
 
 /-- A comparison of two such terms is the comparison of their values. -/
 theorem relHolds_cmp {env : FactEnv} {op : Cmp} {a b : Term} {x y : Int}
     (ha : a.arith (envInt env) = some x) (hb : b.arith (envInt env) = some y) :
-    relHolds inv ctx n lay env (.cmp op a b) ↔ op.eval x y = true := by
-  have e1 := evalVal_arith (inv := inv) (ctx := ctx) (n := n) (lay := lay) a x ha
-  have e2 := evalVal_arith (inv := inv) (ctx := ctx) (n := n) (lay := lay) b y hb
+    relHolds inv ctx lay env (.cmp op a b) ↔ op.eval x y = true := by
+  have e1 := evalVal_arith (inv := inv) (ctx := ctx) (lay := lay) a x ha
+  have e2 := evalVal_arith (inv := inv) (ctx := ctx) (lay := lay) b y hb
   unfold relHolds
   simp [evalRel, e1, e2]
 
 theorem relHolds_le {env : FactEnv} {a b : Term} {x y : Int}
     (ha : a.arith (envInt env) = some x) (hb : b.arith (envInt env) = some y) :
-    relHolds inv ctx n lay env (rLe a b) ↔ x ≤ y := by
+    relHolds inv ctx lay env (rLe a b) ↔ x ≤ y := by
   unfold rLe
   rw [relHolds_cmp ha hb]
   simp [Cmp.eval]
 
 theorem relHolds_eq {env : FactEnv} {a b : Term} {x y : Int}
     (ha : a.arith (envInt env) = some x) (hb : b.arith (envInt env) = some y) :
-    relHolds inv ctx n lay env (rEq a b) ↔ x = y := by
+    relHolds inv ctx lay env (rEq a b) ↔ x = y := by
   unfold rEq
   rw [relHolds_cmp ha hb]
   simp [Cmp.eval]
@@ -526,37 +526,37 @@ theorem relHolds_eq {env : FactEnv} {a b : Term} {x y : Int}
 the environment's lemmas finds the values. -/
 theorem relHolds_le_of {env : FactEnv} {a b : Term}
     (h : ∃ x y, a.arith (envInt env) = some x ∧ b.arith (envInt env) = some y ∧ x ≤ y) :
-    relHolds inv ctx n lay env (rLe a b) := by
+    relHolds inv ctx lay env (rLe a b) := by
   obtain ⟨x, y, ha, hb, hxy⟩ := h
   exact (relHolds_le ha hb).mpr hxy
 
 theorem relHolds_eq_of {env : FactEnv} {a b : Term}
     (h : ∃ x y, a.arith (envInt env) = some x ∧ b.arith (envInt env) = some y ∧ x = y) :
-    relHolds inv ctx n lay env (rEq a b) := by
+    relHolds inv ctx lay env (rEq a b) := by
   obtain ⟨x, y, ha, hb, hxy⟩ := h
   exact (relHolds_eq ha hb).mpr hxy
 
 theorem relHolds_and {env : FactEnv} {p q : Rel} :
-    relHolds inv ctx n lay env (rAnd p q) ↔ relHolds inv ctx n lay env p ∧ relHolds inv ctx n lay env q := by
+    relHolds inv ctx lay env (rAnd p q) ↔ relHolds inv ctx lay env p ∧ relHolds inv ctx lay env q := by
   unfold relHolds rAnd
-  cases hp : evalRel (factSetting inv ctx n lay) (factFrame inv ctx n lay env) p with
+  cases hp : evalRel (factSetting inv ctx lay) (factFrame inv ctx lay env) p with
   | none => simp [evalRel, hp]
   | some x =>
-    cases hq : evalRel (factSetting inv ctx n lay) (factFrame inv ctx n lay env) q with
+    cases hq : evalRel (factSetting inv ctx lay) (factFrame inv ctx lay env) q with
     | none => simp [evalRel, hp, hq]
     | some y => simp [evalRel, hp, hq]
 
 theorem ResultFact.holds_plain {r : Rel} {env : FactEnv} :
-    (ResultFact.plain r).Holds inv ctx n lay env ↔ relHolds inv ctx n lay env r := by
+    (ResultFact.plain r).Holds inv ctx lay env ↔ relHolds inv ctx lay env r := by
   first | exact Iff.rfl | simp only [ResultFact.Holds]
 
 theorem ResultFact.holds_whenC {c : Bool} {f : ResultFact} {env : FactEnv} :
-    (ResultFact.whenC c f).Holds inv ctx n lay env ↔ (c = true → f.Holds inv ctx n lay env) := by
+    (ResultFact.whenC c f).Holds inv ctx lay env ↔ (c = true → f.Holds inv ctx lay env) := by
   first | exact Iff.rfl | simp only [ResultFact.Holds]
 
 theorem ResultFact.holds_whenG {g : Rel} {f : ResultFact} {env : FactEnv} :
-    (ResultFact.whenG g f).Holds inv ctx n lay env ↔
-      (relHolds inv ctx n lay env g → f.Holds inv ctx n lay env) := by
+    (ResultFact.whenG g f).Holds inv ctx lay env ↔
+      (relHolds inv ctx lay env g → f.Holds inv ctx lay env) := by
   first | exact Iff.rfl | simp only [ResultFact.Holds]
 
 theorem intMax_le {a b c : Int} (h1 : a ≤ c) (h2 : b ≤ c) : max a b ≤ c := by
@@ -570,7 +570,7 @@ theorem le_intMin {a b c : Int} (h1 : a ≤ b) (h2 : a ≤ c) : a ≤ min b c :=
 /-- The interval facts of [lo, hi] hold of a result of T in [lo, hi]. -/
 theorem itvFacts_holds {env : FactEnv} {t : IntTy} {lo hi z : Int}
     (hr : envInt env "r" = some z) (hz : t.mem z = true) (hlo : lo ≤ z) (hhi : z ≤ hi) :
-    ∀ f ∈ itvFacts t lo hi, f.Holds inv ctx n lay env := by
+    ∀ f ∈ itvFacts t lo hi, f.Holds inv ctx lay env := by
   obtain ⟨hm1, hm2⟩ := IntTy.mem_iff.mp hz
   have hR : tR.arith (envInt env) = some z := (Term.arith_tR _).trans hr
   intro f hf
@@ -587,7 +587,7 @@ theorem itvFacts_holds {env : FactEnv} {t : IntTy} {lo hi z : Int}
 /-- The facts of a hull hold of a result of T in the hull. -/
 theorem hullFacts_holds {env : FactEnv} {t : IntTy} {h : Option Itv} {z : Int}
     (hr : envInt env "r" = some z) (hz : t.mem z = true) (hin : ∀ i, h = some i → i.mem z = true) :
-    ∀ f ∈ hullFacts t h, f.Holds inv ctx n lay env := by
+    ∀ f ∈ hullFacts t h, f.Holds inv ctx lay env := by
   cases h with
   | none => intro f hf; simp [hullFacts] at hf
   | some i =>
@@ -600,7 +600,7 @@ T in the hull wherever the condition holds. -/
 theorem hullWhen_holds {env : FactEnv} {t : IntTy} {c : Bool} {h : Option Itv} {z : Int}
     (hr : envInt env "r" = some z) (hz : t.mem z = true)
     (hin : c = true → ∀ i, h = some i → i.mem z = true) :
-    ∀ f ∈ hullWhen t c h, f.Holds inv ctx n lay env := by
+    ∀ f ∈ hullWhen t c h, f.Holds inv ctx lay env := by
   intro f hf
   unfold hullWhen at hf
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
@@ -773,7 +773,7 @@ theorem parts2_nonempty {I J : Itv} {x y : Int} (hx : I.mem x = true) (hy : J.me
 
 /-- `+` publishes r == a + b, which holds of its value. -/
 theorem rowAdd_facts_sound : RowFactsSound rowAdd := by
-  intro inv o targs tys rt n lay c vs v hs _ _ _ hty hev f hf
+  intro inv o targs tys rt lay c vs v hs _ _ _ hty hev f hf
   obtain ⟨_, hops, _⟩ := Op.select?_some hs
   have ho : o = .add := by simpa [rowAdd] using hops
   subst ho
@@ -794,7 +794,7 @@ hull and the differences r - a and r - b in b's and a's intervals. Where the
 hull lies in the range, `CornerHullExact` puts a + b in it, so wrap_T(a + b)
 is a + b. -/
 theorem rowAddWrap_facts_sound (hc : CornerHullExact) : RowFactsSound rowAddWrap := by
-  intro inv o targs tys rt n lay c vs v _ hct _ hadm hty hev f hf
+  intro inv o targs tys rt lay c vs v _ hct _ hadm hty hev f hf
   obtain ⟨d, hd, _, hv⟩ := ScalarRow.eval_some hev
   obtain ⟨t, x, y⟩ := d
   obtain ⟨rfl, _, _⟩ := int2?_some (show int2? vs = some (t, x, y) from hd)

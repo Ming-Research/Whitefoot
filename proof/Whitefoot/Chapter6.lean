@@ -1071,7 +1071,7 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal).staged
 
 /-- A declaration without the view fields typing fills (`typedDecl`). -/
-def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }
+def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with typing := [] }
 
 def Modules.ItemView.untyped : Modules.ItemView → Modules.ItemView
   | .decl d => .decl d.untyped
@@ -1164,6 +1164,16 @@ def fnArgsOf (nt : Nat) : List XArg → StateM (List (EntryId × FnArg)) (List F
     return arg :: (← fnArgsOf nt xs)
   | _ :: xs => fnArgsOf nt xs
 
+/-- The callee a call resolves to. Resolution reads the scope of its context
+alone, so no inventory, bound or local type is needed. -/
+def calleeOf (sc : NameScope) (pt : Point) (c : CallW) : Option CalleeIs :=
+  (Id.run ((resolveCallee { sc, inv := ⟨[]⟩, bounds := [] } pt c).run {})).1
+
+/-- A resolved source or prelude call with all the arguments it supplies. -/
+def functionView (sc : NameScope) (nt i : Nat) (c : CallW) : Option Callee := do
+  let xs ← (resolveFns sc (some i) c.site c.targs).run' []
+  return .func c.callee (callRefs nt xs) ((fnArgsOf nt xs).run' [])
+
 -- spec FN-5 0bd8ed50fedcde08
 /-- The callee a call names, as part L13's view holds it: a function path
 with its type arguments, type arguments then const arguments, and its
@@ -1171,29 +1181,25 @@ function arguments, each resolved where the call writes it (`resolveFns`)
 with its own at every depth; a function parameter by position; or a
 construction record or other operation with its declared result type. -/
 def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
-  let fns := fnBinders sc
-  let name := (c.callee.comps.getLast?).getD ""
-  if c.callee.single?.isSome && fns.contains name then (fns.findIdx? (· == name)).map Callee.formal
-  else if c.member.isSome then
-    -- a qualified member call: the function parameter of its member of the
-    -- introduction it selects
-    match lookup sc { path := c.callee, domain := .nominal, admits := [.interface], role := "construction type name",
-                      point := some i, site := c.site } with
-    | .ok (.target (.decl r iface) _) =>
-      match memberApp sc r c, (Modules.indexed iface.members).find? (·.2.name == c.member.getD "") with
-      | .ok (gi, _), some (j, mem) => (fns.findIdx? (· == s!"#{gi}.{j} {mem.name}")).map Callee.formal
-      | _, _ => none
-    | _ => none
-  else if isTypeSpelling name then none
-  else if c.callee.single?.isSome && sc.l3.opNames.contains name then some (.op .other [])
-  else if let (some n, some k) := (c.callee.single?, c.callee.single?.bind sc.l3.opKind) then
-    let declared := match sc.l3.prelSig n with
-      | some s => (s.results.head?.map fun x => declaredRef (genericBinders s.generics) x.ty).getD []
-      | none => []
-    some (.op k declared)
-  else do
-    let xs ← (resolveFns sc (some i) c.site c.targs).run' []
-    return .func c.callee (callRefs nt xs) ((fnArgsOf nt xs).run' [])
+  match calleeOf sc (some i) c with
+  | some (.formal g) => ((fnBinders sc).findIdx? (· == g.name)).map Callee.formal
+  | some (.member r iface name) =>
+    match memberApp sc r c, (Modules.indexed iface.members).find? (·.2.name == name) with
+    | .ok (gi, _), some (j, mem) =>
+      ((fnBinders sc).findIdx? (· == s!"#{gi}.{j} {mem.name}")).map Callee.formal
+    | _, _ => none
+  | some (.source ..) => functionView sc nt i c
+  | some (.prelude n) =>
+    if sc.l3.exchange n then functionView sc nt i c
+    else match sc.l3.opKind n with
+      | none => functionView sc nt i c
+      | some k =>
+        let declared := match sc.l3.prelSig n with
+          | some s => (s.results.head?.map fun x => declaredRef (genericBinders s.generics) x.ty).getD []
+          | none => []
+        some (.op k declared)
+  | some (.op _) => some (.op .other [])
+  | some (.construct ..) | none => none
 
 /-- Whether a written argument is a type, not a const or function argument. -/
 def isWrittenType (t : TyW) : Bool :=
@@ -1217,7 +1223,7 @@ def writtenParts (sc : NameScope) (nt : Nat) (item : Point × TyW × Site) : Lis
     | _ => []
 
 -- spec TYPE-5 60482e857a13aa07
-/-- A declaration with the view fields typing gives filled in, and the uses
+/-- The view fields typing gives a declaration in this module, and the uses
 whose owner typing gives: every type it writes, each type argument
 included; for a function, whether or not its body has statements, the calls
 its body writes, each callee with its written arguments, and the types of its
@@ -1225,7 +1231,7 @@ parameters, its results and every value its body evaluates, binds or releases
 (`valueTypes`); and the field selections, constructions and destructurings its
 body writes. -/
 def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId)
-    (d : DeclView) : DeclView × List Modules.Use :=
+    (d : DeclView) : Modules.DeclTyping :=
   let sc := NameScope.of pr l3 p m f d
   let nt := (typeBinders d.header.generics).length
   let written := Modules.dedup (d.writtenTypes.flatMap (writtenParts sc nt))
@@ -1233,20 +1239,26 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
     let typing := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>
       (calleeView sc nt i c).map fun ce => ({ callee := ce, site := c.site } : CallView)
-    ({ d with calls, types := Modules.dedup ((valueTypes typing.2).map (·.toTyRef nt)), written }, typing.1.uses)
-  else ({ d with written }, [])
+    { calls, types := Modules.dedup ((valueTypes typing.2).map (·.toTyRef nt)), written, uses := typing.1.uses }
+  else { written }
+
+def Modules.Program.readers (p : Program) (f : FileId) : List ModId :=
+  p.unitModules.filter fun m => (p.recordsOf m).contains f
+
+/-- Every module reading the file types the original declaration in its
+own scope. Files outside the unit keep their original records. -/
+def fillDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program)
+    (f : FileId) (ms : List ModId) (d : DeclView) : DeclView :=
+  { d with typing := ms.map fun m => (m, typedDecl pr l3 inv p m f d) }
+
+def typedRecord (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program)
+    (f : FileId) (r : Modules.RecordView) : Modules.RecordView :=
+  let ms := p.readers f
+  if ms.isEmpty then r else r.mapDecls (fillDecl pr l3 inv p f ms)
 
 /-- A program with every module's typing-given view fields filled in. -/
 def Modules.Program.typed (pr : Modules.Params) (l3 : L3Params) (p : Program) : Program :=
   let inv := Inventory.ofProgram pr l3 p
-  let modOf (f : FileId) : Option ModId := p.unitModules.find? fun m => (p.recordsOf m).contains f
-  { p with records := p.records.map fun (f, r) =>
-      match modOf f with
-      | some m =>
-        let typed : List (Modules.ItemView × List Modules.Use) := r.items.map fun
-          | .decl d => let (d', us) := typedDecl pr l3 inv p m f d; (.decl d', us)
-          | it => (it, [])
-        (f, { r with items := typed.map (·.1), uses := r.uses ++ typed.flatMap (·.2) })
-      | none => (f, r) }
+  { p with records := p.records.map fun (f, r) => (f, typedRecord pr l3 inv p f r) }
 
 end Kernel
