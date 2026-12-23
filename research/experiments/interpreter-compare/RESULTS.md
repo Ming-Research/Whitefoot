@@ -47,9 +47,11 @@ decides no ratio and nothing about the 14900K.
 
 ## Not recorded yet
 
-These need the 14900K, run from `main` by `compiler-compare.yml` (group
-`wallclock`, then `interpreters,perf`) and `interpreter-compare.yml`, and are
-left to a later work:
+These were planned for the 14900K, run from `main` by `compiler-compare.yml`
+(group `wallclock`, then `interpreters,perf`, a workflow since retired) and
+`interpreter-compare.yml`. Nothing is timed on that machine now; a later work
+that needs one takes it on the NUC, where its numbers are not compared directly
+with the 14900K readings below:
 
 - the confirmation of what put the earlier `compiler-compare` wall times on a
   0.1 s grid: the 14900K's `timeout` and `taskset` (versions and paths) and the
