@@ -39,7 +39,7 @@ use super::super::sources::contracts::Binder;
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{self, DraftKind, Formed, RecordKind};
 use super::super::sources::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloads};
-use super::super::state::facts::Fact;
+use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::semantic::RelationPlace;
@@ -301,7 +301,7 @@ pub(crate) fn base(
                     }
                 }
                 FormedRelation::Forall(clause) => facts.push(Fact::Clause {
-                    lexical: Some(member.site.clone()),
+                    name: ClauseName::Lexical(member.site.clone()),
                     clause: clause.clone(),
                     at,
                     roots: Vec::new(),

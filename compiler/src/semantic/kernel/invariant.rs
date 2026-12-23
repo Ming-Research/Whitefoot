@@ -215,12 +215,7 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     };
     let subscripts = carried.subscripts();
     let clause = subscripts > 0 || carried.through_payload();
-    let lifting = Lifting {
-        subject,
-        path: &carried.path,
-        shift: u32::try_from(subscripts).unwrap_or(u32::MAX),
-        clause,
-    };
+    let lifting = Lifting::of(carried, subject, clause);
     let lifted = formed.map_keys(&mut |read| Linear::term(lifting.read(read)));
     if !clause {
         return Ok(lifted);
@@ -228,12 +223,7 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     let path_binders = (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
     // INV-2 conditions the whole invariant on the carrying path. Reading
     // the binder itself keeps that path even when no term survived.
-    let path_reads = vec![lifting.read(&Read {
-        root: Root::Parameter(0),
-        steps: Vec::new(),
-        version: Version::AtPoint,
-        domain: DomainSide::HoldsWhereDefined,
-    })];
+    let path_reads = vec![part(carried, subject)];
     Ok(Formed::Forall(match lifted {
         Formed::Plain(relation) => RangeClause {
             binders: path_binders.collect(),
@@ -258,6 +248,17 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     }))
 }
 
+/// The read of the part `carried`'s path reaches below `subject`, holding
+/// where the path is defined.
+pub(crate) fn part(carried: &Carried, subject: &Subject) -> Read {
+    Lifting::of(carried, subject, true).read(&Read {
+        root: Root::Parameter(0),
+        steps: Vec::new(),
+        version: Version::AtPoint,
+        domain: DomainSide::HoldsWhereDefined,
+    })
+}
+
 /// How one lift rewrites a read.
 struct Lifting<'l> {
     subject: &'l Subject,
@@ -269,7 +270,16 @@ struct Lifting<'l> {
     clause: bool,
 }
 
-impl Lifting<'_> {
+impl<'l> Lifting<'l> {
+    fn of(carried: &'l Carried, subject: &'l Subject, clause: bool) -> Self {
+        Self {
+            subject,
+            path: &carried.path,
+            shift: u32::try_from(carried.subscripts()).unwrap_or(u32::MAX),
+            clause,
+        }
+    }
+
     fn read(&self, read: &Read) -> Read {
         let mut steps = Vec::new();
         let binder = read.root == Root::Parameter(0);

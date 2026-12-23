@@ -510,13 +510,23 @@ theorem cert_scaled_holds {C : CertSetting σ D} {sc : D.State → Scope σ} {st
 end Steps
 
 theorem stepsHoldInEnteringState : StepsHoldInEnteringState := by
-  intro σ D C sc st b steps rels f hB hF hV hM h r hr
+  intro σ D C sc st b steps rels f hB hF hH hV hM h r hr
   obtain ⟨formed, hform, hder⟩ := cert_judge_ok h
   have hform' : formSteps C (sc st) steps = .ok formed := hform
   have hder' : deriveSteps C st formed = .ok rels := hder
   unfold deriveSteps at hder'
   obtain ⟨s, hs, hg⟩ := cert_mapM_ok hder' r hr
   dsimp only at hg
+  split at hg
+  · cases hg
+  split at hg
+  · rename_i held hheld
+    cases hg
+    cases hn : s.named with
+    | none => simp [FormedStep.heldInstance, hn] at hheld
+    | some n =>
+      obtain ⟨fact, vals⟩ := n
+      exact hH st f fact vals _ hM (by simpa [FormedStep.heldInstance, hn] using hheld)
   split at hg
   · cases hg
   · rename_i hd
@@ -540,7 +550,7 @@ theorem stepsHoldInEnteringState : StepsHoldInEnteringState := by
 /-! ## CertifiedTargetHolds -/
 
 theorem certifiedTargetHolds : CertifiedTargetHolds := by
-  intro σ D C sc hB hF hV st o f h hM
+  intro σ D C sc hB hF hH hV st o f h hM
   have hM' : D.models st f := hM
   cases o with
   | holds pl cl s cert =>
@@ -553,7 +563,7 @@ theorem certifiedTargetHolds : CertifiedTargetHolds := by
         have h' : D.derives st (.entails rels s) = true := by simpa [certified, hc] using h
         have hent : ObligationHolds σ f (.entails rels s) := hB st (.entails rels s) f rfl h' hM'
         exact hent (fun q hq => stepsHoldInEnteringState σ D C sc st (C.basis st s) steps rels f
-          hB hF hV hM' hc q hq)
+          hB hF hH hV hM' hc q hq)
   | defined pl cl t => exact hB st (.defined pl cl t) f rfl h hM'
   | scopedDefined pl cl bs t => exact hB st (.scopedDefined pl cl bs t) f rfl h hM'
   | routed cl n s => exact hB st (.routed cl n s) f rfl h hM'
@@ -662,6 +672,12 @@ theorem cert_deriveSteps_error_cond {C : CertSetting σ D} {st : D.State} {forme
   unfold deriveSteps at h
   obtain ⟨s, -, hg⟩ := cert_mapM_error h
   dsimp only at hg
+  split at hg
+  · cases hg
+    intro hc
+    cases hc
+  split at hg
+  · cases hg
   split at hg
   · cases hg
     intro hc

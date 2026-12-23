@@ -17,7 +17,7 @@ use super::super::sources::contracts::{Binder, Contract, owed_reads, relation_bo
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{Formed, RecordKind};
 use super::super::sources::{Certified, Claim, Goal, Slot, Unsupported, Walk, payloads};
-use super::super::state::facts::Fact;
+use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{Point, State, StateFailure};
 use crate::NodePath;
 use crate::semantic::obligations::OwedIn;
@@ -75,7 +75,7 @@ pub(crate) fn record(
                 roots: Vec::new(),
             },
             Fact::Clause {
-                lexical: None,
+                name: ClauseName::Unnamed,
                 clause: clause.clone(),
                 at: point,
                 roots: Vec::new(),

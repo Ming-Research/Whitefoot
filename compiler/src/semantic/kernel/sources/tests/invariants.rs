@@ -28,7 +28,7 @@ use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_inte
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
 use crate::semantic::kernel::sources::{Answer, Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
-use crate::semantic::kernel::state::facts::{Fact, relation_keys};
+use crate::semantic::kernel::state::facts::{ClauseName, Fact, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
@@ -1172,7 +1172,7 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
         assert_eq!(
             facts.iter().any(|fact| matches!(
                 fact,
-                Fact::Clause { clause, at, roots, lexical: Some(_) } if *clause == built && *at == at_header && roots.is_empty()
+                Fact::Clause { clause, at, roots, name: ClauseName::Lexical(_) } if *clause == built && *at == at_header && roots.is_empty()
             )),
             !base_open,
             "the range member is a clause of the header's values once the base batch is derived: {facts:?}"

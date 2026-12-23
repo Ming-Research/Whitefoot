@@ -23,7 +23,7 @@ use crate::semantic::kernel::relation::{
     Version, Written, compare,
 };
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
+use crate::semantic::kernel::state::facts::{ClauseName, ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure};
 use crate::semantic::RelationPlace;
@@ -551,7 +551,7 @@ pub(crate) fn range_requirements(walk: &Walk<'_>, state: &mut State<'_>, at: Poi
             state.add(
                 at,
                 Fact::Clause {
-                    lexical: Some(contract.node.clone()),
+                    name: ClauseName::Lexical(contract.node.clone()),
                     clause: clause.clone(),
                     at,
                     roots: Vec::new(),
@@ -1101,7 +1101,7 @@ pub(crate) fn deliver(
             }
             Ok(FormedRelation::Forall(clause)) => match clause_roots(state, &binder, clause)? {
                 Ok(roots) => Fact::Clause {
-                    lexical: None,
+                    name: ClauseName::Unnamed,
                     clause: clause.clone(),
                     at: after,
                     roots,

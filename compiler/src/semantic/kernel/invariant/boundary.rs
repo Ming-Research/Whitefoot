@@ -15,16 +15,18 @@
 //! carried invariant the site owes is a draft-only goal
 //! ([`DraftKind::CarriedInvariant`]).
 
+use std::sync::Arc;
+
 use super::super::relation::{Formed as FormedRelation, Read, Relation, Root, Step, Version};
 use super::super::sources::branches::where_variant;
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{DraftKind, Formed, RecordKind};
 use super::super::sources::{Claim, Goal, Unsupported, Walk};
-use super::super::state::facts::{Fact, Selected};
+use super::super::state::facts::{ClauseName, Fact, Selected};
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
-use super::{Carried, Subject, carried, lift};
+use super::{Carried, Subject, carried, lift, part};
 use crate::NodePath;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof, IrRegionKind, IrValueId};
 use crate::semantic::model::{CheckedMode, CheckedType, NominalId};
@@ -172,9 +174,18 @@ fn fact(
     }
     Ok(match lifted {
         FormedRelation::Plain(relation) => binder.instance(state, &relation)?.map(Fact::Relation),
-        FormedRelation::Forall(clause) => {
-            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { lexical: None, clause, at, roots })
-        }
+        FormedRelation::Forall(clause) => clause_roots(state, binder, &clause)?.map(|roots| {
+            let name = match &owed.carried.invariant.formed {
+                Ok(FormedRelation::Forall(declared)) => ClauseName::Carried {
+                    declared: Arc::new(declared.clone()),
+                    part: part(&owed.carried, &owed.subject),
+                },
+                // The lift gave a comparison its path's conditions, and a
+                // step names no range fact by it.
+                Ok(FormedRelation::Plain(_)) | Err(_) => ClauseName::Unnamed,
+            };
+            Fact::Clause { name, clause, at, roots }
+        }),
     })
 }
 

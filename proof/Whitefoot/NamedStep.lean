@@ -31,15 +31,6 @@ def Lookup.stage : Lookup → Modules.Stage
   | .lexical => .resolution
   | .type => .semantic
 
--- spec PRF-2 c07fa44a5fc0ed85
-/-- What a named step's name is found as: a range clause found by the lexical
-lookup, or an invariant the type of the first written value declares over
-its binder, a range clause or a relation. -/
-inductive NamedFact where
-  | range (c : RangeClause)
-  | typeRange (binder : String) (c : RangeClause)
-  | typeRel (name binder : String) (r : Rel)
-
 namespace NamedFact
 
 /-- The lookup that finds a fact. -/
@@ -152,16 +143,22 @@ structure NamedFailure where
   takes : Option Nat
   stage : Modules.Stage := .semantic
 
+/-- What a named step gives: the fact its name is found as, and the instance
+that fact states at the written values. -/
+structure NamedInstance where
+  fact : NamedFact
+  stated : Stated
+
 -- spec PRF-2 c07fa44a5fc0ed85
 -- spec PRF-2 dfcd6d2a6c070930
-/-- A named step's instance: its name found by exactly one of the two
+/-- A named step's fact and instance: its name found by exactly one of the two
 lookups, at as many values as the instance takes. -/
 def lookupNamed (C : CertSetting σ D) (sc : Scope σ) (name : String) (args : List Term) :
-    Except NamedFailure Stated :=
+    Except NamedFailure NamedInstance :=
   match lexicalLookup sc name, typeLookup C sc name args with
   | some fact, none | none, some fact =>
     match fact.instanceAt? args with
-    | some s => .ok s
+    | some s => .ok { fact, stated := s }
     | none => .error { name, found := [fact.lookup], takes := some fact.arity }
   | some _, some _ => .error { name, found := [.lexical, .type], takes := none }
   | none, none => .error { name, found := [], takes := none }

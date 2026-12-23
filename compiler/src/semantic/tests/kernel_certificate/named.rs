@@ -3,8 +3,10 @@
 //! fact's range; a range requirement's step reads the requirement where the
 //! state holds it, so a write after it changes nothing of what the step
 //! says; a type invariant's step reads the first written value as its
-//! binder; and the steps are derived even where the target is derived
-//! without them.
+//! binder; a step whose fact the state holds is not derived, and every other
+//! step is, even where the target is derived without it.
+
+use std::sync::Arc;
 
 use super::{Fixture, Slot, fixture, fixture_of, invariant_point, prf1, verdict, verdict_and_record};
 use crate::NodePath;
@@ -12,7 +14,12 @@ use crate::semantic::kernel::certificate::recording::WrittenPremise;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
-use crate::semantic::kernel::relation::{Arguments, Atom, FormationFailure, Linear, Operand, Read, ReadCheck, ReadCondition, Refusal, Relation, Root};
+use crate::semantic::kernel::invariant::{Subject, carried, lift, part};
+use crate::semantic::kernel::relation::{
+    Arguments, Atom, DomainSide, Formed, FormationFailure, Linear, Operand, Read, ReadCheck, ReadCondition, Refusal, Relation, Root,
+    Step as ReadStep, Version,
+};
+use crate::semantic::kernel::state::facts::{ClauseName, Fact};
 use crate::semantic::kernel::sources::payloads;
 use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType};
 
@@ -86,7 +93,7 @@ fn a_written_pair_connects_the_first_and_fourth_sorted_elements() {
 
 /// [PRF-2, REL-6] The step and target read the same valid element. Only
 /// the upper endpoint of cap excludes it. Reaching TargetNotDerived
-/// requires the walk to have proved the step [PRF-1].
+/// requires the step to hold [PRF-1].
 #[test]
 fn an_instance_outside_the_range_is_vacuous() {
     let items = "fn inner(a: &Array<u64, 2>) -> r: u64 reads(a) contract {
@@ -157,10 +164,10 @@ fn valid(step: &str) -> String {
 /// [PRF-1, PRF-2, DER-1] the target `t < 4` is derived with no step, step
 /// 1 instantiating the requirement at the read `a^[i]`, and the basis forms
 /// no instance, so a certificate for it is not redundant [DER-3]: one whose
-/// step is `use valid(i);` holds, and one whose step is not derived rejects
-/// at that step, its target derived or not.
+/// step is `use valid(i);` holds, and one whose comparison step is not
+/// derived rejects at that step, its target derived or not.
 #[test]
-fn every_step_is_derived_where_the_target_needs_none() {
+fn a_comparison_step_is_derived_where_the_target_needs_none() {
     assert_eq!(fixture(&valid(";"), "inner").invariant_outcome("bounded"), Derived::Proved);
     assert_eq!(verdict(&valid(" {\n    use valid(i);\n  }")), Outcome::Holds);
     let outcome = verdict(&valid(" {\n    use (i < 3_u64);\n  }"));
@@ -907,4 +914,232 @@ fn a_step_may_write_a_value_of_an_atomic_target() {
         !matches!(outcomes.as_slice(), [Outcome::Unsupported(_)]),
         "the step's value is named: {outcomes:?}"
     );
+}
+
+/// [PRF-1, PRF-2] the state holds the range requirement, so `use f(v);`
+/// gives its instance to the target though no read selects one: the
+/// requirement reads no element at `q`, or, with two bound variables, at one
+/// of them alone. An instance outside the range asserts nothing.
+#[test]
+fn a_held_fact_gives_an_instance_no_read_selects() {
+    let one = "fn inner(v: u64, n: u64, m: u64) -> r: u64 pure contract {
+  requires v < n;
+  requires forall f(q in 0_u64..n): q <= m;
+} {
+  invariant small: v <= m {
+    use f(v);
+  }
+  return v;
+}
+";
+    let two = "fn inner(a: &Array<u64, 4>, v: u64, n: u64) -> r: u64 reads(a) contract {
+  requires v < n;
+  requires forall f(k in 0_u64..4_u64, q in 0_u64..n): q <= a^[k];
+} {
+  let x = a^[1_u64];
+  invariant small: v <= x {
+    use f(1_u64, v);
+  }
+  return x;
+}
+";
+    for items in [one, two] {
+        assert_eq!(verdict(items), Outcome::Holds);
+        let outside = verdict(&items.replace("requires v < n;", "requires v <= n;"));
+        assert!(matches!(outside, Outcome::TargetNotDerived(_)), "{outside:?}");
+    }
+}
+
+/// [PRF-1, STATE-4] every path into the join holds the requirement, so the
+/// join holds it under no condition.
+#[test]
+fn a_fact_is_held_past_a_join() {
+    let items = "fn inner(v: u64, n: u64, m: u64, flag: Bool) -> r: u64 pure contract {
+  requires v < n;
+  requires forall f(q in 0_u64..n): q <= m;
+} {
+  let extra = 0_u64;
+  if flag {
+    set extra = 1_u64;
+  }
+  invariant small: v <= m {
+    use f(v);
+  }
+  return extra;
+}
+";
+    assert_eq!(verdict(items), Outcome::Holds);
+}
+
+/// [PRF-2, STATE-3] the write replaces an element of `c`, and the instance
+/// speaks of the content before it: it bounds `x`, read before the write, and
+/// says nothing of `y`, read after it.
+#[test]
+fn a_held_fact_says_nothing_of_the_content_after_a_write() {
+    let items = |bounded: &str| {
+        format!(
+            "fn inner(c: &Array<u64, 8>, i: u64) -> r: u64 writes(c) contract {{
+  requires i < 8_u64;
+  requires forall cap(k in 0_u64..8_u64): c^[k] <= 10_u64;
+}} {{
+  let x = c^[i];
+  set c^[i] = 11_u64;
+  let y = c^[i];
+  invariant small: {bounded} <= 10_u64 {{
+    use cap(i);
+  }}
+  return y;
+}}
+"
+        )
+    };
+    assert_eq!(verdict(&items("x")), Outcome::Holds);
+    let outcome = verdict(&items("y"));
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+}
+
+/// `Cap`'s range invariant `top` reads no element, so no read selects an
+/// instance of it. The certificate's one step is replaced by the named step
+/// its test states, as [`STRIP`]'s is.
+const CAP: &str = "struct Cap {
+  count: u64;
+  limit: u64;
+  invariant(run): forall top(k in 0_u64..run^.count): k <= run^.limit;
+}
+
+struct Pair {
+  low: Cap;
+  high: Cap;
+}
+
+fn inner(cap: Cap, pair: Pair, caps: Array<Cap, 4>, i: u64, v: u64, m: u64, flag: Bool) -> r: u64 pure contract {
+  requires i < 4_u64;
+  requires v < BOUND.count;
+  requires BOUND.limit <= m;
+} {
+  let extra = 0_u64;
+  if flag {
+    set extra = 1_u64;
+  }
+  let loose = Cap(count: m, limit: 0_u64);
+  invariant small: v <= m {
+    use (i < 4_u64);
+  }
+  return extra;
+}
+";
+
+/// The named step `use top(<first>, v);` over the fixture of [`CAP`].
+fn top(test: &Fixture, first: Read) -> Step {
+    let CheckedType::Nominal(nominal) = test.kept.function.parameters[0].ty else {
+        panic!("the first parameter has a struct type");
+    };
+    let declaration = test
+        .certificates
+        .type_invariants
+        .iter()
+        .find(|declared| declared.name == "top")
+        .expect("`top` is recorded")
+        .declaration;
+    let by_type = test.kept.contracts.type_invariant("top", declaration, nominal);
+    assert!(matches!(by_type, Some(Ok(_))), "the table forms `top`: {by_type:?}");
+    let v = Read {
+        root: Root::Parameter(4),
+        steps: Vec::new(),
+        ..first.clone()
+    };
+    Step {
+        node: NodePath { components: vec![9] },
+        spelling: "use top(first, v);".to_owned(),
+        premise: Premise::Named(Named {
+            name: "top".to_owned(),
+            arguments: Ok(Arguments {
+                values: vec![
+                    Operand::Place(first, CheckedType::Nominal(nominal), NodePath { components: vec![9, 0] }),
+                    Operand::Integer(Linear::term(v), CheckedType::Integer(IntegerType::U64)),
+                ],
+                checks: Vec::new(),
+            }),
+            lexical: None,
+            by_type,
+        }),
+    }
+}
+
+fn read(root: Root, steps: Vec<ReadStep>) -> Read {
+    Read {
+        root,
+        steps,
+        version: Version::AtPoint,
+        domain: DomainSide::ProvedBefore,
+    }
+}
+
+/// [PRF-1, PRF-2, INV-2] the state holds `top` of a parameter, and of a part
+/// of one that a field or a subscript reaches, so a step naming it of that
+/// value gives the instance with no derivation.
+#[test]
+fn a_held_type_invariant_gives_the_instance_of_a_value_or_its_part() {
+    let index = ReadStep::Index(Linear::term(read(Root::Parameter(3), Vec::new())));
+    for (written, first) in [
+        ("cap", read(Root::Parameter(0), Vec::new())),
+        ("pair.high", read(Root::Parameter(1), vec![ReadStep::Field(1)])),
+        ("caps[i]", read(Root::Parameter(2), vec![index])),
+    ] {
+        let test = fixture(&CAP.replace("BOUND", written), "inner");
+        let (outcome, _) = test.judge("small", |steps| *steps = vec![top(&test, first)]);
+        assert_eq!(outcome, Outcome::Holds, "{written}");
+    }
+}
+
+/// [PRF-1, STATE-2] the state holds no invariant of `loose`, whose formation
+/// is not proved, so a step naming it is derived, and rejects. A fact of it
+/// under a join's condition leaves the step to its derivation, and the same
+/// fact under none holds the step.
+#[test]
+fn a_step_whose_fact_is_not_held_without_a_condition_is_derived() {
+    let test = fixture(&CAP.replace("BOUND", "cap"), "inner");
+    let CheckedStatement::Let { binding, .. } = &test.kept.function.body.as_ref().expect("the body of inner")[2] else {
+        panic!("loose is the third statement");
+    };
+    let root = Root::Local(*binding);
+    let judged = |conditions: Option<&[usize]>| {
+        test.judge_with(
+            "small",
+            false,
+            |state, point| {
+                let Some(excluded) = conditions else { return };
+                let subject = Subject { root: root.clone(), version: Version::AtPoint, referent: false };
+                let types = state.types();
+                let owed = carried(test.kept.function.parameters[0].ty, types, &test.kept.contracts);
+                let [owed] = owed.as_slice() else {
+                    panic!("one invariant: {owed:?}");
+                };
+                let (Ok(Formed::Forall(declared)), Ok(Formed::Forall(clause))) =
+                    (&owed.invariant.formed, lift(owed, &subject))
+                else {
+                    panic!("a range invariant: {owed:?}");
+                };
+                let fact = Fact::Clause {
+                    name: ClauseName::Carried { declared: Arc::new(declared.clone()), part: part(owed, &subject) },
+                    clause,
+                    at: point,
+                    roots: Vec::new(),
+                };
+                let fact = if excluded.is_empty() {
+                    fact
+                } else {
+                    Fact::Guarded { join: point.block, excluded: excluded.to_vec(), fact: Box::new(fact) }
+                };
+                state.add(point, fact);
+            },
+            |steps| *steps = vec![top(&test, read(root.clone(), Vec::new()))],
+        )
+        .0
+    };
+    for conditions in [None, Some(&[0_usize][..])] {
+        assert_eq!(prf1(&judged(conditions)).condition, Condition::Derivation, "{conditions:?}");
+    }
+    let held = judged(Some(&[]));
+    assert!(matches!(held, Outcome::TargetNotDerived(_)), "{held:?}");
 }

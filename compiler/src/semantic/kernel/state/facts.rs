@@ -11,6 +11,7 @@
 //! entry about once.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::super::number::Num;
 use super::super::derive::{self, search::Work};
@@ -73,9 +74,9 @@ pub(crate) enum Fact {
     /// two values [CALL-6]. A reference parameter's root stands for the
     /// value its referent holds, which a read's leading `^` selects.
     Clause {
-        /// Only requirements and enclosing headers can be named [PRF-2].
-        /// Identical clauses may read different versions.
-        lexical: Option<crate::NodePath>,
+        /// What a named step finds the clause by [PRF-2]. Identical clauses
+        /// may read different versions.
+        name: ClauseName,
         clause: RangeClause<Read>,
         at: Point,
         roots: ClauseRoots,
@@ -88,6 +89,21 @@ pub(crate) enum Fact {
     /// join no state form; a bound the join also carries does, as a
     /// [`Carried`] form.
     Bound { relation: Relation<ValueId> },
+}
+
+/// What a named step's lookups find a range clause by [PRF-2].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ClauseName {
+    /// Neither lookup finds it: a local invariant's or a postcondition's.
+    Unnamed,
+    /// The lexical lookup, by the range requirement or the enclosing loop
+    /// header's invariant written at this node.
+    Lexical(crate::NodePath),
+    /// The type lookup [INV-2]: an invariant a value's type carries, as its
+    /// type declares it over the binder, held of the part the clause's roots
+    /// give at `part`, whose `k`-th subscript is the clause's bound variable
+    /// `k`.
+    Carried { declared: Arc<RangeClause<Read>>, part: Read },
 }
 
 /// A form a join carries [STATE-4]: `form <= bound`, over values that exist
