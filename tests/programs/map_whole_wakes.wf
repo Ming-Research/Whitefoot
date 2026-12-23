@@ -1,0 +1,433 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) {
+  match map^[key] {
+    Some(value: found) => {
+      return found^ == value;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn raise(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: unit reads(key), writes(map) {
+  doc "Adds one to the value under the key, below its entry's payload.";
+  match map^[key] {
+    Some(value: v) => {
+      set v^ = v^ +wrap 1_u64;
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn in_the_block(map: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map when holds(map: t, key: a, value: turn) {
+      match t^[a] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+        }
+        None() => {
+        }
+      }
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn by_a_callee(map: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map when holds(map: t, key: a, value: turn) {
+      raise(map: t, key: a);
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn beside_another(map: Shared<ConcurrentHashMap<u64>>, other: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map, u = &other when holds(map: t, key: a, value: turn) {
+      raise(map: t, key: a);
+      raise(map: u, key: a);
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn through_a_borrow(map: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map when holds(map: t, key: a, value: turn) {
+      match &t^[a] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+        }
+        None() => {
+        }
+      }
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn empty(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) {
+  let count = map_count::<u64>(map: map);
+  return count == 0_u64;
+}
+
+fn await_value(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  atomic t = &map when holds(map: t, key: a, value: 7_u64) {
+    set t^[a] = Some<u64>(value: 200_u64);
+  }
+  return unit;
+}
+
+fn await_empty(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  atomic t = &map when empty(map: t) {
+    set t^[a] = Some<u64>(value: 200_u64);
+  }
+  return unit;
+}
+
+fn swap_whole(map: Shared<ConcurrentHashMap<u64>>, other: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  atomic t = &map, u = &other {
+    swap(first: t, second: u);
+  }
+  return unit;
+}
+
+fn clear_whole(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  atomic t = &map {
+    map_clear::<u64>(map: t);
+  }
+  return unit;
+}
+
+fn replace_all(form: u64, map: &Shared<ConcurrentHashMap<u64>>, other: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(map), reads(other) waits {
+  let waiting = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+  let writing = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+  if form == 4_u64 {
+    let second = shared_share::<ConcurrentHashMap<u64>>(shared: other);
+    spawn await_value(map: move waiting);
+    spawn swap_whole(map: move writing, other: move second);
+  } else {
+    spawn await_empty(map: move waiting);
+    spawn clear_whole(map: move writing);
+  }
+  return unit;
+}
+
+fn take_turns(form: u64, map: &Shared<ConcurrentHashMap<u64>>, other: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(map), reads(other) waits {
+  for @start (first in 0_u64..2_u64) {
+    let mine = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+    if form == 0_u64 {
+      spawn in_the_block(map: move mine, first: first);
+    } else if form == 1_u64 {
+      spawn by_a_callee(map: move mine, first: first);
+    } else if form == 2_u64 {
+      let second = shared_share::<ConcurrentHashMap<u64>>(shared: other);
+      spawn beside_another(map: move mine, other: move second, first: first);
+    } else {
+      spawn through_a_borrow(map: move mine, first: first);
+    }
+  }
+  return unit;
+}
+
+fn slot_holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) {
+  match slot^ {
+    Some(value: found) => {
+      return found^ == value;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn add_to(cell: &u64) -> result: unit writes(cell) {
+  set cell^ = cell^ +wrap 1_u64;
+  return unit;
+}
+
+fn add_below(slot: &Option<u64>) -> result: unit writes(slot) {
+  match slot^ {
+    Some(value: v) => {
+      add_to(cell: v);
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn key_set_target(map: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> result: unit reads(map), reads(keys) waits {
+  atomic es = &map^[keys^] {
+    for @each (at in 0_u64..es^.len) {
+      add_below(slot: &es^[at]);
+    }
+  }
+  return unit;
+}
+
+fn key_set_in_whole(map: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> result: unit reads(map), reads(keys) waits {
+  atomic t = &map^ {
+    let es = &t^[keys^];
+    for @each (at in 0_u64..es^.len) {
+      match es^[at] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn generic_statement<V: copy>(map: &Shared<ConcurrentHashMap<V>>, key: &[u8], value: V) -> result: unit reads(map), reads(key) waits {
+  atomic t = &map^ {
+    match t^[key] {
+      Some(value: v) => {
+        set v^ = value;
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn function_parameter<fn op(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: unit reads(key), writes(map)>(map: &Shared<ConcurrentHashMap<u64>>, key: &[u8]) -> result: unit reads(map), reads(key) waits {
+  atomic t = &map^ {
+    op(map: t, key: key);
+  }
+  return unit;
+}
+
+fn second_entry(map: &Shared<ConcurrentHashMap<u64>>, again: &Shared<ConcurrentHashMap<u64>>, beside: &[u8], key: &[u8]) -> seen: u64 reads(map), reads(again), reads(beside), reads(key) waits {
+  let seen = 0_u64;
+  atomic first = &map^[beside], second = &again^[key] {
+    match first^ {
+      Some(value: v) => {
+        set seen = v^;
+      }
+      None() => {
+      }
+    }
+    add_below(slot: second);
+  }
+  return seen;
+}
+
+fn second_whole(map: &Shared<ConcurrentHashMap<u64>>, again: &Shared<ConcurrentHashMap<u64>>, key: &[u8]) -> seen: Bool reads(map), reads(again), reads(key) waits {
+  let seen = False();
+  atomic first = &map^, second = &again^ {
+    set seen = holds(map: first, key: key, value: 0_u64);
+    raise(map: second, key: key);
+  }
+  return seen;
+}
+
+fn returns(map: &Shared<ConcurrentHashMap<u64>>, key: &[u8]) -> result: u64 reads(map), reads(key) waits {
+  atomic t = &map^ {
+    match t^[key] {
+      Some(value: v) => {
+        set v^ = v^ +wrap 1_u64;
+        return 1_u64;
+      }
+      None() => {
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn breaks(map: &Shared<ConcurrentHashMap<u64>>, key: &[u8]) -> result: unit reads(map), reads(key) waits {
+  loop @once {
+    atomic t = &map^ {
+      match t^[key] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+          break @once;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn gives(map: &Shared<ConcurrentHashMap<u64>>, key: &[u8], wanted: Bool) -> result: u64 reads(map), reads(key) waits {
+  let picked = if wanted {
+    atomic t = &map^ {
+      match t^[key] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+          give v^;
+        }
+        None() => {
+          give 0_u64;
+        }
+      }
+    }
+  } else {
+    give 1_u64;
+  }
+  return picked;
+}
+
+fn propagates(map: &Shared<ConcurrentHashMap<u64>>, key: &[u8], outcome: Result<u64, unit>) -> result: Result<u64, unit> reads(map), reads(key) waits {
+  atomic t = &map^ {
+    match t^[key] {
+      Some(value: v) => {
+        set v^ = v^ +wrap 1_u64;
+        let unused = propagate outcome;
+      }
+      None() => {
+      }
+    }
+  }
+  return Ok<u64, unit>(value: 0_u64);
+}
+
+fn chosen_reference(map: &Shared<ConcurrentHashMap<u64>>, beside: &[u8], key: &[u8], wanted: Bool) -> result: unit reads(map), reads(beside), reads(key) waits {
+  atomic t = &map^ {
+    let slot = if wanted {
+      give &t^[key];
+    } else {
+      give &t^[beside];
+    }
+    match slot^ {
+      Some(value: v) => {
+        set v^ = v^ +wrap 1_u64;
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn write_once(form: u64, map: &Shared<ConcurrentHashMap<u64>>, again: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet, value: u64) -> result: unit reads(map), reads(again), reads(keys) waits {
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let yes = True();
+  if form == 6_u64 {
+    key_set_target(map: map, keys: keys);
+  } else if form == 7_u64 {
+    key_set_in_whole(map: map, keys: keys);
+  } else if form == 8_u64 {
+    generic_statement::<u64>(map: map, key: a, value: value);
+  } else if form == 9_u64 {
+    function_parameter::<fn raise>(map: map, key: a);
+  } else if form == 10_u64 {
+    let seen = second_entry(map: map, again: again, beside: b, key: a);
+  } else if form == 11_u64 {
+    let seen = second_whole(map: map, again: again, key: a);
+  } else if form == 12_u64 {
+    let result = returns(map: map, key: a);
+  } else if form == 13_u64 {
+    breaks(map: map, key: a);
+  } else if form == 14_u64 {
+    let result = gives(map: map, key: a, wanted: yes);
+  } else if form == 15_u64 {
+    let bad = Err<u64, unit>(error: unit);
+    let result = propagates(map: map, key: a, outcome: bad);
+  } else {
+    chosen_reference(map: map, beside: b, key: a, wanted: yes);
+  }
+  return unit;
+}
+
+fn writer(map: Shared<ConcurrentHashMap<u64>>, again: Shared<ConcurrentHashMap<u64>>, form: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);
+  key_set_insert(keys: &keys, key: a);
+  let turn = 0_u64;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map when holds(map: t, key: a, value: turn) {
+      let unused = holds(map: t, key: a, value: turn);
+    }
+    let next = turn +wrap 1_u64;
+    write_once(form: form, map: &map, again: &again, keys: &keys, value: next);
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn answerer(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = 1_u64;
+  for @turns (round in 0_u64..100_u64) {
+    let next = turn +wrap 1_u64;
+    atomic slot = &map[a] when slot_holds(slot: slot, value: turn) {
+      set slot^ = Some<u64>(value: next);
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn answer_turns(form: u64, map: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(map) waits {
+  let writing = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+  let again = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+  let answering = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+  spawn writer(map: move writing, again: move again, form: form);
+  spawn answerer(map: move answering);
+  return unit;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "Contexts wait for a value in a map that another context writes, in the form the number of arguments picks; a write that wakes no guard leaves every context waiting. In the first four forms two contexts take turns: each waits until the value is even or odd, then adds one below the entry's payload while it holds the map whole. The next two swap the map with another that holds the awaited value, and clear it for a context that waits for an empty map. In the rest one context adds one in a statement of its own: through a key set, a generic function, a function parameter, the second of two handles on the map, before the block is left early, or through a reference a branch chose. The other sets the next value through the one entry.";
+  let argument_count = std::text::args_count(args: &inputs.args);
+  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let form = argument_count -wrap 1_u64;
+  let a = &names[0_u64..1_u64];
+  let map = shared_map_new::<u64>(capacity: 2_u64);
+  let other = shared_map_new::<u64>(capacity: 2_u64);
+  atomic slot = &map[a] {
+    set slot^ = Some<u64>(value: 0_u64);
+  }
+  if form < 4_u64 {
+    take_turns(form: form, map: &map, other: &other);
+  } else if form < 6_u64 {
+    atomic slot = &other[a] {
+      set slot^ = Some<u64>(value: 7_u64);
+    }
+    replace_all(form: form, map: &map, other: &other);
+  } else {
+    answer_turns(form: form, map: &map);
+  }
+  let yes = True();
+  let done = False();
+  atomic t = &map {
+    set done = holds(map: t, key: a, value: 200_u64);
+  }
+  if done != yes {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

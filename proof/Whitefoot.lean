@@ -173,6 +173,7 @@ import Whitefoot.StateProof.CallWrites.Roots
 import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
+import Whitefoot.StateProof.CarriedOwed
 import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
@@ -192,6 +193,9 @@ import Whitefoot.CarriedLimitDecide
 import Whitefoot.CarriedLimitCompletion
 import Whitefoot.CarriedLimitCosts
 import Whitefoot.CarriedLimitProofs
+import Whitefoot.DeclaredInvariants
+import Whitefoot.DeclaredInvariantStatements
+import Whitefoot.DeclaredInvariantProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
