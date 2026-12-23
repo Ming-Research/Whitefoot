@@ -14,34 +14,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for run in 51139527092 51139526950; do
-            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all&per_page=100" \
-              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.conclusion) \(.name)"' | tee "$RUNNER_TEMP/failed-$run"
-            while read -r id _; do
-              echo "== run $run job $id"
-              gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[] | .message' || true
-              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$RUNNER_TEMP/$id.log" || { echo 'no log'; continue; }
-              grep -n -i -B3 -A8 'error\|fail\|Error [0-9]\|exit code\|== END\|shutdown\|lost' "$RUNNER_TEMP/$id.log" | grep -v 'Werror\|test result: ok\|\.\.\. ok' | tail -80
-            done < "$RUNNER_TEMP/failed-$run"
-          done
-  self-tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Time the two self-tests before and after PR1176
-        run: |
-          grep -m 1 'model name' /proc/cpuinfo
-          TIMEFORMAT='real %R user %U sys %S'
-          for rev in 1a5b0b6cd~1 1a5b0b6cd HEAD; do
-            git checkout -q "$rev"
-            for script in "bash .github/test-proof-check.sh" "sh .github/test-run-check.sh"; do
-              for n in 1 2 3; do
-                echo "== $rev $script $n"
-                { time WHITEFOOT_LOT_MANIFEST=not-a-batch $script > /tmp/out 2>&1 || tail -20 /tmp/out; } 2>&1
-              done
-            done
-          done
+          gh api repos/$GITHUB_REPOSITORY/actions/jobs/157931347767/logs --allow-escape-sequences > win.log
+          sed 's/\x1b\[[0-9;]*m//g' win.log > win.txt
+          wc -l win.txt
+          grep -n -B25 -A5 'exit code 127\|command not found\|windows-bridge-init\|No such file' win.txt | tail -90
+          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51333893297/jobs" --jq '.jobs[] | select(.name=="proof") | .id')
+          gh api repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs --allow-escape-sequences > proof.log
+          grep -n 'proof-check:\|== START\|== END\|TIMEOUT\|timed out\|Cache not found\|Cache restored from\|Cache hit\|BUDGET' proof.log | head -40
