@@ -8,7 +8,7 @@
 //! These tests read what the recordings saw, and the property and
 //! redundancy tests also each case's first refusal.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -23,7 +23,7 @@ use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as
 use crate::semantic::kernel::permission::recording::{GroupRecord, Key, Recording as Permissions};
 use crate::semantic::kernel::permission::{Accumulation, Apart, Disposition, Overlapping, Verdict};
 use crate::semantic::kernel::sources::obligations::RecordKind;
-use crate::semantic::kernel::sources::{ExitAnswer, Slot};
+use crate::semantic::kernel::sources::{Answer, ExitAnswer, Slot};
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
 use crate::semantic::tests::kernel_derive::redundancy::{Judged, judge_forms};
 
@@ -248,31 +248,69 @@ fn refuted_records_of(label: &str, states: &[StateRecord]) -> Vec<RefutedRecord>
     refuted
 }
 
-/// The new checker's outcome for one record: proved, at a point whose
-/// state is not contradictory, or not; a postcondition's at every exit that
-/// owes it, a loop header invariant's at every input. `None` for a record
-/// it did not answer.
-fn proved_by_the_new(slot: &Slot) -> Option<bool> {
+/// The new checker's answers to one record: one, a postcondition's at every
+/// exit that owes it, or a loop header invariant's at every input. `None`
+/// for a record it did not answer.
+fn answers_to(slot: &Slot) -> Option<Vec<&Answer>> {
     match slot {
-        Slot::One(answer) => Some(answer.outcome == Outcome::Proved && answer.contradictory == Some(false)),
-        Slot::Exits(exits) => {
-            let judged = exits
+        Slot::One(answer) => Some(vec![answer.as_ref()]),
+        Slot::Exits(exits) => Some(
+            exits
                 .iter()
                 .filter_map(|exit| match exit {
-                    ExitAnswer::Judged { answer, .. } => Some(answer),
+                    ExitAnswer::Judged { answer, .. } => Some(answer.as_ref()),
                     ExitAnswer::NotSelected { .. } => None,
                 })
-                .collect::<Vec<_>>();
-            Some(!judged.is_empty() && judged.iter().all(|answer| answer.outcome == Outcome::Proved && answer.contradictory == Some(false)))
-        }
-        Slot::Inputs(inputs) => Some(
-            !inputs.is_empty()
-                && inputs
-                    .iter()
-                    .all(|(_, answer)| answer.outcome == Outcome::Proved && answer.contradictory == Some(false)),
+                .collect(),
         ),
+        Slot::Inputs(inputs) => Some(inputs.iter().map(|(_, answer)| answer).collect()),
         Slot::Unanswered | Slot::Other | Slot::Certified => None,
     }
+}
+
+/// The new checker's outcome for one record: proved by every answer, at a
+/// point whose state is not known to be contradictory, or not. `None` for a
+/// record it did not answer. [`contradiction_unasked`] names the functions
+/// where a comparison needs the question put.
+fn proved_by_the_new(slot: &Slot) -> Option<bool> {
+    answers_to(slot).map(|answers| {
+        !answers.is_empty()
+            && answers
+                .iter()
+                .all(|answer| answer.outcome == Outcome::Proved && answer.contradictory != Some(true))
+    })
+}
+
+/// The functions of `states` with a record the new checker proves and the
+/// active checker did not discharge, or refuses, where the new checker was
+/// not asked whether the state is contradictory: a goal proved only in a
+/// contradictory state is no goal the new checker proves and the active one
+/// does not. A record both prove needs no such question. Of a subscript a
+/// postcondition reads, one proved exit is enough, since its exits are
+/// compared one by one.
+pub(super) fn contradiction_unasked(states: &[StateRecord]) -> HashSet<String> {
+    let mut functions = HashSet::new();
+    for record in states {
+        let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
+            continue;
+        };
+        let refused = active.refused.as_ref().map(|(index, _)| *index);
+        let unasked = judged.sources.answers.iter().enumerate().any(|(index, slot)| {
+            // [`OldNew::compare_exits`] counts each proved exit by itself.
+            let by_exit = judged.kinds.get(index) == Some(&POSTCONDITION_READ);
+            (active.discharged.get(index) == Some(&Some(false)) || refused == Some(index))
+                && (by_exit || proved_by_the_new(slot) == Some(true))
+                && answers_to(slot).is_some_and(|answers| {
+                    answers
+                        .iter()
+                        .any(|answer| answer.outcome == Outcome::Proved && answer.contradictory.is_none())
+                })
+        });
+        if unasked {
+            functions.insert(record.function.clone());
+        }
+    }
+    functions
 }
 
 /// How the new checker's answers to the records of one run compare with the
@@ -309,8 +347,9 @@ const POSTCONDITION_READ: RecordKind = RecordKind::RelationBounds(RelationPlace:
 impl OldNew {
     /// Compares the answer of one read's record, which belongs to one exit,
     /// with whether the active checker discharged the record. An exit whose
-    /// state is contradictory owes nothing, so a proof there is no proof of
-    /// the new checker's alone.
+    /// state is known to be contradictory owes nothing, so a proof there is no
+    /// proof of the new checker's alone; [`contradiction_unasked`] names the
+    /// functions where that was not asked.
     fn compare_exits(&mut self, exits: &[ExitAnswer], discharged: bool, line: impl Fn() -> String) {
         for exit in exits {
             let ExitAnswer::Judged { point, answer } = exit else {
@@ -320,7 +359,7 @@ impl OldNew {
             let proved = answer.outcome == Outcome::Proved;
             let differences = match (discharged, proved) {
                 (true, false) => &mut self.only_active,
-                (false, true) if answer.contradictory == Some(false) => &mut self.only_new,
+                (false, true) if answer.contradictory != Some(true) => &mut self.only_new,
                 _ => continue,
             };
             differences.entry(kind_name(POSTCONDITION_READ)).or_default().push(format!("{}\tthe exit at {point:?}", line()));
