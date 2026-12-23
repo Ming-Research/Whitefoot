@@ -388,3 +388,16 @@ fn the_audit_reports_a_key_two_obligations_share() {
     };
     assert!(shared(found(&mixed, &form.function)), "a record's own goal and another");
 }
+
+#[test]
+#[allow(clippy::print_stderr)]
+fn wf1103_probe_kernel_key() {
+    let source = include_str!("../../../../../../../tests/conformance/cases/range2-pos-helper-append-boundary.wf");
+    let items = source.split("fn main(").next().expect("items");
+    let mut one = One::new(Shortcuts::On);
+    with_sources_of(items, "append_target", &mut one, |_, _, sources| {
+        for carried in open(sources) {
+            eprintln!("PROBE key {carried:?}");
+        }
+    });
+}
