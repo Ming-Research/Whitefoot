@@ -77,6 +77,7 @@ jobs:
           export WHITEFOOT_CENSUS_SKIP="${{ matrix.skip }}" WHITEFOOT_CENSUS_ONLY="${{ matrix.only }}"
           [ -z "${{ matrix.trials }}" ] || export WHITEFOOT_CENSUS_TRIALS="${{ matrix.trials }}"
           [ -n "$WHITEFOOT_CENSUS_SHARD" ] || unset WHITEFOOT_CENSUS_SHARD
+          [ -z "${{ matrix.flips }}" ] || export WHITEFOOT_CENSUS_FLIPS=1
           [ -z "${{ matrix.dir }}" ] || export WHITEFOOT_CENSUS_SOURCE="$GITHUB_WORKSPACE/${{ matrix.dir }}"
           status=0
           for target in ${{ matrix.target }}; do

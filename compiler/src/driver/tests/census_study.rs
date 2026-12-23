@@ -271,7 +271,9 @@ fn visit(
         derived_consts: inputs.derived_consts,
         constants: inputs.constants,
     };
-    census::start();
+    if !flips_only() {
+        census::start();
+    }
     let context = Context {
         function,
         contracts: inputs.contracts,
@@ -285,11 +287,25 @@ fn visit(
             Ok((sources, state))
         })
     };
+    println!("CENSUS judging start {unit}: {}", function.name);
+    let began = std::time::Instant::now();
     let judged = judge().and_then(|(sources, mut state)| {
         state.census_paths()?;
         Ok(sources)
     });
     let counts = census::take();
+    println!("CENSUS judging done {unit}: {} after {}s", function.name, began.elapsed().as_secs());
+    // A program given by file also names what stays unproved with joins kept.
+    if let Ok(kept) = &judged
+        && std::env::var("WHITEFOOT_CENSUS_TARGET").is_ok_and(|target| target == "files")
+    {
+        for (record, answers) in function.obligations.iter().zip(&kept.answers) {
+            let open = answers_of(answers).into_iter().filter(|answer| answer.outcome != Outcome::Proved).count();
+            if open > 0 {
+                println!("CENSUS unproved: {unit}: {}: {:?} {open}", function.name, record.rule);
+            }
+        }
+    }
     // The same judgment with joins nested, where something is left to prove.
     let started = std::time::Instant::now();
     let flipped = match &judged {
@@ -320,6 +336,12 @@ fn visit(
         *tally.unsupported.entry(why).or_default() += 1;
     }
     tally.function(unit, &function.name, &counts);
+}
+
+/// `_FLIPS` set: only the records nested joins add are named, with no counts,
+/// which cost too much on some functions of the downstream programs.
+fn flips_only() -> bool {
+    std::env::var_os("WHITEFOOT_CENSUS_FLIPS").is_some()
 }
 
 fn unproved(sources: &Sources) -> bool {
@@ -361,7 +383,9 @@ fn count_unit(tally: &Arc<Mutex<Tally>>, unit: &Unit, shard: Option<(u64, u64)>)
     let refusal = unit.check();
     drop(states);
     drop(relations.finish());
-    census::start();
+    if !flips_only() {
+        census::start();
+    }
     let groups = permissions.finish();
     let counts = census::take();
     {

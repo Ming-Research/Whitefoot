@@ -1,6 +1,9 @@
 fn add(log: &Box<Slots<u8>>) -> r: unit writes(log) contract {
   ensures log^.inner.len >= entry(log)^.inner.len;
 } {
+  if log^.inner.len < log^.inner.cap {
+    place_back(window: &log^.inner, value: 0_u8);
+  }
   return unit;
 }
 

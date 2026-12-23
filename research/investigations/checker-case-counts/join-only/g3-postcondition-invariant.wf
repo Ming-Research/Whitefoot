@@ -1,6 +1,9 @@
 fn add(log: &Box<Slots<u8>>) -> r: unit writes(log) contract {
   ensures log^.inner.len >= entry(log)^.inner.len;
 } {
+  if log^.inner.len < log^.inner.cap {
+    place_back(window: &log^.inner, value: 0_u8);
+  }
   return unit;
 }
 
@@ -11,13 +14,13 @@ fn probe(log: &Box<Slots<u8>>, a: Bool, b: Bool) -> r: unit writes(log) contract
   if a {
     add(log: log);
   }
-  invariant kept: log^.inner.len >= before;
+  invariant kept1: log^.inner.len >= before;
   add(log: log);
-  invariant kept: log^.inner.len >= before;
+  invariant kept2: log^.inner.len >= before;
   if b {
     add(log: log);
   }
-  invariant kept: log^.inner.len >= before;
+  invariant kept3: log^.inner.len >= before;
   return unit;
 }
 

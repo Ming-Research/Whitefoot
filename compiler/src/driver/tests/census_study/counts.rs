@@ -86,14 +86,48 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(greatest(&tally, "alternatives"), 8, "{:?}", tally.rows("test"));
 }
 
-/// The generic append's frame holds a record that the checker's rules leave
-/// open and a proof that nests a join's choice closes; the study names it.
+/// An index below a bound that two clamps reach, one inside the other, is
+/// proved only where the outer join's choice may nest the inner one's.
 #[test]
 fn a_record_only_nested_joins_prove_is_listed() {
-    let tally = Arc::new(Mutex::new(Tally::default()));
-    let path = repository().join("tests/conformance/cases/range2-pos-helper-append-affine-frame.wf");
-    count_unit(&tally, &Unit::Case(path, RuleSet::Active), None);
-    let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+    let source = format!(
+        "{CLAMPS}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    );
+    let tally = counted(source);
     let listed = tally.listed.get("record proved only where joins nest").cloned().unwrap_or_default();
-    assert!(listed.iter().any(|record| record.contains("push_item")), "{:?}", tally.rows("test"));
+    assert!(listed.iter().any(|record| record.contains("probe")), "{:?}", tally.rows("test"));
 }
+
+const CLAMPS: &str = "fn probe(stack: &Box<Slots<u64>>, dest: u64, src: u64, count: u64, n: u64) -> r: unit writes(stack) {
+  let length = stack^.inner.len;
+  if dest < length {
+    let room = length - dest;
+    let filled = n;
+    if filled > room {
+      set filled = room;
+    }
+    let copied = 0_u64;
+    if src < length {
+      let avail = length - src;
+      set copied = count;
+      if copied > avail {
+        set copied = avail;
+      }
+      if copied > filled {
+        set copied = filled;
+      }
+      for (i in 0_u64..copied) {
+        let d = dest + i;
+        let s = src + i;
+        let v = stack^.inner[s];
+        set stack^.inner[d] = v;
+      }
+    }
+    for (i in copied..filled) {
+      let d = dest + i;
+      set stack^.inner[d] = 0_u64;
+    }
+  }
+  return unit;
+}
+";
