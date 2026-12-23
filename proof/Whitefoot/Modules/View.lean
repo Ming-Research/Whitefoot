@@ -7,8 +7,8 @@ its items, aliases, the paths and field selections it writes, the names its
 public signatures mention, and what each function writes of calls and types.
 The view is the interface between this part and the parts that derive and
 type a record: part L2's derivation and part L3's and L6's typing project
-their trees to it. A field of the view that typing gives says which rule and
-part fill it; a view holds nothing computed from another module's records.
+their trees to it. Each declaration holds its typing results separately for
+each module whose records include the file [PROG-2, MOD-2].
 
 The view also holds what chapter 6's rules read of a record as it is
 written (part L3): each declaration's capability modifier and `opaque`, its
@@ -18,9 +18,9 @@ fact is held once: the tokens MOD-15 compares are rendered from the written
 types (`TyW.toks`), and the local names TYPE-6 and MOD-4 read are written by
 one walk (`DeclView.localDecls`).
 
-Sites are positions in the bound unit (DIAG-1, part L14): a record and a byte
-span in it. Which rejection a check reports among several is DIAG-4's choice
-(part L14), which `Select` in `Composition.lean` stands for.
+Sites are positions in the bound unit (DIAG-1): a record and a byte
+span in it. Which rejection a check reports among several is DIAG-4's choice,
+which `Select` in `Composition.lean` stands for.
 -/
 
 namespace Kernel
@@ -662,6 +662,18 @@ structure ArgumentSites where
   instanceSite : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- The result of typing a declaration in one module (part L3). -/
+structure DeclTyping where
+  /-- Body calls with their type and function-kind arguments [FN-2, FN-6]. -/
+  calls : List CallView := []
+  /-- Parameter, result and value types, including released values [MOD-17]. -/
+  types : List TyRef := []
+  /-- Every type the declaration writes, each type argument included [PROG-5]. -/
+  written : List (TyRef × Site) := []
+  /-- Field selections, constructions and destructurings with their owners [MOD-5]. -/
+  uses : List Use := []
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A top-level declaration other than an alias. -/
 structure DeclView where
   kind : DeclKind
@@ -671,7 +683,6 @@ structure DeclView where
   body : Bool := false
   /-- A function declaration ends in its `doc` entry. -/
   doc : Bool := false
-  generic : Bool := false
   variants : List String := []
   fields : List FieldView := []
   header : Sig := {}
@@ -680,14 +691,7 @@ structure DeclView where
   formals of a function, the type of a field or the type of a const write,
   each with the field it belongs to when it is a field's type. -/
   clientNames : List (Use × Option String) := []
-  /-- The calls the body writes, as template data: typing (FN-2, FN-6, part
-  L3) gives each callee's type and function-kind arguments. -/
-  calls : List CallView := []
-  /-- The types of the function's parameters and results and of every value
-  its body evaluates, binds or releases, as template data (part L3). -/
-  types : List TyRef := []
-  /-- Every type the declaration writes, each type argument included. -/
-  written : List (TyRef × Site) := []
+  typing : List (ModId × DeclTyping) := []
   /-- A struct's or enum's capability modifier, and whether a struct is
   `opaque` [TYPE-2]. -/
   modifier : Modifier := .none
@@ -717,6 +721,13 @@ structure DeclView where
   stmts : List StmtW := []
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Whether the declaration writes a generic list. -/
+def DeclView.generic (d : DeclView) : Bool := !d.header.generics.isEmpty
+
+/-- No results are available for a module that has not typed this declaration. -/
+def DeclView.typingIn (d : DeclView) (m : ModId) : DeclTyping :=
+  (d.typing.lookup m).getD {}
 
 /-- The construct that declares a local name below a declaration's own name,
 by TYPE-6's sorts: a generic list's type, const or function parameter, a
@@ -885,8 +896,7 @@ structure Frontier where
 /-- One source record. -/
 structure RecordView where
   items : List ItemView := []
-  /-- Every use written in a body, contract, invariant, certificate step,
-  effect row or function-kind formal. -/
+  /-- Written uses. Typing supplies additional uses in each declaration. -/
   uses : List Use := []
   frontiers : List Frontier := []
   deriving Repr, BEq, DecidableEq, Inhabited
@@ -933,7 +943,7 @@ structure Params where
 /-! ## Rejections -/
 
 /-- The stages of DIAG-4 in their order, the target stage left out: it adds
-no source rejection. DIAG-4 (part L14) orders rejections by them. -/
+no source rejection. DIAG-4 orders rejections by them. -/
 inductive Stage where
   | graphFormation
   | segmentDerivation
@@ -970,7 +980,7 @@ structure Rejection where
   site : Site
   payload : List String := []
   /-- What the rule states of the repair the rejection carries, when its
-  Rejection line names one; DIAG-5 selects its alternatives (part L14). -/
+  Rejection line names one; DIAG-5 selects its alternatives. -/
   repair : Option String := none
   deriving Repr, BEq, DecidableEq, Inhabited
 
