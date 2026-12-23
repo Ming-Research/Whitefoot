@@ -14,7 +14,7 @@ use crate::{
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
 };
 
-use super::super::model::CheckedStatePath;
+use super::super::model::{CheckedEffectStep, CheckedStatePath};
 use super::super::model::FunctionId;
 use super::generics::{
     GenericArgument, GenericParameter, GenericParameterKey, GenericSubstitution,
@@ -749,7 +749,15 @@ impl<'unit> Checker<'_, 'unit> {
         // [FN-4] the actual's row must be a SUBSET of the formal's after
         // parameter-ordinal and path normalization, which is the refinement
         // direction: a supplied function may read and write less than the
-        // interface promises and may never exceed it.
+        // interface promises and may never exceed it. A subscript names a
+        // parameter too, so it is read at the same ordinal as a root.
+        let renamed = |declaration: crate::DeclarationId| {
+            formal
+                .parameters
+                .iter()
+                .position(|parameter| parameter.declaration == declaration)
+                .map_or(declaration, |ordinal| actual.parameters[ordinal].declaration)
+        };
         let rebase = |paths: &[CheckedStatePath]| -> Result<Vec<CheckedStatePath>, CheckStop> {
             paths
                 .iter()
@@ -761,7 +769,19 @@ impl<'unit> Checker<'_, 'unit> {
                         .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     Ok(CheckedStatePath {
                         root: actual.parameters[ordinal].declaration,
-                        steps: path.steps.clone(),
+                        steps: path
+                            .steps
+                            .iter()
+                            .map(|step| match *step {
+                                CheckedEffectStep::Index(at) => CheckedEffectStep::Index(renamed(at)),
+                                CheckedEffectStep::Page(at) => CheckedEffectStep::Page(renamed(at)),
+                                CheckedEffectStep::Range { start, end } => CheckedEffectStep::Range {
+                                    start: renamed(start),
+                                    end: renamed(end),
+                                },
+                                step => step,
+                            })
+                            .collect(),
                     })
                 })
                 .collect()
@@ -783,13 +803,13 @@ impl<'unit> Checker<'_, 'unit> {
                 .reads
                 .iter()
                 .chain(&boundary.writes)
-                .any(|prefix| Checker::effect_path_covers(prefix, path))
+                .any(|prefix| super::effect_set::effect_path_covers(prefix, path))
         });
         let writes_covered = actual.declared_effects.writes.iter().all(|path| {
             boundary
                 .writes
                 .iter()
-                .any(|prefix| Checker::effect_path_covers(prefix, path))
+                .any(|prefix| super::effect_set::effect_path_covers(prefix, path))
         });
         if !reads_covered || !writes_covered {
             return self.types.declarations.behavior_mismatch(

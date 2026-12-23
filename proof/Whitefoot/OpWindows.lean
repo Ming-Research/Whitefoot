@@ -564,7 +564,8 @@ def intoWindowAt (q t : Place) : Bool :=
 
 -- spec OP-10 4e95274eb5f1b262
 -- spec OP-10 727a37d388482cd7
--- spec OP-10 f0efeeb8cae78850
+-- spec OP-10 a7dbd24cf201b6ba
+-- spec OP-10 8f9f266313f1bfd6
 /-- Whether applying a row ends every reference into the window it leaves at
 position `k` of its windows (`WinResult.windows`), whatever bound the
 reference was formed under: a row at the front, which shifts every logical
@@ -575,7 +576,9 @@ and `split_off`'s destinations and an insertion keep every reference whose
 bound held, since none lowers the length: an element reference whose index is
 below the length stays below it, and a range whose end is at most the length
 stays within it. Growth ends references by its whole-cell write [REF-2], and
-`free_empty` consumes its window, which REF-2's consumption reads. -/
+`free_empty` consumes its window, which REF-2's consumption reads. This is the
+row applied itself: what the call of a function whose row may remove elements
+ends is `callStep`'s. -/
 def WinOp.endsRefs : WinOp → Nat → Bool
   | .takeBack, 0 | .removeAt, 0 | .clear, 0 | .placeFront, 0 | .takeFront, 0 => true
   | .append, 1 | .splitOff, 0 => true

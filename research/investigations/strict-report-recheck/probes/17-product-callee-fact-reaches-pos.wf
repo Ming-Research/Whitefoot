@@ -1,0 +1,27 @@
+fn fill(out: &Array<u64, 2>) -> result: unit writes(out) contract {
+  ensures forall twos(k in 0_u64..out^.len): out^[k] == 2_u64;
+} {
+  set out^[0_u64] = 2_u64;
+  set out^[1_u64] = 2_u64;
+  return unit;
+}
+
+fn need_two(x: u64) -> result: unit pure contract {
+  requires x == 2_u64;
+} {
+  return unit;
+}
+
+fn probe() -> result: u64 pure {
+  let xs = array_filled::<u64, 2>(value: 0_u64);
+  fill(out: &xs);
+  let x = xs[0_u64];
+  let y = xs[1_u64];
+  need_two(x: x);
+  need_two(x: y);
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
