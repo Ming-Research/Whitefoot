@@ -79,7 +79,10 @@ fn chain(levels: usize, taking: Taking, rest: &str) -> String {
 /// Asserts that past a ceiling of 32 atoms each level more adds no more than
 /// the levels before it did, though it doubles the paths to the value.
 fn stops(taking: Taking) {
-    let works = [7, 8, 9, 10].map(|levels| {
+    // The first join of a chain written below its parts stops at nine levels.
+    let first = if matches!(taking, Taking::WrittenBelow) { 9 } else { 7 };
+    let works = [0, 1, 2, 3].map(|more| {
+        let levels = first + more;
         let posed = Posed::of(&chain(levels, taking, "  let x = v0;\n  invariant same: x <= 1_u64;\n"), "probe");
         let mut state = posed.kept.state().expect("the state forms").tried(32, Trial::default());
         let (work, point, goal) = formed_with_work(&posed, &mut state, "same");

@@ -251,7 +251,7 @@ Three of the five places were changed. The same programs afterwards (run
 | Place | Size | Before | After |
 |---|---|---|---|
 | Copied value, units of work | 4, 6, 8, 10, 12 levels | 103, 475, 1,999, 8,131, 32,695 | the same |
-| | 14, 16, 20 levels | 130,987, 524,191, not run | 98,234, 163,806, 295,046 |
+| | 14, 16, 20 levels | 130,987, 524,191, not run | 98,236, 163,792, 294,928 |
 | The same with a ceiling of 64 atoms | 8, 10, 12, 14 levels | 1,999, 8,131, 32,695, 130,987 | 1,502, 2,562, 3,654, 4,778 |
 | Text of an EFF-2 rejection of a read | 4, 6, 8, 10, 11 levels | 1,545, 5,721, 24,729, 109,978, 231,834 bytes | 1,540, 5,716, 451, 452, 452 bytes |
 | Paths listed for a suggested row | 7, 9, 11 levels | 128 at 7 | 1, 1, 1 |
