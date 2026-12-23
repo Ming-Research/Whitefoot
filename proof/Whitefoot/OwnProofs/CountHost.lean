@@ -386,7 +386,8 @@ theorem host {name : String} {args : List Owned} {waits : Bool} {dest : Place} {
   · rw [T.kids_eq]
     simp [kids, none_begun.2]
   · have here : mark st o = mark { st with frames := { f with point := n } :: callers, steps := st.steps + 1, mode } o := by
-      simp [mark, T.row.hmode, Mode.begun, none_begun.1]
+      have run : (Mode.run : Mode P).begun o = false := rfl
+      simp only [mark, T.row.hmode, run, none_begun.1 o]
     show mark { st with frames := { f with point := n } :: callers, steps := st.steps + 1, mode } o + 0 + 0 =
       mark st o + 0 + 0
     rw [here]

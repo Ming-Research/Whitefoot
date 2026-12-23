@@ -1004,7 +1004,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       apply Safe.install
       · simp only [hp]
         have h2 := h1.set_counts { m.counts [] with inputs := (m.counts []).inputs + 1 }
-          (congrArg Counts.creations (write_counts hz []).symm)
+          (congrArg Counts.creations (write_counts hz [])).symm
         simp only [origin] at h2
         exact h2
       · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
@@ -1216,7 +1216,9 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
           rw [hc.id, hc.writes] at wrote
           have done := (h.emit [.hostResume k]).write (below_bare none_) wrote
           rw [frames, hp] at done
-          rw [goto_frames (st := { { st with steps := st.steps + 1 } with mode := .run }) frames]
+          refine (congrArg (fun x => Inv (m₁.setStrand x)) (goto_frames (g := g) (rest := rest) ?_ next)).mpr ?_
+          · exact frames
+          beta_reduce
           apply Safe.install
           · show Safe m₁ _ st.pending
             rw [hp]

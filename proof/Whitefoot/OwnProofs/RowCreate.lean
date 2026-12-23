@@ -927,7 +927,6 @@ theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts ba
   simpa [locHolds, locSelects, Sel.matchesCapture, wholeOf, concretize, rootSel, Loc.boundedAt,
     Loc.known, boundedIn, shapedAlong] using sel
 
-omit [DecidableEq Ty] in
 /-- A write of a whole binding leaves selecting the binding, of the references
 the analysis holds valid, only those to the whole of it, where none of them
 selects inside it. -/

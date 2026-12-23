@@ -221,7 +221,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           | start entry args dest n walk =>
             refine start_same hss fun x root => ?_
             rw [root, hM1c] at read
-            exact id_ne_started reach hy f.origin (Eq.symm read)
+            exact Hold.id_ne_started reach hy f.origin (Eq.symm read)
           | ret rs =>
             exact ret_same hss red (fun x => off f.act x fid) fun p hp =>
               .other (other p.root (dest_readable reach hend mem top hp))
@@ -243,7 +243,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           | _ => exact False.elim rf.edge
     · obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
       have waited := Hold.joining_done hend hs hcomp hexh hp hmode hss
-      refine joining_same hend hs hcomp hexh hp hmode red ?_ ?_ hss
+      refine Hold.joining_same hend hs hcomp hexh hp hmode red ?_ ?_ hss
       · intro i hi x hx hxi d hd
         refine .other fun root => ?_
         have hsa : strandAt m.strands i = some x := by

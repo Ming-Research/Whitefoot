@@ -92,7 +92,7 @@ theorem input_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fram
   have whole : Creation.WholeTargets d.R.tc (d.R.val d.m d.f) d.store d.f.act d.output name := by
     refine Creation.wholeTargets_of_clear good (fun _ away => away) fun z hz valid x root => ?_
     obtain ⟨G, shared⟩ := d.shared
-    obtain ⟨w, hw⟩ := RowShares.witness_of_shared (rowKeepsSharing C P Ty d G shared.1) hz valid
+    obtain ⟨w, hw⟩ := RowShares.witness_of_shared (RowShares.rowKeepsSharing C P Ty d G shared.1) hz valid
     obtain rfl := Option.some.inj (root.symm.trans hw.1.1)
     have resolved := (output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm) z hz w.loc
       hw.1.2.2.1).1
@@ -113,13 +113,26 @@ theorem input_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fram
   obtain ⟨stored, traced⟩ := owned_write ((Machine.afterRow_record _ _ _ _).trans h.2.1.1) ok
   rw [Machine.afterRow_store, target] at stored
   rw [target] at traced
-  refine binding_agrees d rowEventsAgreeShared otherStrandsAgree h frames waits decl (by rw [ctl, target]; rfl)
-    (by rw [ctl]; rfl) (by rw [ctl]; rfl) goes.2 receives whole fit eq strands ?_ (mid := (rowMachine d).trace)
-    ⟨[], by simp, fun _ no => by cases no⟩ ?_
-  · rw [eq]
+  have pending : d.ctl.pendingDest = [Place.binding d.f.act name] := by
+    rw [ctl, target]
+    rfl
+  have released : d.ctl.releasedPlaces = [] := by
+    rw [ctl]
+    rfl
+  have binder : d.ctl.waitingBinder d.node = none := by
+    rw [ctl]
+    rfl
+  have put : d.store.put (Place.binding d.f.act name) (some (.owned v)) = some m'.store := by
+    rw [eq]
     exact stored
-  · rw [eq]
+  have event : ∃ evs : List Event, (rowMachine d).trace = (rowMachine d).trace ++ evs.toArray ∧
+      ∀ x ∈ evs, ConsumeKeeps.InertKind x.kind := ⟨[], by simp, fun _ no => nomatch no⟩
+  have trace : m'.trace = (rowMachine d).trace.push
+      ⟨d.st.id, Creation.written (Place.binding d.f.act name), (rowMachine d).originOf d.st.id, false⟩ := by
+    rw [eq]
     exact traced
+  exact binding_agrees d rowEventsAgreeShared otherStrandsAgree h frames waits decl pending released binder
+    goes.2 receives whole fit eq strands put event trace
 
 /-! ## A host call that waits -/
 
@@ -157,7 +170,7 @@ theorem waiting_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fr
   refine allAgree_of_others otherStrandsAgree h found (fun _ => ?_)
     (fun _ t x old new => none_started h eq strands rfl t x old new)
   show d.R.StackAgrees m' [dest] (pendingPlaces d.st.pending) _
-  rw [d.running.2.2.2.1]
+  rw [d.running.2.2.2.1] at found ⊢
   refine advance d h frames (cs := d.f.children) goes.2 found rfl ?_ ?_
   · rw [stored]
     exact ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after
