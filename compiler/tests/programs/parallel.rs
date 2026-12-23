@@ -874,43 +874,24 @@ fn map_payload_updates_preserve_absence_on_one_driver_and_on_four() {
     run_on_one_driver_and_on_four("map_payload_updates.wf", 2);
 }
 
-fn whole_wakes(form: usize) {
+/// [SHARE-3, WAIT-2] a statement that holds a map whole and writes below an
+/// entry's payload wakes the guards on the map: two contexts take turns by a
+/// value they add to, each waiting for the other's write. The match stands in
+/// the block, in a callee, in a callee beside a second map, or borrows the
+/// entry; a form whose release wakes no guard stops with the runtime's report
+/// that every context waits.
+#[test]
+fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
     let program = build_program(&compile_program("map_whole_wakes.wf"));
-    let arguments = vec![b"form".as_slice(); form];
-    let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
-    assert_eq!(output.status.code(), Some(0), "form {form}: {output:?}");
-}
-
-#[test]
-fn probe_whole_wakes_in_the_block() {
-    whole_wakes(0);
-}
-
-#[test]
-fn probe_whole_wakes_by_a_callee() {
-    whole_wakes(1);
-}
-
-#[test]
-fn probe_whole_wakes_beside_another() {
-    whole_wakes(2);
-}
-
-#[test]
-fn probe_whole_wakes_through_a_borrow() {
-    whole_wakes(3);
-}
-
-/// Fails on purpose, so that its counts reach the log.
-#[test]
-fn probe_read_wakes() {
-    let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n";
-    let program = build_program_with_guard_counters(&compile_program("probe_read_wakes.wf"), clock);
-    let mut seen = String::new();
+    let mut failed = Vec::new();
     for form in 0..4 {
         let arguments = vec![b"form".as_slice(); form];
-        let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
-        seen.push_str(&format!("form {form}: {output:?}\n"));
+        for drivers in ["1", "4"] {
+            let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", drivers)], &arguments);
+            if output.status.code() != Some(0) {
+                failed.push(format!("form {form}, drivers {drivers}: {output:?}"));
+            }
+        }
     }
-    panic!("{seen}");
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
