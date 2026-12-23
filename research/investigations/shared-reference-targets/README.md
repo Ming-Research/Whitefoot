@@ -12,7 +12,8 @@ The new checker's permission, its access lists and the writes it finds in a
 loop now walk such a graph (`compiler/src/semantic/place_graph.rs`), one
 position at a time. The structural checker walks
 the same graph since #1765: reference validity, effect rows, call overlap,
-exchange, window bounds and the regions of atomic statements.
+exchange, window bounds, the regions of atomic statements and the key sets a
+reference to map entries follows.
 
 ## What grew with the lists (counts)
 
@@ -153,22 +154,23 @@ that part alone.
 ## After the structural checker walks the graph
 
 `whitefootc --check` in seconds, both compilers in one job, one run each, run
-51204309142: "before" is main at `1eb894f82`, "after" is
-`99dd8ff53`.
+51226520105: "before" is main at `478f502e5`, "after" is
+`1b4b242b4`.
 
 | Shape | | n=8 | n=9 | n=10 | n=11 |
 | --- | --- | --- | --- | --- | --- |
-| fields | before | 0.028 | 0.059 | 0.194 | 0.793 |
-| | after | 0.018 | 0.024 | 0.034 | 0.048 |
-| write | before | 0.203 | 0.792 | 3.432 | 15.067 |
-| | after | 0.073 | 0.235 | 0.967 | 3.740 |
-| call | before | 2.014 | 8.819 | 40.572 | over 60 |
-| | after | 2.065 | 9.304 | 44.639 | over 60 |
-| keep | before | 0.242 | 0.990 | 4.290 | 18.599 |
-| | after | 0.105 | 0.351 | 1.436 | 6.170 |
+| fields | before | 0.040 | 0.098 | 0.338 | 1.291 |
+| | after | 0.027 | 0.037 | 0.046 | 0.073 |
+| write | before | 0.323 | 1.333 | 5.976 | 25.522 |
+| | after | 0.117 | 0.383 | 1.541 | 6.304 |
+| call | before | 3.045 | 13.127 | 58.794 | over 60 |
+| | after | 2.656 | 11.042 | 48.167 | over 60 |
+| keep | before | 0.380 | 1.636 | 6.796 | 29.673 |
+| | after | 0.177 | 0.572 | 2.250 | 9.390 |
 
-*fields* now grows 1.4 times per level, against 4 times. The subscript shapes
-still grow about 4 times per level. *call* does not get faster: at 8 levels it
+*fields* now grows 1.3 to 1.6 times per level, against 2.5 to 3.8 times. The
+subscript shapes still grow about 4 times per level. *call* takes 82% to 87% of
+the time before, the least gain: at 8 levels it
 leaves 131,072 questions to the active flow in the two passes of a check, one
 for each pair of paths.
 

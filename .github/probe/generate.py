@@ -169,6 +169,6 @@ if __name__ == "__main__":
     out, count = sys.argv[1], int(sys.argv[2])
     os.makedirs(out, exist_ok=True)
     for family in (ref2, eff2, eff5, op10, op11, share2, hold1, keys):
-        for i in range(count):
+        for i in range(3 * count if family is op10 else count):
             rng = random.Random(f"{family.__name__}-{i}")
             open(f"{out}/{family.__name__}-{i}.wf", "w").write(family(rng) + MAIN)

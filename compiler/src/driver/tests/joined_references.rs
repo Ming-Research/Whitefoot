@@ -555,6 +555,81 @@ fn main() -> status: std::process::ExitStatus pure {
   reason: requires held(value);: current^[1_u64] and current^[‹a binding with no source spelling›] require their captured indices to be distinct
   mechanical_fix: declare one nonempty held group of distinct reference parameters on a nonwaiting callable with a pure or reads row; pass references from one atomic block or the enclosing declared held group, and prove writes disjoint from their protected regions or move those writes outside the block"#,
     },
+    // [REF-2, SHARE-2] a call writes a key set no proof keeps from the one the second arm's entries follow.
+    Joined {
+        name: "ref2-keys.wf",
+        source: r#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn choose(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>, n: u64, i: u64, j: u64, k: u64) -> result: unit reads(m), writes(sets) contract {
+  requires i < sets^.len;
+  requires j < sets^.len;
+  requires k < sets^.len;
+  requires i != k;
+  requires j != k;
+} {
+  let one = &sets^[i];
+  let two = &sets^[j];
+  let chosen = &m^[one^];
+  let other = &m^[two^];
+  if n > 0_u64 {
+    set chosen = other;
+  }
+  key_set_insert(keys: &sets^[k], key: &names[0_u64..1_u64]);
+  let seen = chosen^.len;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        failing: Some(("  requires j != k;\n", "")),
+        rejection: r#"ref2-keys.wf:17:14: error[REF-2]: InvalidReferenceUse
+  source:   let seen = chosen^.len;
+  marker:              ^^^^^^^^^^^
+  binder: chosen
+  event: a key set that selects the entries the reference goes through was written, moved out of or released
+  mechanical_fix: form the reference again after that event"#,
+    },
+    // [EFF-5, SHARE-2] a call writes a key set that may be the one the second arm's entries follow.
+    Joined {
+        name: "eff5-keys.wf",
+        source: r#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn choose(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>, n: u64, i: u64, j: u64, k: u64) -> result: unit reads(m), writes(sets) contract {
+  requires i < sets^.len;
+  requires j < sets^.len;
+  requires k < sets^.len;
+  requires i != k;
+  requires j != k;
+} {
+  let one = &sets^[i];
+  let two = &sets^[j];
+  let chosen = &m^[one^];
+  let other = &m^[two^];
+  if n > 0_u64 {
+    set chosen = other;
+  }
+  let seen = fill(entries: chosen, keys: &sets^[k]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        failing: Some(("  requires j != k;\n", "")),
+        rejection: r#"eff5-keys.wf:21:14: error[EFF-5]: UndischargedCallSeparation
+  source:   let seen = fill(entries: chosen, keys: &sets^[k]);
+  marker:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  residual: sets^[k] and sets^[j] require their captured indices to be distinct
+  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap"#,
+    },
 ];
 
 #[test]
