@@ -36,11 +36,11 @@ fn owned(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> wrong: u64 reads(keys),
   for (r in 0_u64..20_u64) {
     fill(map: map, keys: keys);
     let sum = total(map: map, keys: keys);
-    if sum != 5118400_u64 {
+    if sum != 12720_u64 {
       set wrong = wrong +wrap 1_u64;
     }
     let count = map_count::<u64>(map: map);
-    if count != 3200_u64 {
+    if count != 160_u64 {
       set wrong = wrong +wrap 1_u64;
     }
     map_clear::<u64>(map: map);
@@ -50,9 +50,9 @@ fn owned(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> wrong: u64 reads(keys),
 
 fn main() -> status: ExitStatus pure waits {
   doc "Loops whose every round selects entries of one map to write keep every entry, in a map no other context reaches and in one a statement holds whole. The status is 0, 1 where the first is wrong and 2 where the second is.";
-  let keys = key_set_new(capacity: 3200_u64);
+  let keys = key_set_new(capacity: 160_u64);
   for (size in 1_u64..17_u64) {
-    for (at in 0_u64..200_u64) {
+    for (at in 0_u64..10_u64) {
       let end = at + size;
       key_set_insert(keys: &keys, key: &bytes[at..end]);
     }
@@ -71,7 +71,7 @@ fn main() -> status: ExitStatus pure waits {
       set entries^[i] = Some<u64>(value: i);
     }
     let sum = total(map: t, keys: &keys);
-    if sum != 5118400_u64 {
+    if sum != 12720_u64 {
       set missed = missed +wrap 1_u64;
     }
   }

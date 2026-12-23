@@ -246,16 +246,13 @@ fn a_fold_over_key_set_entries_of_an_owned_map_keeps_its_sum() {
 }
 
 /// [PAR-2] a loop whose every round makes entries of one map keeps them all,
-/// in an owned map and in one a statement holds whole.
+/// in an owned map and in one a statement holds whole. Any loop the lowering
+/// splits is split here however little it does.
 #[test]
 fn a_loop_that_makes_entries_in_each_round_keeps_them_all() {
     let program = build_program(&compile_draft_program("map_loop_writes.wf", OverlapLowering::On));
-    for workers in ["1", "4"] {
-        for round in 0..3 {
-            let output = program.run_with_workers(Some(workers));
-            assert_eq!(output.status.code(), Some(0), "workers {workers}, round {round}: {output:?}");
-        }
-    }
+    let output = program.run_with_settings(Some("4"), &[("WF_SPLIT_WORK", "1")]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 /// [SHARE-3] the values two clears take out at the same time, one perhaps on

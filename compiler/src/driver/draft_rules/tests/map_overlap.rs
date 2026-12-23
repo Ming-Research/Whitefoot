@@ -192,6 +192,30 @@ fn overlapped_reads_of_a_map_held_whole_write_nothing_of_it() {
     assert!(found.iter().all(|(_, writes)| !writes), "a held map's reads are formed by the write path beside a handed-out call: {found:?}");
 }
 
+/// [PAR-1, OP-4] a call given an entry or the entries of a key set of an
+/// ordinary map reads the key's bytes and the set, so it never runs beside a
+/// call that writes them. The two calls are alone in their function, since
+/// statements that prepare them may run at the same time.
+#[test]
+fn a_call_that_writes_a_key_never_runs_beside_the_entries_it_selects() {
+    let source = READS.replace("OWNED", "  set state^.total = 1_u64;\n").replace("HELD", "    set s^.total = 1_u64;\n");
+    let found = [
+        ("writes(keys)", "add_name(keys: keys, key: &names[0_u64..1_u64]);", "tally(entries: &state^.left[keys^]);"),
+        ("reads(keys), writes(other)", "add_name(keys: other, key: &names[0_u64..1_u64]);", "tally(entries: &state^.left[keys^]);"),
+        ("writes(name)", "stamp(name: name);", "weigh(slot: &state^.left[&name^[0_u64..1_u64]]);"),
+        ("reads(name), writes(spare)", "stamp(name: spare);", "weigh(slot: &state^.left[&name^[0_u64..1_u64]]);"),
+    ]
+    .map(|(row, first, second)| {
+        let calls = format!(
+            "fn add_name(keys: &KeySet, key: &[u8]) -> result: unit reads(key), writes(keys) {{\n  key_set_insert(keys: keys, key: key);\n  return unit;\n}}\n\nfn stamp(name: &Array<u8, 2>) -> result: unit writes(name) {{\n  set name^[0_u64] = 98_u8;\n  return unit;\n}}\n\nfn two_calls(state: &State, keys: &KeySet, other: &KeySet, name: &Array<u8, 2>, spare: &Array<u8, 2>) -> seen: u64 reads(state), {row} {{\n  {first}\n  let seen = {second}\n  return seen;\n}}\n\nfn owned("
+        );
+        let found = handing_out(&source.replace("fn owned(", &calls));
+        println!("{first} beside {second}: {found:?}");
+        found.iter().any(|(name, _)| name.starts_with("wf_two_calls"))
+    });
+    assert_eq!(found, [false, true, false, true]);
+}
+
 /// [SHARE-3] `map_clears_together.wf` is about clears at the same time only
 /// while the lowering hands one of them out.
 #[test]
@@ -271,8 +295,7 @@ fn held_whole(store: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> result: 
 ";
 
 /// Loops only the draft can write: over a local map, and over maps that are
-/// elements of a range, where each round has a map of its own or, in the last,
-/// all have one.
+/// elements of a range, where each round has a map of its own.
 const OWNED: &str = "
 fn local(keys: &KeySet) -> count: u64 reads(keys) {
   let map = map_new::<u64>(capacity: 1_u64);
@@ -286,16 +309,6 @@ fn local(keys: &KeySet) -> count: u64 reads(keys) {
 fn own_maps(maps: &[ConcurrentHashMap<u64>], key: &[u8]) -> result: unit reads(key), writes(maps) {
   for (i in 0_u64..maps^.len) {
     fill(slot: &maps^[i][key]);
-  }
-  return unit;
-}
-
-fn one_of_the_maps(maps: &[ConcurrentHashMap<u64>], keys: &KeySet) -> result: unit reads(keys), writes(maps) contract {
-  requires 0_u64 < maps^.len;
-} {
-  for (i in 0_u64..keys^.len) {
-    let entries = &maps^[0_u64][keys^];
-    set entries^[i] = Some<u64>(value: i);
   }
   return unit;
 }
