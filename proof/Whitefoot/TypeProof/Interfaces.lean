@@ -62,10 +62,43 @@ theorem requested (p : Modules.Program) (m : ModId) :
     (read p m).interfaces = (ofView m (ownView (withEntries p []) m)).requests := by
   simp [read, readView, ofView, Function.comp_def]
 
+/-- Erasure forgets every reader's results, so it also forgets a projection
+to one reader's. -/
+theorem untyped_forModule (r : Modules.RecordView) (m : ModId) :
+    (r.forModule m).untyped = r.untyped := by
+  simp only [Modules.RecordView.untyped, Modules.RecordView.forModule, Modules.RecordView.mapDecls,
+    List.map_map]
+  congr 1
+  apply List.map_congr_left
+  intro i _
+  cases i <;> rfl
+
+/-- An erased record has no results, so a projection leaves it as it is. -/
+theorem forModule_untyped (r : Modules.RecordView) (m : ModId) :
+    r.untyped.forModule m = r.untyped := by
+  simp only [Modules.RecordView.untyped, Modules.RecordView.forModule, Modules.RecordView.mapDecls,
+    List.map_map]
+  congr 1
+  apply List.map_congr_left
+  intro i _
+  cases i <;> rfl
+
+theorem erased_projection (r : Option Modules.RecordView) (m : ModId) :
+    (r.map (·.forModule m)).map Modules.RecordView.untyped = r.map Modules.RecordView.untyped := by
+  cases r with
+  | none => rfl
+  | some r => exact congrArg some (untyped_forModule r m)
+
+theorem projected_erasure (r : Option Modules.RecordView) (m : ModId) :
+    (r.map Modules.RecordView.untyped).map (·.forModule m) = r.map Modules.RecordView.untyped := by
+  cases r with
+  | none => rfl
+  | some r => exact congrArg some (forModule_untyped r m)
+
 theorem ownView_eq (p : Modules.Program) (m : ModId) :
     ownView p m = ScopeView.of (fun _ _ => []) p.untyped m := by
   simp only [ownView, ScopeView.of, List.map_map, Function.comp_def,
-    Modules.Program.untyped, ReportModules.lookupRecord] <;> rfl
+    Modules.Program.untyped, ReportModules.lookupRecord, erased_projection, projected_erasure] <;> rfl
 
 /-- A proof equation only. Moving erasure past each first lookup makes
 the existing erasure and entry lemmas applicable without changing what

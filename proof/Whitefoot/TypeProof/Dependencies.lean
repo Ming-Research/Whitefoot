@@ -427,6 +427,12 @@ structure ApplicationChecks (sc : NameScope) : Prop where
   complete : ArgumentsPass sc.pr sc.l3 sc.p → CompleteRecords sc.p →
     WrittenExpansions sc ∧ BindingApplication sc ∧ InitializerChecks sc
 
+/-- The application checks of one program: those of every declaration a
+module of the unit reads. `ExpandedArguments` states them of every program. -/
+def UnitApplications (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+    ApplicationChecks (NameScope.of pr l3 p m f d)
+
 def Written (sc : NameScope) (s : Site) (dst : DeclRef) (args : List Argument) : Prop :=
   ∃ a, Use sc s a ∧ (Subterm a (.function dst args) ∨
     ∃ m n, dst = .decl m n ∧ Subterm a (.nominal (.program m n) args))
