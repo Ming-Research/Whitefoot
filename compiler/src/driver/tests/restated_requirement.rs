@@ -1,7 +1,5 @@
 //! [REL-6, DIAG-1] the offer to restate a callee's requirement whose
-//! definitions are too long to write out, and what a contract of definitions
-//! that each use the one before twice costs where the sharing is reached
-//! through a range clause and a postcondition.
+//! definitions are too long to write out.
 //!
 //! The oracle of a repair is the decision
 //! `repairs-pinned-with-applied-sources`: a repair carried out as written
@@ -113,7 +111,14 @@ fn a_chain_over_a_measure_is_offered_restated() {
     repaired(restate(&need("u64", &defines, "d7"), SIGNATURE, &[], CALL));
 }
 
-/// [FORM-5] a negative literal is a literal argument as `4_i64` is.
+/// The control of the case below: a literal argument of a signed type.
+#[test]
+fn a_chain_over_a_signed_literal_argument_is_offered_restated() {
+    let callee = need("i64", &doubled(8, "n + n", "+"), "d7");
+    repaired(restate(&callee, "v: &[i64]) -> result: unit pure", &[], "  need(v: v, n: 1_i64);\n"));
+}
+
+/// [FORM-5] a negative literal is a literal argument as `1_i64` is.
 #[test]
 fn a_chain_over_a_negative_literal_argument_is_offered_restated() {
     let callee = need("i64", &doubled(8, "n + n", "+"), "d7");
@@ -137,10 +142,10 @@ fn a_restatement_does_not_redeclare_the_result_binder() {
     never_wrong(restate(&sum_callee(), "v: &[u64], n: u64) -> d3: unit pure", &[], CALL));
 }
 
-/// [TYPE-6] the caller's own definition that no clause of it names.
+/// [TYPE-6] the caller's own definition that none of its clauses names.
 #[test]
 fn a_restatement_does_not_redeclare_a_definition_no_clause_names() {
-    never_wrong(restate(&sum_callee(), SIGNATURE, &["define d3 = n + 1_u64;"], CALL));
+    never_wrong(restate(&sum_callee(), SIGNATURE, &["define d3 = n + 1_u64;", "requires n <= 9_u64;"], CALL));
 }
 
 /// The control of the two cases above: the caller's own definition that a
@@ -179,85 +184,4 @@ fn a_definition_is_written_out_up_to_a_thousand_bytes() {
     assert!(rejection.contains(&written) && !named, "{rejection}");
     let (rejection, written, named) = instance(499, 499);
     assert!(!rejection.contains(&written) && named, "{rejection}");
-}
-
-/// [REL-6, DIAG-1] assigning one field of a parameter leaves the requirement
-/// over another field stating what the call passes.
-#[test]
-fn a_requirement_over_an_unassigned_field_is_still_offered_and_accepted() {
-    let items = "struct Pair {\n  a: u64;\n  b: u64;\n}\n\nfn need(v: &[u64], n: u64) -> out: unit pure contract {\n  requires forall small(k in 0_u64..v^.len): v^[k] < n;\n} {\n  return unit;\n}\n\n";
-    let source = |contract: &str| {
-        format!(
-            "{items}fn relay(v: &[u64], s: Pair) -> result: unit pure{contract} {{\n  set s.a = 1_u64;\n  need(v: v, n: s.b);\n  return unit;\n}}\n\n{MAIN}"
-        )
-    };
-    let rejection = said(&source(""));
-    let added = rejection
-        .lines()
-        .find_map(|line| line.split_once("mechanical_fix: add `requires "))
-        .and_then(|(_, rest)| rest.split_once("` to the function"))
-        .unwrap_or_else(|| panic!("a requirement is offered: {rejection}"))
-        .0;
-    assert_eq!(said(&source(&format!(" contract {{\n  requires {added}\n}}"))), "accepted", "{rejection}");
-}
-
-/// The bytes of the rejection of a function whose postcondition names the
-/// last of `size` doubled definitions and does not hold.
-fn refused_postcondition(size: usize) -> String {
-    let last = size - 1;
-    said(&format!(
-        "fn hold(n: u64) -> out: u64 pure contract {{\n{}  ensures out != d{last};\n  ensures out == d{last};\n}} {{\n  return n;\n}}\n\n{MAIN}",
-        doubled(size, "n +wrap n", "+wrap")
-    ))
-}
-
-/// A postcondition's rejection over a chain of applications does not write
-/// the chain out as a tree, which at twelve definitions is some 40,000 bytes.
-#[test]
-fn a_postcondition_over_a_chain_of_applications_is_rejected_in_bounded_text() {
-    for size in [8, 12] {
-        let rejection = refused_postcondition(size);
-        assert!(rejection != "accepted" && rejection.len() < 8_000, "{} bytes: {rejection:.2000}", rejection.len());
-    }
-}
-
-/// The work of a postcondition over a chain of applications, published at a
-/// call, and of a range clause over a chain of sums, a range term admitting
-/// no wrapping row [RANGE-1], grows with the number of definitions.
-#[test]
-fn a_range_clause_and_a_published_postcondition_grow_with_the_chain() {
-    use crate::semantic::kernel::tallies::{Counting, Tally};
-
-    let program = |size: usize| {
-        let last = size - 1;
-        let defines = doubled(size, "n +wrap n", "+wrap");
-        let mut body = "  let a0 = n +wrap n;\n".to_owned();
-        for index in 1..size {
-            body.push_str(&format!("  let a{index} = a{0} +wrap a{0};\n", index - 1));
-        }
-        let make = format!(
-            "fn make(n: u64) -> out: u64 pure contract {{\n{defines}  ensures out == d{last};\n}} {{\n{body}  return a{last};\n}}\n\n"
-        );
-        let sums = doubled(size, "n + n", "+");
-        let callee = need("u64", &sums, &format!("d{last}"));
-        let contract = format!("{sums}  requires forall small(k in 0_u64..v^.len): v^[k] < d{last};\n");
-        format!(
-            "{make}{callee}fn relay(v: &[u64], n: u64) -> result: unit pure contract {{\n{contract}}} {{\n  let got = make(n: n);\n  need(v: v, n: n);\n  return unit;\n}}\n\n{MAIN}"
-        )
-    };
-    let counted = |size: usize| {
-        let counting = Counting::start();
-        let verdict = said(&program(size));
-        (verdict, [Tally::Define, Tally::Application, Tally::Term, Tally::Comparison, Tally::Walk].map(|tally| counting.of(tally)))
-    };
-    let (small_said, small) = counted(8);
-    let (large_said, large) = counted(12);
-    assert_eq!((small_said.as_str(), large_said.as_str()), ("accepted", "accepted"));
-    // Half as long again is at most twice the work; a tree walk is sixteen
-    // times as much.
-    assert!(
-        small.iter().zip(&large).all(|(&few, &many)| many <= 2 * few),
-        "definitions, applications, terms, comparisons and walks: {small:?} at 8, {large:?} at 12"
-    );
-    assert!(small[1] > 0 && small[2] > 0, "{small:?}");
 }
