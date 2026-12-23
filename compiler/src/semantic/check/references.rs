@@ -3156,12 +3156,13 @@ mod tests {
                 // root is a reference parameter: exercise each in its mode.
                 bindings.get_mut(&id).unwrap().mode = CheckedMode::Reference;
                 assert_eq!(checker.captured_parameter(capture, &bindings), None);
-                let paths = checker
+                let effects = &checker.types.effect_graph;
+                let nodes = checker
                     .growing_effect_paths(&checker.types.places.one(&place), &bindings)
                     .iter()
-                    .flat_map(|paths| checker.types.effect_graph.named(paths, Listing::Rejection))
-                    .map(|(path, _)| path)
-                    .collect::<Vec<_>>();
+                    .filter_map(|paths| effects.node(paths))
+                    .collect();
+                let paths = effects.list(&nodes, Listing::Rejection);
                 let expected_paths = if expected.2 {
                     vec![CheckedStatePath {
                         root: id,

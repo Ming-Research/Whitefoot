@@ -2584,7 +2584,10 @@ pub(crate) enum CheckedExpression {
         carrier: NodePath,
         root: CheckedContainerRoot,
         /// Whether ordinary ownership and the function's row permit writes
-        /// through every resolved target at this formation [SET-1, EFF-2].
+        /// through every resolved target at this formation [SET-1, EFF-2],
+        /// and the call it is formed as an argument of, if any, may write
+        /// through it by its row. A map's entries are selected to write, and
+        /// the map may change, only where this holds [SHARE-2].
         writable: bool,
         /// Resolved places at formation, including every alternative
         /// of a reference. Split lowering refines captured places from the
