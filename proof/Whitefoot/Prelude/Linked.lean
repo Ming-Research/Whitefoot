@@ -451,7 +451,7 @@ private theorem supply_stays {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
   simp only [Option.pure_def, Option.bind_eq_bind] at h
   repeat' first
     | (rw [Option.some.injEq] at h; subst h)
-    | (obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h)
+    | (rw [Option.bind_eq_some_iff] at h; obtain ⟨_, _, h⟩ := h)
     | split at h
     | contradiction
   all_goals first

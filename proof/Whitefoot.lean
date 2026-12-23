@@ -37,6 +37,9 @@ import Whitefoot.Prelude.Storage
 import Whitefoot.Prelude.Supplied
 import Whitefoot.Prelude.Statements
 import Whitefoot.Prelude.ReadData
+import Whitefoot.Prelude.ReadBytes
+import Whitefoot.Prelude.ReadTokens
+import Whitefoot.Prelude.ReadItems
 import Whitefoot.Prelude.ReadProof
 import Whitefoot.Prelude.Linked
 import Whitefoot.SyntaxProof.Lowered

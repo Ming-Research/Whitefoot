@@ -136,7 +136,7 @@ private theorem actuals_within (hi : ∀ j ∈ i.fns, Within D j) : ∀ (as : Li
     (∀ j ∈ ((fnActualsWith i as).run memo).1, Within D j) ∧ MemoOk D ((fnActualsWith i as).run memo).2
   | [], memo, _, hm => by
     rw [fnActualsWith]
-    exact ⟨fun _ h => nomatch h, hm⟩
+    exact ⟨fun _ h => (nomatch h), hm⟩
   | a :: as, memo, ha, hm => by
     simp only [FnArg.refsList, List.mem_append] at ha
     rw [run_cons]
@@ -288,7 +288,7 @@ private theorem declared_defined {pr : Params} {p : Program} {supplied : DeclRef
     rw [List.findSome?_isSome_iff]
     refine ⟨f, impl, ?_⟩
     rw [Option.isSome_map, List.find?_isSome]
-    exact ⟨d, hd, by simp [kind, body]⟩
+    exact ⟨d, hd, by simp [kind, body, show (DeclKind.func == DeclKind.func) = true from rfl]⟩
   | true =>
     unfold Program.isInterfaceOf at iface
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at iface
@@ -389,7 +389,7 @@ theorem noHeapClosureSound : NoHeapClosureSound := by
         fun _ h => (List.mem_filter.mp h).1
       have ne := List.ne_nil_of_mem member
       rw [silent] at report
-      unfold heapReport at report
+      unfold L3.heapReport at report
       dsimp only at report
       cases first : ((closure pr fuel p fn).map Prod.fst).find? (fun i =>
           introduces (succsOf pr p) (requiresSet (succsOf pr p)
@@ -454,9 +454,14 @@ private theorem loop_eq (pr : Params) (n : Nat) (qs : List Nat) (vs : List (Inst
     | nil => rfl
     | cons q qs => simp only [closureLoop, succs_eq, ih]
 
+private theorem types_eq (i : Inst) : typesOf (withEntries p es) i = typesOf p i := by
+  unfold typesOf
+  rw [definition_eq]
+
 private theorem uses_eq (pr : Params) (fuel : Nat) (i : Inst) :
     usesHeapOnOwn pr fuel (withEntries p es) i = usesHeapOnOwn pr fuel p i := by
-  simp only [usesHeapOnOwn, calls_eq, typesOf, definition_eq]
+  unfold usesHeapOnOwn
+  rw [calls_eq, types_eq]
 
 private theorem answers_eq (pr : Params) (fuel : Nat) (vs : List (Inst × Option Nat)) :
     heapAnswers pr fuel (withEntries p es) vs = heapAnswers pr fuel p vs := by
@@ -503,7 +508,7 @@ theorem entriesIndependent : EntriesIndependent := by
     unfold entryConditions finishEntry
     dsimp only
     rw [runs]
-    simp only [walkEntry, root, walk, answers_eq, pending_eq,
+    simp only [walkEntry, root, walk, answers_eq, funext (pending_eq p es supplied),
       funext (choose_eq p es pr _)]
   refine ⟨ended, conditions, ?_⟩
   unfold entryWalksEnd at ended

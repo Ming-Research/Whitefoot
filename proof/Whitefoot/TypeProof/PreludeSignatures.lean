@@ -63,7 +63,7 @@ private theorem arity_of (program : ProgramInventory inv) {id : DeclId} {ts : Li
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.isEmpty_iff] at h
     obtain ⟨⟨types, fns⟩, consts⟩ := h
     obtain ⟨own, eq⟩ := program
-    refine ⟨d, ?_, types, consts.imp id fun x => ⟨x.1, (runtime_capacity _).mp x.2⟩, fns.symm⟩
+    refine ⟨d, ?_, types, consts.imp (fun x => x) fun x => ⟨x.1, (runtime_capacity _).mp x.2⟩, fns.symm⟩
     unfold Inventory.find?
     rw [eq, List.append_assoc, List.find?_append, found]
     rfl
@@ -71,7 +71,9 @@ private theorem arity_of (program : ProgramInventory inv) {id : DeclId} {ts : Li
 
 private theorem const_of {a : CArg} (h : constFits nc a = true) : ConstScoped nc a := by
   cases a with
-  | param k => exact of_decide_eq_true h
+  | param k =>
+    simp only [constFits, decide_eq_true_eq] at h
+    exact h
   | lit => trivial
   | _ => cases h
 
@@ -104,7 +106,7 @@ private theorem fits_of (program : ProgramInventory inv) (placed : Bool) (t : Ty
     simp only [Bool.not_true, Bool.false_or, placedRow] at row
     split at row
     · rename_i r e
-      have place : (rowOf inv (.named id ts cs [])).placement == .noPlace = false := by
+      have place : ((rowOf inv (.named id ts cs [])).placement == .noPlace) = false := by
         rw [rowOf, e]
         exact Bool.not_eq_true' _ ▸ row
       rw [noPlaceForms, place, clear]
