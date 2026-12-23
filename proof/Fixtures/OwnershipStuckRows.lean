@@ -225,6 +225,22 @@ def writesField (change : Row Pt → Row Pt) : Lowered :=
 def storesReference : Lowered :=
   writesField (patchRow (fun p v => if p.path.isEmpty then v else .ref ⟨p.root, []⟩) id)
 
+/-- The row writes an owned value where its node forms a reference, and is
+stuck at the use of that reference in the same node. -/
+def storesOwned (change : Row Pt → Row Pt) : Lowered :=
+  { prog := [{
+      locals := [("a", "u64", .own), ("p", "u64", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (u 1)))] [1],
+        nd [.formRef "p" (B "a"), .init "seen" (.leaf (bare (via "p")))] [2],
+        nd [.scopeExit [["a", "p", "seen"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), change)] }
+
+/-- An owned value in place of each reference a row writes. -/
+def ownedForReference : Row Pt → Row Pt :=
+  patchRow (fun _ v => if v.targets.isSome then .owned (u 1) else v) id
+
 /-- The row claims the field, and gives it a reference. -/
 def claimsField : Lowered :=
   writesField fun
@@ -284,12 +300,40 @@ def guardReading (x : String) : Lowered :=
               | _ => .result false } next
       | ctl => ctl)] }
 
+/-- An atomic statement whose guard reads slot `i` of its state, with `i`
+initialized before it or not. Chapter 7's analysis reads no place of a guard,
+so it accepts both. The test reads what the guard's place selects, in order. -/
+def guardSubscript (live : Bool) : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref), ("i", "u64", .own),
+        ("w", "u64", .own)],
+      syms := [(1, "i")],
+      nodes := [
+        nd [.init (if live then "i" else "w") (.leaf (lit (u 1)))] [1],
+        nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [2],
+        nd [.atomicBegin "v" (B "h") [via "v" [.index "Slots<u64>" 1]]] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h", "i", "w"]]] [6],
+        nd [retStatus 0] []] }],
+    patch := [((0, 2), fun _ =>
+      .read (Place.binding ([], 0) "h") fun
+        | .owned (.handle o) =>
+          .write (Place.binding ([], 0) "v") (.ref ⟨.state o, []⟩)
+            (.finish (.atomicBegin o
+              { test := fun _ => .read (Place.binding ([], 0) "v") fun
+                  | .ref q _ => .read (Place.binding ([], 0) "i") fun i =>
+                      .read (q.below [Layout.slots, natOf i]) fun v => .result (natOf v == 2)
+                  | _ => .result false } (0, 3)))
+        | _ => .outside "a handle's place that holds no handle")] }
+
 -- Each code but the two that read a dead binding meets the premises on the
 -- program alone, and its completed steps realize their nodes.
-#eval expectEq "accepted codes" ([storesReference, claimsField, claimsFresh, jumpsToTransfer, guardReading "missing"].map
+#eval expectEq "accepted codes" ([storesReference, claimsField, claimsFresh, jumpsToTransfer, guardReading "missing",
+      storesOwned ownedForReference, guardSubscript false].map
     fun L => (accepted cells L.pr L.prog, programFormed cells L.pr L.prog, programArgsApart cells L.pr L.prog,
       premisesMissed L, OwnCounter.firstUnrealized L))
-  (List.replicate 5 (true, true, true, [], none))
+  (List.replicate 7 (true, true, true, [], none))
 
 -- `RowsAttemptTheirNode` refuses a read of a binding the node does not name,
 -- a reason the row gives itself, a write of a reference where the node
@@ -298,6 +342,9 @@ def guardReading (x : String) : Lowered :=
   [(some noRead, false, true), (some whyReturnRef, false, true), (some whyWriteUndefined, false, true),
     (some "a claim of a place that names no part", false, true),
     (some "a claim of a place that does not exist, holds no value or does not admit it", false, true)]
+#eval expectEq "an owned value for a reference refused"
+  ([storesOwned ownedForReference, storesOwned id].map verdict)
+  [(some "a reference variable that holds no reference", false, true), (none, true, true)]
 #eval expectEq "rows accepted" (verdict (writesField id)) (none, true, true)
 
 -- It accepts a stuck row that attempts its node's next access, at the first
@@ -317,5 +364,14 @@ def guardReading (x : String) : Lowered :=
 #eval expectEq "guards" ([guardReading "missing", guardReading "h", guardReading "v"].map verdict)
   [(some "a guard reads a place that does not exist, holds no value or does not admit it", true, false),
     (none, true, false), (none, true, true)]
+
+-- A guard's subscript whose binding is dead: the guard attempts its
+-- statement's reads and is stuck at that binding. `programPlacesNamed` refuses
+-- the program, and accepts it where the binding is initialized.
+#eval expectEq "a guard's subscript" ([false, true].map fun live =>
+    let L := guardSubscript live
+    (programPlacesNamed cells L.pr L.prog, verdict L))
+  [(false, some "a guard reads a place that does not exist, holds no value or does not admit it", true, true),
+    (true, none, true, true)]
 
 end OwnStuck
