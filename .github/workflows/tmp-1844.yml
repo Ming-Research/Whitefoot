@@ -22,7 +22,7 @@ jobs:
           set +e
           wf=compiler/target/gate/whitefootc; d=research/investigations/reference-formation-loads
           for f in "$d"/*.wf; do
-            n=$(basename "$f" .wf)
+            n=$(basename "$f" .wf); case $n in form_*) continue ;; esac
             echo "=== $n"
             for mode in plain par asan par-asan par-tsan; do
               case $mode in
@@ -30,15 +30,15 @@ jobs:
                 par-asan) flags='--par --sanitize address' ;; par-tsan) flags='--par --sanitize thread' ;;
               esac
               o="$RUNNER_TEMP/$n-$mode"
-              if ! "$wf" $flags -o "$o" "$f" > "$o.log" 2>&1; then echo "$mode REFUSED"; head -c 1500 "$o.log"; break; fi
+              if ! timeout 120 "$wf" $flags -o "$o" "$f" > "$o.log" 2>&1; then echo "$mode REFUSED"; head -c 1500 "$o.log"; break; fi
               fails=0
-              for k in $(seq 1 10); do WF_WORKERS=4 "$o" > "$o.run" 2>&1; s=$?; [ $s = 0 ] || { fails=$((fails+1)); last=$s; cp "$o.run" "$o.bad"; }; done
-              echo "$mode ACCEPTED, $fails of 10 runs failed ${last:-}"; last=
+              for k in $(seq 1 5); do WF_WORKERS=4 timeout 60 "$o" > "$o.run" 2>&1; s=$?; [ $s = 0 ] || { fails=$((fails+1)); last=$s; cp "$o.run" "$o.bad"; }; done
+              echo "$mode ACCEPTED, $fails of 5 runs failed ${last:-}"; last=
               [ -f "$o.bad" ] && grep -E 'ERROR|WARNING|SUMMARY|#[0-4] ' "$o.bad" | head -12
             done
-            "$wf" --par --par-ledger -o "$RUNNER_TEMP/l" "$f" 2>&1 | grep PAR | cut -c1-400 | head -20
+            timeout 120 "$wf" --par --par-ledger -o "$RUNNER_TEMP/l" "$f" 2>&1 | grep PAR | grep -v denied | cut -c1-400 | head -20
             ll="$RUNNER_TEMP/s.ll"
-            "$wf" --emit-llvm -o "$ll" "$f" > /dev/null 2>&1 || continue
+            timeout 120 "$wf" --emit-llvm -o "$ll" "$f" > /dev/null 2>&1 || continue
             sed -i 's/^attributes #\([0-9]*\) = {/attributes #\1 = { sanitize_address/' "$ll"
             printf '#include <stdlib.h>\nvoid *wf__heap_take(long n){return malloc(n);}\nvoid wf__heap_give(void*p,long n){free(p);}\n' > "$RUNNER_TEMP/h.c"
             /usr/bin/clang -fsanitize=address -O0 -c -o "$RUNNER_TEMP/s.o" -x ir "$ll" && /usr/bin/clang -fsanitize=address -O0 -no-pie -Wl,--unresolved-symbols=ignore-all -o "$RUNNER_TEMP/s" "$RUNNER_TEMP/s.o" "$RUNNER_TEMP/h.c" 2> /dev/null

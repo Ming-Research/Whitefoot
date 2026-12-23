@@ -1,6 +1,6 @@
 struct Inner {
   c: Box<u64>;
-  pad: Array<u64, 100000>;
+  pad: Array<u64, 64>;
 }
 
 struct Holder {
@@ -9,7 +9,7 @@ struct Holder {
 
 fn make(value: u64) -> result: Holder pure {
   let leaf = box_new::<u64>(value: value);
-  let pad = array_filled::<u64, 100000>(value: value);
+  let pad = array_filled::<u64, 64>(value: value);
   let inner = Inner(c: move leaf, pad: pad);
   let boxed = box_new::<Inner>(value: move inner);
   return Holder(b: move boxed);
@@ -17,7 +17,7 @@ fn make(value: u64) -> result: Holder pure {
 
 fn heavy(x: &u64, seed: u64) -> result: u64 pure {
   let state = seed;
-  for (step in 0_u64..2000000_u64) {
+  for (step in 0_u64..20000000_u64) {
     let turned = irotl(state, 13_u32);
     set state = ixor(turned, step);
   }
