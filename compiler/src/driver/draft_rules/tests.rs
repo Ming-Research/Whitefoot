@@ -724,7 +724,13 @@ fn a_program_without_a_map_emits_the_same_module_under_both_rule_sets() {
     let draft = compile_under(&inputs, limits, RuleSet::Draft)
         .expect("the draft's rules compile the program")
         .into_string();
-    assert!(active == draft, "the two modules differ");
+    let differing = active
+        .lines()
+        .zip(draft.lines())
+        .filter(|(active, draft)| active != draft)
+        .take(3)
+        .collect::<Vec<_>>();
+    assert!(active == draft, "the two modules differ, first in {differing:#?}");
 }
 
 const ENTRY_MATCHED_THROUGH_A_REFERENCE: &str = "const names: Array<u8, 1> =[97_u8];

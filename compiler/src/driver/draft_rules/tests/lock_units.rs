@@ -121,11 +121,14 @@ fn module(statement: &Statement<'_>) -> String {
     }
 }
 
-/// The calls of the runtime entry `symbol` in `text`.
-fn calls(text: &str, symbol: &str) -> usize {
+/// The calls in `text` of the runtime entries that take or release an
+/// object's own lock, in the order written, without the prefix they share.
+fn object_lock_calls(text: &str) -> Vec<&str> {
     text.lines()
-        .filter(|line| line.contains("call ") && line.contains(&format!("@{symbol}(")))
-        .count()
+        .filter(|line| line.contains("call "))
+        .filter_map(|line| line.split_once("@wf__shared_")?.1.split_once('(').map(|(name, _)| name))
+        .filter(|name| ["take", "acquire", "unlock", "unlock_unwritten"].contains(name))
+        .collect()
 }
 
 fn body(body: &str) -> Vec<String> {
@@ -411,15 +414,10 @@ fn the_objects_lock_is_taken_and_released_by_its_place_and_its_writes() {
         body: "    set seen = map_count::<u64>(map: &s^.left);\n    set s^.count = 1_u64;\n",
         ..PLAIN
     });
-    assert_eq!(calls(&text, "wf__shared_take"), 1, "{text}");
-    assert_eq!(calls(&text, "wf__shared_acquire"), 0, "{text}");
-    assert_eq!(calls(&text, "wf__shared_unlock"), 1, "{text}");
+    assert_eq!(object_lock_calls(&text), ["take", "unlock"]);
     let text = module(&Statement {
         body: "    set seen = s^.count;\n    set s^.right[b] = None<u64>();\n",
         ..PLAIN
     });
-    assert_eq!(calls(&text, "wf__shared_acquire"), 1, "{text}");
-    assert_eq!(calls(&text, "wf__shared_take"), 0, "{text}");
-    assert_eq!(calls(&text, "wf__shared_unlock_unwritten"), 1, "{text}");
-    assert_eq!(calls(&text, "wf__shared_unlock"), 0, "{text}");
+    assert_eq!(object_lock_calls(&text), ["acquire", "unlock_unwritten"]);
 }

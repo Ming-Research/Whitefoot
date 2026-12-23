@@ -112,11 +112,16 @@ fn the_heap_reading_tracks_maps_and_their_reserve() {
     runs("map_release_reserve.wf", &["1"], 1);
 }
 
+/// [SHARE-1] a map whose values hold a meter gives back what it took.
+#[test]
+fn a_map_of_meters_leaves_the_heap_reading_as_it_was() {
+    runs("map_meter_values.wf", &["1"], 1);
+}
+
 /// Values of the largest alignment, of three bytes beside a one-byte tag, and
 /// enums whose representation a handler word may widen, in a map's entries.
 #[test]
 fn entries_keep_values_of_every_layout() {
-    runs("map_meter_values.wf", &["1"], 1);
     runs("map_narrow_values.wf", &["1"], 1);
     runs("map_handler_values.wf", &["1"], 1);
     runs("map_scan_handlers.wf", &["1"], 1);
@@ -142,4 +147,25 @@ fn statements_on_different_keys_compute_together_until_the_metadata_part() {
         &build("meta_commit_overlap.wf"),
         &build("meta_commit_held.wf"),
     );
+}
+
+#[test]
+fn tmp_active_heap_readings_with_every_overlap() {
+    for name in ["memory_statistics.wf", "shared_meters.wf"] {
+        let Ok(source) = std::fs::read(format!("{}/../tests/programs/{name}", env!("CARGO_MANIFEST_DIR"))) else {
+            println!("absent {name}");
+            continue;
+        };
+        for lowering in [OverlapLowering::Off, OverlapLowering::On, OverlapLowering::OnWithCallGrain] {
+            let module = whitefoot::compile_with_overlap(
+                &[whitefoot::SourceInput::new(name, &source)],
+                whitefoot::CompilerLimits::default(),
+                lowering,
+            )
+            .expect("compiles");
+            let output = build_program(&module).run_with_settings(None, &[("WF_DRIVERS", "1")]);
+            println!("ACTIVE {name} {lowering:?} {:?}", output.status.code());
+        }
+    }
+    panic!("print");
 }
