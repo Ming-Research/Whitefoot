@@ -1,10 +1,11 @@
-fn probe(ids: &[u64], rows: &[Array<u64, 4>], k: u64) -> r: u64 reads(ids), reads(rows) contract {
+fn probe(ids: &[u64], rows: &[Array<u64, 4>], k: u64) -> r: u8 reads(ids), reads(rows) contract {
   requires k < ids^.len;
   requires forall inside(j in 0_u64..ids^.len): ids^[j] < rows^.len;
 } {
   let at = ids^[k];
-  let v = cvt::<u64, u8>(iand(rows^[at][1_u64], 7_u64));
-  return cvt::<u8, u64>(v);
+  let low = iand(rows^[at][1_u64], 7_u64);
+  let v = cvt::<u64, u8>(low);
+  return v;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

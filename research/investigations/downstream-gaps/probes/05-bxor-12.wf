@@ -1,9 +1,0 @@
-fn probe(a: u64, b: u64) -> r: unit pure contract {
-  requires bxor(bxor(bxor(bxor(bxor(bxor(bxor(bxor(bxor(bxor(bxor(bxor(a < b, a < 0_u64), a < 1_u64), a < 2_u64), a < 3_u64), a < 4_u64), a < 5_u64), a < 6_u64), a < 7_u64), a < 8_u64), a < 9_u64), a < 10_u64), a < 11_u64);
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}

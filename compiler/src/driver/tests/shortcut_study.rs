@@ -385,10 +385,13 @@ fn check_source(source: &str) -> Result<(), String> {
 }
 
 /// The records `compare` forms over `check`: each function's sources judged
-/// as the draft's check judges them, and what the active checker answered.
-fn recorded(check: impl FnOnce() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
+/// as the draft's check judges them, over the functions of `shard` alone where
+/// one is given, and what the active checker answered.
+fn recorded(shard: Option<(u64, u64)>, check: impl FnOnce() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
     let relations = Relations::start();
-    let states = States::judging_sources();
+    let states = shard.map_or_else(States::judging_sources, |shard| {
+        States::judging_part(|name, (index, count)| shard_of(name, count) == index, shard)
+    });
     let checked = check();
     let (records, _) = states.finish();
     drop(relations.finish());
@@ -518,7 +521,7 @@ fn shortcut_study_over_downstream() {
         return;
     }
     if mode == Mode::Compare {
-        let records = recorded(|| check_program(&graph)).unwrap_or_else(|why| panic!("the active check of {program} fails: {why}"));
+        let records = recorded(shard, || check_program(&graph)).unwrap_or_else(|why| panic!("the active check of {program} fails: {why}"));
         let compared = compare_old_new(&program, &records);
         written.extend(old_new_rows(&compared));
         let gaps = gaps_of(&records);
@@ -943,11 +946,34 @@ fn main() -> status: std::process::ExitStatus pure {
 /// both prove.
 #[test]
 fn the_old_new_comparison_runs_over_a_checked_program() {
-    let records = recorded(|| check_source(BUMP)).expect("the program is accepted");
+    let records = recorded(None, || check_source(BUMP)).expect("the program is accepted");
     let records = records.into_iter().filter(|record| record.function == "bump").collect::<Vec<_>>();
     assert_eq!(records.len(), 1, "one record of bump");
     let compared = compare_old_new("study", &records);
     assert!(compared.compared >= 1, "{} records compared", compared.compared);
     assert!(compared.refuted_proved.is_empty(), "{:?}", compared.refuted_proved);
     assert!(compared.only_active.is_empty() && compared.only_new.is_empty(), "{:?} {:?}", compared.only_active, compared.only_new);
+}
+
+/// The parts of a shared comparison judge each function once between them,
+/// and a part names no function it leaves out.
+#[test]
+fn the_parts_of_a_comparison_judge_each_function_once() {
+    let judged = |shard| {
+        let records = recorded(shard, || check_source(BUMP)).expect("the program is accepted");
+        let judged = records.iter().filter(|record| record.judged.is_some()).map(|record| record.function.clone()).collect::<Vec<_>>();
+        (records.len(), judged)
+    };
+    let (functions, mut whole) = judged(None);
+    assert_eq!(whole.len(), functions, "a whole comparison judges every function");
+    let mut parts = Vec::new();
+    for index in 0..2 {
+        let (recorded, part) = judged(Some((index, 2)));
+        assert_eq!(recorded, functions, "a part still records every function");
+        assert!(part.len() < functions, "part {index} leaves a function out");
+        parts.extend(part);
+    }
+    whole.sort();
+    parts.sort();
+    assert_eq!(parts, whole);
 }

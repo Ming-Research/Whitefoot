@@ -1,15 +1,9 @@
-fn stop(x: u64) -> r: u64 pure contract {
-  ensures r < 0_u64;
+fn probe(x: u64, w: u64) -> r: unit pure contract {
+  requires x < 8_u64;
 } {
-  loop {
-    continue;
-  }
-}
-
-fn probe(x: u64, w: u64, c: Bool) -> r: unit pure {
   let before = x *wrap w;
   let y = x;
-  if c {
+  if x > 6_u64 {
     set y = 3_u64;
   }
   let after = y *wrap w;
