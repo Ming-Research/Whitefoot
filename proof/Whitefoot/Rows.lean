@@ -1852,6 +1852,11 @@ def selectArm (prm : RowParams) (src : Source) (arms : List Tree) (v : Owned) : 
     | some (i, _) => .ok i
     | none => .error whyNoArm
 
+/-- Why a self-tail call inside an atomic block has no row: its function holds
+the atomic statement, so it waits, and no block holds a waiting call
+[SHARE-2, WAIT-1]. -/
+def whyTailInAtomic : String := "a self-tail call inside an atomic block"
+
 -- spec TABLE.construct efd0262c18734a43
 -- spec TABLE.construct a352fcfec15a8da6
 -- spec TABLE.construct f34f5d4a87680153
@@ -1880,11 +1885,6 @@ def selectArm (prm : RowParams) (src : Source) (arms : List Tree) (v : Owned) : 
 -- spec GIVE-1 a7f3b0c9b59ab4c6
 -- spec GRAM-12 2ca4eea02d24bb49
 -- spec WAIT-3 108e59243bc084eb
-/-- Why a self-tail call inside an atomic block has no row: its function holds
-the atomic statement, so it waits, and no block holds a waiting call
-[SHARE-2, WAIT-1]. -/
-def whyTailInAtomic : String := "a self-tail call inside an atomic block"
-
 /-- The construct table's row of the statement `pi` gives at a point of `f`
 [GRAM-13]. A call to a source function enters the
 callee with its named arguments and
