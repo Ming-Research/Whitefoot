@@ -3888,11 +3888,12 @@ and `lateRelease` among them. Item #1197 proved `FrameWrites` and
 `FrameRecords` by the walk over every kind of step, and #825
 `FrameFromEvents`; F1 to F3 prove `FrameRepeats` by cases over the controls.
 
-**Shared with part L1.** Items 777, 778 and 779 have had no run on
-2026-12-07 and each splits the step function by cases. The frame lemmas are
-the ones `StepsCommute` (item 779) needs; what it needs beyond block X's
-exchange lemma is in section 6 ("The exchange"). The items of part L1 may
-then take these statements as premises instead of proving their own.
+**Shared with part L1.** Item 778's lemmas are proved by the one comparison of
+a step from two machines in `StepCongr.lean`, which `StepsIgnoreTraceAndCounts`
+shares; they take no frame lemma. The frame lemmas are the ones `StepsCommute`
+(item 779) needs; what it needs beyond block X's exchange lemma is in section 6
+("The exchange"). Item 779 may take these statements as premises instead of
+proving its own.
 
 **What the source rows give.** The construct table's rows include starts
 and atomic statements (`proof/Whitefoot/Rows.lean`, `sourceRowWith`).

@@ -195,7 +195,7 @@ theorem grown_produce {env : Env} (step : produceStep env m s = some n) : Grown 
     cases step
   · rw [ok] at step
     cases step
-    exact (h.2.mark.set (st := { st with mode := md }) 
+    exact (h.2.mark.set (st := { st with mode := md })
       (show st.id = s from StepCongr.found_id found)).commits _
 
 /-- The host's termination leaves every strand's record. -/
