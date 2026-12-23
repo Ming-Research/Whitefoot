@@ -15,9 +15,7 @@ program, what `Creation.Installed.agrees` asks of the binding that receives a
 handle, whichever event ends the node: the binding is an own-mode one of a
 handle type, which is no primitive, so the write leaves valid no reference
 into it but one to the whole binding, and no atomic statement is named by it.
-Of the two, the proof of `CreateStepAgrees` uses `Creation.Installed.agrees`
-alone: it takes the conditions on the binding from `Creation.destination`,
-which asks for a sequential program.
+`createStepAgrees` (`RowStepsAgree.lean`) uses both.
 -/
 
 namespace Kernel
@@ -65,44 +63,6 @@ theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (
     exact valid_after_write (c := d.context) (st := u) decl np hm hv hl
 
 namespace RowControl
-
-/-- Some object is named nowhere in a store. -/
-theorem unnamed_object (u : Store) : ∃ o : ObjId, u.root? (.state o) = none ∧
-    ∀ r x ts, u.root? r = some x → x.targets = some ts → Creation.Away o ts x.base := by
-  have bound : ∀ rs : List Root, ∃ k : Nat, ∀ n, k ≤ n → Root.state ([], n) ∉ rs := by
-    intro rs
-    induction rs with
-    | nil => exact ⟨0, by simp⟩
-    | cons r rs ih =>
-      obtain ⟨k, free⟩ := ih
-      cases r with
-      | state q =>
-        refine ⟨max k (q.2 + 1), fun n le mem => ?_⟩
-        rcases List.mem_cons.mp mem with same | mem
-        · have eq : ([], n) = q := Root.state.inj same
-          have low := Nat.le_trans (Nat.le_max_right k (q.2 + 1)) le
-          rw [← eq] at low
-          exact Nat.lt_irrefl n low
-        · exact free n (Nat.le_trans (Nat.le_max_left _ _) le) mem
-      | _ =>
-        refine ⟨k, fun n le mem => ?_⟩
-        rcases List.mem_cons.mp mem with same | mem
-        · cases same
-        · exact free n le mem
-  obtain ⟨k, free⟩ := bound (u.roots.flatMap fun z =>
-    z.1 :: ((z.2.targets.getD []).map Place.root ++ z.2.base.toList.map Place.root))
-  have absent := free k (Nat.le_refl k)
-  refine ⟨([], k), ?_, fun r x ts hr ht => ⟨fun q hq same => ?_, fun q hq same => ?_⟩⟩
-  · cases found : u.root? (.state ([], k)) with
-    | none => rfl
-    | some x =>
-      exact (absent (List.mem_flatMap.mpr ⟨_, ov_root?_mem found, List.mem_cons_self⟩)).elim
-  · apply absent
-    refine List.mem_flatMap.mpr ⟨_, ov_root?_mem hr, List.mem_cons_of_mem _ (List.mem_append_left _ ?_)⟩
-    exact List.mem_map.mpr ⟨q, by rw [ht]; exact hq, same⟩
-  · apply absent
-    refine List.mem_flatMap.mpr ⟨_, ov_root?_mem hr, List.mem_cons_of_mem _ (List.mem_append_right _ ?_)⟩
-    exact List.mem_map.mpr ⟨q, by rw [hq]; exact List.mem_singleton_self q, same⟩
 
 /-- What a share does to the machine: the strands stay, the handle is written
 to its place, and the trace gains the share and the write. -/
@@ -217,12 +177,10 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     exact trivial
   rw [target] at after below
   -- no reference names some object, which stands for the one a creation makes
-  obtain ⟨u, absent, away⟩ := unnamed_object d.store
-  have tracked : Creation.Tracked u d.store mid := by
-    refine Creation.Tracked.push ⟨absent, fun r x ts hr ht => ⟨away r x ts hr ht, ?_⟩⟩ _
-      (by intro _ _ _ same; cases same)
+  obtain ⟨u, free⟩ := Creation.tracked_unused (u := d.store) (t := (rowMachine d).trace) fun r x ts hr ht => by
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result _ _ _ hr ht
     exact ⟨i, last⟩
+  have tracked : Creation.Tracked u d.store mid := free.push _ (by intro _ _ _ same; cases same)
   have outside : passedRefsOutside d.store d.f.act = true := by
     have parts := after
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at parts
@@ -254,9 +212,9 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   · -- the running frame
     rw [types]
     have install : Creation.Installed u d.f.act name d.store m'.store mid (.handle o) :=
-      ⟨.inl store, tracked, outside, receives.user⟩
+      ⟨store, tracked, outside, receives.user⟩
     exact install.agrees receives (by simp [fitsTy, fitsF, handle]) (whole _ _)
-      (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after) sid a (.inr trace)
+      (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after) sid a trace
   · -- the frames that wait
     let between : Machine P := { rowMachine d with store := d.store, trace := mid }
     have held : (d.R.valuedAt d.m).SuspendedAgree between d.st.frames [Place.binding d.f.act name] d.f callers :=
