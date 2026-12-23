@@ -3381,24 +3381,24 @@ impl CheckedCallSeparationPositions {
     /// candidate's proof reads.
     ///
     /// The unknown marker stands for an offset no captured value names, such
-    /// as an atomic binder's own key subscript, and an opaque value keeps only
-    /// the occurrence that evaluated it, as an index actual read from an
-    /// element does: neither has a term a fact could relate to another index. A range's endpoint
-    /// images are found through both endpoints, so a range with either
-    /// endpoint the marker is unnamed. A candidate reading an unnamed value
-    /// is never proved, and a pair with no other candidate is one no named
-    /// position separates [EFF-5, OWN-7].
+    /// as an atomic binder's own key subscript. An opaque index, such as one
+    /// read from an element, keeps only the occurrence that evaluated it.
+    /// Neither has a term a fact could relate to another position. A range
+    /// files the images of its two endpoints where it is formed, whatever
+    /// they read, so an opaque endpoint is named and only the marker is not.
+    /// A candidate reading an unnamed value is never proved, and a pair with
+    /// no other candidate is one no named position separates [EFF-5, OWN-7].
     pub(crate) fn names_its_values(self) -> bool {
-        let named = |value: super::places::CapturedValue| {
-            use super::places::{CaptureId, CapturedTerm};
-            value != super::places::CapturedValue::unknown()
+        use super::places::{CaptureId, CapturedRange, CapturedTerm, CapturedValue};
+        let captured = |value: CapturedValue| value != CapturedValue::unknown();
+        let named = |index: CapturedValue| {
+            captured(index)
                 && !matches!(
-                    (value.capture, value.term),
+                    (index.capture, index.term),
                     (CaptureId::Source(_), CapturedTerm::Opaque)
                 )
         };
-        let named_range =
-            |range: super::places::CapturedRange| named(range.start) && named(range.end);
+        let named_range = |range: CapturedRange| captured(range.start) && captured(range.end);
         match self {
             Self::Indices(left, right) => named(left) && named(right),
             Self::Ranges(left, right) => named_range(left) && named_range(right),
