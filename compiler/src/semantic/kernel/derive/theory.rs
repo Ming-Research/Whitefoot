@@ -568,7 +568,46 @@ impl Inequalities {
             }
         }
     }
+
+    /// Eliminates at once every atom but `keep` that only bounds of its own
+    /// name, as most atoms are named by their type's range alone. `Err` where
+    /// one's bounds cross.
+    fn settle_alone(&mut self, keep: Option<AtomId>) -> Result<(), Tags> {
+        let mut shared = keep.into_iter().collect::<BTreeSet<_>>();
+        for direction in self.0.keys().filter(|direction| direction.len() > 1) {
+            shared.extend(direction.iter().map(|(atom, _)| *atom));
+        }
+        let mut bounds: BTreeMap<AtomId, Bounds> = BTreeMap::new();
+        for (direction, bound) in std::mem::take(&mut self.0) {
+            match direction.as_slice() {
+                [(atom, coefficient)] if !shared.contains(atom) => {
+                    let (upper, lower) = bounds.entry(*atom).or_default();
+                    *(if coefficient.is_positive() { upper } else { lower }) = Some(bound);
+                }
+                _ => {
+                    self.0.insert(direction, bound);
+                }
+            }
+        }
+        for (atom, bounds) in bounds {
+            let (Some((upper, upper_why)), Some((lower, lower_why))) = bounds else {
+                continue;
+            };
+            let sum = upper
+                .scaled(&lower.coefficient(atom).neg())
+                .plus(&lower.scaled(&upper.coefficient(atom)));
+            if sum.constant.is_positive() {
+                let mut why = upper_why;
+                why.union(&lower_why);
+                return Err(why);
+            }
+        }
+        Ok(())
+    }
 }
+
+/// An atom's upper and lower bound.
+type Bounds = (Option<(Lin, Tags)>, Option<(Lin, Tags)>);
 
 /// Fourier-Motzkin elimination of every atom but `keep`. A contradiction is
 /// `Err` with the splits it rests on; otherwise the integer range the
@@ -585,6 +624,7 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
         }
         current.insert(inequality, why);
     }
+    current.settle_alone(keep)?;
     loop {
         // The atom with the fewest products, least identity first.
         let mut counts: BTreeMap<AtomId, (usize, usize)> = BTreeMap::new();

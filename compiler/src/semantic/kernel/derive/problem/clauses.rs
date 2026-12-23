@@ -28,7 +28,7 @@ use super::super::super::relation::{
 use super::super::super::state::facts::{ClauseRoots, Instance};
 use super::super::super::state::values::{Node, ValueId};
 use super::super::super::state::{Point, StateFailure};
-use super::super::instances::{Clause, Conclusion, Key, Reads, Template, TemplateLiteral};
+use super::super::instances::{Clause, Conclusion, Key, Reads, SelectionKey, Template, TemplateLiteral};
 use super::super::search::Problem;
 use super::super::literal::{Lin, Literal, Rel};
 use super::super::super::number::Num;
@@ -517,9 +517,9 @@ impl Former<'_, '_> {
             });
         }
         let known = self
-            .clause_reads
-            .iter()
-            .position(|known| known.at == at && known.read == *read && known.roots == *roots);
+            .clause_read_places
+            .get(&(at, read.clone()))
+            .and_then(|places| places.iter().copied().find(|place| self.clause_reads[*place].roots == *roots));
         let base = match known {
             Some(known) => known,
             None => match self.clause_place(at, roots, read, subscripts.len())? {
@@ -528,8 +528,10 @@ impl Former<'_, '_> {
                 // selection still owes the subscript's bounds.
                 Placed::Fixed(value) => return Ok(Some(lin_template(&self.lin(AtomKey::Value(value))?))),
                 Placed::Read(place) => {
+                    let known = self.clause_reads.len();
                     self.clause_reads.push(place);
-                    self.clause_reads.len() - 1
+                    self.clause_read_places.entry((at, read.clone())).or_default().push(known);
+                    known
                 }
             },
         };
@@ -691,6 +693,18 @@ impl Reads for Former<'_, '_> {
             }
         }
         Ok(out)
+    }
+
+    /// A read with no definition by cases selects by its forms alone.
+    fn selection(&self, read: u32, position: usize) -> Option<SelectionKey> {
+        let place = &self.clause_reads[read as usize];
+        place.direct.then(|| {
+            place
+                .forms
+                .iter()
+                .filter_map(|form| form.own[position].map(|(at, beyond)| (form.base, at, beyond)))
+                .collect()
+        })
     }
 
     fn define(&mut self) -> Result<(), StateFailure> {

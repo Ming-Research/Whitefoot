@@ -128,6 +128,43 @@ fn the_work_of_a_range_goal_adds_over_a_chain_of_writes() {
     }
 }
 
+/// The theory's calls to prove one element of an array of arrays of
+/// `length` elements from the fact that every array is the filled one.
+fn calls_over_parts(length: usize) -> usize {
+    let last = length - 1;
+    let items = format!(
+        "fn need(targets: &[Array<u8, {length}>], expected: u8) -> r: unit pure contract {{
+  requires forall last(k in 0_u64..targets^.len): targets^[k][{last}_u64] == expected;
+}} {{
+  return unit;
+}}
+
+fn forward(value: Array<u8, {length}>) -> r: unit pure {{
+  let targets = array_filled::<Array<u8, {length}>, 1>(value: value);
+  need(targets: &targets[0_u64..1_u64], expected: value[{last}_u64]);
+  return unit;
+}}
+"
+    );
+    let mut derivation: One = one();
+    with_sources_of(&items, "forward", &mut derivation, |_, _, sources| {
+        let goals = required(sources);
+        assert_eq!(goals.len(), 1);
+        assert_eq!(goals[0].answer.outcome, Outcome::Proved, "{length} elements: {:?}", goals[0]);
+    });
+    derivation.work.theory.calls
+}
+
+/// [DER-1] An instance's conclusions share the guards of its ranges, so a
+/// guard found entailed for one is not judged again for each of the others:
+/// the theory's calls do not grow with the parts of the element.
+#[test]
+fn the_conclusions_of_one_instance_judge_their_guards_once() {
+    let counts = [8, 32].map(calls_over_parts);
+    println!("theory calls over 8 and 32 parts: {counts:?}");
+    assert!(counts[1] < 2 * counts[0], "{counts:?}");
+}
+
 /// [DER-1] The outcome of a range goal is that of its state and itself: a
 /// goal judged before it at the same writes changes neither it nor its
 /// payload.

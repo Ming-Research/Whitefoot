@@ -145,6 +145,8 @@ pub(crate) struct Former<'s, 'f> {
     /// The subscripted reads of the clauses, by the number a clause's
     /// [`super::instances::Key::Read`] gives one.
     clause_reads: Vec<clauses::ClauseRead>,
+    /// The numbers of the clause reads written as one read at one point.
+    clause_read_places: HashMap<(Point, Read), Vec<usize>>,
     domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines, by iteration.
@@ -193,6 +195,7 @@ impl<'s, 'f> Former<'s, 'f> {
             read_atoms: HashMap::new(),
             named_reads: Vec::new(),
             clause_reads: Vec::new(),
+            clause_read_places: HashMap::new(),
             domains: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
@@ -221,6 +224,7 @@ impl<'s, 'f> Former<'s, 'f> {
             read_atoms: self.read_atoms.clone(),
             named_reads: self.named_reads.clone(),
             clause_reads: self.clause_reads.clone(),
+            clause_read_places: self.clause_read_places.clone(),
             domains: self.domains.clone(),
             join_names: self.join_names.clone(),
             joins: self.joins.clone(),

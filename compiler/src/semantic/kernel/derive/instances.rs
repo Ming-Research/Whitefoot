@@ -24,6 +24,7 @@ use super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::number::Num;
 use super::search::{Problem, Rule};
 use super::super::state::StateFailure;
+use super::super::state::values::ValueId;
 
 /// The most atoms a problem holds [DER-2].
 pub(crate) const ATOMS: usize = 4096;
@@ -152,6 +153,10 @@ impl Clause {
     }
 }
 
+/// For each read a clause's read comes down to: its base, and where its path
+/// names the subscript asked for and by how much more.
+pub(crate) type SelectionKey = Vec<(u32, usize, ValueId)>;
+
 /// A problem being formed with what its clauses' reads are in it. A clause's
 /// read is named by the number its [`Key::Read`] gives it.
 pub(crate) trait Reads {
@@ -164,6 +169,13 @@ pub(crate) trait Reads {
     /// Each value the reads already in the problem select for the subscript
     /// at `position` of the clause's read `read` [DER-1].
     fn selected(&mut self, read: u32, position: usize) -> Result<Vec<Lin>, StateFailure>;
+
+    /// What [`Self::selected`] reads of the clause's read `read` at
+    /// `position`, where that alone decides its answer: two reads with the
+    /// same key select the same values. `None` where more decides it.
+    fn selection(&self, _read: u32, _position: usize) -> Option<SelectionKey> {
+        None
+    }
 
     /// Step 2 for the values the instances formed so far name.
     fn define(&mut self) -> Result<(), StateFailure>;
@@ -211,7 +223,13 @@ pub(crate) trait Reads {
                 let mut tuples: Vec<Vec<Lin>> = vec![Vec::new()];
                 for bound in 0..bound_count {
                     let mut values = BTreeSet::new();
+                    // A clause over an aggregate's parts reads each part at
+                    // the bound variable, and all of them select alike.
+                    let mut asked = BTreeSet::new();
                     for (read, position) in selectors.get(&bound).map(Vec::as_slice).unwrap_or_default() {
+                        if self.selection(*read, *position).is_some_and(|key| !asked.insert(key)) {
+                            continue;
+                        }
                         values.extend(self.selected(*read, *position)?);
                     }
                     tuples = tuples
