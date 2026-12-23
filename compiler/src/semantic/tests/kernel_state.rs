@@ -598,10 +598,11 @@ fn sliced_again(levels: usize) -> String {
 /// [STATE-5, REF-4] finding which elements of the base a loop writes through
 /// a slice that may be sliced again at each branch before it grows with the
 /// branches and not with the choices they make together, and the elements'
-/// other field keeps its value.
+/// other field keeps its value. The active checker's own time bounds how many
+/// branches the test can take: it grows with the choices.
 #[test]
 fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
-    let [few, many] = [4, 8].map(|levels| {
+    let [few, many] = [3, 6].map(|levels| {
         let mut work = 0;
         with_state_of(&sliced_again(levels), "sliced_again", |kept, state| {
             let items = root(&kept.form, storage(parameter(&kept.function, "items")));
@@ -617,9 +618,9 @@ fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
         });
         work
     });
-    eprintln!("{few} at 4 branches, {many} at 8");
-    assert!(few >= 4, "the slices are passed: {few}");
-    assert!(many <= 5 * few, "{few} at 4 branches, {many} at 8");
+    eprintln!("{few} at 3 branches, {many} at 6");
+    assert!(few >= 3, "the slices are passed: {few}");
+    assert!(many <= 5 * few, "{few} at 3 branches, {many} at 6");
 }
 
 /// Loops nested deeper settle in rounds that grow with the depth, since an
