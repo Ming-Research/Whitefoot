@@ -3,6 +3,7 @@
 
 use super::super::number::Num;
 use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
+use super::super::sources::operations;
 use super::facts::ClauseRoots;
 use super::table::Subscripts;
 use super::targets::{Folded, Naming};
@@ -13,7 +14,7 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
+use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedType, IntegerType};
 
 /// Where a read's steps begin.
 #[derive(Clone, Debug)]
@@ -166,9 +167,21 @@ impl State<'_> {
 
     /// The value `root` holds at `path` at `point`, where it holds one.
     pub(crate) fn value_at(&mut self, point: Point, root: IrRootId, path: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+        if let Some(constant) = self.constant_root(root) {
+            let version = self.named_constant(constant)?;
+            return self.sub(version, path.to_vec()).map(Some);
+        }
         match self.content_at(root, point) {
             Some(content) => Ok(Some(self.leaf(content, path.to_vec())?)),
             None => Ok(None),
+        }
+    }
+
+    /// The named constant whose storage `root` is.
+    fn constant_root(&self, root: IrRootId) -> Option<CheckedConstantId> {
+        match self.form.analysis.roots.get(root.index())?.key {
+            IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) => Some(constant),
+            _ => None,
         }
     }
 
@@ -182,7 +195,7 @@ impl State<'_> {
 
     /// The value a relation's read [REL-1] names at `point`: a parameter's or
     /// a local binding's path, at entry or at the point, a const generic's
-    /// symbolic constant, or the application of a row to the values of its
+    /// symbolic constant, a named constant's path, or the application of a row to the values of its
     /// operands. Every other root names no
     /// storage of the state, and a pages or whole-selection step names no
     /// value here. A read keys a `Box`'s `inner` as field 0; the read's steps
@@ -192,7 +205,7 @@ impl State<'_> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(index) = self.clause_linear(point, &Vec::new(), &[], offset)? else {
+                let Some(index) = self.clause_linear(point, &Vec::new(), &[], offset, Some(IntegerType::U64))? else {
                     return Ok(None);
                 };
                 subscripts.push(index);
@@ -219,14 +232,14 @@ impl State<'_> {
             }
             Root::Apply(application) => {
                 let mut operands = Vec::with_capacity(application.operands.len());
-                for operand in &application.operands {
-                    let Some(value) = self.linear_value(point, operand)? else {
+                for (position, operand) in application.operands.iter().enumerate() {
+                    let ty = operations::operand_type(&application.row, position);
+                    let Some(value) = self.linear_value(point, operand, ty)? else {
                         return Ok(None);
                     };
                     operands.push(value);
                 }
-                let Some(applied) = super::super::sources::operations::application(self, &application.row, operands)?
-                else {
+                let Some(applied) = operations::application(self, &application.row, operands)? else {
                     return Ok(None);
                 };
                 return self.read_from(ReadBase::Value(applied), &read.steps, subscripts);
@@ -234,6 +247,11 @@ impl State<'_> {
             // [MSR-6] a const generic is one symbolic constant wherever it is
             // read, in a certificate's step and a subscript as in a relation.
             Root::ConstGeneric(declaration, ty) => return self.const_generic(*declaration, *ty).map(Some),
+            Root::DerivedConst(id, ty) => return self.derived_const(*id, *ty).map(Some),
+            Root::Const(declaration) => {
+                let version = self.declared_constant(*declaration)?;
+                return self.read_from(ReadBase::Value(version), &read.steps, subscripts);
+            }
             _ => (None, false),
         };
         let Some(binding) = binding else {
@@ -379,8 +397,21 @@ impl State<'_> {
             }
         };
         let below = path.len();
-        for step in steps {
+        let mut written = steps.iter();
+        while let Some(step) = written.next() {
             let step = match step {
+                // [MSR-1] a page selector and what follows it are one step:
+                // the page a subscript selects, or the count of the pages.
+                ReadStep::Pages => match written.next() {
+                    Some(ReadStep::Index(_)) => {
+                        let Some(page) = subscripts.next() else {
+                            return Ok(None);
+                        };
+                        Step::Page(page)
+                    }
+                    Some(ReadStep::Measure(_)) => Step::Measure(CheckedMeasure::Pages),
+                    _ => return Ok(None),
+                },
                 ReadStep::Field(0) if at.ty().is_some_and(|ty| self.types.is_box(ty)) => Step::Deref,
                 ReadStep::Field(field) => Step::Field(*field),
                 ReadStep::Payload { variant, field } => Step::Payload {
@@ -399,7 +430,7 @@ impl State<'_> {
                         Step::Index(index)
                     }
                 }
-                ReadStep::Referent | ReadStep::Pages | ReadStep::WholeSelection => return Ok(None),
+                ReadStep::Referent | ReadStep::WholeSelection => return Ok(None),
             };
             at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);
@@ -449,14 +480,14 @@ impl State<'_> {
             Root::Bound(_) => Ok(None),
             Root::Apply(application) => {
                 let mut operands = Vec::with_capacity(application.operands.len());
-                for operand in &application.operands {
-                    let Some(value) = self.clause_linear(at, roots, &[], operand)? else {
+                for (position, operand) in application.operands.iter().enumerate() {
+                    let ty = operations::operand_type(&application.row, position);
+                    let Some(value) = self.clause_linear(at, roots, &[], operand, ty)? else {
                         return Ok(None);
                     };
                     operands.push(value);
                 }
-                let Some(applied) = super::super::sources::operations::application(self, &application.row, operands)?
-                else {
+                let Some(applied) = operations::application(self, &application.row, operands)? else {
                     return Ok(None);
                 };
                 self.read_from(ReadBase::Value(applied), &read.steps, subscripts)
@@ -485,7 +516,7 @@ impl State<'_> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(index) = self.clause_linear(at, roots, bound, offset)? else {
+                let Some(index) = self.clause_linear(at, roots, bound, offset, Some(IntegerType::U64))? else {
                     return Ok(None);
                 };
                 subscripts.push(index);
@@ -495,22 +526,16 @@ impl State<'_> {
     }
 
     /// The value of an affine sum of a range clause's reads at the values
-    /// `bound` of its bound variables: a constant sum the program's constant
-    /// of the subscript type `u64`, and any other through the exact `+` and
-    /// `-` rows, as [`Self::affine`] gives one.
+    /// `bound` of its bound variables, where the sum is of type `ty`, as
+    /// [`Self::sum`] gives one.
     pub(crate) fn clause_linear(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
         bound: &[ValueId],
         linear: &Linear<Read>,
+        ty: Option<IntegerType>,
     ) -> Result<Option<ValueId>, StateFailure> {
-        if linear.terms.is_empty() {
-            return match linear.constant.small() {
-                Some(constant) => self.constant(crate::semantic::model::IntegerType::U64, constant),
-                None => Ok(None),
-            };
-        }
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
             let Some(value) = self.clause_value(at, roots, bound, read)? else {
@@ -518,11 +543,17 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.affine(&terms, &linear.constant)
+        self.sum(&terms, &linear.constant, ty)
     }
 
-    /// The value of an affine sum of reads at `point`.
-    pub(crate) fn linear_value(&mut self, point: Point, linear: &Linear<Read>) -> Result<Option<ValueId>, StateFailure> {
+    /// The value of an affine sum of reads at `point`, where the sum is of
+    /// type `ty`.
+    pub(crate) fn linear_value(
+        &mut self,
+        point: Point,
+        linear: &Linear<Read>,
+        ty: Option<IntegerType>,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
             let Some(value) = self.value_of(point, read)? else {
@@ -530,7 +561,23 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.affine(&terms, &linear.constant)
+        self.sum(&terms, &linear.constant, ty)
+    }
+
+    /// The value of `terms + constant`, a sum of type `ty` or of no integer
+    /// type: with no term the program's constant of that type, and any
+    /// other sum as [`Self::affine`] gives one.
+    pub(crate) fn sum(
+        &mut self,
+        terms: &[(ValueId, Num)],
+        constant: &Num,
+        ty: Option<IntegerType>,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        match (terms, ty, constant.small()) {
+            ([], Some(ty), Some(constant)) => self.constant(ty, constant),
+            ([], ..) => Ok(None),
+            _ => self.affine(terms, constant),
+        }
     }
 
     /// The value of `terms + constant`, each coefficient 1 or -1: the term
