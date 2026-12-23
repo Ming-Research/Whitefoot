@@ -13,12 +13,12 @@
 //!
 //! The value of a join that stopped is named by what each input is there, so
 //! two joins whose inputs are the same are one value, whatever way the reads
-//! took to them. A name is what the contents before the join say of the path,
-//! with no input formed: a copied value is followed to what it was copied
-//! from through any number of copies, a write that misses the path is passed,
-//! and a join names each of its inputs. It ends at an atom: a value a join or
-//! a condition gave, or a content's part no definition before says more of
-//! ([`Unread::Leaf`]).
+//! took to them. An input the join leaves out is none of them [STATE-4]. A name
+//! is what the contents before the join say of the path, with no input formed:
+//! a copied value is followed to what it was copied from through any number of
+//! copies, a write that misses the path is passed, and a join names each of its
+//! inputs. It ends at an atom: a value a join or a condition gave, or a
+//! content's part no definition before says more of ([`Unread::Leaf`]).
 //!
 //! The paths to the atoms are as many as the ways through the branches, so a
 //! name is not found path by path. A content is asked at the shortest start of
@@ -225,6 +225,7 @@ impl State<'_> {
             return Ok(first);
         }
         let join = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
+        self.selected.insert(block);
         if arms.iter().any(|arm| self.is_open(*arm)) {
             let value = self.values.intern(Node::OverCeiling(Unread::Joined { join, arms }));
             self.open_joins.insert(value);
@@ -488,6 +489,7 @@ impl State<'_> {
                 if self.graph.is_header(block) {
                     return self.header_says(own, (content, block), &contents, path);
                 }
+                self.set_aside(block, &mut contents)?;
                 let mut arms = Vec::with_capacity(contents.len());
                 for content in contents {
                     arms.push(self.asked(content, path)?);
