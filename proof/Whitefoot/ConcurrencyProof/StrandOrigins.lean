@@ -396,7 +396,13 @@ theorem startNext_begun (m : Machine P) (y o : StrandId) (site : Nat) (cells : L
   have live : (o ++ [(m.counts o).started], 0) ∈ (startNext m y o site cells r k entry args).store.acts := by
     rw [startNext_acts]
     exact List.mem_cons_self
-  refine ⟨_, ?_, ?_, ?_⟩
+  refine ⟨{ id := o ++ [(m.counts o).started],
+            frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
+                         origin := o ++ [(m.counts o).started] }],
+            member := true, starter := y,
+            redirect := (((List.range cells.length).zip cells).map fun (i, cl) =>
+              (cl.cell, copyPlace (o ++ [(m.counts o).started], 0) i)) ++ r.redirect,
+            within := r.holding, withinReadOnly := r.readOnly }, ?_, ?_, ?_⟩
   · unfold startNext
     rw [Machine.emit_strands]
     rfl
@@ -609,7 +615,7 @@ theorem begun_facts (m : Machine P) (y o : StrandId) (args : List (String × Hel
     exact (bindArgs_roots _ _ _).1
 
 /-- A call: one activation more, above the caller's. -/
-theorem Front.call (g : Front a s x f callers) (rel : Rel s a m) (k : Calm a m) (y : StrandId)
+theorem Front.call (g : Front a s x f callers) (rel : FrameStep.Rel s a m) (k : Calm a m) (y : StrandId)
     (args : List (String × Held)) (hid : st.id = s)
     {fr' : Frame P} (frames : st.frames = fr' :: f' :: callers)
     (act : fr'.act = (f.origin, (m.counts f.origin).acts)) (org : fr'.origin = f.origin)
@@ -650,7 +656,7 @@ theorem Front.call (g : Front a s x f callers) (rel : Rel s a m) (k : Calm a m) 
 
 /-- A self-tail transfer: one activation in the place of the running one,
 which the strand then owes to retire. -/
-theorem Front.tail (g : Front a s x f callers) (rel : Rel s a m) (k : Calm a m) (y : StrandId)
+theorem Front.tail (g : Front a s x f callers) (rel : FrameStep.Rel s a m) (k : Calm a m) (y : StrandId)
     (args : List (String × Held)) (hid : st.id = s)
     {fr' : Frame P} (frames : st.frames = fr' :: callers)
     (act : fr'.act = (f.origin, (m.counts f.origin).acts)) (org : fr'.origin = f.origin)
@@ -788,7 +794,11 @@ theorem startOne_facts (m : Machine P) (y o : StrandId) (entry : P) (args : List
     unfold startOne
     rw [Machine.emit_store]
     exact (bindArgs_roots _ _ _).1
-  refine ⟨fun act ha => by rw [acts]; exact List.mem_cons_of_mem _ ha, _, ?_, ?_, ?_⟩
+  refine ⟨fun act ha => by rw [acts]; exact List.mem_cons_of_mem _ ha,
+    { id := o ++ [(m.counts o).started],
+      frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
+                   origin := o ++ [(m.counts o).started] }],
+      resultTo := dest, resultRelease := walk }, ?_, ?_, ?_⟩
   · unfold startOne
     rw [Machine.emit_strands]
     rfl
@@ -886,7 +896,7 @@ theorem Front.inOrder (g : Front a s x f callers) (k : Calm a m)
       exact .inr ⟨fun t ht => (carriesSame (o := s) strands.symm).present t ht, j, l, by rw [e]⟩
     · exact .inl ⟨act, by rw [g.held]; exact ha, rfl⟩
 
-theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (rel : Rel s a m) (k : Calm a m)
+theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (rel : FrameStep.Rel s a m) (k : Calm a m)
     {ctl : Control P} {accs : List Access} {eff es : List Effect}
     (ok : applyControl env m st f callers ctl accs eff = .next n es) (hid : st.id = s)
     (hfr : st.frames = f :: callers) (hp : st.pending = []) (hm : st.mode = .run)
@@ -1239,7 +1249,7 @@ theorem own {C : Type} [Code C P] {c : C} {env : Env} (inv : Inv a) (w : StrandA
         · cases ok
         · rename_i store evs ctl hrow
           have hf : x.frames = f :: callers := hf
-          refine controls w (front inv w hs hf hp) ((frameWalk c env s).row (Rel.refl inv) hrow) ?_ ok hid hf rfl
+          refine controls w (front inv w hs hf hp) ((frameWalk c env s).row (FrameStep.Rel.refl inv) hrow) ?_ ok hid hf rfl
             rfl rfl
           refine ⟨?_, ?_⟩
           · rw [Machine.noteClaims_strands, Machine.emit_strands]
@@ -1288,7 +1298,6 @@ theorem produced {env : Env} (w : StrandAt a s x) (hs : a.strand? s = some x)
   split at ok <;> try contradiction
   split at ok <;> try contradiction
   rename_i may
-  dsimp only at ok
   split at ok <;> try contradiction
   rename_i b made
   unfold produce at made
@@ -1329,7 +1338,7 @@ theorem StrandAt.origin (inv : Inv a) (w : StrandAt a s x) (hs : a.strand? s = s
     rw [e, ← w.homed f (by rw [hf]; exact List.mem_cons_self)]
     exact w.owner f.act (by rw [hf]; exact List.mem_append_left _ List.mem_cons_self)
 
-theorem Moved.everyone (mv : Moved m n s x y) (rel : Rel s m n) (all : Everyone m)
+theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all : Everyone m)
     (hs : m.strand? s = some x) : Everyone n := by
   have w := all s x hs
   have growth : Growth m n := by

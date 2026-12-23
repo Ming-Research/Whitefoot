@@ -111,7 +111,7 @@ theorem emitTally (hr : m.record = true) (y : StrandId) {ks : List EvKind}
     (s : ks.countP sharedKind = es.count .shared) (h : ks.countP hostKind = es.count .host)
     (e : ks.countP endingKind = es.count .ending) : Tally m (m.emit y ks) es := by
   have eq := FrameStep.emit_eq m y ks hr
-  refine ⟨by rw [eq], by rw [eq], by rw [eq], by rw [eq], FrameStep.emitted m y ks, ?_, ?_, ?_, ?_⟩
+  refine ⟨by rw [eq]; rfl, by rw [eq]; rfl, by rw [eq]; rfl, by rw [eq]; rfl, FrameStep.emitted m y ks, ?_, ?_, ?_, ?_⟩
   · rw [eq]
     exact FrameStep.trace_toList_append _ _
   · unfold FrameStep.emitted
@@ -134,7 +134,7 @@ theorem Tally.emit (h : Tally m n es) (y : StrandId) {ks : List EvKind} (plain :
   refine h.more ?_
   cases hr : n.record with
   | true =>
-    exact emitTally hr y (none_of fun k hk => (plain k hk).1) (none_of fun k hk => (plain k hk).2.1)
+    exact emitTally (by exact hr) y (none_of fun k hk => (plain k hk).1) (none_of fun k hk => (plain k hk).2.1)
       (none_of fun k hk => (plain k hk).2.2)
   | false =>
     have eq : n.emit y ks = n.noteBindings ks := by
@@ -203,7 +203,7 @@ theorem Tally.writes {hs : List ObjId} {ps : List (Place × Held)} (h : Tally m 
 theorem Tally.create (h : Tally m n es) {hs : List ObjId} {i : ObjId} {k : ObjKind} {w : Owned → List ObjId}
     {v : Owned} {p : Place} (ok : Kernel.create n y hs i k w v p = .ok u) : Tally m u es := by
   simp only [Kernel.create] at ok
-  refine Tally.write (Tally.emit (h.more (.silent rfl rfl rfl rfl rfl)) y ?_) ok
+  refine Tally.write (Tally.emit (h.more (by exact .silent rfl rfl rfl rfl rfl)) y ?_) ok
   intro e he
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
@@ -268,7 +268,6 @@ theorem Tally.release (h : Tally m n es) {w : Owned → List ObjId} {p : Place} 
     (ok : Kernel.release w n y p = .ok (u, ps)) : Tally m u es := by
   simp only [Kernel.release] at ok
   split at ok <;> try contradiction
-  have first := (h.store _).emit y (plainOne (plainConsume p))
   repeat' split at ok
   all_goals first
     | (cases ok; exact (h.store _).emit y (plainOne (plainConsume p)))
@@ -365,7 +364,7 @@ theorem Tally.launch {o : StrandId} {site : Nat} {cells : List Cell} {r : Strand
     rw [startMembers_cons]
     apply ih
     unfold startNext
-    refine Tally.emit (h.more (.silent rfl rfl rfl rfl rfl)) y ?_
+    refine Tally.emit (h.more (by exact .silent rfl rfl rfl rfl rfl)) y ?_
     intro k hk
     rcases List.mem_cons.mp hk with rfl | hk
     · exact ⟨rfl, rfl, rfl⟩
@@ -424,7 +423,7 @@ theorem rowTally (hr : a.record = true) (t : Store) (y : StrandId) (evs : List R
   have base : Tally a ({ a with store := t } : Machine P) [] := .silent rfl rfl rfl rfl rfl
   have events : Tally ({ a with store := t } : Machine P) (({ a with store := t } : Machine P).emit y
       (evs.map RowEvent.toEvKind)) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
-    refine emitTally hr y ((rowShared evs).trans (effects_shared _).symm) ?_ ?_
+    refine emitTally (by exact hr) y ((rowShared evs).trans (effects_shared _).symm) ?_ ?_
     · rw [effects_other _ (by simp)]
       refine none_of fun k hk => ?_
       obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
@@ -457,12 +456,10 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     all_goals first
       | (cases ok; done)
       | (cases ok
-         exact ⟨_, rfl, emitTally hr _ rfl rfl rfl⟩)
-      | (cases ok
          have base := h.ended (.owned (results.head?.getD .unit))
          have last : Tally ({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P)
              (({ m with ended := some (.owned (results.head?.getD .unit)) } : Machine P).emit st.id [.ended])
-             [.host, .ending] := emitTally hr _ rfl rfl rfl
+             [.host, .ending] := emitTally (by exact hr) _ rfl rfl rfl
          exact ⟨_, rfl, base.trans last⟩)
       | (rename_i hw
          cases ok
@@ -481,7 +478,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
         exact adds_none (((((h.store _).emit _ (plainArgs _ _)).setCounts _ _)).setStrand _)
   case start entry args dest next walk =>
     cases ok
-    refine adds_none (Tally.setStrand (Tally.emit (h.more (.silent rfl rfl rfl rfl rfl)) _ ?_) _)
+    refine adds_none (Tally.setStrand (Tally.emit (h.more (by exact .silent rfl rfl rfl rfl rfl)) _ ?_) _)
     intro k hk
     rcases List.mem_cons.mp hk with rfl | hk
     · exact ⟨rfl, rfl, rfl⟩
@@ -525,7 +522,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
       rw [got]
       refine ⟨_, rfl, Tally.setStrand (Tally.endOne ?_ hc) _⟩
       have base := h.store ‹Store›
-      refine base.trans (es := []) (emitTally hr _ ?_ rfl rfl)
+      refine base.trans (es := []) (emitTally (by exact hr) _ ?_ rfl rfl)
       have c := (plainConsume (st.reached handle)).1
       show List.countP sharedKind [_, _] = 1
       rw [List.countP_cons, c]
@@ -561,14 +558,14 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     · split at ok
       · cases ok
       · cases ok
-        exact ⟨_, rfl, (g.trans (emitTally (es := [.host]) hr _ rfl rfl rfl)).setStrand _⟩
+        exact ⟨_, rfl, (g.trans (emitTally (es := [.host]) (by exact hr) _ rfl rfl rfl)).setStrand _⟩
     · split at ok
       · cases ok
       · rename_i hw
         split at ok
         · rename_i hd
           cases ok
-          exact ⟨_, rfl, (((g.trans (emitTally (es := [.host]) hr _ rfl rfl rfl)).writes hw).write hd).setStrand _⟩
+          exact ⟨_, rfl, (((g.trans (emitTally (es := [.host]) (by exact hr) _ rfl rfl rfl)).writes hw).write hd).setStrand _⟩
         · cases ok
   case input =>
     split at ok
@@ -581,7 +578,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     · cases ok
     · cases ok
       have g := h.ended status
-      exact ⟨_, rfl, (g.trans (emitTally (es := [.host, .host, .ending]) hr _ rfl rfl rfl)).setCounts _ _⟩
+      exact ⟨_, rfl, (g.trans (emitTally (es := [.host, .host, .ending]) (by exact hr) _ rfl rfl rfl)).setCounts _ _⟩
 
 /-! ## The other steps -/
 
@@ -618,20 +615,22 @@ theorem testShared {hs : List ObjId} {t : Test} {st : Store} {acc reads : List A
     ∀ x ∈ reads, x.shared = false := by
   induction t generalizing acc with
   | read p k ih =>
+    have plain : ({ kind := .read, place := p } : Access).shared = false := by
+      unfold Access.shared
+      split
+      · rename_i w hw
+        have hw : p.root = .word w := hw
+        simp [evalTest, hw] at ok
+      · rfl
     simp only [evalTest] at ok
     split at ok
     · cases ok
-    · rename_i notWord _ _
-      refine ih _ ok ?_
+    · refine ih _ ok ?_
       intro x hx
       rcases List.mem_append.mp hx with hx | hx
       · exact h x hx
       · rw [List.mem_singleton.mp hx]
-        unfold Access.shared
-        split
-        · rename_i w hw
-          exact absurd hw (notWord w)
-        · rfl
+        exact plain
     · cases ok
   | result b' =>
     simp only [evalTest, Except.ok.injEq, Prod.mk.injEq] at ok
@@ -648,7 +647,7 @@ theorem atomics (hr : a.record = true) {st : Strand P} {o : ObjId} {header : Ato
     split at ok <;> try contradiction
     rename_i root _ _
     cases ok
-    refine (emitTally hr _ ?_ rfl rfl).setStrand _
+    refine (emitTally (by exact hr) _ ?_ rfl rfl).setStrand _
     show List.countP sharedKind [_] = 1
     have : sharedKind (.access { kind := .read, place := p }) = true := by
       show Access.shared _ = true
@@ -664,7 +663,7 @@ theorem atomics (hr : a.record = true) {st : Strand P} {o : ObjId} {header : Ato
       · rename_i test
         cases ok
         have plain := testShared test (fun _ h => by cases h)
-        refine (emitTally hr _ ?_ ?_ ?_).setStrand _
+        refine (emitTally (by exact hr) _ ?_ ?_ ?_).setStrand _
         · rw [List.countP_cons, none_of]
           · rfl
           · intro k hk
@@ -730,7 +729,7 @@ theorem strandTally {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId} (hr
       · split at ok
         · rename_i hw
           cases ok
-          exact (Tally.write (emitTally (es := [.host]) hr s rfl rfl rfl) hw).setStrand _
+          exact (Tally.write (emitTally (es := [.host]) (by exact hr) s rfl rfl rfl) hw).setStrand _
         · cases ok
     case atomic => exact atomics hr ok
 
@@ -774,7 +773,7 @@ theorem produceTally {env : Env} {s : StrandId} (hr : a.record = true) (ok : pro
     change (Except.ok (u.markHost a.trace.size) : Except String (Machine P)) = .ok b at made
     cases made
     cases ok
-    exact ⟨_, rfl, (markTally (Tally.writes (emitTally (es := [.host]) hr s rfl rfl rfl) hpairs)).setStrand _⟩
+    exact ⟨_, rfl, (markTally (Tally.writes (emitTally (es := [.host]) (by exact hr) s rfl rfl rfl) hpairs)).setStrand _⟩
 
 theorem terminateTally {env : Env} (hr : a.record = true) (ok : terminateStep env a = some n) :
     ∃ b, n = commit b [.host, .ending] ∧ Tally a b [.host, .ending] := by
@@ -785,8 +784,7 @@ theorem terminateTally {env : Env} (hr : a.record = true) (ok : terminateStep en
   cases ok
   refine ⟨_, rfl, rfl, rfl, rfl, rfl,
     [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }], ?_, rfl, rfl, rfl⟩
-  show (if a.record then a.trace.push _ else a.trace).toList = _
-  rw [ite_eq_left hr, Array.toList_push]
+  simp [hr]
 
 end StepCounts
 
