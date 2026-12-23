@@ -224,7 +224,7 @@ fn a_write_that_may_have_been_replaced_or_missed_is_not_read_back() {
 /// written window's length, read as a value of its own.
 #[test]
 fn a_length_is_read_back_from_the_written_window() {
-    let items = "fn probe(n: u64, k: u64) -> result: unit pure {\n  let a = slots_new::<u64, 4>();\n  let b = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  place_back(window: &w, value: k);\n  let before = w.len;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = w;\n  let x = q^.len;\n  invariant same: x == before;\n  return unit;\n}\n";
+    let items = "fn probe(n: u64, k: u64) -> result: unit pure {\n  let a = slots_new::<u64, 4>();\n  let b = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  place_back(window: &w, value: k);\n  let before = w.len;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = move w;\n  let x = q^.len;\n  invariant same: x == before;\n  return unit;\n}\n";
     let posed = Posed::of(items, "probe");
     let mut state = posed.kept.state().expect("the state forms");
     let (point, goal) = posed.goal(&mut state, "same");
@@ -291,7 +291,7 @@ fn a_place_several_arms_name_counts_once() {
 /// are one value.
 #[test]
 fn a_value_past_the_ceiling_says_nothing_of_what_does_not_read_it() {
-    let body = "  let c = 1_u64;\n  let x = q0^;\n  set c = 2_u64;\n  if n > 90_u64 {\n    set c = 3_u64;\n  }\n  let y = q0^;\n  invariant first: x == 5_u64;\n  invariant second: y == 5_u64;\n  invariant one: x == y;\n  invariant beside: c >= 2_u64;\n  set root^.a.a.a = 1_u64;\n";
+    let body = "  let c = 1_u64;\n  let x = q0^;\n  set c = 2_u64;\n  if n > 90_u64 {\n    set c = 3_u64;\n  }\n  let y = q0^;\n  invariant beside: c >= 2_u64;\n  invariant one: x == y;\n  invariant first: x == 5_u64;\n  invariant second: y == 5_u64;\n  set root^.a.a.a = 1_u64;\n";
     let posed = Posed::of(&descents(3, false, &["q"], body), "descents");
     for (ceiling, over) in [(8, false), (7, true)] {
         let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());

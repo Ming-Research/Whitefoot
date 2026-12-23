@@ -23,6 +23,13 @@ In the new checker, a write or read through a reference that may name several pl
 The new checker computes by the draft's own rule which places a reference may name at a loop's header; whether a reference is valid is still the active checker's judgment.
 - rejected: an agent proposed converting the summaries the active checker computes for its loops; the architect rejected it for the owner, because the new checker would rest on the active one's internal result, and each unknown position would need a conversion to a value.
 
+### decision reads-through-references-stop-at-the-atoms-ceiling
+In the new checker, a read through the reference just written is defined as the written value; any other read that names more values than DER-2 allows atoms is over that ceiling.
+- replaced: reading each place by itself against each place of a write, and counting what was left once equal values were merged, was on main; the architect changed it for the owner, because the work doubles with each two-way choice (data: `research/investigations/shared-reference-targets/README.md`).
+- rejected: an agent proposed making the value read back the written value itself; the architect rejected it for the owner, because the judgment that opens no definition would call a condition redundant that it leaves open, and a program the rules accept would be refused.
+- rejected: an agent proposed merging equal values level by level and counting the distinct ones; the architect rejected it for the owner, because it keeps a second way to compute a read, counts otherwise than the draft, and still misses some equal values.
+- rejected: an agent proposed leaving a read unopened until a proof reaches it, then opening it level by level; the architect rejected it for the owner, because the steps between are further atoms and put some problems over the ceiling that are within it today.
+
 ### decision reference-places-have-no-ceiling
 The new checker puts no limit of its own on how many places a reference may name.
 - rejected: an agent proposed a ceiling past which a reference's places count as unknown; the architect rejected it for the owner, because it would refuse programs the draft accepts, and growth belongs to a language rule, not the checker.

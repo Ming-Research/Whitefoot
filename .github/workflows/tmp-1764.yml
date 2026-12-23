@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 env:
-  BASE: 87badabee64fce5ebce22d21867fc828141f1487
+  BASE: 36a30349cb79e9afa5c54ea6d3f43a5d34419c73
 jobs:
   kernel:
     runs-on: ubuntu-24.04
@@ -57,13 +57,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [base, branch, planted, unopened]
-        part: [cases, programs]
-        exclude:
-          - side: planted
-            part: programs
-          - side: unopened
-            part: programs
+        side: [base, branch]
+        part: [programs]
     env:
       SIDE: ${{ matrix.side }}
       PART: ${{ matrix.part }}
@@ -141,8 +136,8 @@ jobs:
                   let records = case_records(path);
                   let mut text = String::new();
                   let mut line = |what: String| writeln!(text, "{case}\t{}", what.replace('\n', " ")).expect("written");
-                  for (at, record) in records.states.iter().enumerate() {
-                      let name = format!("{at} {}", record.function);
+                  for record in &records.states {
+                      let name = format!("{}", record.function);
                       line(format!("{name}\tstate\t{:?}", record.outcome.as_ref().map_err(|failure| &failure.0)));
                       match &record.judged {
                           None => {}
@@ -175,7 +170,13 @@ jobs:
                           for found in &judged.redundant {
                               line(format!("redundant\t{found:?}"));
                           }
-                          line(format!("redundancy\tadmitted {} not posed {:?} unproved {:?} contradictory {:?} unposed {} stopped {:?}", judged.admitted, judged.not_posed, judged.unproved, judged.contradictory_successes, judged.unposed, judged.stopped));
+                          for left in &judged.not_posed {
+                              line(format!("not posed\t{left:?}"));
+                          }
+                          for left in &judged.unproved {
+                              line(format!("unproved\t{left:?}"));
+                          }
+                          line(format!("redundancy\tadmitted {} contradictory {:?} unposed {} stopped {:?}", judged.admitted, judged.contradictory_successes, judged.unposed, judged.stopped));
                       }
                   }
                   for (at, group) in records.permissions.iter().enumerate() {
@@ -216,6 +217,8 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT=2100 perl .github/run-check.pl tmp/verdicts cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- driver::tests::tmp_1764::verdicts --exact --nocapture 2>&1 | cut -c1-1500 | tail -n 100 || echo "ended early"
           # The number of a value is its place in the state's table, no verdict.
           find verdicts -name '*.txt' -exec sed -E -i 's/([^r])ValueId\([0-9]+\)/\1ValueId(_)/g' {} +
+          # The functions of a program are recorded in no fixed order.
+          for file in verdicts/*.txt; do LC_ALL=C sort -o "$file" "$file"; done
           echo "$(ls verdicts/*.txt | wc -l) of $(wc -l < verdicts/cases) cases judged; not judged:"
           while read -r case; do [ -f "verdicts/$(echo "$case" | sed 's,/,__,g').txt" ] || echo "  $case"; done < verdicts/cases | head -n 60
           tar czf verdicts.tar.gz verdicts
@@ -234,7 +237,7 @@ jobs:
           pattern: verdicts-*
       - if: always()
         run: |
-          for at in base-cases base-programs branch-cases branch-programs planted-cases unopened-cases; do
+          for at in base-programs branch-programs; do
             mkdir -p "of/$at"; tar xzf "verdicts-$at/verdicts.tar.gz" -C "of/$at" --strip-components=1; rm "of/$at/cases"
             count() { cat of/$at/*.txt | grep -c "$1" || true; }
             echo "$at: $(ls of/$at | wc -l) cases, $(count $'\tstate\t') states, $(count $'\tobligation ') obligations, $(count $'\tcertificate ') certificates, $(count $'\tredundant\t') redundant, $(count $'\tpermission judged') permissions, $(count 'FAILS ') failures"
@@ -244,8 +247,4 @@ jobs:
             echo "== $1 against base, $2: $(grep -c '^<' "$1-$2.diff") lines of base, $(grep -c '^>' "$1-$2.diff") lines of $1; only on one side: $(grep -c '^Only in' "$1-$2.diff")"
             grep '^[<>]\|^Only' "$1-$2.diff" | head -n "$3" | cut -c1-1000 || true
           }
-          differ planted cases 6
-          differ unopened cases 40
-          differ branch cases 200
           differ branch programs 200
-          grep -q '^[<>]' planted-cases.diff || { echo "the planted defect is not found"; exit 1; }

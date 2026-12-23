@@ -85,7 +85,7 @@ pub(super) fn descents(levels: usize, subscripts: bool, names: &[&str], body: &s
     if subscripts {
         bounds = format!("contract {{\n{bounds}}} ");
     }
-    let _ = write!(text, "fn descents(root: &{root}, n: u64{parameters}) -> result: unit writes(root) {bounds}{{\n");
+    let _ = writeln!(text, "fn descents(root: &{root}, n: u64{parameters}) -> result: unit writes(root) {bounds}{{");
     for (order, name) in names.iter().enumerate() {
         let _ = writeln!(text, "  let {name}{levels} = root;");
         for below in (0..levels).rev() {
