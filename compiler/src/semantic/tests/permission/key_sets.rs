@@ -97,7 +97,7 @@ const fn row(
 const TOTAL_FILL: (&str, &str) = ("total(", "fill(");
 
 /// The rows both checkers judge alike.
-pub(in super::super) const ROWS: [Row; 24] = [
+pub(in super::super) const ROWS: [Row; 25] = [
     row("field_set", "total", ("total(", "fill_bag("), false, "fn field_set(m: &ConcurrentHashMap<u8>, bag: &Bag) -> result: u64 reads(m), writes(bag) {
   let entries = &m^[bag^.keys];
   let count = total(entries: entries);
@@ -138,7 +138,7 @@ pub(in super::super) const ROWS: [Row; 24] = [
   }
   return count;
 }"),
-    row("guarded_use", "watch", ("watch(", "fill("), false, "fn guarded_use(m: &ConcurrentHashMap<u8>, keys: &KeySet, go: Bool) -> result: unit reads(m), writes(keys) {
+    row("guarded_use", "a conditional call", ("watch(", "fill("), false, "fn guarded_use(m: &ConcurrentHashMap<u8>, keys: &KeySet, go: Bool) -> result: unit reads(m), writes(keys) {
   let entries = &m^[keys^];
   if go {
     watch(entries: entries);
@@ -146,7 +146,7 @@ pub(in super::super) const ROWS: [Row; 24] = [
   fill(keys: keys);
   return unit;
 }"),
-    row("guarded_use_other", "watch", ("watch(", "fill("), true, "fn guarded_use_other(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, go: Bool) -> result: unit reads(m), reads(keys), writes(other) {
+    row("guarded_use_other", "a conditional call", ("watch(", "fill("), true, "fn guarded_use_other(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, go: Bool) -> result: unit reads(m), reads(keys), writes(other) {
   let entries = &m^[keys^];
   if go {
     watch(entries: entries);
@@ -169,12 +169,20 @@ pub(in super::super) const ROWS: [Row; 24] = [
   fill(keys: keys);
   return count;
 }"),
-    row("name_rebound_since", "total", TOTAL_FILL, false, "fn name_rebound_since(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(other), writes(keys) {
+    row("name_rebound_since", "total", TOTAL_FILL, false, "fn name_rebound_since(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), writes(keys) {
   let chosen = keys;
   let entries = &m^[chosen^];
   set chosen = other;
   let count = total(entries: entries);
   fill(keys: keys);
+  return count;
+}"),
+    row("name_rebound_to_the_written", "total", TOTAL_FILL, true, "fn name_rebound_to_the_written(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let chosen = keys;
+  let entries = &m^[chosen^];
+  set chosen = other;
+  let count = total(entries: entries);
+  fill(keys: other);
   return count;
 }"),
     row("index_changed_since", "total", TOTAL_FILL, false, "fn index_changed_since(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) contract {

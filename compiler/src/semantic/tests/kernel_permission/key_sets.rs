@@ -40,22 +40,13 @@ fn every_way_to_a_maps_entries_reads_the_key_sets_they_depend_on() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// The set the entries were selected by is the one their reference named at
-/// the formation: a write of what the name or the index gives now is apart
-/// from it.
+/// The set the entries were selected by is the one the index gave at the
+/// formation: a write of the element the index gives now is apart from it.
 #[test]
-fn a_rebound_name_or_a_changed_index_does_not_move_the_dependency() {
-    let row = |name: &str| ROWS.iter().find(|row| row.name == name).expect("the row stands");
-    let rebound = row("name_rebound_since")
-        .items()
-        .replace("fill(keys: keys);", "fill(keys: chosen);")
-        .replace("reads(other), writes(keys)", "reads(keys), writes(other)");
-    let changed = row("index_changed_since").items().replace("fill(keys: &sets^[0_u64]);", "fill(keys: &sets^[at]);");
-    let verdicts = [
-        verdict(&rebound, "name_rebound_since", ("total(", "fill(")),
-        verdict(&changed, "index_changed_since", ("total(", "fill(")),
-    ];
-    assert_eq!(verdicts, ["granted", "granted"], "{}\n{}", verdicts[0], verdicts[1]);
+fn a_changed_index_does_not_move_the_dependency() {
+    let row = ROWS.iter().find(|row| row.name == "index_changed_since").expect("the row stands");
+    let changed = row.items().replace("fill(keys: &sets^[0_u64]);", "fill(keys: &sets^[at]);");
+    assert_eq!(verdict(&changed, row.name, row.spelled), "granted");
 }
 
 #[test]
