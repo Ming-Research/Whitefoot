@@ -1,14 +1,17 @@
 //! [STATE-3, DER-2] what a join of structures copied by value gives where its
 //! inputs name more values than a problem holds atoms.
 
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
+use crate::ir::{IrRegionId, IrRegionKind};
 use crate::semantic::kernel::derive::instances::ATOMS;
 use crate::semantic::kernel::derive::{Outcome, judge};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, Relation};
 use crate::semantic::kernel::state::Trial;
-use crate::semantic::kernel::state::values::ValueId;
+use crate::semantic::kernel::state::loops::Iterations;
+use crate::semantic::kernel::state::values::{Node, Unread, ValueId};
 
 use super::only_value;
 use super::read_values::{OVER, is_over, judged};
@@ -132,6 +135,7 @@ fn equalities() -> Vec<(&'static str, String)> {
             "  let v = w.a;\n  if n > 9_u64 {{\n    set v = w.b;\n  }}\n  let x = v.a.f;\n{rest}  let y = v.a.f;\n  invariant same: x == y;\n  invariant open: y <= 5_u64;\n"
         ))
     };
+    let looped = "  if n > 1_u64 {\n    for (i in 0_u64..3_u64) {\n      set v.b.f = i;\n    }\n  }\n";
     let beside = "  if n > 1_u64 {\n    set v.b.f = 1_u64;\n  }\n";
     vec![
         ("assigned alike", function(&format!("{alike}{first}{same}"))),
@@ -170,6 +174,7 @@ fn equalities() -> Vec<(&'static str, String)> {
             "a field two branches write beside",
             kept(&format!("{beside}  if n > 2_u64 {{\n    set v.b = w.a.a;\n  }}\n")),
         ),
+        ("read around a loop in a branch that writes beside it", kept(looped)),
     ]
 }
 
@@ -261,29 +266,31 @@ fn stopping_at_the_ceiling_changes_no_outcome() {
             longer_by_arm(3, "  let x = take_back(window: v);\n  let y = v^.len;\n  invariant same: x == k;\n  invariant other: y <= 9_u64;\n"),
         ),
     ]);
-    let mut kinds = [0; 2];
     for (what, items) in programs {
         let posed = Posed::of(&items, "probe");
-        for ceiling in [4, 7, 10, 13, 20, 40, ATOMS] {
-            let [stopped, formed] = [false, true].map(|forms_all| {
-                let trial = Trial { forms_all, ..Trial::default() };
-                let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
-                posed
-                    .goals
-                    .iter()
-                    .map(|(name, _, _)| {
-                        let (point, goal) = posed.goal(&mut state, name);
-                        (name, judge(&mut state, point, &goal).expect("judged").outcome)
-                    })
-                    .collect::<Vec<_>>()
+        let outcomes = |ceiling, forms_all| {
+            let trial = Trial { forms_all, ..Trial::default() };
+            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
+            let outcomes = posed.goals.iter().map(|(name, _, _)| {
+                let (point, goal) = posed.goal(&mut state, name);
+                (name, judge(&mut state, point, &goal).expect("judged").outcome)
             });
-            assert_eq!(stopped, formed, "{what} under a ceiling of {ceiling}");
-            for (_, outcome) in stopped {
-                kinds[usize::from(outcome == OVER)] += 1;
+            outcomes.collect::<Vec<_>>()
+        };
+        // Every ceiling up to one above the lowest at which no goal is over.
+        let mut left = 2;
+        for ceiling in (1..=200).chain([ATOMS]) {
+            if left == 0 && ceiling < ATOMS {
+                continue;
+            }
+            let formed = outcomes(ceiling, true);
+            assert_eq!(outcomes(ceiling, false), formed, "{what} under a ceiling of {ceiling}");
+            if formed.iter().all(|(_, outcome)| *outcome != OVER) {
+                left = left.saturating_sub(1);
             }
         }
+        assert_eq!(left, 0, "{what} is over a ceiling of 200");
     }
-    assert!(kinds.iter().all(|count| *count > 0), "{kinds:?}");
 }
 
 /// [DER-2] a sum is its terms and is no atom itself, so sums over one value
@@ -310,6 +317,27 @@ fn sums_name_their_terms() {
     assert!(past(*n, &[*n, *k]));
 }
 
+/// The structure `R3` of eight arrays, two at each of three levels.
+fn rows() -> String {
+    let mut types = String::new();
+    let mut below = "Array<u64, 4>".to_owned();
+    for level in 1..=3 {
+        let _ = write!(types, "struct R{level} {{\n  a: {below};\n  b: {below};\n}}\n\n");
+        below = format!("R{level}");
+    }
+    types
+}
+
+/// Statements that make `v0` one of the arrays of `whole`, an `R3`.
+fn chosen_row() -> String {
+    let mut steps = "  let v3 = whole;\n".to_owned();
+    for level in (0..3).rev() {
+        let above = level + 1;
+        let _ = write!(steps, "  let v{level} = v{above}.a;\n  if n > {level}_u64 {{\n    set v{level} = v{above}.b;\n  }}\n");
+    }
+    steps
+}
+
 /// Two programs whose goal holds because what two reads of a join give is one
 /// value, though the reads ask its inputs in two ways: a field of a structure
 /// copied whole and the same field copied alone, each chosen between two
@@ -317,17 +345,7 @@ fn sums_name_their_terms() {
 /// the slice's base [REF-4].
 fn asked_in_two_ways() -> [(&'static str, String); 2] {
     let copied = "  let s = w.a;\n  let t = w.a.b.f;\n  if n > 1_u64 {\n    set s = w.b;\n    set t = w.b.b.f;\n  }\n  let x = s.b.f;\n  invariant same: x == t;\n";
-    let mut types = String::new();
-    let mut below = "Array<u64, 4>".to_owned();
-    for level in 1..=3 {
-        let _ = write!(types, "struct R{level} {{\n  a: {below};\n  b: {below};\n}}\n\n");
-        below = format!("R{level}");
-    }
-    let mut steps = "  let v3 = whole;\n".to_owned();
-    for level in (0..3).rev() {
-        let above = level + 1;
-        let _ = write!(steps, "  let v{level} = v{above}.a;\n  if n > {level}_u64 {{\n    set v{level} = v{above}.b;\n  }}\n");
-    }
+    let (types, steps) = (rows(), chosen_row());
     let sliced = format!(
         "{types}fn probe(whole: R3, n: u64, k: u64) -> result: unit pure {{\n{steps}  if k < 4_u64 {{\n    let r = &v0[k..4_u64];\n    let x = r^[0_u64];\n    let y = v0[k];\n    invariant same: x == y;\n  }}\n  return unit;\n}}\n"
     );
@@ -354,4 +372,77 @@ fn reads_that_ask_in_two_ways_are_two_values_past_the_ceiling() {
             assert_eq!(outcome, expected, "{what} under a ceiling of {ceiling}, every input formed: {forms_all}");
         }
     }
+}
+
+/// [REL-4, DER-2] a value past the ceiling that a range clause reads at its
+/// subscript is another value at each subscript. So the clause is no fact of
+/// one value, and a goal that names no element is judged without it.
+#[test]
+fn a_clause_over_joined_elements_leaves_other_goals_alone() {
+    let items = format!(
+        "{}fn probe(whole: R3, n: u64) -> result: unit pure contract {{\n  requires n <= 10_u64;\n}} {{\n{}  for (\n    i in 0_u64..2_u64,\n    invariant forall small(q in 0_u64..4_u64): v0[q] <= 5_u64\n  ) {{\n    let y = n;\n    invariant other: y <= 10_u64;\n    let x = v0[1_u64];\n    invariant element: x <= 5_u64;\n  }}\n  return unit;\n}}\n",
+        rows(),
+        chosen_row()
+    );
+    let posed = Posed::of(&items, "probe");
+    for (ceiling, element) in [(ATOMS, Outcome::Proved), (8, OVER)] {
+        let outcomes = ["other", "element"].map(|name| {
+            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+            let (point, goal) = posed.goal(&mut state, name);
+            judge(&mut state, point, &goal).expect("judged").outcome
+        });
+        assert_eq!(outcomes, [Outcome::Proved, element], "under a ceiling of {ceiling}");
+    }
+}
+
+/// [PAR-2] a value past the ceiling differs between two iterations where a
+/// join of the loop selects it or it is formed of a value the loop defines,
+/// and not where it was formed before the loop, wherever it is read.
+#[test]
+fn a_value_past_the_ceiling_varies_where_the_loop_forms_it() {
+    let read = |from: &str, name: &str| {
+        format!("  let whole_{name} = {from}.b;\n  let {name} = whole_{name}.g;\n  invariant {name}: {name} <= 5_u64;\n  let {name}_part = {from}.a.f;\n  invariant {name}_part: {name}_part <= 5_u64;\n")
+    };
+    let items = function(&format!(
+        "  let v = w.a;\n  if n > 1_u64 {{\n    set v = w.b;\n  }}\n  let last = w.a;\n{}  for (i in 0_u64..3_u64) {{\n{}    let u = w.a;\n    if i > 1_u64 {{\n      set u = w.b;\n    }}\n{}    set last = u;\n  }}\n  if n > 2_u64 {{\n    set last = w.b;\n  }}\n{}",
+        read("v", "before"),
+        read("v", "within"),
+        read("u", "inside"),
+        read("last", "after"),
+    ));
+    let posed = Posed::of(&items, "probe");
+    let region = (posed.kept.form.analysis.regions.iter())
+        .position(|region| matches!(region.kind, IrRegionKind::CountedLoop(_)))
+        .and_then(IrRegionId::from_index)
+        .expect("a counted loop");
+    // How often a value of each group was a part of a formed one, and a join.
+    let mut kinds = BTreeMap::<_, [usize; 2]>::new();
+    for ceiling in 1..=24 {
+        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+        let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop forms") else {
+            panic!("the loop has a backedge");
+        };
+        for (name, _, _) in &posed.goals {
+            let (_, goal) = posed.goal(&mut state, name);
+            let value = only_value(&goal);
+            let group = name.trim_end_matches("_part");
+            let kind = match state.node(value) {
+                Node::OverCeiling(Unread::Below { .. }) => 0,
+                Node::OverCeiling(Unread::Joined { .. }) => 1,
+                _ => continue,
+            };
+            kinds.entry(group).or_default()[kind] += 1;
+            let varies = state.varies_in_loop(counted.header, value, &mut HashMap::new());
+            assert_eq!(varies, matches!(group, "inside" | "after"), "{name} under a ceiling of {ceiling}");
+            if group != "after" {
+                assert_eq!(state.varies(&counted, value, &mut HashMap::new()), varies, "{name} under a ceiling of {ceiling}");
+            }
+        }
+    }
+    println!("{kinds:?}");
+    assert_eq!(kinds.len(), 4, "{kinds:?}");
+    for group in ["before", "within", "inside"] {
+        assert!(kinds[group].iter().all(|met| *met > 0), "{group}: {kinds:?}");
+    }
+    assert!(kinds["after"][1] > 0, "{kinds:?}");
 }
