@@ -4,6 +4,7 @@ mod cleanup;
 mod contract_reads;
 mod control;
 mod decision_cell;
+mod carried_limit;
 mod draft_acceptance;
 mod effect_repairs;
 mod effect_set;
@@ -2350,6 +2351,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             parameters,
             result_mode: signature.result_mode,
             result: signature.result,
+            result_nodes: signature
+                .results
+                .iter()
+                .map(|result| Ok(self.types.declarations.tree.path(result.rtype)?.clone()))
+                .collect::<Result<_, CheckStop>>()?,
             declared_state_writes: signature.declared_effects.writes.clone(),
             declared_state_reads: signature.declared_effects.reads.clone(),
             // [EFF-3] the boundary's allocation fact is what the body

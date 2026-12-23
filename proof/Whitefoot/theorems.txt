@@ -130,6 +130,11 @@ TransfersExtend L8 proved transfersExtend
 # #903 StateProof/Exit.lean
 ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
 
+# #1104 StateProof/CarriedOwed.lean: what a call and an exit derive for the type
+# invariants gives InvariantsAtEntry and InvariantsAtReturn
+CallDerivedGivesInvariants L8 proved callDerivedGivesInvariants
+ExitDerivedGivesInvariants L8 proved exitDerivedGivesInvariants
+
 # #893 StateProof/Compose.lean: each statement the pieces #894, #895, #898 to
 # #902 and #904 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
@@ -215,6 +220,11 @@ CarryLimitDecides L11 proved carryLimitDecides
 CarryWorkBounded L11 proved carryWorkBounded
 CarryLimitTotal L11 proved carryLimitTotal
 ForkCarries L11 proved forkCarries
+# #1104 DeclaredInvariantProofs.lean: the limit's verdict over positions, and the
+# identity of a carried obligation at a function's boundary
+CarryLimitRejectionDecides L11 proved carryLimitRejectionDecides
+BoundaryTypesCarry L11 proved boundaryTypesCarry
+CarriedPositionsDistinct L11 proved carriedPositionsDistinct
 TableNamesDistinct L3 proved tableNamesDistinct
 EveryTypeOneRow L3 proved everyTypeOneRow
 CellsCommuteWithSubstitution L3 proved cellsCommuteWithSubstitution
@@ -937,18 +947,36 @@ OwedDropAgrees L4 proved owedDropAgrees
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
 # and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
 # statement about the step of a strand that joins, and #1223 about the steps
-# of a strand whose atomic statement has begun
+# of a strand whose atomic statement has begun. #1811 proves it for every
+# program
 OtherStepsAgree L4 open
 HostStepsAgree L4 proved hostStepsAgree
 HostStepsShare L4 proved hostStepsShare
 
-# #1221 the steps that start and join a strand (OwnProofs/Interface.lean)
+# What a step of one strand, of whatever kind, does to the others
+# (OwnProofs/Interface.lean). #1514 proves it.
+OtherStrandsAgree L4 open
+
+# #1221 the steps that start and join a strand (OwnProofs/Interface.lean).
+# #1799 startStepAgrees_of_obligations (OwnProofs/StartStep.lean) gives the
+# start from RowEventsAgreeShared and OtherStrandsAgree, for every program.
+# #1514 proves the two premises, and #1811 closes the row.
 StartStepAgrees L4 open
+# #1799 joinStepAgrees_of_obligations (OwnProofs/RowStatements.lean) gives this
+# from OtherStrandsAgree, for every program. #1514 proves the premise, and
+# #1811 closes the row.
 JoinStepAgrees L4 open
 
 # #1223 the steps that share a handle and begin and complete an atomic
-# statement (OwnProofs/Interface.lean)
+# statement (OwnProofs/Interface.lean).
+# #1799 shareStepAgrees_of_obligations (OwnProofs/ShareStep.lean) gives the
+# share from RowEventsAgreeShared and OtherStrandsAgree, for every program.
+# #1514 proves the two premises, and #1811 closes the row.
 ShareStepAgrees L4 open
+# #1799 atomicBeginStepAgrees_of_obligations and
+# atomicEndStepAgrees_of_obligations (OwnProofs/RowStatements.lean) give these
+# from RowEventsAgreeShared and OtherStrandsAgree, for every program. #1514
+# proves the two premises, and #1811 closes the rows.
 AtomicBeginStepAgrees L4 open
 AtomicEndStepAgrees L4 open
 

@@ -13,8 +13,8 @@ The rule is in the first section and reads only `carried`, the types' steps
 and which type leads to which: a declared invariant lies on at most
 `carryFactor` nonempty carried paths for each distinct step on a way to its
 declaring type. `research/investigations/carried-invariants/LIMIT.md` gives
-the reasons for its form. No verdict of the model reads it: the draft has no
-such rule yet.
+the reasons for its form. `carryLimitRejection` of `DeclaredInvariants.lean`
+judges it at the positions that carry invariants.
 
 The rest is the procedure. It numbers the types a root reaches
 (`carryGraphC`), so that after the graph is built only numbers are compared.
@@ -35,6 +35,7 @@ namespace Kernel
 
 /-! ## The rule -/
 
+-- spec INV-2 2024a9a4e9a4d61e
 /-- The nonempty paths a declared invariant may lie on for each distinct step
 on a way to its declaring type. -/
 def carryFactor : Nat := 16

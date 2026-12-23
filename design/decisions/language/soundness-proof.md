@@ -449,6 +449,10 @@ Part L4's realization for several strands is built in three items, each merged o
 - rejected: an agent proposed two items, the first adding atomic statements and the first case's check, the second the instance theorem; the architect rejected it for the owner, because the first change would about double, with more reviews, and merge the state root's fix with the strands' change.
 - rejected: an agent proposed one item for all three parts; the architect rejected it for the owner, because one large change would stall whole wherever a part stalls, the instance theorem's kernel check time being unmeasured, and the ownership proofs waiting for it would wait too.
 
+### decision l4-steps-of-several-strands-are-proved-in-two-items
+The six steps part L4 has for strands and shared objects are proved in two items: the five that end a row, then the steps of a strand that waits.
+- rejected: an agent proposed proving all six statements in one item; the architect rejected it for the owner, because one review would cover about 3,000 lines and the hardest step would hold back the other five.
+
 ### decision l4-first-concurrent-instance-is-a-hand-transcription
 Part L4's first concurrent case of realization is `tests/programs/bound_context_block_end.wf` transcribed by hand into chapter 7's bodies and run through the fixtures' lowering.
 - rejected: an agent proposed first making the construct table's code realize the relation and checking the case's own code; the architect rejected it for the owner, because the generalized relation would get its first concurrent case only once that gap, which concurrency does not cause, closes.
@@ -975,9 +979,3 @@ L4's `RowLastBinding` is proved from `RowSharingInduction` and the open `RowForm
 L4 proves a binding leaves its selected slots filled if valid references' and reached parameters' qualifying slots are filled at its event's start, and `RowBindingOccupied` if so at every boundary.
 - rejected: an agent proposed proving the same step but writing every valid reference's event-start occupancy into `RowBindingOccupied` itself; the architect rejected it for the owner, because the statement would be weaker than its name says and its other users would read it changed.
 - rejected: an agent proposed carrying occupancy from the row's entry through every access here; the architect rejected it for the owner, because it must wait for the boundary statement's survival conditions to be relaxed, repeats most of its induction, and needs a premise on the open atomic state.
-
-### decision carried-invariants-are-limited-by-their-ways
-The Lean model limits each invariant a type carries to at most 16 nonempty paths per distinct step on a way to it, apart from INV-2, whose draft has no limit yet.
-- rejected: an agent proposed the factor 4; the overseer rejected it for the owner, because it also refuses 20 fields of a type with 20 like parts, though it could later be raised without breaking a program (data: `research/investigations/carried-invariants/LIMIT.md`).
-- rejected: an agent proposed a fixed 256 paths for each invariant; the overseer rejected it for the owner, because it refuses a wide struct whose paths grow only with its written fields (data: `research/investigations/carried-invariants/LIMIT.md`).
-- rejected: an agent proposed no limit and proving like paths in groups; the overseer rejected it for the owner, because no grouping is known that keeps each verdict, error place and proof record, and groups split after writes can still double.

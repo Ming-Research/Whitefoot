@@ -371,6 +371,23 @@ impl State<'_> {
         }
     }
 
+    /// The entries of a call's written row for the argument at `position`, the
+    /// actual values substituted; `None` where one is not known, and none
+    /// where the row names the whole argument.
+    pub(super) fn row_entries(&self, call: &IrAnalysisCall, position: usize) -> Result<Option<Vec<RawPath>>, StateFailure> {
+        let callee = self
+            .callees
+            .get(call.callee.0 as usize)
+            .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
+        Ok(callee
+            .parameter_writes
+            .get(position)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .map(|entry| substitute(call, &callee.parameter_declarations, entry))
+            .collect())
+    }
+
     /// Each raw path below `root` converted; `None` where one is not known.
     fn converted(
         &mut self,
