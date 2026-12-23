@@ -73,6 +73,23 @@ theorem child_exists {q : Place} {hp tag} {ps : Parts} {i : Nat} (pq : s.placeEx
       simp [Store.holds, hg']
   · simp [Place.below, hg', lt]
 
+/-- Under a map every key's entry exists, whether or not it holds a value. -/
+theorem entry_exists {q : Place} {m : Sparse} (j : Nat) (pq : s.placeExists q = true)
+    (hg : s.get? q = some (.owned (.keyed m))) : s.placeExists (q.below [j]) = true := by
+  have hg' : s.get? ⟨q.root, q.path⟩ = some (.owned (.keyed m)) := hg
+  unfold Store.placeExists at pq ⊢
+  simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range] at pq ⊢
+  refine ⟨⟨pq.1.1, fun n hn => ?_⟩, ?_⟩
+  · have hn' : n < q.path.length + 1 := by simpa [Place.below] using hn
+    show s.holds ⟨q.root, (q.path ++ [j]).take n⟩ = true
+    rcases Nat.lt_or_ge n q.path.length with h | h
+    · rw [List.take_append_of_le_length (Nat.le_of_lt h)]
+      exact pq.1.2 n h
+    · have e : n = q.path.length := by omega
+      rw [e, List.take_left' rfl]
+      simp [Store.holds, hg']
+  · simp [Place.below, hg']
+
 /-- A field a fitting value has a type for is one of its parts. -/
 theorem field_exists {q : Place} {t : Ty} {v : Owned} {L : List Place} {i : Nat}
     (pq : s.placeExists q = true) (fit : holdsFitExcept tc s t q L = true)
@@ -87,6 +104,7 @@ theorem field_exists {q : Place} {t : Ty} {v : Owned} {L : List Place} {i : Nat}
   | float _ _ => simp [partTy] at part
   | unit => simp [partTy] at part
   | handle _ => simp [partTy] at part
+  | keyed _ => simp [partTy] at part
   | agg heap tag parts =>
     simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte] at hf
     simp only [Bool.and_eq_true, el] at hf
@@ -97,7 +115,10 @@ theorem field_exists {q : Place} {t : Ty} {v : Owned} {L : List Place} {i : Nat}
       cases hv : tc.variants t with
       | nil =>
         simp only [hv] at body
-        exact ⟨_, body, by simpa [partTy, hv] using hp⟩
+        split at body
+        · rename_i isSet
+          simp [partTy, hv, List.isEmpty_iff.mp isSet.2] at hp
+        · exact ⟨_, body, by simpa [partTy, hv] using hp⟩
       | cons f fs =>
         cases hh : (f :: fs)[tag]? with
         | none => simp [hv, hh] at body
@@ -123,8 +144,22 @@ theorem slot_exists (law : LawfulCells tc) {q : Place} {t : Ty} {L : List Place}
   | float _ _ => have f : tc.primitive t = true := hf; simp [f] at np
   | unit => have f : tc.primitive t = true := hf; simp [f] at np
   | handle _ => have f : tc.handle t = true := hf; simp [f] at np
+  | keyed _ => cases (show false = true from hf)
   | agg heap tag parts =>
-    simp only [Bool.and_eq_true, el] at hf
+    have joined : (q.below [Layout.slots]).below [j] = q.below [Layout.slots, j] := by
+      rw [below_below]; rfl
+    by_cases hkey : tc.keyed t = true
+    · simp only [Bool.and_eq_true, el, hkey, ↓reduceIte] at hf
+      obtain ⟨_, body⟩ := hf
+      split at body
+      · rename_i cap m
+        have slots := child_exists (i := Layout.slots) pq hg (by simp [Parts.length, Layout.slots])
+        have inner := entry_exists j slots
+          (get_part hg (i := Layout.slots) (w := .keyed m) (by simp [Parts.get?, Layout.slots]))
+        rwa [joined] at inner
+      · contradiction
+    have hkey' : tc.keyed t = false := Bool.eq_false_iff.mpr hkey
+    simp only [Bool.and_eq_true, el, hkey', Bool.false_eq_true, ↓reduceIte] at hf
     obtain ⟨_, hw, _⟩ := hf
     obtain ⟨hp0, tag0, b1, s1, len, b2, s2, cap, b3, s3, head, sh, st, xs, rest, hv⟩ := window_form hw
     cases hv
@@ -138,7 +173,7 @@ theorem slot_exists (law : LawfulCells tc) {q : Place} {t : Ty} {L : List Place}
       unfold slotFilled at filled
       simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
         List.nil_append, List.cons_append, List.reverse_reverse] at filled
-      simpa [hs, hd] using filled
+      simpa [hs, hd, hkey'] using filled
     obtain ⟨k, hk, hkj⟩ := List.mem_map.mp (List.contains_iff_mem.mp mem)
     have jb : j < cap.toNat := by
       rw [← hkj]
@@ -148,9 +183,7 @@ theorem slot_exists (law : LawfulCells tc) {q : Place} {t : Ty} {L : List Place}
     have inner := child_exists (i := j) slots
       (get_part hg (i := Layout.slots) (w := .agg sh st xs) (by simp [Parts.get?, Layout.slots]))
       (by rw [hw.1.1]; exact jb)
-    have e : (q.below [Layout.slots]).below [j] = q.below [Layout.slots, j] := by
-      rw [below_below]; rfl
-    rwa [e] at inner
+    rwa [joined] at inner
 
 /-! ## One step -/
 
@@ -188,8 +221,8 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
     (shape : (Sel.one q).stepShaped tc val s a = true)
     (sel : selStep tc val s (.one q) a = some z) (member : d ∈ z.places) (part : ∀ t w, a ≠ .part t w) :
     (∃ i t v, d = q.below [i] ∧ RowEdit.addressTy tc s rt q = some t ∧ s.get? q = some (.owned v) ∧
-        tc.elem t = none ∧ (partTy tc t v i).isSome = true) ∨
-      (∃ i t, d = q.below [i] ∧ RowEdit.storageAt tc s rt q = some t) ∨
+        tc.elem t = none ∧ (partTy tc t v i).isSome = true ∧ (tc.primitive t || tc.handle t) = false) ∨
+      (∃ i t, a = .measure i ∧ d = q.below [i] ∧ RowEdit.storageAt tc s rt q = some t) ∨
       ∃ j t, d = q.below [Layout.slots, j] ∧ RowEdit.storageAt tc s rt q = some t ∧ s.holds q = true := by
   have slots {t : Ty} {h c : Nat} {offs : List Nat} {x : Nat × Nat × Nat}
       (base : RowEdit.storageAt tc s rt q = some t) (desc : descriptor s q = some x)
@@ -200,6 +233,33 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
   cases a with
   | deref => simp [RowEdit.parentFits] at parent
   | part t w => exact (part t w rfl).elim
+  | key j =>
+    right; right
+    obtain ⟨u, base, _⟩ := SlotFilled.keyed_base (by simpa only [RowEdit.parentFits] using parent) (.inl ⟨j, rfl⟩)
+    simp only [selStep] at sel
+    split at sel
+    · rename_i hg
+      obtain rfl := Option.some.inj sel
+      exact ⟨_, u, List.mem_singleton.mp member, base, by simp [Store.holds, hg]⟩
+    · contradiction
+  | keys j =>
+    right; right
+    obtain ⟨u, base, _⟩ := SlotFilled.keyed_base (by simpa only [RowEdit.parentFits] using parent) (.inr ⟨j, rfl⟩)
+    simp only [selStep] at sel
+    split at sel
+    · rename_i hg
+      unfold entriesAt at sel
+      cases hk : Prelude.KeySet.capturedKeys (val j) with
+      | none => simp [hk] at sel
+      | some keys =>
+        simp only [hk] at sel
+        by_cases nd : (keys.map q.entry).Nodup
+        · simp only [nd, ↓reduceIte, Option.some.injEq] at sel
+          subst sel
+          obtain ⟨k, _, e⟩ := List.mem_map.mp member
+          exact ⟨_, u, e.symm, base, by simp [Store.holds, hg]⟩
+        · simp [nd] at sel
+    · contradiction
   | field i | payload _ i =>
     left
     obtain rfl := Option.some.inj sel
@@ -207,16 +267,17 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
     split at parent
     · rename_i t v ht hg
       simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at parent
-      obtain ⟨⟨⟨⟨_, el⟩, ft⟩, pt⟩, _⟩ := parent
+      obtain ⟨⟨⟨⟨np, el⟩, ft⟩, pt⟩, _⟩ := parent
       simp only [fieldStepTyped, Bool.and_eq_true] at ft
-      exact ⟨i, t, v, List.mem_singleton.mp member, ht, hg, el, by rw [pt]; exact ft.1.2⟩
+      exact ⟨i, t, v, List.mem_singleton.mp member, ht, hg, el, by rw [pt]; exact ft.1.2,
+        by simpa using np⟩
     · contradiction
   | measure i =>
     right; left
     obtain rfl := Option.some.inj sel
     simp only [RowEdit.parentFits, Bool.and_eq_true] at parent
     obtain ⟨t, base⟩ := Option.isSome_iff_exists.mp parent.1
-    exact ⟨i, t, List.mem_singleton.mp member, base⟩
+    exact ⟨i, t, rfl, List.mem_singleton.mp member, base⟩
   | index t j | range t lo hi | page t j | segAll t =>
     right; right
     have base : RowEdit.storageAt tc s rt q = some t := by
@@ -276,7 +337,7 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     ∀ d ∈ z.places, d.root = r0 → R ∧ Good tc s rt K d := by
   intro d hd hr
   have filled := SlotFilled.single parent bound shape sel hd part
-  rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt⟩ | ⟨i, t, rfl, base⟩ |
+  rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt, _⟩ | ⟨i, t, _, rfl, base⟩ |
     ⟨j, t, rfl, base, held⟩
   · have r : q.root = r0 := hr
     obtain ⟨known, good⟩ := start r
@@ -345,6 +406,65 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
             case range t lo hi =>
               obtain rfl := Option.some.inj hy
               obtain ⟨_, _, _, get⟩ := ov_mem_drop_take es (val lo) (val hi - val lo) d member
+              exact List.mem_of_getElem? get
+        · contradiction
+      · contradiction
+
+/-- A place that freshly written steps select has an address type where the
+places above it that they start from do. No step of them names a measure,
+whose word has none. -/
+theorem addressed {d : Place} :
+    ∀ (ss : List (StepR Ty)) (x : Sel) {z : Sel},
+      ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z →
+      (∀ t w, StepR.part t w ∉ ss) → (∀ i, StepR.measure i ∉ ss) →
+      (∀ q ∈ x.places, q.covers d = true → ∃ u, RowEdit.addressTy tc s rt q = some u) →
+      ∀ q ∈ z.places, q.covers d = true → ∃ u, RowEdit.addressTy tc s rt q = some u
+  | [], x, z, h, _, _, start => by
+    obtain rfl := Option.some.inj h
+    exact start
+  | a :: ss, x, z, h, part, word, start => by
+    rw [List.foldl_cons, Option.bind_some] at h
+    cases hy : RowEdit.freshStep tc val s rt x a with
+    | none =>
+      rw [hy, fold_none] at h
+      cases h
+    | some y =>
+      rw [hy] at h
+      refine addressed ss y h (fun t w m => part t w (List.mem_cons_of_mem _ m))
+        (fun i m => word i (List.mem_cons_of_mem _ m)) ?_
+      have no : ∀ t w, a ≠ .part t w := by
+        rintro t w rfl
+        exact part t w List.mem_cons_self
+      have kept : ∀ i, a ≠ .measure i := by
+        rintro i rfl
+        exact word i List.mem_cons_self
+      unfold RowEdit.freshStep formationStep at hy
+      split at hy
+      · rename_i parent
+        split at hy
+        · rename_i check
+          obtain ⟨-, shape⟩ := Bool.and_eq_true_iff.mp check
+          intro e member under
+          cases x with
+          | one q =>
+            rcases child parent shape hy member no with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ |
+              ⟨i, _, eq, _, _⟩ | ⟨j, t, rfl, base, _⟩
+            · obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp pt
+              exact ⟨u, addressTy_below ta (by simp [RowEdit.route, np, el, hg, hu])⟩
+            · exact (kept i eq).elim
+            · obtain ⟨ta, np, u, el⟩ := RowEdit.storage_facts base
+              exact ⟨u, addressTy_below ta (RowHeldFit.route_slot np el)⟩
+          | elems b es =>
+            refine start e ?_ under
+            cases a <;> simp only [RowEdit.parentFits, selStep] at parent hy <;> try contradiction
+            case index t j =>
+              obtain ⟨w, get, eq⟩ := Option.map_eq_some_iff.mp hy
+              subst y
+              rw [List.mem_singleton.mp member]
+              exact List.mem_of_getElem? get
+            case range t lo hi =>
+              obtain rfl := Option.some.inj hy
+              obtain ⟨_, _, _, get⟩ := ov_mem_drop_take es (val lo) (val hi - val lo) e member
               exact List.mem_of_getElem? get
         · contradiction
       · contradiction

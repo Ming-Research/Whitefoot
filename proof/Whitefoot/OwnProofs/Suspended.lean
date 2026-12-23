@@ -38,7 +38,7 @@ theorem level (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.f
     (structural : ∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) p)
     (old : d.R.SuspendedAgree d.m d.st.frames holes above (g :: rest)) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
-      (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true) ∧
+      (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a) ∧
       frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act (holes ++ above.dests) [] a = true := by
   simp only [Realized.SuspendedAgree] at old
   obtain ⟨agree, waiting, _, _⟩ := old
@@ -71,7 +71,7 @@ theorem here_at (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st
       (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) top low p) →
       d.R.SuspendedAgree d.m d.st.frames holes top low → (above :: g :: rest) <:+ (top :: low) →
       ∃ fn r b a, Here d callers above g rest fn r b a ∧
-        (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true) ∧
+        (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a) ∧
         ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true
   | [], _, _, _, _, _, _, sub => absurd sub.length_le (by simp)
   | z :: low, holes, top, suffix, apart, structural, old, sub => by
@@ -102,6 +102,7 @@ theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.s
   | g :: rest, holes, above, suffix, apart, structural, left, old => by
     obtain ⟨fn, r, b, a, here, share, held⟩ := level d stack suffix apart structural old
     have waits := here.waits
+    have targets := share.imp fun _ held => held.1
     simp only [Realized.SuspendedAgree] at old ⊢
     obtain ⟨_, waiting, pending, below⟩ := old
     have left' : ∀ q ∈ holes ++ above.dests, Left d q := by
@@ -110,7 +111,7 @@ theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.s
       · exact left q hole
       · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.2 q saved
         exact here.dest_left saved (Bool.and_eq_true_iff.mp position).1
-    refine ⟨?_, ?_, here.pending share pending, ?_⟩
+    refine ⟨?_, ?_, here.pending targets pending, ?_⟩
     · refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
       rw [Machine.afterRow_store, List.append_assoc]
       exact here.agrees left' share nd held
@@ -125,7 +126,7 @@ theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.s
       have state := waits'.state
       rw [waits.state] at state
       obtain rfl := Option.some.inj state
-      exact here.same (here.holder_dead share member valid)
+      exact here.same (here.holder_dead targets member valid)
     · rw [List.append_assoc]
       exact ordinary d stack nd rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
         (fun p entry => (apart p entry).down waits (fun w hw => (waits.allows w hw).1) here.order)
@@ -153,12 +154,14 @@ variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f
   {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P} {fn j : Nat}
   {b : Body Ty} {node : Node Ty}
 
-/-- A self transfer's row keeps every range reference well formed. -/
-theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+/-- The row of a self transfer goes to a node and holds what its event passes
+(`SelfTransfer.TransferRow`). -/
+theorem transfer_row (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store evs ctl) (point : R.nodeOf f.point = some (fn, j))
-    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (transfers : node.transfers = true)
-    (old : rangesWellFormed m.store = true) :
-    rangesWellFormed store = true ∧ node.evs = [.transfer fn b.params.length] := by
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (transfers : node.transfers = true) :
+    node.evs = [.transfer fn b.params.length] ∧ (∃ n, ctl = .goto n) ∧
+      ∃ d : SelfTransfer.TransferRow P Ty, d.c = ctxAt R.tc (R.pr fn) b j ∧ R.stateAt fn j = some d.a ∧
+        d.val = R.val m f ∧ d.m = m ∧ d.act = f.act ∧ d.store = store := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
@@ -173,7 +176,7 @@ theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m
   rw [atNode] at hn
   obtain rfl := Option.some.inj hn
   have single := SelfTransfer.singleton reach.1.2.2.2.1 body atNode formed transfers
-  refine ⟨?_, single⟩
+  refine ⟨single, ?_⟩
   have checked := acts
   simp only [stepActs, Bool.and_eq_true] at checked
   have control := checked.2
@@ -184,8 +187,19 @@ theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m
   case create kind walk value dest n => cases kind <;> simp at control
   case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
   case goto n =>
-    exact (SelfTransfer.TransferRow.ofStep R s j reach.1 (ExitHistory.recording reach) body transfers single res
-      acts leaves).ranges old
+    exact ⟨⟨n, rfl⟩, SelfTransfer.TransferRow.ofStep R s j reach.1 (ExitHistory.recording reach) body transfers
+      single res acts leaves, rfl, Realized.stateAt_of body hi, rfl, rfl, rfl, rfl⟩
+
+/-- A self transfer's row keeps every range reference well formed. -/
+theorem transfer_ranges (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs ctl) (point : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (transfers : node.transfers = true)
+    (old : rangesWellFormed m.store = true) :
+    rangesWellFormed store = true ∧ node.evs = [.transfer fn b.params.length] := by
+  obtain ⟨single, _, d, _, _, _, before, _, after⟩ := transfer_row reach run res point body atNode transfers
+  refine ⟨?_, single⟩
+  rw [← after]
+  exact d.ranges (by rw [before]; exact old)
 
 /-- The waiting frames keep their agreement across a self transfer's row. -/
 theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
@@ -320,7 +334,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
         store, events := evs, ctl, reached := reach, running := run, point, body
         atNode, ordinary := kind, state
         out := Realized.outAt_of (R := R) body (pass.atNode inside).after, result := res
-        agrees, shares := Realized.shares_of_running history.share run point body state, history }
+        agrees, shared := Realized.shares_of_running history.share run point body state, history }
     have all := Suspended.ordinary d stack nd' callers [] f ⟨[], stack.symm⟩
       (fun _ entry => .inl (entry_writes (view := id) entry))
       (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (by simp) old

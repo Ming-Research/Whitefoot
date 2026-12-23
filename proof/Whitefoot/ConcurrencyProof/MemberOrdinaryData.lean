@@ -46,7 +46,7 @@ section
 variable {m u : Machine P} {s t : Store} {r : Root} {w : Option Held} {y : StrandId}
 
 theorem ValueAt.owned (m : Machine P) (r : Root) (v : Owned) : ValueAt m r (.owned v) := by
-  simp [ValueAt, Held.places, Held.targets, Held.base]
+  simp [ValueAt, Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
 theorem ValueAt.value {h : Held} (hv : h.targets = none) : ValueAt m r h := by
   cases h with
@@ -267,7 +267,7 @@ theorem RowLocal.reference (loc : RowLocal m st f es ctl) {p : Place} {v : Held}
   cases hv : v.targets with
   | none => exact .value hv
   | some ts =>
-    have h : RowEvent.refBind p.root ts v.base ∈ es := mem _ (by
+    have h : RowEvent.refBind p.root ts v.support ∈ es := mem _ (by
       simp [RowEvent.ofWrite, empty, hv])
     have origin := loc.valid _ h
     obtain ⟨name, root⟩ : ∃ name, p.root = .binding f.act name := by
@@ -730,7 +730,8 @@ theorem endOfLife (h : Built m u st v) {r : Option Place} (z : Zero u o)
       cases value with
       | owned => rfl
       | ref p | range p _ =>
-        obtain ⟨a, n, eq, _⟩ := rootValue p (by simp [Held.places, Held.targets, Held.base])
+        obtain ⟨a, n, eq, _⟩ := rootValue p (by
+          simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base])
         cases hk : ob.kind <;> rw [hk] at eq <;> cases eq
     have cut := next.refs.set (r := ob.kind.root o) (w := none) (by simp)
     obtain ⟨refs, acts⟩ := cut.put put (by

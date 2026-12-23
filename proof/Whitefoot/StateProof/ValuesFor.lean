@@ -418,7 +418,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
     rw [region_eq, hps, ← hs2, hval] at h1
     rw [region_eq, hps, ← hs2] at h2
     refine ⟨b.keepPosition σ desc req, fun x => frozenIndex st a.entry (evalAll σ v st) desc (.name x),
-      fun q hq => ?_, fun base es hq => ?_⟩
+      fun q ks hq => ?_, fun base es ks hq => ?_⟩
     · rw [hq] at hcapt h1 h2
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true, beq_iff_eq] at hcapt
@@ -551,8 +551,10 @@ theorem parts_beyond : ∀ (ps : Parts) (i : Nat), ps.length ≤ i → ps.get? i
   | .vacant r, i + 1, h => parts_beyond r i (Nat.le_of_succ_le_succ h)
   | .full _ r, i + 1, h => parts_beyond r i (Nat.le_of_succ_le_succ h)
 
-theorem at_beyond {V : Owned} {i : Nat} (h : V.partCount ≤ i) : V.at? [i] = none := by
+theorem at_beyond {V : Owned} (plain : ∀ m, V ≠ .keyed m) {i : Nat} (h : V.partCount ≤ i) :
+    V.at? [i] = none := by
   cases V with
+  | keyed m => exact absurd rfl (plain m)
   | agg b t ps =>
     have h' : ps.length ≤ i := h
     simp only [Owned.at?, parts_beyond ps i h']
@@ -562,7 +564,7 @@ theorem shell_length (V : Owned) (n : Nat) : (shell V n).length = n := by
   unfold shell
   rw [ofList_length, List.length_map, List.length_range]
 
-theorem shell_at {V : Owned} {n : Nat} (hn : V.partCount = n) (i : Nat) :
+theorem shell_at {V : Owned} (plain : ∀ m, V ≠ .keyed m) {n : Nat} (hn : V.partCount = n) (i : Nat) :
     (Owned.agg false 0 (shell V n)).at? [i] = V.at? [i] := by
   rcases Nat.lt_or_ge i n with h | h
   · have hg : (shell V n).get? i = some (V.at? [i]) := by
@@ -579,19 +581,19 @@ theorem shell_at {V : Owned} {n : Nat} (hn : V.partCount = n) (i : Nat) :
     cases V.at? [i] with
     | none => rfl
     | some w => simp only [Owned.at?]
-  · rw [at_beyond (V := V) (by rw [hn]; exact h)]
-    refine at_beyond ?_
+  · rw [at_beyond plain (by rw [hn]; exact h)]
+    refine at_beyond (V := .agg false 0 (shell V n)) (fun _ e => nomatch e) ?_
     show (shell V n).length ≤ i
     rw [shell_length]
     exact h
 
 theorem contents_self {src : RangeSource} {c : String} (hs : src.projection = some c) (base : Option Place)
-    {b : Place} {es : List Place} (hn : es.Nodup) (V : Owned) :
-    src.contents base (some (.range b es)) (some (.range b es)) (some V) =
+    {b : Place} {es ks : List Place} (hn : es.Nodup) (V : Owned) :
+    src.contents base (some (.range b es ks)) (some (.range b es ks)) (some V) =
       some (.agg false 0 (shell V es.length)) := by
   obtain ⟨ps, h1, h2⟩ := mapM_some (f := fun i => do
-      let some (.inl p) := derefStep (.range b es) (.index i) | none
-      src.relative base (some (.range b es)) p) (g := fun p => V.at? p) (k := fun i => V.at? [i])
+      let some (.inl p) := derefStep (.range b es ks) (.index i) | none
+      src.relative base (some (.range b es ks)) p) (g := fun p => V.at? p) (k := fun i => V.at? [i])
     (List.range es.length) (by
       intro i hi
       have hlt : i < es.length := List.mem_range.1 hi
@@ -599,7 +601,7 @@ theorem contents_self {src : RangeSource} {c : String} (hs : src.projection = so
       simp only [derefStep, List.getElem?_eq_getElem hlt, Option.map_some]
       exact relative_projected hs base hn (List.getElem?_eq_getElem hlt))
   unfold RangeSource.contents
-  have hlen : derefStep (.range b es) .len = some (.inr es.length) := rfl
+  have hlen : derefStep (.range b es ks) .len = some (.inr es.length) := rfl
   simp only [Option.bind_eq_bind, Option.bind_some, hlen]
   refine (congrArg (fun o => Option.bind o fun paths =>
     some (Owned.agg false 0 (Parts.ofList (paths.map fun p => V.at? p)))) h1).trans ?_
@@ -687,7 +689,13 @@ theorem same_shell {e : ObservationPath} (hT : ∀ s ∈ e, TermStep s = true) {
     {es : List Place} {V : Owned} (hn : V.partCount = es.length)
     (h : Same σ e [] ty (some (projectRange S es)) (some V) true) :
     Same σ e [] ty (some (projectRange S es)) (some (.agg false 0 (shell V es.length))) true := by
-  refine ⟨h.1.trans (shell_obs _ hT ty ?_ (shell_at hn) ?_).symm, h.2⟩
+  by_cases keyed : ∃ m, V = .keyed m
+  · -- The contents of a map have no parts, so the range is empty.
+    obtain ⟨m, rfl⟩ := keyed
+    obtain rfl : es = [] := List.eq_nil_of_length_eq_zero (show es.length = 0 from hn.symm)
+    exact ⟨rfl, h.2⟩
+  have plain : ∀ m, V ≠ .keyed m := fun m e => keyed ⟨m, e⟩
+  refine ⟨h.1.trans (shell_obs _ hT ty ?_ (shell_at plain hn) ?_).symm, h.2⟩
   · rw [hn]
     exact shell_length V es.length
   · rintro u f r rfl
@@ -707,7 +715,7 @@ def OwnAgrees (st : State σ) (v : SValuation) (a : ArrivalAt σ) (us : List Rea
   ∀ u ∈ reqs us x false, ∀ W, captureContents a.store h = some W →
     u.sameObservation σ target (pointFrame σ st v a) W W'
         (match (generalizing := false) h with | .range .. => true | _ => false) ∧
-      ∀ b es, h = .range b es → ∃ ps : Parts, W' = .agg false 0 ps ∧ ps.length = es.length
+      ∀ b es ks, h = .range b es ks → ∃ ps : Parts, W' = .agg false 0 ps ∧ ps.length = es.length
 
 /-- Why a formal's own whole selection is known: the formal lists each read
 the clauses ask for, with its positions kept. -/
@@ -827,7 +835,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
     obtain ⟨_, _, hb0, hs0, _⟩ := hlisted u0 hu0
     have hreg := region_mem (σ := σ) (eval := frozenIndex s a.entry (evalAll σ v s) d) hb0
       ((same_parts hs0).1.symm.trans (mem_reqs.1 hu0).2.2)
-    obtain ⟨hsome, hin⟩ := hplain (fun _ _ h => nomatch h) fun h0 => by
+    obtain ⟨hsome, hin⟩ := hplain (fun _ _ _ h => nomatch h) fun h0 => by
       unfold observedEach at h0
       dsimp only at h0
       rw [List.map_eq_nil_iff] at h0
@@ -847,14 +855,14 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
       refine ⟨V, fun u hu W1 hW1 => ?_, fun _ => ⟨?_, ?_⟩, fun hne => absurd hplaincap hne⟩
       · rw [hW] at hW1
         cases hW1
-        exact ⟨observe htb hsame u hu, fun _ _ h => nomatch h⟩
+        exact ⟨observe htb hsame u hu, fun _ _ _ h => nomatch h⟩
       · rw [hpath]
         exact contentValue_some hv
       · rw [htb]
         exact hin V hv
-  | range b es =>
+  | range b es ks =>
     obtain ⟨hnotplain, hnodup, _⟩ := hSA
-    obtain ⟨V, hv, hcount⟩ := hrange b es rfl
+    obtain ⟨V, hv, hcount⟩ := hrange b es ks rfl
     have hmode : d.mode.isSome = true := by
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true] at hcapt
@@ -871,7 +879,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
     refine ⟨.agg false 0 (shell V es.length), fun u hu W1 hW1 => ?_, fun hp => absurd hp hnotplain, fun _ => ?_⟩
     · have hW1' : W1 = projectRange a.store es := (Option.some.inj hW1).symm
       subst hW1'
-      refine ⟨observe htb (fun u hu l hlk => ?_) u hu, fun b' es' he => ?_⟩
+      refine ⟨observe htb (fun u hu l hlk => ?_) u hu, fun b' es' ks' he => ?_⟩
       · exact same_shell (obs_steps _ (posE_term (E := envAt st v a l)) _) hcount (hsame u hu l hlk)
       · cases he
         exact ⟨_, rfl, shell_length V _⟩
@@ -1046,7 +1054,7 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
         have hP : ∀ W', (b = false ∧ OwnAgrees st v a us u.root e.held ty W') →
             u.sameObservation σ ty (pointFrame σ st v a) W W'
                 (match (generalizing := false) e.held with | .range .. => true | _ => false) ∧
-              ∀ b' es, e.held = .range b' es → ∃ ps : Parts, W' = .agg false 0 ps ∧ ps.length = es.length := by
+              ∀ b' es ks, e.held = .range b' es ks → ∃ ps : Parts, W' = .agg false 0 ps ∧ ps.length = es.length := by
           rintro W' ⟨rfl, h1⟩
           exact h1 u (mem_reqs.2 ⟨hu, rfl, hsel⟩) W hW1
         obtain ⟨e', h4, h5⟩ := selection_agrees (S := legStore a) (target := ty) hwt hreq hu hsel hy hW1

@@ -108,7 +108,7 @@ theorem Held.sel?_of_sameRef {a b : Held} (h : a.sameRef b = true) : a.sel? = b.
 theorem Held.isSome_of_sameRef {a b : Held} (h : a.sameRef b = true) : b.targets.isSome = true := by
   simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at h
   rw [← h.1.2]
-  exact h.1.1
+  exact h.1.1.2
 
 theorem bind_fold_other {act : ActId} {x : String} :
     ∀ (args : List (String × Held)) (s : Store), x ∉ args.map Prod.fst →
@@ -215,7 +215,7 @@ theorem argsMatch_ref {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActI
               simp at hsel
             | some sel =>
               rw [hr] at hsel
-              exact ⟨p, sel, by simp, hr, hsel⟩
+              exact ⟨p, sel, by simp, hr, by simpa using (Bool.and_eq_true_iff.mp hsel).1⟩
           | succ i =>
             simp only [List.getElem?_cons_succ] at hi ⊢
             exact ih rest hi

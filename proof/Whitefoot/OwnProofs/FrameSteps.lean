@@ -130,8 +130,8 @@ theorem bind_quiet {t : History} {x : Machine P} (base : x.trace = t) (sid : Str
   exact ne (Root.binding.inj same).1.symm
 
 /-- A last binding after some events is one of theirs or the earlier one. -/
-theorem bound_or_old {r : Root} {s o : StrandId} {i : Nat} {ts : List Place} {base : Option Place}
-    (ks : List EvKind) : ∀ t : History, lastBind (appendEvents t s o ks) r = some (i, ts, base) →
+theorem bound_or_old {r : Root} {s o : StrandId} {i : Nat} {ts : List Place}
+    {base : RefSupport} (ks : List EvKind) : ∀ t : History, lastBind (appendEvents t s o ks) r = some (i, ts, base) →
       EvKind.refBind r ts base ∈ ks ∨ lastBind t r = some (i, ts, base) := by
   induction ks with
   | nil =>
@@ -161,10 +161,10 @@ def Unrecorded (t : History) (a : ActId) : Prop :=
   ∀ name, lastBind t (.binding a name) = none
 
 /-- Each last binding of activation `a` is one of the arguments `args`, with
-that value's targets and base. -/
+that value's targets and support. -/
 def Passed (t : History) (a : ActId) (args : List (String × Held)) : Prop :=
-  ∀ name k ts base, lastBind t (.binding a name) = some (k, ts, base) →
-    ∃ v, (name, v) ∈ args ∧ v.targets = some ts ∧ v.base = base
+  ∀ name k ts support, lastBind t (.binding a name) = some (k, ts, support) →
+    ∃ v, (name, v) ∈ args ∧ v.targets = some ts ∧ v.support = support
 
 /-- The binding events of a call or a start are all the records of the new
 activation when it had none. -/
