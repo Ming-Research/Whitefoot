@@ -235,12 +235,14 @@ fn one_unproved_requirement_beside_a_proved_one_keeps_what_a_call_ensures_out() 
 
 /// A call owes the type invariant of a struct it is handed [TYPE-11, FN-8],
 /// and one execution of the body builds a struct that breaks it: `ordered`
-/// holds of `Span(low: k, high: done)` only through `counted`.
+/// holds of `Span(low: k, high: done)` only through `counted`. The written
+/// requirements hold in every execution. What the call ensures names integer
+/// parameters, since a field outside an element is no range term [RANGE-1].
 #[test]
 fn a_type_invariant_only_earlier_iterations_give_keeps_what_a_call_ensures_out() {
     let source = |high: &str, stated: &str, write: &str| {
         let before = format!(
-            "    let span = Span(low: k, high: {high});\n    let low = base(span: &span);\n    invariant {stated};\n"
+            "    let span = Span(low: k, high: {high});\n    let low = base(span: &span, k: k, most: {high});\n    invariant {stated};\n"
         );
         format!(
             "struct Span {{
@@ -249,9 +251,11 @@ fn a_type_invariant_only_earlier_iterations_give_keeps_what_a_call_ensures_out()
   invariant ordered(span): span.low <= span.high;
 }}
 
-fn base(span: &Span) -> result: u64 reads(span.low) contract {{
-  ensures result == span^.low;
-  ensures result <= span^.high;
+fn base(span: &Span, k: u64, most: u64) -> result: u64 reads(span.low) contract {{
+  requires k == span^.low;
+  requires most == span^.high;
+  ensures result == k;
+  ensures result <= most;
 }} {{
   return span^.low;
 }}
