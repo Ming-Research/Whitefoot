@@ -221,7 +221,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
     · exact List.all_eq_true.mp held.1 z old
     · rfl
   obtain ⟨G, tops, prepared, keeps, below⟩ := across_row (k := k) hfrom hp hm hfr hres at' ordinary quiet own holding
-    (by rw [stack]; exact List.mem_cons_self) rfl next ended
+    (f' := { f with point := n }) (by rw [stack]; exact List.mem_cons_self) rfl next ended
     (fun r acc held => same s st hs r (StrandLocal.readable_of_accessible fid r acc held)) (by
       intro y held ts root targets
       have other := own_free reach at'.body decl names y held ts root targets
@@ -495,7 +495,8 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
     rw [← strands] at eq
     exact eq
   obtain ⟨G, tops, prepared, keeps, _⟩ := across_row (k := k) hfrom hp hm hfr hres at' ordinary quiet own rfl
-    List.mem_cons_self rfl next ended (u := (commit m1 e).store)
+    (f' := { f with point := n, children := f.children ++ [S.id] }) List.mem_cons_self rfl next ended
+    (u := (commit m1 e).store)
     (fun r acc held => same s ne st.holding r (StrandLocal.readable_of_accessible fid r acc held)) (by
       intro y held ts root _
       exact (same s ne st.holding (.binding f.act y) fid).trans root)
