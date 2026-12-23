@@ -9,9 +9,11 @@ boundary like any function; its outcome and what it writes through its
 arguments are inputs of the execution (`Inputs.hostOutcome`,
 `Inputs.hostWrites`); and the host's own steps produce outcomes and
 terminate the execution (`produceStep`, `terminateStep`). Which histories each host module of
-appendix B permits is not modeled function by function: no statement of the
-model takes the permitted histories (`HostPermits`), so each holds whatever
-history the host gives, and so of every host that meets the appendix.
+appendix B permits is not modeled function by function. The condition of the
+safety statement takes the permitted histories (`HostPermits`;
+`Reader.TrustedBase`, `Safety.lean`). No other statement of the model does,
+so each of those holds whatever history the host gives, and so of every host
+that meets the appendix.
 -/
 
 namespace Kernel
@@ -60,8 +62,10 @@ permits, and a host that meets the appendix gives no other history. A host
 call's outcome and what it writes through its arguments are inputs of the
 execution, constrained only by its contract [REL-1] and by these histories,
 and it promises no type invariant [REL-3]. The model states no host module's
-permitted histories, and no statement of it takes a `HostPermits`: each holds
-whatever history the host gives. `Fixtures/Calls.lean` writes a clock's as an example. -/
+permitted histories: the safety statement takes them as a parameter
+(`Reader.TrustedBase`, `Safety.lean`), and every other statement holds
+whatever history the host gives. `Fixtures/Calls.lean` writes a clock's as an
+example. -/
 abbrev HostPermits := List Event → Prop
 
 -- spec HOST-3 66b5f4bb91d5c5b0
