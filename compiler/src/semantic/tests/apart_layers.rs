@@ -424,16 +424,15 @@ fn a_pair_in_an_arm_a_condition_around_it_separates_keeps_its_overlap() {
 /// what it ensures. A proof without it does not exist, and the pair yields.
 #[test]
 fn a_pair_in_an_arm_that_needs_the_call_beside_another_fact_yields() {
-    for (required, before, callee) in [
-        ("  requires 4_u64 <= b;\n", "settled(value: a)", "settled"),
+    for (required, before) in [
         (
             "",
             "ordered(low: a, high: b);\n  invariant restated: a <= b",
-            "ordered",
         ),
+        ("  requires 4_u64 <= b;\n", "ordered(low: a, high: 4_u64)"),
     ] {
         let judged = stamped_in_an_arm(required, None, before);
-        assert!(overlap(&judged, [callee, "sort_n"]), "{judged:?}");
+        assert!(overlap(&judged, ["ordered", "sort_n"]), "{judged:?}");
         assert!(!overlap(&judged, ["stamp", "stamp"]), "{judged:?}");
     }
 }
