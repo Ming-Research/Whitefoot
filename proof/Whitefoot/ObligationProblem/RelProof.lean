@@ -471,7 +471,7 @@ theorem Den.valued (R : Reading E C f I) {t : Term} {r : Res σ} (D : Den E C f 
   | num e =>
     have h1 := D.1
     rw [hs] at h1
-    obtain ⟨z, hz⟩ := h1.1.need hn (h1.2 (by rw [hd]; rfl)) ds hd hh
+    obtain ⟨z, hz⟩ := h1.1.need hn (Res.ints_of_sure (h1.2 (by rw [hd]; rfl))) ds hd hh
     exact ⟨_, hz⟩
   | «at» v p ty =>
     have A := D.part hs

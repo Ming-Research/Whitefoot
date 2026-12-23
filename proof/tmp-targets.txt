@@ -1,2 +1,2 @@
-new: Whitefoot.ObligationProblem.Interp Fixtures.DerivedObligations
-state: Whitefoot
+new: Whitefoot.ObligationProblem.ModelProof Fixtures.DerivedObligations
+state: Whitefoot Fixtures.StateCounterexamples

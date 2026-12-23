@@ -8,9 +8,7 @@ import Whitefoot.StateProof.Bounds.Places
 node has under a valuation, and each atom its read's integer. A node that has
 no owned value there takes what its definition makes of the nodes it names
 (`fallback`), so a definition of a version holds whether or not the version
-has a value. `Base` says what such an interpretation has, and `reading_of`
-that it reads terms and relations at their values (`RelReading`), under the
-bound variables and the reads of a range clause too.
+has a value.
 -/
 
 namespace Kernel.ObligationProblem
@@ -45,7 +43,13 @@ def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g
   | some c => fun q => g c.1 (stepsOf E.labels g c.2 ++ q)
   | none =>
     match n.kind with
-    | .val (.construct _ fields) => fieldsMem E.labels g fields
+    | .val (.construct tag fields) => fun q =>
+      if (labelAt E.labels .tag).any fun k => decide (q = [.sel k]) then (tag : Int)
+      else fieldsMem E.labels g fields q
+    | .val (.measure x m) => fun q =>
+      match q, labelAt E.labels (.measure m) with
+      | [], some k => g x [.sel k]
+      | _, _ => 0
     | .ver (.write old place w) => fun q =>
       if Der.isPrefix (stepsOf E.labels g place) q then
         match w with
@@ -126,7 +130,8 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
     | mk name kind ty =>
       dsimp only
       split
-      · next tag fields => exact fieldsMem_congr fun x hx => h x hx
+      · next tag fields => rw [fieldsMem_congr (fields := fields) fun x hx => h x hx]
+      · next x m => rw [h x (by simp [SNode.reads])]
       · next old place w =>
         have h1 : ∀ x ∈ place.subscripts, g x = g' x := fun x hx =>
           h x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))

@@ -770,10 +770,13 @@ def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
 reference binding has a valid history, the appropriate store contains
 its plain target or ordered selection, each element place of a range holds
 an owned value or nothing, and each present terminal
-selected under the source binders has the required type. -/
+selected under the source binders has the required type. A name read with no
+referent selected reaches what the frame holds, which at a type with no
+referent is an owned value [TYPE-12]. -/
 def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
   match u.selection with
-  | none => readHolds σ.toRelSetting f (.name u.root) = true
+  | none => readHolds σ.toRelSetting f (.name u.root) = true ∧
+      ∀ e, f.lookup u.root = some e → σ.referent e.ty = none → ∃ w, e.held = .owned w
   | some atEntry =>
     let s := if atEntry then f.entry else f.now
     ∃ e ty w, f.lookup u.root = some e ∧ σ.refValid f.history e.root = true ∧

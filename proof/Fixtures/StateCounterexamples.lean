@@ -6090,7 +6090,10 @@ theorem sourced : CallReadSources cx arrHeld arrInfo (val arrA []) arrFrame := b
     cases hr'
     exact ⟨arrArg, T.arr u64, rfl, rfl, sTarget, rfl, rfl⟩
   · obtain rfl := List.mem_singleton.mp hu'
-    exact ⟨rfl, fun _ hsel => nomatch hsel⟩
+    refine ⟨⟨rfl, fun e he _ => ?_⟩, fun _ hsel => nomatch hsel⟩
+    have he' : some (entryOf "out" T.insn (.owned (jump 4))) = some e := he
+    cases he'
+    exact ⟨_, rfl⟩
 
 end UnselectedRoute
 

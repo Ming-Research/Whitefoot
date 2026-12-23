@@ -631,7 +631,13 @@ theorem available_reroot {g f : RelFrame σ.toRelSetting} {u : ReadUse} (H : u.a
   cases hs : u.selection with
   | none =>
     simp only [hs] at H ⊢
-    exact readHolds_reroot H
+    refine ⟨readHolds_reroot H.1, fun e he hr => ?_⟩
+    rw [reroot_lookup] at he
+    obtain ⟨e0, he0, rfl⟩ := rel_map_some he
+    obtain ⟨_, s2, s3, _⟩ := rootAs_same g e0
+    rw [s2]
+    rw [s3] at hr
+    exact H.2 e0 he0 hr
   | some b =>
     simp only [hs] at H ⊢
     obtain ⟨e, ty, w, he, hv, hty, hcap, hsh, hub⟩ := H
