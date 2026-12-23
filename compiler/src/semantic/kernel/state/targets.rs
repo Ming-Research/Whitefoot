@@ -8,19 +8,20 @@
 //! path asked for are left out. What a place holds is read the same way
 //! (`reading`). Where a rule compares places, a reference's are one node of
 //! the one graph this state keeps, which holds what their paths share once
-//! ([`State::named_node`]); only a header's description lists the paths
-//! themselves.
+//! ([`State::named_node`]).
 //!
 //! A header's description is the loop-header summary of [REF-1]: for each
-//! ultimate root, the entering path shapes, or a known prefix with unknown
-//! steps below it. The descriptions of all headers are solved together, from
-//! the references alone: no value a place holds is read for them, so a value
-//! of a loop never waits on a description that reads it.
+//! ultimate root, the one path shape of the places the header's edges give,
+//! or a known prefix with unknown steps below it. It is found on a graph of
+//! its own ([`PlaceGraph::shared`]), so it lists no path. The descriptions of
+//! all headers are solved together, from the references alone: no value a
+//! place holds is read for them, so a value of a loop never waits on a
+//! description that reads it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::graph::Def;
-use super::table::{Subscripts, Targets};
+use super::table::Subscripts;
 use super::types::Named;
 use super::values::{Condition, Node, Path, Step, StepKind, TargetPart, ValueId};
 use super::{Point, State, StateFailure};
@@ -31,7 +32,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedMeasure, CheckedType, IntegerType};
-use crate::semantic::place_graph::PlaceId;
+use crate::semantic::place_graph::{PlaceGraph, PlaceId};
 use crate::semantic::places::WindowPart;
 
 /// A subscript before it is a value of the state.
@@ -285,20 +286,23 @@ type Each<'e, S> = &'e mut dyn FnMut(&mut S, Arm<'_>) -> Result<Option<ValueId>,
 /// whose places are not known.
 pub(super) type Descriptions = HashMap<IrValueId, Option<Vec<Target>>>;
 
-/// One subscript of a shape: the one every path of the shape gives, where
-/// the loop keeps it.
+/// One subscript of a description: the one every path gives, where the loop
+/// keeps it.
 #[derive(Clone, Copy, Debug)]
 struct Slot {
     offset: Option<Offset>,
     named: Option<Named>,
 }
 
-/// The shapes of a set of paths, in the order they were first given, each
-/// with its subscripts.
-#[derive(Default)]
-struct Shapes {
-    order: Vec<(IrRootId, Vec<StepKind>)>,
-    slots: HashMap<(IrRootId, Vec<StepKind>), Vec<Slot>>,
+/// What places below one root have in common [REF-1]: their one path shape
+/// where `whole`, and otherwise the known prefix of their cover, with the
+/// subscripts of its steps in order.
+#[derive(Clone, Debug)]
+struct Common {
+    root: IrRootId,
+    kinds: Vec<StepKind>,
+    slots: Vec<Slot>,
+    whole: bool,
 }
 
 /// One loop header's reference while the descriptions are solved.
@@ -309,7 +313,30 @@ struct Carried {
     continuing: Vec<ValueId>,
     /// What the backedges gave in any round, `None` once one gave a place
     /// not known.
-    added: Option<Shapes>,
+    added: Option<Vec<Common>>,
+}
+
+/// The places references name while the description of the header content
+/// `own` is formed in one round, their steps as the function gives them. The
+/// next round reads other descriptions, so it forms them anew.
+struct Formed {
+    own: IrValueId,
+    graph: PlaceGraph<IrRootId, Raw>,
+    /// The places of each reference value, where the reference is taken as it
+    /// is and where steps are taken below it: the header's own reference
+    /// gives none as it is, since the iteration kept it.
+    known: HashMap<(ValueId, bool), Formation>,
+}
+
+/// The places a reference value gives a header.
+#[derive(Clone, Copy)]
+enum Formation {
+    /// One of them is not known.
+    Unknown,
+    /// The header's own reference, or one whose description has no place
+    /// yet.
+    Nothing,
+    Places(PlaceId),
 }
 
 impl State<'_> {
@@ -603,42 +630,25 @@ impl State<'_> {
 
     /// Every distinct place `naming` may name, `None` where one is not known.
     #[cfg(test)]
-    pub(super) fn targets(&mut self, naming: &Naming) -> Result<Targets, StateFailure> {
-        Ok(self
-            .named_places(naming.clone(), None)?
-            .filter(|targets| !targets.is_empty()))
-    }
-
-    /// Every distinct place `naming` may name, the ones the header content
-    /// `own` itself names left out.
-    fn named_places(&mut self, naming: Naming, own: Option<IrValueId>) -> Result<Targets, StateFailure> {
+    pub(super) fn targets(&mut self, naming: &Naming) -> Result<super::table::Targets, StateFailure> {
         let mut found = Vec::new();
-        let mut kept = HashSet::new();
-        let mut visited = HashSet::new();
-        let mut pending = vec![naming];
+        let mut visited = std::collections::HashSet::new();
+        let mut pending = vec![naming.clone()];
         while let Some(naming) = pending.pop() {
             if !visited.insert(naming.clone()) {
-                continue;
-            }
-            if let From::Reference(value) = naming.from
-                && naming.below.is_empty()
-                && let Node::Header { content, path } = self.values.node(value)
-                && path.is_empty()
-                && own == Some(*content)
-            {
                 continue;
             }
             match self.head(&naming)? {
                 None => return Ok(None),
                 Some(Head::Place(target)) => {
-                    if kept.insert(target.clone()) {
+                    if !found.contains(&target) {
                         found.push(target);
                     }
                 }
                 Some(Head::Split { arms, .. }) => pending.extend(arms.into_iter().rev()),
             }
         }
-        Ok(Some(found))
+        Ok(Some(found).filter(|targets| !targets.is_empty()))
     }
 
     /// The one place `naming` names; `None` where it names several, or none
@@ -1078,95 +1088,166 @@ impl State<'_> {
                     header,
                     entering,
                     continuing,
-                    added: Some(Shapes::default()),
+                    added: Some(Vec::new()),
                 });
             }
         }
         Ok(carried)
     }
 
-    /// One round's description of `reference`.
+    /// One round's description of `reference`: what its entering edges give
+    /// and what its backedges gave so far, joined by one rule.
     fn describe(&mut self, reference: &mut Carried) -> Result<Option<Vec<Target>>, StateFailure> {
-        let mut entering = Shapes::default();
-        for value in reference.entering.clone() {
-            let Some(targets) = self.contributed(value, reference.content)? else {
-                return Ok(None);
-            };
-            for target in targets {
-                self.shape(reference.header, target, &mut entering);
-            }
-        }
-        for value in reference.continuing.clone() {
-            let Some(targets) = self.contributed(value, reference.content)? else {
-                reference.added = None;
-                break;
-            };
-            if let Some(added) = &mut reference.added {
-                for target in targets {
-                    self.shape(reference.header, target, added);
-                }
-            }
-        }
-        let Some(added) = &reference.added else {
+        let mut formed = Formed {
+            own: reference.content,
+            graph: PlaceGraph::default(),
+            known: HashMap::new(),
+        };
+        let Some(entering) = self.given(reference.header, &reference.entering, &mut formed)? else {
             return Ok(None);
         };
-        let mut roots: Vec<IrRootId> = Vec::new();
-        for (root, _) in entering.order.iter().chain(&added.order) {
-            if !roots.contains(root) {
-                roots.push(*root);
-            }
+        if let Some(added) = reference.added.take() {
+            reference.added = self
+                .given(reference.header, &reference.continuing, &mut formed)?
+                .map(|given| self.joined(added, given));
         }
-        let mut described = Vec::new();
-        for root in roots {
-            match self.describe_root(reference.content, root, &entering, added)? {
-                Some(places) => described.extend(places.into_iter().map(|path| (root, path))),
-                None => return Ok(None),
-            }
+        #[cfg(test)]
+        {
+            self.description_places += formed.known.len() + formed.graph.len();
         }
-        Ok(Some(described))
+        let Some(added) = reference.added.clone() else {
+            return Ok(None);
+        };
+        self.joined(entering, added)
+            .into_iter()
+            .map(|common| self.described_place(reference.content, common))
+            .collect()
     }
 
-    /// The places an edge into the header of `own` gives its reference; a
-    /// reference the iteration kept gives none.
-    fn contributed(&mut self, value: ValueId, own: IrValueId) -> Result<Targets, StateFailure> {
-        self.named_places(
-            Naming {
-                from: From::Reference(value),
-                below: Vec::new(),
-            },
-            Some(own),
-        )
+    /// What the places the references `values` give the header `header` have
+    /// in common below each root; `None` where one is not known.
+    fn given(&mut self, header: usize, values: &[ValueId], formed: &mut Formed) -> Result<Option<Vec<Common>>, StateFailure> {
+        let node = match self.all_formed(values, true, formed)? {
+            Formation::Unknown => return Ok(None),
+            Formation::Nothing => return Ok(Some(Vec::new())),
+            Formation::Places(node) => node,
+        };
+        let known = |step: Raw| (!matches!(step, Raw::Tail(_))).then(|| step.kind());
+        Ok(Some(
+            formed
+                .graph
+                .shared(node, known)
+                .into_iter()
+                .map(|shared| {
+                    let slots = |step: &Raw| {
+                        step.offsets()
+                            .into_iter()
+                            .map(|offset| self.slot(header, offset))
+                            .collect::<Vec<_>>()
+                    };
+                    Common {
+                        root: shared.root,
+                        kinds: shared.steps.iter().filter_map(|steps| steps.first()).map(|step| step.kind()).collect(),
+                        slots: shared
+                            .steps
+                            .iter()
+                            .filter_map(|steps| {
+                                steps.iter().map(slots).reduce(|known, new| {
+                                    known.into_iter().zip(new).map(|(known, new)| self.common(known, new)).collect()
+                                })
+                            })
+                            .flatten()
+                            .collect(),
+                        whole: shared.whole,
+                    }
+                })
+                .collect(),
+        ))
     }
 
-    /// Adds `target`'s shape to `shapes`, unknown steps ending it.
-    fn shape(&self, header: usize, (root, mut raw): Target, shapes: &mut Shapes) {
-        if let Some(tail) = raw.iter().position(|step| matches!(step, Raw::Tail(_))) {
-            raw.truncate(tail + 1);
+    /// The places the reference `value` gives the header `formed` is for;
+    /// `bare` where no step is taken below it.
+    fn formed_node(&mut self, value: ValueId, bare: bool, formed: &mut Formed) -> Result<Formation, StateFailure> {
+        if let Some(known) = formed.known.get(&(value, bare)) {
+            return Ok(*known);
         }
-        let kinds = raw.iter().map(|step| step.kind()).collect::<Vec<_>>();
-        let slots = raw
-            .iter()
-            .flat_map(|step| step.offsets())
-            .map(|offset| self.captured(offset))
-            .map(|offset| Slot {
-                offset: (!self.offset_varies(header, offset)).then_some(offset),
-                named: match offset {
-                    Offset::Ir(value) => self.value_type(value).map(Named::Value),
-                    Offset::Value(value) => self.values.named(value),
-                },
-            })
-            .collect::<Vec<_>>();
-        let key = (root, kinds);
-        match shapes.slots.get_mut(&key) {
-            Some(known) => {
-                for (known, new) in known.iter_mut().zip(slots) {
-                    *known = self.common(*known, new);
+        let own = matches!(self.values.node(value), Node::Header { content, path } if *content == formed.own && path.is_empty());
+        let found = if own && bare {
+            Formation::Nothing
+        } else {
+            match self.origin(value)? {
+                None => Formation::Unknown,
+                Some(Origin::Storage(root)) => Formation::Places(formed.graph.root(root)),
+                Some(Origin::Formed(above)) => {
+                    let from = match above.from {
+                        From::Root(root) => Formation::Places(formed.graph.root(root)),
+                        From::Reference(value) => self.formed_node(value, bare && above.below.is_empty(), formed)?,
+                    };
+                    match from {
+                        Formation::Places(node) => {
+                            let graph = &mut formed.graph;
+                            Formation::Places(above.below.iter().fold(node, |at, step| graph.step(at, *step)))
+                        }
+                        Formation::Unknown | Formation::Nothing => from,
+                    }
+                }
+                Some(Origin::Joined { arms, .. }) => self.all_formed(&arms, bare, formed)?,
+                Some(Origin::Described { places, .. }) => {
+                    let graph = &mut formed.graph;
+                    let places = places
+                        .iter()
+                        .map(|(root, below)| graph.path(*root, below))
+                        .collect::<Vec<_>>();
+                    graph.join(places).map_or(Formation::Nothing, Formation::Places)
                 }
             }
-            None => {
-                shapes.order.push(key.clone());
-                shapes.slots.insert(key, slots);
+        };
+        formed.known.insert((value, bare), found);
+        Ok(found)
+    }
+
+    /// The places of every one of the references `values`.
+    fn all_formed(&mut self, values: &[ValueId], bare: bool, formed: &mut Formed) -> Result<Formation, StateFailure> {
+        let mut nodes = Vec::with_capacity(values.len());
+        for value in values {
+            match self.formed_node(*value, bare, formed)? {
+                Formation::Unknown => return Ok(Formation::Unknown),
+                Formation::Nothing => {}
+                Formation::Places(node) => nodes.push(node),
             }
+        }
+        Ok(formed.graph.join(nodes).map_or(Formation::Nothing, Formation::Places))
+    }
+
+    /// What the places of both have in common below each root [REF-1]: one
+    /// shape where each has it, and otherwise the longest common prefix of
+    /// their steps' kinds.
+    fn joined(&self, mut known: Vec<Common>, given: Vec<Common>) -> Vec<Common> {
+        for new in given {
+            let Some(old) = known.iter_mut().find(|old| old.root == new.root) else {
+                known.push(new);
+                continue;
+            };
+            let length = old.kinds.iter().zip(&new.kinds).take_while(|(old, new)| old == new).count();
+            old.whole &= new.whole && length == old.kinds.len() && length == new.kinds.len();
+            old.kinds.truncate(length);
+            old.slots.truncate(old.kinds.iter().map(|kind| endpoints(*kind)).sum());
+            for (old, new) in old.slots.iter_mut().zip(&new.slots) {
+                *old = self.common(*old, *new);
+            }
+        }
+        known
+    }
+
+    /// The subscript `offset` of a place that reaches `header`.
+    fn slot(&self, header: usize, offset: Offset) -> Slot {
+        let offset = self.captured(offset);
+        Slot {
+            offset: (!self.offset_varies(header, offset)).then_some(offset),
+            named: match offset {
+                Offset::Ir(value) => self.value_type(value).map(Named::Value),
+                Offset::Value(value) => self.values.named(value),
+            },
         }
     }
 
@@ -1245,113 +1326,56 @@ impl State<'_> {
             .is_none_or(|block| self.graph.bodies[header].contains(&block.index()))
     }
 
-    /// The places below `root` a header's reference may name: the entering
-    /// shapes while the backedges give no other, and otherwise their longest
-    /// common prefix with unknown steps below it. A root only the backedges
-    /// give takes its one shape as the entering one. `None` where nothing
-    /// says what the unknown steps end at.
-    fn describe_root(
-        &mut self,
-        content: IrValueId,
-        root: IrRootId,
-        entering: &Shapes,
-        added: &Shapes,
-    ) -> Result<Option<Vec<RawPath>>, StateFailure> {
-        let seeds = if entering.order.iter().any(|(at, _)| *at == root) {
-            entering
-        } else {
-            added
-        };
-        let mut shapes = seeds
-            .order
+    /// The place a header's description `common` gives its reference `content`:
+    /// the one shape, or the known prefix with unknown steps below it. A
+    /// subscript the loop may change is the header's own identity for its
+    /// position. `None` where nothing says what the unknown steps end at.
+    fn described_place(&mut self, content: IrValueId, common: Common) -> Result<Option<Target>, StateFailure> {
+        let Common {
+            root,
+            kinds,
+            slots,
+            whole,
+        } = common;
+        // Where each subscript stands: the step that holds it, and which of
+        // that step's it is.
+        let held = kinds
             .iter()
-            .filter(|(at, _)| *at == root)
-            .map(|key| (key.1.clone(), seeds.slots[key].clone()))
-            .collect::<Vec<_>>();
-        let mut fixed = std::ptr::eq(seeds, entering) || shapes.len() == 1;
-        for key in added.order.iter().filter(|(at, _)| *at == root) {
-            let slots = &added.slots[key];
-            match shapes.iter_mut().find(|(kinds, _)| *kinds == key.1) {
-                Some((_, known)) => {
-                    for (known, new) in known.iter_mut().zip(slots) {
-                        *known = self.common(*known, *new);
-                    }
-                }
+            .enumerate()
+            .flat_map(|(step, kind)| (0..endpoints(*kind)).map(move |endpoint| (step, endpoint)));
+        let mut offsets = Vec::with_capacity(slots.len());
+        for ((step, endpoint), slot) in held.zip(&slots) {
+            offsets.push(match slot.offset {
+                Some(offset) => offset,
                 None => {
-                    fixed = false;
-                    shapes.push((key.1.clone(), slots.clone()));
-                }
-            }
-        }
-        // Another reference's unknown steps are absorbed by this one's.
-        fixed &= shapes.iter().all(|(kinds, _)| !kinds.contains(&StepKind::Tail));
-        if fixed {
-            let mut places = Vec::with_capacity(shapes.len());
-            for (kinds, slots) in shapes {
-                let mut offsets = Vec::with_capacity(slots.len());
-                // Where each subscript stands: the step that holds it, and
-                // which of that step's it is.
-                let held = kinds
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(step, kind)| (0..endpoints(*kind)).map(move |endpoint| (step, endpoint)));
-                for ((step, endpoint), slot) in held.zip(&slots) {
-                    offsets.push(match slot.offset {
-                        Some(offset) => offset,
-                        None => {
-                            let identity = self.values.intern(Node::Target {
-                                content,
-                                part: TargetPart::Offset {
-                                    root,
-                                    kinds: kinds[..=step].to_vec(),
-                                    endpoint,
-                                },
-                            });
-                            if let Some(named) = slot.named {
-                                self.values.note_named(identity, named)?;
-                            }
-                            Offset::Value(identity)
-                        }
+                    let identity = self.values.intern(Node::Target {
+                        content,
+                        part: TargetPart::Offset {
+                            root,
+                            kinds: kinds[..=step].to_vec(),
+                            endpoint,
+                        },
                     });
+                    if let Some(named) = slot.named {
+                        self.values.note_named(identity, named)?;
+                    }
+                    Offset::Value(identity)
                 }
-                places.push(rebuilt(&kinds, offsets)?);
-            }
-            return Ok(Some(places));
+            });
         }
-        let Some(named) = self.reference_named(content, &mut HashMap::new())? else {
-            return Ok(None);
-        };
-        let mut prefix: Option<(Vec<StepKind>, Vec<Slot>)> = None;
-        for (kinds, slots) in &shapes {
-            let (known_kinds, known_slots) = prefix.get_or_insert_with(|| (kinds.clone(), slots.clone()));
-            let mut length = 0;
-            let mut read = 0;
-            while let (Some(known), Some(kind)) = (known_kinds.get(length), kinds.get(length)) {
-                let end = read + endpoints(*kind);
-                let one = known == kind
-                    && *kind != StepKind::Tail
-                    && known_slots[read..end]
-                        .iter()
-                        .zip(&slots[read..end])
-                        .all(|(known, slot)| self.common(*known, *slot).offset.is_some());
-                if !one {
-                    break;
-                }
-                length += 1;
-                read = end;
-            }
-            known_kinds.truncate(length);
-            known_slots.truncate(read);
+        let mut path = rebuilt(&kinds, offsets)?;
+        if !whole {
+            let Some(named) = self.reference_named(content, &mut HashMap::new())? else {
+                return Ok(None);
+            };
+            let identity = self.values.intern(Node::Target {
+                content,
+                part: TargetPart::Tail,
+            });
+            self.values.note_named(identity, named)?;
+            path.push(Raw::Tail(identity));
         }
-        let (kinds, slots) = prefix.unwrap_or_default();
-        let mut path = rebuilt(&kinds, slots.iter().filter_map(|slot| slot.offset).collect())?;
-        let identity = self.values.intern(Node::Target {
-            content,
-            part: TargetPart::Tail,
-        });
-        self.values.note_named(identity, named)?;
-        path.push(Raw::Tail(identity));
-        Ok(Some(vec![path]))
+        Ok(Some((root, path)))
     }
 }
 

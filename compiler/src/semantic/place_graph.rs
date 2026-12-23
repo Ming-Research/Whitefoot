@@ -11,6 +11,8 @@
 //! of the other does, one position after another from the root [OWN-7], and
 //! meets each pair of nodes once. What two steps at one position give is the
 //! reader's to say ([`Judge`]), so the graph holds no rule of its own.
+//! [`PlaceGraph::shared`] gives what the paths of one node have in common,
+//! where what makes two steps alike is the reader's to say too.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
@@ -34,6 +36,17 @@ enum Node<R, S> {
     },
     /// The places of each of several nodes, none of them a join.
     Join(Vec<PlaceId>),
+}
+
+/// What the paths of a node below one root have in common: the longest prefix
+/// at each of whose positions their steps are of one kind.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Shared<R, S> {
+    pub(crate) root: R,
+    /// The distinct steps the paths take at each position of the prefix.
+    pub(crate) steps: Vec<Vec<S>>,
+    /// Whether the prefix is each of the paths whole.
+    pub(crate) whole: bool,
 }
 
 /// The nodes of one graph, each built once.
@@ -169,6 +182,69 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
                 Node::Step { .. } | Node::Join(_) => None,
             })
             .collect()
+    }
+
+    /// What the paths of `node` below each of their roots have in common,
+    /// `kind` giving a step's kind, or `None` for a step no prefix includes.
+    ///
+    /// One walk from each root passes the nodes at each position once, so no
+    /// path is listed.
+    pub(crate) fn shared<K: Eq>(&self, node: PlaceId, kind: impl Fn(S) -> Option<K>) -> Vec<Shared<R, S>> {
+        let along = self.along(node);
+        let ends = self.arms(node).into_iter().collect::<HashSet<_>>();
+        let mut below: HashMap<PlaceId, Vec<(PlaceId, S)>> = HashMap::new();
+        for one in &along {
+            if let Some((parent, step)) = self.last(*one) {
+                for above in self.arms(parent) {
+                    below.entry(above).or_default().push((*one, step));
+                }
+            }
+        }
+        let from = |start: PlaceId, root: R| {
+            let mut at = vec![start];
+            let mut steps = Vec::new();
+            loop {
+                #[cfg(test)]
+                counted::pass(at.len());
+                let mut next = Vec::new();
+                let mut met = HashSet::new();
+                let mut taken = Vec::new();
+                let mut given = HashSet::new();
+                for (one, step) in at.iter().filter_map(|one| below.get(one)).flatten() {
+                    if met.insert(*one) {
+                        next.push(*one);
+                    }
+                    if given.insert(*step) {
+                        taken.push(*step);
+                    }
+                }
+                let ended = at.iter().any(|one| ends.contains(one));
+                let mut kinds = taken.iter().map(|step| kind(*step));
+                let first = kinds.next().flatten();
+                if ended || first.is_none() || kinds.any(|other| other != first) {
+                    return Shared {
+                        root,
+                        steps,
+                        whole: next.is_empty(),
+                    };
+                }
+                steps.push(taken);
+                at = next;
+            }
+        };
+        along
+            .iter()
+            .filter_map(|one| match &self.nodes[one.index()] {
+                Node::Root(root) => Some(from(*one, *root)),
+                Node::Step { .. } | Node::Join(_) => None,
+            })
+            .collect()
+    }
+
+    /// How many nodes the graph has.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.nodes.len()
     }
 
     /// Whether a path of `node` may have `steps` steps.
@@ -368,6 +444,17 @@ pub(crate) mod counted {
 
     thread_local! {
         static WORK: Cell<Work> = const { Cell::new(Work { pairs: 0, problems: 0 }) };
+        static PASSED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Counts `nodes` more nodes passed to find what paths share.
+    pub(crate) fn pass(nodes: usize) {
+        PASSED.with(|passed| passed.set(passed.get() + nodes));
+    }
+
+    /// The nodes passed since they were last taken.
+    pub(crate) fn passed() -> usize {
+        PASSED.with(Cell::take)
     }
 
     pub(crate) fn add(pairs: usize, problems: usize) {
