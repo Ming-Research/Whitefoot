@@ -56,7 +56,7 @@ jobs:
           set +e
           wf=$PWD/compiler/target/gate/whitefootc; t="$RUNNER_TEMP"
           count() {
-            echo "=== $1: actuals with checked bindings $(grep -h '^WFU pair' "$2" | sort -u | wc -l), with postconditions reading references $(grep -h '^WFU pair' "$2" | grep -v 'exits 0$' | sort -u | wc -l), uncompared places $(grep -h '^WFU uncompared' "$2" | sort -u | wc -l), of them beside another written parameter $(grep -h '^WFU uncompared other-write=true' "$2" | sort -u | wc -l)"
+            echo "=== $1: actuals with checked bindings $(grep -h '^WFU pair' "$2" | sort -u | wc -l), with postconditions reading references $(grep -h '^WFU pair' "$2" | grep -vE 'exits 0( |$)' | sort -u | wc -l), uncompared places $(grep -h '^WFU uncompared' "$2" | sort -u | wc -l), of them beside another written parameter $(grep -h '^WFU uncompared other-write=true' "$2" | sort -u | wc -l)"
             grep -h '^WFU uncompared' "$2" | sort -u | cut -c1-600 | head -40
           }
           : > "$t/corpus"; ok=0; bad=0
