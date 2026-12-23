@@ -823,7 +823,7 @@ written value, a value of its own for an effect write, or no value for a
 consumption, and no value too where a range's element is written a content
 that is no owned value, as `projectSlots` holds none for it; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
-entering content with each place the body may write holding the header's
+entering content with each place the body may change holding the header's
 own content, or that own content itself where either is no owned value, a
 reference having no part a write below it could replace. -/
 def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))

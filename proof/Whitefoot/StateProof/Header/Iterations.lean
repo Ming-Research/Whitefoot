@@ -38,7 +38,7 @@ variable {σ : StateSetting}
 
 /-! ## The versions the header gives -/
 
-/-- The places of a root the loop may write. -/
+/-- The places of a root the loop may change. -/
 abbrev patterns (h : HeaderInfo) (r : String) : List ChangedPlace :=
   (h.writes.filter (·.1 == r)).map (·.2)
 
@@ -507,7 +507,7 @@ theorem ObservedKept.eq {see : Option Owned → List (List ObservedPart)} {over 
       rw [ho] at h2
       exact h2
 
-/-- The overlay of a root's written places. -/
+/-- The overlay of a root's changed places. -/
 def over (entering : State σ) (h : HeaderInfo) (r : String) (ty : σ.Ty) (o o' : Owned) : Owned :=
   headerOverlay σ (entering.projectionOf r).isSome o o' ty (patterns h r)
 

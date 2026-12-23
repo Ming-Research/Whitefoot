@@ -29,7 +29,7 @@ condition always holds. -/
 abbrev Cond := List Took
 
 /-- A step of a symbolic path: a field, a payload field of a variant, or a
-subscript by a value the state names. In a place a step may write
+subscript by a value the state names. In a place a step may change
 [STATE-5], a subscript, a constant one included, stands for any offset. -/
 inductive SStep where
   | field (f : String)

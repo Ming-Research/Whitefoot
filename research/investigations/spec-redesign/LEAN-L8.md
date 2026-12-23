@@ -2263,7 +2263,7 @@ differ only at or below a place written through another root.
 | --- | --- |
 | Entry | `formalAgreement` makes the version at entry equal to what the entry store holds at the capture. |
 | An act | A write puts the same content at the same place on both sides. A write through another root changes only the store, apart from what the formal observes (`PlaceApart`). |
-| A header | `FromHeader` gives the parts the loop writes what the store holds. The other parts are the entering version's. |
+| A header | `FromHeader` gives the parts the loop changes what the store holds. The other parts are the entering version's. |
 | A call | `CallInputs` gives the written parts what the store holds after the call. The other parts are those of the version before it. |
 | A join | It passes on the version of the input taken. |
 | Another source's step | `Untouched` keeps every place of the formal's capture. |

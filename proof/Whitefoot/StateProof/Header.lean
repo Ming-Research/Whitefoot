@@ -4,7 +4,7 @@ import Whitefoot.StateProof.Extend.ValuesFor
 # Piece 8 of part L8's proofs: a loop's header (#901)
 
 This file holds lemmas of the header's overlay, by which a header version
-takes the places a loop writes from the header's own value [STATE-5]: an
+takes the places a loop changes from the header's own value [STATE-5]: an
 overlay of a content on itself gives it back, and a pattern naming the whole
 root gives the own value. It then proves that a loop's header covers every
 iteration (`headerCoversEveryIteration_of`) from the statements of its parts:
@@ -25,9 +25,9 @@ variable {σ : StateSetting}
 /-! ## A header version over the content it overlays
 
 A header version's content is the entering content with the places the loop
-may write taken from the header's own value [STATE-5]. Where the own value is
+may change taken from the header's own value [STATE-5]. Where the own value is
 the entering content itself, the overlay gives that content back: the base
-case of a written root. -/
+case of a changed root. -/
 
 /-- Setting a part to what it holds leaves the parts as they are. -/
 theorem set?_get? : ∀ (ps : Parts) (i : Nat) (x : Option Owned),

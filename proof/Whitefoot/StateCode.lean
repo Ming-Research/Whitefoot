@@ -1017,8 +1017,8 @@ postconditions alone, so no part of the model owes these yet. -/
 def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
   ∀ s ∈ info.carriedPosts, Holds σ.toRelSetting f s
 
-/-- Whether a loop may give a root another binding: a write of the whole
-root, or a reference root's summary. A write below the root keeps the
+/-- Whether a loop may give a root another binding: a change of the whole
+root, or a reference root's summary. A change below the root keeps the
 root's value present, so only these may empty or fill the root itself. -/
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
   h.writes.any (fun w => w.1 == r && w.2.whole) || h.summaries.any (·.1 == r)
@@ -1026,13 +1026,13 @@ def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
 -- spec STATE-5 3d121cdac1098a25
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
 one at every place of a root of the entering state but those the header
-lists as written: its content is the earlier content with the written
+lists as changed: its content is the earlier content with the changed
 places, each subscript standing for any value, taken from the later.
 A summarized reference can be rebound as witnessed by `SummaryHolds`.
 Every content the earlier one agrees with so, the later one agrees with
 too, so the agreement holds between any two iterations: the overlay takes a
 part's presence from the later content, so without this an iteration could
-empty a part above a written place and a later one fill it anew. A root's
+empty a part above a changed place and a later one fill it anew. A root's
 content changes from or to no value only where the loop replaces its
 binding (`HeaderInfo.replacesBinding`), for the same reason. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
@@ -1077,7 +1077,7 @@ def BinderHolds (σ : StateSetting) (h : HeaderInfo) (entering : State σ) (a : 
 /-- A counted loop's binder at a next-header arrival holds the previous
 header arrival's binder plus one, which was below the upper endpoint's
 value, evaluated once before the loop; neither endpoint's root is one the
-header lists as written. -/
+header lists as changed. -/
 def NextBinder {σ : StateSetting} (entering : State σ) (h : HeaderInfo) (prev a : ArrivalAt σ) : Prop :=
   ∀ b ∈ h.counted, ∃ p bits sg z, prev.place b.root = some p ∧
     prev.store.get? p = some (.owned (.int bits sg z)) ∧ a.store.get? p = some (.owned (.int bits sg (z + 1))) ∧

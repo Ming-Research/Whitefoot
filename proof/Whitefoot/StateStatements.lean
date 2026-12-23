@@ -164,7 +164,7 @@ def JoinBoundsHold : Prop :=
 /-- The arrivals at a loop's header, one per iteration: the arrival on
 entering the loop, which the entering state covers, and each arrival from a
 next-header input whose state covers it, which differs from the previous
-header arrival only at the places the header lists as written and keeps the
+header arrival only at the places the header lists as changed and keeps the
 input each join the entering state names took, with the counted binder at the lower
 endpoint's value and then at the previous binder plus one, below the upper
 endpoint. The incoming state supplies a path for each live holder.
@@ -812,8 +812,8 @@ def HeaderOverlayObserved : Prop :=
 /-- STATE-5's header versions: at every arrival at the header, each root of
 the header's state that no summary gives agrees with the arrival's stores
 under a valuation that gives the overlaid roots what the arrival has for
-them. A root no step of the loop writes keeps the entering version, and a
-written one takes the written places from its own value. -/
+them. A root no step of the loop changes keeps the entering version, and a
+changed one takes the changed places from its own value. -/
 def HeaderIterationsKept : Prop :=
   ∀ (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ)) (input : State σ)
     (a : ArrivalAt σ) (v w : SValuation),

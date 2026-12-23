@@ -4,11 +4,11 @@ import Whitefoot.StateProof.Selections
 # The observations of an overlay (#1742)
 
 A loop's header overlays the content on entering the loop with the places the
-loop writes, taken from the content of the current iteration [STATE-5].
+loop changes, taken from the content of the current iteration [STATE-5].
 `headerOverlayObserved` says that where a formal's regions observe the two
 contents alike, they observe the overlay so too.
 
-The overlay follows the written path at its types, and an observation follows
+The overlay follows the changed place's path at its types, and an observation follows
 a region at its own. The two can reach one part at different types, as two
 variants may keep a field each in one part. So the first half describes the
 overlay without types: each part of it is one content's or the other's, or
@@ -1280,7 +1280,7 @@ end StateProof
 open StateProof
 
 /-- STATE-5's overlay leaves a formal's observations of a content those of
-the content it takes the written places from. -/
+the content it takes the changed places from. -/
 theorem headerOverlayObserved : HeaderOverlayObserved := by
   intro σ st d memo entry ty o x pats laws hp h
   unfold headerOverlay
