@@ -22,6 +22,14 @@ use crate::semantic::places::{
 
 const LEVELS: usize = 5;
 
+/// One of two selections of entries, of which a block forms the first once.
+fn selection(first: bool) -> CapturedValue {
+    CapturedValue::new(
+        CaptureId::source(if first { 20 } else { 21 }),
+        CapturedTerm::Opaque,
+    )
+}
+
 struct Lcg(u64);
 
 impl Lcg {
@@ -64,6 +72,12 @@ impl Lcg {
                 field: u32::from(self.below(3) == 0),
             },
             2 => PlaceStep::Deref,
+            // A map's entry by a key, or its entries by a key set [SHARE-2].
+            3 => match self.below(8) {
+                0..=2 => PlaceStep::Index(self.value()),
+                7 => PlaceStep::Entries(CapturedValue::unknown()),
+                at => PlaceStep::Entries(selection(at.is_multiple_of(2))),
+            },
             _ => match self.below(12) {
                 0 => PlaceStep::Page(self.value()),
                 1 | 2 => self.range(),
@@ -139,7 +153,7 @@ fn joined(arms: &[Reference]) -> Reference {
 /// Two random references by the same kinds of step, and the steps a callee's
 /// row appends to each.
 fn references(random: &mut Lcg, sets: &Arc<PlaceSets>) -> [(Reference, usize); 2] {
-    let kinds = (0..LEVELS).map(|_| random.below(7)).collect::<Vec<_>>();
+    let kinds = (0..LEVELS).map(|_| random.below(8)).collect::<Vec<_>>();
     let several = random.below(3) == 0;
     [(); 2].map(|()| {
         let root = |random: &mut Lcg| {
@@ -174,7 +188,7 @@ fn references(random: &mut Lcg, sets: &Arc<PlaceSets>) -> [(Reference, usize); 2
         let mut one = before.swap_remove(0);
         let supplied = random.below(3);
         for _ in 0..supplied {
-            let step = random.step(3, true);
+            let step = random.step(4, true);
             one = one.extended(step, true);
         }
         (one, supplied)
@@ -348,6 +362,9 @@ fn in_block(step: PlaceStep) -> Option<PlaceStep> {
     Some(match step {
         PlaceStep::Descendant(_) => return None,
         PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
+        PlaceStep::Entries(value) if value != selection(true) => {
+            PlaceStep::Entries(CapturedValue::unknown())
+        }
         PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
         PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
             start: stable(range.start),
@@ -386,7 +403,11 @@ fn held(region: &ResolvedPlace, write: &ResolvedPlace) -> Decision {
     let support = region.path.iter().enumerate().any(|(depth, step)| {
         matches!(
             step,
-            PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_)
+            PlaceStep::Index(_)
+                | PlaceStep::Entries(_)
+                | PlaceStep::Page(_)
+                | PlaceStep::Range(_)
+                | PlaceStep::Part(_)
         ) && [
             CheckedMeasure::Length,
             CheckedMeasure::Capacity,

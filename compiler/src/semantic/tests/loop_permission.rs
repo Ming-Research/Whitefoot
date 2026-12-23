@@ -27,6 +27,7 @@ use super::super::permission::PermissionMetadata;
 use super::{with_semantics, with_semantics_dark};
 
 mod dispatch;
+mod entries;
 mod fields;
 pub(super) mod keys;
 mod split_advice;

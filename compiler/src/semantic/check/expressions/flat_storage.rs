@@ -1697,15 +1697,35 @@ impl<'unit> Checker<'_, 'unit> {
                             .declarations
                             .tree
                             .children_with(place, Production::Psuffix)?;
-                        let selected = self.elaborate_place_prefix(
-                            check_context,
-                            offset_node,
-                            place,
-                            &suffixes,
-                            bindings,
-                            LexicalUseRole::PlaceBase,
-                        )?;
-                        if selected.ty == CheckedType::KeySet && selected.mode == CheckedMode::Own {
+                        // [SHARE-2] the declared types select the set
+                        // through subscripts too, such as `sets^[i]`; a bare
+                        // name keeps its own mode, since a reference to a set
+                        // is no set.
+                        let shape = if suffixes.is_empty() {
+                            None
+                        } else {
+                            self.selected_place_shape(
+                                context,
+                                place,
+                                &suffixes,
+                                bindings,
+                                LexicalUseRole::PlaceBase,
+                            )?
+                        };
+                        let selects_set = if let Some(shape) = shape {
+                            shape.ty == CheckedType::KeySet && !shape.run
+                        } else {
+                            let selected = self.elaborate_place_prefix(
+                                check_context,
+                                offset_node,
+                                place,
+                                &suffixes,
+                                bindings,
+                                LexicalUseRole::PlaceBase,
+                            )?;
+                            selected.ty == CheckedType::KeySet && selected.mode == CheckedMode::Own
+                        };
+                        if selects_set {
                             if self
                                 .types
                                 .declarations
@@ -1747,12 +1767,15 @@ impl<'unit> Checker<'_, 'unit> {
                     element_type = CheckedType::Entries {
                         element: self.types.intern_element(element_type)?,
                     };
+                    // [SHARE-2] each formation selects entries of its own.
+                    CapturedValue::selection(offset_node)?
                 } else if offset.mode != CheckedMode::Range
                     || offset.expression.ty() != CheckedType::Integer(IntegerType::U8)
                 {
                     return self.types.declarations.issue_node(SemanticRule::Op4, offset_node, SemanticIssueKind::TableOffsetNotKey { mechanical_fix: "index a map by a key, a `&[u8]` range such as `&bytes[start..end]`, or borrow the entries under a `KeySet` as `&t^[keys]`" });
+                } else {
+                    CapturedValue::unknown()
                 }
-                CapturedValue::unknown()
             } else {
                 self.check_place_offset(offset_node, &offset)?;
                 self.captured_of(offset_node, &offset.expression)

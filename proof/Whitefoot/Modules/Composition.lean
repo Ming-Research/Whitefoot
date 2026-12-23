@@ -8,7 +8,7 @@ import Whitefoot.Types
 A module's source verdict is every judgment on its records [MOD-8]: the
 judgments of this chapter and those of the other chapters, which enter as a
 parameter. Each judgment gives every rejection it establishes; which one is
-reported is DIAG-4's choice (part L14), a parameter `Select`. A program
+reported is DIAG-4's choice, a parameter `Select`. A program
 composes when its selected modules' verdicts hold, every declared function
 has its definition, every required instance checks and its entry's target
 requirement holds [MOD-8, MOD-9, MOD-17]. Execution starts at the selected
@@ -26,7 +26,7 @@ structure ModuleJudgment where
   judge : Program → ModId → List Rejection
 
 /-- DIAG-4's choice of the reported rejection among those established, each
-with its stage (part L14): stage precedence, each stage's order of sites,
+with its stage: stage precedence, each stage's order of sites,
 the citation at one node of the rule this specification defines first, and
 the semantic stage's implementation-defined order at distinct nodes. It is
 a parameter here: a statement holds for every choice `SelectsByContent`

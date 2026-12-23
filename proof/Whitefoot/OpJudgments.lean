@@ -38,6 +38,7 @@ structure Occurrence where
 
 -- spec OP-17 78a2458a55974ee2
 -- spec OP-17 d37ddd7e3d13193e
+-- spec ERR-4 d527f0d024ccb63f
 /-- The obligation an occurrence owes: a row with a domain predicate owes its
 positive domain atom, that predicate with the row's selected type arguments
 and its operand values in order [REL-1]; a row with no domain predicate owes
@@ -610,7 +611,7 @@ theorem execExchange {P : Type} (r : StrandReach) (p q : Place) (s : Store)
     exact ⟨_, rfl⟩
 
 /-- One possible pair of an exchange's targets: how each is written in a
-report, and OWN-7's one judgment of the two. -/
+report, and OWN-7's verdict on the two (`exchangeVerdict`). -/
 structure ExchangePair where
   first : String
   second : String
