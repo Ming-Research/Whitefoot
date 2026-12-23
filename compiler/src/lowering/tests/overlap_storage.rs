@@ -2207,9 +2207,15 @@ fn main() -> status: std::process::ExitStatus pure {{
             program
                 .functions()
                 .iter()
-                .flat_map(|function| function.overlaps())
-                .filter(|group| group.members.len() >= 2)
-                .count()
+                .map(|function| {
+                    let calls = calls_to(&program, function, &["settled", "peek"]);
+                    let holds = |group: &&crate::IrOverlap| {
+                        let held = |call| group.members.contains(call);
+                        calls.iter().filter(|call| held(*call)).count() >= 2
+                    };
+                    function.overlaps().iter().filter(holds).count()
+                })
+                .sum::<usize>()
         })
     };
     assert!(groups("4_u64", "") > 0, "a tested bound leaves the group");

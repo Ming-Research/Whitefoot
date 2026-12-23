@@ -10,40 +10,6 @@ permissions:
 env:
   BASE: 3d1a4f5c89ef41b55da690e9095ff230747d5b88
 jobs:
-  probes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: sh .github/host-toolchain.sh start sanitizers
-      - run: git worktree add "$RUNNER_TEMP/base" "$BASE"
-      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - run: cargo build --manifest-path compiler/Cargo.toml --release --locked --offline
-      - run: cargo build --manifest-path "$RUNNER_TEMP/base/compiler/Cargo.toml" --release --locked --offline
-      - run: sh .github/host-toolchain.sh wait sanitizers
-      - name: Compare the permissions of each probe, and run two under ThreadSanitizer
-        shell: bash
-        run: |
-          set +e +o pipefail
-          ulimit -c 0
-          for source in $(git ls-files '*/probes/nested/*.wf'); do
-            name=$(basename "$source" .wf)
-            for side in base work; do
-              compiler=$PWD/compiler/target/release/whitefootc
-              [ "$side" = base ] && compiler=$RUNNER_TEMP/base/compiler/target/release/whitefootc
-              echo "=== $name, $side"
-              "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | sed "s#$(dirname "$source")/##" | grep -E '^PAR (loop|chain|permitted|denied)|error' | grep -v 'box_array_filled' | cut -c1-420 | head -40
-              case "$name" in inner-local-invariant-separates|earlier-call-stated-separates) ;; *) continue ;; esac
-              "$compiler" --par --sanitize thread -o "$RUNNER_TEMP/$name.$side" "$source" 2>&1 | head -20
-              for try in 1 2; do
-                WF_WORKERS=4 timeout 150 "$RUNNER_TEMP/$name.$side" > "$RUNNER_TEMP/log" 2>&1
-                echo "$side ThreadSanitizer run $try: exit $?, reports $(grep -c 'WARNING: ThreadSanitizer' "$RUNNER_TEMP/log")"
-              done
-            done
-          done
-          true
   ledgers:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -77,11 +43,11 @@ jobs:
           for side in base work; do
             compiler=$work
             [ "$side" = base ] && compiler=$RUNNER_TEMP/base/compiler/target/release/whitefootc
-            "$compiler" --par --par-ledger --graph ${{ matrix.graph }} --entry ${{ matrix.entry }} -o "$RUNNER_TEMP/out" > "$RUNNER_TEMP/$side" 2>&1
-            echo "$side: exit $?, $(wc -l < "$RUNNER_TEMP/$side") lines, $(grep -c 'loop  permitted' "$RUNNER_TEMP/$side") permitted loops, $(sha256sum < "$RUNNER_TEMP/$side" | cut -c1-16)"
+            "$compiler" --par --par-ledger --graph ${{ matrix.graph }} --entry ${{ matrix.entry }} -o "$RUNNER_TEMP/out" > "$RUNNER_TEMP/$side.txt" 2>&1
+            echo "$side: exit $?, $(wc -l < "$RUNNER_TEMP/$side.txt") lines, $(grep -c 'loop  permitted' "$RUNNER_TEMP/$side.txt") permitted loops, $(sha256sum < "$RUNNER_TEMP/$side.txt" | cut -c1-16)"
           done
-          tail -2 "$RUNNER_TEMP/work"
-          diff "$RUNNER_TEMP/base" "$RUNNER_TEMP/work" | cut -c1-500 | head -80
+          tail -2 "$RUNNER_TEMP/work.txt"
+          diff "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/work.txt" | cut -c1-500 | head -80
           true
   wider:
     runs-on: ubuntu-24.04

@@ -353,10 +353,18 @@ pub(crate) fn denied_detail<Source: LedgerSource>(
         ),
         Denial::SeparatesOuterIterations { certificate } => format!(
             "{} of a permitted loop around them does not hold without what a statement before s2 ensures",
-            source.spelling(certificate)?
+            clause_head(&source.spelling(certificate)?)
         ),
     };
     Ok(format!("condition {condition}: {reason}"))
+}
+
+/// The part of an `apart` clause that keeps a ledger line one line: its
+/// header, without the block of its steps.
+fn clause_head(spelling: &str) -> &str {
+    spelling
+        .split_once('\n')
+        .map_or(spelling, |(head, _)| head.trim_end_matches(" {"))
 }
 
 /// The part of a loop line that states the outcome.
@@ -431,7 +439,7 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
                 IterationProof::Obligation => "of",
                 IterationProof::Certificate => "of the certificate",
             },
-            source.spelling(obligation)?,
+            clause_head(&source.spelling(obligation)?),
             match fact {
                 Some(fact) => format!("the fact {}", source.spelling(fact)?),
                 None => "a fact carried around the loop".to_owned(),
@@ -442,7 +450,7 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
             invariant,
         } => format!(
             "{} of a permitted loop around it does not hold without {}, which holds at an iteration only once the iterations before it complete",
-            source.spelling(certificate)?,
+            clause_head(&source.spelling(certificate)?),
             source.spelling(invariant)?
         ),
     };

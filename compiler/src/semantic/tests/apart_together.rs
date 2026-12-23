@@ -9,9 +9,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use super::super::loop_permission::{LoopDenial, LoopVerdict};
-use super::super::model::{CheckedFunction, CheckedLoopId};
+use super::super::model::CheckedFunction;
 use super::super::permission::{
-    Denial, FunctionPermissions, JUDGMENTS, PermissionVerdict, analyze_permission,
+    AskCertificates, Denial, FunctionPermissions, JUDGMENTS, PermissionVerdict, analyze_permission,
 };
 use super::super::range_judgment::{Answer, Question};
 use super::apart_alone::{accepted, permissions};
@@ -674,10 +674,7 @@ fn of_two_loops_beside_each_other_only_the_one_the_certificate_needs_yields() {
 
 /// The permissions of `spread` in the accepted program `source`, where `ask`
 /// answers for the certificates.
-fn asked(
-    source: &str,
-    ask: &dyn Fn(&CheckedFunction, Vec<Question>) -> BTreeMap<CheckedLoopId, Answer>,
-) -> FunctionPermissions {
+fn asked(source: &str, ask: AskCertificates<'_>) -> FunctionPermissions {
     accepted(source, |data| {
         let functions = &data.functions;
         let table = analyze_permission(
