@@ -1049,7 +1049,7 @@ impl FunctionEmitter<'_, '_> {
             let destination = self.value_place(result)?;
             arguments.insert(0, format!("ptr {destination}"));
             // A memory-only result stays in the destination it was
-            // constructed in (compiler/payload-enum-layout).
+            // constructed in (`memory_only`).
             if self.is_memory_only(result_abi.ty())? {
                 self.output.symbol(callee.to_string());
                 return writeln!(
@@ -1119,7 +1119,7 @@ impl FunctionEmitter<'_, '_> {
             self.output.symbol(callee.as_str());
             // A memory-only result is constructed in its destination by the
             // inline call and copied there from the lane frame by the wait
-            // (compiler/payload-enum-layout); no first-class value joins.
+            // (`memory_only`); no first-class value joins.
             if self.is_memory_only(pending.result_abi.ty())? {
                 let destination = self.value_place(pending.result)?;
                 let arguments = if arguments.is_empty() {

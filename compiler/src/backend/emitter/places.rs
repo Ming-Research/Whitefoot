@@ -740,7 +740,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 transfers.push((*parameter, *ty, operand));
             }
         }
-        // Memory-only values use copy_storage (compiler/payload-enum-layout).
+        // Memory-only values use copy_storage (`memory_only`).
         // Every source is captured before any destination is written: a
         // source another transfer of this edge overwrites is first copied to
         // its own frame snapshot.
@@ -1029,7 +1029,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     }
 
     /// A value as one LLVM first-class operand, loaded from its slot when it
-    /// has one. A memory-only value (compiler/payload-enum-layout) has no
+    /// has one. A memory-only value (`memory_only`) has no
     /// first-class form; its consumers read its slot through
     /// [`Self::value_place`].
     pub(super) fn value_operand(&mut self, value: IrValueId) -> Result<String, BackendFailure> {

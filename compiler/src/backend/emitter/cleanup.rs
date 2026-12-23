@@ -82,8 +82,8 @@ pub(super) fn emit_resource_drop_helpers(
         }
 
         let mut output = FunctionBody::default();
-        // A memory-only enum's helper takes its address
-        // (compiler/payload-enum-layout); every other takes the value.
+        // A memory-only value's helper takes its address
+        // (`memory_only`); every other takes the value.
         let by_address = is_memory_only(cleanup.target, program, ty)?;
         let parameter = if by_address {
             "ptr".to_owned()
@@ -226,7 +226,7 @@ fn emit_shared_drop_helper(
         )
         .map_err(|_| BackendFailure::TextEmission)?;
         // The state is released in place: a memory-only state is never
-        // loaded (compiler/payload-enum-layout), and any other is loaded by
+        // loaded (`memory_only`), and any other is loaded by
         // the place job itself.
         let mut temporary = 0_u32;
         emit_cleanup_jobs(
@@ -417,7 +417,7 @@ fn emit_run_drop_helper(
     let symbol = run_drop_helper_symbol(program, ty)?;
     // A runtime-capacity block is reached only through the `Box` that owns
     // it [TYPE-9], so its helper takes the block pointer. A memory-only run
-    // (compiler/payload-enum-layout) is released from its address too; every
+    // (`memory_only`) is released from its address too; every
     // other run is a value and its helper takes that value.
     let by_address = is_memory_only(cleanup.target, program, ty)?;
     let parameter = if by_address
@@ -773,7 +773,7 @@ pub(super) fn drop_helper_symbol(nominal: &crate::IrNominal) -> String {
 
 /// What a release reads: a first-class value, or the address of a value
 /// that stays in its storage. A memory-only value
-/// (compiler/payload-enum-layout) is always released from its address.
+/// (`memory_only`) is always released from its address.
 pub(super) enum CleanupOperand {
     Value(String),
     Address(String),
@@ -986,7 +986,7 @@ fn emit_cleanup_jobs(
                 }
             }
             // A memory-only value never reaches a release as a first-class
-            // value (compiler/payload-enum-layout).
+            // value (`memory_only`).
             CleanupJob::Value { ty, .. } if is_memory_only(cleanup.target, program, ty)? => {
                 return Err(BackendFailure::InvalidIr);
             }

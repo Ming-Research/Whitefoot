@@ -405,7 +405,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return Ok(());
         }
         // A memory-only value always has a slot and is constructed there
-        // (compiler/payload-enum-layout); it has no first-class form.
+        // (`memory_only`); it has no first-class form.
         if self.is_memory_only(ty)? {
             return Err(BackendFailure::InvalidIr);
         }

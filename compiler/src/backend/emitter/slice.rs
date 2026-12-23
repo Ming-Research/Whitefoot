@@ -196,7 +196,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         let element_pointer = self.next_temporary()?;
         if self.is_memory_only(ty)? {
             // A memory-only element is copied into its own slot
-            // (compiler/payload-enum-layout).
+            // (`memory_only`).
             writeln!(
                 self.output,
                 "  %{pointer} = extractvalue {descriptor_type} {}, 0\n  %{element_pointer} = getelementptr inbounds {element_type}, ptr %{pointer}, i64 {}",

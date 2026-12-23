@@ -1154,7 +1154,7 @@ enum FunctionSlot {
     WaitingResult(IrValueId),
     /// Where a memory-only edge transfer into this block parameter keeps
     /// its source while another transfer of the same edge overwrites the
-    /// source's storage (compiler/payload-enum-layout).
+    /// source's storage (`memory_only`).
     EdgeSnapshot(IrValueId),
     /// The slot a bound start's context constructs its result in, keyed by
     /// the start, which its await reads [WAIT-2]. It is the starting frame's
@@ -2677,7 +2677,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             _ => self.materialize_operands(operation.operands())?,
         }
         // Only these value operations can produce a memory-only result
-        // (compiler/payload-enum-layout), and each writes the result's slot
+        // (`memory_only`), and each writes the result's slot
         // itself; every other producer of one is a place definition above.
         if self.is_memory_only(ty)?
             && !matches!(
@@ -3379,7 +3379,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                         return Ok((self.value_name(scrutinee), tag_ty));
                     }
                     // A memory-only scrutinee stays in its slot
-                    // (compiler/payload-enum-layout); its tag is field 0 in
+                    // (`memory_only`); its tag is field 0 in
                     // every enum layout.
                     if self.is_memory_only(IrType::Nominal(nominal))? {
                         let address = self.value_place(scrutinee)?;
@@ -3430,7 +3430,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// Validate the checked release and capture only content it actually
     /// reads. In particular, a no-op owner node requires no aggregate load.
     ///
-    /// A memory-only subject (compiler/payload-enum-layout) is released from
+    /// A memory-only subject (`memory_only`) is released from
     /// its address instead of a loaded snapshot. That address is a frame
     /// slot, or a place the checker names on its own inside a single-drop
     /// group, and no release of a group writes frame storage, so the
