@@ -648,9 +648,9 @@ graph LR
 - Modeling follows 352 section 8: models may be completed between C13 and Z1,
   and at Z1 every model and statement is written. The proofs go on to P14,
   and the first release waits for P14.
-- Z1's acceptance: the coverage list has no `pending` line, and no line that
-  was `pending` has become `outside` or `skip`, checked against the list of
-  the last commit before Z1.
+- Z1's acceptance: the coverage list has no `pending` and no `skip` line, which
+  the check refuses. A line of a rule that was `pending` may be `outside` only
+  where it changes neither a verdict nor a run, with the reason beside it.
 - The build downstreams migrate to between C13 and the first release gets a
   name of its own; A1 names it and changes the release flow before D1.
 - A1 confirms the baselines by commits, tags and release assets that resolve,
