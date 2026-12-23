@@ -485,7 +485,7 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept
   ended := fun h => h.same (by rfl)
   drop := fun h _ => h.same (by rfl)
   write := fun h ok => h.same (write_index ok)
-  counts := fun h _ _ le _ => h.counts _ _ le
+  counts := fun h _ _ same _ => h.counts _ _ (Nat.le_of_eq same.symm)
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
     (by rw [StepWalk.counts_emit]; exact Nat.le_refl _)
   start := fun h _ _ _ => (h.child _ _ _ (by rfl)).emit _ _

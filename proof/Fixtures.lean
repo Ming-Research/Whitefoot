@@ -156,6 +156,7 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.FrameReads
 import Fixtures.ExchangeCounterexamples
+import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
