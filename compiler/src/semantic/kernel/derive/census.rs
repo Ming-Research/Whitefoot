@@ -88,9 +88,6 @@ pub(crate) struct ProblemCount {
 /// The distinct paths of one holder and root at a loop's header.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct HeaderPaths {
-    /// The static path shapes of the entering set, or of what the backedges
-    /// add where no path enters: what a bound on the paths counts.
-    pub(crate) shapes: usize,
     /// The distinct entering places, subscripts included.
     pub(crate) entering: usize,
     /// The places of the settled description.
@@ -295,7 +292,6 @@ fn nodes<V>(relation: &Relation<V>) -> usize {
 pub(crate) fn header(key: (u32, usize), paths: HeaderPaths) {
     with(|counts| {
         let kept = counts.headers.entry(key).or_default();
-        kept.shapes = kept.shapes.max(paths.shapes);
         kept.entering = kept.entering.max(paths.entering);
         kept.described = kept.described.max(paths.described);
         kept.entering_shapes = kept.entering_shapes.max(paths.entering_shapes);

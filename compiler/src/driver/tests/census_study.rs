@@ -136,13 +136,14 @@ impl Tally {
             self.quantity("alternative literals", expansion.literals, &place);
         }
         for ((_, root), paths) in &counts.headers {
-            if paths.shapes > 1 {
+            if paths.entering_shapes > 1 || paths.added_shapes > 1 {
                 self.list(
                     "header shapes above 1",
                     format!("{place} root={root} entering={} added={}", paths.entering_shapes, paths.added_shapes),
                 );
             }
-            self.quantity("header shapes", paths.shapes, &place);
+            self.quantity("header entering shapes", paths.entering_shapes, &place);
+            self.quantity("header back-edge shapes", paths.added_shapes, &place);
             self.quantity("header entering places", paths.entering, &place);
             self.quantity("header described places", paths.described, &place);
         }

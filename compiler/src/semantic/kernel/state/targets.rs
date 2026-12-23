@@ -1130,11 +1130,9 @@ impl State<'_> {
         #[cfg(test)]
         for root in described.iter().map(|(root, _)| *root).collect::<HashSet<_>>() {
             let count = |shapes: &Shapes| shapes.order.iter().filter(|(at, _)| *at == root).count();
-            let seeds = if count(&entering) > 0 { &entering } else { added };
             crate::semantic::kernel::derive::census::header(
                 (reference.content.0, root.index()),
                 crate::semantic::kernel::derive::census::HeaderPaths {
-                    shapes: count(seeds),
                     entering: entered.iter().filter(|(at, _)| *at == root).count(),
                     described: described.iter().filter(|(at, _)| *at == root).count(),
                     entering_shapes: count(&entering),

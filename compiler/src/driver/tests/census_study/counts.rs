@@ -51,15 +51,28 @@ fn a_two_way_descent_names_two_to_the_n_places_at_its_join() {
 #[test]
 fn a_loop_header_counts_the_entering_shapes_before_the_cover() {
     let tally = counted(shapes::loop_rebind(3));
-    assert_eq!(greatest(&tally, "header shapes"), 8, "{:?}", tally.rows("test"));
+    assert_eq!(greatest(&tally, "header entering shapes"), 8, "{:?}", tally.rows("test"));
     assert_eq!(greatest(&tally, "header described places"), 1, "{:?}", tally.rows("test"));
+}
+
+/// `a` and `b` are rebound to paths under a root they do not enter with: the
+/// back edge brings two shapes there, and no root is entered with more than
+/// one.
+#[test]
+fn a_loop_header_counts_back_edge_shapes_apart_from_entering_ones() {
+    let tally = Arc::new(Mutex::new(Tally::default()));
+    let path = repository().join("tests/conformance/cases/ref1-pos-wildcard-three-holder-join.wf");
+    count_unit(&tally, &Unit::Case(path, RuleSet::Active), None);
+    let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(greatest(&tally, "header entering shapes"), 1, "{:?}", tally.rows("test"));
+    assert_eq!(greatest(&tally, "header back-edge shapes"), 2, "{:?}", tally.rows("test"));
 }
 
 /// Paths that differ only in a subscript are one shape.
 #[test]
 fn paths_that_differ_in_a_subscript_are_one_shape() {
     let tally = counted(shapes::loop_subscripts());
-    assert_eq!(greatest(&tally, "header shapes"), 1, "{:?}", tally.rows("test"));
+    assert_eq!(greatest(&tally, "header entering shapes"), 1, "{:?}", tally.rows("test"));
     assert_eq!(greatest(&tally, "header entering places"), 2, "{:?}", tally.rows("test"));
 }
 
