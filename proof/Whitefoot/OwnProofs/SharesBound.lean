@@ -265,7 +265,7 @@ theorem own_free (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.prog[f
   have eq : x = n := (Root.binding.inj same).2
   subst eq
   obtain ⟨r, sel⟩ := ReferenceNames.selects_some targets
-  rcases names x r ⟨held, ts, root, targets, sel⟩ with ⟨t, ref⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  rcases names x r ⟨held, ts, root, targets, .inl sel⟩ with ⟨t, ref⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
   · rw [decl] at ref
     cases ref
   · rw [Creation.entry_machine] at user

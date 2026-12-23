@@ -274,7 +274,10 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
     rw [S.hM1s] at h2
     refine set_clear_one (st := st) h2 rfl others (List.pairwise_cons.mpr
       ⟨fun g hg q key dest hd => ?_, low.head (f' := { f with point := resume }) rfl⟩)
-    have stands : (commit m₂ e).strand? st.id = some _ := by
+    have stands : (commit m₂ e).strand? st.id = some { st with
+        steps := st.steps + 1
+        frames := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests, origin := f.origin } ::
+          { f with point := resume } :: callers } := by
       show strandAt m₂.strands st.id = some _
       rw [h2]
       exact strandAt_setL_self (EntryKeys.strand_of reach S.hmem) rfl
@@ -477,7 +480,8 @@ theorem savedClear {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRu
         · cases next
       rw [eq] at there agree ended ⊢
       have live : m.ended = none := (stepStrand_next_shape hu).1
-      exact step_clear here run there agree ended (old live) hu
+      have kept := step_clear (m₂ := u) here run there agree ended (old live) hu
+      exact kept
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, over, _⟩ := stepAt_terminate step
