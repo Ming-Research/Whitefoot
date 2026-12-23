@@ -168,6 +168,11 @@ one source: `move_results` of `lib/halo/vm/calls.wf`, which Firn builds too.
 The goals are the sum `dest + i` (line 55) and the subscript `stack^.inner[d]`
 (line 58). Nothing in the corpus or in Snowghost needs nesting.
 
+Every other obligation in the list below is proved on that main with join
+values kept: the Firn and Snowghost functions named there, judged again one by
+one, leave nothing unproved but `move_results` (commit 4c157e539, run
+51358099323).
+
 **Before #1664** (runs 51323714990 and 51334800461; two shards of Firn and
 Halo each half unfinished) there were four groups. The first count's 35
 "entries" (25 Snowghost, 9 Firn, 1 Halo) counted problems; the list below
