@@ -123,16 +123,22 @@ fn a_type_inside_its_own_payload_is_counted_once() {
 fn a_payload_s_integer_is_bounded_up_to_the_last_place() {
     last_bounded(
         1,
-        "enum Held {
-  Found(block: Block, last: u64);
+        "struct Wide {
+  block: Block;
+  last: u64;
+}
+
+enum Held {
+  Found(value: Wide);
   Absent();
 }
 
 fn make(block: Block, last: u64) -> result: Held pure contract {
   requires last <= 7_u64;
-  ensures when Found(block: b, last: at): at <= 7_u64;
+  ensures when Found(value: wide): wide.last <= 7_u64;
 } {
-  return Held::Found(block: block, last: last);
+  let wide = Wide(block: block, last: last);
+  return Held::Found(value: wide);
 }
 
 fn scaled(flag: Bool, block: Block) -> result: u64 pure {
@@ -142,8 +148,8 @@ fn scaled(flag: Bool, block: Block) -> result: u64 pure {
     give make(block: block, last: 2_u64);
   }
   match selected {
-    Found(last: at, ..) => {
-      let product = at * 1000_u64;
+    Found(value: wide) => {
+      let product = wide.last * 1000_u64;
       return product;
     }
     Absent() => {
@@ -153,8 +159,8 @@ fn scaled(flag: Bool, block: Block) -> result: u64 pure {
 }
 ",
         "OP-17",
-        "at * 1000_u64",
-        "`at` ",
+        "wide.last * 1000_u64",
+        "`wide.last` ",
     );
 }
 
