@@ -153,7 +153,7 @@ private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
           split at shape
           · rename_i hk
             have noHandles := words_handles ps (Bool.and_eq_true_iff.mp shape).1
-            have empty : tc.fields t = [] := List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp hk).2
+            have empty : tc.fields t = [] := List.isEmpty_iff.mp hk.2
             simp [walkParts, noHandles, empty]
           · exact fields_walk ih 0 _ _ shape
         | cons a ts =>
@@ -178,7 +178,7 @@ private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
           obtain ⟨hw, hs⟩ := shape
           unfold windowShapedExcept at hw
           split at hw
-          · rename_i len cap head slots rest heq
+          · rename_i b1 s1 len b2 s2 cap b3 s3 head sh sg slots rest heq
             cases heq
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
             obtain ⟨⟨⟨size, fill⟩, after⟩, all⟩ := hw

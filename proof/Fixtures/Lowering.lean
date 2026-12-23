@@ -727,6 +727,18 @@ def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
 def sameHandles (a b : List ObjId) : Bool :=
   (a ++ b).all fun o => a.count o == b.count o
 
+/-- Whether the walk a started context carries for its result ends, at the
+value its last return gives, the handles the walk of the function's result
+type `result` ends. -/
+def resultWalked (cells : TypeCells T) (m : Machine Pt) (f : Frame Pt) (result : Option T) (ctl : Control Pt) :
+    Bool :=
+  match ctl with
+  | .ret [v] =>
+    match (m.strands.find? (·.id == f.act.1)).bind (·.resultRelease), result with
+    | some w, some t => w v == releaseWalk cells t v
+    | _, _ => true
+  | _ => true
+
 /-- The step premises of `ReleasedExactlyOnce` a step at a frame breaks: its
 row drops or makes a handle, or leaves a temporary its node releases of
 another shape than the release's type (`RowsKeepHandles`); or a walk its scope
@@ -762,13 +774,9 @@ def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Fr
               | _ => true
             (acc.1 && ok, (acc.2.put q none).getD acc.2)) (true, store)).1
       | _ => true
-    let started : Bool :=
-      match ctl, (m.strands.find? (·.id == f.act.1)).bind (·.resultRelease), c.body.result with
-      | .ret [v], some w, some t => w v == releaseWalk cells t v
-      | _, _, _ => true
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
-      (if started then [] else [("StartsWalkTheirType", here)])
+      (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)])
   | _, _ => []
 
 /-- The frames of a strand, from `g` down, that do not agree with the
