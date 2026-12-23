@@ -93,6 +93,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
+      key: ${{ steps.keep.outputs.key }}
       small: ${{ steps.pick.outputs.small }}
       wide: ${{ steps.pick.outputs.wide }}
       wrong: ${{ steps.pick.outputs.wrong }}
@@ -271,6 +272,7 @@ jobs:
           export WHITEFOOT_PROOF_CACHE=restored
           bash "$NEW/proof-check.sh" "$RUNNER_TEMP/exact"
           bash "$NEW/tmp-1820/built.sh" "$RUNNER_TEMP/exact"
+          perl "$NEW/proof-sources.pl" keep "$RUNNER_TEMP/exact" "$CONFIG" formal "${{ steps.exact.outputs.kept }}" "${{ steps.exactcache.outputs.cache-matched-key }}"
       - name: Make a small change
         run: |
           git config user.name trial; git config user.email trial@example.invalid
@@ -313,11 +315,12 @@ jobs:
           perl "$NEW/proof-sources.pl" keep "$RUNNER_TEMP/bad" "$CONFIG" fast "${{ steps.bad.outputs.kept }}" "${{ steps.exactcache.outputs.cache-matched-key }}"
           cat "$GITHUB_OUTPUT"
       - uses: actions/cache/save@v4
-        if: ${{ steps.keep.outputs.key != '' }}
+        if: ${{ false && steps.keep.outputs.key != '' }}
         with:
           path: proof/.lake
           key: ${{ steps.keep.outputs.key }}
   resume:
+    if: ${{ false }}
     needs: [base, closest]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -383,3 +386,16 @@ jobs:
           export WHITEFOOT_PROOF_CACHE=restored
           bash "$NEW/proof-check.sh" "$RUNNER_TEMP/resumed"
           bash "$NEW/tmp-1820/built.sh" "$RUNNER_TEMP/resumed"
+  cleanup:
+    needs: [base, replay, closest]
+    if: ${{ always() && needs.base.outputs.key != '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the one entry this trial saved
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ needs.base.outputs.key }}
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$KEY&ref=$GITHUB_REF" --jq '.actions_caches[] | [.ref, .key] | @tsv'
