@@ -13,9 +13,9 @@
 //! holds a value over that ceiling there (`reading`). A call writes its row's substituted
 //! paths with new values, or does what its storage row's Result value cell
 //! says. A rebinding changes only the reference variable; a hold renews its
-//! root. A join keeps a value every arm gives and selects by arm otherwise,
-//! and a loop header keeps the entry value of a path no write in the loop
-//! may reach. A storage row changes of the places its declared row writes only
+//! root. A join keeps a value every arm gives and selects by arm otherwise
+//! (past the ceiling, `unread`), and a loop header keeps the entry value of a
+//! path no write in the loop may reach. A storage row changes of the places its declared row writes only
 //! those its Result cells do not give unchanged [STATE-3, OP-17]: a growth the
 //! capacity, a row at a ring's front all but the capacity, and a row at an
 //! index no slot below it. A header reads the same description of the first
@@ -28,6 +28,7 @@ use super::graph::Def;
 use super::rows::StorageRow;
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
 use super::types::Named;
+use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::{Point, State, StateFailure};
 use crate::IrOperation;
@@ -441,7 +442,7 @@ impl State<'_> {
     }
 
     /// What `content`'s definition says of `path`.
-    fn look(&mut self, content: IrValueId, path: &[Step]) -> Result<Looked, StateFailure> {
+    pub(super) fn look(&mut self, content: IrValueId, path: &[Step]) -> Result<Looked, StateFailure> {
         // A freed binder is one iteration's value, as a loop header's binder
         // is, and not the value the entry binds [PAR-2].
         if self.freed_binder == Some(content) {
@@ -464,14 +465,25 @@ impl State<'_> {
                 if self.graph.is_header(block) {
                     self.header(content, block, slot, root, path)
                 } else {
-                    let mut arms = Vec::new();
+                    let mut contents = Vec::new();
                     for edge in self.graph.arms(block) {
-                        let argument = *edge.arguments.get(slot).ok_or_else(|| {
+                        contents.push(*edge.arguments.get(slot).ok_or_else(|| {
                             StateFailure(format!("a jump to block {block} lacks an argument"))
-                        })?;
-                        arms.push(self.counted_leaf(argument, path.to_vec())?);
+                        })?);
                     }
-                    Ok(Looked::Value(self.select(block, arms)?))
+                    // A reference variable's value says which places it
+                    // names, and is no value a problem opens.
+                    let holds_value = self.root_named(root)?.is_some();
+                    let mut inputs = Inputs::default();
+                    for argument in &contents {
+                        let value = self.counted_leaf(*argument, path.to_vec())?;
+                        if !holds_value {
+                            inputs.push(value);
+                        } else if self.gather(&mut inputs, value) {
+                            return Ok(Looked::Value(self.joined_past(block, &contents, path, inputs)?));
+                        }
+                    }
+                    Ok(Looked::Value(self.select(block, inputs.formed())?))
                 }
             }
             Some(Def::Instruction { block, index }) => {
@@ -1248,16 +1260,7 @@ impl State<'_> {
         root: IrRootId,
         path: &[Step],
     ) -> Result<Looked, StateFailure> {
-        let untouched = match self.loop_writes(block, root)? {
-            Some(writes) => {
-                let read = self.places.path(root, path);
-                writes
-                    .iter()
-                    .all(|written| !may_overlap(&mut self.places, read, *written))
-            }
-            None => false,
-        };
-        if untouched {
+        if self.untouched(block, root, path)? {
             let mut entries = Vec::new();
             for edge in self.graph.arms(block) {
                 let argument = *edge.arguments.get(slot).ok_or_else(|| {
@@ -1275,6 +1278,19 @@ impl State<'_> {
             content,
             path: path.to_vec(),
         })))
+    }
+
+    /// Whether no write of the loop at `block` may reach `path` below `root`.
+    pub(super) fn untouched(&mut self, block: usize, root: IrRootId, path: &[Step]) -> Result<bool, StateFailure> {
+        Ok(match self.loop_writes(block, root)? {
+            Some(writes) => {
+                let read = self.places.path(root, path);
+                writes
+                    .iter()
+                    .all(|written| !may_overlap(&mut self.places, read, *written))
+            }
+            None => false,
+        })
     }
 
     /// The places an instruction of `header`'s loop changes through an access
@@ -1548,8 +1564,15 @@ impl State<'_> {
                 then,
                 otherwise,
             } => {
+                let mut inputs = Inputs::default();
                 let then = self.sub(then, path.clone())?;
-                let otherwise = self.sub(otherwise, path)?;
+                if self.gather(&mut inputs, then) {
+                    return Ok(self.values.intern(Node::OverCeiling(Unread::Below { value, path })));
+                }
+                let otherwise = self.sub(otherwise, path.clone())?;
+                if self.gather(&mut inputs, otherwise) {
+                    return Ok(self.values.intern(Node::OverCeiling(Unread::Below { value, path })));
+                }
                 Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
@@ -1557,14 +1580,19 @@ impl State<'_> {
                 {
                     self.joined_paths_formed += 1;
                 }
-                let mut below = Vec::with_capacity(arms.len());
+                let mut inputs = Inputs::default();
                 for arm in arms {
-                    below.push(self.sub(arm, path.clone())?);
+                    let below = self.sub(arm, path.clone())?;
+                    if self.gather(&mut inputs, below) {
+                        return Ok(self.values.intern(Node::OverCeiling(Unread::Below { value, path })));
+                    }
                 }
-                self.select(join.index(), below)
+                self.select(join.index(), inputs.formed())
             }
             Node::ReadBack { read, .. } | Node::OverCeiling(Unread::Place(read)) => self.read_below(read, &path),
             Node::OverCeiling(Unread::Leaf { content, path: base }) => self.leaf(content, joined(&base)),
+            Node::OverCeiling(Unread::Below { value, path: base }) => self.sub(value, joined(&base)),
+            Node::OverCeiling(Unread::Joined { join, arms }) => self.below_joined(join, arms, &path),
             Node::OverCeiling(Unread::Element { window, taken, below }) => {
                 Ok(self.values.intern(Node::OverCeiling(Unread::Element {
                     window,
@@ -1572,21 +1600,10 @@ impl State<'_> {
                     below: joined(&below),
                 })))
             }
-            Node::Construct {
-                variant, fields, ..
-            } => {
-                let field = match (variant, path[0]) {
-                    (None, Step::Field(field)) => Some(field),
-                    (Some(variant), Step::Payload { variant: selected, field }) if selected == variant => {
-                        Some(field)
-                    }
-                    _ => None,
-                };
-                match field.and_then(|field| fields.get(field as usize).copied()) {
-                    Some(field) => self.sub(field, path[1..].to_vec()),
-                    None => Ok(self.values.intern(Node::Sub { value, path })),
-                }
-            }
+            Node::Construct { .. } => match self.field(value, path[0]) {
+                Some(field) => self.sub(field, path[1..].to_vec()),
+                None => Ok(self.values.intern(Node::Sub { value, path })),
+            },
             Node::Opaque(_)
             | Node::Operation { .. }
             | Node::Offset { .. }
@@ -1600,6 +1617,19 @@ impl State<'_> {
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),
         }
+    }
+
+    /// The value `step` selects of the constructed `value`, where it has it.
+    pub(super) fn field(&self, value: ValueId, step: Step) -> Option<ValueId> {
+        let Node::Construct { variant, fields, .. } = self.node(value) else {
+            return None;
+        };
+        let field = match (variant, step) {
+            (None, Step::Field(field)) => field,
+            (Some(variant), Step::Payload { variant: selected, field }) if selected == *variant => field,
+            _ => return None,
+        };
+        fields.get(field as usize).copied()
     }
 
     /// `then` where every condition holds, and `otherwise` elsewhere: where a

@@ -181,6 +181,11 @@ pub(crate) enum Unread {
     Element { window: Reading, taken: Taken, below: Path },
     /// What a content holds at a path.
     Leaf { content: IrValueId, path: Path },
+    /// The part of a joined or conditional value at a path.
+    Below { value: ValueId, path: Path },
+    /// What a join gives that asks its inputs for `arms`, numbered as
+    /// `Graph::arms` orders the join's arms (`unread`).
+    Joined { join: IrBlockId, arms: Vec<ValueId> },
 }
 
 /// What one state value is.

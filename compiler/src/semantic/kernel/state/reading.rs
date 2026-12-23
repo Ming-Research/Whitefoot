@@ -180,6 +180,8 @@ pub(crate) struct Trial {
     pub(crate) leaves_out_open: bool,
     /// Reads back across a write that meets the read only under a condition.
     pub(crate) crosses_open: bool,
+    /// Forms every input of a join, however many values they name.
+    pub(crate) forms_all: bool,
 }
 
 impl Asked {

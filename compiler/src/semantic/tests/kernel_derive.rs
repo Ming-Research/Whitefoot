@@ -10,6 +10,7 @@
 
 mod adversarial;
 mod invariants;
+mod joined_values;
 mod listed_reads;
 mod probes;
 mod read_arms;

@@ -1,0 +1,288 @@
+//! [STATE-3, DER-2] what a join of structures copied by value gives where its
+//! inputs name more values than a problem holds atoms.
+
+use std::fmt::Write as _;
+
+use crate::semantic::kernel::derive::instances::ATOMS;
+use crate::semantic::kernel::derive::{Outcome, judge};
+use crate::semantic::kernel::state::Trial;
+
+use super::only_value;
+use super::read_values::{OVER, is_over, judged};
+use super::reads::{Posed, formed_with_work};
+
+/// How a chain of copies takes each structure from the one above it.
+#[derive(Clone, Copy, Debug)]
+enum Copies {
+    /// One of two fields.
+    Two,
+    /// One of two fields of a copy of the whole.
+    Whole,
+    /// One of three fields, chosen by a branch in a branch.
+    Three,
+}
+
+/// A function that at each of `levels` levels copies one field of the
+/// structure above it, down to one integer: of its parameter's, or of a
+/// structure whose parts are all alike.
+fn copies(levels: usize, how: Copies, alike: bool) -> String {
+    let fields: &[&str] = if matches!(how, Copies::Three) { &["a", "b", "c"] } else { &["a", "b"] };
+    let mut types = String::new();
+    let mut body = String::new();
+    for level in 1..=levels {
+        let (ty, part) = if level == 1 {
+            ("u64".to_owned(), "1_u64".to_owned())
+        } else {
+            (format!("T{}", level - 1), format!("s{}", level - 1))
+        };
+        let _ = writeln!(types, "struct T{level} {{");
+        for field in fields {
+            let _ = writeln!(types, "  {field}: {ty};");
+        }
+        types.push_str("}\n\n");
+        if alike {
+            let parts = fields.iter().map(|field| format!("{field}: {part}")).collect::<Vec<_>>();
+            let _ = writeln!(body, "  let s{level} = T{level}({});", parts.join(", "));
+        }
+    }
+    let source = if alike { format!("s{levels}") } else { "s".to_owned() };
+    let _ = writeln!(body, "  let v{levels} = {source};");
+    for below in (0..levels).rev() {
+        let level = below + 1;
+        let mut from = format!("v{level}");
+        if matches!(how, Copies::Whole) {
+            let _ = writeln!(body, "  let whole{level} = v{level};");
+            from = format!("whole{level}");
+        }
+        let _ = write!(body, "  let v{below} = {from}.a;\n  if n > {below}_u64 {{\n    set v{below} = {from}.b;\n  }}");
+        if matches!(how, Copies::Three) {
+            let _ = write!(body, " else if k > {below}_u64 {{\n    set v{below} = {from}.c;\n  }}");
+        }
+        body.push('\n');
+    }
+    format!("{types}fn probe(s: T{levels}, n: u64, k: u64) -> result: unit pure {{\n{body}  let x = v0;\n  invariant same: x <= 1_u64;\n  return unit;\n}}\n")
+}
+
+/// [DER-2] the work of forming a value copied in branches stops at the
+/// ceiling: each level more adds the same, though it doubles the paths to the
+/// value, and a goal over the value is over the ceiling.
+#[test]
+fn a_value_copied_in_branches_stops_at_the_ceiling() {
+    for (how, levels) in [(Copies::Two, [8, 9, 10, 11]), (Copies::Whole, [8, 9, 10, 11]), (Copies::Three, [5, 6, 7, 8])] {
+        let formed = levels.map(|levels| {
+            let posed = Posed::of(&copies(levels, how, false), "probe");
+            let mut state = posed.kept.state().expect("the state forms").tried(64, Trial::default());
+            let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
+            eprintln!("{how:?}, {levels} levels: {work}");
+            let value = only_value(&goal);
+            let over = is_over(&state, value);
+            (work, over && judge(&mut state, point, &goal).expect("judged").outcome == OVER, state.validate())
+        });
+        let [first, second, third, fourth] = formed.each_ref().map(|(work, _, _)| *work);
+        assert!(fourth - third <= 2 * (second - first), "{how:?}: {first}, {second}, {third}, {fourth}");
+        for (_, over, valid) in formed {
+            assert!(over, "{how:?}");
+            assert_eq!(valid, Ok(()), "{how:?}");
+        }
+    }
+}
+
+/// [STATE-3] equal parts are one value however many paths lead to it: a
+/// value copied from them is that value under any ceiling.
+#[test]
+fn a_value_copied_from_equal_parts_is_that_value() {
+    for (how, levels) in [(Copies::Two, 4), (Copies::Whole, 4), (Copies::Three, 3)] {
+        let posed = Posed::of(&copies(levels, how, true), "probe");
+        for ceiling in [ATOMS, 12] {
+            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+            let (value, outcome) = judged(&posed, &mut state, "same");
+            assert!(!is_over(&state, value), "{how:?} under {ceiling}");
+            assert_eq!(outcome, Outcome::Proved, "{how:?} under {ceiling}");
+        }
+    }
+}
+
+const TYPES: &str = "struct Cell {\n  f: u64;\n  g: u64;\n}\n\nstruct Pair {\n  a: Cell;\n  b: Cell;\n}\n\nstruct Quad {\n  a: Pair;\n  b: Pair;\n}\n\nstruct Two {\n  a: Quad;\n  b: Quad;\n}\n\nenum Slot {\n  Empty();\n  Full(value: Cell);\n}\n\n";
+
+/// A function whose body starts with `w`, a structure that is one of four
+/// parts of its parameter's, and goes on as `body`.
+fn function(body: &str) -> String {
+    format!(
+        "{TYPES}struct Whole {{\n  a: Two;\n  b: Two;\n}}\n\nfn probe(whole: Whole, all: Array<u64, 4>, n: u64, k: u64) -> result: unit pure {{\n  let half = whole.a;\n  if n > 21_u64 {{\n    set half = whole.b;\n  }}\n  let w = half.a;\n  if n > 20_u64 {{\n    set w = half.b;\n  }}\n{body}  return unit;\n}}\n"
+    )
+}
+
+/// Functions with goals that hold because two reads give one value, each of
+/// them a join's: what two variables assigned alike hold, and what a branch
+/// that writes beside a field leaves in it. The value alone names more than
+/// thirteen others, and is what `open` bounds.
+fn equalities() -> Vec<(&'static str, String)> {
+    let alike = "  let v = w.a.a.f;\n  let u = w.a.a.f;\n";
+    let set = |from: &str| format!("    set v = {from};\n    set u = {from};\n");
+    let first = format!("  if n > 1_u64 {{\n{}  }}\n", set("w.b.a.f"));
+    let same = "  invariant same: v == u;\n  invariant open: v <= 5_u64;\n";
+    let parts = "  let v = w.a;\n  let u = w.a;\n  if n > 1_u64 {\n    set v = w.b;\n    set u = w.b;\n  }\n";
+    // A structure that is itself a join's, a field of it read before and
+    // after the branches of `rest`.
+    let kept = |rest: &str| {
+        function(&format!(
+            "  let v = w.a;\n  if n > 9_u64 {{\n    set v = w.b;\n  }}\n  let x = v.a.f;\n{rest}  let y = v.a.f;\n  invariant same: x == y;\n  invariant open: y <= 5_u64;\n"
+        ))
+    };
+    let beside = "  if n > 1_u64 {\n    set v.b.f = 1_u64;\n  }\n";
+    vec![
+        ("assigned alike", function(&format!("{alike}{first}{same}"))),
+        (
+            "assigned alike in two branches",
+            function(&format!("{alike}{first}  if n > 2_u64 {{\n{}  }}\n{same}", set("w.a.b.g"))),
+        ),
+        (
+            "assigned alike in the other arm",
+            function(&format!("{alike}  if n > 1_u64 {{\n  }} else {{\n{}  }}\n{same}", set("w.b.a.f"))),
+        ),
+        (
+            "assigned alike in a branch of a branch",
+            function(&format!(
+                "{alike}  if n > 1_u64 {{\n{}  }} else if k > 1_u64 {{\n{}  }}\n{same}",
+                set("w.b.a.f"),
+                set("w.b.b.f")
+            )),
+        ),
+        (
+            "a field of structures assigned alike",
+            function(&format!("{parts}  let x = v.a.f;\n  let y = u.a.f;\n  invariant same: x == y;\n  invariant open: x <= 5_u64;\n")),
+        ),
+        (
+            "a field of a part of structures assigned alike",
+            function(&format!(
+                "{parts}  let one = v.a;\n  let other = u.a;\n  let x = one.f;\n  let y = other.f;\n  invariant same: x == y;\n  invariant open: x <= 5_u64;\n"
+            )),
+        ),
+        ("a field one arm writes beside", kept(beside)),
+        (
+            "a field both arms write beside",
+            kept("  if n > 1_u64 {\n    set v.b.f = 1_u64;\n  } else {\n    set v.a.g = 2_u64;\n  }\n"),
+        ),
+        (
+            "a field two branches write beside",
+            kept(&format!("{beside}  if n > 2_u64 {{\n    set v.b = w.a.a;\n  }}\n")),
+        ),
+    ]
+}
+
+/// [STATE-3] two reads that ask each input of a join the same are one value
+/// past the ceiling as within it.
+#[test]
+fn equal_reads_of_joins_are_equal_past_the_ceiling() {
+    for (what, items) in equalities() {
+        let posed = Posed::of(&items, "probe");
+        for ceiling in [ATOMS, 13, 10] {
+            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+            let (value, _) = judged(&posed, &mut state, "open");
+            assert_eq!(is_over(&state, value), ceiling < ATOMS, "{what} under a ceiling of {ceiling}");
+            let (point, goal) = posed.goal(&mut state, "same");
+            let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
+            assert_eq!(outcome, Outcome::Proved, "{what} under a ceiling of {ceiling}");
+            assert_eq!(state.validate(), Ok(()), "{what} under a ceiling of {ceiling}");
+        }
+    }
+}
+
+/// [DER-2] a join that stops at the ceiling changes no goal's outcome: every
+/// problem that opens its value is over the ceiling where every input is
+/// formed.
+#[test]
+fn stopping_at_the_ceiling_changes_no_outcome() {
+    let mut programs = equalities();
+    let branch = |arm: &str| format!("  if n > 1_u64 {{\n{arm}  }}\n");
+    programs.extend([
+        ("copies", copies(3, Copies::Two, false)),
+        ("copies of a copy", copies(3, Copies::Whole, false)),
+        ("copies in three ways", copies(2, Copies::Three, false)),
+        (
+            "arms equal in part",
+            function(&format!(
+                "  let c = Cell(f: 3_u64, g: 4_u64);\n  let v = Pair(a: c, b: w.a.a);\n{}  let x = v.a.f;\n  let y = v.b.f;\n  invariant same: x == 3_u64;\n  invariant other: y == 3_u64;\n",
+                branch("    set v = Pair(a: c, b: w.a.b);\n")
+            )),
+        ),
+        (
+            "a part of a part",
+            function(&format!(
+                "  let v = w.a;\n{}  let part = v.b;\n  let x = part.g;\n  let y = v.b.g;\n  invariant same: x <= 5_u64;\n  invariant other: x == y;\n",
+                branch("    set v = w.b;\n")
+            )),
+        ),
+        (
+            "a variant",
+            function(&format!(
+                "  let v = Slot::Empty();\n{}  match v {{\n    Empty() => {{\n    }}\n    Full(value: filled) => {{\n      let x = filled.f;\n      invariant same: x == 5_u64;\n    }}\n  }}\n",
+                branch("    set v = Slot::Full(value: w.a.a);\n")
+            )),
+        ),
+        (
+            "a length",
+            function(&format!(
+                "  let v = slots_new::<u64, 4>();\n{}  let x = v.len;\n  invariant same: x <= 1_u64;\n  invariant other: x == 1_u64;\n",
+                branch("    place_back(window: &v, value: k);\n")
+            )),
+        ),
+        (
+            "an element another write never meets",
+            function(&format!(
+                "  let v = all;\n{}  let x = v[1_u64];\n  let y = all[1_u64];\n  invariant same: x == y;\n  let z = v[0_u64];\n  invariant other: z == k;\n",
+                branch("    set v[0_u64] = k;\n")
+            )),
+        ),
+    ]);
+    let mut kinds = [0; 2];
+    for (what, items) in programs {
+        let posed = Posed::of(&items, "probe");
+        for ceiling in [4, 7, 10, 13, 20, 40, ATOMS] {
+            let [stopped, formed] = [false, true].map(|forms_all| {
+                let trial = Trial { forms_all, ..Trial::default() };
+                let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
+                posed
+                    .goals
+                    .iter()
+                    .map(|(name, _, _)| {
+                        let (point, goal) = posed.goal(&mut state, name);
+                        (name, judge(&mut state, point, &goal).expect("judged").outcome)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(stopped, formed, "{what} under a ceiling of {ceiling}");
+            for (_, outcome) in stopped {
+                kinds[usize::from(outcome == OVER)] += 1;
+            }
+        }
+    }
+    assert!(kinds.iter().all(|count| *count > 0), "{kinds:?}");
+}
+
+/// The one difference stopping makes: a field of a structure copied whole and
+/// the same field copied alone, each chosen between two parts of a joined
+/// structure, ask their inputs in two ways. Within the ceiling, and where
+/// every input is formed, they are one value; past it they are two, each over
+/// the ceiling.
+#[test]
+fn a_part_copied_alone_and_in_a_whole_are_two_values_past_the_ceiling() {
+    let posed = Posed::of(
+        &function(
+            "  let s = w.a;\n  let t = w.a.b.f;\n  if n > 1_u64 {\n    set s = w.b;\n    set t = w.b.b.f;\n  }\n  let x = s.b.f;\n  invariant same: x == t;\n",
+        ),
+        "probe",
+    );
+    for (ceiling, forms_all, expected) in [
+        (ATOMS, false, Outcome::Proved),
+        (ATOMS, true, Outcome::Proved),
+        (10, true, Outcome::Proved),
+        (10, false, OVER),
+    ] {
+        let trial = Trial { forms_all, ..Trial::default() };
+        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
+        let (point, goal) = posed.goal(&mut state, "same");
+        let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
+        assert_eq!(outcome, expected, "under a ceiling of {ceiling}, every input formed: {forms_all}");
+    }
+}
