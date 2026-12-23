@@ -1929,9 +1929,9 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
   case host name args waits dest writes n =>
     obtain ⟨mode, h2, _⟩ := Strands.ctlHost_strands hc
+    refine ⟨refs.after (Plain.host .refl (HostCalls.supplied_counts (funext hM1c) vals) hc), ?_⟩
     rw [h2]
-    exact ⟨refs.after (Plain.host .refl (HostCalls.supplied_counts (funext hM1c) vals) hc),
-      stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)⟩
+    exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
   case endExecution name args status =>
     exact ⟨by rw [end_store hc]; exact refs, by rw [Strands.ctlEnd_strands hc, hM1s]; exact old⟩
   all_goals simp [Control.realizable, Control.concurrent] at ok

@@ -380,9 +380,9 @@ theorem produce_step {m n : Machine P} {s : StrandId} {holding : List ObjId} {k 
     exact ⟨u, rfl, h.symm⟩
 
 omit [DecidableEq Ty] [Code C P] in
-/-- Marking events as the host's keeps their kinds. -/
-theorem mark_kinds (m : Machine P) (n : Nat) :
-    (m.markHost n).trace.toList.map Event.kind = m.trace.toList.map Event.kind := by
+/-- Marking events as the host's keeps all else of them. -/
+theorem mark_map {α : Type} (f : Event → α) (off : ∀ e : Event, f { e with byHost := true } = f e)
+    (m : Machine P) (n : Nat) : (m.markHost n).trace.toList.map f = m.trace.toList.map f := by
   unfold Machine.markHost
   simp only [Array.toList_append, Array.toList_map, Array.toList_extract, List.extract_eq_take_drop,
     List.drop_zero, Nat.sub_zero, List.map_append, List.map_map]
@@ -391,8 +391,13 @@ theorem mark_kinds (m : Machine P) (n : Nat) :
     rw [List.length_drop, Array.length_toList]
     exact Nat.le_refl _
   rw [whole]
-  have same : (Event.kind ∘ fun e : Event => { e with byHost := true }) = Event.kind := rfl
+  have same : (f ∘ fun e : Event => { e with byHost := true }) = f := funext off
   rw [same, ← List.map_append, List.take_append_drop]
+
+omit [DecidableEq Ty] [Code C P] in
+theorem mark_kinds (m : Machine P) (n : Nat) :
+    (m.markHost n).trace.toList.map Event.kind = m.trace.toList.map Event.kind :=
+  mark_map Event.kind (fun _ => rfl) m n
 
 omit [DecidableEq Ty] [Code C P] in
 /-- The last binding of a root is read from the kinds of the events alone. -/

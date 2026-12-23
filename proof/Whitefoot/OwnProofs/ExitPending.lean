@@ -324,8 +324,9 @@ theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
   | host =>
     obtain ⟨_, _, _, _, _, _, _, mem, _, _, mode, same⟩ := HostCalls.produced_strands step
     rw [same]
+    have idle := HostCalls.idle reach.1 path mem ⟨_, _, _, _, _, mode⟩
     apply h.empty
-    exact HostCalls.idle reach.1 path mem ⟨_, _, _, _, _, mode⟩
+    exact idle
   | terminate =>
     obtain ⟨_, _, _, same, _⟩ := stepAt_terminate step
     rw [same]

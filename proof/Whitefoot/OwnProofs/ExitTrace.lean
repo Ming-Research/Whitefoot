@@ -588,7 +588,7 @@ private theorem kept (reach : R.Reached m) : Kept m := by
   | host =>
     obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host step
     obtain ⟨_, written, rfl⟩ := HostCalls.produce_step given
-    have kept := (((h.emit _ _ (by simp)).pairs written).mark _)
+    have kept := ((h.emit _ _ (by simp)).pairs written).mark x.trace.size
     exact kept
   | terminate =>
     simp only [stepAt] at step

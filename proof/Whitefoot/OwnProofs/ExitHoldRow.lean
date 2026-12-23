@@ -356,6 +356,21 @@ theorem host_avoids {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es
     cases held'
 
 omit [Code C P] [DecidableEq Ty] in
+/-- An edge out of a node that begins and ends no statement keeps the head frame's label. -/
+theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
+    {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} (hinv : HoldInv R m)
+    (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers)
+    (rf : RowFacts R f u ctl fn j b node) {k : Nat} (lp : LastPlain node)
+    (edge : (node.succ.contains k || node.back == some k) = true) :
+    b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id := by
+  intro ha
+  have sh0 := hinv.sh st hmem
+  rw [hfr] at sh0
+  obtain ⟨l, hl⟩ := label_of_sh sh0 rf.point rf.body ha
+  have pl := rf.plain lp
+  rw [hl]
+  exact label_edge rf.closed rf.edges ha rf.hn hl pl.1 pl.2 edge
+
 /-- A frame that went on along an edge of a node that neither begins nor ends
 a statement is open at a statement only where it was open before. -/
 theorem open_moved {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
@@ -396,22 +411,6 @@ theorem pn_frames_nil {y : Strand P} (h : y.frames = []) : PNs R y := by
   intro g rest hfr
   rw [h] at hfr
   cases hfr
-
-omit [Code C P] [DecidableEq Ty] in
-/-- An edge out of a node that begins and ends no statement keeps the head frame's label. -/
-theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
-    {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} (hinv : HoldInv R m)
-    (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers)
-    (rf : RowFacts R f u ctl fn j b node) {k : Nat} (lp : LastPlain node)
-    (edge : (node.succ.contains k || node.back == some k) = true) :
-    b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id := by
-  intro ha
-  have sh0 := hinv.sh st hmem
-  rw [hfr] at sh0
-  obtain ⟨l, hl⟩ := label_of_sh sh0 rf.point rf.body ha
-  have pl := rf.plain lp
-  rw [hl]
-  exact label_edge rf.closed rf.edges ha rf.hn hl pl.1 pl.2 edge
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame at the first node of a function with a body holds nothing and closes nothing. -/

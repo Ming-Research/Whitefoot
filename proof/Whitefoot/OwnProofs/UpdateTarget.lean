@@ -39,7 +39,7 @@ theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (
     ⟨e, y, last', res, _⟩ | ⟨p', f', args', ws', last', _, hit⟩
   · rw [last] at last'
     obtain rfl := Option.some.inj last'
-    rcases res with ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ | h <;> cases h
+    rcases res with ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ | h | ⟨_, h⟩ <;> cases h
   rw [last] at last'
   obtain ⟨rfl, rfl, rfl, rfl⟩ := Ev.update.inj (Option.some.inj last')
   obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit

@@ -232,11 +232,13 @@ private theorem input_step {env : Env} {st : Strand P} {f : Frame P} {callers : 
     (vals : HostCalls.supplied env m f.origin (.input dest p))
     (hc : applyControl env m st f callers (.input dest p) accs eff = .next n e) :
     StackOrder.Plain m.store n.store ∧ Silent m.trace n.trace := by
+  refine ⟨StackOrder.Plain.input .refl vals hc, ?_⟩
   simp only [applyControl] at hc
   split at hc
   · rename_i hw
     cases hc
-    exact ⟨StackOrder.Plain.lifecycle .refl hw vals, life_write hw vals⟩
+    have written := life_write hw vals
+    exact written
   · cases hc
 
 /-- A host call writes nothing where it waits, and values alone where it does
@@ -247,6 +249,7 @@ private theorem host_step {env : Env} {st : Strand P} {f : Frame P} {callers : L
     (vals : HostCalls.supplied env m f.origin (.host name args waits dest writes p))
     (hc : applyControl env m st f callers (.host name args waits dest writes p) accs eff = .next n e) :
     StackOrder.Plain m.store n.store ∧ Silent m.trace n.trace := by
+  refine ⟨StackOrder.Plain.host .refl vals hc, ?_⟩
   simp only [applyControl] at hc
   cases waits with
   | true =>
@@ -254,11 +257,8 @@ private theorem host_step {env : Env} {st : Strand P} {f : Frame P} {callers : L
     split at hc
     · cases hc
     · cases hc
-      refine ⟨?_, ?_⟩
-      · rw [setStrand_store, Machine.emit_store, setCounts_store]
-        exact .refl
-      · rw [installed_trace]
-        exact emit_silent (by rfl) _ _ (by simp)
+      rw [installed_trace]
+      exact emit_silent (by rfl) _ _ (by simp)
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte] at hc
     split at hc
@@ -270,12 +270,8 @@ private theorem host_step {env : Env} {st : Strand P} {f : Frame P} {callers : L
         have given := HostCalls.host_pairs (at' := st.reached) vals
         have first := pairs_silent hw given.2
         have second := life_write hw' given.1
-        refine ⟨?_, ?_⟩
-        · rw [setStrand_store]
-          exact StackOrder.Plain.lifecycle (StackOrder.Plain.pairs given.2
-            (by simp only [Machine.emit_store, setCounts_store]; exact .refl) hw) hw' given.1
-        · rw [installed_trace]
-          exact Silent.trans (Silent.trans (emit_silent (by rfl) _ _ (by simp)) first) second
+        rw [installed_trace]
+        exact Silent.trans (Silent.trans (emit_silent (by rfl) _ _ (by simp)) first) second
       · cases hc
 
 private theorem end_step {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}

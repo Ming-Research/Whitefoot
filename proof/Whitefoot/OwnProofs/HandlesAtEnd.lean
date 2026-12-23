@@ -93,8 +93,11 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 y hy
     have none_ := shape.done completed
     have mode : y.mode = .run := by
-      rcases shape.mode with mode | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, _, _, _, _, eq, _⟩
+      rcases shape.mode with mode | ⟨_, _, _, _, eq, _⟩ | ⟨_, _, _, _, _, _, eq, _⟩ |
+        ⟨_, _, _, _, _, _, eq, _⟩
       · exact mode
+      · rw [none_] at eq
+        cases eq
       · rw [none_] at eq
         cases eq
       · rw [none_] at eq
