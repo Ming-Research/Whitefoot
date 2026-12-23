@@ -140,8 +140,9 @@ The subscript in `fill` is in bounds only through the requirement: `i < count`
 from the loop, `count <= 4` from the requirement, and `len == 4` from the
 type. The OP-4 judgment needs the fact from the callee's entry in part L8's
 state at the write. Part L8 needs the requirement checked at the call site
-(`4 <= 4`). The one stand-in it needs is the prelude's `array_filled`, which
-the provisional rows already give as an operation (owner #766). Fast run
+(`4 <= 4`). The one stand-in it needs is the rows' resolution of the
+prelude's `array_filled` by name as a value operation, whose value is the
+prelude model's `Prelude.arrayFilled`. Fast run
 49706028297 on `20f40ea1a` passed the new conformance case
 `op4-pos-subscript-bound-by-caller-requirement`. The compiler accepted W
 and its native execution exited with status 0. The extra build and run
@@ -263,7 +264,7 @@ and 2 for `total`. Owners give the parts or items that supply these inputs.
 | Stand-in | Rule and use | Owner |
 | --- | --- | --- |
 | `secondCaseParams.callee`, `secondCaseDeclared` | MOD-4, FN-1. Resolve aliases and the names used by `main`. The source declarations supply contracts through L7's reader. | L13, L6, #762 |
-| `arrayFilledRow`, `cZeros` | PRE-1, appendix A, WIN-1. The provisional row at `main [0]` and node (0, 0) both build four zeros with `Owned.fullArray`. | #766, L4 |
+| `arrayFilledRow`, `cZeros` | PRE-1, appendix A, WIN-1. The row at `main [0]` and node (0, 0) both build four zeros with the prelude model's `Prelude.arrayFilled`. The rows reach `array_filled` by name as a value operation, not through its supplied entry. | L13, L4, #762 |
 | `secondCaseParams.operation`, `exitStatusValue` | HOST-1, appendix B. Both returns of `main` construct the status from a byte. The other operations use L5's table with canonical NaNs. | Host interface, #762 |
 | `secondCaseParams.release`, `step`, `outcome` | STOR-3, TYPE-2, ERR-3. No scope exit has release work, checked for the array at `main [3]`. No field or propagation occurs. | L4, L6, #762 |
 | `secondCaseTyping`, `secondCaseStateParams` | TYPE-5, TYPE-12, WAIT-3. Declarations and initializers give parameter, result, binding and expression types throughout W. Chapter 12 sees no starts or atomic statements. | L3, #762 |

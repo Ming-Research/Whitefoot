@@ -3447,6 +3447,13 @@ value reader separately elaborated the alias as a type. The positive
 checks from [the paired test](https://github.com/Ming-Research/Whitefoot/blob/00d4a937959c9d2802129f9413f81c2a48ac5671/proof/Fixtures/VerdictInputs.lean#L127-L136)
 are now guards in `VerdictInputs.lean` and `ConstSources.lean` (#1379).
 
+Since #766, PRE-1 fixes the constructor inventory, so the fictitious
+prelude variant of the second row can no longer be written. The fixture
+proves that changing any L3 parameters preserves the constructor
+candidates of a scope, checks the owner test directly for `Chosen`,
+`Box`, `Bool` and `True`, and repeats the positive guards under a second
+effect comparison (`strictRows`).
+
 ### From a derived source to module records (#1330)
 
 At 24767b6f2 the two ends exist separately. In `proof/Whitefoot/`,
@@ -3616,6 +3623,17 @@ reference to `unit`. That recovery satisfies the type condition alone.
 Conversely, the bare `Option` result elaborates but fails the arity check.
 `Fixtures/TypeInterface.lean` separates these failures and gives
 `fixture_rows` for the supplied signatures and operations.
+
+Since #766 the prelude is PRE-1's 47 records, which no parameter can
+replace. `preludeScope` takes only the name and the signature, so typing,
+`resultTemplates`, FN-4 and the supplied call boundary read every PRE-1
+signature in one scope. `SignatureTypes` no longer takes the program's
+parameters. The prelude half of `RowsInDomain` is the open statement
+`PreludeSignatureTypes`, and `fixture_rows` proves the operation half from
+it. The six-entry provisional table that the earlier proof enumerated no
+longer exists. The controls for an unknown or bare `Option` result now
+refute `SignatureTypes` directly, since no fixture can substitute a
+signature.
 
 At `20435d504` ([proof 49800080654](https://github.com/Ming-Research/Whitefoot/actions/runs/49800080654))
 Lean proved the previous `SignatureTypes` for a signature returning

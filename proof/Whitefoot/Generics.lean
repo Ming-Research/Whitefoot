@@ -42,7 +42,7 @@ def functionParams (sc : NameScope) (u : NameUse) : List XParam :=
   match lookup sc u with
   | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
   | .ok (.target (.prelude n _) _) =>
-    ((sc.l3.prelSig n).map fun s => expandParams (preludeScope sc.pr sc.l3 n s) s.generics).getD []
+    ((sc.l3.prelSig n).map fun s => expandParams (preludeScope n s) s.generics).getD []
   | _ => []
 
 /-- One entry for each expanded position. Follow a binding by the
@@ -609,11 +609,32 @@ def fnArgNameFaults (sc : NameScope) (q : Modules.Path) (pt : Point) (site quali
       | .qualified => [(.semantic, condRej "FN-3" 6 site [q.text, "not a function argument"])]
       | _ => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
 
+/-- The enclosing declaration supplies the bounds of forwarded arguments
+for both a raw function argument and a binding entry [FN-2]. `inv` is the
+inventory the module is judged with. -/
+def actualBounds (sc : NameScope) (inv : Inventory) (target : FnArgTarget) (s : Site) (ps : List XParam) (xs : List XArg) :
+    List Modules.Rejection :=
+  let window := match target with
+    | .prelude n =>
+      (Prelude.function? n).bind fun f => f.windowFault (XArg.types xs) s
+    | _ => none
+  if let some r := window then [r] else
+  if ps.any (fun p => match p with | .ty _ b => b != .none | _ => false) then
+    boundFaults { sc, inv, bounds := boundsOf sc sc.d } s ps xs
+  else []
+
+/-- `actualBounds` at a written list's arguments (`judgedArgs`). -/
+def writtenActualBounds (sc : NameScope) (inv : Inventory) (target : FnArgTarget) (pt : Point) (s : Site)
+    (ps : List XParam) (items : List TyW) : List Modules.Rejection :=
+  match judgedArgs sc pt s items with
+  | some xs => actualBounds sc inv target s ps xs
+  | none => []
+
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry
 even when the member signature never mentions its parameters. Written
 argument lookups are judged at their own occurrences. -/
-def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
+def entryArgumentFaults (sc : NameScope) (inv : Inventory) (e : Modules.BindEntry) : List Staged :=
   let use := fnArgUse e.fn none e.site
   match fnArgTarget sc e.fn none e.site e.qualifier with
   | .error miss => fnArgNameFaults sc e.fn none e.site (e.qualifierSite.getD e.site) e.qualifier miss
@@ -623,14 +644,13 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
       [(.semantic, r)]
     else
       let ps := match target with
-        | .prelude n =>
-          if sc.l3.exchange n then [XParam.ty "T" .none] else functionParams sc use
-        | .source .. => functionParams sc use
+        | .prelude _ | .source .. => functionParams sc use
         | _ => []
       match argumentKinds sc none e.site e.targs with
       | none => []
       | some actual =>
-        if ps.map L3.kindOf == actual then []
+        if ps.map L3.kindOf == actual then
+          (writtenActualBounds sc inv target none e.site ps e.targs).map fun r => (Modules.Stage.semantic, r)
         else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
           [e.fn.text, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])]
 
@@ -641,13 +661,13 @@ condition 1. In a binding, lookup failures inside the argument list are
 reported at their written occurrences. Chapter6 checks an exchange's type
 argument at the exchange operand's place and reports the complete written
 argument [TYPE-9]. -/
-def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW)
+def rawArgFaults (sc : NameScope) (inv : Inventory) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW)
     (qualifierSite : Option Site := none) :
     List Staged :=
   let use := fnArgUse q pt site
   let (qualifier, items, _) := (fnArgumentItems k a targs).getD ([], [], [])
   let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
-  let check (ps : List XParam) : List Staged :=
+  let check (target : FnArgTarget) (ps : List XParam) : List Staged :=
     match argumentKinds sc pt site items with
     | none =>
       if sc.d.kind == .binding then []
@@ -657,7 +677,7 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{actual.length} of {ps.length} arguments"])]
       else if !(ps.map L3.kindOf == actual) then
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])]
-      else []
+      else (writtenActualBounds sc inv target pt site ps items).map fun r => (Modules.Stage.semantic, r)
   match fnArgTarget sc q pt site qualifier with
   | .error miss =>
     if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then
@@ -666,10 +686,7 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
   | .ok target =>
     if let some r := extraFnArgs sc site spelling target items then [(.semantic, r)]
     else match target with
-    | .prelude n =>
-      if sc.l3.exchange n then check [.ty "T" .none]
-      else check (functionParams sc use)
-    | .source .. => check (functionParams sc use)
+    | .prelude _ | .source .. => check target (functionParams sc use)
     | .formal _ | .member .. => []
 
 /-! ## FN-4: refinement -/
@@ -749,7 +766,8 @@ def fnFormalSignature (sc : NameScope) (position : Nat) (args : List XArg) :
   return instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ φ
 
 /-- A forwarded actual keeps its function parameter's signature or the
-selected declaration and the arguments read in the binding. -/
+selected declaration and the arguments read in the binding. A prelude
+function is read in its own PRE-1 scope. -/
 def actualSignature (sc : NameScope) : XArg → Option InstantiatedSignature
   | .formal k => fnFormalSignature sc k []
   | .entry (.decl m n) args _ => do
@@ -758,8 +776,9 @@ def actualSignature (sc : NameScope) : XArg → Option InstantiatedSignature
     return instantiateSignature src d.header.params d.header.results d.header.row d.header.waits
       (XArg.types args) (XArg.consts args) (XArg.fns args)
   | .entry (.prel n) args _ => do
-    let sig ← sc.l3.prelSig n
-    return instantiateSignature (preludeScope sc.pr sc.l3 n sig) sig.params sig.results sig.row sig.waits
+    let f ← Prelude.function? n
+    let sig := f.header
+    return instantiateSignature f.scope sig.params sig.results sig.row sig.waits
       (XArg.types args) (XArg.consts args) (XArg.fns args)
   | _ => none
 

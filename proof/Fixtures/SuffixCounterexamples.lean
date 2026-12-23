@@ -83,7 +83,7 @@ theorem lawfulA : LawfulCells tcA := by
   · intro _ h
     simp [tcA, suffixCells] at h
   · intro _ _
-    rfl
+    exact ⟨rfl, rfl⟩
 
 #guard !selA.wellFormed
 #guard !(Loc.cover anchor0 tid []).readsBelow tcA Sym.own storeA (fun _ => some selA)
@@ -184,7 +184,7 @@ theorem lawfulC : LawfulCells tcC := by
     · intro _ _ _ _ _ _ _ _ he
       cases he
   · intro _ _
-    rfl
+    exact ⟨rfl, rfl⟩
 
 end indexIntoSegments
 

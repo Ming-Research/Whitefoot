@@ -420,6 +420,11 @@ theorem ov_at?_append : ∀ (v : Owned) (l₁ l₂ : Path),
         cases o with
         | none => simp
         | some w => exact ov_at?_append w l₁ l₂
+    | keyed s =>
+      simp only [List.cons_append, Owned.at?]
+      cases h : s.get i with
+      | none => rfl
+      | some w => exact ov_at?_append w l₁ l₂
     | int b s z => simp [Owned.at?]
     | float w x => simp [Owned.at?]
     | unit => simp [Owned.at?]
@@ -505,19 +510,19 @@ theorem ov_root?_mem {st : Store} {r : Root} {h : Held} (hr : st.root? r = some 
 /-- Each place of `es` is a slot of the storage at `b`. -/
 def SlotsOf (b : Place) (es : List Place) : Prop := ∀ e ∈ es, ∃ k, e = b.below [Layout.slots, k]
 
-theorem ov_range_ok {r : Root} {b : Place} {es : List Place}
-    (h : rangeHeldOk (r, .range b es) = true) : SlotsOf b es ∧ es.Nodup := by
+theorem ov_range_ok {r : Root} {b : Place} {es keys : List Place}
+    (h : rangeHeldOk (r, .range b es keys) = true) : SlotsOf b es ∧ es.Nodup := by
   simp only [rangeHeldOk, Bool.and_eq_true, List.all_eq_true] at h
   exact ⟨fun e he => ⟨e.path.getLastD 0, by simpa using h.1 e he⟩, ov_distinct_nodup es h.2⟩
 
 /-- A range reference the store holds holds distinct slots of its base
 (`rangesWellFormed`). -/
 theorem ov_root_range {st : Store} (hwf : rangesWellFormed st = true) {r : Root} {b : Place}
-    {es : List Place} (hr : st.root? r = some (.range b es)) : SlotsOf b es ∧ es.Nodup := by
-  exact ov_range_ok (r := r) (List.all_eq_true.mp hwf _ (ov_root?_mem hr))
+    {es keys : List Place} (hr : st.root? r = some (.range b es keys)) : SlotsOf b es ∧ es.Nodup := by
+  exact ov_range_ok (r := r) (b := b) (es := es) (keys := keys) (List.all_eq_true.mp hwf _ (ov_root?_mem hr))
 
 theorem ov_get_range {st : Store} (hwf : rangesWellFormed st = true) {q b : Place} {es : List Place}
-    (hg : st.get? q = some (.range b es)) : SlotsOf b es ∧ es.Nodup := by
+    {keys : List Place} (hg : st.get? q = some (.range b es keys)) : SlotsOf b es ∧ es.Nodup := by
   obtain ⟨r, path⟩ := q
   cases path with
   | nil => exact ov_root_range hwf hg
@@ -935,10 +940,41 @@ theorem ov_isSlot_of_baseTy {Ty : Type} [DecidableEq Ty]
   cases s <;> first | rfl | cases h
 
 theorem ov_baseTy_of_isSlot {Ty : Type} [DecidableEq Ty]
-    {s : StepR Ty} (h : s.isSlot = true) : ∃ t, s.baseTy? = some t := by
-  cases s <;> first | exact ⟨_, rfl⟩ | cases h
+    {s : StepR Ty} (h : s.isSlot = true) :
+    (∃ i, s = .key i) ∨ (∃ i, s = .keys i) ∨ ∃ t, s.baseTy? = some t := by
+  cases s <;> first
+    | exact .inl ⟨_, rfl⟩
+    | exact .inr (.inl ⟨_, rfl⟩)
+    | exact .inr (.inr ⟨_, rfl⟩)
+    | cases h
 
 /-! ### What one step selects -/
+
+omit [DecidableEq Ty] in
+theorem ov_sel_key (q : Place) (i : Sym) :
+    selStep tc val st (.one q) (.key i) = none ∨
+      selStep tc val st (.one q) (.key i) = some (.one (q.below [Layout.slots, val i])) := by
+  simp only [selStep]
+  split <;> simp
+
+omit [DecidableEq Ty] in
+theorem ov_sel_keys (q : Place) (i : Sym) :
+    selStep tc val st (.one q) (.keys i) = none ∨
+      ∃ es, selStep tc val st (.one q) (.keys i) = some (.elems q es) ∧ SlotsOf q es ∧ es.Nodup := by
+  simp only [selStep]
+  split
+  · unfold entriesAt
+    split
+    · exact .inl rfl
+    · try dsimp only
+      split
+      · rename_i nd
+        refine .inr ⟨_, rfl, ?_, nd⟩
+        intro p hp
+        obtain ⟨k, _, rfl⟩ := List.mem_map.mp hp
+        exact ⟨Sparse.index k, rfl⟩
+      · exact .inl rfl
+  · exact .inl rfl
 
 theorem ov_sel_index {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
     {q : Place} {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) (t : Ty) (i : Sym) :
@@ -955,6 +991,7 @@ theorem ov_sel_elems {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Val
   | field _ => cases ht
   | payload _ _ => cases ht
   | measure _ => cases ht
+  | key _ | keys _ => cases ht
   | index _ _ => cases he
   | segment t' i => exact absurd rfl (hs t' i)
   | range t' lo hi =>
@@ -979,6 +1016,7 @@ theorem ov_one_slot_none {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val :
   | payload _ _ => cases ht
   | measure _ => cases ht
   | segment t' i => exact absurd rfl (hs t' i)
+  | key _ | keys _ => cases ht
   | index _ _ => simp only [selStep, hd] <;> rfl
   | range _ _ _ => simp only [selStep, hd] <;> rfl
   | segAll _ => simp only [selStep, hd] <;> rfl
@@ -994,6 +1032,7 @@ theorem ov_one_slot_places {q : Place} {n hh c : Nat} (hd : descriptor st q = so
   | payload _ _ => cases ht
   | measure _ => cases ht
   | segment t' i => exact absurd rfl (hs t' i)
+  | key _ | keys _ => cases ht
   | index t' i =>
     cases ht
     rw [ov_sel_index hd] <;> rfl
@@ -1057,6 +1096,14 @@ theorem ov_one_shape (q : Place) (s : StepR Ty) (hs : s ≠ .deref) :
   | field i => exact .inr (.inl ⟨i, [], rfl⟩)
   | payload _ i => exact .inr (.inl ⟨i, [], rfl⟩)
   | measure m => exact .inr (.inl ⟨m, [], rfl⟩)
+  | key i =>
+    rcases ov_sel_key (tc := tc) (val := val) (st := st) q i with e | e
+    · exact .inl e
+    · exact .inr (.inl ⟨_, _, e⟩)
+  | keys i =>
+    rcases ov_sel_keys (tc := tc) (val := val) (st := st) q i with e | ⟨es, e, slots, _⟩
+    · exact .inl e
+    · exact .inr (.inr ⟨es, e, slots⟩)
   | index t i =>
     cases hd : descriptor st q with
     | none => exact .inl (ov_one_slot_none hd rfl (fun _ _ e => by cases e))
@@ -1109,7 +1156,7 @@ theorem ov_elems_shape (b : Place) (es : List Place) (s : StepR Ty) (hs : s ≠ 
   | field _ => exact .inl rfl
   | payload _ _ => exact .inl rfl
   | measure _ => exact .inl rfl
-  | segment _ _ => exact .inl rfl
+  | key _ | keys _ | segment _ _ => exact .inl rfl
   | segAll _ => exact .inl rfl
   | page _ _ => exact .inl rfl
   | part _ _ => exact .inl rfl
@@ -1117,7 +1164,13 @@ theorem ov_elems_shape (b : Place) (es : List Place) (s : StepR Ty) (hs : s ≠ 
 /-- A step that selects slots from one place selects slots of its storage. -/
 theorem ov_one_slot_below {q : Place} {s : StepR Ty} (hs : s.isSlot = true) {y : Place}
     (hy : y ∈ ovPlaces (selStep tc val st (.one q) s)) : ∃ k, y = q.below [Layout.slots, k] := by
-  obtain ⟨t, ht⟩ := ov_baseTy_of_isSlot hs
+  rcases ov_baseTy_of_isSlot hs with ⟨i, rfl⟩ | ⟨i, rfl⟩ | ⟨t, ht⟩
+  · rcases ov_sel_key (tc := tc) (val := val) (st := st) q i with e | e <;> rw [e] at hy
+    · exact absurd hy ov_mem_none
+    · exact ⟨val i, ov_mem_one.mp hy⟩
+  · rcases ov_sel_keys (tc := tc) (val := val) (st := st) q i with e | ⟨es, e, slots, _⟩ <;> rw [e] at hy
+    · exact absurd hy ov_mem_none
+    · exact slots y (ov_mem_elems.mp hy)
   by_cases hseg : ∃ t' i, s = .segment t' i
   · obtain ⟨t', i, rfl⟩ := hseg
     rcases ov_sel_segment (tc := tc) (val := val) (st := st) q t' i with e | ⟨hh, c, lo, hi, e⟩
@@ -1350,7 +1403,7 @@ theorem ov_ovOffs_nodup {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : 
   | deref => exact List.Pairwise.nil
   | field _ => exact List.Pairwise.nil
   | payload _ _ => exact List.Pairwise.nil
-  | segment _ _ => exact List.Pairwise.nil
+  | key _ | keys _ | segment _ _ => exact List.Pairwise.nil
   | measure _ => exact List.Pairwise.nil
 
 /-- The offsets a step selects lie below the capacity, where `len` is at most
@@ -1393,7 +1446,7 @@ theorem ov_offs_lt {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
   | deref => simp [ovOffs] at hk
   | field _ => simp [ovOffs] at hk
   | payload _ _ => simp [ovOffs] at hk
-  | segment _ _ => simp [ovOffs] at hk
+  | key _ | keys _ | segment _ _ => simp [ovOffs] at hk
   | measure _ => simp [ovOffs] at hk
 
 theorem ov_okN_one {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
@@ -1416,7 +1469,7 @@ theorem ov_okN_one {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
   | deref => trivial
   | field _ => trivial
   | payload _ _ => trivial
-  | segment _ _ => trivial
+  | key _ | keys _ | segment _ _ => trivial
   | segAll _ => trivial
   | page _ _ => trivial
   | part _ _ => trivial
@@ -1437,7 +1490,7 @@ theorem ov_okN_elems {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Val
   | deref => trivial
   | field _ => trivial
   | payload _ _ => trivial
-  | segment _ _ => trivial
+  | key _ | keys _ | segment _ _ => trivial
   | segAll _ => trivial
   | page _ _ => trivial
   | part _ _ => trivial
@@ -1537,6 +1590,12 @@ theorem ov_nodup_step (cells : LawfulCells tc) (hwf : rangesWellFormed st = true
           obtain ⟨n, hh, c⟩ := d
           rw [ov_sel_index hd]
           trivial
+      | key i =>
+        rcases ov_sel_key (tc := tc) (val := val) (st := st) q i with e | e <;> rw [e] <;> trivial
+      | keys i =>
+        rcases ov_sel_keys (tc := tc) (val := val) (st := st) q i with e | ⟨es, e, _, nd⟩ <;> rw [e]
+        · trivial
+        · exact nd
       | segment t i => exact ov_nodup_segment cells hoa
       | range t lo hi => exact ov_nodup_one hL rfl rfl (fun _ _ e => by cases e) (hinj rfl) hoa
       | segAll t => exact ov_nodup_one hL rfl rfl (fun _ _ e => by cases e) (hinj rfl) hoa
@@ -1555,7 +1614,7 @@ theorem ov_nodup_step (cells : LawfulCells tc) (hwf : rangesWellFormed st = true
       | field _ => trivial
       | payload _ _ => trivial
       | measure _ => trivial
-      | segment _ _ => trivial
+      | key _ | keys _ | segment _ _ => trivial
       | segAll _ => trivial
       | page _ _ => trivial
       | part _ _ => trivial
@@ -1608,7 +1667,7 @@ theorem ov_elems_idx {b : Place} {es : List Place} {s : StepR Ty} (hs : s.isSlot
     rw [ov_sel_elems_range] at hx
     obtain ⟨k, h₁, h₂, hk⟩ := ov_mem_drop_take es (val lo) (val hi - val lo) x (ov_mem_elems.mp hx)
     exact ⟨k, hk, fun _ _ => mem_offsets.mpr ⟨h₁, by omega⟩⟩
-  | segment _ _ => exact absurd hx ov_mem_none
+  | key _ | keys _ | segment _ _ => exact absurd hx ov_mem_none
   | segAll _ => exact absurd hx ov_mem_none
   | page _ _ => exact absurd hx ov_mem_none
   | part _ _ => exact absurd hx ov_mem_none
@@ -2704,6 +2763,8 @@ theorem ov_under_step {q₀ : Place} {o₁ o₂ : Option Sel} (h₁ : SlotsUnder
   | field i => exact ov_under_nil h₁ h₂ (.field i) (fun _ _ => rfl)
   | payload v i => exact ov_under_nil h₁ h₂ (.payload v i) (fun _ _ => rfl)
   | measure m => exact ov_under_nil h₁ h₂ (.measure m) (fun _ _ => rfl)
+  | key i => exact ov_under_nil h₁ h₂ (.key i) (fun _ _ => rfl)
+  | keys i => exact ov_under_nil h₁ h₂ (.keys i) (fun _ _ => rfl)
   | segment t i => exact ov_under_nil h₁ h₂ (.segment t i) (fun _ _ => rfl)
   | segAll t => exact ov_under_nil h₁ h₂ (.segAll t) (fun _ _ => rfl)
   | page t k => exact ov_under_nil h₁ h₂ (.page t k) (fun _ _ => rfl)
@@ -2732,10 +2793,49 @@ theorem ov_inv2_transparent {o₁ o₂ : Option Sel} (h : Inv2 o₁ o₂) {a b :
       exact .inl ⟨rfl, trivial⟩
   · exact .inr (.inr ⟨ov_apart_fold ha hd₁ hd₂ [a] [b], ov_step_deep hd₁ a, ov_step_deep hd₂ b⟩)
 
+/-- Two subscripts of a map by keys, or two by key sets: from one map each
+selects slots of that map, and below a run of elements nothing. -/
+theorem ov_inv2_keyed {o₁ o₂ : Option Sel} (h : Inv2 o₁ o₂) {a b : StepR Ty} {i j : Sym}
+    (hab : (a = .key i ∧ b = .key j) ∨ (a = .keys i ∧ b = .keys j)) :
+    Inv2 (ovStep tc val st o₁ a) (ovStep tc val st o₂ b) := by
+  have key (q : Place) (k : Sym) : OneSlot q (selStep tc val st (.one q) (.key k)) := by
+    rcases ov_sel_key (tc := tc) (val := val) (st := st) q k with e | e
+    · rw [e]
+      trivial
+    · rw [e]
+      exact ⟨_, rfl⟩
+  have keys (q : Place) (k : Sym) : SlotsUnder q (selStep tc val st (.one q) (.keys k)) := by
+    rcases ov_sel_keys (tc := tc) (val := val) (st := st) q k with e | ⟨es, e, slots, _⟩
+    · rw [e]
+      trivial
+    · rw [e]
+      exact slots
+  rcases h with ⟨he, _⟩ | ⟨q₀, h₁, h₂⟩ | ⟨ha, hd₁, hd₂⟩
+  · rw [← he]
+    cases o₁ with
+    | none => exact .inl ⟨rfl, trivial⟩
+    | some s =>
+      rw [ov_step_some, ov_step_some]
+      cases s with
+      | elems b es => rcases hab with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact .inl ⟨rfl, trivial⟩
+      | one q =>
+        rcases hab with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact ov_inv2_ones (key q i) (key q j)
+        · exact .inr (.inl ⟨q, keys q i, keys q j⟩)
+  · rcases hab with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · rw [ov_under_none (a := StepR.key i) h₁ (fun _ _ => rfl),
+        ov_under_none (a := StepR.key j) h₂ (fun _ _ => rfl)]
+      exact .inl ⟨rfl, trivial⟩
+    · rw [ov_under_none (a := StepR.keys i) h₁ (fun _ _ => rfl),
+        ov_under_none (a := StepR.keys j) h₂ (fun _ _ => rfl)]
+      exact .inl ⟨rfl, trivial⟩
+  · exact .inr (.inr ⟨ov_apart_fold ha hd₁ hd₂ [a] [b], ov_step_deep hd₁ a, ov_step_deep hd₂ b⟩)
+
 /-- Two steps `sameOrIndex` admits are one step, or two index steps of one
-type. -/
+type or of one map. -/
 theorem ov_sameOrIndex {a b : StepR Ty} (h : a.sameOrIndex b = true) :
-    a = b ∨ ∃ t i j, (a = .index t i ∧ b = .index t j) ∨ (a = .segment t i ∧ b = .segment t j) := by
+    a = b ∨ (∃ t i j, (a = .index t i ∧ b = .index t j) ∨ (a = .segment t i ∧ b = .segment t j)) ∨
+      ∃ i j, (a = .key i ∧ b = .key j) ∨ (a = .keys i ∧ b = .keys j) := by
   by_cases e : a = b
   · exact .inl e
   · right
@@ -2749,7 +2849,7 @@ theorem ov_sameOrIndex {a b : StepR Ty} (h : a.sameOrIndex b = true) :
         have same : (t == u) = true := h
         have eq : t = u := beq_iff_eq.mp same
         subst eq
-        exact ⟨t, i, j, .inl ⟨rfl, rfl⟩⟩
+        exact .inl ⟨t, i, j, .inl ⟨rfl, rfl⟩⟩
       | _ => exact absurd (show false = true from h) (by decide)
     | segment t i =>
       cases b with
@@ -2757,7 +2857,15 @@ theorem ov_sameOrIndex {a b : StepR Ty} (h : a.sameOrIndex b = true) :
         have same : (t == u) = true := h
         have eq : t = u := beq_iff_eq.mp same
         subst eq
-        exact ⟨t, i, j, .inr ⟨rfl, rfl⟩⟩
+        exact .inl ⟨t, i, j, .inr ⟨rfl, rfl⟩⟩
+      | _ => exact absurd (show false = true from h) (by decide)
+    | key i =>
+      cases b with
+      | key j => exact .inr ⟨i, j, .inl ⟨rfl, rfl⟩⟩
+      | _ => exact absurd (show false = true from h) (by decide)
+    | keys i =>
+      cases b with
+      | keys j => exact .inr ⟨i, j, .inr ⟨rfl, rfl⟩⟩
       | _ => exact absurd (show false = true from h) (by decide)
     | _ => cases b <;> exact absurd (show false = true from h) (by decide)
 
@@ -2788,10 +2896,11 @@ theorem ov_walk_equal (hwf : rangesWellFormed st = true) (r : SRoot) :
       simp only [sameOrIndexSteps, Bool.and_eq_true] at hs
       refine ih bs (pa ++ [a]) (pb ++ [b]) hs.2 ?_
       rw [ov_conc_snoc, ov_conc_snoc]
-      rcases ov_sameOrIndex hs.1 with hab | ⟨t, i, j, hshape⟩
+      rcases ov_sameOrIndex hs.1 with hab | ⟨t, i, j, hshape⟩ | ⟨i, j, hshape⟩
       · rw [← hab]
         exact ov_inv2_identical hwf hinv a
       · exact ov_inv2_transparent hinv hshape
+      · exact ov_inv2_keyed hinv hshape
 
 /-- Where every position is transparent, each holds one step or two index
 steps. -/
@@ -2885,7 +2994,7 @@ theorem ov_root_ok (hent : passedRefsOutside st act = true) (r : SRoot) :
   | state hn =>
     simp only [rootSel] at hx
     split at hx
-    · rename_i o _
+    · rename_i o _ _
       rw [ov_mem_one.mp hx]
       exact ⟨o, rfl⟩
     · exact absurd hx ov_mem_none
@@ -2947,7 +3056,7 @@ theorem ov_premises {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P
     LawfulCells R.tc ∧ ∀ x, R.pr fn j x = true → x.holds R.tc (R.val m f) m.store f.act = true := by
   obtain ⟨⟨hreal, hprov, _⟩, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
-  exact ⟨hcells, fun x hx => hprov m s sr f fn j hrun hnode x hx⟩
+  exact ⟨hcells, fun x hx => hprov m s sr f fn j hrun hnode _ (KeyVals.refl _) x hx⟩
 
 /-- The path judgment at a single frame [OWN-7]. The only facts it needs
 from the execution are the cell laws, the answers at this node and the

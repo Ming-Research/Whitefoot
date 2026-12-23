@@ -260,8 +260,8 @@ def resultTemplates (cx : TCtx) (callee : Option CalleeIs) : List Ty :=
   | some (.source m f d) =>
     results (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.results
   | some (.prelude n) =>
-    match cx.sc.l3.prelSig n with
-    | some sig => results (preludeScope cx.sc.pr cx.sc.l3 n sig) sig.results
+    match Prelude.signature n with
+    | some sig => results (preludeScope n sig) sig.results
     | none => []
   | some (.member r iface name) =>
     match scopeOf cx.sc r iface, iface.members.find? (·.name == name) with
@@ -387,7 +387,7 @@ def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty)
       let exchange : List LocatedQuestion :=
         match callee with
         | some (.prelude n) =>
-          if !cx.sc.l3.exchange n || (cx.sc.l3.prelSig n).isSome then [] else
+          if !cx.sc.l3.exchange n then [] else
           (c.args.findSome? fun (_, a) => match atom a with
             | some (.ref (.one t)) => some t
             | _ => none).toList.map fun t => (⟨.value (sub t), .exchangeOperand, .call⟩, c.site)
@@ -702,9 +702,9 @@ def ConstProgram.withoutUnjudged (cp : ConstProgram) (inv : Inventory) (unjudged
 
 /-- FN-3 checks each raw function token at its own position, even
 inside a constructor argument. FN-4 checks the call's refinement. -/
-def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
+def rawArgsOf (sc : NameScope) (inv : Inventory) (d : DeclView) : List Staged :=
   ((indexed (L3.rawTokens d)).flatMap fun (ordinal, pt, site, q, k, a, rest) =>
-    rawArgFaults sc pt site q k a rest (d.rawQualifierSites.lookup ordinal) ++
+    rawArgFaults sc inv pt site q k a rest (d.rawQualifierSites.lookup ordinal) ++
     nestedArgRefinement sc pt ordinal site q k a rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
 
@@ -968,8 +968,8 @@ item as its site. Use the occurrence-level resolution reports once in
 both the application premise and the module judgment. -/
 def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
   let coarse := typed ++ groupFaults sc sc.d ++ (applicationFaults sc sc.d ++ applicationBoundFaults sc inv sc.d) ++
-    sc.d.entries.flatMap (entryArgumentFaults sc) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
-    rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv ++ writtenType8Faults sc inv
+    sc.d.entries.flatMap (entryArgumentFaults sc inv) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
+    rawArgsOf sc inv sc.d ++ initializerArgumentFaults sc inv ++ writtenType8Faults sc inv
   let names := constResolution sc
   (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
     names.any fun (_, precise) => precise.payload == r.payload)) ++ names

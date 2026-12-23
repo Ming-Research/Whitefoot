@@ -734,7 +734,7 @@ structure Passed (st : State σ) (info : CallInfo σ) (v : SValuation) (e : Root
 theorem passed_of {st : State σ} {info : CallInfo σ} {v : SValuation} {params : List (RootEntry σ.toRelSetting)}
     (Fm : Formed info st) (ha : ReturnArgs σ st info v params) {e : RootEntry σ.toRelSetting} (he : e ∈ params) :
     ∃ x, Passed st info v e x ∧ (∀ r, (e.name, r) ∈ info.refs → r = x ∧
-      ((∃ q, e.held = .ref q) ∨ ∃ b es, e.held = .range b es)) := by
+      ((∃ q ks, e.held = .ref q ks) ∨ ∃ b es ks, e.held = .range b es ks)) := by
   have hp : (e.name, e.ty) ∈ info.ctx.params := by
     rw [← ha.1]
     exact List.mem_map.2 ⟨e, he, rfl⟩
@@ -785,12 +785,12 @@ structure RefFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSettin
   val : st.readsVal r = true
   held : contentIn (evalAll σ v st) (st.canon r) = some h
   type : (st.tyOf (st.canon r)).bind σ.referent = some target
-  shape : (∃ q, h = .ref q) ∨ ∃ b es, h = .range b es
-  range : ∀ b es, h = .range b es → (σ.element target).isSome = true ∧
+  shape : (∃ q ks, h = .ref q ks) ∨ ∃ b es ks, h = .range b es ks
+  range : ∀ b es ks, h = .range b es ks → (σ.element target).isSome = true ∧
     inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
   leg : ∀ a, reqs R p a = [] ∨ ∃ W, captureContents (S a) h = some W ∧
     (∀ n, (⟨n, p, a⟩ : ReadInput).content σ f = some (.owned W)) ∧
-    (∀ q, h = .ref q → typedHeld σ (.owned W) target = true) ∧
+    (∀ q ks, h = .ref q ks → typedHeld σ (.owned W) target = true) ∧
     (st.readsTarget r = true → SelectedSource σ st v (S a) r h target)
   some : ∃ a, reqs R p a ≠ []
 
@@ -869,7 +869,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
     have hmem' : (e.name, r) ∈ info.refs := by rw [hname]; exact hmem
     obtain ⟨rfl, hshape⟩ := hx r hmem'
     refine ⟨e.held, ty, ⟨e, he, rfl, hty⟩, P.val, P.held, by rw [P.type]; exact hty, hshape, ?_, ?_, ⟨a, hne⟩⟩
-    · intro b es hb
+    · intro b es ks hb
       rw [hb] at hmatch
       exact ⟨hmatch.2.2.2.1, hmatch.2.2.2.2⟩
     · intro a'
@@ -891,7 +891,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
           rw [he]
           simp only [Option.bind_eq_bind, Option.bind_some, hv', hty, hw', guard]
           rfl
-        · intro q hq
+        · intro q ks hq
           rw [hq] at hmatch'
           exact hmatch'
         · intro hread
@@ -1190,7 +1190,7 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
       (fun e he => by
         obtain ⟨ov, hov, rfl⟩ := Option.map_eq_some_iff.1 he
         exact call_leg C F hm hbt hreq hst (a := true) hov (entryName_prefixed info.site p))
-      ((C.selected hmem).trans hselv) hcap href hkind (fun b es he => (F.range b es he).2)
+      ((C.selected hmem).trans hselv) hcap href hkind (fun b es ks he => (F.range b es ks he).2)
     exact ⟨h1, tg'.capture != .plain, bne_iff_ne.trans hkind, legHolds_requests hmg.requests h2,
       legHolds_requests hmg.requests h3, h4⟩
   | none =>
@@ -1216,9 +1216,9 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
             rfl
           rw [hWW]
           refine Or.inr ⟨hin, fun hnr => ?_⟩
-          rcases F.shape with ⟨q, hq⟩ | ⟨b', es, hq⟩
-          · exact inTypeRange_of_typedHeld (htyped q hq)
-          · exact absurd hq (hnr b' es))
+          rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
+          · exact inTypeRange_of_typedHeld (htyped q ks hq)
+          · exact absurd hq (hnr b' es ks))
       (fun hal => by
         obtain ⟨T, tg, hf, hmem, _, _⟩ := hsource (hread hal)
         rw [htargets, activeChoice_congr (v' := v) (memo' := evalAll σ v st) _ fun x hx => C.selected hx]

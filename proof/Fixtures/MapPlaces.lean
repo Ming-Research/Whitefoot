@@ -1,0 +1,461 @@
+import Whitefoot.Interface.Relations
+import Whitefoot.TypeProof.Storage
+import Whitefoot.Interpreter
+import Whitefoot.Prelude.MapRows
+
+/-! # PRE-1 entry places and the lifetime of a captured selection -/
+
+namespace MapPlacesProbe
+open Kernel
+
+private def act : ActId := ([], 0)
+private def object : ObjId := ([], 0)
+private def base : Place := ⟨.state object, []⟩
+private def atKey (bs : List (Fin 256)) := base.below [Layout.slots, Sparse.index bs]
+private def entry := atKey [97]
+private def missing : Owned := .agg false 0 .nil
+
+/-- T7 share-pos-map-entries-start-none-one-object, before the first write.
+The initial capacity is zero. The guard and the row must each do just one read. -/
+private def initial : Store :=
+  let empty := Owned.emptyMap 0
+  { roots := [(base.root, .owned empty)], acts := [act] }
+
+private def readMissing : Bool :=
+  let r : Row Unit := .read entry fun v =>
+    if v == .owned missing then .finish (.goto ()) else .outside "expected None"
+  match execRow { holding := [object] } r initial [] with
+  | .ok s [.access a none] (.goto ()) =>
+    a.kind == .read && a.place == entry && s.roots == initial.roots
+  | _ => false
+
+#guard readMissing
+#guard match evalTest [object] (.read entry fun v => .result (v == .owned missing)) initial [] with
+  | .ok (true, [a]) => a.kind == .read && a.place == entry
+  | _ => false
+
+private def present (v : Owned) := Owned.agg false 1 (.full v .nil)
+
+private def checkGrowth : Bool := Id.run do
+  let other := atKey [97, 0, 255]
+  let some7 := present (.int 8 false 7)
+  let some9 := present (.int 8 false 9)
+  let run : Row Unit := .read other fun before =>
+    .write entry (.owned some7) (.read other fun after =>
+      if before == .owned missing && after == before then
+        .write other (.owned some9) (.finish (.goto ()))
+      else .outside "the second key changed")
+  let .ok s _ _ := execRow { holding := [object] } run initial [] | return false
+  let some t := s.put entry none | return false
+  let some u := t.put entry (some (.owned missing)) | return false
+  return s.get? entry == some (.owned some7) && s.get? other == some (.owned some9) &&
+    t.placeExists entry && !t.holds entry && u.get? entry == some (.owned missing) &&
+    u.get? other == some (.owned some9) && u.get? (atKey []) == some (.owned missing) &&
+    u.get? (atKey [0]) == some (.owned missing)
+
+#guard checkGrowth
+
+/-- Same place or two different places, with both values still available.
+The row may read and write each target but may consume neither. -/
+private def checkSwap (same : Bool) : Bool := Id.run do
+  let other := atKey [98]
+  let a := Held.owned (present (.handle ([], 1)))
+  let b := Held.owned (present (.handle ([], 2)))
+  let some s := initial.put entry (some a) | return false
+  let some t := s.put other (some b) | return false
+  let q := if same then entry else other
+  let swap : Row Unit := .exchange entry q (.finish (.goto ()))
+  let .ok u es _ := execRow { holding := [object] } swap t [] | return false
+  let .stuck _ := execRow { holding := [object], readOnly := true } swap t [] | return false
+  let .stuck _ := execRow {} swap t [] | return false
+  let as := RowEvent.accesses es
+  return as.map (·.kind) == [.read, .read, .write, .write] && as.map (·.place) == [entry, q, entry, q] &&
+    u.get? entry == some (if same then a else b) && u.get? other == some (if same then b else a)
+
+#guard checkSwap true
+#guard checkSwap false
+
+private def tc := L3.actualCells (Inventory.of []) (fun _ => none)
+private def mapOf (v : Ty) := Ty.prelude "ConcurrentHashMap" [v]
+
+private def nested : Bool := Id.run do
+  let handle := Ty.prelude "Shared" [Ty.unit]
+  let inner := mapOf handle
+  let outer := mapOf inner
+  let some v := (Owned.emptyMap 1).setAt [Layout.slots, 500] (some (present (.handle ([], 1)))) | return false
+  let some w := v.setAt [Layout.slots, 16] (some (present (.handle ([], 2)))) | return false
+  let some z := (Owned.emptyMap 0).setAt [Layout.slots, 98] (some (present w)) | return false
+  let path := [Layout.slots, 98, 0, Layout.slots, 500, 0]
+  let some changed := z.setAt path (some (.handle ([], 3))) | return false
+  return fitsTy tc outer z && typeAtPath tc outer z path == some handle &&
+    z.at? path == some (.handle ([], 1)) && changed.at? path == some (.handle ([], 3)) &&
+    z.allocations == 2 && z.handles == [([], 2), ([], 1)] &&
+    releaseWalk tc outer z == z.handles && releaseWalk tc outer changed == [([], 2), ([], 3)]
+
+#guard nested
+
+-- An empty key and the byte sequence [0,255]. The number of keys, retained
+-- bytes and original capacity are all different. The words are private.
+private def keySetSample : Owned := .agg true 0 (Parts.ofList [
+  some (.int 64 false 2), some (.int 64 false 37), some (.int 64 false 5),
+  some (.int 64 false 0), some (.int 64 false 2), some (.int 8 false 0), some (.int 8 false 255)])
+
+#guard fitsTy tc keySetTy keySetSample
+#guard (Prelude.KeySet.mk 5 37 [[], [0, 255]]).owned == keySetSample
+#guard Prelude.KeySet.ofOwned keySetSample == some ⟨5, 37, [[], [0, 255]]⟩
+#guard !(fitsTy tc keySetTy (Prelude.KeySet.mk 3 20 [[2], [2]]).owned)
+#guard !(fitsTy tc keySetTy (Prelude.KeySet.mk 0 (2^64) []).owned)
+#guard !(fitsTy tc keySetTy (.agg true 0 .nil))
+#guard measureRead (fun _ => none) keySetTy keySetSample "len" == some (.int 64 false 2)
+#guard measureRead (fun _ => none) keySetTy keySetSample "bytes" == some (.int 64 false 37)
+#guard (measureRead (fun _ => none) keySetTy keySetSample "cap").isNone
+#guard (typeAtPath tc keySetTy keySetSample [0]).isNone
+#guard releaseWalk tc keySetTy keySetSample == [] && keySetSample.allocations == 1
+#guard match keySetSample.setAt [0] (some (.int 64 false 1)) with
+  | some bad => !fitsTy tc keySetTy bad
+  | none => false
+
+private def first := Place.binding act "keys"
+private def second := Place.binding act "other"
+private def captured (selector : Place) : Held := .range base [entry] [selector]
+private def emptyView (selector : Place) : Held := .range base [] [selector]
+private def element (selector : Place) : Held := .ref entry [selector]
+
+/-- The trace comes from the actual bindings. A write of the same key set
+still ends the view selected through it, including a view with no elements. -/
+private def stillValid (v : Held) (w : Place) : Bool :=
+  let p := Place.binding act "selection"
+  let row : Row Unit := .write p v (.write w (.owned keySetSample) (.finish (.goto ())))
+  let st := initial.setRoot w.root (some (.owned keySetSample))
+  match execRow {} row st [] with
+  | .ok _ es _ => refValid ((es.map fun e => Event.mk [] e.toEvKind [] false).toArray) p.root
+  | _ => false
+
+#guard !(stillValid (captured first) first)
+#guard stillValid (captured second) first
+#guard stillValid (.ref entry) first
+#guard !(stillValid (captured second) second)
+#guard stillValid (captured first) second
+#guard !(stillValid (emptyView first) first)
+#guard stillValid (emptyView second) first
+#guard !(stillValid (element first) first)
+
+private def afterCall (v : Held) (after : List EvKind) : Bool :=
+  let kinds := bindEvents act [("argument", v)] ++ after
+  refValid ((kinds.map fun e => Event.mk [] e [] false).toArray) (.binding act "argument")
+
+#guard !(afterCall (element first) [.scopeEnd [first.root]])
+#guard !(afterCall (captured first) [.access { kind := .consume, place := first }])
+#guard afterCall (captured first) [.access { kind := .write, place := entry }]
+#guard !(afterCall (emptyView first) [.access { kind := .write, place := base }])
+-- A sibling's allocation cannot establish that the selecting set is live.
+private def nestedSelector (v : Owned) :=
+  let s := initial.setRoot first.root (some (.owned (.agg false 0 (.full v (.full keySetSample .nil)))))
+  selectorRootsLive s (emptyView (first.below [0]))
+
+#guard nestedSelector keySetSample
+#guard !nestedSelector .unit
+#guard afterCall (captured first)
+  (bindEvents act [("argument", captured second)] ++ [.access { kind := .write, place := first }])
+
+local instance : DecidableEq Ty := Ty.decEq
+
+-- Only the selector varies. The two sets have identical bytes, the same
+-- map and the same selected entry. The incoming parameter and its entry
+-- binding must keep the original selection when an alias is formed.
+private def item := Ty.option Ty.u8
+private def body : Body Ty :=
+  { params := [("argument", item, .ref)], locals := [("alias", item, .ref)] }
+private def ctx : Ctx Ty := { tc, pr := fun _ _ => false, body, node := 0 }
+private def viaArg : RPlace Ty := ⟨.binding "argument", [.deref]⟩
+private def incoming : Store :=
+  let s := (initial.setRoot first.root (some (.owned keySetSample))).setRoot second.root
+    (some (.owned keySetSample))
+  let arg := element first
+  (s.setRoot (.binding act "argument") (some arg)).setRoot (.binding act (entryName "argument")) (some arg)
+
+private def aliasMatches (v : Held) : Bool :=
+  let row : Row Unit := .read (Place.binding act "argument") fun _ =>
+    .write (Place.binding act "alias") v (.finish (.goto ()))
+  let evs := [Ev.formRef "alias" viaArg]
+  let input := entryState body
+  let val : Valuation := fun _ => 0
+  let caps := nodeCaptures ctx val act (fun _ => some incoming) input evs
+  match execRow {} row incoming [] with
+  | .ok s es _ =>
+    refBindsMatch ctx val incoming s act input evs es caps &&
+      boundRefsHeld tc val incoming act s caps
+  | _ => false
+
+#guard aliasMatches (element first)
+#guard !(aliasMatches (element second))
+#guard !(aliasMatches (.ref entry))
+#guard argsMatch ctx (fun _ => 0) incoming act (entryState body) [item] [.ref viaArg] [element first]
+#guard !(argsMatch ctx (fun _ => 0) incoming act (entryState body) [item] [.ref viaArg] [element second])
+#guard !entryArgsMatch body [("argument", element first), (entryName "argument", element second)]
+
+-- Both the argument and its temporary agree on the key set. The incoming
+-- parameter's entry binding is the independent witness for inheritance.
+private def passingSelector (q : Place) :=
+  let s := incoming.setRoot (.binding act "argument") (some (element q))
+  let support := (element q).support
+  let prep : Ev Ty := .call 0 [.ref viaArg] [] none true
+  let input := entryState body
+  (argsMatch ctx (fun _ => 0) s act input [item] [.ref viaArg] [element q],
+   transferBindMatches ctx (fun _ => 0) s s act input [prep] []
+     (.binding act (tempName "arg" 0)) [entry] support)
+
+#guard passingSelector first == (true, true)
+#guard passingSelector second == (false, false)
+
+-- Both self-tail preparations read the same reference. The second
+-- overwrites the temporary with the correct selector. A wrong first
+-- selector must still fail at the first write, even with equal targets.
+private def repeatedPreparation (early : Held) : Bool :=
+  let arg := Root.binding act (tempName "arg" 0)
+  let middle := incoming.setRoot arg (some early)
+  let last := middle.setRoot arg (some (element first))
+  let before : Nat → Option Store := fun
+    | 0 | 1 => some incoming
+    | 2 | 3 => some middle
+    | 4 => some last
+    | _ => none
+  let prepare : Ev Ty := .call 0 [.ref viaArg] [] none true
+  eventSelectionsMatch ctx (fun _ => 0) act before [] (entryState body) 0 0 [prepare, prepare]
+
+#guard repeatedPreparation (element first)
+#guard !repeatedPreparation (element second)
+#guard !repeatedPreparation (.ref entry)
+
+-- A selection is indexed in the order of the captured keys. Neither an
+-- empty view nor one with adjacent offsets becomes ordinary run storage.
+private def viewTy := Ty.prelude "Entries" [Ty.u8]
+
+-- The map and both equal sets exist before any reference is formed.
+-- Resolve the selector through an alias in the same node. The node must
+-- account for the set read and the recorded binding, in that order.
+private def localMap := Place.binding act "table"
+private def selectionBody : Body Ty :=
+  { params := [("table", mapOf Ty.u8, .own), ("keys", keySetTy, .own), ("other", keySetTy, .own)]
+    locals := [("alias", keySetTy, .ref), ("picked", viewTy, .ref), ("one", item, .ref)] }
+private def selectionCtx : Ctx Ty := { ctx with body := selectionBody }
+private def tablePath : RPlace Ty := wholeOf "table"
+private def selector : RPlace Ty := ⟨.binding "alias", [.deref]⟩
+private def selectionEvents : List (Ev Ty) :=
+  [.formRef "alias" (wholeOf "keys"), .formEntries "picked" tablePath selector 0]
+
+private def selectionRoots := stackRootTy [selectionBody] (fun (_ : Unit) => some (0, 0))
+  [{ point := (), act, origin := [] }]
+
+private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse : Bool)
+    (code : Option Nat := none) : Bool := Id.run do
+  let alias := Place.binding act "alias"
+  let dest := Place.binding act "picked"
+  let s : Store :=
+    { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0)),
+        (first.root, .owned keys.owned), (second.root, .owned keys.owned)] }
+  let row : Row Unit := .write alias (.ref first) (.read alias fun h =>
+    .mapEntries (.ref localMap) h fun v =>
+      match v with
+      | .range b es _ =>
+        .write dest (.range b (if reverse then es.reverse else es) [recorded]) (.finish (.goto ()))
+      | _ => .outside "expected a selection")
+  let .ok after es _ := execRow {} row s [] | return false
+  let input := entryState selectionBody
+  let val : Valuation := fun _ => code.getD keys.capture
+  let before := fun i => some (if i == 0 then s else s.setRoot alias.root (some (.ref first)))
+  let caps := nodeCaptures selectionCtx val act before input selectionEvents
+  let accesses := nodeAccesses selectionCtx input selectionEvents
+  return accessesMatch tc val s before act [] (RowEvent.accesses es) accesses &&
+    accessesHeld selectionCtx val s before selectionRoots act es accesses &&
+    rowSources selectionCtx [selectionBody] val s selectionRoots act before ⟨input, 0, 0, []⟩ selectionEvents &&
+    refBindsMatch selectionCtx val s after act input selectionEvents es caps &&
+    boundRefsHeld tc val s act after caps
+
+-- [OWN-7, PRE-1] Offsets proved distinct separate the entries of one
+-- selection, and neither those of two selections nor an entry under a key.
+private def entryAt (selection offset : Sym) : RPlace Ty :=
+  tablePath.extend [.keys selection, .index viewTy offset]
+private def separated (p q : RPlace Ty) : Bool :=
+  judge tc (fun | .ne _ _ | .lt _ _ => true | _ => false) p q == .disjoint
+#guard separated (entryAt 0 1) (entryAt 0 2)
+#guard !separated (entryAt 0 1) (entryAt 3 2)
+#guard !separated (entryAt 0 1) (tablePath.extend [.key 2])
+
+private def two : Prelude.KeySet := { keys := [[], [0,255]] }
+#guard selectionMatches two first false
+#guard selectionMatches {} first false
+#guard !selectionMatches two second false
+#guard !selectionMatches {} second false
+#guard !selectionMatches two first true
+#guard !selectionMatches two first false (some 0)
+#guard evTyped tc [] 0 selectionBody (.formEntries "picked" tablePath selector 0)
+#guard !evTyped tc [] 0 selectionBody (.formEntries "one" tablePath selector 0)
+#guard !evTyped tc [] 0 selectionBody (.formEntries "picked" tablePath tablePath 0)
+
+/-- An entries reference formed through a reference parameter the row does
+not reach names no entry target [REF-1, EFF-1], as a formation through any
+other place does (`slotRootTyped`). -/
+private def unreachedBody : Body Ty :=
+  { selectionBody with
+    params := [("table", mapOf Ty.u8, .ref), ("keys", keySetTy, .own), ("other", keySetTy, .own)] }
+#guard !evTyped tc [] 0 unreachedBody (.formEntries "picked" ⟨.refParam "table", []⟩ selector 0)
+#guard stepsTyped tc selectionBody (tablePath.extend [.key 0])
+#guard !stepsTyped tc selectionBody (tablePath.extend [.index (mapOf Ty.u8) 0])
+
+-- A run of Option<u8> has the same element type as the map. Even an
+-- empty selection must agree with the physical base and the selector.
+private def sourcesAt (table keys : Ty) (event : Ev Ty) : Bool :=
+  let s := (initial.setRoot localMap.root (some (.owned (.emptyMap 0)))).setRoot first.root
+    (some (.owned (Prelude.KeySet.mk 0 0 []).owned))
+  let rt := fun (_ : Store) (r : Root) =>
+    if r == localMap.root then some table else if r == first.root then some keys else none
+  rowSources selectionCtx [selectionBody] (fun _ => 0) s rt act (fun _ => some s)
+    ⟨entryState selectionBody, 0, 0, []⟩ [event]
+
+private def pick := Ev.formEntries "picked" tablePath (wholeOf "keys") 0
+private def direct := Ev.formRef "one" (tablePath.extend [.key 0])
+#guard sourcesAt (mapOf Ty.u8) keySetTy pick
+#guard sourcesAt (mapOf Ty.u8) keySetTy direct
+#guard !sourcesAt (.run false item) keySetTy pick
+#guard !sourcesAt (.run false item) keySetTy direct
+#guard !sourcesAt (mapOf Ty.u8) Ty.unit pick
+#guard !RowEdit.selectionTyped tc initial (fun _ => some (mapOf Ty.u8)) (.run false item) (.elems base [])
+#guard !RowEdit.selectionTyped tc initial (fun _ => some (.run false item)) viewTy (.elems base [])
+
+private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
+  let s := selectionEvents.foldl (fun st e => (evStep selectionCtx st e).1) (entryState selectionBody)
+  let p : RPlace Ty := ⟨.binding "picked", [.deref, .index viewTy 1]⟩
+  let (a, []) := evStep selectionCtx s (.formRef "one" p) | return false
+  let changed := (callStep selectionCtx a [.ref written] [written] none).1
+  let useRef := fun r => accessRejection selectionCtx changed ⟨.binding r, [.deref]⟩
+  return ["picked", "one"].all fun r => (useRef r).map (·.rule) == some "REF-2"
+
+#guard invalidAfter selector
+#guard invalidAfter (wholeOf "keys")
+#guard !invalidAfter (wholeOf "other")
+
+-- A captured byte key has a place even when capacity and support are zero.
+#guard match resolveFormation selectionCtx (fun _ => Sparse.index [97])
+    { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0))] } act []
+    (tablePath.extend [.key 0]) with
+  | some (.one q) => q == localMap.entry [97]
+  | _ => false
+
+private def selected : Held := .range base [atKey [], atKey [0, 255]] [first]
+private def viewBody : Body Ty := { params := [("view", viewTy, .ref)] }
+private def viewCtx : Ctx Ty := { ctx with body := viewBody }
+private def viewStore : Store :=
+  (incoming.setRoot (.binding act "view") (some selected)).setRoot
+    (.binding act (entryName "view")) (some selected)
+private def viewPath (step : StepR Ty) : RPlace Ty := ⟨.binding "view", [.deref, step]⟩
+
+#guard tc.entryView viewTy == some item && (tc.rangeKind viewTy).isNone
+#guard tc.rangeElem? viewTy == some item
+#guard (tc.rangeElem? (mapOf Ty.u8)).isNone
+#guard selFitsExcept tc viewStore [] viewTy selected.sel?
+#guard selFitsExcept tc viewStore [] viewTy (emptyView first).sel?
+#guard !selFitsExcept tc viewStore [] (mapOf Ty.u8) selected.sel?
+#guard viewBody.placeTy tc (viewPath (.index viewTy 0)) == some item
+#guard stepsTyped tc viewBody (viewPath (.index viewTy 0))
+#guard !stepsTyped tc viewBody (viewPath (.range viewTy 0 1))
+#guard match resolveFormation viewCtx (fun _ => 1) viewStore act [] (viewPath (.index viewTy 0)) with
+  | some (.one q) => q == atKey [0, 255]
+  | _ => false
+#guard (resolveFormation viewCtx (fun _ => 2) viewStore act [] (viewPath (.index viewTy 0))).isNone
+#guard argsMatch viewCtx (fun _ => 1) viewStore act (entryState viewBody) [viewTy]
+  [.ref ⟨.binding "view", [.deref]⟩] [selected]
+#guard argsMatch viewCtx (fun _ => 1) viewStore act (entryState viewBody) [item]
+  [.ref (viewPath (.index viewTy 0))] [.ref (atKey [0, 255]) [first]]
+#guard !argsMatch viewCtx (fun _ => 1) viewStore act (entryState viewBody) [item]
+  [.ref (viewPath (.index viewTy 0))] [.ref (atKey [0, 255])]
+
+/-! The entry accesses and returned codes of the three T7 one-object
+cases. The shared object's state is held during each row. -/
+
+private def names : Place := ⟨.constant "names", []⟩
+private def slot (i : Nat) := names.below (Layout.slotPath i)
+private def sliceAt (i : Nat) := Held.range names [slot i]
+private def namesStore (b : Int) : Store :=
+  let array := Owned.fullArray [.int 8 false 97, .int 8 false b]
+  initial.setRoot names.root (some (.owned array))
+
+private def readEntry (p : Place) (k : Int → Row Unit) : Row Unit :=
+  .read p fun h =>
+    match h with
+    | .owned (.agg false 0 .nil) => k 0
+    | .owned (.agg false 1 (.full (.int 8 false n) .nil)) => k n
+    | _ => .outside "expected an Option of u8"
+
+private def code (n : Int) : Row Unit := .finish (.ret [.int 8 false n])
+
+private def resultOf (s : Store) (r : Row Unit) : Option Int :=
+  match execRow { holding := [object] } r s [] with
+  | .ok _ _ (.ret [.int 8 false n]) => some n
+  | _ => none
+
+private def twoKeys (k : Place → Place → Row Unit) : Row Unit :=
+  .mapEntry (.ref base) (sliceAt 0) fun x =>
+    .mapEntry (.ref base) (sliceAt 1) fun y =>
+      match x, y with
+      | .ref a [], .ref b [] => k a b
+      | _, _ => .outside "a direct capture has no selecting set"
+
+-- share-pos-map-entries-start-none-one-object
+#guard resultOf (namesStore 98) (twoKeys fun a b =>
+    readEntry a fun before =>
+      .write a (.owned (present (.int 8 false 7))) <|
+      .write b (.owned missing) <|
+      .mapCount (.ref base) fun n => code (10 + before + if n == 1 then 3 else 0)) == some 13
+
+-- share-pos-map-two-keys-one-entry-one-object
+#guard resultOf (namesStore 97) (twoKeys fun a b =>
+    .write a (.owned (present (.int 8 false 3))) <|
+    .write b (.owned (present (.int 8 false 9))) <|
+    readEntry a fun seen =>
+      .mapCount (.ref base) fun n => code (if n == 1 then seen else 1)) == some 9
+
+private def fillEntries : List Place → Row Unit
+  | [] => .mapCount (.ref base) fun n => code (if n == 2 then 5 else 1)
+  | p :: ps => .write p (.owned (present (.int 8 false 7))) (fillEntries ps)
+
+-- share-pos-map-entries-through-a-set-reference-one-object
+private def fillFromArgument : Bool := Id.run do
+  let set := (Prelude.KeySet.mk 2 37 [[97], [98]]).owned
+  let arg := Place.binding act "arg"
+  let dst := Place.binding act "entries"
+  let st := ((namesStore 98).setRoot first.root (some (.owned set))).setRoot arg.root (some (.ref first))
+  let row : Row Unit := twoKeys fun a b =>
+    .read arg fun keys => .mapEntries (.ref base) keys fun selection =>
+      if selection == .range base [a, b] [first] then
+        .write dst selection (fillEntries (selection.targets.getD []))
+      else .outside "selection disagrees with the two byte keys"
+  let .ok s es (.ret [.int 8 false status]) := execRow { holding := [object] } row st [] | return false
+  let reads := ((RowEvent.accesses es).filter (·.kind == .read)).map (·.place)
+  return status == 5 && reads == [slot 0, slot 1, arg, first, base] &&
+    s.get? entry == some (.owned (present (.int 8 false 7))) &&
+    s.get? (atKey [98]) == some (.owned (present (.int 8 false 7)))
+
+#guard fillFromArgument
+
+-- The draft cases `share-neg-map-key-set-written-one-object` and
+-- `share-neg-map-selected-key-set-write-invalidates-one-object` insert an
+-- existing key into the selecting set.
+-- A second set with the same content is a control for place identity.
+private def reinsert (keys : List Prelude.MapKey) (target : Place) : Option Bool := do
+  let set := (Prelude.KeySet.mk keys.length 37 keys).owned
+  let st := ((namesStore 98).setRoot first.root (some (.owned set))).setRoot second.root (some (.owned set))
+  let dst := Place.binding act "entries"
+  let row : Row Unit := .mapEntries (.ref base) (.ref first) fun view =>
+    .write dst view <|
+    .keySetInsert {} (.ref target) (sliceAt 0) fun i => code i
+  let .ok s es (.ret [.int 8 false 0]) := execRow { holding := [object] } row st [] | none
+  guard (s.get? target == some (.owned set))
+  guard (((RowEvent.accesses es).filter (·.writes)).map (·.place) == [dst, target])
+  return refValid ((es.map fun e => Event.mk [] e.toEvKind [] false).toArray) dst.root
+
+#guard reinsert [[97]] first == some false
+#guard reinsert [[97], [98], [99]] first == some false
+#guard reinsert [[97], [98], [99]] second == some true
+
+end MapPlacesProbe

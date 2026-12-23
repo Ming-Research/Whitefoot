@@ -134,6 +134,11 @@ def verdictCounts : List Nat :=
 #guard equalOrDisjoint (at_ "a" [.field 0, .index tW 0]) (at_ "a" [.field 0, .index tW 1])
 #guard !equalOrDisjoint (at_ "a" [.field 0]) (at_ "a" [.field 0, .index tW 1])
 #guard !equalOrDisjoint (at_ "a" [.field 0]) (at_ "a" [.field 1])
+-- [OP-11] Two entries of one map may be exchanged whichever keys or key sets
+-- select them, though no positions separate them (`judge`).
+#guard equalOrDisjoint (at_ "a" [.key 0]) (at_ "a" [.key 1])
+#guard equalOrDisjoint (at_ "a" [.keys 0, .index "Entries" 0]) (at_ "a" [.keys 1, .index "Entries" 1])
+#guard !equalOrDisjoint (at_ "a" [.key 0]) (at_ "a" [.keys 1, .index "Entries" 1])
 #guard verdictCounts == [387, 12648, 72, 3534]
 #guard oracleVals.all fun v => (unsoundPairs oraclePlaces v).isEmpty
 #guard oracleVals.all fun v => (unsoundPairs (oraclePlaces ++ extraPlaces) v).isEmpty

@@ -1240,10 +1240,14 @@ impl<'unit> Checker<'_, 'unit> {
             match steps {
                 (PlaceStep::Index(first), PlaceStep::Index(second))
                 | (PlaceStep::Page(first), PlaceStep::Page(second))
+                | (PlaceStep::Entries(first), PlaceStep::Entries(second))
                     if first.provably_same(*second) =>
                 {
                     continue;
                 }
+                // [SHARE-2] positions below two selections separate nothing,
+                // and two unknown selections are not one.
+                (PlaceStep::Entries(_), _) | (_, PlaceStep::Entries(_)) => break,
                 (PlaceStep::Range(first), PlaceStep::Range(second))
                     if first.start.provably_same(second.start)
                         && first.end.provably_same(second.end) =>
