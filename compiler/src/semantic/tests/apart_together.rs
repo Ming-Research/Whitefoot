@@ -629,7 +629,9 @@ fn of_two_loops_beside_each_other_only_the_one_the_certificate_needs_yields() {
             &format!(
                 "    for (
       w in 0_u64..4_u64,
-      invariant bounded: w <= steps + 4_u64
+      invariant bounded: w <= steps + 4_u64,
+      apart(c, d) {{
+      }}
     ) {{
       let t = base + w;
       if t < out^.len {{

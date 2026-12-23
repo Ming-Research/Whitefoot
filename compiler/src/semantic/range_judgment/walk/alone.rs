@@ -485,7 +485,7 @@ pub(super) mod tests {
     /// A certified loop with `depth` loops nested in it, each with one header
     /// invariant: one an execution of the body proves where `kept`, and else
     /// one that rests on the certified loop's own.
-    pub(super) fn nest(depth: usize, kept: bool) -> String {
+    pub(in super::super) fn nest(depth: usize, kept: bool) -> String {
         let mut open = String::new();
         let mut close = String::new();
         for level in 1..=depth {
@@ -527,7 +527,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     }
 
     /// As [`walks`], for the executions that ask which layers hold together.
-    pub(super) fn asked(source: &str) -> Vec<Vec<usize>> {
+    pub(in super::super) fn asked(source: &str) -> Vec<Vec<usize>> {
         counted(source, &ASKED)
     }
 

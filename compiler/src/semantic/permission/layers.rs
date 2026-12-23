@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::loop_permission::{LoopDenial, LoopPermission, LoopVerdict, encloses};
+use super::super::loop_permission::{LoopDenial, LoopPermission, encloses};
 use super::super::model::{CheckedFunction, CheckedLoopId, CheckedStatement};
 use super::super::range_judgment::{Answer, Question, WithheldLoop};
 use super::push_nested_blocks;
