@@ -56,7 +56,7 @@ fn replace_cell(window: &Slots<Cell, 8>) -> result: unit writes(window.last), wr
 } {
   let old = take_back(window: window);
   let fresh = Cell(value: 7_u64);
-  place_back(window: window, value: move fresh);
+  place_back(window: window, value: fresh);
   return unit;
 }
 ";
@@ -160,7 +160,7 @@ fn a_functions_removal_keeps_the_references_below_the_length_it_leaves() {
             "fn probe(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
   requires window^.len >= {least}_u64;
 }} {{
-  let held = {formed};
+  let chosen = {formed};
   remove_first(window: window);
   return {read};
 }}
@@ -168,21 +168,25 @@ fn a_functions_removal_keeps_the_references_below_the_length_it_leaves() {
         )
     };
     judge(&[
-        ("element below", true, source(3, "&window^[1_u64]", "held^")),
+        (
+            "element below",
+            true,
+            source(3, "&window^[1_u64]", "chosen^"),
+        ),
         (
             "element at the new length",
             false,
-            source(2, "&window^[1_u64]", "held^"),
+            source(2, "&window^[1_u64]", "chosen^"),
         ),
         (
             "range below",
             true,
-            source(3, "&window^[0_u64..2_u64]", "held^[1_u64]"),
+            source(3, "&window^[0_u64..2_u64]", "chosen^[1_u64]"),
         ),
         (
             "range past the new length",
             false,
-            source(2, "&window^[0_u64..2_u64]", "held^[1_u64]"),
+            source(2, "&window^[0_u64..2_u64]", "chosen^[1_u64]"),
         ),
     ]);
 }
@@ -199,7 +203,7 @@ fn a_proved_bound_saves_no_reference_below_a_replaced_element() {
   requires rows^.len >= 2_u64;
   requires rows^[0_u64].len >= 1_u64;
 }} {{
-  let held = {formed};
+  let chosen = {formed};
   {call};
   return {read};
 }}
@@ -211,7 +215,7 @@ fn a_proved_bound_saves_no_reference_below_a_replaced_element() {
             "fn probe(cells: &Slots<Cell, 8>) -> result: u64 writes(cells) contract {{
   requires cells^.len >= 2_u64;
 }} {{
-  let held = {formed};
+  let chosen = {formed};
   replace_cell(window: cells);
   return {read};
 }}
@@ -223,27 +227,27 @@ fn a_proved_bound_saves_no_reference_below_a_replaced_element() {
         (
             "an element's element",
             false,
-            rows("&rows^[0_u64][0_u64]", replaced, "held^"),
+            rows("&rows^[0_u64][0_u64]", replaced, "chosen^"),
         ),
         (
             "a range of an element",
             false,
-            rows("&rows^[0_u64][0_u64..1_u64]", replaced, "held^.len"),
+            rows("&rows^[0_u64][0_u64..1_u64]", replaced, "chosen^.len"),
         ),
         (
             "the element",
             true,
-            rows("&rows^[0_u64]", replaced, "held^.len"),
+            rows("&rows^[0_u64]", replaced, "chosen^.len"),
         ),
         (
             "an element's field",
             false,
-            cells("&cells^[0_u64].value", "held^"),
+            cells("&cells^[0_u64].value", "chosen^"),
         ),
         (
             "the struct element",
             true,
-            cells("&cells^[0_u64]", "held^.value"),
+            cells("&cells^[0_u64]", "chosen^.value"),
         ),
     ]);
 }
