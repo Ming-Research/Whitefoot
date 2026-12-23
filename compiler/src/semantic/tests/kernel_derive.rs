@@ -903,6 +903,84 @@ fn a_nested_struct_that_shares_its_fields_grows_with_its_declarations() {
     assert!(work[1] <= 3 * work[0].max(1), "parts resolved at 3 and 5 declarations: {work:?}");
 }
 
+/// `n` struct declarations, each with two fields of the one before, and `n`
+/// inputs joined one after another whose integers are all 1 or 2: input `k`
+/// chooses between them by the field entered at level `k` alone, so all but two
+/// of the `2^n` integers differ from each other in what the inputs pass.
+fn mixed_constants(depth: usize) -> String {
+    use std::fmt::Write as _;
+    let ty = |level: usize| format!("Level{}", char::from(b'a' + u8::try_from(level).expect("a letter")));
+    let mut items = format!("struct {} {{\n  left: u64;\n  right: u64;\n}}\n\n", ty(0));
+    for level in 1..depth {
+        let below = ty(level - 1);
+        let _ = write!(items, "struct {} {{\n  left: {below};\n  right: {below};\n}}\n\n", ty(level));
+    }
+    let top = depth - 1;
+    let flags = (1..depth).map(|input| format!("flag{input}: Bool")).collect::<Vec<_>>().join(", ");
+    let _ = write!(items, "fn nested({flags}) -> r: {} pure {{\n", ty(top));
+    for (name, value) in [("one", 1), ("two", 2)] {
+        let _ = write!(items, "  let {name}0 = {}(left: {value}_u64, right: {value}_u64);\n", ty(0));
+        for level in 1..depth.saturating_sub(1) {
+            let below = level - 1;
+            let _ = write!(items, "  let {name}{level} = {}(left: {name}{below}, right: {name}{below});\n", ty(level));
+        }
+    }
+    for input in 0..depth {
+        let (left, right) = match input {
+            0 => ("1_u64".to_owned(), "2_u64".to_owned()),
+            _ => (format!("one{}", input - 1), format!("two{}", input - 1)),
+        };
+        let _ = write!(items, "  let split{input}at{input} = {}(left: {left}, right: {right});\n", ty(input));
+        for level in input + 1..depth {
+            let below = level - 1;
+            let _ = write!(
+                items,
+                "  let split{input}at{level} = {}(left: split{input}at{below}, right: split{input}at{below});\n",
+                ty(level)
+            );
+        }
+    }
+    let _ = write!(items, "  let kept0 = split0at{top};\n");
+    for input in 1..depth {
+        let _ = write!(
+            items,
+            "  let kept{input} = if flag{input} {{\n    give split{input}at{top};\n  }} else {{\n    give kept{};\n  }}\n",
+            input - 1
+        );
+    }
+    let _ = write!(items, "  return kept{top};\n}}\n");
+    items
+}
+
+/// [STATE-4, decision `checking-work-never-grows-exponentially`] a join bounds
+/// no more parts of a value than the ceiling, here 8, however many its type has:
+/// at 3 declarations 6 parts have a bound above and one below, and at 4, where
+/// 14 would, only those among the first 8 do.
+#[test]
+fn a_join_bounds_no_more_parts_than_the_ceiling() {
+    let bounds = [3, 4].map(|depth| {
+        let (kept, _) = checked(&mixed_constants(depth), "nested");
+        let mut state = kept.state().expect("the state forms").bounding(8);
+        let mut last = 0;
+        for join in (0..kept.form.blocks.len()).map(block_id) {
+            let sources = state.arm_sources(join);
+            if sources.len() < 2 {
+                continue;
+            }
+            let mut inputs = Vec::new();
+            for source in sources {
+                let end = state.end(source);
+                inputs.push(state.facts(end).expect("the input's facts"));
+            }
+            last = bounds(&mut state, join, &inputs).expect("bounds").facts.len();
+        }
+        last
+    });
+    assert_eq!(bounds[0], 12, "each of the 6 differing parts of 8 is bounded on both sides");
+    assert!(bounds[1] <= 16, "bounds at the last join of 4 declarations: {}", bounds[1]);
+    assert!(bounds[1] > 0, "the parts within the ceiling are bounded");
+}
+
 /// [STATE-4, DER-2] a value read through a reference that may name more places
 /// than a problem holds atoms has its parts too, and they exist at a fork after
 /// the read: the join of two such values bounds both fields by the constant

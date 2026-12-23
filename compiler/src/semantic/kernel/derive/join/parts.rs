@@ -13,8 +13,10 @@
 //! another, or some input's facts read a measure below. An input says something
 //! of a value its facts name, a constant, a row's result and the parts of
 //! these. Any other part has only its type's range in some input, which records
-//! nothing. The walk enters each joined value once, so its work grows with what
-//! the facts name and the steps to it, and not with the paths a type has.
+//! nothing. The walk enters each joined value once and nothing past the parts of
+//! the value's type that a join bounds (the state's `type_parts`), so its work
+//! grows with what the facts name and the steps to it, and not with the paths a
+//! type has.
 
 use std::collections::{HashMap, HashSet};
 
@@ -22,11 +24,12 @@ use super::super::super::number::Num;
 use super::super::super::sources::branches;
 use super::super::super::state::facts::{Fact, Selected};
 use super::super::super::state::values::{Node, Path, Reading, Step, Taken, Unread, ValueId};
+use super::super::super::state::type_parts::{MEASURES, steps_below, type_below};
 use super::super::super::state::{State, StateFailure};
 use super::super::problem::{integer_range, range_of};
-use super::{AtFork, Inputs, MEASURES, Place, affine, stated};
+use super::{AtFork, Inputs, Place, affine, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
-use crate::semantic::model::{CheckedNominalKind, CheckedType, MeasureCell, NominalId};
+use crate::semantic::model::{CheckedType, MeasureCell, NominalId};
 
 /// A joined enum value and one variant of it: the value each input passes,
 /// and the remaining inputs whose value may be of the variant.
@@ -115,8 +118,7 @@ fn is_part(path: &[Step], entered: bool) -> bool {
     path.iter().all(below) && payloads + usize::from(entered) <= 1
 }
 
-/// The order of the parts [STATE-4]: step by step, the fields as declared,
-/// then a `Box`'s content, then the measures.
+/// A fixed order of steps, for paths a hash table listed.
 fn order(step: &Step) -> (u32, u32, u32) {
     match step {
         Step::Field(field) => (0, *field, 0),
@@ -159,37 +161,6 @@ fn based(node: &Node, value: ValueId) -> Option<(Base, Path)> {
         Node::Opaque(_) | Node::Operation { .. } | Node::NamedConst(_) => (Base::Value(value), Vec::new()),
         _ => return None,
     })
-}
-
-/// The steps to the parts one step below a value of `ty`: a struct's fields,
-/// a `Box`'s content, the measures the type has and, where no payload is
-/// `entered` yet, each variant's fields.
-fn steps_below(state: &State<'_>, ty: CheckedType, entered: bool) -> Vec<Step> {
-    let mut steps = Vec::new();
-    if let Some(measured) = ty.measured() {
-        steps.extend(
-            MEASURES
-                .into_iter()
-                .filter(|measure| measure.cell(measured) != MeasureCell::Absent)
-                .map(Step::Measure),
-        );
-    }
-    if let CheckedType::Nominal(nominal) = ty {
-        match state.types().nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind) {
-            Some(CheckedNominalKind::Struct { fields }) => {
-                steps.extend((0_u32..).zip(fields).map(|(field, _)| Step::Field(field)));
-            }
-            Some(CheckedNominalKind::Enum { variants }) if !entered => {
-                for variant in variants {
-                    let fields = (0_u32..).zip(&variant.fields);
-                    steps.extend(fields.map(|(field, _)| Step::Payload { variant: variant.tag, field }));
-                }
-            }
-            Some(CheckedNominalKind::Box { .. }) => steps.push(Step::Deref),
-            _ => {}
-        }
-    }
-    steps
 }
 
 /// The values `facts` name, and the terms of a sum among them, such as the
@@ -527,7 +498,7 @@ impl Said {
         }
         self.above.push((nominal, entered));
         let mut found = None;
-        for step in steps_below(state, CheckedType::Nominal(nominal), entered) {
+        for step in steps_below(state.types(), CheckedType::Nominal(nominal), entered) {
             let below = state.sub(whole, vec![step])?;
             found = self.holds(state, below, part, entered || matches!(step, Step::Payload { .. }))?;
             if found.is_some() {
@@ -677,7 +648,7 @@ impl Said {
             return Ok(found);
         }
         self.within.extend(nominal);
-        for step in steps_below(state, ty, entered) {
+        for step in steps_below(state.types(), ty, entered) {
             let part = state.sub(value, vec![step])?;
             found = found.or(match step {
                 Step::Measure(_) => Below {
@@ -755,22 +726,6 @@ impl Said {
     }
 }
 
-/// The type one of [`steps_below`]'s steps, no measure, leads to.
-fn type_below(state: &State<'_>, ty: CheckedType, step: &Step) -> Option<CheckedType> {
-    let CheckedType::Nominal(nominal) = ty else {
-        return None;
-    };
-    match (&state.types().nominals.get(nominal.0 as usize)?.kind, step) {
-        (CheckedNominalKind::Struct { fields }, Step::Field(field)) => Some(fields.get(*field as usize)?.ty),
-        (CheckedNominalKind::Enum { variants }, Step::Payload { variant, field }) => {
-            let held = variants.iter().find(|held| held.tag == *variant)?;
-            Some(held.fields.get(*field as usize)?.ty)
-        }
-        (CheckedNominalKind::Box { content, .. }, Step::Deref) => Some(content.read()),
-        _ => None,
-    }
-}
-
 /// Whether a value of `ty` has the parts' path `path` below it.
 fn has_path(state: &State<'_>, ty: CheckedType, path: &[Step], mut entered: bool) -> bool {
     let mut ty = Some(ty);
@@ -778,11 +733,11 @@ fn has_path(state: &State<'_>, ty: CheckedType, path: &[Step], mut entered: bool
         let Some(above) = ty else {
             return false;
         };
-        if !steps_below(state, above, entered).contains(step) {
+        if !steps_below(state.types(), above, entered).contains(step) {
             return false;
         }
         entered |= matches!(step, Step::Payload { .. });
-        ty = type_below(state, above, step);
+        ty = type_below(state.types(), above, step);
     }
     true
 }
@@ -832,7 +787,8 @@ impl Search {
     }
 
     /// The paths of the parts below the joined value `root` that may have a
-    /// bound, in their order, each joined value entered once.
+    /// bound, in their order, each joined value entered once. None is past
+    /// those of its type that a join bounds.
     fn paths(
         &mut self,
         state: &mut State<'_>,
@@ -842,8 +798,9 @@ impl Search {
         let mut out = Vec::new();
         let mut holders: Vec<Holder> = Vec::new();
         let mut entered = HashSet::new();
-        let mut pending: Vec<(Path, ValueId, Option<usize>)> = vec![(Vec::new(), root, None)];
-        while let Some((path, value, holder)) = pending.pop() {
+        // Each with the place of the first integer or measure at or below it.
+        let mut pending: Vec<(Path, ValueId, Option<usize>, usize)> = vec![(Vec::new(), root, None, 0)];
+        while let Some((path, value, holder, first)) = pending.pop() {
             if !entered.insert((value, holder)) {
                 continue;
             }
@@ -862,10 +819,10 @@ impl Search {
             if !self.enters(state, &arms, &considered, holder.is_some())? {
                 continue;
             }
-            let mut steps = steps_below(state, ty, holder.is_some());
-            steps.sort_by_key(order);
-            let first = pending.len();
-            for step in steps {
+            let types = state.types();
+            let steps = state.part_counts().within(types, ty, holder.is_some(), first);
+            let above = pending.len();
+            for (step, first) in steps {
                 let mut full = path.clone();
                 full.push(step);
                 let holder = match step {
@@ -887,9 +844,9 @@ impl Search {
                 {
                     continue;
                 }
-                pending.push((full, part, holder));
+                pending.push((full, part, holder, first));
             }
-            pending[first..].reverse();
+            pending[above..].reverse();
         }
         Ok(out)
     }

@@ -34,6 +34,7 @@ pub(crate) mod rows;
 mod sums;
 mod table;
 mod targets;
+pub(crate) mod type_parts;
 pub(crate) mod types;
 #[cfg(test)]
 mod validate;
@@ -123,6 +124,9 @@ pub(crate) struct State<'f> {
     /// The most atoms a problem holds [DER-2], which the values one definition
     /// names may not pass (`reading`); the state's tests lower it.
     ceiling: usize,
+    /// How many integers and measures each type has where a join bounds the
+    /// parts of its values.
+    part_counts: type_parts::PartCounts,
     /// The values the definition of each leaf names, where writes through
     /// references formed some.
     tallies: HashMap<(IrValueId, Path), reading::Tally>,
@@ -207,6 +211,7 @@ impl<'f> State<'f> {
             places: PlaceGraph::default(),
             reference_nodes: HashMap::new(),
             ceiling: super::derive::instances::ATOMS,
+            part_counts: type_parts::PartCounts::new(type_parts::PARTS),
             tallies: HashMap::new(),
             collecting: Vec::new(),
             reads: HashMap::new(),
@@ -263,6 +268,20 @@ impl<'f> State<'f> {
         self.ceiling = ceiling;
         self.trial = trial;
         self
+    }
+
+    /// The state with another ceiling on the parts of a joined value a join
+    /// bounds, before it bounds any.
+    #[cfg(test)]
+    pub(crate) fn bounding(mut self, parts: usize) -> Self {
+        self.part_counts = type_parts::PartCounts::new(parts);
+        self
+    }
+
+    /// The counts that tell which integers and measures of a joined value a
+    /// join bounds [STATE-4].
+    pub(crate) const fn part_counts(&mut self) -> &mut type_parts::PartCounts {
+        &mut self.part_counts
     }
 
     /// The places this state's rules compare.

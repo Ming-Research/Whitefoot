@@ -52,6 +52,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
 use super::super::state::values::{Condition, Node, Path, Reading, Step, Taken, Unread, ValueId};
+use super::super::state::type_parts::MEASURES;
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin, Literal};
 use super::super::number::Num;
@@ -62,17 +63,7 @@ use self::parts::Holder;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::ir::IrIntegerOperation;
-use crate::semantic::model::{CheckedMeasure, CheckedType};
-
-/// Every measure; a place is formed for one the binding's type has and the
-/// function reads.
-const MEASURES: [CheckedMeasure; 5] = [
-    CheckedMeasure::Length,
-    CheckedMeasure::Capacity,
-    CheckedMeasure::Head,
-    CheckedMeasure::Pages,
-    CheckedMeasure::Bytes,
-];
+use crate::semantic::model::CheckedType;
 
 /// The facts each input ends with, in arm order, and the inputs that remain.
 #[derive(Clone, Copy)]
@@ -644,6 +635,10 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
         wholes.push((value, x0));
         for measure in state.root_measures(root, &MEASURES)? {
             let path = [Step::Measure(measure)];
+            let types = state.types();
+            if state.type_of(value).is_some_and(|ty| !state.part_counts().bounds(types, ty, &path)) {
+                continue;
+            }
             let x0 = match fork_end {
                 Some(end) => state.value_at(end, root, &path)?,
                 None => None,

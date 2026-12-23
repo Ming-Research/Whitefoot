@@ -78,6 +78,22 @@ pub(crate) enum Claim {
     Instance(Instance),
 }
 
+impl Claim {
+    /// The values the claim names; none for a range clause and a selection,
+    /// whose reads name none yet.
+    pub(crate) fn named(&self) -> Vec<ValueId> {
+        match self {
+            Self::Relation(relation) => {
+                let mut values = Vec::new();
+                super::state::facts::relation_keys(relation, &mut values);
+                values
+            }
+            Self::Instance(instance) => instance.named(),
+            Self::Clause { .. } | Self::Defined(_) => Vec::new(),
+        }
+    }
+}
+
 /// One goal the derivation judges [DER-1]: the claim, where every fact of
 /// `assuming` holds as well as the state's.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -11,8 +11,10 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
+use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
+use crate::semantic::kernel::state::Trial;
 
 use super::checked;
 use super::invariants::{Walked, walk};
@@ -1029,4 +1031,43 @@ fn a_container_s_own_length_s_steps_grows_at_most_five_fold_when_they_double() {
 #[test]
 fn a_ladder_of_container_lengths_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold_over("q-own-ladder", own_ladder, PART_LENGTHS);
+}
+
+/// A struct of `width` integers, each different in every input, chosen by
+/// `joins` conditions one after another, and then a goal that has nothing to
+/// do with it.
+fn wide(width: usize, joins: usize) -> String {
+    let mut text = String::from("struct Wide {\n");
+    for field in 0..width {
+        let _ = writeln!(text, "  part{field}: u64;");
+    }
+    text.push_str("}\n\n");
+    let flags = (1..=joins).map(|join| format!("flag{join}: Bool")).collect::<Vec<_>>().join(", ");
+    let _ = writeln!(text, "fn probe({flags}, x: u64) -> result: Wide pure contract {{\n  requires x <= 1000_u64;\n}} {{");
+    for input in 0..=joins {
+        let fields = (0..width).map(|field| format!("part{field}: {}_u64", field + input)).collect::<Vec<_>>().join(", ");
+        let _ = writeln!(text, "  let b{input} = Wide({fields});");
+    }
+    text.push_str("  let k0 = b0;\n");
+    for join in 1..=joins {
+        let _ = writeln!(text, "  let k{join} = if flag{join} {{\n    give b{join};\n  }} else {{\n    give k{};\n  }}", join - 1);
+    }
+    let _ = writeln!(text, "  invariant goal1: x <= 2000_u64;\n  return k{joins};\n}}");
+    text
+}
+
+/// [STATE-4, DER-2] each part a join bounds is an atom of every later problem
+/// of the function, and so are the two values of its condition. With 4 of 8
+/// parts bounded, 7 joins and the goal's own value make `(4 + 2) * 7 + 1`
+/// atoms, as many as the ceiling here, and an eighth join takes the goal past
+/// it.
+#[test]
+fn the_parts_a_join_bounds_leave_an_unrelated_goal_within_the_atoms_ceiling() {
+    let outcomes = [7, 8].map(|joins| {
+        let (kept, _) = checked(&wide(8, joins), "probe");
+        let mut state = kept.state().expect("the state forms").tried(43, Trial::default()).bounding(4);
+        let walked = walk(&kept, &mut state, Shortcuts::On);
+        walked.invariants.into_iter().map(|(_, outcome)| outcome).collect::<Vec<_>>()
+    });
+    assert_eq!(outcomes, [vec![Outcome::Proved], vec![Outcome::OverCeiling(Ceiling::Atoms)]]);
 }
