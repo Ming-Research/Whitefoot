@@ -141,3 +141,42 @@ that only the arrival rate changes.
 
 If 2 or 3 fails, the metric is refused and a cheaper client is tried. The c1
 and k3 pieces explain the result and decide nothing.
+
+### Result: refused
+
+Commit 4333e5e4f, measure.yml runs 51307684073, 51311437609 and 51313296130 (6
+to 24 rounds a piece). Criteria 1 and 3 hold, 2 fails. Mean added cost read
+(candidate minus base), and the 95 % interval of candidate over base:
+
+| piece | added | us_per_request, base | added cost read | us_per_request | rps |
+| --- | --- | --- | --- | --- | --- |
+| get-d1-c1 | 1 us | 7.02 | 1.18 us | +15.3 to +17.8 % | -14.9 to -13.3 % |
+| get-d1-c2 | 1 us | 10.75 | 0.64 us | +5.1 to +6.8 % | -0.9 to -0.1 % |
+| set-d1-c2 | 1 us | 10.90 | 0.56 us | +3.0 to +6.5 % | -0.8 to +0.1 % |
+| mset-d1-c2 | 1 us | 12.12 | 0.39 us | +2.9 to +3.7 % | -2.3 to -0.2 % |
+| get-d1-c2 | 0.3 us | 10.80 | 0.19 us | +1.4 to +2.1 % | -0.7 to +0.6 % |
+| set-d1-c2 | 0.3 us | 10.86 | 0.16 us | +0.7 to +2.5 % | -1.1 to +0.7 % |
+| mset-d1-c2 | 0.3 us | 12.18 | 0.11 us | +0.2 to +2.1 % | -1.5 to +1.6 % |
+| get, set, mset-d1-c2 | 0 | | | -0.7 to +0.7, -0.7 to +0.9, -1.2 to +0.2 % | within 2 % |
+| get-d1-c2, 3 clients for 4 | 0 | 10.85 | 1.65 us | +13.4 to +16.5 % | -26.1 to -24.8 % |
+
+The metric has the right sign and little noise, but shows a third to two thirds
+of a change, and it moved 15 % when only the arrival rate fell. The rate shows
+nothing. So with redis-benchmark a slowdown that a busy server would show whole
+can pass here as noise.
+
+### A cheaper client
+
+redis-benchmark is busy all the time at 40,000 requests/s a process, 25 us a
+request on a logical CPU. `redis-load.c` sends the same requests with one send
+and one recv each and an epoll_wait shared by the ready connections.
+
+Written before its first reading. Pieces of 3, 16 and 48 connections a client
+(`-gN`), the candidate again spinning 1 us on each message. The client is
+accepted, at the fewest connections that do it, if for each test:
+
+1. the base's server is busy at least 97 % of its two CPUs and its clients at
+   most 90 % of theirs;
+2. the added cost read is 0.8 to 1.3 us (it was 1.18 at one saturated CPU), and
+   the rate falls by what that cost predicts, within 2 points;
+3. with nothing added, the interval of rps is within 2 % of 1 (run after 1, 2).

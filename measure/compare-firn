@@ -117,10 +117,9 @@ case "$MEASURE_PHASE" in
     # PROBE of item 1831 (research/experiments/compare-firn-nuc): -nNS spins NS
     # on each received message in the candidate only; -kN has the candidate's
     # load come from N client processes only.
-    printf '%s\n' ${PROBE_PIECES:-get-d1-c2-n0 set-d1-c2-n0 mset-d1-c2-n0 \
-      get-d1-c2-n300 set-d1-c2-n300 mset-d1-c2-n300 \
-      get-d1-c2-n1000 set-d1-c2-n1000 mset-d1-c2-n1000 \
-      get-d1-c1-n1000 get-d1-c2-k3} > "$MEASURE_ROWS"
+    # -gN: redis-load with N connections a client in place of redis-benchmark.
+    printf '%s\n' get-d1-c2-n1000-g3 get-d1-c2-n1000-g16 get-d1-c2-n1000-g48 \
+      set-d1-c2-n1000-g16 mset-d1-c2-n1000-g16 get-d1-c1-n1000-g16 > "$MEASURE_ROWS"
     ;;
 
   prepare)
@@ -136,6 +135,8 @@ case "$MEASURE_PHASE" in
     tree=$(measure_tree "$(git -C "$MEASURE_CANDIDATE" rev-parse HEAD)") # PROBE: one image
     measure_log_compiler "$MEASURE_SIDE" "$tree"
     mkdir -p "$MEASURE_SCRATCH/images"
+    /usr/bin/clang -O2 -Wall -Wextra -Werror -o "$MEASURE_SCRATCH/redis-load" \
+      "$MEASURE_CANDIDATE/research/experiments/io-completion-bench/redis-load.c"
     src=$(python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source firn-test)
     "$tree/compiler/target/gate/whitefootc" --full-lto --graph "$src/firn/modules.wfg" --entry firn \
       -o "$MEASURE_SCRATCH/images/firn"
@@ -151,7 +152,8 @@ case "$MEASURE_PHASE" in
     rest=${piece#*-d}
     depth=${rest%%-c*}
     n=${rest#*-c}
-    probe=${n#*-} n=${n%%-*} probe_ns=0 probe_clients=4
+    probe=${n#*-} n=${n%%-*} probe_ns=0 probe_clients=4 load=
+    case "$probe" in *-g*) load=${probe#*-g} probe=${probe%-g*} ;; esac
     if [ "$MEASURE_SIDE" = candidate ]; then
       case "$probe" in n*) probe_ns=${probe#n} ;; k*) probe_clients=${probe#k} ;; esac
     fi
@@ -200,9 +202,14 @@ case "$MEASURE_PHASE" in
       for cpu in ${CLIENT_CPUS//,/ }; do
         {
           LC_NUMERIC=C TIMEFORMAT='%U %S %R'
-          # shellcheck disable=SC2086 # `send` is one or more words
-          time taskset -c "$cpu" redis-benchmark -p "$port" -c 3 -n $((count / client_threads)) \
-            -r 100000 -d 3 -P "$depth" --csv $send > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err"
+          if [ -n "$load" ]; then
+            time taskset -c "$cpu" "$MEASURE_SCRATCH/redis-load" "$port" "$test" "$load" $((count / client_threads)) \
+              > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err"
+          else
+            # shellcheck disable=SC2086 # `send` is one or more words
+            time taskset -c "$cpu" redis-benchmark -p "$port" -c 3 -n $((count / client_threads)) \
+              -r 100000 -d 3 -P "$depth" --csv $send > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err"
+          fi
         } 2> "$MEASURE_SCRATCH/client-$index.time" &
         pids="$pids $!"
         index=$((index + 1))
@@ -241,6 +248,9 @@ case "$MEASURE_PHASE" in
       # The keys the test reads exist, as in the comparison's one server, where
       # the sets come before the gets.
       taskset -c "${CLIENT_CPUS%%,*}" redis-benchmark -p "$port" -c 3 -n 300000 -r 100000 -d 3 -P 16 -t set --csv > /dev/null 2>&1
+      if [ -n "$load" ]; then
+        "$MEASURE_SCRATCH/redis-load" "$port" fill 16 100000 > /dev/null
+      fi
       if [ -n "$fill" ]; then
         taskset -c "${CLIENT_CPUS%%,*}" redis-benchmark -p "$port" -c 3 -n "$filled" -r "$fill_keys" -d 3 -P 16 -t "$fill" --csv > /dev/null 2>&1
       fi
