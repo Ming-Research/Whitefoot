@@ -11,6 +11,11 @@
 //! draft counts neither: the read of a referent an operand only names
 //! (`leave_out_named`), and the write of the referents a rebound reference
 //! variable names (`leave_out_rebound`).
+//!
+//! The active collectors reach a shared map's entry, or its set of entries,
+//! by a subscript below the root of its atomic target's binding. In the new
+//! checker that root is the entry or the set itself, so the subscript is left
+//! out of the path (`own_access`).
 
 use super::{
     Access, CheckedFunction, CheckedStatement, Footprint, PermissionSignature, PlaceMap, PlaceRoot, PlaceStep,
@@ -264,7 +269,14 @@ fn own_access(places: &PlaceMap, named: &[BindingId], written: bool, place: &Res
             .chain(place.atomic_aliases.iter().copied().map(PlaceRoot::Binding))
             .collect(),
         held,
-        path: place.path.clone(),
+        path: match (place.root, place.path.as_slice()) {
+            (PlaceRoot::Binding(binding), [PlaceStep::Index(_), below @ ..])
+                if places.summary(binding).is_some_and(|summary| summary.indexed_atomic) =>
+            {
+                below.to_vec()
+            }
+            (_, path) => path.to_vec(),
+        },
         through,
     }
 }
