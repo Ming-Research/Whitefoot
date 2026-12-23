@@ -1102,7 +1102,8 @@ driver.
 | The only ordinary object of a statement | no, it parks | `a_sleeper_wakes_beside_statements_waiting_for_one_held_object`, on time at 1 and 2 drivers |
 | One map entry | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry`, 250 ms or more late at 1 and 2 drivers |
 | A second object of one statement | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object`, 250 ms or more late at 1 driver, on time at 2 |
-| A key set, or a whole map | yes | read in `wf__table_hold_take`, not run |
+| A key set | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_key_set`, 250 ms or more late at 1 and 2 drivers |
+| A whole map | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_whole_map`, 250 ms or more late at 1 and 2 drivers |
 | A handed object that another statement borrows | yes | read in `wf_shared_acquire_as`, not run |
 
 The runs are fast run
@@ -1113,12 +1114,30 @@ reserve_misses=1746`: the monitor kept asking for a spare and found none. Readin
 asks for the whole map, and statements on other keys then wait behind it.
 
 WAIT-2 therefore promises progress only while every block ends, and the two
-late tests are ignored in the ordinary run. #1887 closes the gap. Its approach
-is that a waiting statement, which has not taken effect, gives back what it
-holds and suspends, and starts again or parks until the release. It has to show
-that such a statement still takes effect, and to measure Firn again, because the
-map's ordinary path changes. More spares would not close it: the number of
-waiting contexts has no bound, and each would spin on a thread of its own.
+late tests are ignored in the ordinary run.
+
+Fast run
+[51466154111](https://github.com/Ming-Research/Whitefoot/actions/runs/51466154111)
+on eb8e3adcd showed the key set and whole map rows, and the first three rows
+again. Three more programs show what else a block that never ends, or a context
+that never stops, takes from a map:
+
+| Shape | Result | Run |
+|---|---|---|
+| Adding 200 other keys to a small map while a block holds one entry (`a_map_grows_beside_a_held_entry`) | 250 ms or more at 1 and 2 drivers: a move of the table waits for the held cell | [51465856320](https://github.com/Ming-Research/Whitefoot/actions/runs/51465856320) on a743590a6 |
+| The same beside a statement that waits for the held entry (`other_keys_go_on_beside_a_statement_waiting_for_a_held_entry`) | 250 ms or more at 2 drivers; at 1 driver the keys' context started only after the block ended, which the program did not yet count | 51466154111 |
+| Contexts that only begin statements on map entries of their own, beside a sleeper (`a_sleeper_wakes_beside_contexts_that_only_begin_map_statements`) | 250 ms or more late at 1 and 2 drivers: a statement whose first target is in a map never passes its driver on | [51465570892](https://github.com/Ming-Research/Whitefoot/actions/runs/51465570892) on 05e8edb1e |
+
+The last shape has no endless block, so today's WAIT-2 already promises the
+sleeper its step.
+
+More spares would not close the gap: the number of waiting contexts has no
+bound, and each would spin on a thread of its own. Nor can a statement always
+give back what it holds and start again: a block takes some of its targets at
+their first use, after it has run in part, and a block runs once. #1887
+proposes that a statement suspends in its place in the queue and keeps the
+targets it took before. All statements take their targets in one order of type,
+identity and key, so a chain of such waits ends at a statement that runs.
 
 ### The runtime test fails on each removed condition
 
