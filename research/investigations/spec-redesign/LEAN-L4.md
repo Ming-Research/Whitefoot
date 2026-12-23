@@ -15916,3 +15916,85 @@ binding the arguments writes only the fresh activation.
 of an opened state in place while its callee writes the part beside it. The
 check of the waiting frame accepts the store the run reaches and refuses the
 callee's entry moved to the part the update took.
+
+## Chapter 7's stuck reasons (#1878)
+
+`stopTable` (`StuckOwners.lean`) gives chapter 7 twenty-four of the reasons a
+step can be stuck for. `OwnershipStepsProgress` (`StopStatements.lean`) says
+that no strand of a realized run is stuck for one of them, and part L14 takes
+it as it takes `CallStepsProgress` for chapter 9.
+
+**Why the realization relation is not enough.** `stepRealizesAt` is true of
+every stuck row, whatever the row attempted. `readsMissing` and
+`returnsReference` (`proof/Fixtures/OwnershipStuckRows.lean`) realize an
+accepted program and are stuck at their first step.
+
+**The premises added.** Each says what the code attempts, and none says that
+an attempt is defined.
+
+- `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is
+  its node's next, in its place, its kind and the value a write stores, and no
+  reason the row gives itself is chapter 7's.
+- `GuardsReadTheirPlaces`: each read of an atomic statement's guard is its
+  statement's next. `controlMatches` does not read the header of a begin, so
+  nothing compared them before.
+- `transfersFollowTailCalls`: a transfer is reached only from a self-tail
+  call. `tailCallsTransfer` says the converse.
+- `programPlacesNamed`: a place is rooted at a binding or a constant, a place
+  changed at no constant, and the binding a captured subscript is read from is
+  live. The analysis judges a place's own root and not a subscript's binding,
+  so without this the first access of a place can be a read of a dead binding.
+
+**How far the first is checked.** It is not too strict: a completed row that
+makes no claim and realizes its node meets it (`attempts_of_realized`,
+transfers included). It is strong enough for the first access of every row
+(`firstAccessesDefined`, from `FramesAgree`). For an ordinary node the frame
+invariant's store at the start of the row decides that access. For a transfer
+the argument temporaries have to be there: `TransferArguments.lean` proves it
+as an instance of the induction of `FrameSteps.lean`, whose keeping steps now
+also keep a frame's activation and its argument temporaries.
+
+**What the comparison leaves out.** Two parts of a completed row's realization
+read what a stuck row has not given. A recorded reference that is no source
+binding's is judged in the row's final store, and an update's marked first
+argument is compared with the destination of the control. `attemptRealizes`
+passes the first and takes the access's own place for the second.
+
+**The groups.** A text can come from steps of two groups, so a stop is named by
+its site and its text. `stopSites` gives each with its rules, and
+`proof/Fixtures/StopReasons.lean` has a stop for each reason.
+
+| group | reasons and sites | state |
+|---|---|---|
+| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1893 |
+| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, open, #1894 |
+| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
+| machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
+| unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a host call, an input or a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
+
+An item that has `controlMatches` admit one of the last group's controls owes
+the exclusion of its reasons: #1876 for host calls and inputs, #1889 for the
+tail control, #1890 for overlapped members.
+
+**Set aside.**
+
+- A stuck row realizes no node. That assumes the conclusion.
+- The premise on stuck rows alone. A comparison too strict for correct code
+  would show only when the construct table is proved.
+- The comparison inside `RealizesProgram`. Every theorem that takes the
+  relation would be checked again, and most do not need it.
+- An induction of its own for the argument temporaries. It repeats the case
+  split over the machine's steps.
+
+**What the open groups start from** (routes read, not tried).
+
+- #1893: an induction over a row's accesses that restates the lemmas under
+  `boundary_sound` for a row not yet at its end. The first case to try is a row
+  of two events whose second access follows a write. Transfers have a case of
+  their own past the first access.
+- #1894: `HandlesCountedIn`, `CreationsWalkTheirType`, `SharedStates` and
+  `StateRootsHeld`.
+- #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
+  `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
+  discarded result, the return's own check leaves no release work in the
+  activation and the release before the drop empties the result's place.
