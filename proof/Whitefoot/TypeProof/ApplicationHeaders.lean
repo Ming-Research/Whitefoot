@@ -199,7 +199,7 @@ private theorem choose (unit : Modules.boundUnit p = .ok u) (home : m ∈ u.modu
 
 /-- The lexical domain also contains named constants. The callable
 role filters those out, including for qualified paths. -/
-private theorem function_kind {sc : NameScope} {u : NameUse} {r d cls}
+theorem function_kind {sc : NameScope} {u : NameUse} {r d cls}
     (dom : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
     (get : lookup sc u = .ok (.target (.decl r d) cls)) : d.kind = .func := by
   have facts : cls ∈ kindClasses d.kind ∧ u.admits.contains cls = true := by
