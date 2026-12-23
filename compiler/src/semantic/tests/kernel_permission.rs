@@ -2449,7 +2449,7 @@ fn a_helper_that_marks_a_value_with_a_measure_and_reads_one_accumulates_nothing(
     assert_eq!(cells, [], "{report}");
     let rows = |test: &str| {
         format!(
-            "const zeros: Array<u64, 2> = array(0_u64, 0_u64);\n\nfn clear(cells: &[Array<u64, 2>], at: u64) -> result: unit writes(cells) contract {{\n  requires at < cells^.len;\n}} {{\n{test}  set cells^[at] = zeros;\n  return unit;\n}}\n"
+            "const zeros: Array<u64, 2> =[0_u64, 0_u64];\n\nfn clear(cells: &[Array<u64, 2>], at: u64) -> result: unit writes(cells) contract {{\n  requires at < cells^.len;\n}} {{\n{test}  set cells^[at] = zeros;\n  return unit;\n}}\n"
         )
     };
     let body = "    if 0_u64 < cells^.len {\n      clear(cells: cells, at: 0_u64);\n    }\n";
