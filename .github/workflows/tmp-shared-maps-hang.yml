@@ -107,8 +107,5 @@ jobs:
               campaign(name, [d + "run"], 2000 if name.startswith("whole-target-guard") else 104)
           campaign("guard-with-core-dump", [f"{root}/whole-target-guard.damaged/run"], 16)
           campaign("callee-with-core-dump", [f"{root}/whole-target-passed-to-callee.damaged/run"], 8)
-          binary = [b for b in glob.glob("compiler/target/gate/deps/whitefoot-*") if os.access(b, os.X_OK) and not b.endswith(".d")]
-          binary = max(binary, key=os.path.getmtime)
-          campaign("the-test", [binary, "--exact", "backend::tests::shared_maps::whole_target_guard_detects_read_selection_in_write_position"], 104)
           PY
           perl .github/run-check.pl tmp-probe python3 -I $RUNNER_TEMP/probe.py $RUNNER_TEMP/w
