@@ -36,6 +36,8 @@ use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedStatement, CheckedType};
 
 mod adversarial;
+mod corners;
+mod enumeration;
 mod identity;
 mod limit;
 
