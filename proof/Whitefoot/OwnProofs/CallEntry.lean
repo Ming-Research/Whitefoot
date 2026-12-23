@@ -2599,7 +2599,7 @@ theorem CheckedCall.origin (h : CheckedCall c val st store act sa b args written
         exact .own x ty xs hd (earlier.live _ hl) (no_referent hnd)
 
 omit [DecidableEq Ty] in
-private theorem ArgumentOrigin.live {p : RPlace Ty} {l : Loc Ty} {name : String}
+theorem ArgumentOrigin.live {p : RPlace Ty} {l : Loc Ty} {name : String}
     (origin : ArgumentOrigin b sa p) (loc : l ∈ resolve sa p) (root : l.root = .binding name)
     (held : ∀ g ∈ sa.holders, g.invalid = none → ∀ r ∈ g.targets,
       r.root = .binding name → name ∈ sa.live) : name ∈ sa.live := by
@@ -2761,7 +2761,7 @@ private theorem CheckedCall.noMeasure (h : CheckedCall c val st store act sa b a
     List.all_eq_true.mp h.kept _ (List.mem_of_getElem? hi)
   exact noMeasure_of_resolved mem (List.all_eq_true.mp all l mem)
 
-private theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
+theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
     (h : CheckedCall c val st store act sa b args written off)
     (hl : LawfulCells c.tc) (roots : ArgumentRoots c before rt act sa written)
     (constants : constantsHeld c.tc [c.body] before = true)

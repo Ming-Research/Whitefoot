@@ -488,7 +488,7 @@ private def FitsBelow (n : Nat) (cuts : List Nat) (r : Root) (o : Option Sel) : 
 private theorem FitsBelow.none {n : Nat} {cuts : List Nat} {r : Root} :
     FitsBelow n cuts r none := ⟨True.intro, fun _ _ _ => True.intro⟩
 
-private structure StoreBelow (n : Nat) (s : Store) (cuts : List Nat) : Prop where
+structure StoreBelow (n : Nat) (s : Store) (cuts : List Nat) : Prop where
   active : ∀ a ∈ s.acts, a.2 < n
   bindings : ∀ z ∈ s.roots, RootBelow n z.1
   refs : RefsBelow n s
