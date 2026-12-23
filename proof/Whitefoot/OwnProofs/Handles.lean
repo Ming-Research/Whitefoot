@@ -712,8 +712,8 @@ def ScopeAndReturn : Prop :=
 handle premises. The proof can use agreement at each passed machine via
 the first conjunct of `PassesThrough`, without assuming race freedom. -/
 def CountHandles : Prop :=
-  R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → ExitsWalkTheirType R → ∀ m, R.Reached m →
+  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R → ∀ m, R.Reached m →
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀
 
 /-- The terminal part can use the row result before a return and the

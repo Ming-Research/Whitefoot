@@ -78,13 +78,13 @@ theorem ready_exit {i : StrandId} : ∀ {rel : List (Place × (Owned → List Ob
     (∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ a.1 = i) →
     (∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∀ v, (s.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles) →
-    Ready i s (rel.map fun (q, w) => Pending.release q w)
+    StrandCount.Ready i s (rel.map fun (q, w) => Pending.release q w)
   | [], _, _, _ => trivial
   | (q, w) :: rel, s, roots, fits => by
     obtain ⟨b, y, root, own⟩ := roots (q, w) List.mem_cons_self
     refine ⟨fun a x eq => ?_, fun away => absurd root (away b y)⟩
     obtain ⟨rfl, _⟩ := Root.binding.inj (root.symm.trans eq)
-    refine ⟨own, fun v hv o => (fits 0 q w rfl v hv).mem_iff, fun h t _ put => ?_⟩
+    refine ⟨own, fits 0 q w rfl, fun h t _ put => ?_⟩
     refine ready_exit (fun pw mem => roots pw (List.mem_cons_of_mem _ mem)) fun k p u hk v hg => ?_
     refine fits (k + 1) p u hk v ?_
     simpa [Store.releasedBefore, put] using hg
@@ -189,6 +189,19 @@ theorem return_fits {v : Owned} {fn : Nat} {b : Body Ty} {t : Ty} (reach : R.Rea
   simp only [same] at fits
   exact fits
 
+theorem quiet_count {t : Store} {d : Place} (h : Quiet t d) (o : ObjId) : heldCount o (t.get? d) = 0 := by
+  cases hv : t.get? d with
+  | none => rfl
+  | some v =>
+    show v.handleList.count o = 0
+    rw [no_held_handles (h v hv)]
+    rfl
+
+theorem cells_lawful (reach : R.Reached m) : LawfulCells R.tc := by
+  have all := reach.1
+  unfold RealizesProgram at all
+  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+
 /-- A creation gives a walk that visits its state exactly. -/
 theorem creation_visits {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
     (running : RunningFrame R.code R.env m s st f)
@@ -202,7 +215,7 @@ theorem creation_visits {w : Owned → List ObjId} {v : Owned} {d : Place} {n : 
   split at hk
   · simp only [Bool.and_eq_true, beq_iff_eq] at hk
     rw [hk.1.1.1]
-    exact release_visits hk.1.1.2
+    exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
   · contradiction
 
 /-- The places a row leaves to its control to write own nothing, where they

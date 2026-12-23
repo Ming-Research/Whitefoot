@@ -565,6 +565,9 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
 theorem Moves.setStrand (m : Machine P) (y : Strand P) :
     Moves s hs [] [] (fun _ => 0) (fun _ => 0) m (m.setStrand y) := .still rfl rfl rfl rfl rfl
 
+theorem Moves.setStrands (m : Machine P) (ys : List (Strand P)) :
+    Moves s hs [] [] (fun _ => 0) (fun _ => 0) m { m with strands := ys } := .still rfl rfl rfl rfl rfl
+
 theorem Moves.setCounts (m : Machine P) (y : StrandId) (c : Counts) :
     Moves s hs [] [] (fun _ => 0) (fun _ => 0) m (m.setCounts y c) := .still rfl rfl rfl rfl rfl
 

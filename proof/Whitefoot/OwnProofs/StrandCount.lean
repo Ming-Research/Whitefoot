@@ -271,6 +271,15 @@ theorem hands_keep {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) {st st
   unfold part at all
   omega
 
+/-- What the strands hold after a step that joins and starts none, where the
+strand has the same to join and no result. -/
+theorem hands_plain {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) {st st' : Strand P} (mem : st ∈ xs)
+    (id : st'.id = st.id) (same : (kids st').Perm (kids st)) (result : st'.result = st.result)
+    (marks : ∀ o, mark st' o = mark st o) (o : ObjId) : hands (setL xs st') o = hands xs o := by
+  have all := hands_keep nd mem id same result o
+  have eq := marks o
+  omega
+
 end Sums
 
 section Owing
@@ -613,6 +622,25 @@ theorem Count.same {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
     · rw [open_] at done
       cases done
     · cases c
+
+/-- A step of one strand that starts and joins none. -/
+theorem Count.one {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
+    {ps : List Pending} (old : Count R k m) (live : m.ended = none) (nd : (m.strands.map Strand.id).Nodup)
+    (mv : Moves s st.holding [] ps a b m m₂) (mem : st ∈ m.strands) (sid : st.id = s) (id : st'.id = st.id)
+    (strands : m₂.strands = setL m.strands st') (target : st'.resultTo = st.resultTo)
+    (sum : ∀ o, hands (setL m.strands st') o + k' o + a o = hands m.strands o + k o + b o)
+    (held : ∀ o ∈ st.holding, o ∉ st'.holding → ∀ w v, m₂.walk? o = some w →
+      m₂.store.root? (.state o) = some (.owned v) → Visits (w v) v)
+    (queue : Queue m₂ st') (owing : ∀ p ∈ ps, p ∈ st'.pending)
+    (kept : ∀ o, (m₂.store.root? (.state o)).isSome = true → StrandCount.Owes st o → StrandCount.Owes st' o)
+    (cover : ∀ x ∈ m₂.store.acts, x.1 = s → Covers m.store st x → Covers m₂.store st' x)
+    (wait : ∀ i ∈ awaited st'.mode, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
+      (∃ a n, d.root = .binding a n ∧ a.1 = s) ∧ Quiet m₂.store d)
+    (names : StatementBindings.Back R m m₂) : Count R k' m₂ := by
+  have nil : m.strands ++ [] = m.strands := List.append_nil _
+  exact old.next (extra := []) live mv mem sid id (by rw [nil]; exact strands) (by rw [nil]; exact nd) target
+    (fun _ h => by cases h) (fun o => by rw [strands]; exact sum o) held queue owing kept (fun _ h => by cases h)
+    (fun _ h => by cases h) (fun x hx eq c => cover x hx eq (c.elim (fun h => h) fun h => by cases h)) wait names
 
 end StrandCount
 end Kernel
