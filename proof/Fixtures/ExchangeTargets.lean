@@ -13,13 +13,16 @@ open Kernel OwnFixture OwnCounter
 section
 open Kernel.Modules Kernel.Modules.Fixtures Kernel.Modules.Fixtures.Chapter6Testing
 /-- `fn f(a: &t, b: &u) writes(a), writes(b) { swap(first: a, second: b); }` -/
-private def source (t u : TyW) : List (Stage × Rejection) :=
+private def source (t u : TyW) : List (String × List String) :=
   let call := callW (here "swap") (cat 102 118)
     [("first", rd "a" (cat 105 109)), ("second", rd "b" (cat 112 117))]
   let p := constructed [unitGeneric "f" [] 100 [stmt (.call call) (cat 102 119)]
     [{ name := "a", kind := "&", ty := t }, { name := "b", kind := "&", ty := u }]
     [.lit "writes", .binder "a", .lit "writes", .binder "b"], mainWith []]
-  moduleReports fixtureParams l3Fixture p bundleModule
+  (moduleReports fixtureParams l3Fixture p Kernel.Modules.Fixtures.bundleModule).map fun x => (x.2.rule, x.2.payload)
+
+private def sourceTypesDiffer := source (tyP "u64") (tyP "u8")
+private def sourceCopy := source (tyP "u64") (tyP "u64")
 
 end
 
@@ -154,10 +157,9 @@ private def besideParam : Lowered :=
     facts := apartBoth 1 ⟨.refParam "a", []⟩ ⟨.refParam "b", [.field 1]⟩ }
 
 section
-open Kernel.Modules Kernel.Modules.Fixtures
 local instance : DecidableEq Ty := Ty.decEq
 
-private def groupTy := Ty.named (.program bundleModule "Group") [] [] []
+private def groupTy := Ty.named (.program Kernel.bundleModule "Group") [] [] []
 private def mapTy := Ty.prelude "ConcurrentHashMap" [groupTy]
 private def entriesTy := Ty.prelude "Entries" [groupTy]
 private def groupCells := L3.actualCells (Inventory.of [("Group", {
@@ -205,8 +207,8 @@ private def row1 (name : String) (L : Lowered) : String :=
   row1 "field ending 1 1" (fieldEnding 1 1),
   row1 "one capture" oneCapture,
   row1 "same slot" swapSamePlace.low,
-  s!"\nsource types differ: {(source (tyP "u64") (tyP "u8")).map fun r => (r.2.rule, r.2.payload)}",
-  s!"\nsource copy: {(source (tyP "u64") (tyP "u64")).map fun r => (r.2.rule, r.2.payload)}",
+  s!"\nsource types differ: {sourceTypesDiffer}",
+  s!"\nsource copy: {sourceCopy}",
   row1 "two parameters told" (twoParams true),
   row1 "two parameters untold" (twoParams false),
   row1 "beside parameter" besideParam,
