@@ -95,3 +95,20 @@ whose payload stays below a parameter, and `q-ladder`, a struct whose field
 each join may replace by a greater one, so that each joined field is related
 to every older one. The criterion is the one above, and
 `relative-two-joined-inputs` is expected accepted in both.
+
+## The fifth and sixth runs: two parts of one value
+
+Fixed takes no relation between two parts of one joined value, such as
+`result.low <= result.high`. Two arms ask about it. Pairs was run before this
+section was written; the criterion above was not changed for it. The section
+was written before Early's run.
+
+| Arm | What it adds or changes |
+| --- | --- |
+| Pairs | Fixed, and for each comparison that names two or more parts of one binding's passed value, the form with the joined value in place of each of them; a payload's part only beside parts of the same payload or parts outside any payload |
+| Early | Pairs, forming no place for a struct's integer where some remaining input passes a value that none of its facts names and only its type bounds |
+
+The probes `pair-*`, `neg-pair-*` and `joined-count-two-joins` belong to these
+runs. Pairs is expected to accept each `pair-*` probe. Early is expected to
+give every answer Pairs gives and to form fewer places, and it is kept if the
+derivation's seconds on Firn come under the criterion's 5% with it.
