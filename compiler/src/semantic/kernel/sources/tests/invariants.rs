@@ -28,7 +28,7 @@ use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
-use crate::semantic::kernel::sources::{Answer, Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
+use crate::semantic::kernel::sources::{Answer, Claim, Drafted, ExitAnswer, Goal, Slot, Sources, Unsupported};
 use crate::semantic::kernel::state::facts::{ClauseRoot, Fact, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::{Step, ValueId};
@@ -202,12 +202,18 @@ fn local_root(kept: &KeptForm, statement: usize) -> IrRootId {
     root(&kept.form, IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding)))
 }
 
-/// The goals the walk drafted at `at` as carried invariants no record owes.
-fn carried_drafts(sources: &Sources, at: Point) -> Vec<Claim> {
+/// The goals of the carried set that answer no record of the active checker.
+fn unrecorded(sources: &Sources) -> impl Iterator<Item = &Drafted> {
     sources
         .draft_only
         .iter()
-        .filter(|drafted| drafted.kind == DraftKind::CarriedInvariant && drafted.point == at)
+        .filter(|drafted| drafted.carried.as_ref().is_some_and(|carried| !sources.keys.contains(&carried.key)))
+}
+
+/// The claims of the goals of the carried set at `at` that answer no record.
+fn carried_drafts(sources: &Sources, at: Point) -> Vec<Claim> {
+    unrecorded(sources)
+        .filter(|drafted| drafted.point == at)
         .map(|drafted| drafted.answer.goal.claim.clone())
         .collect()
 }
@@ -435,7 +441,7 @@ fn carried_invariants_hold_from_the_entry_after_the_written_requirements() {
 /// [REL-3] a call owes its callee's carried requirements: the record the
 /// active checker forms for a struct's own invariant is answered over the
 /// argument's referent before the call, and each part's invariant, which
-/// no record owes, is drafted in the carried set's order.
+/// has no record, is a goal in the carried set's order.
 #[test]
 fn a_call_owes_its_callees_carried_requirements() {
     let items = format!("{LEAVES}{NEED}");
@@ -497,8 +503,7 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
     let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
     assert_eq!(answer.goal.claim, at_most_claim(field, 9), "over the returned value");
     assert!(
-        carried_drafts(&sources, return_point(&form.form)).is_empty()
-            && sources.draft_only.iter().all(|drafted| drafted.kind != DraftKind::CarriedInvariant),
+        unrecorded(&sources).next().is_none(),
         "a record owes each: {:?}",
         sources.draft_only
     );

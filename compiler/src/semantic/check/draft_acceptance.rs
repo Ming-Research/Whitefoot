@@ -135,6 +135,14 @@ impl TypeContext<'_> {
                 Err(stop) => stop,
             }));
         }
+        // [REL-3, INV-2] the active checker formed a record of a type's
+        // invariant that the carried set does not owe at the record's site:
+        // one of the two is wrong, so no verdict is given.
+        if let Some(Ok(sources)) = self.draft_runs.get(&function.id).map(|run| &**run)
+            && !sources.unmatched.is_empty()
+        {
+            return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
+        }
         let deciding = self.deciding(function, functions, range);
         #[cfg(test)]
         if let Err(kept) = &deciding {
@@ -183,6 +191,10 @@ impl TypeContext<'_> {
     fn note_contradictions(&self, function: &CheckedFunction, sources: &Sources) {
         let mut found = Vec::new();
         for (record, slot) in function.obligations.iter().zip(&sources.answers) {
+            // A carried record's answer is its member's, counted below.
+            if obligations::kind(function, record).carried() {
+                continue;
+            }
             let answers = match slot {
                 Slot::One(answer) => vec![answer.as_ref()],
                 Slot::Exits(exits) => exits

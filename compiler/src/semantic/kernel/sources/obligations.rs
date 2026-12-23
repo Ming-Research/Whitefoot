@@ -101,9 +101,9 @@ pub(crate) enum DraftKind {
     IntegerDomain,
     ConversionDomain,
     CallRequirement,
-    /// [REL-3, INV-2] a type invariant a site owes where the checker forms
-    /// no record for it: a part's invariant lifted to its path, or one a
-    /// type carries at a site the active checker does not owe it at.
+    /// [REL-3, INV-2] a type invariant a site owes, its own or a part's
+    /// lifted to its path, whether or not the checker forms a record for it:
+    /// the goal answers the record where there is one.
     CarriedInvariant,
     /// [REL-4] the reads in the ranges of the function's own range
     /// requirement, owed at its entry after its earlier requirements, which
@@ -318,14 +318,14 @@ pub(crate) fn record_goal(
         RecordKind::RelationBounds(RelationPlace::Requirement) => super::contracts::requirement_bounds(walk, state, point, entry),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
-        RecordKind::CarriedRequirement => crate::semantic::kernel::invariant::boundary::requirement_goal(walk, state, point, entry),
-        RecordKind::Construction => crate::semantic::kernel::invariant::boundary::construction_goal(walk, state, point, entry),
         // The state models no edge that leaves an atomic block yet (#477).
         RecordKind::AtomicExit => Ok(Err(Unsupported::AtomicExit)),
         RecordKind::RelationBounds(_)
         | RecordKind::CertificateBounds
         | RecordKind::Postcondition
+        | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
+        | RecordKind::Construction
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
         | RecordKind::RangeEndpoints

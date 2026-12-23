@@ -77,15 +77,6 @@ impl State<'_> {
         }
     }
 
-    /// The checked type of the referent the reference argument at `position`
-    /// names.
-    pub(crate) fn argument_type(&mut self, call: &IrAnalysisCall, position: usize) -> Result<Option<CheckedType>, StateFailure> {
-        match self.argument_naming(call, position)? {
-            Some(naming) => self.naming_type(&naming),
-            None => Ok(None),
-        }
-    }
-
     /// Whether the place names one place at `point`, whichever way the
     /// function reached it: the arms of a join that name one element by equal
     /// subscripts name one place.

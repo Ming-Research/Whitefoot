@@ -1067,6 +1067,7 @@ pub(crate) fn launch(
         // A function-kind formal's contract is the formal's, which the
         // contract table does not hold.
         walk.sources.unformed.push(Unsupported::FormalContract);
+        crate::semantic::kernel::invariant::boundary::unjudged(walk, point, &Unsupported::FormalContract);
         return Ok(());
     }
     let after = Point {
@@ -1429,9 +1430,6 @@ pub(crate) fn exit_goal(
         return Err(StateFailure(format!("postcondition {relation_ordinal} is not the function's")));
     };
     let selector = &postcondition.selector;
-    if selector.generated {
-        return crate::semantic::kernel::invariant::boundary::exit_goal(walk, state, point, record, value);
-    }
     let Some(contract) = walk.context.contracts.postcondition(function.id, &selector.block) else {
         return Ok(Err(Unsupported::NoContract));
     };

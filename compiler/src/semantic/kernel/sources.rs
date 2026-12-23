@@ -232,6 +232,9 @@ pub(crate) struct Sources {
     /// Each record of this block's kinds left unanswered, or with an exit
     /// unanswered, with why.
     pub(crate) unanswered: Vec<(u32, Unsupported)>,
+    /// Each carried record whose site owes no invariant of its identity: a
+    /// defect of the record or of the carried set's list, never the program's.
+    pub(crate) unmatched: Vec<u32>,
     /// Each goal of this block's kinds the walk reached with no record.
     pub(crate) unrecorded: Vec<Drafted>,
     /// Each draft-only goal the walk formed [`obligations::DRAFT_ONLY_KINDS`].
@@ -505,9 +508,9 @@ pub(crate) struct Walk<'c> {
     /// The text by which a judged relation reads a value at a point
     /// ([`payloads::name_reads`]).
     pub(crate) named: HashMap<(ValueId, Point), String>,
-    /// The carried invariants a record answered at a site: the site's block
-    /// and index, and which of the site's obligations each is.
-    pub(crate) carried: HashSet<(usize, usize, invariant::identity::CarriedIdentity)>,
+    /// The carried records met and not answered yet, by the block and index
+    /// of the site whose judgment answers them.
+    pub(crate) pending: HashMap<(usize, usize), Vec<invariant::boundary::Pending>>,
     /// The node of each range postcondition some exit selects.
     pub(crate) selected_ranges: HashSet<NodePath>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
@@ -568,7 +571,7 @@ impl<'c> Walk<'c> {
             checked: HashMap::new(),
             spelled: HashMap::new(),
             named: HashMap::new(),
-            carried: HashSet::new(),
+            pending: HashMap::new(),
             selected_ranges: HashSet::new(),
             batches: HashMap::new(),
             #[cfg(test)]
@@ -744,6 +747,10 @@ impl<'c> Walk<'c> {
                 | RecordKind::CertificateBounds,
             ) => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
+            // The carried set's judgment at the record's site answers it.
+            Some(RecordKind::CarriedRequirement | RecordKind::Construction) => {
+                return invariant::boundary::meet(self, state, point, record);
+            }
             _ => {}
         }
         match obligations::record_goal(self, state, point, record)? {
@@ -819,11 +826,15 @@ impl<'c> Walk<'c> {
         kind: DraftKind,
         drafted: obligations::Formed,
     ) -> Result<Option<Outcome>, StateFailure> {
-        self.draft_as(state, derivation, point, (kind, None), drafted)
+        let answer = self.draft_as(state, derivation, point, (kind, None), drafted)?;
+        if answer.is_none() {
+            self.sources.unformed.push(Unsupported::RangeClause);
+        }
+        Ok(answer.map(|answer| answer.outcome))
     }
 
-    /// [`Self::draft`] of a carried invariant's goal, listed under its
-    /// identity `carried`.
+    /// Judges a carried invariant's goal and lists it under its identity
+    /// `carried`; `None`, nothing listed, where the derivation declines it.
     pub(crate) fn draft_carried(
         &mut self,
         state: &mut State<'_>,
@@ -831,7 +842,7 @@ impl<'c> Walk<'c> {
         point: Point,
         drafted: obligations::Formed,
         carried: CarriedAt,
-    ) -> Result<Option<Outcome>, StateFailure> {
+    ) -> Result<Option<Answer>, StateFailure> {
         self.draft_as(state, derivation, point, (DraftKind::CarriedInvariant, Some(carried)), drafted)
     }
 
@@ -842,19 +853,17 @@ impl<'c> Walk<'c> {
         point: Point,
         (kind, carried): (DraftKind, Option<CarriedAt>),
         drafted: obligations::Formed,
-    ) -> Result<Option<Outcome>, StateFailure> {
+    ) -> Result<Option<Answer>, StateFailure> {
         let Some(judged) = derivation.judge(state, point, &drafted.goal)? else {
-            self.sources.unformed.push(Unsupported::RangeClause);
             return Ok(None);
         };
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
-        let outcome = judged.outcome;
-        let answer = self.answer(state, derivation, point, drafted.goal, outcome.clone(), payload)?;
+        let answer = self.answer(state, derivation, point, drafted.goal, judged.outcome, payload)?;
         let entry = Drafted {
             kind,
             point,
             carried,
-            answer,
+            answer: answer.clone(),
             owed: drafted.site.zip(drafted.relation),
         };
         if obligations::DRAFT_ONLY_KINDS.contains(&entry.kind) {
@@ -862,7 +871,7 @@ impl<'c> Walk<'c> {
         } else {
             self.sources.unrecorded.push(entry);
         }
-        Ok(Some(outcome))
+        Ok(Some(answer))
     }
 
     /// The answer `outcome` gives `goal` at `point`, with `payload`: whether
@@ -898,6 +907,14 @@ impl<'c> Walk<'c> {
     ) -> Result<(), StateFailure> {
         if !matches!(self.sources.answers.get(record as usize), Some(Slot::Exits(_))) {
             return Ok(());
+        }
+        let function = self.context.function;
+        if function
+            .obligations
+            .get(record as usize)
+            .is_some_and(|entry| obligations::kind(function, entry) == RecordKind::CarriedPostcondition)
+        {
+            return invariant::boundary::meet(self, state, point, record);
         }
         let answer = match contracts::exit_goal(self, state, point, record, value)? {
             Ok(None) => ExitAnswer::NotSelected { point },
