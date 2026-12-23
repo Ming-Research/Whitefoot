@@ -348,7 +348,7 @@ private theorem bound_not_arg [DecidableEq Ty] {prog : OwnProgram Ty} {b : Body 
     cases hy
 
 /-- A fold of bindings removes old entries only at their own roots. -/
-private theorem bindArgs_roots (store : Store) (act : ActId) (args : List (String × Held)) :
+theorem bindArgs_roots (store : Store) (act : ActId) (args : List (String × Held)) :
     ∀ z ∈ (bindArgs store act args).roots, z ∈ store.roots ∨
       ∃ x v, (x, v) ∈ args ∧ z = (.binding act x, v) := by
   unfold bindArgs
@@ -6383,7 +6383,7 @@ private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
 
 /-- Only scope exits come after a self-tail call (`tailCallEnds`), so a list
 whose last event is neither a self-tail call nor a scope exit holds none. -/
-private theorem no_tail_of_ends [DecidableEq Ty] {e : Ev Ty} (nt : e.isTailCall = false)
+theorem no_tail_of_ends [DecidableEq Ty] {e : Ev Ty} (nt : e.isTailCall = false)
     (ne : e.isScopeExit = false) {evs : List (Ev Ty)} (ends : tailCallEnds evs = true)
     (last : evs.getLast? = some e) : evs.any Ev.isTailCall = false := by
   induction evs with
@@ -6458,7 +6458,7 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {store : Store} {evs : List RowEvent} {entry resume : P}
   {args : List (String × Held)} {dests : List Place}
 
-private theorem pass_last {c : Ctx Ty} {a : AState Ty} {es : List (Ev Ty)} {e : Ev Ty}
+theorem pass_last {c : Ctx Ty} {a : AState Ty} {es : List (Ev Ty)} {e : Ev Ty}
     (he : es.getLast? = some e) :
     (passEvents c a es).1 = (evStep c (stateBeforeLast c a es) e).1 := by
   conv =>

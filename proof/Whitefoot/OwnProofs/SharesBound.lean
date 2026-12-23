@@ -219,6 +219,24 @@ theorem moved_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
   · refine waiting_lands hfrom hfr own stack hg hg wf ?_
     exact (keeps g hg).types (congrFun types m'.store)
 
+/-- A binding declared to own a value is none that holds a reference. -/
+theorem own_free (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.prog[fn]? = some b) {x : String} {T : Ty}
+    (decl : b.decl? x = some (T, .own)) {u : Store} {act : ActId} (names : ReferenceNames.Names u act b) :
+    ∀ n held ts, u.root? (.binding act n) = some held → held.targets = some ts →
+      (Place.binding act x).root ≠ .binding act n := by
+  have user : machineName x = false := Creation.declared_name reach.1.2.2.2.2.2.2.2.2.1 body decl
+  intro n held ts root targets same
+  have eq : x = n := (Root.binding.inj same).2
+  subst eq
+  obtain ⟨r, sel⟩ := ReferenceNames.selects_some targets
+  rcases names x r ⟨held, ts, root, targets, sel⟩ with ⟨t, ref⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  · rw [decl] at ref
+    cases ref
+  · rw [Creation.entry_machine] at user
+    cases user
+  · rw [Creation.argument_machine] at user
+    cases user
+
 /-- What each frame of the strand keeps where the running frame puts an owned
 value at a whole own-mode binding, after a write the analysis judged there,
 and goes on along an edge. -/
@@ -231,7 +249,8 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     (output : out.holders = (writeEffect (ctxAt R.tc (R.pr fn) b j) before (wholeOf x)).holders)
     (paths : ∀ y ∈ out.holders, y.invalid = none → ∀ l ∈ y.targets, Joins.Resolved l ∧ l.suffixResolved)
     {u : Store} (wf : rangesWellFormed u = true)
-    (top : ∀ y ∈ out.holders, y.invalid = none →
+    (top : ∀ y ∈ out.holders, y.invalid = none → (∃ a, R.stateAt fn k = some a ∧
+        ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
       ∃ w : RowSelection Ty, w.Witness R.tc (R.val m f) f.act G u (R.rootTy st.frames u) b y)
     (prepared : R.PreparedAt u st.frames f) (keeps : ∀ g ∈ callers, Keeps R (R.val m g) u st.frames g)
     (below : ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r)
@@ -247,19 +266,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
   rw [hfr] at order
   have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
   have user : machineName x = false := Creation.declared_name reach.1.2.2.2.2.2.2.2.2.1 body decl
-  have free : ∀ n held ts, u.root? (.binding f.act n) = some held → held.targets = some ts →
-      (Place.binding f.act x).root ≠ .binding f.act n := by
-    intro n held ts root targets same
-    have eq : x = n := (Root.binding.inj same).2
-    subst eq
-    obtain ⟨r, sel⟩ := ReferenceNames.selects_some targets
-    rcases names x r ⟨held, ts, root, targets, sel⟩ with ⟨t, ref⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
-    · rw [decl] at ref
-      cases ref
-    · rw [Creation.entry_machine] at user
-      cases user
-    · rw [Creation.argument_machine] at user
-      cases user
+  have free := own_free reach body decl names
   have set := put
   rw [Place.binding, Store.put_root] at set
   have set : m'.store = u.setRoot (.binding f.act x) (some (.owned v)) := (Option.some.inj set).symm
@@ -305,8 +312,8 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       exact Store.root?_setRoot_other _ _ apart)]
     exact prepared fn' j' b' point' body' i y t param held z before sel
   refine ⟨wf', moved_lands (G := G) hfrom hfr own stack act point body atNode left next edge wf'
-    (fun y hy valid _ => ?_) temps fun g hg => ?_⟩
-  · obtain ⟨w, hw⟩ := top y hy valid
+    (fun y hy valid kept => ?_) temps fun g hg => ?_⟩
+  · obtain ⟨w, hw⟩ := top y hy valid kept
     obtain ⟨resolved, suffix⟩ := paths y hy valid w.loc hw.1.2.2.1
     refine ⟨w, ?_⟩
     rw [types]

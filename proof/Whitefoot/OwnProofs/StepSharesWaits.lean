@@ -40,7 +40,7 @@ theorem stayed_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: call
   rw [stack] at mem
   rcases List.mem_cons.mp mem with eq | hg
   · rw [eq]
-    exact Keeps.land hfrom.1 wf (carried (g := f) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr stack act
+    exact Keeps.land hfrom.1 wf (SharesKept.carried (g := f) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr stack act
       (.inl ⟨rfl, rfl⟩)) ((top.frame point act).types (congrFun types m'.store))
   · refine waiting_lands hfrom hfr own stack hg hg wf ?_
     exact (keeps g hg).types (congrFun types m'.store)
@@ -526,7 +526,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
         ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved :=
       fun z hz valid => paths z (kept z hz valid)
     obtain ⟨wf, lands⟩ := bound_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge decl
-      output outPaths ranges (fun z hz valid => witness_of_shared shared (kept z hz valid) valid) (below g top).2
+      output outPaths ranges (fun z hz valid _ => witness_of_shared shared (kept z hz valid) valid) (below g top).2
       (fun x hx => below x (stay x hx)) named (dropped_outside (StackOrder.passedOutsideAt reach g.act))
       (by
         rintro z r ⟨held, ts, root, targets, sel⟩
@@ -589,7 +589,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
-  have stored : (commit n e).store = m.store := StackOrder.atomic_store live hs running unspent hp hm hss
+  have stored : (commit n e).store = m.store := StackOrder.atomic_store (u := n) live hs running unspent hp hm hss
   obtain ⟨X, strands, xid, _, _, _, _, _, kind⟩ :=
     Strands.atomic_strands live hs running unspent hp hm hfr hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
