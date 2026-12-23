@@ -1222,12 +1222,10 @@ private def calling (base other : Int) (near target : String) : Program :=
         .decl { kind := .func, name := "take", isPublic := true, doc := true,
                 header := taking "least", site := at' 80 99 }] }),
       (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, pathAlias near false [target] rootMain 10 19,
-        .decl { fnDef "take" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (taking "low") with
-                generic := true },
-        .decl { fnDef "pass" rootMain 50 70
+        .decl (fnDef "take" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (taking "low")),
+        .decl (fnDef "pass" rootMain 50 70
                   [stmt (.ret [.call (callW (here "take") (mainAt 55 68) [("x", mv "x" (mainAt 60 62))]
-                    [cTerm (.name "n")])]) (mainAt 53 69)] (taking near) with
-                generic := true }] })] }
+                    [cTerm (.name "n")])]) (mainAt 53 69)] (taking near))] })] }
 
 private def rules (p : Program) : List String := (reports p).map (·.1)
 
@@ -1256,21 +1254,18 @@ private def between (base other : Int) (target : String) : Program :=
     records := [
       (rootIface, { items := [.decl (konst2 "base" base 40), .decl (konst2 "other" other 50), .decl counter] }),
       (rootMain, { items := [
-        .decl { fnDef "pass" rootMain 50 90
+        .decl (fnDef "pass" rootMain 50 90
                   [letCall "c" (callW (here "make") (mainAt 55 60) [] [cTerm (.name "n")]) (mainAt 53 61),
                    stmt (.ret [.call (callW (here "take") (mainAt 65 78) [("x", mv "c" (mainAt 70 72))]
-                    [cTerm (.name "n")])]) (mainAt 63 79)] { u8Sig with generics := [i32Generic "n"] } with
-                generic := true }] }),
+                    [cTerm (.name "n")])]) (mainAt 63 79)] { u8Sig with generics := [i32Generic "n"] })] }),
       (makeFile, { items := [pathAlias "least" false ["base"] makeFile 0 9,
-        .decl { fnDef "make" makeFile 20 40
+        .decl (fnDef "make" makeFile 20 40
                   [stmt (.ret [.call (callW (here "make") ⟨makeFile, 30, 34⟩ [] [cTerm (.name "n")])]) ⟨makeFile, 23, 35⟩]
                   { u8Sig with generics := [i32Generic "n"],
-                               results := [{ name := "r", ty := tyN "Counter" [cOp (.name "n") "+" (.name "least")] }] } with
-                generic := true }] }),
+                               results := [{ name := "r", ty := tyN "Counter" [cOp (.name "n") "+" (.name "least")] }] })] }),
       (takeFile, { items := [pathAlias "low" false [target] takeFile 0 9,
-        .decl { fnDef "take" takeFile 20 40
-                  [retAtom (lit "0" "u8" ⟨takeFile, 30, 34⟩) ⟨takeFile, 23, 35⟩] (taking "low") with
-                generic := true }] })] }
+        .decl (fnDef "take" takeFile 20 40
+                  [retAtom (lit "0" "u8" ⟨takeFile, 30, 34⟩) ⟨takeFile, 23, 35⟩] (taking "low"))] })] }
 
 #guard rules (between 1 2 "base") == []
 #guard rules (between 1 2 "other") == ["TYPE-5"]
@@ -1293,9 +1288,8 @@ private def holding (value : Int) (left : CTerm) (op : String) (right : CTerm) (
                                  sig := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } }]
                   (at' 70 79) [i32Generic "m"] with isPublic := true }] }),
       (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9,
-        .decl { fnDef "hold" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)]
-                  { u8Sig with generics := [given], params := [{ name := "x", ty := tyN "Counter" [cOp left op right] }] } with
-                generic := true }] })] }
+        .decl (fnDef "hold" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)]
+                  { u8Sig with generics := [given], params := [{ name := "x", ty := tyN "Counter" [cOp left op right] }] })] })] }
 
 #guard reports (holding (-1) (.name "n") "+" (.name "low")) == [outside "n + low" "-1"]
 #guard reports (holding (-1) (.name "low") "+" (.name "n")) == [outside "low + n" "-1"]
@@ -1331,8 +1325,7 @@ private def leafDecl : ItemView :=
   .decl { kind := .func, name := "leaf", isPublic := true, doc := true, header := leafSig,
           site := at' 120 129 }
 private def leafDef : ItemView :=
-  .decl { fnDef "leaf" rootMain 200 220 [retAtom (lit "0" "u8" (mainAt 210 214)) (mainAt 208 215)] leafSig with
-          generic := true }
+  .decl (fnDef "leaf" rootMain 200 220 [retAtom (lit "0" "u8" (mainAt 210 214)) (mainAt 208 215)] leafSig)
 
 /-- `enum Choice<const k: i32> { Left(x: u8), }` and `fn apply<fn h() -> result: u8 pure>() -> result: u8 pure`. -/
 private def choice : ItemView :=
@@ -1340,14 +1333,14 @@ private def choice : ItemView :=
           header := { generics := [i32Generic "k"] },
           fields := [{ name := "x", ty := tyP "u8", variant := some "Left", site := at' 133 136 }], site := at' 130 139 }
 private def applyDef' : ItemView :=
-  .decl { fnDef "apply" rootMain 230 250 [retAtom (lit "0" "u8" (mainAt 240 244)) (mainAt 238 245)]
-            { u8Sig with generics := [u8Formal "h"] } with generic := true }
+  .decl (fnDef "apply" rootMain 230 250 [retAtom (lit "0" "u8" (mainAt 240 244)) (mainAt 238 245)]
+            { u8Sig with generics := [u8Formal "h"] })
 
 private def placing (d : DeclView) (value : Int) : Program :=
   { TwoScopes.program "base" with
     records := [
       (rootIface, { items := [.decl (konst value), .decl counter] ++ holders ++ [leafDecl, choice] }),
-      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, leafDef, applyDef', .decl { d with generic := true }] })] }
+      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, leafDef, applyDef', .decl d] })] }
 
 private def templ (body : List StmtW) (header : Sig := i32Sig) : DeclView := fnDef "g" rootMain 20 90 body header
 
