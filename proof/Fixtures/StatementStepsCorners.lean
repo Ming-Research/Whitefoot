@@ -32,9 +32,6 @@ private structure Trial where
   owned : List String := []
   holds : List (String × SPos × Int) := []
   stale : List (SPos × String × Int) := []
-  /-- The program starts a call as a whole statement, which is no recorded
-  call (#1837). -/
-  starts : Bool := false
 
 /-- The sources of the edges of a code, each edge taken away alone, that
 `incompleteFlow` does not name then. -/
@@ -49,11 +46,11 @@ private def unnoticedOf {σ : StateSetting} (prm : Params) (src : Source) (c : S
     else some s!"{p.fn} at {p.pos}, phase {p.phase}: its edge {k} is not missed"
 
 /-- What fails of the calls a program's code records. -/
-private def callProblems (prm : Params) (starts : Bool) (tree : Tree) : List String :=
+private def callProblems (prm : Params) (tree : Tree) : List String :=
   let src := readSource tree
   let d := typeDeclsOf tree
   let c := symOf tree none prm
-  let missing := if starts then [] else missingCalls prm (sourceParams src (fnInfos tree src d) d) src c
+  let missing := missingCalls prm (sourceParams src (fnInfos tree src d) d) src c
   (missing.map fun (p, g) => s!"{p.fn} at {p.pos}: the call of {g} is missing") ++
     (unformedCalls c (Kernel.statesOf c srcDerives)).map fun (p, g) => s!"{p.fn} at {p.pos}: the call of {g} is not formed"
 
@@ -61,7 +58,7 @@ private def Trial.failures (t : Trial) : List String :=
   let prm := releasing t.owned
   problems t.what t.text (prm := prm) ++ unfinished t.what t.text prm ++
     ((treeOf t.text).toList.flatMap fun tree =>
-      (callProblems prm t.starts tree ++ unnoticedOf prm (readSource tree) (symOf tree none prm) srcDerives).map (s!"{t.what}: " ++ ·)) ++
+      (callProblems prm tree ++ unnoticedOf prm (readSource tree) (symOf tree none prm) srcDerives).map (s!"{t.what}: " ++ ·)) ++
     (t.holds.filterMap fun (x, pos, n) =>
       if endHolds t.text x pos n then none else some s!"{t.what}: {x} never holds {n}") ++
     t.stale.filterMap fun (pos, x, n) =>
@@ -102,7 +99,7 @@ private def lists : List Trial := [
       text := program (fnText "halves(n: u64) -> (a: u64, b: u64) pure" ["return n, 4_u64;"])
         [s!"  let n = {n}_u64;", "  let k = 3_u64;", "  if n == 6_u64 {", "    let (a, b) = halves(n: n);",
          "    set k = a +wrap b;", "  }", "  let y = k;"] }]) ++ [
-  { what := "list returned after a start, with a release", owned := ["keep"], starts := true
+  { what := "list returned after a start, with a release", owned := ["keep"]
     text := waiting (purseDecl ++ renewDecl ++ fnText "work(n: u64) -> (a: u64, b: u64) pure waits"
         [keep, "spawn renew(n: n);", "return n, 4_u64;"])
       ["  let (a, b) = work(n: 6_u64);", "  let y = a;", "  let z = b;"]
@@ -159,7 +156,7 @@ private def propagating : List (String × List String × Bool × Int) := [
 
 private def propagations : List Trial := propagating.flatMap fun (what, body, starts, y) =>
   ([(6, y), (0, 9)] : List (Nat × Int)).map fun (n, y) =>
-    { what := s!"propagation of {what} from {n}", owned := ["keep", "held"], holds := [("z", [2], y)], starts
+    { what := s!"propagation of {what} from {n}", owned := ["keep", "held"], holds := [("z", [2], y)]
       text := attempted (if starts then renewDecl else "") n body starts }
 
 #eval report "propagations" propagations
@@ -200,7 +197,7 @@ private def starts : List Trial := ([(6, 6), (0, 3)] : List (Nat × Int)).flatMa
       text := worked n [keep, "let t = spawn renew(n: n);", "spawn renew(n: n);", "let u = t;", "if u == 0_u64 {", "  return 3_u64;", "}", "return u;"] },
     { what := s!"start before a returned part's call from {n}", owned := ["keep"]
       text := worked (if n == 0 then 3 else n) [keep, "let s = make_purse(first: n);", "spawn renew(n: n);", "return eat(token: move s.token);"] }]
-  trials.map fun t => { t with holds := [("y", [1], y)], starts := true }
+  trials.map fun t => { t with holds := [("y", [1], y)] }
 
 #eval report "starts" starts
 
