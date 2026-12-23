@@ -11,9 +11,10 @@
 //! the statements the deletion leaves unreachable [FN-11], which the
 //! repair's words direct deleting too and the request lists for a person,
 //! and whether the deletion loses a call or delays a release or a join, which makes a
-//! condition decided. Whether the kept branch leaves a form its binding can take is
-//! read off the source where the deletion is carried out. A condition's
-//! carries the facts that decide it, spelled as source.
+//! condition decided. Whether the kept branch leaves a form its binding can
+//! take, and whether a name it declares competes where its statements would
+//! stand, is read off the source where the deletion is carried out. A
+//! condition's carries the facts that decide it, spelled as source.
 //!
 //! The compiler's tests supply the relation each branch edge publishes
 //! [STATE-2] through the stand-in's implementation of [`EdgeRelations`].
@@ -27,7 +28,7 @@ use super::derive::{basis, basis_with};
 use super::relation::{Atom, CompareOp, Relation};
 use super::state::facts::{Fact, Selected};
 use super::state::values::{Node, ValueId};
-use super::state::{Point, State, StateFailure};
+use super::state::{Point, State, StateFailure, successors};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConstant, IrEnumType, IrFunction, IrInstruction, IrOperation, IrProof,
@@ -397,41 +398,50 @@ fn deciding(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -
 }
 
 /// [FN-11] the statements a deletion that keeps the `keep` branch of the
-/// condition leaves unreachable: where the kept arm never completes
-/// normally, each later statement of the block the whole statement stands
-/// in. A later link of a chain stands for the whole chain where every
-/// earlier link's selected branch never completes either; the whole chain
-/// of a value `if` is its `let` statement.
+/// condition leaves unreachable, outermost only and in source order: those the
+/// body's entry reaches today, and not with the edge to the dead branch gone.
+/// They follow a kept branch that never completes, or an enclosing statement
+/// only the dead branch let complete, as a loop its `break` alone left.
 pub(crate) fn then_unreachable(form: &IrFunction, at: &Condition, keep: bool) -> Vec<NodePath> {
+    let IrTerminator::Match { targets, .. } = &form.blocks[at.block.index()].terminator else {
+        return Vec::new();
+    };
+    let dead = targets
+        .iter()
+        .find(|target| target.tag != u32::from(keep))
+        .map(|target| (at.block, target.block));
+    let (before, after) = (reached(form, None), reached(form, dead));
+    let gone = |region: &IrRegion| before.contains(&region.entry.0) && !after.contains(&region.entry.0);
     let regions = &form.analysis.regions;
-    let Some(kept) = arm_of(form, at.block, u32::from(keep)) else {
-        return Vec::new();
-    };
-    if completes(form, at.region, kept) {
-        return Vec::new();
-    }
-    let mut statement = at.region;
-    while let Some((outer, fork)) = earlier_link(form, statement)
-        && arm_of(form, fork, 1).is_some_and(|then| !completes(form, outer, then))
-    {
-        statement = outer;
-    }
-    let Some(parent) = regions[statement].parent else {
-        return Vec::new();
-    };
-    let mut later = Vec::new();
+    let dead_arm = arm_of(form, at.block, u32::from(!keep));
+    let mut found = Vec::new();
     for (index, region) in regions.iter().enumerate() {
-        if index > statement
-            && region.parent == Some(parent)
-            && let Some(node) = region.node
-        {
+        let inside = region.parent.is_some_and(|parent| gone(&regions[parent.index()]));
+        if Some(index) == dead_arm || inside || !gone(region) {
+            continue;
+        }
+        if let Some(node) = region.node {
             let node = &form.analysis.nodes[node.index()];
-            if !later.contains(node) {
-                later.push(node.clone());
+            if !found.contains(node) {
+                found.push(node.clone());
             }
         }
     }
-    later
+    found
+}
+
+/// The blocks the body's entry reaches without the edge `cut`.
+fn reached(form: &IrFunction, cut: Option<(IrBlockId, IrBlockId)>) -> BTreeSet<u32> {
+    let mut found = BTreeSet::from([0]);
+    let mut open = vec![IrBlockId(0)];
+    while let Some(block) = open.pop() {
+        for next in successors(form, block) {
+            if cut != Some((block, next)) && found.insert(next.0) {
+                open.push(next);
+            }
+        }
+    }
+    found
 }
 
 /// The link before `link` in its chain, with the block its condition ends,
@@ -582,12 +592,6 @@ fn fork_of(form: &IrFunction, entry: IrBlockId) -> Option<IrBlockId> {
         matches!(&body.terminator, IrTerminator::Match { targets, .. } if targets.iter().any(|target| target.block == entry))
     })
     .and_then(IrBlockId::from_index)
-}
-
-/// Whether the arm region `arm` of the link region `link` completes
-/// normally: one of its blocks jumps to the link's join.
-fn completes(form: &IrFunction, link: usize, arm: usize) -> bool {
-    !continuing(form, link, arm).is_empty()
 }
 
 /// The blocks of the arm region `arm` of the link region `link` that jump to

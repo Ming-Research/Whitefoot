@@ -106,6 +106,7 @@ fn words(condition: &str, later: bool, value: bool, several: bool, changes: &[Ch
             later,
             value,
             several,
+            competing: &[],
             changes,
         },
         &[],

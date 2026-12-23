@@ -26,14 +26,17 @@ pub(crate) enum RedundantWords<'a> {
     ValueIf { condition: &'a str, keep: bool },
     /// The test of a decided link, which `changes` and `several` say why no
     /// deletion alone repairs, all of them: `several` where the kept branch
-    /// leaves the `let` no form it can take. `later` for a link after the
-    /// first of its chain, `value` for a value chain's first link.
+    /// leaves the `let` no form it can take, and `competing` the names its
+    /// block declares that would be declared twice [TYPE-6]. `later` for a
+    /// link after the first of its chain, `value` for a value chain's first
+    /// link.
     Decided {
         condition: &'a str,
         keep: bool,
         later: bool,
         value: bool,
         several: bool,
+        competing: &'a [&'a str],
         changes: &'a [Change],
     },
     /// An effect-row entry, covered by `covering` or exhibited by no access.
@@ -83,8 +86,9 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
             later,
             value,
             several,
+            competing,
             changes,
-        } => decided_fix(condition, keep, later, value, several, changes),
+        } => decided_fix(condition, keep, later, value, several, competing, changes),
         RedundantWords::RowEntry {
             entry,
             covering: Some(covering),
@@ -120,7 +124,15 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
 /// then a step for each, in the order that leaves the earlier join in front of
 /// the condition's call and both in front of the kept branch's statements, and
 /// the deletion last.
-fn decided_fix(condition: &str, keep: bool, later: bool, value: bool, several: bool, changes: &[Change]) -> String {
+fn decided_fix(
+    condition: &str,
+    keep: bool,
+    later: bool,
+    value: bool,
+    several: bool,
+    competing: &[&str],
+    changes: &[Change],
+) -> String {
     let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
     let form = if value { "let" } else { "if" };
     let other = if value { "other " } else { "" };
@@ -149,6 +161,11 @@ fn decided_fix(condition: &str, keep: bool, later: bool, value: bool, several: b
         steps.push(format!(
             "end the {kept} branch in one statement that delivers on every path, such as a `give`, a `match`, or an `if` whose `else` holds the statements that now follow it"
         ));
+    }
+    if !competing.is_empty() {
+        let names = competing.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+        losses.push(format!("declare {names} twice"));
+        steps.push(format!("rename {names} throughout the {kept} branch"));
     }
     let ends = changes.contains(&Change::BlockEnd);
     if ends {

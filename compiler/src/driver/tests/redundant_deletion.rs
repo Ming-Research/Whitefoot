@@ -33,6 +33,7 @@ use crate::{CanonicalSyntaxUnit, NodePath, RuleSet, SourceBundle, SourceInput};
 mod calls;
 mod delays;
 mod joins;
+mod left_forms;
 
 type Check<'c> = &'c dyn Fn(&[SourceInput<'_>]) -> Result<(), CompilationFailure>;
 
@@ -262,10 +263,6 @@ fn unreachable_at(outcome: &Outcome) -> Option<String> {
     let start = coordinate.start().value() as usize;
     let line = text(&bytes[start..]).lines().next()?;
     Some(line.to_owned())
-}
-
-fn rule_of(outcome: &Outcome) -> Option<&str> {
-    outcome.rejection.as_ref().and_then(CompilationFailure::rule_id)
 }
 
 const ALIASES: &str = "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\n";
@@ -608,23 +605,6 @@ fn a_rejection_before_any_deletion_writes_nothing() {
     assert_eq!(outcome.sources[0], source.as_bytes());
 }
 
-/// [DIAG-3, TYPE-6] a kept branch whose `let` collides with a later one
-/// once spliced: the round is written and the collision reported.
-#[test]
-fn a_collision_after_a_round_is_reported_with_the_round_written() {
-    let source = with_main(
-        "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 9_u64 {\n    let y = 1_u64;\n  }\n  let y = x;\n  return y;\n}\n",
-    );
-    let outcome = one("collision.wf", source.as_bytes());
-    assert_eq!(outcome.rounds, 1);
-    let rejection = outcome.rejection.as_ref().map(ToString::to_string);
-    assert_eq!(rule_of(&outcome), Some("TYPE-6"), "{rejection:?}");
-    assert_eq!(
-        text(&outcome.sources[0]),
-        with_main("fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = 1_u64;\n  let y = x;\n  return y;\n}\n")
-    );
-}
-
 /// [DIAG-3] a `let` only the deleted test read is listed and kept.
 #[test]
 fn a_let_left_unread_is_listed() {
@@ -817,6 +797,7 @@ fn decided<'a>(condition: &'a str, value: bool, several: bool, changes: &'a [Cha
         later: false,
         value,
         several,
+        competing: &[],
         changes,
     }
 }

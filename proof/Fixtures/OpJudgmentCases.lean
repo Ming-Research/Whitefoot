@@ -241,7 +241,7 @@ def decidedAt (kept : KeptBranch) : Bool :=
   | _ => false
 
 -- The deletion leaves a block of its own, whatever the block ends.
-#guard redundantAt { workingRelease := true, binds := true, delivers := true }
+#guard redundantAt { workingRelease := true, competes := true, binds := true, delivers := true }
 -- The statements move out: nothing bound, or one last delivery.
 #guard redundantAt { inEnclosing := true }
 #guard redundantAt { inEnclosing := true, binds := true }
@@ -250,6 +250,8 @@ def decidedAt (kept : KeptBranch) : Bool :=
 -- run later.
 #guard decidedAt { inEnclosing := true, binds := true, delivers := true }
 #guard decidedAt { inEnclosing := true, workingRelease := true }
+-- A name of the branch that a later statement of the enclosing block declares.
+#guard decidedAt { inEnclosing := true, competes := true }
 #guard decidedAt { inEnclosing := true, delaysJoin := true }
 -- A call the condition makes would go with the test, whatever the branch is.
 #guard match judgeOp5 { decidedCondition {} with callsFunction := true } with

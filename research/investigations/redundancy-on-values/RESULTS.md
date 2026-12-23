@@ -307,7 +307,7 @@ OP-5 gives a condition its basis decides one of two dispositions. It is
 `redundant` where deleting the test and the dead branch leaves an admitted form
 that does what the program did, and `decided` otherwise. The deletion request
 [DIAG-3] carries out the first and lists the second, which a person rewrites
-by the rejection's repair. It never writes source. Six kinds are listed;
+by the rejection's repair. It never writes source. Seven kinds are listed;
 in each but the last, `requires x < 8_u64` lets the basis decide `x < 9_u64` true. The
 tests are in `compiler/src/driver/tests/redundant_deletion.rs`, and
 `the_decided_condition_repairs_are_pinned` checks the repair's words against
@@ -319,10 +319,11 @@ the rewritten program.
 | delivers two levels down, in a loop or in an atomic block, before its last `give`, so no form the `let` can take is left | `a_kept_branch_with_no_value_form_is_listed_and_left`, `a_kept_branch_that_delivers_in_a_loop_before_its_give_is_listed_and_left` | the same |
 | declares a binding whose release at the branch's end does work, such as a box or a shared handle | `a_kept_branch_whose_block_releases_a_cell_is_listed_and_left` | move the statements out and call `release` where the branch ended |
 | starts a call with a binding that no later statement of the branch names, so that the branch's end, or the delivery of a value `if`, joins it | `a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left`, `a_strand_joined_only_because_the_kept_branch_delivers_is_listed_and_left` | move the statements out and name the binding where the branch ended |
+| declares, in its own block, a name that a later statement of the enclosing block declares at any depth, or that the `let` taking its value declares, so that the name would be declared twice where it is visible [TYPE-6] | `a_kept_branch_whose_name_competes_is_listed_and_left`, `of_two_tests_whose_names_compete_one_is_deleted` | rename it throughout the branch |
 | (any kept branch) the statement that holds the test joins a call started before it, and with the test deleted no longer does, or does after the kept branch's first statement: only the test or a dead branch names the call's binding or returns, or the kept branch does so in a later statement | `a_test_whose_branches_join_an_earlier_strand_is_listed_and_left`, `a_kept_branch_that_joins_an_earlier_strand_later_is_listed_and_left`, `a_test_inside_the_joining_statement_is_judged_by_what_stays_in_it` | name the binding in front of that statement |
 | (any kept branch) the condition calls a function, whose writes, waits and postconditions the deletion would remove; no judgment of today decides such a condition, since the stand-in relates only integer comparisons | `a_decided_condition_that_calls_a_function_is_listed_and_left` | bind the call's result in front of the test |
 
-The last four kinds change what a program does, not only when memory is freed.
+The kinds that delay a release or a join, or lose a call, change what a program does, not only when memory is freed.
 In the conformance case `stor3-run-a-handle-is-released-where-its-block-ends`,
 `shared_close` receives the object's value when the other handle was held by an
 inner block that has ended, and `None` when the enclosing block still holds it.
@@ -348,6 +349,17 @@ Two tests may each join a call while the other stands. Each alone is then
 redundant, and deleting one makes the other decided, so a round of the request
 deletes one test of the unit's functions that start a call under a binding
 (`of_two_tests_that_each_keep_a_join_one_is_deleted`).
+
+Two tests whose branches declare one name are never both deleted in a round:
+the first one's name already meets the declaration in the second one's branch,
+so the first is decided until that declaration is gone.
+
+A deletion can leave statements unreachable [FN-11]: those after a kept branch
+that never completes, and those after an enclosing statement that only the dead
+branch let complete, such as a loop its `break` alone left. The test stays
+redundant, the request lists the statements and deletes none of them, and the
+form is judged admitted with them deleted too
+(`every_statement_a_deletion_leaves_unreachable_is_listed`).
 
 A test can be decided for several of these reasons at once. The repair then has
 a step for each, in an order that keeps the calls, releases and joins in the

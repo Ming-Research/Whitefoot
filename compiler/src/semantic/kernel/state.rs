@@ -196,6 +196,16 @@ pub(crate) struct State<'f> {
     declared_bounds: HashMap<ValueId, Option<(i128, i128)>>,
 }
 
+/// The blocks the terminator of `block` of `form` may go to.
+pub(crate) fn successors(form: &IrFunction, block: IrBlockId) -> Vec<IrBlockId> {
+    form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
+        graph::successors(&body.terminator)
+            .into_iter()
+            .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
+            .collect()
+    })
+}
+
 impl<'f> State<'f> {
     /// The state of `form`, the analysis phase of `function`.
     pub(crate) fn new(
@@ -330,12 +340,7 @@ impl<'f> State<'f> {
 
     /// The blocks `block`'s terminator may go to.
     pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
-        self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
-            graph::successors(&body.terminator)
-                .into_iter()
-                .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
-                .collect()
-        })
+        successors(self.form, block)
     }
 
     /// The reachable blocks in reverse postorder.

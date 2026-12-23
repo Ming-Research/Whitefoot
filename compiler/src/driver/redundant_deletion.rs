@@ -7,10 +7,11 @@
 //!
 //! A deletion writes nothing in the place of what it deletes, so it carries
 //! out no decided condition [OP-5]: one whose kept branch leaves the `let` no
-//! form it can take, and one whose deletion would lose a call the condition
-//! makes or delay a release that does work or a join. Such a test stays in place, is listed for a person to rewrite as the
-//! repair's words direct, and stops nothing; the request ends when none but
-//! such tests is left.
+//! form it can take or would declare a name twice, and one whose deletion
+//! would lose a call the condition makes or delay a release that does work or
+//! a join. Such a test stays in place, is listed for a person to rewrite as
+//! the repair's words direct, and stops nothing; the request ends when none
+//! but such tests is left.
 //!
 //! A rejection that is neither redundant nor decided stops it: before any
 //! deletion nothing is written, and after a round the rounds done are
@@ -73,8 +74,8 @@ pub(crate) struct Outcome {
     pub(crate) unread: Option<Vec<String>>,
     /// Each decided test left in place, as `path: if condition`: deleting it
     /// alone would leave its kept branch no form the `let` can take [GIVE-1],
-    /// or would lose a call the condition makes or delay a release that does
-    /// work or a join [OP-5]. The last
+    /// would declare a name twice [TYPE-6], or would lose a call the condition
+    /// makes or delay a release that does work or a join [OP-5]. The last
     /// judgment's that no other rejection stopped.
     pub(crate) undeleted: Vec<String>,
 }
@@ -227,7 +228,9 @@ impl Edit {
 /// Carries out `repairs` over `inputs`, each changed source rendered in its
 /// canonical form, with each statement a deletion leaves unreachable as
 /// `path: statement`. Of the repairs of which a round carries out one, the
-/// first that deletes is made. Of two deletions that overlap, the earlier is made and
+/// first that deletes is made. No two deletions of a round make a name compete
+/// that neither does alone: a name one moves out of its block meets every
+/// later declaration as `inputs` has it, the ones other tests hold included. Of two deletions that overlap, the earlier is made and
 /// the later waits for the next round's judgment. An `else` the deletions
 /// leave empty is deleted, and one they leave holding only an `if`
 /// statement is written as the chain's next link [GRAM-6].
@@ -263,7 +266,7 @@ pub(crate) fn apply(
         if repair.one_a_round && carried_one {
             continue;
         }
-        let deletion = if !repair.changes.is_empty() {
+        let deletion = if !repair.changes.is_empty() || sources.competes(repair)? {
             None
         } else {
             sources.deletion(&repair.deletion)?
@@ -362,6 +365,16 @@ fn chained(input: &SourceInput<'_>, bytes: Vec<u8>, limits: CompilerLimits) -> R
         bytes = rendered(&bytes)?;
     }
 }
+
+/// A declaration domain of a body whose names compete [TYPE-6].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Domain {
+    Value,
+    Invariant,
+}
+
+/// A name a body declares, with its domain.
+type Declared = (Domain, Vec<u8>);
 
 /// The sources of one unit with each one's syntax.
 struct Sources<'a, 'i, 'u> {
@@ -698,6 +711,112 @@ impl Sources<'_, '_, '_> {
             }
         }
         Ok(false)
+    }
+
+    /// [OP-5, TYPE-6] whether the deletion would put a declaration of the kept
+    /// branch's block where it competes: with the `let` that binds what the
+    /// branch delivers, or with a later declaration of the enclosing block at
+    /// any depth. One in a statement the deletion leaves unreachable goes with
+    /// that statement [FN-11]. A later link, or a chain's next link, stays a
+    /// block and moves no declaration.
+    fn competes(&self, repair: &Repair<Span>) -> Result<bool, CompilationFailure> {
+        let (Deletion::RemoveTest { link, keep } | Deletion::ResolveValueIf { link, keep }) = repair.deletion else {
+            return Ok(false);
+        };
+        let source = link.source;
+        let node = self.at(link, &[Production::IfStmt, Production::ValueIf])?;
+        let parent = self.parent(source, node)?.ok_or_else(|| defect("a link has no parent"))?;
+        if matches!(self.production(source, parent)?, Production::IfStmt | Production::ValueIf) {
+            return Ok(false);
+        }
+        let blocks = self.views[source]
+            .conditional_blocks(node)
+            .map_err(|_| defect("a link has no blocks"))?;
+        let kept = match (keep, blocks.alternative) {
+            (true, _) => blocks.then_statements,
+            (false, ConditionalAlternative::Block(statements)) => statements,
+            (false, ConditionalAlternative::Chain(_) | ConditionalAlternative::Absent) => return Ok(false),
+        };
+        let mut moved = Vec::new();
+        let mut delivers = false;
+        for &statement in &kept {
+            moved.extend(self.declared_by(source, self.inner(source, statement)?)?);
+            delivers |= self.delivering(source, statement)?;
+        }
+        if moved.is_empty() {
+            return Ok(false);
+        }
+        let statement = self.statement(source, node)?;
+        let mut met = Vec::new();
+        if delivers && self.production(source, node)? == Production::ValueIf {
+            met.extend(self.declared_by(source, self.inner(source, statement)?)?);
+        }
+        let block = self
+            .parent(source, statement)?
+            .ok_or_else(|| defect("a statement stands in no block"))?;
+        let (siblings, _) = self.views[source]
+            .statement_block(block, statement)
+            .map_err(|_| defect("a statement stands in no block"))?;
+        for &later in siblings.iter().skip_while(|sibling| **sibling != statement).skip(1) {
+            let (start, end) = self.extent(source, later)?;
+            let unreachable = repair
+                .then_unreachable
+                .iter()
+                .any(|gone| gone.source == source && gone.start <= start && end <= gone.end);
+            if !unreachable {
+                for node in self.nodes_under(source, later)? {
+                    met.extend(self.declares(source, node)?);
+                }
+            }
+        }
+        Ok(moved.iter().any(|name| met.contains(name)))
+    }
+
+    /// The names the statement form `node` declares in its own block: a
+    /// `let`'s, a destructuring one's field binders included, and a local
+    /// invariant's.
+    fn declared_by(&self, source: usize, node: NodeId) -> Result<Vec<Declared>, CompilationFailure> {
+        if !matches!(self.production(source, node)?, Production::LetStmt | Production::InvariantStmt) {
+            return Ok(Vec::new());
+        }
+        let mut found = self.declares(source, node)?;
+        let children = self.views[source]
+            .children(node)
+            .map_err(|_| defect("a statement has no children"))?;
+        for &child in children {
+            if self.production(source, child)? == Production::FieldbindList {
+                for binder in self.nodes_under(source, child)? {
+                    found.extend(self.declares(source, binder)?);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// The names of a body the one node `node` declares itself, of the two
+    /// domains whose names reach past their statement [TYPE-6].
+    fn declares(&self, source: usize, node: NodeId) -> Result<Vec<Declared>, CompilationFailure> {
+        let (domain, skip) = match self.production(source, node)? {
+            Production::LetStmt
+            | Production::ForBinding
+            | Production::AtomicStmt
+            | Production::RangeBinder
+            | Production::ApartClause => (Domain::Value, 0),
+            // The field's name, then its binder.
+            Production::Fieldbind => (Domain::Value, 1),
+            Production::InvariantStmt | Production::HeaderInvariant | Production::RangeClause => (Domain::Invariant, 0),
+            _ => return Ok(Vec::new()),
+        };
+        let view = &self.views[source];
+        view.direct_identifiers(node)
+            .map_err(|_| defect("a declaration has no name"))?
+            .into_iter()
+            .skip(skip)
+            .map(|token| {
+                let name = view.token_bytes(token).map_err(|_| defect("a name has no bytes"))?;
+                Ok((domain, name.to_vec()))
+            })
+            .collect()
     }
 
     /// The statement node that holds `node`.

@@ -14,13 +14,13 @@ use crate::syntax::views::SyntaxView;
 
 /// `body` after `requires x < 8_u64`, as the body of a function that ends by
 /// returning `x`.
-fn choose(body: &str) -> String {
+pub(super) fn choose(body: &str) -> String {
     format!("fn choose(x: u64) -> r: u64 pure contract {{\n  requires x < 8_u64;\n}} {{\n{body}  return x;\n}}\n")
 }
 
 /// The active checker rejects `items` at OP-5, and the request lists the test
 /// `test` and writes nothing.
-fn listed(name: &str, items: &str, test: &str) {
+pub(super) fn listed(name: &str, items: &str, test: &str) {
     let source = canonical(&with_main(items));
     let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
     assert_eq!(first.rule_id(), Some("OP-5"), "{name}: {first}");
@@ -32,7 +32,7 @@ fn listed(name: &str, items: &str, test: &str) {
 
 /// Runs the request with the new checker's redundancy judgment of every
 /// function at once [DIAG-3].
-fn request_all(name: &str, source: &str) -> Outcome {
+pub(super) fn request_all(name: &str, source: &str) -> Outcome {
     delete_redundant(&[SourceInput::new(name, source.as_bytes())], limits(), &mut |current| {
         let judged = judge_unit(|| {
             let _ = program(current);

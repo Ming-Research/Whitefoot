@@ -448,7 +448,10 @@ is bound to what the chain delivers; `delivers` that the selected branch
 delivers; `lastAlone` that only its last statement does, and that this
 statement is a delivery or a form the binding can take [GIVE-1, GRAM-7];
 `workingRelease` that some binding of the branch's block is released at the
-block's end by a release that does work [TYPE-12, STOR-3]; and `delaysJoin`
+block's end by a release that does work [TYPE-12, STOR-3]; `competes` that a
+name the branch's block declares competes with the binding its delivery gives a
+value to, or with a declaration of a reachable later statement of the enclosing
+block [TYPE-6]; and `delaysJoin`
 that some started strand joined before an executable statement the deletion
 leaves is not joined before it any more [WAIT-3], whichever block started the
 strand. -/
@@ -458,16 +461,19 @@ structure KeptBranch where
   delivers : Bool := false
   lastAlone : Bool := false
   workingRelease : Bool := false
+  competes : Bool := false
   delaysJoin : Bool := false
 
--- spec OP-5 8afb5f6244116d0c
+-- spec OP-5 859ce869bd0c66a7
 /-- Whether the deletion alone, with nothing written in its place, leaves an
 admitted form that does what the program did: it delays no join, and it leaves
 a block or a link of the chain, or statements that deliver what the binding
-needs without delaying a release that does work. -/
+needs without delaying a release that does work or declaring a name twice where
+it is visible. The statements it leaves unreachable [FN-11] are deleted too
+before the form is judged admitted, so none of them counts against it. -/
 def KeptBranch.deletes (k : KeptBranch) : Bool :=
   !k.delaysJoin &&
-    (!k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease))
+    (!k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease && !k.competes))
 
 /-- A branch condition: its type and whether its value mode is exact, whether
 it is the use of a reference binding where its referent's value is required,
@@ -495,7 +501,7 @@ structure Condition where
 -- spec OP-5 79062ba81c73004a
 -- spec OP-5 c886478740935348
 -- spec OP-5 21ab60044be41602
--- spec OP-5 3036de1de16010d9
+-- spec OP-5 8e5bba0a30ce3115
 /-- OP-5 at the condition of a branch statement or branch value, each further
 conditional link included, in the semantic stage. The condition has exact
 own value mode and `Bool`, the comparison rows' Result type, with no
@@ -508,8 +514,8 @@ state the condition is admitted; otherwise it is rejected when the basis
 decides the relation its true edge publishes, tried first, or its false
 edge's, with no certificate and publishing nothing: as redundant where the
 condition calls no function and the deletion alone does what the program did
-(`KeptBranch.deletes`), and as decided where it does not. The repair removes the test and its dead branch and keeps
-the selected branch. The judgment adds no runtime check or effect. -/
+(`KeptBranch.deletes`), and as decided where it does not. The repair removes the test, its dead branch and what that
+leaves unreachable, and keeps the selected branch. The judgment adds no runtime check or effect. -/
 def judgeOp5 (c : Condition) : Verdict :=
   let failure (truth : Bool) : ConditionFailure :=
     if !c.callsFunction && (c.kept truth).deletes then .redundant truth else .decided truth
