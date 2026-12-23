@@ -367,10 +367,6 @@ private theorem Outside.exempt {extra : List Place} (he : Outside n extra)
     exact Eq.trans (by simp [exemptUnder, hd, hq'])
       (ih fun z hz => he z (List.mem_cons_of_mem _ hz))
 
-theorem dropRanges (act : ActId) (hw : rangesWellFormed u = true) :
-    rangesWellFormed (u.dropActivation act) = true :=
-  List.all_eq_true.mpr fun z hz => List.all_eq_true.mp hw z (List.mem_filter.mp hz).1
-
 variable (h : BelowView n u v) (ha : act.2 < n) (hr : EarlierRefs n u)
 
 include h
@@ -1081,23 +1077,13 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent}
 
-/-- The frames of a stack have distinct activations, so a frame is the
-first of the stack with its own. -/
-private theorem StackBelow.find : ∀ {now : Store} {n : Nat} {frames : List (Frame P)}, StackBelow R now n frames →
-    ∀ g ∈ frames, frames.find? (·.act == g.act) = some g
-  | _, _, [], _, g, hg => by cases hg
-  | _, _, x :: xs, stack, g, hg => by
+/-- The activations of a stack's frames decrease. -/
+private theorem StackBelow.order : ∀ {now : Store} {n : Nat} {frames : List (Frame P)}, StackBelow R now n frames →
+    frames.Pairwise (fun f g => g.act.2 < f.act.2)
+  | _, _, [], _ => .nil
+  | _, _, _ :: _, stack => by
     rw [StackBelow] at stack
-    rcases List.mem_cons.mp hg with rfl | hg
-    · simp
-    · have lt := StackBelow.lt stack.2.2.2 g hg
-      have ne : (x.act == g.act) = false := by
-        apply Bool.eq_false_iff.mpr
-        intro eq
-        rw [beq_iff_eq.mp eq] at lt
-        exact Nat.lt_irrefl _ lt
-      simp only [List.find?_cons, ne]
-      exact StackBelow.find stack.2.2.2 g hg
+    exact List.pairwise_cons.mpr ⟨StackBelow.lt stack.2.2.2, StackBelow.order stack.2.2.2⟩
 
 /-- A strand's first frame runs a function with no reference parameter, so
 its row has no entry and it writes nothing through a reference. -/
@@ -1115,23 +1101,6 @@ private theorem StackBelow.bottomWrites {now : Store} {n : Nat} {above : Frame P
   intro e he
   obtain ⟨t, ht⟩ := rowParameter rows (List.mem_of_getElem? body) he
   exact (values fa ba (by rw [point]; rfl) body _ t ht).elim
-
-/-- The declared type of a binding of a stack's frame is its own
-function's declaration, an owned one. -/
-private theorem rootTy_owner {now : Store} {frames : List (Frame P)} {n : Nat} {store : Store}
-    (whole : StackBelow R now n frames) {g : Frame P} (hg : g ∈ frames) {fn k : Nat} {b : Body Ty}
-    (point : R.nodeOf g.point = some (fn, k)) (body : R.prog[fn]? = some b) {y : String} {t : Ty}
-    (hr : R.rootTy frames store (.binding g.act y) = some t) : b.decl? y = some (t, .own) := by
-  have find := StackBelow.find whole g hg
-  cases hdecl : b.decl? y with
-  | none => simp [Realized.rootTy, stackRootTy, find, point, body, hdecl] at hr
-  | some pair =>
-    obtain ⟨t', mode⟩ := pair
-    cases mode with
-    | ref => simp [Realized.rootTy, stackRootTy, find, point, body, hdecl] at hr
-    | own =>
-      simp [Realized.rootTy, stackRootTy, find, point, body, hdecl] at hr
-      rw [hr]
 
 omit [Code C P] [DecidableEq Ty] in
 theorem overlaps_of_covers {a b c : Place} (ha : a.covers c = true) (hb : b.covers c = true) :
@@ -1350,7 +1319,7 @@ private theorem ownerSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
           obtain ⟨addr, outer, _, _⟩ := RowEdit.storage_facts storage
           obtain ⟨t0, ht0, route0⟩ := Option.bind_eq_some_iff.mp addr
           rw [root] at ht0
-          have decl := rootTy_owner whole (sub g List.mem_cons_self) gpoint gb ht0
+          have decl := StackOrder.own_declared (StackBelow.order whole) (sub g List.mem_cons_self) ht0 gpoint gb
           have tprim : R.tc.primitive t0 = false := by
             cases hp : R.tc.primitive t0
             · rfl

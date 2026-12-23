@@ -476,6 +476,22 @@ def entryKeysApart (s : Store) (b : Body Ty) (act : ActId) : Prop :=
     ∀ e ∈ b.row, e.cat = .writes →
       ∀ p ∈ heldRowPlaces e.path (s.root? (.binding act (entryName e.path.param))), p.covers q = false
 
+/-- A key set the entry bindings can hold after the self transfer: one an
+argument temporary of a reference parameter depends on, or one an entry
+binding holds already. -/
+def ArgumentKey (s : Store) (b : Body Ty) (act : ActId) (q : Place) : Prop :=
+  EntryKey s b act q ∨ ∃ (i : Nat) (x : String) (t : Ty) (v : Held), b.params[i]? = some (x, t, .ref) ∧
+    s.root? (.binding act (tempName "arg" i)) = some v ∧ q ∈ v.selectors
+
+/-- `entryKeysApart` of the activation a self-tail call prepares: no place a
+`writes` entry selects below what its parameter's argument temporary holds
+covers a key set of an argument. The call compared the two (`argSetsApart`)
+[EFF-5, FN-10]. -/
+def argumentKeysApart (s : Store) (b : Body Ty) (act : ActId) : Prop :=
+  ∀ q, ArgumentKey s b act q → ∀ e ∈ b.row, e.cat = .writes →
+    ∀ (j : Nat) u, b.params[j]? = some (e.path.param, u, .ref) →
+      ∀ p ∈ heldRowPlaces e.path (s.root? (.binding act (tempName "arg" j))), p.covers q = false
+
 /-- What the second invariant asks of a frame under one map of its target
 identities: its valid references read below their targets (`targetsShared`),
 each key set they depend on is one the analysis holds of them or an
@@ -1014,12 +1030,27 @@ def SharesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)) (f 
   ∃ fn j b a G, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     frameShared R.tc (R.val m f) m.store (R.rootTy frames m.store) b f.act G a
 
+/-- Each reference an argument temporary of frame `f` holds is qualified at
+the type of the parameter it is for, the base of an empty range included, and
+the key sets of the arguments are apart from what the next activation may write
+through the temporaries (`argumentKeysApart`): the self transfer that ends the
+function's row gives the parameter what the temporary holds, with no later
+check of either [FN-10, EFF-5]. -/
+def PreparedAt (R : Realized C P Ty) (store : Store) (frames : List (Frame P)) (f : Frame P) : Prop :=
+  ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    (∀ i x t, b.params[i]? = some (x, t, .ref) → ∀ v z,
+      store.root? (.binding f.act (tempName "arg" i)) = some v → v.sel? = some z →
+      RowEdit.selectionTyped R.tc store (R.rootTy frames store) t z = true) ∧
+    argumentKeysApart store b f.act
+
 /-- The invariant beside `AllAgree` of a machine of a realized run: while the
 execution has not ended, every frame of every strand, the frames that wait on
 calls and those of a strand that owes releases among them, has a map of what
-its target identities stand for (`SharesAt`). -/
+its target identities stand for (`SharesAt`), and its argument temporaries
+hold references of their parameters' types (`PreparedAt`). -/
 def AllShare (R : Realized C P Ty) (m : Machine P) : Prop :=
-  m.ended = none → ∀ s st, m.strand? s = some st → ∀ f ∈ st.frames, R.SharesAt m st.frames f
+  m.ended = none → ∀ s st, m.strand? s = some st → ∀ f ∈ st.frames,
+    R.SharesAt m st.frames f ∧ R.PreparedAt m.store st.frames f
 
 /-- Both invariants hold of `m` and of every machine a run from the start
 passed on its way to `m`. A fact of the run whose proof needs agreement at
@@ -1056,7 +1087,7 @@ theorem shares_of_running {R : Realized C P Ty} {m : Machine P} {s : StrandId} {
   have hf : f ∈ st.frames := by
     rw [hfr]
     exact List.mem_cons_self
-  obtain ⟨fn', j', b', a', G, hp', hb', ha', hG⟩ := hsh hend s st hs f hf
+  obtain ⟨fn', j', b', a', G, hp', hb', ha', hG⟩ := (hsh hend s st hs f hf).1
   rw [hp] at hp'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hp')
   obtain rfl := Option.some.inj (hb'.symm.trans hb)

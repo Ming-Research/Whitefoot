@@ -2358,7 +2358,7 @@ private theorem earlier_writes (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace T
 /-- A structural write tests every resolution against every possible target
 and every key set a holder depends on. A holder that survives that fold passed
 each test. -/
-private theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
+theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     (hg : g ∈ (writeEffect c sa p).holders) (hv : g.invalid = none)
     (structural : ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false) :
     ∀ w ∈ resolve sa p, (∀ l ∈ g.targets, mayProperPrefix c.tc c.proves w l = false) ∧
@@ -2579,7 +2579,7 @@ structure CheckedCall (c : Ctx Ty) (val : Valuation) (st store : Store) (act : A
   rest : argsMatch c val store act sa ((b.params.map (·.2.1)).drop off) written
     (((args.take b.params.length).map Prod.snd).drop off) = true
 
-theorem CheckedCall.formation (h : CheckedCall c val st store act sa b args written off)
+private theorem CheckedCall.formation (h : CheckedCall c val st store act sa b args written off)
     {i : Nat} {p : RPlace Ty} (hi : written[i]? = some (.ref p)) :
     let s := ((written.take i).foldl (checkActual c) (sa, [])).1
     namesPart p = false ∧ accessRejection c s p = none ∧

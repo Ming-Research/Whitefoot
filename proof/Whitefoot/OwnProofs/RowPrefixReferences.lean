@@ -149,7 +149,7 @@ theorem formation_checks (clean : formationRejection c a p = none) :
   cases hs : selectorRejection c p <;> simp [hs] at clean
   exact ⟨parts, rfl, rfl⟩
 
-theorem selector_injective (law : LawfulCells c.tc) (parts : namesPart p = false)
+private theorem selector_injective (law : LawfulCells c.tc) (parts : namesPart p = false)
     (ranges : rangeRejection c a p = none) (selectors : selectorRejection c p = none) :
     ∀ k ∈ (writtenSteps c p).2, k.selectsElems = true → k.injectiveIn c.tc = true := by
   intro k mem selects
@@ -199,7 +199,7 @@ private theorem written_keys (m : RPlace Ty) (i : Sym) :
     | constant r => simp [writtenSteps, holderOf, RPlace.extend]
     | state r => simp [writtenSteps, holderOf, RPlace.extend]
 
-theorem formation_shape {val : Valuation} {s : Store} {act : ActId}
+private theorem formation_shape {val : Valuation} {s : Store} {act : ActId}
     {refs : List (String × Option Sel)} {sel : Sel}
     (cells : LawfulCells c.tc) (held : rangesWellFormed s = true)
     (known : ∀ name result, refs.lookup name = some result → SibsO result ∧ NodupO result)
@@ -937,7 +937,7 @@ private theorem prepared_shape {x : RowAccess d.toRowRun} {i : Nat} {name : Stri
   exact ⟨sel, exactHeld, formation_shape law wf (by simp [List.lookup])
     (selector_injective law parts ranges selectors) selection⟩
 
-theorem shape_of_held {h : Held} {sel : Sel} {r : Root} (eq : h.sel? = some sel)
+private theorem shape_of_held {h : Held} {sel : Sel} {r : Root} (eq : h.sel? = some sel)
     (siblings : SibsO (some sel)) (distinct : NodupO (some sel)) : rangeHeldOk (r, h) = true := by
   cases h with
   | owned | ref => rfl
@@ -949,7 +949,7 @@ theorem shape_of_held {h : Held} {sel : Sel} {r : Root} (eq : h.sel? = some sel)
 private theorem selects_eq {h : Held} {sel : Sel} (ok : h.selects sel = true) : h.sel? = some sel := by
   cases h <;> cases sel <;> simp_all [Held.selects, Held.sel?]
 
-theorem record_eq {h : Held} {ts : List Place} (targets : h.targets = some ts) :
+private theorem record_eq {h : Held} {ts : List Place} (targets : h.targets = some ts) :
     ∃ sel, recordSel ts h.base = some sel ∧ h.sel? = some sel := by
   cases h with
   | owned => simp [Held.targets] at targets

@@ -596,15 +596,17 @@ private theorem row_ranges (hfrom : R.StepFrom m s st m') (run : RunningFrame R.
       ExitOthers.rangesWellFormed_of_frameAgrees
         (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode kind
           state d.out agrees d.shared history res)
-    refine ⟨ranges, fun entry args dests n eq => RowContext.argumentRanges d eq ranges, ?_⟩
-    rintro entry args dest n walk eq ⟨x, v⟩ mem r
-    have plain := StackOrder.arguments d.toRowRun
-    rw [show d.toRowRun.ctl = _ from eq] at plain
-    have none : v.targets = none := plain (x, v) mem
-    cases v with
-    | range _ _ => cases none
-    | owned _ => rfl
-    | ref _ => rfl
+    refine ⟨ranges, fun entry args dests n eq => ?_, ?_⟩
+    · obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
+      exact whole
+    · rintro entry args dest n walk eq ⟨x, v⟩ mem r
+      have plain := StackOrder.arguments d.toRowRun
+      rw [show d.toRowRun.ctl = _ from eq] at plain
+      have none : v.targets = none := plain (x, v) mem
+      cases v with
+      | range _ _ => cases none
+      | owned _ => rfl
+      | ref _ => rfl
 
 /-- A share writes the further handle to a binding of its frame. -/
 private theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}

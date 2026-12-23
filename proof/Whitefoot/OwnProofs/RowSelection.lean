@@ -221,7 +221,8 @@ theorem types_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.
     have agree : ∀ r, (∀ o, r ≠ .state o) →
         d.R.rootTy d.st.frames x.after r = d.R.rootTy d.st.frames x.before r :=
       fun r hr => RowShares.rootTy_off_state d.R d.st.frames x.before x.after hr
-    refine ⟨(RowShares.known_rt known nd wf outside agree).1, ?_, ?_⟩
+    refine ⟨RowShares.known_moved known nd wf (fun q hq => agree _ (outside q hq))
+      (fun _ _ => rfl) (fun _ => rfl), ?_, ?_⟩
     · exact .inr (.inl (by rw [(RowShares.begin_write d only x nr).1]; rfl))
     · refine RowKept.typed_held before.root before.root ?_ before.typed
       rw [before.places]
