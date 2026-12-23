@@ -4,6 +4,8 @@ import Fixtures.RelayKeysQuick
 
 namespace RelayKeys
 
+open Kernel
+
 set_option Elab.async false
 
 #eval stamp "before RelayKeysBare"
