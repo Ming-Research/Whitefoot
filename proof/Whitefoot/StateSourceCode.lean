@@ -262,7 +262,8 @@ private def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : S
 next-header input, restricted to roots in scope at the loop. A write whose
 place the code does not know may be to any of `referentRoots`. A counted
 binder starts at the lower capture and takes the update's sum on each
-next-header input [STATE-5]. -/
+next-header input [STATE-5]. It gives no summary for a reference variable the
+loop rebinds, so the header's state has no path for that variable [REF-1]. -/
 def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos)
     (head : SourcePt) (edges : List (SymEdge σ)) : Option HeaderInfo :=
   match stmtAt f.body q with

@@ -823,7 +823,9 @@ def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase
         i.here.filter fun b => !entering.contains b
       | none => rootsBefore f toPos
     else pointScopeBy info f toPos toPhase
-  let leaving := if toPos == fromPos && fromPhase == 0 && toPhase == 1 then established else established ++ outgoing
+  let leaving :=
+    if toPos == fromPos && fromPhase == 0 && toPhase == 1 then established
+    else established ++ outgoing
   leaving.filter fun b => !there.contains b
 
 /-- The bindings in scope at a point, as `scopeOfPoint` gives them, from the

@@ -3872,6 +3872,15 @@ has the edges of its statement form, and a delivery binds the initializer's
 name on its edge to the point after the initializer [GIVE-1]. A destructuring
 reads each field it names and binds it.
 
+A loop that assigns another reference to a reference variable declared before
+it has its edges, but the state at its header gives that variable no path:
+`headerOf` leaves `HeaderInfo.summaries` empty. A write, read or call through
+the variable after the header is then not formed, whether it refers to a whole
+binding or to a part, so `StepStaysCovered` says nothing of such a program.
+REF-1 gives the variable a description at the header: the entering paths, or a
+known prefix with an unknown tail where the loop adds a path of the same root.
+`HeaderInfo.formedIn` admits such a tail only below a range.
+
 A `move` out of a field, a payload field or an element cannot read and
 consume the part alone: the root would hold a value with a part missing at
 the next arrival, and `StoreTyped` asks for a value of its version's type. In
