@@ -106,6 +106,31 @@ theorem begin_binder_named {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h
     rw [← eq]
     exact ⟨ts, base, by rw [(RowAccess.same_records x v same).2]; exact inV⟩
 
+/-- What a reference that survives an atomic begin's binder write unbound by
+it selects is no object's state: the reference was valid when the row
+started, and a begin has no other statement's state to use
+(`atomicSources`). -/
+theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+    {n : String} {q : RPlace Ty} {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n q g])
+    (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
+    (read : x.access.kind ≠ .read) {held : Held} {ts : List Place}
+    (root : x.before.root? (.binding d.f.act h.name) = some held) (places : held.targets = some ts) :
+    ∀ z, (z ∈ ts ∨ held.base = some z) → ∀ o, z.root ≠ .state o := by
+  have named := begin_binder_named only survives free
+  obtain ⟨pre', s', prior', cut, member', valid, tail, htail, _⟩ := survives
+  have memberIn : h ∈ d.input.holders := by
+    have out : d.output = (d.captures d.node.evs).input :=
+      ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
+    have mem : h ∈ d.output.holders := by
+      rw [out, ← (begin_boundary only cut htail).1]
+      exact member'
+    rw [d.output_after, only] at mem
+    exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
+      (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
+  intro z hz o
+  exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) memberIn
+    valid (((begin_write d only x read).2 _).symm.trans root) (by rw [places]; exact hz) o
+
 /-! ## The accesses of an event that binds references -/
 
 /-- The write of a whole binding, the access an event that binds references
@@ -272,7 +297,7 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
     (nonread : sa.kind ≠ .read) (writes : refWrites e ≠ []) :
     x.Keeps h w := by
   have known := RowEdit.selected_known selected
-  obtain ⟨pre', s', prior', cut, member', valid, tail, htail, _⟩ := id survives
+  obtain ⟨_, _, _, cut, member', _⟩ := id survives
   have hd : .deref ∉ w.loc.known.steps :=
     (RowEdit.witness_resolved (d := d.toRowRun) cut.1 member' selected.member).1
   have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
@@ -287,22 +312,10 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
   · obtain ⟨n, q, g, rfl⟩ := opens
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
     have named := begin_binder_named only survives free
-    have memberIn : h ∈ d.input.holders := by
-      have out : d.output = (d.captures d.node.evs).input :=
-        ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
-      have mem : h ∈ d.output.holders := by
-        rw [out, ← (begin_boundary only cut htail).1]
-        exact member'
-      rw [d.output_after, only] at mem
-      exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
-        (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
-    obtain ⟨place, roots⟩ := begin_write d only x read
+    have place := (begin_write d only x read).1
     have binders := binder_mem (d := d.toRowRun) only
     obtain ⟨t, hdecl⟩ := RowEditEvents.atomic_ref d.toRowRun binders
-    have outside : ∀ z, (z ∈ w.targets ∨ w.held.base = some z) → ∀ o, z.root ≠ .state o := by
-      intro z hz o
-      exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) memberIn
-        valid ((roots _).symm.trans known.1) (by rw [known.2.1]; exact hz) o
+    have outside := begin_not_state only survives free read known.1 known.2.1
     obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.base = some z := by
       have places := known.2.1
       cases hh : w.held with

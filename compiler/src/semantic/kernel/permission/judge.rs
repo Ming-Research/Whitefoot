@@ -15,6 +15,11 @@
 //! they surely meet; neither, or over a ceiling, they may meet. The accesses
 //! are disjoint where some position separates every pair of paths, refuted
 //! where some pair surely meets at every position, and open otherwise. Two
+//! iterations' accesses are judged with the facts each iteration has at its
+//! own access as well, its branch conditions among them where the state holds
+//! them; two adjacent statements' accesses are judged with the facts before
+//! the first alone, which grants less than [PAR-1] allows. A loop whose
+//! certificate holds needs no judgment of its pairs [PAR-3]. Two
 //! iterations' values are named once per iteration, so a value of the loop
 //! is never the same in both. Nor is a value of a loop inside one of two
 //! adjacent statements that both name: that statement's accesses are every
@@ -33,7 +38,7 @@ use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::apart::Loop;
 use super::members::Tree;
 use super::{
-    AccessSite, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
+    AccessSite, Apart, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, Position};
@@ -91,24 +96,15 @@ pub(crate) fn permissions(
         let member = mets(state, &points)?;
         let own = iteration_roots(state, &points);
         let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
+        let cells = cells(&tree, &member, &own, &tags);
+        let apart = super::apart::judge(program, body, &tree, Loop { id, region, freed: was_freed });
+        // A certificate that holds has established the disjointness [PAR-2]
+        // asks for [PAR-3], so the loop's pairs are not judged again.
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
+            None if apart == Some(Apart::Holds) => Verdict::Granted,
             None => pairs(state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
-        let cells = cells(&tree, &member, &own, &tags);
-        let apart = super::apart::judge(
-            program,
-            body,
-            &tree,
-            state,
-            Loop {
-                id,
-                region,
-                counted: &counted,
-                freed: was_freed,
-            },
-            (&points, &member, &own),
-        )?;
         permissions.loops.push(LoopPermission {
             node,
             verdict,
@@ -207,6 +203,10 @@ pub(super) enum Members<'a> {
 /// inside a statement.
 type Seen = HashMap<Option<IrBlockId>, HashMap<ValueId, bool>>;
 
+/// A condition with the iterations its operand groups are of, and the points
+/// of the two iterations' accesses.
+type Posed = ((Condition, (u8, u8)), Vec<(u8, Point)>);
+
 /// What the pairs of two members read, and what they have found.
 struct Pairing<'s, 'f, 'a> {
     state: &'s mut State<'f>,
@@ -215,9 +215,13 @@ struct Pairing<'s, 'f, 'a> {
     own: &'a HashSet<IrRootId>,
     decide: Decide<'a>,
     seen: Seen,
+    /// Each of two iterations with the point of its access of the pair being
+    /// compared, whose facts that iteration's access is judged under [PAR-1];
+    /// none for two statements.
+    reached: Vec<(u8, Point)>,
     /// What each condition posed so far comes to, over the iterations its
-    /// two operand groups are of.
-    answers: HashMap<(Condition, (u8, u8)), Answer>,
+    /// two operand groups are of, at the two iterations' accesses.
+    answers: HashMap<Posed, Answer>,
 }
 
 /// How the conditions under which two steps meet are decided.
@@ -265,6 +269,7 @@ pub(super) fn pairs(
         own,
         decide,
         seen: Seen::new(),
+        reached: Vec::new(),
         answers: HashMap::new(),
     };
     for (position, one) in first.iter().enumerate() {
@@ -333,6 +338,10 @@ impl Pairing<'_, '_, '_> {
         let places = self.state.places_mut();
         let (Some(left), Some(right)) = (stored(places, left), stored(places, right)) else {
             return Ok(None);
+        };
+        self.reached = match self.members {
+            Members::Iterations(_) => vec![(1, one.point), (2, other.point)],
+            Members::Statements(_) => Vec::new(),
         };
         let one_argument = one.point == other.point
             && one.access.argument == other.access.argument
@@ -406,9 +415,11 @@ impl Pairing<'_, '_, '_> {
             (Condition::RangesMeet { left, right }, (2, 1)) => (Condition::RangesMeet { left: right, right: left }, (1, 2)),
             posed => posed,
         };
-        if let Some(answer) = self.answers.get(&posed) {
+        let key = (posed, self.reached.clone());
+        if let Some(answer) = self.answers.get(&key) {
             return Ok(*answer);
         }
+        let (posed, reached) = &key;
         #[cfg(test)]
         place_graph::counted::add(0, 1);
         let counted = match self.members {
@@ -416,9 +427,9 @@ impl Pairing<'_, '_, '_> {
             Members::Statements(_) => None,
         };
         let outcome = match self.decide {
-            Decide::Standard => Some(derive::meeting(self.state, self.at, counted, &posed)?.0),
-            Decide::WithSteps(steps) => Some(derive::meeting_with(self.state, self.at, counted, steps, &posed)?.0),
-            Decide::Basis => derive::meeting_basis(self.state, self.at, counted, &posed)?.then_some(Outcome::Proved),
+            Decide::Standard => Some(derive::meeting(self.state, self.at, counted, reached, posed)?.0),
+            Decide::WithSteps(steps) => Some(derive::meeting_with(self.state, self.at, counted, reached, steps, posed)?.0),
+            Decide::Basis => derive::meeting_basis(self.state, self.at, counted, reached, posed)?.then_some(Outcome::Proved),
         };
         let answer = match outcome {
             Some(Outcome::Proved) => Answer::Fails,
@@ -426,7 +437,7 @@ impl Pairing<'_, '_, '_> {
             Some(Outcome::OverCeiling(_)) => Answer::OverCeiling,
             Some(Outcome::Open { .. }) | None => Answer::Open,
         };
-        self.answers.insert(posed, answer);
+        self.answers.insert(key, answer);
         Ok(answer)
     }
 }
