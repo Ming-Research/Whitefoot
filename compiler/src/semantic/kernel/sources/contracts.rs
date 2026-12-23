@@ -16,7 +16,7 @@ use super::{Claim, Goal, Unsupported, Walk};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
-use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
+use crate::semantic::kernel::certificate::recording::{Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate};
 use crate::{DeclarationId, NodePath};
 use crate::semantic::kernel::relation::{
     Bound, Formed as FormedRelation, Linear, Meaning, RangeClause, Read, Relation, Root, Step as ReadStep, Subscript, Sum,
@@ -32,6 +32,7 @@ use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::postcondition::PayloadRoute;
 
 use super::derivation::Derivation;
+use crate::semantic::kernel::derive::Outcome;
 
 /// One relation of a function's contract, as its formation formed it.
 #[derive(Clone, Debug)]
@@ -48,6 +49,8 @@ pub(crate) struct Contract {
     pub(crate) spelling: String,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
+    /// Why it was not formed, as a named step's lexical lookup reads it.
+    pub(crate) unformed: Option<NoFact>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
     /// Each place the relation reads in the present state, with its text as
     /// written.
@@ -221,13 +224,18 @@ struct TableLookups<'t> {
 }
 
 impl Lookups for TableLookups<'_> {
-    fn range_fact(&self, node: &NodePath) -> Option<FormedRelation<Read>> {
+    fn range_fact(&self, node: &NodePath) -> Result<FormedRelation<Read>, NoFact> {
         self.table
             .requirements(self.function)
             .iter()
             .chain(self.table.headers.get(&self.function).into_iter().flatten())
             .find(|contract| contract.node == *node)
-            .and_then(|contract| contract.formed.clone().ok())
+            .map_or(Err(NoFact::Unformed), |contract| {
+                contract
+                    .formed
+                    .clone()
+                    .map_err(|_| contract.unformed.unwrap_or(NoFact::Unformed))
+            })
     }
 
     fn type_invariant(
@@ -994,6 +1002,53 @@ pub(crate) fn launch(
     crate::semantic::kernel::invariant::boundary::launch(walk, state, derivation, point, call)
 }
 
+/// Whether every requirement of `call`, launched at `before`, is derived
+/// there: each written one with the domains of its reads, and each its
+/// arguments' types carry. Where none is judged and not derived, one the
+/// walk cannot form or judge leaves the answer open, with why.
+fn requirements_derived(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    before: Point,
+    call: &IrAnalysisCall,
+) -> Result<Result<bool, Unsupported>, StateFailure> {
+    let binder = Binder::Call {
+        call,
+        before,
+        after: Point {
+            index: before.index + 1,
+            ..before
+        },
+        results: None,
+    };
+    let (mut goals, mut unjudged) = (Vec::new(), None);
+    for contract in walk.context.contracts.requirements(call.callee) {
+        let listed = walk.sources.unformed.len();
+        match call_requirement(walk, state, &binder, contract, None)? {
+            Ok(formed) => {
+                goals.push(formed.goal);
+                goals.extend(formed.drafts.into_iter().map(|(_, read)| read.goal));
+            }
+            Err(unsupported) => unjudged = Some(unsupported),
+        }
+        // A read whose bound has no value is listed there.
+        unjudged = walk.sources.unformed.split_off(listed).pop().or(unjudged);
+    }
+    match crate::semantic::kernel::invariant::boundary::requirement_goals(walk, state, call, &binder)? {
+        Ok(carried) => goals.extend(carried),
+        Err(unsupported) => unjudged = Some(unsupported),
+    }
+    for goal in goals {
+        match derivation.judge(state, before, &goal)? {
+            Some(judged) if judged.outcome == Outcome::Proved => {}
+            Some(_) => return Ok(Ok(false)),
+            None => unjudged = Some(Unsupported::RangeClause),
+        }
+    }
+    Ok(unjudged.map_or(Ok(true), Err))
+}
+
 /// Follow the SSA use to the particular start that the await delivers.
 pub(super) fn started<'f>(state: &State<'f>, start: IrValueId) -> Option<(Point, &'f IrAnalysisCall)> {
     let (block, Some(index)) = state.definition(start)? else { return None };
@@ -1003,17 +1058,33 @@ pub(super) fn started<'f>(state: &State<'f>, start: IrValueId) -> Option<(Point,
 }
 
 /// [CALL-6] The ordinary return or the normal await makes the guarantees
-/// available. Entry reads still name the values supplied at launch.
+/// available. Entry reads still name the values supplied at launch. In an
+/// iteration judged alone they are facts only where each requirement of the
+/// call is derived there [PAR-1]; where that cannot be judged they are facts
+/// not formed.
 pub(crate) fn deliver(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
-    before: Point,
-    point: Point,
+    derivation: &mut dyn Derivation,
+    (before, point): (Point, Point),
     result: IrValueId,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     if call.formal_effects.is_some() {
         return Ok(());
+    }
+    if walk.context.judged_alone(state, point.block)
+        && (!walk.context.contracts.postconditions(call.callee).is_empty()
+            || crate::semantic::kernel::invariant::boundary::guarantees(walk, state, call, result)?)
+    {
+        match requirements_derived(walk, state, derivation, before, call)? {
+            Ok(true) => {}
+            Ok(false) => return Ok(()),
+            Err(unsupported) => {
+                walk.sources.unformed.push(unsupported);
+                return Ok(());
+            }
+        }
     }
     let after = Point { index: point.index + 1, ..point };
     let binder_at = |results| Binder::Call { call, before, after, results };

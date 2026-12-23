@@ -498,16 +498,19 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    // The guard is the only route: `requires bnot(x);` would write a `Bool`
+    // alone, which is no relation [REL-5].
     RepairPair {
         name: "draft-source-truth-value-unproved.wf",
-        rejected: br#"fn need(b: Bool) -> result: unit pure contract {
-  requires bnot(b);
+        rejected: br#"fn need(a: Bool, b: Bool) -> result: unit pure contract {
+  requires a == b;
 } {
   return unit;
 }
 
 fn probe(x: Bool) -> result: unit pure {
-  need(b: x);
+  let off = False();
+  need(a: x, b: off);
   return unit;
 }
 
@@ -521,35 +524,19 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  place: Requirement\n",
             "\n  instance: bnot(x)\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires bnot(x);` to the function, so that each caller establishes it; or guard `need(b: x)` with `if bnot(x) { ... }`, so that it is reached only where `bnot(x)` holds\n",
+            "\n  mechanical_fix: guard `need(a: x, b: off)` with `if bnot(x) { ... }`, so that it is reached only where `bnot(x)` holds\n",
         ],
         repaired: &[
-            br#"fn need(b: Bool) -> result: unit pure contract {
-  requires bnot(b);
-} {
-  return unit;
-}
-
-fn probe(x: Bool) -> result: unit pure contract {
-  requires bnot(x);
-} {
-  need(b: x);
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-            br#"fn need(b: Bool) -> result: unit pure contract {
-  requires bnot(b);
+            br#"fn need(a: Bool, b: Bool) -> result: unit pure contract {
+  requires a == b;
 } {
   return unit;
 }
 
 fn probe(x: Bool) -> result: unit pure {
+  let off = False();
   if bnot(x) {
-    need(b: x);
+    need(a: x, b: off);
   }
   return unit;
 }
