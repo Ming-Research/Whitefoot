@@ -79,22 +79,22 @@ def inOrder (xs want : List SourcePt) : Bool :=
 handle bindings `handles` names, each a function and a binding: the stand-in
 for part L4's releases [STOR-3] that `firstCaseParams` gives the first case,
 for another program's handles of a `Shared` object. -/
-def releasing (handles : List (String × String)) : Params :=
+def releasing (handles : List (String × String)) : RowParams :=
   { firstCaseParams with
     release := fun pt act gone =>
       (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, Owned.handles) }
 
 /-- The code of a program's text under parameters. -/
-def codeFor (text : String) (prm : Params) : Option SourceCodeK :=
+def codeFor (text : String) (prm : RowParams) : Option SourceCodeK :=
   (sourceOf text).map fun src => { source := src, params := prm }
 
 /-- How the interpreter's run of a program's text ends. -/
-def runText (text : String) (prm : Params) : Option (Outcome SourcePt) :=
+def runText (text : String) (prm : RowParams) : Option (Outcome SourcePt) :=
   (codeFor text prm).map fun c => Kernel.run c {} 4000
 
 /-- The points the root context arrives at in the interpreter's run of a
 program's text, in order. -/
-def rootArrivals (text : String) (prm : Params) : List SourcePt :=
+def rootArrivals (text : String) (prm : RowParams) : List SourcePt :=
   match codeFor text prm with
   | some c =>
     ((arrivalSteps (picked c {} 4000 (Machine.start c))).filter (·.1.strand == [])).map (·.1.frame.point)
@@ -172,7 +172,7 @@ def middleProgram (middle : List String) : String := textOf (waitSetLines ++ [
 
 /-- The releases of the middle programs: the started call's parameter and
 `main`'s `cell`. -/
-def middleParams : Params := releasing [("wait_set", "cell"), ("main", binderName "cell" [0])]
+def middleParams : RowParams := releasing [("wait_set", "cell"), ("main", binderName "cell" [0])]
 
 /-- Middle statements that neither name `r` nor leave the loop's body: their
 `break`, `continue`, labelled `break` and delivery each go to a target
@@ -319,7 +319,7 @@ def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String 
   match codeFor (joinBetweenCalls ["  observe(value: 2_u8);"] ["  observe(value: 4_u8);"]) Fixture.params with
   | none => ["the text derives no tree"]
   | some base =>
-    let splitSites : List Site := [{ fn := "main", first := [2], count := 2 },
+    let splitSites : List SourceSite := [{ fn := "main", first := [2], count := 2 },
       { fn := "main", first := [4], count := 2 }]
     let code := siteCodeOf base
     checkJoinBetweenCalls "site choice declined" (Kernel.run code {} 100) ++
@@ -332,7 +332,7 @@ def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String 
   | none => ["the text derives no tree"]
   | some base =>
     let sites := (siteCodeOf base).sites
-    let expected : List Site := [{ fn := "main", first := [2], count := 3 },
+    let expected : List SourceSite := [{ fn := "main", first := [2], count := 3 },
       { fn := "main", first := [5], count := 2 }]
     problem (sites == expected) s!"expected a three-member site followed by a two-member site, got {reprStr sites}"
 

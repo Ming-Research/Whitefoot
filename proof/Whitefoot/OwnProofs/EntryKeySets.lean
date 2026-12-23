@@ -117,11 +117,13 @@ theorem StackKeys.push (h : StackKeys R s gs) (live : ∀ q, Key R s c q → Bac
     · exact h.live g hg
   clear := List.pairwise_cons.mpr ⟨clear, h.clear⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Another frame for the head, of the same saved places and arguments. -/
 theorem StackKeys.head (h : StackKeys R s (f :: gs)) (dests : f'.dests = f.dests)
     (back : ∀ q, Key R s f' q → Key R s f q) : StackKeys R s (f' :: gs) :=
   h.tail.push (fun q key => h.live f List.mem_cons_self q (back q key)) (by rw [dests]; exact h.below)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A change of the store that installs no reference in an entry binding and
 keeps the live key sets keeps the stack's. -/
 theorem StackKeys.keep (h : StackKeys R s gs) (came : ∀ g ∈ gs, EntriesFrom s t g.act)
@@ -593,6 +595,7 @@ private theorem pairs_backed {sid : StrandId} {holding : List ObjId} {q : Place}
       exact pairs_backed rest n1 n' h (fun pv hpv => off pv (List.mem_cons_of_mem _ hpv))
         ((edit.head (by rw [miss]; exact Bool.false_ne_true)).backed back)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The last return of a stack writes no root in which an argument's key set
 lies. -/
 theorem last_backed {r : List Owned} {q : Place} (S : Hold.RowStep R m st f [] u (.ret r) M1 fn j b node)
@@ -659,6 +662,7 @@ theorem set_keys {st' : Strand P} {extra : List (Strand P)} (hs : m₂.strands =
     · exact others y h (by rw [← id]; exact ne)
     · exact added y h
 
+omit [Code C P] [DecidableEq Ty] in
 theorem set_keys_one {st' : Strand P} (hs : m₂.strands = setL m.strands st') (id : st'.id = st.id)
     (others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames)
     (own : StackKeys R m₂.store st'.frames) : KeysHeld R m₂ :=
@@ -867,6 +871,7 @@ section Waits
 
 variable {s : StrandId} {st : Strand P} {m₂ : Machine P} {e : List Effect}
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that installs no reference and writes no root in which an argument's
 key set lies, and moves the stepping strand's head at most within its function,
 keeps the key sets. -/
@@ -1023,6 +1028,7 @@ theorem joining_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     rw [hfr']
     exact held.head rfl fun _ key => key.moved (f' := { g with point := next }) rfl hn1 hb hn2
 
+omit [DecidableEq Ty] in
 /-- A guard and the effect of an atomic statement write nothing. -/
 theorem atomic_keys (old : KeysHeld R m) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)

@@ -60,10 +60,10 @@ def Src (z : StrandId) (r : StrandReach) (b0 : Machine P) (k : EvKind) : Prop :=
   ∀ a, k = .access a → Good r a ∨
     ∃ (kind : ObjKind) (o : ObjId), a.place = ⟨kind.root o, []⟩ ∧ z <+: o.1 ∧ b0.obj? o = none
 
-theorem src_silent {k : EvKind} (h : ChildWrites.Silent k) : Src z r b0 k :=
+theorem src_silent {k : EvKind} (h : ChildEvents.NonAcc k) : Src z r b0 k :=
   fun a eq => absurd eq (h a)
 
-theorem src_all {ks : List EvKind} (h : ∀ k ∈ ks, ChildWrites.Silent k) :
+theorem src_all {ks : List EvKind} (h : ∀ k ∈ ks, ChildEvents.NonAcc k) :
     ∀ k ∈ ks, Src z r b0 k :=
   fun k hk => src_silent (h k hk)
 
@@ -88,7 +88,7 @@ theorem growGood {acc ys : List RowEvent} {a : Access}
     (old : ∀ b ∈ RowEvent.accesses acc, Good r b) (new : Good r a)
     (single : RowEvent.accesses ys = [a]) : ∀ b ∈ RowEvent.accesses (acc ++ ys), Good r b := by
   intro b hb
-  rw [ChildWrites.accesses_append, single] at hb
+  rw [ChildEvents.accesses_append, single] at hb
   rcases List.mem_append.mp hb with hb | hb
   · exact old b hb
   · rw [List.mem_singleton] at hb
@@ -489,7 +489,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       split at raw <;> try contradiction
       rename_i w' pend run
       injection raw with hu _
-      obtain ⟨⟨es, tr, each⟩, _⟩ := ChildWrites.releaseFacts run recording
+      obtain ⟨es, tr, each⟩ := ChildEvents.release_shape recording run
       have owes : ∀ q ∈ pend, Owe r q := releaseOwes run
       have tr' : (commit u eff).trace.toList = x.trace.toList ++
           ({ strand := t.id, kind := .access { kind := .consume, place := p },
@@ -510,7 +510,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         · exact .inl (src_silent (each _ inEs))
       · intro t' found'
         rw [ChildWrites.commit_strand?, ← hu] at found'
-        rw [ChildWrites.set_found rfl found']
+        rw [ChildEvents.strand?_setStrand rfl found']
         refine ⟨record.reach, record.member, Queue.ofOwes fun q hq => ?_⟩
         rcases List.mem_append.mp hq with h | h
         · exact owes q h
@@ -525,7 +525,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       split at raw <;> try contradiction
       rename_i w' pend run
       injection raw with hu _
-      obtain ⟨tr, strands, _⟩ := ChildWrites.lifeFacts run recording
+      obtain ⟨_, _, _, tr, strands⟩ := ChildEvents.endOfLife_shape recording run
       obtain ⟨ob, hob, after, walkFn, rfl⟩ := lifeObj run
       have zero : ob.handles = 0 := by
         have owed := inv.owes t inside (.endOfLife o none) (by rw [hp]; exact List.mem_cons_self)
@@ -543,8 +543,8 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         · exact ⟨t, by rw [ChildWrites.strand?_of strands]; exact found⟩
       have last : ChildWrites.LastEnd (commit u eff) t.id o := by
         unfold ChildWrites.LastEnd
-        rw [tr', org]
-        simp
+        rw [org]
+        exact ChildEvents.lastOf_endOfLife tr'
       have clean : OtherStep.Clean (commit u eff) ⟨ob.kind.root o, []⟩ := by
         refine ⟨o, { ob with live := false }, ?_, rfl, zero, rfl⟩
         rw [← hu]
@@ -557,7 +557,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         cases h
       · intro t' found'
         rw [ChildWrites.commit_strand?, ← hu] at found'
-        rw [ChildWrites.set_found rfl found']
+        rw [ChildEvents.strand?_setStrand rfl found']
         refine ⟨record.reach, record.member, fun q hq => tail q (by simpa using hq), fun q hq => ?_⟩
         simp at hq
         subst hq
@@ -569,13 +569,13 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       · injection raw with hu _
         have adds : Adds (Src t.id r b0) x u := by
           rw [← hu]
-          exact (((Adds.refl x).emit (src_all (ChildWrites.silent_end _ _))).dropOne _).set _
+          exact (((Adds.refl x).emit (src_all (ChildEvents.activationEnd_nonAcc _ _))).dropOne _).set _
         obtain ⟨es, tr, each⟩ := adds
         have tr' : (commit u eff).trace.toList = x.trace.toList ++ es := tr
         refine ⟨extend walk.events tr' life (srcEvents tr' each), ?_, alive⟩
         intro t' found'
         rw [ChildWrites.commit_strand?, ← hu] at found'
-        rw [ChildWrites.set_found rfl found']
+        rw [ChildEvents.strand?_setStrand rfl found']
         exact ⟨record.reach, record.member, Queue.ofOwes tail⟩
   · obtain ⟨f, fs, store, evs, ctl, frames, row, stepped⟩ := ChildEvents.rowSplit raw
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row

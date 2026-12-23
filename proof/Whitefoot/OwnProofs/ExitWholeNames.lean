@@ -140,6 +140,7 @@ theorem allReads_sym (b : Body Ty) (i : Sym) : AllReads (symRead b i) := by
   · exact .cons rfl .nil
   · exact .nil
 
+omit [DecidableEq Ty] in
 theorem allReads_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     AllReads (resolveAccesses c st p) := by
   unfold resolveAccesses
@@ -155,6 +156,7 @@ theorem allReads_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
       | refine AllReads.cons ?_ ?_
       | split
 
+omit [DecidableEq Ty] in
 theorem allWhole_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     AllWhole ns (leafAccesses c st l) := by
   cases l with
@@ -163,6 +165,7 @@ theorem allWhole_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     cases mode <;> simp only [leafAccesses] <;>
       exact .append (.of_reads (allReads_resolve c st p)) (.cons wholeIn_placed .nil)
 
+omit [DecidableEq Ty] in
 theorem allWhole_leaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) :
     AllWhole ns (ls.flatMap (leafAccesses c st)) :=
   .flatMap fun l _ => allWhole_leaf c st l
