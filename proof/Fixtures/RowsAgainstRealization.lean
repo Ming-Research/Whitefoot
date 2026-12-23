@@ -118,11 +118,14 @@ def firstCaseDifferences : List (String × List String) :=
   the body takes the displaced value and releases it on the assignment's edge
   [SET-1, WIN-4];
 - a return writes its value to `%ret`, releases, and returns at a later point,
-  where the body releases first and then returns [EXEC-6].
+  where the body releases first and then returns [EXEC-6];
+- a scope exit lists the bindings it ends last declared first, where the body
+  lists them in declaration order, and the first case's parameters give no
+  release for a binding whose release does no work (`pending`, a `unit`), where
+  the body has one for each live binding [STOR-3].
 
 The other rows of the execution, the further handle, the start, the atomic
-statements' begins, ends and edges, the join and the body's scope exit,
-realize their nodes. -/
+statements' begins, ends and edges, and the join, realize their nodes. -/
 def expectedDifferences : List (String × List String) :=
   [("main [0] 0", ["creation walk"]),
    ("main [1] 0", ["machine names [%lower@[1], %upper@[1]]", "access count", "accessesMatch"]),
@@ -131,6 +134,7 @@ def expectedDifferences : List (String × List String) :=
    ("wait_until_set [0, 0, 0] 0", ["access count", "accessesMatch", "controlMatches", "writesMatchSources"]),
    ("wait_until_set [1] 0", ["machine names [%ret]", "access count", "accessesMatch", "controlMatches"]),
    ("wait_until_set [1] 4", ["machine names [%ret]", "access count", "accessesMatch"]),
+   ("main [1, 0, 1] 6", ["controlMatches"]),
    ("main [1] 3", ["access count", "accessesMatch", "controlMatches", "writesMatchSources"]),
    ("main [1] 2", ["machine names [%upper@[1]]", "access count", "accessesMatch", "controlMatches"]),
    ("main [2] 0", ["machine names [%ret]", "access count", "accessesMatch", "controlMatches"]),
