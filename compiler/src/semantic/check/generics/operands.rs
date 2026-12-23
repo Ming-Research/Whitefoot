@@ -552,6 +552,30 @@ impl<'unit> TypeContext<'unit> {
         )
     }
 
+    /// Whether the offset of a map's subscript is a key set [SHARE-2], or
+    /// `None` for an offset whose declared type this query cannot name.
+    fn offset_is_key_set(
+        &self,
+        check_context: &CheckContext<'_>,
+        subscript: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<Option<bool>, CheckStop> {
+        let tree = &self.declarations.tree;
+        let offset = tree
+            .subscript_offset(subscript)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let Some(place) = tree.first_child_with(offset, Production::Place)? else {
+            return Ok(Some(false));
+        };
+        match self.place_selected_kind(check_context, place, bindings) {
+            Ok(selected) => Ok(selected.map(|selected| {
+                matches!(selected, SelectedPlaceType::Value(CheckedType::KeySet))
+            })),
+            Err(CheckStop::Unsupported(_)) => Ok(None),
+            Err(stop) => Err(stop),
+        }
+    }
+
     /// The same declared-type query for a prefix in its own lexical role.
     /// Proof factors use it to distinguish a source field from a measure
     /// before the ordinary measure-place judgment checks the selected path.
@@ -625,6 +649,26 @@ impl<'unit> TypeContext<'unit> {
                     .is_some()
                 {
                     return Ok(None);
+                }
+                // [SHARE-2] a key selects the map's `Option<V>` entry and a
+                // key set the entries under its keys.
+                if let SelectedPlaceType::Value(map) = ty
+                    && let Some(entry) = self.table_entry_of(Some(map))?
+                {
+                    let Some(selects_entries) =
+                        self.offset_is_key_set(check_context, suffix, bindings)?
+                    else {
+                        return Ok(None);
+                    };
+                    if !selects_entries {
+                        ty = SelectedPlaceType::Value(entry);
+                        continue;
+                    }
+                    let Some(element) = self.element_ids.get(&entry) else {
+                        return Ok(None);
+                    };
+                    ty = SelectedPlaceType::Value(CheckedType::Entries { element: *element });
+                    continue;
                 }
                 // [OP-4] a subscript selects the base shape's element type.
                 match ty {

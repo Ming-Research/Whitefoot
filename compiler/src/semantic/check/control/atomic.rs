@@ -310,13 +310,17 @@ impl Checker<'_, '_> {
                 .and_then(|l| l.reference.as_mut())
             {
                 reference.anchors = anchors;
-                if matches!(
-                    kind,
-                    CheckedTargetKind::MapEntry(_) | CheckedTargetKind::MapSet(_)
-                ) {
-                    reference.paths = reference
-                        .paths
-                        .below([PlaceStep::Index(CapturedValue::unknown())]);
+                let selector = match kind {
+                    CheckedTargetKind::MapEntry(_) => {
+                        Some(PlaceStep::Index(CapturedValue::unknown()))
+                    }
+                    CheckedTargetKind::MapSet(_) => {
+                        Some(PlaceStep::Entries(CapturedValue::selection(*place)?))
+                    }
+                    CheckedTargetKind::Object | CheckedTargetKind::MapWhole => None,
+                };
+                if let Some(selector) = selector {
+                    reference.paths = reference.paths.below([selector]);
                 }
                 self.body
                     .record_reference_origins(binding, &reference.paths);

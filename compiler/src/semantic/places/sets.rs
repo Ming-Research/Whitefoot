@@ -98,6 +98,7 @@ impl Kept {
                 step: match kept.step {
                     PlaceStep::Index(value) => PlaceStep::Index(one_index(value)),
                     PlaceStep::Page(value) => PlaceStep::Page(one_index(value)),
+                    PlaceStep::Entries(value) => PlaceStep::Entries(one_value(value)),
                     PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
                         start: one_value(range.start),
                         end: one_value(range.end),
@@ -336,6 +337,11 @@ impl Places {
 
     /// Each place without its last step where that is an index.
     pub(crate) fn above_last_index(&self) -> Self {
+        self.above_last(|step| matches!(step, PlaceStep::Index(_)))
+    }
+
+    /// Each place without its last step where `ends` holds of it.
+    pub(crate) fn above_last(&self, ends: impl Fn(PlaceStep) -> bool) -> Self {
         let Some((sets, id)) = &self.0 else {
             return Self::default();
         };
@@ -345,7 +351,7 @@ impl Places {
             .arms(*id)
             .into_iter()
             .map(|arm| match kept.graph.last(arm) {
-                Some((above, last)) if matches!(last.step, PlaceStep::Index(_)) => above,
+                Some((above, last)) if ends(last.step) => above,
                 _ => arm,
             })
             .collect::<Vec<_>>();

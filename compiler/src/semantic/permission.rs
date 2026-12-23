@@ -2805,7 +2805,9 @@ pub(super) fn entered_maps(expression: &CheckedExpression) -> Vec<ResolvedPlace>
     if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
         return Vec::new();
     }
-    entries.above_last_index().list(Listing::HandOver)
+    entries
+        .above_last(|step| matches!(step, PlaceStep::Index(_) | PlaceStep::Entries(_)))
+        .list(Listing::HandOver)
 }
 
 /// The caller places one actual names [REF-1].

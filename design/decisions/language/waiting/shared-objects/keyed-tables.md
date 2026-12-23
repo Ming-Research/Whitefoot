@@ -31,6 +31,11 @@ A statement names a map's parts by targets: `e = &h[k]` for an entry, `es = &h[k
 A whole target's map, and any `&ConcurrentHashMap<V>` a callee receives, is indexable: `t^[k]` is the entry under a key and `&t^[ks]` the entries under a key set.
 - rejected: an agent proposed a lookup row that returns an index; the owner rejected it, because a map has no index a program could hold.
 
+### decision positions-separate-entries-of-one-selection
+Distinct indices separate a map's entries only below one formation of `&t^[ks]`, and the active specification and the redesigned draft both say so.
+- rejected: an agent proposed stating it in the draft only; the owner rejected it, because the active text's sentence on distinct offsets stays open to misreading until the draft replaces it, and the refusal then has to be derived from several rules.
+- rejected: an agent proposed changing neither text; the owner rejected it, because the draft's letter then refuses two positions of one selection, against the compiler and existing cases.
+
 ### decision key-set-keeps-insertion-order
 A `KeySet` holds distinct keys in first-insertion order, `key_set_insert` answers a key's index, and a set target reaches the entry of the set's key at each index.
 - replaced: Keys in byte order, each with a payload a put replaced or an add summed, was on main; the owner changed it, because that order was the runtime's lock order, which replies do not follow, and each insertion cost a search and a move (data: `research/investigations/shared-state/DESIGN.md`).
