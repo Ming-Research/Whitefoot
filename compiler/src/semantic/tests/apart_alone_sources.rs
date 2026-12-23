@@ -233,6 +233,40 @@ fn one_unproved_requirement_beside_a_proved_one_keeps_what_a_call_ensures_out() 
     permitted(&permissions(&source("count"), "trail"), 0);
 }
 
+/// A call owes the type invariant of a struct it is handed [TYPE-11, FN-8],
+/// and one execution of the body builds a struct that breaks it: `ordered`
+/// holds of `Span(low: k, high: done)` only through `counted`.
+#[test]
+fn a_type_invariant_only_earlier_iterations_give_keeps_what_a_call_ensures_out() {
+    let source = |high: &str, stated: &str, write: &str| {
+        let before = format!(
+            "    let span = Span(low: k, high: {high});\n    let low = base(span: &span);\n    invariant {stated};\n"
+        );
+        format!(
+            "struct Span {{
+  low: u64;
+  high: u64;
+  invariant ordered(span): span.low <= span.high;
+}}
+
+fn base(span: &Span) -> result: u64 reads(span.low) contract {{
+  ensures result == span^.low;
+  ensures result <= span^.high;
+}} {{
+  return span^.low;
+}}
+
+{}",
+            scattered(&before, write)
+        )
+    };
+    not_apart(&source("done", "near: k <= done", WRITE));
+    // One iteration proves the same invariant of `Span(low: k, high: count)`.
+    let kept = source("count", "here: low == k", "      set out^[low] = k;\n")
+        .replace("if at < out^.len", "if low < out^.len");
+    permitted(&permissions(&kept, "trail"), 0);
+}
+
 /// The inner loop drops `behind`, keeps `small`, leaves by a `break` and
 /// repeats by a `continue`: what the dropped round recorded must not remain,
 /// and `small` still separates the write after the loop.
