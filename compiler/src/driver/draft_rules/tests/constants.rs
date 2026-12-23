@@ -241,3 +241,30 @@ fn a_requirement_below_a_constant_subscript_is_judged_at_the_call() {
     assert_accepted(&[("the same position", call("2_u64"))]);
     assert_refused(&[("another position", call("1_u64"))]);
 }
+
+/// [REL-5, DIAG-5] a goal that tests a `Bool` offers the guard alone, in a
+/// loop and over a call's result too: a contract or an invariant that stated
+/// it would write a `Bool` alone. The same program over integers offers the
+/// loop's invariant and the callee's `ensures` as well.
+#[test]
+fn a_truth_values_test_offers_no_relation_to_write() {
+    let program = |ty: &str, picked: &str, fixed: &str| {
+        format!(
+            "fn need(a: {ty}, b: {ty}) -> result: unit pure contract {{\n  requires a == b;\n}} {{\n  return unit;\n}}\n\nfn pick(i: u64) -> result: {ty} pure {{\n  let picked = {picked};\n  return picked;\n}}\n\nfn probe(n: u64) -> result: unit pure {{\n  let fixed = {fixed};\n  for (i in 0_u64..n) {{\n    let x = pick(i: i);\n    need(a: x, b: fixed);\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    let routes = [
+        "add `requires",
+        "add an invariant that gives",
+        "add an `ensures` to `pick`",
+        "guard `need(a: x, b: fixed)`",
+    ];
+    for (items, offered) in [
+        (program("Bool", "i < 3_u64", "False()"), [false, false, false, true]),
+        (program("u64", "i", "3_u64"), [false, true, true, true]),
+    ] {
+        let (accepted, said) = verdict_of(&items);
+        assert!(!accepted && said.contains("\n  disposition: Unproved\n"), "{said}");
+        assert_eq!(routes.map(|route| said.contains(route)), offered, "{said}");
+    }
+}

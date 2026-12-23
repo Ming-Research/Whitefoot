@@ -20,3 +20,8 @@ command line applies the active rules and no applied repair can be checked
 there. It gets its repair, `is True` after the value, with the accepted
 program that results, in the change that makes the draft active (decision
 `repairs-pinned-with-applied-sources`).
+
+For the same reason, the repair of an unproved goal that tests a `Bool`, as
+`requires a == b;` does where the call passes `False()` for `b`, offers only
+the guard. The same change adds the routes that state the goal in a contract
+or an invariant, spelled with `is True` or `is False`.
