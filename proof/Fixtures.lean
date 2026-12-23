@@ -77,6 +77,7 @@ import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules
+import Fixtures.ModuleStatements
 import Fixtures.ModuleLocality
 import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
@@ -165,5 +166,6 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
+import Fixtures.HeaderChanges
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
