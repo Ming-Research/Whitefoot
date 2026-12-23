@@ -75,7 +75,7 @@ jobs:
       run: ${{ steps.scope.outputs.run }}
       lot: ${{ steps.scope.outputs.lot }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
@@ -128,7 +128,7 @@ jobs:
     steps:
       # The pull request's head, the revision a merge would take, rather
       # than the merge commit a pull request run checks out by default.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
       - name: Set the scratch root
@@ -161,7 +161,7 @@ jobs:
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
           echo "artifact=stages-map-sanitizers-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: ${{ steps.stages.outputs.artifact }}
@@ -305,13 +305,13 @@ jobs:
             echo "The stage files are incomplete after a wait of $delay s."
           done
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

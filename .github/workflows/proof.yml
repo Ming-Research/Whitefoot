@@ -126,7 +126,7 @@ jobs:
       run: ${{ steps.scope.outputs.run }}
       lot: ${{ steps.scope.outputs.lot }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
@@ -175,7 +175,7 @@ jobs:
       actions: read
     steps:
       # The pull request's head, the revision a merge would take.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
@@ -211,7 +211,7 @@ jobs:
       # from nothing and one from a failed build's directory estimate from it.
       - name: Restore the kept module timings
         id: times-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
@@ -233,7 +233,7 @@ jobs:
       - name: Restore the kept Lake build directory
         id: lake-cache
         if: ${{ steps.start.outputs.key != '' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: proof/.lake
           key: ${{ steps.start.outputs.key }}
@@ -286,14 +286,14 @@ jobs:
 
       - name: Keep the Lake build directory
         if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: proof/.lake
           key: ${{ steps.keep.outputs.key }}
 
       - name: Keep the module timings
         if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
@@ -319,7 +319,7 @@ jobs:
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
           echo "artifact=stages-proof-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: ${{ steps.stages.outputs.artifact }}
@@ -438,13 +438,13 @@ jobs:
             echo "The stage files are incomplete after a wait of $delay s."
           done
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

@@ -154,7 +154,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ fromJSON(inputs.tests_job_minutes) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -412,7 +412,7 @@ jobs:
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the tests stages to their budgets' \
             "${more[@]}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-tests
@@ -430,7 +430,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
@@ -511,7 +511,7 @@ jobs:
             --tests-step static --step "$STAGE" static \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the static stages to their budgets'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-static
@@ -524,7 +524,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -594,7 +594,7 @@ jobs:
             --tests-step runtime --step "$STAGE" runtime \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the runtime stages to their budgets'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-runtime
@@ -619,7 +619,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -662,7 +662,7 @@ jobs:
       # kilobytes that only proof.yml on main saves. The choice below, a build
       # from nothing and one from a failed build's directory estimate from it.
       - name: Restore the kept module timings
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
@@ -682,7 +682,7 @@ jobs:
       - name: Restore the kept Lake build directory
         id: lake-cache
         if: ${{ steps.start.outputs.key != '' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: proof/.lake
           key: ${{ steps.start.outputs.key }}
@@ -724,7 +724,7 @@ jobs:
 
       - name: Keep the Lake build directory
         if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: proof/.lake
           key: ${{ steps.keep.outputs.key }}
@@ -778,7 +778,7 @@ jobs:
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets' \
             ${note[@]+"${note[@]}"}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: junit-proof
@@ -867,7 +867,7 @@ jobs:
           [ -z "$missing" ] || echo "::error::No result made since the start of its job for: $(printf '%s\n' "$missing" | paste -sd, -)"
           [ -z "$unmatched" ] || echo "::error::These artifacts match no job of the run: $(printf '%s\n' "$unmatched" | paste -sd, -)"
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         continue-on-error: true
         with:

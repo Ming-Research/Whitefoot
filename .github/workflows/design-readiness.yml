@@ -70,7 +70,7 @@ jobs:
     outputs:
       lot: ${{ steps.base.outputs.lot }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The commit an engine's request gives; for any other run, empty,
           # which is the commit of the event.
@@ -156,11 +156,11 @@ jobs:
               with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
                   json.dump(receipt, handle)
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

@@ -114,7 +114,7 @@ jobs:
       matrix:
         shard: [0, 1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fetch the compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Prepare the pinned source
@@ -139,7 +139,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fetch the compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Prepare the pinned source
@@ -167,7 +167,7 @@ jobs:
       matrix:
         shard: [0, 1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fetch the compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Prepare the pinned source
@@ -198,7 +198,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start the LLVM toolchain
         run: sh .github/host-toolchain.sh start
       - name: Fetch the compiler dependencies

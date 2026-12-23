@@ -987,7 +987,7 @@ class Tests(unittest.TestCase):
                          [suite("static")])
 
     def assert_batch_receipt_upload(self, step):
-        self.assertEqual(step[0].strip(), "- uses: actions/upload-artifact@v4")
+        self.assertEqual(step[0].strip(), "- uses: actions/upload-artifact@v7")
         lines = [line.strip() for line in step]
         self.assertIn("if: ${{ inputs.batch_manifest != '' }}", lines)
         self.assertIn("name: lot-check-${{ github.run_attempt }}", lines)
@@ -1352,7 +1352,7 @@ class Tests(unittest.TestCase):
                 self.assertIn("sort_by(.created_at)", "\n".join(steps[1]))
                 self.assertIn("jobs?filter=latest", "\n".join(steps[1]))
                 self.assertNotIn("gh run download", "\n".join(steps[1]))
-            expected += ["- uses: actions/upload-artifact@v4"] * 2
+            expected += ["- uses: actions/upload-artifact@v7"] * 2
             self.assertEqual(heads, expected, name)
             results_upload = "\n".join(steps[-2])
             self.assertIn("name: test-results", results_upload)
@@ -1412,7 +1412,7 @@ class Tests(unittest.TestCase):
     def test_gate_uploads_the_receipt_separately_from_merged_results(self):
         with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
             [steps] = results_job_steps(handle.read(), "Gate on both platforms")
-        [merged] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact@v4"
+        [merged] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact@v7"
                     and "name: test-results" in "\n".join(step)]
         self.assertIn("path: ${{ runner.temp }}/collected", "\n".join(merged))
         save, upload = steps[-2:]
@@ -2053,7 +2053,7 @@ class Tests(unittest.TestCase):
         with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
             [steps] = results_job_steps(handle.read(), job)
         [collect] = [step for step in steps if step[0].strip() == "- name: Collect the latest results of each job"]
-        [upload] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact@v4"
+        [upload] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact@v7"
                     and "          name: test-results" in step]
         self.assertEqual(steps.index(upload), steps.index(collect) + 1, workflow)
         return collect, upload
@@ -2338,7 +2338,7 @@ class Tests(unittest.TestCase):
         heads = [step[0].strip() for step in steps]
         self.assertEqual(heads, ["- name: Name the jobs whose results are required",
                                  "- name: Collect the latest results of each job",
-                                 "- uses: actions/upload-artifact@v4",
+                                 "- uses: actions/upload-artifact@v7",
                                  "- name: Fail when the results of a successful job are missing"])
         naming, collect, upload, failing = steps
         # The collection and its upload still publish the rest when a result is
