@@ -1,0 +1,10 @@
+fn probe(xs: &[Option<u64>], k: u64) -> result: unit pure contract {
+  define same = k;
+  requires forall one(j in 0_u64..xs^.len) when xs^[k] is Some: xs^[same] is None;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

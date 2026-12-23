@@ -2,8 +2,8 @@ fn probe(x: u64) -> result: u64 pure contract {
   requires x < 8_u64;
 } {
   if x < 9_u64 {
-    let held = box_new::<u64>(value: x);
-    let seen = held.inner;
+    let kept = box_new::<u64>(value: x);
+    let seen = kept.inner;
   }
   return x;
 }

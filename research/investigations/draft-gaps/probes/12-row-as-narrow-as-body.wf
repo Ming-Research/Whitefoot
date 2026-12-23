@@ -3,7 +3,7 @@ struct Cell {
   product: u64;
 }
 
-fn add(cell: &Cell) -> result: unit reads(cell.sum), writes(cell.sum) {
+fn add(cell: &Cell) -> result: unit writes(cell.sum) {
   set cell^.sum = cell^.sum +wrap 1_u64;
   return unit;
 }

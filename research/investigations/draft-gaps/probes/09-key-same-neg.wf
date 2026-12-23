@@ -1,4 +1,4 @@
-fn probe(xs: &[Option<u64>]) -> result: unit reads(xs) contract {
+fn probe(xs: &[Option<u64>]) -> result: unit pure contract {
   requires forall one(j in 0_u64..xs^.len) when xs^[j] is Some: xs^[j] is None;
 } {
   return unit;
