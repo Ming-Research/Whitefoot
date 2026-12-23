@@ -363,8 +363,7 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   return std::process::exit_status(code: 0_u8);
 }
-",
-    );
+";
     format!("{BIG}\n{WINDOWS}{main}")
 }
 
