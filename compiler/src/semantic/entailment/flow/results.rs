@@ -321,7 +321,7 @@ impl Input<'_, '_> {
                 Some(CheckedNominalKind::Struct { fields }) => {
                     fields.iter().map(|field| field.ty).collect::<Vec<_>>()
                 }
-                Some(CheckedNominalKind::Box { referent, .. }) => vec![*referent],
+                Some(CheckedNominalKind::Box { content, .. }) => vec![content.read()],
                 _ => Vec::new(),
             };
             for child in children {
@@ -350,7 +350,7 @@ impl Input<'_, '_> {
                 (CheckedNominalKind::Struct { fields }, PlaceStep::Field(field)) => {
                     fields.get(*field as usize)?.ty
                 }
-                (CheckedNominalKind::Box { referent, .. }, PlaceStep::Deref) => *referent,
+                (CheckedNominalKind::Box { content, .. }, PlaceStep::Deref) => content.read(),
                 _ => return None,
             };
         }
@@ -2054,6 +2054,7 @@ fn probe(flag: Bool, inner: Bool) -> result: u64 pure {
             parameters: Vec::new(),
             result_mode: CheckedMode::Own,
             result: CheckedType::Unit,
+            result_nodes: Vec::new(),
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements: Vec::new(),

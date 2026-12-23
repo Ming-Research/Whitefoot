@@ -20,13 +20,6 @@
 # this script reads the listing as below, finds no completed job and fails;
 # only a re-run settles it.
 #
-# A run of nightly.yml that calls gate.yml has no run of gate.yml of its own,
-# so where one of its groups did not succeed the listing below reads the runs
-# gate.yml has for the commit, not that run's jobs, and may name no failed
-# group (or find none: "no gate job"). That run is red all the same, by the
-# failed group's job, and the verdict of this step is not what the night's
-# state rests on.
-#
 # Otherwise (a group failed, was cancelled or was skipped, or GATE_RUN_RESULT
 # is not set) the revision's runs are read. GitHub's API is sometimes flaky,
 # and a listing taken while jobs are being recorded can lack some of them, so
@@ -45,7 +38,9 @@
 # It reads GH_TOKEN, HEAD_SHA, GATE_JOBS (a JSON array of the expected job
 # names, `<name> (<os>)`, as .github/gate-matrix.sh gives them: a name may hold
 # spaces, so each is read as one), GATE_RUN_RESULT (the run's group matrix
-# result, optional) and GITHUB_REPOSITORY, uses RUNNER_TEMP (or a fresh
+# result, optional), GATE_REVIEW_BASE, and GITHUB_REPOSITORY. Static jobs from
+# other runs count only when their review step records the same head and base.
+# Uses RUNNER_TEMP (or a fresh
 # temporary directory) for scratch files, and queries GitHub with `gh`.
 # .github/test-gate-both-platforms.sh exercises it.
 set -eu
@@ -107,10 +102,15 @@ list() {
     for run in $runs; do
         api "list jobs of run $run" --paginate \
             "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100" \
-            --jq '.jobs[] | select(.completed_at != null) | [.completed_at, .name, .conclusion] | @tsv'
+            --jq '.jobs[] | select(.completed_at != null)
+                | [.completed_at, .name, .conclusion,
+                   ([.steps[]? | select(.conclusion == "success" and (.name | startswith("Review "))) | .name][0] // "")]
+                | @tsv'
         cat "$work/answer" >> "$work/jobs.tsv"
     done
-    awk -F '\t' '$3 != "cancelled"' "$work/jobs.tsv" | sort -r > "$work/sorted.tsv"
+    awk -F '\t' -v base="${GATE_REVIEW_BASE:-}" -v review="Review $HEAD_SHA against ${GATE_REVIEW_BASE:-}" '
+        $3 != "cancelled" && (base == "" || $2 !~ /^static / || $4 == review)
+    ' "$work/jobs.tsv" | sort -r > "$work/sorted.tsv"
 }
 
 # judge: print a line per expected job; set absent (no entry) and failed

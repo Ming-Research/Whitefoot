@@ -1,0 +1,6 @@
+pkg::relay: [];
+pkg: [pkg::relay, std::process];
+
+entry small = pkg::main {
+  no_heap;
+}

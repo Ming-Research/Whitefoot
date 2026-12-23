@@ -103,6 +103,14 @@ pub(super) enum DeferredAnswer {
     Inconclusive,
 }
 
+struct PendingResult {
+    binding: BindingId,
+    ty: CheckedType,
+    value: Value,
+    reads: Vec<facts::ReadProvenance>,
+    clauses: Vec<calls::Clause>,
+}
+
 pub(super) struct Walker<'program> {
     pub(super) functions: &'program [&'program CheckedFunction],
     nominals: &'program [CheckedNominal],
@@ -662,8 +670,48 @@ impl<'program> Walker<'program> {
 
     pub(super) fn block(&mut self, state: State, statements: &[CheckedStatement]) -> Option<State> {
         let mut state = state;
-        for (index, statement) in statements.iter().enumerate() {
+        // Each invocation, including each loop dry walk, has its own starts.
+        let mut pending = BTreeMap::<usize, Vec<PendingResult>>::new();
+        for index in 0..=statements.len() {
+            if let Some(results) = pending.remove(&index) {
+                for result in results {
+                    for clause in result.clauses {
+                        clause.publish(&mut state);
+                    }
+                    self.bind(&mut state, result.binding, result.ty, result.value);
+                    Self::bind_provenance(&mut state, result.binding, result.reads);
+                }
+            }
+            let Some(statement) = statements.get(index) else {
+                break;
+            };
             self.statement_reachability(statement, true);
+            if let CheckedStatement::Let {
+                node_path,
+                binding,
+                value,
+            } = statement
+                && let Some(plan) = self
+                    .function
+                    .waiting
+                    .context_awaits
+                    .iter()
+                    .find(|plan| plan.statement == *node_path)
+            {
+                self.cite = node_path.clone();
+                let site = plan.proof_index(index, statements);
+                let mut clauses = Vec::new();
+                let evaluated =
+                    self.eval_with(&mut state, value, calls::Publication::Join(&mut clauses));
+                pending.entry(site).or_default().push(PendingResult {
+                    binding: *binding,
+                    ty: value.ty(),
+                    value: evaluated,
+                    reads: self.last_reads.clone(),
+                    clauses,
+                });
+                continue;
+            }
             let prior_issues = self.issues.len();
             let Some(after) = self.statement(state, statement) else {
                 // A return, transfer or state-excluded continuation owes
@@ -807,7 +855,12 @@ impl<'program> Walker<'program> {
                 node_path, value, ..
             } => {
                 self.cite = node_path.clone();
-                let _ = self.eval(&mut state, value);
+                let publication = if self.function.waiting.context_starts.contains(node_path) {
+                    calls::Publication::Discard
+                } else {
+                    calls::Publication::Continuation
+                };
+                self.eval_with(&mut state, value, publication);
                 Some(state)
             }
             CheckedStatement::Proof(proof) => {
@@ -1990,7 +2043,12 @@ impl<'program> Walker<'program> {
         Value::Owned(destination)
     }
 
-    fn eval_inner(&mut self, state: &mut State, expression: &CheckedExpression) -> Value {
+    fn eval_inner(
+        &mut self,
+        state: &mut State,
+        expression: &CheckedExpression,
+        publication: calls::Publication<'_>,
+    ) -> Value {
         match expression {
             CheckedExpression::Constant(value) | CheckedExpression::NamedConstant { value, .. } => {
                 super::constants::value(&mut self.world, state, value)
@@ -2002,23 +2060,7 @@ impl<'program> Walker<'program> {
                     None => self.opaque_of(*ty),
                 }
             }
-            CheckedExpression::UserCall {
-                function,
-                call,
-                arguments,
-                result,
-                formal_effects,
-                formal_contract,
-                ..
-            } => self.call(
-                state,
-                *function,
-                call,
-                arguments,
-                *result,
-                formal_effects.as_deref(),
-                formal_contract.as_deref(),
-            ),
+            CheckedExpression::UserCall { .. } => self.call(state, expression, publication),
             CheckedExpression::IntegerOperation {
                 carrier,
                 operation,

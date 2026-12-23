@@ -1,0 +1,20 @@
+fn need(x: &u64) -> result: u64 reads(x) contract {
+  requires x^ != 0_u64;
+} {
+  let v = 10_u64 / x^;
+  return v;
+}
+
+fn pick(a: &u64, b: &u64) -> result: u64 reads(b) {
+  let q = &a^;
+  set q = &b^;
+  if b^ != 0_u64 {
+    let r = need(x: q);
+    return r;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

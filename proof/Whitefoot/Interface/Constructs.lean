@@ -4,9 +4,10 @@ import Whitefoot.Rows
 /-!
 # What this part gives the construct table (part L2)
 
-The construct table's rows take two things of this part as parameters: the
+The construct table's rows take as parameters the
 releases on each edge that leaves scopes, which a row's control carries
-(`Control.scopeExit`), and the resolution of a written place to the machine's
+(`Control.scopeExit`), the release of a whole-statement start's result
+(`Control.start`), and the resolution of a written place to the machine's
 places at run time (`resolvePlace`, which `Realizes.lean` defines, since a
 realized formation binds what it selects). Whichever of the two parts merges
 second fits them here and only here.
@@ -49,5 +50,12 @@ def releaseParam (tc : TypeCells Ty)
   fun pt act gone =>
     let (b, st, scopes) := edge pt gone
     (edgeReleasesFor tc b st scopes act).2
+
+/-- Install the derived result release at each typed call site [WAIT-3].
+`typesAt` gives the resolved callee's instantiated result types in ordinal
+order. -/
+def Params.withResultTypes (prm : Params) (tc : TypeCells Ty)
+    (typesAt : SourcePt → SourceFn → Option (List Ty)) : Params :=
+  { prm with resultRelease := fun pt callee => (typesAt pt callee).map (resultListWalk tc) }
 
 end Kernel

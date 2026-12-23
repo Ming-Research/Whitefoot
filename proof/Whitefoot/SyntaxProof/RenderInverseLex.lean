@@ -378,29 +378,25 @@ theorem formAt_congr (pos b : Nat) (X Y : Bytes)
       rcases hs : scanQuoted b pos ((c :: Y).length + 1) (pos + 1) (c :: Y) with m | ⟨r, s, e, wh⟩ <;>
       first
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hlab c rfl hl, hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
-            Bool.false_and, ↓reduceIte]; done)
+            hlab c rfl hl, hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hlab c rfl hl, hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
-            Bool.false_and, ↓reduceIte]; done)
+            hlab c rfl hl, hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
             hlab c rfl hl, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
-            Bool.false_and, ↓reduceIte]; done)
+            ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
             hlab c rfl hl, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
-            Bool.false_and, ↓reduceIte]; done)
+            ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
-            Bool.false_and, ↓reduceIte]; done)
+            hneg c rfl hd, hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
-            hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
-            Bool.false_and, ↓reduceIte]; done)
+            hneg c rfl hd, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
             hchr _ hs, List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
-            Bool.false_and, ↓reduceIte]; done)
+            ↓reduceIte]; done)
         | (simp only [formAt, hu, hsp, hlc, hmode, huc, hnum, hop, hq, hs, h2, hl, hd,
             List.head?_cons, Option.map_some, Option.getD_some, Bool.false_eq_true, Bool.and_false,
-            Bool.false_and, ↓reduceIte]; done)
+            ↓reduceIte]; done)
 
 /-- The form at a cursor whose bytes reach an LF is the form at the same
 cursor of the bytes up to that LF. -/

@@ -8,9 +8,11 @@
 //! values the inputs pass along their edges.
 //!
 //! The candidate forms:
-//! - A state form is a fact at the fork other than a join's bound, or a form
-//!   a join that dominates the fork carries, naming the x0 of a bounded
-//!   place with the coefficient 1 or -1, with the joined value in its place.
+//! - A state form is a comparison that a fact at the fork other than a
+//!   join's bound states ([`comparisons`]), under no route, no "when G:" and
+//!   no condition that depends on a join, or a form a join that dominates the
+//!   fork carries, naming the x0 of a bounded place with the
+//!   coefficient 1 or -1, with the joined value in its place.
 //! - The transition forms are v - x0 and x0 - v, and v - E and E - v for each
 //!   input whose value E is affine over values at the fork and names x0.
 //! - The interval forms are v and -v.
@@ -37,13 +39,13 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use super::super::relation::{self, Atom, CompareOp, Exact, Relation, Sum, Written};
+use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
 use super::super::state::values::{Node, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin, Literal};
-use super::number::Num;
-use super::problem::{AtomKey, Former, integer_range};
+use super::super::number::Num;
+use super::problem::{AtomKey, Former, integer_range, range_of};
 use super::search::{Given, Work};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 use crate::IrOperation;
@@ -257,12 +259,8 @@ impl Over<'_> {
                         .iter()
                         .find(|place| place.value == *value)
                         .map_or(*value, |place| place.arms[*arm]);
-                    let key = if candidate.tag {
-                        AtomKey::Tag(value)
-                    } else {
-                        AtomKey::Value(value)
-                    };
-                    form = form.plus(&former.lin(key)?.scaled(coefficient));
+                    let value = if candidate.tag { former.state.tag(value)? } else { value };
+                    form = form.plus(&former.lin(AtomKey::Value(value))?.scaled(coefficient));
                 }
                 // A state form's source holds at the fork, so in each
                 // input: a fact there, or a carried form no fact states.
@@ -305,16 +303,13 @@ impl Over<'_> {
 }
 
 /// What the type ranges of a form's values give it, `None` where a value
-/// has no integer type: the greatest value the form takes over them.
+/// is no integer: the greatest value the form takes over them.
 fn range_top(state: &State<'_>, places: &[Place], form: &[(ValueId, Num)]) -> Option<Num> {
     let mut top = Num::ZERO;
     for (value, coefficient) in form {
         let (low, high) = match places.iter().find(|place| place.value == *value) {
             Some(place) => place.range.clone()?,
-            None => match state.type_of(*value) {
-                Some(CheckedType::Integer(ty)) => integer_range(ty),
-                _ => return None,
-            },
+            None => range_of(state, *value)?,
         };
         let end = if coefficient.is_positive() { high } else { low };
         top = top.plus(&end.times(coefficient));
@@ -514,9 +509,10 @@ fn candidates(
         });
     };
     let integers = places.iter().filter(|place| !place.truth).collect::<Vec<_>>();
-    // State forms: a fact at the fork other than a join's bound, or a form a
-    // join that dominates the fork carries, naming a bounded place's x0 with
-    // the coefficient 1 or -1, the joined value in its place.
+    // State forms: a comparison that a fact at the fork other than a join's
+    // bound states under no condition (`stated`), or a form a join that
+    // dominates the fork carries, naming a bounded place's x0 with the
+    // coefficient 1 or -1, the joined value in its place.
     let facts = fork_facts
         .iter()
         .filter(|fact| !matches!(fact, Fact::Bound { .. }))
@@ -641,10 +637,15 @@ fn affine(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> Opti
     }
 }
 
-/// A value every point has: a literal, a constant or an entry value.
+/// A value every point has: a literal, a constant, a const generic, a
+/// named constant or an entry value.
 fn exists_everywhere(state: &State<'_>, value: ValueId) -> bool {
     match state.node(value) {
-        Node::Constant(_) | Node::Entry { .. } => true,
+        Node::Constant(_)
+        | Node::ConstGeneric(_)
+        | Node::DerivedConst(_)
+        | Node::NamedConst(_)
+        | Node::Entry { .. } => true,
         Node::Operation { row, operands } => {
             operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_)))
         }
@@ -652,39 +653,39 @@ fn exists_everywhere(state: &State<'_>, value: ValueId) -> bool {
     }
 }
 
-/// The bound comparisons a relation states with no case, each `terms <=
-/// -constant` as its terms and constant: a bound once, an equality as its two
-/// directions.
-fn comparisons(relation: &Relation<ValueId>) -> Vec<(Vec<(ValueId, Num)>, Num)> {
-    let mut out = Vec::new();
-    let atoms = match relation {
-        Relation::And(parts) => parts.iter().collect::<Vec<_>>(),
-        other => vec![other],
-    };
-    for atom in atoms {
-        let Relation::Atom(Atom::Compare(atom)) = atom else {
-            continue;
-        };
-        let terms = atom
-            .terms()
-            .iter()
-            .map(|(value, coefficient)| (*value, Num::from(*coefficient)))
-            .collect::<Vec<_>>();
-        let constant = Num::from(atom.constant());
-        match atom.op() {
-            CompareOp::Le => out.push((terms, constant)),
-            CompareOp::Eq => {
-                let negated = terms
-                    .iter()
-                    .map(|(value, coefficient)| (*value, coefficient.neg()))
-                    .collect();
-                out.push((negated, constant.neg()));
-                out.push((terms, constant));
+/// The comparisons other than disequalities that `relation` states, or that
+/// it denies where `holds` is false [STATE-4], each `terms + constant <= 0`
+/// as its terms and constant: a bound once, an equality as its two
+/// directions. A conjunction states what a member states, a disjunction
+/// denies what a member denies, and a negation exchanges the two.
+fn comparisons(relation: &Relation<ValueId>, holds: bool, out: &mut Vec<(Vec<(ValueId, Num)>, Num)>) {
+    let atom = match (relation, holds) {
+        (Relation::Not(inner), _) => return comparisons(inner, !holds, out),
+        (Relation::And(parts), true) | (Relation::Or(parts), false) => {
+            for part in parts {
+                comparisons(part, holds, out);
             }
-            CompareOp::Ne => {}
+            return;
         }
+        (Relation::Atom(Atom::Compare(atom)), _) => atom,
+        _ => return,
+    };
+    let terms = atom.terms().to_vec();
+    let constant = atom.constant().clone();
+    let negated = terms
+        .iter()
+        .map(|(value, coefficient)| (*value, coefficient.neg()))
+        .collect::<Vec<_>>();
+    match (atom.op(), holds) {
+        (CompareOp::Le, true) => out.push((terms, constant)),
+        // Not e <= 0 is -e + 1 <= 0 over the integers.
+        (CompareOp::Le, false) => out.push((negated, constant.neg().plus(&Num::ONE))),
+        (CompareOp::Eq, true) | (CompareOp::Ne, false) => {
+            out.push((negated, constant.neg()));
+            out.push((terms, constant));
+        }
+        (CompareOp::Ne, true) | (CompareOp::Eq, false) => {}
     }
-    out
 }
 
 /// The comparisons other than disequalities a fact states, each
@@ -693,7 +694,11 @@ fn comparisons(relation: &Relation<ValueId>) -> Vec<(Vec<(ValueId, Num)>, Num)> 
 /// sides [STATE-2].
 fn stated(fact: &Fact) -> Vec<(Vec<(ValueId, Num)>, Num)> {
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation } => comparisons(relation),
+        Fact::Relation(relation) | Fact::Bound { relation } => {
+            let mut out = Vec::new();
+            comparisons(relation, true, &mut out);
+            out
+        }
         Fact::Selection {
             value,
             selected: Selected::Integer(literal),
@@ -805,10 +810,10 @@ fn record(state: &State<'_>, places: &[Place], candidate: &Candidate, c: &Num) -
         });
     }
     recorded(state, places, candidate, c)?;
-    let mut sum = Sum::constant(Exact::default());
+    let mut sum = Sum::constant(Num::ZERO);
     for (value, coefficient) in &candidate.form {
-        sum.add_term(*value, &coefficient.exact());
+        sum.add_term(*value, coefficient);
     }
-    let relation = relation::compare(&sum, Written::LessEqual, &Sum::constant(c.exact())).ok()?;
+    let relation = relation::compare(&sum, Written::LessEqual, &Sum::constant(c.clone()));
     Some(Fact::Bound { relation })
 }

@@ -2,10 +2,6 @@
 
 pub(crate) mod redundant;
 mod reserved_names;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the new checker's payloads read them, and only compiler tests form them")
-)]
 pub(crate) mod sources;
 
 pub(crate) use reserved_names::{reserved_name_fix, source_word};

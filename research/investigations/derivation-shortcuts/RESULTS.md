@@ -292,6 +292,9 @@ So no real program measures the shortcuts before the fact sources merge, and
 the new checker does not run on the three downstream programs at all: it has
 no consumer outside the compiler's tests.
 
+The fact sources have merged since; [DOWNSTREAM.md](DOWNSTREAM.md) measures the
+shortcut on the three downstream programs.
+
 ## Against the study's build time
 
 The derivation study measured its prototype, with no shortcut, on `apps/firn`

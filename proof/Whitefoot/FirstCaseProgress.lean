@@ -106,14 +106,14 @@ theorem firstCasePhase_cases (p : Nat) (m : Machine SourcePt) :
   by_cases h1 : p = 0 ∧ firstCaseStateValue m = some 1
   · refine Or.inr (Or.inl ⟨h1.1, ?_, h1.2⟩)
     unfold firstCasePhase
-    rw [if_pos h1]
+    rw [ite_eq_left h1]
   · by_cases h2 : p = 1 ∧ firstCaseStateValue m = some 2
     · refine Or.inr (Or.inr ⟨h2.1, ?_, h2.2⟩)
       unfold firstCasePhase
-      rw [if_neg h1, if_pos h2]
+      rw [ite_eq_right h1, ite_eq_left h2]
     · refine Or.inl ?_
       unfold firstCasePhase
-      rw [if_neg h1, if_neg h2]
+      rw [ite_eq_right h1, ite_eq_right h2]
 
 /-- A phase that starts at 0 and at each turn stays or is carried by
 `firstCasePhase` to that turn's machine is at most 2; once it is 1, some turn

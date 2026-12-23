@@ -33,6 +33,16 @@ def output (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : Summaries Ty) (po : PassOut Ty) (j : Nat) :=
   passEvents (ctxAt tc pr b j) (input tc pr b extra po j).1 ((b.nodes[j]?).getD {}).evs
 
+/-- The state a node's events leave, apart from their rejections, is each
+event's step in turn from the state on entry. -/
+theorem passEvents_fst (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
+    (passEvents c a es).1 = es.foldl (fun s e => (evStep c s e).1) a := by
+  unfold passEvents
+  generalize ([] : List OwnRejection) = rs
+  induction es generalizing a rs with
+  | nil => rfl
+  | cons e es ih => exact ih _ _
+
 structure Recorded (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : Summaries Ty) (po : PassOut Ty) (j : Nat) : Prop where
   before : po.ins[j]? = some (some (input tc pr b extra po j).1)
@@ -202,7 +212,7 @@ theorem startAgrees : StartAgrees := by
   change R.nodeOf (Code.entry R.code) = _ at hpoint
   rw [he] at hpoint
   cases hpoint
-  unfold stepRealizes at hs
+  unfold stepRealizes stepRealizesAt at hs
   cases ha : nodeAt? R.tc R.prog R.pr 0 0 with
   | none => rw [ha] at hs; contradiction
   | some triple =>
@@ -279,14 +289,17 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
     | some sel =>
       cases sel with
       | one q =>
-        simp [locSelects, h] at hs
+        simp [locSelects, h, Sel.matchesCapture] at hs
         obtain ⟨rfl, rfl⟩ := hs
         exact ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, fun _ e => by cases e⟩
       | elems b es =>
         simp [locSelects, h] at hs
-        obtain ⟨rfl, rfl⟩ := hs
-        refine ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, ?_⟩
+        have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2
+        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es)
+          (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
+        refine ⟨fun x hx => ⟨x, hprefix.places_subset hx, ov_covers_refl x⟩, ?_⟩
         intro q hq
+        rw [hb] at hq
         cases hq
         exact .inr ⟨_, rfl⟩
 
@@ -471,6 +484,76 @@ theorem fold_has {P : Loc Ty → Prop} (t : Nat × String) (hs : StableAt t P)
     · exact .inl (contribute_has t hs xs _ (.inr hp))
     · exact .inr ⟨x, hx, hp⟩
 
+def HasSet (P : Loc Ty → Prop) (ds : List (SelectionDep Ty)) : Prop :=
+  ∃ d ∈ ds, P d.selector
+
+theorem summarize_has {P : Loc Ty → Prop} {t : Nat × String} (hs : StableAt t P)
+    (xs : List (Loc Ty)) (l : Loc Ty) (same : ∀ x ∈ xs, x.root = l.root)
+    (h : Has P xs ∨ P l) : P (summarizePart t xs l) := by
+  unfold summarizePart
+  split
+  · rename_i emp
+    have e : xs = [] := by simpa using emp
+    apply asOwn_stable _ hs
+    simpa [e, Has] using h
+  split
+  · rename_i hall
+    rcases h with ⟨x, hx, hp⟩ | hp
+    · exact (eq_of_beq (List.all_eq_true.mp hall x hx)) ▸ hp
+    · exact hp
+  obtain ⟨pre, members⟩ := anchor_pre xs l.known.steps
+  rcases h with ⟨x, hx, hp⟩ | hp
+  · exact hs hp (by simp [known_root, same x hx]) (members x hx)
+  · exact hs hp (known_root l).symm pre
+
+/-- A summary groups pairs by both roots. Every selector witness remains
+in its own group, even if the selected targets of two groups coincide. -/
+theorem contributeDep_has {P : Loc Ty → Prop} (k : Nat) (name : String)
+    (hs : StableAt (k, "$keys" ++ name) P) (xs : List (SelectionDep Ty)) (d : SelectionDep Ty)
+    (h : HasSet P xs ∨ P d.selector) : HasSet P (contributeDep k name xs d) := by
+  unfold contributeDep
+  split
+  · exact h.elim id (fun hp => ⟨d, by simpa using ‹xs.contains d = true›, hp⟩)
+  let same := xs.filter d.matchesRoots
+  let pair := d.summary k name same
+  change HasSet P (if same == [pair] then xs else xs.filter (fun x => !d.matchesRoots x) ++ [pair])
+  have hc : P pair.selector ∨ ∃ x ∈ xs, d.matchesRoots x = false ∧ P x.selector := by
+    have summarize : Has P (same.map (·.selector)) ∨ P d.selector → P pair.selector := by
+      intro witness
+      refine summarize_has hs _ d.selector ?_ witness
+      intro loc hl
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hl
+      exact eq_of_beq (Bool.and_eq_true_iff.mp (List.mem_filter.mp hx).2).2
+    rcases h with ⟨x, hx, hp⟩ | hp
+    · cases he : d.matchesRoots x with
+      | false => exact .inr ⟨x, hx, he, hp⟩
+      | true =>
+        have hm : x ∈ same := List.mem_filter.mpr ⟨hx, he⟩
+        exact .inl (summarize (.inl ⟨x.selector, List.mem_map.mpr ⟨x, hm, rfl⟩, hp⟩))
+    · exact .inl (summarize (.inr hp))
+  split
+  · rename_i he
+    rcases hc with hp | ⟨x, hx, _, hp⟩
+    · have hm : pair ∈ same := by rw [eq_of_beq he]; simp
+      exact ⟨pair, (List.mem_filter.mp hm).1, hp⟩
+    · exact ⟨x, hx, hp⟩
+  · rcases hc with hp | ⟨x, hx, he, hp⟩
+    · exact ⟨pair, by simp, hp⟩
+    · exact ⟨x, List.mem_append.mpr (.inl (List.mem_filter.mpr ⟨hx, by simp [he]⟩)), hp⟩
+
+theorem fold_dep_has {P : Loc Ty → Prop} (k : Nat) (name : String)
+    (hs : StableAt (k, "$keys" ++ name) P) (xs ys : List (SelectionDep Ty))
+    (h : HasSet P xs ∨ HasSet P ys) : HasSet P (ys.foldl (contributeDep k name) xs) := by
+  induction ys generalizing xs with
+  | nil => simpa [HasSet] using h
+  | cons y ys ih =>
+    apply ih
+    rcases h with h | ⟨x, hx, hp⟩
+    · exact .inl (contributeDep_has k name hs xs y (.inl h))
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact .inl (contributeDep_has k name hs xs _ (.inr hp))
+    · exact .inr ⟨x, hx, hp⟩
+
 end Joins
 
 namespace Joins
@@ -494,12 +577,32 @@ def Allowed (allow : String → Prop) (r : SRoot) := ∀ x, r = .binding x → a
 /-- Reference locations start at parameter targets or at the root of
 a formation. Joins and loop summaries retain those roots. -/
 def FormationRoot (allow : SRoot → Prop) : Ev Ty → Prop
-  | .formRef _ p | .formRange _ p .. | .selectRef p .. => allow p.root
+  | .formRef _ p | .formRange _ p .. | .formEntries _ p .. | .selectRef p .. => allow p.root
   | .atomicBegin x .. => allow (.state x)
   | _ => True
 
+def PartFree (steps : List (StepR Ty)) : Prop :=
+  ∀ t part, .part t part ∉ steps
+
+theorem PartFree.subset {as bs : List (StepR Ty)} (h : PartFree bs) (hs : as ⊆ bs) :
+    PartFree as := fun t part hm => h t part (hs hm)
+
+theorem PartFree.append {as bs : List (StepR Ty)} (ha : PartFree as) (hb : PartFree bs) :
+    PartFree (as ++ bs) := fun t part hm => (List.mem_append.mp hm).elim (ha t part) (hb t part)
+
+def SuffixPartFree : Loc Ty → Prop
+  | .path _ => True
+  | .cover _ _ ss => PartFree ss
+
+structure PathFacts (allow : SRoot → Prop) (l : Loc Ty) : Prop where
+  known : Resolved l
+  root : allow l.root
+  suffix : l.suffixResolved
+  knownParts : PartFree l.known.steps
+  suffixParts : SuffixPartFree l
+
 def Paths (allow : SRoot → Prop) (xs : List (Loc Ty)) :=
-  ∀ l ∈ xs, Resolved l ∧ allow l.root
+  ∀ l ∈ xs, PathFacts allow l
 
 structure Holders (allow : SRoot → Prop) (xs : List (Holder Ty)) : Prop where
   unique : ∀ x ∈ xs, ∀ y ∈ xs, x.name = y.name → x = y
@@ -578,8 +681,9 @@ theorem Good.exit (ha : Good allow a) (ns : List String) : Good allow (a.exit ns
   obtain ⟨hm, hn⟩ := List.mem_filter.mp hx
   exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
-theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls) :
-    Good allow (a.bindRef x ls) := by
+theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls)
+    (subjects : RefSubjects Ty := {}) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
+    Good allow (a.bindRef x ls subjects capturedRange deps) := by
   refine ⟨ha.liveScope, ha.liveNodup, (ha.holders.filter _).append ?_ ?_⟩
   · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv
@@ -593,7 +697,11 @@ theorem entry_good (b : Body Ty) (params : ∀ x, allow (.refParam x)) : Good al
   rintro st hs ⟨x, t, m⟩ _
   cases m with
   | own => exact hs.bind x
-  | ref => exact hs.bindRef x (by simp [Paths, Resolved, Loc.known, Loc.root, params])
+  | ref =>
+    apply hs.bindRef
+    intro l hl
+    rw [List.mem_singleton.mp hl]
+    exact ⟨by simp [Resolved, Loc.known], params _, trivial, by simp [PartFree, Loc.known], trivial⟩
 
 variable [DecidableEq Ty]
 
@@ -603,8 +711,16 @@ theorem Good.invalidate (ha : Good allow a) (c : Ctx Ty) (e : InvEv (Loc Ty) Str
   intro x hx
   split <;> exact ⟨rfl, ha.holders.paths x hx⟩
 
+theorem Good.withBoundWrites (ha : Good allow a) (ws : List (BoundWrite Ty)) :
+    Good allow { a with boundWrites := ws } :=
+  ⟨ha.liveScope, ha.liveNodup, ha.holders⟩
+
+theorem Good.recordWrite (ha : Good allow a) (ws : List (Loc Ty)) : Good allow (a.recordWrite ws) :=
+  ha.withBoundWrites _
+
 theorem Good.write (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) : Good allow (writeEffect c a p) := by
   unfold writeEffect
+  apply Good.recordWrite
   split
   · exact ha
   · exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
@@ -612,8 +728,9 @@ theorem Good.write (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) : Good allow
 theorem Good.consume (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) : Good allow (consumeEffect c a p) := by
   unfold consumeEffect
   split
-  · exact (ha.invalidate _ _ _).kill _
-  · exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
+  · exact ((ha.invalidate _ _ _).kill _).recordWrite _
+  · apply Good.recordWrite
+    exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Good.leaf (ha : Good allow a) (c : Ctx Ty) (l : Leaf Ty) : Good allow (useLeaf c a l).1 := by
   cases l with
@@ -638,6 +755,7 @@ theorem Good.leaves (ha : Good allow a) (c : Ctx Ty) (ls : List (Leaf Ty)) : Goo
 theorem Good.window (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty) (k : Loc Ty → Loc Ty → Bool) :
     Good allow (endWindowRefs c a p w k) := by
   unfold endWindowRefs
+  apply Good.recordWrite
   exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Good.call (ha : Good allow a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
@@ -668,7 +786,7 @@ theorem Good.pop (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · exact (((ha.recordWrite _).invalidate _ _ _).write _ _).bind _
 
 omit [DecidableEq Ty] in
 theorem resolved_extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : Resolved l ∧ allow l.root)
@@ -680,6 +798,16 @@ theorem resolved_extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : Resolved l ∧
     intro s h
     exact (List.mem_append.mp h).elim (hl.1 s) (hs s)
 
+omit [DecidableEq Ty] in
+theorem PathFacts.extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : PathFacts allow l)
+    (hs : ∀ s ∈ ss, s ≠ .deref) (hp : PartFree ss) : PathFacts allow (l.extend ss) := by
+  obtain ⟨hd, hr⟩ := resolved_extend (l := l) (allow := allow) ⟨hl.known, hl.root⟩ hs
+  cases l with
+  | path => exact ⟨hd, hr, trivial, hl.knownParts.append hp, trivial⟩
+  | cover _ _ suf =>
+    exact ⟨hd, hr, fun hm => (List.mem_append.mp hm).elim hl.suffix (fun h => hs _ h rfl),
+      hl.knownParts, PartFree.append hl.suffixParts hp⟩
+
 theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     (hd : (!(writtenSteps c p).2.contains .deref) = true)
     (hn : allow p.root) (hok : accessRejection c a p = none) : Paths allow (Kernel.resolve a p) := by
@@ -687,6 +815,10 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     intro s hs e
     subst s
     simp [hs] at hd
+  have parts : PartFree p.steps := by
+    intro t part hm
+    have named : namesPart p = true := List.any_eq_true.mpr ⟨.part t part, hm, rfl⟩
+    simp [accessRejection, named] at hok
   unfold Kernel.resolve
   split
   · rename_i r rest hr he
@@ -700,7 +832,8 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     · rename_i g hg
       intro l hl
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hl
-      exact resolved_extend (ha.holders.paths g (List.mem_of_find?_eq_some hg) x hx) hnd
+      exact (ha.holders.paths g (List.mem_of_find?_eq_some hg) x hx).extend hnd
+        (parts.subset (by rw [he]; intro _ hm; exact List.mem_cons_of_mem _ hm))
     · rename_i hg
       by_cases h : c.body.isRef r = true
       · unfold accessRejection at hok
@@ -717,7 +850,24 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
       · rfl
     intro l hl
     rw [List.mem_singleton.mp hl]
-    exact ⟨by simpa [Resolved, Loc.known, writtenSteps, hh] using nd, hn⟩
+    exact ⟨by simpa [Resolved, Loc.known, writtenSteps, hh] using nd, hn, trivial, parts, trivial⟩
+
+omit [DecidableEq Ty] in
+/-- A place resolves to locations at its own root or at that of a location of
+the reference it goes through. -/
+theorem Good.resolve_root (ha : Good allow a) {p : RPlace Ty} (hn : allow p.root) {l : Loc Ty}
+    (hl : l ∈ Kernel.resolve a p) : allow l.root := by
+  unfold Kernel.resolve at hl
+  split at hl
+  · split at hl
+    · rename_i h hh
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
+      have he := (ha.holders.paths h (List.mem_of_find?_eq_some hh) y hy).root
+      cases y <;> exact he
+    · rw [List.mem_singleton.mp hl]
+      exact hn
+  · rw [List.mem_singleton.mp hl]
+    exact hn
 
 theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
     (hd : (!(writtenSteps c p).2.contains .deref) = true) (hn : allow p.root) :
@@ -726,7 +876,7 @@ theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
   split
   · exact ha
   · rename_i hok
-    apply ha.bindRef
+    apply ha.bindRef (subjects := _)
     apply ha.resolve hd hn
     unfold formationRejection at hok
     split at hok
@@ -771,7 +921,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
-  | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
+  | swap => simp only [evStep]; split <;> first | exact ha | exact ((ha.write _ _).write _ _).withBoundWrites _
   | read | test | storeRef | branch | transfer | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | joinOne => exact (ha.write _ _).bind _
@@ -780,12 +930,29 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     simp only [evStep]
     refine ha.bindRef x fun l hl => ?_
     rw [List.mem_singleton.mp hl]
-    exact ⟨fun s hs => by simp [Loc.known] at hs, he.2⟩
+    exact ⟨fun s hs => by simp [Loc.known] at hs, he.2, trivial, by simp [PartFree, Loc.known], trivial⟩
   | atomicEnd => exact ha.invalidate _ _ _
   | formRef x p =>
     exact ha.form x he.1 he.2
   | formRange x p lo hi =>
     exact ha.range x lo hi he.1 he.2
+  | formEntries x p keys i =>
+    have hd : (!(writtenSteps c p).2.contains .deref) = true :=
+      (Bool.and_eq_true_iff.mp he.1).1
+    simp only [evStep]
+    split
+    · have hp : formationRejection c a p = none := by assumption
+      unfold AState.bindEntries
+      apply ha.bindRef (subjects := _)
+      intro l hl
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
+      have ok : accessRejection c a p = none := by
+        unfold formationRejection at hp
+        split at hp
+        · contradiction
+        · split at hp <;> first | contradiction | assumption
+      exact (ha.resolve (c := c) hd he.2 ok u hu).extend (by simp) (by simp [PartFree])
+    all_goals exact ha
   | selectRef p v bs =>
     simp only [evStep]
     split
@@ -794,10 +961,10 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
       unfold selectRef
       apply fold_inv (Good allow) ha
       rintro s hs ⟨x,i⟩ _
-      apply hs.bindRef
+      apply hs.bindRef (subjects := _)
       intro l hl
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
-      exact resolved_extend (ha.resolve (c := c) he.1 he.2 hok y hy) (by simp)
+      exact (ha.resolve (c := c) he.1 he.2 hok y hy).extend (by simp) (by simp [PartFree])
   | select | destructure =>
     simp only [evStep]
     apply fold_inv (Good allow) (ha.leaf c _)
@@ -853,12 +1020,17 @@ theorem stable_resolved : Stable (Resolved (Ty := Ty)) := by
   obtain ⟨tail, ht⟩ := hp
   exact h s (by rw [← ht]; exact List.mem_append.mpr (.inl hs))
 
-theorem asOwn_paths {l : Loc Ty} (h : Resolved l ∧ allow l.root) (t : Nat × String) :
-    Resolved (l.asOwn t) ∧ allow (l.asOwn t).root := by
-  cases l <;> first | exact h | exact ⟨stable_resolved h.1 rfl (List.prefix_refl _), h.2⟩
+omit [DecidableEq Ty] in
+theorem asOwn_paths {l : Loc Ty} (h : PathFacts allow l) (t : Nat × String) :
+    PathFacts allow (l.asOwn t) := by
+  cases l with
+  | path => exact h
+  | cover =>
+    exact ⟨h.known, h.root, by simp [Loc.asOwn, Loc.suffixResolved], h.knownParts,
+      by simp [Loc.asOwn, SuffixPartFree, PartFree]⟩
 
 theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
-    (h : Resolved l ∧ allow l.root)
+    (h : PathFacts allow l)
     (t : Nat × String) : Paths allow (contribute t ls l) := by
   unfold contribute
   split
@@ -879,7 +1051,10 @@ theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
     rcases List.mem_append.mp hz with hm | hm
     · exact hl z (List.mem_filter.mp hm).1
     · rw [List.mem_singleton.mp hm]
-      exact ⟨stable_resolved h.1 (known_root l).symm (anchor_pre _ _).1, h.2⟩
+      have hp := (anchor_pre same l.known.steps).1
+      exact ⟨stable_resolved h.known (known_root l).symm hp, h.root,
+        by simp [cov, Loc.suffixResolved], h.knownParts.subset hp.subset,
+        by simp [cov, SuffixPartFree, PartFree]⟩
 
 theorem Paths.fold {ls rs : List (Loc Ty)} (hl : Paths allow ls) (hr : Paths allow rs) (t : Nat × String) :
     Paths allow (rs.foldl (contribute t) ls) :=
@@ -919,8 +1094,29 @@ theorem holders_join {es : List (List (Holder Ty))} (h : ∀ xs ∈ es, Holders 
   | cons xs es =>
     exact fold_inv (Holders allow) (h xs (by simp)) (fun _ g ys hy => g.join (h ys (by simp [hy])))
 
-theorem Holders.enter (hx : Holders allow xs) (hy : Holders allow ys) (j : Nat) :
-    Holders allow (enterHolders j xs ys) := by
+/-- A property of a variable's locations that its paths alone have, and that a
+contribution of one of its locations keeps, holds after its covers are joined
+into the head's description (`Holder.joinCovers`). -/
+theorem joinCovers_inv {I : List (Loc Ty) → Prop} (h : Nat) (rb : List String) (x : Holder Ty)
+    (keep : I x.targets) (part : I (x.targets.filter fun l => !l.isCover))
+    (step : ∀ ls, I ls → ∀ l ∈ x.targets, I (contribute (h, x.name) ls l)) :
+    I (x.joinCovers h rb).targets := by
+  unfold Holder.joinCovers
+  split
+  · exact fold_inv I part (fun ls hl l hm => step ls hl l (List.mem_filter.mp hm).1)
+  · exact keep
+
+theorem Holders.covers (hx : Holders allow xs) (h : Nat) (rb : List String) :
+    Holders allow (xs.map (Holder.joinCovers h rb)) := by
+  apply hx.map
+  intro x hm
+  refine ⟨Holder.joinCovers_name h rb x, ?_⟩
+  have hp := hx.paths x hm
+  exact joinCovers_inv (I := Paths allow) h rb x hp (fun l hl => hp l (List.mem_filter.mp hl).1)
+    (fun _ hl l hm => hl.add (hp l hm) _)
+
+theorem Holders.enter {live : List String} (hx : Holders allow xs) (hy : Holders allow ys) (j : Nat) :
+    Holders allow (enterHolders j live xs ys) := by
   apply hx.map
   intro e he
   split
@@ -965,6 +1161,18 @@ theorem headerSteps_resolved (h : Nat) (g : String) (r : SRoot) :
     · exact headerSteps_resolved h g r (pre ++ [s.tag]) ss (fun y hy => hd y (List.mem_cons_of_mem _ hy)) x hx
 
 omit [DecidableEq Ty] in
+theorem headerSteps_partFree (h : Nat) (g : String) (r : SRoot) :
+    ∀ (pre : List StepTag) (ss : List (StepR Ty)), PartFree ss → PartFree (headerSteps h g r pre ss)
+  | _, [], _ => by simp [headerSteps, PartFree]
+  | pre, s :: ss, hs => by
+    intro t part hm
+    rcases List.mem_cons.mp hm with he | hm
+    · have eq : s = .part t part := by cases s <;> simp_all [StepR.atHeader]
+      exact hs t part (by simp [eq])
+    · exact headerSteps_partFree h g r (pre ++ [s.tag]) ss
+        (hs.subset (by intro _ mem; exact List.mem_cons_of_mem _ mem)) t part hm
+
+omit [DecidableEq Ty] in
 theorem known_atHeader (h : Nat) (g : String) (l : Loc Ty) : (l.atHeader h g).known = l.known.atHeader h g := by
   cases l <;> rfl
 
@@ -982,7 +1190,11 @@ theorem Paths.atHeader {ls : List (Loc Ty)} (hl : Paths allow ls) (h : Nat) (g :
     Paths allow ((ls.map (Loc.atHeader h g)).eraseDups) := by
   intro l hm
   obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hm)
-  exact ⟨resolved_atHeader (hl u hu).1, by rw [root_atHeader]; exact (hl u hu).2⟩
+  have facts := hl u hu
+  exact ⟨resolved_atHeader facts.known, by rw [root_atHeader]; exact facts.root,
+    by cases u <;> simp [Loc.atHeader, Loc.suffixResolved],
+    by rw [known_atHeader]; exact headerSteps_partFree h g _ [] _ facts.knownParts,
+    by cases u <;> simp [Loc.atHeader, SuffixPartFree, PartFree]⟩
 
 /-- A loop head's conversion of the reference variables it may rebind
 (`Holder.atHeader`) keeps each variable's name and its locations' resolution
@@ -1019,7 +1231,7 @@ theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good 
   unfold passInput
   split
   · have he := entry_good c.body params
-    exact ⟨he.liveScope, he.liveNodup, (he.holders.atHeader _ _).enter hex _⟩
+    exact ⟨he.liveScope, he.liveNodup, ((he.holders.atHeader _ _).covers _ _).enter hex _⟩
   · have hj : Holders allow (joinEdges (ps.map (·.holders))) := by
       apply holders_join
       intro ls hm
@@ -1034,7 +1246,7 @@ theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good 
           (h a (by simp)).liveNodup
         exact fun _ hn _ _ => List.Pairwise.sublist List.filter_sublist hn
     split
-    · exact (hj.atHeader _ _).enter hex _
+    · exact ((hj.atHeader _ _).covers _ _).enter hex _
     · exact hj
 
 end Joins
@@ -1051,7 +1263,7 @@ def BindingsFormed (allow : SRoot → Prop) (tc : TypeCells Ty) (pr : Nat → Qu
   (∀ x, allow (.refParam x)) ∧ ∀ j, j < b.nodes.length → ∀ e ∈ ((b.nodes[j]?).getD {}).evs,
     e.referentFormed (ctxAt tc pr b j) = true ∧ FormationRoot allow e
 
-theorem bindings_formed {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem bindings_formed {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
     (params : ∀ x, allow (.refParam x))
     (roots : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, FormationRoot allow e) :
@@ -1185,7 +1397,7 @@ theorem nil_of_no_mem {α : Type} {xs : List α} (h : ∀ x ∈ xs, False) : xs 
   | nil => rfl
   | cons x _ => exact (h x (by simp)).elim
 
-theorem final_pass_for {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem final_pass_for {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hc : accepted tc ask prog = true) (hf : programFormed tc ask prog = true)
     (hb : prog[fn]? = some b) (params : ∀ x, allow (.refParam x))
     (roots : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, FormationRoot allow e) :
@@ -1199,7 +1411,7 @@ theorem final_pass_for {prog : Program Ty} {ask : Nat → Nat → Query Ty → B
   obtain ⟨hp, hl⟩ := List.append_eq_nil_iff.mp hclean
   exact ⟨_, settle_pass tc (ask fn) b (summaryFuel b) [], he.2, he.1, hform, hp, hl⟩
 
-theorem final_pass {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem final_pass {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hc : accepted tc ask prog = true) (hf : programFormed tc ask prog = true)
     (hb : prog[fn]? = some b) :
     ∃ ex, FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass ex :=
@@ -1237,9 +1449,11 @@ theorem fold_back {α β : Type} {f : β → α → β} {xs : List α} {init : �
     exact ⟨ha, fun z hz => (List.mem_cons.mp hz).elim (fun e => e.symm ▸ hb) (ht z)⟩
 
 /-- A witness crossing an edge into node `k` may be shortened only at
-the destination holder's own identity. -/
+the destination holder's own identity. Selector paths have a separate
+identity because a target and a set can be rebound independently. -/
 def Retains (k : Nat) (y x : Holder Ty) : Prop :=
-  ∀ {P}, StableAt (k, x.name) P → Has P y.targets → Has P x.targets
+  (∀ {P}, StableAt (k, x.name) P → Has P y.targets → Has P x.targets) ∧
+  (∀ {P}, StableAt (k, "$keys" ++ x.name) P → HasSet P y.dependencies → HasSet P x.dependencies)
 
 def FromEdge (k : Nat) (xs : List (Holder Ty)) (x : Holder Ty) : Prop :=
   ∃ y ∈ xs, y.name = x.name ∧ y.invalid = none ∧ Retains k y x
@@ -1256,8 +1470,11 @@ theorem FromEdge.trans (h : FromEdge k xs y) (hn : y.name = x.name) (hr : Retain
     FromEdge k xs x := by
   obtain ⟨g, hm, he, hv, ht⟩ := h
   refine ⟨g, hm, he.trans hn, hv, ?_⟩
-  intro P hs hp
-  exact hr hs (ht (by rw [hn]; exact hs) hp)
+  constructor
+  · intro P hs hp
+    exact hr.1 hs (ht.1 (by rw [hn]; exact hs) hp)
+  · intro P hs hp
+    exact hr.2 hs (ht.2 (by rw [hn]; exact hs) hp)
 
 variable [DecidableEq Ty]
 
@@ -1279,11 +1496,17 @@ theorem from_join (h : FromEdge k (joinHolders xs ys) x) : FromEdge k xs x ∧ F
         exact hv
       constructor
       · refine ⟨a, ha, hn, hv'.1, ?_⟩
-        rintro P hs ⟨l, hl, hp⟩
-        exact ht hs ⟨l, List.mem_eraseDups.mpr (List.mem_append.mpr (.inl hl)), hp⟩
+        constructor
+        · rintro P hs ⟨l, hl, hp⟩
+          exact ht.1 hs ⟨l, List.mem_eraseDups.mpr (List.mem_append.mpr (.inl hl)), hp⟩
+        · rintro P hs ⟨d, hd, hp⟩
+          exact ht.2 hs ⟨d, List.mem_eraseDups.mpr (List.mem_append.mpr (.inl hd)), hp⟩
       · refine ⟨b, List.mem_of_find?_eq_some hf, hb.trans hn, hv'.2, ?_⟩
-        rintro P hs ⟨l, hl, hp⟩
-        exact ht hs ⟨l, List.mem_eraseDups.mpr (List.mem_append.mpr (.inr hl)), hp⟩
+        constructor
+        · rintro P hs ⟨l, hl, hp⟩
+          exact ht.1 hs ⟨l, List.mem_eraseDups.mpr (List.mem_append.mpr (.inr hl)), hp⟩
+        · rintro P hs ⟨d, hd, hp⟩
+          exact ht.2 hs ⟨d, List.mem_eraseDups.mpr (List.mem_append.mpr (.inr hd)), hp⟩
   · obtain ⟨a, _, rfl⟩ := List.mem_map.mp hm
     exact (unbound_invalid a hv).elim
 
@@ -1292,31 +1515,68 @@ theorem carries_join {es : List (List (Holder Ty))} (he : xs ∈ es) : Carries k
   cases es with
   | nil => simp at he
   | cons seed rest =>
-    have h : FromEdge k (rest.foldl joinHolders seed) g := ⟨g, hm, rfl, hv, fun _ h => h⟩
+    have h : FromEdge k (rest.foldl joinHolders seed) g := ⟨g, hm, rfl, hv, ⟨fun _ h => h, fun _ h => h⟩⟩
     have hs := fold_back (FromEdge k · g) (FromEdge k · g) (fun _ _ => from_join) h
     exact (List.mem_cons.mp he).elim (fun e => e.symm ▸ hs.1) (hs.2 xs)
 
-theorem from_entry {j : Nat} (hm : x ∈ enterHolders j xs ys) (hv : x.invalid = none) :
-    FromEdge j xs x ∧ ∀ g, ys.find? (·.name == x.name) = some g → g.invalid = none ∧ Retains j g x := by
+/-- A holder valid on entry to a header was valid on the entering edges, and
+its summary is valid and names no local binding the header holds dead. -/
+theorem from_entry {j : Nat} {live : List String} (hm : x ∈ enterHolders j live xs ys)
+    (hv : x.invalid = none) :
+    FromEdge j xs x ∧ ∀ g, ys.find? (·.name == x.name) = some g →
+      g.invalid = none ∧ Retains j g x ∧ namesDeadLocal live g.targets = false := by
   obtain ⟨e, he, eq⟩ := List.mem_map.mp hm
   cases hf : ys.find? (·.name == e.name) with
   | none =>
     simp only [hf] at eq
     subst x
-    exact ⟨⟨e, he, rfl, hv, fun _ h => h⟩, by simp [hf]⟩
+    exact ⟨⟨e, he, rfl, hv, ⟨fun _ h => h, fun _ h => h⟩⟩, by simp [hf]⟩
   | some g =>
     simp only [hf] at eq
     subst x
     cases hi : e.invalid with
     | some w => simp [hi] at hv
     | none =>
-      simp only [hi] at hv
-      refine ⟨⟨e, he, rfl, hi, fun hs hp => fold_has _ hs _ _ (.inl hp)⟩, ?_⟩
-      intro u hu
-      change ys.find? (·.name == e.name) = some u at hu
-      rw [hf] at hu
-      cases Option.some.inj hu
-      exact ⟨hv, fun hs hp => fold_has _ hs _ _ (.inr hp)⟩
+      cases hg : g.invalid with
+      | some w => simp [hi, hg] at hv
+      | none =>
+        have hd : namesDeadLocal live g.targets = false := by
+          cases hn : namesDeadLocal live g.targets
+          · rfl
+          · simp [hi, hg, hn] at hv
+        refine ⟨⟨e, he, rfl, hi, ⟨fun hs hp => fold_has _ hs _ _ (.inl hp),
+          fun hs hp => fold_dep_has _ _ hs _ _ (.inl hp)⟩⟩, ?_⟩
+        intro u hu
+        change ys.find? (·.name == e.name) = some u at hu
+        rw [hf] at hu
+        cases Option.some.inj hu
+        exact ⟨hg, ⟨fun hs hp => fold_has _ hs _ _ (.inr hp),
+          fun hs hp => fold_dep_has _ _ hs _ _ (.inr hp)⟩, hd⟩
+
+/-- Joining a variable's covers into one description for each root keeps each
+witness of its locations that a contribution at the head keeps. -/
+theorem joinCovers_has {P : Loc Ty → Prop} (h : Nat) (rb : List String) (x : Holder Ty)
+    (hs : StableAt (h, x.name) P) (hp : Has P x.targets) : Has P (x.joinCovers h rb).targets := by
+  unfold Holder.joinCovers
+  split
+  · obtain ⟨l, hl, hp⟩ := hp
+    apply fold_has _ hs
+    cases hc : l.isCover with
+    | false => exact .inl ⟨l, List.mem_filter.mpr ⟨hl, by simp [hc]⟩, hp⟩
+    | true => exact .inr ⟨l, List.mem_filter.mpr ⟨hl, hc⟩, hp⟩
+  · exact hp
+
+theorem from_covers {j : Nat} {rb : List String}
+    (h : FromEdge j (xs.map (Holder.joinCovers j rb)) x) : FromEdge j xs x := by
+  obtain ⟨_, hm, hn, hv, hr⟩ := h
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hm
+  rw [Holder.joinCovers_name] at hn
+  rw [Holder.joinCovers_invalid] at hv
+  refine ⟨y, hy, hn, hv, ?_, ?_⟩
+  · intro P hs hp
+    exact hr.1 hs (joinCovers_has j rb y (by rw [hn]; exact hs) hp)
+  · intro P hs hp
+    exact hr.2 hs (by rw [Holder.joinCovers_dependencies]; exact hp)
 
 theorem from_back {j : Nat} {s : AState Ty} (hv : x.invalid = none)
     (h : (addBack x j y s).invalid = none ∧ Retains j (addBack x j y s) x) :
@@ -1325,26 +1585,35 @@ theorem from_back {j : Nat} {s : AState Ty} (hv : x.invalid = none)
   cases hy : y.invalid with
   | some w => simp [addBack, hy] at hi
   | none =>
-    refine ⟨⟨rfl, fun hs hp => hr hs (fold_has _ hs _ _ (.inl hp))⟩, ?_⟩
+    refine ⟨⟨rfl, ⟨fun hs hp => hr.1 hs (fold_has _ hs _ _ (.inl hp)),
+      fun hs hp => hr.2 hs (fold_dep_has _ _ hs _ _ (.inl hp))⟩⟩, ?_⟩
     cases hf : s.holders.find? (·.name == x.name) with
     | none => simp [addBack, hy, hv, hf, unboundOnEdge] at hi
     | some b =>
       simp only [addBack, hy, hv, hf, Option.getD_some] at hi
       refine ⟨b, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, hi, ?_⟩
-      rintro P hs ⟨l, hl, hp⟩
-      by_cases hm : l ∈ x.targets
-      · exact ⟨l, hm, hp⟩
-      · apply hr hs
-        unfold addBack
-        simp only [hf, Option.getD_some]
-        exact fold_has _ hs _ _ (.inr ⟨l, List.mem_filter.mpr ⟨hl, by simp [hm]⟩, hp⟩)
+      constructor
+      · rintro P hs ⟨l, hl, hp⟩
+        by_cases hm : l ∈ x.targets
+        · exact ⟨l, hm, hp⟩
+        · apply hr.1 hs
+          unfold addBack
+          simp only [hf, Option.getD_some]
+          exact fold_has _ hs _ _ (.inr ⟨l, List.mem_filter.mpr ⟨hl, by simp [hm]⟩, hp⟩)
+      · rintro P hs ⟨d, hd, hp⟩
+        by_cases hm : d ∈ x.dependencies
+        · exact ⟨d, hm, hp⟩
+        · apply hr.2 hs
+          unfold addBack
+          simp only [hf, Option.getD_some]
+          exact fold_dep_has _ _ hs _ _ (.inr ⟨d, List.mem_filter.mpr ⟨hd, by simp [hm]⟩, hp⟩)
 
 /-- In the settled summary, looking up the name gives exactly the result
 of folding the backedges. Its validity therefore holds on every backedge.
 An omitted contribution is already a witness at the head. -/
-theorem carries_back {j : Nat} {cur seed : List (Holder Ty)} {bs : List (AState Ty)}
+theorem carries_back {j : Nat} {live : List String} {cur seed : List (Holder Ty)} {bs : List (AState Ty)}
     (hold : Holders allow xs) (hcur : Holders allow cur) (hb : ∀ s ∈ bs, Good allow s)
-    (he : cur = enterHolders j seed xs)
+    (he : cur = enterHolders j live seed xs)
     (hfix : keepHolders xs (headerHolders xs cur j bs) = xs)
     {s : AState Ty} (hm : s ∈ bs) : Carries j s.holders cur := by
   intro x hx hv
@@ -1363,11 +1632,12 @@ theorem carries_back {j : Nat} {cur seed : List (Holder Ty)} {bs : List (AState 
     · exact fun _ h _ _ => h
   have hf := hold.lookup hg
   rw [hn] at hf
-  have hx' : x ∈ enterHolders j seed xs := he ▸ hx
+  have hx' : x ∈ enterHolders j live seed xs := he ▸ hx
   have h := (from_entry hx' hv).2 g hf
-  unfold g summarizeHolder at h
+  have h' : g.invalid = none ∧ Retains j g x := ⟨h.1, h.2.1⟩
+  unfold g summarizeHolder at h'
   exact (fold_back (fun a : Holder Ty => a.invalid = none ∧ Retains j a x)
-    (fun t : AState Ty => FromEdge j t.holders x) (fun _ _ => from_back hv) h).2 s hm
+    (fun t : AState Ty => FromEdge j t.holders x) (fun _ _ => from_back hv) h').2 s hm
 
 end Joins
 
@@ -1392,6 +1662,19 @@ theorem headerSteps_append (h : Nat) (g : String) (r : SRoot) :
   | pre, s :: ss, ts => by
     simp only [List.cons_append, headerSteps, List.map_cons, headerSteps_append h g r (pre ++ [s.tag]) ss ts,
       List.append_assoc, List.nil_append]
+
+omit [DecidableEq Ty] in
+private theorem headerSteps_lastPage (h : Nat) (g : String) (r : SRoot)
+    (pre : List StepTag) (ss : List (StepR Ty)) :
+    (headerSteps h g r pre ss).getLast?.any StepR.isPage = ss.getLast?.any StepR.isPage := by
+  induction ss generalizing pre with
+  | nil => rfl
+  | cons s ss ih =>
+    cases ss with
+    | nil => cases s <;> rfl
+    | cons t rest =>
+      simp only [headerSteps, List.getLast?_cons_cons]
+      exact ih (pre ++ [s.tag])
 
 omit [DecidableEq Ty] in
 theorem headerSteps_prefix {h : Nat} {g : String} {r : SRoot} {pre : List StepTag} {ss ts : List (StepR Ty)}
@@ -1426,38 +1709,49 @@ theorem has_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} {ls : List (Lo
 theorem Holder.atHeader_nil (h : Nat) (x : Holder Ty) : x.atHeader h [] = x := by
   simp [Holder.atHeader]
 
+theorem hasSet_atHeader {P : Loc Ty → Prop} {h : Nat} {rb : List String} {x : Holder Ty}
+    (hm : rb.contains x.name = true) :
+    HasSet P (x.atHeader h rb).dependencies ↔
+      HasSet (fun l => P (l.atHeader h ("$keys" ++ x.name))) x.dependencies := by
+  unfold Holder.atHeader
+  rw [ite_eq_left hm]
+  constructor
+  · rintro ⟨d, hd, hp⟩
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hd)
+    exact ⟨u, hu, hp⟩
+  · rintro ⟨u, hu, hp⟩
+    exact ⟨_, List.mem_eraseDups.mpr (List.mem_map.mpr ⟨u, hu, rfl⟩), hp⟩
+
 /-- What a holder retains of another of its name it retains of it after the
 conversion. -/
 theorem Retains.atHeader {h : Nat} {y x : Holder Ty} (hr : Retains h y x) (hn : y.name = x.name)
     (rb : List String) : Retains h (y.atHeader h rb) (x.atHeader h rb) := by
-  intro P hs hp
-  rw [Holder.atHeader_name] at hs
   by_cases hm : rb.contains x.name = true
   · have hmy : rb.contains y.name = true := by rw [hn]; exact hm
-    have hy : (y.atHeader h rb).targets = (y.targets.map (Loc.atHeader h x.name)).eraseDups := by
-      unfold Holder.atHeader
-      rw [if_pos hmy, hn]
-    have hx : (x.atHeader h rb).targets = (x.targets.map (Loc.atHeader h x.name)).eraseDups := by
-      unfold Holder.atHeader
-      rw [if_pos hm]
-    rw [hy] at hp
-    rw [hx]
-    exact has_atHeader.mpr (hr (stable_atHeader hs) (has_atHeader.mp hp))
+    constructor
+    · intro P hs hp
+      rw [Holder.atHeader_name] at hs
+      have hy : (y.atHeader h rb).targets = (y.targets.map (Loc.atHeader h x.name)).eraseDups := by
+        unfold Holder.atHeader
+        rw [ite_eq_left hmy, hn]
+      have hx : (x.atHeader h rb).targets = (x.targets.map (Loc.atHeader h x.name)).eraseDups := by
+        unfold Holder.atHeader
+        rw [ite_eq_left hm]
+      rw [hy] at hp
+      rw [hx]
+      exact has_atHeader.mpr (hr.1 (stable_atHeader hs) (has_atHeader.mp hp))
+    · intro P hs hp
+      rw [Holder.atHeader_name] at hs
+      rw [hasSet_atHeader hmy, hn] at hp
+      rw [hasSet_atHeader hm]
+      exact hr.2 (stable_atHeader hs) hp
   · have hmy : ¬ rb.contains y.name = true := by rw [hn]; exact hm
-    have hy : y.atHeader h rb = y := by
-      unfold Holder.atHeader
-      rw [if_neg hmy]
-    have hx : x.atHeader h rb = x := by
-      unfold Holder.atHeader
-      rw [if_neg hm]
-    rw [hy] at hp
-    rw [hx]
-    exact hr hs hp
+    simpa only [Holder.atHeader, ite_eq_right hmy, ite_eq_right hm] using hr
 
 /-- The captured value step `s` holds at endpoint `e`: a subscript's, a
 segment's or a page's index at 0, a range's ends at 0 and 1. -/
 def symAt : StepR Ty → Nat → Option Sym
-  | .index _ i, 0 | .segment _ i, 0 | .page _ i, 0 => some i
+  | .key i, 0 | .keys i, 0 | .index _ i, 0 | .segment _ i, 0 | .page _ i, 0 => some i
   | .range _ lo _, 0 => some lo
   | .range _ _ hi, 1 => some hi
   | _, _ => none
@@ -1493,6 +1787,12 @@ theorem selStep_atHeader {tc : TypeCells Ty} {v w : Valuation} {st : Store} {h :
   | deref => cases sel <;> rfl
   | field _ => cases sel <;> rfl
   | payload _ _ => cases sel <;> rfl
+  | key i =>
+    have hi : w (.header h g r (pre ++ [.key]) 0) = v i := hs 0 i rfl
+    cases sel <;> simp only [StepR.atHeader, selStep, hi]
+  | keys i =>
+    have hi : w (.header h g r (pre ++ [.keys]) 0) = v i := hs 0 i rfl
+    cases sel <;> simp only [StepR.atHeader, selStep, hi]
   | index t i =>
     have hi : w (.header h g r (pre ++ [.index]) 0) = v i := hs 0 i rfl
     cases sel <;> simp only [StepR.atHeader, selStep, hi]
@@ -1630,8 +1930,11 @@ theorem boundedIn_atHeader {tc : TypeCells Ty} {v w : Valuation} {st : Store} {a
     | segment t i =>
       have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.segment]) 0) = v i := hat 0 i rfl
       simp only [StepR.atHeader, Query.holds, hlenOf, hi]
-    | segAll _ => rfl
-    | page _ _ => rfl
+    | key _ | keys _ | segAll _ => rfl
+    | page t i =>
+      have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.page]) 0) = v i := hat 0 i rfl
+      simp only [StepR.atHeader, Query.holds, take_atHeader,
+        concretize_atHeader (p.take n) (HeaderAgree.take [] p.steps n hag), hi]
     | part _ _ => rfl
     | measure _ => rfl
 
@@ -1700,7 +2003,13 @@ theorem locHolds_atHeader {tc : TypeCells Ty} {v : Valuation} {st : Store} {act 
     cases l with
     | path p =>
       have hc := concretize_atHeader (tc := tc) (st := st) (act := act) p hag
+      have hp : (p.atHeader h g).steps.getLast?.any StepR.isPage = p.steps.getLast?.any StepR.isPage :=
+        headerSteps_lastPage h g p.root [] p.steps
       simp only [Loc.atHeader, locSelects, hc]
+      split
+      · rename_i walk _
+        cases walk <;> simp only [Sel.matchesCapture, hp]
+      · rfl
     | cover a t s =>
       have hc := concretize_atHeader (tc := tc) (st := st) (act := act) a hag
       have hf : concretizesB tc (headerVal h g (Loc.cover a t s).known v) st act
@@ -1821,9 +2130,11 @@ theorem entry_transfer (hn : 0 < b.nodes.length)
   rw [settle_pass, (recorded tc pr b _ hn).before] at ha
   rw [← Option.some.inj (Option.some.inj ha)]
   simp [input, passInput, ctxAt]
-  exact ⟨fun _ => Iff.rfl, fun _ hx hv => (from_entry hx hv).1⟩
+  refine ⟨fun _ => Iff.rfl, fun x hx hv => ?_⟩
+  apply from_covers (rb := reboundAt b 0)
+  simpa only [AState.atHeader, List.map_map] using (from_entry hx hv).1
 
-theorem closed_at {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem closed_at {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b) (hk : k < b.nodes.length)
     (ha : (analyzeBody tc (ask fn) b).pass.ins[k]? = some (some a)) :
     ClosedAt b (analyzeBody tc (ask fn) b).pass k a := by
@@ -1865,7 +2176,11 @@ theorem FinalPass.forward (h : FinalPass allow tc pr b po extra) (hk : k < b.nod
   refine ⟨join_live _ hg hs.1 hc o hm, ?_⟩
   intro x hx hv
   split at hx
-  · obtain ⟨y', hy', hn, hvalid, hr⟩ := (from_entry hx hv).1
+  · have hfrom : FromEdge k ((joinEdges ((incoming b po k).map (·.holders))).map
+        (Holder.atHeader k (reboundAt b k))) x := by
+      apply from_covers (rb := reboundAt b k)
+      simpa only [List.map_map] using (from_entry hx hv).1
+    obtain ⟨y', hy', hn, hvalid, hr⟩ := hfrom
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hy'
     rw [Holder.atHeader_invalid] at hvalid
     rw [Holder.atHeader_name] at hn
@@ -1875,15 +2190,22 @@ theorem FinalPass.forward (h : FinalPass allow tc pr b po extra) (hk : k < b.nod
       exact hzn.trans hn
     · rw [Holder.atHeader_invalid]
       exact hzv
-    · intro P hs hp
-      apply hr hs
-      refine hzr.atHeader hzn (reboundAt b k) ?_ hp
-      rw [Holder.atHeader_name, hn]
-      exact hs
+    · have kept := hzr.atHeader hzn (reboundAt b k)
+      constructor
+      · intro P hs hp
+        apply hr.1 hs
+        refine kept.1 ?_ hp
+        rw [Holder.atHeader_name, hn]
+        exact hs
+      · intro P hs hp
+        apply hr.2 hs
+        refine kept.2 ?_ hp
+        rw [Holder.atHeader_name, hn]
+        exact hs
   · rename_i hh
     have hrb : reboundAt b k = [] := by
       unfold reboundAt
-      rw [if_neg (by simpa using hh)]
+      rw [ite_eq_right (by simpa using hh)]
     obtain ⟨z, hz, hzn, hzv, hzr⟩ := hjoined x hx hv
     refine ⟨z, ?_, hzn, hzv, hzr⟩
     rw [hrb]
@@ -1918,21 +2240,24 @@ theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.
     exact fun x => (hl x).symm
   · have fix := next_at (extra := extra) hh ha
     rw [h.fixed] at fix
-    have ent : ∃ seed, a.holders = enterHolders k seed (summaryAt extra k) := by
+    have ent : ∃ live seed, a.holders = enterHolders k live seed (summaryAt extra k) := by
       rw [eq]
       by_cases he : k = 0
-      · refine ⟨(entryState b).holders.map (Holder.atHeader k (reboundAt b k)), ?_⟩
+      · refine ⟨(entryState b).live, ((entryState b).holders.map (Holder.atHeader k (reboundAt b k))).map
+          (Holder.joinCovers k (reboundAt b k)), ?_⟩
         simp [input, passInput, ctxAt, he]
-      · refine ⟨(joinEdges ((incoming b po k).map (·.holders))).map (Holder.atHeader k (reboundAt b k)), ?_⟩
+      · refine ⟨(joinLive (ctxAt tc pr b k) (incoming b po k)).1.live,
+          ((joinEdges ((incoming b po k).map (·.holders))).map (Holder.atHeader k (reboundAt b k))).map
+            (Holder.joinCovers k (reboundAt b k)), ?_⟩
         simp [input, passInput, ctxAt, he, hh]
-    obtain ⟨seed, he⟩ := ent
+    obtain ⟨_, seed, he⟩ := ent
     have hg' : ∀ s ∈ (backs b po k).map (AState.atHeader k (reboundAt b k)), Good allow s := by
       intro s hs'
       obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hs'
       exact (hg t ht).atHeader k _
     exact carries_back (h.good k) ga.holders hg' he fix.symm (List.mem_map.mpr ⟨o, hm, rfl⟩)
 
-theorem edge_transfer {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem edge_transfer {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (h : FinalPass allow tc (ask fn) b (analyzeBody tc (ask fn) b).pass extra)
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
     {node : Node Ty} (hn : b.nodes[j]? = some node) (he : k ∈ node.succ ∨ node.back = some k)
@@ -2050,10 +2375,10 @@ theorem Transfer.agrees [DecidableEq Ty] {val val' : Valuation} {trace : History
         · have hmy : rb.contains y.name = true := by rw [hn]; exact List.contains_iff_mem.mpr hm
           have hyt : (y.atHeader k rb).targets = (y.targets.map (Loc.atHeader k y.name)).eraseDups := by
             unfold Holder.atHeader
-            rw [if_pos hmy]
+            rw [ite_eq_left hmy]
           have hp' := locHolds_atHeader (tc := tc) (v := val) (st := store) (act := act) k y.name l ts held.base
           rw [hp] at hp'
-          obtain ⟨u, hu, _, hu'⟩ := ht
+          obtain ⟨u, hu, _, hu'⟩ := ht.1
             (stable_holds tc (headerVal k y.name l.known val) store act ts held.base (t := (k, x.name)))
             ⟨l.atHeader k y.name, by rw [hyt]; exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨l, hl, rfl⟩),
               resolved_atHeader (hg.holders.paths y hy l hl).1, hp'⟩
@@ -2065,17 +2390,58 @@ theorem Transfer.agrees [DecidableEq Ty] {val val' : Valuation} {trace : History
         · have hmy : ¬ rb.contains y.name = true := fun e => hm (hn ▸ List.contains_iff_mem.mp e)
           have hyt : y.atHeader k rb = y := by
             unfold Holder.atHeader
-            rw [if_neg hmy]
+            rw [ite_eq_right hmy]
           rw [hyt] at ht
-          obtain ⟨u, hu, _, hu'⟩ := ht (stable_holds tc val store act ts held.base (t := (k, x.name)))
+          obtain ⟨u, hu, _, hu'⟩ := ht.1 (stable_holds tc val store act ts held.base (t := (k, x.name)))
             ⟨l, hl, (hg.holders.paths y hy l hl).1, hp⟩
           have heq : locHolds tc val' store act u ts held.base = locHolds tc val store act u ts held.base := by
             apply locHolds_congr
             intro i hi'
-            exact hkeep hm u hu i (Loc.mem_syms_of_known hi')
+            exact (hkeep hm).1 u hu i (Loc.mem_syms_of_known hi')
           exact List.any_eq_true.mpr ⟨u, hu, by simp only [heq]; exact hu'⟩
 
 end Joins
+
+/-- For any incoming edge, each concrete key set selected on that edge
+still has a witness in the valid destination holder. Rebinding at a
+loop header gives captured indices fresh symbols. -/
+def EdgeKeepsSelectors : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
+    (node : Node Ty) (o a : AState Ty) (x : Holder Ty),
+    accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
+    b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →
+    R.stateAt fn k = some a → x ∈ a.holders → x.invalid = none →
+    ∃ y ∈ o.holders, y.name = x.name ∧ y.invalid = none ∧
+      ∀ (store : Store) (act : ActId) (q : Place) (v : Valuation) (d : SelectionDep Ty),
+        d ∈ y.dependencies → Joins.Resolved d.selector →
+        locHolds R.tc v store act d.selector [q] none = true →
+        ∃ v', Joins.HasSet (fun l => Joins.Resolved l ∧ locHolds R.tc v' store act l [q] none = true)
+          x.dependencies
+
+theorem edgeKeepsSelectors : EdgeKeepsSelectors := by
+  intro C P Ty code dec R fn j k b node o a x hc hf hb hn he ho ha hx hv
+  obtain ⟨ex, hp⟩ := Joins.final_pass hc hf hb
+  simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
+  have tr := Joins.edge_transfer hp hf hb hn he ho (Realized.ins_of_stateAt hb ha)
+  obtain ⟨y', hy', name, valid, kept⟩ := tr.refs x hx hv
+  let rb := reboundAt b k
+  have mem : y' ∈ o.holders.map (Holder.atHeader k rb) := hy'
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
+  rw [Holder.atHeader_name] at name
+  rw [Holder.atHeader_invalid] at valid
+  refine ⟨y, hy, name, valid, ?_⟩
+  intro store act q v d hd hr sel
+  by_cases hm : rb.contains y.name = true
+  · let g := "$keys" ++ y.name
+    let v' := Joins.headerVal k g d.selector.known v
+    refine ⟨v', kept.2 (Joins.stable_holds R.tc v' store act [q] none) ?_⟩
+    rw [Joins.hasSet_atHeader hm]
+    exact ⟨d, hd, Joins.resolved_atHeader hr, (Joins.locHolds_atHeader k g d.selector [q] none).trans sel⟩
+  · have eq : y.atHeader k rb = y := by
+      unfold Holder.atHeader
+      rw [ite_eq_right hm]
+    rw [eq] at kept
+    exact ⟨v, kept.2 (Joins.stable_holds R.tc v store act [q] none) ⟨d, hd, hr, sel⟩⟩
 
 theorem edgeKeepsAgreement : EdgeKeepsAgreement := by
   intro C P Ty code dec R fn j k b node o a val val' store trace rootTy act holes releasing

@@ -1,0 +1,34 @@
+fn filled(value: u64) -> result: Box<Array<u64>> pure waits contract {
+  ensures result.inner.len == 2_u64;
+  ensures forall same(k in 0_u64..result.inner.len): result.inner[k] == value;
+} {
+  let made = box_array_filled::<u64>(count: 2_u64, value: value);
+  return move made;
+}
+
+fn first(cells: &[u64], expected: u64) -> result: u64 reads(cells) contract {
+  requires forall same(k in 0_u64..cells^.len): cells^[k] == expected;
+} {
+  if 0_u64 < cells^.len {
+    let value = cells^[0_u64];
+    return value;
+  }
+  return 0_u64;
+}
+
+fn start(a: u64) -> out: u64 pure waits {
+  let x = a;
+  let saved = x;
+  let pending = spawn filled(value: x);
+  set x = 0_u64;
+  let got = first(cells: &pending.inner[0_u64..2_u64], expected: x);
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let got = start(a: 7_u64);
+  if got != 7_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

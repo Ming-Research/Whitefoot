@@ -100,10 +100,8 @@ theorem Executing.batch (r : Executing c env last m n u st f fs ctl)
     Advance c env last m n st.id := by
   refine r.turn.finish upd same (fun d hd => (a.records d).mpr (.inl hd)) (a.growth upd)
     a.roots sound (fun x _ _ => a.keep x) added ?_
-  intro y active outside
-  rw [r.origin] at outside
-  exact protect a.trace (.batch a.acts) (by simp) (by simp [Clear]) active
-    (r.turn.state.used active.present) outside
+  rw [r.origin]
+  exact ⟨[], a.trace, .batch a.acts, by simp, by simp [Clear]⟩
 
 theorem firstFrame {s : StrandId} (positive : 0 < (m.counts f.origin).acts)
     (own : Owner m s f.origin) (live : (f.origin, 0) ∈ m.store.acts)

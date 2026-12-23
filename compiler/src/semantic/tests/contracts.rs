@@ -1365,12 +1365,16 @@ fn main() -> status: std::process::ExitStatus pure {
                 .map(|id| &checked.data.nominals[id.0 as usize])
                 .any(|nominal| nominal.name.starts_with("Wrapper<"))
         );
-        let semantic_nominal_count = checked.data.executable_nominals.len();
         let lowered = lower_checked(*checked, OverlapLowering::Off)
             .expect("conformance-only nominal metadata must not affect ordinary lowering");
-        // FN-3 expansion selects concrete nominal instances for the ordinary
-        // view; symbolic instances stay outside the lowered inventory.
-        assert_eq!(lowered.nominals().len(), semantic_nominal_count);
+        // No emitted function holds the instance the binding names, so the
+        // build materializes none [STOR-6].
+        assert!(
+            lowered
+                .nominals()
+                .iter()
+                .all(|nominal| !nominal.name().starts_with("Wrapper<"))
+        );
     });
 }
 
@@ -1400,12 +1404,17 @@ fn main() -> status: std::process::ExitStatus pure {
                 .map(|id| &checked.data.nominals[id.0 as usize])
                 .any(|nominal| nominal.name.starts_with("Wrapper<"))
         );
-        let semantic_nominal_count = checked.data.executable_nominals.len();
         let lowered = lower_checked(*checked, OverlapLowering::Off)
             .expect("contract-only nominal metadata must not affect ordinary lowering");
-        // A formal signature contributes its concrete type, not a separate
-        // contract-subject placeholder that lowering would have to discard.
-        assert_eq!(lowered.nominals().len(), semantic_nominal_count);
+        // A formal signature contributes its concrete type to checking alone:
+        // no emitted function holds it, so the build materializes none
+        // [STOR-6].
+        assert!(
+            lowered
+                .nominals()
+                .iter()
+                .all(|nominal| !nominal.name().starts_with("Wrapper<"))
+        );
     });
 }
 

@@ -5,17 +5,20 @@
 //! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
 //! values the state interned, comparing only integers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::obligations::{self, DRAFT_ONLY_KINDS, DraftKind, ObligationKey, RecordKind};
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof};
+use crate::NodePath;
+use crate::semantic::kernel::invariant::boundary;
 use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
-use crate::semantic::kernel::state::facts::Fact;
+use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedType};
-use crate::semantic::obligations::ObligationRecord;
+use crate::semantic::RelationPlace;
+use crate::semantic::obligations::ObligationSubject;
 
 /// What the audit of one function's sources found.
 #[derive(Clone, Debug, Default)]
@@ -71,9 +74,14 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             }
             // [STATE-5] a header invariant is answered at its base input
             // first, and at each next-header input the walk reaches.
-            (RecordKind::HeaderInvariant, Some(Slot::Inputs(inputs))) => !inputs.is_empty(),
+            (
+                RecordKind::HeaderInvariant | RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant),
+                Some(Slot::Inputs(inputs)),
+            ) => !inputs.is_empty() && !listed.contains_key(&number),
+            // [PRF-1] a certificate's verdict answers its steps' bounds.
+            (RecordKind::CertificateBounds, Some(Slot::Certified)) => true,
             (RecordKind::Other | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
-            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_)) | None) => {
+            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -89,6 +97,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                 RecordKind::CarriedRequirement
                     | RecordKind::CarriedPostcondition
                     | RecordKind::Construction
+                    | RecordKind::AtomicExit
                     | RecordKind::HeaderInvariant
                     | RecordKind::LocalInvariant
             ) {
@@ -136,7 +145,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                     check_claim(state, &answer.goal.claim, &mut audit.defects);
                 }
             }
-            Slot::Unanswered | Slot::Other => {}
+            Slot::Unanswered | Slot::Other | Slot::Certified => {}
         }
     }
     if sources.keys.len() != function.obligations.len() {
@@ -146,14 +155,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             function.obligations.len()
         ));
     }
-    let mut keyed: HashMap<&ObligationKey, &ObligationRecord> = HashMap::new();
-    for (key, record) in sources.keys.iter().zip(&function.obligations) {
-        if let Some(other) = keyed.insert(key, record)
-            && other != record
-        {
-            audit.defects.push(format!("two obligations share the key {key:?}"));
-        }
-    }
+    audit.defects.extend(shared_keys(state, function, sources));
     for block in state.order().to_vec() {
         let length = form.blocks.get(block).map_or(0, |block| block.instructions.len());
         for fact in state.facts(Point::at(block, length)?)? {
@@ -161,6 +163,54 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         }
     }
     Ok(audit)
+}
+
+/// Each key two obligations share [DIAG-2]: two records, two goals the walk
+/// formed with no record, or one of each. An obligation owed at several edges
+/// has one key and one answer for each edge, so there the key and the edge
+/// together are met once: the edges that leave an atomic block and the returns
+/// that select a postcondition's reads, each of which has its record, and the
+/// function's exits, at each of which a carried invariant no record owes has
+/// its goal.
+fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources) -> Vec<String> {
+    let mut defects = Vec::new();
+    let mut recorded: HashSet<(&ObligationKey, Option<NodePath>)> = HashSet::new();
+    let mut keys: HashSet<&ObligationKey> = HashSet::new();
+    for (key, record) in sources.keys.iter().zip(&function.obligations) {
+        let edge = match record.subject {
+            ObligationSubject::AtomicExit { .. } => Some(record.site.clone()),
+            _ => record.exit.clone(),
+        };
+        if !recorded.insert((key, edge)) {
+            defects.push(format!("two records share the key {key:?}"));
+        }
+        keys.insert(key);
+    }
+    for (key, slot) in sources.keys.iter().zip(&sources.answers) {
+        if let Slot::Exits(exits) = slot {
+            let mut left = HashSet::new();
+            for exit in exits {
+                if !left.insert(boundary::leaving(state, exit.point())) {
+                    defects.push(format!("the obligation {key:?} is answered twice at one exit"));
+                }
+            }
+        }
+    }
+    let mut drafted = HashSet::new();
+    for goal in &sources.draft_only {
+        match &goal.carried {
+            Some(carried) => {
+                if keys.contains(&carried.key) || !drafted.insert(carried) {
+                    defects.push(format!("a goal with no record shares the key {carried:?}"));
+                }
+            }
+            None if goal.kind == DraftKind::CarriedInvariant => {
+                defects.push("a carried invariant's goal has no identity".to_owned());
+            }
+            None => {}
+        }
+    }
+    defects
 }
 
 fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
@@ -176,7 +226,9 @@ fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
             check_fact(state, guard, defects);
             check_fact(state, fact, defects);
         }
-        Fact::Clause { clause, at, .. } => check_clause(state, clause, *at, defects),
+        Fact::Clause { clause, at, .. } | Fact::Instance(Instance { clause, at, .. }) => {
+            check_clause(state, clause, *at, defects);
+        }
         Fact::Selection { .. } | Fact::Family { .. } => {}
     }
 }
@@ -186,7 +238,14 @@ fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
 fn check_claim(state: &State<'_>, claim: &Claim, defects: &mut Vec<String>) {
     match claim {
         Claim::Relation(relation) => check_relation(state, relation, defects),
-        Claim::Clause { clause, at, .. } => check_clause(state, clause, *at, defects),
+        Claim::Defined(check) => {
+            if !check.selection.steps.last().is_some_and(|step| step.conditions().contains(&check.condition)) {
+                defects.push("a read obligation does not match its selection".to_owned());
+            }
+        }
+        Claim::Clause { clause, at, .. } | Claim::Instance(Instance { clause, at, .. }) => {
+            check_clause(state, clause, *at, defects);
+        }
     }
 }
 
@@ -211,9 +270,10 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
         Relation::Atom(Atom::Compare(atom)) => {
             for (value, _) in atom.terms() {
                 // A value of an integer type parameter is an integer of the
-                // type the instance gives it.
+                // type the instance gives it, and one of any other type
+                // parameter is taken as an integer [REL-3].
                 if let Some(ty) = state.type_of(*value)
-                    && !matches!(ty, CheckedType::Integer(_) | CheckedType::GenericInt(_))
+                    && !matches!(ty, CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_))
                 {
                     defects.push(format!("a comparison reads a value of type {ty:?}"));
                 }

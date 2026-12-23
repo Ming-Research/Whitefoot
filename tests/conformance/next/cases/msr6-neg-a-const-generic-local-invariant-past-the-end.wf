@@ -1,0 +1,7 @@
+fn probe<const n: u64>(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {
+  requires index == 4_u64;
+  ensures r == n;
+} {
+  invariant same: n + rows^[index].len == n + rows^[index].len;
+  return n;
+}

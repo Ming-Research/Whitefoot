@@ -236,8 +236,8 @@ theorem Kept.launch {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand
 theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P) s) where
   pending := by
-    intro a n x st p es h hs ok hid hp hfr hsteps hm
-    have r := (frameWalk c env s).pending h.rel hs ok hid hp hfr hsteps hm
+    intro a n x st p es h hs ok hid hp hfr hsteps hm same
+    have r := (frameWalk c env s).pending h.rel hs ok hid hp hfr hsteps hm same
     cases p with
     | release q w =>
       cases hr : Kernel.release w a st.id q with
@@ -273,26 +273,26 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   call := fun h ho hx => h.keep ((frameWalk c env s).call h.rel ho hx)
     (by rw [setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
-    intro a m y o entry args dest h ho hx
+    intro a m y o entry args dest walk h ho hx source
     refine h.append
       (z := { id := o ++ [(m.counts o).started],
               frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
                            origin := o ++ [(m.counts o).started] }],
-              resultTo := dest })
-      ((frameWalk c env s).start h.rel ho hx) ?_ (fresh_child h.rel.now o)
+              resultTo := dest, resultRelease := walk })
+      ((frameWalk c env s).start h.rel ho hx source) ?_ (fresh_child h.rel.now o)
     rw [Machine.emit_strands, setCounts_strands] <;> rfl
   launch := fun h ho hx => Kept.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => h.keep ((frameWalk c env s).inOrder h.rel ho hx) (inOrderMembers_strands _ _ _ _ _)
   create := fun h ho ok source => h.keep ((frameWalk c env s).create h.rel ho ok source)
     (by rw [setCounts_strands, create_strands ok])
   share := fun h ok => h.keep ((frameWalk c env s).share h.rel ok) (share_strands ok)
-  close := fun h ok hs hid hp fr adv hm =>
-    (h.keep (h.rel.close ok) (close_strands ok)).set ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm)
+  close := fun h ok hs hid hp fr adv hm same =>
+    (h.keep (h.rel.close ok) (close_strands ok)).set ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm same)
       hs hid adv
   begin := fun h ok => h.keep ((frameWalk c env s).begin h.rel ok) (begin_strands ok)
-  complete := fun h ok hs hid hp fr adv hm =>
+  complete := fun h ok hs hid hp fr adv hm same =>
     (h.keep (FrameStep.Rel.complete h.rel ok) (complete_strands _ ok)).set
-      ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm) hs hid adv
+      ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm same) hs hid adv
   reduce := fun h ok => h.keep ((frameWalk c env s).reduce h.rel ok) (reduceCells_strands _ ok)
   results := fun h ok => h.keep ((frameWalk c env s).results h.rel ok) (joinResults_strands _ ok)
   commit := fun h => h.keep ((frameWalk c env s).commit h.rel) rfl

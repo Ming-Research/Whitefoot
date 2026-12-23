@@ -154,14 +154,18 @@ impl<'unit> Checker<'_, 'unit> {
                     );
                 }
                 names.push(name.clone());
-                if certificate_recording::active()
+                if (certificate_recording::active() || self.keeps_contracts())
                     && let Ok(node) = self.types.declarations.tree.path(invariant)
                 {
-                    certificate_recording::record_type_invariant(TypeInvariantName {
+                    let named = TypeInvariantName {
                         declaration: template.declaration,
                         name: name.clone(),
                         node: node.clone(),
-                    });
+                    };
+                    if self.keeps_contracts() {
+                        self.keep_invariant_name(named.clone());
+                    }
+                    certificate_recording::record_type_invariant(named);
                 }
                 let binder = self
                     .types
@@ -175,6 +179,7 @@ impl<'unit> Checker<'_, 'unit> {
                         check_context,
                         function: None,
                         bindings: None,
+                        iterations: None,
                         binder: binder.map(|binder| {
                             let ty = CheckedType::Nominal(nominal);
                             (
@@ -712,7 +717,8 @@ impl<'unit> Checker<'_, 'unit> {
 impl Checker<'_, '_> {
     /// [TYPE-11] each struct construction a `const` initializer writes owes
     /// its struct's type invariants over the written field values, which
-    /// decide it exactly. Judged once the invariants are formed, since an
+    /// decide it exactly, and forms a value whose type is within the carrying
+    /// limit [INV-2]. Judged once the invariants are formed, since an
     /// invariant may name a constant.
     pub(super) fn judge_constant_invariants(&self, items: &[NodeId]) -> Result<(), CheckStop> {
         if self.types.type_invariants.is_empty() {
@@ -773,6 +779,7 @@ impl Checker<'_, '_> {
         for (child, child_value) in nested.iter().zip(nested_values) {
             self.judge_constant_value(*child, child_value)?;
         }
+        self.types.judge_constant_limit(node, value.ty())?;
         let CheckedValue::Struct {
             ty: CheckedType::Nominal(nominal),
             ..

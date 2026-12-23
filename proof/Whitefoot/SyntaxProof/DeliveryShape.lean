@@ -231,7 +231,7 @@ theorem filter_keep {P : Tree → Bool} : ∀ {A : List Tree}, (∀ z ∈ A, P z
   | [], _ => rfl
   | z :: A, h => by
     have ih : A.filter P = A := filter_keep (fun w hw => h w (by simp [hw]))
-    simp [List.filter_cons, h z (by simp), ih]
+    simp [h z (by simp), ih]
 
 end DeliveryProof
 

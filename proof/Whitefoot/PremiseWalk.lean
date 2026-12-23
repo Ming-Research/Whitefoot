@@ -44,12 +44,25 @@ section
 
 variable {c : C} {J : Judges Q} {S : SitesOf Q} {e₀ : Env} {k₀ : StrandId × Nat}
 
+theorem premisesAt_base {m : Machine P} (h : premisesAt c J S e₀ k₀ m = true) :
+    premisesAtBase c J S e₀ k₀ m = true := by
+  simp only [premisesAt, Bool.and_eq_true] at h
+  exact h.1
+
+/-- At a machine that passes `premisesAt`, a strand at a member's first frame
+makes a self-tail transfer only where the member's view has a row that leaves
+it. -/
+theorem premisesAt_firstFrame {m : Machine P} (h : premisesAt c J S e₀ k₀ m = true) :
+    firstFrameChecks S c m = true := by
+  simp only [premisesAt, Bool.and_eq_true] at h
+  exact h.2
+
 theorem premisesAt_parts {m : Machine P} (h : premisesAt c J S e₀ k₀ m = true) :
     checkedAt c e₀ k₀ m = true ∧ rootChoosesAt c k₀ m = true ∧ readsNoInput c m = true ∧
       sitesAtChoice e₀ J S c m = true ∧ rowsStayLocalAt c e₀.unordered m = true ∧
       handlesCountedAt m = true ∧ noCellsAt c m = true ∧ coveredInB S m = true ∧ copyNamesAt c m = true ∧
       soloRowsAt c e₀.unordered m = true ∧ doneOrInnerStepB c e₀.unordered m = true ∧ resourcesB m = true := by
-  simpa only [premisesAt, Bool.and_eq_true, and_assoc] using h
+  simpa only [premisesAtBase, Bool.and_eq_true, and_assoc] using premisesAt_base h
 
 /-- The parts of `premisesAt` that say how a machine reads the inputs and
 the choice. -/
@@ -158,7 +171,7 @@ theorem not_live (h : TerminatedFrom x m) : m.ended ≠ none := by
 /-- Where the trace is kept, the host's termination is in it. -/
 theorem hostTerminated (h : TerminatedFrom x m) (hrec : x.record = true) : HostTerminated m := by
   obtain ⟨v, htr⟩ := h.trace
-  rw [hrec, if_pos rfl] at htr
+  rw [hrec, ite_eq_left rfl] at htr
   exact ⟨{ strand := [], kind := .hostTermination v, origin := [], byHost := true },
     by rw [htr, Array.toList_push]; exact List.mem_append_right _ (List.mem_singleton_self _), v, rfl⟩
 
@@ -331,8 +344,9 @@ theorem solo (hw : PremisesWalked c J S e₀ k₀ env) {y : StrandId} (hy : y �
     apply ih
     obtain ⟨hcheck, hroot, _⟩ := premisesAt_parts (hw.passes u hr)
     obtain ⟨hin, _⟩ := checkedAt_parts u hcheck
-    have hs' : stepBy c env.inOrder.unordered u y = some u' := hs
-    have hs'' := stepBy_choice (env := env.inOrder) hw.free (readsInputs_of_inputFree hin y)
+    let e : Env := { env.inOrder with inputs := { env.inputs with termination := none } }
+    have hs' : stepBy c e.unordered u y = some u' := hs
+    have hs'' := stepBy_choice (env := e) hw.free (readsInputs_of_inputFree hin y)
       (fun st hst k' hk' => absurd ((id_of_strand? hst).symm.trans
         (rootChoosesAt_key hroot (mem_of_strand? hst) hk')) hy) hs'
     exact hr.tail (s := .strand y) hs''
@@ -446,6 +460,13 @@ theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
       exact handlesCounted_of_handlesCountedAt hcount
     · obtain ⟨_, _, _, _, _, hcount, _⟩ := premisesAt_parts hm
       exact handlesCounted_of_handlesCountedAt (ht.handlesCountedAt_of hcount)
+  firstFrame := by
+    intro m₀ st f callers s' accs ctl y k hp hst hmode hpend hf hrow htail hmem hact
+    obtain ⟨m₁, hm, es, est, _, em⟩ := hw.passed hp.1
+    rw [es] at hst
+    rw [est] at hrow
+    rw [em] at hmem
+    exact firstFrameChecks_tail (premisesAt_firstFrame hm) hst hmode hpend hf hrow htail hmem hact
 
 theorem cellsLawful (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned → Prop) (m : Machine P) :
     CellsLawfulIn c T env m := by
@@ -534,6 +555,25 @@ theorem resources (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     exact memberResources_of_resourcesB hres hst
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hres⟩ := premisesAt_parts hm
     exact memberResources_of_resourcesB (ht.resourcesB_of hres) hst
+
+/-- A member's run alone from its launch takes only steps the walk takes
+(`PremisesWalked.solo`), and at every machine the walk reaches no root holds
+a handle and every live object's count is the handles held. -/
+theorem soloHandles (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
+    ∀ y k start, MemberStart c env m y k start →
+      ∀ n, StepsAlone c env.solo y (fun _ => True) start n → StoredHandlesLive n ∧ HandlesCountedIn n := by
+  intro y k start hstart n hn
+  obtain ⟨before, s, hbefore, hstep, _, _, hmem, _⟩ := hstart
+  obtain ⟨hb, hstep'⟩ := hw.step_walked hbefore hstep
+  have hrs : Reaches c e₀.unordered (Machine.start c) start := hb.tail (s := .strand s) hstep'
+  have hy : y ≠ [] := rootChoosesAt_member (premisesAt_parts (hw.passes start hrs)).2.1 hmem
+  obtain ⟨_, _, _, _, _, hcount, _, _, _, _, _, hres⟩ := premisesAt_parts (hw.passes n (hw.solo hy hn hrs))
+  refine ⟨?_, handlesCounted_of_handlesCountedAt hcount⟩
+  unfold resourcesB at hres
+  simp only [Bool.and_eq_true, List.all_eq_true] at hres
+  intro x hx o ho
+  rw [List.isEmpty_iff.mp (hres.1 x hx)] at ho
+  cases ho
 
 /-- Every launch on the path: its site lists no cell, so its targets hold
 with no cell, and each child's runs alone from its one start, the launch's

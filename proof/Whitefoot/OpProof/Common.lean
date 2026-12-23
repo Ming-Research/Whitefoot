@@ -40,8 +40,8 @@ namespace Kernel
 
 /-! ## A row's part of `ResultFactsSound` -/
 
-/-- `ResultFactsSound` at one row: each Result fact the row publishes holds of
-the application it publishes it for. -/
+/-- `ResultFactsSound` at one row's facts cell: each Result fact the cell
+publishes holds of the application it publishes it for. -/
 def RowFactsSound (row : ScalarRow) : Prop :=
   ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (rt : Ty) (n : NanRule)
     (lay : Layouts) (c : FactCtx) (vs : List Owned) (v : Owned),
@@ -363,10 +363,10 @@ theorem evalVal_name (env : FactEnv) (x : String) :
   cases hk : List.lookup x env with
   | none =>
     rw [hk] at hl
-    simp [evalVal, hb, hl, List.lookup, constRead, factSetting_constant]
+    simp [evalVal, hb, hl, constRead, factSetting_constant]
   | some p =>
     rw [hk] at hl
-    simp [evalVal, hb, hl, List.lookup]
+    simp [evalVal, hb, hl]
 
 theorem evalVal_name_int {env : FactEnv} {x : String} {z : Int} (h : envInt env x = some z) :
     evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (.name x) = some (.int z) := by

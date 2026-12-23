@@ -1,0 +1,17 @@
+struct Pair {
+  left: Box<u64>;
+  right: u64;
+}
+
+nodrop struct Holder {
+  pair: Pair;
+}
+
+fn take(holder: Holder) -> result: Box<u64> pure {
+  let Pair(left: kept, ..) = move holder.pair;
+  return move kept;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

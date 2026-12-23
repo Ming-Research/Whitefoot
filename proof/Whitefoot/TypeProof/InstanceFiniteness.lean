@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.WrittenCycles
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.Generated
+import Whitefoot.TypeProof.Graph
 import Whitefoot.TypeProof.Calls
 import Whitefoot.TypeProof.PartTypes
 
@@ -93,5 +94,11 @@ theorem partTypesFinite_of (resolve : LookupExtendsResolve)
   rintro inv t ⟨_, pr, l3, p, rfl, formed, passes⟩ applied
   have fields := (generatedFinite_of resolve acyclic edges pr l3 p formed passes).1
   exact partTypesFromFields_of expanded roles pr l3 p formed fields t applied
+
+theorem generatedFinite : GeneratedFinite :=
+  generatedFinite_of lookupExtendsResolve Modules.acceptedGraphAcyclic writtenEdges
+
+theorem instancesFinite : InstancesFinite :=
+  instancesFinite_of lookupExtendsResolve Modules.acceptedGraphAcyclic writtenEdges
 
 end Kernel

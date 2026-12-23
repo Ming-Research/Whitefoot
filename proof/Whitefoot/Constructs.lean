@@ -217,7 +217,7 @@ def constructTable : List ConstructRow := [
   plainRow "continue_stmt" "" .always [] .continueTarget ["TYPE-6", "OWN-11", "REL-6", "SHARE-3"] "GRAM-13",
   -- spec TABLE.construct 2fd344c066e51b46
   plainRow "atomic_stmt" "" .always [.read] .waitingStep ["SHARE-2", "SHARE-3", "WAIT-1"] "SHARE-2",
-  -- spec TABLE.construct a504ba84ede95f2f
+  -- spec TABLE.construct a1be938cb615c5b0
   plainRow "invariant_stmt" "" .always [] .erased ["REL-6", "DER-1", "PRF-1"] "REL-6",
   -- spec TABLE.construct 356180dc6f2d1859
   plainRow "proof_use" "" .always [] .nextStep ["PRF-1", "PRF-2"] "PRF-1",
@@ -242,7 +242,7 @@ def constructTable : List ConstructRow := [
   plainRow "psuffix" "referent" .always [] .evaluation ["TYPE-8", "TYPE-7"] "TYPE-7",
   -- spec TABLE.construct 2a2bab74ba0fd4d7
   plainRow "infix_tail" "" .always [] .evaluation ["GRAM-6", "OP-17"] "GRAM-6",
-  -- spec TABLE.construct a9367952dde79975
+  -- spec TABLE.construct 2a433c58686fd39b
   { plainRow "call" "" (.callee .function) [.contractRead] .calleeEntry
       ["REL-6", "GRAM-8", "EFF-5"] "EFF-5" with
     interference := .differs ["EFF-5"] },
@@ -317,7 +317,8 @@ def formOf (n : Tree) : Option (String × String) :=
       if constructTable.any (·.form == p) then some (p, "") else none
 
 /-- Whether a `set` statement's right side is an in-place update: a call
-whose first argument is the target place itself [OP-12]. The judgment of the
+whose first argument is the target place itself, moved or, where its type has
+copy, read bare [OP-12, OWN-1]. The judgment of the
 callee's result condition is OP-12's; here the written shape selects. -/
 def isInPlaceUpdate (kids : List Tree) : Bool :=
   match kids.find? (·.prod == "place"), kids.find? (·.prod == "expr") with
@@ -328,7 +329,7 @@ def isInPlaceUpdate (kids : List Tree) : Bool :=
       | .node "fieldinit_list" (.node _ [_, _, a] :: _) => some a
       | _ => none
     match firstArg with
-    | some (.node "atom" [p]) => p.tokens.map (·.text) == target.tokens.map (·.text)
+    | some (.node "atom" [p]) | some (.node "atom" [.leaf _, p]) => p.tokens.map (·.text) == target.tokens.map (·.text)
     | _ => false
   | _, _ => false
 

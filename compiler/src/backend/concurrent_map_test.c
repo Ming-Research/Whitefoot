@@ -138,6 +138,18 @@ static void hold_seen(struct wf_cmap_user *u, int closed);
 #ifndef TIMED_RATIOS
 #define TIMED_RATIOS 1
 #endif
+
+#if defined(__SANITIZE_ADDRESS__)
+#define CHECK_CELL_ADDRESSES 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CHECK_CELL_ADDRESSES 1
+#endif
+#endif
+#ifdef CHECK_CELL_ADDRESSES
+#include <sanitizer/asan_interface.h>
+#endif
+
 /* Whether this build narrows entries' hashes, so that most keys share one;
  * the map's source defines the mask itself when the build does not. */
 #define SHARED_HASHES (!WORD_TESTS)
@@ -208,14 +220,8 @@ void wf__watch_unit(void *watch, wf_watch_list *list) {
  * there until it is let go. */
 static wf_cmap *pause_map;
 static _Atomic int pause_armed, pause_reached, pause_released;
-
-static void finishing(struct wf_cmap *map) {
-    if (map != pause_map || test_driver != 1 || !atomic_exchange(&pause_armed, 0))
-        return;
-    atomic_store(&pause_reached, 1);
-    while (!atomic_load(&pause_released))
-        sched_yield();
-}
+static cell *old_update_cell;
+static uint64_t old_update_key;
 
 #define THREADS 4
 
@@ -254,6 +260,22 @@ static uint64_t mix64(uint64_t z) {
 static void fail(const char *what, unsigned long long a, unsigned long long b) {
     printf("concurrent-map-test: %s (%llu, %llu)\n", what, a, b);
     exit(1);
+}
+
+static void finishing(struct wf_cmap *map) {
+    if (old_update_cell != NULL) {
+        /* The updater still publishes the old table here. Check before
+         * helping the move, which can wait for this very cell. */
+        uint64_t key = atomic_load(&old_update_cell->key);
+        if (key != old_update_key)
+            fail("a non-inserting update did not restore the old cell before helping the move", key, old_update_key);
+        old_update_cell = NULL;
+    }
+    if (map != pause_map || test_driver != 1 || !atomic_exchange(&pause_armed, 0))
+        return;
+    atomic_store(&pause_reached, 1);
+    while (!atomic_load(&pause_released))
+        sched_yield();
 }
 
 /* What a thread that has run its quota owes another thread's first act:
@@ -1915,6 +1937,56 @@ static void move_at_lock(struct cell *c) {
     help(map, t);
 }
 
+/* An existing-entry writer can meet a move at its cell lock or after
+ * finding the entry. Both paths must give back the old cell. */
+static void present_update_follows_move(int after_found) {
+    test_driver = 0;
+    wf_cmap *map = wf_cmap_create_entries(16, 8, 0);
+    other_user = wf_cmap_user_at(map, 1);
+    uint64_t capacity = atomic_load(&map->current)->capacity;
+    wf_table_entry entry;
+    cell *first_cell = NULL;
+    /* Insert the target first, so even with narrowed hashes its cell is
+     * the first match. Fill to half so the forced move grows the table. */
+    for (uint64_t key = 0; key < capacity / 2; key++) {
+        uint64_t *slot = wf__table_lock_entry(map, (const unsigned char *)&key, sizeof key, 0, &entry);
+        slot[0] = 1;
+        slot[1] = 11 + key;
+        if (key == 0)
+            first_cell = entry.inner.cell;
+        wf__table_unlock_entry(&entry, 1);
+    }
+    if (first_cell == NULL)
+        fail("the growth test did not seed its existing entry", 0, 1);
+
+    const uint64_t zero = 0;
+    const unsigned char *key = (const unsigned char *)&zero;
+    old_update_key = tag_of(key, sizeof zero);
+    old_update_cell = first_cell;
+    if (after_found)
+        read_found_map = map;
+    else
+        at_lock = move_at_lock;
+    uint64_t *slot = wf__table_lock_entry(map, key, sizeof zero, 4, &entry);
+    table *current = atomic_load(&map->current);
+    if (at_lock != NULL || read_found_map != NULL || old_update_cell != NULL || current->capacity <= capacity)
+        fail("a non-inserting update did not follow the forced growth", current->capacity, capacity);
+    cell *updated = entry.inner.cell;
+    if (updated == NULL || entry.inner.table != current || entry.inner.fresh || entry.inner.upgraded ||
+        !(atomic_load(&updated->key) & LOCKED) || slot[0] != 1 || slot[1] != 11)
+        fail("a non-inserting update did not lock its existing entry in the new table", slot[0], slot[1]);
+    slot[1] = 77;
+    wf__table_unlock_entry(&entry, 1);
+
+    test_driver = 1;
+    const uint64_t *read = wf__table_lock_entry(map, key, sizeof zero, 1, &entry);
+    if (read[0] != 1 || read[1] != 77 || wf_cmap_count(map) != capacity / 2)
+        fail("a non-inserting update was not retained after growth", read[1], wf_cmap_count(map));
+    wf__table_unlock_entry(&entry, 1);
+    test_driver = 0;
+    wf_cmap_destroy(map);
+}
+
 /* A statement that locks its key's cell in a table a move has left reads
  * nothing through the cell, whose node a statement in the next table may
  * have freed, gives the cell back as it was and locks the key in the next
@@ -2960,8 +3032,7 @@ static void holds_whole(void) {
         fail("a map held whole miscounted its entries (count, entries)", wf_cmap_count(whole_map), 10);
     one[0] = 0;
     eleven[0] = 42;
-    if (!wf_cmap_hold_release(&hold, VALUE_TAG))
-        fail("a release of held entries said it wrote nothing", 0, 0);
+    wf_cmap_hold_release(&hold, VALUE_TAG);
     pthread_join(beside, NULL);
     unsigned char first;
     if (read_present(user, whole_keys[1], 12, &first) || !read_present(user, whole_keys[11], 12, &first) ||
@@ -2974,8 +3045,7 @@ static void holds_whole(void) {
     wf_cmap_hold_take(user, &hold);
     if (!hold.whole || wf_cmap_count(whole_map) != 10)
         fail("a hold of the whole map with no key miscounted (whole, count)", hold.whole, wf_cmap_count(whole_map));
-    if (wf_cmap_hold_release(&hold, VALUE_TAG))
-        fail("a hold of the whole map with no key said it wrote", 0, 0);
+    wf_cmap_hold_release(&hold, VALUE_TAG);
     wf_cmap_destroy(whole_map);
 }
 
@@ -3103,8 +3173,7 @@ static void maps_swap(void) {
         nanosleep(&pause, NULL);
     }
     wf_cmap_swap(swap_map, other, VALUE_TAG);
-    if (!wf_cmap_hold_release(&hold, VALUE_TAG))
-        fail("a hold of the whole map that swapped its entries said it wrote nothing", 0, 0);
+    wf_cmap_hold_release(&hold, VALUE_TAG);
     pthread_join(waiter, NULL);
     if (atomic_load(&swap_waited) != 2 || counted_value(swap_map, 0) != 77)
         fail("a statement that waited out a swap missed the map's new entries (fresh, value)",
@@ -3138,8 +3207,7 @@ static void maps_swap(void) {
             if (atomic_load(&moved->cells[i].key) & LOCKED)
                 fail("a swap left a hold's cell locked in the other map (cell)", i, 0);
     }
-    if (!wf_cmap_hold_release(&hold, VALUE_TAG))
-        fail("a hold whose map was swapped said it wrote nothing", 0, 0);
+    wf_cmap_hold_release(&hold, VALUE_TAG);
     if (wf_cmap_count(swap_map) != 0 || counted_value(swap_map, 100) != 0)
         fail("a hold taken before a swap left entries in the map (count)", wf_cmap_count(swap_map), 0);
     /* Swapped back, the entries the hold settled are lockable again. */
@@ -3172,8 +3240,9 @@ static void maps_swap(void) {
 /* The keyed tables' functions (keyed_table.c): a table no guard watches
  * never enters a write's slow path; with a watch registered, a statement
  * that may have written enters it as it ends, and one that only read, or
- * held the table whole and only counted, does not; a whole hold that
- * swapped does. Each also does what the map's own function does. */
+ * held the table whole and only counted, does not, whatever keys its hold
+ * has; a whole hold that swapped, or wrote below an entry it looked up,
+ * does. Each also does what the map's own function does. */
 static void tables_wake_writers(void) {
     test_driver = 0;
     void *table = wf_cmap_create_entries(16, 8, 0);
@@ -3205,7 +3274,7 @@ static void tables_wake_writers(void) {
         wf__table_hold_take(&hold);
         for (uint64_t i = 0; i < 2; i++)
             *(uint64_t *)wf__table_hold_slot(&hold, i) = (i == 0 ? 2u : 1u) + 10 * (uint64_t)watched;
-        wf__table_hold_release(&hold, VALUE_TAG);
+        wf__table_hold_release_written(&hold, VALUE_TAG);
         wf__key_set_free(set.store);
         if (atomic_load(&written_calls) != before + 2 * (uint64_t)watched)
             fail("a hold's release disagrees with the table's watches (watched)", (uint64_t)watched, 0);
@@ -3218,6 +3287,29 @@ static void tables_wake_writers(void) {
 
         if (atomic_load(&written_calls) != before + 2 * (uint64_t)watched)
             fail("a whole hold that only counted woke a table's watches (watched)", (uint64_t)watched, 0);
+        /* A guarded read locks its entry, or holds it through a hold, as a
+         * write does, and wakes nothing when released as unwritten. */
+        wf__table_lock_entry(table, (const unsigned char *)"key", 3, 0, &entry);
+        wf__table_unlock_entry_unwritten(&entry, 1);
+        wf__table_hold_begin(&hold, table);
+        wf__table_hold_key(&hold, (const unsigned char *)"key", 3);
+        wf__table_hold_take(&hold);
+        wf__table_hold_release(&hold, VALUE_TAG);
+        if (atomic_load(&written_calls) != before + 2 * (uint64_t)watched)
+            fail("an unwritten release of a held entry woke a table's watches (watched)", (uint64_t)watched, 0);
+        /* A write below an entry only looked up leaves the hold without a
+         * key, so only the release's own word wakes the watches. */
+        wf__table_hold_begin(&hold, table);
+        wf__table_hold_whole(&hold);
+        wf__table_hold_take(&hold);
+        slot = wf__table_held_entry(table, (const unsigned char *)"key", 3, 0);
+        slot[1] = 6;
+        if (hold.count != 0)
+            fail("a lookup added a key to its hold (keys)", hold.count, 0);
+        wf__table_hold_release_written(&hold, VALUE_TAG);
+        if (atomic_load(&written_calls) != before + 3 * (uint64_t)watched)
+            fail("a written release disagrees with the table's watches (watched, wakes)", (uint64_t)watched,
+                 atomic_load(&written_calls) - before);
         if (!watched)
             wf__watch_table(watch, table);
     }
@@ -3245,10 +3337,38 @@ static void tables_wake_writers(void) {
     wf__table_hold_whole(&hold);
     wf__table_hold_take(&hold);
     wf__keyed_table_swap(table, fresh, VALUE_TAG);
-    wf__table_hold_release(&hold, VALUE_TAG);
+    wf__table_hold_release_written(&hold, VALUE_TAG);
     if (atomic_load(&written_calls) != before + 1 || wf__keyed_table_count(table, VALUE_TAG) != 0 || wf__keyed_table_count(fresh, VALUE_TAG) != 3)
         fail("a whole hold that swapped did not wake the watches, or the swap moved no entries (wakes, count)",
              atomic_load(&written_calls) - before, wf__keyed_table_count(fresh, VALUE_TAG));
+    /* A group's release wakes a map once when any of the targets that name
+     * it may have written it, and never a map none may have written. Three
+     * targets name two maps, `table` first or `beside` last twice; the last
+     * target of the pair is the written one. */
+    wf_cmap *beside = wf_cmap_create_entries(16, 8, 0);
+    for (int pair = 0; pair < 2; pair++) {
+        void *maps[3] = {table, pair == 0 ? table : (void *)beside, beside};
+        void *written = maps[pair + 1];
+        for (int watched = 0; watched < 2; watched++) {
+            ((wf_cmap *)table)->watch.count = (written == table) == (watched != 0);
+            beside->watch.count = (written == (void *)beside) == (watched != 0);
+            wf_cmap_holding holds[3];
+            wf_atomic_target targets[3];
+            for (int i = 0; i < 3; i++) {
+                wf__table_hold_begin(&holds[i], maps[i]);
+                wf__table_hold_whole(&holds[i]);
+                targets[i] = (wf_atomic_target){.object = maps[i], .hold = &holds[i], .wrote = i == pair + 1};
+            }
+            uint64_t calls = atomic_load(&written_calls);
+            wf__atomic_group_take(targets, 3);
+            wf__atomic_group_release(targets, 3, VALUE_TAG);
+            if (atomic_load(&written_calls) != calls + (uint64_t)watched)
+                fail("a group's release disagrees with its targets' writes (written map watched, wakes)",
+                     (uint64_t)watched, atomic_load(&written_calls) - calls);
+        }
+    }
+    beside->watch.count = 0;
+    wf__keyed_table_free(beside);
     uint64_t drained = 0;
     while (wf__keyed_table_drain(fresh) != NULL)
         drained++;
@@ -3316,13 +3436,15 @@ static void tables_held_selection(void) {
     wf__key_set_new(&set, 2);
     wf__key_set_insert(&set, key, counted_key(300, key));
     wf__key_set_insert(&set, key, counted_key(301, key));
-    uint64_t entries[3];
-    wf__table_held_entries(map, &set, entries, NULL);
-    wf_cmap_holding *selected = (wf_cmap_holding *)(uintptr_t)entries[0];
-    uint64_t *first = wf_cmap_hold_slot(selected, entries[1]);
-    uint64_t *second = wf_cmap_hold_slot(selected, entries[1] + 1);
-    if (entries[2] != 2 || first == second || first[0] != 0 || second[0] != 0)
-        fail("in-block set selection had wrong positions or initial values", entries[2], first == second);
+    struct wf_table_selection entries;
+    wf__table_held_entries(map, &set, &entries);
+    uint64_t *first = wf_cmap_hold_slot(entries.base, entries.first);
+    uint64_t *second = wf_cmap_hold_slot(entries.base, entries.first + 1);
+    if (first == second || first[0] != 0 || second[0] != 0)
+        fail("in-block set selection had wrong positions or initial values", entries.first, first == second);
+    if (wf__table_entries_slot(entries.base, entries.first, &set, 0) != first ||
+        wf__table_entries_slot(entries.base, entries.first, &set, 1) != second)
+        fail("a write selection's entry is not its position's slot", 0, 0);
     first[0] = 1;
     first[1] = 99;
     second[0] = 0;
@@ -3396,15 +3518,10 @@ static void tables_read_selection(void) {
                 fail("a read selection lost a present value", slot == NULL, i);
             if (wf__table_held_entry(map, absent, 6, 0) != NULL)
                 fail("an absent read selection returned a cell", 1, i);
-            wf_cmap_holding selection;
-            uint64_t entries[3];
-            wf__table_held_entries(map, &set, entries, &selection);
-            if (entries[1] != 0 || entries[2] != 2)
-                fail("read-only entries have the wrong extent", entries[1], entries[2]);
             for (uint64_t k = 0; k < set.len; k++) {
                 uint64_t length;
                 const unsigned char *key = wf_cmap_key_set_key(&set, k, &length);
-                slot = wf__table_hold_slot((void *)(uintptr_t)entries[0], k);
+                slot = wf__table_entries_slot(map, WF_TABLE_READ_FIRST, &set, k);
                 int found = length == 7 && memcmp(key, present, 7) == 0;
                 if (slot[0] != (uint64_t)found || (found && slot[1] != 7))
                     fail("read-only entries select the wrong slot", slot[0], found);
@@ -3476,8 +3593,8 @@ static int read_hold_child(unsigned kind) {
             wf__key_set_insert(&set, (const unsigned char *)"a", 1);
             wf__key_set_insert(&set, (const unsigned char *)"b", 1);
         }
-        uint64_t entries[3];
-        wf__table_held_entries(map, &set, entries, NULL);
+        struct wf_table_selection entries;
+        wf__table_held_entries(map, &set, &entries);
     }
     wf__table_hold_release(&hold, 0, 4, 0);
     wf_table_entry entry;
@@ -3526,11 +3643,8 @@ static int read_then_write_child(unsigned unused) {
     wf_key_set set;
     wf__key_set_new(&set, 2);
     wf__key_set_insert(&set, (const unsigned char *)"a", 1);
-    wf_cmap_holding selection;
-    uint64_t entries[3];
-    wf__table_held_entries(map, &set, entries, &selection);
-    slot = wf__table_hold_slot((void *)(uintptr_t)entries[0], 0);
-    if (entries[2] != 1 || slot[0] != 1 || slot[1] != 41) return 12;
+    slot = wf__table_entries_slot(map, WF_TABLE_READ_FIRST, &set, 0);
+    if (slot[0] != 1 || slot[1] != 41) return 12;
     wf__key_set_free(set.store);
     wf__table_hold_release(&hold, 0, 8, 0);
     /* The next statement on the key waits for ever if the read left it locked. */
@@ -3544,8 +3658,9 @@ static int read_then_write_child(unsigned unused) {
     if (slot[0] != 1 || slot[1] != 41) return 14;
     wf_key_set none;
     wf__key_set_new(&none, 1);
-    wf__table_held_entries(map, &none, entries, NULL);
-    if (entries[2] != 0) return 15;
+    struct wf_table_selection entries;
+    wf__table_held_entries(map, &none, &entries);
+    if (entries.base != &hold) return 15;
     wf__key_set_free(none.store);
     slot = wf__table_held_entry(map, (const unsigned char *)"b", 1, 1);
     slot[0] = 1; slot[1] = 7;
@@ -4322,6 +4437,77 @@ static void reserves_keep_active_tables(void) {
     wf_cmap_destroy(map);
 }
 
+/* A miss leaves a publication without a counted cell reader, so a move
+ * can finish while the statement can still use the old array. Check the
+ * array through retirement, the end of each statement and a same-size
+ * move that uses the spare. */
+static void reserve_cell_addresses(int mapped, int read_spare) {
+    uint64_t hint = mapped ? HUGE_BYTES / (2 * sizeof(cell)) : 1;
+    wf_cmap *map = wf_cmap_create_entries(8, 8, hint);
+    table *old = atomic_load(&map->current);
+    uint64_t capacity = old->capacity;
+    cell *cells = old->cells;
+    size_t bytes = capacity * sizeof(*cells);
+    if ((bytes >= HUGE_BYTES) != mapped)
+        fail("reserve address test used the wrong allocator", bytes, mapped);
+
+    wf_cmap_entry reads[2];
+    for (unsigned i = 0; i < 2; i++) {
+        wf_cmap_read_entry(wf_cmap_user_at(map, i), (const unsigned char *)"missing", 7, 0, &reads[i]);
+        if (reads[i].table != old || reads[i].cell != NULL)
+            fail("reserve address test did not publish the old table on a miss", i, 0);
+    }
+    start_move_for(map, old, capacity / 4);
+    finish_move(map, old);
+    table *current = atomic_load(&map->current);
+    if (current == old || current->capacity != capacity)
+        fail("reserve address test did not move to the same size", current->capacity, capacity);
+
+    for (unsigned i = 0; i < 2; i++) {
+        reclaim(map);
+        if (atomic_load(&map->retired) != old || map->spare != NULL)
+            fail("reclaim did not protect the remaining old reader", i, mapped);
+#ifdef CHECK_CELL_ADDRESSES
+        if (__asan_region_is_poisoned(cells, bytes) != NULL)
+            fail("an old reader's cells are poisoned", i, mapped);
+#endif
+        if (atomic_load(&cells[0].key) != EMPTY)
+            fail("an old reader did not see the empty cell", i, mapped);
+        wf_cmap_unread_entry(wf_cmap_user_at(map, i), &reads[i], 0);
+    }
+    reclaim(map);
+    if (atomic_load(&map->retired) != NULL || map->spare != cells || map->spare_capacity != capacity)
+        fail("reclaim did not keep the last reader's cells as the spare", capacity, mapped);
+    if (read_spare) {
+        /* The allocation is still owned by the map. Run this access in
+         * its own test process so an ASan report can be checked by name. */
+        printf("concurrent-map-test: spare cell read returned %llu\n",
+               (unsigned long long)atomic_load(&cells[0].key));
+        wf_cmap_destroy(map);
+        return;
+    }
+#ifdef CHECK_CELL_ADDRESSES
+    if (!__asan_address_is_poisoned(cells) || !__asan_address_is_poisoned((unsigned char *)cells + bytes - 1))
+        fail("reclaimed spare cells are still addressable", bytes, mapped);
+#endif
+
+    start_move_for(map, current, capacity / 4);
+    finish_move(map, current);
+    table *reused = atomic_load(&map->current);
+    if (reused == current || reused->cells != cells || map->spare != NULL)
+        fail("the second move did not reuse the spare cells", capacity, mapped);
+#ifdef CHECK_CELL_ADDRESSES
+    if (__asan_region_is_poisoned(cells, bytes) != NULL)
+        fail("reused spare cells are still poisoned", bytes, mapped);
+#endif
+    wf_cmap_user *user = wf_cmap_user_at(map, 0);
+    if (wf_cmap_read_entry(user, (const unsigned char *)"missing", 7, 0, &reads[0]) != map->none ||
+        reads[0].table != reused)
+        fail("a read after reuse did not use the new current table", capacity, mapped);
+    wf_cmap_unread_entry(user, &reads[0], 0);
+    wf_cmap_destroy(map);
+}
+
 /* A whole hold protects all retired tables even without a matching user
  * publication. Inject a second nonzero gate value as well: checking only
  * gate == 1 would not implement the gate's closed/nonzero contract. */
@@ -4976,6 +5162,12 @@ int main(int argc, char **argv) {
      * than at the gate's limit. */
     alarm(120);
     set_patience(PATIENCE, PATIENCE);
+    if (argc == 3 && strcmp(argv[1], "present-update-move") == 0 &&
+        (strcmp(argv[2], "before-lock") == 0 || strcmp(argv[2], "after-found") == 0)) {
+        present_update_follows_move(strcmp(argv[2], "after-found") == 0);
+        printf("concurrent-map-test: present update move %s passed\n", argv[2]);
+        return 0;
+    }
     if (argc == 2 && strcmp(argv[1], "key-set-bytes") == 0) {
         key_set_retained_bytes(wf__key_set_bytes);
         puts("concurrent-map-test: retained-byte checks passed");
@@ -4988,6 +5180,13 @@ int main(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], "reserve-retired") == 0) {
         reserves_collect_retired();
         puts("concurrent-map-test: retired reserve checks passed");
+        return 0;
+    }
+    if (argc == 3 && (strcmp(argv[1], "reserve-cell-addresses") == 0 ||
+                      strcmp(argv[1], "read-spare-cell") == 0) &&
+        (strcmp(argv[2], "pool") == 0 || strcmp(argv[2], "mapped") == 0)) {
+        reserve_cell_addresses(strcmp(argv[2], "mapped") == 0, strcmp(argv[1], "read-spare-cell") == 0);
+        puts("concurrent-map-test: reserve address checks passed");
         return 0;
     }
     if (argc == 2 && strcmp(argv[1], "release-beside-swaps") == 0) {
@@ -5037,6 +5236,8 @@ int main(int argc, char **argv) {
     if (argc != 1) return 2;
     entries_noninserting();
     if (ENTRY_TESTS) {
+        present_update_follows_move(0);
+        present_update_follows_move(1);
         heap_accounting();
         entries_huge_capacity();
         entries_sequential();
@@ -5111,6 +5312,10 @@ int main(int argc, char **argv) {
         histories(20);
     }
     reserves_keep_active_tables();
+    if (ENTRY_TESTS && WORD_TESTS) {
+        reserve_cell_addresses(0, 0);
+        reserve_cell_addresses(1, 0);
+    }
     reserves_keep_whole_tables();
     reserves_keep_word_tables();
     reserves_collect_retired();

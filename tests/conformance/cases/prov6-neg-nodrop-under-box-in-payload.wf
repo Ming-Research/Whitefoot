@@ -1,0 +1,19 @@
+nodrop struct Guard {
+  value: Box<u64>;
+}
+
+enum Slot {
+  Full(cell: Box<Guard>);
+}
+
+fn take(slot: Slot) -> result: Box<u64> pure {
+  match &slot {
+    Full(..) => {
+      return move slot.Full.cell.inner.value;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

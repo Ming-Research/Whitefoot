@@ -55,7 +55,7 @@ inductive Version where
 /-- The state that proves a read's domain outside a range clause. -/
 inductive DomainState where
   | entryAfterEarlier
-  | selectedExitOrEntry
+  | selectedExit
   | binderFunction
   | eachHeaderInput
   | entering
@@ -94,10 +94,10 @@ structure PlaceRow where
   owedAt : OwedAt
 
 -- spec REL-3 f1c8e3c6f5dfdac6
--- spec REL-3 1d01c676eb91b31e
+-- spec REL-3 5f68437a7766dda9
 -- spec REL-3 783f65730ccf48ce
 -- spec REL-3 ba36446874e19d2a
--- spec REL-3 f4a07e4978c05836
+-- spec REL-3 938f98c118b7d77f
 -- spec MSR-3 dc1ae5fc8e19624a
 /-- The place table. A requirement reads the parameters, named consts and
 const generics, and its block's definitions, at entry; its domains are
@@ -107,7 +107,7 @@ each requirement on its own, in written order. A postcondition reads a
 requirement's roots, each result binder, and a route's field binders in place
 of its routed result binder, a parameter at entry and a result binder at the
 exit; its domains are proved in the selected exit's state, a read at the
-entry version in the entry state; it is owed at each exit its route
+entry version included; it is owed at each exit its route
 selects. A type invariant reads its binder at the value the site gives, its
 domains proved as a requirement of a function whose one parameter is the
 binder. A loop header invariant reads the bindings live before the loop and
@@ -128,7 +128,7 @@ def PlaceKind.row : PlaceKind → PlaceRow
         | .result => .exit
         | .routeField => .exit
         | _ => .entry,
-      domain := .selectedExitOrEntry, substitutes := .bodyAtExitOrCallValues,
+      domain := .selectedExit, substitutes := .bodyAtExitOrCallValues,
       owedAt := .eachSelectedExit }
   | .typeInvariant =>
     { roots := [.binder], version := fun _ => .site, domain := .binderFunction,
@@ -177,6 +177,8 @@ structure PlaceCtx (σ : RelSetting) where
   routeFields : List (String × σ.Ty) := []
   binder : Option (String × σ.Ty) := none
   live : List (String × σ.Ty) := []
+  /-- Resolved bindings still waiting for delivery, with the join of each. -/
+  pending : List (String × String) := []
   counted : Option (String × σ.Ty) := none
   supplied : Bool := false
   declAdmits : Bool := true
@@ -215,7 +217,7 @@ def rootTy (c : PlaceCtx σ) (k : PlaceKind) (bound : List String) (x : String) 
 
 end PlaceCtx
 
--- spec REL-5 d2b19115aad5349a
+-- spec REL-5 43f08a5f6b38c923
 /-- A REL-5 rejection: the place, the condition its smallest failing node
 fails, the form, and the stage that judges it. -/
 structure Failure where
@@ -281,7 +283,16 @@ def Term.boundAffine (bound : List String) : Term → Bool
   | .mul a b => a.boundAffine bound || b.boundAffine bound
   | _ => false
 
--- spec REL-5 6113ab28ba3f45c5
+-- spec REL-3 63622a4cc748905d
+/-- Resolution has already succeeded. A pending operand fails in the
+semantic stage, even where its type would suffice to prove a relation. -/
+def pendingFailure {σ : RelSetting} (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String)
+    (x : String) : Option Failure :=
+  if bound.contains x then none
+  else (ctx.pending.lookup x).map fun site =>
+    fail k 1 s!"{x} is unavailable until the join at {site}. A proof cannot place a join."
+
+-- spec REL-5 90961698ac93becf
 -- spec REL-3 46d6edef4d5d15a0
 -- spec REL-2 fee7e61072dbcb5d
 -- spec REL-2 989d26092b0dd913
@@ -299,7 +310,7 @@ only in a postcondition. -/
 def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) : Term → Option Failure
   | .lit .. => none
   | .name x =>
-    if (ctx.rootTy k bound x).isSome then none
+    if (ctx.rootTy k bound x).isSome then pendingFailure ctx k bound x
     else some (fail k 1 s!"{x} is no root of this place" (lookup := true))
   | .entry t =>
     if k != .postcondition then some (fail k 2 "an entry former outside a postcondition")
@@ -796,24 +807,19 @@ def owedAtCall (c : Contract) (args : List Term) : List Obligation :=
 /-- What a function's body entry owes [REL-3, REL-4], each obligation with
 the requirements its state holds as facts beyond the entry state, which
 part L8 adds: the definedness of each read requirement i owes, in the
-function's entry state after requirements 0 to i-1; then the definedness of
-each read at the entry version that each postcondition owes, in the entry
-state, after every requirement. A read at the entry version is one the entry
-former encloses the root of (`Term.reads`); its subscripts are values of
-their own, read at the versions their spellings select. -/
+function's entry state after requirements 0 to i-1. A postcondition owes
+nothing here, for its reads at the entry version either: REL-3's row proves
+them in the selected exit's state (`owedAtExit`). -/
 def owedAtEntry (c : Contract) : List (List Stated × Obligation) :=
-  (c.requires.zipIdx.flatMap fun (s, i) =>
-      s.owedSelections.map fun t => (c.requires.take i, ScopedRead.obligation .requirement i t)) ++
-    c.ensures.zipIdx.flatMap fun (e, i) =>
-      (e.body.owedSelections.filter (·.term.hasEntry)).map fun t =>
-        (c.requires, ScopedRead.obligation .postcondition i t)
+  c.requires.zipIdx.flatMap fun (s, i) =>
+    s.owedSelections.map fun t => (c.requires.take i, ScopedRead.obligation .requirement i t)
 
 -- spec REL-6 ec2356111529ce18
 -- spec REL-6 d7e9a688e7b3f8a0
-/-- What an exit owes: the definedness of each read at the exit version a
-selected postcondition owes, the reads at the entry version being owed at the
-body's entry (`owedAtEntry`), then the instance; each unrouted postcondition
-at every exit the caller
+/-- What an exit owes: the definedness of each read a selected postcondition
+owes, a read at the entry version included, in written order, then the
+instance. A read's version says which value it has [MSR-3], and the exit's
+state proves its domain. Each unrouted postcondition is owed at every exit the caller
 continues from, error exits included, and each routed postcondition at each
 exit whose returned value may hold its variant, in the state where it holds
 that variant, so at no exit whose returned value holds another, and a route
@@ -829,16 +835,17 @@ def owedAtExit (c : Contract) (ex : ExitInfo) (supplied : Bool)
     let rec go : Nat → List Ensures → List Obligation
       | _, [] => []
       | i, e :: rest =>
-        let atExit := e.body.owedSelections.filter fun r => !r.term.hasEntry
         let here :=
           match e.route with
           | none =>
-            atExit.map (ScopedRead.obligation .postcondition i) ++ [.holds .postcondition i e.body none]
+            e.body.owedSelections.map (ScopedRead.obligation .postcondition i) ++
+              [.holds .postcondition i e.body none]
           | some rt =>
             match variantOf rt with
             | some n =>
               if ex.selects (some n) then
-                atExit.map (ScopedRead.obligation .postcondition i) ++ [.routed i n e.body]
+                e.body.owedSelections.map (ScopedRead.obligation .postcondition i) ++
+                  [.routed i n e.body]
               else []
             | none => []
         here ++ go (i + 1) rest
@@ -960,7 +967,7 @@ def firstUnderived {σ : RelSetting} (D : Derivation σ) (st : D.State) (os : Li
   os.find? fun o => !D.derives st o
 
 -- spec REL-6 21ab60044be41602
--- spec REL-6 619decc97abdc4de
+-- spec REL-6 29e356f14cefbea5
 /-- A REL-6 rejection, judged in the semantic stage: at the site the place's
 row names, the place, the clause, the instance and its first atom not
 derived, and its disposition, which DIAG-1 defines. -/

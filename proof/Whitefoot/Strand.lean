@@ -49,6 +49,12 @@ inductive Mode (P : Type) where
   it was read, then the point at which it takes effect. -/
   | atomic (target : ObjId) (header : Atomic) (seen : List (Held × Nat)) (next : P)
 
+/-- Whether a strand's mode is an atomic statement on `o` that has begun and
+not yet taken effect. -/
+def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
+  | .atomic t _ _ _ => t == o
+  | _ => false
+
 /-- A step a strand owes before its next row: a release [EXEC-6], with the
 order in which it ends the handles the released value holds, the derived
 walk of the place's type [STOR-3]; or the end of life of an object whose last
@@ -57,9 +63,9 @@ state, if any. -/
 inductive Pending where
   | release (p : Place) (walk : Owned → List ObjId)
   | endOfLife (o : ObjId) (receiver : Option Place)
-  /-- The end of an activation a self-tail transfer replaced [FN-10], once
-  its remaining releases have run: its bindings leave scope [REF-2] and the
-  store. -/
+  /-- Retire the activation a self-tail transfer replaced [FN-10] or a
+  whole-statement start returned from [WAIT-3], after its pending releases.
+  Its bindings leave scope [REF-2] and the store. -/
   | drop (act : ActId)
 
 /-- One activation: its point, its identity, where its results go in its
@@ -101,7 +107,9 @@ structure MemberKey where
 each start beginning one further context, or a member of an overlap site
 whose permission is taken, the members starting together at the step that
 reaches the site and joined at a step of their starter. Its first
-activation, `(id, 0)`, keeps its bindings until the strand is joined. -/
+activation, `(id, 0)`, keeps the bindings the join needs. A returning context
+that owes a result release keeps its last activation's storage until its
+pending cleanup retires it. -/
 structure Strand (P : Type) where
   id : StrandId
   frames : List (Frame P)
@@ -133,6 +141,8 @@ structure Strand (P : Type) where
   resultTo : Option Place := none
   /-- The result such a context returned. -/
   result : Option Held := none
+  /-- The derived release walk for a whole-statement start's result. -/
+  resultRelease : Option (Owned → List ObjId) := none
   /-- The steps it has taken. -/
   steps : Nat := 0
 

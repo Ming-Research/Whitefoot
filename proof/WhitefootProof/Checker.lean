@@ -613,7 +613,7 @@ def relG (look : String → Option GExpr) (r : Relation) : Option GExpr := do
   return .cmp r.op (← affG look r.lhs) (← affG look r.rhs)
 
 -- spec INV-1 722d9cdf5fb85e39
--- spec INV-1 ed51567f4145179e
+-- spec INV-1 f8af6a918135b26e
 -- spec INV-1 97cca4b5c3815569
 -- spec INV-1 014d3eded7856bdf
 -- spec ENT-3.S16 b77fe0c355e57af9
@@ -1090,7 +1090,7 @@ def evalAtom (env : Env) (st : State) : Atom → M Val
 -- spec FN-8 a5bce55941a12e8c
 -- spec FN-8 1f9830587c64a8ef
 -- spec FN-8 766a3b31ec8818b2
--- spec FN-9 37b84ea8165c3de5
+-- spec FN-9 57f0bcb020f8db75
 -- spec FN-9 ba2376c1a00820df
 -- spec ENT-2 0e27fe800260cf2b
 -- spec ENT-2 e11cbbcd85c47967
@@ -1218,22 +1218,22 @@ def evalRhs (env : Env) (st : State) (e : Expr) : M Rhs := do
 -- spec FN-9 8067c5289fe28c77
 -- spec FN-9 f21a4ca6915fc73b
 -- spec FN-9 ca2d53698490c087
--- spec FN-9 0cfc120b86e1ff76
+-- spec FN-9 1a3818797dfccf6a
 -- spec FN-9 4afd26942b5dfde0
 -- spec FN-9 1d72d400af32521f
--- spec FN-9 654bc2a9bb02c588
+-- spec FN-9 8f342c41a5a7be28
 -- spec FN-9 47f28705bea29389
 -- spec ENT-2 4aba4083655811a6
 -- spec CALL-6 8796fb45e59beaa2
 -- spec CALL-6 c787df1e5a590a00
 -- spec CALL-6 d95e288e1d32bd75
--- spec CALL-6 53b434c80b1f3e19
+-- spec CALL-6 e0bc48c9d4c071ea
 -- spec CALL-6 ca989aa387de699f
 -- spec CALL-6 435160bc767d7db2
 -- spec ENT-3.S12 a45db589ad521e0f
 -- spec ENT-3.S12 f577837aa99d5401
 -- spec ENT-3.S12 7c155d5c25f9c3b2
--- spec ENT-3.S12 83506894dff51e8d
+-- spec ENT-3.S12 4918ac8ff9929dbd
 -- spec ENT-3.S12 0112612f3d5d312b
 -- spec ENT-3.S12 955a394bc902da2c
 -- spec ENT-3.S12 f5b1c313daf9d95f
@@ -1248,11 +1248,11 @@ def evalRhs (env : Env) (st : State) (e : Expr) : M Rhs := do
 -- spec ENT-5 5df6c71606fe4588
 -- spec ENT-5 99ac6d4bea31b587
 -- spec ENT-5 93ff276816bf87bc
--- spec ENT-5 0fba144754411ca8
+-- spec ENT-5 f5ad786ab8685874
 -- spec ENT-5 f6d2307364d50bfe
 -- spec ENT-5 d4ece0f02e9b3320
--- spec ENT-5 5ab8cd1a02773ea9
--- spec ENT-5 468baa43a5620b45
+-- spec ENT-5 eec55025c6641dea
+-- spec ENT-5 b4e9516059cdeef7
 -- spec ENT-5 c777cd2f4a0a591f
 -- spec ENT-5 636067a682f2f1a7
 -- spec ENT-6 d9b9e106598ed715
