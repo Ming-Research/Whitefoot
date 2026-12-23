@@ -31,7 +31,7 @@
 //! compiler's tests are its only consumer.
 
 pub(crate) mod accumulate;
-pub(crate) mod alone;
+mod alone;
 pub(crate) mod apart;
 #[cfg(test)]
 pub(crate) mod coverage;
