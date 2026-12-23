@@ -143,3 +143,7 @@ corpus tests that ran; the other three stopped at their time limit in that run
 and pass alone (run 51317323987). None of these tests rests on the fact. The
 ledgers of the same downstream commits as above are the same line for line:
 Firn 281 permitted loops, Halo 142, Snowghost 372.
+
+The owner chose the last column's rule for both specifications: in the body
+the binder is any value of its range, whether or not the body reaches the
+next iteration (ENT-5, 2026-12-23).
