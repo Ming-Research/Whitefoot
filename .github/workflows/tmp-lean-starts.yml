@@ -152,6 +152,7 @@ jobs:
           path: proof/.lake
           key: ${{ steps.keep.outputs.key }}
   replay:
+    if: ${{ false }}
     needs: base
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -218,6 +219,8 @@ jobs:
           grep -h '^== END' "$RUNNER_TEMP"/logs/*.log
   closest:
     needs: base
+    outputs:
+      key: ${{ steps.keep.outputs.key }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -315,12 +318,11 @@ jobs:
           perl "$NEW/proof-sources.pl" keep "$RUNNER_TEMP/bad" "$CONFIG" fast "${{ steps.bad.outputs.kept }}" "${{ steps.exactcache.outputs.cache-matched-key }}"
           cat "$GITHUB_OUTPUT"
       - uses: actions/cache/save@v4
-        if: ${{ false && steps.keep.outputs.key != '' }}
+        if: ${{ steps.keep.outputs.key != '' }}
         with:
           path: proof/.lake
           key: ${{ steps.keep.outputs.key }}
   resume:
-    if: ${{ false }}
     needs: [base, closest]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -387,15 +389,18 @@ jobs:
           bash "$NEW/proof-check.sh" "$RUNNER_TEMP/resumed"
           bash "$NEW/tmp-1820/built.sh" "$RUNNER_TEMP/resumed"
   cleanup:
-    needs: [base, replay, closest]
+    needs: [base, closest, resume]
     if: ${{ always() && needs.base.outputs.key != '' }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
     steps:
-      - name: Delete the one entry this trial saved
+      - name: Say what the repository holds, then delete the entries this trial saved
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: ${{ needs.base.outputs.key }}
+          KEYS: ${{ needs.base.outputs.key }} ${{ needs.closest.outputs.key }}
         run: |
-          gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$KEY&ref=$GITHUB_REF" --jq '.actions_caches[] | [.ref, .key] | @tsv'
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '"TOTAL \(.total_count) entries, \([.actions_caches[].size_in_bytes] | add / 1e9) GB", (.actions_caches[] | [.created_at, .ref, .size_in_bytes, .key] | @tsv)'
+          for key in $KEYS; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$key&ref=$GITHUB_REF" --jq '.actions_caches[] | ["DELETED", .ref, .key] | @tsv'
+          done
