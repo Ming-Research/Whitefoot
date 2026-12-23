@@ -3,7 +3,8 @@
 Restored Lean builds took up to 1,869 s on EPYC 7763 after the prelude model
 (`6788aed46`, item 766) merged. This record says where that time went and
 compares ways to shorten it. It is exploratory. No criterion was written
-before the readings. Nothing here is implemented.
+before the readings. [The present policy](proof-build-cache.md#the-present-policy-item-1820-2026-12-23)
+is what was chosen from it.
 
 ## Where the seconds go
 
@@ -37,6 +38,21 @@ Xeon 6975P-C):
 | `Fixtures.ConstSources` | `refine` 16.8, 5.48 and 5.14, `exact` 5.06 |
 
 They took 70, 74 and 39 s in run 51259308435.
+
+### After changing those steps
+
+Each slow equality was one the kernel checks in under half a second and the
+elaborator unfolds for seconds. The fixtures now leave them to the kernel
+(`Fixtures/KernelRfl.lean`). In `InputInventory` it was the reverse: the kernel
+unfolded `placeSums` for an `rfl`, and a rewrite avoids that. Each file was
+compiled three times before and after, in turn on one host. The table has the
+medians in seconds.
+
+| Module | Before | After | Run and CPU |
+| --- | ---: | ---: | --- |
+| `Whitefoot.TypeProof.InputInventory` | 30.79 | 0.85 | [51303140022](https://github.com/Ming-Research/Whitefoot/actions/runs/51303140022), Xeon 6975P-C |
+| `Fixtures.TypeInterface` | 44.94 | 12.49 | [51319391460](https://github.com/Ming-Research/Whitefoot/actions/runs/51319391460), Xeon 6975P-C |
+| `Fixtures.ConstSources` | 24.95 | 12.19 | the same |
 
 ## Compiling the C with less optimization
 
@@ -107,4 +123,9 @@ The replay with 9 entries does worse than the checks really did. GitHub
 evicts later than a strict limit, so read these as comparisons. The figures
 with failed builds count every module of a failed build as built and are an
 upper bound. GitHub sells cache space above 10 GB at
-[0.07 USD per GiB and month](https://github.blog/changelog/2025-11-20-github-actions-cache-size-can-now-exceed-10-gb-per-repository/).
+[0.07 USD per GiB and month](https://github.blog/changelog/2025-11-20-github-actions-cache-size-can-now-exceed-10-gb-per-repository/). A limit above 10 GB
+also needs a budget that covers it: [past the budget GitHub makes the cache
+read-only](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
+After the limit was raised on 2026-12-23 the repository held 14.98 GB, no entry
+was saved after 08:49 UTC, and run 51303140022 was refused with "You have
+reached your configured budget".

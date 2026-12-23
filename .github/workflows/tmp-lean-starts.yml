@@ -45,6 +45,7 @@ jobs:
           echo "WHITEFOOT_PROOF_BUILD_TIMEOUT=3000" >> "$GITHUB_ENV"
       - run: bash .github/test-proof-cache.sh
   slow:
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -89,7 +90,6 @@ jobs:
           tail -2 "$RUNNER_TEMP/b.log"
           for m in Fixtures.TypeInterface Fixtures.ConstSources; do lake env bash ../.github/tmp-1820/slow.sh "$m"; done
   base:
-    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
