@@ -22,10 +22,10 @@ namespace StateProof
 theorem captureContents_agree {s t : Store} :
     ∀ h : Held, (∀ q ∈ heldPlaces h, s.get? q = t.get? q) → captureContents s h = captureContents t h
   | .owned _, _ => rfl
-  | .ref p, hq => by
+  | .ref p _, hq => by
     have hp : s.get? p = t.get? p := hq p (List.mem_singleton.2 rfl)
     simp only [captureContents, ownedAt, hp]
-  | .range _ es, hq => by
+  | .range _ es _, hq => by
     have hm : es.map (ownedAt s) = es.map (ownedAt t) :=
       List.map_congr_left fun q hqs => by simp only [ownedAt, hq q hqs]
     simp only [captureContents, projectRange, projectSlots, hm]

@@ -137,7 +137,7 @@ def ArgsBind (σ : RelSetting) (caller callee : RelFrame σ) (params : List Stri
       ∃ e, callee.lookup x = some e ∧ typeOf σ caller.tyOf u = some e.ty ∧
         ((∃ v, e.held = .owned v ∧ evalVal σ caller u = some (Val.ofOwned v)) ∨
           ∃ hd y r, u = .name y ∧ caller.lookup y = some r ∧ r.held = hd ∧ e.held = hd ∧
-            ((∃ p, hd = Held.ref p) ∨ (∃ b es, hd = Held.range b es)) ∧
+            ((∃ p ks, hd = Held.ref p ks) ∨ (∃ b es ks, hd = Held.range b es ks)) ∧
             σ.refValid caller.history r.root = σ.refValid callee.history e.root)
 
 /-- REL-6 with STATE-1: when a sound derivation derives every obligation a

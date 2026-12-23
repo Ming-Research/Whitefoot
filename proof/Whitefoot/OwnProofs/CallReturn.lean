@@ -65,7 +65,7 @@ call link when it stays in the same function. The link reads only its entry writ
 A local result can leave the list of pending sites at the same time. -/
 private theorem BelowView.suspended {x y : Machine P} {n : Nat}
     {before after : List (Frame P)} (view : BelowView n x.store y.store)
-    (hr : EarlierRefs n x.store)
+    (hr : EarlierRefs n x.store) (hk : KeysBelow n x.store)
     (ht : ∀ r, RootBelow n r → R.rootTy after y.store r = R.rootTy before x.store r)
     (hv : KeepsHeldValid n x.store x.trace y.trace)
     (hw : rangesWellFormed y.store = true)
@@ -87,7 +87,7 @@ private theorem BelowView.suspended {x y : Machine P} {n : Nat}
       ⟨⟨fn', j', b', a', hn', hb', hu', apart⟩, typed⟩, tail⟩ := old
     have hz := hs z List.mem_cons_self
     refine ⟨⟨fn, j, b, a, hn, hb, hu, ?_⟩, ?_, ⟨⟨fn', j', b', a', hn', hb', hu', ?_⟩, ?_⟩, ?_⟩
-    · exact view.frame hz hr ht outside hv hw hf
+    · exact view.frame hz hr ht hk outside hv hw hf
     · change R.nodeOf above.point = some (fa, ja) at hab
       rw [hab, Option.map_some] at hfn
       obtain ⟨⟨fa', ja'⟩, hn', eq⟩ := Option.map_eq_some_iff.mp hfn
@@ -460,6 +460,9 @@ theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × H
     rw [hrow, hst]
     exact BelowView.bind store act args
   have href : EarlierRefs act.2 row.store := by rw [hrow]; exact hpost.refs.earlier
+  have keys : KeysBelow act.2 row.store := by
+    rw [hrow]
+    exact keysAfterRow h.1 (h.running hp hm hs) hr _
   have ht : ∀ r, RootBelow act.2 r → R.rootTy frames m'.store r = R.rootTy st.frames row.store r := by
     rw [Realized.rootTy_store hseq frames m'.store row.store, hs]
     exact fun r hroot => callRootTy (R := R) hseq hfn hk callee fs row.store r (RootBelow.outside hroot)
@@ -479,14 +482,14 @@ theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × H
   apply h.callVal (g := caller) hs hk hb hu callee hi head
   · apply hedge C P Ty R fn j k b node o u (R.val m f) (R.val m' caller) m'.store m'.trace
       (R.rootTy frames m'.store) f.act dests [] h.1.1.1 h.1.1.2.1 hb hn hed ho hu carried
-    apply view.frame hfa href ht (BelowView.noChange _) hv ranges
+    apply view.frame hfa href ht keys (BelowView.noChange _) hv ranges
     rw [hrow]
     exact hag
   · refine ⟨fn, k, fa, 0, hk, hen, ?_⟩
     rw [hst]
     exact waits
   · exact pending
-  · refine view.suspended (R := R) href ht hv ranges (above := f) (BelowView.noChange _)
+  · refine view.suspended (R := R) href keys ht hv ranges (above := f) (BelowView.noChange _)
       (view.writes hfa) hfs rfl rfl ?_
       (h.waitingAfterRow hw hp hm hs hr)
     change (R.nodeOf resume).map Prod.fst = (R.nodeOf f.point).map Prod.fst
@@ -525,9 +528,12 @@ theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
   have closed : EarlierRefs f.act.2 row.store := by
     rw [hrow]
     exact (h.rowBound hseq hp hm hs hr).1.earlier _ (by rw [hs]; exact List.mem_cons_self)
+  have keys : KeysBelow f.act.2 row.store := by
+    rw [hrow]
+    exact keysAfterRow h.1 (h.running hp hm hs) hr _
   have valid : KeepsHeldValid f.act.2 row.store row.trace y.trace := by
     rw [htrace]
-    exact closed.endValid (act := f.act) safe st.id
+    exact closed.endValid (act := f.act) keys safe st.id
   have view : BelowView f.act.2 row.store y.store := by
     rw [hrow, hstore]
     exact BelowView.drop store f.act
@@ -547,9 +553,9 @@ theorem Realized.StepFrom.afterDrop {r : List Owned} {y : Machine P}
       exact hf.1.2.2.2
     rw [hstore, ← hrow]
     exact BelowView.dropRanges f.act before
-  refine ⟨⟨fn, j, b, a, hn, hb, hu, view.frame middle closed ty (BelowView.noChange _) valid ranges hf⟩,
+  refine ⟨⟨fn, j, b, a, hn, hb, hu, view.frame middle closed ty keys (BelowView.noChange _) valid ranges hf⟩,
     view.pendingHeld (R := R.valuedAt m) older pending, ?_⟩
-  exact view.suspended (R := R) (above := g) (next := g) closed ty valid ranges
+  exact view.suspended (R := R) (above := g) (next := g) closed keys ty valid ranges
     (BelowView.noChange _) (view.writes middle)
     (fun z hz => older z (List.mem_cons_of_mem _ hz)) rfl rfl rfl tail
 
@@ -706,10 +712,10 @@ theorem resultRoot {u v : Store} {d : Place} {w : Owned}
 
 omit [Code C P] [DecidableEq Ty] in
 private theorem EarlierRefs.writeValid {n : Nat} {u : Store} {tr : History} {d : Place}
-    (hr : EarlierRefs n u) (hd : ¬RootBelow n d.root)
+    (hr : EarlierRefs n u) (hk : KeysBelow n u) (hd : ¬RootBelow n d.root)
     (view : BelowView n u m'.store)
     (recorded : ∀ r w ts, m'.store.root? r = some w → w.targets = some ts →
-      ∃ i, lastBind m'.trace r = some (i, ts, w.base))
+      ∃ i, lastBind m'.trace r = some (i, ts, w.support))
     (s a : StrandId) (ht : m'.trace = tr.push ⟨s, Creation.written d, a, false⟩) :
     KeepsHeldValid n u tr m'.trace := by
   intro r below w ts hw targets valid
@@ -721,7 +727,7 @@ private theorem EarlierRefs.writeValid {n : Nat} {u : Store} {tr : History} {d :
     intro eq
     exact hd (eq ▸ hq)
   exact Creation.write_valid last valid (fun q hq => .inl (other q (bound.1 q hq)))
-    (fun q hq => other q (bound.2 q hq)) s a
+    (fun q hq => other q (bound.2 q hq)) (fun q hq => other q (hk r w below hw q hq)) s a
 
 omit [Code C P] [DecidableEq Ty] in
 theorem resultTrace {ended : Machine P} {d : Place}
@@ -736,7 +742,7 @@ theorem resultTrace {ended : Machine P} {d : Place}
 omit [Code C P] in
 /-- An owned value written to a declared binding of the frame `above`
 discharges the pending place `d` under that binding for every older frame.
-None of them can refer into `above`, even through a range base, so the
+None of them can refer into `above`, even through a range base or a key set, so the
 exemption at `d` covers nothing they read. A return to a local binding and
 the handle a creation writes both end this way. -/
 theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Frame P}
@@ -744,9 +750,9 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     (root : d.root = .binding above.act name) (user : machineName name = false)
     (stored : y.store = x.store.setRoot (.binding above.act name) (some (.owned v)))
     (trace : y.trace = x.trace.push ⟨s, Creation.written d, a, false⟩)
-    (earlier : EarlierRefs above.act.2 x.store)
+    (earlier : EarlierRefs above.act.2 x.store) (keys : KeysBelow above.act.2 x.store)
     (recorded : ∀ r w ts, y.store.root? r = some w → w.targets = some ts →
-      ∃ i, lastBind y.trace r = some (i, ts, w.base))
+      ∃ i, lastBind y.trace r = some (i, ts, w.support))
     (ranges : rangesWellFormed x.store = true)
     (types : R.rootTy frames y.store = R.rootTy frames x.store)
     (older : ∀ z ∈ fs, z.act.2 < above.act.2)
@@ -759,7 +765,7 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     rw [root]
     exact Nat.lt_irrefl _
   have valid : KeepsHeldValid above.act.2 x.store x.trace y.trace :=
-    earlier.writeValid away view recorded s a trace
+    earlier.writeValid keys away view recorded s a trace
   have outside : BelowView.Outside above.act.2 [d] := by
     intro p mem
     obtain rfl := List.mem_singleton.mp mem
@@ -772,7 +778,7 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     · rfl
     · exact List.all_eq_true.mp ranges z (List.mem_filter.mp hz).1
   refine view.suspended (R := R) (above := above) (next := above) (extra := [d]) (holes := [])
-    earlier (fun r _ => congrFun types r) valid formed outside ?_ older rfl rfl rfl old
+    earlier keys (fun r _ => congrFun types r) valid formed outside ?_ older rfl rfl rfl old
   rw [stored]
   exact localWrites _ _ _ _ user
 
@@ -806,6 +812,10 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
     have cut := (h.rowBound hseq hp hm hs hr).1.earlier g.act.2
       (by rw [hs]; simp [frameCuts])
     exact fun p mem => cut p (List.mem_filter.mp mem).1
+  have keys : KeysBelow g.act.2 x.store := by
+    intro r w below found
+    have dropped := Store.root?_of_dropActivation found
+    exact keysAfterRow h.1 (h.running hp hm hs) hr _ r w below dropped
   have safe := Creation.safe_reached hseq h.1.1 (Creation.origins_at (R := R) hseq h.1.1)
     (h.1.2.2.1.tail (s := .strand s) h.2.2.2.1)
   have recOn : ended.record = true := by
@@ -813,7 +823,7 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
   obtain ⟨_, _, _, stack⟩ := h.1.stack hseq h.2.2.1
   simp only [hs, StackBelow] at stack
   exact localWriteBelow (R := R) (x := x) root user commit
-    (resultTrace (ended := ended) (m' := m') (s := st.id) (d := d) recOn trace) earlier
+    (resultTrace (ended := ended) (m' := m') (s := st.id) (d := d) recOn trace) earlier keys
     (fun _ _ _ hw ht => recordedHolder safe hw ht) ranges
     (Realized.rootTy_store (R := R) hseq (g :: fs) m'.store x.store)
     (StackBelow.lt stack.2.2.2.2.2.2) tail
@@ -884,8 +894,8 @@ theorem Realized.Reached.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body T
 that base would lose its selection, including when the range is empty. -/
 private def SelectsInside (r : Root) : Held → Prop
   | .owned _ => False
-  | .ref q => q.root = r ∧ q.path ≠ []
-  | .range q _ => q.root = r
+  | .ref q _ => q.root = r ∧ q.path ≠ []
+  | .range q _ _ => q.root = r
 
 /-- What would leave a reference selecting the old contents of a binding
 is what a waiting frame keeps clear of its pending destinations. -/

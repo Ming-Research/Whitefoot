@@ -71,7 +71,7 @@ def ClosureWalkExact : Prop :=
 contribute a root that the no-heap requirement has to examine. -/
 def RootWalksDecide : Prop :=
   ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → ExternalResults pr l3 p →
-    UsesRows pr (Inventory.ofProgram pr l3 p) → RowsInDomain pr l3 → FiniteInstances pr l3 p →
+    UsesRows pr (Inventory.ofProgram pr l3 p) → RowsInDomain l3 → FiniteInstances pr l3 p →
     ∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
     ∀ r, Entry pr l3 p r → ∀ i, Reachable pr l3 p r i →
     ∀ ref ∈ Modules.typesOf (p.typed pr l3) (enc.pack i),
@@ -171,7 +171,7 @@ private theorem usesHeap_decided (pr : Params) (fuel : Nat) (typed : Program) (i
 
 private theorem heap_bound (roots : RootWalksDecide) (passed : ModulesPass pr l3 sel p u)
     (inputs : ExternalResults pr l3 p)
-    (rows : UsesRows pr (Inventory.ofProgram pr l3 p)) (domain : RowsInDomain pr l3)
+    (rows : UsesRows pr (Inventory.ofProgram pr l3 p)) (domain : RowsInDomain l3)
     (finite : FiniteInstances pr l3 p)
     (entry : Entry pr l3 p r) (enc : Encoding) (faithful : EncodingFaithful enc)
     (view : ViewOf enc pr l3 p) {vs : List (Inst × Option Nat)} (keys : ClosureKeys pr l3 p r vs) :
@@ -269,7 +269,7 @@ complete closure, then bound the schedule and the roots on that list.
 The empty list needs no fuel. -/
 private theorem all_end (roots : RootWalksDecide) (passed : ModulesPass pr l3 sel p u)
     (inputs : ExternalResults pr l3 p)
-    (rows : UsesRows pr (Inventory.ofProgram pr l3 p)) (domain : RowsInDomain pr l3)
+    (rows : UsesRows pr (Inventory.ofProgram pr l3 p)) (domain : RowsInDomain l3)
     (finite : FiniteInstances pr l3 p)
     (enc : Encoding) (faithful : EncodingFaithful enc) (view : ViewOf enc pr l3 p)
     (selected : ∀ e, Selected pr l3 p e → Entry pr l3 p (Modules.entryFunction (p.typed pr l3).ownRoot e))

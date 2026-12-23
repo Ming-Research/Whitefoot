@@ -319,7 +319,9 @@ def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ 
         ObligationHolds σ.toRelSetting (a.frameOf st) o
 
 /-- Translation preserves truth from this very arrival's named frame to
-the ownership question in its machine store [OWN-7, OP-4]. -/
+the ownership question in its machine store [OWN-7, OP-4], whatever values
+the identities of a loop head's key sets take (`KeyVals`): the frame names
+none. -/
 def QueryAgrees {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T)
@@ -327,7 +329,8 @@ def QueryAgrees {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalRead
   AtRunningArrivals r c env nodeOf stAt fun m f fn j st a =>
     ∀ (b : Body T) (q : Query T) (o : Obligation),
       prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = some o →
-      ObligationHolds σ.toRelSetting (a.frameOf st) o → q.holds tc (val m f) m.store f.act = true
+      ObligationHolds σ.toRelSetting (a.frameOf st) o →
+        ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.act = true
 
 /-- Every affirmative answer of `pr` must come from the translated state
 derivation. Coverage gives the named model by `ArrivalAt.models_of_covers`,
