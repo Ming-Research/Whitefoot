@@ -598,8 +598,8 @@ an Intel Core i7-6770HQ (Skylake). Intervals are 95%, in percent of the base.
   [51156892622](https://github.com/Ming-Research/Whitefoot/actions/runs/51156892622) and
   [51152360623](https://github.com/Ming-Research/Whitefoot/actions/runs/51152360623)
   with their later slices.
-- **Firn's GET and SPOP at depth 16, measured longer** (`compare-firn` as this
-  change leaves it, one server CPU, commit `2cf108049` against `87badabee`):
+- **Firn's GET and SPOP at depth 16, measured longer** (`compare-firn` at
+  commit `2cf108049`, against `87badabee`, one server CPU):
   both within the 2% resolution, `get` -0.91 to +1.85 after 12 rounds and
   `spop` -0.75 to +1.95 after 48, each twin's interval holding zero. The
   first request had left each a possible loss of 5.3%. `incr` and
@@ -607,7 +607,10 @@ an Intel Core i7-6770HQ (Skylake). Intervals are 95%, in percent of the base.
   one request's hour, and stay unresolved. Firn was not measured on the
   i9-14900K
   ([run 51213009795](https://github.com/Ming-Research/Whitefoot/actions/runs/51213009795)
-  and its later slices).
+  and its later slices). Every Firn reading above is one server launch. A launch
+  of SET at depth 16 runs at one of two rates about 8 in a hundred apart
+  (`research/experiments/compare-firn-nuc`), which may be why the intervals at
+  that depth are wide; `compare-firn` has since read depth 16 over five launches.
 - **Compute kernels** (`compute-regression`,
   [run 51193861813](https://github.com/Ming-Research/Whitefoot/actions/runs/51193861813)):
   none of the 15 pieces is slower.
