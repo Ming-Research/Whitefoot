@@ -283,4 +283,101 @@ def third : StepR T := .index "Paged<u64>" 3
 #eval expectOwn "a page of a window at a flat index, the call at a window in a page"
   (nested outer [.index outer 1, page 3] (inner 4 2) "Paged<u64>" "Range<u64>" [elem 9])
 
+/-! ## Windows below several ranges, segments and pages
+
+A step after a range, a segment, `all` or a page selects among the elements
+that step selected, so it goes no deeper in storage [REF-4, OWN-7]. In each
+body the derivation proves after the call the bounds of one exact place:
+the reference's own window keeps the reference, and the window the call names
+does not [OP-10]. -/
+
+/-- The rules the model rejects by, where the derivation proves every bound up
+to the call, and after it only those of the place `x^` followed by `at'`. -/
+def rulesAt (at' : List (StepR T)) (L : Lowered) : List String :=
+  (checkOwnership pcells (fun _ j q => match q with
+    | .ne .. | .lt .. | .apart .. => false
+    | .le a b => a == b || [(5, 6), (7, 8)].contains (a, b)
+    | .pageFilled _ _ _ b | .ltLen _ b | .leLen _ b => decide (j < 2) || b.steps == at'
+    | _ => true) L.prog).map (·.rule)
+
+/-- A page and an element of the window at `own`, with the call at `called`. -/
+def expectWindows (name : String) (t : T) (own called : List (StepR T)) : IO Unit := do
+  for (kind, below, heldTy, read) in
+      [("a page", page 3, "Range<u64>", [elem 9]), ("an element", third, "u64", [])] do
+    let L := nested t (own ++ [below]) called "Paged<u64>" heldTy read
+    expect s!"{kind}, {name}, its own window's bound proved" L (rulesAt own L) []
+    expect s!"{kind}, {name}, the called window's bound proved" L (rulesAt called L) ["REF-2"]
+  -- A reference to the window itself needs no bound [OP-10].
+  let L := nested t own called "Paged<u64>" "Paged<u64>" [.measure Layout.len]
+  expect s!"the window itself, {name}" L (rulesAt called L) []
+
+def twoRanges (i : Sym) : List (StepR T) := .range rows 5 6 :: .range rows 7 8 :: row i
+#eval expectWindows "through a range of a range, the call written directly" rows (twoRanges 1) (row 2)
+#eval expectWindows "written directly, the call through a range of a range" rows (row 1) (twoRanges 2)
+#eval expectWindows "through one range, the call through a range of another" rows (throughRange 1) (twoRanges 2)
+
+def boxes : T := "Segments<Box<Paged<u64>>>"
+def inSegment (i : Sym) : List (StepR T) := .segment boxes 4 :: row i
+def inAll (i : Sym) : List (StepR T) := .segAll boxes :: row i
+#eval expectWindows "in a segment, the call through all" boxes (inSegment 1) (inAll 2)
+#eval expectWindows "through all, the call in a segment" boxes (inAll 1) (inSegment 2)
+
+def deep : T := "Paged<Paged<Paged<u64>>>"
+def deepPage (k i : Sym) : List (StepR T) := [.page deep k, .index "Range<Paged<Paged<u64>>>" i]
+#eval expectWindows "in a page of a window in a page, the call at flat indices" deep
+  (deepPage 4 1 ++ inner 7 8) [.index deep 2, .index outer 9]
+#eval expectWindows "at flat indices, the call in a page of a window in a page" deep
+  [.index deep 1, .index outer 9] (deepPage 4 2 ++ inner 7 8)
+#eval expectWindows "through a range of a paged window, the call in a page" outer
+  [.range outer 5 6, .index outer 1] (inner 4 2)
+
+/-- A page of the outer window holds inner windows and is no reference into
+one, so a take on an inner window asks nothing of it. -/
+def pageAbove := nested outer [.page outer 4] [.index outer 2] "Paged<u64>" "Range<Paged<u64>>"
+  [.index "Range<Paged<u64>>" 9, .measure Layout.len]
+#eval expect "a page of windows, a take on a window it may hold" pageAbove (rulesAt [.index outer 2] pageAbove) []
+/-- An element of the middle window, a take on an innermost one below it. -/
+def windowAbove := nested deep (deepPage 4 1) [.index deep 2, .index outer 9] "Paged<u64>" outer [.measure Layout.len]
+#eval expect "a window of windows, a take on a window it may hold" windowAbove (rulesAt [] windowAbove) []
+
+/-! ## A row that removes elements, applied by the body itself, at an unrelated index [OP-10] -/
+
+def direct (L : Lowered) : Lowered := { L with prog := L.prog.map fun b => { b with rowCalls := [1] } }
+#eval expect "take_back on a window that may be the page's own" (direct besidePage) (rules (direct besidePage)) ["REF-2"]
+#eval expect "take_back on a window that may be the element's own" (direct besideElement)
+  (rules (direct besideElement)) ["REF-2"]
+#eval expect "take_back beside a reference to a window itself" (direct besideWindow) (rules (direct besideWindow)) []
+#eval expect "take_back beside a range of the elements that hold the windows" (direct besideRange)
+  (rules (direct besideRange) (les := [(1, 3)])) []
+
+/-! ## A cursor whose target a loop leaves unknown [REF-1, REF-2] -/
+
+/-- `cursor` descends the nodes from `root.inner`; after the loop `held` is
+formed at `place`, a function takes from the cursor's window, and `read` follows. -/
+def cursorTake (place : RPlace T) (heldTy : T) (read : RPlace T) : Lowered := { prog := [
+  { locals := [("root", "Box<Node>", .own), ("go", "bool", .own), ("cursor", "Node", .ref), ("held", heldTy, .ref)],
+    nodes := [
+      nd [.init "root" (.leaf (lit (boxed (strct [storage 0 1 0 [none]]))))] [1],
+      nd [.init "go" (.leaf (lit (bool false))), .formRef "cursor" (at_ "root" [.field 0])] [2],
+      nd [.branch (B "go")] [3, 4],
+      nd [.formRef "cursor" (via "cursor" [.field 1, .field 0])] [] (some 2),
+      nd [.formRef "held" place] [5],
+      nd [.call 1 [.ref (via "cursor" [.field 0])]
+        [via "cursor" [.field 0, .part "Slots<u64>" .last], via "cursor" [.field 0, .measure Layout.len]] none false] [6],
+      nd [.read read] [7],
+      nd [.scopeExit [["root", "go", "cursor", "held"]]] [8],
+      nd [retStatus 0] []] },
+  { params := [("p", "Slots<u64>", .ref)], nodes := [nd [retUnit] []] }] }
+def slot : StepR T := .index "Slots<u64>" 3
+def cursorWindow := cursorTake (via "cursor" [.field 0]) "Slots<u64>" (via "held" [.measure Layout.len])
+def cursorSelf := cursorTake (via "cursor" [.field 0]) "Slots<u64>" (via "cursor" [.field 0, .measure Layout.len])
+def cursorSlot := cursorTake (via "cursor" [.field 0, slot]) "u64" (via "held")
+def rootSlot := cursorTake (at_ "root" [.field 0, .field 0, slot]) "u64" (via "held")
+#eval expect "the window of a cursor, taken from through it" cursorWindow (rules cursorWindow (bound := fun _ => false)) []
+#eval expect "the cursor itself" cursorSelf (rules cursorSelf (bound := fun _ => false)) []
+#eval expect "a slot of the cursor's window, its bound not proved" cursorSlot
+  (rules cursorSlot (bound := fun _ => false)) ["REF-2"]
+#eval expect "a slot of a window the cursor may have reached, its bound not proved" rootSlot
+  (rules rootSlot (bound := fun _ => false)) ["REF-2"]
+
 end PageReferenceTest
