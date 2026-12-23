@@ -6,7 +6,7 @@
 use std::cell::Cell;
 
 use super::*;
-use crate::semantic::kernel::derive::Judgment;
+use crate::semantic::kernel::derive::{Judgment, contradictory};
 
 /// Runs `run` at `close` with the values x and y, no fact added.
 fn with_values(run: impl Fn(&mut State<'_>, Point, ValueId, ValueId)) {
@@ -39,7 +39,7 @@ fn sides(x: ValueId, y: ValueId, count: usize) -> Vec<Relation<ValueId>> {
 
 /// The exclusive or of `sides`, associated to the left or to the right.
 fn odd(sides: &[Relation<ValueId>], left: bool) -> Relation<ValueId> {
-    let mut sides = sides.iter().cloned();
+    let sides = sides.iter().cloned();
     if left {
         sides.reduce(Relation::xor).expect("a side")
     } else {
@@ -187,4 +187,34 @@ fn a_conditional_fact_is_tried_both_ways() {
         assert!(matches!(outcome(state, &both, 69), Outcome::Open { .. }));
         assert!(matches!(outcome(state, &both[..1], 70), Outcome::Open { .. }));
     });
+}
+
+/// [DER-1] obligations judged one after another at one point share its
+/// facts: twice the obligations over twice the facts take twice the facts
+/// from the state, and the state is asked once whether it is contradictory.
+/// A fact added there is read by the next obligation.
+#[test]
+fn obligations_at_one_point_share_its_facts() {
+    let taken = [16, 32, 64].map(|count: i128| {
+        let found = Cell::new(0);
+        with_values(|state, point, x, y| {
+            for at in 0..count {
+                state.add(point, Fact::Relation(compare(&difference(x, y), Written::NotEqual, &constant(at + 3))));
+            }
+            let before = (state.judged.taken, state.judged.asked);
+            for at in 0..count {
+                let goal = compare(&difference(x, y), Written::NotEqual, &constant(at + 3));
+                assert_eq!(judged(state, point, &[], &goal).outcome, Outcome::Proved);
+                assert!(!contradictory(state, point).expect("asked").0);
+            }
+            found.set(state.judged.taken - before.0);
+            assert_eq!(state.judged.asked - before.1, 1, "one state is asked once");
+            state.add(point, Fact::Relation(within(x, 5)));
+            assert_eq!(judged(state, point, &[], &within(x, 5)).outcome, Outcome::Proved, "a later fact is read");
+            state.add(point, Fact::Relation(Relation::Not(Box::new(within(x, 5)))));
+            assert!(contradictory(state, point).expect("asked").0, "a later contradiction is found");
+        });
+        found.get()
+    });
+    assert!(taken.windows(2).all(|pair| 2 * pair[1] <= 5 * pair[0]), "facts taken: {taken:?}");
 }

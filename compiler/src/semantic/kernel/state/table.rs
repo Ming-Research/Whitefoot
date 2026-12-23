@@ -775,7 +775,7 @@ impl State<'_> {
         let Some(nodes) = self.written_nodes(root, &namings, &[])? else {
             return Ok(declared);
         };
-        let fold = self.write_fold(content, root, path, &nodes, &[]);
+        let fold = self.write_fold(content, root, path, &nodes, &[])?;
         let left = self.fold(namings, &fold, &mut |state, arm| match arm {
             Arm::Places(targets) => state.split_at((root, old), targets, index, path, renewed).map(Some),
             Arm::Apart => Ok(Some(renewed)),

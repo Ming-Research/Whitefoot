@@ -26,7 +26,7 @@ use crate::semantic::model::{CheckedMeasure, CheckedType};
 pub(crate) type ClauseRoots = Vec<(Root, Version, ClauseRoot)>;
 
 /// What one root of a range clause stands for.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum ClauseRoot {
     Value(ValueId),
     /// The place the reference argument at `position` of the call at `call`
@@ -47,7 +47,7 @@ impl ClauseRoot {
 }
 
 /// What a match edge selects of its scrutinee.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Selected {
     /// An enum or `Bool` variant, by number.
     Tag(u32),
@@ -59,7 +59,7 @@ pub(crate) enum Selected {
 
 /// An affine sum over values whose coefficients and constant are each
 /// `c0 + c1 * j` for one integer `j`: one side of a family's relation.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FamilySum {
     /// Each value with its coefficient's `c0` and `c1`.
     pub(crate) terms: Vec<(ValueId, i128, i128)>,
@@ -67,7 +67,7 @@ pub(crate) struct FamilySum {
 }
 
 /// One fact about values.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Fact {
     /// The scrutinee is what the edge selected.
     Selection { value: ValueId, selected: Selected },
@@ -152,7 +152,7 @@ impl Fact {
 /// variable in order [PRF-2]: it asserts each conclusion where the ranges and
 /// the guards hold at the values and every read that conclusion depends on is
 /// defined [REL-4].
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Instance {
     pub(crate) clause: RangeClause<Read>,
     pub(crate) at: Point,
@@ -258,6 +258,16 @@ struct Computed {
     bounds: Vec<Fact>,
 }
 
+/// The facts of `added` that `held` does not have, each once, in order.
+fn new_facts<'a>(held: &[Fact], added: impl IntoIterator<Item = &'a (usize, Fact)>) -> Vec<Fact> {
+    let mut seen = held.iter().collect::<HashSet<_>>();
+    added
+        .into_iter()
+        .filter(|(_, fact)| seen.insert(fact))
+        .map(|(_, fact)| fact.clone())
+        .collect()
+}
+
 impl State<'_> {
     /// The facts that hold before instruction `point.index` of its block.
     pub(crate) fn facts(&mut self, point: Point) -> Result<Vec<Fact>, StateFailure> {
@@ -269,13 +279,16 @@ impl State<'_> {
             None => Vec::new(),
         };
         if let Some(added) = self.added.get(point.block.index()) {
-            for (index, fact) in added {
-                if *index <= point.index && !facts.contains(fact) {
-                    facts.push(fact.clone());
-                }
-            }
+            let new = new_facts(&facts, added.iter().filter(|(index, _)| *index <= point.index));
+            facts.extend(new);
         }
         Ok(facts)
+    }
+
+    /// The number of times a fact was added so far: what holds at a point
+    /// changes only with it.
+    pub(crate) const fn revision(&self) -> usize {
+        self.revision
     }
 
     /// Adds a fact that holds from `point` on, as a later fact source does.
@@ -283,6 +296,7 @@ impl State<'_> {
     /// blocks after it are formed again.
     pub(crate) fn add(&mut self, point: Point, fact: Fact) {
         let block = point.block.index();
+        self.revision += 1;
         if let Some(added) = self.added.get_mut(block) {
             added.push((point.index, fact));
         }
@@ -296,6 +310,7 @@ impl State<'_> {
     pub(crate) fn add_on_edge(&mut self, edge: EdgeId, fact: Fact) -> Result<(), StateFailure> {
         let target = super::graph::Graph::edge_target(self.form, edge.from.index(), edge.slot)
             .ok_or_else(|| StateFailure(format!("block {} has no edge {}", edge.from.0, edge.slot)))?;
+        self.revision += 1;
         self.edge_added.entry(edge).or_default().push(fact);
         if let Some(position) = self.graph.rank(target) {
             self.cache.entries.truncate(position);
@@ -368,11 +383,8 @@ impl State<'_> {
             .cloned()
             .unwrap_or_default();
         if let Some(added) = self.added.get(block) {
-            for (_, fact) in added {
-                if !end.contains(fact) {
-                    end.push(fact.clone());
-                }
-            }
+            let new = new_facts(&end, added);
+            end.extend(new);
         }
         end
     }

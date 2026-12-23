@@ -137,8 +137,13 @@ enum Opening {
 }
 
 /// A problem being formed at one point of one state.
-pub(crate) struct Former<'s, 'f> {
-    pub(crate) state: &'s mut State<'f>,
+pub(crate) type Former<'s, 'f> = Forming<&'s mut State<'f>>;
+
+/// What is formed of a problem so far, kept apart from its state where `S`
+/// is `()`: a problem that others start as.
+#[derive(Clone)]
+pub(crate) struct Forming<S> {
+    pub(crate) state: S,
     point: Point,
     pub(crate) problem: Problem,
     keys: HashMap<Key, AtomId>,
@@ -199,6 +204,43 @@ pub(crate) struct Former<'s, 'f> {
     parities: Vec<Option<Literal>>,
 }
 
+impl<S> Forming<S> {
+    /// What is formed over another state, or over none, with the state it
+    /// was formed over.
+    pub(crate) fn over<T>(self, state: T) -> (S, Forming<T>) {
+        let formed = Forming {
+            state,
+            point: self.point,
+            problem: self.problem,
+            keys: self.keys,
+            atom_keys: self.atom_keys,
+            bases: self.bases,
+            read_atoms: self.read_atoms,
+            named_reads: self.named_reads,
+            clause_reads: self.clause_reads,
+            clause_read_places: self.clause_read_places,
+            domains: self.domains,
+            join_names: self.join_names,
+            joins: self.joins,
+            families: self.families,
+            over_instances: self.over_instances,
+            over_atoms: self.over_atoms,
+            range_facts: self.range_facts,
+            instances: self.instances,
+            opened: self.opened,
+            iterations: self.iterations,
+            accesses: self.accesses,
+            copy: self.copy,
+            varies: self.varies,
+            truths: self.truths,
+            held: self.held,
+            combinations: self.combinations,
+            parities: self.parities,
+        };
+        (self.state, formed)
+    }
+}
+
 impl<'s, 'f> Former<'s, 'f> {
     pub(crate) fn new(state: &'s mut State<'f>, point: Point) -> Self {
         Self {
@@ -229,41 +271,6 @@ impl<'s, 'f> Former<'s, 'f> {
             varies: HashMap::new(),
             combinations: HashMap::new(),
             parities: Vec::new(),
-        }
-    }
-
-    /// Another problem that starts as this one: the one with a goal's
-    /// negation and the one with the goal name different values, so each
-    /// opens its own.
-    pub(crate) fn fork(&mut self) -> Former<'_, 'f> {
-        Former {
-            state: &mut *self.state,
-            point: self.point,
-            problem: self.problem.clone(),
-            keys: self.keys.clone(),
-            atom_keys: self.atom_keys.clone(),
-            bases: self.bases.clone(),
-            read_atoms: self.read_atoms.clone(),
-            named_reads: self.named_reads.clone(),
-            clause_reads: self.clause_reads.clone(),
-            clause_read_places: self.clause_read_places.clone(),
-            domains: self.domains.clone(),
-            join_names: self.join_names.clone(),
-            joins: self.joins.clone(),
-            families: self.families.clone(),
-            over_instances: self.over_instances,
-            over_atoms: self.over_atoms,
-            range_facts: self.range_facts.clone(),
-            instances: self.instances.clone(),
-            opened: self.opened,
-            iterations: self.iterations.clone(),
-            accesses: self.accesses,
-            copy: self.copy,
-            varies: self.varies.clone(),
-            truths: self.truths,
-            held: self.held.clone(),
-            combinations: self.combinations.clone(),
-            parities: self.parities.clone(),
         }
     }
 

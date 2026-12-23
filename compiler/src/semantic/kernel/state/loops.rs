@@ -161,6 +161,7 @@ impl State<'_> {
             }
         }
         self.iteration_names = Some(names);
+        self.revision += 1;
         Ok(names)
     }
 
@@ -186,6 +187,7 @@ impl State<'_> {
             .content_at(binder, Point::at(header, 0)?)
             .ok_or_else(|| StateFailure(format!("the binder of region {} has no content at its test", region.0)))?;
         self.freed_binder = Some(content);
+        self.revision += 1;
         Ok(())
     }
 

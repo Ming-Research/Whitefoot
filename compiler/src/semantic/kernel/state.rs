@@ -161,6 +161,10 @@ pub(crate) struct State<'f> {
     added: Vec<Vec<(usize, Fact)>>,
     /// The facts later sources added on each edge.
     edge_added: HashMap<EdgeId, Vec<Fact>>,
+    /// How many times a fact was added.
+    revision: usize,
+    /// What the derivation formed of the facts at the point last judged.
+    pub(super) judged: super::derive::Judged,
     /// The binder content of a counted loop no backedge returns to, which
     /// this state names as one iteration's value [`State::free_binder`].
     freed_binder: Option<IrValueId>,
@@ -225,6 +229,8 @@ impl<'f> State<'f> {
             cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),
+            revision: 0,
+            judged: super::derive::Judged::default(),
             freed_binder: None,
             iteration_names: None,
             truths: HashMap::new(),
@@ -615,6 +621,7 @@ impl<'f> State<'f> {
     /// Notes that the fact sources publish into this state, before any of
     /// its facts is asked for.
     pub(crate) const fn note_sources(&mut self) {
+        self.revision += 1;
         self.sourced = true;
     }
 

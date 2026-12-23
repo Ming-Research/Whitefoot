@@ -65,7 +65,7 @@ pub(crate) enum Meaning {
 /// `forall` over bounded variables, each `lower <= v < upper`, of every
 /// conclusion where the guards hold. Each conclusion is its own claim, held
 /// where its own reads and those of the ranges and guards are defined.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct RangeClause<K: Ord> {
     pub(crate) binders: Vec<(Linear<K>, Linear<K>)>,
     /// Lower and upper endpoint reads, before cancellation, in the
@@ -100,7 +100,7 @@ impl<K: Clone + Ord> RangeClause<K> {
 }
 
 /// Position in the formed clause, including each part of a value equality.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum RangePart {
     Guard(usize),
     Conclusion(usize),
@@ -108,14 +108,14 @@ pub(crate) enum RangePart {
 
 /// The complete reads select instances. Each selection along the way
 /// owes its own condition before the clause is judged [REL-4].
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Endpoint<K> {
     pub(crate) scope: usize,
     pub(crate) reads: Vec<K>,
     pub(crate) checks: Vec<ReadCheck<K>>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ReadCheck<K> {
     /// The read up to and including this subscript or payload.
     pub(crate) selection: K,
@@ -123,7 +123,7 @@ pub(crate) struct ReadCheck<K> {
     pub(crate) spelling: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum ReadCondition {
     Nonnegative,
     BelowLength,
@@ -263,7 +263,7 @@ impl<K: Ord + Clone> Linear<K> {
 }
 
 /// An affine sum while a side is formed.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub(crate) struct Sum<K: Ord> {
     terms: BTreeMap<K, Num>,
     constant: Num,
@@ -350,7 +350,7 @@ pub(crate) struct WrittenComparison<K: Ord> {
 /// `sum op 0` as [DER-1] writes a comparison: its sides moved and its terms
 /// merged, before any division by a common divisor, which only the theory
 /// step does.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Bound<K: Ord> {
     pub(crate) sum: Sum<K>,
     pub(crate) op: CompareOp,
