@@ -330,13 +330,30 @@ theorem return_vacant {g : Frame P} {rest : List (Frame P)} {r : List Owned}
       exact head k hk d hd q hq o root
     · cases hw
 
+/-- A call to the host keeps the places the frames of each strand return to. -/
+theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Place} {ws : List Place} {n : P}
+    (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m)
+    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok u evs (.host name args waits d ws n))
+    (S : Hold.RowStep R m st f callers u (.host name args waits d ws n) M1 fn j b node)
+    (vals : HostCalls.supplied env M1 f.origin (.host name args waits d ws n))
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+      (.host name args waits d ws n) accs eff = .next m₂ e) : AllVacant m₂ := by
+  sorry
+
 /-- A row and its control keep the places the frames of each strand return to. -/
 theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m)
     (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl)
     (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (vals : HostCalls.supplied env M1 f.origin ctl)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) : AllVacant m₂ := by
+  by_cases calls : ∃ name args waits d ws n, ctl = .host name args waits d ws n
+  · obtain ⟨name, args, waits, d, ws, n, rfl⟩ := calls
+    exact host_vacant reach run old running stack res S vals hss
+  have noHost : ∀ name args waits d ws n, ctl ≠ .host name args waits d ws n :=
+    fun name args waits d ws n eq => calls ⟨name, args, waits, d, ws, n, eq⟩
   obtain ⟨base, calls⟩ := row_vacant reach run (old st S.hmem) running stack res
   rw [stack] at base
   have live := running.2.1
@@ -347,7 +364,7 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding,
       RootKept.Same (.state o) m.store m₂.store := by
     intro y hy ne o ho
-    refine (row_other (r := .state o) reach run running stack res hy ne ho).trans (control_apart reach S hss own hy ho ?_)
+    refine (row_other (r := .state o) reach run running stack res hy ne ho).trans (control_apart reach S hss own noHost hy ho ?_)
     intro r _ d hd root
     have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
     exact holdingsDisjoint reach ne (strand?_of_nodup nd S.hmem) (strand?_of_nodup nd hy) o
@@ -355,7 +372,7 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
   have kept : (∀ r, ctl ≠ .ret r) → Vacant m₂.store (f :: callers) := by
     intro other
     refine vacant_same (fun k hk q hq o root => ?_) base
-    exact control_apart reach S hss own S.hmem (dest_held reach live S.hmem (by rw [stack]; exact hk) hq root)
+    exact control_apart reach S hss own noHost S.hmem (dest_held reach live S.hmem (by rw [stack]; exact hk) hq root)
       fun r eq => (other r eq).elim
   cases ctl with
   | goto n =>
@@ -455,11 +472,43 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
       rw [setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
         S.hM1s] at h2
       exact set_vacant_one (st := st) reach live old h2 rfl others (return_vacant S hss base)
+  | input dest n =>
+    have h2 := ctlInput_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
+  | host name args waits d ws n => exact (noHost name args waits d ws n rfl).elim
+  | endExecution name args status =>
+    have h2 := ctlEnd_strands hss
+    rw [S.hM1s] at h2
+    intro y hy
+    rw [h2] at hy
+    by_cases same : y.id = st.id
+    · rw [strand_eq_of_id reach hy S.hmem same, stack]
+      exact kept fun _ h => nomatch h
+    · exact vacant_same (fun k hk q hq o root => others y hy same o (dest_held reach live hy hk hq root)) (old y hy)
   | _ => exact False.elim S.rf.edge
 
 end Controls
 
 /-! ## Every machine of an agreed run -/
+
+/-- A strand that takes the outcome of its host call keeps the places the
+frames of each strand return to. -/
+theorem resume_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m) {s : StrandId}
+    {st : Strand P} {m₂ : Machine P} {e : List Effect} {g : Frame P}
+    {rest : List (Frame P)} {k : Nat} {dest : Place} {writes : List Place} {produced : Option Held}
+    (hend : m.ended = none) (hs : m.strand? s = some st) (hc : st.completed = false)
+    (hx : m.exhausted R.env = false) (hp : st.pending = []) (hfr : st.frames = g :: rest)
+    (hm : st.mode = .host k dest writes g.point produced) (h : stepStrand R.code R.env m s = .next m₂ e) :
+    AllVacant m₂ := by
+  sorry
+
+/-- The host's production of an outcome keeps the places the frames of each
+strand return to. -/
+theorem production_vacant {m' : Machine P} {s : StrandId} (reach : R.Reached m) (run : R.AgreedRun m)
+    (old : AllVacant m) (step : stepAt R.code R.env m (.host s) = some m') : AllVacant m' := by
+  sorry
 
 /-- A step of a strand keeps the places the frames of each strand return to. -/
 theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant m) {s : StrandId}
@@ -481,7 +530,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
     exact still strands id same (by rw [frames]; exact mine same)
   | nil =>
     rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩ | ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hss
@@ -508,7 +557,8 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
-          exact control_vacant reach run old running hfr res S hss
+          exact control_vacant reach run old running hfr res S
+            (HostCalls.supplied_counts (funext hM1c) (HostCalls.supplied_at reach.1 running hcomp hex)) hss
     · have same := joining_states reach hend hs hcomp hexh hp hmode hjoin hss
       obtain ⟨st', strands, id, _, _, _, frames⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       have own := mine fun _ _ o _ => same o
@@ -525,6 +575,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
       · rw [hfr] at own
         rw [frames]
         exact vacant_head (f := g) (f' := { g with point := next }) rfl own
+    · exact resume_vacant reach run old hend hs hcomp hexh hp hfr hmode hss
 
 /-- At every machine of an agreed run the places in a state that frames write
 on their return are quiet and apart from those of the frames above. -/
@@ -559,7 +610,7 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
         · cases next
       rw [eq]
       exact carry (x := u) rfl rfl (step_vacant here run old hu)
-    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+    | host s => exact production_vacant here run old step
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
       exact carry hs ht old
