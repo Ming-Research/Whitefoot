@@ -1,0 +1,78 @@
+# Temporary (#1766), removed before the merge: whether the compiler of this
+# branch and that of its merge base with main give Firn-wf, Halo-wf and
+# Snowghost-wf one verdict, at each program's current head and at its pinned
+# commit. A difference in exit status or output fails the job.
+name: tmp-downstream-verdicts-1766
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verdicts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build both compilers
+        run: |
+          base=$(git merge-base origin/main HEAD)
+          echo "candidate $(git rev-parse HEAD), base $base"
+          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          for side in "$PWD" "$RUNNER_TEMP/base"; do
+            cargo fetch --locked --manifest-path "$side/compiler/Cargo.toml"
+            (cd "$side" && perl .github/run-check.pl downstream-build cargo build \
+              --manifest-path compiler/Cargo.toml --release --bin whitefootc --locked --offline)
+          done
+      - name: Compare the verdicts
+        run: |
+          candidate=$PWD/compiler/target/release/whitefootc
+          base=$RUNNER_TEMP/base/compiler/target/release/whitefootc
+          pins=$PWD/.github/measure-programs.pin
+          status=0
+          compare() {
+            local name=$1 at=$2; shift 2
+            local side code
+            for side in base candidate; do
+              code=0
+              if [ "${*: -1}" = --cache ]; then
+                "${!side}" "$@" "$(mktemp -d)" > "$RUNNER_TEMP/$side.out" 2>&1 || code=$?
+              else
+                "${!side}" "$@" > "$RUNNER_TEMP/$side.out" 2>&1 || code=$?
+              fi
+              echo "exit $code" >> "$RUNNER_TEMP/$side.out"
+              echo "$name at $at, $side: exit $code, $(wc -l < "$RUNNER_TEMP/$side.out") lines"
+              tail -n 6 "$RUNNER_TEMP/$side.out" | cut -c1-400
+            done
+            if diff "$RUNNER_TEMP/base.out" "$RUNNER_TEMP/candidate.out" | head -40 | cut -c1-600 &&
+              cmp -s "$RUNNER_TEMP/base.out" "$RUNNER_TEMP/candidate.out"; then
+              echo "SAME $name at $at"
+            else
+              echo "DIFFERENT $name at $at"
+              status=1
+            fi
+          }
+          while read -r pin repository commit _; do
+            case "$pin" in
+              firn-test) words=(--check --graph firn/modules.wfg --entry firn) ;;
+              halo-e2e) words=(--graph tests/halo-e2e/modules.wfg --check-modules --cache) ;;
+              snowghost) words=(--graph renderer/modules.wfg --check-modules --cache) ;;
+              *) continue ;;
+            esac
+            git clone --quiet "$repository" "$RUNNER_TEMP/$pin"
+            cd "$RUNNER_TEMP/$pin"
+            head=$(git rev-parse HEAD)
+            compare "$pin" "head $head" "${words[@]}"
+            git checkout --quiet "$commit"
+            compare "$pin" "pin $commit" "${words[@]}"
+          done < "$pins"
+          exit "$status"
