@@ -61,8 +61,10 @@ impl Kept {
 
     /// The same paths with one step for all steps that provably select one
     /// storage, whatever they were read from and a later write did to their
-    /// spelling, below roots without aliases.
-    fn identified(&mut self, id: PlaceId) -> PlaceId {
+    /// spelling, below roots without aliases. Where `current`, every index the
+    /// paths spell reads what its source holds now, so the indices of one
+    /// source are one step too.
+    fn identified(&mut self, id: PlaceId, current: bool) -> PlaceId {
         let one_term = |value: CapturedValue| match value.term {
             CapturedTerm::Literal(_) | CapturedTerm::Const(_) => CapturedValue {
                 capture: CaptureId::source(0),
@@ -82,12 +84,20 @@ impl Kept {
             source: None,
             ..one_term(value)
         };
+        let one_index = |value: CapturedValue| match value.term {
+            CapturedTerm::Binding(_) | CapturedTerm::Place(_) if current => CapturedValue {
+                capture: CaptureId::source(0),
+                source: None,
+                ..value
+            },
+            _ => one_value(value),
+        };
         let aliases = self.aliases(&[]);
         self.graph
             .map(id, &|root| KeptRoot { aliases, ..root }, &|kept| KeptStep {
                 step: match kept.step {
-                    PlaceStep::Index(value) => PlaceStep::Index(one_value(value)),
-                    PlaceStep::Page(value) => PlaceStep::Page(one_value(value)),
+                    PlaceStep::Index(value) => PlaceStep::Index(one_index(value)),
+                    PlaceStep::Page(value) => PlaceStep::Page(one_index(value)),
                     PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
                         start: one_value(range.start),
                         end: one_value(range.end),
@@ -434,10 +444,20 @@ impl Places {
     /// to be the same: that would take comparing sets of nodes, whose number
     /// doubles with each choice.
     pub(crate) fn provably_same(&self, other: &Self) -> bool {
-        let (left, right) = (
-            self.made(Kept::identified).0,
-            other.made(Kept::identified).0,
-        );
+        self.identified_as(other, false)
+    }
+
+    /// [`Self::provably_same`], where `offsets_current` says that no source of
+    /// an index of this set was written since that index read it, so an index
+    /// of `other`, formed at this point, that reads the same source holds the
+    /// same value.
+    pub(crate) fn provably_same_while(&self, other: &Self, offsets_current: bool) -> bool {
+        self.provably_same(other) || offsets_current && self.identified_as(other, true)
+    }
+
+    fn identified_as(&self, other: &Self, current: bool) -> bool {
+        let identified = |kept: &mut Kept, id| kept.identified(id, current);
+        let (left, right) = (self.made(identified).0, other.made(identified).0);
         let (Some((sets, left)), Some((_, right))) = (left, right) else {
             return self.is_empty();
         };

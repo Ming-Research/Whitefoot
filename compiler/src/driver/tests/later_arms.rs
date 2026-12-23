@@ -125,6 +125,29 @@ fn a_payload_is_not_selected_after_a_write_to_a_later_arm() {
     );
 }
 
+/// [REF-1, ENT-3.S15] an arm's variant fact serves a payload selected again
+/// through the same subscript of a joined reference, until a write of the
+/// subscript's binding or of the element in the second arm.
+#[test]
+fn a_payload_is_selected_again_through_a_subscript_of_a_joined_reference() {
+    let source = |between: &str| {
+        format!(
+            "struct Row {{\n  left: Array<Option<u64>, 4>;\n  right: Array<Option<u64>, 4>;\n}}\n\nfn again(row: &Row, at: u64, other: u64, n: u64) -> result: unit writes(row) contract {{\n  requires at < 4_u64;\n  requires other < 4_u64;\n}} {{\n  let chosen = &row^.left;\n  if n > 0_u64 {{\n    set chosen = &row^.right;\n  }}\n  match &chosen^[at] {{\n    Some(..) => {{\n      {between}\n      set chosen^[at].Some.value = 1_u64;\n    }}\n    None() => {{\n    }}\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    let ends = "later.wf:17:22: error[REF-1]: UnestablishedPayloadVariant";
+    let kept = source("let seen = n;");
+    assert_eq!(rejection(&kept), None, "{kept}");
+    for write in ["set at = other;", "set row^.right[other] = None<u64>();"] {
+        let ended = source(write);
+        let text = rejection(&ended);
+        assert!(
+            text.as_deref().is_some_and(|text| text.starts_with(ends)),
+            "{ended}\n{text:?}"
+        );
+    }
+}
+
 /// [REF-2] the local the second arm names leaves scope.
 #[test]
 fn a_reference_ends_with_the_scope_of_a_later_arms_local() {

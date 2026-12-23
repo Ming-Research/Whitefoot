@@ -324,6 +324,17 @@ fn whole_levels(place: &ResolvedPlace) -> usize {
     2 * place.path.len()
 }
 
+/// The value a later index of the same source reads.
+fn read_again(value: CapturedValue) -> CapturedValue {
+    match value.term {
+        CapturedTerm::Binding(_) | CapturedTerm::Place(_) => CapturedValue {
+            capture: CaptureId::source(90),
+            ..value
+        },
+        _ => value,
+    }
+}
+
 fn stable(value: CapturedValue) -> CapturedValue {
     match value.term {
         CapturedTerm::Literal(_) => value,
@@ -704,7 +715,7 @@ fn two_sets_are_compared_without_the_sets_of_their_histories() {
 fn every_change_of_a_set_is_that_of_its_places() {
     let mut random = Lcg(17);
     let (mut changed, mut contained, mut missing, mut rewritten) = (0, 0, 0, 0);
-    let (mut found, mut narrowed) = (0, 0);
+    let (mut found, mut narrowed, mut reselected) = (0, 0, 0);
     for case in 0..3000 {
         let sets = Arc::new(PlaceSets::default());
         let [(one, _), (other, _)] = references(&mut random, &sets);
@@ -797,6 +808,36 @@ fn every_change_of_a_set_is_that_of_its_places() {
         for again in [&one.set, &later, &one.set.or(&later)] {
             assert_eq!(again.provably_same(&one.set), known, "case {case}");
         }
+        // Each index read again from its source: the same places only while
+        // no source was written since.
+        let again = |step: PlaceStep| match step {
+            PlaceStep::Index(value) => PlaceStep::Index(read_again(value)),
+            PlaceStep::Page(value) => PlaceStep::Page(read_again(value)),
+            step => step,
+        };
+        let reread = one
+            .list
+            .iter()
+            .cloned()
+            .map(|mut place| {
+                place.path.iter_mut().for_each(|step| *step = again(*step));
+                place
+            })
+            .collect::<Vec<_>>();
+        let set = one.set.map(again);
+        for current in [false, true] {
+            let expected = one
+                .list
+                .iter()
+                .zip(&reread)
+                .all(|(place, again)| place.same_storage_while(again, current));
+            assert_eq!(
+                one.set.provably_same_while(&set, current),
+                expected,
+                "case {case}"
+            );
+            reselected += usize::from(expected && current && reread != one.list);
+        }
         contained += usize::from(same[1]);
         missing += usize::from(known && !same[2]);
         rewritten += usize::from(known && later != one.set);
@@ -866,8 +907,8 @@ fn every_change_of_a_set_is_that_of_its_places() {
     }
     assert!(changed >= 100, "{changed} sets changed");
     eprintln!(
-        "{contained} other sets the same, {missing} told apart without a dropped arm, {rewritten} the same after a write, {found} first places past a first arm, {narrowed} sets with some of their places left out"
+        "{contained} other sets the same, {missing} told apart without a dropped arm, {rewritten} the same after a write, {found} first places past a first arm, {narrowed} sets with some of their places left out, {reselected} the same by their sources"
     );
-    assert!(narrowed >= 100, "{narrowed} sets narrowed");
+    assert!(narrowed >= 100 && reselected >= 100);
     assert!(contained > 0 && missing >= 20 && rewritten >= 100 && found >= 100);
 }

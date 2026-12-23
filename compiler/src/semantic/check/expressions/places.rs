@@ -1049,8 +1049,12 @@ impl<'unit> Checker<'_, 'unit> {
             .any(|witness| {
                 witness.valid
                     && witness.variant == variant
-                    && witness.selection.same_target(&selection)
-                    && places.provably_same(&witness.places)
+                    && witness
+                        .selection
+                        .same_target_while(&selection, witness.offsets_current)
+                    && witness
+                        .places
+                        .provably_same_while(places, witness.offsets_current)
             });
         if !established {
             return self.types.declarations.issue_node(

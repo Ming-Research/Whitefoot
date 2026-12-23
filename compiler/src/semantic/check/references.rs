@@ -246,6 +246,12 @@ impl HandleWatch {
     }
 }
 
+/// The bindings and places the indices of `places` still spell.
+fn spelled_terms(places: &Places) -> impl Iterator<Item = CapturedTerm> {
+    let steps = places.steps().into_iter();
+    steps.filter_map(|step| step.spelled_index().map(|(_, term)| term))
+}
+
 /// [REF-2] "p is valid" is a fact like any other.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum ReferenceValidity {
@@ -299,6 +305,13 @@ impl ReferenceSelection {
     }
 
     pub(super) fn same_target(&self, other: &Self) -> bool {
+        self.same_target_while(other, false)
+    }
+
+    /// [`Self::same_target`], where `offsets_current` says that every index
+    /// of `self` still reads the value its source holds, as one of `other`,
+    /// formed at this point, does.
+    pub(super) fn same_target_while(&self, other: &Self, offsets_current: bool) -> bool {
         match (self, other) {
             (Self::Exact(_), Self::Exact(_)) => {}
             (Self::Choice { origin: left, .. }, Self::Choice { origin: right, .. })
@@ -307,7 +320,7 @@ impl ReferenceSelection {
         }
         let left = self.comparison_place();
         let right = other.comparison_place();
-        left.root == right.root && left.contains(&right) && right.contains(&left)
+        left.root == right.root && left.same_storage_while(&right, offsets_current)
     }
 }
 
@@ -1316,7 +1329,6 @@ impl<'unit> Checker<'_, 'unit> {
                         root_type,
                         bindings,
                         loop_depth,
-                        true,
                     )?;
                     Some(selected)
                 }
@@ -1446,11 +1458,9 @@ impl<'unit> Checker<'_, 'unit> {
             let mut probe = bindings.clone();
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
             self.check_place_offset(offset_node, &offset)?;
-            let captured = self.body.note_capture(
-                self.captured_of(offset_node, &offset.expression)
-                    .unwrap_or(CapturedValue::unknown()),
-                bindings,
-            );
+            let captured = self
+                .body
+                .note_capture(self.captured_of(offset_node, &offset.expression), bindings);
             let (path, ty, mut carried, selection) = self.resolve_borrow_storage(
                 context,
                 &suffixes[1..],
@@ -1679,7 +1689,6 @@ impl<'unit> Checker<'_, 'unit> {
             root_type,
             bindings,
             loop_depth,
-            true,
         )?;
         if page_prefix {
             if let (
@@ -1705,7 +1714,6 @@ impl<'unit> Checker<'_, 'unit> {
                 ty,
                 bindings,
                 loop_depth,
-                true,
             )?;
             path.extend(rest);
             carried.effects = carried.effects.union(more.effects);
@@ -1721,7 +1729,7 @@ impl<'unit> Checker<'_, 'unit> {
             (Some(last), ty) => {
                 let previous = self.body.table_set_borrow.replace(last);
                 let resolved =
-                    self.resolve_storage_path(context, &[last], ty, bindings, loop_depth, true);
+                    self.resolve_storage_path(context, &[last], ty, bindings, loop_depth);
                 self.body.table_set_borrow = previous;
                 let (rest, ty, more) = resolved?;
                 path.extend(rest);
@@ -1789,12 +1797,7 @@ impl<'unit> Checker<'_, 'unit> {
                 let mut probe = bindings.clone();
                 let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
                 self.check_place_offset(offset_node, &offset)?;
-                let Some(captured) = self.captured_of(offset_node, &offset.expression) else {
-                    return self
-                        .types
-                        .declarations
-                        .unsupported(UnsupportedSemanticFeature::CompositeValues, offset_node);
-                };
+                let captured = self.captured_of(offset_node, &offset.expression);
                 let captured = self.body.note_capture(captured, bindings);
                 carried.effects = carried.effects.union(offset.effects);
                 carried.accesses.extend(offset.accesses);
@@ -1977,18 +1980,15 @@ impl<'unit> Checker<'_, 'unit> {
             let mut probe = bindings.clone();
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
             self.check_place_offset(offset_node, &offset)?;
-            let captured = self.body.note_capture(
-                self.captured_of(offset_node, &offset.expression)
-                    .unwrap_or(CapturedValue::unknown()),
-                bindings,
-            );
+            let captured = self
+                .body
+                .note_capture(self.captured_of(offset_node, &offset.expression), bindings);
             let (path, ty, offsets) = self.resolve_storage_path(
                 context,
                 &suffixes[1..],
                 range.element_type,
                 bindings,
                 loop_depth,
-                true,
             )?;
             carried.effects = carried.effects.union(offset.effects).union(offsets.effects);
             carried.accesses.extend(offset.accesses);
@@ -2066,7 +2066,6 @@ impl<'unit> Checker<'_, 'unit> {
                 root_type,
                 bindings,
                 loop_depth,
-                true,
             )?;
             carried = offsets;
             // [REF-4] a range over a `Ring` is refused: a wrapped window is
@@ -2849,15 +2848,13 @@ impl<'unit> TypeContext<'unit> {
         holder_only: bool,
     ) -> Vec<(CapturedTerm, Vec<u32>)> {
         let mut spelled = HashSet::new();
-        for reference in bindings.values().flat_map(|local| &local.reference) {
-            for step in reference
-                .paths
-                .steps()
-                .into_iter()
-                .chain(reference.anchors.steps())
-            {
-                spelled.extend(step.spelled_index().map(|(_, term)| term));
-            }
+        for places in bindings.values().flat_map(|local| {
+            let references = local.reference.iter();
+            references
+                .flat_map(|reference| [&reference.paths, &reference.anchors])
+                .chain(local.refinement_witnesses.iter().map(|one| &one.places))
+        }) {
+            spelled.extend(spelled_terms(places));
         }
         let superseded = spelled
             .into_iter()
@@ -2903,6 +2900,13 @@ impl<'unit> TypeContext<'unit> {
             .iter()
             .map(|(term, _)| (None, *term))
             .collect::<Vec<_>>();
+        for witness in bindings
+            .values_mut()
+            .flat_map(|local| &mut local.refinement_witnesses)
+        {
+            witness.offsets_current &= !spelled_terms(&witness.places)
+                .any(|spelled| superseded.iter().any(|(term, _)| *term == spelled));
+        }
         for reference in bindings
             .values_mut()
             .flat_map(|local| local.reference.iter_mut())
