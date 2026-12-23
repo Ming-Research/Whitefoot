@@ -31,7 +31,7 @@ pub(crate) enum Step {
     /// An element at an integer offset.
     Index(ValueId),
     /// The entry a shared map's key selects, or the run of entries its key
-    /// set selects [SHARE-1, SHARE-2]: a subscript that is no integer.
+    /// set selects [TYPE-12]: a subscript that is no integer.
     Key(ValueId),
     Page(ValueId),
     Range { start: ValueId, end: ValueId },

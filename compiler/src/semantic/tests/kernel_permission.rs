@@ -432,7 +432,7 @@ fn each_inventory_reads_its_own_callee_bodies() {
                 counted
                     .cells
                     .iter()
-                    .map(|cell| cell.accumulation)
+                    .map(|cell| cell.accumulation.clone())
                     .collect::<Vec<_>>(),
             )
         })
@@ -474,7 +474,7 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
     );
     assert_eq!(
         rejected.payload,
-        "the write `set cells^.inner[0_u64] = k;` (line 8) and the write `set cells^.inner[0_u64] = k;` (line 8) of another iteration"
+        "the write `set cells^.inner[0_u64] = k;` (line 8) and the write `set cells^.inner[0_u64] = k;` (line 8) of another iteration, refuted"
     );
     assert_eq!(
         rejected.repair.as_deref(),
@@ -536,6 +536,7 @@ fn a_certificate_names_its_first_pair_left_overlapping() {
         rejected.payload,
         report(&functions, "paint")
     );
+    assert!(rejected.payload.ends_with(" of another iteration, unproved"), "{}", rejected.payload);
     assert!(*refuted, "the certificate records that a later pair is refuted");
     assert_eq!(kind(&counted.verdict), "Refuted", "{}", report(&functions, "paint"));
 }

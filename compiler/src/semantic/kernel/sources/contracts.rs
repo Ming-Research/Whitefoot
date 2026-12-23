@@ -828,7 +828,7 @@ pub(crate) fn relation_bounds(
 /// [OP-4, REL-4] what `subscript` owes where `binder` reads it: its offset
 /// lies below the length of what it subscripts, and an offset that is no one
 /// value is also at least zero. `None` where what it subscripts has no
-/// length, as a map, whose key selects an entry [SHARE-1].
+/// length, as a map, whose key selects an entry [TYPE-12].
 pub(crate) fn subscript_bound(
     binder: &Binder<'_>,
     state: &mut State<'_>,

@@ -27,6 +27,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::super::derive::instances::Ceiling;
 use super::super::derive::{self, Outcome};
 use super::super::state::compare::{Answer, position, stored};
 use super::super::state::loops::{CountedLoop, Iterations};
@@ -220,8 +221,12 @@ struct Pairing<'s, 'f, 'a> {
     /// none for two statements.
     reached: Vec<(u8, Point)>,
     /// What each condition posed so far comes to, over the iterations its
-    /// two operand groups are of, at the two iterations' accesses.
-    answers: HashMap<Posed, Answer>,
+    /// two operand groups are of, at the two iterations' accesses, with the
+    /// ceiling a problem over one exceeds.
+    answers: HashMap<Posed, (Answer, Option<Ceiling>)>,
+    /// The ceiling a problem of the pair being compared exceeds, the atoms'
+    /// where problems of it exceed both [DER-2].
+    ceiling: Option<Ceiling>,
 }
 
 /// How the conditions under which two steps meet are decided.
@@ -271,6 +276,7 @@ pub(super) fn pairs(
         seen: Seen::new(),
         reached: Vec::new(),
         answers: HashMap::new(),
+        ceiling: None,
     };
     for (position, one) in first.iter().enumerate() {
         let others = if matches!(members, Members::Iterations(_)) { &second[position..] } else { second };
@@ -343,6 +349,7 @@ impl Pairing<'_, '_, '_> {
             Members::Iterations(_) => vec![(1, one.point), (2, other.point)],
             Members::Statements(_) => Vec::new(),
         };
+        self.ceiling = None;
         let one_argument = one.point == other.point
             && one.access.argument == other.access.argument
             && one.access.kind == other.access.kind;
@@ -352,8 +359,8 @@ impl Pairing<'_, '_, '_> {
             None
         } else if stands.surely {
             Some(Disposition::Refuted)
-        } else if stands.over {
-            Some(Disposition::OverCeiling)
+        } else if let (true, Some(ceiling)) = (stands.over, self.ceiling) {
+            Some(Disposition::OverCeiling(ceiling))
         } else {
             Some(Disposition::Open)
         })
@@ -416,8 +423,9 @@ impl Pairing<'_, '_, '_> {
             posed => posed,
         };
         let key = (posed, self.reached.clone());
-        if let Some(answer) = self.answers.get(&key) {
-            return Ok(*answer);
+        if let Some(&(answer, ceiling)) = self.answers.get(&key) {
+            self.exceeded(ceiling);
+            return Ok(answer);
         }
         let (posed, reached) = &key;
         #[cfg(test)]
@@ -431,14 +439,22 @@ impl Pairing<'_, '_, '_> {
             Decide::WithSteps(steps) => Some(derive::meeting_with(self.state, self.at, counted, reached, steps, posed)?.0),
             Decide::Basis => derive::meeting_basis(self.state, self.at, counted, reached, posed)?.then_some(Outcome::Proved),
         };
-        let answer = match outcome {
-            Some(Outcome::Proved) => Answer::Fails,
-            Some(Outcome::Refuted) => Answer::Holds,
-            Some(Outcome::OverCeiling(_)) => Answer::OverCeiling,
-            Some(Outcome::Open { .. }) | None => Answer::Open,
+        let (answer, ceiling) = match outcome {
+            Some(Outcome::Proved) => (Answer::Fails, None),
+            Some(Outcome::Refuted) => (Answer::Holds, None),
+            Some(Outcome::OverCeiling(ceiling)) => (Answer::OverCeiling, Some(ceiling)),
+            Some(Outcome::Open { .. }) | None => (Answer::Open, None),
         };
-        self.answers.insert(key, answer);
+        self.answers.insert(key, (answer, ceiling));
+        self.exceeded(ceiling);
         Ok(answer)
+    }
+
+    /// Notes the ceiling a problem of the pair exceeds.
+    fn exceeded(&mut self, ceiling: Option<Ceiling>) {
+        if self.ceiling != Some(Ceiling::Atoms) {
+            self.ceiling = ceiling.or(self.ceiling);
+        }
     }
 }
 
@@ -495,7 +511,7 @@ fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) 
         };
         let cell = Cell {
             node: tree.origin(met.point),
-            accumulation: *accumulation,
+            accumulation: accumulation.clone(),
         };
         if !cells.contains(&cell) {
             cells.push(cell);

@@ -27,7 +27,7 @@ use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrBooleanOperation, IrConstant, IrValueId};
-use crate::semantic::model::{CheckedType, ConstOperation, DerivedConstId, IntegerType};
+use crate::semantic::model::{CheckedMeasure, CheckedType, ConstOperation, DerivedConstId, IntegerType};
 
 mod clauses;
 
@@ -850,7 +850,7 @@ impl<'s, 'f> Former<'s, 'f> {
             let key = self.atom_keys[self.opened];
             self.opened += 1;
             self.range(atom, key)?;
-            self.capacity(atom, key)?;
+            self.measured(atom, key, opening == Opening::All)?;
             if opening != Opening::Ranges {
                 self.define(atom, key, opening == Opening::All)?;
             }
@@ -931,18 +931,31 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 
-    /// [STATE-2] a read of a window's length is at most the capacity of the
-    /// same window at the same version, wherever the length is read: a
-    /// program's read, a requirement's, a call's or an exit's.
-    fn capacity(&mut self, atom: AtomId, (copy, key): Key) -> Result<(), StateFailure> {
+    /// [STATE-2, TYPE-12] what a measure's cell states of it in every state,
+    /// against the measure beside it at the same version, wherever it is read:
+    /// a program's read, a requirement's, a call's or an exit's. A window's
+    /// length and head are at most its capacity. A page count is at most the
+    /// length, and with `cases` it is zero where the length is zero and above
+    /// zero where the length is, which no judgment without cases reads.
+    fn measured(&mut self, atom: AtomId, (copy, key): Key, cases: bool) -> Result<(), StateFailure> {
         let AtomKey::Value(value) = key else {
             return Ok(());
         };
-        let Some(capacity) = self.state.capacity_beside(value)? else {
+        let Some((measure, beside)) = self.state.bound_beside(value)? else {
             return Ok(());
         };
-        let capacity = self.lin_at(copy, AtomKey::Value(capacity))?;
-        self.give(Literal::at_most(&Lin::atom(atom), &capacity), false);
+        let (read, beside) = (Lin::atom(atom), self.lin_at(copy, AtomKey::Value(beside))?);
+        self.give(Literal::at_most(&read, &beside), false);
+        if cases && measure == CheckedMeasure::Pages {
+            let (none, one) = (Lin::default(), Lin::constant(Num::ONE));
+            self.problem.choices.push(Choice {
+                alternatives: vec![
+                    vec![Literal::equal(&beside, &none), Literal::equal(&read, &none)],
+                    vec![Literal::at_most(&one, &beside), Literal::at_most(&one, &read)],
+                ],
+                join: None,
+            });
+        }
         Ok(())
     }
 

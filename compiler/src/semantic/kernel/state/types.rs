@@ -115,7 +115,7 @@ impl Types<'_> {
 
     /// Whether one reference may name both: places of one type, or a run of
     /// elements and an `Entries` parameter's storage of the same elements,
-    /// which is such a run [SHARE-2]. A step names the same below either.
+    /// which is such a run [PRE-1]. A step names the same below either.
     pub(super) fn one_referent(&self, left: Named, right: Named) -> bool {
         let run = |named: Named| match named {
             Named::Run(element) => Some(element),
@@ -170,7 +170,7 @@ impl Types<'_> {
             (Named::Value(ty), Step::Index(_)) => {
                 Named::Value(self.element(ty.storage_element().ok_or_else(none)?)?)
             }
-            // [SHARE-1, SHARE-2] a key selects one entry of a keyed table,
+            // [TYPE-12] a key selects one entry of a keyed table,
             // and a key set the run of entries of its keys.
             (Named::Value(ty), Step::Key(index)) => match self.nominal(ty) {
                 Some(CheckedNominalKind::Shared {
