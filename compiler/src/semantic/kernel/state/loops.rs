@@ -239,7 +239,7 @@ impl State<'_> {
             Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
                 defined(*content) || self.path_varies_within(inside, path, seen)
             }
-            Node::Sub { value, path } => {
+            Node::Sub { value, path } | Node::OverCeiling(Unread::Below { value, path }) => {
                 self.varies_within(inside, *value, seen) || self.path_varies_within(inside, path, seen)
             }
             Node::Cond {
@@ -257,7 +257,7 @@ impl State<'_> {
                             .any(|operand| self.varies_within(inside, operand, seen)),
                     })
             }
-            Node::Select { join, arms } => {
+            Node::Select { join, arms } | Node::OverCeiling(Unread::Joined { join, arms }) => {
                 inside(*join) || arms.iter().any(|arm| self.varies_within(inside, *arm, seen))
             }
             Node::Target { content, .. } => defined(*content),

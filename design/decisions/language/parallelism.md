@@ -13,7 +13,7 @@ The draft judges two accesses disjoint under the facts before the first member a
 - replaced: judging both accesses only in the state before the first member, in the draft, was on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
 - rejected: an agent proposed using the branch conditions only for loops that carry `apart`; the overseer rejected it for the owner, because the same loop would be proved with `apart` and not run in parallel without it, two judgments of one thing.
 
-### decision nested-overlap-keeps-the-outer-permission
+### decision nested-layers-share-no-earlier-fact
 Under the draft, nested members overlap together only where nothing they rest on is a fact of a member before one of them, and the new checker keeps the outer loop's permission where they do not.
 - rejected: an agent proposed keeping the inner loop's permission; the owner rejected it, because an outer loop written with `apart` would then not run in parallel, and each of its iterations would hand out the inner loop's work again, which usually costs more.
 - rejected: an agent proposed that an outer loop's permission and `apart` never use an inner loop's invariant; the owner rejected it, because an `apart` left unproved rejects the program, so programs that are safe with only the outer loop in parallel would not compile.
