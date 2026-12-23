@@ -15,7 +15,9 @@ root that holds each, but for what the call writes. Production by production:
   returned them;
 * a `let` that propagates an outcome [ERR-3]: an edge that binds a success's
   payload, and one for a failure where the return it makes goes on to another
-  point (`leavesVia`), from the point that has the operand's value;
+  point (`leavesVia`), from the point that has the operand's value. Inside an
+  atomic block it has neither, as the row of a failure ends there outside the
+  model (`leavingAtomic`);
 * a `let` that takes a value apart, each field read and bound [OWN-13];
 * a `let` whose initializer is a conditional or a `match`, with that form's
   edges, and each delivery to it from inside, which binds the initializer's
@@ -115,7 +117,7 @@ at the join, with no second evaluation. A launch that moves a part evaluates
 its arguments in the statement's second row, whose names are phase 0's
 (`symEdgesOf`). Nothing is given where the callee is not declared or takes a
 reference, which WAIT-3 does not let a started call do. -/
-def startCall {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
+def startCall {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     (rd : ActReads σ) (fuel : Nat) (e : Tree) (launch : String → String) (result site : String) :
     Option (List (Act σ) × CallInfo σ) := do
   let (g, args) ← spawnOf prm src e
@@ -195,7 +197,7 @@ def bindPayloads {σ : StateSetting} (m : Matched σ) (nm : String → String) (
 -- spec SHARE-2 1e6eadba342a1a2b
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
 its steps, its operands read by `rd`. -/
-def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) (s : Tree) (rd : ActReads σ) (fuel : Nat) : List (SymEdge σ) :=
   let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
   let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
@@ -293,6 +295,9 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
        .read (nm "payload") outcome [.payload "Ok" "value"], .declare x (binderName x pt.pos) (nm "payload") (nm "version"),
        .leave outcome]
   let failed := fun (v : String) => [Act.arm (σ := σ) v outcomeArms 1 (nm "failure")]
+  -- Both outcomes' edges, or neither inside an atomic block: a failure's row
+  -- ends outside the model there (`leavingAtomic`).
+  let propagates := fun (es : List (SymEdge σ)) => if (atomicAround f.body pt.pos).isSome then [] else es
   -- The bindings of a result list, each result read while a root of its own
   -- holds what the call returned, whose fields are the callee's results.
   let listed : Option (List (Act σ)) := do
@@ -381,12 +386,12 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
       match declaredCall? prm sp src rd.exprTy e with
       | some dc =>
         if dc.enters then callEdge 0 again dc [] none
-        else
+        else propagates <|
           callEdge 0 next dc (succeeded (nm0 "result")) none ++
             returned.flatMap fun (q, rest) => callEdge 1 (some q) dc (failed (nm0 "result") ++ rest) none
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
-        | some (acts, v) => edge 0 next (acts ++ succeeded v) none [] ++ returning 1 (acts ++ failed v)
+        | some (acts, v) => propagates (edge 0 next (acts ++ succeeded v) none [] ++ returning 1 (acts ++ failed v))
         | none => []
     else
     match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind expr? with
@@ -410,7 +415,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
       | some acts => edge 0 next acts none []
       | none => []
     else if (propagated? s).isSome then
-      edge 0 next (succeeded (nm0 "result")) none [] ++ returning 1 (failed (nm0 "result"))
+      propagates (edge 0 next (succeeded (nm0 "result")) none [] ++ returning 1 (failed (nm0 "result")))
     else edge 0 next [] none []
   | "give_stmt", 0 =>
     -- A delivery binds the nearest value initializer and takes that
@@ -623,7 +628,7 @@ statement that moves a part has one edge to its second row, which ends the
 part's owner, and that row's edges are the statement's over the held values.
 They name their values as phase 0 does, for phase 1 and a join to read, and
 the bindings that held values leave the state on them [WIN-3, STATE-3]. -/
-def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) : List (SymEdge σ) :=
   match stmtAt f.body pt.pos with
   | none => []

@@ -14,7 +14,7 @@ body here, since no call reads one.
 namespace Kernel
 
 /-- A parameter: its name, its mode and its type. -/
-structure Param (T : Type) where
+structure BoundaryParam (T : Type) where
   name : String
   mode : PassMode
   type : T
@@ -63,7 +63,7 @@ definition proves [REL-6] and a definition the build supplies satisfies
 record view, a function's `DeclView.header` with part L3's typing over it
 (#762). -/
 structure Boundary (T K : Type) where
-  params : List (Param T)
+  params : List (BoundaryParam T)
   results : List (ResultSlot T)
   row : EffRow
   waits : Bool

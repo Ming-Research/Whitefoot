@@ -110,7 +110,7 @@ theorem pop_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String
     (checked : accessRejection c a p = none) (typed : c.body.placeTy c.tc p = some t)
     (kept : h ∈ (evStep c a (.pop p dest)).1.holders) :
     ∀ w ∈ resolve a p, ∀ l ∈ h.targets,
-      atOrAbove l w = true ∨ overlapsLoc c.tc c.proves l (w.extend [.part t .filled]) = false := by
+      mayProperPrefix c.tc c.proves w l = false ∨ overlapsLoc c.tc c.proves l (w.extend [.part t .filled]) = false := by
   simp only [evStep, popStep, checked, typed] at kept
   let window := endWindowRefs c a p t (fun _ _ => false)
   have written : h ∈ (writeEffect c window (wholeOf dest)).holders := kept
@@ -119,9 +119,9 @@ theorem pop_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String
     (fun w => .other fun l => intoWindow c t w l && !(false : Bool)) _ h valid before
   intro w hw l hl
   have test := survived.2 w hw l hl
-  cases above : atOrAbove l w with
-  | true => exact Or.inl rfl
-  | false => exact Or.inr (by simpa [invalidates, intoWindow, above] using test)
+  cases above : mayProperPrefix c.tc c.proves w l with
+  | false => exact Or.inl rfl
+  | true => exact Or.inr (by simpa [invalidates, intoWindow, above] using test)
 
 /-! ## Read the comparisons as access protections -/
 
@@ -178,6 +178,7 @@ theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
       w.loc.selectsUnder tc val s act G y := by
   exact selected_reads hw.1.2.1 hw.1.2.2.2.1 hw.reads known suffix
 
+omit [DecidableEq Ty] in
 theorem keeps_read {a : Access} (kind : a.kind = .read) (w : RowSelection Ty)
     (strand origin : StrandId) : keepsPathTests strand origin a w = true := by
   simp [keepsPathTests, invEvOf, kind]
@@ -196,6 +197,7 @@ private theorem option_any_false {α : Type} {f : α → Bool} {o : Option α}
   | none => rfl
   | some x => exact h x rfl
 
+omit [DecidableEq Ty] in
 private theorem keepsPathTests_of {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
     {inv : InvEv Place Root}
     (ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some inv)
@@ -206,6 +208,7 @@ private theorem keepsPathTests_of {strand origin : StrandId} {a : Access} {w : R
   rw [ev]
   simp [targets, base]
 
+omit [DecidableEq Ty] in
 /-- A write, or the marked take of an update, passes REF-2's test of every
 selected place and of a range's base. -/
 theorem keeps_write {a : Access} (kind : a.kind = .write ∨ a.kind = .consume ∧ a.updateTarget = true)
@@ -219,6 +222,7 @@ theorem keeps_write {a : Access} (kind : a.kind = .write ∨ a.kind = .consume �
     · simp [invEvOf, take, marked]
   exact keepsPathTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
 
+omit [DecidableEq Ty] in
 /-- An unmarked consumption passes the test of every selected place and of
 a range's base. -/
 theorem keeps_consume {a : Access} (kind : a.kind = .consume) (mark : a.updateTarget = false)
@@ -242,7 +246,7 @@ theorem write_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : Ac
     (static : mayProperPrefix c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
     (∀ q ∈ w.targets, machineRel.properPrefix p q = false) ∧
       ∀ b ∈ w.held.base, p.covers b = false := by
-  obtain ⟨apart, missing⟩ := (cmp.2.1 G l w.loc xs y hx hy).1 static
+  obtain ⟨apart, missing⟩ := (cmp.2 G l w.loc xs y hx hy).1 static
   exact ⟨fun q hq => apart p hp q (by rw [yt]; exact hq),
     fun b hb => missing p hp b (by rw [yb]; exact hb)⟩
 
@@ -254,7 +258,7 @@ theorem consume_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : 
     (yt : y.places = w.targets) (yb : y.base? = w.held.base)
     (static : mayPrefixOrSelf c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
     (∀ q ∈ w.targets, p.covers q = false) ∧ ∀ b ∈ w.held.base, p.covers b = false := by
-  obtain ⟨apart, missing⟩ := (cmp.2.1 G l w.loc xs y hx hy).2.1 static
+  obtain ⟨apart, missing⟩ := (cmp.2 G l w.loc xs y hx hy).2.1 static
   exact ⟨fun q hq => apart p hp q (by rw [yt]; exact hq),
     fun b hb => missing p hp b (by rw [yb]; exact hb)⟩
 
@@ -297,6 +301,7 @@ theorem targets_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} 
           subst this
           exact ⟨t', hs⟩
 
+omit [DecidableEq Ty] in
 /-- A write at a primitive place changes nothing a typed place lies under. -/
 theorem primitive_no_proper {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {a q : Place} {t tq : Ty} (prim : tc.primitive t = true)
@@ -319,6 +324,7 @@ theorem primitive_no_proper {tc : TypeCells Ty} {s : Store} {rt : Root → Optio
       | nil => simp at lt
       | cons i rest => simp [RowEdit.route, prim] at hq
 
+omit [DecidableEq Ty] in
 /-- A place whose root has no declared type holds nothing a selection uses. -/
 theorem untyped_root_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {w : RowSelection Ty} {a : Place} (untyped : rt a.root = none)
@@ -345,6 +351,7 @@ theorem untyped_root_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option
   · obtain ⟨t, hs⟩ := base b hb
     simp [Place.covers, differs b ⟨t, (RowEdit.storage_facts hs).1⟩]
 
+omit [DecidableEq Ty] in
 /-- A word of a storage that is no slot lies under no typed place. -/
 theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q x : Place} {t ty : Ty}
     (st : RowEdit.storageAt tc s rt q = some t) {i : Nat} (hi : i ≠ Layout.slots)
@@ -368,6 +375,7 @@ theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q 
       exact (hi same).elim
 
 
+omit [DecidableEq Ty] in
 /-- A place of a primitive type covers no storage. -/
 theorem primitive_no_cover {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {a b : Place} {t t' : Ty} (prim : tc.primitive t = true)
@@ -437,6 +445,7 @@ theorem primitive_clear {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
         | none => simp [Held.qualified, hd, Held.sel?, RowEdit.selectionTyped, base] at qualified
         | some a => exact primitive_no_cover prim address base
 
+omit [DecidableEq Ty] in
 /-- The tests of a write at a place of a primitive type. -/
 theorem write_primitive {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {w : RowSelection Ty} {a : Place} {t : Ty} (prim : tc.primitive t = true)

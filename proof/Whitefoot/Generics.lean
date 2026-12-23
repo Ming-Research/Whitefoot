@@ -430,7 +430,7 @@ def concreteArg (s : String) : Bool :=
 -- spec FN-3 2d8f2340016cb7ff
 -- spec FN-3 c5977790f6f7c7ad
 -- spec FN-3 d1386dbbfa36515e
--- spec FN-3 145cfc482123b1b7
+-- spec FN-3 d0b75c9aef31218e
 -- spec FN-3 2178c70e628856fa
 -- spec FN-3 5cb1d07f9afe2221
 /-- FN-3 on a declaration's generic list and on an interface's members: each

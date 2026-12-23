@@ -260,9 +260,11 @@ import Whitefoot.FirstCaseProof.Mutant
 import Whitefoot.FirstCaseProof.Division
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
+import Whitefoot.ConcurrencyProof.FrameReads
 import Whitefoot.ConcurrencyProof.FrameRows
 import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.FrameSites
+import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.Holding
@@ -582,9 +584,19 @@ import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.ReleaseOwners
+import Whitefoot.OwnProofs.ReleaseWalks
 import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.OwnProofs.StrandJoins
+import Whitefoot.OwnProofs.ReturnPlaces
+import Whitefoot.OwnProofs.HandleMoves
+import Whitefoot.OwnProofs.StrandCount
+import Whitefoot.OwnProofs.CountRows
+import Whitefoot.OwnProofs.CountControls
+import Whitefoot.OwnProofs.CountReturns
+import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.Reachability
 import Whitefoot.OwnProofs.TerminalHandles
+import Whitefoot.OwnProofs.HandlesAtEnd
 import Whitefoot.OwnProofs.StateOrigins
 import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StateRuns
@@ -739,6 +751,7 @@ import Whitefoot.TypeProof.ApplicationTrace
 import Whitefoot.TypeProof.ApplicationChecks
 import Whitefoot.TypeProof.ArgumentKinds
 import Whitefoot.TypeProof.ArgumentHeaders
+import Whitefoot.TypeProof.ConstructionHeaders
 import Whitefoot.TypeProof.ArgumentParamScopes
 import Whitefoot.TypeProof.ArgumentFunctionKinds
 import Whitefoot.TypeProof.ArgumentTypes
@@ -767,6 +780,8 @@ import Whitefoot.TypeProof.ArgumentResolution
 import Whitefoot.TypeProof.ArgumentProjection
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
+import Whitefoot.TypeProof.EntryReports
+import Whitefoot.TypeProof.EntryComposition
 import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
@@ -916,6 +931,12 @@ import Whitefoot.TypeProof.BoundaryTypes
 import Whitefoot.TypeProof.ViewSources
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
+import Whitefoot.StuckOwners
+import Whitefoot.TargetLayout
+import Whitefoot.Safety
+import Whitefoot.SafetyMachine
+import Whitefoot.SafetyPremises
+import Whitefoot.SafetyProof
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
@@ -974,7 +995,15 @@ come from `Prelude.decls` in `Types.lean` and the function records in
 `Sparse.lean` proves stability of map entries. `Prelude/Maps.lean` and
 `Prelude/MapRows.lean` give key-set and scan behavior, including the
 inputs an execution can choose. Part L14 covers chapter 1's safety
-statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
+statement and STOR-6. `Safety.lean` states the three theorems for every
+program, over a reader that gives each chapter's view of it, with the trusted
+base they rest on. `SafetyPremises.lean` lists what each chapter's statements
+still take, `StuckOwners.lean` the part that excludes each stuck reason, and
+`SafetyProof.lean` proves that the chapters' statements give the three
+theorems for an entry that takes nothing. `SafetyMachine.lean` proves what
+the machine alone gives them, and `TargetLayout.lean` states what target
+qualification gives [STOR-6]. The statement was first made of one program,
+`tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
 whose arrivals are those of `Arrivals.lean` and whose symbolic code is
 `FirstCaseState.lean`'s, with the kernel's checks of
