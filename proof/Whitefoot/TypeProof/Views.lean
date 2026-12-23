@@ -10,6 +10,7 @@ import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.ViewHeaders
 import Whitefoot.TypeProof.ViewResolution
 import Whitefoot.TypeProof.ViewSlots
+import Whitefoot.TypeProof.ViewValues
 import Whitefoot.TypeProof.WrittenUses
 
 /-! # The calls and value types of a reachable instance
@@ -366,7 +367,9 @@ private theorem definition_info (found : Modules.definitionOf p r = some (m, f, 
 either direction of membership, even when substitution identifies types. -/
 theorem filled_types (closed : closedArgs i.args = true) (source : SourceFormat p)
     (found : Modules.definitionOf p i.fn = some (m, f, d))
-    (types : ScopeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p))
+    (types : let sc := NameScope.of pr l3 p m f d
+      let inv := Inventory.ofProgram pr l3 p
+      ∀ w, ValueType (typeDecl sc inv).2 w → Scope.domain sc inv w)
     (kinds : i.args.map Argument.kind = header (NameScope.of pr l3 p m f d))
     (ref : TyRef) :
     ref ∈ (typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d).types.map
@@ -379,7 +382,7 @@ theorem filled_types (closed : closedArgs i.args = true) (source : SourceFormat 
   have subst (w : Ty) (val : ValueType cx w) :
       substTy (encoding.pack i) (w.toTyRef (typeBinders d.header.generics).length) =
         (AtInstance i w).toTyRef 0 := by
-    have scope := (types.1 w val).2
+    have scope := (types w val).2
     rw [offset]
     apply subst_type closed
     rw [← nt, ← nc]
@@ -398,7 +401,9 @@ has neither value roots nor a body supplying type records. -/
 theorem recorded_types {u : Modules.BoundUnit} (bound : Modules.boundUnit p = .ok u)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
     (closed : closedArgs i.args = true) (source : SourceFormat p)
-    (types : ∀ sc, Defined pr l3 p i.fn sc → ScopeTypes sc (Inventory.ofProgram pr l3 p))
+    (types : ∀ sc, Defined pr l3 p i.fn sc →
+      let inv := Inventory.ofProgram pr l3 p
+      ∀ w, ValueType (typeDecl sc inv).2 w → Scope.domain sc inv w)
     (kinds : ∀ sc, Defined pr l3 p i.fn sc → i.args.map Argument.kind = header sc) (ref : TyRef) :
     ref ∈ Modules.typesOf (p.typed pr l3) (encoding.pack i) ↔
       ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0 := by

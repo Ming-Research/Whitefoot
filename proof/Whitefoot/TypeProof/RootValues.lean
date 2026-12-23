@@ -757,16 +757,20 @@ theorem Reading.source (reading : Reading e sc) (facts : Facts e)
   | ref k => rw [eq] at mode bounds; cases k <;> exact sub mode bounds
   | unread _ => trivial
 
-theorem binary {op l r site} (program : ProgramInventory e.inv)
-    (context : last.sc = sc ∧ last.inv = e.inv)
+section
+variable {inv : Inventory} {P : Ty → Prop} {C : CArg → Prop}
+
+/-- What the rows give for an infix operation, for every property of
+types the fixed templates keep. -/
+theorem binaryOf (build : RootRows.Builders inv P C) {op l r site} (program : ProgramInventory inv)
+    (context : last.sc = sc ∧ last.inv = inv)
     (input : externalAt last j (.infix op l r site) = true) {x y : Ty}
     (left : ((atomTy last (some j) l).run {}).1 = some (.owned x))
     (right : ((atomTy last (some j) r).run {}).1 = some (.owned y))
-    (hx : Ready e sc i x) (hy : Ready e sc i y)
-    (out : sc.l3.opResult op [] [x,y] = some t) : Ready e sc i t := by
+    (hx : P x) (hy : P y) (out : sc.l3.opResult op [] [x,y] = some t) : P t := by
   simp only [externalAt, Id.run, left, right, Option.bind_some, MT.ownedTy?,
     context.1, context.2, out] at input
-  refine RootRows.operation builders program input (by simp) ?_
+  refine RootRows.operation build program input (by simp) ?_
   simp only [List.forall_mem_cons]
   exact ⟨hx, hy, fun _ h => nomatch h⟩
 
@@ -778,16 +782,16 @@ private theorem resolvedAt {target : CalleeIs} {inv : Inventory}
   rw [context.1, context.2, get] at found
   exact found
 
-theorem operation {name : String} (program : ProgramInventory e.inv)
-    (context : last.sc = sc ∧ last.inv = e.inv)
-    (input : externalAt last j (.call c) = true) (args : Actuals e sc i j c)
-    (target : Scope.resolved sc e.inv (some j) c = some (.op name)) :
-    Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.op name)) := by
+theorem operationOf (build : RootRows.Builders inv P C) {name : String} (program : ProgramInventory inv)
+    (context : last.sc = sc ∧ last.inv = inv) (input : externalAt last j (.call c) = true)
+    (args : ∀ xs, (expandArgs sc (some j) c.site c.targs).1 = some xs → ∀ u ∈ XArg.types xs, P u)
+    (target : Scope.resolved sc inv (some j) c = some (.op name)) :
+    Scope.CallFacts P sc inv last (some j) c (some (.op name)) := by
   intro xs read ts written us operands values u out
   simp only [externalAt, Id.run, resolvedAt context target, context.1, context.2, read,
     Option.bind_some, written, operands, out] at input
-  exact RootRows.operation builders program input
-    (fun v hv => (args xs read).1 v (Scope.opTypes written v hv)) values
+  exact RootRows.operation build program input
+    (fun v hv => args xs read v (Scope.opTypes written v hv)) values
 
 /-- The window and exchange functions whose operands can supply a run as
 a generic argument return only unit [PRE-1]. -/
@@ -820,10 +824,14 @@ private theorem consts_ty : ∀ us : List Ty, XArg.consts (us.map XArg.ty) = []
     have step : XArg.consts ((u :: us).map XArg.ty) = XArg.consts (us.map XArg.ty) := rfl
     rw [step, consts_ty us]
 
-theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv)
-    (input : externalAt last j (.call c) = true) (args : Actuals e sc i j c)
-    (target : Scope.resolved sc e.inv (some j) c = some (.prelude name)) :
-    Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.prelude name)) := by
+theorem preludeOf (build : RootRows.Builders inv P C)
+    (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs) → P u)
+    {name : String} (context : last.sc = sc ∧ last.inv = inv)
+    (input : externalAt last j (.call c) = true)
+    (args : ∀ xs, (expandArgs sc (some j) c.site c.targs).1 = some xs →
+      (∀ u ∈ XArg.types xs, P u) ∧ ∀ a ∈ XArg.consts xs, C a)
+    (target : Scope.resolved sc inv (some j) c = some (.prelude name)) :
+    Scope.CallFacts P sc inv last (some j) c (some (.prelude name)) := by
   intro sig given xs φ supplied agree mt mem
   simp only [externalAt, Id.run, resolvedAt context target, context.1, given] at input
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
@@ -836,11 +844,11 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
   have ne : (x.kind == "&") = false := by simpa using own
   -- The written list is ready at the instance. Operands supply ready
   -- arguments, except to the four functions that return only unit.
-  have ready : ((∀ u ∈ XArg.types xs, Ready e sc i u) ∧ ∀ a ∈ XArg.consts xs, Constant sc i a) ∨
+  have ready : ((∀ u ∈ XArg.types xs, P u) ∧ ∀ a ∈ XArg.consts xs, C a) ∨
       x.ty = ([.prim "unit"] : TyW) := by
     rcases supplied with ⟨read, _⟩ | ⟨⟨ms, us, has, ops, rfl⟩, _⟩
     · exact Or.inl (args xs read)
-    rcases Scope.inferredTypes (fun ready => ready.arg List.mem_cons_self) has ops with four | tys
+    rcases Scope.inferredTypes (first) has ops with four | tys
     · exact Or.inr (unitResult four given hx)
     · refine Or.inl ⟨?_, ?_⟩
       · rw [types_ty]
@@ -855,24 +863,48 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
     cases template
   | ok u =>
     change ((elabTy dst none default x.ty).toOption.any
-      (resultTemplate e.inv (typeBinders sig.generics).length (Scope.ncOf dst))) = true at template
+      (resultTemplate inv (typeBinders sig.generics).length (Scope.ncOf dst))) = true at template
     rw [ok] at template
     have sizes := Scope.lengths (sc := dst) agree
     have le := Nat.le_trans (Scope.typeBinderBound dst) (Nat.le_of_eq sizes.1)
-    change Scope.Has (Ready e sc i) ((paramMT dst x).subst (XArg.types xs) (XArg.consts xs) φ)
+    change Scope.Has P ((paramMT dst x).subst (XArg.types xs) (XArg.consts xs) φ)
     simp only [paramMT, declaredTy, ok, ne, Bool.false_eq_true, ↓reduceIte, MT.subst, Scope.Has]
     rcases ready with ⟨tys, consts⟩ | unit
-    · have valid : resultTemplate e.inv (typeBinders dst.d.header.generics).length (Scope.ncOf dst) u =
+    · have valid : resultTemplate inv (typeBinders dst.d.header.generics).length (Scope.ncOf dst) u =
           true := template
       rw [sizes.2] at valid
-      exact RootRows.template builders tys consts le valid
+      exact RootRows.template build tys consts le valid
     · have read : elabTy dst none default ([.prim "unit"] : TyW) = .ok .unit := by
         simp only [elabTy, shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems,
           show primTy "unit" = some .unit by rfl]
         all_goals rfl
       rw [unit, read] at ok
       cases ok
-      simpa [Ty.subst] using builders.unit
+      simpa [Ty.subst] using build.unit
+
+end
+
+theorem binary {op l r site} (program : ProgramInventory e.inv)
+    (context : last.sc = sc ∧ last.inv = e.inv)
+    (input : externalAt last j (.infix op l r site) = true) {x y : Ty}
+    (left : ((atomTy last (some j) l).run {}).1 = some (.owned x))
+    (right : ((atomTy last (some j) r).run {}).1 = some (.owned y))
+    (hx : Ready e sc i x) (hy : Ready e sc i y)
+    (out : sc.l3.opResult op [] [x,y] = some t) : Ready e sc i t :=
+  binaryOf builders program context input left right hx hy out
+
+theorem operation {name : String} (program : ProgramInventory e.inv)
+    (context : last.sc = sc ∧ last.inv = e.inv)
+    (input : externalAt last j (.call c) = true) (args : Actuals e sc i j c)
+    (target : Scope.resolved sc e.inv (some j) c = some (.op name)) :
+    Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.op name)) :=
+  operationOf builders program context input (fun xs read => (args xs read).1) target
+
+theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv)
+    (input : externalAt last j (.call c) = true) (args : Actuals e sc i j c)
+    (target : Scope.resolved sc e.inv (some j) c = some (.prelude name)) :
+    Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.prelude name)) :=
+  preludeOf builders (fun ready => ready.arg List.mem_cons_self) context input args target
 
 theorem Reading.callFacts (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)

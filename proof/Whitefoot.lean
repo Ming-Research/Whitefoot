@@ -746,6 +746,7 @@ import Whitefoot.TypeProof.ReadCongruence
 import Whitefoot.TypeProof.ViewHeaders
 import Whitefoot.TypeProof.ViewResolution
 import Whitefoot.TypeProof.ViewSlots
+import Whitefoot.TypeProof.ViewValues
 import Whitefoot.TypeProof.Views
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews

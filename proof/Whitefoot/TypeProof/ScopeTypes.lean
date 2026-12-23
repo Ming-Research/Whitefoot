@@ -1072,8 +1072,13 @@ theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs
     · obtain rfl := List.mem_singleton.mp hu
       exact both.2
 
-private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarations inv)
-    (rows : RowsInDomain sc.l3) :
+/-- The declaration supplies every callee but an operation and a prelude
+function, whose results come from their own tables. -/
+private theorem CallSource.factsOf (h : CallSource sc inv pt c)
+    (op : ∀ name, resolved sc inv pt c = some (.op name) →
+      CallFacts (domain sc inv) sc inv last pt c (some (.op name)))
+    (prel : ∀ name, resolved sc inv pt c = some (.prelude name) →
+      CallFacts (domain sc inv) sc inv last pt c (some (.prelude name))) :
     CallFacts (domain sc inv) sc inv last pt c (resolved sc inv pt c) := by
   have sig := h.results
   cases get : resolved sc inv pt c with
@@ -1081,12 +1086,8 @@ private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarati
   | some target =>
     rw [get] at sig
     cases target with
-    | op name =>
-      intro xs read ts written us _ vals t result
-      refine (rows inv decls.1).1 _ _ _ _ _ _ result ?_
-      intro u hu
-      exact (List.mem_append.mp hu).elim
-        (fun ht => (projection (φ := []) (fitsOf h.params read) (by simp)).types u (opTypes written u ht)) (vals u)
+    | op name => exact op name get
+    | prelude name => exact prel name get
     | construct id v =>
       intro d found args read hdr known fault φ fns
       obtain ⟨fnsOk, len⟩ := fnsOf h.bare read fns
@@ -1094,17 +1095,26 @@ private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarati
       have counts := h.arity id d hdr found known
       rw [faultFree fault, (actualCounts args).1, (actualCounts args).2, ← len] at counts
       exact ArgumentType.named ⟨d, found, counts.1, .inl counts.2.1, counts.2.2⟩ ok.types ok.consts fnsOk
-    | prelude n =>
-      intro ps given xs φ args agree
-      have types := (rows inv decls.1).2 n ps given
-      have results : ∀ x ∈ ps.results, modes (preludeScope n ps) inv (paramMT (preludeScope n ps) x) :=
-        fun x hx => signatureMode types x (List.mem_append_right _ hx)
-      rcases args with ⟨read, fns⟩ | ⟨⟨ms, us, has, ops, rfl⟩, rfl⟩
-      · exact supplied results h.params xs read agree φ fns
-      · exact suppliedBy results (inferredFits has ops) agree (by simp)
     | source m f d =>
       exact supplied (dst := NameScope.of sc.pr sc.l3 sc.p m f d) (rs := d.header.results) sig h.params
     | formal | member => exact sig
+
+private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarations inv)
+    (rows : RowsInDomain sc.l3) :
+    CallFacts (domain sc inv) sc inv last pt c (resolved sc inv pt c) := by
+  refine h.factsOf (fun name _ => ?_) (fun n _ => ?_)
+  · intro xs read ts written us _ vals t result
+    refine (rows inv decls.1).1 _ _ _ _ _ _ result ?_
+    intro u hu
+    exact (List.mem_append.mp hu).elim
+      (fun ht => (projection (φ := []) (fitsOf h.params read) (by simp)).types u (opTypes written u ht)) (vals u)
+  · intro ps given xs φ args agree
+    have types := (rows inv decls.1).2 n ps given
+    have results : ∀ x ∈ ps.results, modes (preludeScope n ps) inv (paramMT (preludeScope n ps) x) :=
+      fun x hx => signatureMode types x (List.mem_append_right _ hx)
+    rcases args with ⟨read, fns⟩ | ⟨⟨ms, us, has, ops, rfl⟩, rfl⟩
+    · exact supplied results h.params xs read agree φ fns
+    · exact suppliedBy results (inferredFits has ops) agree (by simp)
 
 private def CallResult (P : Ty → Prop) (out : Option (List MT) × Bool) :=
   WhenSome (Results P) out.1
@@ -3342,12 +3352,22 @@ theorem inputsOf
   · intro i stmt mem q bare bs rest src moved eq
     exact roots i stmt mem src (.inr ⟨q, bare, bs, rest, moved, eq⟩)
 
-private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.l3)
+/-- The inputs of an open declaration. The callers give the results of its
+operations and prelude calls. -/
+private theorem inputs (decls : Declarations inv)
     (reads : Readings sc inv) (groups : Introductions sc inv)
     (constants : ∀ s dst, (s, dst) ∈ constantSources sc → ∀ m n, constantScope sc m n = some dst →
       Readings dst inv ∧ dst.d.header.generics = [])
-    (calls : ∀ i c, (i, c) ∈ sc.d.writtenCalls → CallSource sc inv (some i) c) :
-    Inputs (domain sc inv) sc inv (typeDecl sc inv).2 := by
+    (calls : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ c, ExprW.call c ∈ stmt.exprs →
+      (i, c) ∈ sc.d.writtenCalls → last.sc = sc ∧ last.inv = inv →
+      CallFacts (domain sc inv) sc inv last (some i) c (resolved sc inv (some i) c))
+    (binary : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ op l r site,
+      ExprW.infix op l r site ∈ stmt.exprs → last.sc = sc ∧ last.inv = inv → ∀ x y,
+      ((atomTy last (some i) l).run {}).1 = some (.owned x) →
+      ((atomTy last (some i) r).run {}).1 = some (.owned y) →
+      domain sc inv x → domain sc inv y →
+      ∀ t, sc.l3.opResult op [] [x, y] = some t → domain sc inv t) :
+    Inputs (domain sc inv) sc inv last := by
   have roots (i : Nat) (stmt : StmtW) (mem : (i, stmt) ∈ indexed sc.d.stmts)
       (p : PlaceW) (use : WritesRoot stmt p) : Roots (domain sc inv) sc (some i) p := by
     refine ⟨fun n => (domainRules sc decls).target (constParameter reads groups n), ?_⟩
@@ -3356,9 +3376,12 @@ private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.l3)
     obtain rfl := declaredTy_some read
     obtain ⟨other, none⟩ := constants _ dst (constantRead mem use get target) m n target
     exact (domainRules sc decls).target (closed none other.constant)
-  refine inputsOf reads.header roots (fun _ _ pos _ he _ _ _ ha => reads.suffix pos he ha)
-    (fun i _ _ c _ hc _ => (calls i c hc).facts decls rows) ?_
-  intro i stmt pos op l r site he ctx x y _ _ left right t get
+  exact inputsOf reads.header roots (fun _ _ pos _ he _ _ _ ha => reads.suffix pos he ha) calls binary
+
+/-- The rows give the result of an infix operation. -/
+private theorem rowBinary (decls : Declarations inv) (rows : RowsInDomain sc.l3) {op : String} {x y t : Ty}
+    (left : domain sc inv x) (right : domain sc inv y)
+    (get : sc.l3.opResult op [] [x, y] = some t) : domain sc inv t := by
   refine (rows inv decls.1).1 _ _ op [] [x, y] t get ?_
   intro u hu
   simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hu
@@ -3530,6 +3553,75 @@ private theorem introductions (origin : RecordAt sc sc) (fmt : SourceFormat sc.p
   rw [← boundsLength] at nt
   exact ⟨hg, kind, other, nt, nc⟩
 
+/-- Close the inputs over the declarations a scope reads: its constants,
+its callees and the interfaces it introduces. -/
+private theorem inputsAt (res : LookupExtendsResolve) (origin : RecordAt sc sc)
+    (fmt : SourceFormat sc.p) (inventory : inv = Inventory.ofProgram sc.pr sc.l3 sc.p)
+    (decls : Declarations inv) (known : ∀ dst, RecordAt sc dst → Readings dst inv)
+    (calls : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ c, ExprW.call c ∈ stmt.exprs →
+      last.sc = sc ∧ last.inv = inv → CallSource sc inv (some i) c →
+      CallFacts (domain sc inv) sc inv last (some i) c (resolved sc inv (some i) c))
+    (binary : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ op l r site,
+      ExprW.infix op l r site ∈ stmt.exprs → last.sc = sc ∧ last.inv = inv → ∀ x y,
+      ((atomTy last (some i) l).run {}).1 = some (.owned x) →
+      ((atomTy last (some i) r).run {}).1 = some (.owned y) →
+      domain sc inv x → domain sc inv y →
+      ∀ t, sc.l3.opResult op [] [x, y] = some t → domain sc inv t) :
+    Inputs (domain sc inv) sc inv last := by
+  subst inventory
+  obtain ⟨_, v⟩ := origin.selected
+  have reads := known sc origin
+  have groups := introductions origin fmt reads known
+  refine inputs decls reads groups ?_ (fun i stmt pos c he hc ctx => calls i stmt pos c he ctx ?_) binary
+  · intro s dst mem n name target
+    obtain ⟨src, kind⟩ := constantRecord (sc := sc) target (by
+      simp only [Modules.Program.unitModules, v.formed]
+      exact (v.constant mem).home)
+    exact ⟨known dst src, src.noGenerics fmt (.inl kind)⟩
+  · refine fromCall reads groups hc ?_ (fun _ _ _ get _ _ _ _ group _ src => memberScope res get group src)
+    intro n file decl get
+    exact known _ (callRecord v hc get)
+
+/-- An accepted declaration's values lie in its scope once the results
+supplied to its operations and prelude calls do. The checks of the unit's
+own declarations are the only application checks read. -/
+theorem valuesOf (encoding : ArgumentEncoding) (unique : LookupUnique) (lr : LookupByRoleOnly)
+    (res : LookupExtendsResolve) (inventory : InventorySources)
+    {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u) (applications : UnitApplications pr l3 p)
+    (decls : Declarations (Inventory.ofProgram pr l3 p)) (pass : ArgumentsPass pr l3 p)
+    {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
+    let sc := NameScope.of pr l3 p m f d
+    let inv := Inventory.ofProgram pr l3 p
+    let last := (typeDecl sc inv).2
+    (∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ c, ExprW.call c ∈ stmt.exprs →
+      last.sc = sc ∧ last.inv = inv →
+      (∀ xs, (expandArgs sc (some i) c.site c.targs).1 = some xs →
+        (∀ u ∈ XArg.types xs, domain sc inv u) ∧ ∀ a ∈ XArg.consts xs, ConstScoped (ncOf sc) a) →
+      (∀ name, resolved sc inv (some i) c = some (.op name) →
+        CallFacts (domain sc inv) sc inv last (some i) c (some (.op name))) ∧
+      ∀ name, resolved sc inv (some i) c = some (.prelude name) →
+        CallFacts (domain sc inv) sc inv last (some i) c (some (.prelude name))) →
+    (∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ op l r site,
+      ExprW.infix op l r site ∈ stmt.exprs → last.sc = sc ∧ last.inv = inv → ∀ x y,
+      ((atomTy last (some i) l).run {}).1 = some (.owned x) →
+      ((atomTy last (some i) r).run {}).1 = some (.owned y) →
+      domain sc inv x → domain sc inv y →
+      ∀ t, sc.l3.opResult op [] [x, y] = some t → domain sc inv t) →
+    ∀ t, ValueType last t → domain sc inv t := by
+  intro sc inv last supply binary
+  have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
+  have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
+  have known (dst : NameScope) (src : RecordAt sc dst) : Readings dst inv := by
+    obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
+    exact readings encoding (applications n hn file decl mem) unique lr
+      ((scopes n hn).2.2 file decl mem).2 pass passed.source decls
+  refine values (domainRules sc decls)
+    (inputsAt res current passed.source rfl decls known (fun i stmt pos c he ctx source => ?_) binary)
+  obtain ⟨op, prel⟩ := supply i stmt pos c he ctx fun xs read =>
+    have ok := projection (φ := []) (fitsOf source.params read) (by simp)
+    ⟨ok.types, ok.consts⟩
+  exact source.factsOf op prel
+
 /-- All three conclusions concern the original declaration. The only
 TYPE-9 input from part 4 is the absence of a rejection. -/
 theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
@@ -3546,7 +3638,6 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   have original := reports pr l3 sel p u passed
   have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
   have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
-  obtain ⟨_, v⟩ := current.selected
   have known (dst : NameScope) (src : RecordAt sc dst) :
       Readings dst inv ∧ CheckedScope dst inv ∧ ConstLookups dst [] := by
     obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
@@ -3555,18 +3646,10 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     rw [(original n hn).2.staged] at names
     exact ⟨readings ea.2.2.2.2.2 (applicationOf ea checked) unique lr checked pass passed.source decls, checked, names⟩
   have reads := (known sc current).1
-  have groups := introductions current passed.source reads fun dst src => (known dst src).1
-  have localInputs : Inputs (domain sc inv) sc inv (typeDecl sc inv).2 := by
-    refine inputs decls rows reads groups ?_ ?_
-    · intro s dst mem n name target
-      obtain ⟨src, kind⟩ := constantRecord (sc := sc) target (by
-        simp only [Modules.Program.unitModules, v.formed]
-        exact (v.constant mem).home)
-      exact ⟨(known dst src).1, src.noGenerics passed.source (.inl kind)⟩
-    · intro i c hc
-      refine fromCall reads groups hc ?_ (fun _ _ _ get _ _ _ _ group _ src => memberScope res get group src)
-      intro n file decl get
-      exact (known _ (callRecord v hc get)).1
+  have localInputs : Inputs (domain sc inv) sc inv (typeDecl sc inv).2 :=
+    inputsAt res current passed.source rfl decls (fun dst src => (known dst src).1)
+      (fun _ _ _ _ _ _ source => source.facts decls rows)
+      fun _ _ _ _ _ _ _ _ _ _ _ _ _ left right _ get => rowBinary decls rows left right get
   have typed := values (domainRules sc decls) localInputs
   have clear := ((original m hm).2.declarations f d hd).type9
   have valid := questions decls localInputs reads.field
