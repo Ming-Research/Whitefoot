@@ -8,6 +8,8 @@ mod operands;
 mod written_uses;
 
 #[cfg(test)]
+pub(in crate::semantic::check) use expansion_limit::count_instance;
+#[cfg(test)]
 pub(crate) use expansion_limit::take_expansion_work;
 
 use crate::syntax::NodeId;

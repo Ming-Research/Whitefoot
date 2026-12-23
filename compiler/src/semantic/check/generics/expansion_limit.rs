@@ -38,6 +38,10 @@ pub(crate) struct ExpansionWork {
     /// The other modules' declarations that a judgment of the target's own
     /// declarations reached, by module and name.
     pub(crate) foreign: std::collections::BTreeSet<(usize, String)>,
+    /// The applications read from another module's implementation record.
+    pub(crate) foreign_bodies: usize,
+    /// The instances of source nominals that the checks formed.
+    pub(crate) instances: usize,
 }
 
 #[cfg(test)]
@@ -48,6 +52,11 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn take_expansion_work() -> ExpansionWork {
     WORK.take()
+}
+
+#[cfg(test)]
+pub(in crate::semantic::check) fn count_instance() {
+    count(|work| work.instances += 1);
 }
 
 #[cfg(test)]
@@ -416,6 +425,10 @@ impl<'unit> TypeContext<'unit> {
                 .collect::<Result<Vec<_>, _>>()?;
             if !arguments.iter().any(|row| table.open[*row as usize]) {
                 continue;
+            }
+            #[cfg(test)]
+            if !in_interface && module != target {
+                count(|work| work.foreign_bodies += 1);
             }
             for graph in [in_interface.then_some(&mut interfaces), Some(&mut whole)]
                 .into_iter()

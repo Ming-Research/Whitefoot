@@ -301,10 +301,11 @@ fn place(failure: &CompilationFailure) -> (Option<&str>, String, Vec<Vec<usize>>
 
 #[test]
 fn an_interface_beyond_the_limit_is_one_verdict_for_every_reader() {
-    // The second program's root record has a postcondition, whose checks
-    // judge the written applications before the unit's.
+    // The second program's root record has a postcondition, whose selectors
+    // are checked first: those checks form nominals and signatures, so they
+    // judge the written applications too, before the unit's checks do.
     let checked = "fn same(value: u8) -> result: u8 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n";
-    for (extra, judgments) in [("", 1), (checked, 1)] {
+    for (extra, judgments) in [("", 1), (checked, 2)] {
         let interface = structs(9).trim_end().to_owned() + "\n";
         let main = format!("{extra}{MAIN}").trim_start().to_owned();
         let modules = Modules::new(
@@ -322,7 +323,8 @@ fn an_interface_beyond_the_limit_is_one_verdict_for_every_reader() {
         let reader = modules
             .module("pkg", false)
             .expect_err("a reader refuses the interface");
-        assert_eq!(take_expansion_work().judged, judgments);
+        let work = take_expansion_work();
+        assert_eq!((work.judged, work.instances), (judgments, 0));
         assert_eq!(place(&reader), place(&owner));
         assert_eq!(place(&alone), place(&owner));
         beyond(&reader, "pkg::data::S9", 288, 18);
@@ -332,9 +334,63 @@ fn an_interface_beyond_the_limit_is_one_verdict_for_every_reader() {
         GRAPH,
         &[("data/module.wfm", &within), ("main.wf", MAIN.trim_start())],
     );
+    take_expansion_work();
     modules
         .module("pkg", false)
         .expect("eight levels are within the limit");
+    assert!(
+        take_expansion_work().instances > 0,
+        "a check forms instances"
+    );
+}
+
+/// A unit can hold the implementation records of the modules its target
+/// reads. Here a library body applies `S8` fifteen more times, and over it
+/// the reader's 527 lists would be within an allowance of 544.
+#[test]
+fn library_bodies_in_the_unit_change_no_verdict() {
+    let interface = format!(
+        "{}public fn pad<T: drop>() -> result: u8 pure doc \"Applies the last struct.\";\n",
+        structs(8)
+    );
+    let parts = (1..=15)
+        .map(|length| format!("  let part{length} = hold::<S8<Array<T, {length}>>>();\n"))
+        .collect::<String>();
+    let body = format!(
+        "fn hold<H: drop>() -> result: u8 pure {{\n  return 0_u8;\n}}\n\nfn pad<T: drop>() -> result: u8 pure {{\n  doc \"Applies the last struct.\";\n{parts}  return 0_u8;\n}}\n"
+    );
+    let main = format!(
+        "fn reader<T: drop>(left: pkg::data::S0<Option<T>>, right: pkg::data::S0<Box<T>>) -> result: u8 pure {{\n  return pkg::data::pad::<T>();\n}}\n{MAIN}"
+    );
+    let modules = Modules::new(
+        GRAPH,
+        &[
+            ("data/module.wfm", &interface),
+            ("data/data.wf", &body),
+            ("main.wf", &main),
+        ],
+    );
+    modules
+        .module("pkg::data", false)
+        .expect("the library is within the limit");
+    let restricted = modules
+        .module("pkg", false)
+        .expect_err("the reader is refused on the interface");
+    beyond(&restricted, "pkg::data::S8", 288, 18);
+    take_expansion_work();
+    let full = modules.with(|graph, inputs| {
+        crate::driver::with_checked_program_using(
+            &crate::driver::with_library_records(graph, inputs),
+            Some(graph.modules()),
+            CompilerLimits::default(),
+            crate::driver::draft_rules::FrontEnd::under(RuleSet::Draft),
+            crate::VerdictScope::Module(graph.module_named("pkg").expect("the root module")),
+            |_, _| Ok(()),
+        )
+        .expect_err("the reader is refused beside every body")
+    });
+    assert_eq!(full.to_string(), restricted.to_string());
+    assert_eq!(take_expansion_work().foreign_bodies, 0);
 }
 
 #[test]
@@ -431,8 +487,11 @@ fn a_bundle_reads_no_library_body() {
         levels(9).join("\n")
     );
     let bundle = format!("{items}{MAIN}");
+    take_expansion_work();
     let failure = judge(&bundle, RuleSet::Draft).expect_err("nine levels pass the limit");
     beyond(&failure, "level9", 288, 18);
+    let work = take_expansion_work();
+    assert_eq!((work.judged, work.foreign_bodies), (1, 0));
     let modules = Modules::new(
         "pkg: [std::collections::hash_map, std::process];\n\nentry main = pkg::main;\n",
         &[("main.wf", &bundle)],
