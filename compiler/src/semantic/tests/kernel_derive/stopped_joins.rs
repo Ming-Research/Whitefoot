@@ -16,7 +16,7 @@ use super::reads::{Posed, formed_with_work};
 /// How each level of a chain takes its value from one of two fields of the
 /// structure above it.
 #[derive(Clone, Copy, Debug)]
-enum Taking {
+pub(super) enum Taking {
     /// In a branch that sets it.
     Branch,
     /// In a branch, both parts of what it took written beside after it, so
@@ -40,7 +40,7 @@ enum Taking {
 
 /// A function that takes one integer out of its parameter's structure of
 /// `levels` levels, and then does `rest`.
-fn chain(levels: usize, taking: Taking, rest: &str) -> String {
+pub(super) fn chain(levels: usize, taking: Taking, rest: &str) -> String {
     let mut types = String::new();
     let mut body = format!("  let v{levels} = s;\n");
     for level in 1..=levels {

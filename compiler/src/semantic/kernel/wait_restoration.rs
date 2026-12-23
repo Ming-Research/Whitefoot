@@ -20,7 +20,7 @@ use super::state::{Point, State, StateFailure};
 /// admitted atomic body's entry. Use only facts the derivation can justify.
 pub(crate) fn prepared_state(form: &KeptForm) -> Result<State<'_>, StateFailure> {
     let mut state = form.state()?;
-    sources::form_for_wait_restoration(
+    sources::form(
         &mut state,
         &mut Proofs,
         &Context {
