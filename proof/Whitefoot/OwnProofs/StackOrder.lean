@@ -1159,6 +1159,36 @@ end
 
 /-! ## The frames of one strand -/
 
+/-- Where the activations of a stack decrease, a frame is the first of the
+stack with its own. -/
+theorem find_frame : ∀ {fs : List (Frame P)}, fs.Pairwise (fun f g => g.act.2 < f.act.2) →
+    ∀ g ∈ fs, fs.find? (·.act == g.act) = some g
+  | [], _, g, hg => by cases hg
+  | x :: xs, order, g, hg => by
+    obtain ⟨first, order⟩ := List.pairwise_cons.mp order
+    rcases List.mem_cons.mp hg with rfl | hg
+    · simp
+    · have lt := first g hg
+      have ne : (x.act == g.act) = false := by
+        refine beq_false_of_ne fun eq => ?_
+        rw [eq] at lt
+        exact Nat.lt_irrefl _ lt
+      simp only [List.find?_cons, ne]
+      exact find_frame order g hg
+
+/-- A binding of a stack's frame has a type where its function declares it to
+own a value. -/
+theorem own_declared {R : Realized C P Ty} {fs : List (Frame P)} {u : Store} {fn j : Nat}
+    (order : fs.Pairwise (fun f g => g.act.2 < f.act.2)) {g : Frame P} (hg : g ∈ fs)
+    {x : String} {T : Ty} (typed : R.rootTy fs u (.binding g.act x) = some T) {b : Body Ty}
+    (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b) : b.decl? x = some (T, .own) := by
+  simp only [Realized.rootTy, stackRootTy, find_frame order g hg, point, Option.bind_some, body] at typed
+  split at typed
+  · rename_i t decl
+    cases typed
+    exact decl
+  · cases typed
+
 /-- The frames of one strand: each frame's origin is its activation's, the
 destinations it saves lie strictly below its activation, and the frames
 below it are earlier activations of the same origin. -/
