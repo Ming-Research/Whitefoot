@@ -243,7 +243,6 @@ pub(super) fn instruction_count(llvm: &str) -> usize {
         .filter(|line| line.starts_with(['\t', ' ']))
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with(['.', '#', ';', '@', '/']))
-        .inspect(|line| println!("I{} {line}", llvm.len() % 100_000))
         .count()
 }
 
