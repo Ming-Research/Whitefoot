@@ -2630,10 +2630,10 @@ impl<'unit> TypeContext<'unit> {
             }
             CheckedExpression::ArrayIndex { .. }
             | CheckedExpression::BufferIndex { .. }
-            | CheckedExpression::BorrowRangeIndex { .. } => Some(None),
+            | CheckedExpression::BorrowRangeIndex { .. } => Some(false),
             _ => None,
         };
-        if subscripted_field == Some(None) {
+        if subscripted_field == Some(false) {
             return self.declarations.invalid_clause(clause, entry);
         }
         for child in expression_children(expression) {

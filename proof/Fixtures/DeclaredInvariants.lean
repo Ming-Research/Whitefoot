@@ -231,9 +231,14 @@ def payloadOf : Ty → String → String → Option (Nat × Ty)
   | _, _, _ => none
 
 def variantsOf (t : Ty) : Option (List String) :=
-  match (inv.declOf t).map fun d => d.variants.map (·.name) with
+  match inv.variantNames t with
   | some [] => none
   | r => r
+
+-- The variant of `Bool` at the tag of each truth value.
+#guard [true, false].all fun b =>
+  ((variantsOf Ty.bool).bind fun vs => (Owned.bool b).tag?.bind fun k => vs[k]?) ==
+    some (if b then "True" else "False")
 
 def namedTy (x : String) : Option Ty := [Ty.u8, .int 32 true, Ty.u64].find? (·.text == x)
 
