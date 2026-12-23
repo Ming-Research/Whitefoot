@@ -879,7 +879,7 @@ theorem RowContext.holderBefore {root : Root} {y : Sel}
 /-- The stores before the event, immediately after its first operand
 and at the call. The record identifies the old value in the first
 store. The written arguments leave the affected root alone. -/
-private structure UpdateRead (tc : TypeCells Ty) (rt : Root → Option Ty)
+structure UpdateRead (tc : TypeCells Ty) (rt : Root → Option Ty)
     (s t u : Store) (dest : Place) (ty : Ty) (old : Owned) (take : Bool) : Prop where
   read : s.get? dest = some (.owned old)
   first : (take = true ∧ s.put dest none = some t ∧ RowEdit.addressTy tc s rt dest = some ty) ∨
