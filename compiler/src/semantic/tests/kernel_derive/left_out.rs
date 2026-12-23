@@ -80,6 +80,14 @@ fn a_reference_rebound_in_the_input_left_out_keeps_its_place() {
     );
 }
 
+/// [STATE-4, REF-1, EFF-5] the same of a call that writes through the
+/// reference: it renews `a` alone.
+#[test]
+fn a_call_through_a_reference_rebound_in_the_input_left_out_keeps_the_other_place() {
+    let items = "fn renew(p: &u64, v: u64) -> result: unit writes(p) {\n  set p^ = v;\n  return unit;\n}\n\nfn probe(q: u64, v: u64) -> result: unit pure {\n  let a = 1_u64;\n  let b = 2_u64;\n  let r = &a;\n  if q >= 7_u64 {\n    let never = stop(x: q);\n    set r = &b;\n  }\n  renew(p: r, v: v);\n  invariant kept: b == 2_u64;\n  return unit;\n}\n";
+    only_where_it_stops(items, &["kept"]);
+}
+
 /// [STATE-4] where two inputs of three remain, the joined value is one of
 /// theirs: at most 2, and neither 1 nor 2 alone.
 #[test]
@@ -123,14 +131,19 @@ fn a_join_no_input_reaches_proves_what_its_inputs_prove() {
     );
 }
 
-/// [OP-17, STATE-4] one checked product computed in both arms, under different
-/// bounds of its operands, is one value after the join: at most the larger of
-/// the two products' bounds, and not the smaller.
+/// [OP-17, STATE-4] what a checked row gives where it is computed holds of its
+/// result after a join of arms that leave the result alone; and one product
+/// computed in both arms, under different bounds of its operands, is bounded
+/// by neither arm's own bound alone: with `c` false it may be 30.
 #[test]
-fn a_checked_row_of_two_arms_is_bounded_by_the_weaker() {
+fn a_checked_row_s_facts_pass_a_join_and_one_arm_s_do_not() {
     answers(
-        "fn probe(a: u64, b: u64, c: Bool) -> result: unit pure {\n  let p = 0_u64 *checked 0_u64;\n  if c {\n    if a > 4_u64 {\n      return unit;\n    }\n    if b > 5_u64 {\n      return unit;\n    }\n    set p = a *checked b;\n  } else {\n    if a > 2_u64 {\n      return unit;\n    }\n    if b > 15_u64 {\n      return unit;\n    }\n    set p = a *checked b;\n  }\n  match p {\n    Ok(value: v) => {\n      invariant weaker: v <= 30_u64;\n      invariant stronger: v <= 20_u64;\n    }\n    Err(error: e) => {\n    }\n  }\n  return unit;\n}\n",
-        &[("weaker", true), ("stronger", false)],
+        "fn probe(a: u64, b: u64, c: Bool) -> result: unit pure {\n  if a > 4_u64 {\n    return unit;\n  }\n  if b > 5_u64 {\n    return unit;\n  }\n  let p = a *checked b;\n  let z = 0_u64;\n  if c {\n    set z = 1_u64;\n  }\n  match p {\n    Ok(value: v) => {\n      invariant most: v <= 20_u64;\n      invariant less: v <= 19_u64;\n    }\n    Err(error: e) => {\n    }\n  }\n  return unit;\n}\n",
+        &[("most", true), ("less", false)],
+    );
+    answers(
+        "fn probe(a: u64, b: u64, c: Bool) -> result: unit pure {\n  let p = 0_u64 *checked 0_u64;\n  if c {\n    if a > 4_u64 {\n      return unit;\n    }\n    if b > 5_u64 {\n      return unit;\n    }\n    set p = a *checked b;\n  } else {\n    if a > 2_u64 {\n      return unit;\n    }\n    if b > 15_u64 {\n      return unit;\n    }\n    set p = a *checked b;\n  }\n  match p {\n    Ok(value: v) => {\n      invariant stronger: v <= 20_u64;\n    }\n    Err(error: e) => {\n    }\n  }\n  return unit;\n}\n",
+        &[("stronger", false)],
     );
 }
 
