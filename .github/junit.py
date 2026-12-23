@@ -35,7 +35,8 @@ JUnit; this script reads what libtest and cargo print and writes it.
     (`--named`), the names it skipped with the reason, a name and the reason
     apart by a tab a line (`--skipped`; each is a skipped testcase of its name
     that says the reason: a whole walk, or a test the fast check does not
-    run, with the part to name instead), the names it refused with the reason,
+    run, with the part to name instead where the list gives one), the names it
+    refused with the reason,
     apart the same way (`--refused`; each is a failed testcase of its name
     that says the reason, for a name the commit cannot read), what libtest
     listed of them in each binary before the run
@@ -344,6 +345,8 @@ def suite(name, cases=(), error=None, times=None, error_type=None):
             out.append(head + "><system-out>" + escape(clean(said)) + "</system-out></testcase>")
         elif outcome == "passed":
             out.append(head + "/>")
+        elif outcome == "skipped" and said:
+            out.append(head + f"><skipped message={quoteattr(clean(said))}/></testcase>")
         elif outcome == "skipped":
             out.append(head + "><skipped/></testcase>")
         elif outcome == "not run":
@@ -429,9 +432,10 @@ def job_results(job, logs, stamped, steps, tests_step,
                 any_failed = True
                 said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
                 said = said or "the test failed; libtest printed nothing for it"
-            elif outcome == "passed":
-                # What the adapter said of a case that passed, such as an
-                # entry the draft's rules cannot yet judge.
+            elif outcome in ("passed", "skipped"):
+                # What the adapter said of a case that passed, or why it
+                # skipped one, such as an entry the draft's rules cannot yet
+                # judge.
                 said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
             cases.append((case, outcome, said))
         for case in added.get(binary.key, []):
@@ -849,6 +853,11 @@ class Tests(unittest.TestCase):
         runner = patch.dict(os.environ, {"RUNNER_ENVIRONMENT": ""})
         runner.start()
         self.addCleanup(runner.stop)
+
+    def skipped_message(self, case):
+        skipped = case.find("skipped")
+        self.assertIsNotNone(skipped, f"the testcase {case.get('name')!r} has no skipped element")
+        return skipped.get("message")
 
     def log(self, text):
         handle = tempfile.NamedTemporaryFile("w", suffix=".log", delete=False)
@@ -2463,7 +2472,7 @@ programs::a: test
         self.assertIsNone(cases["lexer::tests::reads_a_word"].find("*"))
         self.assertTrue(cases["backend::tests::slow"].find("error").get("message").startswith(STOPPED))
         for name in ("programs::a", "conformance/some-case"):
-            self.assertTrue(cases[name].find("skipped").get("message").startswith(NOT_RUN))
+            self.assertTrue(self.skipped_message(cases[name]).startswith(NOT_RUN))
         self.assertNotIn("no::such::test", cases)
         text = "\n".join(result)
         self.assertNotIn("did not run: cargo stopped", text)
@@ -2496,7 +2505,7 @@ programs::a: test
         cases = self.cases(result)
         self.assertIsNone(cases["conformance/one"].find("*"))
         self.assertTrue(cases["conformance/two"].find("error").get("message").startswith(STOPPED))
-        self.assertTrue(cases["conformance/three"].find("skipped").get("message").startswith(NOT_RUN))
+        self.assertTrue(self.skipped_message(cases["conformance/three"]).startswith(NOT_RUN))
         self.assertEqual(cases["conformance/one"].get("time"), "1.500")
         self.assertIsNone(cases["conformance/two"].get("time"))
         self.assertIsNone(cases["conformance/three"].get("time"))
@@ -2536,7 +2545,7 @@ programs::a: test
                              "case ledger/good started\ntest ledger/good ... ok\n"
                              "case ledger/gap started\n"
                              "case ledger/gap said unsupported: a capability the draft lacks\n"
-                             "test ledger/gap ... ok\n"
+                             "test ledger/gap ... ignored <0.100s>\n"
                              "case ledger/bad started\ncase ledger/bad said   bad want Accept\n"
                              "test ledger/bad ... FAILED\n"
                              "case conformance/one started\ntest conformance/one ... ok\n"
@@ -2549,9 +2558,9 @@ programs::a: test
         cases = self.cases(result)
         self.assertEqual(set(cases), {"ledger/good", "ledger/gap", "ledger/bad", "conformance/one"})
         self.assertIsNone(cases["ledger/good"].find("*"))
-        # An entry the draft's rules cannot judge yet passes, and says why.
+        # An entry the draft's rules cannot judge yet is skipped, and says why.
         self.assertIsNone(cases["ledger/gap"].find("failure"))
-        self.assertIn("unsupported", cases["ledger/gap"].find("system-out").text)
+        self.assertIn("unsupported", self.skipped_message(cases["ledger/gap"]))
         self.assertIn("want Accept", cases["ledger/bad"].find("failure").text)
         self.assertNotIn("<error", "\n".join(result))
 
@@ -2568,7 +2577,7 @@ programs::a: test
         self.assertIsNone(cases["ledger/two"].get("time"))
         self.assertIsNone(cases["ledger/three"].get("time"))
         self.assertTrue(cases["ledger/two"].find("error").get("message").startswith(STOPPED))
-        self.assertTrue(cases["ledger/three"].find("skipped").get("message").startswith(NOT_RUN))
+        self.assertTrue(self.skipped_message(cases["ledger/three"]).startswith(NOT_RUN))
 
     def test_named_cases_and_entries_beside_an_ordinary_test_each_have_their_own_time(self):
         ordinary = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
@@ -2649,7 +2658,7 @@ programs::a: test
         root = ET.parse(written).getroot()
         cases = {case.get("name"): case for case in root.iter("testcase")}
         self.assertEqual(set(cases), {"m::walk"})
-        self.assertEqual(cases["m::walk"].find("skipped").get("message"), why)
+        self.assertEqual(self.skipped_message(cases["m::walk"]), why)
         self.assertIsNone(cases["m::walk"].find("failure"))
         # Beside a test that passed and a refused name, the skipped name is one more skipped test of the job.
         log = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
