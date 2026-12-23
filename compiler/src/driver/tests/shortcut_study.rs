@@ -144,6 +144,7 @@ fn run(
         contracts: inputs.contracts,
         names,
         vacuity,
+        alone: None,
     };
     if phased {
         phases::start();
