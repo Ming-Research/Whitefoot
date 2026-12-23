@@ -34,7 +34,8 @@ use crate::semantic::check::floats::float_value_spelling;
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep, Version,
+    Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Shared, Step as ReadStep,
+    Version,
 };
 use crate::semantic::kernel::state::constants::ConstantStep;
 use crate::semantic::kernel::state::facts::{ClauseRoots, relation_keys};
@@ -42,7 +43,10 @@ use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
 use crate::semantic::kernel::state::{
     Evaluated, Point, State, StateFailure, integer_range, truth_tag,
 };
-use crate::semantic::model::{CheckedMode, CheckedType, CheckedValue, FloatType, FunctionId, IntegerType};
+use crate::semantic::model::{
+    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, CheckedValue, FloatType,
+    FunctionId, IntegerType,
+};
 
 /// Where a value a read or an operation gave comes from.
 #[derive(Clone, Copy, Debug)]
@@ -400,7 +404,7 @@ fn range_routes(
                 continue;
             };
             named_at_entry &= if parameter.mode == CheckedMode::Own {
-                holds_entry(walk, state, point, name)?
+                places_hold_entry(walk, state, point, parameter, obligation)?
             } else {
                 state.names_entry_path(point, parameter.binding)
             };
@@ -465,13 +469,26 @@ fn holds_entry(
     ) else {
         return Ok(false);
     };
-    let whole = Read {
+    let steps = if mode == CheckedMode::Own {
+        Vec::new()
+    } else {
+        vec![ReadStep::Referent]
+    };
+    read_holds_entry(state, point, entry, ordinal, steps)
+}
+
+/// Whether the place the `steps` select from the parameter at `ordinal` holds
+/// at `point` the value it held at `entry`.
+fn read_holds_entry(
+    state: &mut State<'_>,
+    point: Point,
+    entry: Point,
+    ordinal: u32,
+    steps: Vec<ReadStep>,
+) -> Result<bool, StateFailure> {
+    let read = Read {
         root: Root::Parameter(ordinal),
-        steps: if mode == CheckedMode::Own {
-            Vec::new()
-        } else {
-            vec![ReadStep::Referent]
-        },
+        steps,
         version: Version::AtPoint,
         domain: DomainSide::HoldsWhereDefined,
     };
@@ -479,14 +496,86 @@ fn holds_entry(
         at: entry,
         results: None,
     })
-    .resolve(state, &whole)?;
+    .resolve(state, &read)?;
     Ok(held.is_some()
         && held
             == (Binder::Body {
                 at: point,
                 results: None,
             })
-            .resolve(state, &whole)?)
+            .resolve(state, &read)?)
+}
+
+/// Whether each place `obligation` writes from the by-value `parameter` holds
+/// at `point` the value it held at entry: an assignment to a part it does not
+/// write leaves the requirement meaning the same.
+fn places_hold_entry(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    parameter: &CheckedParameter,
+    obligation: &str,
+) -> Result<bool, StateFailure> {
+    let parameters = &walk.context.function.parameters;
+    let position = parameters
+        .iter()
+        .position(|held| held.name == parameter.name);
+    let (Some(Ok(ordinal)), Some(entry)) = (position.map(u32::try_from), entry_point(state)) else {
+        return Ok(false);
+    };
+    for place in range_text::places_of(obligation, &parameter.name) {
+        let Some(steps) = place.and_then(|place| read_steps(state, parameter.ty, &place)) else {
+            return Ok(false);
+        };
+        if !read_holds_entry(state, point, entry, ordinal, steps)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The steps of a read that selects `selections` of a value of `ty`: struct
+/// fields, literal subscripts and measures; `None` for any other member.
+fn read_steps(
+    state: &State<'_>,
+    mut ty: CheckedType,
+    selections: &[range_text::Selection<'_>],
+) -> Option<Vec<ReadStep>> {
+    let types = state.types();
+    let mut steps = Vec::new();
+    for selection in selections {
+        let member = match selection {
+            range_text::Selection::At(index) => {
+                let element = ty.storage_element()?;
+                ty = *types.elements.get(element.index())?;
+                let index = Linear::constant(i128::from(*index));
+                steps.push(ReadStep::Index(Shared::new(index)));
+                continue;
+            }
+            range_text::Selection::Member(member) => *member,
+        };
+        let fields = match ty {
+            CheckedType::Nominal(id) => match &types.nominals.get(id.0 as usize)?.kind {
+                CheckedNominalKind::Struct { fields } => Some(fields),
+                _ => None,
+            },
+            _ => None,
+        };
+        let field =
+            fields.and_then(|fields| (0..).zip(fields).find(|(_, field)| field.name == member));
+        if let Some((ordinal, field)) = field {
+            ty = field.ty;
+            steps.push(ReadStep::Field(ordinal));
+        } else {
+            steps.push(ReadStep::Measure(match member {
+                "len" => CheckedMeasure::Length,
+                "cap" => CheckedMeasure::Capacity,
+                "bytes" => CheckedMeasure::Bytes,
+                _ => return None,
+            }));
+        }
+    }
+    Some(steps)
 }
 
 /// The callee whose range requirement `formed` is a goal of, and the

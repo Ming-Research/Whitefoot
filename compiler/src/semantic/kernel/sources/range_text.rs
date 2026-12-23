@@ -102,6 +102,41 @@ fn names(text: &str) -> Vec<Name<'_>> {
     found
 }
 
+/// One selection a relation's text writes after a name: a member, or a
+/// subscript by an integer literal.
+pub(super) enum Selection<'t> {
+    Member(&'t str),
+    At(u64),
+}
+
+/// For each place `text` writes from the name `name`, its selections; `None`
+/// for one that goes on to a `^` or to any other subscript.
+pub(super) fn places_of<'t>(text: &'t str, name: &str) -> Vec<Option<Vec<Selection<'t>>>> {
+    let word = |character: char| !(character.is_ascii_alphanumeric() || character == '_');
+    let selections = |mut rest: &'t str| {
+        let mut found = Vec::new();
+        loop {
+            if let Some(member) = rest.strip_prefix('.').filter(|member| !member.starts_with('.')) {
+                let end = member.find(word).unwrap_or(member.len());
+                found.push(Selection::Member(&member[..end]));
+                rest = &member[end..];
+            } else if let Some(subscript) = rest.strip_prefix('[') {
+                let (index, after) = subscript.split_once("_u64]")?;
+                found.push(Selection::At(index.parse().ok()?));
+                rest = after;
+            } else {
+                return (!rest.starts_with('^')).then_some(found);
+            }
+        }
+    };
+    let written = names(text)
+        .into_iter()
+        .filter(|written| written.text == name);
+    written
+        .map(|written| selections(&text[written.end..]))
+        .collect()
+}
+
 /// The words of the source `text`.
 fn words(text: &str) -> impl Iterator<Item = &str> {
     let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
