@@ -147,3 +147,8 @@ Firn 281 permitted loops, Halo 142, Snowghost 372.
 The owner chose the last column's rule for both specifications: in the body
 the binder is any value of its range, whether or not the body reaches the
 next iteration (ENT-5, 2026-12-23).
+
+With that rule in the compiler, run 51390266780 gives the last column's
+verdicts, `once-near.wf` is rejected by OP-4 like `once.wf`, and the three
+downstream ledgers are again the same line for line as those of main at
+`195835a91`.
