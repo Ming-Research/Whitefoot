@@ -1,0 +1,16 @@
+fn probe() -> result: unit pure {
+  let p = box_paged_new::<u64>(capacity: 1024_u64);
+  for (
+    i in 0_u64..513_u64,
+    invariant length: p.inner.len == i,
+    invariant room: p.inner.cap == 1024_u64
+  ) {
+    place_back(window: &p.inner, value: i);
+  }
+  let second = &p.inner.pages[1_u64];
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

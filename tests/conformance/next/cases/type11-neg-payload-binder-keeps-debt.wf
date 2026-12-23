@@ -5,7 +5,6 @@ struct Window {
 }
 
 fn take(window: Option<Window>) -> result: u64 pure {
-  doc "The write is to `next`, so the length the type invariant bounded at entry is still at least 1.";
   let local = move window;
   match &local {
     Some(value: w) => {
@@ -16,7 +15,8 @@ fn take(window: Option<Window>) -> result: u64 pure {
   }
   match move local {
     Some(value: w) => {
-      let got = w.slots[0_u64];
+      let at = w.next;
+      let got = w.slots[at];
       return got;
     }
     None() => {

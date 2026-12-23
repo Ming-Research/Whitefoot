@@ -410,7 +410,7 @@ private def bareWrite := replaceFill [
           let edges := c.arrive { fn := p.fn, pos := p.pos } { fn := p.fn, pos := [4, 0, 1] }
           info.argumentsFormed here && (callWrites secondCaseStateSetting info here.canon).length == 1 &&
             (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
-            edges.any fun e => e.owns.contains (State.writtenVersion (info.writeName 0) 0, a)
+            edges.any fun e => e.writes.any (·.1 == info.writeName 0)
     | _ => false
 #guard bareWrite.any fun t =>
   match callRejections (secondCaseSymOf (readSource t)) secondCaseDerives with
@@ -446,7 +446,7 @@ private def aliasSite : SPt := { fn := "main", pos := [4] }
         let a := binderName "a" [1]
         info.argumentsFormed here && (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
           (c.arrive { fn := "main", pos := [4] } { fn := "main", pos := [5] }).any fun e =>
-            e.owns.contains (State.writtenVersion (info.writeName 0) 0, a)
+            e.writes.any (·.1 == info.writeName 0)
     | _ => false
 -- Keep the argument and continuation intact, removing only the witness
 -- for the array. A missing write must block the call judgment.
@@ -454,15 +454,22 @@ private def aliasSite : SPt := { fn := "main", pos := [4] }
   let c := secondCaseSymOf (readSource t)
   let broken := { c with arrivals := c.arrivals.map fun (key, arrivals) =>
     (key, if SPt.of key.1 == aliasSite then
-      arrivals.map fun e => { e with owns := e.owns.filter (·.2 != binderName "a" [1]) }
+      arrivals.map fun e => { e with writes := [] }
     else arrivals) }
   unformedCalls broken (statesOf broken secondCaseDerives) == [(aliasSite, "fill")]
 
--- A reassignment prevents a static choice of the written root.
-#guard (replaceFill ["  let a = array_filled::<u64, 4>(value: 0_u64);", "  let p = &a;",
-  "  set p = &values;", "  fill(values: p, count: 1_u64, base: 5_u64);"]).any fun t =>
+-- A reassignment leaves the written root to the reference's value, whose
+-- paths the arrival reads. Without its record the call is not usable.
+private def reboundWrite := replaceFill ["  let a = array_filled::<u64, 4>(value: 0_u64);", "  let p = &a;",
+  "  set p = &values;", "  fill(values: p, count: 1_u64, base: 5_u64);"]
+#guard reboundWrite.any fun t =>
   let d := checkTree t
-  !d.accepts && d.unformedCalls == [(aliasSite, "fill")]
+  d.unformedCalls.isEmpty && d.missingCalls.isEmpty && d.incompleteFlow.isEmpty
+#guard reboundWrite.any fun t =>
+  let c := secondCaseSymOf (readSource t)
+  let broken := { c with arrivals := c.arrivals.map fun (key, arrivals) =>
+    (key, arrivals.map fun e => if SPt.of key.1 == aliasSite then { e with writes := [] } else e) }
+  unformedCalls broken (statesOf broken secondCaseDerives) == [(aliasSite, "fill")]
 
 -- Only a call on a path to another iteration changes the header [STATE-5].
 private def loopWrite (leaves : Bool) := replaceFill ([

@@ -632,7 +632,7 @@ impl State<'_> {
             let renewed = match compare(&read, written) {
                 Overlap::Disjoint => false,
                 Overlap::Possible => true,
-                Overlap::Meet { conditions, meet } => conditions.is_empty() || meet == Meet::Prefix,
+                Overlap::Meet { conditions, .. } => conditions.is_empty(),
             };
             if renewed {
                 return Ok(true);
@@ -670,9 +670,9 @@ impl State<'_> {
             matches!(
                 outcome,
                 Overlap::Meet {
+                    conditions,
                     meet: Meet::Prefix,
-                    ..
-                }
+                } if conditions.is_empty()
             )
         }) {
             return Ok(Looked::Value(self.aggregate(content, path)));
@@ -705,6 +705,9 @@ impl State<'_> {
                 Meet::Prefix | Meet::Stop => None,
             };
             let then = match (below, written) {
+                // Above the written place where the subscripts agree, and
+                // what the path held before where they do not [STATE-3].
+                _ if meet == Meet::Prefix => self.aggregate(content, path),
                 (Some(position), Written::Value(written)) => self.sub(written, read[position..].to_vec())?,
                 (Some(position), Written::Held(old, mut held)) => {
                     held.extend_from_slice(&read[position..]);

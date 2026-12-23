@@ -90,7 +90,7 @@ A range postcondition may conclude `P unchanged` for an element projection roote
 - replaced: counting any write as a change, for the draft too, an array copied and assigned back included, was on main; the owner changed it, because it needs a rule of its own to tell a write from a change and refuses safe programs whose contents are equal.
 
 ### decision caller-expands-unchanged-lazily
-At the caller, an imported `unchanged` conclusion defines only the existing reads of its exit selection, within the two instantiation rounds and shared ceilings.
+At the caller, the active judgment's `unchanged` conclusion defines only the existing reads of its exit selection, within two instantiation rounds and shared ceilings; the new derivation defines none.
 - rejected: an agent proposed expanding every possible projection at once, or adding instantiation rounds; the owner rejected it, because a caller needs only the projections it reads, and a generic instance's projections follow its element type.
 
 ### decision range-type-invariants

@@ -183,8 +183,7 @@ Deciding these functions with no other change broke 36 green entries. What each 
 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` | target corrected to reject PRF-1: the basis decides the invariant, so its certificate is redundant. `-one-object-without-certificate` is accepted, and `share2-pos-binding-named-only-in-needed-inactive-range-use-one-object` keeps the point where the certificate is needed |
 | `type11-neg-range-construction` | rejects, target kept |
 
-Three more entries changed. `type11-neg-payload-binder-keeps-debt` was renamed `type11-pos-payload-binder-keeps-a-window-length`:
-its program is safe, and two controls reject. `range5-pos-children-fresh-values` rejects at [REL-6]: its loop invariant
+Two more entries changed. `range5-pos-children-fresh-values` rejects at [REL-6]: its loop invariant
 is a guarded range fact over a write one arm makes, which DER-1 step 4 does not derive, and its run target waits for item
 1749 (T2-TARGETS.md, group G). `range1-pos-generic-unformed-postcondition` rejects at [REL-5]: no exit selects its range
 postcondition at the symbolic instance, which FN-2 judges like any other instance, as an ordinary postcondition's is.
@@ -200,7 +199,12 @@ given back below the selected element is not derived, though the claim is true: 
 element is a value of its own there, and DER-1 opens no unchanged atom into parts. A rule that did so would have to hold
 for a type parameter and for parts with no `==`, and no target of this item needs it.
 `msr3-neg-an-element-whose-field-is-written-and-given-back` rejects at REL-6, and the claim written for each field is
-accepted (`msr3-pos-the-fields-of-an-element-are-unchanged-after-one-is-given-back`; run 51259629840). The lines that wait,
+accepted (`msr3-pos-the-fields-of-an-element-are-unchanged-after-one-is-given-back`; run 51259629840). The same missing
+step costs a caller more: after a callee ensures `cell^[k] unchanged`, a caller keeps no fact about a field of the element,
+which the active checker gives it (O6120; decision `caller-expands-unchanged-lazily`). Four written forms of a caller of a
+generic append reject at REL-6 (run 51288147749), and `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element` is the
+smallest. Opening the equality at the reads a problem already names is a change of DER-1, the derivation and its Lean
+proofs, and is left to item 1825; `range2-pos-helper-append-boundary` keeps its target accept. The lines that wait,
 with the cause that run 51283551379 printed on this item's code after its last merge of main:
 
 | Lines | Stopped by | Waits for |
@@ -212,6 +216,7 @@ with the cause that run 51283551379 printed on this item's code after its last m
 | `par3-pos-certificate-over-ordered-runs` and `share2-pos-binding-named-only-in-*-apart-use-one-object` (2) of T7, `range5-neg-order-changed-old-inverse` of T2 group F | the active rules judge `apart` | C9 |
 | `range1-neg-unchanged-*` of T8, `msr3-neg-entry-range-type-invariant` of T1 | the active formation refuses the relation at RANGE-1 or MSR-3 | the switch |
 | `gram9-neg-range-binder-call` and `range1-neg-bool-guard-*` (4) of LEAN-L2.md | the active grammar refuses the form at GRAM-9 or GRAM-5 | the switch |
+| `der1-pos-a-caller-keeps-a-field-of-an-unchanged-element` | DER-1 opens no unchanged atom into the reads below it: REL-6 | item 1825 |
 | `range5-pos-children-fresh-values` and `der1-pos-a-guarded-range-fact-after-one-arm-writes` of T2 group G | DER-1 step 4 has no case for an undecided guard: REL-6 | item 1749 |
 
 The checks behind it: O375's argument forms (a whole array, a slice, a slice of a slice, each named or formed in the
