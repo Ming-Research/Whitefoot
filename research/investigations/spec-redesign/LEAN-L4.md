@@ -8055,8 +8055,8 @@ selects no place, still has its base compared.
 from `OwedStepShares` to `AtomicEndStepShares` hold of every program, with
 strands and atomic statements. `allAgree_of_agreeing`
 (`OwnProofs/SharesReached.lean`) gives both invariants at every reached
-machine from the one step obligation of the frame invariant that is still
-open, a return's.
+machine from the one step obligation of the frame invariant it takes as a
+premise, a return's, which [#1797](#a-return-in-every-program-1797) proves.
 
 - One frame. `SharesKept.Keeps` is the second invariant of one frame under a
   valuation, a store and a stack chosen apart. A change of the store that no
