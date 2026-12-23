@@ -11,38 +11,40 @@ fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 read
     if base < out^.len {
       set out^[base] = k;
     }
-    let total = 0_u64;
-    for (
-      i in 0_u64..steps,
-      invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64
-    ) {
+    if k < 1_u64 {
+      let total = 0_u64;
       for (
-        j in 0_u64..steps,
-        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+        i in 0_u64..steps,
+        invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64
       ) {
-        if 0_u64 < i {
-          if 0_u64 < j {
-            let at = seen^[0_u64];
-            if at < 1000000_u64 {
-              let p = base + at;
-              if p < out^.len {
-                let v = out^[p];
-                set total = total +wrap v;
+        for (
+          j in 0_u64..steps,
+          invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+        ) {
+          if 0_u64 < i {
+            if 0_u64 < j {
+              let at = seen^[0_u64];
+              if at < 1000000_u64 {
+                let p = base + at;
+                if p < out^.len {
+                  let v = out^[p];
+                  set total = total +wrap v;
+                }
               }
             }
           }
-        }
-        let near = seen^[j];
-        if near >= 4_u64 {
-          loop @spin {
-            let idle = 0_u64;
+          let near = seen^[j];
+          if near >= 4_u64 {
+            loop @spin {
+              let idle = 0_u64;
+            }
           }
         }
-      }
-      let here = seen^[i];
-      if here >= 4_u64 {
-        loop @halt {
-          let idle = 0_u64;
+        let here = seen^[i];
+        if here >= 4_u64 {
+          loop @halt {
+            let idle = 0_u64;
+          }
         }
       }
     }

@@ -1,5 +1,6 @@
 fn settled(value: u64) -> result: u64 pure contract {
-  ensures value < 4_u64;
+  ensures result == value;
+  ensures result < 4_u64;
 } {
   let total = 0_u64;
   for (r in 0_u64..400000_u64) {
@@ -7,7 +8,10 @@ fn settled(value: u64) -> result: u64 pure contract {
     set total = turned +wrap r;
   }
   if value < 4_u64 {
-    return total;
+    if total == 0_u64 {
+      return value;
+    }
+    return value;
   }
   loop @spin {
     let idle = 0_u64;
