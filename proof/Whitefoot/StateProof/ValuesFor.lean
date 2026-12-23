@@ -551,8 +551,10 @@ theorem parts_beyond : ∀ (ps : Parts) (i : Nat), ps.length ≤ i → ps.get? i
   | .vacant r, i + 1, h => parts_beyond r i (Nat.le_of_succ_le_succ h)
   | .full _ r, i + 1, h => parts_beyond r i (Nat.le_of_succ_le_succ h)
 
-theorem at_beyond {V : Owned} {i : Nat} (h : V.partCount ≤ i) : V.at? [i] = none := by
+theorem at_beyond {V : Owned} (plain : ∀ m, V ≠ .keyed m) {i : Nat} (h : V.partCount ≤ i) :
+    V.at? [i] = none := by
   cases V with
+  | keyed m => exact absurd rfl (plain m)
   | agg b t ps =>
     have h' : ps.length ≤ i := h
     simp only [Owned.at?, parts_beyond ps i h']
@@ -562,7 +564,7 @@ theorem shell_length (V : Owned) (n : Nat) : (shell V n).length = n := by
   unfold shell
   rw [ofList_length, List.length_map, List.length_range]
 
-theorem shell_at {V : Owned} {n : Nat} (hn : V.partCount = n) (i : Nat) :
+theorem shell_at {V : Owned} (plain : ∀ m, V ≠ .keyed m) {n : Nat} (hn : V.partCount = n) (i : Nat) :
     (Owned.agg false 0 (shell V n)).at? [i] = V.at? [i] := by
   rcases Nat.lt_or_ge i n with h | h
   · have hg : (shell V n).get? i = some (V.at? [i]) := by
@@ -579,8 +581,8 @@ theorem shell_at {V : Owned} {n : Nat} (hn : V.partCount = n) (i : Nat) :
     cases V.at? [i] with
     | none => rfl
     | some w => simp only [Owned.at?]
-  · rw [at_beyond (V := V) (by rw [hn]; exact h)]
-    refine at_beyond ?_
+  · rw [at_beyond plain (by rw [hn]; exact h)]
+    refine at_beyond (fun _ e => nomatch e) ?_
     show (shell V n).length ≤ i
     rw [shell_length]
     exact h
@@ -687,7 +689,13 @@ theorem same_shell {e : ObservationPath} (hT : ∀ s ∈ e, TermStep s = true) {
     {es : List Place} {V : Owned} (hn : V.partCount = es.length)
     (h : Same σ e [] ty (some (projectRange S es)) (some V) true) :
     Same σ e [] ty (some (projectRange S es)) (some (.agg false 0 (shell V es.length))) true := by
-  refine ⟨h.1.trans (shell_obs _ hT ty ?_ (shell_at hn) ?_).symm, h.2⟩
+  by_cases keyed : ∃ m, V = .keyed m
+  · -- The contents of a map have no parts, so the range is empty.
+    obtain ⟨m, rfl⟩ := keyed
+    obtain rfl : es = [] := List.eq_nil_of_length_eq_zero (show es.length = 0 from hn.symm)
+    exact ⟨rfl, h.2⟩
+  have plain : ∀ m, V ≠ .keyed m := fun m e => keyed ⟨m, e⟩
+  refine ⟨h.1.trans (shell_obs _ hT ty ?_ (shell_at plain hn) ?_).symm, h.2⟩
   · rw [hn]
     exact shell_length V es.length
   · rintro u f r rfl
@@ -925,7 +933,7 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
   have hfold : xs.eraseDups.foldl (Extend.nameStep ev) (st, m0) = (t, m) :=
     (Extend.valuesFor_eq st xs ev (some us)).symm.trans hr
   have h0 : Extend.MapInv st (st, m0) ∧ Extend.NamesInv (st, m0) :=
-    ⟨Extend.MapInv.start hwf rfl, fun _ _ _ h => nomatch h⟩
+    ⟨Extend.MapInv.start hwf rfl, fun _ _ h => nomatch h⟩
   have g := names_grow hl ev xs.eraseDups st m0 h0
   rw [hfold] at g
   have hwt : t.WellFormed = true := hinv.wf.wellFormed

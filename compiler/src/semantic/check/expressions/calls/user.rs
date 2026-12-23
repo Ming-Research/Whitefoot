@@ -27,7 +27,7 @@ use super::super::super::contract_reads::{ContractReadStep, range_term_goal};
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
-use super::super::super::references::InvalidationEvent;
+use super::super::super::references::{InvalidationEvent, ReferenceInfo};
 use super::super::super::write_admission::WriteAdmission;
 use super::super::super::{
     CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
@@ -67,8 +67,8 @@ impl EntryAccess {
 struct SubstitutedEntry {
     /// A proof-only contract observation; compared only across arguments.
     contract_read: bool,
-    /// A key set the argument's reference depends on [PRE-1], compared with
-    /// every effect of the call, the argument's own included [EFF-5].
+    /// A key set the argument's reference depends on [SHARE-2], compared
+    /// with every effect of the call, the argument's own included [EFF-5].
     key_set: bool,
     contract_indices: Vec<(CapturedValue, GoalExpression)>,
     place: ResolvedPlace,
@@ -367,8 +367,8 @@ impl<'unit> Checker<'_, 'unit> {
         // control-flow join gave more than one path [REF-1]; every check must
         // then hold for every member.
         let mut actual_paths: Vec<Vec<ResolvedPlace>> = Vec::with_capacity(fields.len());
-        // [PRE-1] the key sets each actual reference's selections depend on,
-        // which [FN-10] condition 2 also roots under the draft's rules.
+        // [SHARE-2] the key sets each actual reference depends on, in
+        // parameter order.
         let mut actual_anchors: Vec<Vec<ResolvedPlace>> = Vec::with_capacity(fields.len());
         // [TYPE-2] the admission of each path a written reference argument may
         // name, in parameter order; none for an argument the callee only reads
@@ -769,34 +769,23 @@ impl<'unit> Checker<'_, 'unit> {
                 });
             }
         }
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-            // [EFF-5, PRE-1] each key set a reference argument depends on is
-            // a read the argument supplies.
-            for (argument, anchor) in
-                actual_anchors
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(argument, anchors)| {
-                        anchors.iter().map(move |anchor| (argument, anchor))
-                    })
-            {
-                // An anchor ends one step inside its set, so that a write of
-                // the set itself ends the reference; compare the set.
-                let mut place = anchor.clone();
-                if place.path.last() == Some(&PlaceStep::Index(CapturedValue::unknown())) {
-                    place.path.pop();
-                }
+        // [EFF-5, SHARE-2] each key set a reference argument depends on is a
+        // read the argument supplies.
+        let key_set_origin = origin_start
+            .checked_add(contract_reads.len())
+            .ok_or(SemanticCompilerFailure::CounterOverflow)?;
+        for (argument, anchors) in actual_anchors.iter().enumerate() {
+            for anchor in anchors {
+                let place = ReferenceInfo::key_set_of(anchor);
                 compared.push(SubstitutedEntry {
-                    contract_read: true,
+                    contract_read: false,
                     key_set: true,
                     contract_indices: Vec::new(),
                     formed: place.path.len(),
                     place,
                     access: EntryAccess::Read,
                     argument,
-                    origin: origin_start
-                        .checked_add(contract_reads.len())
-                        .ok_or(SemanticCompilerFailure::CounterOverflow)?,
+                    origin: key_set_origin,
                 });
             }
         }
@@ -1076,13 +1065,11 @@ impl<'unit> Checker<'_, 'unit> {
             for right in entries.iter().skip(index + 1) {
                 let key_set = left.key_set || right.key_set;
                 if key_set && exchange {
-                    // [OP-11] an exchange is no call [EFF-5].
+                    // [EFF-5] an exchange has no body that could use the
+                    // entries after its writes, so it compares no key set.
                     continue;
                 }
-                if (left.contract_read || right.contract_read)
-                    && !key_set
-                    && left.argument == right.argument
-                {
+                if (left.contract_read || right.contract_read) && left.argument == right.argument {
                     continue;
                 }
                 if left.origin == right.origin
@@ -1178,7 +1165,9 @@ impl<'unit> Checker<'_, 'unit> {
                         right_spelling: self
                             .types
                             .render_resolved_place(&right_diagnostic, bindings)?,
-                        one_argument: left.argument == right.argument,
+                        // Merging row entries separates no key set from a
+                        // write, so that repair is not offered for one.
+                        one_argument: left.argument == right.argument && !key_set,
                     });
                     continue;
                 }
@@ -1205,7 +1194,7 @@ impl<'unit> Checker<'_, 'unit> {
                         mechanical_fix: if exchange {
                             "exchange equal or disjoint places without an ancestor relation"
                         } else if key_set {
-                            "pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference"
+                            super::super::super::repairs::KEY_SET_OVERLAP
                         } else if left.argument == right.argument
                             && !unnamed_positions
                             && left.place.root == right.place.root

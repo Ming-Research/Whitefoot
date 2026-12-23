@@ -111,12 +111,12 @@ impl Checker<'_, '_> {
         Ok(())
     }
 
-    /// [FN-10] condition 2: whether every reference argument names storage that
-    /// outlives the current activation, as a transfer to the next one needs. A
-    /// reference that follows a key set of this activation [PRE-1, SHARE-2]
-    /// keeps an unmarked call ordinary: the transfer would release the set
-    /// before the callee reads through the reference. The draft's rules reject
-    /// a marked one for the same reason.
+    /// [FN-10] whether every reference argument names storage that outlives the
+    /// current activation, and so does every key set the argument depends on
+    /// [SHARE-2], as a transfer to the next activation needs: the transfer
+    /// would release a set of this activation before the callee reads through
+    /// the reference. A marked call that fails is refused, and an unmarked one
+    /// stays ordinary.
     pub(super) fn check_self_tail_arguments(
         &mut self,
         node: NodeId,
@@ -134,7 +134,6 @@ impl Checker<'_, '_> {
                         .is_some_and(|local| path.root == PlaceRoot::Binding(local.binding))
             })
         };
-        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
         let marked = self.types.declarations.is_musttail_call(node)?;
         for (ordinal, (paths, mode)) in paths.iter().zip(modes).enumerate() {
             if !mode.is_reference() {
@@ -142,11 +141,7 @@ impl Checker<'_, '_> {
             }
             let condition = if paths.is_empty() || !paths.iter().all(incoming) {
                 "every musttail reference argument must be rooted at a reference parameter, not current-activation storage"
-            } else if (draft || !marked)
-                && !anchors
-                    .get(ordinal)
-                    .is_none_or(|anchors| anchors.iter().all(incoming))
-            {
+            } else if !anchors[ordinal].iter().all(incoming) {
                 "every key set a musttail reference argument depends on must be rooted at a reference parameter, not current-activation storage"
             } else {
                 continue;

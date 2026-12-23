@@ -970,8 +970,8 @@ theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
 
 /-- At an access of an event before which the boundary is shaped and its
 valid references selected, the places a source binding's record selects exist
-in the store before the access, its key sets lie outside the variable's own
-binding, and outside the activation the places fit but at the reached entry
+in the store before the access, its key sets are held and lie outside the
+variable's own binding, and outside the activation the places fit but at the reached entry
 targets and the open statement's state. -/
 theorem formed_present (d : RowContext C P Ty)
     {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)} {s : Store} {prior : List RowEvent}
@@ -984,7 +984,7 @@ theorem formed_present (d : RowContext C P Ty)
     (record : .refBind (.binding d.f.act name) ts support ∈ x.added)
     (ht : held.targets = some ts) (hb : held.support = support) :
     d.node.beginsAtomic = false ∧ ts.all x.before.placeExists = true ∧
-      (∀ q ∈ support.selectors, q.root ≠ .binding d.f.act name) ∧
+      (∀ q ∈ support.selectors, q.root ≠ .binding d.f.act name) ∧ KeySetsHeld d x.before held ∧
       (ts.all (outsideAct d.f.act) = true →
         heldFits d.R.tc x.before (rowEntryTargets d.m.store d.b d.f.act d.j) d.b name held = true) := by
   obtain ⟨pre', e', post', i, split', slot, source⟩ := record_event d mem x record
@@ -1023,7 +1023,8 @@ theorem formed_present (d : RowContext C P Ty)
     intro q hq path
     obtain ⟨T, hT⟩ := root_typed (addr q hq)
     exact RowBinding.declared_get same (q := ⟨q.root, path⟩) (by simp [hT])
-  have sets : ∀ q ∈ held.selectors, selectorBacked (x.before.get? q) = true ∧ q.root ≠ .binding d.f.act name := by
+  have sets : ∀ q ∈ held.selectors, selectorBacked (x.before.get? q) = true ∧
+      q.root ≠ .binding d.f.act name ∧ ∀ y t, d.b.decl? y = some (t, .ref) → q.root ≠ .binding d.f.act y := by
     intro q hq
     have hq' : q ∈ captureSelectors d.context (d.R.val d.m d.f) d.f.act (d.captures pre') (some s') e' name := by
       rw [← keys]
@@ -1035,7 +1036,7 @@ theorem formed_present (d : RowContext C P Ty)
       obtain ⟨tn, decl⟩ := RowBinding.binding_declared (d := d.toRowRun) he hn
       exact apart n tn decl
     have root := kept q.root unbound
-    refine ⟨?_, unbound name bound⟩
+    refine ⟨?_, unbound name bound, apart⟩
     have here : x.before.get? q = s'.get? q := by
       unfold Store.get?
       rw [root]
@@ -1043,7 +1044,8 @@ theorem formed_present (d : RowContext C P Ty)
     exact backed
   have acts : x.before.acts = s'.acts :=
     (acts_before d.toRowRun x).trans (acts_boundary d.toRowRun cut).symm
-  refine ⟨F.noBegin, ?_, fun q hq => (sets q hq).2, fun outs => ?_⟩
+  refine ⟨F.noBegin, ?_, fun q hq => (sets q hq).2.1,
+    ⟨List.all_eq_true.mpr fun q hq => (sets q hq).1, fun q hq => (sets q hq).2.2⟩, fun outs => ?_⟩
   · rw [tsEq, List.all_eq_true]
     intro q hq
     rw [exists_same acts (under q hq)]
@@ -1063,7 +1065,7 @@ each access of an event before which the boundary is shaped and its valid
 references selected. -/
 theorem rowFormedStep : RowFormedStep := by
   intro C P Ty _ _ d pre e post s prior split cut shaped selected x lo hi name ts support held mem record ht hb
-  obtain ⟨noBegin, present, apart, fits⟩ := formed_present d split cut shaped selected x lo hi mem record ht hb
+  obtain ⟨noBegin, present, apart, _, fits⟩ := formed_present d split cut shaped selected x lo hi mem record ht hb
   refine ⟨present, apart, fun outs => heldFits_mono (fun z hz => ?_) (fits (Bool.and_eq_true_iff.mp outs).1)⟩
   unfold selectionHoles
   rw [waiting_none d.toRowRun noBegin]

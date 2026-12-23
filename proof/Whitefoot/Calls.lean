@@ -107,7 +107,7 @@ def overlapEverywhere (p q : List RStep) : Bool :=
      | some (a, b) => fixedOverlap a b
      | none => false)
 
--- spec EFF-5 ce660cfd9a723981
+-- spec EFF-5 b0c05bd445101a50
 /-- The key sets the reference arguments of a call depend on [PRE-1], each as
 a read the argument supplies. As the contract-read footprint they serve only
 the comparison of the call's pairs. -/

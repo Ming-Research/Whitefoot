@@ -18,8 +18,8 @@ A call marked `musttail` must be a direct self call in the sole return position,
 - rejected: an agent proposed a tail annotation on the whole function; the owner rejected it, because a function can hold both tail and non-tail recursive calls, and the writer's obligation is at the chosen call.
 - rejected: an agent proposed allowing references rooted at owned parameters or locals when their address happens to stay stable; the owner rejected it, because replacing the frame does not keep that activation's storage, and the incoming reference parameter is the boundary the source can state.
 
-### decision draft-self-transfers-keep-key-sets-live
-In the draft, each key set a `musttail` reference argument depends on must be rooted at an incoming reference parameter, since ending a set invalidates every reference selected through it.
+### decision self-transfers-keep-key-sets-live
+Each key set a `musttail` reference argument depends on must be rooted at an incoming reference parameter, since ending a set invalidates every reference selected through it.
 - rejected: an agent proposed forgetting dependencies on local sets at transfer; the owner rejected it, because a view would then need to copy its selected addresses or keep the set alive beyond its owner's scope, with no owner to release that storage.
 
 ### decision tail-calls-release-before-the-transfer

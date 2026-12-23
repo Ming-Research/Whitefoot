@@ -2597,9 +2597,9 @@ a place it selects outside the activation, which its shape there exempts
 [REF-1, REF-2, REF-4, WIN-1, OP-4]. Each key set the reference depends on is
 live there [PRE-1, REF-2]. A holder the node's last event
 invalidates is included at the boundary before that event, where a call still
-passes the reference it holds. Item 1575 proves it, carrying part 4c's
-selection and occupancy at the last binding through each later access by
-parts 5b and 6; the row's end is its last boundary. -/
+passes the reference it holds. `rowBoundarySelected_of` proves it from
+`RowSelectionKept`, `OpenStateShapedOnEntry` and `EntryKeySetsHeldOnEntry`;
+the row's end is its last boundary. -/
 def RowBoundarySelected : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ pre s prior, d.boundary pre s prior →
@@ -2630,7 +2630,8 @@ def OpenStateRootTyped : Prop :=
 /-- At a row's end, every key set a valid holder's reference depends on is
 still backed by live storage (`selectorRootsLive`) [PRE-1]. A reference
 captures only live key sets, and an access that keeps a selection keeps its
-key sets backed (`RowSelectorRootsKept`). `RowHeldFit` reads it for the
+key sets backed (`RowSelectorRootsKept`); `rowSelectorRootsLive_of` proves it
+from the premises of `rowBoundarySelected_of`. `RowHeldFit` reads it for the
 liveness part of `heldFits`. -/
 def RowSelectorRootsLive : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
