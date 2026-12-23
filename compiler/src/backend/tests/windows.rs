@@ -594,10 +594,19 @@ fn main() -> status: std::process::ExitStatus pure {
             "{choice}"
         );
     }
-    for name in ["empty_product", "other", "plain"] {
-        let stores = zero_stores(name);
-        assert_eq!(stores.len(), 1, "{name}: {stores:?}");
-        assert!(stores[0].starts_with("store %wf.t."), "{name}: {stores:?}");
+    let stores = zero_stores("plain");
+    assert_eq!(stores.len(), 1, "plain: {stores:?}");
+    assert!(stores[0].starts_with("store %wf.t."), "plain: {stores:?}");
+    // These two clear a whole value past the largest stored in one
+    // instruction, so it is filled by address.
+    for name in ["empty_product", "other"] {
+        assert!(zero_stores(name).is_empty(), "{name}");
+        let body = emitted_body(&module, name);
+        let fills = body
+            .lines()
+            .filter(|line| line.contains("@llvm.memset.p0.i64(") && line.contains("%wf.t."))
+            .count();
+        assert_eq!(fills, 1, "{name}: {body}");
     }
     let output = compile_and_run(&module);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
