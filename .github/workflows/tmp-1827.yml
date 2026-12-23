@@ -1,0 +1,65 @@
+# research-boundary: manual-only
+# Temporary (#1827): what the active compiler permits, runs and races on where
+# an outer certificate rests on a fact of an inner loop or an earlier statement.
+name: tmp-1827
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/host-toolchain.sh start sanitizers
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: cargo build --manifest-path compiler/Cargo.toml --release --locked --offline
+      - run: sh .github/host-toolchain.sh wait sanitizers
+      - name: Run each probe in order, overlapped and under ThreadSanitizer
+        shell: bash
+        run: |
+          set +e
+          ulimit -c 0
+          compiler=$PWD/compiler/target/release/whitefootc
+          nproc
+          for source in research/investigations/apart-iteration-facts/probes/nested/*.wf; do
+            name=$(basename "$source" .wf)
+            echo "=== $name"
+            "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | cut -c1-420 | head -60
+            for mode in order par; do
+              flag=
+              [ "$mode" = par ] && flag=--par
+              plain=$RUNNER_TEMP/$name.$mode
+              "$compiler" $flag -o "$plain" "$source" > /dev/null 2>&1
+              [ -x "$plain" ] || continue
+              WF_WORKERS=4 timeout 5 "$plain"
+              echo "$mode: exit $? (124 is stopped after 5 s)"
+              "$compiler" $flag --sanitize thread -o "$plain.tsan" "$source" 2>&1 | head -20
+              for try in 1 2 3; do
+                WF_WORKERS=4 timeout -s KILL 20 "$plain.tsan" > "$plain.log" 2>&1
+                echo "$mode ThreadSanitizer run $try: exit $?, reports $(grep -c 'WARNING: ThreadSanitizer' "$plain.log")"
+              done
+              head -40 "$plain.log"
+            done
+          done
+  downstream:
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [firn-test, halo-e2e, snowghost]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show the certified loops of the program's sources
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+        run: |
+          grep '^${{ matrix.program }} ' .github/measure-programs.pin
+          root=$(python3 -B .github/measure-firn.py source ${{ matrix.program }})
+          cd "$root"
+          grep -rn --include='*.wf' 'apart(' . | wc -l
+          grep -rn --include='*.wf' -B4 -A45 'apart(' . | cut -c1-150 | head -1500
