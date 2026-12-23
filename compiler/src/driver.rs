@@ -39,6 +39,7 @@ pub use diagnostic::{
 use draft_rules::FrontEnd;
 pub use draft_rules::{
     check_module_entry_under, check_module_program_under, check_module_under, check_under,
+    compile_with_overlap_under,
 };
 pub use packages::{
     FormattedFile, ModuleProgramFailure, form_module_program_graph, format_module_program,
@@ -350,7 +351,6 @@ impl CompilationFailure {
             // place where this lowering builds none, is a capability stop
             // after semantic acceptance, never a source verdict.
             LoweringFailure::UnimplementedPreludeRow(_)
-            | LoweringFailure::MapValue(_)
             | LoweringFailure::Rewrite {
                 stop: crate::RewriteStop::Unsupported(_),
                 ..
@@ -971,9 +971,18 @@ fn with_library_records<'input>(
     graph: &crate::ModuleGraph,
     inputs: &[SourceInput<'input>],
 ) -> Vec<SourceInput<'input>> {
+    with_library_records_under(graph, inputs, crate::RuleSet::Active)
+}
+
+/// [`with_library_records`] with the records `rule_set` states.
+fn with_library_records_under<'input>(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'input>],
+    rule_set: crate::RuleSet,
+) -> Vec<SourceInput<'input>> {
     let mut all = inputs.to_vec();
     all.extend(
-        crate::library::records(graph.modules(), |_| true)
+        crate::library::records(graph.modules(), |_| true, rule_set)
             .into_iter()
             .filter(|record| {
                 !inputs
