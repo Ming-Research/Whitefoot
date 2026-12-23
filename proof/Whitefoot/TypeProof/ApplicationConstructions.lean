@@ -93,7 +93,7 @@ private theorem rowExists {inv : Inventory} {d : Decl} (mem : (id, d) ∈ inv.de
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp get) (id, d) mem
     simp at no
 
-private theorem constructorRow {hdr : ConstructionHeader} (sel : SelectedId sc id)
+theorem constructorRow {hdr : ConstructionHeader} (sel : SelectedId sc id)
     (header : constructionHeader sc id = some hdr) :
     ∃ d, (Inventory.ofProgram sc.pr sc.l3 sc.p).find? id = some d := by
   cases id with
@@ -121,11 +121,11 @@ private theorem constructorRow {hdr : ConstructionHeader} (sel : SelectedId sc i
       exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨(m, file, decl), nominal,
         by simp only [ref, NameScope.of]⟩)
 
-private theorem afterStep {α β : Type} {m : TM α} {k : α → TM β} {bad : Staged}
+theorem afterStep {α β : Type} {m : TM α} {k : α → TM β} {bad : Staged}
     (h : ∀ a, Reports (k a) bad) : Reports (m >>= k) bad :=
   ⟨fun s => (h (m.run s).1).run (m.run s).2⟩
 
-private theorem mapResult {α β : Type} {m : TM α} {f : α → β} {bad : Staged}
+theorem mapResult {α β : Type} {m : TM α} {f : α → β} {bad : Staged}
     (h : Reports m bad) : Reports (m >>= fun a => pure (f a)) bad :=
   ⟨fun s => h.run s⟩
 

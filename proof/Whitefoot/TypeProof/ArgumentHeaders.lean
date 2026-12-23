@@ -94,7 +94,7 @@ end
 
 /-! ## The declaration a type name finds -/
 
-private theorem find_of_mem {inv : Inventory} {id : DeclId} {x : DeclId × Decl}
+theorem find_of_mem {inv : Inventory} {id : DeclId} {x : DeclId × Decl}
     (mem : x ∈ inv.decls) (eq : x.1 = id) : (inv.find? id).isSome = true := by
   cases get : inv.find? id with
   | some _ => rfl

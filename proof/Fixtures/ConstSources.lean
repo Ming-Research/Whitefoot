@@ -4,6 +4,7 @@ import Whitefoot.OpTable
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ArgumentComposition
 import Whitefoot.TypeProof.ConstPositions
+import Whitefoot.TypeProof.ConstReceivers
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.ModuleResolution
@@ -1542,22 +1543,8 @@ private def leafUse (nested : Bool) : Bool :=
 namespace PreludeReceiver
 
 example (pr : Params) (l3 : Kernel.L3Params) {n : String}
-    (h : (n, Kernel.Modules.Domain.callable) ∈ pr.prel) : ∃ sig, l3.prelSig n = some sig := by
-  change (n, Kernel.Modules.Domain.callable) ∈ Kernel.Prelude.moduleNames at h
-  rcases List.mem_append.mp h with h | h
-  · rcases List.mem_append.mp h with h | h
-    · obtain ⟨⟨_, _⟩, _, eq⟩ := List.mem_map.mp h
-      cases eq
-    · cases List.mem_singleton.mp h
-  · obtain ⟨f, mem, eq⟩ := List.mem_map.mp h
-    cases eq
-    cases found : Kernel.Prelude.function? f.name with
-    | none => exact absurd (List.find?_eq_none.mp found f mem) (by simp)
-    | some g =>
-      refine ⟨g.header, ?_⟩
-      change (Kernel.Prelude.function? f.name).map (·.header) = some g.header
-      rw [found]
-      rfl
+    (h : (n, Kernel.Modules.Domain.callable) ∈ pr.prel) : ∃ sig, l3.prelSig n = some sig :=
+  Kernel.L3.ConstReceivers.prelude_sig (pr := pr) h
 
 private def site := cat 50 75
 

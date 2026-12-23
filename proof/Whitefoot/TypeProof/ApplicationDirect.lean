@@ -9,9 +9,9 @@ open TypingState (Reports)
 
 variable {sc : NameScope} {c : CallW} {i : Nat} {n : String} {r : Rejection}
 
-private abbrev programInv (sc : NameScope) := Inventory.ofProgram sc.pr sc.l3 sc.p
+abbrev programInv (sc : NameScope) := Inventory.ofProgram sc.pr sc.l3 sc.p
 
-private abbrev atCall (sc : NameScope) (i : Nat) (c : CallW) :=
+abbrev atCall (sc : NameScope) (i : Nat) (c : CallW) :=
   (Id.run ((resolveCallee (TCtx.of sc (programInv sc)) (some i) c).run {})).1
 
 theorem reportsResolved {α : Type} {cx : TCtx} {pt : Point} {t : CalleeIs}
@@ -83,7 +83,7 @@ private theorem genericArgs {gs : List Modules.Generic} (openList : gs ≠ []) :
 /-- A direct call of the exchange or a window operation reports written
 generic arguments at the call. Its PRE-1 record has a generic list, so
 FN-2's condition 4 does not intervene. -/
-private theorem implicit_mem (written : (i, c) ∈ sc.d.writtenCalls)
+theorem implicit_mem (written : (i, c) ∈ sc.d.writtenCalls)
     (found : atCall sc i c = some (.prelude n))
     (implicit : Prelude.implicitHeader n = true) (extra : c.targs ≠ []) :
     (Modules.Stage.semantic, inferredFault c n) ∈ argumentFaults sc := by
@@ -102,7 +102,7 @@ private def extraFault (sc : NameScope) (i : Nat) (c : CallW) :=
   condRej "FN-2" 4 (boundCalleeSite sc.d (some i) c)
     (c.callee.text :: c.targs.map argumentSpelling)
 
-private theorem extra_mem (written : (i, c) ∈ sc.d.writtenCalls)
+theorem extra_mem (written : (i, c) ∈ sc.d.writtenCalls)
     (empty : (match atCall sc i c with
       | some (.source _ _ d) => some d.header.generics
       | some (.prelude n) => if sc.l3.exchange n then none else (sc.l3.prelSig n).map (·.generics)
@@ -134,7 +134,7 @@ private theorem extra_mem (written : (i, c) ∈ sc.d.writtenCalls)
 private def mismatchPayload (name : String) (ps : List XParam) (ks : List Kind) :=
   [name, s!"{ps.map XParam.kind}", s!"{ks.map Kind.text}"]
 
-private theorem source_mem {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d : DeclView}
+theorem source_mem {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d : DeclView}
     {xs ks} (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc)
     (written : (i, c) ∈ sc.d.writtenCalls) (found : atCall sc i c = some (.source m f d))
     (read : Expands sc (some i) c.site c.targs xs)
@@ -155,7 +155,7 @@ private theorem source_mem {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d :
   simp only [noExtra, kindMismatch, actual, bad, Bool.false_eq_true, ↓reduceIte]
   exact reportChecked
 
-private theorem prelude_mem {xs ks} (encoding : ArgumentEncoding)
+theorem prelude_mem {xs ks} (encoding : ArgumentEncoding)
     (written : (i, c) ∈ sc.d.writtenCalls) (found : atCall sc i c = some (.prelude n))
     (read : Expands sc (some i) c.site c.targs xs)
     (expected : directHeader sc (.prel n) = some ks)
