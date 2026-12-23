@@ -49,7 +49,7 @@ and states the rest in `Interfaces.lean`:
 | --- | --- | --- |
 | `BodyView`, `NodeView` | L2 (GRAM-13), L3, L4 | a body's structural graph by the Control cells, its nodes in DIAG-4's order, each node's kind and the facts the owning parts give of it, and each node's contribution by the Declared effect cells; chapter 9's view of a resolved body, beside chapter 7's (L4's `Body`, `Node`), both of which #762 reads from one program through part L13's record view |
 | `TypeSys` | L3 | a type's values, an integer type's range, an enum's variants, the success-or-failure enum's two types, and the type a step selects from a place of a type (`step`), which `l3Step` gives over L3's types from their cells and #762's instance over a program's own declarations |
-| `OverlapAt` | L4 (OWN-7), L3, L8, L9 | what OWN-7's one judgment, L4's `judge`, reads at a point: the type cells (L3's `TypeCells`), the state's answers there, and the resolved place (L4's `RPlace`) each compared path names |
+| `OverlapAt` | L4 (OWN-7), L3, L8, L9 | what OWN-7's one judgment, L4's `judge`, reads at a point: the type cells (L3's `TypeCells`), the state's answers there, the resolved place (L4's `RPlace`) each compared path names, and the bindings of the function's atomic statements, which #762's reading gives (L4's `Body.atomicBinders`) |
 | `RStep`, `CodePath`, `CallArg` | L3, L4 (REF-1) | a place as the written path reads it, with L4's roots (`SRoot`) and window parts (`WinPart`), and a resolved call argument |
 | `ContractReads` (`RelLink.lean`) | L7 (work 495) | the places a contract clause reads through reference parameters, with what EFF-5 reads of each position; part L7's clauses are its instance `RelClause` |
 
@@ -79,6 +79,7 @@ the one the trusted base owes among the trusted base's conditions.
 | `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`, from whose call nodes #762's reading fills L3's `ConstProgram.writes`) |
 | `CoversSelectCallPlaces` | #762's reading and L4's valuation; EFF-1, REF-1, STATE-6 | a cover of a function's own paths (`comparedCovers`) selects, at every running frame of an activation a call, a start or a self-tail transfer began, within the places of the paths EFF-5 compared for it at the call (`coverCompared`); in the entry's first activation within the places it selected at the body's entry node; and in an overlapped run's member, an activation begun at a node that is no call node and run at nodes of the starter's function, within the places the same cover selected at the starter's frame at that step (`coversWithin`) |
 | `EntryReferentsApart` | the trusted base that starts the entry with its invocation inputs [PROG-3] | in the entry's first activation, at its body's entry node, two places the entry's row and contract hold apart select no overlapping places |
+| `ParametersMissOpenedStates` | #762's reading and L4 (`ParameterStateApart`); SHARE-2, WAIT-1 | at a running frame, no path rooted at a reference parameter of its function selects a place that a path rooted at the state one of the function's atomic statements opens selects, neither path with a referent step (`besideOpened`) |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
 | `ResultUntouched` | L2 (GRAM-13, ERR-3), L4 (OWN-1, OWN-7, REF-3, STOR-3), L12 (WAIT-2, WAIT-3, PAR-1) | between the exit's write and the return sink's consumption, no step of this path accesses any place overlapping the reached temporary or begins or ends its binding's activation [EXEC-2, EXEC-3] |
@@ -97,8 +98,9 @@ a loop names each iteration's places.
 
 ## Two places of different roots
 
-OWN-7 compares two paths position by position from their root and says
-nothing of two different roots, and L4's `rootsApart` separates a reference
+OWN-7 says that places of different roots do not overlap, with each reference
+parameter's referent and each state the function opens a root of its own, and
+L4's `rootsApart`, which reads no body, separates a reference
 parameter's referent from the function's own bindings only. EFF-5 counts
 "different roots" as a ground, and STATE-6 makes each referent a root of its
 own known only along the paths its function's row names. L6 adds the
@@ -113,7 +115,14 @@ postconditions are left out, since a call through a function parameter
 compares only the formal's contract [FN-4]), and at least one is
 under a `writes` entry; a place under a `writes` entry is apart from a named
 constant, since no call passes a constant to a written parameter (CONST-2).
-An object's state may be a referent [SET-1], so it is not apart. Chapter 9's
+A referent is apart from a state an atomic statement of the function opens,
+with no entry, since no parameter names such a state [SHARE-2, WAIT-1]. The
+answer is given only for a reference parameter of the function beside the
+binding of one of its own statements, neither path with a referent step
+(`besideOpened`), the pairs L4's `apartGround` accepts: a parameter may name a
+state its caller opened. The premise speaks of the same pairs
+(`ParametersMissOpenedStates`, which part L4's `ParameterStateApart` proves of a
+realized step). Chapter 9's
 judgments read this answer through `OverlapAt.withRow`; L4's validity
 relations and L12's permission judgment take their answers as a parameter,
 with no boundary in reach, and read this answer once #762 builds a node's

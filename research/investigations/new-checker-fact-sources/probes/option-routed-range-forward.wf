@@ -1,0 +1,26 @@
+fn checked_ramp(n: u64) -> result: Option<Box<Array<u64>>> pure contract {
+  ensures when Some(value: made): forall up(k in 0_u64..made.inner.len): made.inner[k] == k;
+} {
+  if n > 1000_u64 {
+    return None<Box<Array<u64>>>();
+  }
+  let cells = box_array_filled::<u64>(count: n, value: 0_u64);
+  for (
+    k in 0_u64..n,
+    invariant forall built(q in 0_u64..k): cells.inner[q] == q
+  ) {
+    set cells.inner[k] = k;
+  }
+  return Some<Box<Array<u64>>>(value: move cells);
+}
+
+fn forward(n: u64) -> result: Option<Box<Array<u64>>> pure contract {
+  ensures when Some(value: made): forall up(k in 0_u64..made.inner.len): made.inner[k] == k;
+} {
+  let got = checked_ramp(n: n);
+  return move got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

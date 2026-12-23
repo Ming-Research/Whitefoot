@@ -1,11 +1,9 @@
-//! [OP-5, PRF-1, DER-3] The new checker's redundancy judgments over every
-//! conformance case, on the stand-in's facts, beside the active checker,
-//! which stays the acceptance path: each function's conditions and
-//! certificates are judged twice, the second time on a state formed again,
-//! and a difference is a failure. The judgments not posed are counted by
-//! why. The judgments are made over the forms the kernel's shared corpus
-//! check keeps (`kernel_corpus::corpus`), so this test checks no case
-//! itself.
+//! [OP-5, PRF-1, DER-3] The redundancy check judges conditions on the
+//! stand-in's facts and reads certificate verdicts from the fact sources'
+//! walk. It repeats both judgments on fresh states for each function kept
+//! by the shared corpus check (`kernel_corpus::corpus`). A difference fails
+//! the test. Judgments not posed are counted by reason. The active checker
+//! still decides acceptance.
 //!
 //! With `WHITEFOOT_REDUNDANCY_RECORD=<scratch TSV>` the test writes one row
 //! per case: the case, the active checker's rule or `accept`, the counts of

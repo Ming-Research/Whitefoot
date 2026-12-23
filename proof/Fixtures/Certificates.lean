@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Permission
 import Fixtures.Relations
 
 /-!

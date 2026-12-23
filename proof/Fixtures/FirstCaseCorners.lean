@@ -1,3 +1,4 @@
+import Whitefoot.OverlapCase
 import Fixtures.SourceStates
 import Whitefoot.FirstCase
 

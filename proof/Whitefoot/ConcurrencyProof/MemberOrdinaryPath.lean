@@ -195,7 +195,7 @@ theorem State.positive (h : State m u) (counted : HandlesCountedIn u)
 
 theorem State.point (h : State m u) (ctx : ∀ x, IsContext u x → IsContext m x) :
     AtPoint m u := by
-  refine ⟨?_, ?_, ?_, ?_, ctx, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ctx, ?_, ?_⟩
   · intro a ha f hf
     have ok := (h.strands _ ha).frames _ hf
     exact ⟨ok.act, ok.above⟩
@@ -207,6 +207,9 @@ theorem State.point (h : State m u) (ctx : ∀ x, IsContext u x → IsContext m 
   · intro a ha active o held
     obtain ⟨r, hr, _, own⟩ := (h.support a ha active).2 o held
     exact h.live r hr o (.inl own)
+  · intro a ha active o held
+    obtain ⟨r, hr, _, own⟩ := (h.support a ha active).2 o held
+    exact ⟨r, hr, own⟩
 
 /-- Calls and returns change an activation of the running origin.
 A start or join changes a child's initial activation. At that instant

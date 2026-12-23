@@ -697,6 +697,7 @@ impl<'unit> Checker<'_, 'unit> {
                         check_context,
                         function: Some(function),
                         bindings: Some(&*bindings),
+                        iterations: None,
                         binder: None,
                     },
                     range_clause,
@@ -717,6 +718,7 @@ impl<'unit> Checker<'_, 'unit> {
                     check_context,
                     function: Some(function),
                     bindings: Some(&*bindings),
+                    iterations: None,
                     binder: None,
                 },
                 expression,
@@ -2132,8 +2134,9 @@ impl<'unit> TypeContext<'unit> {
                 continue;
             }
             if let CheckedType::Nominal(nominal) = ty
-                && let CheckedNominalKind::Box { referent, .. } = self.nominal(nominal)?.kind
+                && let CheckedNominalKind::Box { content, .. } = self.nominal(nominal)?.kind
             {
+                let referent = content.read();
                 let name = self
                     .declarations
                     .deferred_use_at(*suffix, crate::DeferredUseRole::ProjectedField)?

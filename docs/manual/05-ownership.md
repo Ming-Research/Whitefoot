@@ -231,6 +231,28 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+没有哪一层声明 `nodrop` 时，已知分支的 enum 可以直接移出一个载荷。整个变量随之失效，同一分支里其他能丢的载荷和空出来的 Box 外壳自动释放；剩下的载荷不能丢时，要用 `match move` 整体拆开。
+
+能过：移出 `cell` 的载荷，`cell` 从此失效。
+
+```whitefoot
+fn take(cell: Option<Box<u64>>) -> result: u64 pure {
+  match &cell {
+    Some(..) => {
+      let taken = move cell.Some.value;
+      return taken.inner;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
 ## 盖掉旧值：能丢的自动释放，不能丢的不许盖
 
 `set` 盖掉一个还活着的值时，旧值能丢就由编译器释放；旧值不能丢就被拒，先把旧值交出去再 `set`。

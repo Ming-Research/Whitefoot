@@ -1,3 +1,4 @@
+import Whitefoot.RelStatements
 import Fixtures.Relations
 
 /-!

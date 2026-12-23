@@ -24,7 +24,7 @@ structure Realized (C P Ty : Type) where
   env : Env
   tc : TypeCells Ty
   pr : Nat → Nat → Query Ty → Bool
-  prog : Program Ty
+  prog : OwnProgram Ty
   nodeOf : P → Option (Nat × Nat)
   val : Machine P → Frame P → Valuation
 
@@ -94,18 +94,16 @@ def outsideAct (act : ActId) (q : Place) : Bool :=
 /-- Whether a root's entry is no binding of activation `act` that holds a
 reference passed to an activation, the target a reference parameter was
 passed on entry or what an argument temporary passes the next one, or holds
-targets, and a range's base, outside `act`. -/
+targets, range base and selector dependencies outside `act`. -/
 def passedOutside (act : ActId) : Root × Held → Bool
   | (.binding a n, h) =>
     a != act || !(isEntryName n || isArgName n) ||
       ((h.targets.getD []).all (outsideAct act) &&
-        (match h.base with
-         | some b => outsideAct act b
-         | none => true))
+        h.support.places.all (outsideAct act))
   | _ => true
 
 /-- Whether each binding of activation `act` that holds a reference passed to
-an activation holds targets, and a range's base, outside `act`: the binding
+an activation holds its targets, base and selector dependencies outside `act`: the binding
 that keeps the target a reference parameter was passed on entry, since a
 caller passes places of its own storage, a constant's or an object's state,
 never a binding of the activation it begins [REF-1]; and an argument
@@ -205,20 +203,6 @@ def WindowPartsSound : Prop :=
     (∀ i ∈ partOffsets .next n c, i ∈ partOffsets .free n c) ∧
     (∀ i ∈ partOffsets .last n c, i ∈ partOffsets .filled n c)
 
-section
-variable {Ty : Type} [DecidableEq Ty]
-
-/-- Whether the state proves, before each payload step of a place, that the
-enum there holds that variant (`Query.variant`), which a payload selection
-needs [STATE-2]. -/
-def variantsProved (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
-  (List.range p.steps.length).all fun n =>
-    match p.steps[n]? with
-    | some (.payload v _) => pr (.variant (p.take n) v)
-    | _ => true
-
-end
-
 /-- WIN-1, line 3: in a realized run, every place that the run-time
 resolution (`resolvePlace`) of a subscript the first event of a node names
 selects holds a value, where the state proves the subscript below its base's
@@ -250,8 +234,8 @@ section
 variable {Ty : Type}
 
 /-- An exit enumerates each binding once, and a consuming selection or
-destructuring covers each omitted field once [STOR-3, OWN-13]. A tail
-transfer writes arguments only [FN-10]. Check for reuse before cleanup
+destructuring covers each omitted field once [STOR-3, OWN-13]. That a
+self-tail call has no destination is its typing (`evTyped`). Check for reuse before cleanup
 [WIN-3] on every projected binding in the graph. The shared node check
 uses the same search for the owners identified by `ownRoot`. -/
 def releaseEventsFormed : List (Ev Ty) → Bool
@@ -260,14 +244,13 @@ def releaseEventsFormed : List (Ev Ty) → Bool
     (match e with
      | .scopeExit scopes => decide scopes.flatten.Nodup
      | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
-     | .call _ _ _ dest true => dest.isNone
      | _ => true) &&
     (e.operands.all fun
       | .use ⟨.binding x, _ :: _⟩ .move => !writesBinding (e :: es) x
       | _ => true) &&
     releaseEventsFormed es
 
-def releaseInputsFormed (prog : Program Ty) : Bool :=
+def releaseInputsFormed (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => releaseEventsFormed node.evs
 
 /-- Match the concrete indices to the written field steps down the
@@ -437,7 +420,7 @@ transfer, which consumes the argument temporaries the call writes: in its node
 only scope exits come after it (`tailCallEnds`, which the node's form also
 asks), the node has no backedge, and every node its step goes on at is the
 transfer alone. -/
-def tailCallsTransfer {Ty : Type} (prog : Program Ty) : Bool :=
+def tailCallsTransfer {Ty : Type} (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
     b.nodes.all fun node =>
       tailCallEnds node.evs &&
@@ -456,7 +439,7 @@ def tailCallsTransfer {Ty : Type} (prog : Program Ty) : Bool :=
 /-- Whether every binding a scope exit of a program's bodies lists is one its
 body declares, so that no scope exit ends a temporary, which a release, a
 transfer or no step consumes. -/
-def scopesNameDeclared {Ty : Type} (prog : Program Ty) : Bool :=
+def scopesNameDeclared {Ty : Type} (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
     b.nodes.all fun node =>
       node.evs.all fun e =>
@@ -475,7 +458,7 @@ return; and a scope exit lists only declared bindings
 nothing is the program's form (`resultsLandDead`), which the frame invariant
 reads too. -/
 def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (prog : Program Ty) : Bool :=
+    (prog : OwnProgram Ty) : Bool :=
   (programEvsAll tc pr prog fun _ b c st e =>
     match e with
     | .ret .. =>
@@ -564,7 +547,7 @@ release has drop or is the remaining node of an owner consumed by a written
 field move [WIN-3], listed last by `siblingReleases`. Its original type
 may lack drop through the part the program took. -/
 def NodropNeverReleased : Prop :=
-  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty),
+  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty),
     accepted tc pr prog = true → ∀ fn b, prog[fn]? = some b →
     ∀ j (node : Node Ty) (a : AState Ty), b.nodes[j]? = some node →
       ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id = some a →
@@ -628,7 +611,7 @@ def NoReferenceInValues : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
-      ∀ (r : Root) (ts : List Place) (base : Option Place), RowEvent.refBind r ts base ∈ evs →
+      ∀ (r : Root) (ts : List Place) (base : RefSupport), RowEvent.refBind r ts base ∈ evs →
         ∃ x, r = .binding f.act x
 
 /-- Resolve the base and read its length in the same store, just before
@@ -652,9 +635,9 @@ def RangeLenIsDifference : Prop :=
     ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       (∀ r base lo hi, node.evs.getLast? = some (.formRange r base lo hi) →
-        ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
+        ∃ q es ks, store.root? (.binding f.act r) = some (.range q es ks) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
-        ∃ q es n, store.root? (.binding f.act r) = some (.range q es) ∧
+        ∃ q es n ks, store.root? (.binding f.act r) = some (.range q es ks) ∧
           ((R.stateAt fn j).bind fun input =>
             pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act
               (rowStoreBefore R.code m st f) input node.evs base) = some (q, n) ∧
@@ -713,8 +696,9 @@ def CallAliasing : Prop :=
         ∃ w ∈ writes, ∃ q ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w, q.covers a.place = true
 
 /-- The effect-cover lemma: in a realized run, every write a step makes to
-storage outside its own activation is under a place a `writes` entry of its
-function's effect row names there. The `rowsCover` premise of
+a binding of another activation (`OutsideActivation`) is under a place a
+`writes` entry of its function's effect row names there. A write rooted at
+an object's state is not among these. The `rowsCover` premise of
 `RealizesProgram` checks resolution [REF-1] and coverage [EFF-1, EFF-2].
 Deriving it from the resolved accesses that part L6 judges requires #762
 to read chapter 7's and chapter 9's views from one program. The same

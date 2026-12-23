@@ -5,7 +5,7 @@
 //!
 //! While a test records, or while the unit is judged under the draft's rules
 //! [`crate::RuleSet::Draft`], each site of the active checker forms its
-//! relation a second time through [`kernel::relation::form`] just before its
+//! relation a second time through [`kernel::relation::form_with_text`] just before its
 //! own formation. A test's recording keeps both outcomes, and each
 //! requirement and postcondition formed is kept in the unit's contract
 //! table, its clause's first formation. Under the draft's
@@ -31,11 +31,14 @@ use crate::{
 use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
+use super::super::kernel::certificate::recording::{NoFact, TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
+use super::super::kernel::state::truth_tag;
+use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
-    Operand, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
-    WrittenComparison, form, form_atoms, written_comparison,
+    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Version,
+    WrittenComparison, WrittenText, form_atoms, form_with_text, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -45,7 +48,7 @@ use super::super::model::{
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::GenericParameter;
-use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
+use super::super::postcondition::CheckedPostconditionSelector;
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
     PreludeType, TypeContext,
@@ -98,6 +101,7 @@ struct Recorded {
     spelling: String,
     node: Option<crate::NodePath>,
     new: Result<Formed<Read>, FormationFailure>,
+    type_bound: Option<Box<Bound<Read>>>,
     elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
 
@@ -116,6 +120,7 @@ impl Shadow {
                 node: recorded.node,
                 old,
                 new: recorded.new,
+                type_bound: recorded.type_bound,
                 elsewhere: recorded.elsewhere,
             });
         }
@@ -172,6 +177,9 @@ pub(super) struct RelationSite<'site> {
     /// A type invariant's binder and what it selects: the invariant is a
     /// requirement of a function whose one parameter is the binder.
     pub(super) binder: Option<(DeclarationId, Selected)>,
+    /// The two iteration names of a counted loop's separation certificate,
+    /// `i` and `j` in order [PAR-3]: each reads as one iteration's binder.
+    pub(super) iterations: Option<[DeclarationId; 2]>,
 }
 
 impl Checker<'_, '_> {
@@ -182,31 +190,25 @@ impl Checker<'_, '_> {
     }
 
     /// [`Self::shadow_relation`], where a contract's relation is kept in the
-    /// unit's contract table for the new checker's sources: keyed by `key`,
-    /// a postcondition's block, route and result ordinal, or else by the
-    /// node it is formed at.
-    fn shadow_contract(
+    /// unit's contract table for the new checker's sources. Every
+    /// postcondition keeps its selector, including a range postcondition.
+    pub(super) fn shadow_contract(
         &self,
         site: RelationSite<'_>,
         node: NodeId,
-        key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
+        selector: Option<&CheckedPostconditionSelector>,
     ) -> Option<Shadow> {
         let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
-        let recording = recording::active();
-        if !draft && !recording {
+        let recording = recording::records();
+        if !draft && !recording::active() {
             return None;
         }
-        let formed_at = |site: &RelationSite<'_>| {
-            form(
-                node,
-                &Environment {
-                    types: &*self.types,
-                    site,
-                },
-            )
+        let formed_at = |site: &RelationSite<'_>, text: &mut _| {
+            form_with_text(node, &Environment { types: &*self.types, site }, text)
         };
-        let new = formed_at(&site);
-        self.keep_contract(&site, node, key, &new);
+        let mut text = WrittenText::default();
+        let new = formed_at(&site, &mut text);
+        self.keep_contract(&site, node, selector, &new, &text);
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -218,38 +220,70 @@ impl Checker<'_, '_> {
             let elsewhere = Site::ALL
                 .into_iter()
                 .filter(|other| *other != site.site)
-                .map(|other| (other, formed_at(&RelationSite { site: other, ..site })))
+                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut WrittenText::default())))
                 .collect();
-            Some(self.recorded_relation(site, node, new, elsewhere))
+            Some(self.recorded_relation(site, node, new, text.type_bound, elsewhere))
         } else {
             None
         };
         Some(Shadow { record, draft })
     }
 
+    /// Whether the unit's contract table is filled for the new checker's
+    /// sources: under the draft's rules, or where a test records the
+    /// relation formation.
+    pub(super) fn keeps_contracts(&self) -> bool {
+        self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
+    }
+
+    /// Keeps the certificate written after a local invariant of `function`
+    /// in the unit's contract table [PRF-1].
+    pub(super) fn keep_certificate(&self, function: crate::semantic::model::FunctionId, certificate: WrittenCertificate) {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .add_certificate(function, certificate);
+    }
+
+    /// Keeps a type invariant's name in the unit's contract table, for a
+    /// named step's type lookup [PRF-2].
+    pub(super) fn keep_invariant_name(&self, name: TypeInvariantName) {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .add_invariant_name(name);
+    }
+
     /// Keeps a contract's or an invariant's relation `new`, formed at
-    /// `node`, in the unit's contract table, keyed by `key` where it is
+    /// `node`, in the unit's contract table, keyed by `selector` where it is
     /// given: a function's under its id, a type invariant's under the type
     /// its binder is a value of [REL-3].
     fn keep_contract(
         &self,
         site: &RelationSite<'_>,
         node: NodeId,
-        key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
+        selector: Option<&CheckedPostconditionSelector>,
         new: &Result<Formed<Read>, FormationFailure>,
+        text: &WrittenText,
     ) {
         let tree = &self.types.declarations.tree;
         let Ok(path) = tree.path(node) else {
             return;
         };
-        let (node_path, route, ordinal) = key.unwrap_or_else(|| (path.clone(), None, 0));
         let contract = |result_list: bool| Contract {
-            node: node_path.clone(),
-            route,
-            ordinal,
+            node: selector.map_or(path, |selector| &selector.block).clone(),
+            route: selector.and_then(|selector| selector.route),
+            ordinal: selector.map_or(0, |selector| selector.ordinal),
             result_list,
             spelling: relation_spelling(tree, node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
+            unformed: new.as_ref().err().map(NoFact::of),
+            type_bound: text.type_bound.clone(),
+            reads: text.reads.clone(),
+            names: text.names.clone(),
+            subscripts: text.subscripts.clone(),
         };
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let clause = match site.site {
@@ -278,6 +312,7 @@ impl Checker<'_, '_> {
         site: RelationSite<'_>,
         node: NodeId,
         new: Result<Formed<Read>, FormationFailure>,
+        type_bound: Option<Box<Bound<Read>>>,
         elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
     ) -> Recorded {
         let tree = &self.types.declarations.tree;
@@ -306,6 +341,7 @@ impl Checker<'_, '_> {
             spelling: relation_spelling(tree, node),
             node: tree.path(node).ok().cloned(),
             new,
+            type_bound,
             elsewhere,
         }
     }
@@ -318,7 +354,7 @@ impl Checker<'_, '_> {
     /// each concrete instance, where a form its use does not admit makes that
     /// instance inactive, owed nowhere and holding nowhere [REL-3]: a refusal
     /// there is no rejection.
-    fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
+    pub(super) fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
         site.function.is_none_or(|function| {
             let Some(template) = self
                 .types
@@ -391,7 +427,7 @@ impl Checker<'_, '_> {
                 binding: pending.map(|read| read.binding.clone()),
                 declared_at: pending.map(|read| read.declaration.clone()),
                 join: pending.map(|read| read.join.clone()),
-                mechanical_fix: super::repairs::relation_not_formed(reason).to_owned(),
+                mechanical_fix: super::repairs::relation_not_formed(reason).map(str::to_owned),
             },
         );
         Some(DraftStop {
@@ -441,15 +477,20 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
 
 impl Checker<'_, '_> {
     /// The new formation of the relation at `node` in `site`'s environment,
-    /// recorded nowhere: a certificate step's comparison [PRF-1].
-    pub(super) fn form_in(&self, site: RelationSite<'_>, node: NodeId) -> Result<Formed<Read>, FormationFailure> {
-        form(
-            node,
-            &Environment {
-                types: &*self.types,
-                site: &site,
-            },
-        )
+    /// recorded nowhere, and each subscript it reads: a certificate step's
+    /// comparison [PRF-1].
+    pub(super) fn form_in(
+        &self,
+        site: RelationSite<'_>,
+        node: NodeId,
+    ) -> (Result<Formed<Read>, FormationFailure>, Vec<Subscript>) {
+        let mut text = WrittenText::default();
+        let environment = Environment {
+            types: &*self.types,
+            site: &site,
+        };
+        let formed = form_with_text(node, &environment, &mut text);
+        (formed, text.subscripts)
     }
 
     /// A certificate step's comparison at `node`, its operator as written
@@ -475,7 +516,7 @@ impl Checker<'_, '_> {
         &self,
         site: RelationSite<'_>,
         atoms: &[NodeId],
-    ) -> Result<Vec<Operand>, FormationFailure> {
+    ) -> Result<Arguments, FormationFailure> {
         form_atoms(
             atoms,
             &Environment {
@@ -521,10 +562,11 @@ impl Checker<'_, '_> {
                 check_context: &check_context,
                 function: Some(context.function),
                 bindings: Some(bindings),
+                iterations: None,
                 binder: None,
             },
             expression,
-            Some((selector.block.clone(), selector.route, selector.ordinal)),
+            Some(selector),
         )
     }
 }
@@ -619,8 +661,8 @@ impl Environment<'_, '_> {
             .map_err(|_| Unanswered::Malformed)?
             .kind
         {
-            CheckedNominalKind::Box { referent, .. } if name == "inner" => {
-                Ok(StepForm::Field(0, *referent))
+            CheckedNominalKind::Box { content, .. } if name == "inner" => {
+                Ok(StepForm::Field(0, content.read()))
             }
             CheckedNominalKind::Struct { fields } => fields
                 .iter()
@@ -672,7 +714,7 @@ impl Environment<'_, '_> {
             return None;
         };
         match self.types.nominal(nominal).ok()?.kind {
-            CheckedNominalKind::Box { referent, .. } => Some(referent),
+            CheckedNominalKind::Box { content, .. } => Some(content.read()),
             _ => None,
         }
     }
@@ -815,13 +857,17 @@ impl Environment<'_, '_> {
     /// affine sum over the const generics it names. A derived argument, such
     /// as `M + 1` passed on by a generic caller, is formed from the symbolic
     /// const operation the checker interned for it; a product of two
-    /// symbolic consts, a quotient or a remainder is not affine, a compiler
-    /// limit of this formation's instance and no source verdict, since the
-    /// written relation names a const generic [REL-2].
+    /// symbolic consts, a quotient or a remainder is not affine, so the sum
+    /// names that operation itself, one value wherever it is read [CONST-1].
     fn const_value(&self, value: CheckedConst, ty: IntegerType) -> Result<Sum<Root>, Unanswered> {
         Ok(match value {
-            CheckedConst::Value(value) => Sum::constant(Exact::from(integer_value(ty, value))),
-            CheckedConst::Parameter(declaration) => Sum::term(Root::ConstGeneric(declaration)),
+            CheckedConst::Value(value) => Sum::constant(Num::from(integer_value(ty, value))),
+            CheckedConst::Parameter(declaration) => Sum::term(Root::ConstGeneric(
+                declaration,
+                self.types
+                    .const_generic_type(declaration)
+                    .map_err(|_| Unanswered::Malformed)?,
+            )),
             CheckedConst::Derived(id) => {
                 let derived = self
                     .types
@@ -832,9 +878,9 @@ impl Environment<'_, '_> {
                 match derived.operation {
                     ConstOperation::Add | ConstOperation::Subtract => {
                         let sign = if derived.operation == ConstOperation::Add {
-                            Exact::one()
+                            Num::ONE
                         } else {
-                            Exact::from(-1_i128)
+                            Num::from(-1_i128)
                         };
                         let mut sum = left;
                         sum.add_scaled(&right, &sign);
@@ -843,13 +889,9 @@ impl Environment<'_, '_> {
                     ConstOperation::Multiply => match (left.as_constant(), right.as_constant()) {
                         (Some(scale), _) => right.scaled(scale),
                         (_, Some(scale)) => left.scaled(scale),
-                        (None, None) => {
-                            return Err(Unanswered::Unsupported(Limit::DerivedConstArgument));
-                        }
+                        (None, None) => Sum::term(Root::DerivedConst(id, ty)),
                     },
-                    ConstOperation::Divide | ConstOperation::Remainder => {
-                        return Err(Unanswered::Unsupported(Limit::DerivedConstArgument));
-                    }
+                    ConstOperation::Divide | ConstOperation::Remainder => Sum::term(Root::DerivedConst(id, ty)),
                 }
             }
         })
@@ -917,7 +959,7 @@ impl Env for Environment<'_, '_> {
 
     fn version(&self, root: &Root, entry: bool) -> Option<Version> {
         match (self.site.site, root) {
-            (_, Root::Bound(_) | Root::ConstGeneric(_) | Root::Const(_)) => {
+            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::DerivedConst(..) | Root::Const(_)) => {
                 (!entry).then_some(Version::AtPoint)
             }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),
@@ -993,6 +1035,17 @@ impl Env for Environment<'_, '_> {
                 selected,
             });
         }
+        if let Some(position) = self
+            .site
+            .iterations
+            .and_then(|names| names.iter().position(|name| *name == declaration))
+        {
+            // A counted loop's binder is a `u64` [LOOP-1].
+            return Ok(Name::Value {
+                root: Root::Iteration(u8::try_from(position).map_err(|_| Unanswered::Malformed)?),
+                selected: Selected::Value(CheckedType::Integer(IntegerType::U64)),
+            });
+        }
         match class {
             DeclarationClass::ConstGeneric => {
                 let ty = self
@@ -1024,7 +1077,7 @@ impl Env for Environment<'_, '_> {
                     .map_err(|_| Unanswered::Malformed)?;
                 match &constant.value {
                     CheckedValue::Integer { ty, bits } => Ok(Name::Integer {
-                        value: Sum::constant(Exact::from(integer_value(*ty, *bits))),
+                        value: Sum::constant(Num::from(integer_value(*ty, *bits))),
                         ty: *ty,
                     }),
                     value => Ok(Name::Value {
@@ -1053,6 +1106,21 @@ impl Env for Environment<'_, '_> {
             }
             // A function, a type or another name that is no value.
             _ => Err(Unanswered::Refused(Refusal::NotAValue)),
+        }
+    }
+
+    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num> {
+        let constant = self.types.constants.get(&declaration).copied()?;
+        let mut held = &self.types.constant(constant).ok()?.value;
+        for field in fields {
+            let CheckedValue::Struct { fields, .. } = held else {
+                return None;
+            };
+            held = fields.get(*field as usize)?;
+        }
+        match held {
+            CheckedValue::Integer { ty, bits } => Some(Num::from(integer_value(*ty, *bits))),
+            _ => None,
         }
     }
 
@@ -1200,60 +1268,34 @@ impl Env for Environment<'_, '_> {
 
     fn parts(&self, ty: CheckedType) -> Parts {
         match ty {
-            CheckedType::Integer(_) | CheckedType::GenericInt(_) => Parts::Integer,
-            // [REL-3] a value of a type parameter is taken as an integer.
-            CheckedType::Generic(_) => Parts::Integer,
             // [OP-16] the draft's table decides whether a type is an equality
             // type: `Box<T>` is none whatever `T` is, and neither is a type
             // whose declaration removes a capability. Where the table cannot
             // read a part, a type parameter's or a symbolic constant's, the
             // parts below decide at this instance.
             _ if self.types.draft_equality_type(ty) == Some(false) => Parts::Opaque,
-            CheckedType::Unit => Parts::Struct(Vec::new()),
-            // [PRE-1] Bool is True first, False second.
-            CheckedType::Bool => Parts::Enum(vec![(0, Vec::new()), (1, Vec::new())]),
-            CheckedType::Array { element, length } => {
-                match (self.types.element_type(element), length) {
-                    (Ok(element), CheckedConst::Value(length)) => Parts::Array(length, element),
-                    (Ok(element), _) if !matches!(self.parts(element), Parts::Opaque) => {
-                        Parts::Unlisted
-                    }
+            CheckedType::Array { element, length } if !matches!(length, CheckedConst::Value(_)) => {
+                match self.types.element_type(element) {
+                    Ok(element) if !matches!(self.parts(element), Parts::Opaque) => Parts::Unlisted,
                     _ => Parts::Opaque,
                 }
             }
-            CheckedType::Nominal(nominal) => match self.types.nominal(nominal).map(|n| &n.kind) {
-                Ok(CheckedNominalKind::Struct { fields }) => Parts::Struct(
-                    fields
-                        .iter()
-                        .enumerate()
-                        .map(|(ordinal, field)| (u32::try_from(ordinal).unwrap_or(u32::MAX), field.ty))
-                        .collect(),
-                ),
-                Ok(CheckedNominalKind::Enum { variants }) => Parts::Enum(
-                    variants
-                        .iter()
-                        .map(|variant| {
-                            (
-                                variant.tag,
-                                variant
-                                    .fields
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(ordinal, field)| {
-                                        (u32::try_from(ordinal).unwrap_or(u32::MAX), field.ty)
-                                    })
-                                    .collect(),
-                            )
-                        })
-                        .collect(),
-                ),
-                Ok(CheckedNominalKind::Box { referent, .. }) => {
-                    Parts::Struct(vec![(0, *referent)])
-                }
-                _ => Parts::Opaque,
-            },
-            _ => Parts::Opaque,
+            _ => super::super::kernel::state::Types {
+                nominals: &self.types.nominals,
+                elements: &self.types.elements,
+                derived_consts: &self.types.derived_consts,
+                constants: &self.types.checked_constants,
+            }
+            .parts(ty),
         }
+    }
+
+    // The switch to the draft's rules (#480) makes this always false: it
+    // drops the method, writes `is True` in the fixtures that state a bare
+    // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
+    // refusal's repair (`repairs::relation_not_formed`).
+    fn admits_bare_truth(&self) -> bool {
+        self.types.declarations.rule_set() == crate::RuleSet::Active
     }
 
     /// V's number, where the operand's type has variants and V is one of
@@ -1269,8 +1311,8 @@ impl Env for Environment<'_, '_> {
             .to_owned();
         match ty {
             CheckedType::Bool => match name.as_str() {
-                "True" => Ok(0),
-                "False" => Ok(1),
+                "True" => Ok(truth_tag(true)),
+                "False" => Ok(truth_tag(false)),
                 _ => Err(no_variant),
             },
             CheckedType::Nominal(nominal) => match &self

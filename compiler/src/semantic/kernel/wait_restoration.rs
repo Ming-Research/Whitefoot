@@ -10,6 +10,7 @@ pub(crate) use tests::check_annotated_forwarder;
 
 use super::derive::{self, Outcome, Shortcuts};
 use super::sources::derivation::{Derivation, Judged};
+use super::relation::Relation;
 use super::sources::{self, Claim, Context, Goal, Vacuity};
 use super::state::recording::KeptForm;
 use super::state::values::ValueId;
@@ -25,9 +26,9 @@ pub(crate) fn prepared_state(form: &KeptForm) -> Result<State<'_>, StateFailure>
         &Context {
             function: &form.function,
             contracts: &form.contracts,
-            constants: &form.constants,
             names: &form.names,
             vacuity: Vacuity::Unasked,
+            alone: None,
         },
     )?;
     Ok(state)
@@ -45,7 +46,7 @@ impl Derivation for Proofs {
         let Some((Some(low), Some(high))) = derive::interval(state, point, value)? else {
             return Ok(None);
         };
-        Ok(low.exact().narrowed().zip(high.exact().narrowed()))
+        Ok(low.small().zip(high.small()))
     }
 
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
@@ -53,7 +54,7 @@ impl Derivation for Proofs {
             return Ok(Some(Judged::whole(Outcome::Open { undecided: Vec::new() }, goal)));
         };
         let result = derive::judge_with(state, point, &goal.assuming, relation, Shortcuts::On)?;
-        Ok(Some(Judged { outcome: result.outcome, residual: result.residual }))
+        Ok(Some(Judged { outcome: result.outcome, residual: result.residual, endpoint: None }))
     }
 
     fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
@@ -62,5 +63,9 @@ impl Derivation for Proofs {
 
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
         Ok(derive::contradictory(state, point)?.0)
+    }
+
+    fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
+        derive::basis(state, point, Some(relation))
     }
 }

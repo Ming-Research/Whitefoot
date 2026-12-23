@@ -1,5 +1,6 @@
 import Whitefoot.SyntaxProof.WorkedData
 import Whitefoot.OpTable
+import Whitefoot.Prelude.Boundary
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.Concurrency
@@ -78,8 +79,12 @@ def refusedCaseLines : List String := [
   "}"
 ]
 
-/-- The bytes of a program's lines: each line followed by its LF. -/
-def linesBytes (lines : List String) : Bytes := bytesOf (String.join (lines.map (· ++ "\n")))
+/-- The bytes of a program's lines: each line followed by its LF (byte 10).
+The bytes are taken line by line: the kernel, which checks a byte literal
+against this, would otherwise join every line into one string and decode it,
+which takes gigabytes of memory
+(`research/investigations/test-economy/proof-memory.md`). -/
+def linesBytes (lines : List String) : Bytes := lines.flatMap (fun l => bytesOf l ++ [10])
 
 /-- The items of the derivation tree the model's judgment gives a program's
 bytes, evaluated only natively, to compute the literals below. -/
@@ -106,21 +111,6 @@ def refusedCaseItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBy
 /-- The refused case's derivation tree. -/
 def refusedCaseTree : Tree := .node "program" (CTree.toTreeList refusedCaseItems)
 
-mutual
-/-- Whether two derivation trees are one: the same productions, and tokens
-of the same shape, bytes and span. -/
-def Tree.same : Tree → Tree → Bool
-  | .leaf a, .leaf b => a.shape == b.shape && a.text == b.text && a.start == b.start && a.stop == b.stop
-  | .node p ks, .node q ls => p == q && Tree.sameList ks ls
-  | _, _ => false
-
-/-- `Tree.same` of two lists of trees, tree by tree. -/
-def Tree.sameList : List Tree → List Tree → Bool
-  | [], [] => true
-  | a :: as, b :: bs => Tree.same a b && Tree.sameList as bs
-  | _, _ => false
-end
-
 /-- The first case as the views and the rows read it. -/
 def firstCaseSource : Source := readSource firstCaseTree
 
@@ -140,17 +130,13 @@ def firstCaseParams : Params where
     match row, targs, xs with
     | "std::process::exit_status", [], [.int 8 false c] => .ok (exitStatusValue c)
     | _, _, _ => tableOperation NanRule.canonical row targs xs
-  -- Part L13's resolution (#766): a function of the source by its name;
-  -- the prelude's `shared_new`, which creates a shared object holding its
-  -- argument, whose release ends the handles its state holds (`Owned.handles`),
-  -- and `shared_share`, a further handle to the object its argument's referent
-  -- names [EXEC-2]; and `std::process::exit_status`. No other name resolves.
+  -- PRE-1 gives the object operation. For this program the only created
+  -- state is a u64, so its release walk ends no handles.
   callee := fun src path =>
     match path with
     | [n] =>
       if (src.fn? n).isSome then .function n
-      else if n == "shared_new" then .object (.create .shared Owned.handles)
-      else if n == "shared_share" then .object .share
+      else if let some op := Prelude.objectOp n Owned.handles then .object op
       else .unresolved s!"the callee {n} is outside the first case's resolution"
     | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
     | p => .unresolved s!"the callee {"::".intercalate p} is outside the first case's resolution"

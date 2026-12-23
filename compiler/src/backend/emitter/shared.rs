@@ -27,7 +27,6 @@ fn record_storage(kind: IrRecordKind) -> String {
         IrRecordKind::AtomicGroup { count } => format!("[{count} x {{ ptr, ptr, i32 }}]"),
         IrRecordKind::TableEntry => format!("[{} x i8]", crate::backend::TABLE_ENTRY_SIZE),
         IrRecordKind::TableHold => format!("[{} x i8]", crate::backend::TABLE_HOLD_SIZE),
-        IrRecordKind::Entries => "{ ptr, i64, i64 }".to_owned(),
         IrRecordKind::Watch => format!("[{} x i8]", crate::backend::WATCH_SIZE),
     }
 }
@@ -42,17 +41,24 @@ fn record_slot_name(record: IrRecord) -> String {
     format!("%wf.record.{}.slot", record.index())
 }
 
+/// The scratch place the runtime writes an entries selection's hold and
+/// first position to before they are part of a value.
+fn selection_scratch_name(result: IrValueId) -> String {
+    format!("%wf.selection.v{}", result.ordinal())
+}
+
 /// The scratch place a new key set is written to before it is a value.
 fn key_set_scratch_name(result: IrValueId) -> String {
     format!("%wf.keyset.v{}", result.ordinal())
 }
 
 /// The entry-block lines that reserve every record a function's statements
-/// keep, the scratch place of each new key set and the storage of each wake
-/// test, once per call.
+/// keep, the scratch place of each new key set and each entries selection to
+/// write, and the storage of each wake test, once per call.
 pub(super) fn record_prelude(function: &IrFunction) -> String {
     let mut records = BTreeMap::new();
     let mut scratch = Vec::new();
+    let mut selections = Vec::new();
     let mut tests = Vec::new();
     for instruction in function
         .blocks()
@@ -65,13 +71,6 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
         else {
             continue;
         };
-        if let IrOperation::TableHeldEntries {
-            read_record: Some(record),
-            ..
-        } = operation
-        {
-            records.insert(record.index(), *record);
-        }
         if let IrOperation::SharedWatch { test: Some(test), .. }
         | IrOperation::WatchObject { test: Some(test), .. } = operation
         {
@@ -93,14 +92,17 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
             | IrOperation::TableHoldTake { record }
             | IrOperation::TableHoldSlot { record, .. }
             | IrOperation::TableHoldRelease { record, .. }
-            | IrOperation::TableHeldEntries { record, .. }
-            | IrOperation::EntriesRecord { record, .. }
+            | IrOperation::EntriesOfHold { hold: record, .. }
             | IrOperation::WatchBegin { record }
             | IrOperation::WatchObject { record, .. }
             | IrOperation::WatchTable { record, .. }
             | IrOperation::WatchPark { record, .. } => *record,
             IrOperation::KeySetNew { .. } => {
                 scratch.push(*result);
+                continue;
+            }
+            IrOperation::TableHeldEntries { write: true, .. } => {
+                selections.push(*result);
                 continue;
             }
             _ => continue,
@@ -140,6 +142,12 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
         prelude.push_str(&format!(
             "  {} = alloca {{ i64, ptr }}, align 8\n",
             key_set_scratch_name(result)
+        ));
+    }
+    for result in selections {
+        prelude.push_str(&format!(
+            "  {} = alloca {{ ptr, i64 }}, align 8\n",
+            selection_scratch_name(result)
         ));
     }
     for (result, test) in tests {
@@ -531,19 +539,148 @@ impl FunctionEmitter<'_, '_> {
         writeln!(self.output, "  %{bare}.slot = call ptr @wf__table_held_entry(ptr {}, ptr %{bare}.key, i64 %{bare}.length, i32 {})\n  %{bare}.missing = icmp eq ptr %{bare}.slot, null\n  {} = select i1 %{bare}.missing, ptr @{symbol}, ptr %{bare}.slot", self.value_name(table), u32::from(write), self.value_name(result)).map_err(|_| BackendFailure::TextEmission)
     }
 
+    /// The entries a key set names in a map held whole: to write, the
+    /// runtime puts each at a position of the map's hold; to read, the
+    /// reference keeps the table and the set, and each access looks its key
+    /// up.
     pub(super) fn emit_table_held_entries(
         &mut self,
         result: IrValueId,
+        ty: IrType,
         table: IrValueId,
         set: IrValueId,
-        record: IrRecord,
-        read_record: Option<IrRecord>,
+        write: bool,
     ) -> Result<(), BackendFailure> {
+        if !self.names_table(table)? {
+            return Err(BackendFailure::InvalidIr);
+        }
+        let table = self.value_name(table);
+        if !write {
+            let first = crate::backend::TABLE_READ_FIRST.to_string();
+            return self.emit_entries_reference(result, ty, &table, &first, set);
+        }
+        let bare = self.bare(result);
+        let scratch = selection_scratch_name(result);
         self.names(&["wf__table_held_entries"]);
-        let read_record = read_record
-            .map(record_name)
-            .unwrap_or_else(|| "null".to_owned());
-        writeln!(self.output, "  call void @wf__table_held_entries(ptr {}, ptr {}, ptr {}, ptr {})\n  {} = getelementptr i8, ptr {}, i64 0", self.value_name(table), self.value_name(set), record_name(record), read_record, self.value_name(result), record_name(record)).map_err(|_| BackendFailure::TextEmission)
+        writeln!(
+            self.output,
+            "  call void @wf__table_held_entries(ptr {table}, ptr {set}, ptr {scratch})\n  %{bare}.hold = load ptr, ptr {scratch}\n  %{bare}.at = getelementptr inbounds {{ ptr, i64 }}, ptr {scratch}, i32 0, i32 1\n  %{bare}.position = load i64, ptr %{bare}.at",
+            set = self.value_name(set),
+        )
+        .map_err(|_| BackendFailure::TextEmission)?;
+        self.emit_entries_reference(
+            result,
+            ty,
+            &format!("%{bare}.hold"),
+            &format!("%{bare}.position"),
+            set,
+        )
+    }
+
+    /// The entries a statement's header takes, whose hold is given the keys
+    /// of `set` alone.
+    pub(super) fn emit_entries_of_hold(
+        &mut self,
+        result: IrValueId,
+        ty: IrType,
+        hold: IrRecord,
+        set: IrValueId,
+    ) -> Result<(), BackendFailure> {
+        if hold.kind() != IrRecordKind::TableHold {
+            return Err(BackendFailure::InvalidIr);
+        }
+        self.emit_entries_reference(result, ty, &record_name(hold), "0", set)
+    }
+
+    /// The reference of the entries `set` names, held at `base` from
+    /// position `first` on, with the set's count as it is now.
+    fn emit_entries_reference(
+        &mut self,
+        result: IrValueId,
+        ty: IrType,
+        base: &str,
+        first: &str,
+        set: IrValueId,
+    ) -> Result<(), BackendFailure> {
+        if !matches!(ty, IrType::EntriesReference { .. })
+            || self.value_type(set) != Some(IrType::Address(IrAddressed::KeySet))
+        {
+            return Err(BackendFailure::InvalidIr);
+        }
+        let bare = self.bare(result);
+        let reference = self.output.type_name(self.program, ty)?;
+        writeln!(
+            self.output,
+            "  %{bare}.count = load i64, ptr {set}\n  %{bare}.held = insertvalue {reference} poison, ptr {base}, 0\n  %{bare}.placed = insertvalue {reference} %{bare}.held, i64 {first}, 1\n  %{bare}.counted = insertvalue {reference} %{bare}.placed, i64 %{bare}.count, 2\n  {result} = insertvalue {reference} %{bare}.counted, ptr {set}, 3",
+            set = self.value_name(set),
+            result = self.value_name(result),
+        )
+        .map_err(|_| BackendFailure::TextEmission)
+    }
+
+    /// [OP-4] the address of entry `offset` of `entries`.
+    pub(super) fn emit_entries_slot(
+        &mut self,
+        result: IrValueId,
+        ty: IrType,
+        entries: IrValueId,
+        offset: IrValueId,
+    ) -> Result<(), BackendFailure> {
+        let Some(reference @ IrType::EntriesReference { element }) = self.value_type(entries)
+        else {
+            return Err(BackendFailure::InvalidIr);
+        };
+        if self
+            .program
+            .element(element)
+            .and_then(IrAddressed::of)
+            .map(IrType::Address)
+            != Some(ty)
+            || self.value_type(offset)
+                != Some(IrType::Integer {
+                    width: 64,
+                    signed: false,
+                })
+        {
+            return Err(BackendFailure::InvalidIr);
+        }
+        let bare = self.bare(result);
+        let reference = self.output.type_name(self.program, reference)?;
+        let entries = self.value_name(entries);
+        self.names(&["wf__table_entries_slot"]);
+        writeln!(
+            self.output,
+            "  %{bare}.base = extractvalue {reference} {entries}, 0\n  %{bare}.first = extractvalue {reference} {entries}, 1\n  %{bare}.set = extractvalue {reference} {entries}, 3\n  {result} = call ptr @wf__table_entries_slot(ptr %{bare}.base, i64 %{bare}.first, ptr %{bare}.set, i64 {offset})",
+            result = self.value_name(result),
+            offset = self.value_name(offset),
+        )
+        .map_err(|_| BackendFailure::TextEmission)
+    }
+
+    /// One word of `entries` as a value of type `expected`: their count, or
+    /// the address of their key set.
+    pub(super) fn emit_entries_word(
+        &mut self,
+        result: IrValueId,
+        ty: IrType,
+        entries: IrValueId,
+        expected: IrType,
+        word: u32,
+    ) -> Result<(), BackendFailure> {
+        let Some(reference @ IrType::EntriesReference { .. }) = self.value_type(entries) else {
+            return Err(BackendFailure::InvalidIr);
+        };
+        if ty != expected {
+            return Err(BackendFailure::InvalidIr);
+        }
+        let reference = self.output.type_name(self.program, reference)?;
+        writeln!(
+            self.output,
+            "  {} = extractvalue {reference} {}, {word}",
+            self.value_name(result),
+            self.value_name(entries),
+        )
+        .map_err(|_| BackendFailure::TextEmission)
     }
 
     /// Locks one key's entry, keeping the lock in its record and the slot's
@@ -736,80 +873,6 @@ impl FunctionEmitter<'_, '_> {
         }
         let arguments = format!("ptr {}, i64 0, i32 {tag_bytes}, i64 0", record_name(record));
         self.emit_unit_call(result, "wf__table_hold_release", &arguments)
-    }
-
-    /// The address of the record of the entries an entry binding over a key
-    /// set names.
-    pub(super) fn emit_keyed_entries_record(
-        &mut self,
-        result: IrValueId,
-        record: IrRecord,
-    ) -> Result<(), BackendFailure> {
-        if record.kind() != IrRecordKind::Entries {
-            return Err(BackendFailure::InvalidIr);
-        }
-        writeln!(
-            self.output,
-            "  {} = getelementptr i8, ptr {}, i64 0",
-            self.value_name(result),
-            record_name(record)
-        )
-        .map_err(|_| BackendFailure::TextEmission)
-    }
-
-    /// Fills that record: the hold, the position of the set's first key in
-    /// it, and the set's count.
-    pub(super) fn emit_keyed_entries_fill(
-        &mut self,
-        result: IrValueId,
-        entries: IrValueId,
-        hold: IrRecord,
-        position: IrValueId,
-        set: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if !matches!(
-            self.value_type(entries),
-            Some(IrType::Address(IrAddressed::Entries { .. }))
-        ) || self.value_type(set) != Some(IrType::Address(IrAddressed::KeySet))
-            || hold.kind() != IrRecordKind::TableHold
-        {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let bare = self.bare(result);
-        writeln!(
-            self.output,
-            "  store ptr {hold}, ptr {entries}\n  %{bare}.position = getelementptr inbounds i8, ptr {entries}, i64 8\n  store i64 {position}, ptr %{bare}.position\n  %{bare}.length = load i64, ptr {set}\n  %{bare}.count = getelementptr inbounds i8, ptr {entries}, i64 16\n  store i64 %{bare}.length, ptr %{bare}.count",
-            hold = record_name(hold),
-            entries = self.value_name(entries),
-            position = self.value_name(position),
-            set = self.value_name(set),
-        )
-        .map_err(|_| BackendFailure::TextEmission)?;
-        self.emit_constant(result, IrType::Unit, IrConstant::Unit)
-    }
-
-    /// [OP-4] the address of entry `offset` of the entries the record at
-    /// `entries` names: the slot its hold keeps at the set's first position
-    /// plus the offset.
-    pub(super) fn keyed_entries_element_pointer(
-        &mut self,
-        entries: IrValueId,
-        offset: IrValueId,
-    ) -> Result<String, BackendFailure> {
-        let hold = self.next_temporary()?;
-        let first = self.next_temporary()?;
-        let base = self.next_temporary()?;
-        let position = self.next_temporary()?;
-        let pointer = self.next_temporary()?;
-        self.names(&["wf__table_hold_slot"]);
-        writeln!(
-            self.output,
-            "  %{hold} = load ptr, ptr {entries}\n  %{first} = getelementptr inbounds i8, ptr {entries}, i64 8\n  %{base} = load i64, ptr %{first}\n  %{position} = add i64 %{base}, {offset}\n  %{pointer} = call ptr @wf__table_hold_slot(ptr %{hold}, i64 %{position})",
-            entries = self.value_name(entries),
-            offset = self.value_name(offset),
-        )
-        .map_err(|_| BackendFailure::TextEmission)?;
-        Ok(format!("%{pointer}"))
     }
 
     /// [SHARE-1] an empty key set: the runtime writes it to the scratch

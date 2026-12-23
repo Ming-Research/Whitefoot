@@ -606,7 +606,8 @@ pub(crate) fn conditional_call(statement: &CheckedStatement) -> Option<Condition
 
 /// Only total place reads, references to those places, and constants may move
 /// outside the arm. Checked own-place reads carry their copy/consume judgment;
-/// reference holders do not consume, and non-copy Box takes have another form.
+/// reference holders do not consume, and non-copy takes of `Box` content or enum
+/// payloads have another form.
 /// Reject operators and every subscript even when its proof holds in the arm.
 fn unconditional_argument(value: &CheckedExpression) -> bool {
     match value {
@@ -2533,10 +2534,12 @@ pub(super) fn collect_operand_reads(
         | CheckedExpression::BoxDeref { .. } => {
             footprint.unresolved = Some(node.clone());
         }
-        // [TYPE-9, WIN-3, PAR-1] an owned Box-content take has a checked
-        // field/Box-only path and consumes its complete root. That root write
-        // is recorded by `collect_consumed_places`; counting the selected
-        // load separately would only turn a complete footprint unresolved.
+        // [TYPE-9, WIN-3, PAR-1] an owned take of a `Box`'s content or an
+        // enum's payload has a checked path of fields, enum payloads and
+        // `Box` contents, with no subscript, and consumes its complete root.
+        // That root write is recorded by `collect_consumed_places`; counting
+        // the selected load separately would only turn a complete footprint
+        // unresolved.
         CheckedExpression::BoxTake { .. } => {}
     }
     for child in expression_children(expression) {

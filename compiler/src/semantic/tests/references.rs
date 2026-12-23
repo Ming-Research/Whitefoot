@@ -28,7 +28,7 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::{assert_accepts, assert_rule_kind, with_semantics};
+use super::{assert_accepts, assert_rule_at, assert_rule_kind, with_semantics};
 
 /// Stored formal roots describe the incoming storage, even after the formal
 /// reference holder is rebound. The all-source inventory may widen an alias,
@@ -2627,4 +2627,239 @@ fn demanded_bystander_preservations_retain_derivations() {
             }
         }
     });
+}
+
+/// One program of the loop-header identity family [REF-1]: the measure
+/// reference `n` is formed before a loop whose holder `r` enters as the join
+/// of `first` and `second`, and `body` runs in the loop before `r` is rebound
+/// to another field of an element of `xs`. Writing through the header's
+/// description of `r` may reach `xs` itself, a proper prefix of the path `n`
+/// names, unless the description keeps the element step of `xs`, which no
+/// measure shares.
+fn loop_cover_program(n: &str, first: &str, second: &str, body: &str) -> Vec<u8> {
+    let row = if first.contains("ys^") || second.contains("ys^") {
+        "writes(xs), writes(ys)"
+    } else {
+        "writes(xs)"
+    };
+    format!(
+        r#"struct Pair {{
+  a: Box<u64>;
+  b: Box<u64>;
+}}
+
+fn probe(xs: &Array<Pair, 4>, ys: &Array<Pair, 4>, pick: u64) -> result: u64 {row} {{
+  let n = {n};
+  let r = if pick == 1_u64 {{
+    give {first};
+  }} else {{
+    give {second};
+  }}
+  for (k in 0_u64..2_u64) {{
+    {body}
+    set r = &xs^[k].a;
+  }}
+  return n^;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    )
+    .into_bytes()
+}
+
+const WRITE_R: &str = "set r^ = box_new::<u64>(value: 5_u64);";
+
+/// [REF-1] two candidate paths of one root, entering as the join of two
+/// arms, share the identity of the element index: the cover the backedge's
+/// rebinding forms keeps the element step, which the measure `n` does not
+/// share, so the write through `r` leaves `n` valid.
+#[test]
+fn a_loop_cover_keeps_the_element_step_of_two_entering_paths_of_one_root() {
+    assert_accepts(&loop_cover_program(
+        "&xs^.len",
+        "&xs^[1_u64].b",
+        "&xs^[2_u64].b",
+        WRITE_R,
+    ));
+}
+
+/// [REF-1] the verdict does not depend on which arm of the join comes first:
+/// a candidate of another root before the candidate of `xs` leaves the cover
+/// as it is when that candidate comes after it.
+#[test]
+fn a_loop_cover_does_not_depend_on_the_order_of_entering_paths() {
+    for (first, second) in [
+        ("&xs^[1_u64].b", "&ys^[0_u64].a"),
+        ("&ys^[0_u64].a", "&xs^[1_u64].b"),
+    ] {
+        assert_accepts(&loop_cover_program("&xs^.len", first, second, WRITE_R));
+    }
+}
+
+/// [REF-1, REF-2] the cover stands for some element of `xs`, not for one that
+/// is known: a write through `r` may replace the box that `n` names a part
+/// of, whichever candidate comes first.
+#[test]
+fn a_loop_cover_may_select_the_element_another_reference_names() {
+    for (first, second) in [
+        ("&xs^[1_u64].b", "&ys^[0_u64].a"),
+        ("&ys^[0_u64].a", "&xs^[1_u64].b"),
+        ("&xs^[1_u64].b", "&xs^[2_u64].b"),
+    ] {
+        assert_rule_at(
+            &loop_cover_program("&xs^[0_u64].a.inner", first, second, WRITE_R),
+            SemanticRule::Ref2,
+            "n^",
+        );
+    }
+}
+
+/// Two nested loops whose outer header holds `q` as a cover of `e` [REF-1].
+/// The inner loop is entered with `x` below `q`'s target and writes through
+/// `x` before it reads through `q`. `x` gives `x`'s entering value and
+/// `rebind` its value on the backedge.
+fn nested_projection_program(x: &str, rebind: &str) -> Vec<u8> {
+    format!(
+        r#"struct Part {{
+  inner: Box<u64>;
+  tag: u64;
+}}
+
+struct Pair {{
+  left: Part;
+  right: Part;
+}}
+
+fn probe(e: &Pair, z: &Part) -> result: u64 writes(e), writes(z) {{
+  let total = 0_u64;
+  let q = &e^.left;
+  for (i in 0_u64..2_u64) {{
+    if i == 0_u64 {{
+      set q = &e^.right;
+      continue;
+    }}
+    let x = {x};
+    for (j in 0_u64..2_u64) {{
+      set x^ = box_new::<u64>(value: 5_u64);
+      set total = q^.tag;
+      set x = {rebind};
+    }}
+  }}
+  return total;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    )
+    .replace("};\n    for", "}\n    for")
+    .into_bytes()
+}
+
+/// [REF-1, REF-2] the inner header holds `x` as its own cover of `e`, with no
+/// suffix below `q`'s target, so the write through `x` may replace a proper
+/// prefix of the path `q` names.
+#[test]
+fn a_projection_rebound_in_an_inner_loop_ends_the_outer_reference() {
+    for rebind in ["&q^.inner", "&z^.inner"] {
+        assert_rule_at(
+            &nested_projection_program("&q^.inner", rebind),
+            SemanticRule::Ref2,
+            "q^.tag",
+        );
+    }
+}
+
+/// [REF-1, REF-2] the same holds where no rebinding changes the description
+/// the entry seeds: `x` enters on both roots and is rebound to a shape it
+/// entered with.
+#[test]
+fn an_entering_projection_belongs_to_the_receiving_header_holder() {
+    assert_rule_at(
+        &nested_projection_program(
+            "if total == 0_u64 {\n      give &q^.inner;\n    } else {\n      give &z^.inner;\n    }",
+            "&z^.inner",
+        ),
+        SemanticRule::Ref2,
+        "q^.tag",
+    );
+}
+
+/// Two nested loops whose inner header takes `x` from two covers of `e` with
+/// different prefixes, `e.left.**` and `e.right.**`, and from `z`, which the
+/// inner body rebinds it to, so no rebinding changes that header's
+/// description [REF-1]. The inner body writes through `x` and reads `n`, a
+/// field of `e` in neither cover. With `replay`, the loops are followed by one
+/// whose rebinding changes another header's description, so the walk visits
+/// the inner header again.
+fn two_entering_covers_program(replay: bool) -> Vec<u8> {
+    let tail = if replay {
+        "  let w = &e^.left;\n  for (k in 0_u64..2_u64) {\n    set total = w^.stamp;\n    set w = &e^.right;\n  }\n"
+    } else {
+        ""
+    };
+    format!(
+        r#"struct Part {{
+  stamp: u64;
+  first: Box<u64>;
+  second: Box<u64>;
+}}
+
+struct Trio {{
+  left: Part;
+  right: Part;
+  third: Part;
+}}
+
+fn probe(e: &Trio, z: &Part) -> result: u64 writes(e), writes(z) {{
+  let total = 0_u64;
+  let n = &e^.third.first.inner;
+  let p = &e^.left.first;
+  let q = &e^.right.first;
+  for (i in 0_u64..2_u64) {{
+    if i == 0_u64 {{
+      set p = &e^.left.second;
+      set q = &e^.right.second;
+      continue;
+    }}
+    let x = if total == 0_u64 {{
+      give &p^;
+    }} else if total == 1_u64 {{
+      give &q^;
+    }} else {{
+      give &z^.first;
+    }}
+    for (j in 0_u64..2_u64) {{
+      set x^ = box_new::<u64>(value: 5_u64);
+      set total = n^;
+      set x = &z^.first;
+    }}
+  }}
+{tail}  return total;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    )
+    .into_bytes()
+}
+
+/// [REF-1] one root has one description at a header, so the two entering
+/// covers join to a cover of `e`, whether or not the walk visits the header
+/// again.
+#[test]
+fn entering_covers_of_one_root_join_whether_or_not_the_walk_restarts() {
+    for replay in [false, true] {
+        assert_rule_at(
+            &two_entering_covers_program(replay),
+            SemanticRule::Ref2,
+            "n^",
+        );
+    }
 }

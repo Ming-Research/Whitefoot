@@ -1,3 +1,4 @@
+import Whitefoot.CallStatements
 import Fixtures.Calls
 
 /-!
@@ -66,7 +67,7 @@ theorem Rows.put_other (c : Rows) (pt : Pt) (row : ActId → Row Pt) (p : Pt) (a
 /-- The argument of `exit_now` a held value gives. -/
 def exitArgs : Held → List Owned
   | .owned o => [o]
-  | .ref _ | .range _ _ => []
+  | .ref _ _ | .range _ _ _ => []
 
 /-- The status that carries a held value, as `status` carries a code. -/
 def exitStatus : Held → Held
@@ -320,7 +321,7 @@ theorem node_ret {T K C P : Type} [Code C P] {c : C} {prog : Prog T K} {r : Real
       Code.rowAt c pt act = ev' ret' ∧ Evaluates (fun rs => rs.length = f.boundary.results.length) ev' ∧
         ReturnsWith c r f b act ret' := ⟨ev, ret, hrow, hev, hret⟩
   unfold NodeRealized
-  simp only [if_neg hi, if_neg hr, hn]
+  simp only [ite_eq_right hi, ite_eq_right hr, hn]
   exact hx
 
 /-- A return of the value a row consumes from `p`, in a function with one
@@ -870,7 +871,7 @@ theorem rowsA' : ∀ n g, progA'.fn? n = some g → g.boundary.row = [] := rows_
   [Event.mk [] (.hostCall "exit_now" [u8 7] 0) [] false, Event.mk [] .ended [] false]
 #guard sameUpToDedup progA "h" (run twoH hGives7) (run twoHDeduped hGives7)
 
-example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl⟩
+example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 example (env : Env) : RealizesCalls twoH env progA realA := by
   refine realizesCalls_of twoH env progA realA layoutA (fun _ => rfl)
@@ -1100,7 +1101,7 @@ theorem rowsB' : ∀ n g, progB'.fn? n = some g → g.boundary.row = [] := rows_
     Event.mk [] .ended [] false ]
 #guard sameUpToDedup progB "h" (run fTwice gAtFour) (run fTwiceDeduped gAtTwo)
 
-example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl⟩
+example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 example (env : Env) : RealizesCalls fTwice env progB realB := by
   refine realizesCalls_of fTwice env progB realB layoutB (fun _ => rfl)
@@ -1380,7 +1381,7 @@ theorem rowsC' : ∀ n g, progC'.fn? n = some g → g.boundary.row = [] := rows_
 #guard exitOf (run gTwiceDeduped envC) == some 7
 #guard !sameUpToDedup progC "g" (run gTwice envC) (run gTwiceDeduped envC)
 
-example : OnlyCountedInputsDiffer envC envC' := ⟨rfl, rfl, rfl, rfl, rfl⟩
+example : OnlyCountedInputsDiffer envC envC' := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 example (env : Env) : RealizesCalls gTwice env progC realC := by
   refine realizesCalls_of gTwice env progC realC layoutC (fun _ => rfl)

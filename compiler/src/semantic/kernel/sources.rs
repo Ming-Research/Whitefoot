@@ -27,13 +27,15 @@ pub(crate) mod measures;
 pub(crate) mod obligations;
 pub(crate) mod operations;
 pub(crate) mod payloads;
+mod respell;
 #[cfg(test)]
 mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use super::relation::{RangeClause, Read, Relation};
-use super::state::facts::{ClauseRoots, Fact};
+use super::certificate::{self, recording::NotPosed};
+use super::relation::{RangeClause, Read, ReadCheck, Relation};
+use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
@@ -42,7 +44,8 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, FunctionId};
+use crate::semantic::RelationPlace;
+use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
 use super::derive::search::Work;
@@ -59,6 +62,9 @@ use payloads::{Origin, Payload};
 pub(crate) enum Claim {
     /// A relation over values [REL-1].
     Relation(Relation<ValueId>),
+    /// One selection in a named argument must be defined at the
+    /// entering point, before deriving the instance [REL-4, PRF-1].
+    Defined(ReadCheck<Read>),
     /// A range clause whose reads are read at `at`, a root in `roots` read
     /// at a version standing for its value at that version, as
     /// [`Fact::Clause`] reads one.
@@ -67,6 +73,9 @@ pub(crate) enum Claim {
         at: Point,
         roots: ClauseRoots,
     },
+    /// One instance of a range clause at written values, as a named
+    /// certificate step states it [PRF-2].
+    Instance(Instance),
 }
 
 /// One goal the derivation judges [DER-1]: the claim, where every fact of
@@ -134,6 +143,10 @@ pub(crate) enum Slot {
     /// base input's first, then each next-header input's as the walk
     /// reaches it [STATE-5].
     Inputs(Vec<(Point, Answer)>),
+    /// A bound of a certificate's step, judged with the certificate: the
+    /// certificate's verdict, of the local invariant's record, covers it
+    /// [PRF-1].
+    Certified,
 }
 
 /// Why a record of this block's kinds is not answered: a compiler limit,
@@ -150,20 +163,20 @@ pub(crate) enum Unsupported {
     NoContract,
     /// The clause's relation was not formed: why.
     Unformed(String),
-    /// The goal's relation does not fit i128.
-    OverI128,
     /// No reachable block holds the record's instruction.
     Unreached,
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
-    /// A range clause's goal, which the one derivation declines: it forms no
-    /// instance of a range fact yet (C6).
+    /// A computed value equality whose parts are not listed.
+    EqualityParts,
+    /// A range goal or fact the derivation cannot express.
     RangeClause,
-    /// A local invariant not derived without its written certificate,
-    /// whose steps the certificate block judges, and the walk hands it no
-    /// certificate [PRF-1].
-    Certificate,
+    /// A local invariant with a written certificate the certificate checker
+    /// does not judge, and why: a range clause's target, a certificate the
+    /// unit's table does not hold, or a form the checker reports it cannot
+    /// judge yet [PRF-1].
+    Certificate(String),
     /// A type invariant owed at an edge that leaves an atomic block, which
     /// item #477 models [SHARE-2].
     AtomicExit,
@@ -178,6 +191,18 @@ pub(crate) struct Drafted {
     pub(crate) kind: DraftKind,
     pub(crate) point: Point,
     pub(crate) answer: Answer,
+}
+
+/// One local invariant's written certificate, as the walk judged it at the
+/// invariant's point [PRF-1].
+#[derive(Clone, Debug)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the certificate comparison and the certificate tests read each certificate's verdict"))]
+pub(crate) struct Certified {
+    /// The local invariant's name.
+    pub(crate) name: String,
+    /// The local invariant's statement.
+    pub(crate) node: NodePath,
+    pub(crate) verdict: Result<certificate::Outcome, NotPosed>,
 }
 
 /// What the walk gives of one function.
@@ -195,16 +220,26 @@ pub(crate) struct Sources {
     pub(crate) unrecorded: Vec<Drafted>,
     /// Each draft-only goal the walk formed [`obligations::DRAFT_ONLY_KINDS`].
     pub(crate) draft_only: Vec<Drafted>,
-    /// Each postcondition record no exit selects [REL-5].
+    /// Each record of a written postcondition or an unrouted type invariant
+    /// postcondition no exit selects, where the entry state is not
+    /// contradictory: condition 7 of [REL-5] fails for each.
     pub(crate) unselected: Vec<u32>,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
     pub(crate) unformed: Vec<Unsupported>,
+    /// Each local invariant's certificate the walk judged, in the order it
+    /// judged them: a record answered as not proved whose certificate is
+    /// rejected has its rejection here.
+    pub(crate) certificates: Vec<Certified>,
+    /// Each invariant of a loop inside an iteration judged alone that the
+    /// walk added as a fact and did not derive at a next-header input
+    /// [`Alone`].
+    pub(crate) underived: Vec<NodePath>,
 }
 
 /// The source text keys and payloads name things by, and what the walk
-/// reads of the callees beside their rows.
+/// reads of the callees beside their rows and of the instance it goes over.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Names {
     /// The module source of the function.
@@ -218,6 +253,9 @@ pub(crate) struct Names {
     /// The callees whose definitions the build supplies [SCOPE-3], which
     /// give no postcondition a body proves [REL-3].
     pub(crate) supplied: HashSet<FunctionId>,
+    /// Whether the judgments a rule makes of the written body are made at
+    /// another instance of the function and not at this one [FN-2].
+    pub(crate) judged_at_template: bool,
 }
 
 impl Names {
@@ -258,6 +296,7 @@ impl Names {
                 .collect(),
             nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
             supplied,
+            judged_at_template: (inputs.names.judged_at_template)(function.id),
         }
     }
 }
@@ -266,9 +305,30 @@ impl Names {
 pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
     pub(crate) contracts: &'c ContractTable,
-    pub(crate) constants: &'c [CheckedConstant],
     pub(crate) names: &'c Names,
     pub(crate) vacuity: Vacuity,
+    /// The loop two of whose iterations are judged alone [PAR-3].
+    pub(crate) alone: Option<Alone>,
+}
+
+/// A counted loop whose iteration the walk judges by what it establishes
+/// itself [PAR-1]. A fact that rests on an obligation of the iteration holds
+/// only where the walk derives that obligation too, since one it does not
+/// derive may rest on the iterations before.
+pub(crate) struct Alone {
+    /// The loop's header, whose own invariants rest on the iterations before
+    /// [PAR-2] and are no facts.
+    pub(crate) header: IrBlockId,
+    /// The invariants of loops inside it that an earlier walk did not derive
+    /// at a next-header input, by the node each is written at: no facts.
+    pub(crate) withheld: Vec<NodePath>,
+}
+
+impl Context<'_> {
+    /// Whether `block` belongs to an iteration judged alone.
+    pub(crate) fn judged_alone(&self, state: &State<'_>, block: IrBlockId) -> bool {
+        self.alone.as_ref().is_some_and(|alone| state.dominates(alone.header, block))
+    }
 }
 
 /// Whether the walk asks the one derivation, of each goal it proves,
@@ -335,14 +395,16 @@ pub(crate) fn judged<'f>(
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
         contracts: inputs.contracts,
-        constants: inputs.constants,
         names: &names,
         vacuity,
+        alone: None,
     };
     let (sources, _) = judge_state(&mut state, &context, shortcuts)?;
     Ok((sources, state))
@@ -418,12 +480,15 @@ pub(crate) struct Walk<'c> {
     /// point where the construct that names it is judged: the length of a
     /// subscripted place, spelled from the subscript's read [OP-4].
     pub(crate) spelled: HashMap<(ValueId, Point), String>,
+    /// The text by which a judged relation reads a value at a point
+    /// ([`payloads::name_reads`]).
+    pub(crate) named: HashMap<(ValueId, Point), String>,
     /// The carried invariants a record answered at a site: the site's block
     /// and index, and the invariant's position in the site's list
     /// [`invariant::boundary`].
     pub(crate) carried: HashSet<(usize, usize, usize)>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
-    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch>>,
+    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
     #[cfg(test)]
     atomic_guard_facts: bool,
 }
@@ -433,10 +498,11 @@ impl<'c> Walk<'c> {
         for block in state.order().to_vec() {
             self.block(state, derivation, block)?;
         }
-        self.finish(state)
+        self.finish(state, derivation)
     }
 
-    fn new(state: &State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
+    fn new(state: &mut State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
+        state.note_sources();
         let function = context.function;
         // A record owes an answer at each reachable exit, the exits the walk
         // visits.
@@ -478,6 +544,7 @@ impl<'c> Walk<'c> {
             origins: HashMap::new(),
             checked: HashMap::new(),
             spelled: HashMap::new(),
+            named: HashMap::new(),
             carried: HashSet::new(),
             batches: HashMap::new(),
             #[cfg(test)]
@@ -501,6 +568,7 @@ impl<'c> Walk<'c> {
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
             if entry == Some(index) {
+                contracts::range_requirements(self, state, point);
                 invariant::boundary::entry(self, state, point)?;
             }
             match instruction {
@@ -517,6 +585,7 @@ impl<'c> Walk<'c> {
         }
         let end = Point::at(block, ir.instructions.len())?;
         if entry == Some(ir.instructions.len()) {
+            contracts::range_requirements(self, state, end);
             invariant::boundary::entry(self, state, end)?;
         }
         branches::terminator(self, state, end, &ir.terminator)?;
@@ -548,18 +617,27 @@ impl<'c> Walk<'c> {
                 if payloads::has_own_node(state, *place) {
                     self.note_origin(state, point, *result, Some(*place))?;
                 }
-                measures::read(self, state, point, *result, *place)
+                measures::read(state, point, *result, *place)
             }
-            IrAnalysisInstruction::Borrow { place, .. } => measures::borrow(self, state, point, *place),
+            IrAnalysisInstruction::Literal { result, value: literal } => {
+                let value = state.class(*result)?;
+                // A const generic is a symbolic constant [MSR-6], which has
+                // one value only where its interval does.
+                if let CheckedValue::Integer { .. } | CheckedValue::Float { .. } | CheckedValue::NumericIdentity { .. } = literal {
+                    state.note_constant(value, literal.clone());
+                }
+                Ok(())
+            }
+            IrAnalysisInstruction::Borrow { result, place, .. } => measures::borrow(self, state, point, *result, *place),
             IrAnalysisInstruction::Call { result, call } => {
                 contracts::launch(self, state, derivation, point, call)?;
-                contracts::deliver(self, state, point, point, *result, call)
+                contracts::deliver(self, state, derivation, (point, point), *result, call)
             }
             IrAnalysisInstruction::ContextStart { call, .. } => contracts::launch(self, state, derivation, point, call),
             IrAnalysisInstruction::ContextAwait { start, result, .. } => {
                 let (before, call) = contracts::started(state, *start)
                     .ok_or_else(|| StateFailure("an await has no bound start".to_owned()))?;
-                contracts::deliver(self, state, before, point, *result, call)
+                contracts::deliver(self, state, derivation, (before, point), *result, call)
             }
             IrAnalysisInstruction::Construct { result, nominal, .. } => {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
@@ -577,8 +655,7 @@ impl<'c> Walk<'c> {
             #[cfg(test)]
             IrAnalysisInstruction::Await { guard } if self.atomic_guard_facts => {
                 let value = state.class(*guard)?;
-                let mut facts = branches::truth(state, value, true)?;
-                facts.push(Fact::Selection { value, selected: super::state::facts::Selected::Tag(1) });
+                let facts = super::truth::facts(state, value, true)?;
                 let after = Point { index: point.index + 1, ..point };
                 Self::publish(state, after, facts);
                 Ok(())
@@ -636,13 +713,18 @@ impl<'c> Walk<'c> {
         {
             // The header's batch answers it as the walk enters the header.
             Some(RecordKind::HeaderInvariant) => return Ok(()),
+            // The relation that reads the subscript answers its bound.
+            Some(
+                RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
+                | RecordKind::CertificateBounds,
+            ) => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
             _ => {}
         }
         match obligations::record_goal(self, state, point, record)? {
             Ok(formed) => {
                 let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
-                    self.stops.insert(record, Unsupported::RangeClause);
+                    self.stop(record, Unsupported::RangeClause);
                     return Ok(());
                 };
                 let payload = payloads::payload(self, state, point, &formed, &judged)?;
@@ -665,11 +747,35 @@ impl<'c> Walk<'c> {
                     self.draft(state, derivation, point, draft, drafted)?;
                 }
             }
-            Err(unsupported) => {
-                self.stops.insert(record, unsupported);
-            }
+            Err(unsupported) => self.stop(record, unsupported),
         }
         Ok(())
+    }
+
+    /// The answer to the record `record`, whose goal is `formed` at `point`;
+    /// `None`, the record listed with why, where the goal is not formed or
+    /// the derivation declines it.
+    pub(crate) fn answered(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        record: u32,
+        formed: Result<obligations::Formed, Unsupported>,
+    ) -> Result<Option<Answer>, StateFailure> {
+        let formed = match formed {
+            Ok(formed) => formed,
+            Err(unsupported) => {
+                self.stop(record, unsupported);
+                return Ok(None);
+            }
+        };
+        let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+            self.stop(record, Unsupported::RangeClause);
+            return Ok(None);
+        };
+        let payload = payloads::payload(self, state, point, &formed, &judged)?;
+        self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Some)
     }
 
     /// The next place in the order the walk judges goals in.
@@ -786,8 +892,26 @@ impl<'c> Walk<'c> {
         })
     }
 
-    /// Lists `record` as unanswered for `why`.
+    /// Lists `record` as unanswered for `why`. An iteration judged alone has
+    /// no other reader of its records, so there a record whose proof would
+    /// add a fact also counts as a fact not formed; one that guards no
+    /// instruction adds none.
     pub(crate) fn stop(&mut self, record: u32, why: Unsupported) {
+        let function = self.context.function;
+        if self.context.alone.is_some()
+            && why != Unsupported::NoInstruction
+            && function.obligations.get(record as usize).is_some_and(|entry| {
+                matches!(
+                    obligations::kind(function, entry),
+                    RecordKind::HeaderInvariant
+                        | RecordKind::LocalInvariant
+                        | RecordKind::RangeFormation(_)
+                        | RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
+                )
+            })
+        {
+            self.sources.unformed.push(why.clone());
+        }
         self.stops.insert(record, why);
     }
 
@@ -929,6 +1053,32 @@ impl<'c> Walk<'c> {
                 let result = state.class(result)?;
                 operations::reinterpret_facts(source, destination, operand, result, interval)
             }
+            IrOperation::ValueEquality { .. } => {
+                // What it states is read where its truth is.
+                let result = state.class(result)?;
+                if *super::truth::stated(state, result)? == super::truth::Stated::Unlisted {
+                    self.sources.unformed.push(Unsupported::EqualityParts);
+                }
+                return Ok(());
+            }
+            IrOperation::NumericConversion {
+                mode: IrConversionMode::Wrap,
+                source_type,
+                destination_type,
+                value,
+            } => {
+                let (Some(CheckedType::Integer(_)), Some(CheckedType::Integer(destination))) =
+                    (state.checked(*source_type), state.checked(*destination_type))
+                else {
+                    return Ok(());
+                };
+                let operand = state.class(*value)?;
+                let result = state.class(result)?;
+                let Some(constant) = operations::one(derivation.interval(state, point, operand)?) else {
+                    return Ok(());
+                };
+                operations::equal(&operations::sum(&[(result, 1)], 0), operations::wrapped(destination, constant))
+            }
             _ => return Ok(()),
         };
         if !facts.is_empty() && !Self::row_silent(state, derivation, point)? {
@@ -1011,7 +1161,46 @@ impl<'c> Walk<'c> {
     }
 
     /// The sources, each record of this block's kinds answered or listed.
-    fn finish(mut self, state: &State<'_>) -> Result<Sources, StateFailure> {
+    fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
+        self.collect(state)?;
+        if !self.sources.unselected.is_empty() && Self::uninhabited(state, derivation)? {
+            self.sources.unselected.clear();
+        }
+        Ok(self.sources)
+    }
+
+    /// Whether the state at the function's entry, with every requirement
+    /// added, is contradictory [STATE-1].
+    fn uninhabited(state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<bool, StateFailure> {
+        let Some(entry) = state.order().first().copied() else {
+            return Ok(false);
+        };
+        let Some(block) = state.form().blocks.get(entry) else {
+            return Ok(false);
+        };
+        let point = Point::at(entry, invariant::boundary::entry_index(block))?;
+        derivation.contradictory(state, point)
+    }
+
+    /// Lists each record left unanswered, and each postcondition record no
+    /// exit selects that condition 7 of [REL-5] asks an exit for: a routed
+    /// postcondition of a type invariant [INV-2] may have none. Every return
+    /// owes every postcondition, so one owed nowhere is that of a body no
+    /// return of which is reachable, and no exit selects it either.
+    fn collect(&mut self, state: &State<'_>) -> Result<(), StateFailure> {
+        let function = self.context.function;
+        let vacuous = |record: u32| {
+            function
+                .obligations
+                .get(record as usize)
+                .and_then(|entry| match entry.subject {
+                    ObligationSubject::Postcondition { relation_ordinal } => {
+                        function.postconditions.get(relation_ordinal as usize)
+                    }
+                    _ => None,
+                })
+                .is_some_and(|postcondition| postcondition.selector.vacuous_when_unselected())
+        };
         let form = state.form();
         let origin_of = |point: Point| -> Option<&NodePath> {
             let node = form
@@ -1039,13 +1228,22 @@ impl<'c> Walk<'c> {
                     if exits.len() < owed {
                         let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
                         self.sources.unanswered.push((record, why));
-                    } else if owed > 0 && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. })) {
+                    } else if !vacuous(record)
+                        && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. }))
+                    {
                         self.sources.unselected.push(record);
                     }
                 }
-                Slot::Other | Slot::One(_) | Slot::Inputs(_) => {}
+                // An input whose goal was not formed or not judged leaves
+                // the record unanswered, whatever its other inputs gave.
+                Slot::Inputs(_) => {
+                    if let Some(why) = self.stops.remove(&record) {
+                        self.sources.unanswered.push((record, why));
+                    }
+                }
+                Slot::Other | Slot::One(_) | Slot::Certified => {}
             }
         }
-        Ok(self.sources)
+        Ok(())
     }
 }

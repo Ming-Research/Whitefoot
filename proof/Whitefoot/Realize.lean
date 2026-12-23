@@ -357,7 +357,7 @@ node's paths' at each step (`DestinationsRealized`). A waiting function is an
 ordinary function here as in every other judgment, and a waiting call
 executes as an ordinary call in its caller's context unless it is started
 [WAIT-3]. Part L4's `RealizesProgram` states the same of chapter 7's
-constructs over chapter 7's view of a body (its `Program`, by function index
+constructs over chapter 7's view of a body (its `OwnProgram`, by function index
 and `nodeOf`); neither relation can be a conjunct of the other until both
 views are read from one resolved program, with the map between their nodes,
 which the model's reading of a written program from part L13's record view
@@ -493,9 +493,9 @@ def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization
   ∀ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f → f.body = some b →
     b.numbered = true
 
-/-- A condition on the trusted base that supplies appendix A's definitions
-[PRE-1, FN-1]; no part from L1 to L13 models a supplied definition, and part
-L14 lists this among the trusted base's conditions. The code of a function
+/-- A condition on the build's implementations of appendix A's definitions
+[PRE-1, FN-1]. The model links concrete entries in `Prelude/Supplied.lean`.
+Part L14 requires confinement of the implementation. The code of a function
 whose definition the build supplies and no host module declares stays among
 its own points, which the layout places at no node: it calls nothing,
 starts nothing, makes no host call, ends no execution and transfers
@@ -641,6 +641,22 @@ def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     RunningFrame c env m s st fr → fr.act = ([], 0) → r.site fr.point = some (fn, b.entry) →
     prog.fn? fn = some f → f.body = some b → rowApart f.boundary (r.states fn b.entry) p q = true →
     ∀ x ∈ r.selAt m fr fn b.entry p, ∀ y ∈ r.selAt m fr fn b.entry q, x.overlaps y = false
+
+/-- Owed by the reading of a body (#762) and part L4 [SHARE-2, WAIT-1]: at a
+running frame no path rooted at a reference parameter of its function selects
+a place that a path rooted at the state an atomic statement of the function
+opens selects, neither path with a referent step (`besideOpened`). It speaks
+of no other state root: a parameter may name a state its caller opened. Part
+L4's `ParameterStateApart` proves it of the steps of chapter 7's view of
+the same program. `RowApartSound` takes it for the case of a reference
+parameter beside an opened state, which no call compared. -/
+def ParametersMissOpenedStates [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (p q : RPlace T),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    besideOpened f.boundary (r.states fn i) p q = true →
+    ∀ a ∈ r.selAt m fr fn i p, ∀ b ∈ r.selAt m fr fn i q, a.overlaps b = false
 
 /-- The paths of a call's arguments that EFF-5 compared for the callee's
 cover `cv` (`comparedCovers`): the effects the call's substituted row and

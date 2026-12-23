@@ -1,0 +1,17 @@
+struct Span {
+  start: u64;
+  end: u64;
+}
+
+fn width(span: &Span, x: u64) -> result: u64 writes(span) contract {
+  requires span^.start <= span^.end;
+} {
+  let r = &span^.start;
+  set r^ = x;
+  let w = span^.end - span^.start;
+  return w;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

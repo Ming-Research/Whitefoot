@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyLemmas
+import Whitefoot.OpStatements
 import Fixtures.Concurrency
 
 /-!
@@ -103,8 +105,8 @@ def launched : M :=
     strands := [waiting, xStart, yStart]
     members
     trace := shared.trace ++ #[access [] .consume B,
-      ⟨[], .start X, [], false⟩, ⟨[], .refBind (R X).root [A] none, [], false⟩,
-      ⟨[], .start Y, [], false⟩, ⟨[], .refBind (R Y).root [A] none, [], false⟩] }
+      ⟨[], .start X, [], false⟩, ⟨[], .refBind (R X).root [A] ⟨none, []⟩, [], false⟩,
+      ⟨[], .start Y, [], false⟩, ⟨[], .refBind (R Y).root [A] ⟨none, []⟩, [], false⟩] }
 def queuedA : M := { launched with strands := [waiting, xQueued, yStart] }
 def queuedH : M := { launched with strands := [waiting, xStart, yQueued] }
 def queuedBoth : M := { launched with strands := [waiting, xQueued, yQueued] }
@@ -1111,6 +1113,13 @@ theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m)
     exact ⟨facts.2.2.1, u, path, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl,
       by simp [cells], by simp [cells]⟩
 
+/-- No row of the code ends with a self-tail transfer. -/
+theorem rows_noTail (pt : Point) (act : ActId) : (Code.rowAt code pt act).NoTail := by
+  cases pt <;> first
+    | exact rfl
+    | trivial
+    | (intro h; first | exact rfl | trivial | (dsimp only; split <;> first | exact rfl | trivial))
+
 theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn view den m) :
     MemberFacts code env pathJudges view den types m := by
   refine {
@@ -1121,7 +1130,7 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     inexhaustible := fun _ _ => rfl
     reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
       (.step _ launched _ (.strand []) launch_step path))
-    faithful := ⟨cover, sitesFaithful m, locality m, ?_⟩
+    faithful := ⟨cover, sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail⟩
     lawful := cellsLawful m
     names := ?_
     sites := site_facts
@@ -1185,7 +1194,7 @@ theorem protectedLive {P C : Type} [Code C P] {c : C} {e : Env}
   obtain ⟨t, _, _, agree⟩ := position.control
   apply different
   refine agree _ ?_ outside
-  simp only [MemberRetained, FrozenRetained, left, right]
+  simp only [MemberRetained, ObjectRetained, left, right]
   exact ⟨ha, hb⟩
 
 #print axioms protectedLive

@@ -107,16 +107,25 @@ def overlapEverywhere (p q : List RStep) : Bool :=
      | some (a, b) => fixedOverlap a b
      | none => false)
 
+-- spec EFF-5 b0c05bd445101a50
+/-- The key sets the reference arguments of a call depend on [PRE-1], each as
+a read the argument supplies. As the contract-read footprint they serve only
+the comparison of the call's pairs. -/
+def keySetReads (site : CallSite) : List CallEffect :=
+  site.selectors.map fun (i, p) => { arg := i, declared := none, access := { write := false, path := p } }
+
 -- spec EFF-5 bd691178cdbcb835
 -- spec EFF-5 0ad707ae694d1a17
 /-- The compared pairs of a call's effects: every two that different
 arguments supply, and every two that one reference argument supplies whose
 declared paths do not overlap at every position; a footprint read is
-compared only with effects other arguments supply. Two effects of one
+compared only with effects other arguments supply, and a key-set read
+(`keySetReads`) with every effect, since an entry an argument reaches may hold
+the set that selects it. Two effects of one
 argument whose declared paths overlap at every position reach that storage
 through one parameter, and the callee's body is checked against both
 [EFF-2]. -/
-def comparedPairs (effects footprintReads : List CallEffect) : List (CallEffect × CallEffect) :=
+def comparedPairs (effects footprintReads keySets : List CallEffect) : List (CallEffect × CallEffect) :=
   let n := effects.length
   let own := (List.range n).flatMap fun (i : Nat) => (List.range n).filterMap fun (j : Nat) =>
     match (effects[i]? : Option CallEffect), (effects[j]? : Option CallEffect) with
@@ -131,7 +140,7 @@ def comparedPairs (effects footprintReads : List CallEffect) : List (CallEffect 
     | _, _ => none
   let feet := footprintReads.flatMap fun f =>
     (effects.filter fun e => e.arg != f.arg).map fun e => (f, e)
-  own ++ feet
+  own ++ feet ++ keySets.flatMap fun f => effects.map fun e => (f, e)
 
 /-- An EFF-5 rejection, at the call: both substituted paths, and a repair
 [DIAG-5]. -/
@@ -152,7 +161,7 @@ is the one operation whose two arguments may name the same place: it is an
 operation and no call, so it never meets this judgment. -/
 def eff5Check [DecidableEq T] [ContractReads K] (st : OverlapAt T) (callee : Boundary T K) (site : CallSite) :
     Option Eff5Fail :=
-  let pairs := comparedPairs (callAccesses callee site.args) (footprint callee site.args)
+  let pairs := comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site)
   match pairs.find? (fun (a, b) =>
       (a.access.write || b.access.write) && !st.disjoint a.access.path b.access.path) with
   | some (a, b) => some ⟨a.access, b.access⟩
@@ -189,6 +198,18 @@ def OverlapAt.covers [DecidableEq T] (o : OverlapAt T) (c : CodePath) (p : RPlac
   | some w => decide (w.steps.length ≤ p.steps.length) && judge o.tc o.pr w (p.take w.steps.length) == .same
   | none => false
 
+/-- Whether `p` is rooted at a reference parameter of `self` and `q` at the
+state an atomic statement of its body opens (`OverlapAt.opened`), and neither
+path holds a referent step, through which it could select another root's
+storage. These are the pairs part L4's `apartGround` accepts with no entry of
+the row. A state root of any other name is a state the function does not open,
+which one of its parameters may name. -/
+def besideOpened [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (p q : RPlace T) : Bool :=
+  !p.hasDeref && !q.hasDeref &&
+    match p.root, q.root with
+    | .refParam x, .state s => self.refParams.contains x && o.opened.contains s
+    | _, _ => false
+
 -- spec EFF-5 b4916388d3ef662d
 /-- The answer of a node of `self`'s body to OWN-7's question whether two
 places with different roots are apart (`Query.apart`): the ground "different
@@ -200,7 +221,7 @@ validity relations, which read the state through `Ctx.proves`, and part
 L12's permission judgment take their answers as a parameter with no boundary
 in reach, and read this answer once their answer at a node is built from the
 same row; until then they answer that such places overlap, which refuses more
-and admits no pair this answer refuses. Two cases are apart.
+and admits no pair this answer refuses. Three cases are apart.
 - The places are rooted at different reference parameters, each lies under a
   path a caller compares at its parameter (`comparedCovers`: an entry of the
   row, or a read of `self`'s own requirements), and at least one of the two
@@ -218,9 +239,13 @@ and admits no pair this answer refuses. Two cases are apart.
 - One is rooted at a reference parameter under a `writes` entry and the other
   at a named constant: no declared row may write a path rooted at a const
   item [CONST-2], so no call passes a constant to a parameter written there.
+- One is rooted at a reference parameter of `self` and the other at the state
+  an atomic statement of the body opens, neither path with a referent step
+  (`besideOpened`): a statement begins only where its strand holds no state,
+  so nothing passed to the function names the state it opens [WAIT-1]. No row
+  entry is needed.
 
-A reference parameter's referent beside an object's state is not apart: the
-referent may be that state, which is writable-rooted [SET-1]. Part L6's
+Part L6's
 statement `RowApartSound` says this answer is true where each cover selects
 within the places its caller compared for it (`CoversSelectCallPlaces`), with
 that premise's limit: it says nothing of a program that reaches an activation
@@ -234,6 +259,8 @@ def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : Overla
     x != y && ((under p true && under q false) || (under p false && under q true))
   | .refParam _, .constant _ => under p true
   | .constant _, .refParam _ => under q true
+  | .refParam _, .state _ => besideOpened self o p q
+  | .state _, .refParam _ => besideOpened self o q p
   | _, _ => false
 
 /-- The state at a node of `self`'s body with its answer to `Query.apart` the
@@ -256,16 +283,16 @@ inductive Fn10Fail where
 
 -- spec FN-10 36b654671bc95ca9
 -- spec FN-10 2311cc1385a6094f
--- spec FN-10 67f80fc56d5486f9
+-- spec FN-10 b6b6a0e28bf485f5
 -- spec FN-10 4e670c8aecefa214
 -- spec FN-10 6c7e4c0498595ace
 /-- FN-10's judgment of a call marked as a guaranteed self-tail transfer: it
 is admitted exactly when (1) it is the sole expression of a return statement
 and its callee resolves directly to the enclosing function at its own
 generic arguments, a call to another function, a mutual-recursion edge and a
-call through a function parameter failing; (2) every path of every reference
-argument's path set is rooted at a reference parameter of the current
-function, never at storage the activation owns; and (3) every still-live
+call through a function parameter failing; (2) every path of a reference
+argument and every key set it depends on is rooted at a reference parameter
+of the current function; and (3) every still-live
 owned binding admits its ordinary scope release [PROV-6], and no live valid
 reference has a path rooted at a binding whose release is nonempty [STOR-3],
 since that release runs before the transfer. The rejection, at the marked
@@ -273,13 +300,14 @@ call, names the failed condition and the offending argument or owner. -/
 def fn10Check (self : Boundary T K) (site : CallSite) (facts : TailFacts) : Option Fn10Fail :=
   if !(facts.soleReturn && facts.directSelf) then some .notSoleSelfReturn
   else
-    let rooted := fun (p : CodePath) =>
-      (match p.root with
+    let rooted := fun (root : SRoot) =>
+      (match root with
        | .refParam r => self.refParams.contains r
        | _ => false)
     let args := (List.range site.args.length).zip site.args
-    match args.find? (fun (_, a) => match a with
-        | .ref paths => !paths.all rooted
+    match args.find? (fun (i, a) => match a with
+        | .ref paths => !(paths.all fun p => rooted p.root) ||
+            site.selectors.any (fun (j, p) => i == j && !rooted p.root)
         | _ => false) with
     | some (i, _) => some (.argumentRooted i)
     | none =>

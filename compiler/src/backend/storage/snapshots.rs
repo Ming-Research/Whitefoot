@@ -429,6 +429,8 @@ impl<'a> SnapshotFacts<'a> {
             IrOperation::ProjectAddress { address, .. } | IrOperation::Load { address, .. } => {
                 self.root(index(*address), visiting)
             }
+            // Entries are the referent of the parameter that names them.
+            IrOperation::EntriesSlot { entries, .. } => self.root(index(*entries), visiting),
             IrOperation::SliceFromRun { run } => self.root(index(*run), visiting),
             IrOperation::SliceFromBuffer { buffer } => self.root(index(*buffer), visiting),
             IrOperation::SliceRange { slice, .. } | IrOperation::SliceAddress { slice, .. } => {
@@ -869,6 +871,10 @@ impl<'a> SnapshotFacts<'a> {
                 | IrOperation::ConstructStruct { .. }
                 | IrOperation::ConstructEnum { .. }
                 | IrOperation::ContainerMeasure { .. }
+                | IrOperation::EntriesOfHold { .. }
+                | IrOperation::EntriesSlot { .. }
+                | IrOperation::EntriesCount { .. }
+                | IrOperation::EntriesSet { .. }
                 | IrOperation::SliceMeasure { .. }
                 | IrOperation::SliceFromRun { .. }
                 | IrOperation::SliceFromBuffer { .. }

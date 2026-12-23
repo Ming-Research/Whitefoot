@@ -38,7 +38,7 @@ extern int wf_fixture_main(int argc, char **argv);
 extern const unsigned char wf__empty_window[64];
 static atomic_size_t shared_header_events;
 
-enum { MAX_ALLOCATIONS = 256 };
+enum { MAX_ALLOCATIONS = 8192 };
 
 typedef struct {
     void *pointer;

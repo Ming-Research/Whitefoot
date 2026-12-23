@@ -2324,7 +2324,7 @@ impl<'unit> TypeContext<'unit> {
             };
             ty = match self.nominal(nominal)?.kind {
                 // [TYPE-9] a Box has exactly one member, its content `inner`.
-                CheckedNominalKind::Box { referent, .. } => {
+                CheckedNominalKind::Box { content, .. } => {
                     let name = self
                         .declarations
                         .deferred_use_at(suffix, crate::DeferredUseRole::ProjectedField)?
@@ -2332,7 +2332,7 @@ impl<'unit> TypeContext<'unit> {
                     if name != "inner" {
                         return Ok(None);
                     }
-                    referent
+                    content.read()
                 }
                 CheckedNominalKind::Struct { .. } => {
                     self.resolve_struct_path(check_context, std::slice::from_ref(&suffix), ty)?
@@ -2612,11 +2612,11 @@ impl<'unit> TypeContext<'unit> {
                     if ty != CheckedType::Nominal(*nominal) {
                         return Err(SemanticCompilerFailure::InvalidResolution.into());
                     }
-                    let CheckedNominalKind::Box { referent, .. } = self.nominal(*nominal)?.kind
+                    let CheckedNominalKind::Box { content, .. } = self.nominal(*nominal)?.kind
                     else {
                         return Err(SemanticCompilerFailure::InvalidResolution.into());
                     };
-                    referent
+                    content.read()
                 }
                 CheckedPlaceStep::Measure(_) => CheckedType::Integer(IntegerType::U64),
                 CheckedPlaceStep::Subscript(index) => {
@@ -2757,7 +2757,7 @@ impl<'unit> TypeContext<'unit> {
                 continue;
             }
             let children = match &self.nominal(nominal)?.kind {
-                CheckedNominalKind::Box { referent, .. } => vec![*referent],
+                CheckedNominalKind::Box { content, .. } => vec![content.read()],
                 CheckedNominalKind::Struct { fields } => {
                     fields.iter().map(|field| field.ty).collect()
                 }
