@@ -1,0 +1,35 @@
+# Temporary (#1844): the unused-reference program under both sanitizers; removed before merge.
+name: tmp-1844
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  sanitized:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start sanitizers
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot" make -C compiler test-build-sanitized-corpus > "$RUNNER_TEMP/b" 2>&1 || { grep -A12 '^error' "$RUNNER_TEMP/b" | head -150; exit 1; }
+          sh .github/host-toolchain.sh wait sanitizers | tail -2
+          sudo sysctl -w kernel.core_pattern=core
+      - name: Sanitized program
+        run: |
+          set +e
+          failed=0
+          for sanitizer in asan tsan; do
+            for round in 1 2 3; do
+              make -C compiler test-corpus-$sanitizer SANITIZER_FILTER="--exact programs::parallel::a_reference_nothing_reads_through_is_formed_without_reading_freed_storage" > "$RUNNER_TEMP/r" 2>&1
+              status=$?
+              echo "=== $sanitizer round $round exit $status"
+              grep -E 'test result|SUMMARY|ERROR: Addr|WARNING: Thread|    #[0-3] |workers|None: ' "$RUNNER_TEMP/r" | cut -c1-300 | head -20
+              [ $status = 0 ] || failed=1
+            done
+          done
+          exit $failed
