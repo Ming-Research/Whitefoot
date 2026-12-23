@@ -437,9 +437,11 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st
       cases hw' : ownedAt a.entry p with
       | none => rw [hw'] at ho; cases ho
       | some W' =>
-        refine ⟨W', hw', ?_, h2⟩
-        rw [← hw']
-        exact h1
+        refine ⟨W', rfl, ?_, h2⟩
+        first
+          | exact h1
+          | (rw [← hw']; exact h1)
+          | (rw [hw'] at h1; exact h1)
     · rw [hq] at hcapt h1 h2
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true] at hcapt
@@ -454,7 +456,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st
         have h3 := (Bool.and_eq_true_iff.1 (ho' q hq)).2
         cases hw' : ownedAt a.entry q with
         | none => rw [hw'] at h3; cases h3
-        | some _ => exact congrArg Option.isSome hw'
+        | some _ => rfl
   · have hno : d.params.contains dep.root = false := by
       cases h : d.params.contains dep.root with
       | false => rfl
@@ -932,7 +934,7 @@ theorem values_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVe
     (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
     (hr : st.valuesFor xs ev (some us) = (t, m))
     (hown : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h) :
-    (Growing.Grow st t ∧ t.WellFormed = true ∧ ∀ fact ∈ t.facts, fact ∈ st.facts ∨ TypeFactHolds t v fact) ∧
+    (Grow st t ∧ t.WellFormed = true ∧ ∀ fact ∈ t.facts, fact ∈ st.facts ∨ TypeFactHolds t v fact) ∧
     (∀ x y, m.name x = some y → NameValue st t v a rs x y) ∧
     (∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
