@@ -687,6 +687,7 @@ fn arithmetic_this_checker_lacks_matters_only_where_the_certificate_fails() {
 fn what_a_call_ensures_is_a_fact_only_where_one_iteration_proves_its_requirements() {
     let pair = not_apart(CALLED);
     assert!(pair.contains("k <= done"), "{pair}");
+    assert!(pair.contains("what `same(k: k, done: done)`"), "{pair}");
     // The same call ahead of a loop inside, whose invariant would then hold
     // on its backedge.
     let (same, _) = CALLED.split_once("fn trail").expect("the callee is first");
@@ -697,7 +698,8 @@ fn what_a_call_ensures_is_a_fact_only_where_one_iteration_proves_its_requirement
     assert!(inner.contains("let low"));
     let pair = not_apart(&inner);
     assert!(pair.contains("y <= done"), "{pair}");
-    not_apart(CALLED_RANGE);
+    let pair = not_apart(CALLED_RANGE);
+    assert!(pair.contains("what `settled(n: k, seen: seen)`"), "{pair}");
     permitted(&permissions(CALLED_ALONE, "trail"), 0);
     // One iteration has the range fact where the function requires it.
     let required = CALLED_RANGE

@@ -1189,9 +1189,13 @@ pub(super) const NO_SELECTED_RANGE_EXIT: &str = "no `return` the range judgment 
 /// one iteration by itself does not prove it.
 pub(super) const APART_UNPROVED_INVARIANT: &str = "state each invariant one iteration by itself does not prove so that it does, from the iteration's own values, or remove `apart` to leave the loop sequential";
 
+/// [RANGE-5] a certificate that lacks what a call ensures, because one
+/// iteration by itself does not prove what the call requires.
+pub(super) const APART_UNPROVED_REQUIREMENT: &str = "call each function whose requirements one iteration by itself does not prove with arguments for which it proves them, from the iteration's own values, or remove `apart` to leave the loop sequential";
+
 /// [RANGE-5] a fact of the body whose proof in one iteration by itself reached
 /// a structural ceiling [RANGE-3].
-pub(super) const APART_BODY_CAPACITY: &str = "remove `apart` to leave the loop sequential, or move it ahead of the reads its proof does not need";
+pub(super) const APART_BODY_CAPACITY: &str = "remove `apart` to leave the loop sequential, or move the fact whose proof reached the ceiling ahead of the reads that proof does not need";
 
 /// [OP-2] an exact integer operation's `.defined` domain.
 pub(super) fn integer_domain(case: &GoalCase<'_>, forms: Option<&str>) -> String {

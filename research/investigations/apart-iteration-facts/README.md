@@ -35,15 +35,16 @@ invariant bounds. An iteration that starts before the ones ahead of it end
 reads past the array.
 
 `compiler/src/semantic/tests/apart_alone.rs` holds the further shapes, each
-judged and none executed: an operand interval, a certificate of a loop inside,
+judged and none executed: an operand interval, what a call ensures where its
+requirement rests on the header invariant, a certificate of a loop inside,
 the separation of two statements of the body, and a construction whose range
 type invariant the header's proves.
 
 ## Cause
 
 1. The certificate starts each execution in the loop's entry state, where the
-   loop's header invariant need not hold, but took the body's invariants and
-   the recorded operand intervals as facts. They were proved in order, where
+   loop's header invariant need not hold, but took the body's invariants, what
+   its calls ensure and the recorded operand intervals as facts. They were proved in order, where
    the header invariant holds. With `done` still 0 and `y <= done`, the branch
    on `0 < y` is contradictory, and a contradictory state separates any two
    writes.

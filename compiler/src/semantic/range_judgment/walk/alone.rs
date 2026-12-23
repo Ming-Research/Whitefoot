@@ -5,7 +5,8 @@
 //! iterations before it completed. An invariant the body states may rest on
 //! one, and so may an operand interval ordinary entailment read. In a loop
 //! with a header invariant, each is therefore proved again in the execution's
-//! own state before the walk assumes it.
+//! own state before the walk assumes it. What a call ensures rests on what it
+//! requires, so there each requirement is proved again first.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,6 +34,8 @@ pub(super) struct Again {
     pub(super) dropped: BTreeSet<NodePath>,
     /// Every body invariant some execution does not prove, in source order.
     pub(super) unproved: BTreeSet<NodePath>,
+    /// Every call some execution does not prove the requirements of.
+    pub(super) calls: BTreeSet<NodePath>,
     /// The first fact whose proof reached a structural ceiling [RANGE-3].
     pub(super) ceiling: Option<(NodePath, &'static str)>,
     /// What this checker lacks to decide some fact it left unproved.
@@ -283,7 +286,23 @@ impl Walker<'_> {
         goals: Result<&[Literal], GoalFailure>,
         written: &[(FactId, Vec<Linear>, Vec<Linear>)],
     ) -> bool {
-        let held = match goals {
+        let held = self.goals_hold(node, state, goals, written);
+        if !held {
+            self.again.unproved.insert(node.clone());
+        }
+        held
+    }
+
+    /// Whether this execution proves each goal formed for the fact at `node`.
+    /// One that could not be formed is not proved.
+    pub(super) fn goals_hold(
+        &mut self,
+        node: &NodePath,
+        state: &State,
+        goals: Result<&[Literal], GoalFailure>,
+        written: &[(FactId, Vec<Linear>, Vec<Linear>)],
+    ) -> bool {
+        match goals {
             Ok(goals) => self.proves(node, state, goals, written),
             Err(failure) => {
                 if failure == GoalFailure::Arithmetic {
@@ -291,11 +310,7 @@ impl Walker<'_> {
                 }
                 false
             }
-        };
-        if !held {
-            self.again.unproved.insert(node.clone());
         }
-        held
     }
 
     fn affine_holds(&mut self, state: &State, invariant: &CheckedLoopInvariant) -> bool {
@@ -310,13 +325,29 @@ impl Walker<'_> {
     }
 
     fn clause_holds(&mut self, state: &State, clause: &CheckedRangeClause) -> bool {
-        let prior = self.issues.len();
         let mut scratch = state.clone();
         let frame = self.binding_frame(&mut scratch, clause, state);
-        let held = match self.holds(state, clause, &frame) {
+        let held = self.framed_holds(&clause.node, state, clause, &frame);
+        if !held {
+            self.again.unproved.insert(clause.node.clone());
+            self.again.dropped.insert(clause.node.clone());
+        }
+        held
+    }
+
+    /// Whether this execution proves a range clause owed at `node`.
+    pub(super) fn framed_holds(
+        &mut self,
+        node: &NodePath,
+        state: &State,
+        clause: &CheckedRangeClause,
+        frame: &Frame,
+    ) -> bool {
+        let prior = self.issues.len();
+        let held = match self.holds(state, clause, frame) {
             Ok(left) => left.is_none(),
             Err(capacity) => {
-                self.reached(&clause.node, capacity);
+                self.reached(node, capacity);
                 false
             }
         };
@@ -326,10 +357,6 @@ impl Walker<'_> {
             if let RangeIssue::Unsupported { feature, .. } = issue {
                 self.again.limit.get_or_insert(feature);
             }
-        }
-        if !held {
-            self.again.unproved.insert(clause.node.clone());
-            self.again.dropped.insert(clause.node.clone());
         }
         held
     }

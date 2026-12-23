@@ -68,6 +68,9 @@ pub(crate) enum ApartFailure {
         /// The body invariants one execution of the body does not prove by
         /// itself, which the derivation therefore did without.
         unproved: Vec<NodePath>,
+        /// The calls whose requirements one execution does not prove by
+        /// itself, whose postconditions it therefore did without.
+        calls: Vec<NodePath>,
     },
     /// An access reaches storage another iteration writes at no one element.
     Unplaced { access: NodePath },

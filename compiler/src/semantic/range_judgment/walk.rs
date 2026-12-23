@@ -3274,6 +3274,7 @@ impl<'program> Walker<'program> {
                                 other: other.node.clone(),
                                 other_write: other.write,
                                 unproved: Vec::new(),
+                                calls: Vec::new(),
                             });
                             break 'pairs;
                         }
@@ -3309,8 +3310,11 @@ impl<'program> Walker<'program> {
             failure = Some(ApartFailure::BodyCapacity { fact, ceiling });
         } else {
             let limit = match &mut failure {
-                Some(ApartFailure::Overlap { unproved, .. }) => {
+                Some(ApartFailure::Overlap {
+                    unproved, calls, ..
+                }) => {
                     *unproved = again.unproved.into_iter().collect();
+                    *calls = again.calls.into_iter().collect();
                     again.limit
                 }
                 Some(ApartFailure::Unplaced { .. }) => again.limit,

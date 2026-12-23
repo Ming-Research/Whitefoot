@@ -1,6 +1,6 @@
 //! Certificates that lack a fact of the body [RANGE-5]: one iteration by
-//! itself does not prove an invariant the body states, or its proof there
-//! reaches a structural ceiling.
+//! itself does not prove an invariant the body states or what a call in it
+//! requires, or a proof there reaches a structural ceiling.
 
 use super::RepairPair;
 
@@ -108,6 +108,100 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // The writes are apart by what `same` ensures, and only `counted` gives
+    // what it requires.
+    RepairPair {
+        name: "apart-call-requirement-through-the-header.wf",
+        rejected: br#"fn same(k: u64, done: u64) -> result: u64 pure contract {
+  requires k <= done;
+  ensures result == k;
+} {
+  return k;
+}
+
+fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let at = same(k: k, done: done);
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "RANGE-5",
+        sentences: &[
+            "\n  mechanical_fix: call each function whose requirements one iteration by itself does not prove with arguments for which it proves them, from the iteration's own values, or remove `apart` to leave the loop sequential\n",
+            "; one iteration by itself does not prove what `same(k: k, done: done)` (line 16) requires\n",
+        ],
+        repaired: &[
+            br#"fn same(k: u64, done: u64) -> result: u64 pure contract {
+  requires k <= done;
+  ensures result == k;
+} {
+  return k;
+}
+
+fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let at = same(k: k, done: k);
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn same(k: u64, done: u64) -> result: u64 pure contract {
+  requires k <= done;
+  ensures result == k;
+} {
+  return k;
+}
+
+fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k
+  ) {
+    let at = same(k: k, done: done);
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
     // Seventeen reads select 289 instances of `level`.
     RepairPair {
         name: "apart-body-fact-past-the-instance-ceiling.wf",
@@ -187,7 +281,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "RANGE-5",
         sentences: &[
-            "\n  mechanical_fix: remove `apart` to leave the loop sequential, or move it ahead of the reads its proof does not need\n",
+            "\n  mechanical_fix: remove `apart` to leave the loop sequential, or move the fact whose proof reached the ceiling ahead of the reads that proof does not need\n",
             " in one iteration by itself reached the 256 instances of one fact one problem holds\n",
         ],
         repaired: &[

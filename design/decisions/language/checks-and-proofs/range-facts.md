@@ -152,5 +152,5 @@ In a goal the range judgment reads, the referent of a payload binder that a `mat
 - rejected: an agent proposed requiring the payload to be copied into an own-mode binding first; the owner rejected it, because it refuses the natural form, which branches on the variant and uses the field, for a value the walk already reads.
 
 ### decision certificate-proves-body-invariants-again
-A certificate of a loop with a header invariant uses an invariant its body states only where [RANGE-3]'s derivation proves it again in one execution's own state.
+In a certificate of a loop with a header invariant, a body invariant is a fact only where one execution proves it again, and what a call ensures only where it proves what the call requires.
 - rejected: an agent proposed never using the body's invariants in such a certificate and taking operand ranges from the type; the overseer rejected it for the owner, because it refuses more loops whose writes are apart, such as one whose inner `y <= r` one iteration proves alone.

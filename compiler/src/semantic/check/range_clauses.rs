@@ -673,6 +673,7 @@ impl Checker<'_, '_> {
                         other,
                         other_write,
                         unproved,
+                        calls,
                     } => {
                         let mut pair = format!(
                             "the write {} and the {} {} of another iteration",
@@ -680,16 +681,29 @@ impl Checker<'_, '_> {
                             if *other_write { "write" } else { "read" },
                             spell(other)
                         );
-                        if unproved.is_empty() {
+                        if unproved.is_empty() && calls.is_empty() {
                             (
                                 pair,
                                 "add `use` steps whose instances separate the two accesses, or remove `apart` to leave the loop sequential",
                             )
                         } else {
-                            let named = unproved.iter().map(spell).collect::<Vec<_>>();
+                            let named = unproved
+                                .iter()
+                                .map(spell)
+                                .chain(
+                                    calls
+                                        .iter()
+                                        .map(|call| format!("what {} requires", spell(call))),
+                                )
+                                .collect::<Vec<_>>();
                             pair.push_str("; one iteration by itself does not prove ");
                             pair.push_str(&named.join(", nor "));
-                            (pair, super::repairs::APART_UNPROVED_INVARIANT)
+                            let repair = if unproved.is_empty() {
+                                super::repairs::APART_UNPROVED_REQUIREMENT
+                            } else {
+                                super::repairs::APART_UNPROVED_INVARIANT
+                            };
+                            (pair, repair)
                         }
                     }
                     ApartFailure::Unplaced { access } => (
