@@ -21,12 +21,15 @@ private def report {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ
   s!"flow {(incompleteFlow prm src c states).map fun p => at_ (SPt.of p)}; missing {(missingCalls prm sp src c).map fun (p, g) => (at_ p, g)}; " ++
   s!"unformed {(unformedCalls c states).map fun (p, g) => (at_ p, g)}; rejections {(callRejections c derives).map (·.site)}; calls {calls}"
 
+private def division (code : SourceCodeK) : String :=
+  match FirstCaseStates.divisionVerdict (codeSym code) with
+  | none => "none"
+  | some .accept => "accepted"
+  | some (.reject r ..) => "rejected by " ++ r
+
 private def first (code : SourceCodeK) : String :=
   report code.params (stateParamsOf code.params code.source) code.source (codeSym code) firstCaseDerives ++
-    s!"; views {(sourceRejections code.params code.source firstCaseTyping).length}; division {match FirstCaseStates.divisionVerdict (codeSym code) with
-      | none => "none"
-      | some .accept => "accepted"
-      | some (.reject r _ _ _ _) => "rejected by " ++ r}"
+    s!"; views {(sourceRejections code.params code.source firstCaseTyping).length}; division {division code}"
 
 private def decls := "fn gate(x: u8) -> out: u8 pure waits contract {\n  ensures out <= x;\n  ensures out >= 5_u8;\n} {\n" ++
   "  if x < 5_u8 {\n    loop {\n      continue;\n    }\n  }\n  return x;\n}\n\n" ++
