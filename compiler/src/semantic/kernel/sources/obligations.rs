@@ -1,6 +1,7 @@
 //! The checker's obligation records this block answers: the goal each poses
 //! over the state's values, at the point the analysis phase owes it
-//! [OP-4, OP-17, REF-4]; the key each is known by in the draft's ledger; and
+//! [OP-4, OP-17, REF-4], a question about places by its judgments
+//! ([`super::separations`]); the key each is known by in the draft's ledger; and
 //! the one table of draft obligations the walk forms with no record (decision
 //! `draft-only-obligations-come-from-one-table`).
 

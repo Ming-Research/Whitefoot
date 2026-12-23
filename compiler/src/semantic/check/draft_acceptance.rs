@@ -3,9 +3,8 @@
 //! in the body or in a requirement or an invariant of the function [REL-6]
 //! or a step of its certificates [PRF-1], operation and
 //! conversion domains [OP-17], range formation [REF-4], places that may
-//! overlap [EFF-5, OP-11, REF-2],
-//! written call requirements and postconditions, and loop header and local
-//! invariants, a local invariant's certificate included [REL-6, PRF-1,
+//! overlap [EFF-5, OP-11, REF-2], written call requirements
+//! and postconditions, and loop header and local invariants, a local invariant's certificate included [REL-6, PRF-1,
 //! PRF-2]. These answers do not decide a function with a type invariant's
 //! requirement, a carried record or a range clause, even when the walk
 //! answers every record (decision
