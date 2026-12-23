@@ -278,20 +278,21 @@ private def report (what : String) (ts : List Trial) : IO Unit := do
 /-! ## Deliveries and atomic blocks [GIVE-1]
 
 A delivery inside an atomic block to an initializer in that block has its edge.
-One that leaves the block has none, as its row ends outside the model
-(`leavingAtomic`). The setting has no shared objects, so these read the
-delivery's own edges. -/
+One that leaves the block has its edge too, to the atomic statement's
+completion. The setting has no shared objects, so these read the
+delivery's own edges; `Fixtures/LeavingAtomic.lean` runs such deliveries. -/
 
-private def edgeCount (text : String) (pos : SPos) : Option Nat := do
+private def edgesTo (text : String) (pos : SPos) : Option (List (SPos × Nat)) := do
   let tree ← treeOf text
   let src := readSource tree
   let d := typeDeclsOf tree
   let f ← src.fn? "main"
-  return (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos }).length
+  return (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos }).map
+    fun e => (e.dst.pos, e.dst.phase)
 
-#guard edgeCount (program "" ["  let c = 1_u64;", "  atomic s = &c {", "    let x = if c == 1_u64 {", "      give 5_u64;", "    } else {",
-  "      give 6_u64;", "    }", "    let y = x;", "  }"]) [1, 0, 0, 0, 0] == some 1
-#guard edgeCount (program "" ["  let c = 1_u64;", "  let x = if c == 1_u64 {", "    atomic s = &c {", "      give 5_u64;", "    }",
-  "  } else {", "    give 6_u64;", "  }"]) [1, 0, 0, 0, 0] == some 0
+#guard edgesTo (program "" ["  let c = 1_u64;", "  atomic s = &c {", "    let x = if c == 1_u64 {", "      give 5_u64;", "    } else {",
+  "      give 6_u64;", "    }", "    let y = x;", "  }"]) [1, 0, 0, 0, 0] == some [([1, 0, 1], 0)]
+#guard edgesTo (program "" ["  let c = 1_u64;", "  let x = if c == 1_u64 {", "    atomic s = &c {", "      give 5_u64;", "    }",
+  "  } else {", "    give 6_u64;", "  }"]) [1, 0, 0, 0, 0] == some [([1, 0, 0, 0, 0], 12)]
 
 end DeclaredPlaces.PartEdgesTesting
