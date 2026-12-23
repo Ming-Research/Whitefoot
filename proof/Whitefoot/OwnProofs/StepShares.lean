@@ -61,7 +61,7 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
   rw [hfr] at order
   let d := SelfTransfer.TransferRow.ofStep R s j reach.1 (ExitHistory.recording reach) at'.body transfers single
     hres at'.acts at'.leaves
-  refine allShare_step hfrom strands id wf (fun t o ne ho r reads => ?_) fun g hg => ?_
+  refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_) fun g hg => ?_
   · rw [stored]
     exact (row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads
   have hg' := hg
@@ -143,16 +143,6 @@ theorem _root_.Kernel.gotoStepShares : GotoStepShares := by
       · rw [kind] at no
         cases no
     exact allShare_moved hfrom hp hm hfr hres at' kind stored strands id rfl next edge
-
-/-- A node whose last event is no transfer runs an ordinary row. -/
-theorem ordinary_of (reach : R.Reached m) {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    {a out : AState Ty} (at' : At R m st f store evs ctl fn j b node a out)
-    (last : ∀ callee n, node.evs.getLast? ≠ some (.transfer callee n)) : node.transfers = false := by
-  cases kind : node.transfers with
-  | false => rfl
-  | true =>
-    have single := SelfTransfer.singleton reach.1.2.2.2.1 at'.body at'.atNode at'.formed kind
-    exact (last fn b.params.length (by rw [single]; rfl)).elim
 
 /-- A row that leaves scopes. -/
 theorem _root_.Kernel.scopeExitStepShares : ScopeExitStepShares := by

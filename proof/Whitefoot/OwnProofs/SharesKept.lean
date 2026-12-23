@@ -43,7 +43,7 @@ structure RefsKept (s u : Store) (act : ActId) : Prop where
 
 theorem RefsKept.of_same (same : ∀ n, u.root? (.binding act n) = s.root? (.binding act n)) :
     RefsKept s u act :=
-  ⟨fun n _ _ root _ => (same n).trans root, fun i _ _ root _ => (same _).symm.trans root⟩
+  ⟨fun n _ _ root _ => (same n).trans root, fun _ _ _ root _ => (same _).symm.trans root⟩
 
 theorem RefsKept.trans (one : RefsKept s t act) (two : RefsKept t u act) : RefsKept s u act :=
   ⟨fun n v ts root targets => two.keep n v ts (one.keep n v ts root targets) targets,
@@ -224,7 +224,7 @@ theorem protected_of_clear {q : Place} {v : Held} {ts : List Place} {name : Stri
     rw [same]
     exact Nat.le_refl _
   | range c es =>
-    have clear : q.covers c = false := clear
+    have away : q.covers c = false := clear
     cases targets
     unfold Held.qualified at qualified
     cases decl : b.decl? name with
@@ -249,7 +249,7 @@ theorem protected_of_clear {q : Place} {v : Held} {ts : List Place} {name : Stri
         have base : RowKept.Protected q (c.below [Layout.slots]) := by
           refine RowKept.protect fun cover => ?_
           rcases EntryOccupancy.cover_one cover with above | place
-          · rw [clear] at above; cases above
+          · rw [away] at above; cases above
           · exact (untyped place).elim
         refine ⟨fun p mem => ?_, fun b' mem => ?_⟩
         · obtain ⟨k, rfl⟩ := slots p mem
@@ -259,7 +259,7 @@ theorem protected_of_clear {q : Place} {v : Held} {ts : List Place} {name : Stri
           rw [split] at cover ⊢
           rcases EntryOccupancy.cover_one cover with above | place
           · rcases EntryOccupancy.cover_one above with above | place
-            · rw [clear] at above; cases above
+            · rw [away] at above; cases above
             · exact (untyped place).elim
           · rw [place]
             exact Nat.le_refl _
@@ -326,6 +326,7 @@ theorem Idle.of_empty {act : ActId} (empty : noPreparedRefs u act = true) : Idle
   | ref q => simp [Held.targets, Creation.argument_name] at ok
   | range b es => simp [Held.targets, Creation.argument_name] at ok
 
+omit [Code C P] in
 theorem Idle.prepared (idle : Idle u g.act) : R.PreparedAt u frames g := by
   intro _ _ _ _ _ i _ _ _ held z root sel
   obtain ⟨ts, targets⟩ := sel_targets sel
@@ -341,12 +342,14 @@ theorem Idle.kept {act : ActId} (idle : Idle u act) (refs : RefsKept u w act) : 
     rw [idle i held before] at targets
     cases targets
 
+omit [Code C P] in
 theorem Keeps.types (eq : R.rootTy frames' u = R.rootTy frames u) (keeps : Keeps R v u frames g) :
     Keeps R v u frames' g := by
   unfold Keeps Realized.PreparedAt at keeps ⊢
   rw [eq]
   exact keeps
 
+omit [Code C P] in
 /-- What `Keeps` says of the frame at another place of its activation's
 record: only its point and activation count. -/
 theorem Keeps.frame (point : f.point = g.point) (act : f.act = g.act) (keeps : Keeps R v u frames g) :
@@ -355,7 +358,7 @@ theorem Keeps.frame (point : f.point = g.point) (act : f.act = g.act) (keeps : K
   rw [point, act]
   exact keeps
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- The declared types of a stack's roots read the frames' bindings alone. -/
 theorem rootTy_same (same : ∀ g ∈ frames, ∀ n, w.root? (.binding g.act n) = u.root? (.binding g.act n)) :
     R.rootTy frames w = R.rootTy frames u := by
@@ -433,6 +436,7 @@ theorem named_at (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s
     · exact (states.2 i y t param).2
   exact ⟨of_selects (StackOrder.targetsAt reach root targets) sel, of_selects (inside held ts root targets) sel⟩
 
+omit [Code C P] in
 /-- The store of a reached machine whose strand has a frame holds only range
 references with distinct slots of their base. -/
 theorem ranges_at (live : m.ended = none) (agree : R.AllAgree m) (hs : m.strand? s = some st)
@@ -540,10 +544,11 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
   have mem : f ∈ o.frames := by rw [before]; exact List.mem_cons_self
   obtain ⟨carry, layouts⟩ := (capturesKept_of_realizes reach.1 m m' s t t' o o' f f' reach.2.2.1 step ho mem
     ho' act).1 rest after fn k b a next body (Realized.ins_of_stateAt body state)
-  refine ⟨fn, k, b, a, _, next, body, state, ?_⟩
+  refine ⟨fn, k, b, a, TargetIdentities.renew k m'.store f'.act G, next, body, state, ?_⟩
   exact TargetIdentities.edge_shares reach.1.1 reach.1.2.1 body atNode edge left state carry wf layouts
     (by rw [act]; exact shared a state)
 
+omit [Code C P] in
 /-- A state's targets shared as a whole are shared one holder at a time. -/
 theorem each_shared {b : Body Ty} {act : ActId} {G : TargetMap} {out : AState Ty} {rt : Root → Option Ty}
     {fn k : Nat} (shared : targetsShared R.tc v u rt b act G out = true) :
@@ -790,6 +795,16 @@ theorem at_of (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
   exact ⟨fn, j, b, node, a, _, point, body, atNode, Realized.stateAt_of (R := R) body ins,
     Realized.outAt_of (R := R) body left, rfl, formed, acts, leaves⟩
 
+/-- A node whose last event is no transfer runs an ordinary row. -/
+theorem ordinary_of (reach : R.Reached m) {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {a out : AState Ty} (at' : At R m st f store evs ctl fn j b node a out)
+    (last : ∀ callee n, node.evs.getLast? ≠ some (.transfer callee n)) : node.transfers = false := by
+  cases kind : node.transfers with
+  | false => rfl
+  | true =>
+    have single := SelfTransfer.singleton reach.1.2.2.2.1 at'.body at'.atNode at'.formed kind
+    exact (last fn b.params.length (by rw [single]; rfl)).elim
+
 /-- The machine's agreement of the running frame, where its strand owes no
 release. -/
 theorem agrees_top (agree : R.AllAgree m) (run : RunningFrame R.code R.env m s st f)
@@ -885,13 +900,13 @@ theorem strand_after {X : Strand P} (strands : m'.strands = Strands.setL m.stran
   by_cases same : t = s
   · refine .inl ⟨same, ?_⟩
     have yes : (y.id == X.id) = true := by rw [idy, id, same]; exact beq_self_eq_true _
-    rw [if_pos yes] at eq
+    rw [ite_eq_left yes] at eq
     exact eq.symm
   · refine .inr ⟨same, ?_⟩
     have no : ¬ (y.id == X.id) = true := by
       rw [idy, id]
       simpa using same
-    rw [if_neg no] at eq
+    rw [ite_eq_right no] at eq
     rw [← eq]
     exact hy
 
@@ -907,14 +922,14 @@ theorem own_strand (hfrom : R.StepFrom m s st m') {X : Strand P}
 one whose record it leaves, at whose roots the store agrees. -/
 theorem allShare_step (hfrom : R.StepFrom m s st m') {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s) (wf : rangesWellFormed m'.store = true)
-    (unread : ∀ t o, t ≠ s → m.strand? t = some o →
+    (unread : ∀ t o, t ≠ s → m.strand? t = some o → o.frames ≠ [] →
       ∀ r, StrandLocal.Readable t o.holding r → m'.store.root? r = m.store.root? r)
     (own : ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g) : R.AllShare m' := by
   intro _ t o ho g mem
   rcases strand_after strands id ho with ⟨_, rfl⟩ | ⟨ne, before⟩
   · exact own g mem
   · exact others_keep hfrom.1 hfrom.2.2.2.1 (live_of hfrom) hfrom.2.1 hfrom.2.2.2.2 before ho rfl wf
-      (unread t o ne before) g mem
+      (unread t o ne before fun empty => by rw [empty] at mem; cases mem) g mem
 
 /-- A frame that waits before and after the step, in a stack of the same
 types, keeps its shared targets at the next machine. -/
@@ -942,7 +957,7 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     funext u
     simp only [Realized.rootTy, stack, hfr]
     rw [stackRootTy_point at'.point next]
-  refine allShare_step hfrom strands id wf (fun t o ne ho r reads => ?_) fun g mem => ?_
+  refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_) fun g mem => ?_
   · rw [stored]
     exact (row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads
   · have mem' := mem

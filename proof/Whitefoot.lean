@@ -549,7 +549,9 @@ import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
 import Whitefoot.OwnProofs.SharesKept
+import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.StepShares
+import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
