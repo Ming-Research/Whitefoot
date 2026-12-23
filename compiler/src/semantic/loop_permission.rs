@@ -150,7 +150,8 @@ use super::model::{
 use super::permission::{
     CallProjection, Footprint, Program, argument_places, binding_read_projection, call_projection,
     collect_consumed_places, collect_operand_reads, container_steps, field_steps, key_places,
-    match_referents, place_offsets, set_target_place, target_offsets, visit_read_bindings,
+    match_referents, named_binding, place_offsets, set_target_place, target_offsets,
+    visit_read_bindings,
 };
 use super::places::{CaptureId, CapturedTerm, CapturedValue, PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
 use super::range_facts::CheckedCertifiedLoop;
@@ -1386,6 +1387,7 @@ impl<'check, 'run> Survey<'check, 'run> {
                     });
             }
         }
+        self.record_key_set_reads(target.binding());
         for write in footprint.writes {
             self.record_written_place(&write.place);
         }
@@ -1900,6 +1902,7 @@ impl<'check, 'run> Survey<'check, 'run> {
         if let Some(argument) = &footprint.unresolved {
             self.unresolved.get_or_insert(argument.clone());
         }
+        self.record_key_set_reads(target.binding());
         let affine_map = self.proven_affine_map(target);
         for write in &footprint.writes {
             self.record_written_place(&write.place);
@@ -2234,6 +2237,9 @@ impl<'check, 'run> Survey<'check, 'run> {
     /// condition 2 and *widen* permission.
     fn record_reads(&mut self, expression: &CheckedExpression) {
         let (expression, projection) = binding_read_projection(expression);
+        if let Some(binding) = named_binding(expression) {
+            self.record_key_set_reads(binding);
+        }
         match expression {
             CheckedExpression::RangeOf { captured, .. } => {
                 self.formed.push(captured.start.capture);
@@ -2260,6 +2266,8 @@ impl<'check, 'run> Survey<'check, 'run> {
                     .any(|update| update.call == *call.call && update.argument == position)
                 {
                     self.record_reads(argument);
+                } else if let Some(binding) = named_binding(argument) {
+                    self.record_key_set_reads(binding);
                 }
             }
             return;
@@ -2516,6 +2524,30 @@ impl<'check, 'run> Survey<'check, 'run> {
     fn record_key_reads(&mut self, offset: &CheckedExpression) {
         if let Some(places) = key_places(self.places, offset) {
             self.record_referent_reads(offset, places);
+        }
+    }
+
+    /// The key sets a reference variable the body names depends on, which the
+    /// statement naming it reads [PAR-1, SHARE-2]. One formed in the body adds
+    /// none here: the statement of the same iteration that formed it reads
+    /// them, with the element map of the subscript that names its own key set,
+    /// or names the reference it was formed through.
+    fn record_key_set_reads(&mut self, binding: BindingId) {
+        if self.introduced.contains(&binding) {
+            return;
+        }
+        for place in self.places.reference_key_sets(binding) {
+            let PlaceRoot::Binding(root) = place.root else {
+                continue;
+            };
+            self.reads.push(ReadOccurrence {
+                binding: root,
+                places: vec![place.clone()],
+                carrier: None,
+                measure: false,
+                page_descriptor: false,
+                element_measure: false,
+            });
         }
     }
 
