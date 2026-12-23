@@ -23,7 +23,7 @@ jobs:
         run: |
           nproc
           wfc=compiler/target/gate/whitefootc
-          for name in handle_ends_in_two_calls handle_ends_in_iterations; do
+          for name in handle_ends_in_iterations; do
             source=tests/programs/parallel/$name.wf
             $wfc --par --par-ledger -o "$RUNNER_TEMP/par" $source > ledger.txt 2>&1 || { cut -c1-900 ledger.txt | tail -40; continue; }
             grep -i 'end_after\|spin\|replace_both\|loop' ledger.txt | cut -c1-500 | head -40
