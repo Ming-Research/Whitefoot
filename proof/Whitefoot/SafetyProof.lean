@@ -55,8 +55,8 @@ theorem racesExcluded (races : ChapterTwelveRaceFree) (choice : PermittedChoice 
   intro m reach
   refine along _ m reach (.refl _) ?_
   intro race
-  have race : races (#[] : Array Event) = true := race
-  have none : races (#[] : Array Event) = false := by decide
+  have race : Kernel.races (#[] : Array Event) = true := race
+  have none : Kernel.races (#[] : Array Event) = false := by decide
   rw [none] at race
   cases race
 
