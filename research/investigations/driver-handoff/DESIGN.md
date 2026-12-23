@@ -396,7 +396,7 @@ This work must update the recorded driver-thread ownership, heap ownership, publ
 
 ## 7. Falsifiable experiment plan
 
-All execution below is proposed future CI work. Precise timing runs belong on the `14900k` CI runner after checking availability and notifying the coordinator. Start with the smallest useful timed sample, then choose scale from its spread.
+All execution below is proposed future CI work. Precise timing runs belong on the NUC, as a measurement the engine runs. Start with the smallest useful timed sample, then choose scale from its spread.
 
 Record source and compiler revisions, kernel and ring flags, CPU affinity, driver/worker/helper settings, workload, raw observations and failures.
 
@@ -586,7 +586,7 @@ b (c5d8308d0 alone) was the startup race 89c928258 fixes. The cost side is
 visible in the counters: an idle driver capped at 1 ms parks borrows about
 1,900 times a second while another computes; whether that and the per-resume
 token operations stay inside the owner's cost criterion (3 percent
-throughput, 5 percent p99 on ordinary I/O) needs the 14900K comparison. One
+throughput, 5 percent p99 on ordinary I/O) needs a timed comparison. One
 driver on one CPU (arm a) still waits the whole computation, which is the
 whole-role reassignment of step 2.
 
@@ -614,7 +614,7 @@ One driver on one CPU now meets the owner's 25 ms bound by the external
 marker (at most 6.4 ms after the deadline), through reassignment rather than
 borrowing. Still open: the cost criterion (the per-resume counters, the
 monitor, the doubled map-user inventory and the changed ring flags all add
-cost; 14900K comparison pending), detection of overdue readiness and
+cost; a comparison on a machine is pending), detection of overdue readiness and
 completions (this increment detects deadlines only), behaviour when the spare
 reserve is exhausted, and an internal-timestamp measurement of the latency.
 

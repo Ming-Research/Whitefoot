@@ -76,6 +76,7 @@ fn with_render_context(
         requirement_places: Vec::new(),
         routed_requirements: Vec::new(),
         postconditions: Vec::new(),
+        moved_clauses: Vec::new(),
         range_facts: Default::default(),
         body: None,
         reference_origins: Vec::new(),

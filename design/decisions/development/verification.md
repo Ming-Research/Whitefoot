@@ -138,6 +138,8 @@ The correctness gate and the paired performance checks depend on no research pro
 - replaced: Experimental models, repeated measurements and shared research inputs wired into ordinary verification was on main; the owner changed it, because they had no permanent-test grounds of their own (data: `research/investigations/test-economy/redesign.md`).
 - rejected: an agent proposed relying only on manual review, or withholding research inputs from CI, to keep the boundary; the owner rejected it, because light reference checks catch accidental dependencies with normal complete checkouts.
 - rejected: an agent proposed exempting temporary measurement workflows from the research-input check, so a push-started run could read the research instruments it times; the owner rejected it, because the check stays strict for every workflow and such runs are started by hand.
+- rejected: an agent proposed merging the hosted entries unrun and starting each by hand afterwards; the owner rejected it, because a broken entry would reach main first; a push-started trial was run once as an exception.
+- rejected: an agent proposed neither trying the hosted entries before the merge nor running them until someone needs one; the owner rejected it, because a broken entry would go unnoticed and block the work that needs it.
 
 ### decision research-tool-self-tests-run-in-their-manual-workflow
 A research tool's self-tests run as a step of the manual workflow that uses the tool, after the step that extracts what they read, and no gate group runs them.

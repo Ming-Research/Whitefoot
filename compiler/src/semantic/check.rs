@@ -8,6 +8,7 @@ mod carried_limit;
 mod draft_acceptance;
 mod effect_repairs;
 mod effect_set;
+mod effect_suggestions;
 mod ensures;
 pub(in crate::semantic::check) mod expressions;
 pub(in crate::semantic) mod floats;
@@ -89,7 +90,7 @@ use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
 use super::{CheckStop, CheckedProgram};
 use control::{ControlCounters, ControlScope};
-use effect_set::{EffectGraph, EffectRow, EffectSet, effect_path_covers};
+use effect_set::{EffectGraph, EffectRow, EffectSet};
 use generics::{GenericParameter, GenericSubstitution};
 use inventory::InventoryView;
 use references::{ReferenceInfo, ReferenceSelection};
@@ -734,6 +735,10 @@ struct BodyChecker {
     /// [RANGE-1, RANGE-4] the range facts that state nothing at this
     /// concrete instance, which a certificate's `use` of them skips.
     unformed_range_facts: HashSet<DeclarationId>,
+    /// The loop header invariants that read a measure below a computed
+    /// subscript offset, which no certificate step can name: the flow has no
+    /// value for one.
+    computed_invariants: HashSet<DeclarationId>,
     /// [ENT-2, REF-1] the declarations some `set` of the function being
     /// checked names as its bare target; such a reference variable is never
     /// exact.
@@ -2040,6 +2045,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // judgment below reaches once an operand fixes W. Every other generic
         // row, prelude or source, keeps its symbolic judgment.
         let unsupplied_window_row = self.types.has_unsupplied_window_type_parameter(signature)?;
+        // A clause the active formation stops at is kept with its stop: the
+        // new checker judges it, or the function reports the stop.
+        let mut moved_clauses = Vec::new();
         let (mut requirements, mut requirement_places) = if let Some(node) = self
             .types
             .declarations
@@ -2048,7 +2056,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .filter(|_| !unsupplied_window_row)
         {
             let mut requires_bindings = parameter_bindings.clone();
-            let checked = self.check_requires(
+            let checked = self.check_requires_moving(
                 FunctionContext {
                     check_context,
                     function: signature,
@@ -2056,6 +2064,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 node,
                 &mut requires_bindings,
                 &mut counters,
+                &mut moved_clauses,
             )?;
             self.body.range_facts.requirements = checked.range;
             (checked.requirements, checked.places)
@@ -2090,20 +2099,33 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .relation_postcondition_selectors(postcondition_selectors)?;
         let mut postcondition_relations = Vec::with_capacity(postcondition_selectors.len());
         let mut postcondition_places = Vec::with_capacity(postcondition_selectors.len());
-        for selector in &postcondition_selectors {
+        let mut formed_selectors = Vec::with_capacity(postcondition_selectors.len());
+        for selector in postcondition_selectors {
             let mut postcondition_bindings = parameter_bindings.clone();
-            let (relation, places) = self.check_postcondition_clause(
+            let formed = self.check_postcondition_clause(
                 FunctionContext {
                     check_context,
                     function: signature,
                 },
-                selector,
+                &selector,
                 &mut postcondition_bindings,
                 &mut counters,
-            )?;
+            );
+            let Some((relation, places)) = self.unless_moved(
+                Some(&mut moved_clauses),
+                signature.id,
+                super::RelationPlace::Postcondition,
+                &selector.block,
+                formed,
+            )?
+            else {
+                continue;
+            };
+            formed_selectors.push(selector);
             postcondition_relations.push(relation);
             postcondition_places.push(places);
         }
+        let mut postcondition_selectors = formed_selectors;
         self.types
             .declarations
             .check_published_relation_consistency(
@@ -2214,7 +2236,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 bodies.insert(
                     signature.id,
                     effect_repairs::RepairBody {
-                        direct: self.types.effect_graph.row(&exhibited, Listing::Rejection),
+                        direct: exhibited.clone(),
                         calls: self.body.repair_calls.take().unwrap_or_default(),
                     },
                 );
@@ -2253,8 +2275,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .effect_graph
                 .matches(&signature.declared_effects, &exhibited)
         {
-            let exhibited = self.types.effect_graph.row(&exhibited, Listing::Rejection);
-            let suggested = Checker::suggested_effect_row(&exhibited);
+            let suggested = self
+                .types
+                .effect_graph
+                .suggestion(&exhibited, Some(&signature.declared_effects))
+                .row;
             let (missing, extra) = self.types.effect_row_difference(
                 &exhibited,
                 &suggested,
@@ -2437,6 +2462,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             requirement_places,
             routed_requirements,
             postconditions,
+            moved_clauses,
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
@@ -3025,7 +3051,15 @@ impl<'unit> TypeContext<'unit> {
         }
         for (callee, checked) in callees.iter_mut().zip(functions) {
             callee.range_boundary = checked.function.range_facts.has_boundary();
-            callee.range_requirements = !checked.function.range_facts.requirements.is_empty();
+            // A moved requirement is owed at a call as a range one is: only
+            // the new checker judges it, from facts the active ledger does
+            // not record.
+            callee.range_requirements = !checked.function.range_facts.requirements.is_empty()
+                || checked
+                    .function
+                    .moved_clauses
+                    .iter()
+                    .any(|clause| clause.place == super::RelationPlace::Requirement);
         }
         Ok(callees)
     }
@@ -3225,13 +3259,17 @@ impl<'unit> TypeContext<'unit> {
     }
     /// [EFF-2] the row the body of `function` exhibits, as a writer declares
     /// it: the companion of a [DIAG-1] repair, so a row that cannot be
-    /// rendered is none and never a compiler failure.
+    /// rendered is none and never a compiler failure, and so is one that
+    /// names several of the body's paths by one entry: it is wider than what
+    /// the body does.
     pub(super) fn exhibited_row(&self, function: FunctionId) -> Option<String> {
         let (exhibited, rooted) = self.exhibited_rows.get(&function)?;
         let signature = self.signatures.get(rooted.0 as usize)?;
-        let row = self.effect_graph.row(exhibited, Listing::Rejection);
-        self.render_effect_row(&Checker::suggested_effect_row(&row), signature)
-            .ok()
+        let suggestion = self.effect_graph.suggestion(exhibited, None);
+        if suggestion.folded {
+            return None;
+        }
+        self.render_effect_row(&suggestion.row, signature).ok()
     }
     /// The declared row's two [EFF-2] failures, each named by the entry the
     /// writer adds or deletes.
@@ -3242,79 +3280,31 @@ impl<'unit> TypeContext<'unit> {
     /// `extra` names each declared entry the body never accesses at or below.
     fn effect_row_difference(
         &self,
-        exhibited: &EffectRow,
+        exhibited: &EffectSet,
         suggested: &EffectRow,
         declared: &EffectRow,
         signature: &FunctionSignature,
     ) -> Result<(Vec<String>, Vec<String>), CheckStop> {
-        let mut missing = Vec::new();
+        let graph = &self.effect_graph;
+        let render = |write: bool, entry: &super::model::CheckedStatePath| {
+            let category = if write { "writes" } else { "reads" };
+            self.render_effect_path(entry, signature)
+                .map(|path| format!("{category}({path})"))
+        };
+        let missing = graph
+            .missing(exhibited, suggested, declared)
+            .iter()
+            .map(|(write, entry)| render(*write, entry))
+            .collect::<Result<_, _>>()?;
         let mut extra = Vec::new();
-        let uncovered_reads = exhibited.reads.iter().filter(|path| {
-            !declared
-                .reads
-                .iter()
-                .chain(&declared.writes)
-                .any(|entry| effect_path_covers(entry, path))
-        });
-        let uncovered_writes = exhibited.writes.iter().filter(|path| {
-            !declared
-                .writes
-                .iter()
-                .any(|entry| effect_path_covers(entry, path))
-        });
-        for (write, path) in uncovered_reads
-            .map(|path| (false, path))
-            .chain(uncovered_writes.map(|path| (true, path)))
-        {
-            let covering = suggested
-                .writes
-                .iter()
-                .find(|entry| effect_path_covers(entry, path))
-                .map(|entry| ("writes", entry))
-                .or_else(|| {
-                    (!write)
-                        .then(|| {
-                            suggested
-                                .reads
-                                .iter()
-                                .find(|entry| effect_path_covers(entry, path))
-                                .map(|entry| ("reads", entry))
-                        })
-                        .flatten()
-                })
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let entry = format!(
-                "{}({})",
-                covering.0,
-                self.render_effect_path(covering.1, signature)?
-            );
-            if !missing.contains(&entry) {
-                missing.push(entry);
-            }
-        }
         for entry in &declared.reads {
-            if !exhibited
-                .reads
-                .iter()
-                .chain(&exhibited.writes)
-                .any(|path| effect_path_covers(entry, path))
-            {
-                extra.push(format!(
-                    "reads({})",
-                    self.render_effect_path(entry, signature)?
-                ));
+            if !graph.exhibits(entry, &exhibited.reads) && !graph.exhibits(entry, &exhibited.writes) {
+                extra.push(render(false, entry)?);
             }
         }
         for entry in &declared.writes {
-            if !exhibited
-                .writes
-                .iter()
-                .any(|path| effect_path_covers(entry, path))
-            {
-                extra.push(format!(
-                    "writes({})",
-                    self.render_effect_path(entry, signature)?
-                ));
+            if !graph.exhibits(entry, &exhibited.writes) {
+                extra.push(render(true, entry)?);
             }
         }
         Ok((missing, extra))
