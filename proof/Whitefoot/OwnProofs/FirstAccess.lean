@@ -200,18 +200,21 @@ theorem word_first (through : holderOf c p = none) (parts : namesPart p = false)
       simp
   · intro _ x hx
     apply owner x
-    unfold ownRoot at hx ⊢
     have none_ : p.steps.contains .deref = false := by simpa using plain
-    simp only [RPlace.take, RPlace.extend] at hx
-    split at hx
-    · rename_i y hr
-      simp only [hr]
+    unfold ownRoot at hx ⊢
+    change (match p.root with
+      | .binding y =>
+        if c.body.isOwn y && !((p.take n).extend [.measure w]).steps.contains .deref then some y else none
+      | _ => none) = some x at hx
+    cases hr : p.root with
+    | binding y =>
+      simp only [hr] at hx ⊢
       split at hx
       · rename_i own
         rw [ite_eq_left (by rw [none_]; simpa using (Bool.and_eq_true_iff.mp own).1)]
         exact hx
       · cases hx
-    · cases hx
+    | _ => simp [hr] at hx
 
 theorem sym_first {i : Sym} (live : ∀ x, c.body.syms.find? (·.1 == i) = some x → x.2 ∈ a.live)
     (h : sa ∈ symRead (Ty := Ty) c.body i) : First c a sa := by
@@ -264,11 +267,7 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses c a p).head? = som
     simp only [through, written] at h
     have mem := List.mem_of_mem_head? (Option.mem_def.mpr h)
     rcases List.mem_append.mp mem with head | later
-    · split at head
-      · contradiction
-      · rename_i x hr
-        exact absurd hr (quiet x)
-      · cases head
+    · cases head
     · obtain ⟨n, hn, inside⟩ := List.mem_flatMap.mp later
       simp only [Nat.zero_add] at inside
       cases hs : p.steps[n]? with
@@ -630,7 +629,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
     have ready := FirstEvent.access ok
     rcases head_append h with h | ⟨_, h⟩
     · exact resolve_first ((named p (by simp [Ev.places])).fit ready.place (no_part ok)) h
-    · exact writes_first (g := (·.1)) (List.mem_of_mem_head? (by simpa using h))
+    · exact writes_first (List.mem_of_mem_head? (Option.mem_def.mpr h))
   | select l v bs cov =>
     simp only [evStep, List.append_eq_nil_iff] at clean
     have used : Used c a l := (leaf_used (a, []) l).2 (by simpa [FirstEvent.leafStep] using clean.1) |>.2
@@ -638,7 +637,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
     rcases head_append h with h | ⟨_, h⟩
     · exact leaf_first used (fun p sp e => named p (by subst e; simp [Ev.places])) h
     · rcases head_append h with h | ⟨_, h⟩
-      · exact writes_first (g := (·.1)) (List.mem_of_mem_head? (by simpa using h))
+      · exact writes_first (List.mem_of_mem_head? (Option.mem_def.mpr h))
       · split at h
         · exact writes_first (g := coverName k) (List.mem_of_mem_head? (by simpa using h))
         · cases h
@@ -649,7 +648,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
     rcases head_append h with h | ⟨_, h⟩
     · exact leaf_first used (fun p sp e => named p (by subst e; simp [Ev.places])) h
     · rcases head_append h with h | ⟨_, h⟩
-      · exact writes_first (g := (·.1)) (List.mem_of_mem_head? (by simpa using h))
+      · exact writes_first (List.mem_of_mem_head? (Option.mem_def.mpr h))
       · split at h
         · exact writes_first (g := coverName k) (List.mem_of_mem_head? (by simpa using h))
         · cases h
