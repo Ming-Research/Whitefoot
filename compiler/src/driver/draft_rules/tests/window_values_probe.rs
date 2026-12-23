@@ -25,7 +25,9 @@ fn window_values_probe() {
         ("front head bound", front("invariant bound: ring^.head <= 4_u64;")),
     ];
     for (name, source) in &cases {
-        let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
+        eprintln!("## {name}");
+        let (verdict, mut made) = decisions(|| judge(source, RuleSet::Draft));
+        made.retain(|(_, decision)| !format!("{decision:?}").contains("NoRun"));
         said.push_str(&format!("== {name}: {}\n   {made:?}\n", verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())));
     }
     panic!("{said}");

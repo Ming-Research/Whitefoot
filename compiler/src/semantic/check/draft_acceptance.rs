@@ -139,6 +139,9 @@ impl TypeContext<'_> {
         #[cfg(test)]
         if let Err(kept) = &deciding {
             log::kept(self, function, kept);
+            if let Some(Ok(sources)) = self.draft_runs.get(&function.id).map(|run| &**run) {
+                eprintln!("KEPT {} unanswered {:?} unformed {:?}", function.name, sources.unanswered, sources.unformed);
+            }
         }
         let sources = match deciding {
             Ok(sources) => sources,
