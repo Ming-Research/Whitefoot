@@ -1258,8 +1258,9 @@ def monitorProbeProblems : List String :=
 reference points to. The fragment's setting has no references, so no run
 reaches such a root; this builds a state with one root `x^` whose version is
 a value of its own, and stores where the binding `x` holds a reference to a
-place holding that value. The monitor must place `x^` where `x` points: it
-decides STATE-1 with no problem there; it reports a root whose reference
+place holding that value. The monitor must place `x^` where `x` pointed at the
+activation's entry: it decides STATE-1 with no problem there, also after the
+body binds `x` to another place; it reports a root whose reference
 binding holds nothing; and where the place the reference points to holds
 another value, it decides again, not taking the arrival for one decided
 before. -/
@@ -1281,11 +1282,18 @@ def referentRootProbeProblems : List String :=
       { roots := [(Root.binding act "x", Held.ref q), (q.root, h)] }
     let (cv, w) := coverAt c {} act dst (some target) witness (storeWith five) (storeWith five)
     let (cvAgain, _) := coverAt c cv act dst (some target) w (storeWith six) (storeWith five)
-    let (cvNone, _) := coverAt c {} act dst (some target) witness { roots := [(q.root, five)] } (storeWith five)
+    let bare : Store := { roots := [(q.root, five)] }
+    let (cvNone, _) := coverAt c {} act dst (some target) witness bare bare
+    -- The body binds `x` to a place that holds another value.
+    let other : Place := Place.binding act "other"
+    let bound : Store := { roots := [(Root.binding act "x", Held.ref other), (other.root, six), (q.root, five)] }
+    let (cvBound, _) := coverAt c {} act dst (some target) witness bound (storeWith five)
     (if cv.failures.isEmpty && cv.contents.length == 1 then []
       else ["the referent probe: the root x^ is not placed where x points: " ++ ", ".intercalate cv.failures.toList]) ++
     (if cvNone.failures.isEmpty then ["the referent probe: a root whose reference binding holds nothing is not reported"]
       else []) ++
+    (if cvBound.failures.isEmpty then []
+      else ["the referent probe: a parameter bound again moves its referent's root: " ++ ", ".intercalate cvBound.failures.toList]) ++
     (if cvAgain.failures.size > cv.failures.size && cvAgain.again == cv.again then []
       else ["the referent probe: an arrival whose referent changed is taken for one decided before"])
   | _ => ["the referent probe: part L2's syntactic stages reject its source"]
