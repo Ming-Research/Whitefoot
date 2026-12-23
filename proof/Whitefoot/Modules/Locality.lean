@@ -31,14 +31,6 @@ structure Agree (q p : Program) (m : ModId) : Prop where
 theorem mem_indexed {α : Type} {xs : List α} {x : Nat × α} (h : x ∈ indexed xs) : x.2 ∈ xs :=
   (List.of_mem_zip (a := x.1) (b := x.2) h).2
 
-theorem filterMap_agree {α β : Type} {xs : List α} {f g : α → Option β}
-    (agree : ∀ a ∈ xs, f a = g a) : xs.filterMap f = xs.filterMap g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.filterMap_cons, List.filterMap_cons, agree x List.mem_cons_self,
-      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
-
 /-- A located alias starts in the package its path's root names. -/
 theorem home_root {p : Program} {m n : ModId} {al : AliasView} {slot : AliasSlot}
     (h : aliasHome p m al = some (n, slot)) : p.recordRoot m al.path.root = some n.pkg := by

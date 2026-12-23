@@ -662,8 +662,11 @@ and #1271 relates them to the instances (`ViewOf`). For each such concrete
 type `t`, piece 14.3 shows that a decided heap test used by `usesHeapOnOwn`
 returns `some true` on its encoding exactly when there is a type `u` with
 `OwnedPart inv t u` and heap storage of its own according to `rowOf inv u`.
-#1043 instantiates both results at the actual operations. The L13 proofs
-in #515 consume them for composition and reporting.
+#1043 instantiates both results at the actual operations. L13's
+`NoHeapClosureSound` and `NoHeapReportUsesHeap`, which #515 proves, do not
+use them: they hold for any `Params` and take the answer of `usesHeapOnOwn`
+as given. A proof that applies them at the actual parameters must still join
+that answer to the types an instance owns, through these two results.
 
 For segments, #505 supplies the extent calculation on a length reader
 and the stored total. Before calling the reader, `checkedExtent` hides
