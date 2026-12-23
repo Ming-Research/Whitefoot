@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class};
 use super::{CheckStop, CheckedFunctionInventory, Checker};
-use crate::{DeclarationClass, DeclarationId, DeclarationRole};
+use crate::{DeclarationClass, DeclarationId, DeclarationRole, PostconditionSelectorClass};
 use crate::semantic::SemanticCompilerFailure;
 use crate::semantic::tree::TreeView;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
@@ -168,7 +168,7 @@ impl Checker<'_, '_> {
                 #[cfg(test)]
                 let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                 let declarations = |id: crate::semantic::model::FunctionId| names.declarations(id);
-                let module_values = |id: crate::semantic::model::FunctionId| names.module_values(id);
+                let taken_values = |id: crate::semantic::model::FunctionId| names.taken_values(id);
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
                 let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -190,7 +190,7 @@ impl Checker<'_, '_> {
                         #[cfg(test)]
                         location: &location,
                         declarations: &declarations,
-                        module_values: &module_values,
+                        taken_values: &taken_values,
                         function: &function,
                         module: &module,
                         supplied: &supplied,
@@ -450,7 +450,7 @@ impl Checker<'_, '_> {
                     #[cfg(test)]
                     let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                     let declarations = |id: crate::semantic::model::FunctionId| names.declarations(id);
-                    let module_values = |id: crate::semantic::model::FunctionId| names.module_values(id);
+                    let taken_values = |id: crate::semantic::model::FunctionId| names.taken_values(id);
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -472,7 +472,7 @@ impl Checker<'_, '_> {
                             #[cfg(test)]
                             location: &location,
                             declarations: &declarations,
-                            module_values: &module_values,
+                            taken_values: &taken_values,
                             function: &function,
                             module: &module,
                             supplied: &supplied,
@@ -707,6 +707,10 @@ struct CheckerNames<'t> {
     /// instance, by its id: its definition and, where an interface declares it
     /// too, that declaration [MOD-7].
     declared: Vec<Vec<(crate::NodePath, crate::SourceId)>>,
+    /// The names each function instance's admitted `ensures` clauses give a
+    /// value, by its id: each route's binder, and beside a clause that routes
+    /// nowhere each result's name [FN-9].
+    clause_values: Vec<Vec<String>>,
     /// The top-level values of each module [TYPE-6]: a named constant, seen
     /// by its whole module, and an alias of a constant or a module, seen by
     /// the one file named here [MOD-4].
@@ -752,6 +756,25 @@ impl<'t> CheckerNames<'t> {
                     })
                     .collect()
             },
+            clause_values: functions
+                .iter()
+                .map(|checked| {
+                    let resolved = &types.declarations.resolved;
+                    let Some(record) = resolved.declaration(checked.function.declaration) else {
+                        return Vec::new();
+                    };
+                    let clauses = resolved.postconditions().iter();
+                    let own = clauses.filter(|clause| clause.function == *record.origin().node());
+                    own.flat_map(|clause| {
+                        let routes = clause.fields.iter().map(|field| &field.candidate);
+                        let results = (clause.class == PostconditionSelectorClass::Plain)
+                            .then_some(&clause.result_binders);
+                        routes.chain(results.into_iter().flatten())
+                    })
+                    .map(|candidate| candidate.spelling.clone())
+                    .collect()
+                })
+                .collect(),
             module_values: types
                 .declarations
                 .resolved
@@ -779,15 +802,18 @@ impl<'t> CheckerNames<'t> {
         self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
     }
 
-    fn module_values(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
+    /// The names `function`'s contract sees as values beside its parameters
+    /// and what its declarations' texts declare.
+    fn taken_values(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
+        let clauses = self.clause_values.get(function.0 as usize).into_iter().flatten().cloned();
         let Some(module) = self.functions.get(function.0 as usize).map(|checked| checked.function.module) else {
-            return Vec::new();
+            return clauses.collect();
         };
         let own = self.declared.get(function.0 as usize).map_or(&[][..], Vec::as_slice);
         let seen = self.module_values.iter().filter(|(owner, file, _)| {
             *owner == module && file.is_none_or(|file| own.iter().any(|&(_, record)| record == file))
         });
-        seen.map(|(_, _, name)| name.clone()).collect()
+        clauses.chain(seen.map(|(_, _, name)| name.clone())).collect()
     }
 
     fn declarations(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {

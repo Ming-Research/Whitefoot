@@ -102,48 +102,24 @@ fn names(text: &str) -> Vec<Name<'_>> {
     found
 }
 
-/// The words of the source `text`, each with what follows it.
-fn words(text: &str) -> impl Iterator<Item = (&str, &str)> {
+/// The words of the source `text`.
+fn words(text: &str) -> impl Iterator<Item = &str> {
     let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        let from = &rest[rest.find(word)?..];
-        let (found, after) = from.split_at(from.find(|character| !word(character)).unwrap_or(from.len()));
-        rest = after;
-        Some((found, after))
-    })
+    text.split(move |character| !word(character)).filter(|found| !found.is_empty())
 }
 
-/// The names the function declaration `text` declares that a definition or a
-/// bound variable of its contract would redeclare beside its parameters: its
-/// definitions, its results, its routes' binders and its const generics
-/// [TYPE-6, FN-9]. What the body declares is not visible in the contract, and
-/// a function parameter is no value.
+/// The definitions and const generics the function declaration `text`
+/// declares, which a definition or a bound variable of its contract would
+/// redeclare [TYPE-6]. What the body declares is not visible in the contract,
+/// and a function parameter is no value.
 pub(super) fn declared_values(text: &str) -> Vec<&str> {
     let mut declared = Vec::new();
-    let (mut declares, mut ensures) = (false, false);
-    for (word, after) in words(text) {
+    let mut declares = false;
+    for word in words(text) {
         if declares {
             declared.push(word);
         }
         declares = word == "define" || word == "const";
-        // `ensures when Variant(field: binder): ...`
-        if ensures && word == "when" {
-            let route = after.split_once(')').map_or("", |(route, _)| route);
-            declared.extend(route.rsplit_once(':').map(|(_, binder)| binder.trim()));
-        }
-        ensures = word == "ensures";
-    }
-    let results = text.split_once("->").map_or("", |(_, after)| after);
-    let results = results.split_once('{').map_or(results, |(results, _)| results);
-    for (word, after) in words(results) {
-        if word == "contract" {
-            break;
-        }
-        let after = after.trim_start();
-        if after.starts_with(':') && !after.starts_with("::") {
-            declared.push(word);
-        }
     }
     declared
 }
@@ -153,7 +129,7 @@ pub(super) fn declared_values(text: &str) -> Vec<&str> {
 pub(super) fn declared_invariants(text: &str) -> Vec<&str> {
     let mut declared = Vec::new();
     let mut names = false;
-    for (word, _) in words(text) {
+    for word in words(text) {
         if names && word != "forall" {
             declared.push(word);
         }

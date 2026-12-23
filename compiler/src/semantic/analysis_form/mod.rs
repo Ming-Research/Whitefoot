@@ -67,10 +67,11 @@ pub(crate) struct SourceNames<'a> {
     /// The source text of each whole declaration of a function instance: its
     /// definition and, where an interface declares it too, that one [MOD-7].
     pub(crate) declarations: &'a (dyn Fn(super::model::FunctionId) -> Vec<String> + Sync),
-    /// The values declared at the top of a function instance's module that it
-    /// sees [TYPE-6]: the module's named constants, and its own file's aliases
-    /// of constants and modules.
-    pub(crate) module_values: &'a (dyn Fn(super::model::FunctionId) -> Vec<String> + Sync),
+    /// The names a function instance's contract sees as values beside its
+    /// parameters and what its declarations' texts declare: its module's named
+    /// constants and its files' aliases of constants and modules [TYPE-6], and
+    /// what its `ensures` clauses name [FN-9].
+    pub(crate) taken_values: &'a (dyn Fn(super::model::FunctionId) -> Vec<String> + Sync),
     /// A function instance's name.
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A module's source, as its package and path name it.
@@ -200,7 +201,7 @@ impl<'a> ProgramAnalysis<'a> {
                     #[cfg(test)]
                     location: &|_: &NodePath| None,
                     declarations: &|_: super::model::FunctionId| -> Vec<String> { Vec::new() },
-                    module_values: &|_: super::model::FunctionId| -> Vec<String> { Vec::new() },
+                    taken_values: &|_: super::model::FunctionId| -> Vec<String> { Vec::new() },
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,

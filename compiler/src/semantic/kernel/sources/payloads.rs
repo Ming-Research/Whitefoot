@@ -472,7 +472,7 @@ fn restatement(
     };
     let mut taken = walk.context.function.parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
     taken.extend(declarations.iter().flat_map(|text| range_text::declared_values(text)));
-    taken.extend(walk.context.names.module_values.iter().map(String::as_str));
+    taken.extend(walk.context.names.taken_values.iter().map(String::as_str));
     if declarations.iter().any(|text| range_text::declared_invariants(text).contains(&name))
         || range_text::bound_names(clause).iter().any(|bound| taken.contains(bound))
     {
