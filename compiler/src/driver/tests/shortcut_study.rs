@@ -22,7 +22,9 @@
 //!   compares it with the new checker's, as the corpus test does
 //!   (`compare_old_new`); it names each record the active checker discharged
 //!   and the new one does not prove, with why, and counts by kind and reason
-//!   the records the new one leaves unanswered.
+//!   the records the new one leaves unanswered. It asks whether a proved
+//!   goal's state is contradictory only in the functions with a goal the new
+//!   checker proves and the active one does not.
 //! - `permission` compares the two checkers' permission of each counted loop
 //!   and names each loop the new one refuses, with why.
 
@@ -31,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::kernel_corpus::{OldNew, compare_old_new};
+use super::kernel_corpus::{OldNew, compare_old_new, contradiction_unasked};
 use crate::ir::IrFunction;
 use crate::semantic::AnalysisInputs;
 use crate::semantic::kernel::derive::phases::{self, Seconds};
@@ -387,16 +389,46 @@ fn check_source(source: &str) -> Result<(), String> {
 /// The records `compare` forms over `check`: each function's sources judged
 /// as the draft's check judges them, over the functions of `shard` alone where
 /// one is given, and what the active checker answered.
-fn recorded(shard: Option<(u64, u64)>, check: impl FnOnce() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
-    let relations = Relations::start();
+fn recorded(shard: Option<(u64, u64)>, check: impl Fn() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
     let states = shard.map_or_else(States::judging_sources, |shard| {
         States::judging_part(|name, (index, count)| shard_of(name, count) == index, shard)
     });
+    let mut records = records_of(states, &check)?;
+    ask_contradictions(&mut records, &check)?;
+    Ok(records)
+}
+
+/// What `states` records over `check`.
+fn records_of(states: States, check: &impl Fn() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
+    let relations = Relations::start();
     let checked = check();
     let (records, _) = states.finish();
     drop(relations.finish());
     checked?;
     Ok(records)
+}
+
+/// Judges again, asking whether each proved goal's state is contradictory,
+/// the functions of `records` where the comparison needs it, over one more
+/// `check`; none where no record needs it. The question decides a whole
+/// state for each goal, and asked of every goal it takes a program's
+/// comparison past a job's limit.
+fn ask_contradictions(records: &mut [StateRecord], check: &impl Fn() -> Result<(), String>) -> Result<(), String> {
+    let unasked = contradiction_unasked(records);
+    if unasked.is_empty() {
+        return Ok(());
+    }
+    for asked in records_of(States::judging_asked(unasked), check)? {
+        if asked.judged.is_some()
+            && let Some(record) = records
+                .iter_mut()
+                .find(|record| record.function == asked.function && record.active.is_some())
+        {
+            record.judged = asked.judged;
+        }
+    }
+    let left = contradiction_unasked(records);
+    if left.is_empty() { Ok(()) } else { Err(format!("no contradiction was asked in {left:?}")) }
 }
 
 fn seconds(duration: Duration) -> f64 {
@@ -472,7 +504,7 @@ fn variable(name: &str) -> String {
 
 /// The study over a pinned downstream checkout. `WHITEFOOT_SHORTCUT_PROGRAM`
 /// names the program (`firn`, `halo` or `snowghost`), `_SOURCE` its checkout,
-/// `_MODE` the mode (`check`, `time` or `compare`), `_ROUNDS` the timing
+/// `_MODE` the mode (`check`, `time`, `compare` or `permission`), `_ROUNDS` the timing
 /// rounds of `time` (5 where unset), `_SHARD` the share of the functions it
 /// judges as `INDEX/COUNT` (all where unset) and `_REPORT` the file the rows
 /// are written to, a line `program`, tab, key, tab, value for each.
@@ -953,6 +985,53 @@ fn the_old_new_comparison_runs_over_a_checked_program() {
     assert!(compared.compared >= 1, "{} records compared", compared.compared);
     assert!(compared.refuted_proved.is_empty(), "{:?}", compared.refuted_proved);
     assert!(compared.only_active.is_empty() && compared.only_new.is_empty(), "{:?} {:?}", compared.only_active, compared.only_new);
+}
+
+/// A function whose requirements contradict each other, so that every goal
+/// of it is proved in a contradictory state.
+const NEVER: &str = "fn bump(x: u64, y: u64) -> result: u64 pure contract {
+  requires x < y;
+  requires y < x;
+} {
+  let z = x + 1_u64;
+  return z;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// A comparison asks whether a proved goal's state is contradictory only
+/// where the active checker did not discharge the goal: over `bump` as the
+/// active checker answers it nothing is asked, and with the active checker's
+/// answers taken away the function is judged again, and the goals its
+/// contradictory requirements prove are none the new checker alone proves.
+#[test]
+fn a_contradiction_is_asked_only_where_the_active_checker_did_not_discharge_the_goal() {
+    let check = || check_source(NEVER);
+    let mut records = recorded(None, check).expect("the program is accepted");
+    let asked = |records: &[StateRecord]| {
+        let record = records.iter().find(|record| record.function == "bump").expect("bump is recorded");
+        let Some(Ok(judged)) = &record.judged else {
+            panic!("bump's sources are judged");
+        };
+        let answers = judged.sources.answers.iter().flat_map(answers_of).map(|answer| answer.contradictory).collect::<Vec<_>>();
+        assert!(!answers.is_empty(), "bump has a goal");
+        answers
+    };
+    assert!(asked(&records).iter().all(Option::is_none), "{:?}", asked(&records));
+    for record in &mut records {
+        if let Some(active) = &mut record.active {
+            active.discharged.fill(Some(false));
+        }
+    }
+    assert!(!compare_old_new("run", &records).only_new.is_empty(), "the goals look proved before the question");
+    ask_contradictions(&mut records, &check).expect("the functions are asked");
+    assert!(asked(&records).contains(&Some(true)), "{:?}", asked(&records));
+    let compared = compare_old_new("run", &records);
+    let bump = compared.only_new.values().flatten().filter(|line| line.contains("\tbump\t")).count();
+    assert_eq!(bump, 0, "{:?}", compared.only_new);
 }
 
 /// The parts of a shared comparison judge each function once between them,

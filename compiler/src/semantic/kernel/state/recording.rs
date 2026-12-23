@@ -11,7 +11,7 @@
 //! the thread that started it.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::derive::recording::{Summary, exercise as derivation_of};
@@ -146,6 +146,10 @@ impl KeptForm {
 /// for, instead of the recording's own judgments.
 pub(crate) type Visitor = Arc<dyn for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync>;
 
+/// Whether a part, its index and the number of parts, holds the function of
+/// a name.
+type Share = fn(&str, (u64, u64)) -> bool;
+
 #[derive(Default)]
 struct Recorded {
     /// Where set, every built function is handed to it, and nothing else of
@@ -163,8 +167,11 @@ struct Recorded {
     judged_only: bool,
     /// The functions a judged-only recording judges, by name: every one
     /// where unset. One left out keeps a record with no judgment.
-    share: Option<fn(&str, (u64, u64)) -> bool>,
+    share: Option<Share>,
     part: (u64, u64),
+    /// Where set, a judged-only recording judges the functions named alone,
+    /// and asks of each goal it proves whether its state is contradictory.
+    asked: Option<HashSet<String>>,
     wait_restoration: bool,
     wait_observations: Option<Vec<WaitObservation>>,
     wait_signatures: Vec<&'static str>,
@@ -269,9 +276,11 @@ impl Recording {
 
     /// A recording that judges each function's fact sources once through the
     /// new checker's one path, and records what the active checker answers
-    /// for each record, with no state exercise, summary or audit and no
-    /// form kept: what a comparison of the two checkers reads, at a fraction
-    /// of what the corpus recording costs.
+    /// for each record, with no state exercise, summary or audit, no form
+    /// kept and no question whether a proved goal's state is contradictory:
+    /// what a comparison of the two checkers reads, at a fraction of what
+    /// the corpus recording costs. [`Self::judging_asked`] asks that question
+    /// where the comparison needs it.
     pub(crate) fn judging_sources() -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
             sources: true,
@@ -284,13 +293,21 @@ impl Recording {
 
     /// [`Self::judging_sources`] over the functions `share` gives to `part`,
     /// an index and a count of parts.
-    pub(crate) fn judging_part(share: fn(&str, (u64, u64)) -> bool, part: (u64, u64)) -> Self {
+    pub(crate) fn judging_part(share: Share, part: (u64, u64)) -> Self {
         let recording = Self::judging_sources();
         {
             let mut recorded = (recording.0).0.lock().unwrap_or_else(PoisonError::into_inner);
             recorded.share = Some(share);
             recorded.part = part;
         }
+        recording
+    }
+
+    /// [`Self::judging_sources`] over the functions `names` holds alone, each
+    /// goal it proves asked whether its state is contradictory.
+    pub(crate) fn judging_asked(names: HashSet<String>) -> Self {
+        let recording = Self::judging_sources();
+        (recording.0).0.lock().unwrap_or_else(PoisonError::into_inner).asked = Some(names);
         recording
     }
 
@@ -348,13 +365,20 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         visitor(function, form, inputs);
         return;
     }
-    let (judged_only, held) = {
+    let (judged_only, held, vacuity) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-        (recorded.judged_only, recorded.share.is_none_or(|share| share(&function.name, recorded.part)))
+        match &recorded.asked {
+            Some(names) => (recorded.judged_only, names.contains(&function.name), Vacuity::Asked),
+            None => (
+                recorded.judged_only,
+                recorded.share.is_none_or(|share| share(&function.name, recorded.part)),
+                Vacuity::Unasked,
+            ),
+        }
     };
     if judged_only {
         let judged = held.then(|| {
-            sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked).map(|(sources, _)| JudgedSources {
+            sources::judged(function, form, inputs, Shortcuts::On, vacuity).map(|(sources, _)| JudgedSources {
                 kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
                 sources,
                 locals: Vec::new(),
