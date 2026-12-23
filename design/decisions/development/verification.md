@@ -138,6 +138,8 @@ The correctness gate and the paired performance checks depend on no research pro
 - replaced: Experimental models, repeated measurements and shared research inputs wired into ordinary verification was on main; the owner changed it, because they had no permanent-test grounds of their own (data: `research/investigations/test-economy/redesign.md`).
 - rejected: an agent proposed relying only on manual review, or withholding research inputs from CI, to keep the boundary; the owner rejected it, because light reference checks catch accidental dependencies with normal complete checkouts.
 - rejected: an agent proposed exempting temporary measurement workflows from the research-input check, so a push-started run could read the research instruments it times; the owner rejected it, because the check stays strict for every workflow and such runs are started by hand.
+- rejected: an agent proposed merging the hosted entries unrun and starting each by hand afterwards; the owner rejected it, because a broken entry would reach main first; a push-started trial was run once as an exception.
+- rejected: an agent proposed neither trying the hosted entries before the merge nor running them until someone needs one; the owner rejected it, because a broken entry would go unnoticed and block the work that needs it.
 
 ### decision research-tool-self-tests-run-in-their-manual-workflow
 A research tool's self-tests run as a step of the manual workflow that uses the tool, after the step that extracts what they read, and no gate group runs them.
@@ -320,8 +322,13 @@ An agent requests compute-regression before merge only when the task needs fresh
 The backend tests of indexed marks and fields and the conformance walk's accept cases run the host clang's LLVM verifier on emitted modules through one shared helper, not only the link.
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
-### decision fast-lean-builds-stay-with-their-work
-Fast Lean checks cache passing cold or wide builds by work, configuration and source and try exact main, exact work, newest compatible work, then compatible main, while formal checks use only main.
+### decision lean-builds-start-from-the-closest-history
+Lean checks start from the kept build in their history, else main's, with least to rebuild; passed formal and wide fast builds, failed too, are kept; formal checks read only formal ones.
+- replaced: Trying exact main, exact work, the work's newest, then main's newest build in fast checks was on main; the architect changed it for the owner, because a check rebuilt for 1,799 s what main's own build already held (data: `research/investigations/test-economy/lean-build-starts.md`).
+- replaced: Saving no build of the engine's merge check was on main; the architect changed it for the owner, because works that merged main rebuilt the same tree for about an hour until a check of main saved one (data: `research/investigations/test-economy/lean-build-starts.md`).
+- rejected: an agent proposed saving the merge check's build but keeping the fixed order; the architect rejected it for the owner, because a work that merged main would still pick its own older build and rebuild main's changes (data: `research/investigations/test-economy/lean-build-starts.md`).
+- replaced: Discarding a failed build was on main; the owner changed it, because the next check rebuilt the modules that had passed, and a replay with failed builds kept rebuilt up to 39% less (data: `research/investigations/test-economy/lean-build-starts.md`).
+- rejected: an agent proposed staying at 10 GB of cache and keeping only the builds of `proof.yml`; the owner rejected it, because it saves about 4% of the rebuilding and each work would restart from main's build (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Keeping the first successful cold or broad build per work and configuration was on main; the architect changed it for the owner, because an old entry repeatedly rebuilt hundreds of modules (data: `research/investigations/test-economy/lean-rebuilds.md`).
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 

@@ -182,6 +182,12 @@ pub(crate) enum Unread {
     Element { window: Reading, taken: Taken, below: Path },
     /// What a content holds at a path.
     Leaf { content: IrValueId, path: Path },
+    /// The part of a joined or conditional value at a path, or of a join
+    /// that stopped: every arm of it at that path.
+    Below { value: ValueId, path: Path },
+    /// What a join gives whose inputs are named `arms`, numbered as
+    /// `Graph::arms` orders the join's arms (`unread`).
+    Joined { join: IrBlockId, arms: Vec<ValueId> },
 }
 
 impl Unread {
@@ -190,7 +196,17 @@ impl Unread {
         match self {
             Self::Place(read) => vec![&read.path],
             Self::Element { window, below, .. } => vec![&window.path, below],
-            Self::Leaf { path, .. } => vec![path],
+            Self::Leaf { path, .. } | Self::Below { path, .. } => vec![path],
+            Self::Joined { .. } => Vec::new(),
+        }
+    }
+
+    /// The values it is a part of or joins, which decide it too.
+    pub(crate) fn values(&self) -> &[ValueId] {
+        match self {
+            Self::Place(_) | Self::Element { .. } | Self::Leaf { .. } => &[],
+            Self::Below { value, .. } => std::slice::from_ref(value),
+            Self::Joined { arms, .. } => arms,
         }
     }
 }

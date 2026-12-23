@@ -196,6 +196,12 @@ a step (item 823).
 `LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
 rest, and `theorems.txt` groups the rows by block.
 
+`MembersNeverWait` says that no overlapped member comes to a step that waits
+(`Control.waits`), where the choice overlaps only what is permitted, the
+sites passed are faithful and each step named only its frame's places
+(`ConcurrencyProof/MembersNeverWait.lean`). Part L14 takes it to exclude the
+stop `whyMemberHost`.
+
 The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
 `ConcurrencyProof/MemberPlaceFrame.lean` shows that a step from a reachable
@@ -304,8 +310,7 @@ every step other than the member's own strand step, including host
 production. `ConcurrencyProof/MemberPrefixInduction.lean` proves the
 [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof);
 `MemberPrefixPositions`, `MemberPrefixesMatch` and `TakenMemberStepsDefined`
-stay open only because they still need the open `MemberStepTransfers` and
-`MemberJoinTransfers`.
+stay open only because they still need the open `MemberJoinTransfers`.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that

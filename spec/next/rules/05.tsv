@@ -34,7 +34,7 @@ MOD-11	9-9	merge	BUILD-1	S2	input-envelope failures of package locations
 -	-	new	MOD-12	S2	the alias header's position
 -	-	new	MOD-13	S2	a qualified path in a value position that continues no call
 -	-	new	MOD-14	S2	a public interface names only what its clients can access
--	-	new	MOD-15	S2	a definition repeats its interface declaration
+-	-	new	MOD-15	S2	a definition repeats its interface declaration; names are compared by what they resolve to, no binding or interface application in a type is expanded, and a range clause keeps its name (item 1307)
 -	-	new	MOD-16	S2	a dependency through a bound package name
 -	-	new	MOD-17	S2	a no-heap entry's execution closure uses no heap
 DIAG-1	135-135	merge	MOD-1	S2	the order in which graph formation reads and judges graph records: MOD-1's text states it (each record after its own segment judgment, complete derivation and canonical rendering; its location forms and repeated names; the walk of bindings in written order, a newly reached package's graph record read and judged before the next binding; after the walk each graph's rows and entries in package order; then module records in MOD-2's order), the walk itself being MOD-11's package order; stage graph formation, the first failure in this order, a graph record's segment rejections reported together (DIAG-4)

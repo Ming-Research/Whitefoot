@@ -78,6 +78,7 @@ impl IrBuilder<'_> {
                 self.row_shared_share()
             }
             "shared_map_new" => self.row_shared_map_new(),
+            "map_new" => self.row_map_new(),
             "map_count" => self.row_map_count(),
             "map_scan" => self.row_map_scan(),
             "map_scan_within" => self.row_map_scan_within(),
@@ -184,6 +185,9 @@ impl IrBuilder<'_> {
             IrOperation::SharedState { nominal, object },
         )?;
         self.store_addressed(state, value, referent)?;
+        if self.map_values {
+            self.settle_field_maps(state, referent)?;
+        }
         self.return_value(object)
     }
 
@@ -291,6 +295,17 @@ impl IrBuilder<'_> {
         self.return_value(table)
     }
 
+    /// `map_new<V>(capacity: u64) -> ConcurrentHashMap<V>`: a map holding no
+    /// entry, sized for `capacity` keys, as an ordinary value [SHARE-1].
+    fn row_map_new(&mut self) -> Result<(), LoweringFailure> {
+        let [capacity] = self.row_parameters()?;
+        let IrType::Nominal(nominal) = self.result else {
+            return Err(LoweringFailure::InvalidCheckedProgram);
+        };
+        let map = self.define(self.result, IrOperation::MapNew { nominal, capacity })?;
+        self.return_value(map)
+    }
+
     /// `map_count<V>(map: &ConcurrentHashMap<V>) -> u64`: how many entries
     /// of the table the argument names hold `Some` [SHARE-1].
     fn row_map_count(&mut self) -> Result<(), LoweringFailure> {
@@ -360,7 +375,12 @@ impl IrBuilder<'_> {
     fn row_map_clear(&mut self) -> Result<(), LoweringFailure> {
         let [map] = self.row_parameters()?;
         let table = self.row_table(map)?;
-        self.define(IrType::Unit, IrOperation::ConcurrentHashMapClear { table })?;
+        let operation = if self.map_values {
+            IrOperation::MapClear { table }
+        } else {
+            IrOperation::ConcurrentHashMapClear { table }
+        };
+        self.define(IrType::Unit, operation)?;
         self.return_unit()
     }
 
@@ -801,7 +821,10 @@ impl IrBuilder<'_> {
     ///
     /// Both values are read before either is written, so the one call
     /// [OP-11] admits whose two arguments name the same place leaves that
-    /// place holding what it held.
+    /// place holding what it held. A map stays where it is and its entries
+    /// are exchanged instead, since a statement on another unit of a shared
+    /// state reads a map's address without a lock
+    /// (compiler/waiting-contexts/state-locks).
     fn row_swap(&mut self) -> Result<(), LoweringFailure> {
         let [first, second] = self.row_parameters()?;
         let (IrType::Address(referent), IrType::Address(other)) =
@@ -812,36 +835,7 @@ impl IrBuilder<'_> {
         if referent != other {
             return Err(LoweringFailure::InvalidCheckedProgram);
         }
-        let held_first = self.define(
-            referent.ty(),
-            IrOperation::Load {
-                address: first,
-                referent,
-            },
-        )?;
-        let held_second = self.define(
-            referent.ty(),
-            IrOperation::Load {
-                address: second,
-                referent,
-            },
-        )?;
-        // [SHARE-1] a table stays where it is and its entries are exchanged
-        // instead, since a statement on another unit of a shared state reads
-        // a table's address without a lock
-        // (compiler/waiting-contexts/state-locks).
-        if self.table_nominal(referent.ty()).is_some() {
-            self.define(
-                IrType::Unit,
-                IrOperation::ConcurrentHashMapSwap {
-                    first: held_first,
-                    second: held_second,
-                },
-            )?;
-        } else {
-            self.store_addressed(first, held_second, referent)?;
-            self.store_addressed(second, held_first, referent)?;
-        }
+        self.exchange(first, second, referent)?;
         self.return_unit()
     }
 
