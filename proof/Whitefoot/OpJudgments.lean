@@ -554,7 +554,7 @@ def judgeOp10 (row : WindowRow) (arg : Ty) : Verdict :=
       .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map WinShape.text)) (some .given)
   | none => .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map WinShape.text)) (some .given)
 
--- spec OP-14 328f28e234685d2f
+-- spec OP-14 d0c446307abb4359
 -- spec OP-14 2018d5a9fc31557f
 -- spec OP-14 3955f21841fe2e48
 -- spec OP-14 21ab60044be41602
@@ -562,8 +562,9 @@ def judgeOp10 (row : WindowRow) (arg : Ty) : Verdict :=
 /-- OP-14 at a call of `free_empty`, in the semantic stage: its compiler-owned
 shape parameter admits a window or a box holding a runtime-capacity window or
 paged storage, of an affine and of a linear element type alike, the element's
-class never entering: the obligation that the length is zero is the row's
-domain [OP-17], about the runtime length, a box's content's. Another shape is
+class never entering: that the length is zero is its record's requirement
+[PRE-1, REL-6], about the runtime length, a box's content's, and no condition
+of this judgment. Another shape is
 refused at the call with the admitted shapes, with a repair. -/
 def judgeOp14 (arg : Ty) : Verdict :=
   if freeEmptyAdmits arg then .accept
