@@ -225,7 +225,10 @@ pub(crate) enum Node {
     /// What a read finds that the last write of the place it reads wrote
     /// through the same reference, whichever place that is: a value of its
     /// own, defined as equal to `written`. A judgment that opens no
-    /// definition reads the two as different values.
+    /// definition reads the two as different values, and so does a row's
+    /// result fact that depends on an operand's interval [OP-17, OP-18],
+    /// which none of the derivation's cases replaces. It is one more atom of
+    /// a problem that opens it [DER-2], beside the written value.
     ReadBack { read: Reading, written: ValueId },
     /// A value whose definition would put every problem that opens it over
     /// the atoms' ceiling [DER-2], so none is formed. Such a value is counted

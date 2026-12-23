@@ -10,7 +10,7 @@ use crate::semantic::kernel::derive::{Outcome, judge};
 use crate::semantic::kernel::state::Trial;
 use crate::semantic::kernel::state::values::Node;
 
-use super::listed_reads::{Compared, Draws, judgments_compared, posed, values_compared};
+use super::listed_reads::{Compared, Draws, LISTS, judgments_compared, posed, values_compared};
 use super::only_value;
 use super::reads::{Posed, descents, formed_with_work};
 
@@ -135,6 +135,32 @@ fn exchanges_calls_and_rebinding_loops_agree_with_reading_every_place_by_itself(
             assert!(found.differences.is_empty(), "seed {seed}, ceiling {ceiling}: {}\n{source}", found.differences.join("\n"));
         }
     }
+}
+
+/// [DER-2] a value read back is an atom beside the written one, so it can put
+/// a goal over a ceiling that listing stays within: this program's does at a
+/// ceiling of eight.
+#[test]
+fn a_value_read_back_is_one_more_atom() {
+    let source = Exchanging::program(1821);
+    let posed = posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
+    let outcomes = |trial| {
+        let mut state = posed.kept.state().expect("the state forms").tried(8, trial);
+        let names = posed.goals.iter().map(|(name, _, _)| name.clone()).collect::<Vec<_>>();
+        names
+            .iter()
+            .map(|name| {
+                let (point, goal) = posed.goal(&mut state, name);
+                judge(&mut state, point, &goal).expect("judged").outcome == Outcome::OverCeiling(Ceiling::Atoms)
+            })
+            .collect::<Vec<_>>()
+    };
+    let (listed, read) = (outcomes(LISTS), outcomes(Trial::default()));
+    assert!(listed.iter().zip(&read).any(|(listed, read)| !listed && *read), "{listed:?} listed, {read:?} read");
+    let mut found = Compared::default();
+    values_compared(&posed, 8, Trial::default(), &mut found);
+    judgments_compared(&posed, 8, &mut found);
+    assert!(found.differences.is_empty(), "{}\n{source}", found.differences.join("\n"));
 }
 
 /// [DER-2, OP-11] an exchange through two descents, past a lowered ceiling:

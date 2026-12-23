@@ -51,6 +51,7 @@ pub(super) enum Subscripts {
 }
 
 /// What one content's definition says of one path.
+#[derive(Clone, Copy)]
 pub(super) enum Looked {
     /// The value.
     Value(ValueId),
@@ -71,6 +72,25 @@ enum Written {
 
 /// The paths a write writes, each with what it leaves there.
 type Writes = Vec<(Path, Written)>;
+
+/// Whether `writes` give `path` a value that is nothing it held before.
+fn renews(path: &[Step], writes: &[(Path, Written)]) -> bool {
+    writes.iter().any(|(written, _)| match compare(path, written) {
+        Overlap::Disjoint => false,
+        Overlap::Possible => true,
+        Overlap::Meet { conditions, meet } => conditions.is_empty() || meet == Meet::Prefix,
+    })
+}
+
+/// A reference argument a call writes through.
+struct WrittenArgument {
+    position: usize,
+    namings: Vec<Naming>,
+    /// The places it may write, at the row's `entries` below the one it
+    /// names.
+    nodes: Vec<PlaceId>,
+    entries: Vec<RawPath>,
+}
 
 /// The path below a cell that a growth row's Result value cell gives a new
 /// value: the capacity [OP-10, OP-17].
@@ -721,10 +741,7 @@ impl State<'_> {
         // path is written with a new value, so one argument's writes follow
         // another's.
         let mut arguments = Vec::with_capacity(written.len());
-        // The last argument that renews the path whatever the ones before it
-        // left there: what those left is not read.
-        let mut from = 0;
-        for (at, (position, naming)) in written.into_iter().enumerate() {
+        for (position, naming) in written {
             let namings = vec![naming];
             let nodes = match self.row_entries(call, position)? {
                 Some(entries) => self
@@ -735,49 +752,70 @@ impl State<'_> {
             let Some((nodes, entries)) = nodes else {
                 return Ok(Looked::Value(self.fresh(content, path)));
             };
-            if let Some([target]) = self.placed(&namings)?.as_deref()
-                && let Some(writes) = self.row_writes(call, position, root, target, previous)?
-                && writes.iter().any(|(written, _)| match compare(path, written) {
-                    Overlap::Disjoint => false,
-                    Overlap::Possible => true,
-                    Overlap::Meet { conditions, meet } => conditions.is_empty() || meet == Meet::Prefix,
-                })
-            {
-                from = at;
-            }
-            arguments.push((position, namings, nodes, entries));
+            arguments.push(WrittenArgument {
+                position,
+                namings,
+                nodes,
+                entries,
+            });
         }
-        let mut value = None;
-        for (position, namings, nodes, entries) in arguments.into_iter().skip(from) {
-            let before = value;
-            let fold = self.write_fold(content, root, path, &nodes, &entries);
-            // An argument that cannot meet the path leaves it to the others.
-            if self.apart(&namings, &fold)? {
-                continue;
-            }
-            let left = self.fold(namings, &fold, &mut |state, arm| match (arm, before) {
-                (Arm::Places([target]), _) if target.0 == root => {
-                    match state.row_writes(call, position, root, target, previous)? {
-                        Some(writes) => {
-                            let looked = state.apply(content, (previous, before), path, writes)?;
-                            state.looked(looked, path).map(Some)
+        let mut known = vec![None; arguments.len()];
+        self.after_arguments((content, root, previous), call, path, &arguments, &mut known)
+    }
+
+    /// What `path` holds once the call has written through `arguments`, in
+    /// order. What the ones before the last left there is asked for, and so
+    /// counted, only where the last one does not renew the path whatever it
+    /// held; `known` holds the answers so far, by the number of arguments.
+    fn after_arguments(
+        &mut self,
+        (content, root, previous): (IrValueId, IrRootId, Option<IrValueId>),
+        call: &IrAnalysisCall,
+        path: &[Step],
+        arguments: &[WrittenArgument],
+        known: &mut [Option<Looked>],
+    ) -> Result<Looked, StateFailure> {
+        let Some((last, before)) = arguments.split_last() else {
+            return Ok(self.through(content, previous, path));
+        };
+        if let Some(looked) = known[before.len()] {
+            return Ok(looked);
+        }
+        let of = (content, root, previous);
+        let fold = self.write_fold(content, root, path, &last.nodes, &last.entries);
+        // An argument that cannot meet the path leaves it to the others.
+        let looked = if self.apart(&last.namings, &fold)? {
+            self.after_arguments(of, call, path, before, known)?
+        } else {
+            let left = self.fold(last.namings.clone(), &fold, &mut |state, arm| {
+                let writes = match arm {
+                    Arm::Places([target]) if target.0 == root => {
+                        match state.row_writes(call, last.position, root, target, previous)? {
+                            Some(writes) => writes,
+                            None => return Ok(None),
                         }
-                        None => Ok(None),
                     }
-                }
-                (_, Some(before)) => Ok(Some(before)),
-                (_, None) => state.kept(content, previous, path).map(Some),
+                    _ => Vec::new(),
+                };
+                let held = if renews(path, &writes) {
+                    None
+                } else {
+                    match state.after_arguments(of, call, path, before, known)? {
+                        Looked::Value(value) => Some(value),
+                        Looked::Through(_) => None,
+                        Looked::Over => return Ok(None),
+                    }
+                };
+                let looked = state.apply(content, (previous, held), path, writes)?;
+                state.looked(looked, path).map(Some)
             })?;
             match self.folded(left, &fold) {
-                Some(Looked::Value(left)) => value = Some(left),
-                Some(looked) => return Ok(looked),
-                None => return Ok(Looked::Value(self.fresh(content, path))),
+                Some(looked) => looked,
+                None => Looked::Value(self.fresh(content, path)),
             }
-        }
-        Ok(match value {
-            Some(value) => Looked::Value(value),
-            None => self.through(content, previous, path),
-        })
+        };
+        known[before.len()] = Some(looked);
+        Ok(looked)
     }
 
     /// The arguments a call's row may write `root` through, each with the

@@ -4,12 +4,14 @@
 //! choices of the joins' arms and of the subscripts, and what the derivation,
 //! the basis and the intervals say of goals over them.
 //!
-//! Two differences are of the rules, and each is checked for its cause where
+//! Three differences are of the rules, and each is checked for its cause where
 //! it appears. A value read back is defined as the written one, so a judgment
 //! that opens no definition may miss an equality that listing finds by
 //! merging equal values; the full derivation then proves it. And a value may
 //! be over the ceiling where listing, which counts after merging, is not;
-//! listing without merging then reaches more values than the ceiling.
+//! listing without merging then reaches more values than the ceiling. And the
+//! value read back is one more atom beside the written one, so a problem may
+//! pass the ceiling by the values read back alone.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -31,7 +33,7 @@ use crate::semantic::model::CheckedType;
 use super::reads::Posed;
 use super::{MAIN, with_semantics};
 
-const LISTS: Trial = Trial {
+pub(super) const LISTS: Trial = Trial {
     lists: true,
     unmerged: false,
     leaves_out_open: false,
@@ -327,6 +329,9 @@ pub(super) fn judgments_compared(posed: &Posed, ceiling: usize, found: &mut Comp
     // The values of the goals so far, which hold as facts at the later ones,
     // each formed with none merged.
     let mut apart = HashSet::new();
+    // The values read back among those of the goals so far, each an atom that
+    // listing does not form.
+    let mut back = HashSet::new();
     for (name, point, relation) in &posed.goals {
         let (_, one) = posed.goal(&mut listed, name);
         let (_, other) = posed.goal(&mut read, name);
@@ -341,12 +346,19 @@ pub(super) fn judgments_compared(posed: &Posed, ceiling: usize, found: &mut Comp
         for value in values_read(&mut unmerged, *point, relation) {
             apart.extend(reached(&unmerged, value));
         }
+        for value in &values {
+            back.extend(
+                reached(&read, *value)
+                    .into_iter()
+                    .filter(|value| matches!(read.node(*value), Node::ReadBack { .. })),
+            );
+        }
         let answer = judge(&mut listed, *point, &one).expect("judged").outcome;
         let given = judge(&mut read, *point, &other).expect("judged").outcome;
         found.outcomes.insert(kind(&given));
         let expected = kind(&answer) == kind(&given)
             || (matches!(answer, Outcome::OverCeiling(_)) && reads_back(&read, &values))
-            || (matches!(given, Outcome::OverCeiling(_)) && apart.len() > ceiling);
+            || (matches!(given, Outcome::OverCeiling(_)) && apart.len() + back.len() > ceiling);
         if !expected {
             failed(found, format!("{name} is {answer:?} listed and {given:?} read"));
         }
@@ -565,7 +577,10 @@ fn written() -> Vec<String> {
     let windows = "a: &Slots<u64, 4>, b: &Slots<u64, 4>";
     let bounds = "writes(a), writes(b) contract {\n  requires 0_u64 < a^.len;\n  requires a^.len < 3_u64;\n  requires 0_u64 < b^.len;\n  requires b^.len < 3_u64;\n}";
     vec![
-        // Both arms name one place, so listing gives the written value itself.
+        // Both places hold the written value already, so listing, which merges
+        // equal values, gives the written value itself.
+        "fn probe(a: &Cell, b: &Cell, n: u64) -> result: unit writes(a), writes(b) {\n  set a^.f = 5_u64;\n  set b^.f = 5_u64;\n  let q = &a^.f;\n  if n > 1_u64 {\n    set q = &b^.f;\n  }\n  set q^ = 5_u64;\n  let x = q^;\n  invariant x: x == 5_u64;\n  return unit;\n}\n".to_owned(),
+        // Both arms name one place, so the read is that place's.
         "fn probe(a: &Cell, n: u64) -> result: unit writes(a) {\n  let q = &a^.f;\n  if n > 1_u64 {\n    set q = &a^.f;\n  }\n  set q^ = 5_u64;\n  let x = q^;\n  invariant x: x == 5_u64;\n  return unit;\n}\n".to_owned(),
         // Exchanges within one root after one of the two places is written on
         // branches: first whole, then in part.

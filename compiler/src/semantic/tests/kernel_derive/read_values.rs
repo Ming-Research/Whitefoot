@@ -7,10 +7,12 @@ use std::fmt::Write as _;
 use crate::IrOperation;
 use crate::ir::IrConstant;
 use crate::semantic::kernel::derive::instances::{ATOMS, Ceiling};
-use crate::semantic::kernel::derive::{Outcome, judge};
+use crate::semantic::kernel::derive::{Outcome, Shortcuts, judge};
+use crate::semantic::kernel::sources::{ExitAnswer, Slot};
 use crate::semantic::kernel::state::values::{Node, ValueId};
 use crate::semantic::kernel::state::{State, Trial};
 
+use super::listed_reads::LISTS;
 use super::only_value;
 use super::reads::{Posed, descents, formed_with_work};
 
@@ -162,6 +164,99 @@ fn a_write_is_read_back_through_the_same_reference() {
         assert!(read.is_some(), "{what}: {goal:?}");
         assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved, "{what}");
         assert_eq!(state.validate(), Ok(()), "{what}");
+    }
+}
+
+/// [STATE-3] a reference whose every arm names one place reads that place: the
+/// two reads are one value, the one written.
+#[test]
+fn a_reference_to_one_place_reads_it() {
+    let body = "  let a = 1_u64;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &a;\n  }\n  set q^ = k;\n  let x = q^;\n  let y = a;\n  invariant through: x == 5_u64;\n  invariant direct: y == 5_u64;\n";
+    let posed = Posed::of(&function("n: u64, k: u64", "pure ", body), "probe");
+    let mut state = posed.kept.state().expect("the state forms");
+    let [through, direct] = ["through", "direct"].map(|name| only_value(&posed.goal(&mut state, name).1));
+    assert_eq!(through, direct);
+    assert!(!is_read_back(&state, through), "{:?}", state.node(through));
+}
+
+/// [OP-17, OP-18, STATE-2] what a rule reads of a value read back. A truth
+/// value and the `Ok` of a checked row state what the written value states,
+/// also where the two arms of a branch wrote different ones and at an exit
+/// that returns the value. A row's result fact that depends on an operand's
+/// interval has none from it: `*wrap` gives no bound, where reading every
+/// place by itself merges equal values to the constant and gives one.
+#[test]
+fn a_value_read_back_states_what_the_written_value_does_but_has_no_interval() {
+    let matched = |setup: &str, write: &str, goal: &str| {
+        format!("fn probe(n: u64, k: u64) -> result: unit pure {{\n{setup}  let q = &a;\n  if n > 1_u64 {{\n    set q = &b;\n  }}\n{write}{goal}  return unit;\n}}\n")
+    };
+    let sums = "  let a = k +checked 1_u64;\n  let b = k +checked 4_u64;\n";
+    let is_ok = |goal: &str| format!("  match q^ {{\n    Ok(value: w) => {{\n      let x = w^;\n      invariant same: {goal};\n    }}\n    Err(error: e) => {{\n    }}\n  }}\n");
+    let programs = [
+        (
+            "a truth value",
+            matched(
+                "  let a = n > 5_u64;\n  let b = n > 6_u64;\n  let flag = k > 3_u64;\n",
+                "  set q^ = flag;\n",
+                "  if q^ {\n    let x = k;\n    invariant same: x > 3_u64;\n  }\n",
+            ),
+        ),
+        ("a checked sum", matched(sums, "  set q^ = k +checked 2_u64;\n", &is_ok("x == k + 2_u64"))),
+        (
+            "a sum of either arm",
+            matched(
+                sums,
+                "  if n > 2_u64 {\n    set q^ = k +checked 2_u64;\n  } else {\n    set q^ = k +checked 3_u64;\n  }\n",
+                &is_ok("x >= k + 2_u64"),
+            ),
+        ),
+        (
+            "a sum of either arm, matched in a third",
+            matched(
+                sums,
+                "  let r = &b;\n  if n > 2_u64 {\n    set q^ = k +checked 2_u64;\n    set b = q^;\n  } else {\n    set b = k +checked 3_u64;\n  }\n  set q = r;\n",
+                &is_ok("x >= k + 2_u64"),
+            ),
+        ),
+    ];
+    let mut faults = Vec::new();
+    for (what, items) in programs {
+        let posed = Posed::of(&items, "probe");
+        let mut state = posed.kept.state().expect("the state forms");
+        let _ = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+        let (point, goal) = posed.goal(&mut state, "same");
+        let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
+        if outcome != Outcome::Proved {
+            faults.push(format!("{what}: {outcome:?}"));
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+
+    let exit = "fn probe(n: u64, k: u64) -> result: Result<u8, NarrowError> pure contract {\n  requires k < 8_u64;\n  ensures when Ok(value: payload): payload <= 7_u8;\n} {\n  let a = cvt.checked::<u64, u8>(k);\n  let b = cvt.checked::<u64, u8>(3_u64);\n  let given = cvt.checked::<u64, u8>(k);\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = given;\n  let y = k;\n  invariant same: y < 8_u64;\n  return q^;\n}\n";
+    let posed = Posed::of(exit, "probe");
+    let mut state = posed.kept.state().expect("the state forms");
+    let (sources, _) = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+    let exits = sources
+        .answers
+        .iter()
+        .filter_map(|slot| match slot {
+            Slot::Exits(exits) => Some(exits),
+            _ => None,
+        })
+        .flatten()
+        .map(|exit| match exit {
+            ExitAnswer::Judged { answer, .. } => answer.outcome.clone(),
+            ExitAnswer::NotSelected { .. } => panic!("the exit may return an Ok"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(exits, [Outcome::Proved]);
+
+    let product = "fn probe(n: u64, k: u64) -> result: unit pure contract {\n  requires k < 8_u64;\n} {\n  let a = 3_u64;\n  let b = 3_u64;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = 3_u64;\n  let z = q^;\n  let y = k *wrap z;\n  invariant same: y <= 21_u64;\n  return unit;\n}\n";
+    let posed = Posed::of(product, "probe");
+    for (trial, proved) in [(LISTS, true), (Trial::default(), false)] {
+        let mut state = posed.kept.state().expect("the state forms").tried(ATOMS, trial);
+        let _ = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+        assert_eq!(judged(&posed, &mut state, "same").1 == Outcome::Proved, proved, "{trial:?}");
     }
 }
 

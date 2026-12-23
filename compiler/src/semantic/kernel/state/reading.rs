@@ -7,7 +7,8 @@
 //! a write through the same reference, the read gives a value defined as the
 //! written one, whichever place was written, and no old value is read.
 //! Otherwise it gives, for each arm of the selection, what the arm's place
-//! holds.
+//! holds. A reference whose every arm names one place selects nothing, and
+//! its read is that place's.
 //!
 //! Reads along different paths are different values, and each is an atom of a
 //! problem that opens the read [DER-2]. So the places are counted on the
@@ -483,7 +484,9 @@ impl State<'_> {
                     });
                 }
             }
-            if !self.lists() {
+            // One place however it is selected is read as itself: two reads of
+            // one version along one path are one value [STATE-3].
+            if !self.lists() && !self.places.single(asked.node) {
                 match self.traced(asked, &contents)? {
                     Traced::Written { contents, value } => {
                         let value = self.values.intern(Node::ReadBack {
