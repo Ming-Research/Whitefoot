@@ -1,0 +1,142 @@
+# Temporary (W1831): runs the steps of each hosted manual entry as its own
+# workflow file writes them, to see that each still yields data. No timing is
+# taken from it. Removed before the merge.
+name: tmp-hosted-entries
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pieces-and-client:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The piece check with main's script (must fail) and with this one
+        run: |
+          check=research/experiments/io-completion-bench/placement-check.sh
+          cp measure/compare-firn "$RUNNER_TEMP/new"
+          git show origin/main:measure/compare-firn > measure/compare-firn
+          if sh $check; then echo "::error::the check passed with main's script"; exit 1; fi
+          echo "--- failed with main's script, as it must"
+          cp "$RUNNER_TEMP/new" measure/compare-firn
+          sh $check
+      - name: redis-load ends with status 1 on a wrong reply
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q --no-install-recommends redis-server redis-tools >/dev/null
+          /usr/bin/clang -O2 -Wall -Wextra -Werror -o "$RUNNER_TEMP/redis-load" \
+            research/experiments/io-completion-bench/redis-load.c
+          redis-server --port 7777 --save "" --appendonly no --daemonize yes
+          until redis-cli -p 7777 ping >/dev/null 2>&1; do sleep 0.1; done
+          status=0
+          "$RUNNER_TEMP/redis-load" 7777 get 3 30 || status=$?
+          echo "get on absent keys: status $status"
+          test "$status" = 1
+          "$RUNNER_TEMP/redis-load" 7777 fill 16 100000
+          "$RUNNER_TEMP/redis-load" 7777 get 3 30
+          "$RUNNER_TEMP/redis-load" 7777 set 3 30
+          "$RUNNER_TEMP/redis-load" 7777 mset 3 30
+
+  entry:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: firn-profile
+            file: io-bench.yml
+            job: compare-firn
+            inputs: '{"compare_revisions":"main=HEAD","compare_cpus":"1","compare_tests":"mset set get","compare_depths":"16 1","compare_seconds":"1","compare_annotate":"","compare_profile_test":"mset 16","compare_callers":""}'
+            show: 'ls -l "$RUNNER_TEMP"/compare; head -30 "$RUNNER_TEMP"/compare/profile-*.txt; cat "$RUNNER_TEMP"/compare/host.txt "$RUNNER_TEMP"/compare/bench.txt'
+          - name: interpreter-sample
+            file: interpreter-compare.yml
+            job: compare
+            inputs: '{"candidate":"HEAD","base":"","iterations":"2000"}'
+            show: 'ls -l "$RUNNER_TEMP"/out; head -30 "$RUNNER_TEMP"/out/handler-shares.tsv; cat "$RUNNER_TEMP"/out/sample-summary.txt'
+          - name: placement
+            file: compute-bench.yml
+            job: placement
+            inputs: '{"placement_cpus":"0-3"}'
+            show: 'cd "$RUNNER_TEMP"/placement; ls; ls images* loops counters nm | head -40; wc -l images.tsv; cat counters-log.txt'
+          - name: par-suite
+            file: compute-bench.yml
+            job: par-suite
+            inputs: '{"placement_rounds":"3"}'
+            show: 'cat "$RUNNER_TEMP"/par-results/summary.txt'
+          - name: par-default-smoke
+            file: par-default-accept.yml
+            job: accept
+            inputs: '{"base":""}'
+            past: 'Require machine-code identity of ordinary and selected cheap computation'
+            show: 'cat "$RUNNER_TEMP"/s3/summary.txt'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run the entry's steps
+        env:
+          FILE: ${{ matrix.file }}
+          JOB: ${{ matrix.job }}
+          INPUTS: ${{ matrix.inputs }}
+          PAST: ${{ matrix.past }}
+          SHOW: ${{ matrix.show }}
+        run: |
+          lscpu
+          cat > "$RUNNER_TEMP/steps.py" <<'PY'
+          import json, os, re, subprocess, sys, yaml
+          temp = os.environ["RUNNER_TEMP"]
+          inputs = json.loads(os.environ["INPUTS"])
+          doc = yaml.safe_load(open(".github/workflows/" + os.environ["FILE"]))
+          job = doc["jobs"][os.environ["JOB"]]
+          values = {"runner.temp": temp, "github.workspace": os.getcwd(), "github.run_id": os.environ["GITHUB_RUN_ID"],
+                    "runner.os": "Linux", "runner.arch": "X64"}
+          def expand(text):
+              def one(match):
+                  key = match.group(1)
+                  if key.startswith("inputs."):
+                      return inputs[key[7:]]
+                  return values[key]
+              return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", one, str(text))
+          env = dict(os.environ)
+          for scope in (doc.get("env"), job.get("env")):
+              env.update({k: expand(v) for k, v in (scope or {}).items()})
+          env_file, path_file, summary = (temp + "/step-env", temp + "/step-path", temp + "/step-summary")
+          env.update(GITHUB_ENV=env_file, GITHUB_PATH=path_file, GITHUB_STEP_SUMMARY=summary)
+          failed = []
+          for step in job["steps"]:
+              if "run" not in step or str(step.get("if", "")) == "always()":
+                  continue
+              name = step.get("name", "?")
+              print("=== step:", name, flush=True)
+              for f in (env_file, path_file):
+                  open(f, "w").close()
+              mine = dict(env, **{k: expand(v) for k, v in step.get("env", {}).items()})
+              status = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", expand(step["run"])], env=mine).returncode
+              for line in open(env_file).read().splitlines():
+                  k, _, v = line.partition("=")
+                  env[k] = v
+              for line in open(path_file).read().splitlines():
+                  env["PATH"] = line + ":" + env["PATH"]
+              if status:
+                  print(f"=== step failed with status {status}: {name}", flush=True)
+                  failed.append(name)
+                  if name != os.environ.get("PAST"):
+                      break
+                  print("=== a run from main stops here today; going on to see the later steps", flush=True)
+          print("=== show", flush=True)
+          subprocess.run(["bash", "-c", os.environ["SHOW"]], env=env)
+          sys.exit(1 if failed else 0)
+          PY
+          python3 "$RUNNER_TEMP/steps.py"
