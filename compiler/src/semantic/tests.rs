@@ -88,6 +88,7 @@ mod returned_values;
 mod source_proofs;
 mod struct_equality;
 mod value_equality;
+mod window_row_calls;
 mod windows;
 mod written_subscripts;
 
