@@ -29,7 +29,7 @@
 //! names the trials it rests on, so a case refuted without its own literals
 //! refutes the set it was tried against.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use super::super::number::Num;
@@ -432,6 +432,56 @@ impl<'p> Run<'p> {
         Ok(())
     }
 
+    /// Settles the branch where cases are to be tried after: a case of a
+    /// choice that is no join's that the theory step alone refutes is then
+    /// refuted at every level, so it is dropped before any join is probed. A
+    /// goal is often refuted here, with no join read.
+    fn settle_trying(&mut self, branch: &mut Branch<'p>) -> Result<(), Tags> {
+        while self.settle_choices(branch)? || self.settle_rules(branch)? || self.refute_cases(branch)? {}
+        self.settle(branch)
+    }
+
+    /// Drops each case of a choice that is no join's that the theory step
+    /// finds contradictory with the literals, and adds the one case left of a
+    /// choice; whether it added one.
+    fn refute_cases(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
+        let problem = self.problem;
+        let none = Tags::default();
+        let mut changed = false;
+        for (index, choice) in problem.choices.iter().enumerate() {
+            if branch.decided[index] || choice.join.is_some() {
+                continue;
+            }
+            let mut dropped = Tags::default();
+            let mut left = None;
+            let mut several = false;
+            for case in &choice.alternatives {
+                self.work.trials += 1;
+                let refuted = branch
+                    .drops(case)
+                    .or_else(|| branch.held.refutes(case, &none, &mut self.work.theory));
+                match refuted {
+                    Some(tags) => dropped.union(&tags),
+                    None if left.is_some() => {
+                        several = true;
+                        break;
+                    }
+                    None => left = Some(case),
+                }
+            }
+            if several {
+                continue;
+            }
+            let Some(case) = left else {
+                return Err(dropped);
+            };
+            branch.decided[index] = true;
+            branch.add(case, &dropped, &mut self.work)?;
+            changed = true;
+        }
+        Ok(changed)
+    }
+
     /// Adds the one case left of each choice that is no join's; whether it
     /// added one.
     fn settle_choices(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
@@ -475,6 +525,9 @@ impl<'p> Run<'p> {
         let problem = self.problem;
         let mut changed = false;
         let mut concluded = Vec::new();
+        // The guards the literals leave open, which the instances of one fact
+        // share: none is asked again until a literal is added.
+        let mut open = HashSet::new();
         'rules: for (index, rule) in problem.rules.iter().enumerate() {
             if branch.closed[index] {
                 continue;
@@ -496,11 +549,17 @@ impl<'p> Run<'p> {
             let mut because = branch.live[index].clone().unwrap_or_default();
             let mut all = true;
             for guard in &rule.guards {
+                if open.contains(guard) {
+                    all = false;
+                    continue;
+                }
                 let Some(known) = self.follows(branch, guard, true) else {
+                    open.insert(guard);
                     all = false;
                     continue;
                 };
                 if known.new {
+                    open.clear();
                     let literal = if known.holds { guard.clone() } else { guard.complement() };
                     branch.add(&[literal], &known.tags, &mut self.work)?;
                     changed = true;
@@ -583,7 +642,10 @@ impl<'p> Run<'p> {
     /// Whether the branch, `depth` trials deep, is refuted at `level`: `Err`
     /// with the trials the contradiction rests on.
     fn refuted(&mut self, branch: &mut Branch<'p>, level: u8, depth: usize) -> Result<(), Tags> {
-        self.settle(branch)?;
+        if level == 0 {
+            return self.settle(branch);
+        }
+        self.settle_trying(branch)?;
         let mut trying = 1;
         while trying <= level {
             if self.follow && self.has_open_end(branch) {

@@ -225,19 +225,6 @@ impl Literal {
         self.lin.atoms()
     }
 
-    /// Whether a comparison of constants holds; `None` for any other literal.
-    pub(crate) fn constant_truth(&self) -> Option<bool> {
-        if !self.lin.is_constant() {
-            return None;
-        }
-        match &self.rel {
-            Rel::Le => Some(!self.lin.constant.is_positive()),
-            Rel::Eq => Some(self.lin.constant.is_zero()),
-            Rel::Ne => Some(!self.lin.constant.is_zero()),
-            Rel::Excluded(_) | Rel::Included(_) | Rel::Domain { .. } => None,
-        }
-    }
-
     /// The one literal that holds wherever this does not: an equality's
     /// disequality and an exclusion's inclusion among them, which
     /// [`Self::negation`] gives by cases.

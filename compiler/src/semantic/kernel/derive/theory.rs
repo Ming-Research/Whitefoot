@@ -91,13 +91,6 @@ impl Unit {
             tags: Tags::default(),
         }
     }
-
-    pub(crate) fn resting_on<'a>(literals: &'a [Literal], tags: &'a Tags) -> impl Iterator<Item = Self> + 'a {
-        literals.iter().map(move |literal| Self {
-            literal: literal.clone(),
-            tags: tags.clone(),
-        })
-    }
 }
 
 /// The work the theory did, for the counters a test reads.
