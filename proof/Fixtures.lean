@@ -61,6 +61,8 @@ import Fixtures.Rows
 import Fixtures.RowsRealized
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
+import Fixtures.DeclaredInvariants
+import Fixtures.CarriedOwed
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Lowering
@@ -85,6 +87,7 @@ import Fixtures.NominalFunctions
 import Fixtures.NominalFunctionsTesting
 import Fixtures.LayoutCycles
 import Fixtures.RecursionInputs
+import Fixtures.ExpansionLimit
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
