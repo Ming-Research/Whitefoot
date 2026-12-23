@@ -126,7 +126,7 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
     | .int _ | .bool | .unit => true
     | _ => false
   variants
-    | .bool => some ["False", "True"]
+    | .bool => (Inventory.of []).variantNames Kernel.Ty.bool
     | .named [e] => (d.enums.lookup e).map fun vs => vs.map (·.1)
     | _ => none
   field := d.field

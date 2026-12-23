@@ -740,12 +740,19 @@ end Frame
 
 /-! ## The events a release appends -/
 
-/-- An event kind that ends no reference: the free of allocations, the end of
-a handle and the end of an object's life. -/
+/-- An event kind that ends no reference and binds none: the free of
+allocations, a share or the end of a handle, the end of an object's life, the
+start or the join of a strand, and what an atomic statement does. -/
 def InertKind : EvKind → Prop
   | .free _ => True
   | .handleEnd _ => True
   | .endOfLife _ _ => True
+  | .share _ => True
+  | .start _ => True
+  | .join _ => True
+  | .atomicBegin _ => True
+  | .atomicEffect _ => True
+  | .atomicEnd _ => True
   | _ => False
 
 /-- The consumption of a place under `d`, as a release makes it. -/
@@ -763,6 +770,12 @@ theorem inert_step {R : Root} {t : History} {e : Event} (he : InertKind e.kind) 
   | free n => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | handleEnd o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | endOfLife o' b' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | share o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | start i => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | join i => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | atomicBegin o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | atomicEffect o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | atomicEnd o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | _ => exact absurd he (by simp [InertKind])
 
 theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : History} {e : Event}
