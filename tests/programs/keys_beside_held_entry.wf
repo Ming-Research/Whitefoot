@@ -85,8 +85,8 @@ fn pause(clock: &Clock, nanoseconds: u64) -> result: unit writes(clock) waits {
   return unit;
 }
 
-fn run(waits: Bool, clock: &Clock, wake: &Shared<Wake>) -> result: u64 reads(wake), writes(clock) waits {
-  doc "Starts one context that computes for up to two seconds inside a statement on one map entry. Once that statement has begun, starts, when waits, a statement that needs the held entry, and then a context that adds other keys. Returns once every one of them has completed: 0, or 1 when the computing statement had not begun in time.";
+fn run(beside_waiter: Bool, clock: &Clock, wake: &Shared<Wake>) -> result: u64 reads(wake), writes(clock) waits {
+  doc "Starts one context that computes for up to two seconds inside a statement on one map entry. Once that statement has begun, starts, when beside_waiter, a statement that needs the held entry, and then a context that adds other keys. Returns once every one of them has completed: 0, or 1 when the computing statement had not begun in time.";
   let stop = decision_cell_new();
   let begun = decision_cell_new();
   let map = shared_map_new::<u64>(capacity: 4_u64);
@@ -104,7 +104,7 @@ fn run(waits: Bool, clock: &Clock, wake: &Shared<Wake>) -> result: u64 reads(wak
     let abandoned = claim_written(cell: &stop);
     return 1_u64;
   }
-  if waits {
+  if beside_waiter {
     let waiter_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
     spawn add_entry(map: move waiter_map);
     pause(clock: clock, nanoseconds: 20000000_u64);
@@ -124,10 +124,10 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
   std::fs::close_directory(factory: &handles, directory: move cwd);
   let arguments = std::text::args_count(args: &args);
-  let waits = arguments != 1_u64;
+  let beside_waiter = arguments != 1_u64;
   let start = Wake(late: 0_u64, woken: 0_u64);
   let wake = shared_new::<Wake>(value: start);
-  let problem = run(waits: waits, clock: &clock, wake: &wake);
+  let problem = run(beside_waiter: beside_waiter, clock: &clock, wake: &wake);
   if problem != 0_u64 {
     return exit_status(code: 251_u8);
   }
