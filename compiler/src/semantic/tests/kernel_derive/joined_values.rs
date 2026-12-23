@@ -138,6 +138,16 @@ fn equalities() -> Vec<(&'static str, String)> {
     };
     let looped = "  if n > 1_u64 {\n    for (i in 0_u64..3_u64) {\n      set v.b.f = i;\n    }\n  }\n";
     let beside = "  if n > 1_u64 {\n    set v.b.f = 1_u64;\n  }\n";
+    // Two structures one of which is a copy of the other, so that a part of
+    // it lies one copy further from the structure both were copied from.
+    let copied = "  set w.a.b.g = 1_u64;\n  let v = w.a;\n  set v.b.f = 1_u64;\n  let t = v;\n  if n > 1_u64 {\n    set v = w.b;\n    set t = w.b;\n  }\n";
+    let next = |from: [&str; 2], to: [&str; 2]| {
+        let ([v, t], [p, q]) = (from, to);
+        format!("  set {v}.a.g = 2_u64;\n  let {p} = {v};\n  set {t}.a.g = 2_u64;\n  let {q} = {t};\n  if k > 1_u64 {{\n    set {p}.a.f = 3_u64;\n    set {q}.a.f = 3_u64;\n  }}\n")
+    };
+    let read = |v: &str, t: &str| {
+        format!("  let x = {v}.a.f;\n  let y = {t}.a.f;\n  invariant same: x == y;\n  invariant open: x <= 5_u64;\n")
+    };
     vec![
         ("assigned alike", function(&format!("{alike}{first}{same}"))),
         (
@@ -176,6 +186,16 @@ fn equalities() -> Vec<(&'static str, String)> {
             kept(&format!("{beside}  if n > 2_u64 {{\n    set v.b = w.a.a;\n  }}\n")),
         ),
         ("read around a loop in a branch that writes beside it", kept(looped)),
+        ("a field one copy further", function(&format!("{copied}{}", read("v", "t")))),
+        (
+            "a field one copy further, through two more joins",
+            function(&format!(
+                "{copied}{}{}{}",
+                next(["v", "t"], ["p", "q"]),
+                next(["p", "q"], ["r", "s"]),
+                read("r", "s")
+            )),
+        ),
     ]
 }
 
@@ -436,8 +456,12 @@ fn a_value_past_the_ceiling_varies_where_the_loop_forms_it() {
             let value = only_value(&goal);
             let group = name.trim_end_matches("_part");
             let kind = match state.node(value) {
-                Node::OverCeiling(Unread::Below { .. }) => 0,
-                Node::OverCeiling(Unread::Joined { .. }) => 1,
+                Node::OverCeiling(Unread::Below { value, .. })
+                    if !matches!(state.node(*value), Node::OverCeiling(Unread::Joined { .. })) =>
+                {
+                    0
+                }
+                Node::OverCeiling(Unread::Below { .. } | Unread::Joined { .. }) => 1,
                 _ => continue,
             };
             kinds.entry(group).or_default()[kind] += 1;

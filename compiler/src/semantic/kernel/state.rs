@@ -116,9 +116,14 @@ pub(crate) struct State<'f> {
     /// is at least as great, where a join's inputs were counted (`unread`).
     names: HashMap<ValueId, unread::Names>,
     most_names: HashMap<ValueId, usize>,
-    /// What each content is asked at a path by a join that stopped at the
-    /// ceiling, and what such a join gives.
-    asked: HashMap<(IrValueId, Path, unread::Copied), ValueId>,
+    /// The names a join that stopped at the ceiling is built of: what each
+    /// content's own definition says of a path, what the content holds there,
+    /// the joins a further step takes apart, and each such step; and the value
+    /// a name is of.
+    said: HashMap<(IrValueId, Path), unread::Said>,
+    asked: HashMap<(IrValueId, Path), ValueId>,
+    open_joins: HashSet<ValueId>,
+    stepped_joins: HashMap<(ValueId, Path), ValueId>,
     formed_joins: HashMap<ValueId, ValueId>,
     /// How many times a path below a joined value was formed from the
     /// join's inputs, which a test holds to the number of joins.
@@ -214,7 +219,10 @@ impl<'f> State<'f> {
             below_joins: HashMap::new(),
             names: HashMap::new(),
             most_names: HashMap::new(),
+            said: HashMap::new(),
             asked: HashMap::new(),
+            open_joins: HashSet::new(),
+            stepped_joins: HashMap::new(),
             formed_joins: HashMap::new(),
             #[cfg(test)]
             joined_paths_formed: 0,

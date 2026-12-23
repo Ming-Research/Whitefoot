@@ -24,6 +24,9 @@ enum Taking {
     WrittenAfter,
     /// The same, written in each arm.
     WrittenInArm,
+    /// In a branch, after it a part three levels down written, on the way
+    /// both to and beside the parts the next levels take.
+    WrittenBelow,
     /// By an `if` that gives it.
     Given,
     /// Through a reference a branch chose.
@@ -52,6 +55,13 @@ fn chain(levels: usize, taking: Taking, rest: &str) -> String {
                 "  let v{to} = v{level}.a;\n  if n > {to}_u64 {{\n    set v{to} = v{level}.b;\n  }}\n{}",
                 if matches!(taking, Taking::Branch) { String::new() } else { beside("  ", "k") }
             ),
+            Taking::WrittenBelow => {
+                let mut taken = format!("  let v{to} = v{level}.a;\n  if n > {to}_u64 {{\n    set v{to} = v{level}.b;\n  }}\n");
+                if to >= 4 {
+                    let _ = write!(taken, "  set v{to}.a.b.a.pad = k;\n  set v{to}.b.a.b.pad = n;\n");
+                }
+                taken
+            }
             Taking::WrittenInArm => format!(
                 "  let v{to} = v{level}.a;\n{}  if n > {to}_u64 {{\n    set v{to} = v{level}.b;\n{}  }}\n",
                 beside("  ", "n"),
@@ -87,6 +97,7 @@ fn stops(taking: Taking) {
 #[test]
 fn a_chain_of_parts_written_after_each_choice_stops_at_the_ceiling() {
     stops(Taking::WrittenAfter);
+    stops(Taking::WrittenBelow);
 }
 
 /// The other ways a level can take its value stop as well.

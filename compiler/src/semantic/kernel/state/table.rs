@@ -385,7 +385,7 @@ impl State<'_> {
 
     /// The value or run `path` names below a storage root. A reference
     /// variable's content names neither.
-    fn place_named(&self, content: IrValueId, path: &[Step]) -> Result<Option<Named>, StateFailure> {
+    pub(super) fn place_named(&self, content: IrValueId, path: &[Step]) -> Result<Option<Named>, StateFailure> {
         let root = self
             .graph
             .content_roots
@@ -1608,7 +1608,7 @@ impl State<'_> {
             Node::ReadBack { read, .. } | Node::OverCeiling(Unread::Place(read)) => self.read_below(read, &path),
             Node::OverCeiling(Unread::Leaf { content, path: base }) => self.leaf(content, joined(&base)),
             Node::OverCeiling(Unread::Below { value, path: base }) => self.sub(value, joined(&base)),
-            Node::OverCeiling(Unread::Joined { join, arms }) => self.below_joined(join, arms, &path),
+            Node::OverCeiling(Unread::Joined { .. }) => self.below_joined(value, &path),
             Node::OverCeiling(Unread::Element { window, taken, below }) => {
                 Ok(self.values.intern(Node::OverCeiling(Unread::Element {
                     window,
