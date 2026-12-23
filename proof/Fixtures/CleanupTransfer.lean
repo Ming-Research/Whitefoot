@@ -294,10 +294,18 @@ def cutEnv (outerEnds : List StrandId) : Env :=
 -- it at its return, before the second's is written: no execution that overlaps
 -- nothing has the store (`PermissionKeepsInOrder` (b)).
 #guard
-  let ms := cutFinals cutBeforeJoin (cutEnv []) fun m => membersCompleteTest m && completedB m [0, 0] && !completedB m [0]
+  let ms := cutFinals cutBeforeJoin (cutEnv []) fun m =>
+    membersCompleteTest m && completedB m [0, 1] && (m.strand? [0]).any fun st => joiningMode st.mode
   !ms.isEmpty && ms.all fun m =>
     ((finalsOf cutBeforeJoin (cutEnv []).unordered.inOrder).all fun n => !sameStoreTest m.store n.store) &&
       cutMatched cutBeforeJoin (cutEnv []) m
+-- Past the join the stores agree.
+#guard
+  let ms := cutFinals cutBeforeJoin (cutEnv []) fun m =>
+    membersCompleteTest m && completedB m [0, 1] && !(m.strand? [0]).any fun st => joiningMode st.mode
+  !ms.isEmpty && ms.all fun m =>
+    (finalsOf cutBeforeJoin (cutEnv []).unordered.inOrder).any fun n =>
+      sameStoreTest m.store n.store && heldSame n.ended m.ended
 
 /-- Context `[0]` gives each of two members a handle of one frozen object. -/
 def cutInCleanup : Script := endsBeside [
