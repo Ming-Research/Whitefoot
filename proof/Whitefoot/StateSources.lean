@@ -780,20 +780,14 @@ def Obligation.rootReads : Obligation → List Term
   | .routed _ _ s => s.rootReads
   | .entails ps g => ps.flatMap Stated.rootReads ++ g.rootReads
 
--- spec STATE-1 6b86ef172e8ca499
-/-- What part L8 asks of the one derivation (part L9): what it derives in a
-state holds in each frame the state describes in which the obligation's
-reads of roots reach what the frame holds (`frameReads`). A consumed binding
-stays a name in scope whose root holds no value, so a frame a state
-describes may lack a name an obligation reads, and a derivation that takes a
-read's type range is sound only where the read holds a value. Part L7's
-`DerivationSound` asks it of every described frame, which no such
-derivation meets; `StateProof.derivesSound_derivationSound` gives it of the
-derivation whose states pair a state with the reads held. -/
-def DerivesSound (σ : StateSetting) (derives : State σ → Obligation → Bool) : Prop :=
-  ∀ (st : State σ) (o : Obligation) (f : RelFrame σ.toRelSetting),
-    derives st o = true → Models σ st f → frameReads σ f o.rootReads = true →
-      ObligationHolds σ.toRelSetting f o
+/-- The reads an obligation makes, each with the binders in scope at it: its
+clauses', and those of the term of a `defined` obligation. -/
+def Obligation.readUses : Obligation → List ReadUse
+  | .defined _ _ t => t.readUses []
+  | .scopedDefined _ _ bs t => binderUses [] bs ++ t.readUses bs
+  | .holds _ _ s _ => s.readUses
+  | .routed _ _ s => s.readUses
+  | .entails ps g => ps.flatMap Stated.readUses ++ g.readUses
 
 namespace State
 

@@ -873,6 +873,45 @@ def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
         SelectedSource σ st v (if atEntry then a.entry else a.store) ver e.held ty
 
+/-- Physical sources for reads in a frame a state describes under a
+valuation: the formal referents have places, each read is available, and a
+reference whose target the state records holds in the frame what the one
+selected target names, in the store the read selects. A header's summary of a
+rebound reference takes the reference's content as an input, so the facts of
+the state alone do not say where the reference points. In the point frame of
+an arrival the state covers this is `ReadSources` without its agreement of
+the constants, which `ConstantsInStore` gives (`frameSources_of_covers`). -/
+def FrameSources (σ : StateSetting) (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSetting)
+    (us : List ReadUse) : Prop :=
+  (∀ r ∈ st.roots, (st.formal? r.1).isSome = true → (v.place r.1).isSome = true) ∧
+  ∀ u ∈ us, u.available σ f ∧
+    ∀ atEntry, u.selection = some atEntry → ∀ r ver,
+      st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
+      ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        SelectedSource σ st v (if atEntry then f.entry else f.now) ver e.held ty
+
+-- spec STATE-1 6b86ef172e8ca499
+/-- What part L8 asks of the one derivation (part L9): what it derives in a
+state holds in each frame the state describes in which the obligation's
+reads of roots reach what the frame holds (`frameReads`), each reference it
+reads through points where the state records (`FrameSources`), and the stores
+hold the named constants as the setting folds them (`ConstantsInStore`).
+A consumed binding stays a name in scope whose root holds no value, so a
+frame a state describes may lack a name an obligation reads, and a derivation
+that takes a read's type range is sound only where the read holds a value.
+Part L7's `DerivationSound` asks it of every described frame, which no such
+derivation meets; `StateProof.derivesSound_derivationSound` gives it of the
+derivation whose states pair a state with the reads held. -/
+def DerivesSound (σ : StateSetting) (derives : State σ → Obligation → Bool) : Prop :=
+  ∀ (st : State σ) (o : Obligation) (f : RelFrame σ.toRelSetting) (v : SValuation),
+    derives st o = true → ModelsUnder σ st f v → frameReads σ f o.rootReads = true →
+      FrameSources σ st v f o.readUses → ConstantsInStore σ.toRelSetting f →
+      ObligationHolds σ.toRelSetting f o
+
+/-- An arrival's two stores hold each named constant as the setting folds it. -/
+def StoresFold {σ : StateSetting} (a : ArrivalAt σ) : Prop :=
+  ConstantsInStore σ.toRelSetting { entry := a.entry, now := a.store, history := a.history, roots := [] }
+
 /-- Formation of a source relation and its reads are supplied by
 the program's typing and realization, independently of derivability.
 At a header use FromHeader, which keeps the entering nodes as well as
@@ -1322,7 +1361,9 @@ header's entering edge and each next-header input; a call's return; and a
 local invariant's point, which makes no step. Where a transfer reads names
 in scope for clauses it adds, the reads hold values at the arrival
 (`ReadsHeld`): a header's endpoints and invariants, in the state each batch
-is derived in, and a local invariant's relation.
+is derived in, and a local invariant's relation. A header's invariants also
+read through references that point where each batch's state records
+(`ReadSources`), as `ReadsAvailable` asks at a local invariant.
 
 Each transfer is a step of the run's own activation alone. Between two of
 them other sources step: other strands, and the host producing an outcome
@@ -1359,6 +1400,8 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState (st.applyAll acts) h) a'
         ((baseBatchState (st.applyAll acts) h).readsFor h.stated) →
+      (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
+        ReadSources σ (baseBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)) →
       SymRun σ c derives q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
   | headerNext (q p e : P) (acts eacts : List (Act σ)) (h : HeaderInfo) (st est : State σ)
       (prev a a' : ArrivalAt σ) (last prior out : SValuation → Prop) :
@@ -1377,6 +1420,8 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       ReadsHeld σ (nextBatchState (st.applyAll acts) h) a'
         ((nextBatchState (st.applyAll acts) h).readsFor h.stated ++
           (nextBatchState (st.applyAll acts) h).valueReads h.endpoints) →
+      (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
+        ReadSources σ (nextBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)) →
       SymRun σ c derives q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
   | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
       (a a1 a2 a' : ArrivalAt σ) (prior args out : SValuation → Prop)

@@ -312,7 +312,9 @@ def AtRunningArrivals {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
 named frames of the run [DER-1]. Specializing
 `DerivationSound σ.toRelSetting (stateDerivation σ derives)` to each such
 state, obligation and frame implies this premise. A particular walk can
-instead establish the obligation there directly. -/
+instead establish the obligation there directly. `DerivesSound` implies it
+where the obligation's reads hold values and point where the state records,
+which the arrivals of a walk give. -/
 def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (derives : State σ → Obligation → Bool) : Prop :=

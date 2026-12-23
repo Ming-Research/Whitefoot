@@ -8218,10 +8218,10 @@ example (piece : LocalInvariantHolds) (σ : StateSetting) (st : State σ) (here 
     (laws : StateLaws σ) (sound : DerivesSound σ deriveAt) (formed : st.WellFormed = true)
     (apart : st.bindingsApart (Stated.rel inv.rel).names = true)
     (reads : ReadsAvailable σ st here [.rel inv.rel] out)
-    (held : ReadsHeld σ st here (st.readsFor [.rel inv.rel])) (realized : out w)
+    (held : ReadsHeld σ st here (st.readsFor [.rel inv.rel])) (folds : StoresFold here) (realized : out w)
     (covered : CoversUnder σ st here w) :
     ∃ u, CoversUnder σ (st.localInvariant deriveAt inv "local") here u ∧ FromInput st here out u := by
-  obtain ⟨u, hu, kept⟩ := piece σ deriveAt st inv "local" here out laws sound formed apart reads held w realized covered
+  obtain ⟨u, hu, kept⟩ := piece σ deriveAt st inv "local" here out laws sound formed apart reads held folds w realized covered
   exact ⟨u, hu, w, realized, covered, kept⟩
 
 end LocalAfterHeader
@@ -9285,8 +9285,8 @@ def carriedTrue (st : CxI) (k y : Int) : List Bool := st.carried.map fun c =>
 the first arrival: three relations true there are contradictory with `N` as
 8, and `theorySup` bounds `vy` by 1 where it is 5. Both laws now take
 `ConstantsRead` of the frame, which this frame does not meet. The derivation
-of `cxI` fails `DerivesSound` for the same reason, which that statement still
-allows. -/
+of `cxI` finds `positive`, which covers that arrival, contradictory, so
+`DerivesSound` and `ContradictoryHasNoArrival` take `ConstantsInStore` too. -/
 
 def frame0 : RelFrame cxI.toRelSetting :=
   frameOf cxI moved (evalAll cxI (v 0 5) moved) (a 0 5).entry (a 0 5).store (a 0 5).history

@@ -1,0 +1,32 @@
+name: tmp-lean
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  lean:
+    name: Lean modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-none
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: '4800'
+        run: |
+          status=0
+          perl ../.github/run-check.pl tmp-lean lake build $(cat tmp-targets.txt) > "$RUNNER_TEMP/log" 2>&1 || status=$?
+          grep -v '^[✔ℹ]\|^trace:\|still running' "$RUNNER_TEMP/log" | head -c 60000
+          exit $status
