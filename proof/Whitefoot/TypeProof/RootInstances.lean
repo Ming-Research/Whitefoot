@@ -649,7 +649,7 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
   try simp only [bind_pure]
   refine returnsAfter fun out => ?_
   split
-  · rename_i t
+  · rename_i t through _
     try dsimp only
     refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
@@ -659,10 +659,7 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
       cases a.head with
       | variant name binds site =>
         try dsimp only
-        generalize (match t with
-          | .named d _ _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
-              if decl.kind == DeclKind.enum then some (d, decl) else none
-          | _ => none) = enumDecl
+        generalize enumOf cx.inv t = enumDecl
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
@@ -681,7 +678,6 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
           | dsimp only
           | split
   · exact returnsAfter fun _ => returnsPure Points.nil
-  · exact returnsPure Points.nil
 
 /-- What statement `i` records of the local it binds, read in the locals
 `ls` before statement `k`: a moved binding its move, a value initializer's
@@ -803,8 +799,8 @@ theorem Good.deliver {g : StmtW} {e : ExprW} (h : Good cx0 k L p) (ls : cx0.sc.l
     (get : cx0.sc.d.stmts[k]? = some g) (kind : g.kind = .give e)
     {path : List Nat} {x : String} {xpt : Point} {xsc : List Nat}
     (sel : (p.filter fun a => a.1.isPrefixOf g.scope).getLast? = some (path, x, xpt, xsc))
-    {mt : MT} (hm : some mt = (Id.run ((exprTy (withLocals cx0 L) (some k) e).run {})).1) :
-    Good cx0 (k + 1) (L ++ [((x, xpt, .block xsc), ({ mt := mt } : LocalTy))]) p := by
+    {mt : MT} {writable : Bool} (hm : some mt = (Id.run ((exprTy (withLocals cx0 L) (some k) e).run {})).1) :
+    Good cx0 (k + 1) (L ++ [((x, xpt, .block xsc), ({ mt := mt, writable } : LocalTy))]) p := by
   obtain ⟨inP, pre⟩ := List.mem_filter.mp (lastMem sel)
   obtain ⟨i0, s0, x0, inner, lt0, get0, kind0, eq⟩ := h.waiting _ inP
   simp only [Prod.mk.injEq] at eq
@@ -885,6 +881,7 @@ theorem body {sc : NameScope} {inv : Inventory} (ls : sc.locals = localsOf sc.d)
   · intro i s mem L p good
     have get : (TCtx.of sc inv).sc.d.stmts[i]? = some s := indexed_iff.mp mem
     try dsimp only
+    refine returnsAfter fun _ => ?_
     cases kind : s.kind
     case letE x e =>
       try dsimp only

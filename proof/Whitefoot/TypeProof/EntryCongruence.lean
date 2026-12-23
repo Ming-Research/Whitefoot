@@ -749,9 +749,13 @@ private theorem jumpEq (i : Nat) (label : Option String) (site : Site) :
     jumpTy (inContext es cx) i label site = jumpTy cx i label site := by
   simp only [jumpTy, cxScope, lookupEq, scDecl, ↓boolBranch]
 
+private theorem rootWritableEq (pt : Point) (e : ExprW) :
+    rootWritable (inContext es cx) pt e = rootWritable cx pt e := by
+  rcases e with (_ | p | p | p) | _ | _ <;> simp only [rootWritable, cxScope, lookupEq, localEq]
+
 private theorem matchEq (i : Nat) (block : List Nat) (e : ExprW) (arms : List ArmW) :
     matchTy (inContext es cx) i block e arms = matchTy cx i block e arms := by
-  simp only [matchTy, armNameTy, exprEq, cxInv, cxScope, lookupEq]
+  simp only [matchTy, armNameTy, exprEq, cxInv, cxScope, lookupEq, rootWritableEq]
 
 private theorem destrEq (i : Nat) (block : List Nat) (site : Site) (q : Modules.Path)
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
@@ -779,6 +783,21 @@ private theorem headerType8Eq (inv : Inventory) (position : Option String) (root
 
 private theorem headerFaultsEq : headerFaults (inContext es cx) = headerFaults cx := by
   simp only [headerFaults, cxScope, scDecl, formEq, cxInv, headerType8Eq]
+
+private theorem exprMTEq (pt : Point) (e : ExprW) : exprMT (inContext es cx) pt e = exprMT cx pt e := by
+  simp only [exprMT, exprEq]
+
+private theorem operandFaultsEq (pt : Point) : operandFaults (inContext es cx) pt = operandFaults cx pt := by
+  funext e
+  cases e <;> simp only [operandFaults, exprMTEq, resolveEq, cxScope, scL3, expandedEq]
+
+private theorem statementFaultsEq (pt : Point) (s : StmtW) :
+    statementFaults (inContext es cx) pt s = statementFaults cx pt s := by
+  simp only [statementFaults, exprMTEq, cxScope, cxInv, scDecl, tyEq]
+
+private theorem referencesEq (pt : Point) (s : StmtW) :
+    checkReferences (inContext es cx) pt s = checkReferences cx pt s := by
+  simp only [checkReferences, statementFaultsEq, operandFaultsEq]
 
 /-! ## The statement walk
 
@@ -837,8 +856,10 @@ private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyT
   simp only [bodyTy, cxScope, scDecl]
   refine bodyMap es cx _ _ ?_
   rintro ⟨i, ⟨block, kind, site⟩⟩ ⟨c, pending⟩
+  simp only [inLoop, referencesEq]
+  refine sameBind fun _ => ?_
   cases kind <;>
-    simp only [inLoop, exprEq, cxScope, lookupEq, localEq, cxLocals, binderEq, destrEq,
+    simp only [exprEq, cxScope, lookupEq, localEq, cxLocals, rootWritableEq, binderEq, destrEq,
       assignEq, callEq, atomEq, jumpEq, matchEq, ↓boolBranch]
   all_goals
     repeat' first | rfl | apply sameBind; intro a | split

@@ -1198,6 +1198,55 @@ theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → Prop}
     (left : Returns yes P) (right : Returns no P) : Returns (if p then yes else no) P := by
   split <;> assumption
 
+/-- The type a match selects by is its scrutinee's or that one's referent. -/
+theorem selectionKnown {inv : Inventory} {e : Modules.ExprW} {m : Option MT} {t : Ty} {through : Bool}
+    (h : WhenSome (KnownMT key) m) (eq : m.bind (selection inv e) = some (t, through)) : Known key t := by
+  rcases m with _ | (u | (u | ⟨p, u⟩) | r)
+  · cases eq
+  · simp only [Option.bind_some, selection, Option.some.injEq, Prod.mk.injEq] at eq
+    obtain ⟨rfl, _⟩ := eq
+    exact h
+  · simp only [Option.bind_some, selection] at eq
+    split at eq
+    · simp only [Option.some.injEq, Prod.mk.injEq] at eq
+      obtain ⟨rfl, _⟩ := eq
+      exact h
+    · cases eq
+  · cases eq
+  · cases eq
+
+theorem armKnown {m : MT} (h : KnownMT key m) (through : Bool) : KnownMT key (armMode through m) := by
+  cases m with
+  | owned t => cases through <;> exact h
+  | ref k => exact h
+  | unread r => trivial
+
+theorem enumOf_eq {ib : Inventory} (A : Agree key ia ib) {t : Ty} (h : Known key t) :
+    enumOf ia t = enumOf ib t := by
+  cases t with
+  | named d ts cs fs => simp only [enumOf, A.find d (known_named.mp h).1]
+  | _ => rfl
+
+theorem selection_eq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : MT} (h : KnownMT key m) :
+    selection ia e m = selection ib e m := by
+  rcases m with u | (u | ⟨p, u⟩) | r
+  · rfl
+  · have ku : Known key u := h
+    simp only [selection, enumOf_eq A ku]
+  · rfl
+  · rfl
+
+theorem selectionEq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : Option MT}
+    (h : WhenSome (KnownMT key) m) : m.bind (selection ia e) = m.bind (selection ib e) := by
+  cases m with
+  | none => rfl
+  | some m => exact selection_eq A h
+
+theorem rootWritableEq (R : Reads key a cx.sc ia cx.inv) (e : ExprW) :
+    rootWritable (lift a ia cx) pt e = rootWritable cx pt e := by
+  rcases e with (_ | p | p | p) | _ | _ <;>
+    simp only [rootWritable, placeBaseUse, lift_sc, lift_localTy, R.singleMk]
+
 set_option maxHeartbeats 2000000 in
 theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     {i : Nat} {scope : List Nat} {e : ExprW} {arms : List Modules.ArmW}
@@ -1207,16 +1256,13 @@ theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals
   unfold matchTy
   rw [exprEq R L E]
   refine bind_congr' (exprKnown R L E) fun st kst => ?_
-  rcases st with _ | (t | k | r)
-  · rfl
-  · have kt : Known key t := kst
-    cases t with
-    | named d ts cs fs =>
-      simp only [armNameTy, lift_inv, lift_sc, fieldOf_eq A kt, fieldMode_eq A kt, R.singleMk,
-        A.find d (known_named.mp kt).1]
-    | _ => simp only [armNameTy, lift_sc, R.singleMk]
-  · rfl
-  · simp only [armNameTy, lift_sc, R.singleMk]
+  simp only [lift_inv, selectionEq A kst, rootWritableEq R, armNameTy, lift_sc, R.singleMk]
+  cases sel : st.bind (selection cx.inv e) with
+  | none => rfl
+  | some x =>
+    obtain ⟨t, through⟩ := x
+    have kt : Known key t := selectionKnown kst sel
+    simp only [enumOf_eq A kt, fieldOf_eq A kt, fieldMode_eq A kt]
 
 set_option maxHeartbeats 2000000 in
 theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
@@ -1228,8 +1274,8 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
   try simp only [bind_pure]
   refine returnsBind (exprKnown R L E) fun out good => ?_
   split
-  · rename_i t
-    have ht : Known key t := good
+  · rename_i t through eq
+    have ht : Known key t := selectionKnown good eq
     try dsimp only
     refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
@@ -1239,10 +1285,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
       cases arm.head with
       | variant name binds site =>
         try dsimp only
-        generalize (match t with
-          | .named d _ _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
-              if decl.kind == DeclKind.enum then some (d, decl) else none
-          | _ => none) = enumDecl
+        generalize enumOf cx.inv t = enumDecl
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
@@ -1251,7 +1294,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
             try dsimp only
             split
             · rename_i ft ro owner get
-              exact returnsPure (valid.append (KnownLocals.one (fieldMode_known (fieldOf_known A ht get))))
+              exact returnsPure (valid.append (KnownLocals.one (armKnown (fieldMode_known (fieldOf_known A ht get)) through)))
             · exact returnsAfter fun _ => returnsPure valid
         · exact returnsPure ok
       | _ =>
@@ -1262,7 +1305,6 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
           | dsimp only
           | split
   · exact returnsAfter fun _ => returnsPure KnownLocals.nil
-  · exact returnsPure KnownLocals.nil
 
 theorem operandOK {id : DeclId} {site : Site} {mt : MT} (ok : KnownMT key mt) :
     Returns (destructureOperand id site mt) (WhenSome (Known key)) := by
@@ -1513,6 +1555,85 @@ theorem bodyLoop {xs : List (Nat × StmtW)}
     bindPost, postBind]
   rfl
 
+/-! ### References where a value is required -/
+
+theorem exprMTEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {e : ExprW}
+    (E : ExprSrc key a cx.sc pt e) : exprMT (lift a ia cx) pt e = exprMT cx pt e := by
+  simp only [exprMT, exprEq R L E]
+
+theorem exprMTKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {e : ExprW}
+    (E : ExprSrc key a cx.sc pt e) : WhenSome (KnownMT key) (exprMT cx pt e) :=
+  (exprKnown R L E).run {}
+
+theorem AtomSrc.expr {b : NameScope} {x : AtomW} (h : AtomSrc b.d pt x) : ExprSrc key a b pt (.atom x) where
+  atoms y hy := by
+    obtain rfl := List.mem_singleton.mp hy
+    exact h
+  calls _ h := nomatch h
+
+theorem operandFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {e : ExprW}
+    (E : ExprSrc key a cx.sc pt e) : operandFaults (lift a ia cx) pt e = operandFaults cx pt e := by
+  cases e with
+  | atom x => rfl
+  | «infix» op l r site =>
+    have hl := exprMTEq R L (AtomSrc.expr (E.atoms l List.mem_cons_self))
+    have hr := exprMTEq R L (AtomSrc.expr (E.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)))
+    simp only [operandFaults, hl, hr, lift_sc, R.l3]
+  | call c =>
+    have args : (c.args.map fun x => (x.2, exprMT (lift a ia cx) pt (.atom x.2))) =
+        c.args.map fun x => (x.2, exprMT cx pt (.atom x.2)) :=
+      List.map_congr_left fun x hx => by rw [exprMTEq R L (AtomSrc.expr (E.args x hx))]
+    simp only [operandFaults, resolveEq R (E.calls c rfl), lift_sc, (E.calls c rfl).targs, R.l3, args]
+
+theorem scrutineeFault_eq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : MT} (h : KnownMT key m) :
+    scrutineeFault ia e m = scrutineeFault ib e m := by
+  unfold scrutineeFault
+  rw [selection_eq A h]
+  rcases m with u | (u | ⟨p, u⟩) | r
+  · rfl
+  · have ku : Known key u := h
+    simp only [referenceFault, enumOf_eq A ku]
+  · rfl
+  · rfl
+
+theorem statementFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {i : Nat}
+    {s : StmtW} (hs : (i, s) ∈ indexed cx.sc.d.stmts) :
+    statementFaults (lift a ia cx) (some i) s = statementFaults cx (some i) s := by
+  have E := (R.stmt hs).expr
+  unfold Modules.StmtW.exprs at E
+  unfold statementFaults
+  cases k : s.kind <;> rw [k] at E
+  case ifS e inner other => simp only [exprMTEq R L (E e List.mem_cons_self)]
+  case letProp x e => simp only [exprMTEq R L (E e List.mem_cons_self)]
+  case matchS e arms =>
+    simp only [exprMTEq R L (E e List.mem_cons_self), lift_inv]
+    have known := exprMTKnown R L (E e List.mem_cons_self)
+    generalize exprMT cx (some i) e = m at known ⊢
+    cases m with
+    | none => rfl
+    | some m => simp only [Option.bind_some, scrutineeFault_eq R.inv known]
+  case ret es =>
+    simp only [lift_sc, R.d]
+    refine flatMap_congr' fun x hx => ?_
+    have mem := paramMem (List.mem_append_right cx.sc.d.header.params (List.of_mem_zip hx).2)
+    simp only [exprMTEq R L (E x.1 (List.of_mem_zip hx).1), R.written _ _ _ mem]
+  all_goals rfl
+
+theorem referencesEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {i : Nat}
+    {s : StmtW} (hs : (i, s) ∈ indexed cx.sc.d.stmts) :
+    checkReferences (lift a ia cx) (some i) s = checkReferences cx (some i) s := by
+  have operands : s.exprs.flatMap (operandFaults (lift a ia cx) (some i)) =
+      s.exprs.flatMap (operandFaults cx (some i)) :=
+    flatMap_congr' fun e he => operandFaultsEq R L ((R.stmt hs).expr e he)
+  simp only [checkReferences, statementFaultsEq R L hs, operands]
+
+/-- A step after the same first run keeps both properties of the walk. -/
+theorem stepAfter {f : β → β} {P : β → Prop} {x y : TM α} {k l : α → TM β} (e : x = y)
+    (h : ∀ a, k a = post f (l a) ∧ Returns (l a) P) :
+    (x >>= k) = post f (y >>= l) ∧ Returns (y >>= l) P := by
+  subst e
+  exact ⟨sameBind fun a => (h a).1, returnsAfter fun a => (h a).2⟩
+
 set_option maxHeartbeats 8000000 in
 theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
     bodyTy (lift a ia cx) = post (lift a ia) (bodyTy cx) ∧
@@ -1530,11 +1651,12 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
   have E := S.expr
   unfold Modules.StmtW.exprs at E
   dsimp only [inLoop]
+  refine stepAfter (referencesEq R' hL hmem') fun _ => ?_
   cases k : s.kind <;> rw [k] at E
   case letE x e =>
     have Ee := E e List.mem_cons_self
     refine ⟨?_, ?_⟩
-    · simp only [exprEq R' hL Ee, lift_sc, lift_localTy, placeBaseUse, R'.singleMk]
+    · simp only [exprEq R' hL Ee, rootWritableEq R']
       repeat' first | rfl | (apply sameBind; intro m) | split
     · refine returnsBind (exprKnown R' hL Ee) ?_
       rintro (_ | mt) valid
@@ -1596,7 +1718,7 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
   case give e =>
     have Ee := E e List.mem_cons_self
     refine ⟨?_, ?_⟩
-    · simp only [exprEq R' hL Ee, lift_locals]
+    · simp only [exprEq R' hL Ee, lift_locals, rootWritableEq R']
       apply sameBind
       intro m
       split

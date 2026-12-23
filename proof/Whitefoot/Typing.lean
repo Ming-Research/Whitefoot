@@ -497,25 +497,46 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
     | some { mt := .unread _, .. } => pure (some (.unread true))
     | none => pure none
 
--- spec TYPE-5 d1703ff197075d0e
+def Modules.ExprW.site : ExprW → Site
+  | .atom a => a.site
+  | .infix _ _ _ s => s
+  | .call c => c.site
+
+def Modules.ExprW.isBorrow : ExprW → Bool
+  | .atom (.borrow _) => true
+  | _ => false
+
 -- spec TYPE-7 11bfaf244ba9d2f6
 -- spec TYPE-5 dc54966e6daff01b
+/-- A reference where a position requires an owned value. A reference binding
+whose referent the position admits is read without its referent step, TYPE-7's
+condition 1; a borrow, and a binding of any other referent, is TYPE-5's
+condition 4 with the `expected` text. Without that text the position's own
+rule reports the second case. -/
+def referenceFault (e : ExprW) (admits : Ty → Bool) (expected : Option String) : MT → Option Rejection
+  | .ref k =>
+    let admitted := !e.isBorrow && match k with
+      | .one t => admits t
+      | .run _ _ => false
+    if admitted then some (condRej "TYPE-7" 1 e.site [k.text])
+    else expected.map fun x => condRej "TYPE-5" 4 e.site [x, k.text]
+  | _ => none
+
+-- spec TYPE-5 d1703ff197075d0e
 /-- An expression in a position that fixes a mode and type: a mismatch is
 TYPE-5's condition 4, payload the expected and the actual pair, except a
-reference binding used where a value of its referent type is required,
-which is TYPE-7's condition 1, so TYPE-5 forms no rejection for it. -/
-def expect (site : Site) (expected actual : MT) : TM Unit := do
+reference where a value is required, which `referenceFault` judges. -/
+def expect (e : ExprW) (expected actual : MT) : TM Unit := do
   -- A substituted parameter can itself supply a closed expression.
   -- Evaluate such arguments on both sides before comparing [CONST-1].
   let expected := expected.subst [] [] []
   let actual := actual.subst [] [] []
   if expected.agrees actual then pure ()
   else
-    match expected, actual with
-    | .owned t, .ref (.one u) =>
-      if t.agrees u then emit .semantic (condRej "TYPE-7" 1 site [actual.text])
-      else emit .semantic (condRej "TYPE-5" 4 site [expected.text, actual.text])
-    | _, _ => emit .semantic (condRej "TYPE-5" 4 site [expected.text, actual.text])
+    let fault := match expected with
+      | .owned t => referenceFault e t.agrees (some expected.text) actual
+      | _ => none
+    emit .semantic (fault.getD (condRej "TYPE-5" 4 e.site [expected.text, actual.text]))
 
 /-! ## Calls and constructions -/
 
@@ -691,7 +712,7 @@ def checkArgs (cx : TCtx) (pt : Point) (formals : List (String × MT)) (row : Li
     (args : List (String × AtomW)) : TM Unit := do
   for (fp, (_, a)) in formals.zip args do
     match ← atomTy cx pt a with
-    | some actual => expect a.site fp.2 actual
+    | some actual => expect (.atom a) fp.2 actual
     | none => pure ()
     match a, fp.2 with
     | .borrow pl, .ref _ | .borrow pl, .unread true =>
@@ -1216,7 +1237,8 @@ def setConditions (target : PlaceW) (pl : PlaceTy) (rootLive : Bool) : Option Re
 by its base's lookup and declaring nothing, then the target's writability.
 An assignment to a reference variable rebinds it when its right side forms
 a reference and is TYPE-7's condition 4 otherwise; any other target takes
-a right side of the owned mode of its selected type. A reference variable
+a right side of the owned mode of its selected type, a mismatch reported at
+the right side. A reference variable
 whose declared type does not read has no pair to state in a report. -/
 def assignTy (cx : TCtx) (pt : Point) (target : PlaceW) (e : ExprW) (rootLive : Bool) : TM Unit := do
   let rhs ← exprTy cx pt e
@@ -1236,7 +1258,7 @@ def assignTy (cx : TCtx) (pt : Point) (target : PlaceW) (e : ExprW) (rootLive : 
       | some r => emit .semantic r
       | none =>
         match rhs with
-        | some actual => expect target.site mt actual
+        | some actual => expect e mt actual
         | none => pure ()
 
 /-- The stage of each of TYPE-6's conditions [DIAG-4]. -/
@@ -1287,27 +1309,64 @@ def armNameTy (cx : TCtx) (i : Nat) (site : Site) (s : String) : TM Unit := do
     | some r => emit .resolution r
     | none => pure ()
 
+/-- The enum a type names, with its declaration. -/
+def enumOf (inv : Inventory) : Ty → Option (DeclId × Decl)
+  | .named d _ _ _ =>
+    (inv.find? d).bind fun (decl : Decl) => if decl.kind == DeclKind.enum then some (d, decl) else none
+  | _ => none
+
+/-- Whether an expression reads a place through a reference. -/
+def Modules.ExprW.throughReference : ExprW → Bool
+  | .atom (.read p) | .atom (.move p) => p.steps.any fun
+    | .referent => true
+    | _ => false
+  | _ => false
+
+/-- The type a match selects by, and whether it selects through a reference:
+a place with a referent step, or a borrow of an enum [OWN-13]. A reference
+binding written alone selects nothing [TYPE-7]. -/
+def selection (inv : Inventory) (e : ExprW) : MT → Option (Ty × Bool)
+  | .owned t => some (t, e.throughReference)
+  | .ref (.one t) => if e.isBorrow && (enumOf inv t).isSome then some (t, true) else none
+  | _ => none
+
+/-- An arm's binder takes its payload field's mode and type, and through a
+reference a reference to that field [OWN-13]. -/
+def armMode (through : Bool) : MT → MT
+  | .owned t => if through then .ref (.one t) else .owned t
+  | .unread _ => .unread through
+  | m => m
+
+/-- Whether the place an expression names or borrows is rooted at a local
+through which a write is admitted, for a reference the expression gives
+[SET-1]. No other expression gives a reference. -/
+def rootWritable (cx : TCtx) (pt : Point) : ExprW → Bool
+  | .atom (.borrow p) | .atom (.read p) | .atom (.move p) =>
+    match lookup cx.sc (placeBaseUse p pt) with
+    | .ok (.local l) => ((cx.localTy l).map (·.writable)).getD false && l.sort != .loopBinder
+    | _ => false
+  | _ => true
+
 -- spec TYPE-6 062f021334b206ec
 -- spec TYPE-6 09b5f729e36b16dd
 -- spec TYPE-5 d1703ff197075d0e
 /-- A match: its scrutinee an enum or an integer type; a variant arm's name
 resolves among its scrutinee's enum's variants, and an arm whose variant
 names another enum is condition 10 of TYPE-6; an arm's field binders take
-the variant's payload fields' types; an integer arm's name is a const's,
-whose lookup is TYPE-6's. A scrutinee whose declared type does not read names
-no enum, so its arms' variants and binders have none. -/
+the variant's payload fields' types, as references to them where the match
+selects through a reference; an integer arm's name is a const's, whose lookup
+is TYPE-6's. A scrutinee that selects by no type, one whose declared type does
+not read included, names no enum, so its arms' variants and binders have
+none. -/
 def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List ArmW) :
     TM (List ((String × Point × ScopeKey) × LocalTy)) := do
   let st ← exprTy cx (some i) e
   let mut out : List ((String × Point × ScopeKey) × LocalTy) := []
-  match st with
-  | some (.owned t) =>
-    let enumDecl := match t with
-      | .named d _ _ _ => (cx.inv.find? d).bind fun (decl : Decl) => if decl.kind == DeclKind.enum then some (d, decl) else none
-      | _ => none
+  match st.bind (selection cx.inv e) with
+  | some (t, through) =>
+    let enumDecl := enumOf cx.inv t
     if enumDecl.isNone && !t.isInteger then
-      emit .semantic (condRej "TYPE-5" 4 (match e with | .atom a => a.site | .infix _ _ _ s => s | .call c => c.site)
-        ["an enum or an integer type", t.text])
+      emit .semantic (condRej "TYPE-5" 4 e.site ["an enum or an integer type", t.text])
     for a in arms do
       match a.head with
       | .variant name binds _ =>
@@ -1320,17 +1379,17 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
               match fieldOf cx.inv t fld (some vname) with
               | some (ft, _, _) =>
                 out := out ++ [((b, some i, .block (scope ++ [a.inner])),
-                  ({ mt := fieldMode cx.inv t fld (some vname) ft } : LocalTy))]
+                  ({ mt := armMode through (fieldMode cx.inv t fld (some vname) ft),
+                     writable := !through || rootWritable cx (some i) e } : LocalTy))]
               | none => emit .semantic (condRej "TYPE-5" 3 a.site [t.text, fld])
         | none => pure ()
       | .name s => armNameTy cx i a.site s
       | _ => pure ()
-  | some (.unread _) =>
+  | none =>
     for a in arms do
       match a.head with
       | .name s => armNameTy cx i a.site s
       | _ => pure ()
-  | _ => pure ()
   pure out
 
 /-- A destructuring takes its type and const arguments from the place.
@@ -1386,6 +1445,80 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
     | none => pure []
   | .ok _ => pure []
 
+/-! ## References in positions of no fixed type -/
+
+/-- An expression's mode and type, apart from its reports. -/
+def exprMT (cx : TCtx) (pt : Point) (e : ExprW) : Option MT := (Id.run ((exprTy cx pt e).run {})).1
+
+/-- The type a value of an operand has, or of its referent. -/
+def MT.referent? : MT → Option Ty
+  | .owned t | .ref (.one t) => some t
+  | .ref (.run p t) => some (.run p t)
+  | .unread _ => none
+
+/-- The reference operands of a row's list, each with its mode and type. The
+first position admits a type that some row takes there, and a later one the
+type its row takes beside the first operand's [OP-7]. An operand with no type
+leaves the list unjudged. -/
+def rowOperandFaults (l3 : L3Params) (op : String) (targs : List Ty) (xs : List (AtomW × Option MT)) :
+    List Rejection :=
+  match xs.mapM fun x => x.2.bind MT.referent? with
+  | none => []
+  | some ts =>
+    let row (us : List Ty) : Bool := (l3.readResult op targs us).isSome
+    (indexed xs).flatMap fun (i, a, m) =>
+      let admits (u : Ty) : Bool :=
+        if i == 0 then row (ts.map fun _ => u) || (List.range ts.length).any fun j => row (ts.set j u) else row ts
+      let expected := if i == 0 then s!"an operand of {op}" else (ts.headD .unit).text
+      (m.bind (referenceFault (.atom a) admits (some expected))).toList
+
+/-- The reference operands an expression writes to an operation's row. -/
+def operandFaults (cx : TCtx) (pt : Point) : ExprW → List Rejection
+  | .atom _ => []
+  | .infix op l r _ =>
+    rowOperandFaults cx.sc.l3 op [] [(l, exprMT cx pt (.atom l)), (r, exprMT cx pt (.atom r))]
+  | .call c =>
+    match (Id.run ((resolveCallee cx pt c).run {})).1 with
+    | some (.op name) =>
+      match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes name) with
+      | some targs => rowOperandFaults cx.sc.l3 name targs (c.args.map fun x => (x.2, exprMT cx pt (.atom x.2)))
+      | none => []
+    | _ => []
+
+/-- A reference scrutinee that selects nothing. -/
+def scrutineeFault (inv : Inventory) (e : ExprW) (m : MT) : Option Rejection :=
+  if (selection inv e m).isSome then none
+  else referenceFault e (fun t => (enumOf inv t).isSome || t.isInteger) (some "an enum or an integer type") m
+
+/-- Whether a type is the enum whose value a forwarding construct takes. -/
+def isResult : Ty → Bool
+  | .named (.prelude "Result") _ _ _ => true
+  | _ => false
+
+/-- A statement's own expressions that are references where it requires a
+value: a match's scrutinee, and where OP-5, ERR-3 and FN-1 own any other
+mismatch, a branch's condition, a forwarded operand and a returned
+expression. -/
+def statementFaults (cx : TCtx) (pt : Point) (s : StmtW) : List Rejection :=
+  match s.kind with
+  | .ifS e _ _ => ((exprMT cx pt e).bind (referenceFault e (· == Ty.bool) none)).toList
+  | .letProp _ e => ((exprMT cx pt e).bind (referenceFault e isResult none)).toList
+  | .matchS e _ => ((exprMT cx pt e).bind (scrutineeFault cx.inv e)).toList
+  | .ret es =>
+    (es.zip cx.sc.d.header.results).flatMap fun x =>
+      let returned (u : Ty) : Bool :=
+        match elabTy cx.sc none cx.sc.d.site x.2.ty with
+        | .ok t => (t.subst [] [] []).agrees (u.subst [] [] [])
+        | .error _ => false
+      ((exprMT cx pt x.1).bind (referenceFault x.1 returned none)).toList
+  | _ => []
+
+/-- Reports each reference a statement writes where a value is required and
+no expected type is compared (`expect`). -/
+def checkReferences (cx : TCtx) (pt : Point) (s : StmtW) : TM Unit := do
+  for r in statementFaults cx pt s ++ s.exprs.flatMap (operandFaults cx pt) do
+    emit .semantic r
+
 /-- A step of an assignment's evaluation [SET-1]: its right side; the target's
 base or the `k`-th step of its target, from its base outward, a subscript's
 or a range step's base before its offset atoms; and the store. -/
@@ -1431,17 +1564,14 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
   let mut pending : List (List Nat × String × Point × List Nat) := []
   for (i, s) in indexed cx0.sc.d.stmts do
     let pt : Point := some i
+    checkReferences cx pt s
     match s.kind with
     | .letE x e =>
       let m ← exprTy cx pt e
-      let writable := match e with
-        | .atom (.borrow pl) =>
-          (match lookup cx.sc (placeBaseUse pl pt) with
-           | .ok (.local l) => ((cx.localTy l).map (·.writable)).getD false && l.sort != .loopBinder
-           | _ => false)
-        | _ => true
       match m with
-      | some mt => cx := { cx with locals := cx.locals ++ [((x, pt, .block s.scope), { mt, writable })] }
+      | some mt =>
+        let writable := !mt.isRef || rootWritable cx pt e
+        cx := { cx with locals := cx.locals ++ [((x, pt, .block s.scope), { mt, writable })] }
       | none => pure ()
     | .letProp x e =>
       match ← exprTy cx pt e with
@@ -1467,14 +1597,16 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
       | some (_, x, xpt, xsc) =>
         if (cx.locals.lookup (x, xpt, .block xsc)).isNone then
           match m with
-          | some mt => cx := { cx with locals := cx.locals ++ [((x, xpt, .block xsc), { mt })] }
+          | some mt =>
+            let writable := !mt.isRef || rootWritable cx pt e
+            cx := { cx with locals := cx.locals ++ [((x, xpt, .block xsc), { mt, writable })] }
           | none => pure ()
       | none => pure ()
     | .loop _ _ => pure ()
     | .forLoop _ x lo hi _ =>
       for a in [lo, hi] do
         match ← atomTy cx pt a with
-        | some m => expect a.site (.owned Ty.u64) m
+        | some m => expect (.atom a) (.owned Ty.u64) m
         | none => pure ()
       cx := { cx with locals := cx.locals ++ [((x, pt, .loopHeader i), { mt := .owned Ty.u64, writable := false })] }
     | .brk l | .cont l => jumpTy cx i l s.site

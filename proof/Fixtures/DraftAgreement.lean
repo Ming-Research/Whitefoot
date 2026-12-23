@@ -22,7 +22,7 @@ private def agree (cases : List (String × String × String)) : IO Unit := do
   unless wrong.isEmpty do
     throw (IO.userError ("\n".intercalate (wrong.map fun (n, got, want) => s!"{n}: {got}, not {want}")))
 
-/-- `agree` detects a differing answer. -/
+-- `agree` detects a differing answer.
 #guard_msgs (drop error) in
 #eval agree [("control", "accept", "TYPE-5 0..1")]
 
@@ -91,9 +91,10 @@ private def indexed4 (t : STok) : List STok := [.binder "n", .lit "[", t, .lit "
 
 -- A function parameter's contract follows the same rule.
 private def passing (cs : List Clause) : Sig :=
-  { refs [] with generics := [{ name := "g", kind := "fn", fnSig := some
-      { params := [{ name := "n", kind := "&", ty := tyN "Slots" [tyP "u8", cTerm (.num 4)] }, { name := "m", ty := tyP "u64" }],
-        results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"], clauses := cs } }] }
+  let g : FnSigW :=
+    { params := [{ name := "n", kind := "&", ty := tyN "Slots" [tyP "u8", cTerm (.num 4)] }, { name := "m", ty := tyP "u64" }],
+      results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"], clauses := cs }
+  { refs [] with generics := [{ name := "g", kind := "fn", fnSig := some g }] }
 #eval agree [
   ("a parameter's place", pair (passing [.define "v" len, above [.binder "v"]]) (passing [above len]), "corresponds"),
   ("a parameter's other field", pair (passing [.define "v" len, above [.binder "v"]])
@@ -204,6 +205,144 @@ private def inner : List (Nat × Site) := [(0, cat 48 57), (1, cat 50 56)]
     [(0, cat 41 57), (1, cat 43 49), (3, cat 50 56)])]), "TYPE-8 43..49 TYPE-8 50..56"),
   ("no recorded sites", typed8 (fieldRun sRunU8 false []), "TYPE-8 40..58")]
 
+/-! ## A selection through a reference [OWN-13]
+
+`let e = E::B(b: 1_u16); let r = &e; match <scrutinee> { A(a: v) => {} B(b: w) => { let y = <use>; } }` -/
+
+private def selecting (scrut : AtomW) (variant : String) (use : ExprW) : Program :=
+  constructed
+    [.decl { kind := .enum, name := "E", variants := ["A", "B"], site := cat 10 15,
+             fields := [{ name := "a", ty := tyP "u8", variant := some "A", site := cat 16 18 },
+                        { name := "b", ty := tyP "u16", variant := some "B", site := cat 19 21 }] },
+     mainWith
+       [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+           (member := some "B")))) (cat 800 816),
+        stmt (.letE "r" (.atom (.borrow (place "e" (cat 818 819))))) (cat 817 820),
+        stmt (.matchS (.atom scrut) [
+          { head := .variant "A" [("a", "v")] false, inner := 0, site := cat 830 835 },
+          { head := .variant variant [("b", "w")] false, inner := 1, site := cat 836 840 }]) (cat 821 841),
+        stmt (.letE "y" use) (cat 850 861) [1]]]
+private def whole : ExprW := .atom (rd "w" (cat 855 856))
+private def through : ExprW := .atom (rd "w" (cat 855 857) [.referent])
+private def summed (steps : List PStep) : ExprW :=
+  .infix "+" (rd "w" (cat 852 853) steps) (lit "1" "u16" (cat 855 858)) (cat 851 859)
+private def scrutinees : List (String × AtomW) :=
+  [("e", rd "e" (cat 823 824)), ("r^", rd "r" (cat 823 825) [.referent]), ("r", rd "r" (cat 823 824)),
+   ("&e", .borrow (place "e" (cat 823 824))), ("&r^", .borrow (place "r" (cat 823 825) [.referent]))]
+private def selections (variant : String) (use : ExprW) (wants : List String) : IO Unit :=
+  agree (List.zipWith (fun x want => (x.1, verdict (selecting x.2 variant use), want)) scrutinees wants)
+-- A binder is the payload where the match selects a value, and a reference to
+-- it where the match selects through one; `r` written alone selects nothing.
+#eval selections "B" whole ["accept", "accept", "TYPE-7 823..824", "accept", "accept"]
+#eval selections "B" through ["TYPE-7 855..857", "accept", "TYPE-7 823..824", "accept", "accept"]
+#eval selections "B" (summed []) ["accept", "TYPE-7 852..853", "TYPE-7 823..824", "TYPE-7 852..853", "TYPE-7 852..853"]
+#eval selections "B" (summed [.referent]) ["TYPE-7 852..853", "accept", "TYPE-7 823..824", "accept", "accept"]
+#eval selections "C" (.atom (lit "1" "u8" (cat 855 856)))
+  ["TYPE-6 836..840", "TYPE-6 836..840", "TYPE-7 823..824", "TYPE-6 836..840", "TYPE-6 836..840"]
+
+private def enumE : ItemView :=
+  .decl { kind := .enum, name := "E", variants := ["A", "B"], site := cat 10 15,
+          fields := [{ name := "a", ty := tyP "u8", variant := some "A", site := cat 16 18 },
+                     { name := "b", ty := tyP "u16", variant := some "B", site := cat 19 21 }] }
+private def intoE (scrut : AtomW) (a inner : Nat) (scope : List Nat) : StmtW :=
+  stmt (.matchS (.atom scrut) [
+    { head := .variant "A" [("a", "v")] false, inner, site := cat (a + 4) (a + 6) },
+    { head := .variant "B" [("b", "w")] false, inner := inner + 1, site := cat (a + 7) (a + 9) }]) (cat a (a + 10)) scope
+-- `match &o { N(p: q) => { match q^ { A(a: v) => {} B(b: w) => { let y = <use>; } } } }`.
+private def nested (use : ExprW) : Program :=
+  constructed [enumE,
+    .decl { kind := .enum, name := "O", variants := ["N"], site := cat 30 35,
+            fields := [{ name := "p", ty := tyN "E", variant := some "N", site := cat 36 38 }] },
+    mainWith [
+      stmt (.letE "e" (.call (callW (here "E") (cat 800 805) [("b", lit "1" "u16" (cat 802 803))] (member := some "B")))) (cat 800 806),
+      stmt (.letE "o" (.call (callW (here "O") (cat 808 814) [("p", .move (place "e" (cat 810 811)))] (member := some "N")))) (cat 807 815),
+      stmt (.matchS (.atom (.borrow (place "o" (cat 818 819)))) [
+        { head := .variant "N" [("p", "q")] false, inner := 0, site := cat 820 821 }]) (cat 816 822),
+      intoE (rd "q" (cat 826 828) [.referent]) 824 1 [0], stmt (.letE "y" use) (cat 850 861) [0, 2]]]
+#eval agree [("nested, w^", verdict (nested through), "accept"),
+  ("nested, w + 1", verdict (nested (summed [])), "TYPE-7 852..853")]
+
+-- A write through a binder or a copied reference is admitted where the
+-- reference it came from admits one [SET-1].
+private def writing (row : List STok) (ty : TyW) (body : List StmtW) : String :=
+  let f := unitDecl "f" [] 100 body [{ name := "r", kind := "&", ty }]
+  sitesOf "SET-1" (constructed [enumE, .decl { f with header := { f.header with row } }, mainWith []])
+private def writes (x : String) : List STok := [.lit "writes", .lit "(", .binder x, .lit ")"]
+private def setTo (x sfx : String) (scope : List Nat) : StmtW :=
+  stmt (.assign (place x (cat 140 142) [.referent]) (.atom (lit "2" sfx (cat 143 145))) true) (cat 139 146) scope
+private def intoR : List StmtW := [intoE (rd "r" (cat 126 128) [.referent]) 124 0 [], setTo "w" "u16" [1]]
+private def copied : List StmtW := [stmt (.letE "s" (.atom (rd "r" (cat 126 127)))) (cat 124 128), setTo "s" "u8" []]
+#eval agree [
+  ("binder, written row", writing (writes "r") (tyN "E") intoR, ""),
+  ("binder, pure row", writing [.lit "pure"] (tyN "E") intoR, "SET-1 140..142"),
+  ("copy, written row", writing (writes "r") (tyP "u8") copied, ""),
+  ("copy, pure row", writing [.lit "pure"] (tyP "u8") copied, "SET-1 140..142")]
+
+/-! ## A reference where a value is required [TYPE-5, TYPE-7]
+
+`let a = 1_u8; let n = 1_u64; let r = &a;` before each statement. A binding
+whose referent the position takes is TYPE-7's; a borrow, and a binding of
+another referent, TYPE-5's. -/
+
+private def refTo (more : List StmtW) : Program :=
+  constructed [mainWith ([stmt (.letE "a" (.atom (lit "1" "u8" (cat 802 805)))) (cat 800 806),
+    stmt (.letE "n" (.atom (lit "1" "u64" (cat 808 809)))) (cat 807 810),
+    stmt (.letE "r" (.atom (.borrow (place "a" (cat 812 813))))) (cat 811 814)] ++ more)]
+private def integerMatch (a : AtomW) : StmtW :=
+  stmt (.matchS (.atom a) [{ head := .lit "0" [.prim "u8"], inner := 0, site := cat 830 835 },
+    { head := .otherwise, inner := 1, site := cat 836 840 }]) (cat 821 841)
+private def letZ (e : ExprW) : StmtW := stmt (.letE "z" e) (cat 850 862)
+private def plus (op : String) (l r : AtomW) : ExprW := .infix op l r (cat 851 861)
+private def left (sfx : String) : AtomW := lit "1" sfx (cat 852 854)
+private def right (sfx : String) : AtomW := lit "1" sfx (cat 856 858)
+private def rLeft : AtomW := rd "r" (cat 852 853)
+private def rRight : AtomW := rd "r" (cat 856 857)
+private def minOf (l r : AtomW) : ExprW := .call (callW (here "imin") (cat 851 861) [("", l), ("", r)])
+private def assigned (e : ExprW) : StmtW := stmt (.assign (place "a" (cat 822 823)) e true) (cat 821 828)
+private def upTo (a : AtomW) : StmtW := stmt (.forLoop none "i" (lit "0" "u64" (cat 823 824)) a 0) (cat 821 828)
+private def borrowed (x : String) (s : Site) : AtomW := .borrow (place x s)
+#eval agree ([
+  ("match r", [integerMatch (rd "r" (cat 823 824))], "TYPE-7 823..824"),
+  ("match &a", [integerMatch (borrowed "a" (cat 823 824))], "TYPE-5 823..824"),
+  ("match r^", [integerMatch (rd "r" (cat 823 825) [.referent])], "accept"),
+  ("a = &a", [assigned (.atom (borrowed "a" (cat 826 827)))], "TYPE-5 826..827"),
+  ("a = r", [assigned (.atom (rd "r" (cat 826 827)))], "TYPE-7 826..827"),
+  ("a = 1_u16", [assigned (.atom (lit "1" "u16" (cat 826 827)))], "TYPE-5 826..827"),
+  ("..&n", [upTo (borrowed "n" (cat 826 827))], "TYPE-5 826..827"),
+  ("..r", [upTo (rd "r" (cat 826 827))], "TYPE-5 826..827"),
+  ("..n", [upTo (rd "n" (cat 826 827))], "accept"),
+  ("r + 1_u8", [letZ (plus "+" rLeft (right "u8"))], "TYPE-7 852..853"),
+  ("r^ + 1_u8", [letZ (plus "+" (rd "r" (cat 852 854) [.referent]) (right "u8"))], "accept"),
+  ("r == 1_u8", [letZ (plus "==" rLeft (right "u8"))], "TYPE-7 852..853"),
+  ("1_u8 + r", [letZ (plus "+" (left "u8") rRight)], "TYPE-7 856..857"),
+  ("1_u16 + r", [letZ (plus "+" (left "u16") rRight)], "TYPE-5 856..857"),
+  ("&a + 1_u8", [letZ (plus "+" (borrowed "a" (cat 852 853)) (right "u8"))], "TYPE-5 852..853"),
+  ("imin(r, 1_u8)", [letZ (minOf rLeft (right "u8"))], "TYPE-7 852..853"),
+  ("imin(1_u8, r)", [letZ (minOf (left "u8") rRight)], "TYPE-7 856..857"),
+  ("imin(&a, 1_u8)", [letZ (minOf (borrowed "a" (cat 852 853)) (right "u8"))], "TYPE-5 852..853")
+  ].map fun (n, more, want) => (n, verdict (refTo more), want))
+
+-- `fn f(r: &<ty>) -> x: <result> pure { <statement> }`: OP-5, ERR-3 and FN-1
+-- own a reference to another type at their positions.
+private def given (ty result : TyW) (s : StmtKind) : String :=
+  let f := unitDecl "f" [] 100 [] [{ name := "r", kind := "&", ty }]
+  let p := constructed [structOf "Pair" [("a", tyP "u8")] 10,
+    .decl { f with header := { f.header with results := [{ name := "x", ty := result }] }, stmts := [stmt s (cat 120 130)] },
+    mainWith []]
+  " ".intercalate (((reports p).filter fun r => r.rule == "TYPE-5" || r.rule == "TYPE-7").map placed)
+private def r122 : ExprW := .atom (rd "r" (cat 122 123))
+private def okU8 : TyW := tyN "Result" [tyP "u8", tyP "u8"]
+#eval agree [
+  ("if, Bool", given (tyN "Bool") (tyP "u8") (.ifS r122 0 1), "TYPE-7 122..123"),
+  ("if, u8", given (tyP "u8") (tyP "u8") (.ifS r122 0 1), ""),
+  ("forward, Result", given okU8 okU8 (.letProp "z" r122), "TYPE-7 122..123"),
+  ("forward, u8", given (tyP "u8") okU8 (.letProp "z" r122), ""),
+  ("return, u8", given (tyP "u8") (tyP "u8") (.ret [r122]), "TYPE-7 122..123"),
+  ("return, u16", given (tyP "u16") (tyP "u8") (.ret [r122]), ""),
+  ("first operand of no row", given (tyN "Pair") (tyP "u8")
+    (.letE "z" (.call (callW (here "imin") (cat 121 129) [("", rd "r" (cat 122 123)), ("", lit "1" "u8" (cat 125 127))]))),
+    "TYPE-5 122..123")]
+
 /-! ## A returned expression's type and count [FN-1] -/
 
 local instance : DecidableEq Kernel.Ty := Kernel.Ty.decEq
@@ -254,9 +393,8 @@ private def tagSource (args : String) : String :=
 private def derives (t : String) : String :=
   match Kernel.judgeRecord .source (Kernel.bytesOf t) with
   | .derived .. => "derived"
-  | .segment _ => "segment"
-  | .complete _ => "complete syntax"
-#eval agree [("no arguments", derives (tagSource ""), "derived"), ("arguments", derives (tagSource "<255>"), "complete syntax")]
+  | _ => "refused"
+#eval agree [("no arguments", derives (tagSource ""), "derived"), ("arguments", derives (tagSource "<255>"), "refused")]
 
 /-! ## A binder is in scope from its statement to the end of its block [TYPE-6] -/
 

@@ -150,6 +150,9 @@ def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.li
 -- list and no result, although `a` is visible: no result comes from an
 -- incomplete operand list, apart from any failed lookup.
 #guard visibleAt refOperand "a" 1
+#guard match runProbe refOperand with
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 823 824
+  | _ => false
 #guard operandsLast refOperand 1 refCall == some none
 #guard unbound refOperand ("z", some 1, .block [])
 #guard !boundTo l3Fixture refOperand ("z", some 1, .block []) Kernel.Ty.u8

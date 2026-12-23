@@ -250,6 +250,10 @@ private theorem growsDestr {cx i scope site q binds rest src} :
     | with_reducible exact growsOperand
     | grow_step
 
+private theorem growsReferences {cx pt s} : Grows (checkReferences cx pt s) := by
+  unfold checkReferences
+  repeat' grow_step
+
 local syntax "grow_body" : tactic
 local macro_rules
   | `(tactic| grow_body) => `(tactic| repeat' first
@@ -263,6 +267,7 @@ local macro_rules
     | with_reducible exact growsExpect
     | with_reducible exact growsJump
     | with_reducible exact growsMatch
+    | with_reducible exact growsReferences
     | grow_step)
 
 set_option maxHeartbeats 1000000 in
@@ -1177,6 +1182,7 @@ private theorem uniqueBody {sc inv} (checked : L3.CheckedScope sc inv) :
     have point := groupPoint i s
     unfold groupKeys at nd point
     dsimp only
+    refine returnsAfter fun _ => ?_
     cases kind : s.kind <;> rw [kind] at nd point
     all_goals repeat' first
       | with_reducible refine returnsYield ?_
@@ -1341,6 +1347,7 @@ private theorem reportsBody {sc : NameScope} {inv : Inventory} {i : Nat} {stmt :
     grow_body
   · intro j s b ls pending
     dsimp only
+    refine returnsAfter fun _ => ?_
     cases s.kind
     all_goals repeat' first
       | with_reducible refine returnsYield ?_
@@ -1352,6 +1359,7 @@ private theorem reportsBody {sc : NameScope} {inv : Inventory} {i : Nat} {stmt :
   · intro b ls pending
     have atCall := hit b ls
     dsimp only
+    refine reportsAfter (P := fun _ => True) ⟨fun _ => trivial⟩ fun _ _ => ?_
     cases k : stmt.kind <;> simp [Modules.StmtW.exprs, k] at written
     case ret es =>
       refine reportsLeft ?_ (fun _ => growsPure _)

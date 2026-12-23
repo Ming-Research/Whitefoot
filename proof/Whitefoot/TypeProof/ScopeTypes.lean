@@ -238,6 +238,12 @@ theorem fieldHas {P : Ty → Prop} {t ft : Ty} {name : String} {v : Option Strin
   · exact h
   · trivial
 
+theorem armHas {P : Ty → Prop} {m : MT} (h : Has P m) (through : Bool) : Has P (armMode through m) := by
+  cases m with
+  | owned t => cases through <;> exact h
+  | ref k => exact h
+  | unread r => trivial
+
 abbrev Mode (inv : Inventory) (ctx : List Bound) (nc : Nat) :=
   Has (ArgumentType inv ctx nc)
 
@@ -1427,6 +1433,23 @@ private theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → 
     (left : Returns yes P) (right : Returns no P) : Returns (if p then yes else no) P := by
   split <;> assumption
 
+/-- The type a match selects by is its scrutinee's or that one's referent. -/
+theorem selectionHas {P : Ty → Prop} {inv : Inventory} {e : Modules.ExprW} {m : Option MT} {t : Ty} {through : Bool}
+    (h : WhenSome (Has P) m) (eq : m.bind (selection inv e) = some (t, through)) : P t := by
+  rcases m with _ | (u | (u | ⟨p, u⟩) | r)
+  · cases eq
+  · simp only [Option.bind_some, selection, Option.some.injEq, Prod.mk.injEq] at eq
+    obtain ⟨rfl, _⟩ := eq
+    exact h
+  · simp only [Option.bind_some, selection] at eq
+    split at eq
+    · simp only [Option.some.injEq, Prod.mk.injEq] at eq
+      obtain ⟨rfl, _⟩ := eq
+      exact h
+    · cases eq
+  · cases eq
+  · cases eq
+
 set_option maxHeartbeats 1100000 in
 private theorem matchArms {i scope e arms}
     (rules : Rules cx.inv P) (ext : Extends cx last)
@@ -1436,8 +1459,8 @@ private theorem matchArms {i scope e arms}
   try simp only [bind_pure]
   refine returnsBind (expression rules ext locals source) fun out good => ?_
   split
-  · rename_i t
-    have ht : P t := good
+  · rename_i t through eq
+    have ht : P t := selectionHas good eq
     try dsimp only
     refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
@@ -1447,10 +1470,7 @@ private theorem matchArms {i scope e arms}
       cases a.head with
       | variant name binds site =>
         try dsimp only
-        generalize (match t with
-          | .named d _ _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
-              if decl.kind == DeclKind.enum then some (d, decl) else none
-          | _ => none) = enumDecl
+        generalize enumOf cx.inv t = enumDecl
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
@@ -1459,7 +1479,7 @@ private theorem matchArms {i scope e arms}
             try dsimp only
             split
             · rename_i ft ro owner get
-              exact returnsPure (valid.append (Valid.one (fieldHas (rules.field ht get))))
+              exact returnsPure (valid.append (Valid.one (armHas (fieldHas (rules.field ht get)) through)))
             · exact returnsAfter fun _ => returnsPure valid
         · exact returnsPure ok
       | _ =>
@@ -1470,7 +1490,6 @@ private theorem matchArms {i scope e arms}
           | dsimp only
           | split
   · exact returnsAfter fun _ => returnsPure noLocals
-  · exact returnsPure noLocals
 
 private theorem listed {xs : List String} {ms : List MT} {pt : Point} {scope}
     (ok : Results P ms) : Valid P ((xs.zip ms).map fun (x, mt) =>
@@ -1540,6 +1559,7 @@ private theorem body (rules : Rules inv P) (h : Inputs P sc inv last) :
     have expressions := h.expr i s mem
     unfold Modules.StmtW.exprs at expressions
     try dsimp only
+    refine returnsAfter fun _ => ?_
     cases k : s.kind <;> rw [k] at expressions
     case letE x e =>
       refine returnsBind (ifExtended fun ext => expression (cx := cx) rules ext (ok ext)
