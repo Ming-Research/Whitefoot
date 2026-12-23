@@ -38,9 +38,6 @@ private theorem selectedOwner {n d} (h : Prelude.variantOwner n = some (id, d)) 
   obtain ⟨rfl, -⟩ := Prod.mk.inj eq
   exact True.intro
 
-theorem pureResult (x : Option CalleeIs) :
-    (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
-
 private theorem declHome {r : DeclRef} {d : Modules.DeclView}
     (h : (Modules.Target.decl r d).inUnit u.modules) : Selection.Home u r := by
   cases r <;> exact h

@@ -1870,8 +1870,8 @@ theorem Known.construct_receives (K : Known pr l3 p m f d u) {member : Option St
 
 /-! ## The callee of a written call -/
 
-open ApplicationReports (atCall programInv pureResult emitted reportsResolved reportOnly reportChecked afterStep
-  mapResult)
+open ApplicationReports (atCall programInv pureResult prelude_callee emitted reportsResolved reportOnly
+  reportChecked afterStep mapResult)
 open TypingState (Reports)
 open Modules (CallW)
 
@@ -2002,31 +2002,6 @@ theorem member_lookup {sc : NameScope} {member : Option String} {r : DeclRef} {a
         | prelude n' dm =>
           cases cl <;> first | (cases h; done) | (dsimp only at h; split at h <;> cases h)
         | module => cases h
-
-theorem prelude_callee {cx : TCtx} {n : String}
-    (h : (Id.run ((resolveCallee cx pt k).run {})).1 = some (.prelude n)) :
-    ∃ dm cl, lookup cx.sc (fnArgUse k.callee pt k.site) = .ok (.target (.prelude n dm) cl) := by
-  simp only [resolveCallee] at h
-  split at h
-  · cases hl : lookup cx.sc (typeCalleeUse k.callee pt k.member k.site) with
-    | error miss =>
-      simp only [typeCallee, hl] at h
-      split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
-    | ok x =>
-      simp only [typeCallee, hl, pureResult] at h
-      repeat' split at h
-      all_goals cases h
-  · split at h
-    · split at h <;> simp only [pureResult] at h <;> cases h
-    · split at h <;> simp only [pureResult] at h <;> cases h
-    next n' dm cl hl =>
-      simp only [pureResult] at h
-      cases h
-      exact ⟨dm, cl, hl⟩
-    · simp only [pureResult] at h; cases h
-    · split at h
-      · simp only [pureResult] at h; cases h
-      · split at h <;> change none = some (CalleeIs.prelude n) at h <;> cases h
 
 /-- The lookup of a construction's type name selects a callee. -/
 theorem callee_some {member : Option String} {found : Found}
