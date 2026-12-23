@@ -33,6 +33,7 @@ private def paramsOf (handles : List (String × String)) : Params :=
       | .unresolved _ => Fixture.callee src path
       | c => c
     outcome := Fixture.outcome
+    step := Fixture.params.step
     remaining := Fixture.params.remaining }
 
 private structure Trial where

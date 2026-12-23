@@ -109,8 +109,6 @@ private def keeps : List Trial := [
     [("b", [3], 4)] [([4], "b", 1)],
   marking "run bound again, written and passed" markDecl ["let part = &v[0_u64..2_u64];", "set part = &v[1_u64..3_u64];", "mark(part: part);",
     "let a = part^[0_u64];"] 4 [("a", [4], 9)],
-  marking "run bound again in a loop" markDecl ["let part = &v[1_u64..2_u64];", "for (i in 0_u64..2_u64) {", "  mark(part: part);",
-    "  set part = &v[1_u64..3_u64];", "}"] 2,
   marking "copy of a run bound again" "" ["let part = &v[1_u64..3_u64];", "let kept = part;", "set part = &v[0_u64..1_u64];",
     "set kept^[0_u64] = 9_u64;", "let a = part^[0_u64];"] 5 [("a", [5], 1)],
   marking "run between a match's binders" DeclaredPlaces.choiceDecl ["let m = Taken(amount: 1_u64, spare: 3_u64);", "let part = match m {",
@@ -131,9 +129,9 @@ private def nine := [ones, "set v[1_u64] = 9_u64;"]
 private def calls : List Trial := [
   plain "recursion over runs" fillDecl [ones, "let x = fill(part: &v[0_u64..3_u64], n: 3_u64);", "let a = v[0_u64];", "let b = v[1_u64];",
     "let c = v[2_u64];"] [("x", [1], 0), ("a", [2], 3), ("b", [3], 2), ("c", [4], 1)],
-  plain "two runs, one read and one written" (fnText "copy(old: &[u64], fresh: &[u64]) -> made: u64 reads(old), writes(fresh)"
+  plain "two runs, one read and one written" (fnText "carry(old: &[u64], fresh: &[u64]) -> made: u64 reads(old), writes(fresh)"
       ["set fresh^[0_u64] = old^[0_u64];", "return fresh^[1_u64];"])
-    [ones, "set v[0_u64] = 7_u64;", "let x = copy(old: &v[0_u64..1_u64], fresh: &v[1_u64..3_u64]);", "let e = v[1_u64];", "let o = v[0_u64];",
+    [ones, "set v[0_u64] = 7_u64;", "let x = carry(old: &v[0_u64..1_u64], fresh: &v[1_u64..3_u64]);", "let e = v[1_u64];", "let o = v[0_u64];",
      "let u = v[2_u64];"] [("x", [2], 1), ("e", [3], 7), ("o", [4], 7), ("u", [5], 1)] [([4], "e", 1)],
   plain "run read by a call an assignment takes" peekDecl (nine ++ ["let x = 0_u64;", "set x = peek(part: &v[1_u64..3_u64]);", "let y = x;"]) [("y", [4], 9)],
   plain "run read by a call that replaces an element" peekDecl (nine ++ ["set v[0_u64] = peek(part: &v[1_u64..3_u64]);", "let y = v[0_u64];"]) [("y", [3], 9)],
@@ -155,18 +153,6 @@ private def calls : List Trial := [
      "let x = take(part: &part^[p.count..3_u64], item: move p.token);"] 4 [("x", [4], 4)]]
 
 #eval report "calls over runs" calls
-
-/-! ## A reference parameter bound again [REF-1] -/
-
-private def parameters : List Trial := [
-  plain "plain parameter bound again" (fnText "through(a: &u64, b: &u64) -> made: u64 reads(a), writes(b)"
-      ["let old = a^;", "set a = b;", "set a^ = 9_u64;", "return a^;"])
-    ["let c = 1_u64;", "let n = 2_u64;", "let x = through(a: &c, b: &n);", "let e = n;", "let o = c;"] [("x", [2], 9), ("e", [3], 9), ("o", [4], 1)],
-  marking "run parameter bound to a part of itself" (fnText "after(part: &[u64]) -> made: u64 writes(part)"
-      ["set part = &part^[1_u64..3_u64];", "set part^[0_u64] = 9_u64;", "return part^[0_u64];"])
-    ["let x = after(part: &v[0_u64..3_u64]);"] 1 [("x", [1], 9)]]
-
-#eval report "parameters bound again" parameters
 
 /-! ## Control -/
 

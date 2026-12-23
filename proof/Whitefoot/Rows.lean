@@ -837,7 +837,9 @@ phase 1 leaves no scope: what the statement's end leaves, and a delivery's
 receiver where it goes with the scope around it, leave on the edge from
 there (`stmtContinuation`). An edge to phase 12 leaves only the bindings of
 the atomic block: a delivery's receiver, and what a propagation has yet to
-bind, are none of them. -/
+bind, are none of them. The edge from there to phase 13 leaves none, as both
+points have one scope: the receiver, established by then, leaves only with a
+scope the edge from phase 13 leaves. -/
 def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase : Nat)
     (toPos : SPos) (toPhase : Nat) (established : List String := []) : List String :=
   let here := pointScopeBy info f fromPos fromPhase
@@ -862,7 +864,7 @@ def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase
       | none => rootsBefore f toPos
     else pointScopeBy info f toPos toPhase
   let leaving :=
-    if toPos == fromPos && fromPhase == 0 && toPhase == 1 then established
+    if toPos == fromPos && (fromPhase == 0 && toPhase == 1 || fromPhase == 12) then established
     else established ++ outgoing
   leaving.filter fun b => !there.contains b
 
