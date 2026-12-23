@@ -194,7 +194,7 @@ and takes a parallel part's statement as a premise.
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use. The sequential proof uses 5c4c3 for ranges and proves `RowSelectorRootsKept` for each recorded key set |
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied` (part 4c) and `ValidRootsLive` and the harness's checks of both | none |
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
-| 6c2b (item 1575), occupancy at a selected place | `OwnProofs/RowBoundary.lean` | `rowBoundarySelected_of` gives `RowBoundarySelected`, the selection and occupancy of each holder valid at an event boundary, which the call proof (#930) reads before the call's event; at the row's end it gives `RowSelectedOccupied`; the same induction gives `RowBindingOccupied`, `RowFormedPlacesPresent` and `RowLastBinding` ("What a valid reference selects at each event boundary (#1575)" below) | 6b's `RowSelectionKept`, proved for sequential programs, item 1708's `openStateShapedOnEntry`, and the open `EntryKeySetsHeldOnEntry` |
+| 6c2b (item 1575), occupancy at a selected place | `OwnProofs/RowBoundary.lean`, `OwnProofs/EntryKeySets.lean` | `rowBoundarySelected_of` gives `RowBoundarySelected`, the selection and occupancy of each holder valid at an event boundary, which the call proof (#930) reads before the call's event; at the row's end it gives `RowSelectedOccupied`; the same induction gives `RowBindingOccupied`, `RowFormedPlacesPresent` and `RowLastBinding` ("What a valid reference selects at each event boundary (#1575)" below) | 6b's `RowSelectionKept`, proved for sequential programs, item 1708's `openStateShapedOnEntry`, and item 766's `entryKeySetsHeld` |
 | 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/RowOuterEntry.lean` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, and, for the slot from the row's entry to its end, 4c's entry occupancy (item 1636) |
 | 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and `OpenStateRootTyped` (proved by item #1620); `RowOwners.dest_holds` keeps the holes clear of a storage's slots component (#1647) |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
@@ -1415,7 +1415,7 @@ only those the row reaches, so removing the row leaves them as they are
 
 Item 1518 supplies the shared conditions and the two statements.
 Items 1575 and 1576 prove obligations 1 and 2 above, the first from
-`RowSelectionKept` and `EntryKeySetsHeldOnEntry` ("What a valid reference
+`RowSelectionKept` ("What a valid reference
 selects at each event boundary (#1575)" below). Item 1577 uses
 their statements for obligation 3. All three can proceed independently
 after the statements merge. The comparisons establish no general
@@ -4113,7 +4113,7 @@ after the take.
 
 **What stays open.** `RowBindingOccupied` lacked only `BoundaryOccupied`, the
 clause on valid holders. #1575 proves that clause and composes the two, from
-`RowSelectionKept` and `EntryKeySetsHeldOnEntry`.
+`RowSelectionKept`.
 
 ### The shape at each event boundary (#1637)
 
@@ -4219,8 +4219,9 @@ held at the boundary (`EntryKeySetsHeld`). A row keeps this
 (`RowShape.entry_keys_kept`): no write of the row covers such a set
 (`RowKeySets.entry_apart`), and none
 changes the binding that names it. On entry to a row it depends on what other
-activations did since the call, which one row does not say, so
-`EntryKeySetsHeldOnEntry` states it and is open. The boundary check of
+activations did since the call, which one row does not say.
+`EntryKeys.entryKeySetsHeld` proves it from `RowSelectionKept` ("The arguments'
+key sets on entry to a row (#766)" below). The boundary check of
 `Fixtures/Lowering.lean` tests it at each boundary of the fixtures' runs.
 
 **A map's values** (#766). `evWrites` gives a formation of map entries a
@@ -4248,8 +4249,8 @@ induction over the event's accesses keeps them so:
 - After the node's last event the row's end gives the shape (`rowLiveFit`,
   `rowEntryTargetsFit`, `openStateFit`).
 
-**What stays open.** `EntryKeySetsHeldOnEntry`. `RowFormedPlacesPresent` rests
-on it and on `RowSelectionKept` (#1575).
+**What stays open.** Nothing of the shape. `RowFormedPlacesPresent` rests on
+`RowSelectionKept` (#1575).
 
 ### The open state on entry to a row (#1708)
 
@@ -4310,8 +4311,7 @@ premise: `OpenStateRootTyped`, the one open statement its plan expected to
 take, is proved by #1620. `RowFormedPlacesPresent` stays open. It follows
 where the boundary before each event is shaped and selected. #1575 proves
 both there (`RowBoundary.boundary_sound`) and composes them with this step
-(`rowFormedPlacesPresent_of`), from `RowSelectionKept` and
-`EntryKeySetsHeldOnEntry`.
+(`rowFormedPlacesPresent_of`), from `RowSelectionKept`.
 
 **The pending destination is exempt only after the node's last event.** At
 #1611 `BoundaryShaped` exempted the row's pending destination at every
@@ -4376,19 +4376,20 @@ reference at the next boundary.
 
 ### What a valid reference selects at each event boundary (#1575)
 
-**What is proved.** `OwnProofs/RowBoundary.lean` proves, for any row context,
-from `RowSelectionKept` and `EntryKeySetsHeldOnEntry` alone:
+**What is proved.** `OwnProofs/RowBoundary.lean` proves the induction, and
+`OwnProofs/EntryKeySets.lean` reads off it, for any row context, from
+`RowSelectionKept` alone:
 
 | Theorem | Statement |
 |---|---|
 | `rowBoundarySelected_of` | `RowBoundarySelected` |
 | `rowSelectedOccupied_of` | `RowSelectedOccupied`, at the row's last boundary |
-| `rowSelectorRootsLive_of` | `RowSelectorRootsLive`, at the row's last boundary |
 | `rowBindingOccupied_of` | `RowBindingOccupied`, through #1580's lemma |
 | `rowFormedPlacesPresent_of` | `RowFormedPlacesPresent`, through #1638's step |
 | `rowLastBinding_of'` | `RowLastBinding`, through #1611's composition |
+| `rowHeldFit_of` | `RowHeldFit`, through #1577's lemma |
 
-The six stay open in `theorems.txt` until the two premises are proved.
+The six stay open in `theorems.txt` until the premise is proved.
 `RowSelectionKept` is proved for sequential programs
 (`rowSelectionKept_of_sequential`).
 
@@ -4407,7 +4408,7 @@ reference's fit and occupancy.
   constant or the open state above it as that place. The open
   state fits by `openStateShapedOnEntry` (#1708). A key set the reference
   depends on is held, since the referent fits, and is an argument's
-  (`EntryKeySetsHeldOnEntry`) or one a dependency selects at a typed place,
+  (`entryKeySetsHeld`, #766) or one a dependency selects at a typed place,
   which no reference variable is (`start_keys`).
 - A reference the event binds starts at its binding, from
   `RowFormedStep.rowFormedStep`, `RowLastBinding.rowLastBinding_at` and
@@ -4452,6 +4453,28 @@ state's shape. With length one all of them hold. With one storage instead of two
 the rebinding keeps the path's shape, so the header keeps a path, whose bound
 excludes the store
 ([run 51202441221](https://github.com/Ming-Research/Whitefoot/actions/runs/51202441221)).
+
+### The arguments' key sets on entry to a row (#766)
+
+**What is proved.** `EntryKeys.entryKeySetsHeld`, in
+`OwnProofs/EntryKeySets.lean`: on entry to a row, every key set an argument of
+the activation depends on is live [PRE-1]. Its one premise is
+`RowSelectionKept`, which is proved for sequential programs.
+
+**The induction** (`keysHeld`) is over the run before the row. At each machine,
+for every strand, every key set an argument of a frame depends on is live, and
+no place a frame writes on its return covers one of a frame below it
+(`StackKeys`). The second part is what a return needs.
+- The running frame's row keeps its own arguments' key sets
+  (`RowBoundary.entry_keys`). A transfer to its own function passes on those of
+  its argument temporaries (`SelfTransfer.Handoff.argument_keys`).
+- The row keeps those of the frames that wait below it, which are apart from
+  all it may write (`WaitingKept.Here.entry_key_kept`, from `entryKeysApart`).
+- A call passes only live key sets (`RowContext.argumentKeys`). The place it
+  saves for its result is a binding of the calling activation, or holds no
+  release work, which a live key set does (`dest_quiet`).
+- Releases, joins, guards and the effects of atomic statements write no root in
+  which an argument's key set lies.
 
 ### Covered field types and reference-arm variants (#1523)
 

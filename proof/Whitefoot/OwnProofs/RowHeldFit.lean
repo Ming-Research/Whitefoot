@@ -28,8 +28,9 @@ count of the slot.
 (`RowSelectedOccupied`, `RowOuterEntryOccupied`), the typed positions of the
 entry targets (`RowEntriesTyped`), the declared type of the open statement's
 state at the row's end (`OpenStateRootTyped`) and that each key set a valid
-reference depends on is still backed by live storage (`RowSelectorRootsLive`).
-`rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations`.
+reference depends on is still backed by live storage (`RowBoundarySelected` at
+the row's last boundary). `rowEventsAgreeShared_of_open` passes it to
+`rowEventsAgree_of_obligations`.
 
 A restoration never meets a hole at a storage's slots component, where a
 value's fit (`fitsF`) and a place's (`exemptUnder`) exempt different slots:
@@ -1748,11 +1749,26 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
 
 end Row
 
+/-- At a row's end, every key set a valid holder's reference depends on is
+still backed by live storage [PRE-1]: `RowBoundarySelected` at the row's last
+boundary. -/
+theorem selectorRoots_live {C P Ty : Type} [Code C P] [DecidableEq Ty] (boundary : RowBoundarySelected)
+    (d : RowContext C P Ty) {h : Holder Ty}
+    {w : RowSelection Ty} (mem : h ∈ d.output.holders) (valid : h.invalid = none)
+    (selected : RowSelected d.toRowRun h d.store d.events w) : selectorRootsLive d.store w.held = true := by
+  have final : h ∈ (d.captures d.node.evs).input.holders := by
+    rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
+    exact mem
+  obtain ⟨w', selected', _, _, live⟩ := (boundary C P Ty d _ _ _ d.finalBoundary).2 h final valid
+  rw [Option.some.inj (selected.root.symm.trans selected'.root)]
+  exact live
+
 /-- `RowHeldFit` from the two occupancy statements, the typing of entry
-targets and the type of the open statement's state. A pending destination
+targets, the type of the open statement's state and the key sets backed at the
+row's last boundary. A pending destination
 holds no storage's slots component (`RowOwners.dest_holds`). -/
 theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied)
-    (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped) (live : RowSelectorRootsLive) :
+    (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped) (boundary : RowBoundarySelected) :
     RowHeldFit := by
   intro C P Ty _ _ d h w hm hv hs hfit
   have qual := hs.2.1
@@ -1772,7 +1788,7 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
     unfold heldFits
     rw [hd, hsel]
     show (selFitsExcept d.R.tc d.store _ t (some sel) && selectorRootsLive d.store w.held) = true
-    rw [live C P Ty d h w hm hv hs, Bool.and_true]
+    rw [selectorRoots_live boundary d hm hv hs, Bool.and_true]
     have oldFit : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
         selFitsExcept d.R.tc d.store (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) t
           (some sel) = true := by
@@ -1865,15 +1881,15 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
 `rowHeldFit_of_occupied` in place of `RowHeldFit`. -/
 theorem rowEventsAgreeShared_of_open (bound : RowLastBinding) (sound : RowInvalidationSound)
     (keysApart : RowSelectorsApart) (kept : RowSelectionKept) (selected : RowSelectedOccupied)
-    (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped) (live : RowSelectorRootsLive) :
+    (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped) (boundary : RowBoundarySelected) :
     RowEventsAgreeShared :=
   rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowTemporariesFit rowOwnersLive rowEntriesApart
     rowEntriesTyped rowHeldWellFormed rowEntryHolder bound sound keysApart kept
-    (rowHeldFit_of_occupied selected outer rowEntriesTyped openTyped live)
+    (rowHeldFit_of_occupied selected outer rowEntriesTyped openTyped boundary)
 
 /-- `rowHeldFit_of_occupied` takes exactly these five statements. -/
 example : RowSelectedOccupied → RowOuterEntryOccupied → RowEntriesTyped → OpenStateRootTyped →
-    RowSelectorRootsLive → RowHeldFit :=
+    RowBoundarySelected → RowHeldFit :=
   rowHeldFit_of_occupied
 
 end RowHeldFit

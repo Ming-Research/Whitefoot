@@ -20,8 +20,9 @@ induction can use them at every binding. `RowShapeStep` is proved in
 `OpenStateShapedOnEntry`; `OpenStateShaped.lean` (#1708) proves that one from
 the run before the row. `RowFormedStep` (#1638) is proved in
 `RowFormedStep.lean` and `EntryOccupancyKept` (#1636) in `EntryOccupancy.lean`.
-`RowBoundary.lean` (#1575) proves the boundary clauses together and derives
-`RowFormedPlacesPresent` from them and `RowFormedStep`.
+`RowBoundary.lean` (#1575) proves the boundary clauses together, and
+`EntryKeySets.lean` derives `RowFormedPlacesPresent` from them and
+`RowFormedStep`.
 -/
 
 namespace Kernel
@@ -109,15 +110,6 @@ def OpenStateShapedOnEntry : Prop :=
     d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
     d.b.openState d.j d.m.store d.f.act = some q →
     holdsFitExcept d.R.tc d.m.store t q [] = true
-
-/-- On entry to a row the key sets each reference parameter was passed with
-are held [PRE-1]. A call checks them when it passes the argument, and
-`entryKeysApart` keeps the activation's own writes from them; what keeps them
-held while the activation is suspended is the stack's, not this row's.
-The row keeps them (`RowShape.entry_keys_kept`), so they are held at each of
-its boundaries, which `RowFormedStep` asks. -/
-def EntryKeySetsHeldOnEntry : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), EntryKeySetsHeld d d.m.store
 
 /-- An event keeps the boundary shaped: a value it writes is of its
 destination's declared type, since it is the value of a typed source or one

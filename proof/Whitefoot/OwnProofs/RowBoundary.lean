@@ -433,7 +433,8 @@ boundary before the binding's event is shaped and selected and the boundaries
 up to it are occupied. -/
 theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
-    (shaped : BoundaryShaped d pre s) (entryKeys : EntryKeySetsHeld d s) (selected : BoundarySelected d pre s prior) (x : RowAccess d.toRowRun)
+    (shaped : BoundaryShaped d pre s) (entryKeys : EntryKeySetsHeld d s)
+    (selected : BoundarySelected d pre s prior) (x : RowAccess d.toRowRun)
     (lo : (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length)
     (hi : (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses)
     (occupied : ∀ pre s prior, d.boundary pre s prior →
