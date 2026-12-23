@@ -27,9 +27,9 @@ fn probe(cells: &Array<Cell, 4>, i: u64, j: u64) -> result: u64 writes(cells) co
   requires i != j;
 } {
   put(first: &cells^[i].value, second: &cells^[j].value);
-  let held = &cells^[i].value;
+  let kept = &cells^[i].value;
   set cells^[j] = Cell(value: 0_u64);
-  return held^;
+  return kept^;
 }
 ";
 
@@ -109,7 +109,7 @@ const GROWING: &[Growing] = &[
         beside: "",
         parameters: "",
         row: "",
-        last: "  let held = &CHOSEN^.value;\n  set OTHER = L0(value: 0_u64);\n  return held^;\n",
+        last: "  let kept = &CHOSEN^.value;\n  set OTHER = L0(value: 0_u64);\n  return kept^;\n",
     },
     Growing {
         name: "the places of an exchange [OP-11]",
@@ -146,7 +146,7 @@ impl Growing {
             let _ = write!(items, "nocopy struct L{level} {{\n  items: Array<L{}, 3>;\n}}\n\n", level - 1);
         }
         let _ = write!(items, "{}\nfn probe({}root: &L{levels}, flag: Bool", self.beside, self.parameters);
-        let names = |level| ["i", "j", "m"].map(|name| format!("{name}{level}"));
+        let names = |level| ["x", "y", "z"].map(|name| format!("{name}{level}"));
         for name in (1..=levels).flat_map(names) {
             let _ = write!(items, ", {name}: u64");
         }
@@ -154,15 +154,15 @@ impl Growing {
         for name in (1..=levels).flat_map(names) {
             let _ = writeln!(items, "  requires {name} < 3_u64;");
         }
-        let _ = write!(items, "  requires i{levels} != m{levels};\n  requires j{levels} != m{levels};\n}} {{\n");
+        let _ = write!(items, "  requires x{levels} != z{levels};\n  requires y{levels} != z{levels};\n}} {{\n");
         let (mut above, mut other) = ("root".to_owned(), "root^".to_owned());
         for level in 1..=levels {
             let _ = write!(
                 items,
-                "  let p{level} = &{above}^.items[i{level}];\n  let q{level} = &{above}^.items[j{level}];\n  if flag {{\n    set p{level} = q{level};\n  }}\n"
+                "  let p{level} = &{above}^.items[x{level}];\n  let q{level} = &{above}^.items[y{level}];\n  if flag {{\n    set p{level} = q{level};\n  }}\n"
             );
             above = format!("p{level}");
-            let _ = write!(other, ".items[m{level}]");
+            let _ = write!(other, ".items[z{level}]");
         }
         items.push_str(&self.last.replace("CHOSEN", &above).replace("OTHER", &other));
         items.push_str("}\n");

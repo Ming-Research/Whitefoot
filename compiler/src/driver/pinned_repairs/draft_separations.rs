@@ -16,7 +16,7 @@ pub(super) const DRAFT_SEPARATIONS: &[RepairPair] = &[
         sentences: &[
             "]: UndischargedCallSeparation\n",
             "\n  source:       bump(first: &values^[chosen^[0_u64]], second: &values^[chosen^[1_u64]]);\n",
-            "\n  residual: values^[chosen^[0_u64]] and values^[chosen^[1_u64]] require their captured indices to be distinct\n",
+            "\n  residual: values^[‹a computed value with no source spelling›] and values^[‹a computed value with no source spelling›] require their captured indices to be distinct\n",
             "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
         ],
         repaired: &[

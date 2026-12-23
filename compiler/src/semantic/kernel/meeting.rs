@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use super::derive::Outcome;
 use super::state::compare::{Answer, position, stored};
-use super::state::sides::Side;
+use super::state::sides::{Shared, Side};
 use super::state::values::{Condition, Step, ValueId};
 use super::state::{Point, State, StateFailure};
 use crate::ir::IrRootId;
@@ -134,8 +134,9 @@ struct Standing {
     depth: i32,
     left_run: bool,
     right_run: bool,
-    /// One of them goes through the unknown steps of a loop-carried
-    /// reference, which have no depth.
+    /// The depth of one says nothing of the other's: one goes through the
+    /// unknown steps of a loop-carried reference, or the two start at states
+    /// whose steps do not align.
     cover: bool,
     longer: Longer,
     /// The right path's step below the left path's end is not proved to lie
@@ -257,10 +258,19 @@ impl Inquiry for Walked<'_, '_, '_> {
     }
 
     fn roots(&mut self, left: IrRootId, right: IrRootId) -> Option<Standing> {
-        self.state.may_share(left, right).then_some(Standing {
-            surely: left == right,
-            same: left == right,
-            exchange: left == right,
+        let one = match self.state.shared(left, right) {
+            Shared::Apart => return None,
+            shared => shared,
+        };
+        let same = one == Shared::One;
+        let unaligned = one == Shared::Unaligned;
+        Some(Standing {
+            surely: same,
+            same,
+            exchange: same,
+            on: !unaligned,
+            // Their steps give no depth of one beside the other.
+            cover: unaligned,
             ..Standing::START
         })
     }

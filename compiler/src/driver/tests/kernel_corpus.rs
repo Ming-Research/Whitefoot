@@ -344,6 +344,10 @@ pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
 /// the active checker found of the pairs of paths each stands behind.
 #[derive(Default)]
 struct Separations {
+    /// How many functions both checkers judged.
+    functions: usize,
+    /// The functions whose sources the new checker did not form.
+    failed: Vec<String>,
     /// The judgments both checkers answered, by kind.
     compared: BTreeMap<String, usize>,
     /// The judgments whose every pair the active checker proves and the new
@@ -359,9 +363,18 @@ struct Separations {
 /// checker's answers turned over where `turned`.
 fn separations_of(label: &str, states: &[StateRecord], turned: bool, found: &mut Separations) {
     for record in states {
-        let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
+        let judged = match &record.judged {
+            Some(Ok(judged)) => judged,
+            Some(Err(why)) => {
+                found.failed.push(format!("{label}\t{}\t{}", record.function, why.0));
+                continue;
+            }
+            None => continue,
+        };
+        let Some(active) = &record.active else {
             continue;
         };
+        found.functions += 1;
         for (number, answered) in judged.sources.separations.iter().enumerate() {
             let asked = judged
                 .judgments
@@ -413,9 +426,10 @@ fn separations_of(label: &str, states: &[StateRecord], turned: bool, found: &mut
 /// one at no reachable point, is unanswered.
 fn hold_separations(runs: &str, found: &Separations, gained: &[(&str, &str, &str)]) {
     eprintln!(
-        "separations of {runs}: compared {:?}, unanswered {:?}, gained {:?}",
-        found.compared, found.unanswered, found.gained
+        "separations of {runs}: {} functions, compared {:?}, unanswered {:?}, gained {:?}",
+        found.functions, found.compared, found.unanswered, found.gained
     );
+    assert!(found.failed.is_empty(), "the sources of these functions are not formed:\n{}", found.failed.join("\n"));
     assert!(
         found.lost.is_empty(),
         "{} judgments the active checker proves are not proved:\n{}",

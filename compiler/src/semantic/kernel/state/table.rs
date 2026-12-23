@@ -46,6 +46,11 @@ pub(super) type Targets = Option<Vec<Target>>;
 pub(super) enum Subscripts {
     /// Each subscript's value class.
     Classes,
+    /// The same, where a reference an atomic statement binds names the state
+    /// it holds [SHARE-2], as the judgments of places compare it. A read or a
+    /// write through one names no place, since the state may be another
+    /// target's too.
+    Held,
     /// One unknown value for every subscript and for the unknown steps of a
     /// loop-carried reference, which so equal no other: a loop header asks only
     /// whether a path is disjoint from what its loop writes, which no
@@ -1436,8 +1441,8 @@ impl State<'_> {
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
         match (subscripts, offset) {
-            (Subscripts::Classes, Offset::Ir(value)) => self.class(value),
-            (Subscripts::Classes, Offset::Value(value)) => Ok(value),
+            (Subscripts::Classes | Subscripts::Held, Offset::Ir(value)) => self.class(value),
+            (Subscripts::Classes | Subscripts::Held, Offset::Value(value)) => Ok(value),
             (Subscripts::Unspecified, _) => Ok(self.unspecified()),
         }
     }

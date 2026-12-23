@@ -88,7 +88,7 @@ const CASES: &[(&str, &str, bool)] = &[
     ("cases/ref2-pos-page-reference-after-user-length-ensures", REFERENCE, true),
     ("cases/ref2-neg-page-reference-after-user-shrink", REFERENCE, false),
     ("cases/ref2-neg-second-page-reference-after-user-shrink", REFERENCE, false),
-    ("cases/ref2-pos-page-reference-from-two-formations-after-a-replacement", REFERENCE, true),
+    ("next/cases/ref2-pos-page-reference-from-two-formations-after-a-replacement", REFERENCE, true),
     ("cases/ref2-neg-page-reference-from-two-formations-after-shrink", REFERENCE, false),
     // The entries of a map after a write of a key set.
     ("cases/ref2-pos-entries-after-another-key-set-of-the-window-is-written", REFERENCE, true),

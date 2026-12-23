@@ -767,7 +767,7 @@ fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
 #[test]
 fn each_question_is_answered_as_every_pair_of_paths_does() {
     let recording = States::keeping(&["probe"]);
-    let source = "fn probe(one: &u64, two: &u64, three: &u64, i: u64, j: u64) -> result: u64 reads(one), reads(two), reads(three) {\n  return one^ +wrap i;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    let source = "fn probe(one: &u64, two: &u64, three: &u64, i: u64, j: u64) -> result: u64 reads(one), reads(two), reads(three) {\n  let sum = one^ +wrap two^;\n  return sum +wrap three^;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
     with_semantics(source.as_bytes(), |outcome| {
         assert!(matches!(outcome, crate::SemanticOutcome::Complete(_)), "{outcome:?}");
     });

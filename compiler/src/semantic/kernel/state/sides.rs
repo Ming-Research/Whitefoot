@@ -59,6 +59,18 @@ pub(crate) enum Through {
     Itself,
 }
 
+/// How the storage of two roots stands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Shared {
+    One,
+    Apart,
+    /// They may be one storage, reached by the same steps.
+    Aligned,
+    /// They may be one storage, reached by steps that say nothing of each
+    /// other.
+    Unaligned,
+}
+
 /// The places one side of a judgment may name.
 #[derive(Clone, Debug)]
 pub(crate) struct Side {
@@ -102,7 +114,7 @@ impl State<'_> {
         let (Some(argument), Some(naming)) = (call.arguments.get(position), self.argument_naming(call, position)?) else {
             return Ok(None);
         };
-        let Some((mut node, mut named)) = whole(self.named_node(&naming, Subscripts::Classes)?) else {
+        let Some((mut node, mut named)) = whole(self.named_node(&naming, Subscripts::Held)?) else {
             return Ok(None);
         };
         for (kept, step) in below.iter().enumerate() {
@@ -113,7 +125,7 @@ impl State<'_> {
             } else {
                 None
             };
-            let (step, under) = self.convert_step(named, Raw::given(*step), Subscripts::Classes, length)?;
+            let (step, under) = self.convert_step(named, Raw::given(*step), Subscripts::Held, length)?;
             (node, named) = (self.places.step(node, step), under);
         }
         Ok(Some(Side {
@@ -142,7 +154,7 @@ impl State<'_> {
                     IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. },
                 ) => {
                     let at = Point::at(block, index)?;
-                    let Some((node, _)) = whole(self.resolve_place(*place, at, Subscripts::Classes)?) else {
+                    let Some((node, _)) = whole(self.resolve_place(*place, at, Subscripts::Held)?) else {
                         return Ok(None);
                     };
                     nodes.push(node);
@@ -164,7 +176,7 @@ impl State<'_> {
 
     /// The places `place` may name at `at`; `None` where one is not known.
     pub(crate) fn place_side(&mut self, place: IrPlaceId, at: Point) -> Result<Option<Side>, StateFailure> {
-        let Some((node, named)) = whole(self.resolve_place(place, at, Subscripts::Classes)?) else {
+        let Some((node, named)) = whole(self.resolve_place(place, at, Subscripts::Held)?) else {
             return Ok(None);
         };
         let measured = matches!(
@@ -184,7 +196,7 @@ impl State<'_> {
         let Some(reference) = self.held_reference(holder, at)? else {
             return Ok(None);
         };
-        let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Classes)?) else {
+        let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Held)?) else {
             return Ok(None);
         };
         let mut pages = Pages::default();
@@ -241,6 +253,10 @@ impl State<'_> {
         let Some((root, mut path)) = self.places.paths(window).pop() else {
             return Ok(None);
         };
+        // The state an atomic statement holds has no value to read here.
+        if matches!(self.form.analysis.roots[root.index()].key, IrRootKey::Holder(_)) {
+            return Ok(None);
+        }
         path.push(Step::Measure(CheckedMeasure::Length));
         self.value_at(at, root, &path)
     }
@@ -280,31 +296,38 @@ impl State<'_> {
         Ok(Step::Part { part: name, length })
     }
 
-    /// Whether the states of two roots may be one: the targets of one atomic
-    /// statement whose states have one type are compared as one [SHARE-2].
-    pub(crate) fn may_share(&self, left: IrRootId, right: IrRootId) -> bool {
+    /// Whether two roots may be one storage: the targets of one atomic
+    /// statement whose states may have one type are compared as one [SHARE-2].
+    pub(crate) fn shared(&self, left: IrRootId, right: IrRootId) -> Shared {
         if left == right {
-            return true;
+            return Shared::One;
         }
-        let binding = |root: IrRootId| match self.form.analysis.roots.get(root.index())?.key {
-            IrRootKey::Holder(binding) | IrRootKey::Storage(crate::semantic::CheckedPlaceRoot::Binding(binding)) => {
-                Some(binding)
-            }
-            IrRootKey::Storage(_) => None,
-        };
-        let target = |of: IrRootId| {
-            let of = binding(of)?;
-            self.form.blocks.iter().find_map(|block| {
+        let form = self.form;
+        let held = |of: IrRootId| {
+            let IrRootKey::Holder(_) = form.analysis.roots.get(of.index())?.key else {
+                return None;
+            };
+            form.blocks.iter().find_map(|block| {
                 block.instructions.iter().zip(&block.origins).find_map(|(instruction, origin)| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) if binding(*root) == Some(of) => {
-                        Some(origin.statement)
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, key, .. }) if *root == of => {
+                        Some((origin.statement, key.is_some()))
                     }
                     _ => None,
                 })
             })
         };
-        let ty = |root: IrRootId| self.form.analysis.roots[root.index()].ty;
-        ty(left) == ty(right) && target(left).is_some_and(|statement| target(right) == Some(statement))
+        let (Some((left_statement, left_keyed)), Some((right_statement, right_keyed))) = (held(left), held(right)) else {
+            return Shared::Apart;
+        };
+        if left_statement != right_statement {
+            return Shared::Apart;
+        }
+        // One held by a key names entries of a map another may name whole.
+        if left_keyed || right_keyed {
+            return Shared::Unaligned;
+        }
+        let ty = |root: IrRootId| form.analysis.roots[root.index()].ty;
+        if ty(left) == ty(right) { Shared::Aligned } else { Shared::Apart }
     }
 
     /// What each page among the places reached through `through` was formed
@@ -357,7 +380,7 @@ impl State<'_> {
                 self.pages_of_naming(&naming, Point::at(block, index)?, pages, seen)
             }
             Some(Origin::Described { .. }) => {
-                let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Classes)?) else {
+                let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Held)?) else {
                     return Ok(());
                 };
                 for step in self.places.along(node) {
@@ -383,7 +406,7 @@ impl State<'_> {
             From::Root(root) => Some(self.root_node(root)?),
             From::Reference(reference) => {
                 self.pages_of_reference(reference, pages, seen)?;
-                self.reference_node(reference, Subscripts::Classes)?
+                self.reference_node(reference, Subscripts::Held)?
             }
         };
         if !naming.below.iter().any(|step| matches!(step, Raw::Page(_))) {
@@ -393,7 +416,7 @@ impl State<'_> {
             return Ok(());
         };
         for (kept, raw) in naming.below.iter().enumerate() {
-            let (step, under) = self.convert_step(named, *raw, Subscripts::Classes, None)?;
+            let (step, under) = self.convert_step(named, *raw, Subscripts::Held, None)?;
             (node, named) = (self.places.step(node, step), under);
             if matches!(raw, Raw::Page(_)) {
                 let window = Naming {

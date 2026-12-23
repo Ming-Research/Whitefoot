@@ -245,6 +245,13 @@ pub(super) enum Origin {
     Described { content: IrValueId, places: Vec<Target> },
 }
 
+/// One target of an atomic statement [SHARE-2]: the root of its reference,
+/// and the key or key set it holds entries by.
+struct Hold {
+    root: IrRootId,
+    key: Option<IrValueId>,
+}
+
 /// The places a construct names in the state's graph.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct Placed {
@@ -540,6 +547,7 @@ impl State<'_> {
             return Ok(known.clone());
         }
         let placed = match self.origin(value)? {
+            None if subscripts == Subscripts::Held => self.held_node(value)?,
             None => None,
             Some(Origin::Storage(root)) => Some(self.root_node(root)?),
             Some(Origin::Formed(above)) => self.named_node(&above, subscripts)?,
@@ -561,6 +569,44 @@ impl State<'_> {
         };
         self.reference_nodes.insert((value, subscripts), placed.clone());
         Ok(placed)
+    }
+
+    /// The state an atomic statement's reference of value `value` holds,
+    /// named by the reference's own root; `None` where it is no such
+    /// reference.
+    fn held_node(&mut self, value: ValueId) -> Result<Option<Placed>, StateFailure> {
+        let Some(Hold { root, .. }) = self.hold_of(value) else {
+            return Ok(None);
+        };
+        let ty = self.form.analysis.roots[root.index()].ty;
+        let ty = self
+            .form
+            .analysis
+            .types
+            .get(ty.index())
+            .copied()
+            .ok_or_else(|| StateFailure(format!("root type {} is not in the function", ty.index())))?;
+        Ok(Some(Placed {
+            node: Some((self.places.root(root), Named::Value(ty))),
+            unresolved: Vec::new(),
+        }))
+    }
+
+    /// The target of an atomic statement whose reference has the value
+    /// `value`.
+    fn hold_of(&self, value: ValueId) -> Option<Hold> {
+        let content = match self.values.node(value) {
+            Node::Fresh { content, path } if path.is_empty() => *content,
+            _ => return None,
+        };
+        self.form.blocks.iter().flat_map(|block| &block.instructions).find_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, key, new_content, .. })
+                if *new_content == content =>
+            {
+                Some(Hold { root: *root, key: *key })
+            }
+            _ => None,
+        })
     }
 
     /// The places of each of `arms`; `None` where one is not known. Every arm
@@ -1044,7 +1090,23 @@ impl State<'_> {
     fn key_set_nodes_of(&mut self, value: ValueId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         let mut nodes = Vec::new();
         match self.origin(value)? {
-            None => return Ok(None),
+            // An atomic statement follows the set its header names, if any.
+            None => {
+                let Some(hold) = self.hold_of(value) else {
+                    return Ok(None);
+                };
+                if let Some(key) = hold.key
+                    && self.value_type(key) == Some(CheckedType::KeySet)
+                {
+                    let Some(set) = self.naming_of(key)? else {
+                        return Ok(None);
+                    };
+                    match self.named_node(&set, Subscripts::Held)? {
+                        Some(Placed { node: Some((node, _)), unresolved }) if unresolved.is_empty() => nodes.push(node),
+                        _ => return Ok(None),
+                    }
+                }
+            }
             Some(Origin::Storage(_)) => {}
             Some(Origin::Joined { arms, .. }) => {
                 for arm in arms {
@@ -1059,7 +1121,7 @@ impl State<'_> {
                     return Ok(None);
                 };
                 for set in sets {
-                    match self.named_node(&set, Subscripts::Classes)? {
+                    match self.named_node(&set, Subscripts::Held)? {
                         Some(Placed { node: Some((node, _)), unresolved }) if unresolved.is_empty() => nodes.push(node),
                         _ => return Ok(None),
                     }
@@ -1077,7 +1139,7 @@ impl State<'_> {
                 };
                 for (root, below) in described {
                     let root = self.root_node(root)?;
-                    match self.below_node(root, &below, Subscripts::Classes)?.node {
+                    match self.below_node(root, &below, Subscripts::Held)?.node {
                         Some((node, _)) => nodes.push(node),
                         None => return Ok(None),
                     }
