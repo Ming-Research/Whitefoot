@@ -110,7 +110,7 @@ pub(crate) struct Payload {
 
 /// The payload of `formed`'s rejection, where `judged` does not prove it.
 pub(crate) fn payload(
-    walk: &Walk<'_>,
+    walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
     formed: &Formed,
@@ -122,6 +122,8 @@ pub(crate) fn payload(
         Outcome::Open { .. } => Disposition::Unproved,
         Outcome::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
     };
+    name_called_reads(walk, state, point, formed)?;
+    let walk = &*walk;
     let (rule, place) = match formed.kind {
         RecordKind::Bounds => ("OP-4", None),
         RecordKind::IntegerDomain | RecordKind::ConversionDomain => ("OP-17", None),
@@ -242,7 +244,10 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
 
 /// The routes an unproved goal's repair offers. A requirement's read is
 /// owed before the body, which no guard reaches: an earlier requirement
-/// gives its bound (decision `out-of-order-requirement-is-moved`). For any
+/// gives its bound (decision `out-of-order-requirement-is-moved`). A
+/// postcondition's read is owed at an exit, whose statement no guard can
+/// enclose apart from the clause: its bound is established before the exit,
+/// or by a requirement where one can state it. For any
 /// other goal: a guard always; a requirement where every value it reads is a
 /// parameter's entry value, spelled as the entry names each, where it does
 /// [REL-3]; a loop invariant inside a loop; a
@@ -288,8 +293,23 @@ fn routes(
         Claim::Relation(relation) => required(walk, state, relation)?,
         _ => Some(obligation.to_owned()),
     };
-    if let Some(requirement) = requirement {
-        routes.push(words::add_requirement(&requirement));
+    if let Some(requirement) = &requirement {
+        routes.push(words::add_requirement(requirement));
+    }
+    if let (RecordKind::RelationBounds(place @ RelationPlace::Postcondition), Some(site)) = (formed.kind, &formed.site) {
+        let exit = super::obligations::exit_statement(state, point)
+            .and_then(|exit| node_text(walk, state, exit))
+            .unwrap_or_else(|| described("the exit that owes the goal"));
+        let replaced = match super::contracts::subscript_at(walk, place, site) {
+            Some(subscript) => super::contracts::reads_replaced_entry(state, point, subscript)?,
+            None => false,
+        };
+        routes.push(if replaced {
+            words::establish_before_change(requirement.as_deref().unwrap_or(obligation), &exit)
+        } else {
+            words::establish_before_exits(obligation, &exit)
+        });
+        return Ok(routes);
     }
     // [DIAG-5] a loop header evaluates nothing a guard could reach, and the
     // relation that fails to be read is the loop's own invariant: the checker
@@ -425,6 +445,14 @@ fn called_clause<'c, 'f>(
     if formed.kind != RecordKind::CallRequirement {
         return None;
     }
+    let (call, written) = guarded_call(walk, state, formed)?;
+    let contract = walk.context.contracts.requirement(call.callee, formed.relation.as_ref()?)?;
+    let complete = range_text::arguments(&written)?.len() == call.arguments.len();
+    complete.then_some((contract, call, written))
+}
+
+/// The call `formed` is owed at, with its text.
+fn guarded_call<'f>(walk: &Walk<'_>, state: &State<'f>, formed: &Formed) -> Option<(&'f IrAnalysisCall, String)> {
     let (block, index) = formed.guarded?;
     let form = state.form();
     let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) =
@@ -432,10 +460,8 @@ fn called_clause<'c, 'f>(
     else {
         return None;
     };
-    let contract = walk.context.contracts.requirement(call.callee, formed.relation.as_ref()?)?;
     let written = node_text(walk, state, form.analysis.nodes.get(call.site.index())?)?;
-    let complete = range_text::arguments(&written)?.len() == call.arguments.len();
-    complete.then_some((contract, call.as_ref(), written))
+    Some((call.as_ref(), written))
 }
 
 /// The callee's range requirement `formed` is a goal of, in the names the
@@ -685,6 +711,48 @@ pub(crate) fn name_reads(
         for at in std::iter::once(point).chain(entry) {
             if let Some(value) = (Binder::Body { at, results: None }).resolve(state, &read)? {
                 walk.named.entry((value, at)).or_insert_with(|| text.clone());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Keeps, for a goal of the call `formed` guards, the text of each value the
+/// callee's requirements read, at `point`, where the call is: the callee's
+/// own text with the arguments in the place of its parameters [REL-3]. The
+/// caller need not read such a value, and [`spell`] then has no text of its
+/// own for it [DIAG-1].
+fn name_called_reads(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    formed: &Formed,
+) -> Result<(), StateFailure> {
+    // A function-kind formal's requirements are not in the contract table.
+    let Some((call, written)) = guarded_call(walk, state, formed).filter(|(call, _)| call.formal_effects.is_none()) else {
+        return Ok(());
+    };
+    let Some(arguments) = range_text::arguments(&written).filter(|written| written.len() == call.arguments.len()) else {
+        return Ok(());
+    };
+    let binder = Binder::Call {
+        call,
+        before: point,
+        after: Point {
+            index: point.index + 1,
+            ..point
+        },
+        results: None,
+    };
+    let contracts = walk.context.contracts;
+    for contract in contracts.requirements(call.callee) {
+        for (read, text) in &contract.reads {
+            let text = range_text::at_call(text, &contract.names, &arguments);
+            if text.contains(DESCRIBED_OPEN) {
+                continue;
+            }
+            if let Some(value) = binder.resolve(state, read)? {
+                walk.named.entry((value, point)).or_insert(text);
             }
         }
     }
