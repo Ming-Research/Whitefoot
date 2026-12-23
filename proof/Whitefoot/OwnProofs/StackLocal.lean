@@ -259,7 +259,7 @@ omit [Code C P] in
 /-- A place typed against a stack's roots lies under a binding of one of the
 stack's activations, a constant or a state. -/
 theorem typedAt_stack_root {tc : TypeCells Ty} {s : Store} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {t : Ty} {d : Place}
+    {nodeOf : NodeMap P Ty} {frames : List (Frame P)} {t : Ty} {d : Place}
     (h : typedAt tc s (stackRootTy prog nodeOf frames s) t d = true) :
     (∃ g ∈ frames, ∃ n, d.root = .binding g.act n) ∨ (∃ c, d.root = .constant c) ∨
       ∃ o, d.root = .state o := by

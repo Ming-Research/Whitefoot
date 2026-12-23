@@ -297,7 +297,7 @@ cells use the identity slot map or addition modulo capacity, injective on
 offsets below length at most capacity, and give no segment extent. -/
 
 def traceChecks (L : Lowered) (r : Report) : Bool :=
-  entryTakesNothing L.prog && L.prog.all (·.syms.isEmpty) &&
+  entryHasNoParameter L.prog && L.prog.all (·.syms.isEmpty) &&
     r.exit == some 0 && r.machine.record && !races r.machine.trace &&
     (r.of "CapturesKept").isEmpty
 
@@ -1246,7 +1246,7 @@ def argumentAtWrite (L : Lowered) (j : Nat) : Option (List Bool × List Bool) :=
   let [_, g, outer] := st.frames | none
   let b ← L.prog[1]?
   let slot := (Place.binding outer.act "w").below [Layout.slots, 0]
-  let types := stackRootTy L.prog (fun p => some p) st.frames
+  let types := stackRootTy L.prog { node := fun p => some p } st.frames
   let inspect := fun (s : Store) =>
     [heldTargets s (.binding g.act (tempName "arg" 2)) == [slot],
      holdsFitExcept cells s "u64" slot [], temporariesFit cells s b g.act [],
@@ -1670,7 +1670,7 @@ def realizesAtPoint (L : Lowered) (pt : Pt) : Option Bool := do
   let (m, f, res@(.ok ..)) ← stepAt L pt | none
   guard (premisesHold L && traceChecks L (checkRun L))
   let (st, _) ← rootFrame m
-  return stepRealizes cells (ownAt L pt) L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells (ownAt L pt) L.prog { node := some } L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
 
 def realizesAt (L : Lowered) (j : Nat) : Option Bool := realizesAtPoint L (0, j)
 
@@ -1679,7 +1679,7 @@ program whose call typing refuses an argument. -/
 def stepRealizesAt (L : Lowered) (pt : Pt) : Option Bool := do
   let (m, f, res@(.ok ..)) ← stepAt L pt | none
   let (st, _) ← rootFrame m
-  return stepRealizes cells (ownAt L pt) L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells (ownAt L pt) L.prog { node := some } L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
 
 /-- At the join r holds x, though both x and y are possible statically.
 The changed row still reads r, then takes y and passes y's value back to

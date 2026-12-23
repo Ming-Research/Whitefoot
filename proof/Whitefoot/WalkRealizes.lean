@@ -50,11 +50,11 @@ namespace Kernel
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The decidable premises of `RealizesProgram` that judge the program
-alone, with `entryTakesNothing`. -/
+alone. -/
 def staticPremises (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   accepted tc pr prog && programFormed tc pr prog && programArgsApart tc pr prog && callsTyped tc prog &&
     tailArgsFromParams tc pr prog && rowsCover tc pr prog && writesFromRows prog && refArgsApart tc pr prog &&
-    namesFormed prog && measuresKept tc pr prog && entryTakesNothing prog
+    namesFormed prog && measuresKept tc pr prog
 
 /-- `nodeAt?` with the states on entry to a function's nodes read from
 `ins` in place of the analysis: where `ins` gives the analysis's states
@@ -74,7 +74,7 @@ gives its point (`stepRealizes`, with the states on entry read from `ins`)
 and, where it joins every strand the frame started, joins none a binding
 statement started (`joinsTakeUnboundStarts`), under the valuation `v`. -/
 def frameRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
+    (nodeOf : NodeMap P Ty) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) (st : Strand P) (f : Frame P) : Bool :=
   match nodeOf f.point with
   | some (fn, j) =>
@@ -92,15 +92,19 @@ def OwnProgram.creationTypes (prog : OwnProgram Ty) : List Ty :=
     | _ => none
 
 theorem CreatedAs.declared {env : Env} {m : Machine P} {o : ObjId} {t : Ty}
-    {c : C} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    (h : CreatedAs c env prog nodeOf m o t) : t ∈ prog.creationTypes := by
+    {c : C} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    (h : CreatedAs c env prog nodeOf m o t) (untyped : ∀ i, nodeOf.object i = none) :
+    t ∈ prog.creationTypes := by
+  rcases h with ⟨i, _, _, _, typed⟩ | h
+  · rw [untyped i] at typed
+    cases typed
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, b, node, _, _, _, _, _, hb, hn, share, _⟩ := h
   exact List.mem_flatMap.mpr ⟨b, List.mem_of_getElem? hb,
     List.mem_filterMap.mpr ⟨node, List.mem_of_getElem? hn, by simp [share]⟩⟩
 
 /-- A walk checks the object record at begin and the contents when a
 guard can be evaluated. It needs no contents to begin waiting. -/
-def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (types : ObjId → List Ty) (m : Machine P) (st : Strand P) : Bool :=
   guardStateFit tc prog nodeOf m st &&
     match beginCapture c m st with
@@ -110,7 +114,7 @@ def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P
 
 /-- Realization at running frames and at all guard attempts. -/
 def strandRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
+    (nodeOf : NodeMap P Ty) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) (st : Strand P) (types : ObjId → List Ty := fun _ => prog.creationTypes) : Bool :=
   strandStatesB c tc prog nodeOf types m st &&
     match st.pending, st.mode, st.frames with
@@ -121,7 +125,7 @@ def strandRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat
 node under the valuation `v`, with the states on entry read from `ins`; a
 machine whose execution has ended runs none. -/
 def realizedAt (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
+    (nodeOf : NodeMap P Ty) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) (types : ObjId → List Ty := fun _ => prog.creationTypes) : Bool :=
   m.ended.isSome || m.strands.all fun st => strandRealizedB c tc prog pr nodeOf v ins m st types
 
@@ -143,7 +147,7 @@ def noReboundHolders (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool
 
 variable {α : Type}
 variable {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool}
-  {nodeOf : P → Option (Nat × Nat)} {v : Valuation} {types : ObjId → List Ty}
+  {nodeOf : NodeMap P Ty} {v : Valuation} {types : ObjId → List Ty}
 
 /-- Where `ins` gives the analysis's states, `nodeAtIns` is `nodeAt?`. -/
 theorem nodeAtIns_eq {ins : Nat → Body Ty → List (Option (AState Ty))}
@@ -273,7 +277,7 @@ theorem walk_live_node {node : Machine P → Bool} {carry : α → Machine P →
 passing the walk's test, supply the covering comparisons of the positive
 answers at its running frames. An empty oracle has none to supply. -/
 def answersGroundedAt (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (m : Machine P) : Prop :=
+    (nodeOf : NodeMap P Ty) (v : Valuation) (m : Machine P) : Prop :=
   ∀ env s st f, RunningFrame c env m s st f → ∀ fn j, nodeOf f.point = some (fn, j) →
     ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
       apartGround tc (pr fn j) b v m.store f.act p q = true
@@ -337,7 +341,8 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
     fun _ _ _ _ _ _ _ _ => rfl⟩
 
 /-- A code realizes its program under every environment where its program
-meets the decidable premises, its entry is node 0 of function 0, its
+meets the decidable premises, its entry is node 0 of function 0 and receives
+what a caller establishes, its
 creations carry their types' walks, its cells are lawful, no valid reference
 variable is one a loop may rebind, and a walk of every interleaving checks
 the running frames with grounded separation answers and the liveness of the
@@ -345,6 +350,7 @@ objects its strands' atomic statements hold or have begun on. -/
 theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
+    (hreceived : EntryRealized c tc prog nodeOf)
     (hcreate : ∀ env, CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
     (hcover : ∀ env m o t, CreatedAs c env prog nodeOf m o t → t ∈ types o)
     (hcap : noReboundHolders tc pr prog = true) {ins : Nat → Body Ty → List (Option (AState Ty))}
@@ -357,8 +363,8 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
     (env : Env) : RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
   unfold staticPremises at hstatic
   simp only [Bool.and_eq_true] at hstatic
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hstatic
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, h11,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, hreceived,
     fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode hground env hrun,
     ⟨hcreate env, ?_⟩,
     ⟨capturesKept_const hcap, statementObjectsLive_of_walk hw (fun x h => (hnode x h).1) hlive env⟩, hcells⟩

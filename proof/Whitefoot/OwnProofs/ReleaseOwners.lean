@@ -487,7 +487,7 @@ private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primiti
   have hh := law.primitive_not_handle t ht
   cases v <;> first | rfl | simp [fitsTyExcept, fitsF, ht, hh] at hv
 
-private theorem return_last {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem return_last {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {h : List Owned} {es : List (Ev Ty)}
     (hc : controlMatches c fn prog nodeOf val a es store act (.ret h) = true) :
     ∃ pre src ref, es = pre ++ [.ret src ref] := by
@@ -559,7 +559,7 @@ private theorem ordinary_decl {prog : OwnProgram Ty} (hn : namesFormed prog = tr
     have hx := List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
     simpa using hx
 
-private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {frames : List (Frame P)} {t : Ty} {p : Place} (hn : namesFormed prog = true)
     (ht : typedAt tc store (stackRootTy prog nodeOf frames store) t p = true) : Ordinary p.root := by
   intro act x hx
@@ -580,7 +580,7 @@ private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
         | some => rfl
         | none => simp [hf, hp, hb, hd] at ht
 
-private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {x : String} (hx : b.inRow x = true) {q : Place}
@@ -614,7 +614,7 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
 reach a reserved root only if the static location names it directly. The
 location may select in a store `w` that holds `store`'s entry binding for a
 reference parameter it is rooted at. -/
-private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem selected_root {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {w : Store}
@@ -2337,7 +2337,7 @@ private theorem valid_start (R : Realized C P Ty) : Valid R (Machine.start R.cod
   simp only [Machine.start, Machine.startAt, List.cons.injEq] at he
   obtain rfl := he.1
   refine ⟨rfl, rfl, by simp [SafePending], ⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-  · simp [Machine.start, Machine.startAt]
+  · exact EntryStart.act_mem _
   · simp
   · simp [SafeDest]
   · intro a x h

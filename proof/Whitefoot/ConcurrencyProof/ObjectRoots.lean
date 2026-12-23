@@ -258,7 +258,12 @@ theorem resAlong (law : StepLaw c) {env : Env} {u v : Machine P} {o : ObjId}
 theorem reachedRes (law : StepLaw c) {env : Env} {u : Machine P} {o : ObjId}
     (path : Reaches c env (Machine.start c) u) :
     FrameStep.Inv u ∧ Valid o (.frozen o) u ∧ Res u o :=
-  resAlong law (FrameStep.inv_start c) (initial c (Or.inl rfl)) (fun h => (h rfl).elim) path
+  resAlong law (FrameStep.inv_start c) (initial c (Or.inl rfl)) (fun h => by
+    cases found : (Machine.start c : Machine P).obj? o with
+    | none => exact absurd ((life_none _ o).mpr found) h
+    | some b =>
+      obtain ⟨i, _, rfl, _⟩ := Machine.start_obj?_some found
+      exact FrameStep.reservedNil _) path
 
 /-- An object whose creating origin has more than `base` edges' worth of
 children not yet started has no record. -/

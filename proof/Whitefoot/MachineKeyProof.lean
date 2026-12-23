@@ -398,8 +398,8 @@ theorem codeFixed_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} {W :
   apply MachineKey.Fixed.equal
   apply MachineKey.reaches rows path
   refine ⟨fun e he => ?_, ?_, ?_, ?_⟩
-  · obtain ⟨i, x, _, get, rfl⟩ := Machine.start_walk_mem (w := e.2) he
-    exact start x (List.mem_of_getElem? get)
+  · obtain ⟨i, x, _, get, eq⟩ := Machine.start_walk_mem (w := e.2) he
+    exact eq.trans (start x (List.mem_of_getElem? get))
   all_goals simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
 
 end Kernel

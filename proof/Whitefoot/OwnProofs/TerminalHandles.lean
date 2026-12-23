@@ -1034,7 +1034,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
          show Below 0 (Held.owned w).handleList
          intro o ho
          simp [Held.handleList, Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem hx)] at ho)
-      | simp [Machine.start, Machine.startAt, emptyStart, startEvents, bindEvents, Machine.obj?, st, Unreceived, Below]
+      | simp [Machine.start, Machine.startAt, emptyStart, EntryStart.acts, EntryStart.act, startEvents, bindEvents, Machine.obj?, st, Unreceived, Below]
   · intro x y src pathx inv step
     cases src
     case host s =>

@@ -80,7 +80,7 @@ private theorem waiting {m : M} {t : StrandId} {st : Strand Pt} {f g : F} {rest 
   rfl
 
 private theorem kept (env : Env) :
-    CapturesKept secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some valuation := by
+    CapturesKept secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } valuation := by
   intro m m' s t t' st st' g g' reach hs ht _ ht' _
   refine ⟨fun _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _,
     fun _ _ _ _ _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _, ?_⟩
@@ -100,7 +100,7 @@ private theorem row_ok {env : Env} {m : M} {s : StrandId} {st : Strand Pt} {f : 
   exact Bool.and_eq_true_iff.mp (runningAll_at (Bool.and_eq_true_iff.mp h).2 run)
 
 private theorem no_create (env : Env) :
-    CreationsWalkTheirType secondCaseLowered env secondCaseCells secondCaseProg some := by
+    CreationsWalkTheirType secondCaseLowered env secondCaseCells secondCaseProg { node := some } := by
   intro m s st f store evs k w v d n run h
   have hc := (row_ok run).2
   unfold rowResult at hc
@@ -108,7 +108,7 @@ private theorem no_create (env : Env) :
   cases hc
 
 private theorem no_statements (env : Env) :
-    SharedStates secondCaseLowered env secondCaseCells secondCaseProg some := by
+    SharedStates secondCaseLowered env secondCaseCells secondCaseProg { node := some } := by
   intro m reach live st mem
   have ok := live_node reach live
   simp only [node, Bool.and_eq_true] at ok
@@ -133,12 +133,13 @@ private theorem no_apart {fn j : Nat} {p q : RPlace String}
   split at hd <;> simp [Query.toObligation] at hd
 
 theorem realizes (env : Env) :
-    RealizesProgram secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some valuation := by
+    RealizesProgram secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } valuation := by
   have h := static_ok
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, rfl, h11, ?_,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, rfl,
+    .empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), ?_,
     ⟨no_create env, no_statements env⟩, ⟨kept env, statementObjectsLive_of_walk walked free objects_live env⟩,
     lawful⟩
   intro m s st f run

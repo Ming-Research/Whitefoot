@@ -609,7 +609,7 @@ private theorem row_ranges (hfrom : R.StepFrom m s st m') (run : RunningFrame R.
       | ref _ => rfl
 
 /-- A share writes the further handle to a binding of its frame. -/
-private theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {es : List (Ev Ty)} {u : Store} {act : ActId} {o : ObjId} {d : Place}
     {n : P} (h : controlMatches c fn prog nodeOf val st0 es u act (.share o d n) = true) :
     ∃ x, d = Place.binding act x := by

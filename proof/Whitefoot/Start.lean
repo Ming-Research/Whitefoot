@@ -48,9 +48,10 @@ def act (s : EntryStart) : ActId := ([], if s.caller.isEmpty then 0 else 1)
 def acts (s : EntryStart) : List ActId :=
   if s.caller.isEmpty then [([], 0)] else [([], 1), ([], 0)]
 
-/-- What the roots of the start hold beside the named constants. -/
+/-- What the roots of the start hold beside the named constants, the last
+bound argument first, as a call leaves them. -/
 def roots (s : EntryStart) : List (Root × Held) :=
-  s.args.map (fun x => (Root.binding s.act x.1, x.2)) ++
+  s.args.reverse.map (fun x => (Root.binding s.act x.1, x.2)) ++
     (s.caller.map (fun x => (Root.binding ([], 0) x.1, Held.owned x.2)) ++
       s.objects.zipIdx.map (fun x => (x.1.kind.root ([], x.2), Held.owned x.1.value)))
 
@@ -119,7 +120,7 @@ theorem act_of_caller {x : String} (h : x ∈ s.caller.map (·.1)) : s.act = ([]
   | nil => rw [e] at h; simp at h
   | cons => rfl
 
-theorem caller_mem_acts {x : String} (h : x ∈ s.caller.map (·.1)) : (([], 0) : ActId) ∈ s.acts := by
+theorem caller_mem_acts {x : String} (_ : x ∈ s.caller.map (·.1)) : (([], 0) : ActId) ∈ s.acts := by
   unfold acts
   cases s.caller.isEmpty <;> simp
 
@@ -135,7 +136,7 @@ theorem holds_of_mem {r : Root} {h : Held} (mem : (r, h) ∈ s.roots) : s.Holds 
   rcases List.mem_append.mp mem with mem | mem
   · obtain ⟨⟨x, v⟩, hx, e⟩ := List.mem_map.mp mem
     cases e
-    exact .arg hx
+    exact .arg (List.mem_reverse.mp hx)
   rcases List.mem_append.mp mem with mem | mem
   · obtain ⟨⟨x, v⟩, hx, e⟩ := List.mem_map.mp mem
     cases e
@@ -147,7 +148,7 @@ theorem holds_of_mem {r : Root} {h : Held} (mem : (r, h) ∈ s.roots) : s.Holds 
 theorem mem_of_holds {r : Root} {h : Held} (held : s.Holds r h) : (r, h) ∈ s.roots := by
   unfold roots
   cases held with
-  | arg hx => exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
+  | arg hx => exact List.mem_append_left _ (List.mem_map.mpr ⟨_, List.mem_reverse.mpr hx, rfl⟩)
   | caller hx =>
     exact List.mem_append_right _ (List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩))
   | object hx =>
@@ -229,9 +230,12 @@ theorem Formed.nodup_roots (f : s.Formed) : (s.roots.map (·.1)).Nodup := by
     unfold List.Nodup at nd ⊢
     rw [List.pairwise_map] at nd ⊢
     exact nd.imp fun h e => h (Prod.mk.inj (ObjKind.root_inj e).2).2
+  have args : (s.args.reverse.map (·.1)).Nodup := by
+    rw [List.map_reverse, List.nodup_reverse]
+    exact f.args
   unfold roots
   simp only [List.map_append, List.map_map, Function.comp_def]
-  refine List.nodup_append.mpr ⟨own _ _ f.args, List.nodup_append.mpr ⟨own _ _ f.caller, objs, ?_⟩, ?_⟩
+  refine List.nodup_append.mpr ⟨own _ _ args, List.nodup_append.mpr ⟨own _ _ f.caller, objs, ?_⟩, ?_⟩
   · intro a ha b hb e
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hb

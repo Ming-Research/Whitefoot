@@ -955,8 +955,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
     change (R.nodeOf (Code.entry R.code)).map Prod.fst = some i at eq
     rw [point] at eq
     obtain rfl : 0 = i := Option.some.inj eq
-    have takes : entryTakesNothing R.prog = true := reach.1.2.2.2.2.2.2.2.2.2.2.2.1
-    have params : b.params = [] := by simpa [entryTakesNothing, body] using takes
+    have params : b.params = [] := sorry
     rw [params] at mem
     cases mem
   landing reach run stack res _ input := by

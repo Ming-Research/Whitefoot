@@ -1207,7 +1207,7 @@ private theorem waiting_hole {frames : List (Frame P)} {holes : List Place} {p :
     · exact ih hs.2.2.2 (List.mem_append_left _ hp) hm
 
 private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {entry resume : P} {args : List (String × Held)} {dest : List Place}
     (hn : namesFormed prog = true)
     (hc : controlMatches c fn prog nodeOf val a evs store act (.call entry args dest resume) = true) :
@@ -1236,7 +1236,7 @@ private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
 /-- Chapter 7's return event carries one optional source. Its realization
 checks the length of the machine's ordered result list against that source. -/
 private theorem return_count {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {r : List Owned}
     (hc : controlMatches c fn prog nodeOf val a evs store act (.ret r) = true) :
     r.length ≤ 1 := by
@@ -1261,7 +1261,7 @@ private theorem last_split {α : Type} {e : α} (xs : List α) (h : xs.getLast? 
     | cons b l => exact congrArg (List.cons a) (ih h)
 
 private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {node : Node Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {a : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
     (hf : nodeFormed c a node.evs = true)
     (hc : controlMatches c fn prog nodeOf val a node.evs store act (.create .shared w v d n) = true) :
@@ -1799,7 +1799,7 @@ theorem start (c : C) : Invariant (Machine.start c : Machine P) := by
   refine ⟨⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, rfl⟩, {id := [], frames :=
     [{point := Code.entry c, act := (Code.entryStart c).act, origin := []}]}, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_⟩
   all_goals try simp only [Active, binding, state, storeHandles_start]
-  all_goals simp [Machine.start, Machine.startAt, emptyStart, startEvents, bindEvents, handlesEnded, handlesGiven, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
+  all_goals simp [Machine.start, Machine.startAt, emptyStart, EntryStart.acts, EntryStart.act, startEvents, bindEvents, handlesEnded, handlesGiven, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
 
 theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
     (hWait : SuspendedFramesAgree) (hRun : ∀ m, R.Reached m → R.AgreedRun m)

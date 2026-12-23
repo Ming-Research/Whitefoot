@@ -202,7 +202,7 @@ theorem firstAtomic_consts :
 trace and `realizedAt`. -/
 theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m = true) :
     envFree L m = true ∧ m.record = true ∧
-      realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m = true := by
+      realizedAt L cells L.prog L.pr { node := fun p => some p } Sym.own L.insOf m = true := by
   simp only [realizedTest, Bool.and_eq_true] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2⟩
 
@@ -220,17 +220,18 @@ theorem firstAtomic_creationTypes : firstAtomic.prog.creationTypes = ["u64"] := 
 /-- The first case's transcription, lowered, realizes its program under
 every environment. -/
 theorem firstAtomic_realizes (env : Env) :
-    RealizesProgram firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
+    RealizesProgram firstAtomic env cells firstAtomic.pr firstAtomic.prog { node := fun p => some p }
       (fun _ _ => Sym.own) := by
   have checked := realizedTest_parts firstAtomic
   simp only [firstAtomic_creationTypes] at checked
   refine realizes_of_walk (types := fun _ => ["u64"]) firstAtomic_static rfl
+    (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel))
     (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful ?_
     firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk checked
     (realizedTest_live firstAtomic) ?_ env
   · intro _ _ _ _ created
     rw [← firstAtomic_creationTypes]
-    exact created.declared
+    exact created.declared fun _ => rfl
   -- This program supplies no positive answers, at any node.
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -240,14 +241,14 @@ theorem firstAtomic_realizes (env : Env) :
 of the statements about runs. -/
 theorem firstAtomic_premises (env : Env) (m : Machine Pt)
     (hr : Reaches firstAtomic env (Machine.start firstAtomic) m) :
-    RunPremises firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
+    RunPremises firstAtomic env cells firstAtomic.pr firstAtomic.prog { node := fun p => some p }
       (fun _ _ => Sym.own) m :=
   runPremises_of_walk firstAtomic_realizes firstAtomic_walk (realizedTest_parts firstAtomic)
     (fun _ x h => by simpa [raceFreeEnd] using h) (fun _ _ _ => rfl) firstAtomic_consts env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstRealized (env : Env) : Realized Lowered Pt T :=
-  ⟨firstAtomic, env, cells, firstAtomic.pr, firstAtomic.prog, fun p => some p, fun _ _ => Sym.own⟩
+  ⟨firstAtomic, env, cells, firstAtomic.pr, firstAtomic.prog, { node := fun p => some p }, fun _ _ => Sym.own⟩
 
 /-- `ReleaseWalkOrder` of the first case: at every machine an execution
 reaches, under every environment, every object's walk is the derived walk of

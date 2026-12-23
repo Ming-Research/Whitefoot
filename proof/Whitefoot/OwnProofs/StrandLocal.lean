@@ -753,7 +753,7 @@ theorem waitsHeld_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
     writeEntryPlaces_congr h ha, waitingRefs_congr h hg]
 
 theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} (frames : List (Frame P))
+    {nodeOf : NodeMap P Ty} (frames : List (Frame P))
     (hf : ∀ g ∈ frames, ∀ n, Z (.binding g.act n)) :
     stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by
   funext r

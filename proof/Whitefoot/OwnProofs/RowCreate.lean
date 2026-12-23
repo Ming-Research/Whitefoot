@@ -353,7 +353,7 @@ theorem Tracked.drop (h : Tracked o u t) (act : ActId) : Tracked o (u.dropActiva
 variable {C Ty : Type} [Code C P] [DecidableEq Ty]
 
 theorem next_of_create {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {act : ActId} {w : Owned → List ObjId} {x : Owned} {d : Place} {n : P}
     (hn : c.body.nodes[c.node]? = some node)
     (hc : controlMatches c fn prog nodeOf val st0 node.evs u act (.create .shared w x d n) = true) :
@@ -1216,7 +1216,7 @@ theorem entries {xs : List (String × Held)} (he : entryArgsMatch b xs = true)
   · exact tail _ (List.mem_map.mpr ⟨x, hr, rfl⟩)
 
 theorem Tracked.passes (h : Tracked o v t) (check : Checked c evs) (hg : Joins.Good OffState input)
-    {nodeOf : P → Option (Nat × Nat)} {ctl : Control P}
+    {nodeOf : NodeMap P Ty} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val input evs v act ctl = true)
     (hm : callArgsMatch c prog val v act input evs rows ctl = true) : Passes o ctl := by
   cases ctl <;> try exact True.intro

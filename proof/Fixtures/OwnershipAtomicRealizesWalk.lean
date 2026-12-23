@@ -40,7 +40,7 @@ symbol its own number, and every object a strand's atomic statement holds or
 has begun on lives (`statementObjectsLiveB`). Begins are checked against all
 creating nodes. -/
 def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
-  envFree L m && m.record && realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m &&
+  envFree L m && m.record && realizedAt L cells L.prog L.pr { node := fun p => some p } Sym.own L.insOf m &&
     statementObjectsLiveB m
 
 /-- The test at each machine where no strand has a step: the trace has no

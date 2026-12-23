@@ -25,7 +25,7 @@ structure Realized (C P Ty : Type) where
   tc : TypeCells Ty
   pr : Nat → Nat → Query Ty → Bool
   prog : OwnProgram Ty
-  nodeOf : P → Option (Nat × Nat)
+  nodeOf : NodeMap P Ty
   val : Machine P → Frame P → Valuation
 
 section
@@ -83,13 +83,6 @@ def OutsideActivation (act : ActId) (q : Place) : Prop :=
 /-- Whether a binding's name is that of the binding holding the target a
 reference parameter was passed on entry (`entryName`). -/
 def isEntryName (n : String) : Bool := n.toList.take "$in".toList.length == "$in".toList
-
-/-- Whether a place lies outside activation `act`: its root is no binding of
-`act`. -/
-def outsideAct (act : ActId) (q : Place) : Bool :=
-  match q.root with
-  | .binding a _ => a != act
-  | _ => true
 
 /-- Whether a root's entry is no binding of activation `act` that holds a
 reference passed to an activation, the target a reference parameter was

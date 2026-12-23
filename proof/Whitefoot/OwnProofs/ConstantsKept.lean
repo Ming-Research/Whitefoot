@@ -615,7 +615,7 @@ theorem constantsHeld_same {Ty : Type} {tc : TypeCells Ty} {prog : OwnProgram Ty
 /-- In a store that holds the program's named constants, a constant has the
 shape of its declared type. -/
 theorem constantsHeld_fit {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {s u : Store} {c : String} {t : Ty}
+    {nodeOf : NodeMap P Ty} {frames : List (Frame P)} {s u : Store} {c : String} {t : Ty}
     (held : constantsHeld tc prog s = true) (type : stackRootTy prog nodeOf frames u (.constant c) = some t) :
     holdsFitExcept tc s t ⟨.constant c, []⟩ [] = true := by
   simp only [stackRootTy] at type

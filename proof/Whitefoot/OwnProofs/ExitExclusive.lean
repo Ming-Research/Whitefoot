@@ -193,7 +193,7 @@ theorem atomic_take {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine 
 /-- A step of any strand from a machine a realized run reaches keeps the
 objects strands hold disjoint and each strand's frames its own. -/
 theorem step_inv1 {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
-    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m m' : Machine P} {s : StrandId} (hrm : Reaches c env (Machine.start c) m)
     (hsh : StrandsShape tc prog nodeOf m) (hinv : Inv1 m.strands) (hstep : stepBy c env m s = some m') :
@@ -374,7 +374,7 @@ open Strands in
 objects they hold are disjoint, their frames their own (`Inv1`). -/
 theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) :
     StrandsShape tc prog nodeOf m ∧ Inv1 m.strands := by
