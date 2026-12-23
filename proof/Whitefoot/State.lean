@@ -370,38 +370,68 @@ def overlayPart (o h : Owned) (i : Nat) (k : Owned → Owned → Owned) : Owned 
   | some a, some b => (o.setAt [i] (some (k a b))).getD o
   | _, b => (o.setAt [i] b).getD o
 
--- spec STATE-5 7a055cad74eb2259
-/-- The content `o` with the parts at or below the places a pattern names
+/-- The window `o` with the slot aggregate at `pre` laid out as `h`'s. With
+as many slots as `h` has, `o` stays as it is. With another number, as after a
+growth, it has `h`'s slots, each holding what `o` holds there where both hold
+a value and what `h` holds otherwise. -/
+def withSlotsOf (o h : Owned) (pre : Path) : Owned :=
+  match o.at? pre, h.at? pre with
+  | some (.agg _ _ ps), some (.agg hp t qs) =>
+    if ps.length = qs.length then o
+    else (o.setAt pre (some (.agg hp t (Parts.overlayWith (fun a _ => a) ps qs)))).getD h
+  | _, _ => h
+
+/-- The value `o` with `h`'s part at `q`. -/
+def withPartOf (o h : Owned) (q : Path) : Owned :=
+  match h.at? q with
+  | some w => (o.setAt q (some w)).getD h
+  | none => h
+
+/-- The window `o` with the word that stores the measure `m` taken from `h`,
+its slots laid out as `h`'s. The number of slots is no value a program reads:
+the capacity is the word [WIN-1], so taking the layout from `h` gives no
+slot's value to the changed place. A type with no such word below the value
+gives `h`. -/
+def overlayWord (σ : StateSetting) (o h : Owned) (ty : σ.Ty) (m : String) : Owned :=
+  match σ.slotsPath ty, σ.measurePath ty h m with
+  | s :: ss, some (i :: q) => withPartOf (withSlotsOf o h (s :: ss)) h (i :: q)
+  | _, _ => h
+
+-- spec STATE-5 3d121cdac1098a25
+/-- The content `o` with the parts at or below the place a pattern names
 taken from `h`: along a path at or below the pattern's place, `h`'s; along a
 path above it, the value whose parts these cases give; along every other
-path, `o`'s. A subscript of the pattern, a constant one included, stands for
+path, `o`'s. The place is the path's end, or the word of the measure `word`
+there. A subscript of the pattern, a constant one included, stands for
 any offset, so it names every element in the slot aggregate, whose tag and
 number of parts are `h`'s, and the comparison uses no fact [STATE-5]. -/
-def overlayAt (σ : StateSetting) (projected : Bool) : Owned → Owned → σ.Ty → SPath → Owned
-  | _, h, _, [] => h
+def overlayAt (σ : StateSetting) (word : Option String) (projected : Bool) :
+    Owned → Owned → σ.Ty → SPath → Owned
+  | o, h, ty, [] =>
+    match word with
+    | none => h
+    | some m => overlayWord σ o h ty m
   | o, h, ty, .field f :: rest =>
     match σ.field ty f with
-    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ false a b ty' rest
+    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ word false a b ty' rest
     | none => o
   | o, h, ty, .payload vn f :: rest =>
     match σ.payloadField ty vn f with
-    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ false a b ty' rest
+    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ word false a b ty' rest
     | none => o
   | o, h, ty, .index _ :: rest =>
     let pre := if projected then [] else σ.slotsPath ty
     match σ.element ty, o.at? pre, h.at? pre with
     | some ty', some (.agg _ _ ps), some (.agg hp t qs) =>
-      let merged := Owned.agg hp t (Parts.overlayWith (fun a b => overlayAt σ false a b ty' rest) ps qs)
+      let merged := Owned.agg hp t (Parts.overlayWith (fun a b => overlayAt σ word false a b ty' rest) ps qs)
       if pre.isEmpty then merged else (o.setAt pre (some merged)).getD o
     | _, _, _ => h
-
-def overlay (σ : StateSetting) := overlayAt σ false
 
 /-- Only the outermost selection of a range formal uses its captured order.
 The entering root determines this for both the node and the loop premise. -/
 def headerOverlay (σ : StateSetting) (projected : Bool) (o h : Owned) (ty : σ.Ty)
-    (pats : List SPath) : Owned :=
-  pats.foldl (fun acc pat => overlayAt σ projected acc h ty pat) o
+    (pats : List ChangedPlace) : Owned :=
+  pats.foldl (fun acc pat => overlayAt σ pat.word projected acc h ty pat.path) o
 
 /-- Each captured physical place has one path in the backing
 version. A formal's projected slots use logical offsets even when
@@ -765,10 +795,10 @@ def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRe
     return .owned out
 
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 28ff4a67a73d3d95
+-- spec STATE-3 35d9dbcb7a00e680
 -- spec STATE-3 079f469e2396537b
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-5 7a055cad74eb2259
+-- spec STATE-5 3d121cdac1098a25
 /-- The contents of a version along a resolved path. -/
 def readContent (σ : StateSetting) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held :=
@@ -793,7 +823,7 @@ written value, a value of its own for an effect write, or no value for a
 consumption, and no value too where a range's element is written a content
 that is no owned value, as `projectSlots` holds none for it; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
-entering content with each place the body may write holding the header's
+entering content with each place the body may change holding the header's
 own content, or that own content itself where either is no owned value, a
 reference having no part a write below it could replace. -/
 def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
@@ -893,7 +923,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       | none => none
     | none => none
   | .ver (.header entering pats projected) =>
-    if pats.any (·.isEmpty) then v.own n.name
+    if pats.any (·.whole) then v.own n.name
     else
       match contentValue memo entering, tyOf entering, v.own n.name with
       | some o, some ty, some (.owned h) =>
@@ -1371,7 +1401,7 @@ def writeVersion (st : State σ) (root old : String) (path : SPath) (wk : WriteK
   | some r => .slots old (st.rangeSource root r) path wk
   | none => .write old path wk
 
--- spec STATE-3 28ff4a67a73d3d95
+-- spec STATE-3 35d9dbcb7a00e680
 -- spec STATE-3 1575058549a22603
 /-- A step that writes a place of a root gives the root a new version, named
 `ver`, whose read along a path `evalNode` gives by STATE-3's cases; a step
