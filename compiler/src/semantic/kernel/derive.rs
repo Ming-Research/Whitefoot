@@ -47,7 +47,7 @@ use crate::ir::IrBlockId;
 use instances::{ATOMS, Ceiling, Clause, Reads};
 use literal::{Lin, Literal};
 use super::number::Num;
-use problem::{AtomKey, Former, Forming, expanded, hold};
+use problem::{AtomKey, Former, Forming, hold};
 use search::{Problem, Work};
 pub(crate) use shortcut::Shortcuts;
 use theory::{Theory, TheoryWork, Unit};
@@ -334,7 +334,7 @@ fn form(
         hold_iterations(&mut former, iterations)?;
     }
     let closing = match goal {
-        Some(Posed::Relation(goal)) => Closing::Sides((former.alternatives(goal, false)?, former.alternatives(goal, true)?)),
+        Some(Posed::Relation(goal)) => Closing::Sides((vec![former.literals(goal, false)?], vec![former.literals(goal, true)?])),
         Some(Posed::Instance(instance)) => match former.instance_goal(instance)? {
             Some((clause, tuple)) => Closing::Instance(clause, tuple),
             None => return Ok(None),
@@ -383,7 +383,7 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>,
         return close_ranged(former, closing, &clauses, &instances);
     }
     let (negated, held) = match closing {
-        Closing::Sides((negated, held)) => (negated, Some(held)),
+        Closing::Sides((negated, held)) => (former.one_way(negated)?, Some(former.one_way(held)?)),
         _ => (vec![Vec::new()], None),
     };
     let compared = negated.iter().chain(held.iter().flatten()).cloned().collect::<Vec<_>>();
@@ -428,7 +428,7 @@ fn close_ranged(
     let (state, formed) = former.over(());
     let mut negation = formed.clone().over(&mut *state).1;
     hold_written(&mut negation, instances)?;
-    let negated = match &closing {
+    let fails = match &closing {
         Closing::Alone => vec![Vec::new()],
         Closing::Sides((negated, _)) => negated.clone(),
         // Each alternative names a conclusion's guards and its negation.
@@ -451,9 +451,10 @@ fn close_ranged(
     // literals select values too, without being assumed as facts.
     let compared = match &closing {
         Closing::Sides((negated, held)) => negated.iter().chain(held).cloned().collect(),
-        Closing::Instance(..) => negated.clone(),
+        Closing::Instance(..) => fails.clone(),
         Closing::Alone | Closing::Clause(_) => Vec::new(),
     };
+    let negated = negation.one_way(fails)?;
     negation.open_families(&compared)?;
     negation.hold(negated.clone(), true);
     let ceiling = negation.ceiling(clauses, most_atoms)?;
@@ -478,6 +479,7 @@ fn close_ranged(
     let ceiling = match closing {
         Closing::Alone => None,
         Closing::Sides((_, held)) => {
+            let held = former.one_way(held)?;
             former.hold(held, true);
             former.ceiling(clauses, most_atoms)?
         }
@@ -825,8 +827,7 @@ pub(crate) fn basis_with(
         former.fact(fact)?;
     }
     let negated = match relation {
-        // Each way the negation can hold, a disequality's its two sides.
-        Some(relation) => former.alternatives(relation, false)?.into_iter().flat_map(expanded).collect(),
+        Some(relation) => former.ways(relation, false)?,
         None => vec![Vec::new()],
     };
     former.ranges()?;

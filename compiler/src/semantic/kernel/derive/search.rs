@@ -383,7 +383,7 @@ impl<'p> Run<'p> {
         if let Some(core) = held.add(literals, &mut self.work.theory) {
             return Err(core);
         }
-        Ok(Branch {
+        let mut root = Branch {
             held,
             known: Rc::new(Known {
                 own: problem.given.iter().map(|given| (given.literal.clone(), Tags::default())).collect(),
@@ -397,7 +397,38 @@ impl<'p> Run<'p> {
                 .map(|rule| rule.condition.is_empty().then(Tags::default))
                 .collect(),
             reached,
-        })
+        };
+        self.reach_pairs(&mut root);
+        Ok(root)
+    }
+
+    /// Reaches the reads and subscripts of each two reads that the given
+    /// literals leave an open item. No literal added opens another, so what
+    /// is near does not rest on when it is asked.
+    fn reach_pairs(&self, root: &mut Branch<'p>) {
+        if !self.paired {
+            return;
+        }
+        let open = self.open_pairs(root, false).into_iter().flat_map(|(left, right)| [left, right]).collect::<BTreeSet<_>>();
+        let subscripts_of = |read: AtomId| match self.problem.atoms.get(read as usize) {
+            Some(AtomKind::Read { base, subscripts }) => Some((*base, subscripts)),
+            _ => None,
+        };
+        let solved = root.held.solved();
+        let at = |read: AtomId| {
+            let (base, subscripts) = subscripts_of(read)?;
+            Some((base, subscripts.iter().map(|subscript| solved.substituted(subscript).0).collect::<Vec<_>>()))
+        };
+        // A read at the solved subscripts of one of a pair is one of a pair.
+        let places = open.iter().filter_map(|read| at(*read)).collect::<BTreeSet<_>>();
+        let mut reached = BTreeSet::new();
+        for read in 0..AtomId::try_from(self.problem.atoms.len()).unwrap_or(AtomId::MAX) {
+            if at(read).is_some_and(|place| places.contains(&place)) {
+                reached.insert(read);
+                reached.extend(subscripts_of(read).into_iter().flat_map(|(_, subscripts)| subscripts.iter().flat_map(Lin::atoms)));
+            }
+        }
+        root.reached.extend(reached);
     }
 
     /// Whether the literals entail `literal` or, where `both`, its negation:
@@ -589,7 +620,6 @@ impl<'p> Run<'p> {
     fn probe_joins(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
         let problem = self.problem;
         let none = Tags::default();
-        let mut reached_pairs = !self.paired;
         for position in 0..self.joins.len() {
             let index = self.joins[position];
             let choice = &problem.choices[index];
@@ -598,19 +628,6 @@ impl<'p> Run<'p> {
             };
             if branch.decided[index] {
                 continue;
-            }
-            // Two reads an open item pairs name their values for the
-            // nearness of a join.
-            if !reached_pairs {
-                reached_pairs = true;
-                for (first, second) in self.open_pairs(branch, false) {
-                    for read in [first, second] {
-                        branch.reached.insert(read);
-                        if let Some(AtomKind::Read { subscripts, .. }) = problem.atoms.get(read as usize) {
-                            branch.reached.extend(subscripts.iter().flat_map(Lin::atoms));
-                        }
-                    }
-                }
             }
             if !join.names.iter().any(|name| branch.reached.contains(name)) {
                 continue;

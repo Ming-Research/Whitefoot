@@ -1,8 +1,8 @@
 //! A relation as the literals of a problem [DER-1 step 2].
 //!
 //! A relation is a conjunction, a disjunction, an exclusive or, or a
-//! literal, its negations pushed down to these. A combination nested in
-//! another that is not of its own row, and every exclusive or, stands in the
+//! literal, its negations pushed down to these. A conjunction is its
+//! members. Every disjunction and every exclusive or stands in the
 //! problem as one truth value of its own, one for each distinct combination
 //! and its negation together, defined once by cases. So what a relation adds
 //! to a problem grows with the relation and not with its ways to hold.
@@ -33,13 +33,8 @@ pub(super) fn is(tag: &Lin, truth: bool) -> Literal {
     Literal::equal(tag, &Lin::constant(Num::from(i128::from(truth_tag(truth)))))
 }
 
-/// The ways one of `members` can hold: a disequality's are its two sides.
-fn ways_of_any(members: &[Literal]) -> impl Iterator<Item = Vec<Literal>> + '_ {
-    members.iter().flat_map(ways_of)
-}
-
 /// A disequality's two sides, and any other literal itself.
-pub(super) fn ways_of(literal: &Literal) -> Vec<Vec<Literal>> {
+fn ways_of(literal: &Literal) -> Vec<Vec<Literal>> {
     match literal.rel {
         Rel::Ne => literal.complement().negation().into_iter().map(|side| vec![side]).collect(),
         _ => vec![vec![literal.clone()]],
@@ -48,28 +43,54 @@ pub(super) fn ways_of(literal: &Literal) -> Vec<Vec<Literal>> {
 
 impl Former<'_, '_> {
     /// The ways `relation`, or its negation where not `positive`, can hold,
-    /// each a conjunction of literals: a disjunction has one for each member
-    /// that is no disjunction, and any other relation has one.
-    pub(crate) fn alternatives(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
+    /// each a conjunction of literals the theory step reads [DER-3]: a
+    /// disjunction has one for each member, a disequality two, and what is
+    /// always so has the one with no literal.
+    pub(crate) fn ways(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
         let (relation, positive) = signed(relation, positive);
-        if is_any(relation, positive) {
+        let ways = if is_any(relation, positive) {
             let mut members = Vec::new();
-            return Ok(if self.members(relation, positive, false, &mut members)? {
-                ways_of_any(&members).collect()
-            } else {
-                vec![Vec::new()]
+            if !self.members(relation, positive, false, &mut members)? {
+                return Ok(vec![Vec::new()]);
+            }
+            members.into_iter().map(|member| vec![member]).collect()
+        } else {
+            vec![self.literals(relation, positive)?]
+        };
+        Ok(ways
+            .into_iter()
+            .flat_map(|way| match way.as_slice() {
+                [only] => ways_of(only),
+                _ => vec![way],
+            })
+            .collect())
+    }
+
+    /// `ways`, several of them as the one way that the truth value of their
+    /// disjunction is `True`: each is a member, and a conjunction the
+    /// negation of the disjunction of its literals' negations.
+    pub(crate) fn one_way(&mut self, ways: Vec<Vec<Literal>>) -> Result<Vec<Vec<Literal>>, StateFailure> {
+        if ways.len() < 2 {
+            return Ok(ways);
+        }
+        let mut members = Vec::with_capacity(ways.len());
+        for way in ways {
+            members.push(match way.as_slice() {
+                [only] => only.clone(),
+                _ => {
+                    let failing = way.iter().map(|literal| self.of_truth(literal.complement())).collect();
+                    is(&Lin::atom(self.any(failing)?), false)
+                }
             });
         }
-        Ok(match relation {
-            Relation::True | Relation::False if matches!(relation, Relation::True) != positive => Vec::new(),
-            Relation::True | Relation::False => vec![Vec::new()],
-            _ => vec![self.literals(relation, positive)?],
-        })
+        members.sort_unstable();
+        members.dedup();
+        Ok(vec![vec![is(&Lin::atom(self.any(members)?), true)]])
     }
 
     /// The literals whose conjunction is `relation`, or its negation where
     /// not `positive`: a disjunction's is that its truth value is `True`.
-    pub(super) fn literals(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Literal>, StateFailure> {
+    pub(crate) fn literals(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Literal>, StateFailure> {
         let (relation, positive) = signed(relation, positive);
         if is_all(relation, positive) {
             let mut members = Vec::new();
@@ -85,7 +106,7 @@ impl Former<'_, '_> {
     /// Adds the literal of each member of a conjunction, or of a disjunction
     /// where not `all`, the members of a nested one of the same row in its
     /// place. `false` where a constant member decides the whole.
-    fn members(
+    pub(super) fn members(
         &mut self,
         relation: &Relation<ValueId>,
         positive: bool,
@@ -205,7 +226,7 @@ impl Former<'_, '_> {
 
     /// `literal`, or where it says that a truth value is not one variant,
     /// that it is the other.
-    fn of_truth(&self, literal: Literal) -> Literal {
+    pub(super) fn of_truth(&self, literal: Literal) -> Literal {
         if literal.rel != Rel::Ne {
             return literal;
         }
@@ -237,7 +258,7 @@ impl Former<'_, '_> {
     }
 
     /// The truth value that is `True` where one of `members` holds.
-    fn any(&mut self, mut members: Vec<Literal>) -> Result<AtomId, StateFailure> {
+    pub(super) fn any(&mut self, mut members: Vec<Literal>) -> Result<AtomId, StateFailure> {
         members.sort_unstable();
         let key = Combination::Any(members.clone());
         if let Some(atom) = self.combinations.get(&key) {
@@ -259,7 +280,7 @@ impl Former<'_, '_> {
         let mut none = vec![fails.clone()];
         none.extend(members.iter().map(|member| self.of_truth(member.complement())));
         let mut ways = vec![vec![fails.clone()]];
-        ways.extend(ways_of_any(members));
+        ways.extend(members.iter().flat_map(ways_of));
         [vec![vec![holds.clone()], none], ways]
     }
 

@@ -31,7 +31,7 @@ use crate::semantic::model::{CheckedType, ConstOperation, DerivedConstId, Intege
 mod clauses;
 mod combine;
 
-use combine::{is, odd_cases, ways_of};
+use combine::{is, odd_cases};
 
 /// What one atom of a formed problem stands for.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -114,10 +114,6 @@ struct RangeFact {
     at: Point,
     roots: ClauseRoots,
 }
-
-/// A fact with no condition of its own, as the alternatives that hold, and
-/// whether they make the values they name reached.
-type Plain = (Vec<Vec<Literal>>, bool);
 
 /// What a join's choice gathers: each joined value with the value each
 /// input passes, and each guarded fact with the inputs it excludes.
@@ -599,7 +595,7 @@ impl<'s, 'f> Former<'s, 'f> {
             _ => {}
         }
         if guards.is_empty() {
-            let Some((alternatives, reaches)) = self.plain(inner)? else {
+            let Some((literals, reaches)) = self.stated(inner)? else {
                 return Ok(());
             };
             if let Fact::Relation(relation) = inner
@@ -608,7 +604,7 @@ impl<'s, 'f> Former<'s, 'f> {
             {
                 self.held.insert(relation.clone());
             }
-            self.hold(alternatives, reaches);
+            self.hold(vec![literals], reaches);
             return Ok(());
         }
         let Some((conclusions, _)) = self.stated(inner)? else {
@@ -638,18 +634,9 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 
-    /// A fact with no condition of its own as the alternatives that hold and
+    /// A fact with no condition of its own as literals that all hold, and
     /// whether they make the values they name reached; `None` for one with a
     /// condition of its own.
-    fn plain(&mut self, fact: &Fact) -> Result<Option<Plain>, StateFailure> {
-        Ok(match fact {
-            Fact::Relation(relation) => Some((self.alternatives(relation, true)?, true)),
-            Fact::Bound { relation, .. } => Some((self.alternatives(relation, true)?, false)),
-            _ => self.stated(fact)?.map(|(literals, reaches)| (vec![literals], reaches)),
-        })
-    }
-
-    /// [`Self::plain`] as one conjunction of literals.
     fn stated(&mut self, fact: &Fact) -> Result<Option<(Vec<Literal>, bool)>, StateFailure> {
         Ok(Some(match fact {
             Fact::Selection { value, selected } => {
@@ -1173,26 +1160,26 @@ impl<'s, 'f> Former<'s, 'f> {
                     self.hold(cases, true);
                     return Ok(());
                 }
-                let mut complement = vec![vec![agree]];
+                // The parts' conjunction is the negation of the disjunction
+                // of their negations, each part the disjunction of its
+                // relation with its guards' negations.
+                let mut failing = Vec::with_capacity(parts.len());
                 for part in parts {
-                    let mut holds = vec![vec![differ.clone()]];
-                    let mut apart = Vec::new();
+                    let mut members = Vec::new();
+                    let mut open = true;
                     for guard in &part.guards {
-                        holds.extend(self.alternatives(guard, false)?);
-                        apart.extend(self.literals(guard, true)?);
+                        open = open && self.members(guard, false, false, &mut members)?;
                     }
-                    holds.extend(self.alternatives(&part.relation, true)?);
-                    for way in self.alternatives(&part.negation, true)? {
-                        for way in expanded(way) {
-                            complement.push([apart.as_slice(), &way].concat());
-                        }
+                    if !(open && self.members(&part.relation, true, false, &mut members)?) {
+                        continue;
                     }
-                    // A part that holds of any two values states nothing.
-                    if !holds.iter().any(Vec::is_empty) {
-                        self.hold(holds, true);
-                    }
+                    let holds = match members.as_slice() {
+                        [only] => only.clone(),
+                        _ => is(&Lin::atom(self.any(members)?), true),
+                    };
+                    failing.push(self.of_truth(holds.complement()));
                 }
-                self.hold(complement, true);
+                self.define_any(&differ, &agree, &failing);
             }
         }
         Ok(())
@@ -1329,14 +1316,6 @@ impl<'s, 'f> Former<'s, 'f> {
             }
         }
         Ok(())
-    }
-}
-
-/// A way to hold that is one disequality as its two sides.
-pub(crate) fn expanded(way: Vec<Literal>) -> Vec<Vec<Literal>> {
-    match way.as_slice() {
-        [only] => ways_of(only),
-        _ => vec![way],
     }
 }
 
