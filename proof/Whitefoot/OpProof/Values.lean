@@ -254,7 +254,11 @@ theorem isV_bool (own : List (String × Decl)) {ctx : List Bound} {n : NanRule} 
   have hr := readAt_name_of (inv := Inventory.of own) (ctx := ctx) (n := n) (lay := lay) h false
   have hv : (factSetting (Inventory.of own) ctx n lay).variants Ty.bool = some ["False", "True"] :=
     variantNames_bool own
-  constructor <;> simp only [evalRel, hr, hv] <;> cases b <;> rfl
+  have hk : (Term.name x).isRow = false := rfl
+  have ho : variantOperand (factSetting (Inventory.of own) ctx n lay)
+      (factFrame (Inventory.of own) ctx n lay env) (.name x) = some (Ty.bool, Owned.bool b) := by
+    simp only [variantOperand, hk, hr, Bool.false_eq_true, ↓reduceIte] <;> rfl
+  constructor <;> simp only [evalRel, ho, Option.bind_some, holdsVariant, hv] <;> cases b <;> rfl
 
 theorem hasType_overflow (own : List (String × Decl)) :
     HasType (Inventory.of own) Ty.overflow (tagValue 0) :=
