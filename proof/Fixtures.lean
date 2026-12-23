@@ -34,6 +34,7 @@ import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseOwnership
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
+import Fixtures.LeavingAtomic
 import Fixtures.SpawnResultRelease
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety

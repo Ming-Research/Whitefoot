@@ -14,10 +14,9 @@ root that holds each, but for what the call writes. Production by production:
 * a `let` that takes a value apart, each field read and bound [OWN-13];
 * a `let` whose initializer is a conditional or a `match`, with that form's
   edges, and each delivery to it from inside, which binds the initializer's
-  name and goes on after it [GIVE-1]. A delivery that leaves an atomic block
-  (`leavingAtomic`), or whose expression creates or shares an object or forms
-  a reference to a run of elements, has none, as the rows end there outside
-  the model;
+  name and goes on after it [GIVE-1]. A delivery whose expression creates or
+  shares an object or forms a reference to a run of elements has none, as the
+  rows end there outside the model;
 * a `set` of a binding, of an element or through a reference, its value a
   call's result at phase 1 where the call enters a function of the source,
   or written as the call returns where it is an in-place update [OP-12];
@@ -25,7 +24,8 @@ root that holds each, but for what the call writes. Production by production:
   fragment has no edge for the start or its activation-exit join. The executable
   rows still run it. These edges describe the starter, not a product of
   every strand's states;
-* a `return`, with the consumption of each value it releases;
+* a `return`, with the consumption of each value it releases. Its join of
+  the contexts its function starts as whole statements has no edge;
 * a conditional's two edges and a `match`'s one edge for each arm, only where
   every arm gives one, which establishes the payload binders of its arm;
 * a `let`, `set`, call, delivery, `return`, conditional or `match` that moves
@@ -33,7 +33,10 @@ root that holds each, but for what the call writes. Production by production:
   [WIN-3];
 * an ordinary loop's entry, `break`, `continue` and an invariant statement;
 * a counted loop's preheader, header and update;
-* an atomic statement's begin, its block's end and the edge after it.
+* an atomic statement's begin, its block's end and the edge after it; and
+  for a statement that leaves the block before its end, the edge that ends
+  the block's bindings, the statement's completion, and the leaving
+  statement's own edge.
 
 A call of a declared function is a call [CALL-6] whichever way the rows
 carry it out: its arguments' acts, then the call's continuation, its result
@@ -68,10 +71,12 @@ structure SymEdge (σ : StateSetting) where
 -- spec STATE-3 c439e6559372cdb0
 /-- The edge from `pt` to where `q` goes, if anywhere: its acts or its call,
 then each root that leaves scope on it leaving the state, those the edge
-itself establishes, `established`, among them (`leavingRootsBy`). -/
+itself establishes, `established`, among them (`leavingRootsBy`). An edge that
+leaves an atomic block before its end goes to the statement's completion, as
+the rows' does (`throughCompletion`). -/
 def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (established : List String) (k : Nat) (q : Option Arrival) (acts : List (Act σ))
     (call : Option (SymCall σ)) (owns : List (String × String)) : List (SymEdge σ) :=
-  q.toList.map fun ((pos, phase), passed) =>
+  (q.map (throughCompletion f.body pt.pos pt.phase)).toList.map fun ((pos, phase), passed) =>
     let dst : SourcePt := { fn := pt.fn, pos, phase }
     let leaves : List (Act σ) := (leavingRootsBy posInfo f pt.pos pt.phase pos phase established).map Act.leave
     match call with
@@ -258,6 +263,8 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
       some (x, ck, joinsAt f.body b ss key, key, ss)
     | _, _ => none
   let form := (valueForm? s).getD s
+  -- A return's, or a value's, way out of the atomic block that holds it.
+  let leave : Option Arrival := (atomicAround f.body pt.pos).map fun _ => ((pt.pos, 12), [])
   match (testKind? s).getD s.prod, pt.phase with
   | _, 5 =>
     -- The join point binds the starting call's result, a value of its own.
@@ -278,6 +285,16 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
     match site with
     | some (_, _, _, key, ss) => edge 0 (joinTarget f.body pt.pos.dropLast ss key) [] none []
     | none => []
+  | _, 9 => if released.isEmpty then [] else edge 0 returned released none []
+  | _, 12 =>
+    -- The atomic statement completes on the leaving edge, and the root of
+    -- its state leaves scope [SHARE-2, SHARE-3].
+    match (atomicAround f.body pt.pos).bind fun a => (stmtAt f.body a).map fun s => (a, atomicTargets s.stmt) with
+    | some (a, [(x, _)]) =>
+      edge 0 (some ((pt.pos, 13), [])) [.leave (referentName (binderName x (a ++ [0])))] none []
+    | _ => []
+  | "return_stmt", 13 | "let_stmt", 13 =>
+    edge 0 (some ((pt.pos, if startsWhole f.body then 14 else 9), [])) [] none []
   | "atomic_stmt", 7 =>
     -- The block's end completes the statement, and the root of the
     -- statement's state leaves scope [SHARE-2].
@@ -347,21 +364,19 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
     -- statement's successor [GIVE-1].
     match enclosingInit f.body pt.pos, expr? s with
     | some (q, x), some e =>
-      if (atomicAround f.body pt.pos).any (fun a => !inBlock (a ++ [0]) q) then []
-      else
-        let target := followingWith f.body q
-        let root := binderName x q
-        let bind := fun (v : String) => [Act.declare (σ := σ) x root v (nm "version")]
-        match declaredCall? prm sp src e with
-        | some dc =>
-          callEdge 0 (if dc.enters then target.map (stmtContinuation posInfo f pt.pos) else target) dc
-            (bind (nm0 "result")) (some root)
-        | none =>
-          match exprActs prm sp src rd σ.truth fuel (nm "value") e with
-          | some (acts, v) => edge 0 target (acts ++ bind v) none []
-          | none => []
+      let target := followingWith f.body q
+      let root := binderName x q
+      let bind := fun (v : String) => [Act.declare (σ := σ) x root v (nm "version")]
+      match declaredCall? prm sp src e with
+      | some dc =>
+        callEdge 0 (if dc.enters then target.map (stmtContinuation posInfo f pt.pos) else target) dc
+          (bind (nm0 "result")) (some root)
+      | none =>
+        match exprActs prm sp src rd σ.truth fuel (nm "value") e with
+        | some (acts, v) => edge 0 target (acts ++ bind v) none []
+        | none => []
     | _, _ => []
-  | "give_stmt", 1 => edge 0 ((enclosingInit f.body pt.pos).bind fun (q, _) => followingWith f.body q) [] none []
+  | "give_stmt", 1 | "give_stmt", 13 => edge 0 ((enclosingInit f.body pt.pos).bind fun (q, _) => followingWith f.body q) [] none []
   | "set_stmt", 0 =>
     match s.kids.find? (·.prod == "place"), expr? s with
     | some p, some e =>
@@ -410,24 +425,26 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
     | [] => []
   | "expr_stmt", 1 => edge 0 next [] none []
   | "return_stmt", 0 =>
-    if (atomicAround f.body pt.pos).isSome || startsWhole f.body then []
+    if leave.isNone && startsWhole f.body then []
     else
+      -- Out of an atomic block a return goes on to the completion, its
+      -- releases made after it (phase 9).
+      let (to, releases) := match leave with
+        | some q => (some q, [])
+        | none => (if released.isEmpty then none else returned, released)
       match s.kids.filter (·.prod == "expr") with
       | [e] =>
         match declaredCall? prm sp src e with
         | some dc =>
-          if dc.enters then callEdge 0 again dc [] none
-          else if released.isEmpty then []
-          else callEdge 0 returned dc released none
+          if dc.enters then callEdge 0 again dc [] none else callEdge 0 to dc releases none
         | none =>
-          if released.isEmpty then []
-          else
-            match exprActs prm sp src rd σ.truth fuel (nm "value") e with
-            | some (acts, _) => edge 0 returned (acts ++ released) none []
-            | none => []
+          match exprActs prm sp src rd σ.truth fuel (nm "value") e with
+          | some (acts, _) => edge 0 to (acts ++ releases) none []
+          | none => []
       | _ => []
   | "return_stmt", 1 =>
-    if released.isEmpty || startsWhole f.body then [] else edge 0 returned released none []
+    if leave.isSome then edge 0 leave [] none []
+    else if released.isEmpty || startsWhole f.body then [] else edge 0 returned released none []
   | "if_stmt", 0 =>
     let blocks := (blocksOf form).length
     match expr? form with
@@ -502,11 +519,11 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
          .row (nm "next") (rowKeyOf "+" []) [nm "binder", nm "one"] ty,
          .write root [] (.value (nm "next")) (nm "binder next")] none []
     | _, _ => []
-  | "break_stmt", 0 =>
+  | "break_stmt", 0 | "break_stmt", 13 =>
     match enclosingLoop f.body pt.pos (labelOf s.kids) with
     | some q => edge 0 (followingWith f.body q) [] none []
     | none => []
-  | "continue_stmt", 0 =>
+  | "continue_stmt", 0 | "continue_stmt", 13 =>
     match enclosingLoop f.body pt.pos (labelOf s.kids) with
     | some q =>
       if (stmtAt f.body q).map (·.stmt.prod) == some "for_stmt" then edge 0 (some ((q, 3), [])) [] none []

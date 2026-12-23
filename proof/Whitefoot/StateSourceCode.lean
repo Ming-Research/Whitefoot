@@ -311,7 +311,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
     let inv := sp.localInvariant f
     let (e0, passed0) := entryWith f
     let pts : List SourcePt := (fnPositions f).flatMap fun pos =>
-      (List.range (afterPartMove + 1)).map fun phase => { fn := f.name, pos, phase }
+      (List.range 15).map fun phase => { fn := f.name, pos, phase }
     let all := pts.flatMap (symEdgesOf prm sp src f)
     let live := reachable e0 all
     let edges := all.filter fun e => live.contains e.src

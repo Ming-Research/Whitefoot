@@ -32,10 +32,15 @@ def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List
   entered.filter fun p =>
     if (states.lookup (SPt.of p)).isNone then true
     else
-      match (src.fn? p.fn).bind (fun f => (stmtAt f.body p.pos).map (scopeAt f p.pos, ·)) with
+      match (src.fn? p.fn).bind (fun f => (stmtAt f.body p.pos).map (f, ·)) with
       | none => true
-      | some (scope, s) =>
+      | some (f, s) =>
         let stmt := s.stmt
+        let scope := scopeAt f p.pos
+        -- A return out of an atomic block goes on to the statement's
+        -- completion; phases 4 and 9 end the activation.
+        let ends := p.phase == 4 || p.phase == 9 ||
+          (stmt.prod == "return_stmt" && (atomicAround f.body p.pos).isNone)
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
         let tests := p.phase == testPhase prm src scope stmt
         let outcomes : Option (List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
@@ -45,7 +50,7 @@ def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List
           | _, _ => none
         match outcomes with
         | some ks => !(ks.all fun k => edges.any (·.choice == some k))
-        | none => stmt.prod != "return_stmt" && edges.isEmpty
+        | none => !ends && edges.isEmpty
 
 /-- Calls missing from the order that `callRejections` visits [REL-3, REL-6].
 Read the sites from each statement's own syntax, independently of the

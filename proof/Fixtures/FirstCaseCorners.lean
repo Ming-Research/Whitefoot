@@ -1126,13 +1126,11 @@ def share2PosBindingNamedOnlyInInvariantStmt : String := textOf [
     problem (eventsInOrder (traceOf o) [isAtomicEffectOf [], rootEvent (.join [0]), isAtomicEffectOf []])
       "the context is not joined between run's atomic statement and main's"
 
-/-! ## Atomic blocks left at their end, and by `continue` [SHARE-3]
+/-! ## Atomic blocks left at their end [SHARE-3]
 
 A loop, a conditional and a delivery that stay inside an atomic statement's
-block reach its end, where the statement completes. A `continue` of the loop
-around the statement leaves the block before its end, which the rows report
-as outside the model (`leavingAtomic`) rather than running on while holding
-the object. -/
+block reach its end, where the statement completes. Edges that leave it
+before its end are in `Fixtures/LeavingAtomic.lean`. -/
 
 /-- An atomic statement's block from `block`, after which `main` exits with
 4 when the block left 4 in `seen`. -/
@@ -1162,11 +1160,6 @@ def staysInAtomic : List (String × List String) := [
     let o := runText (atomicProgram block) (releasing [("main", binderName "cell" [0])])
     problem (endsWith o 4) s!"{what}: {shown o}"
 
-/-- The reason the rows give an edge that leaves an atomic block before its
-end, as `Rows.lean`'s `leavingAtomic` states it. -/
-def leavingAtomicText : String :=
-  "an edge leaving an atomic block waits for the statement's completion on that edge"
-
 /-- A `continue` of the counted loop around an atomic statement, inside its
 block. -/
 def continueFromAtomic : String := textOf [
@@ -1180,12 +1173,6 @@ def continueFromAtomic : String := textOf [
   "  }",
   "  return std::process::exit_status(code: 0_u8);",
   "}"]
-
-#eval expectNone "a continue that leaves an atomic block" <|
-  let o := runText continueFromAtomic (releasing [("main", binderName "cell" [0])])
-  problem (match o with
-    | some (.stopped stops _) => stops.contains ([], .stuck leavingAtomicText)
-    | _ => false) (shown o)
 
 /-! ## The views of chapter 12 on other programs
 

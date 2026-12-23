@@ -18,8 +18,10 @@ counted loop, 4 for a return whose releases have been made, 5 and 6 for the
 join point of a starting call a binding statement binds and the edge after
 its join site's joins [WAIT-3], 7 and 8 for an atomic statement's end and
 the edge after it, 9 for a return after the joins of the contexts its
-activation started, and `afterPartMove` for a statement that moves a part
-once the binding it ends is released [WIN-3].
+activation started, `afterPartMove` for a statement that moves a part
+once the binding it ends is released [WIN-3], 12 and 13 for the completion of
+an atomic statement on an edge that leaves its block before its end and the
+edge after it, and 14 for the joins of a return after them.
 
 What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
@@ -780,13 +782,43 @@ derivation tree, for the code a statement names, so that the kernel never
 reduces a hash map's lookup. -/
 abbrev PosLookup := SourceFn → SPos → Option PosInfo
 
+/-- The position of the innermost atomic statement whose block holds the
+statement at `pos`. -/
+def atomicAround (body : List Tree) (pos : SPos) : Option SPos :=
+  (enclosing pos).find? fun q => (stmtAt body q).any (·.stmt.prod == "atomic_stmt")
+
+/-- Whether an edge from the statement at `fromPos` to the point `(q, ph)`
+leaves the block of an atomic statement that holds `fromPos` other than at
+the block's end, which goes to the statement's completion (phase 7). -/
+def leavesAtomic (body : List Tree) (fromPos q : SPos) (ph : Nat) : Bool :=
+  match atomicAround body fromPos with
+  | some a => !inBlock (a ++ [0]) q && !(q == a && ph == 7)
+  | none => false
+
+/-- Where an edge from a point of the statement at `fromPos` goes next. One
+that leaves an atomic block other than at its end first completes the atomic
+statement [SHARE-2, SHARE-3]: it goes to the leaving statement's phase 12,
+and takes its own way from phase 13, once the statement has completed. -/
+def throughCompletion (body : List Tree) (fromPos : SPos) (fromPhase : Nat) (target : Arrival) : Arrival :=
+  if fromPhase != 13 && leavesAtomic body fromPos target.1.1 target.1.2 then ((fromPos, 12), []) else target
+
 /-- The bindings in scope at a point, by a lookup: at the join point of a
-starting call and after its join (phases 5 and 6), those of its join site;
-otherwise as `scopeOfPoint` gives them. -/
+starting call and after its join (phases 5 and 6), those of its join site; at
+the completion of an atomic statement on an edge that leaves its block, and
+after it (phases 12 and 13), those of the statement's own end; at a return
+out of such a block once the statement's binding has ended (phases 14, 9 and
+4), those around the statement; otherwise as `scopeOfPoint` gives them. -/
 def pointScopeBy (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
-  match info f pos with
-  | some i => if phase == 5 || phase == 6 then i.site else if phase ≥ 2 then i.header else i.here
-  | none => scopeOfPoint f pos phase
+  match if [4, 9, 12, 13, 14].contains phase then atomicAround f.body pos else none with
+  | some a =>
+    let completes := phase == 12 || phase == 13
+    match info f a with
+    | some i => if completes then i.header else i.here
+    | none => scopeOfPoint f a (if completes then 7 else 0)
+  | none =>
+    match info f pos with
+    | some i => if phase == 5 || phase == 6 then i.site else if phase ≥ 2 then i.header else i.here
+    | none => scopeOfPoint f pos phase
 
 /-- Bindings that leave on an edge [REF-2]. The source includes bindings
 established by the row. Those the edge itself establishes, `established`, the
@@ -799,13 +831,15 @@ phase-zero destination the statement has yet to establish its own bindings,
 even when a loop reenters their declaration. An edge to the statement's own
 phase 1 leaves no scope: what the statement's end leaves, and a delivery's
 receiver where it goes with the scope around it, leave on the edge from
-there (`stmtContinuation`). -/
+there (`stmtContinuation`). An edge to phase 12 leaves only the bindings of
+the atomic block: a delivery's receiver, and what a propagation has yet to
+bind, are none of them. -/
 def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase : Nat)
     (toPos : SPos) (toPhase : Nat) (established : List String := []) : List String :=
   let here := pointScopeBy info f fromPos fromPhase
   let outgoing := match info f fromPos with
     | some i =>
-      if (valueForm? i.stmt).isSome then here.drop (bindsAfter i.stmt).length
+      if (toPos == fromPos && toPhase == 12) || (valueForm? i.stmt).isSome then here.drop (bindsAfter i.stmt).length
       else if i.stmt.prod == "give_stmt" then
         match enclosingInit f.body fromPos with
         | some (init, name) =>
@@ -1402,26 +1436,6 @@ def stmtContinuation (info : PosLookup) (f : SourceFn) (pos : SPos) (target : Ar
   if (leavingRootsBy info f pos 0 target.1.1 target.1.2).isEmpty then target
   else ((pos, 1), [])
 
-/-- The position of the innermost atomic statement whose block holds the
-statement at `pos`. -/
-def atomicAround (body : List Tree) (pos : SPos) : Option SPos :=
-  (enclosing pos).find? fun q => (stmtAt body q).any (·.stmt.prod == "atomic_stmt")
-
-/-- Whether an edge from the statement at `fromPos` to the point `(q, ph)`
-leaves the block of an atomic statement that holds `fromPos` other than at
-the block's end, which goes to the statement's completion (phase 7). -/
-def leavesAtomic (body : List Tree) (fromPos q : SPos) (ph : Nat) : Bool :=
-  match atomicAround body fromPos with
-  | some a => !inBlock (a ++ [0]) q && !(q == a && ph == 7)
-  | none => false
-
-/-- Why a row ends outside the model where an edge leaves an atomic block by
-a `break`, `continue`, delivery, return or propagation: the statement
-completes on that edge [SHARE-2, SHARE-3, GIVE-1], which the rows do not yet
-make. -/
-def leavingAtomic : String :=
-  "an edge leaving an atomic block waits for the statement's completion on that edge"
-
 -- spec TABLE.construct 59bdb2da7d2d12d8
 -- spec TABLE.construct a858c8e65f60ee99
 /-- An edge of an activation from a position to a point: the bindings whose
@@ -1429,21 +1443,19 @@ scope it leaves, which leave scope there [REF-2], and the releases of their
 values, which part L4 gives, then the point, which `mk` makes from the point
 and what the walk to it passes [STOR-3, GRAM-13]. `established` are the
 bindings the edge itself establishes, newest first (`leavingRootsBy`). An edge that leaves an
-atomic block other than at its end ends outside the model
-(`leavingAtomic`). -/
+atomic block other than at its end completes the atomic statement on the way
+(`throughCompletion`). -/
 def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (info : PosLookup) (f : SourceFn) (act : ActId)
     (fromPos : SPos) (fromPhase : Nat) (established : List String) (target : Option Arrival) : Row Q :=
-  match target with
+  match target.map (throughCompletion f.body fromPos fromPhase) with
   | none => .outside whyNormalExit
   | some ((q, ph), passed) =>
-    if leavesAtomic f.body fromPos q ph then .outside leavingAtomic
-    else
-      let gone := leavingRootsBy info f fromPos fromPhase q ph established
-      let next := mk { fn := f.name, pos := q, phase := ph } passed
-      let ends := gone.map (Root.binding act)
-      match ends, prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
-      | [], [] => .finish (.goto next)
-      | _, rel => .finish (.scopeExit ends rel next)
+    let gone := leavingRootsBy info f fromPos fromPhase q ph established
+    let next := mk { fn := f.name, pos := q, phase := ph } passed
+    let ends := gone.map (Root.binding act)
+    match ends, prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
+    | [], [] => .finish (.goto next)
+    | _, rel => .finish (.scopeExit ends rel next)
 
 /-- The test an atomic statement's guard gives the machine, from the row
 that evaluates it: its reads, then the truth it ends with [SHARE-3]. A
@@ -1566,6 +1578,12 @@ context it started before each return (phase 9) [WAIT-3]. A binding of
 object or a further handle [EXEC-2]. An atomic statement reads its handle,
 binds the reference to the object's state and begins; its block's end
 completes it (phase 7) and its edge follows (phase 8) [SHARE-2, SHARE-3]. A
+break, a continue, a delivery, a return or a propagated failure that leaves
+the block evaluates its value and ends the block's bindings, then completes
+the statement (phase 12) and takes its own edge (phase 13), which ends the
+statement's binding first [STOR-3]. A return ends that binding alone, then
+joins (phase 14) where its function starts a call as a whole statement, and
+goes on at phase 9. A
 `musttail` call waits for the machine's tail transfer. -/
 def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Row Q :=
@@ -1631,10 +1649,11 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
     | rel => .write (Place.binding act "%ret") h (.finish (.scopeExit [] rel (mk { pt with phase := 4 } [])))
   -- A function that starts a call as a whole statement joins every
   -- context its activation started before it returns, by any edge
-  -- [WAIT-3]. A return or propagation inside an atomic block leaves
-  -- that block (`leavingAtomic`).
+  -- [WAIT-3]. A return or propagation inside an atomic block first
+  -- completes the atomic statement and ends its binding.
   let returnWith : Held → Row Q := fun h =>
-    if (atomicAround f.body pt.pos).isSome then .outside leavingAtomic
+    if (atomicAround f.body pt.pos).isSome then
+      .write (Place.binding act "%ret") h (jump (some ((pt.pos, 12), [])))
     else if startsWhole f.body then
       .write (Place.binding act "%ret") h (.finish (.join (mk { pt with phase := 9 } [])))
     else returnRest h
@@ -1687,6 +1706,11 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
   | _, 7 => .finish (.atomicEnd (mk { pt with phase := 8 } []))
   | _, 8 => jump next
   | _, 9 => .consume (Place.binding act "%ret") returnRest
+  | _, 12 => .finish (.atomicEnd (mk { pt with phase := 13 } []))
+  | "return_stmt", 13 | "let_stmt", 13 => jump (some ((pt.pos, if startsWhole f.body then 14 else 9), []))
+  | _, 14 =>
+    if startsWhole f.body then .finish (.join (mk { pt with phase := 9 } []))
+    else .outside "a join in a function that starts no whole statement"
   | "let_stmt", ph =>
     match formOf s, valueForm? s with
     | some (_, "tuple"), _ =>
@@ -1811,16 +1835,12 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
     match enclosingInit f.body pt.pos, expr? s with
     | some (q, x), some e =>
       let place := Place.binding act (binderName x q)
-      -- A delivery to an initializer outside the atomic block that
-      -- holds it leaves that block.
-      if (atomicAround f.body pt.pos).any (fun a => !inBlock (a ++ [0]) q) then .outside leavingAtomic
+      let target := followingWith f.body q
+      if ph == 1 || ph == 13 then jump target
       else
-        let target := followingWith f.body q
-        if ph == 1 then jump target
-        else
-          match callOf prm src e with
-          | some (g, as) => callTo g as (some place) (target.map resumePoint)
-          | none => withExpr prm src act scope fuel e fun h => .write place h (jump target)
+        match callOf prm src e with
+        | some (g, as) => callTo g as (some place) (target.map resumePoint)
+        | none => withExpr prm src act scope fuel e fun h => .write place h (jump target)
     | none, _ => .outside "a delivery outside a value initializer"
     | _, none => .outside "a delivery with no expression"
   | "if_stmt", ph =>

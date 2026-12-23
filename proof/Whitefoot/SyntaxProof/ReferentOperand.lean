@@ -363,19 +363,16 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Par
   split
   · rw [execRow, Reports]
     apply different; decide
-  · split
+  · dsimp only
+    split
     · rw [execRow, Reports]
-      apply different; decide
-    · dsimp only
-      split
-      · rw [execRow, Reports]
-        rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
-        simp [applyControl] at stop
-      · rw [execRow, Reports]
-        rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
-        simp only [applyControl] at stop
-        split at stop <;> try contradiction
-        exact different _ (by decide) sp (Stop.stuck.inj (StrandStep.stop.inj stop))
+      rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
+      simp [applyControl] at stop
+    · rw [execRow, Reports]
+      rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
+      simp only [applyControl] at stop
+      split at stop <;> try contradiction
+      exact different _ (by decide) sp (Stop.stuck.inj (StrandStep.stop.inj stop))
 
 /-- The continuation of the right side of an assignment. -/
 private def assign (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
