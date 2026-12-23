@@ -2388,9 +2388,10 @@ statements read of code:
 
 Five premises of `RealizesProgram` judge the program, as `programArgsApart`
 does. Each is this part's reading, over chapter 7's view, of rules of calls
-that other parts' judgments state, and follows from those judgments once #762
-reads chapter 7's and chapter 9's views from one program; each item names
-them:
+that other parts' judgments state. All but `writesFromRows`, a clause of the
+two views' agreement, follow from those judgments where chapter 7's and
+chapter 9's views describe one program ("The two views of one program"); each
+item names them:
 
 - `callsTyped`: each call passes one argument per parameter, of the
   parameter's mode. A reference argument forming a range
@@ -2432,17 +2433,18 @@ them:
   end take, whose own accesses consume a slot and write the length, both of
   which can be primitive (added by item 1144). This excludes no program
   the language accepts: a primitive has no parts [TYPE-12], so an entry at one
-  covers no other place. #762 derives it from the types the two views give one
-  place. "Lies under" is judged as the removed `RowCovers`
+  covers no other place. It follows from the types of written places and of
+  their locations (`writtenStructural`). "Lies under" is judged as the removed `RowCovers`
   judged it: the entry's place is the location's known prefix of its length,
   judged one place. The path or cover anchor must also have no referent
-  step left [REF-1], as explained in "Block F's cover". Applying part L6's
-  `eff1Check` and `eff2Check` here requires #762 to identify the resolved
-  accesses in both views.
+  step left [REF-1], as explained in "Block F's cover". `accessesAgree`
+  identifies the resolved accesses of the two views, to which part L6's
+  `eff1Check` and `eff2Check` then apply.
 - `writesFromRows` [EFF-5]: each call's, self-tail call's and update's written
   paths are, as a set, the callee's `writes` entries substituted with their
   arguments' paths. `CallAliasing` reads the written paths, so this is among
-  its premises. It follows from part L6's `eff5Check`.
+  its premises. No judgment of chapter 9 speaks of these paths, so it is a
+  clause of the two views' agreement.
 - `refArgsApart` [EFF-5]: at each call and update, each `writes` entry of a
   callee's parameter and each entry of another parameter, both substituted
   with their arguments' paths, are judged disjoint by `judge` in the state
@@ -15776,6 +15778,69 @@ with administrator rights on the repository, and this work's tools have
 none. The check before the merge runs `proof.yml` and judges each stage
 against its row; a stage over its row is put to the owner in the pull
 request, and this work leaves the table as it is.
+
+## The two views of one program (#1877)
+
+Chapter 7 judges a program as bodies of ownership events over places
+(`OwnProgram`), chapter 9 as boundaries and bodies of nodes over paths
+(`Prog`). `ViewsAgree` (`ViewsAgree.lean`) is the condition that the two
+describe one program. It takes a map from chapter 7's functions and nodes to
+chapter 9's (`ViewMap`) and asks, by clauses, that functions, signatures,
+numbering, rows, the nodes events stand at, accesses and call arguments be the
+same once chapter 9's paths are resolved, and that each call record its
+callee's written paths (`writesFromRows`). The clauses are one computable test
+(`viewsAgree`). Beside it stand one table of type cells and one answer to each
+of OWN-7's questions, the function's row included (`OverlapAt.withRow`). The
+reading of a program (#762) proves the condition of the views it gives; no
+program is rejected for it.
+
+```mermaid
+flowchart LR
+  A[both chapters accept] --> V[viewsRealize]
+  B[ViewsAgree and the reading's premises] --> V
+  L[the limit, #1891] --> V
+  C[RealizesRest: the run and the code] --> V
+  V --> R[RealizesProgram] --> S[ChaptersGiveSafety]
+```
+
+**What the comparison of the two chapters showed.**
+
+| | Finding | What follows |
+|---|---|---|
+| F1 | `f(&a, &a, 0, 1)` with row `reads(w[j]), writes(v[i])` passes EFF-5 and fails `refArgsApart`: a row of chapter 7 has no position or window part (`RowStep`) | outside the limit (`cutCallOk`), #1891 |
+| F2 | `peek(r: &x.inner, owner: move x)` with an empty row passes EFF-5 and fails `programArgsApart`, which compares the reference whole | outside the limit (`wholeCallOk`), #1891 |
+| F3 | A loop-carried reference projected to a field has no single place, and chapter 9's view could give only one, so EFF-5 accepted a write beside it that chapter 7 refuses | `OverlapAt.resolve` gives a location, the summary's cover included, judged by `judgeLoc` |
+| F4 | `EffectCover` gives an entry of chapter 7's cut row, while `RowCoverHyp` asks for an exhibited path, which keeps positions of value parameters | the write half starts from `matchedNodeWrite` |
+| F5 | `OverlapSound` needs bounds and shapes that `ResolvedOverlapSound` did not state | the statement takes them (`Realization.standsAt`) |
+| F6 | `checkArgs` records a constant write only for a constant borrowed directly, while `constArgsOk` reads resolved paths | the writes CONST-2 judges are collected from chapter 9's call nodes (`constWritesOf`) |
+| F7 | The reader gave each chapter a type of its own | the reader has one (`BodyTy`) |
+| F8 | `ov_disjoint` proves disjoint places at one frame from the cells, the answers and well-formed held references; that every reached machine has those is not proved yet | a premise of `ViewsOverlapSound`, #814 |
+| F9 | A cover's selection depends on the target its loop head recorded, not on the store alone | `Loc.select` takes the targets |
+| F10 | A row that names `v[i]` and `w[j]` holds these apart and not `v` and `w` whole | the callee's own calls that pass both on are outside the limit |
+
+`Fixtures/TwoViews.lean`, `ViewsAgree.lean`, `ViewsCases.lean` and
+`ViewsRefused.lean` compute these on programs, with views that do not agree
+and the clauses that refuse each.
+
+**What the derivation takes** (`ViewPremises`, `RealizesRest`), beside
+acceptance:
+
+| Premise | What it says | Owner |
+|---|---|---|
+| `ViewsAgree` | the two views describe one program | #762 |
+| `coarseCallsOk`, `RowAloneSeparates` | the limit: EFF-5 accepts each call at two coarser rows, and a row holds apart alone what it holds apart with the requirements | #1891 removes it |
+| `CallsRead` | each call is a written one GRAM-8, TYPE-5, OP-12 and WAIT-3 accept | #762 |
+| `otherEventsTyped` | the events that are neither calls nor returns are typed; three conditions are on the places a formation or a selection through a reference selects | #762; the three, #508 |
+| `writtenStructural`, `constantsUnwritten` | a written place and its locations agree in having parts; no event writes a constant itself [SET-1] | #762 |
+| OP-11 and CONST-2 accept | each exchange, and a const program that lists what the calls write | #762 reads their input |
+| `measuresKept` | no reference to a measure is taken | #1897 |
+| `CutEntriesApart` | the entries behind an answer that two places are apart select, and select nothing in common | #1891; that they do not overlap, #814 |
+| `FormedBefore` | a location selects in the store before a step what it selects where the row reads it; the write half of `RowCoverHyp` takes it of writes, the read half of reads | #508 |
+
+The last is taken because chapter 9 reads a path's places in the store before
+the step, while the realization forms each location in the store its access
+finds: an earlier write of the same row may move a descriptor word that a
+ring's position reads.
 
 ## The construct table's code against the realization (#502)
 

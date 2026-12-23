@@ -377,10 +377,11 @@ ordinary function here as in every other judgment, and a waiting call
 executes as an ordinary call in its caller's context unless it is started
 [WAIT-3]. Part L4's `RealizesProgram` states the same of chapter 7's
 constructs over chapter 7's view of a body (its `OwnProgram`, by function index
-and `nodeOf`); neither relation can be a conjunct of the other until both
-views are read from one resolved program, with the map between their nodes,
-which the model's reading of a written program from part L13's record view
-gives (#762). The places and the valuation are part L4's already.
+and `nodeOf`). `ViewsAgree` (`ViewsAgree.lean`) says that the two views
+describe one program, which the model's reading of a written program from
+part L13's record view proves (#762), and `RunsAgree` that the two layouts
+place a point at one node. The places and the valuation are part L4's
+already.
 
 It does not yet admit the end of an overlapped run's member [WAIT-2]. A
 member's activation ends only by a return (`Control.ret`), whether the run
@@ -841,7 +842,8 @@ callee's row writes. It is not a judgment of part L6: CONST-2 owns the
 rejection ("no declared row may write a path rooted at one", rejected at the
 argument that writes a const item), and part L3's judgment of it takes the
 const items an argument writes as its input (`ConstProgram.writes`), which
-the model's reading of a body (#762) fills from these call nodes. -/
+the model's reading of a body (#762) fills from these call nodes
+(`constWritesOf`). -/
 def constArgsUnwritten (prog : Prog T K) : Bool :=
   prog.all fun f =>
     match f.body with
@@ -856,7 +858,8 @@ def constArgsUnwritten (prog : Prog T K) : Bool :=
 /-- Owed by part L3 [CONST-2]: no call of the program passes a named constant
 to a reference parameter its callee's row writes (`constArgsUnwritten`).
 `RowApartSound` takes it for the case of a reference parameter beside a
-constant. -/
+constant. `constArgs_of_const2` (`ViewsProof/Constants.lean`) gives it from
+CONST-2's judgment of a program that lists `constWritesOf`. -/
 def ConstArgsUnwritten (prog : Prog T K) : Prop :=
   constArgsUnwritten prog = true
 
