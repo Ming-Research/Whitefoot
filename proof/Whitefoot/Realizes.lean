@@ -2830,6 +2830,21 @@ def ownedFits (tc : TypeCells Ty) (t : Ty) : Held → Bool
   | .owned v => fitsTy tc t v
   | _ => false
 
+/-- Whether each place function `cb`'s row lets the host write below a
+reference that `held` passes is, in `store`, a place of the type the row's
+entry names. An entry may pass through a payload, whose field a value of
+another variant does not have, or has at another type, and the address alone
+does not say which it is; a value of the entry's type written there would then
+be of the wrong type for its place [EFF-1, STATE-2]. A length or another
+measure is no place of the store, so an entry that writes one has none. -/
+def hostWritesTyped (tc : TypeCells Ty) (cb : Body Ty) (store : Store) (held : List Held) : Bool :=
+  cb.row.all fun e =>
+    e.cat != .writes ||
+      match (cb.params.findIdx? (·.1 == e.path.param)).bind (held[·]?) with
+      | some (.ref r _) => (cb.decl? e.path.param).any fun (t, _) =>
+          RowEdit.route tc store r t e.path.below == cb.placeTy tc e.path.place
+      | _ => true
+
 /-- Whether a host call of function `f` that passes `passed` writes the places
 `writes`, those its row's `writes` entries select, in their order
 (`hostWriteTargets`), and each holds, in the store `store` the row leaves, an
@@ -2837,14 +2852,15 @@ owned value of the type of what it takes: the host writes over a value, never
 over a reference or a place that holds none [HOST-2]. No two of them overlap,
 so the order of the writes does not matter: two entries of one parameter name
 places apart [EFF-1], and a written entry is apart from every other
-parameter's [EFF-5]. -/
+parameter's [EFF-5]. Each is a place of the type its entry names
+(`hostWritesTyped`). -/
 def hostWritesMatch (tc : TypeCells Ty) (prog : OwnProgram Ty) (store : Store) (f : Nat) (passed : List Held)
     (writes : List Place) : Bool :=
   match prog[f]? with
   | some cb =>
     writes == (hostWriteTargets tc cb passed).map (·.1) &&
       ((hostWriteTargets tc cb passed).all fun (q, t) => t.any fun t => (store.get? q).any (ownedFits tc t)) &&
-      placesApart writes
+      placesApart writes && hostWritesTyped tc cb store passed
   | none => false
 
 /-- Whether a call or update that resumes enters its callee and
