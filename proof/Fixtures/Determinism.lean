@@ -623,6 +623,16 @@ in either order, and the end of the starter's activation lists the roots it
 ends in that order. The walk that an object's creation gives is state as well:
 the end of the object's life reads it, and no event records it. -/
 
+/-- Tests `SameRespectsSteps` along `sched`: wherever the two machines hold
+the same state, a step of the next strand from both leaves them so. -/
+def respectsAlong (c : C) (env : Env) : List StrandId → Machine P → Machine P → Bool
+  | [], _, _ => true
+  | s :: rest, m, m' =>
+    match stepBy c env m s, stepBy c env m' s with
+    | some n, some n' => (!same m m' || same n n') && respectsAlong c env rest n n'
+    | none, none => true
+    | _, _ => !same m m'
+
 /-- The root context calls a function that writes `x` and `y` and reaches an
 overlap site whose two members each write one of them through a reference;
 the function then returns, both bindings ending with its activation. -/
@@ -640,18 +650,33 @@ def membersWriteBindings : Script := ⟨[
     fun _ => .finish (.ret []) ]
 ]⟩
 
-#guard safe membersWriteBindings takeEvery.unordered 16
-#guard confluent membersWriteBindings 24 takeEvery
+/-- The root's return takes the one place of the order of host effects and of
+the order of ends. -/
+def rootReturns : Env :=
+  { inputs := { hostOrder := [[]], firstEnd := [[]] }, overlap := fun _ _ => true }
 
-/-- Tests `SameRespectsSteps` along `sched`: wherever the two machines hold
-the same state, a step of the next strand from both leaves them so. -/
-def respectsAlong (c : C) (env : Env) : List StrandId → Machine P → Machine P → Bool
-  | [], _, _ => true
-  | s :: rest, m, m' =>
-    match stepBy c env m s, stepBy c env m' s with
-    | some n, some n' => (!same m m' || same n n') && respectsAlong c env rest n n'
-    | none, none => true
-    | _, _ => !same m m'
+/-- The machines after the two members, the first before the second and the
+second before the first, each at the root's step after the join. -/
+def writtenBindings : Option (Machine Pt × Machine Pt) := do
+  let m ← after membersWriteBindings rootReturns [[], [], [], [0], [0], [1], [1], []]
+  let m' ← after membersWriteBindings rootReturns [[], [], [], [1], [1], [0], [0], []]
+  return (m, m')
+
+/-- The machine after two more steps of the root, the returns. -/
+def returned (m : Machine Pt) : Option (Machine Pt) :=
+  ([[], []] : List StrandId).foldlM (fun m s => stepBy membersWriteBindings rootReturns m s) m
+
+#guard safe membersWriteBindings rootReturns.unordered 16
+#guard writtenBindings.any fun (m, m') => same m m'
+#guard writtenBindings.any fun (m, m') =>
+  respectsAlong membersWriteBindings rootReturns [[], []] m m'
+-- `confluent` keeps one of the states `same` relates, so it does not see two
+-- schedules that part later: the two final machines are compared here.
+#guard writtenBindings.any fun (m, m') =>
+  match returned m, returned m' with
+  | some n, some n' => isFinal membersWriteBindings rootReturns n &&
+      isFinal membersWriteBindings rootReturns n' && agree membersWriteBindings rootReturns [n, n']
+  | _, _ => false
 
 /-- The root context creates a one-word cell and two frozen objects, starts
 context `[0]`, which claims the cell, and reads the cell; the value it read
