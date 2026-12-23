@@ -2473,7 +2473,7 @@ fn a_page_beside_next_has_one_answer_for_a_call_and_for_two_statements() {
         let (next, page) = (side(0, &[next]), side(1, &[]));
         let mut answers = Answers::default();
         let together = found(&mut state, Question::Overlap, (&next, &page), at, &mut |state, condition| {
-            answers.get((condition, (0, 0)), &[], |((condition, _), _)| one.meeting(state, at, &[], condition).map(Some))
+            answers.get((condition, (0, 0)), &[], |((condition, _), _)| one.meeting(state, at, condition).map(Some))
         })
         .expect("the places are compared")
         .0;

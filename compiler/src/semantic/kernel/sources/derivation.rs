@@ -15,7 +15,6 @@ use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::{self, Outcome, Shortcuts};
 use super::super::relation::{Atom, DomainAtom, RangeClause, Relation};
-use super::super::state::facts::Fact;
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, ValueId};
 use super::super::state::{Point, State, StateFailure};
@@ -86,16 +85,14 @@ pub(crate) trait Derivation {
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
 
     /// Whether two steps that meet where `condition` holds are apart in the
-    /// state at `point` [OWN-7] where the facts of `given` hold as well, as
-    /// [`derive::meeting`] says it.
+    /// state at `point` [OWN-7], as [`derive::meeting`] says it.
     fn meeting(
         &mut self,
         state: &mut State<'_>,
         point: Point,
-        given: &[Fact],
         condition: &Condition,
     ) -> Result<Outcome, StateFailure> {
-        derive::meeting_with(state, point, None, &[], given, &(condition.clone(), (0, 0))).map(|(outcome, _)| outcome)
+        derive::meeting(state, point, None, &[], &(condition.clone(), (0, 0))).map(|(outcome, _)| outcome)
     }
 }
 
@@ -426,10 +423,9 @@ impl Derivation for One {
         &mut self,
         state: &mut State<'_>,
         point: Point,
-        given: &[Fact],
         condition: &Condition,
     ) -> Result<Outcome, StateFailure> {
-        let (outcome, work) = derive::meeting_with(state, point, None, &[], given, &(condition.clone(), (0, 0)))?;
+        let (outcome, work) = derive::meeting(state, point, None, &[], &(condition.clone(), (0, 0)))?;
         self.work = derive::add(self.work, work);
         Ok(outcome)
     }
@@ -466,7 +462,7 @@ impl Derivation for TypeRanges {
         Ok(false)
     }
 
-    fn meeting(&mut self, _: &mut State<'_>, _: Point, _: &[Fact], _: &Condition) -> Result<Outcome, StateFailure> {
+    fn meeting(&mut self, _: &mut State<'_>, _: Point, _: &Condition) -> Result<Outcome, StateFailure> {
         Ok(self.outcome.clone())
     }
 

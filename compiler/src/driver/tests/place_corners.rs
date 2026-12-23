@@ -593,6 +593,114 @@ fn caller(values: &Array<u64, 3>, i: u64, j: u64) -> result: unit writes(values)
 ",
         change: ("i + j > 3_u64", "i + j >= 3_u64"),
     },
+    Pair {
+        name: "a parameter scaled by a named constant",
+        rule: "EFF-5",
+        accepted: r"const two: u64 = 2_u64;
+
+fn helper(source: &[u64], target: &[u64], i: u64, j: u64) -> result: unit writes(target[j]) contract {
+  define at = two * i;
+  requires source^.len == 3_u64;
+  requires target^.len == 3_u64;
+  requires j < 3_u64;
+  requires forall named(k in 0_u64..1_u64): source^[at] == 0_u64;
+} {
+  set target^[j] = 1_u64;
+  return unit;
+}
+
+fn caller(values: &Array<u64, 3>, i: u64, j: u64) -> result: unit writes(values) contract {
+  requires j < 3_u64;
+  requires j == 1_u64;
+  requires forall zero(k in 0_u64..3_u64): values^[k] == 0_u64;
+} {
+  helper(source: &values^[0_u64..3_u64], target: &values^[0_u64..3_u64], i: i, j: j);
+  return unit;
+}
+",
+        change: ("requires j == 1_u64;", "requires j == 2_u64;"),
+    },
+    Pair {
+        name: "a sum whose first part passes the largest integer",
+        rule: "EFF-5",
+        accepted: r"fn helper(source: &[u64], target: &[u64], a: u64, b: u64, c: u64, j: u64) -> result: unit writes(target[j]) contract {
+  define both = a + b;
+  define at = both - c;
+  requires source^.len == 3_u64;
+  requires target^.len == 3_u64;
+  requires j < 3_u64;
+  requires forall named(k in 0_u64..1_u64): source^[at] == 0_u64;
+} {
+  set target^[j] = 1_u64;
+  return unit;
+}
+
+fn caller(values: &Array<u64, 3>, j: u64) -> result: unit writes(values) contract {
+  requires j < 3_u64;
+  requires j == 1_u64;
+  requires forall zero(k in 0_u64..3_u64): values^[k] == 0_u64;
+} {
+  helper(source: &values^[0_u64..3_u64], target: &values^[0_u64..3_u64], a: 18446744073709551615_u64, b: 2_u64, c: 18446744073709551615_u64, j: j);
+  return unit;
+}
+",
+        change: ("requires j == 1_u64;", "requires j == 2_u64;"),
+    },
+    Pair {
+        name: "an element at twice a parameter",
+        rule: "EFF-5",
+        accepted: r"fn helper(source: &[u64], target: &[u64], index: &Array<u64, 4>, i: u64, j: u64) -> result: unit writes(target[j]) contract {
+  define twice = 2_u64 * i;
+  requires source^.len == 3_u64;
+  requires target^.len == 3_u64;
+  requires j < 3_u64;
+  requires i < 2_u64;
+  requires forall small(k in 0_u64..4_u64): index^[k] < 1_u64;
+  requires forall named(k in 0_u64..1_u64): source^[index^[twice]] == 0_u64;
+} {
+  set target^[j] = 1_u64;
+  return unit;
+}
+
+fn caller(values: &Array<u64, 3>, index: &Array<u64, 4>, i: u64, j: u64) -> result: unit writes(values) contract {
+  requires j < 3_u64;
+  requires i < 2_u64;
+  requires forall small(k in 0_u64..4_u64): index^[k] < 1_u64;
+  requires j == 1_u64;
+  requires forall zero(k in 0_u64..3_u64): values^[k] == 0_u64;
+} {
+  helper(source: &values^[0_u64..3_u64], target: &values^[0_u64..3_u64], index: index, i: i, j: j);
+  return unit;
+}
+",
+        change: ("requires j == 1_u64;", "requires j == 0_u64;"),
+    },
+    Pair {
+        name: "a position a length gives",
+        rule: "EFF-5",
+        accepted: r"fn helper(source: &[u64], target: &[u64], j: u64) -> result: unit writes(target[j]) contract {
+  define length = source^.len;
+  define at = length - 1_u64;
+  requires source^.len == 3_u64;
+  requires target^.len == 3_u64;
+  requires j < 3_u64;
+  requires forall named(k in 0_u64..1_u64): source^[at] == 0_u64;
+} {
+  set target^[j] = 1_u64;
+  return unit;
+}
+
+fn caller(values: &Array<u64, 3>, j: u64) -> result: unit writes(values) contract {
+  requires j < 3_u64;
+  requires j == 1_u64;
+  requires forall zero(k in 0_u64..3_u64): values^[k] == 0_u64;
+} {
+  helper(source: &values^[0_u64..3_u64], target: &values^[0_u64..3_u64], j: j);
+  return unit;
+}
+",
+        change: ("requires j == 1_u64;", "requires j == 2_u64;"),
+    },
 ];
 
 #[test]

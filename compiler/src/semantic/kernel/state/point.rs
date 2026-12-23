@@ -611,8 +611,9 @@ impl State<'_> {
     }
 
     /// The value of `terms + constant`, a sum of type `ty` or of no integer
-    /// type: with no term the program's constant of that type, and any
-    /// other sum as [`Self::affine`] gives one.
+    /// type: with no term the program's constant of that type, any other sum
+    /// as [`Self::affine`] gives one, and an integer sum it gives no value
+    /// for as the exact integer [`Self::sum`] gives.
     pub(crate) fn typed_sum(
         &mut self,
         terms: &[(ValueId, Num)],
@@ -622,7 +623,10 @@ impl State<'_> {
         match (terms, ty, constant.small()) {
             ([], Some(ty), Some(constant)) => self.constant(ty, constant),
             ([], ..) => Ok(None),
-            _ => self.affine(terms, constant),
+            (_, ty, _) => match self.affine(terms, constant)? {
+                None if ty.is_some() => self.sum(terms, constant).map(Some),
+                value => Ok(value),
+            },
         }
     }
 

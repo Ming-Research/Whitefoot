@@ -648,6 +648,12 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
     if let Some(named) = walk.named.get(&(value, point)) {
         return Ok(named.clone());
     }
+    if let Node::Sum { terms, constant } = state.node(value).clone() {
+        let text = spell_linear(walk, state, point, &Linear { terms, constant }, Some(IntegerType::U64))?;
+        if !text.contains(DESCRIBED_OPEN) {
+            return Ok(text);
+        }
+    }
     Ok(described(&description(walk, state, value)))
 }
 
