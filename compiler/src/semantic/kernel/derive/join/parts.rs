@@ -8,8 +8,8 @@
 //! joined holder is.
 //!
 //! The parts of a joined value are found from the inputs: the paths some
-//! input's facts name and the paths its constructions, checked rows and named
-//! constants give values to. A part none of these reach has only its type's
+//! input's facts name and the paths its constructions, writes, loop headers,
+//! checked rows and named constants give values to. A part none of these reach has only its type's
 //! range in every input, which records nothing.
 
 use std::collections::{HashMap, HashSet};
@@ -20,9 +20,9 @@ use super::super::super::state::facts::{Fact, Selected};
 use super::super::super::state::values::{Node, Path, Step, ValueId};
 use super::super::super::state::{State, StateFailure};
 use super::super::problem::{integer_range, range_of};
-use super::{AtFork, Inputs, Place, affine, stated};
+use super::{AtFork, Inputs, MEASURES, Place, affine, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
-use crate::semantic::model::{CheckedNominalKind, CheckedType};
+use crate::semantic::model::{CheckedNominalKind, CheckedType, MeasureCell, NominalId};
 
 /// A joined enum value and one variant of it: the value each input passes,
 /// and the remaining inputs whose value may be of the variant.
@@ -90,12 +90,6 @@ fn may_be(state: &State<'_>, value: ValueId, variant: u32) -> bool {
     false
 }
 
-/// Whether the path leads to a part [STATE-4]: every integer and measure
-/// below a joined value, in at most one enum's payload.
-fn is_part(path: &[Step]) -> bool {
-    path.iter().filter(|step| matches!(step, Step::Payload { .. })).count() <= 1
-}
-
 /// The order of the parts [STATE-4]: step by step, the fields as declared,
 /// then a `Box`'s content, then the measures.
 fn order(step: &Step) -> (u32, u32, u32) {
@@ -152,6 +146,73 @@ fn integers_in(state: &State<'_>, ty: CheckedType, path: &[Step], out: &mut Vec<
     }
 }
 
+/// The steps to the parts one step below a value of `ty`: a struct's fields,
+/// a `Box`'s content, the measures the type has and, where no payload is
+/// `entered` yet, each variant's fields.
+fn steps_below(state: &State<'_>, ty: CheckedType, entered: bool) -> Vec<Step> {
+    let mut steps = Vec::new();
+    if let Some(measured) = ty.measured() {
+        steps.extend(
+            MEASURES
+                .into_iter()
+                .filter(|measure| measure.cell(measured) != MeasureCell::Absent)
+                .map(Step::Measure),
+        );
+    }
+    if let CheckedType::Nominal(nominal) = ty {
+        match state.types().nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind) {
+            Some(CheckedNominalKind::Struct { fields }) => {
+                steps.extend((0_u32..).zip(fields).map(|(field, _)| Step::Field(field)));
+            }
+            Some(CheckedNominalKind::Enum { variants }) if !entered => {
+                for variant in variants {
+                    let fields = (0_u32..).zip(&variant.fields);
+                    steps.extend(fields.map(|(field, _)| Step::Payload { variant: variant.tag, field }));
+                }
+            }
+            Some(CheckedNominalKind::Box { .. }) => steps.push(Step::Deref),
+            _ => {}
+        }
+    }
+    steps
+}
+
+/// The values an input's facts name, and of a value a storage row's offset
+/// gives, the one it moves.
+pub(super) fn named_by(state: &State<'_>, facts: &[Fact]) -> HashSet<ValueId> {
+    let mut named = HashSet::new();
+    for value in facts.iter().flat_map(Fact::values) {
+        named.insert(value);
+        if let Node::Offset { value, .. } = state.node(value) {
+            named.insert(*value);
+        }
+    }
+    named
+}
+
+/// Whether an input whose facts name `named` reads the measure `value`: a
+/// fact names it, or a value it is computed from by a storage row's offset, a
+/// write's condition or a join.
+pub(super) fn reads_measure(state: &State<'_>, named: &HashSet<ValueId>, value: ValueId) -> bool {
+    let mut seen = HashSet::new();
+    let mut pending = vec![value];
+    while let Some(value) = pending.pop() {
+        if named.contains(&value) {
+            return true;
+        }
+        if !seen.insert(value) {
+            continue;
+        }
+        match state.node(value) {
+            Node::Offset { value, .. } => pending.push(*value),
+            Node::Cond { then, otherwise, .. } => pending.extend([*then, *otherwise]),
+            Node::Select { arms, .. } => pending.extend(arms),
+            _ => {}
+        }
+    }
+    false
+}
+
 /// What one input's facts name, arranged to find the parts of a value it
 /// passes.
 struct Read {
@@ -163,8 +224,12 @@ struct Read {
     /// The joins' values and the writes' values named.
     joined: HashMap<IrBlockId, Vec<ValueId>>,
     written: Vec<ValueId>,
-    /// The parts found below a value so far.
-    known: HashMap<ValueId, Vec<Path>>,
+    /// The parts found so far below a value, and whether a payload was entered
+    /// above it.
+    known: HashMap<(ValueId, bool), Vec<Path>>,
+    /// The types the search is below, and whether it had entered a payload
+    /// there: a type inside itself with no payload between has no value.
+    within: Vec<(NominalId, bool)>,
 }
 
 impl Read {
@@ -176,6 +241,7 @@ impl Read {
             joined: HashMap::new(),
             written: Vec::new(),
             known: HashMap::new(),
+            within: Vec::new(),
         };
         for value in facts.iter().flat_map(Fact::values) {
             read.note(state, value);
@@ -242,10 +308,11 @@ impl Read {
     }
 
     /// The paths of the parts below `value` that this input's facts name or
-    /// that how the value was made gives values to.
-    fn parts(&mut self, state: &State<'_>, value: ValueId) -> Vec<Path> {
-        if let Some(known) = self.known.get(&value) {
-            return known.clone();
+    /// that how the value was made gives values to, through at most one
+    /// payload, `entered` above the value or below it.
+    fn parts(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Vec<Path>, StateFailure> {
+        if let Some(known) = self.known.get(&(value, entered)) {
+            return Ok(known.clone());
         }
         let mut out: Vec<Path> = Vec::new();
         let mut add = |path: Path| {
@@ -260,7 +327,7 @@ impl Read {
                     Self::path_to(state, value, *part, &mut failed).into_iter().for_each(&mut add);
                 }
                 for arm in arms {
-                    self.parts(state, arm).into_iter().for_each(&mut add);
+                    self.parts(state, arm, entered)?.into_iter().for_each(&mut add);
                 }
             }
             Node::Cond { then, otherwise, .. } => {
@@ -268,10 +335,11 @@ impl Read {
                     Self::path_to(state, value, *part, &mut failed).into_iter().for_each(&mut add);
                 }
                 for arm in [then, otherwise] {
-                    self.parts(state, arm).into_iter().for_each(&mut add);
+                    self.parts(state, arm, entered)?.into_iter().for_each(&mut add);
                 }
             }
             Node::Construct { variant, fields, .. } => {
+                let below_payload = entered || variant.is_some();
                 for (ordinal, field) in (0_u32..).zip(fields) {
                     let step = match variant {
                         Some(variant) => Step::Payload { variant, field: ordinal },
@@ -280,7 +348,7 @@ impl Read {
                     if matches!(state.type_of(field), None | Some(CheckedType::Integer(_))) {
                         add(vec![step]);
                     }
-                    for below in self.parts(state, field) {
+                    for below in self.parts(state, field, below_payload)? {
                         let mut path = vec![step];
                         path.extend(below);
                         add(path);
@@ -315,6 +383,12 @@ impl Read {
                     integers_in(state, ty, &[], &mut leaves);
                     leaves.into_iter().filter(|path| !path.is_empty()).for_each(&mut add);
                 }
+                // The parts of a value a write changed, or a loop header
+                // gives, are each computed on their own: what was written,
+                // what stood there before, a length a storage row moved.
+                if matches!(node, Node::Leaf { .. } | Node::Header { .. }) {
+                    self.computed(state, value, entered)?.into_iter().for_each(&mut add);
+                }
                 if let Some((base, prefix)) = based(&node, value) {
                     for path in self.below.get(&base).into_iter().flatten() {
                         if path.len() > prefix.len() && path.starts_with(&prefix) {
@@ -324,8 +398,44 @@ impl Read {
                 }
             }
         }
-        self.known.insert(value, out.clone());
-        out
+        out.retain(|path| path.iter().filter(|step| matches!(step, Step::Payload { .. })).count() + usize::from(entered) <= 1);
+        self.known.insert((value, entered), out.clone());
+        Ok(out)
+    }
+
+    /// The paths of the parts below `value`, whose parts are computed one by
+    /// one, found through its type.
+    fn computed(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Vec<Path>, StateFailure> {
+        let mut out = Vec::new();
+        let Some(ty) = state.type_of(value) else {
+            return Ok(out);
+        };
+        let nominal = match ty {
+            CheckedType::Nominal(nominal) => Some((nominal, entered)),
+            _ => None,
+        };
+        if nominal.is_some_and(|nominal| self.within.contains(&nominal)) {
+            return Ok(out);
+        }
+        self.within.extend(nominal);
+        for step in steps_below(state, ty, entered) {
+            let below = state.sub(value, vec![step])?;
+            match (step, state.type_of(below)) {
+                (Step::Measure(_), _) if !reads_measure(state, &self.values, below) => {}
+                (_, Some(CheckedType::Integer(_))) => out.push(vec![step]),
+                _ => {
+                    for path in self.parts(state, below, entered || matches!(step, Step::Payload { .. }))? {
+                        let mut full = vec![step];
+                        full.extend(path);
+                        out.push(full);
+                    }
+                }
+            }
+        }
+        if nominal.is_some() {
+            self.within.pop();
+        }
+        Ok(out)
     }
 
     /// Whether a comparison here relates `value` to another value: one a fact
@@ -374,8 +484,8 @@ pub(super) fn places(
         }
         let mut paths: Vec<Path> = Vec::new();
         for arm in inputs.remaining {
-            for path in reads[*arm].parts(state, arms[*arm]) {
-                if is_part(&path) && !paths.contains(&path) {
+            for path in reads[*arm].parts(state, arms[*arm], false)? {
+                if !paths.contains(&path) {
                     paths.push(path);
                 }
             }

@@ -605,18 +605,20 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             wholes.push((value, None));
         }
     }
+    let mut named_in: Vec<Option<HashSet<ValueId>>> = vec![None; facts.len()];
     for (value, x0, measured) in joined {
         let Node::Select { join: selected, arms } = state.node(value).clone() else {
             continue;
         };
-        // A measure is a place where some input reads it [STATE-4]: where
-        // a fact of a remaining input names the value that input passes. The
+        // A measure is a place where some input reads it [STATE-4]. The
         // state forms a value, its type noted, wherever one is asked for, a
         // read after the join included, so a type tells no read apart.
         if measured.is_some()
             && !remaining.iter().any(|arm| {
-                arms.get(*arm)
-                    .is_some_and(|passed| facts[*arm].iter().any(|fact| fact.values().contains(passed)))
+                arms.get(*arm).is_some_and(|passed| {
+                    let named = named_in[*arm].get_or_insert_with(|| parts::named_by(state, &facts[*arm]));
+                    parts::reads_measure(state, named, *passed)
+                })
             })
         {
             continue;
