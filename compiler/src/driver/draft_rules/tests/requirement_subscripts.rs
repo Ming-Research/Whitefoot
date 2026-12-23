@@ -42,11 +42,11 @@ pub(super) fn decided(source: &str) -> Result<(), CompilationFailure> {
         .map(|(_, decision)| decision)
         .collect::<Vec<_>>();
     let accepted = verdict.is_ok();
-    assert!(!made.is_empty(), "{source}");
+    let said = verdict.as_ref().map_or_else(ToString::to_string, |()| String::new());
+    assert!(!made.is_empty(), "{source}\n{said}");
     assert!(
         made.iter().all(|decision| **decision == Decision::Decided { accepted }),
-        "{source}\n{made:?}\n{}",
-        verdict.as_ref().map_or_else(ToString::to_string, |()| String::new())
+        "{source}\n{made:?}\n{said}"
     );
     verdict
 }

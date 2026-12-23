@@ -9,7 +9,8 @@ use super::requirement_subscripts::decided;
 /// `probe` over `parameters`, with `contract`, `body` and the invariant
 /// `last`.
 fn probe(parameters: &str, writes: &str, contract: &str, body: &str, last: &str) -> String {
-    format!("fn probe({parameters}) -> result: unit {writes} contract {{\n{contract}}} {{\n{body}  invariant last: {last};\n  return unit;\n}}\n{MAIN}")
+    let contract = if contract.is_empty() { String::new() } else { format!("contract {{\n{contract}}} ") };
+    format!("fn probe({parameters}) -> result: unit {writes} {contract}{{\n{body}  invariant last: {last};\n  return unit;\n}}\n{MAIN}")
 }
 
 const ROWS: &str = "window: &Slots<Slots<u64, 4>, 8>, row: Slots<u64, 4>";
@@ -48,7 +49,7 @@ fn a_relation_may_name_an_integer_type_its_body_does_not() {
         ("pair^.low / 3_u32 == 2_u32", "pair^.low / 3_u32 <= 2_u32", true),
         ("pair^.low / 3_u32 == 2_u32", "pair^.low / 3_u32 <= 1_u32", false),
     ] {
-        let source = format!("{pair}{}", probe("pair: &Pair", "reads(pair)", &format!("  requires {required};\n"), "", last));
+        let source = format!("{pair}{}", probe("pair: &Pair", "pure", &format!("  requires {required};\n"), "", last));
         assert_eq!(decided(&source).is_ok(), accepted, "{required}, {last}");
     }
 }
@@ -74,7 +75,7 @@ fn a_grown_cell_has_the_capacity_its_call_names() {
 #[test]
 fn a_length_one_branch_changes_keeps_its_bounds_after_the_join() {
     let body = "  let held = window^.len;\n  if 0_u64 < held {\n    let gone = take_back(window: window);\n  }\n  let left = window^.len;\n";
-    let source = |last: &str| probe("window: &Slots<u64, 8>", "writes(window)", "  requires window^.cap == 8_u64;\n", body, last);
+    let source = |last: &str| probe("window: &Slots<u64, 8>", "writes(window)", "", body, last);
     decided(&source("left <= 8_u64")).expect("a length is at most the capacity");
     decided(&source("left <= 7_u64")).expect("a full window lost an element");
     decided(&source("held >= 1_u64")).expect_err("the window may have been empty");
