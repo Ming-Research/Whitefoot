@@ -8044,10 +8044,9 @@ write through them (`argumentKeysApart`). `rowTailSelections` and
 `KeySetCalls.tail_keys_apart` prove the conjunct where the temporaries are
 filled, and at every other machine they hold no reference.
 
-Of the frame invariant's own step obligations, a call's entry (#1796), a
-function's return (#1797) and the steps of
-[#1799](#the-steps-of-several-strands-1799) with that of a waiting strand
-(#1811) stay open. #814 joins them all with `rowEventsAgreeShared`.
+Of the frame invariant's own step obligations, a call's entry (#1796) and the
+steps of [#1799](#the-steps-of-several-strands-1799) with that of a waiting
+strand (#1811) stay open. #814 joins them all with `rowEventsAgreeShared`.
 `callEntryAgrees_of_obligations` and `updateEntryApart_of_sequential` no
 longer take `RowBoundaryWitnesses` as a premise, since it is proved.
 
@@ -9315,10 +9314,11 @@ On this revision `TypedArgument.fromBase` follows the written path
 given its starting selection, using `SelectionAt.slots` for storage
 ranges. Call entry still needs the origins in `ArgumentRoots`, concrete
 separation for `CheckedCall.rowsApart` and the waiting caller's write
-guarantees. `returnAgrees_discard` uses `SuspendedFramesAgree` to resume
-a caller without a destination. Restoring a destination after the pop
-remains open. The table still lists `CallEntryAgrees` and `ReturnAgrees`
-as open.
+guarantees. `returnAgrees_discard` (now part of `returnAgrees`,
+[#1797](#a-return-in-every-program-1797)) used `SuspendedFramesAgree` to
+resume a caller without a destination. Restoring a destination after the pop
+was open on that revision, and the table listed `CallEntryAgrees` and
+`ReturnAgrees` as open.
 
 #### Sharing the slot law between calls and reads
 
@@ -9417,10 +9417,11 @@ retains the same read, return and disagreement. The difference in
 `stepRealizes` comes from the added destination conjunct of
 `callArgsMatch` in `stepLeaves`. The ordinary control and the
 consuming updates still pass. Lean checked `savedResult`, `received`
-and `returnControl`. They identify the original selection and the
-value's type. They do not establish that every intervening step keeps
-the pending position suitable for that value. Restoring agreement
-after the write and proving the general call-entry case remain open.
+and `returnControl` (the last since replaced by `ReturnStep.returned`). They
+identify the original selection and the value's type. They do not establish
+that every intervening step keeps the pending position suitable for that
+value. [#1797](#a-return-in-every-program-1797) restores agreement after the
+write. The general call-entry case remains open.
 
 #### A field update over a storage descriptor
 
@@ -10509,7 +10510,8 @@ passes the destination itself, the one case left. Both instances expect
 The changed fixtures' green values above come from e183b42b2
 ([run 50821218445](https://github.com/Ming-Research/Whitefoot/actions/runs/50821218445)),
 where all six proof stages exit 0. That run predates the update return's
-separate statement (`UpdateReturnAgrees`) and the two copy fixtures. No other
+separate statement (`UpdateReturnAgrees`, since proved within `ReturnAgrees`)
+and the two copy fixtures. No other
 expectation changed with these corrections. `popBeforeWrite`'s expectation is
 recorded above.
 
@@ -12147,7 +12149,7 @@ and `refsAt`, `reachableWellFormed` (the store's roots have distinct keys),
    (`AllAgree`) and the stack lemma moves it to the machine after.
 
 **The writeback condition of #930.** `CallEntryAgrees` and `ReturnAgrees`
-are still open on main, and this proof does not use them. It reads of a
+were still open when this was proved, and this proof does not use them. It reads of a
 waiting caller only what `waitsHeld` reads, the entry copies and prepared
 arguments of the caller's activation and of the activation above it, both
 activations of `t` (`waitsHeld_congr`), and the saved destinations in the
@@ -13271,7 +13273,7 @@ discharges the hypotheses.
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
-| 3, calls and returns (item 930) | `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean`, and for item 1674 `UpdateTarget.lean`, `UpdateReturn.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (of other programs item 1796 proves the entry and the separation of an update, item 1797 the return); the calls that began the frames of each strand, of every program (`CallHistory.lean`, item 1514), and `UpdateReturnAgrees`, which is stated of sequential programs | Entry takes `RowEventsAgreeShared` and `RowBoundarySelected`, both proved, and uses `RowBoundaryWitnesses` as proved, as update separation does. Return takes none. |
+| 3, calls and returns (item 930) | `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean`, for item 1674 `UpdateTarget.lean`, `UpdateReturn.lean`, and for item 1797 `ReturnStep.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees` and `UpdateEntryApart` (of other programs item 1796 proves both); `ReturnAgrees` of every program ([#1797](#a-return-in-every-program-1797)); the calls that began the frames of each strand, of every program (`CallHistory.lean`, item 1514) | Entry takes `RowEventsAgreeShared` and `RowBoundarySelected`, both proved, and uses `RowBoundaryWitnesses` as proved, as update separation does. Return takes none. |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |
@@ -14149,15 +14151,15 @@ its row does not write.
 
 ### A return to an update (#1674)
 
-`updateReturnAgrees` proves `UpdateReturnAgrees`, and with it
-`returnAgrees_of_obligations` gives `ReturnAgrees`'s conclusion for every
-sequential program with no open premise. The returns of the other programs
-are item 1797's.
+This work wrote a returned result to the place an update saved, for
+sequential programs. [#1797](#a-return-in-every-program-1797) uses the same
+argument for the result of a call and in every program.
 
 The callee's result is written to the place the update saved. That place can
 be inside a binding of any waiting frame, or inside what one was passed. Each
-frame agrees but at the place before the write (`afterDrop`), and the write is
-a chain of one edit, so `Carries.agrees` applies to each once two facts hold:
+frame agrees but at the place before the write (`ReturnStep.popped`), and the
+write is a chain of one edit, so `Carries.agrees` applies to each once two
+facts hold:
 
 - the place is in no binding of the frame that is not live;
 - no entry target the frame's row reaches lies strictly inside the place. A
@@ -14177,6 +14179,44 @@ In `proof/Fixtures/OwnershipTesting.lean`, `returnNested` and
 `returnNestedTaken` return to a field of the oldest of three waiting frames,
 copied and taken. `returnAbove` moves the saved place to the parent of an
 entry target, and the frame that holds the target disagrees after the return.
+
+### A return in every program (#1797)
+
+`returnAgrees` in `OwnProofs/ReturnStep.lean` proves `ReturnAgrees` with no
+premise on the program. It replaces the separate statement
+`UpdateReturnAgrees` and the return's case split by where the result goes.
+
+**The pop, in two parts.** First only the declared types change, from those of
+the whole stack to those of the callers. A root a caller names has one type in
+both (`UpdateReturn.callers_type`): a state's type comes from the binding of
+an open statement, and the returning frame has none open. `WaitingKept.Carries`
+gives each frame's agreement with the edits left empty (`below_retyped`). Then
+the activation's roots are removed, which `BelowView` shows changes nothing a
+caller names (`popped`). A return that writes nothing ends here.
+
+**The write.** A result goes to a binding of the caller, live where the caller
+resumes, or to the place an update of the caller resolved. Both are a
+`UpdateReturn.Source` of the caller, and `UpdateReturn.After` gives every
+caller's agreement (`result_agrees`). `Source` has three alternatives: the
+place is in a live binding of the caller, in what its row covers, or in a
+state while the caller has a statement open. The third is new. A sequential
+program has no such place.
+
+**What replaced the sequential premise.**
+
+| Fact | Sequential programs | Every program |
+| --- | --- | --- |
+| a place in a state has a source in the caller | there is no such place | the state is one an entry reference names, or the caller has a statement open (`StateHeld.row_leaves`), which `OpenBelow.binder_unnamed` decides (`row_source`) |
+| no frame below names the state of the caller's open statement | there is no such state | the stack's order (`WaitingWrites`, `opened`) |
+| the write covers no key set a caller's reference depends on | no key set in such a place | `SavedKeys.callers_clear` |
+| the last record of a reference is what its binding holds | `Creation.Safe` | `ExitHistory.recordedAfter` |
+| the other strands | none | `otherStrandsAgree` with `RowControl.allAgree_of_others` |
+
+`stateFieldUpdate` in `proof/Fixtures/OwnershipCounterexamples.lean` updates a
+field of an object's state while a context it started waits for the object. The
+saved destination is in the state, and every frame agrees before and after the
+return. `stateWholeSaved` saves the whole state instead, and the caller
+disagrees after the return.
 
 ### A segment selected after a loop summary (#1083)
 
@@ -15681,7 +15721,8 @@ request, and this work leaves the table as it is.
 The frame proofs of blocks D and F were first written for programs whose run
 has one strand. #1514 proves the shared part for every program. The architect
 chose option 1 of its question `split` for the owner: this item, then a call's
-entry (#1796) and a function's return (#1797), both after it, and the release
+entry (#1796) and a function's return
+([#1797](#a-return-in-every-program-1797)), both after it, and the release
 exactly once (#1798), which needs nothing of it.
 
 **What is proved, of every program and with no premise.**
@@ -15714,8 +15755,8 @@ proof asks for its frames.
 **What still takes the premise that the program is sequential.** In the shared
 files, six lemmas: `RowKept.state_untyped`, and in `RowCreate.lean`
 `safe_reached`, `origins_at`, `checked_at`, which `origins_at` reads,
-`formation_roots` and `typed_input`. The proofs of a call and a return use
-them (`CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`,
-`UpdateReturn.lean`), and #1796 and #1797 remove them with their last use.
+`formation_roots` and `typed_input`. The proof of a call uses them
+(`CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`), and #1796 removes
+them with their last use.
 `Handles.lean`, `HandleCount.lean`, `ReleaseOwners.lean` and
 `TerminalHandles.lean` are #1798's.

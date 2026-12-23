@@ -1033,9 +1033,8 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # releasedExactlyOnce_of_obligations gives the statement for each sequential
 # program from FramesAgree's obligations. #1798 proves clauses 2, 4 and 5 and
 # the count for the other programs. The row then waits for the frame proofs
-# still open above: calls (#1796), returns (#1797), the steps of waiting strands
-# with the rows of starts, joins, shares and atomic steps (#1811), and their
-# composition (#814).
+# still open above: calls (#1796), the steps of waiting strands with the rows of
+# starts, joins, shares and atomic steps (#1811), and their composition (#814).
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above that stay open

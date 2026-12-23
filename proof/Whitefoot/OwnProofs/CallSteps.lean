@@ -1,15 +1,14 @@
 import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
-# Part L4, block F, part 3 (#930): a call and a return keep the frame invariant
+# Part L4, block F, part 3 (#930): a call keeps the frame invariant
 
 A call saves the caller at its resume edge, where the result is still
-pending. A return uses the destination saved by that call. The proof
-tracks the call site through the intervening steps, including transfers.
-The caller's resume edge and a loop head at the callee's entry both use
-the settled pass of block E. `CallEntry.lean`, `CallHistory.lean`,
-`CallWaits.lean`, `CallReturn.lean` and, for a return to an update (#1674),
-`UpdateReturn.lean` prove the parts; this file joins them.
+pending. The proof tracks the call site through the intervening steps,
+including transfers. The caller's resume edge and a loop head at the callee's
+entry both use the settled pass of block E. `CallEntry.lean`,
+`CallHistory.lean`, `CallWaits.lean` and `CallReturn.lean` prove the parts;
+this file joins them for a sequential program. A return is `ReturnStep.lean`'s.
 -/
 
 namespace Kernel
