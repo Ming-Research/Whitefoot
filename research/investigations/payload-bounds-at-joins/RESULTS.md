@@ -327,6 +327,25 @@ hosts, give +12.6% and +12.9% (51279702664, 51287921690), both close to this
 code. In the last one the joins take 0.54 of the 1.41 further seconds. The rest
 is outside them.
 
+A fourth run split Snowghost's seconds by phase and by function ([run
+51307883785](https://github.com/Ming-Research/Whitefoot/actions/runs/51307883785),
+scratch commit `60df756a4`): 14.90 s with no new bound, 16.73 s with every layer,
++12.3%. One function, `stack_flow`, has 1.07 of the 1.83 further seconds. It goes
+from 1.59 to 2.66 s and from 333,243 to 582,522 literals, with the same 106
+obligations proved. The other 3,842 functions together take 5.7% more. No other
+function takes more than 0.04 s more.
+
+| Further seconds | All functions | `stack_flow` |
+| --- | --- | --- |
+| the search of the whole problem | 0.51 | 0.34 |
+| the state's facts | 0.39 | 0.13 |
+| forming the problem, and the connected part | 0.02 | 0.01 |
+| outside these phases | 0.91 | 0.58 |
+
+The joins' work, 0.71 s more over all functions, is in the second and the last
+row. The rest is what later obligations spend on the facts the joins record.
+That is inferred: no run removed those facts and kept the joins' work.
+
 No answer goes from proved to not proved, and as many conditions are decided as
 before. The lengths alone prove every obligation that all layers prove:
 
