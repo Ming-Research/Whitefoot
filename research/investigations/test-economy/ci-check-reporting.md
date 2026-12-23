@@ -31,3 +31,43 @@ Run 51139526950: cancelled at the job's 30 minute limit. Its log answers HTTP 40
 ## The fast `proof` check with nothing to restore
 
 Run 51333893297: neither a Lake directory nor module timings were restored, the build ran as `proof-build-unestimated` and was stopped at 1260 s. Builds from nothing with an estimate took 1196 to 1524 s on the same day.
+
+## Unit part 3 and the footprint test (2026-12-23)
+
+`driver::tests::kernel_corpus::the_access_list_covers_the_old_checkers_footprints`
+calls `corpus()` and is not in `@corpus_readers` of `.github/shard-tests.pl`, so
+the round robin over sorted names places it in part 2, 3 or 4, where it builds
+the shared corpus a second time beside about 1,450 other tests; the part it
+lands in changes with the test list. Read from the job logs of four gate runs
+(temporary workflow, run 51451626120); part 1 holds the listed readers.
+
+| gate run | commit | part with the footprint test | its seconds | that part | part 1 |
+|---|---|---|---:|---:|---:|
+| 51297319997 | 364ea95ec8 | 2 (EPYC 9V45) | 66.7 | 110.9 | 72.2 (9V74) |
+| 51339388637 | c19383902d | 3 (EPYC 7763) | 236.4 | 284.2 | 66.3 (9V45) |
+| 51397115797 | 4210805732 | 4 (EPYC 9V74) | 190.5 | 229.5 | 68.6 (6975P) |
+| 51423222031 | 2439846d5f | 3 (EPYC 9V74) | 108.4 | 147.7 | 104.1 (7763) |
+
+The test was added by `07a5a5447`. A search of `compiler/src/driver/tests` for
+functions that call `corpus()` finds no other reader missing from the list.
+
+## repository-invariants: which branch ends last (2026-12-23)
+
+From the static job logs of the same temporary run: on an EPYC 9V74 (gate run
+51423222031) `test-proof-check: ok`, the end of the tools branch, came 2.9 s
+before the files branch's last line; on a Xeon 6975P-C the tools branch ended
+0.3 s after it. Moving `test-proof-check.sh` to a branch of its own would have
+shortened these two stages by at most 0.3 s. Item 1665 measured no gain from
+running every self-test side by side.
+
+Engine readings of the stage whose job passed and whose commit holds PR1176
+(`1a5b0b6cd`), latest 50 per CPU, among the newest 420 readings (200 returned
+by the query): EPYC 7763 39 (median 35.8, maximum 38.9), EPYC 9V74 40 (33.7,
+40.7), EPYC 9V45 25 (26.9, 31.2), Xeon 6975P-C 44 (24.2, 24.8), Xeon 8573C 23
+(34.0, 43.6). Every column of the row has the 20 runs the budget rule asks for.
+
+## A name no test has (2026-12-23)
+
+The engine already tells it apart from a skipped name (fast run 51451989034 on
+main `8a55af0e3`): `not run: no test in the run has this name` against `not run:
+each test it names was skipped`.
