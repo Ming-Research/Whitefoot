@@ -20,7 +20,7 @@
 //! unsupported. Leaving a clause out would also leave its instances out of
 //! the structural ceilings.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use super::super::super::relation::{
     Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Relation, Root, Step as ReadStep,
@@ -779,23 +779,33 @@ fn literal_template(literal: &Literal) -> TemplateLiteral {
 
 /// Whether `linear` reads a bound variable, in a term or below one.
 fn names_bound(linear: &Linear<Read>) -> bool {
-    linear.terms.iter().any(|(read, _)| read_names_bound(read))
+    linear_names_bound(linear, &mut HashSet::new())
 }
 
-fn read_names_bound(read: &Read) -> bool {
-    matches!(read.root, Root::Bound(_))
-        || matches!(&read.root, Root::Apply(application) if application.operands.iter().any(names_bound))
-        || read
-            .steps
-            .iter()
-            .any(|step| matches!(step, ReadStep::Index(offset) if names_bound(offset)))
+/// [`names_bound`], where `walked` holds the shared values already found to
+/// read none.
+fn linear_names_bound(linear: &Linear<Read>, walked: &mut HashSet<usize>) -> bool {
+    linear.terms.iter().any(|(read, _)| read_names_bound(read, walked))
+}
+
+fn read_names_bound(read: &Read, walked: &mut HashSet<usize>) -> bool {
+    if matches!(read.root, Root::Bound(_)) {
+        return true;
+    }
+    if let Root::Apply(application) = &read.root
+        && walked.insert(application.address())
+        && application.operands.iter().any(|operand| linear_names_bound(operand, walked))
+    {
+        return true;
+    }
+    read.steps.iter().any(|step| {
+        matches!(step, ReadStep::Index(offset) if walked.insert(offset.address()) && linear_names_bound(offset, walked))
+    })
 }
 
 /// Each read `linear` names, the reads of their subscripts after them.
 fn linear_reads(linear: &Linear<Read>, reads: &mut Vec<Read>) {
-    for (read, _) in &linear.terms {
-        read_reads(read, reads);
-    }
+    linear_reads_in(linear, reads, &mut HashSet::new());
 }
 
 /// Each read `relation` names, the reads of their subscripts after them.
@@ -821,18 +831,34 @@ fn relation_reads(relation: &Relation<Read>, reads: &mut Vec<Read>) {
     }
 }
 
+/// `read`, then each read one of its subscripts or its root's operands
+/// names, those below a shared value the first time it is met.
 fn read_reads(read: &Read, reads: &mut Vec<Read>) {
+    read_reads_in(read, reads, &mut HashSet::new());
+}
+
+fn linear_reads_in(linear: &Linear<Read>, reads: &mut Vec<Read>, walked: &mut HashSet<usize>) {
+    for (read, _) in &linear.terms {
+        read_reads_in(read, reads, walked);
+    }
+}
+
+fn read_reads_in(read: &Read, reads: &mut Vec<Read>, walked: &mut HashSet<usize>) {
     if !reads.contains(read) {
         reads.push(read.clone());
     }
-    if let Root::Apply(application) = &read.root {
+    if let Root::Apply(application) = &read.root
+        && walked.insert(application.address())
+    {
         for operand in &application.operands {
-            linear_reads(operand, reads);
+            linear_reads_in(operand, reads, walked);
         }
     }
     for step in &read.steps {
-        if let ReadStep::Index(offset) = step {
-            linear_reads(offset, reads);
+        if let ReadStep::Index(offset) = step
+            && walked.insert(offset.address())
+        {
+            linear_reads_in(offset, reads, walked);
         }
     }
 }

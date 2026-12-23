@@ -16,10 +16,12 @@ pub(crate) enum Tally {
     Application,
     /// A term of an affine sum of reads evaluated against a state.
     Term,
+    /// Two shared values compared by what they hold.
+    Comparison,
 }
 
 #[derive(Default)]
-pub(crate) struct Tallies([AtomicU64; 3]);
+pub(crate) struct Tallies([AtomicU64; 4]);
 
 impl Tallies {
     pub(crate) fn of(&self, tally: Tally) -> u64 {

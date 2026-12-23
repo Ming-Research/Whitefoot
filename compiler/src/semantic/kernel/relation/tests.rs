@@ -1,5 +1,8 @@
 //! The canonical comparison atom [REL-1]: one relation, one atom.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
 use super::*;
 
 fn x() -> Sum<&'static str> {
@@ -449,4 +452,30 @@ fn exact_integers_satisfy_their_definitions_past_i128() {
     assert_eq!(top.plus(&one).small(), None);
     assert_eq!(top.plus(&one).neg().small(), Some(i128::MIN));
     assert_eq!(Num::from(i128::MIN).minus(&one).small(), None);
+}
+
+/// A shared value is equal, ordered and hashed as the value it holds is,
+/// whether two places hold one of it or each its own.
+#[test]
+fn a_shared_value_is_equal_and_ordered_as_its_value() {
+    let linear = |key: &'static str, constant: i128| Linear {
+        terms: vec![(key, Num::ONE)],
+        constant: Num::from(constant),
+    };
+    let values = [linear("x", 0), linear("x", 1), linear("y", 0), linear("x", 0)];
+    let hashed = |shared: &Shared<Linear<&'static str>>| {
+        let mut hasher = DefaultHasher::new();
+        shared.hash(&mut hasher);
+        hasher.finish()
+    };
+    for left in &values {
+        for right in &values {
+            let (one, other) = (Shared::new(left.clone()), Shared::new(right.clone()));
+            assert_eq!(one.cmp(&other), left.cmp(right));
+            assert_eq!(one == other, left == right);
+            assert_eq!(hashed(&one) == hashed(&other), left == right);
+        }
+        let one = Shared::new(left.clone());
+        assert!(one == one.clone());
+    }
 }

@@ -133,7 +133,7 @@ fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
             function("relay", "n: u64", &format!("{defines}  requires d{last} < 4_u64;\n"), "  need(n: n);\n");
         format!("{need}{relay}{MAIN}")
     };
-    let said = grows_with_the_chain(&[Tally::Application, Tally::Term], |size| counted(&program(size)));
+    let said = grows_with_the_chain(&[Tally::Application, Tally::Term, Tally::Comparison], |size| counted(&program(size)));
     for said in said {
         assert!(said.contains("REL-6") && said.len() < 8_000, "{} bytes: {said:.2000}", said.len());
     }

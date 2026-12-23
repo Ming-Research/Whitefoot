@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::derive::recording::{Summary, exercise as derivation_of};
-use super::super::relation::{DomainSide, Linear, Read, Root, Step as ReadStep, Version};
+use super::super::relation::{DomainSide, Linear, Read, Root, Shared, Step as ReadStep, Version};
 use super::accesses::{AccessKind, Accessed};
 use super::super::sources::audit::Audit;
 use super::super::sources::contracts::ContractTable;
@@ -787,7 +787,7 @@ fn check_read(
                 if state.value_of(point, &index)? != Some(state.class(offset)?) {
                     return Ok(());
                 }
-                ReadStep::Index(Linear::term(index))
+                ReadStep::Index(Shared::new(Linear::term(index)))
             }
             IrStep::Page(_) | IrStep::Range { .. } | IrStep::All => return Ok(()),
         });

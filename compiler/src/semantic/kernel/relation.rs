@@ -23,6 +23,7 @@
 
 mod equality;
 mod form;
+mod shared;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "the recording serves the corpus test, and the checker records only while a test records")
@@ -39,6 +40,7 @@ use crate::{DeclarationId, NodePath};
 use super::super::model::{BindingId, CheckedMeasure, CheckedType, DerivedConstId, FloatType, IntegerType};
 use super::number::Num;
 
+pub(crate) use shared::Shared;
 pub(crate) use equality::{NoParts, Part, Parts, equality_parts};
 pub(crate) use form::{
     Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript, Unanswered,
@@ -565,7 +567,7 @@ pub(crate) enum Root {
     Const(DeclarationId),
     /// The result of a pure, total row over its operands; read at the point
     /// and defined wherever its operands are.
-    Apply(Box<Application>),
+    Apply(Shared<Application>),
     /// A float literal, by its bits.
     Float { ty: FloatType, bits: u64 },
 }
@@ -580,7 +582,7 @@ pub(crate) enum Step {
     /// A payload field of the variant whose number is `variant`.
     Payload { variant: u32, field: u32 },
     /// One element, at an affine offset.
-    Index(Linear<Read>),
+    Index(Shared<Linear<Read>>),
     /// A paged window's pages, whose elements are its pages.
     Pages,
     Measure(CheckedMeasure),

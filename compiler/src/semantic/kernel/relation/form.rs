@@ -23,7 +23,7 @@ use super::super::state::truth_tag;
 use super::super::tallies::{self, Tally};
 use super::{
     Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear, Meaning,
-    NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
+    NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Shared, Step, Sum, Version,
     Written, WrittenComparison, bound, compare, equality_parts,
 };
 
@@ -1178,7 +1178,7 @@ impl Former<'_> {
             CallForm::Apply { row, result } => {
                 #[cfg(test)]
                 tallies::add(Tally::Application);
-                let read = computed(Root::Apply(Box::new(Application {
+                let read = computed(Root::Apply(Shared::new(Application {
                     row,
                     operands: self.operands(node, operands)?,
                 })));
@@ -1497,7 +1497,7 @@ impl Former<'_> {
                 }
                 (StepForm::Element(element), Some(offset)) => {
                     self.note_subscript(pbase, &suffixes[..position], suffix, &read, &offset)?;
-                    read.steps.push(Step::Index(offset));
+                    read.steps.push(Step::Index(Shared::new(offset)));
                     selected = element;
                 }
                 (StepForm::Pages(element), None) => {

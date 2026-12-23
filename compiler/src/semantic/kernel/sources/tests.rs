@@ -44,6 +44,7 @@ mod invariants;
 mod one;
 mod ranges;
 mod reads;
+mod shared;
 mod soundness;
 mod spawn;
 mod truths;
