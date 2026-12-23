@@ -193,7 +193,7 @@ theorem dest_origin (d : RowContext C P Ty) {q : Place} (hq : q ∈ d.ctl.pendin
   · exact .entry e mem hw z hz cover
   · exact .own y root
   · have mem : Ev.update p f args ws ∈ d.node.evs := Ev.mem_of_getLast? last
-    have good := RowBinding.state_good (d := d) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
+    have good := RowBinding.state_good (d := d.toRowRun) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
     rw [(d.toRowRun.capturePositions d.node.evs.dropLast).2.2.1] at good
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
       (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl

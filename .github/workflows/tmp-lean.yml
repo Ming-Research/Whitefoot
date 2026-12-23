@@ -1,0 +1,64 @@
+name: tmp-lean
+# Temporary: builds the return's proof modules from main's kept Lake build and
+# what this workflow's last run built. Removed before the work is handed in.
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-none
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Take the last run's modules
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p proof/.lake/build
+          touch "$RUNNER_TEMP/marker"
+          sleep 1
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tmp-lean-1797&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
+          if [ -n "$id" ]; then
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n tmp-lean-1797 -D "$RUNNER_TEMP/kept"
+            tar -C proof -xmf "$RUNNER_TEMP/kept/built.tar.zst"
+          fi
+      - name: Build
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: |
+          set +e
+          perl ../.github/run-check.pl tmp-lean lake build $(cat ../.github/tmp-lean-targets) > "$RUNNER_TEMP/log" 2>&1
+          status=$?
+          grep -n -A40 'error:' "$RUNNER_TEMP/log" | grep -v '✔\|Replayed\|^--$' | head -700
+          tail -15 "$RUNNER_TEMP/log"
+          exit $status
+      - name: Pack what was built
+        if: ${{ !cancelled() }}
+        working-directory: proof
+        run: find .lake/build -type f -newer "$RUNNER_TEMP/marker" -print0 | tar --null -T - --zstd -cf "$RUNNER_TEMP/built.tar.zst"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: tmp-lean-1797
+          path: ${{ runner.temp }}/built.tar.zst
+          retention-days: 3
+          compression-level: 0
