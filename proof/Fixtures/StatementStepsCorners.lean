@@ -337,4 +337,25 @@ private def objects : List Made := [
   let bad := objects.flatMap Made.failures
   unless bad.isEmpty do throw (IO.userError ("made objects: " ++ " | ".intercalate bad))
 
+/-! ## A result list beside shared objects [FN-1] -/
+
+/-- The points `incompleteFlow` names in a program of the first concurrent
+case's setting. -/
+private def Made.flow (t : Made) : List SourcePt :=
+  (treeOf t.text).toList.flatMap fun tree =>
+    let src := readSource tree
+    let prm := FirstCaseCorners.releasing t.handles
+    let c := srcCode prm (stateParamsOf prm src) src
+    incompleteFlow prm src c (Kernel.statesOf c firstCaseDerives)
+
+-- What a call of a function of several results gives is no value of its first
+-- result's type. Either the setting types the list and the run compares, or the
+-- code has no edge there and `incompleteFlow` names the point.
+#eval show IO Unit from do
+  let bad := (["u64", "u8"] : List String).flatMap fun ty =>
+    let t := made s!"result list of u64 and {ty}" (fnText s!"halves(n: u64) -> (a: u64, b: {ty}) pure" [s!"return n, 4_{ty};"])
+      ["let (a, b) = halves(n: k);", "let y = b;"] []
+    if t.flow.isEmpty then t.failures.map (· ++ ", and no point is named") else []
+  unless bad.isEmpty do throw (IO.userError ("lists beside objects: " ++ " | ".intercalate bad))
+
 end DeclaredPlaces.StatementStepsCorners
