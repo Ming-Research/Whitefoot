@@ -50,7 +50,7 @@
 # times of the modules that changed since, and of all that import them, plus a
 # failed build's unfinished seconds. Where the entries cannot be listed, the
 # keys asked for are that of the checked sources and those of main's newest
-# sources. The decision is fast-lean-builds-start-from-the-closest-history in
+# sources. The decision is lean-builds-start-from-the-closest-history in
 # design/decisions/development/verification.md.
 use strict;
 use warnings;

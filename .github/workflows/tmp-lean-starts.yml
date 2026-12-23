@@ -1,0 +1,376 @@
+# Temporary (#1820): the choice of a kept Lean build against real entries, in
+# this trial branch's own cache scope. Deleted before the merge.
+name: tmp-lean-starts
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+env:
+  BASE: 6788aed46a5d8105e5df464ecb624247db7ab6d3
+  REPLAY: 68e389425246d8919ac60cd7c56bd9c338c41ad0
+jobs:
+  faults:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/tmp-1820/faults.sh
+  cache-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lean and take this workflow's scripts
+        id: scripts
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none > /dev/null
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/own"
+          git archive "$GITHUB_SHA" .github | tar -x -C "$RUNNER_TEMP/new"
+          for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
+            git show "HEAD:.github/$script" > "$RUNNER_TEMP/own/$script" 2>/dev/null || rm -f "$RUNNER_TEMP/own/$script"
+          done
+          echo "NEW=$RUNNER_TEMP/new/.github" >> "$GITHUB_ENV"
+          echo "CONFIG=${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budget.txt" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_CHECK_TIMEOUT=900" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_PROOF_BUILD_TIMEOUT=3000" >> "$GITHUB_ENV"
+      - run: bash .github/test-proof-cache.sh
+  slow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: git fetch --quiet --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+      - name: Install Lean and take this workflow's scripts
+        id: scripts
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none > /dev/null
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/own"
+          git archive "$GITHUB_SHA" .github | tar -x -C "$RUNNER_TEMP/new"
+          for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
+            git show "HEAD:.github/$script" > "$RUNNER_TEMP/own/$script" 2>/dev/null || rm -f "$RUNNER_TEMP/own/$script"
+          done
+          echo "NEW=$RUNNER_TEMP/new/.github" >> "$GITHUB_ENV"
+          echo "CONFIG=${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budget.txt" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_CHECK_TIMEOUT=900" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_PROOF_BUILD_TIMEOUT=3000" >> "$GITHUB_ENV"
+      - name: Restore the newest build of main
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Time the three modules and list their slow steps
+        working-directory: proof
+        run: |
+          lake build Whitefoot.TypeProof.InputInventory Fixtures.TypeInterface Fixtures.ConstSources > "$RUNNER_TEMP/b.log" 2>&1 || { tail -40 "$RUNNER_TEMP/b.log"; exit 1; }
+          tail -2 "$RUNNER_TEMP/b.log"
+          for m in Whitefoot.TypeProof.InputInventory Fixtures.TypeInterface Fixtures.ConstSources; do lake env bash ../.github/tmp-1820/slow.sh "$m"; done
+  base:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      small: ${{ steps.pick.outputs.small }}
+      wide: ${{ steps.pick.outputs.wide }}
+      wrong: ${{ steps.pick.outputs.wrong }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+      - name: Install Lean and take this workflow's scripts
+        id: scripts
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none > /dev/null
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/own"
+          git archive "$GITHUB_SHA" .github | tar -x -C "$RUNNER_TEMP/new"
+          for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
+            git show "HEAD:.github/$script" > "$RUNNER_TEMP/own/$script" 2>/dev/null || rm -f "$RUNNER_TEMP/own/$script"
+          done
+          echo "NEW=$RUNNER_TEMP/new/.github" >> "$GITHUB_ENV"
+          echo "CONFIG=${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budget.txt" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_CHECK_TIMEOUT=900" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_PROOF_BUILD_TIMEOUT=3000" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the base
+        env:
+          WHITEFOOT_PROOF_CACHE: ${{ steps.kept.outputs.cache-matched-key != '' && 'restored' || '' }}
+        run: |
+          echo "Restored ${{ steps.kept.outputs.cache-matched-key }}, hit ${{ steps.kept.outputs.cache-hit }}"
+          bash "$NEW/proof-check.sh" "$RUNNER_TEMP/logs"
+      - id: pick
+        run: python3 -B "$NEW/tmp-1820/pick.py" | tee -a "$GITHUB_OUTPUT"
+      - name: Name the build to keep
+        id: keep
+        run: |
+          perl "$NEW/proof-sources.pl" keep "$RUNNER_TEMP/logs" "$CONFIG" formal none ''
+          cat "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v4
+        if: ${{ steps.keep.outputs.key != '' }}
+        with:
+          path: proof/.lake
+          key: ${{ steps.keep.outputs.key }}
+  replay:
+    needs: base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REPLAY }}
+      - name: Install Lean and take this workflow's scripts
+        id: scripts
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none > /dev/null
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/own"
+          git archive "$GITHUB_SHA" .github | tar -x -C "$RUNNER_TEMP/new"
+          for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
+            git show "HEAD:.github/$script" > "$RUNNER_TEMP/own/$script" 2>/dev/null || rm -f "$RUNNER_TEMP/own/$script"
+          done
+          echo "NEW=$RUNNER_TEMP/new/.github" >> "$GITHUB_ENV"
+          echo "CONFIG=${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budget.txt" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_CHECK_TIMEOUT=900" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_PROOF_BUILD_TIMEOUT=3000" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: Choose the start (start)
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          perl "$NEW/proof-sources.pl" select "$CONFIG" fast
+          cat "$GITHUB_OUTPUT"
+      - id: cache
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Check with the commit's own driver
+        run: |
+          echo "Restored ${{ steps.cache.outputs.cache-matched-key }}"
+          export WHITEFOOT_PROOF_CACHE=restored
+          bash "$RUNNER_TEMP/own/proof-check.sh" "$RUNNER_TEMP/logs" || echo "the check failed, as the first one did"
+      - name: Name the build to keep
+        run: perl "$NEW/proof-sources.pl" keep "$RUNNER_TEMP/logs" "$CONFIG" fast "${{ steps.start.outputs.kept }}" "${{ steps.cache.outputs.cache-matched-key }}"
+      - name: Compare the failed modules with run 51265921858
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          failed() { grep -aoE '✖ .*(Building|Running) [^ ]+|error: [^ ]*\.lean:[0-9]+:[0-9]+' | sed -E 's/^✖.*(Building|Running) /module /; s/^error: (\.\/)*/error /' | sort -u; }
+          cat "$RUNNER_TEMP"/logs/proof-build*.log | failed > now
+          gh run view 51265921858 -R "$GITHUB_REPOSITORY" --log | cut -f3- | sed -E 's/^[^ ]+Z //' > then.log
+          grep -aE 'model name|END proof-build|modules to rebuild' then.log
+          failed < then.log > then
+          echo '-- then'; cat then; echo '-- now'; cat now; diff then now && echo 'SAME FAILURES'
+          grep -h '^== END' "$RUNNER_TEMP"/logs/*.log
+  closest:
+    needs: base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SMALL: ${{ needs.base.outputs.small }}
+      WIDE: ${{ needs.base.outputs.wide }}
+      WRONG: ${{ needs.base.outputs.wrong }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+      - name: Install Lean and take this workflow's scripts
+        id: scripts
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none > /dev/null
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/own"
+          git archive "$GITHUB_SHA" .github | tar -x -C "$RUNNER_TEMP/new"
+          for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
+            git show "HEAD:.github/$script" > "$RUNNER_TEMP/own/$script" 2>/dev/null || rm -f "$RUNNER_TEMP/own/$script"
+          done
+          echo "NEW=$RUNNER_TEMP/new/.github" >> "$GITHUB_ENV"
+          echo "CONFIG=${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budget.txt" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_CHECK_TIMEOUT=900" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_PROOF_BUILD_TIMEOUT=3000" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: Choose the start (exact)
+        id: exact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          perl "$NEW/proof-sources.pl" select "$CONFIG" formal
+          cat "$GITHUB_OUTPUT"
+      - id: exactcache
+        if: ${{ steps.exact.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.exact.outputs.key }}
+          restore-keys: ${{ steps.exact.outputs.restore_keys }}
+      - name: The same sources
+        run: |
+          export WHITEFOOT_PROOF_CACHE=restored
+          bash "$NEW/proof-check.sh" "$RUNNER_TEMP/exact"
+          bash "$NEW/tmp-1820/built.sh" "$RUNNER_TEMP/exact"
+      - name: Make a small change
+        run: |
+          git config user.name trial; git config user.email trial@example.invalid
+          edit() { printf '%s\n' "$2" >> "proof/$1"; git add "proof/$1"; git commit -q -m "$3"; }
+          edit "$SMALL" '-- trial: small' small
+      - name: Choose the start (small)
+        id: small
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          perl "$NEW/proof-sources.pl" select "$CONFIG" formal
+          cat "$GITHUB_OUTPUT"
+      - name: A small change
+        run: |
+          export WHITEFOOT_PROOF_CACHE=restored
+          bash "$NEW/proof-check.sh" "$RUNNER_TEMP/small"
+          bash "$NEW/tmp-1820/built.sh" "$RUNNER_TEMP/small"
+      - name: Make a wide change and a wrong proof
+        run: |
+          git config user.name trial; git config user.email trial@example.invalid
+          edit() { printf '%s\n' "$2" >> "proof/$1"; git add "proof/$1"; git commit -q -m "$3"; }
+          edit "$WIDE" '-- trial: wide' wide
+          edit "$WRONG" 'theorem trial1820 : (1 : Nat) = 2 := rfl' wrong
+      - name: Choose the start (bad)
+        id: bad
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          perl "$NEW/proof-sources.pl" select "$CONFIG" fast
+          cat "$GITHUB_OUTPUT"
+      - name: A wide change with a wrong proof
+        run: |
+          export WHITEFOOT_PROOF_CACHE=restored
+          if bash "$NEW/proof-check.sh" "$RUNNER_TEMP/bad"; then echo 'a wrong proof passed'; exit 1; fi
+          cat "$RUNNER_TEMP/bad/build-class" "$RUNNER_TEMP/bad/unfinished"
+          bash "$NEW/tmp-1820/built.sh" "$RUNNER_TEMP/bad"
+      - name: Name the failed build to keep
+        id: keep
+        run: |
+          perl "$NEW/proof-sources.pl" keep "$RUNNER_TEMP/bad" "$CONFIG" fast "${{ steps.bad.outputs.kept }}" "${{ steps.exactcache.outputs.cache-matched-key }}"
+          cat "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v4
+        if: ${{ steps.keep.outputs.key != '' }}
+        with:
+          path: proof/.lake
+          key: ${{ steps.keep.outputs.key }}
+  resume:
+    needs: [base, closest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SMALL: ${{ needs.base.outputs.small }}
+      WIDE: ${{ needs.base.outputs.wide }}
+      WRONG: ${{ needs.base.outputs.wrong }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+      - name: Install Lean and take this workflow's scripts
+        id: scripts
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none > /dev/null
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/own"
+          git archive "$GITHUB_SHA" .github | tar -x -C "$RUNNER_TEMP/new"
+          for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
+            git show "HEAD:.github/$script" > "$RUNNER_TEMP/own/$script" 2>/dev/null || rm -f "$RUNNER_TEMP/own/$script"
+          done
+          echo "NEW=$RUNNER_TEMP/new/.github" >> "$GITHUB_ENV"
+          echo "CONFIG=${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budget.txt" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_CHECK_TIMEOUT=900" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_PROOF_BUILD_TIMEOUT=3000" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: The commits of the job closest, and the corrected proof
+        run: |
+          git fetch --quiet --no-tags --filter=blob:none --unshallow origin "$BASE" +refs/heads/main:refs/remotes/origin/main
+          git config user.name trial; git config user.email trial@example.invalid
+          edit() { printf '%s\n' "$2" >> "proof/$1"; git add "proof/$1"; git commit -q -m "$3"; }
+          edit "$SMALL" '-- trial: small' small
+          edit "$WIDE" '-- trial: wide' wide
+          edit "$WRONG" 'theorem trial1820 : (1 : Nat) = 2 := rfl' wrong
+          sed -i 's/^theorem trial1820 .*/theorem trial1820 : (1 : Nat) = 1 := rfl/' "proof/$WRONG"
+          git commit -qam corrected
+      - name: Choose the start (start)
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          perl "$NEW/proof-sources.pl" select "$CONFIG" fast
+          cat "$GITHUB_OUTPUT"
+      - id: cache
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: The corrected proof from the failed build
+        run: |
+          export WHITEFOOT_PROOF_CACHE=restored
+          bash "$NEW/proof-check.sh" "$RUNNER_TEMP/resumed"
+          bash "$NEW/tmp-1820/built.sh" "$RUNNER_TEMP/resumed"
