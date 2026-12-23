@@ -1,0 +1,25 @@
+struct Inner {
+  c: Box<u64>;
+}
+
+struct Holder {
+  b: Box<Inner>;
+}
+
+fn touch(x: &u64) -> result: unit pure {
+  return unit;
+}
+
+fn form(r: &Holder) -> result: unit reads(r.b) {
+  touch(x: &r^.b.inner.c.inner);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let leaf = box_new::<u64>(value: 1_u64);
+  let inner = Inner(c: move leaf);
+  let boxed = box_new::<Inner>(value: move inner);
+  let h = Holder(b: move boxed);
+  form(r: &h);
+  return std::process::exit_status(code: 0_u8);
+}

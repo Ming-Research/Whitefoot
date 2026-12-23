@@ -1131,8 +1131,51 @@ impl<'unit> Checker<'_, 'unit> {
         )
     }
 
+    /// TEMPORARY (#1844): notes the Box slots the written formation loads.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn check_place_borrow_through(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        carrier: NodeId,
+        site: NodeId,
+        place_node: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        loop_depth: usize,
+        without_last: bool,
+        supplied_suffixes: Option<&[NodeId]>,
+        root_role: LexicalUseRole,
+    ) -> Result<TypedExpression, CheckStop> {
+        let mut formed = self.check_place_borrow_through_inner(
+            context, carrier, site, place_node, bindings, loop_depth, without_last, supplied_suffixes, root_role,
+        )?;
+        if std::env::var_os("WF_FORMED").is_some()
+            && let Some(named) = super::super::places::named_place(&formed.expression)
+        {
+            let local = match named.root {
+                PlaceRoot::Binding(root) => bindings.values().find(|local| local.binding == root),
+                PlaceRoot::Constant(_) => None,
+            };
+            let steps = named.steps.iter().chain(&named.suffix).copied().collect::<Vec<_>>();
+            for (at, step) in steps.iter().enumerate() {
+                if *step != PlaceStep::Deref {
+                    continue;
+                }
+                let slot = ResolvedPlace {
+                    atomic_aliases: Vec::new(),
+                    root: named.root,
+                    path: steps[..at].to_vec(),
+                };
+                let slots = self.named_places(local, &slot);
+                for paths in self.growing_effect_paths(&slots, bindings) {
+                    self.types.effect_graph.note_formed(&mut formed.effects, &paths);
+                }
+            }
+        }
+        Ok(formed)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check_place_borrow_through_inner(
         &mut self,
         context: FunctionContext<'_, '_>,
         carrier: NodeId,

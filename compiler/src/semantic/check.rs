@@ -2194,6 +2194,19 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         let exhibited = self
             .analysis
             .written_body_effects(signature, checked.effects.clone());
+        if !declaration_only && std::env::var_os("WF_FORMED").is_some() {
+            eprintln!("WFF fn {} {}", signature.name, signature.symbol);
+            let (none, inside) = self.types.effect_graph.uncovered(&exhibited);
+            for (kind, slots) in [("none", none), ("inside", inside)] {
+                for slot in slots {
+                    let mut row = EffectRow::PURE;
+                    let root = format!("{:?}", slot.root);
+                    row.add_read(slot);
+                    let text = self.types.render_effect_row(&row, signature).unwrap_or(root);
+                    eprintln!("WFF eff-{kind} {} {text}", signature.name);
+                }
+            }
+        }
         if !declaration_only {
             self.types
                 .exhibited_writes

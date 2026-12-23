@@ -1,0 +1,32 @@
+struct Inner {
+  runs: Box<Segments<u64>>;
+}
+
+struct Holder {
+  b: Box<Inner>;
+}
+
+fn make(count: u64) -> result: Holder pure {
+  let sizes = box_array_filled::<u64>(count: 2_u64, value: count);
+  let runs = box_segments_filled::<u64>(lengths: &sizes.inner[0_u64..2_u64], value: 7_u64);
+  let inner = Inner(runs: move runs);
+  let boxed = box_new::<Inner>(value: move inner);
+  return Holder(b: move boxed);
+}
+
+fn stale(p: &Holder, r: &Holder, fresh: Holder) -> result: u64 writes(p) {
+  let inner = &r^.b.inner;
+  set p^ = move fresh;
+  let every = &inner^.runs.inner.all;
+  return every^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let h = make(count: 3_u64);
+  let g = make(count: 5_u64);
+  let seen = stale(p: &h, r: &h, fresh: move g);
+  if seen == 6_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
