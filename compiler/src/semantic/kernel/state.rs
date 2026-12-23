@@ -134,7 +134,8 @@ pub(crate) struct State<'f> {
     /// (`targets`).
     places: PlaceGraph<IrRootId, Step>,
     /// The places each reference value names, by how their subscripts are
-    /// given.
+    /// given. A value whose origin is a header's description is stored only
+    /// once every description is solved, since `described` solves them first.
     reference_nodes: HashMap<(ValueId, table::Subscripts), Option<targets::Placed>>,
     /// The most atoms a problem holds [DER-2], which the values one definition
     /// names may not pass (`reading`); the state's tests lower it.
@@ -163,6 +164,10 @@ pub(crate) struct State<'f> {
     /// How many rounds the descriptions took.
     #[cfg(test)]
     pub(crate) description_rounds: usize,
+    /// The reference values and the nodes of the graphs the descriptions were
+    /// formed on, over all rounds.
+    #[cfg(test)]
+    pub(crate) description_places: usize,
     /// Classes and lookups under way, to stop a cycle.
     classing: HashSet<IrValueId>,
     looking: HashSet<(IrValueId, Path)>,
@@ -242,6 +247,8 @@ impl<'f> State<'f> {
             descriptions: None,
             #[cfg(test)]
             description_rounds: 0,
+            #[cfg(test)]
+            description_places: 0,
             classing: HashSet::new(),
             looking: HashSet::new(),
             parts: 0,

@@ -116,6 +116,45 @@ fn paths_that_differ_in_a_subscript_are_one_shape() {
     assert_eq!(greatest(&tally, "header entering places"), 2, "{:?}", tally.rows("test"));
 }
 
+/// A cursor that goes down either side of a tree: its back edge carries each
+/// side below the root, and then the root's unknown steps once, whichever
+/// side is taken below them.
+#[test]
+fn a_back_edge_shape_ends_at_unknown_steps() {
+    let tally = counted(
+        "enum Tree {
+  Leaf(value: u64);
+  Fork(left: Box<Tree>, right: Box<Tree>);
+}
+
+fn probe(root: &Tree, right: Bool) -> result: u64 reads(root) {
+  let cursor = root;
+  loop {
+    match cursor^ {
+      Leaf(value: leaf_value) => {
+        return leaf_value^;
+      }
+      Fork(left: first, right: next) => {
+        if right {
+          set cursor = &next^.inner;
+        } else {
+          set cursor = &first^.inner;
+        }
+      }
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"
+        .to_owned(),
+    );
+    assert_eq!(greatest(&tally, "header entering shapes"), 1, "{:?}", tally.rows("test"));
+    assert_eq!(greatest(&tally, "header back-edge shapes"), 3, "{:?}", tally.rows("test"));
+}
+
 /// Three conjoined disjunctions of two expand into eight alternatives of
 /// three literals each, 24 in all, from a tree of two conjunctions, three
 /// disjunctions and six leaves, 11 nodes.
