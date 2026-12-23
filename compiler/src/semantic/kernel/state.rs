@@ -164,7 +164,7 @@ pub(crate) struct State<'f> {
     /// How many times a fact was added.
     revision: usize,
     /// What the derivation formed of the facts at the point last judged.
-    pub(super) judged: super::derive::Judged,
+    pub(crate) judged: super::derive::Judged,
     /// The binder content of a counted loop no backedge returns to, which
     /// this state names as one iteration's value [`State::free_binder`].
     freed_binder: Option<IrValueId>,
