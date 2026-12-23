@@ -42,6 +42,19 @@ theorem boundState_eq {s : Store} {act : ActId} {x : String} {q : Place}
     exact ⟨o, rfl, heq⟩
   · cases h
 
+omit [DecidableEq Ty] in
+/-- The statement open on entry to a node is the one the pass labels it with. -/
+theorem label_of_open {b : Body Ty} {j : Nat} {x : String} (hopen : b.openBinder j = some x) :
+    (b.opensOnEntry[j]?).bind id = some (some x) := by
+  unfold Body.openBinder at hopen
+  revert hopen
+  cases b.opensOnEntry[j]? with
+  | none => simp
+  | some l =>
+    cases l with
+    | none => simp
+    | some l' => cases l' <;> simp
+
 end Places
 
 section Row
@@ -73,15 +86,7 @@ theorem openStateRootTyped : OpenStateRootTyped := by
   intro C P Ty _ _ d x t q hopen hdecl hs
   obtain ⟨o, hq, saved⟩ := boundState_eq hs
   subst hq
-  have label : (d.b.opensOnEntry[d.j]?).bind id = some (some x) := by
-    unfold Body.openBinder at hopen
-    revert hopen
-    cases d.b.opensOnEntry[d.j]? with
-    | none => simp
-    | some l =>
-      cases l with
-      | none => simp
-      | some l' => cases l' <;> simp
+  have label := label_of_open hopen
   have hxb : x ∈ d.b.atomicBinders := BinderSet.label_binder d.j (Pr.label_lt label) x label
   show d.R.rootTy d.st.frames d.store (.state o) = some t
   refine (congrFun (RowShares.boundary_types d (open_no_begin d label) d.finalBoundary) (.state o)).trans ?_
