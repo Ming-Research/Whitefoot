@@ -82,7 +82,8 @@ impl Checker<'_, '_> {
         let copy_type_parameters = self.types.copy_type_parameters();
         #[cfg(test)]
         let cancel_state = if records_states() { standard_cancel_state(self.types) } else { None };
-        let supplied_definitions = if records_states() || self.types.declarations.rule_set() == crate::RuleSet::Draft {
+        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
+        let supplied_definitions = if draft || records_states() {
             self.types
                 .signatures
                 .iter()
@@ -657,7 +658,8 @@ impl Checker<'_, '_> {
 }
 
 /// Whether a compiler test records the new checker's states on this thread,
-/// whose fact sources alone read which definitions the build supplies.
+/// whose fact sources read which definitions the build supplies, as they do
+/// under the draft's rules.
 #[cfg(test)]
 fn records_states() -> bool {
     super::super::kernel::state::recording::current().is_some()
