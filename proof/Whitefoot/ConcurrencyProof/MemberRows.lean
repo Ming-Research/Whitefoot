@@ -54,10 +54,9 @@ theorem rowObject {o : ObjId} {ob : Obj} (look : m.obj? o = some ob) :
 
 theorem rowLogs (record : m.record = true) : Logs m (rowMachine m s store evs) := by
   unfold ReplaySteps.rowMachine
-  refine ⟨?_, _, ?_⟩
-  · rw [Machine.noteClaims_record, Machine.emit_record]
-  · rw [PlaceFrame.trace_note]
-    exact PlaceFrame.emit_trace { m with store } s _ record
+  refine ⟨by rw [Machine.noteClaims_record, Machine.emit_record], ?_⟩
+  exact ⟨_, (congrArg Array.toList (PlaceFrame.trace_note _ _)).trans
+    (PlaceFrame.emit_trace { m with store } s _ record)⟩
 
 /-- What a strand's writes are admitted under, it reaches. -/
 theorem writesHeld {t : Strand P} {o : ObjId} (h : o ∈ t.writes) : o ∈ t.reach.holding := by
@@ -249,15 +248,13 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
       exact soloHeldObjectsLive C P Q c env J V den T m facts live y k start pos.birth _
         (ReplayControl.snoc pos.alone trivial stepN) _ lookT (doneS.symm.trans both.active) o
         (writesHeld held)
-    have reachedEq : ({ st with steps := st.steps + 1 } : Strand P).reached =
-        ({ t with steps := t.steps + 1 } : Strand P).reached := by
-      funext p
-      show p.redirectBy st.reach.redirect = p.redirectBy t.reach.redirect
-      rw [reach]
     refine ⟨_, _, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
     · refine controlAfter both.control rfl doneS rfl rfl ?_ ?_ ?_ rfl rfl rfl rfl rfl rfl rfl rfl
-      · show st.pending ++ _ ++ _ = t.pending ++ _ ++ _
-        rw [both.emptyS, both.emptyT, reachedEq]
+      · show st.pending ++ (E.rel.map fun x => (x.1.redirectBy st.reach.redirect, x.2)).map
+            (fun x => Pending.release x.1 x.2) ++ E.drops.map Pending.drop =
+          t.pending ++ (E.rel.map fun x => (x.1.redirectBy t.reach.redirect, x.2)).map
+            (fun x => Pending.release x.1 x.2) ++ E.drops.map Pending.drop
+        rw [both.emptyS, both.emptyT, reach]
       · intro p hp
         rcases List.mem_append.mp hp with hp | hp
         · rcases List.mem_append.mp hp with old | rel
@@ -318,7 +315,8 @@ theorem launched {members : List (P × List (String × Held))} {cells : List Cel
   have lookS : m.strand? st.id = some st := by rw [id]; exact both.lookS
   have step' : stepBy c env m st.id = some u := by rw [id]; exact step
   have look' : u.strand? st.id =
-      some { st with steps := st.steps + 1, mode := .joining ids cells next } := by rw [id]; exact look
+      some { st with steps := st.steps + 1, mode := .joining ids cells next } :=
+    (congrArg (Machine.strand? u) id).trans look
   have room : m.exhausted env = false := by
     simp only [Machine.exhausted, List.any_eq_false]
     intro x _
@@ -417,15 +415,13 @@ theorem transferAt (facts : MemberFacts c env J V den T m) (empty : st.pending =
         (by rw [pos.id]; exact pos.strand))
       (by rw [ReplaySteps.rowMachine_counts]; exact choice)
     refine ⟨_, _, raw.trans move, fun turn => ?_⟩
-    have stepM := by
-      have h : stepBy c env m y = some (commit u _) := by
-        simp only [stepBy, raw.trans move, turn, ↓reduceIte] <;> rfl
-      exact h
+    have stepM : stepBy c env m y = some (commit u
+        (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)) := by
+      simp only [stepBy, raw.trans move, turn, ↓reduceIte]
     have look' : (commit u (((RowEvent.accesses evs).filter Access.shared).map
         fun _ => Effect.shared)).strand? y =
-        some { st with steps := st.steps + 1, mode := .joining ids cells next } := by
-      rw [← pos.id]
-      exact look
+        some { st with steps := st.steps + 1, mode := .joining ids cells next } :=
+      (congrArg (Machine.strand? u) pos.id).symm.trans look
     exact launched facts running pos both choice stepM look'
   -- The two sides of the control.
   have storeS := ReplaySteps.rowMachine_store m st.id a' evs
