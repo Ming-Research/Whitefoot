@@ -1,4 +1,5 @@
 import Whitefoot.Declarations
+import Whitefoot.Numeric
 import Whitefoot.OpJudgments
 import Whitefoot.Ops
 
@@ -1263,63 +1264,162 @@ def binderListTy (cx : TCtx) (pt : Point) (xs : List String) (c : CallW) : TM (L
 declares it and the scope it is declared in. -/
 abbrev LocalKey := String × Point × ScopeKey
 
-/-- Whether the place `p` is rooted at a reference that `known` lists as
-read-only, or, where the place is `borrowed`, at anything other than a local
-that a write may reach: a loop's binder, a const generic or a const item. -/
-def readOnlyRoot (sc : NameScope) (known : List LocalKey) (pt : Point) (p : PlaceW) (borrowed : Bool) : Bool :=
+/-- What an expression that may form a reference gives a binding: one through
+which a write is always or never admitted, or one admitted exactly where the
+local `key` admits it. -/
+inductive Given where
+  | writable
+  | readOnly
+  | like (key : LocalKey)
+
+/-- What a reference to the place `p` gives. A place that no reference is
+`borrowed` from stands for its base alone; a borrowed one can also be rooted
+at a loop's binder, a const generic or a const item, which no write reaches. -/
+def rootGiven (sc : NameScope) (pt : Point) (p : PlaceW) (borrowed : Bool) : Given :=
   match lookup sc (placeBaseUse p pt) with
   | .ok (.local l) =>
-    known.contains (l.name, l.point, l.scope) ||
-      (borrowed && (l.sort == .loopBinder || l.cls == .constGeneric))
-  | _ => borrowed
+    if borrowed && (l.sort == .loopBinder || l.cls == .constGeneric) then .readOnly
+    else .like (l.name, l.point, l.scope)
+  | _ => if borrowed then .readOnly else .writable
 
-/-- Whether an expression gives a read-only reference, or, for a match's
-scrutinee (`selected`), selects through one. No reference is stored, so a
-place with a step gives a value. -/
-def givesReadOnly (sc : NameScope) (known : List LocalKey) (pt : Point) (selected : Bool) : ExprW → Bool
-  | .atom (.borrow p) => readOnlyRoot sc known pt p true
-  | .atom (.read p) | .atom (.move p) => (selected || p.steps.isEmpty) && readOnlyRoot sc known pt p false
-  | _ => false
+/-- What an expression gives, or, for a match's scrutinee (`selected`), what
+the match gives its binders. No reference is stored, so a place with a step
+gives a value. -/
+def exprGiven (sc : NameScope) (pt : Point) (selected : Bool) : ExprW → Given
+  | .atom (.borrow p) => rootGiven sc pt p true
+  | .atom (.read p) | .atom (.move p) =>
+    if selected || p.steps.isEmpty then rootGiven sc pt p false else .writable
+  | _ => .writable
 
-/-- The binder that a delivery in the block `scope` delivers to: that of the
-innermost value initializer whose block holds it. -/
-def deliveredTo (stmts : List StmtW) (scope : List Nat) : Option LocalKey :=
+/-- The value initializer that a delivery in the block `scope` delivers to,
+the innermost whose block holds it, and its binder. -/
+def receiverOf (stmts : List StmtW) (scope : List Nat) : Option (Nat × StmtW × LocalKey) :=
   ((indexed stmts).filterMap fun (i, s) =>
     match s.kind with
     | .letValue x inner =>
-      if (s.scope ++ [inner]).isPrefixOf scope then some (x, some i, ScopeKey.block s.scope) else none
+      if (s.scope ++ [inner]).isPrefixOf scope then some (i, s, x, some i, ScopeKey.block s.scope) else none
     | _ => none).getLast?
 
-/-- The reference bindings of a declaration through which no write is
-admitted [SET-1]: a reference parameter that the row does not write, and a
-local reference where one that its initializer or its match gives is
-read-only. The deliveries of one initializer give the binder every path they
-name [GIVE-2], and a check holds for each path [REF-1], so one read-only
-delivery is enough, in any order. -/
-def readOnlyReferences (sc : NameScope) : List LocalKey :=
-  (indexed sc.d.stmts).foldl (fun known (i, s) =>
-      match s.kind with
-      | .letE x e =>
-        if givesReadOnly sc known (some i) false e then known ++ [(x, some i, .block s.scope)] else known
-      | .give e =>
-        if givesReadOnly sc known (some i) false e then known ++ (deliveredTo sc.d.stmts s.scope).toList else known
-      | .matchS e arms =>
-        if givesReadOnly sc known (some i) true e then
-          known ++ arms.flatMap fun a =>
-            match a.head with
-            | .variant _ binds _ => binds.map fun b => (b.2, some i, .block (s.scope ++ [a.inner]))
-            | _ => []
-        else known
-      | _ => known)
-    ((sc.d.header.params.filter fun x => x.kind == "&" && !rowWrites sc.d.header.row x.name).map fun x =>
-      (x.name, none, .header))
+/-- The bindings a statement names a reference by, and what it gives them. An
+assignment to a complete binding rebinds it [REF-1]; that of a value changes
+nothing here, since no value is read-only. -/
+def rebinds (sc : NameScope) (i : Nat) (s : StmtW) : List LocalKey × Given :=
+  match s.kind with
+  | .letE x e => ([(x, some i, .block s.scope)], exprGiven sc (some i) false e)
+  | .assign target e _ =>
+    match target.steps, rootGiven sc (some i) target false with
+    | [], .like key => ([key], exprGiven sc (some i) false e)
+    | _, _ => ([], .writable)
+  | .give e => (((receiverOf sc.d.stmts s.scope).map fun r => r.2.2).toList, exprGiven sc (some i) false e)
+  | .matchS e arms =>
+    let binders : List LocalKey := arms.flatMap fun a =>
+      match a.head with
+      | .variant _ binds _ => binds.map fun b => (b.2, some i, .block (s.scope ++ [a.inner]))
+      | _ => []
+    (binders, exprGiven sc (some i) true e)
+  | _ => ([], .writable)
+
+/-- The statement that runs when the one at `i`, in the block `scope`,
+completes: the next one of its block, or, at the block's end, the loop the
+block repeats for or the one after the statement that opens it. `fuel` bounds
+the blocks left, each a step out. -/
+def nextAfter (stmts : List StmtW) : Nat → List Nat → Nat → Option Nat
+  | 0, _, _ => none
+  | fuel + 1, scope, i =>
+    match (indexed stmts).find? fun (j, s) => decide (i < j) && s.scope == scope with
+    | some (j, _) => some j
+    | none =>
+      let opens (inner : Nat) (s : StmtW) : Bool := s.scope ++ [inner] == scope
+      (indexed stmts).findSome? fun (k, s) =>
+        match s.kind with
+        | .loop _ b | .forLoop _ _ _ _ b => if opens b s then some k else none
+        | .letValue _ b => if opens b s then nextAfter stmts fuel s.scope k else none
+        | .ifS _ a b => if opens a s || opens b s then nextAfter stmts fuel s.scope k else none
+        | .matchS _ arms => if arms.any fun a => opens a.inner s then nextAfter stmts fuel s.scope k else none
+        | _ => none
+
+/-- The statements that may run directly after the one at `i` [GRAM-13]. -/
+def successors (stmts : List StmtW) (i : Nat) (s : StmtW) : List Nat :=
+  let past (k : Nat) (s : StmtW) : List Nat := (nextAfter stmts (s.scope.length + 1) s.scope k).toList
+  let first (b : Nat) : List Nat :=
+    (((indexed stmts).find? fun (_, t) => t.scope == s.scope ++ [b]).map (·.1)).toList
+  let enter (b : Nat) : List Nat := if (first b).isEmpty then past i s else first b
+  let target (label : Option String) : Option (Nat × StmtW) :=
+    ((indexed stmts).filter fun (_, t) =>
+      match t.kind with
+      | .loop l b | .forLoop l _ _ _ b =>
+        (label.isNone || l == label) && (t.scope ++ [b]).isPrefixOf s.scope
+      | _ => false).getLast?
+  match s.kind with
+  | .ret _ => []
+  | .give _ => (((receiverOf stmts s.scope).map fun r => past r.1 r.2.1)).getD []
+  | .brk label => ((target label).map fun t => past t.1 t.2).getD []
+  | .cont label => ((target label).map (·.1)).toList
+  | .loop _ b => first b
+  | .forLoop _ _ _ _ b => first b ++ past i s
+  | .ifS _ a b => enter a ++ enter b
+  | .matchS _ arms => arms.flatMap fun a => enter a.inner
+  | .letValue _ b => enter b
+  | _ => past i s
+
+/-- The read-only references before each statement, `none` for one that no
+path has reached. -/
+abbrev ReadOnlyAt := List (Option (List LocalKey))
+
+/-- One pass over the statements in written order: each reached one passes its
+own result to its successors, where the paths join by union [REF-1]. -/
+def passReadOnly (flow : List (Nat × List LocalKey × Given × List Nat)) (before : ReadOnlyAt) : ReadOnlyAt :=
+  flow.foldl (fun st (i, keys, given, next) =>
+      match st[i]?.join with
+      | none => st
+      | some known =>
+        let readOnly := match given with
+          | .writable => false
+          | .readOnly => true
+          | .like key => known.contains key
+        let after := known.filter (!keys.contains ·) ++ (if readOnly then keys else [])
+        next.foldl (fun st j =>
+          let old := st[j]?.join.getD []
+          st.set j (some (old ++ after.filter (!old.contains ·)))) st)
+    before
+
+/-- Passes until one adds nothing. -/
+def settleReadOnly (flow : List (Nat × List LocalKey × Given × List Nat)) : Nat → ReadOnlyAt → ReadOnlyAt
+  | 0, st => st
+  | fuel + 1, st =>
+    let size (st : ReadOnlyAt) : Nat := (st.map fun x => (x.map (·.length + 1)).getD 0).sum
+    let next := passReadOnly flow st
+    if size next == size st then st else settleReadOnly flow fuel next
+
+/-- The reference bindings through which no write is admitted at a point
+[SET-1]: at the start, the reference parameters that the row does not write;
+later, each binding that some path to the point last bound to one of these or
+to a place no write reaches. A check holds for each path [REF-1], so one such
+path is enough, and a rebinding on every path ends it. Each pass before the
+last adds a binding or a first path to some statement, which bounds them. A
+statement that no path reaches reads the start. -/
+def readOnlyReferences (sc : NameScope) (pt : Point) : List LocalKey :=
+  let start : List LocalKey := (sc.d.header.params.filter fun x => x.kind == "&" && !rowWrites sc.d.header.row x.name).map
+    fun x => (x.name, none, .header)
+  match pt with
+  | none => start
+  | some i =>
+    let flow := (indexed sc.d.stmts).map fun x =>
+      (x.1, (rebinds sc x.1 x.2).1, (rebinds sc x.1 x.2).2, successors sc.d.stmts x.1 x.2)
+    let first : ReadOnlyAt := (indexed sc.d.stmts).map fun x => if x.1 == 0 then some start else none
+    let settled := settleReadOnly flow (sc.d.stmts.length * (sc.d.localDecls.length + 1) + 1) first
+    settled[i]?.join.getD start
 
 /-- A typed target's root is writable-rooted [SET-1]: an owned value binding,
-or the referent of a reference that is not read-only. -/
+or the referent of a reference that is not read-only there. -/
 def writableRooted (sc : NameScope) (pt : Point) (target : PlaceW) (pl : PlaceTy) : Bool :=
   match pl.root with
   | .ownedValue => true
-  | .refParam | .localRef => !readOnlyRoot sc (readOnlyReferences sc) pt target false
+  | .refParam | .localRef =>
+    match rootGiven sc pt target false with
+    | .writable => true
+    | .readOnly => false
+    | .like key => !(readOnlyReferences sc pt).contains key
   | _ => false
 
 -- spec SET-1 08deb6c17b274fdb
@@ -1564,20 +1664,28 @@ def MT.referent? : MT → Option Ty
   | .unread _ => none
 
 /-- The reference operands of a row's list, each with its mode and type. The
-first position admits a type that some row takes there, and a later one the
-type its row takes beside the first operand's [OP-7]. An operand with no type
-leaves the list unjudged. -/
+first position admits a type that some row takes there, and a later one a
+type that some row takes there beside the first operand's [OP-7]. Every other
+position may take any type of the table's cells or of the list, so another
+operand's own mismatch changes no answer. An operand with no type leaves the
+list unjudged. -/
 def rowOperandFaults (l3 : L3Params) (op : String) (targs : List Ty) (xs : List (AtomW × Option MT)) :
     List Rejection :=
   match xs.mapM fun x => x.2.bind MT.referent? with
   | none => []
   | some ts =>
-    let row (us : List Ty) : Bool := (l3.readResult op targs us).isSome
+    let types : List Ty := ts ++ NumTy.all.map NumTy.ty ++ [Ty.bool]
+    let takes (i : Nat) (u : Ty) : Bool :=
+      ((indexed ts).foldr (fun (j, t) rest =>
+          (if j == i then [u] else if j == 0 then [t] else types).flatMap fun x => rest.map (x :: ·)) [[]]).any
+        fun us => (l3.readResult op targs us).isSome
     (indexed xs).flatMap fun (i, a, m) =>
-      let admits (u : Ty) : Bool :=
-        if i == 0 then row (ts.map fun _ => u) || (List.range ts.length).any fun j => row (ts.set j u) else row ts
-      let expected := if i == 0 then s!"an operand of {op}" else (ts.headD .unit).text
-      (m.bind (referenceFault (.atom a) admits (some expected))).toList
+      match m with
+      | some (.ref k) =>
+        let expected := if i == 0 then s!"an operand of {op}"
+          else ((types.find? (takes i)).getD (ts.headD .unit)).text
+        (referenceFault (.atom a) (takes i) (some expected) (.ref k)).toList
+      | _ => []
 
 /-- The reference operands an expression writes to an operation's row. -/
 def operandFaults (cx : TCtx) (pt : Point) : ExprW → List Rejection

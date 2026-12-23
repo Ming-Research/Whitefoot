@@ -1198,25 +1198,28 @@ theorem binderListKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key c
     | dsimp only
     | split
 
-theorem readOnlyRootEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (known : List LocalKey)
-    (pt : Point) (p : PlaceW) (borrowed : Bool) :
-    readOnlyRoot a known pt p borrowed = readOnlyRoot b known pt p borrowed := by
-  simp only [readOnlyRoot, placeBaseUse, R.singleMk]
+theorem rootGivenEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (pt : Point) (p : PlaceW)
+    (borrowed : Bool) : rootGiven a pt p borrowed = rootGiven b pt p borrowed := by
+  simp only [rootGiven, placeBaseUse, R.singleMk]
 
-theorem givesReadOnlyEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (known : List LocalKey)
-    (pt : Point) (selected : Bool) (e : ExprW) :
-    givesReadOnly a known pt selected e = givesReadOnly b known pt selected e := by
-  rcases e with (_ | p | p | p) | _ | _ <;> simp only [givesReadOnly, readOnlyRootEq R]
+theorem exprGivenEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (pt : Point) (selected : Bool)
+    (e : ExprW) : exprGiven a pt selected e = exprGiven b pt selected e := by
+  rcases e with (_ | p | p | p) | _ | _ <;> simp only [exprGiven, rootGivenEq R]
+
+theorem rebindsEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (i : Nat) (s : StmtW) :
+    rebinds a i s = rebinds b i s := by
+  unfold rebinds
+  simp only [exprGivenEq R, rootGivenEq R, R.d]
 
 /-- The conditions of SET-1 on a target, read in the restricted scope. -/
 theorem setConditionsEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (pt : Point)
     (target : PlaceW) (pl : PlaceTy) (live : Bool) :
     setConditions a pt target pl live = setConditions b pt target pl live := by
-  have refs : readOnlyReferences a = readOnlyReferences b := by
-    simp only [readOnlyReferences, R.d, givesReadOnlyEq R]
+  have refs : readOnlyReferences a pt = readOnlyReferences b pt := by
+    simp only [readOnlyReferences, R.d, rebindsEq R]
   have root : writableRooted a pt target pl = writableRooted b pt target pl := by
     obtain ⟨mt, root⟩ := pl
-    cases root <;> simp only [writableRooted, readOnlyRootEq R, refs]
+    cases root <;> simp only [writableRooted, rootGivenEq R, refs]
   unfold setConditions
   rw [root]
 

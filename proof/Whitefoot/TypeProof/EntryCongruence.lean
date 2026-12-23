@@ -745,21 +745,25 @@ private theorem binderEq (pt : Point) (xs : List String) (c : CallW) :
     binderListTy (inContext es cx) pt xs c = binderListTy cx pt xs c := by
   simp only [binderListTy, callEq]
 
-private theorem readOnlyRootEq (known : List LocalKey) (pt : Point) (p : PlaceW) (borrowed : Bool) :
-    readOnlyRoot (inScope es sc) known pt p borrowed = readOnlyRoot sc known pt p borrowed := by
-  simp only [readOnlyRoot, lookupEq]
+private theorem rootGivenEq (pt : Point) (p : PlaceW) (borrowed : Bool) :
+    rootGiven (inScope es sc) pt p borrowed = rootGiven sc pt p borrowed := by
+  simp only [rootGiven, lookupEq]
 
-private theorem givesReadOnlyEq (known : List LocalKey) (pt : Point) (selected : Bool) (e : ExprW) :
-    givesReadOnly (inScope es sc) known pt selected e = givesReadOnly sc known pt selected e := by
-  rcases e with (_ | p | p | p) | _ | _ <;> simp only [givesReadOnly, readOnlyRootEq]
+private theorem exprGivenEq (pt : Point) (selected : Bool) (e : ExprW) :
+    exprGiven (inScope es sc) pt selected e = exprGiven sc pt selected e := by
+  rcases e with (_ | p | p | p) | _ | _ <;> simp only [exprGiven, rootGivenEq]
+
+private theorem rebindsEq (i : Nat) (s : StmtW) : rebinds (inScope es sc) i s = rebinds sc i s := by
+  unfold rebinds
+  simp only [exprGivenEq, rootGivenEq, scDecl]
 
 private theorem setConditionsEq (pt : Point) (target : PlaceW) (pl : PlaceTy) (live : Bool) :
     setConditions (inScope es sc) pt target pl live = setConditions sc pt target pl live := by
-  have refs : readOnlyReferences (inScope es sc) = readOnlyReferences sc := by
-    simp only [readOnlyReferences, scDecl, givesReadOnlyEq]
+  have refs : readOnlyReferences (inScope es sc) pt = readOnlyReferences sc pt := by
+    simp only [readOnlyReferences, scDecl, rebindsEq]
   have root : writableRooted (inScope es sc) pt target pl = writableRooted sc pt target pl := by
     obtain ⟨mt, root⟩ := pl
-    cases root <;> simp only [writableRooted, readOnlyRootEq, refs]
+    cases root <;> simp only [writableRooted, rootGivenEq, refs]
   unfold setConditions
   rw [root]
 

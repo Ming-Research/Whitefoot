@@ -8470,12 +8470,18 @@ state. `selection` gives the selected type and whether the match goes through
 a reference, and `armMode` the binder's mode.
 
 **Writing through a local reference.** `let s = r;` was writable whatever `r`
-was. `readOnlyReferences` now lists a declaration's reference bindings
-through which SET-1 admits no write: a reference parameter that the row does
-not write, and a binding that its initializer, one of its deliveries or its
-match roots at one. One read-only delivery is enough in either arm, by
-GIVE-2 and REF-1. The list does not follow an assignment that rebinds a
-reference variable.
+was. `readOnlyReferences` now gives the reference bindings through which
+SET-1 admits no write at a statement. It starts from the reference parameters
+that the row does not write and follows each binding, delivery, match and
+rebinding assignment along the body's paths. At a join and at a loop's header
+one path that enters with a read-only reference is enough (REF-1), and an
+assignment that rebinds the variable on every path ends it. It records
+whether a write is admitted, not the path sets themselves.
+
+**The operands of a row.** A shift and a rotation have operands of two types,
+`T` and `u32`. `rowOperandFaults` therefore asks for each position which types some
+row takes there, and beside the first operand's type for a later position,
+whatever the other operands are.
 
 **Differences from the compiler.** They concern which rule is cited, never
 whether the program is rejected, and the draft decides each. They were read

@@ -335,6 +335,36 @@ private def paramR : AtomW := rd "r" (cat 132 133)
   ("both writable", delivering (writes "r") ownA paramR, ""),
   ("both writable, swapped", delivering (writes "r") paramR ownA, "")]
 
+-- A write reaches what the variable names there, on every path that enters
+-- [REF-1]. In `fn f(r: &u8, c: Bool)` with `let a = 1_u8; let s = &a; let t = &a;`.
+private def rebinding (body : List StmtW) : String :=
+  let f := unitDecl "f" [] 100
+    ([stmt (.letE "a" (.atom (lit "1" "u8" (cat 120 122)))) (cat 119 123), stmt (.letE "s" (.atom ownA)) (cat 124 125),
+      stmt (.letE "t" (.atom ownA)) (cat 125 126)] ++ body)
+    [{ name := "r", kind := "&", ty := tyP "u8" }, { name := "c", ty := tyN "Bool" }]
+  sitesOf "SET-1" (constructed [.decl f, mainWith []])
+private def names (x : String) (a : AtomW) (scope : List Nat := []) : StmtW :=
+  stmt (.assign (place x (cat 131 132)) (.atom a) true) (cat 130 134) scope
+private def branches (a b : Nat) (scope : List Nat := []) : StmtW := stmt (.ifS (.atom (rd "c" (cat 126 127))) a b) (cat 126 138) scope
+private def counted (inner : Nat) : StmtW :=
+  stmt (.forLoop none "i" (lit "0" "u64" (cat 127 128)) (lit "3" "u64" (cat 128 129)) inner) (cat 126 139)
+private def leave (k : StmtKind) (scope : List Nat) : StmtW := stmt k (cat 135 136) scope
+#eval agree [
+  ("a parameter rebound", rebinding [names "r" ownA, setTo "r" "u8" []], ""),
+  ("a parameter rebound in one branch", rebinding [branches 0 1, names "r" ownA [0], setTo "r" "u8" []], "SET-1 140..142"),
+  ("a branch that returns", rebinding [branches 0 1, names "s" paramR [0],
+    leave (.ret [.atom (lit "unit" "" (cat 135 136))]) [0], setTo "s" "u8" []], ""),
+  ("a branch that breaks", rebinding [stmt (.loop none 0) (cat 126 139), branches 1 2 [0], names "s" paramR [0, 1],
+    leave (.brk none) [0, 1], names "s" ownA [0], setTo "s" "u8" []], "SET-1 140..142"),
+  ("rebound before the break", rebinding [stmt (.loop none 0) (cat 126 139), names "s" paramR [0], names "s" ownA [0],
+    leave (.brk none) [0], setTo "s" "u8" []], ""),
+  ("a branch that continues", rebinding [counted 0, branches 1 2 [0], names "s" paramR [0, 1], leave (.cont none) [0, 1],
+    names "s" ownA [0], setTo "s" "u8" []], "SET-1 140..142"),
+  ("a labeled break past a loop", rebinding [stmt (.loop (some "@out") 0) (cat 126 139), stmt (.loop none 1) (cat 126 138) [0],
+    names "s" paramR [0, 1], leave (.brk (some "@out")) [0, 1], setTo "s" "u8" []], "SET-1 140..142"),
+  ("through a second variable, two iterations on", rebinding [counted 0, setTo "t" "u8" [0], names "t" (rd "s" (cat 132 133)) [0],
+    names "s" paramR [0]], "SET-1 140..142")]
+
 /-! ## A reference where a value is required [TYPE-5, TYPE-7]
 
 `let a = 1_u8; let n = 1_u64; let r = &a;` before each statement. A binding
@@ -399,6 +429,14 @@ private def okU8 : TyW := tyN "Result" [tyP "u8", tyP "u8"]
   ("first operand of no row", given (tyN "Pair") (tyP "u8")
     (.letE "z" (.call (callW (here "imin") (cat 121 129) [("", rd "r" (cat 122 123)), ("", lit "1" "u8" (cat 125 127))]))),
     "TYPE-5 122..123")]
+
+-- A shift's and a rotation's operands are of types T and u32 [OP-17]: the
+-- first position takes `u8` whatever the count is, and the count takes `u32`.
+#eval agree (["ishl", "ishr", "ishl.wrap", "ishr.wrap", "ishl.defined", "ishr.defined", "irotl", "irotr"].map fun op =>
+  let u8Ref : Option Kernel.MT := some (.ref (.one Kernel.Ty.u8))
+  let faults := Kernel.rowOperandFaults withTable op [] [(rLeft, u8Ref), (rRight, u8Ref)]
+  (op, " ".intercalate (faults.map fun r => s!"{placed r} {r.payload.getD 1 ""}"),
+    "TYPE-7 852..853 " ++ (Kernel.RefKind.one Kernel.Ty.u8).text ++ " TYPE-5 856..857 u32"))
 
 /-! ## A returned expression's type and count [FN-1] -/
 
