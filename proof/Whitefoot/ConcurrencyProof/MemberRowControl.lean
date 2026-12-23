@@ -463,7 +463,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     case h_2 => cases ok
     rename_i w made
     cases ok
-    obtain ⟨x, made', edited⟩ := createRuns (u := u) record (fun h => agree _ h) made
+    obtain ⟨x, made', edited⟩ := createRuns (u := u) (v' := w) record (fun h => agree _ h) made
     rw [made']
     exact ⟨_, _, rfl, edited⟩
   case share o dest next =>
@@ -474,7 +474,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     rename_i w made
     cases ok
     obtain ⟨ob, look, alive⟩ := shares o dest next rfl
-    obtain ⟨x, made', edited⟩ := shareRuns look alive record (fun h => agree _ h) made
+    obtain ⟨x, made', edited⟩ := shareRuns (v' := w) look alive record (fun h => agree _ h) made
     rw [made']
     exact ⟨_, _, rfl, edited⟩
   case scopeExit ends rel next =>
@@ -507,7 +507,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
         { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 })
       (v := v.setCounts f.origin
         { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 })
-      record (fun q h => agree q h) pairs last
+      (v' := w') record (fun q h => agree q h) pairs last
     rw [pairs']
     simp only [last']
     exact ⟨_, _, rfl, edited⟩
