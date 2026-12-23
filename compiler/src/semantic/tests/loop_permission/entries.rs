@@ -264,7 +264,8 @@ fn main() -> status: std::process::ExitStatus pure {
 /// statement's one record of the map, so no two iterations form one at the
 /// same time, although each writes an entry of its own through a selection
 /// formed before the loop. Where the loop writes nothing of the map, its
-/// selections only look entries up.
+/// selections only look entries up, also in a function that writes the map
+/// after the loop.
 #[test]
 fn a_loop_that_selects_entries_to_write_in_each_iteration_enters_the_map() {
     let source = r#"fn fill(m: &ConcurrentHashMap<u8>, keys: &KeySet, others: &KeySet) -> result: unit reads(keys), reads(others), writes(m) {
@@ -282,6 +283,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let denial = denied(source.as_bytes(), "fill", 2);
     assert!(matches!(denial, LoopDenial::EntersMap { .. }), "{denial:?}");
-    let reading = source.replace("    set entries^[at] = Some<u8>(value: 1_u8);\n", "    let count = beside^.len;\n");
+    let reading = source
+        .replace("    set entries^[at] = Some<u8>(value: 1_u8);\n", "    let count = beside^.len;\n")
+        .replace("  return unit;\n", "  map_clear::<u8>(map: m);\n  return unit;\n");
     permitted(reading.as_bytes(), "fill");
 }

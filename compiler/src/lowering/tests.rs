@@ -2513,8 +2513,15 @@ fn main() -> status: std::process::ExitStatus pure waits {
 fn a_selection_handed_to_a_reading_call_writes_nothing_of_the_map() {
     let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
-fn look(slot: &Option<u8>) -> result: unit reads(slot) {
-  return unit;
+fn look(slot: &Option<u8>) -> found: u8 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u8;
+    }
+  }
 }
 
 fn put(slot: &Option<u8>) -> result: unit writes(slot) {
@@ -2528,10 +2535,10 @@ fn count(entries: &Entries<u8>) -> result: u64 reads(entries) {
 
 fn one_entry(map: &ConcurrentHashMap<u8>) -> result: unit writes(map) {
   let key = &names[0_u64..1_u64];
-  look(slot: &map^[key]);
+  let first = look(slot: &map^[key]);
   put(slot: &map^[key]);
   let named = &map^[key];
-  look(slot: named);
+  let second = look(slot: named);
   return unit;
 }
 
@@ -2539,6 +2546,7 @@ fn key_set(map: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(key
   let read = count(entries: &map^[keys^]);
   let named = &map^[keys^];
   let again = count(entries: named);
+  map_clear::<u8>(map: map);
   return unit;
 }
 

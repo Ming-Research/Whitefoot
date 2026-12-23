@@ -1020,23 +1020,24 @@ fn a_statement_locks_what_its_split_loop_is_the_first_to_use() {
 /// all of it runs beside one that reads an entry or a key set's entries it is
 /// handed, since selecting those writes nothing. A named reference that may
 /// be written selects its entry to write, so the call before it ends first,
-/// also where the reference is only read.
+/// also where the reference is only read. A call after it runs beside one
+/// that reads through it.
 #[test]
 fn a_whole_map_read_runs_beside_no_selection_that_writes() {
     let parallel = compile_program_with_overlap("read_beside_selection.wf");
     let failed = failed_forms("read_beside_selection.wf", &parallel, 6);
     let handed_out = ["beside_count", "beside_scan", "beside_key_set", "around_written", "around_read", "before_named"]
-        .map(|name| (name, definition(&parallel, name).contains("@wf__par_acquire_lane(")));
+        .map(|name| (name, definition(&parallel, name).matches("@wf__par_acquire_lane(").count()));
     assert!(failed.is_empty(), "handed out: {handed_out:?}\n{}", failed.join("\n"));
     assert_eq!(
         handed_out,
         [
-            ("beside_count", true),
-            ("beside_scan", true),
-            ("beside_key_set", true),
-            ("around_written", false),
-            ("around_read", false),
-            ("before_named", false),
+            ("beside_count", 1),
+            ("beside_scan", 1),
+            ("beside_key_set", 1),
+            ("around_written", 0),
+            ("around_read", 1),
+            ("before_named", 0),
         ]
     );
 }
