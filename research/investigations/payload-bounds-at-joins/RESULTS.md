@@ -1,7 +1,8 @@
 # Results: payload bounds at joins (item 1754)
 
 Measured on 2026-12-22. The question, the arms and the criterion are in
-[README.md](README.md), written before each run.
+[README.md](README.md), written before each run but
+that of arm Pairs.
 
 ## Answer
 
@@ -11,8 +12,8 @@ value holds through struct fields and at most one enum's payload, the payload's
 under the condition that the value holds the variant: by constants, by values
 that no join made, and by other parts of the same joined value. All, Fields and
 Fixed accept fewer programs. Forms and Parts fail criterion 4, and Pairs, which
-has Early's bounds and more places, passes the 5% of criterion 5 on Firn in one
-run of two.
+has Early's bounds and more places, exceeds the 5% of criterion 5 on Firn in
+one run of two.
 
 The owner chose bounds of payload integers by constants (#1654), which is arm
 All. The overseer chose Fixed's wider range for the owner (#1754,
