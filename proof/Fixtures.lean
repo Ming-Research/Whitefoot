@@ -179,6 +179,7 @@ import Fixtures.HeaderChanges
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
 import Fixtures.StuckOwners
+import Fixtures.OwnershipStuckRows
 import Fixtures.SafetyControls
 import Fixtures.StatementStepsTesting
 import Fixtures.StatementStepsCorners
