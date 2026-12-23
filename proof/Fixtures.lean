@@ -168,6 +168,7 @@ import Fixtures.MemberTransfer
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions
 import Fixtures.JoinOrderParts
+import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.CombinedBoundsTesting
