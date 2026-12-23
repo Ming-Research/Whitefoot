@@ -19,11 +19,13 @@ pub(crate) mod positions;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::relation::{Application, DomainSide, Formed, Linear, RangeClause, Read, Root, Shared, Step, Version};
+use super::relation::{
+    Application, DomainSide, Formed, Linear, RangeClause, Read, Root, Shared, Step, Version,
+};
 use super::sources::contracts::Contract;
 use super::state::Types;
-use limit::Owner;
 use crate::semantic::model::{CheckedNominalKind, CheckedType, NominalId};
+use limit::Owner;
 
 /// The most bound variables an invariant lifted to a path may have, its
 /// own and one for each subscript on the path [INV-2].
@@ -275,7 +277,9 @@ impl Lifting<'_> {
             return rewritten.clone();
         }
         let rewritten = Shared::new(self.linear(offset));
-        self.offsets.borrow_mut().insert(offset.address(), rewritten.clone());
+        self.offsets
+            .borrow_mut()
+            .insert(offset.address(), rewritten.clone());
         rewritten
     }
 
@@ -286,9 +290,15 @@ impl Lifting<'_> {
         }
         let rewritten = Shared::new(Application {
             row: application.row.clone(),
-            operands: application.operands.iter().map(|operand| self.linear(operand)).collect(),
+            operands: application
+                .operands
+                .iter()
+                .map(|operand| self.linear(operand))
+                .collect(),
         });
-        self.applications.borrow_mut().insert(application.address(), rewritten.clone());
+        self.applications
+            .borrow_mut()
+            .insert(application.address(), rewritten.clone());
         rewritten
     }
 

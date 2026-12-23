@@ -6,15 +6,15 @@ use std::collections::HashMap;
 
 use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class};
 use super::{CheckStop, CheckedFunctionInventory, Checker};
-use crate::{DeclarationClass, DeclarationId, DeclarationRole, Production};
 use crate::semantic::SemanticCompilerFailure;
-use crate::semantic::tree::TreeView;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
     VerifiedPostconditionSummary, analyze_function, analyze_function_candidate,
     postcondition_schedule,
 };
+use crate::semantic::tree::TreeView;
+use crate::{DeclarationClass, DeclarationId, DeclarationRole, Production};
 
 impl Checker<'_, '_> {
     /// Opens the new checker's permission group of this inventory where a
@@ -168,7 +168,8 @@ impl Checker<'_, '_> {
                 #[cfg(test)]
                 let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                 let declarations = |id: crate::semantic::model::FunctionId| names.declarations(id);
-                let module_values = |id: crate::semantic::model::FunctionId| names.module_values(id);
+                let module_values =
+                    |id: crate::semantic::model::FunctionId| names.module_values(id);
                 let result_names = |id: crate::semantic::model::FunctionId| names.result_names(id);
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
@@ -451,9 +452,12 @@ impl Checker<'_, '_> {
                     let node = |path: &crate::NodePath| names.node(path);
                     #[cfg(test)]
                     let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
-                    let declarations = |id: crate::semantic::model::FunctionId| names.declarations(id);
-                    let module_values = |id: crate::semantic::model::FunctionId| names.module_values(id);
-                    let result_names = |id: crate::semantic::model::FunctionId| names.result_names(id);
+                    let declarations =
+                        |id: crate::semantic::model::FunctionId| names.declarations(id);
+                    let module_values =
+                        |id: crate::semantic::model::FunctionId| names.module_values(id);
+                    let result_names =
+                        |id: crate::semantic::model::FunctionId| names.result_names(id);
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -774,7 +778,9 @@ impl<'t> CheckerNames<'t> {
                         .unwrap_or_default();
                     let results = results.into_iter().filter_map(|binding| {
                         let written = tree.source_spelling(binding).ok()?;
-                        written.split_once(':').map(|(name, _)| name.trim().to_owned())
+                        written
+                            .split_once(':')
+                            .map(|(name, _)| name.trim().to_owned())
                     });
                     let clauses = resolved.postconditions().iter();
                     let routes = clauses
@@ -793,10 +799,15 @@ impl<'t> CheckerNames<'t> {
                 // alias of a function, which is no value.
                 .filter(|record| {
                     let value = |class: &DeclarationClass| {
-                        matches!(class, DeclarationClass::NamedConst | DeclarationClass::Module)
+                        matches!(
+                            class,
+                            DeclarationClass::NamedConst | DeclarationClass::Module
+                        )
                     };
                     record.classes().iter().any(value)
-                        && record.spelling().starts_with(|first: char| first.is_ascii_lowercase())
+                        && record
+                            .spelling()
+                            .starts_with(|first: char| first.is_ascii_lowercase())
                 })
                 .filter_map(|record| {
                     let alias = record.role() == DeclarationRole::Alias;
@@ -812,16 +823,27 @@ impl<'t> CheckerNames<'t> {
     }
 
     fn result_names(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
-        self.result_names.get(function.0 as usize).cloned().unwrap_or_default()
+        self.result_names
+            .get(function.0 as usize)
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn module_values(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
-        let Some(module) = self.functions.get(function.0 as usize).map(|checked| checked.function.module) else {
+        let Some(module) = self
+            .functions
+            .get(function.0 as usize)
+            .map(|checked| checked.function.module)
+        else {
             return Vec::new();
         };
-        let own = self.declared.get(function.0 as usize).map_or(&[][..], Vec::as_slice);
+        let own = self
+            .declared
+            .get(function.0 as usize)
+            .map_or(&[][..], Vec::as_slice);
         let seen = self.module_values.iter().filter(|(owner, file, _)| {
-            *owner == module && file.is_none_or(|file| own.iter().any(|&(_, record)| record == file))
+            *owner == module
+                && file.is_none_or(|file| own.iter().any(|&(_, record)| record == file))
         });
         seen.map(|(_, _, name)| name.clone()).collect()
     }

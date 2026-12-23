@@ -29,12 +29,12 @@ pub(crate) mod property;
 )]
 pub(crate) mod redundancy;
 pub(crate) mod relation;
+#[cfg(test)]
+mod sharing_tests;
 pub(crate) mod sources;
 #[cfg(test)]
 pub(crate) mod stand_in;
 pub(crate) mod state;
-#[cfg(test)]
-mod sharing_tests;
 #[cfg(test)]
 pub(crate) mod tallies;
 pub(crate) mod truth;

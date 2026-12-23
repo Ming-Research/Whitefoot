@@ -15,28 +15,35 @@ use std::sync::Arc;
 
 use super::obligations::{DraftKind, Formed, RecordKind};
 use super::{Claim, Goal, Unsupported, Walk};
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrProof};
 use crate::ir::IrValueId;
-use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets};
-use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
-use crate::semantic::kernel::certificate::recording::{Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate};
-use crate::{DeclarationId, NodePath};
-use crate::semantic::kernel::relation::{
-    Bound, Formed as FormedRelation, Linear, Meaning, RangeClause, Read, Relation, Root, Step as ReadStep, Subscript, Sum,
-    Version, Written, compare,
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrProof};
+use crate::semantic::RelationPlace;
+use crate::semantic::kernel::certificate::recording::{
+    Lookups, NoFact, NotPosed, TypeInvariantName, WrittenCertificate,
 };
+use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
+use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets};
 use crate::semantic::kernel::number::Num;
+use crate::semantic::kernel::relation::{
+    Bound, Formed as FormedRelation, Linear, Meaning, RangeClause, Read, Relation, Root,
+    Step as ReadStep, Subscript, Sum, Version, Written, compare,
+};
+use crate::semantic::kernel::state::facts::{
+    ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
+};
+use crate::semantic::kernel::state::values::{Node, Step, ValueId};
+use crate::semantic::kernel::state::{
+    Below, Evaluated, Point, ReadBase, State, StateFailure, Types,
+};
 #[cfg(test)]
 use crate::semantic::kernel::tallies::{self, Tally};
-use crate::semantic::kernel::state::facts::{ClauseRoot, ClauseRoots, Fact, Selected, relation_keys};
-use crate::semantic::kernel::state::values::{Node, Step, ValueId};
-use crate::semantic::kernel::state::{Below, Evaluated, Point, ReadBase, State, StateFailure, Types};
-use crate::semantic::RelationPlace;
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMeasure, CheckedType, FunctionId, IntegerType, MeasureCell, NominalId,
+    BindingId, CheckedFunction, CheckedMeasure, CheckedType, FunctionId, IntegerType, MeasureCell,
+    NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::postcondition::PayloadRoute;
+use crate::{DeclarationId, NodePath};
 
 use super::derivation::Derivation;
 use crate::semantic::kernel::derive::Outcome;
@@ -408,15 +415,32 @@ impl Binder<'_> {
     }
 
     /// [`Self::resolve`], within the resolution that has `evaluated`.
-    fn resolve_in(&self, state: &mut State<'_>, read: &Read, evaluated: &mut Evaluated) -> Result<Option<ValueId>, StateFailure> {
+    fn resolve_in(
+        &self,
+        state: &mut State<'_>,
+        read: &Read,
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
         match (&read.root, self) {
             (Root::Local(id), Self::Next { binder, value, .. }) if id == binder => Ok(Some(*value)),
             (Root::Parameter(_) | Root::Local(_), Self::Next { at, .. }) => {
-                let Some(subscripts) = self.subscripts(state, read, evaluated)? else { return Ok(None) };
+                let Some(subscripts) = self.subscripts(state, read, evaluated)? else {
+                    return Ok(None);
+                };
                 state.read_binding(*at, read, &subscripts)
             }
-            (Root::Parameter(_) | Root::Local(_), Self::Body { at, .. }) => state.value_in(*at, read, evaluated),
-            (Root::Parameter(position), Self::Call { call, before, after, .. }) => {
+            (Root::Parameter(_) | Root::Local(_), Self::Body { at, .. }) => {
+                state.value_in(*at, read, evaluated)
+            }
+            (
+                Root::Parameter(position),
+                Self::Call {
+                    call,
+                    before,
+                    after,
+                    ..
+                },
+            ) => {
                 let Some(subscripts) = self.subscripts(state, read, evaluated)? else {
                     return Ok(None);
                 };
@@ -452,7 +476,8 @@ impl Binder<'_> {
                     return Ok(None);
                 };
                 let datum = results.datum(state, *ordinal)?;
-                let (Some(datum), Some(subscripts)) = (datum, self.subscripts(state, read, evaluated)?)
+                let (Some(datum), Some(subscripts)) =
+                    (datum, self.subscripts(state, read, evaluated)?)
                 else {
                     return Ok(None);
                 };
@@ -471,7 +496,8 @@ impl Binder<'_> {
                             };
                             operands.push(value);
                         }
-                        let applied = super::operations::application(state, &application.row, operands)?;
+                        let applied =
+                            super::operations::application(state, &application.row, operands)?;
                         evaluated.insert(key, applied);
                         applied
                     }
@@ -511,7 +537,8 @@ impl Binder<'_> {
                 let value = match evaluated.get(&key) {
                     Some(value) => *value,
                     None => {
-                        let value = self.linear(state, offset, Some(IntegerType::U64), evaluated)?;
+                        let value =
+                            self.linear(state, offset, Some(IntegerType::U64), evaluated)?;
                         evaluated.insert(key, value);
                         value
                     }

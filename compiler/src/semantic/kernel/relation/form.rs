@@ -22,9 +22,10 @@ use super::super::state::truth_tag;
 #[cfg(test)]
 use super::super::tallies::{self, Tally};
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear, Meaning,
-    NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Shared, Step, Sum, Version,
-    Written, WrittenComparison, bound, compare, equality_parts,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, FormationFailure, Formed, Limit,
+    Linear, Meaning, NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Refusal, Relation, Root, SelectedRow, Shared, Step, Sum, Version, Written, WrittenComparison,
+    bound, compare, equality_parts,
 };
 
 /// What a site supplies to formation.

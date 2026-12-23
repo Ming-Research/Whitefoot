@@ -462,7 +462,12 @@ fn a_shared_value_is_equal_and_ordered_as_its_value() {
         terms: vec![(key, Num::ONE)],
         constant: Num::from(constant),
     };
-    let values = [linear("x", 0), linear("x", 1), linear("y", 0), linear("x", 0)];
+    let values = [
+        linear("x", 0),
+        linear("x", 1),
+        linear("y", 0),
+        linear("x", 0),
+    ];
     let hashed = |shared: &Shared<Linear<&'static str>>| {
         let mut hasher = DefaultHasher::new();
         shared.hash(&mut hasher);

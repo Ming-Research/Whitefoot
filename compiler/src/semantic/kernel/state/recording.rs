@@ -15,19 +15,20 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::derive::recording::{Summary, exercise as derivation_of};
-use super::super::relation::{DomainSide, Linear, Read, Root, Shared, Step as ReadStep, Version};
-use super::accesses::{AccessKind, Accessed};
-use super::table::Subscripts;
-use super::super::sources::audit::Audit;
-use super::super::sources::contracts::ContractTable;
 use super::super::derive::search::Work;
 use super::super::derive::{Outcome, Shortcuts};
+use super::super::relation::{DomainSide, Linear, Read, Root, Shared, Step as ReadStep, Version};
+use super::super::sources::audit::Audit;
+use super::super::sources::contracts::ContractTable;
 use super::super::sources::derivation::{Derivation, TypeRanges};
 use super::super::sources::obligations::{self, RecordKind};
 use super::super::sources::{self, Context, Names, Sources, Vacuity};
+use super::accesses::{AccessKind, Accessed};
+use super::table::Subscripts;
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
-    IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep, IrValueId,
+    IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep,
+    IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::AnalysisInputs;

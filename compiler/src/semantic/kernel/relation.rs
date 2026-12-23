@@ -23,12 +23,15 @@
 
 mod equality;
 mod form;
-mod shared;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the recording serves the corpus test, and the checker records only while a test records")
+    expect(
+        dead_code,
+        reason = "the recording serves the corpus test, and the checker records only while a test records"
+    )
 )]
 pub(crate) mod recording;
+mod shared;
 #[cfg(test)]
 mod tests;
 
@@ -37,15 +40,17 @@ use std::sync::Arc;
 
 use crate::{DeclarationId, NodePath};
 
-use super::super::model::{BindingId, CheckedMeasure, CheckedType, DerivedConstId, FloatType, IntegerType};
+use super::super::model::{
+    BindingId, CheckedMeasure, CheckedType, DerivedConstId, FloatType, IntegerType,
+};
 use super::number::Num;
 
-pub(crate) use shared::Shared;
 pub(crate) use equality::{NoParts, Part, Parts, equality_parts};
 pub(crate) use form::{
-    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript, Unanswered,
-    WrittenText, form_atoms, form_with_text, written_comparison,
+    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript,
+    Unanswered, WrittenText, form_atoms, form_with_text, written_comparison,
 };
+pub(crate) use shared::Shared;
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]

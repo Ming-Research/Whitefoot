@@ -20,14 +20,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::number::Num;
-use super::search::{Problem, Rule};
+use super::super::relation::Shared;
 use super::super::state::StateFailure;
 use super::super::state::values::ValueId;
-use super::super::relation::Shared;
 #[cfg(test)]
 use super::super::tallies::{self, Tally};
+use super::literal::{AtomId, Lin, Literal, Rel};
+use super::search::{Problem, Rule};
 
 /// The most atoms a problem holds [DER-2].
 pub(crate) const ATOMS: usize = 4096;
@@ -48,7 +48,10 @@ pub(crate) enum Key {
     /// A bound variable, by position.
     Bound(u32),
     /// The clause's read numbered `base` at the subscripts.
-    Read { base: u32, subscripts: Vec<Shared<Template>> },
+    Read {
+        base: u32,
+        subscripts: Vec<Shared<Template>>,
+    },
 }
 
 /// An affine expression over a clause's terms.
@@ -83,7 +86,11 @@ impl Template {
 
     /// The reads this expression is over, a shared subscript's once however
     /// often `walked` has met it.
-    fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Shared<Template>])>, walked: &mut HashSet<usize>) {
+    fn reads<'a>(
+        &'a self,
+        out: &mut Vec<(u32, &'a [Shared<Template>])>,
+        walked: &mut HashSet<usize>,
+    ) {
         for (key, _) in &self.terms {
             #[cfg(test)]
             tallies::add(Tally::Walk);

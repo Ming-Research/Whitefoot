@@ -6,12 +6,12 @@ use std::collections::HashMap;
 use super::super::number::Num;
 use super::super::relation::{Linear, Read, Root, Shared, Step as ReadStep, Version};
 use super::super::sources::operations;
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 use super::facts::{ClauseRoot, ClauseRoots};
 use super::table::Subscripts;
 use super::targets::{Naming, Sought};
 use super::types::Named;
-#[cfg(test)]
-use super::super::tallies::{self, Tally};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
@@ -225,11 +225,17 @@ impl State<'_> {
     }
 
     /// [`Self::value_of`], within the resolution that has `evaluated`.
-    pub(crate) fn value_in(&mut self, point: Point, read: &Read, evaluated: &mut Evaluated) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn value_in(
+        &mut self,
+        point: Point,
+        read: &Read,
+        evaluated: &mut Evaluated,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(index) = self.offset_in(point, &Vec::new(), &[], offset, evaluated)? else {
+                let Some(index) = self.offset_in(point, &Vec::new(), &[], offset, evaluated)?
+                else {
                     return Ok(None);
                 };
                 subscripts.push(index);
@@ -247,11 +253,16 @@ impl State<'_> {
         offset: &Shared<Linear<Read>>,
         evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
-        let below = if bound.is_empty() { Below::State } else { Below::Bound };
+        let below = if bound.is_empty() {
+            Below::State
+        } else {
+            Below::Bound
+        };
         if let Some(value) = evaluated.get(&(offset.address(), below)) {
             return Ok(*value);
         }
-        let value = self.clause_linear(at, roots, bound, offset, Some(IntegerType::U64), evaluated)?;
+        let value =
+            self.clause_linear(at, roots, bound, offset, Some(IntegerType::U64), evaluated)?;
         evaluated.insert((offset.address(), below), value);
         Ok(value)
     }
@@ -605,7 +616,9 @@ impl State<'_> {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
                             let ty = operations::operand_type(&application.row, position);
-                            let Some(value) = self.clause_linear(at, roots, &[], operand, ty, evaluated)? else {
+                            let Some(value) =
+                                self.clause_linear(at, roots, &[], operand, ty, evaluated)?
+                            else {
                                 return Ok(None);
                             };
                             operands.push(value);

@@ -422,23 +422,49 @@ fn range_routes(
 
 /// Whether `name` is a parameter whose value, a reference's referent, is at
 /// `point` the one held where the body was entered.
-fn holds_entry(walk: &Walk<'_>, state: &mut State<'_>, point: Point, name: &str) -> Result<bool, StateFailure> {
+fn holds_entry(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    name: &str,
+) -> Result<bool, StateFailure> {
     let parameters = &walk.context.function.parameters;
-    let (Some(position), Some(entry)) = (parameters.iter().position(|parameter| parameter.name == name), entry_point(state))
-    else {
+    let (Some(position), Some(entry)) = (
+        parameters
+            .iter()
+            .position(|parameter| parameter.name == name),
+        entry_point(state),
+    ) else {
         return Ok(false);
     };
-    let (Ok(ordinal), Some(mode)) = (u32::try_from(position), parameters.get(position).map(|held| held.mode)) else {
+    let (Ok(ordinal), Some(mode)) = (
+        u32::try_from(position),
+        parameters.get(position).map(|held| held.mode),
+    ) else {
         return Ok(false);
     };
     let whole = Read {
         root: Root::Parameter(ordinal),
-        steps: if mode == CheckedMode::Own { Vec::new() } else { vec![ReadStep::Referent] },
+        steps: if mode == CheckedMode::Own {
+            Vec::new()
+        } else {
+            vec![ReadStep::Referent]
+        },
         version: Version::AtPoint,
         domain: DomainSide::HoldsWhereDefined,
     };
-    let held = (Binder::Body { at: entry, results: None }).resolve(state, &whole)?;
-    Ok(held.is_some() && held == (Binder::Body { at: point, results: None }).resolve(state, &whole)?)
+    let held = (Binder::Body {
+        at: entry,
+        results: None,
+    })
+    .resolve(state, &whole)?;
+    Ok(held.is_some()
+        && held
+            == (Binder::Body {
+                at: point,
+                results: None,
+            })
+            .resolve(state, &whole)?)
 }
 
 /// The callee whose range requirement `formed` is a goal of, and the
@@ -470,11 +496,25 @@ fn restatement(
     let (Some(name), false) = (range_text::clause_name(clause), declarations.is_empty()) else {
         return Ok(None);
     };
-    let mut taken = walk.context.function.parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
-    taken.extend(declarations.iter().flat_map(|text| range_text::declared_values(text)));
+    let mut taken = walk
+        .context
+        .function
+        .parameters
+        .iter()
+        .map(|parameter| parameter.name.as_str())
+        .collect::<Vec<_>>();
+    taken.extend(
+        declarations
+            .iter()
+            .flat_map(|text| range_text::declared_values(text)),
+    );
     taken.extend(walk.context.names.module_values.iter().map(String::as_str));
-    if declarations.iter().any(|text| range_text::declared_invariants(text).contains(&name))
-        || range_text::bound_names(clause).iter().any(|bound| taken.contains(bound))
+    if declarations
+        .iter()
+        .any(|text| range_text::declared_invariants(text).contains(&name))
+        || range_text::bound_names(clause)
+            .iter()
+            .any(|bound| taken.contains(bound))
     {
         return Ok(None);
     }
@@ -485,7 +525,10 @@ fn restatement(
     // names a parameter whose value at the call is the one held at entry.
     let mut restating = Vec::new();
     for (label, argument) in &passed {
-        let place = argument.strip_prefix('&').or_else(|| argument.strip_prefix("move ")).unwrap_or(argument);
+        let place = argument
+            .strip_prefix('&')
+            .or_else(|| argument.strip_prefix("move "))
+            .unwrap_or(argument);
         // [FORM-5] a negative literal carries its sign.
         let literal = argument.strip_prefix('-').unwrap_or(argument);
         if literal.starts_with(|first: char| first.is_ascii_digit() || first == '\'')
@@ -495,7 +538,12 @@ fn restatement(
         }
     }
     let restated = range_text::restated(clause, &contract.names, &passed, &restating, &taken);
-    Ok(restated.and_then(|restated| Some((walk.context.names.functions.get(&call.callee)?.clone(), restated))))
+    Ok(restated.and_then(|restated| {
+        Some((
+            walk.context.names.functions.get(&call.callee)?.clone(),
+            restated,
+        ))
+    }))
 }
 
 /// The text of a range clause's goal, or of `atom`, a condition of one of

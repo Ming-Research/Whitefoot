@@ -30,7 +30,9 @@ fn doubled(size: usize, first: &str, operator: &str) -> String {
     let mut defines = format!("  define d0 = {first};\n");
     for index in 1..size {
         let before = index - 1;
-        defines.push_str(&format!("  define d{index} = d{before} {operator} d{before};\n"));
+        defines.push_str(&format!(
+            "  define d{index} = d{before} {operator} d{before};\n"
+        ));
     }
     defines
 }
@@ -44,8 +46,17 @@ fn need(element: &str, defines: &str, last: &str) -> String {
 
 /// The declarations the repair of `rejection` offers to add, if it offers to.
 fn offered(rejection: &str) -> Option<Vec<String>> {
-    let fix = rejection.lines().find_map(|line| line.split_once(RESTATE))?.1;
-    Some(fix.split('`').skip(1).step_by(2).map(str::to_owned).collect())
+    let fix = rejection
+        .lines()
+        .find_map(|line| line.split_once(RESTATE))?
+        .1;
+    Some(
+        fix.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect(),
+    )
 }
 
 /// The function `signature`, with `contract` and `body`.
@@ -57,25 +68,44 @@ fn relay(signature: &str, contract: &[String], body: &str) -> String {
     };
     // A signature that begins with generic parameters writes its own `(`.
     let open = if signature.starts_with('<') { "" } else { "(" };
-    let result = if signature.contains("Option<u64>") { "None<u64>()" } else { "unit" };
+    let result = if signature.contains("Option<u64>") {
+        "None<u64>()"
+    } else {
+        "unit"
+    };
     format!("fn relay{open}{signature}{contract} {{\n{body}  return {result};\n}}\n\n")
 }
 
 /// The rejection of a call of `callee` from `relay`, and, where it offers to
 /// restate the requirement, the verdict of the source that does so.
 fn restate(callee: &str, signature: &str, own: &[&str], body: &str) -> (String, Option<String>) {
-    let own = own.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
+    let own = own
+        .iter()
+        .map(|line| (*line).to_owned())
+        .collect::<Vec<_>>();
     let rejection = said(&format!("{callee}{}{MAIN}", relay(signature, &own, body)));
-    assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
+    assert!(
+        rejection.contains("REL-6"),
+        "the call owes the requirement: {rejection}"
+    );
     let applied = offered(&rejection).map(|declarations| {
         // [GRAM-2] a contract writes its definitions, then `requires`, then
         // `ensures`.
-        let (defines, clauses): (Vec<_>, Vec<_>) =
-            declarations.into_iter().partition(|line| line.starts_with("define "));
-        let (kept, rest): (Vec<_>, Vec<_>) = own.iter().cloned().partition(|line| line.starts_with("define "));
-        let (ensures, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|line| line.starts_with("ensures "));
+        let (defines, clauses): (Vec<_>, Vec<_>) = declarations
+            .into_iter()
+            .partition(|line| line.starts_with("define "));
+        let (kept, rest): (Vec<_>, Vec<_>) = own
+            .iter()
+            .cloned()
+            .partition(|line| line.starts_with("define "));
+        let (ensures, rest): (Vec<_>, Vec<_>) = rest
+            .into_iter()
+            .partition(|line| line.starts_with("ensures "));
         let contract = [kept, defines, rest, clauses, ensures].concat();
-        said(&format!("{callee}{}{MAIN}", relay(signature, &contract, body)))
+        said(&format!(
+            "{callee}{}{MAIN}",
+            relay(signature, &contract, body)
+        ))
     });
     (rejection, applied)
 }
@@ -91,7 +121,12 @@ fn repaired(case: (String, Option<String>)) {
 #[track_caller]
 fn never_wrong(case: (String, Option<String>)) {
     let (rejection, applied) = case;
-    assert!(applied.as_deref().is_none_or(|verdict| verdict == "accepted"), "{applied:?}\nafter\n{rejection}");
+    assert!(
+        applied
+            .as_deref()
+            .is_none_or(|verdict| verdict == "accepted"),
+        "{applied:?}\nafter\n{rejection}"
+    );
 }
 
 const CALL: &str = "  need(v: v, n: n);\n";
@@ -119,14 +154,24 @@ fn a_chain_over_a_measure_is_offered_restated() {
 #[test]
 fn a_chain_over_a_signed_literal_argument_is_offered_restated() {
     let callee = need("i64", &doubled(8, "n + n", "+"), "d7");
-    repaired(restate(&callee, "v: &[i64]) -> result: unit pure", &[], "  need(v: v, n: 1_i64);\n"));
+    repaired(restate(
+        &callee,
+        "v: &[i64]) -> result: unit pure",
+        &[],
+        "  need(v: v, n: 1_i64);\n",
+    ));
 }
 
 /// [FORM-5] a negative literal is a literal argument as `1_i64` is.
 #[test]
 fn a_chain_over_a_negative_literal_argument_is_offered_restated() {
     let callee = need("i64", &doubled(8, "n + n", "+"), "d7");
-    repaired(restate(&callee, "v: &[i64]) -> result: unit pure", &[], "  need(v: v, n: -1_i64);\n"));
+    repaired(restate(
+        &callee,
+        "v: &[i64]) -> result: unit pure",
+        &[],
+        "  need(v: v, n: -1_i64);\n",
+    ));
 }
 
 /// An argument borrowed from the caller's own unchanged owned parameter.
@@ -136,13 +181,23 @@ fn a_chain_over_a_borrowed_owned_parameter_is_offered_restated() {
         "fn need(v: &Array<u64, 4>, n: u64) -> out: unit pure contract {{\n{}  requires forall small(k in 0_u64..4_u64): v^[k] < d7;\n}} {{\n  return unit;\n}}\n\n",
         doubled(8, "n + n", "+")
     );
-    repaired(restate(&callee, "a: Array<u64, 4>, n: u64) -> result: unit pure", &[], "  need(v: &a, n: n);\n"));
+    repaired(restate(
+        &callee,
+        "a: Array<u64, 4>, n: u64) -> result: unit pure",
+        &[],
+        "  need(v: &a, n: n);\n",
+    ));
 }
 
 /// [TYPE-6] the caller's own definition that none of its clauses names.
 #[test]
 fn a_restatement_does_not_redeclare_a_definition_no_clause_names() {
-    never_wrong(restate(&sum_callee(), SIGNATURE, &["define d3 = n + 1_u64;", "requires n <= 9_u64;"], CALL));
+    never_wrong(restate(
+        &sum_callee(),
+        SIGNATURE,
+        &["define d3 = n + 1_u64;", "requires n <= 9_u64;"],
+        CALL,
+    ));
 }
 
 /// The control of the two cases above: the caller's own definition that a
@@ -173,11 +228,16 @@ fn a_restatement_beside_a_body_binding_of_the_same_name_is_accepted() {
 fn a_definition_is_written_out_up_to_a_thousand_bytes() {
     let instance = |first: usize, second: usize| {
         let (one, other) = ("a".repeat(first), "b".repeat(second));
-        let callee = need("u64", "  define d0 = n + m;\n", "d0").replace("n: u64)", "n: u64, m: u64)");
+        let callee =
+            need("u64", "  define d0 = n + m;\n", "d0").replace("n: u64)", "n: u64, m: u64)");
         let rejection = said(&format!(
             "{callee}fn relay(v: &[u64], {one}: u64, {other}: u64) -> result: unit pure {{\n  need(v: v, n: {one}, m: {other});\n  return unit;\n}}\n\n{MAIN}"
         ));
-        (rejection.clone(), format!("v^[k] < ({one} + {other})"), rejection.contains("the value d0 that the callee's"))
+        (
+            rejection.clone(),
+            format!("v^[k] < ({one} + {other})"),
+            rejection.contains("the value d0 that the callee's"),
+        )
     };
     let (rejection, written, named) = instance(498, 499);
     assert!(rejection.contains(&written) && !named, "{rejection}");
@@ -192,14 +252,24 @@ fn a_restatement_beside_a_loop_invariant_of_the_clauses_name_is_accepted() {
     let body = format!(
         "  for (\n    i in 0_u64..v^.len,\n    invariant forall small(k in 0_u64..i): v^[k] <= v^[k]\n  ) {{\n    let got = v^[i];\n  }}\n{CALL}"
     );
-    never_wrong(restate(&sum_callee(), "v: &[u64], n: u64) -> result: unit reads(v)", &[], &body));
+    never_wrong(restate(
+        &sum_callee(),
+        "v: &[u64], n: u64) -> result: unit reads(v)",
+        &[],
+        &body,
+    ));
 }
 
 /// [TYPE-6] a const generic is a value name, so a definition restated under it
 /// redeclares it.
 #[test]
 fn a_restatement_does_not_redeclare_a_const_generic() {
-    never_wrong(restate(&sum_callee(), "<const d3: u64>(v: &[u64], n: u64) -> result: unit pure", &[], CALL));
+    never_wrong(restate(
+        &sum_callee(),
+        "<const d3: u64>(v: &[u64], n: u64) -> result: unit pure",
+        &[],
+        CALL,
+    ));
 }
 
 /// [FN-9] a route's binder differs from every definition.
@@ -236,8 +306,14 @@ fn across_modules(header: &str, sibling: Option<&str>, callee: &str) -> (String,
     .expect("the graph forms");
     let interface = need("u64", &doubled(8, "n + n", "+"), "d7")
         .replace("fn need", "public fn need")
-        .replace("{\n  return unit;\n}\n\n", "doc \"Requires every element below a sum.\";\n");
-    let implementation = format!("{}\n", need("u64", &doubled(8, "n + n", "+"), "d7").trim_end());
+        .replace(
+            "{\n  return unit;\n}\n\n",
+            "doc \"Requires every element below a sum.\";\n",
+        );
+    let implementation = format!(
+        "{}\n",
+        need("u64", &doubled(8, "n + n", "+"), "d7").trim_end()
+    );
     let verdict = |contract: &[String]| {
         let main = format!(
             "{header}{}{MAIN}",
@@ -251,26 +327,45 @@ fn across_modules(header: &str, sibling: Option<&str>, callee: &str) -> (String,
         ];
         records.extend(sibling.map(|text| ("other.wf", text.as_bytes())));
         let inputs = super::module_inputs(&graph, &records);
-        crate::driver::check_module_program_under(&graph, &inputs, CompilerLimits::default(), RuleSet::Draft)
-            .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
+        crate::driver::check_module_program_under(
+            &graph,
+            &inputs,
+            CompilerLimits::default(),
+            RuleSet::Draft,
+        )
+        .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };
     let rejection = verdict(&[]);
-    assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
-    (rejection.clone(), offered(&rejection).map(|declarations| verdict(&declarations)))
+    assert!(
+        rejection.contains("REL-6"),
+        "the call owes the requirement: {rejection}"
+    );
+    (
+        rejection.clone(),
+        offered(&rejection).map(|declarations| verdict(&declarations)),
+    )
 }
 
 /// [TYPE-6] a named constant of the caller's module is visible in the caller's
 /// contract and not in another module's.
 #[test]
 fn a_restatement_does_not_redeclare_a_constant_of_the_callers_module() {
-    never_wrong(across_modules("const d3: u64 = 1_u64;\n\n", None, "pkg::lib::need"));
+    never_wrong(across_modules(
+        "const d3: u64 = 1_u64;\n\n",
+        None,
+        "pkg::lib::need",
+    ));
 }
 
 /// A constant is visible in every file of its module, not only in the one that
 /// declares it.
 #[test]
 fn a_restatement_does_not_redeclare_a_constant_of_another_file_of_the_module() {
-    never_wrong(across_modules("", Some("const d3: u64 = 1_u64;\n"), "pkg::lib::need"));
+    never_wrong(across_modules(
+        "",
+        Some("const d3: u64 = 1_u64;\n"),
+        "pkg::lib::need",
+    ));
 }
 
 /// [MOD-4, TYPE-6] so is a file's alias of a module.
@@ -282,7 +377,11 @@ fn a_restatement_does_not_redeclare_an_alias_of_the_callers_file() {
 /// [MOD-4] an alias is visible in its own file alone.
 #[test]
 fn a_restatement_beside_another_files_alias_of_a_definitions_name_is_accepted() {
-    repaired(across_modules("", Some("alias d3 = pkg::lib;\n"), "pkg::lib::need"));
+    repaired(across_modules(
+        "",
+        Some("alias d3 = pkg::lib;\n"),
+        "pkg::lib::need",
+    ));
 }
 
 /// [MOD-4, TYPE-6] an alias of a function is a callable, as its target is.
@@ -305,9 +404,10 @@ fn public_caller(row: &str, body: &str) -> (String, Option<String>) {
     )
     .expect("the graph forms");
     let callee = need("u64", &doubled(8, "n + n", "+"), "d7");
-    let declared = callee
-        .replace("fn need", "public fn need")
-        .replace("{\n  return unit;\n}\n\n", "doc \"Requires every element below a sum.\";\n");
+    let declared = callee.replace("fn need", "public fn need").replace(
+        "{\n  return unit;\n}\n\n",
+        "doc \"Requires every element below a sum.\";\n",
+    );
     let verdict = |contract: &[String]| {
         let block = if contract.is_empty() {
             String::new()
@@ -324,12 +424,23 @@ fn public_caller(row: &str, body: &str) -> (String, Option<String>) {
             ("main.wf", MAIN.as_bytes()),
         ];
         let inputs = super::module_inputs(&graph, &records);
-        crate::driver::check_module_program_under(&graph, &inputs, CompilerLimits::default(), RuleSet::Draft)
-            .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
+        crate::driver::check_module_program_under(
+            &graph,
+            &inputs,
+            CompilerLimits::default(),
+            RuleSet::Draft,
+        )
+        .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };
     let rejection = verdict(&[]);
-    assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
-    (rejection.clone(), offered(&rejection).map(|declarations| verdict(&declarations)))
+    assert!(
+        rejection.contains("REL-6"),
+        "the call owes the requirement: {rejection}"
+    );
+    (
+        rejection.clone(),
+        offered(&rejection).map(|declarations| verdict(&declarations)),
+    )
 }
 
 /// The control of the case below: a public caller is offered the restatement,
@@ -343,9 +454,12 @@ fn a_restatement_in_a_public_caller_is_accepted() {
 /// implementation record, not in its interface record.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_a_loop_invariant() {
-    never_wrong(public_caller("reads(v)", &format!(
-        "  for (\n    i in 0_u64..v^.len,\n    invariant forall small(k in 0_u64..i): v^[k] <= v^[k]\n  ) {{\n    let got = v^[i];\n  }}\n{CALL}"
-    )));
+    never_wrong(public_caller(
+        "reads(v)",
+        &format!(
+            "  for (\n    i in 0_u64..v^.len,\n    invariant forall small(k in 0_u64..i): v^[k] <= v^[k]\n  ) {{\n    let got = v^[i];\n  }}\n{CALL}"
+        ),
+    ));
 }
 
 /// The call of `need` from a caller returning a `u64` under the name `name`,
@@ -361,14 +475,23 @@ fn integer_result(name: &str, generics: &str, ensures: &[&str]) -> (String, Opti
         } else {
             format!(" contract {{\n  {}\n}}", contract.join("\n  "))
         };
-        format!("{callee}fn relay{generics}(v: &[u64], n: u64) -> {name}: u64 pure{block} {{\n{CALL}  return 0_u64;\n}}\n\n{MAIN}")
+        format!(
+            "{callee}fn relay{generics}(v: &[u64], n: u64) -> {name}: u64 pure{block} {{\n{CALL}  return 0_u64;\n}}\n\n{MAIN}"
+        )
     };
     let rejection = said(&source(&[]));
-    assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
-    (rejection.clone(), offered(&rejection).map(|declarations| said(&source(&declarations))))
+    assert!(
+        rejection.contains("REL-6"),
+        "the call owes the requirement: {rejection}"
+    );
+    (
+        rejection.clone(),
+        offered(&rejection).map(|declarations| said(&source(&declarations))),
+    )
 }
 
-const PARAMETER_WITH_CONTRACT: &str = "<fn f(x: u64) -> out: u64 pure contract {\n  requires x < 4_u64;\n}>";
+const PARAMETER_WITH_CONTRACT: &str =
+    "<fn f(x: u64) -> out: u64 pure contract {\n  requires x < 4_u64;\n}>";
 
 /// [FN-9] a result's name differs from every definition of its function,
 /// whatever the function ensures. The compiler accepts such a definition where
@@ -402,7 +525,6 @@ fn a_restatement_does_not_redeclare_a_result_binder_beside_a_routed_clause() {
     ));
 }
 
-
 /// The call of another module's `need` from a public `relay` whose interface
 /// record begins with `header`, with the offered declarations in the contract
 /// of both of the caller's records [MOD-7]. `generics` are `relay`'s generic
@@ -418,9 +540,10 @@ fn public_caller_elsewhere(header: &str, generics: [&str; 2]) -> (String, Option
     )
     .expect("the graph forms");
     let callee = need("u64", &doubled(8, "n + n", "+"), "d7");
-    let declared = callee
-        .replace("fn need", "public fn need")
-        .replace("{\n  return unit;\n}\n\n", "doc \"Requires every element below a sum.\";\n");
+    let declared = callee.replace("fn need", "public fn need").replace(
+        "{\n  return unit;\n}\n\n",
+        "doc \"Requires every element below a sum.\";\n",
+    );
     let body = format!("{}\n", callee.trim_end());
     let verdict = |contract: &[String]| {
         let block = if contract.is_empty() {
@@ -428,10 +551,17 @@ fn public_caller_elsewhere(header: &str, generics: [&str; 2]) -> (String, Option
         } else {
             format!(" contract {{\n  {}\n}}", contract.join("\n  "))
         };
-        let head = |list: &str| format!("fn relay{list}(v: &[u64], n: u64) -> result: unit pure{block}");
+        let head =
+            |list: &str| format!("fn relay{list}(v: &[u64], n: u64) -> result: unit pure{block}");
         let [declares, defines] = generics;
-        let interface = format!("{header}public {} doc \"Forwards to need.\";\n", head(declares));
-        let implementation = format!("{} {{\n  pkg::lib::need(v: v, n: n);\n  return unit;\n}}\n", head(defines));
+        let interface = format!(
+            "{header}public {} doc \"Forwards to need.\";\n",
+            head(declares)
+        );
+        let implementation = format!(
+            "{} {{\n  pkg::lib::need(v: v, n: n);\n  return unit;\n}}\n",
+            head(defines)
+        );
         let records: Vec<(&str, &[u8])> = vec![
             ("lib/module.wfm", declared.as_bytes()),
             ("lib/need.wf", body.as_bytes()),
@@ -441,12 +571,23 @@ fn public_caller_elsewhere(header: &str, generics: [&str; 2]) -> (String, Option
             ("main.wf", MAIN.as_bytes()),
         ];
         let inputs = super::module_inputs(&graph, &records);
-        crate::driver::check_module_program_under(&graph, &inputs, CompilerLimits::default(), RuleSet::Draft)
-            .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
+        crate::driver::check_module_program_under(
+            &graph,
+            &inputs,
+            CompilerLimits::default(),
+            RuleSet::Draft,
+        )
+        .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };
     let rejection = verdict(&[]);
-    assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
-    (rejection.clone(), offered(&rejection).map(|declarations| verdict(&declarations)))
+    assert!(
+        rejection.contains("REL-6"),
+        "the call owes the requirement: {rejection}"
+    );
+    (
+        rejection.clone(),
+        offered(&rejection).map(|declarations| verdict(&declarations)),
+    )
 }
 
 /// The control of the case below.
@@ -459,13 +600,19 @@ fn a_restatement_in_a_public_caller_of_another_module_is_accepted() {
 /// too, where that record's aliases are visible.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_an_alias_of_its_interface() {
-    never_wrong(public_caller_elsewhere("alias d3 = std::process;\n\n", ["", ""]));
+    never_wrong(public_caller_elsewhere(
+        "alias d3 = std::process;\n\n",
+        ["", ""],
+    ));
 }
 
 /// [MOD-7] the two records may name a generic differently.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_a_generic_of_its_interface() {
-    never_wrong(public_caller_elsewhere("", ["<const d3: u64>", "<const size: u64>"]));
+    never_wrong(public_caller_elsewhere(
+        "",
+        ["<const d3: u64>", "<const size: u64>"],
+    ));
 }
 
 /// [TYPE-6] a variable a `requires` binds is in no scope with a result's name

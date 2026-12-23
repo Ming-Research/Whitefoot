@@ -22,21 +22,23 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use super::super::super::number::Num;
 use super::super::super::relation::{
-    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Relation, Root, Shared,
-    Step as ReadStep,
+    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Relation, Root, Shared, Step as ReadStep,
 };
 use super::super::super::state::facts::{ClauseRoots, Instance};
+use super::super::super::state::fixed_measure;
 use super::super::super::state::values::{Node, Step, ValueId};
 use super::super::super::state::{Point, StateFailure};
-use super::super::instances::{Clause, Conclusion, Key, Reads, SelectionKey, Template, TemplateLiteral};
-use super::super::search::Problem;
-use super::super::literal::{Lin, Literal, Rel};
-use super::super::super::number::Num;
-use super::{AtomKey, Former, Guards};
-use super::super::super::state::fixed_measure;
 #[cfg(test)]
 use super::super::super::tallies::{self, Tally};
+use super::super::instances::{
+    Clause, Conclusion, Key, Reads, SelectionKey, Template, TemplateLiteral,
+};
+use super::super::literal::{Lin, Literal, Rel};
+use super::super::search::Problem;
+use super::{AtomKey, Former, Guards};
 use crate::semantic::model::{CheckedMeasure, MeasureCell};
 
 /// The clauses step 1 instantiates, and the instances the facts state at
@@ -419,17 +421,26 @@ impl Former<'_, '_> {
         position: usize,
         condition: ReadCondition,
     ) -> Result<Option<TemplateLiteral>, StateFailure> {
-        let prefix = || Read { steps: read.steps[..position].to_vec(), ..read.clone() };
+        let prefix = || Read {
+            steps: read.steps[..position].to_vec(),
+            ..read.clone()
+        };
         let literal = match (&read.steps[position], condition) {
             (ReadStep::Index(offset), ReadCondition::Nonnegative) => {
-                let Some(subscript) = self.subscript(at, roots, offset)? else { return Ok(None) };
+                let Some(subscript) = self.subscript(at, roots, offset)? else {
+                    return Ok(None);
+                };
                 let mut lin = Template::constant(Num::ZERO);
                 add_scaled(&mut lin, &subscript, &Num::from(-1));
                 TemplateLiteral { lin, rel: Rel::Le }
             }
             (ReadStep::Index(offset), ReadCondition::BelowLength) => {
-                let Some(length) = self.length(at, roots, prefix())? else { return Ok(None) };
-                let Some(subscript) = self.subscript(at, roots, offset)? else { return Ok(None) };
+                let Some(length) = self.length(at, roots, prefix())? else {
+                    return Ok(None);
+                };
+                let Some(subscript) = self.subscript(at, roots, offset)? else {
+                    return Ok(None);
+                };
                 let mut lin = Template::clone(&subscript);
                 add_scaled(&mut lin, &length, &Num::from(-1));
                 lin.constant = lin.constant.plus(&Num::ONE);
@@ -809,7 +820,10 @@ fn names_bound(linear: &Linear<Read>) -> bool {
 /// [`names_bound`], where `walked` holds the shared values already found to
 /// read none.
 fn linear_names_bound(linear: &Linear<Read>, walked: &mut HashSet<usize>) -> bool {
-    linear.terms.iter().any(|(read, _)| read_names_bound(read, walked))
+    linear
+        .terms
+        .iter()
+        .any(|(read, _)| read_names_bound(read, walked))
 }
 
 fn read_names_bound(read: &Read, walked: &mut HashSet<usize>) -> bool {
@@ -818,7 +832,10 @@ fn read_names_bound(read: &Read, walked: &mut HashSet<usize>) -> bool {
     }
     if let Root::Apply(application) = &read.root
         && walked.insert(application.address())
-        && application.operands.iter().any(|operand| linear_names_bound(operand, walked))
+        && application
+            .operands
+            .iter()
+            .any(|operand| linear_names_bound(operand, walked))
     {
         return true;
     }

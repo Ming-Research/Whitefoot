@@ -7,11 +7,13 @@
 
 use std::collections::BTreeMap;
 
-use super::instances::{ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral};
-use super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::number::Num;
 use super::super::relation::Shared;
 use super::super::state::StateFailure;
+use super::instances::{
+    ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral,
+};
+use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 

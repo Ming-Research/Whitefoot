@@ -14,7 +14,10 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared};
+use super::super::number::Num;
+use super::super::relation::{
+    Atom, CompareOp, DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared,
+};
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
@@ -22,7 +25,6 @@ use super::super::state::{Point, State, StateFailure, truth_tag};
 use super::super::truth::{self, Stated};
 use super::instances::INSTANCES;
 use super::literal::{AtomId, Lin, Literal, Rel};
-use super::super::number::Num;
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::ir::{IrBlockId, IrBooleanOperation, IrValueId};

@@ -324,7 +324,14 @@ fn caller() -> result: u64 pure {
             .expect("read")
             .expect("the payload's first cell");
         let length = state
-            .clause_linear(at, roots, &[zero], &clause.binders[0].1, Some(IntegerType::U64), &mut Default::default())
+            .clause_linear(
+                at,
+                roots,
+                &[zero],
+                &clause.binders[0].1,
+                Some(IntegerType::U64),
+                &mut Default::default(),
+            )
             .expect("upper bound")
             .expect("the payload's length");
         let exists = holds(&[(length, 1)], Written::Greater, &[], 0);

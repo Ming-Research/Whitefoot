@@ -27,8 +27,14 @@ fn chain(size: usize, first: &str, next: impl Fn(&str) -> String) -> String {
 }
 
 fn function(name: &str, parameters: &str, contract: &str, body: &str) -> String {
-    let contract = if contract.is_empty() { String::new() } else { format!(" contract {{\n{contract}}}") };
-    format!("fn {name}({parameters}) -> result: unit pure{contract} {{\n{body}  return unit;\n}}\n\n")
+    let contract = if contract.is_empty() {
+        String::new()
+    } else {
+        format!(" contract {{\n{contract}}}")
+    };
+    format!(
+        "fn {name}({parameters}) -> result: unit pure{contract} {{\n{body}  return unit;\n}}\n\n"
+    )
 }
 
 /// The draft check's rejection of `source`, or `accepted`, and what it counted.
@@ -39,18 +45,27 @@ fn counted(source: &str) -> (String, Counting) {
         CompilerLimits::default(),
         RuleSet::Draft,
     );
-    (outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned()), counting)
+    (
+        outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned()),
+        counting,
+    )
 }
 
 /// Each of `tallies` counts something in `check(SMALL)`, and in
 /// `check(LARGE)`, half as long again, at most twice that; a walk of the
 /// chain as a tree counts sixteen times as much. Returns the two answers.
-fn grows_with_the_chain(tallies: &[Tally], check: impl Fn(usize) -> (String, Counting)) -> [String; 2] {
+fn grows_with_the_chain(
+    tallies: &[Tally],
+    check: impl Fn(usize) -> (String, Counting),
+) -> [String; 2] {
     let (small_said, small) = check(SMALL);
     let (large_said, large) = check(LARGE);
     for &tally in tallies {
         let (few, many) = (small.of(tally), large.of(tally));
-        assert!(few > 0 && many <= 2 * few, "{few} at {SMALL} defines, {many} at {LARGE}; {large_said:.2000}");
+        assert!(
+            few > 0 && many <= 2 * few,
+            "{few} at {SMALL} defines, {many} at {LARGE}; {large_said:.2000}"
+        );
     }
     [small_said, large_said]
 }
@@ -81,15 +96,24 @@ fn each_define_of_a_chain_is_formed_once_in_a_range_clause_and_its_endpoint() {
 
 #[test]
 fn a_chain_forms_the_relation_its_value_written_out_forms() {
-    let clause = |value: &str| format!("  requires forall small(k in 0_u64..v^.len): v^[k] < {value};\n");
+    let clause =
+        |value: &str| format!("  requires forall small(k in 0_u64..v^.len): v^[k] < {value};\n");
     let contract = chain(SMALL, "n + n", |before| format!("{before} + {before}")) + &clause("d7");
     let need = function("need", "v: &[u64], n: u64", &contract, "");
-    let flat = function("flat", "v: &[u64], n: u64", &clause("256_u64 * n"), "  need(v: v, n: n);\n");
+    let flat = function(
+        "flat",
+        "v: &[u64], n: u64",
+        &clause("256_u64 * n"),
+        "  need(v: v, n: n);\n",
+    );
     let recording = Recording::start();
     let (said, _) = counted(&format!("{need}{flat}{MAIN}"));
     let records = recording.finish();
     let (chained, written) = (formed(&records, "d7"), formed(&records, "256_u64 * n"));
-    assert!(!chained.is_empty() && chained.first() == written.first(), "{chained:?}\n{written:?}\n{said}");
+    assert!(
+        !chained.is_empty() && chained.first() == written.first(),
+        "{chained:?}\n{written:?}\n{said}"
+    );
 }
 
 #[test]
@@ -97,7 +121,12 @@ fn chains_that_differ_at_their_first_define_form_different_relations() {
     let need = |name: &str, first: &str| {
         let contract = chain(SMALL, first, |before| format!("{before} +wrap {before}"))
             + &format!("  requires d7 < 4_u64 + {name};\n");
-        function(&format!("need_{name}"), &format!("n: u64, {name}: u64"), &contract, "")
+        function(
+            &format!("need_{name}"),
+            &format!("n: u64, {name}: u64"),
+            &contract,
+            "",
+        )
     };
     let recording = Recording::start();
     let (said, _) = counted(&format!(
@@ -122,19 +151,32 @@ fn chains_that_differ_at_their_first_define_form_different_relations() {
 fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
     let program = |size: usize| {
         let last = size - 1;
-        let defines = chain(size, "n +wrap n", |before| format!("{before} +wrap {before}"));
+        let defines = chain(size, "n +wrap n", |before| {
+            format!("{before} +wrap {before}")
+        });
         let need = function(
             "need",
             "n: u64",
             &format!("{defines}  requires d{last} < 4_u64;\n  requires d{last} != 2_u64;\n"),
             "",
         );
-        let relay =
-            function("relay", "n: u64", &format!("{defines}  requires d{last} < 4_u64;\n"), "  need(n: n);\n");
+        let relay = function(
+            "relay",
+            "n: u64",
+            &format!("{defines}  requires d{last} < 4_u64;\n"),
+            "  need(n: n);\n",
+        );
         format!("{need}{relay}{MAIN}")
     };
-    let said = grows_with_the_chain(&[Tally::Application, Tally::Term, Tally::Comparison], |size| counted(&program(size)));
+    let said = grows_with_the_chain(
+        &[Tally::Application, Tally::Term, Tally::Comparison],
+        |size| counted(&program(size)),
+    );
     for said in said {
-        assert!(said.contains("REL-6") && said.len() < 8_000, "{} bytes: {said:.2000}", said.len());
+        assert!(
+            said.contains("REL-6") && said.len() < 8_000,
+            "{} bytes: {said:.2000}",
+            said.len()
+        );
     }
 }

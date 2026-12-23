@@ -105,7 +105,8 @@ fn names(text: &str) -> Vec<Name<'_>> {
 /// The words of the source `text`.
 fn words(text: &str) -> impl Iterator<Item = &str> {
     let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
-    text.split(move |character| !word(character)).filter(|found| !found.is_empty())
+    text.split(move |character| !word(character))
+        .filter(|found| !found.is_empty())
 }
 
 /// The definitions and const generics the function declaration `text`
@@ -236,8 +237,16 @@ fn is_path(text: &str) -> bool {
 /// each with what it stands for. A bound variable an argument also names
 /// gets a name of its own, so that the argument keeps its meaning. Also
 /// whether a definition it names is past [`DEFINITION_BOUND`].
-pub(super) fn at_call(text: &str, meanings: &[(String, Meaning)], arguments: &[(&str, &str)]) -> (String, bool) {
-    let taken = arguments.iter().flat_map(|&(_, argument)| names(argument)).map(|name| name.text).collect::<Vec<_>>();
+pub(super) fn at_call(
+    text: &str,
+    meanings: &[(String, Meaning)],
+    arguments: &[(&str, &str)],
+) -> (String, bool) {
+    let taken = arguments
+        .iter()
+        .flat_map(|&(_, argument)| names(argument))
+        .map(|name| name.text)
+        .collect::<Vec<_>>();
     let renamed = bound_names(text)
         .into_iter()
         .filter(|bound| taken.contains(bound))
@@ -282,7 +291,12 @@ impl<'t> Substitution<'t> {
         self.definitions.insert(name, None);
         let (expansion, past) = self.substituted(definition);
         let written = if past || expansion.len() > DEFINITION_BOUND {
-            (described(&format!("the value {name} that the callee's contract defines")), true)
+            (
+                described(&format!(
+                    "the value {name} that the callee's contract defines"
+                )),
+                true,
+            )
         } else {
             (super::payloads::grouped(expansion), false)
         };
@@ -298,7 +312,9 @@ impl<'t> Substitution<'t> {
         for name in names(text) {
             let rest = &text[name.end..];
             let mut end = name.end;
-            let value = if let Some((_, argument)) = arguments.iter().find(|(label, _)| *label == name.text) {
+            let value = if let Some((_, argument)) =
+                arguments.iter().find(|(label, _)| *label == name.text)
+            {
                 match argument.strip_prefix('&') {
                     Some(place) => {
                         // The parameter's referent is the place the argument
@@ -306,18 +322,27 @@ impl<'t> Substitution<'t> {
                         if rest.starts_with('^') {
                             end += 1;
                         }
-                        if is_slice(place) { described(&format!("the slice {place}")) } else { place.to_owned() }
+                        if is_slice(place) {
+                            described(&format!("the slice {place}"))
+                        } else {
+                            place.to_owned()
+                        }
                     }
                     None => {
                         let argument = argument.strip_prefix("move ").unwrap_or(argument);
-                        if is_path(argument) || !rest.starts_with(['^', '.', '[']) || rest.starts_with("..") {
+                        if is_path(argument)
+                            || !rest.starts_with(['^', '.', '['])
+                            || rest.starts_with("..")
+                        {
                             super::payloads::grouped(argument.to_owned())
                         } else {
                             described(&format!("the argument {argument}"))
                         }
                     }
                 }
-            } else if let Some((noted, meaning)) = meanings.iter().find(|(noted, _)| noted == name.text) {
+            } else if let Some((noted, meaning)) =
+                meanings.iter().find(|(noted, _)| noted == name.text)
+            {
                 match meaning {
                     Meaning::Define(definition) => {
                         let (value, long) = self.definition(noted, definition);
@@ -376,7 +401,11 @@ pub(super) fn restated(
         }
         pending.push((text, name, true));
         let bound = bound_names(text);
-        for read in free_names(text).into_iter().rev().filter(|read| !bound.contains(read)) {
+        for read in free_names(text)
+            .into_iter()
+            .rev()
+            .filter(|read| !bound.contains(read))
+        {
             if arguments.iter().any(|(label, _)| *label == read) {
                 if !restating.contains(&read) {
                     return None;
@@ -397,10 +426,19 @@ pub(super) fn restated(
         if taken.contains(&name) {
             return None;
         }
-        declarations.push(format!("define {name} = {};", at_call(definition, &constants, arguments).0));
+        declarations.push(format!(
+            "define {name} = {};",
+            at_call(definition, &constants, arguments).0
+        ));
     }
-    declarations.push(format!("requires {};", at_call(clause, &constants, arguments).0));
-    declarations.iter().all(|declaration| !declaration.contains(DESCRIBED_OPEN)).then_some(declarations)
+    declarations.push(format!(
+        "requires {};",
+        at_call(clause, &constants, arguments).0
+    ));
+    declarations
+        .iter()
+        .all(|declaration| !declaration.contains(DESCRIBED_OPEN))
+        .then_some(declarations)
 }
 
 /// Whether the last selection of `place` is a range [REF-4].
@@ -436,15 +474,27 @@ mod tests {
     use super::{Meaning, arguments, conclusion, free_names};
 
     fn at_call(text: &str, meanings: &[(String, Meaning)], call: &str) -> String {
-        super::at_call(text, meanings, &arguments(call).expect("the call's arguments are read")).0
+        super::at_call(
+            text,
+            meanings,
+            &arguments(call).expect("the call's arguments are read"),
+        )
+        .0
     }
 
     /// `d0 = n + n`, then each `dN = dN-1 + dN-1`, `size` in all.
     fn doubled(size: usize) -> Vec<(String, Meaning)> {
         (0..size)
             .map(|index| {
-                let before = if index == 0 { "n".to_owned() } else { format!("d{}", index - 1) };
-                (format!("d{index}"), Meaning::Define(format!("{before} + {before}")))
+                let before = if index == 0 {
+                    "n".to_owned()
+                } else {
+                    format!("d{}", index - 1)
+                };
+                (
+                    format!("d{index}"),
+                    Meaning::Define(format!("{before} + {before}")),
+                )
             })
             .collect()
     }
@@ -455,7 +505,10 @@ mod tests {
             let clause = format!("forall small(k in 0_u64..n): k < d{}", size - 1);
             at_call(&clause, &doubled(size), "need(n: m)")
         };
-        assert_eq!(written(2), "forall small(k in 0_u64..m): k < ((m + m) + (m + m))");
+        assert_eq!(
+            written(2),
+            "forall small(k in 0_u64..m): k < ((m + m) + (m + m))"
+        );
         let named = |last: usize| {
             format!(
                 "forall small(k in 0_u64..m): k < \u{2039}the value d{last} that the callee's contract defines\u{203a}"
@@ -475,7 +528,13 @@ mod tests {
         .map(|(name, meaning)| (name.to_owned(), meaning));
         let restated = |restating: &[&str], taken: &[&str]| {
             let passed = arguments("need(first: n)").expect("the call's arguments are read");
-            super::restated("forall all(k in 0_u64..total): k < first", &meanings, &passed, restating, taken)
+            super::restated(
+                "forall all(k in 0_u64..total): k < first",
+                &meanings,
+                &passed,
+                restating,
+                taken,
+            )
         };
         assert_eq!(
             restated(&["first"], &[]),
