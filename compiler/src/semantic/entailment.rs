@@ -61,7 +61,7 @@ use super::model::{
     CheckedStatement, CheckedType, FunctionId, IntegerType,
 };
 use super::obligations::{ObligationSubject, RecordAnswer};
-use super::postcondition::CheckedPostcondition;
+use super::postcondition::{CheckedPostcondition, PayloadRoute};
 use crate::{DeclarationId, NodePath};
 
 /// The transport one call selects for one declared parameter [CALL-1,
@@ -148,6 +148,8 @@ pub(crate) struct EntailmentCallee {
     pub(crate) storage_row: Option<super::kernel::state::StorageRow>,
     pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
     pub(crate) parameter_modes: Vec<CheckedMode>,
+    /// Each parameter's type, or its referent's.
+    pub(crate) parameter_types: Vec<CheckedType>,
     /// Per parameter, the `epsuffix*` of every declared `writes` entry
     /// rooted at it [EFF-1]. The steps are complete: [EFF-5] substitutes the
     /// path and [OWN-7] compares the result, so a truncated step list would
@@ -255,6 +257,7 @@ impl EntailmentCallee {
                     CallTransport::of_declaration(*mode, writes_here)
                 })
                 .collect(),
+            parameter_types: parameters.iter().map(|(_, _, ty)| *ty).collect(),
             parameter_modes: parameters.into_iter().map(|(_, mode, _)| mode).collect(),
         }
     }
@@ -496,11 +499,12 @@ pub(crate) struct Reliance {
     pub(crate) fact: Option<NodePath>,
 }
 
-/// [PAR-2] a fact an obligation in a counted loop's body uses that only
-/// another iteration establishes, such as the loop's written invariant.
+/// [PAR-2] a fact a proof in a counted loop's body uses that only another
+/// iteration establishes, such as the loop's written invariant.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct IterationReliance {
-    /// The obligation's node.
+    /// The obligation's node, the `apart` of a certificate inside [RANGE-5],
+    /// or the second statement of a separation question.
     pub(crate) obligation: NodePath,
     /// The node that states or establishes the fact, where the walk names
     /// one inside the loop.
@@ -533,8 +537,13 @@ pub(crate) struct PermissionEvidence {
     /// before its first whose fact its proof rests on.
     pub(crate) separation_reliance: Vec<Option<Reliance>>,
     /// For each counted loop, by its `for_stmt` node, the first body
-    /// obligation that rests on a fact another iteration establishes.
+    /// obligation or certificate inside that rests on a fact another
+    /// iteration establishes.
     pub(crate) iterations: BTreeMap<NodePath, IterationReliance>,
+    /// For each planned separation query, in plan order, the counted loops
+    /// around its pair whose other iterations establish a fact its proof
+    /// rests on.
+    pub(crate) separation_iterations: Vec<BTreeMap<NodePath, IterationReliance>>,
 }
 
 impl PermissionEvidence {
@@ -546,6 +555,7 @@ impl PermissionEvidence {
         let mut evidence = Self {
             separations: separations.iter().map(|proof| proof.discharged).collect(),
             separation_reliance: vec![None; separations.len()],
+            separation_iterations: vec![BTreeMap::new(); separations.len()],
             ..Self::default()
         };
         for outcome in obligations.iter().filter(|outcome| outcome.discharged) {
@@ -1431,6 +1441,9 @@ pub(crate) struct CallGoalOutcome {
     pub(crate) requires_clause: NodePath,
     /// [TYPE-11] the requirement's subject ordinal.
     pub(crate) subject: Option<u32>,
+    /// [TYPE-11] the variant field of the subject a routed requirement is
+    /// taken over.
+    pub(crate) route: Option<PayloadRoute>,
     pub(crate) goal: ConcreteGoal,
     /// The same goal in the terms the source wrote it in, rendered here
     /// because this is where the caller's binding names are in scope. [FN-8]
@@ -1626,6 +1639,7 @@ pub(crate) fn answer_records(
                 &outcome.node_path,
                 &outcome.requires_clause,
                 outcome.subject,
+                outcome.route,
             ),
             &outcome.node_path,
         )
@@ -1668,9 +1682,13 @@ pub(crate) fn answer_records(
                 ObligationSubject::CallRequirement {
                     requires_clause,
                     subject,
+                    route,
                     ..
                 } => call_goals
-                    .take(&(site, requires_clause, *subject))
+                    .take(&(site, requires_clause, *subject, *route))
+                    .map(RecordAnswer::CallGoal),
+                ObligationSubject::AtomicExit { type_invariant, .. } => call_goals
+                    .take(&(site, type_invariant, None, None))
                     .map(RecordAnswer::CallGoal),
                 ObligationSubject::LoopInvariant { inputs } => loop_invariants
                     .take(&site)
