@@ -28,5 +28,6 @@ jobs:
         run: |
           status=0
           perl ../.github/run-check.pl tmp-lean lake build $(cat tmp-targets.txt) > "$RUNNER_TEMP/log" 2>&1 || status=$?
-          grep -v '^[✔ℹ]\|^trace:\|still running' "$RUNNER_TEMP/log" | head -c 60000
+          awk '/^error:/{p=1} /^(warning:|info:|trace:|✔|⚠|✖|ℹ|==)/{p=0} /^✖/{print} p{print}' "$RUNNER_TEMP/log" | head -c 60000 || true
+          tail -n 15 "$RUNNER_TEMP/log" | cut -c1-300
           exit $status
