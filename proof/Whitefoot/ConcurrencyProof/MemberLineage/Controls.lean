@@ -47,20 +47,19 @@ theorem Executing.exit {ends : List Root} {rel : List (Place × (Owned → List 
 theorem Executing.waitHost {fn : HostFn} {args : List Owned} {dest : Place}
     {writes : List Place} {pt : P} (k : Nat)
     (r : Executing c env last m n u st f fs (.host fn args true dest writes pt)) :
-    Edit m st { running st with mode := .host k dest writes pt none } := by
-  have ok := r.turn.ok
+    Edit m st { running st with
+      mode := .host k dest writes pt none, frames := { f with point := pt } :: fs } := by
+  have ok := (r.go pt).sound
   refine ⟨⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
-    ok.empty, ok.stack, by simp [running, r.frames], ok.finished,
-    by simp [running, Queue], ?_, by simp, by simp⟩
+    ok.empty, ok.stack, by simp [running], ok.finished,
+    ok.pending, ?_, by simp, by simp⟩
   intro _ _ _ _ _ eq
   cases eq
   refine ⟨?_, ?_, by simp, r.waits rfl⟩
-  · change Local st.origin dest
-    rw [r.origin]
+  · change Local f.origin dest
     exact r.operands.places _ List.mem_cons_self
   · intro p hp
-    change Local st.origin p
-    rw [r.origin]
+    change Local f.origin p
     exact r.operands.places _ (List.mem_cons_of_mem _ hp)
 
 /-- The host-call counter advances before submission or immediate

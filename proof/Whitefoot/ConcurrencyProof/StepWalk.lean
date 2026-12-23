@@ -705,7 +705,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · split at ok
       · cases ok
       · cases ok
-        exact w.set (w.emit g (by simp [EvKind.endsLife])) hs hid owesNone (.of_eq hfr) (admitted rfl) (adv rfl) (.empty hp (by simp) same)
+        exact w.set (w.emit g (by simp [EvKind.endsLife])) hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.empty hp (by simp) same)
     · split at ok
       · cases ok
       · rename_i _ hw

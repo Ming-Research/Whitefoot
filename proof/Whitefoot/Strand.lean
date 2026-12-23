@@ -42,7 +42,9 @@ inductive Mode (P : Type) where
   /-- At a host call, the `call`-th of its running activation's origin,
   outstanding until the host produces its outcome (`produced`), which the
   strand takes at its resume and writes to `dest` [HOST-2]. `writes` are the
-  places the host may write through the call's arguments. -/
+  places the host may write through the call's arguments. The running frame
+  already stands at `next`, as a caller stands at its resume point while the
+  function it called runs. -/
   | host (call : Nat) (dest : Place) (writes : List Place) (next : P) (produced : Option Held)
   /-- At an atomic statement on `target` that has begun: its guard's reads of
   one-word cells so far, each value with the count of claims of its cell when

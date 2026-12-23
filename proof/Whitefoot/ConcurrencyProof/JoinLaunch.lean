@@ -1210,7 +1210,7 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
     all_goals first
       | contradiction
       | (cases step
-         refine Keeps.control (Keeps.set ((h.count _ _ ?_).emit _ _) _ ht)
+         refine Keeps.control (Keeps.set ((h.count _ _ ?_).emit _ _) _ (here next))
          exact Nat.le_refl _)
       | (cases step
          refine Keeps.control
