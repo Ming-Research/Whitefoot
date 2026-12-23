@@ -7,7 +7,10 @@
 //! the optimized assembly at two lengths.
 
 use super::system::with_parallel_ir;
-use super::{BoundedOutput, clang, compile_and_run_with, emit, emit_with_overlap, test_directory};
+use super::{
+    BoundedOutput, clang, compile_and_run_with, emit, emit_with_overlap, nominal_type,
+    test_directory,
+};
 use crate::{HOST_OPTIMIZATION_ARGUMENTS, IrInstruction, IrOperation};
 
 /// Both lengths are past every small-size expansion clang applies to a copy, a
@@ -287,6 +290,14 @@ fn a_split_reduction_beside_a_large_array_costs_no_instruction_per_element() {
             "no leaf copies the struct above its block"
         );
     });
+    // Nothing reads the copied array, so clang may drop a whole-value copy of
+    // it without a trace in the counts below; the module must not ask for one.
+    let module = emit_with_overlap(&at_length(REDUCED, LENGTHS[0]));
+    let whole = format!("load {},", nominal_type("Shelf"));
+    assert!(
+        !module.contains(&whole),
+        "the struct is loaded as one value"
+    );
     assert_length_free(REDUCED, emit_with_overlap);
 }
 
