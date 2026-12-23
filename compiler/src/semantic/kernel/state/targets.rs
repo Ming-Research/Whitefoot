@@ -307,7 +307,8 @@ struct Common {
     whole: bool,
 }
 
-/// The static shape of a place: its root and the kinds of its steps [REF-1].
+/// The static shape of a place: its root and the kinds of its steps [REF-1],
+/// unknown steps ending it.
 #[cfg(test)]
 type Shape = (IrRootId, Vec<StepKind>);
 
@@ -315,7 +316,11 @@ type Shape = (IrRootId, Vec<StepKind>);
 fn shapes(places: &HashSet<Target>) -> HashSet<Shape> {
     places
         .iter()
-        .map(|(root, path)| (*root, path.iter().map(|step| step.kind()).collect()))
+        .map(|(root, path)| {
+            let known = path.iter().position(|step| matches!(step, Raw::Tail(_)));
+            let steps = known.map_or(path.as_slice(), |tail| &path[..=tail]);
+            (*root, steps.iter().map(|step| step.kind()).collect())
+        })
         .collect()
 }
 

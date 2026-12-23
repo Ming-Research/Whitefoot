@@ -7,7 +7,7 @@ import Whitefoot.Rows
 # Provisional parameters for the construct table's rows
 
 `Whitefoot/Rows.lean` runs the construct table's rows with what parts L4, L5,
-L6 and L13 give as parameters (`Kernel.Params`). Part L5 gives its operations
+L6 and L13 give as parameters (`Kernel.RowParams`). Part L5 gives its operations
 (`tableOperation`); until parts L4, L6 and L13 give theirs, `params` here
 stands in for them, so that the machine runs the conformance cases of the older
 model's fragment through the front end and the rows of part L2 (`Runs.lean`).
@@ -113,7 +113,7 @@ def integerConst (src : Source) (x : String) : Option Owned :=
   ((evalConsts (Inventory.of []) [] (integerConsts src)).find? (·.1 == x)).map (·.2.2)
 
 /-- The provisional parameters. -/
-def params : Params where
+def params : RowParams where
   operation := operation
   callee := callee
   release := fun _ _ _ => []

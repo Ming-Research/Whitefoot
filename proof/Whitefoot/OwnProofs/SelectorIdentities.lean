@@ -603,6 +603,7 @@ theorem AllSeparate.keys {j : Nat} (h : AllSeparate n j xs) (rb : List String) :
       · exact Or.inl ⟨keys_machine _, rfl⟩
     · exact old.selectors
 
+omit [DecidableEq Ty] in
 theorem SummaryPlain.keep {old new : List (Holder Ty)} (ho : SummaryPlain old) (hn : SummaryPlain new) :
     SummaryPlain (keepHolders old new) := by
   intro x hx
