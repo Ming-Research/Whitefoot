@@ -246,7 +246,7 @@ fn with_semantics_inputs<ResultValue>(
 /// [`with_semantics`] that also lends the resolved unit the program was
 /// checked over, for a test that reads resolution records beside the checked
 /// program.
-fn with_resolved_semantics<ResultValue>(
+pub(super) fn with_resolved_semantics<ResultValue>(
     source: &[u8],
     run: impl FnOnce(&crate::ResolvedSyntaxUnit, SemanticOutcome) -> ResultValue,
 ) -> ResultValue {

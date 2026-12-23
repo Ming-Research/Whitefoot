@@ -1102,6 +1102,21 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
+            br#"fn width(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 reads(a.len), reads(b) contract {
+  requires i < b^.len;
+  ensures r <= a^[b^[i].len].len;
+} {
+  if b^[i].len < a^.len {
+    return 0_u64;
+  }
+  loop {
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
         ],
     },
 ];

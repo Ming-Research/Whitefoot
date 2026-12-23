@@ -408,7 +408,8 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
 
 /// [MSR-3] `entry(..)` around a place and around the parameter it starts at
 /// name one read. The active checker refuses a subscript inside the former
-/// before it forms the relation.
+/// before it forms the relation, so the test of that spelling is the
+/// formation's own, in `semantic::kernel::relation::tests`.
 #[test]
 fn an_entry_former_around_a_place_and_around_its_root_form_one_read() {
     let clause = |written: &str| {
@@ -423,7 +424,8 @@ fn an_entry_former_around_a_place_and_around_its_root_form_one_read() {
 }
 
 /// [REL-2] a field of a subscripted element forms under a postcondition's
-/// environment. The active checker admits the read in a range clause alone.
+/// environment. The active checker admits the read of a field that is not
+/// readonly in a range clause alone.
 #[test]
 fn a_postcondition_forms_a_read_of_an_element_s_field() {
     let record = record_in(
