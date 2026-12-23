@@ -796,7 +796,10 @@ past the arm's end. A value initializer's entry to its branch has yet
 to establish the receiver. The delivery establishes it in the initializer's
 block, after the inner bindings in release order [GIVE-1, STOR-3]. At a
 phase-zero destination the statement has yet to establish its own bindings,
-even when a loop reenters their declaration. -/
+even when a loop reenters their declaration. An edge to the statement's own
+phase 1 leaves no scope: what the statement's end leaves, and a delivery's
+receiver where it goes with the scope around it, leave on the edge from
+there (`stmtContinuation`). -/
 def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase : Nat)
     (toPos : SPos) (toPhase : Nat) (established : List String := []) : List String :=
   let here := pointScopeBy info f fromPos fromPhase
@@ -820,7 +823,8 @@ def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase
         i.here.filter fun b => !entering.contains b
       | none => rootsBefore f toPos
     else pointScopeBy info f toPos toPhase
-  (established ++ outgoing).filter fun b => !there.contains b
+  let leaving := if toPos == fromPos && fromPhase == 0 && toPhase == 1 then established else established ++ outgoing
+  leaving.filter fun b => !there.contains b
 
 /-- The bindings in scope at a point, as `scopeOfPoint` gives them, from the
 memo. -/
