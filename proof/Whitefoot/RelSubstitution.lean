@@ -1999,6 +1999,8 @@ theorem evalRel_isV (g : RelFrame σ) (t : Term) (neg : Bool) (v : String) (hk :
     obtain ⟨c, ty, e⟩ := r
     show ((c.value?).map fun w => (ty, w)).bind (holdsVariant σ neg v) = isVOf σ neg v (c, ty, e)
     cases hv : c.value? <;> cases hs : σ.variants ty <;> simp [isVOf, holdsVariant, hv, hs]
+    rename_i w vs
+    cases indexIn v vs <;> cases w.tag? <;> rfl
 
 /-- A variant atom of two terms of one kind has one truth value where they
 have one type, one value and reads the atom tests alike. -/

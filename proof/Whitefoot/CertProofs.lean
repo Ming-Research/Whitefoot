@@ -1098,7 +1098,9 @@ theorem cert_subst_rel (hA : CertAgree σ f B pre m) :
     cases t with
     | row q tys args =>
       have hty := cert_subst_ty hA (.row q tys args) h'.1.2
-      rw [variantOperand_congr rfl hty hv hr]
+      have ho : variantOperand σ (certFrame f pre) (.row q tys args) =
+          variantOperand σ f ((Term.row q tys args).substMany m) := variantOperand_congr rfl hty hv hr
+      rw [ho]
     | name x =>
       have hn := cert_name_subst hA x h'.2
       rw [hn] at hr ⊢

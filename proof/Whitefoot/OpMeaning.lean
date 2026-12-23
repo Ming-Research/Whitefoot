@@ -35,7 +35,10 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
     | .int _ false => true
     | _ => false
   isEquality := decideEq inv ctx
-  variants t := (inv.declOf t).map fun d => d.variants.map (·.name)
+  -- A `Bool` value is its truth value, 0 or 1 (`Owned.bool`), so its
+  -- variants are listed by that number.
+  variants t :=
+    if t == Ty.bool then some ["False", "True"] else (inv.declOf t).map fun d => d.variants.map (·.name)
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true
