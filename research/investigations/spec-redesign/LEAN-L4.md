@@ -2502,7 +2502,8 @@ none, so a transfer's entry agrees on every row entry only with it.
 The construct table owes `ReleasedExactlyOnce` four premises outside
 `RealizesProgram` (item 821's `handle-premise` and `release-premises-more`,
 both option 1, and `StartsWalkTheirType` since item 1798). The independent
-count `Realized.CountHandles` also takes the first three. Part L2 must supply both before race freedom is available.
+count `Realized.CountHandles` also takes the first three. Part L2 must supply
+those three before race freedom is available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
 row and in an exit walk respectively.
 
@@ -12803,7 +12804,7 @@ included (run 50811653199 at `c0a99f15c`).
   variable needs only that `x` is declared, of either mode (`argsTyped`,
   `placeTy`), and a one-row step has no fact that ties an entry binding to a
   reference parameter. That only reference parameters have entry bindings is
-  proved privately, for sequential programs only (`ReleaseOwners.lean`). The
+  proved privately, for every realized program (`ReleaseOwners.lean`). The
   fixture's `entryStates` reads each entry name the trace binds in the
   activation; in the fixture's programs every such name is a reference
   parameter's, so its verdicts are unchanged.

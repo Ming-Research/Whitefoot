@@ -429,16 +429,6 @@ theorem Active.set {s : Store} (h : Active s) {r : Root} (w : Option Held)
   · rw [Store.root?_setRoot_other _ _ hr] at hv
     exact h a x v hv
 
-theorem active_clear {s t : Store} {p : Place} {v : Held} (ha : Active s)
-    (hg : s.get? p = some v) (hp : s.put p none = some t) :
-    Active t ∧ t.acts = s.acts := by
-  obtain ⟨w, rfl, _⟩ := put_root_value hp
-  refine ⟨ha.set w ?_, by cases w <;> rfl⟩
-  intro a x he
-  cases hr : s.root? (.binding a x) with
-  | some h => exact ha a x h hr
-  | none => cases hx : p.path <;> simp [Store.get?, hx, he, hr] at hg
-
 /-! ## Installing arguments and removing an activation -/
 
 structure Installed (s t : Store) (os : List ObjId) : Prop where
