@@ -653,6 +653,24 @@ Written before the run.
   the events agree at every machine. Otherwise the numbers decide between a
   smaller state and splitting the check over modules.
 
+**First run** (commit `5429e4f65`, fast workflow run 51385903725, Xeon
+8573C). Natively there are 828 distinct states and 1 112 steps between them;
+57 of the states have the started context waiting while the root context
+steps, and 4 of those steps write the state. The set is closed, and the
+events agree at every machine of the walk. The kernel did not finish: after
+81 s the build reached the job's memory limit of 13 934 MiB. Gathering
+compares each step's machine with every state met so far, and the check of
+the gathered set compares it with every state again.
+
+**Second comparison, written before its run.** The same states taken level
+by level: a level holds the distinct machines one step from the level before,
+so a machine is compared only with those of its own level, nothing is checked
+twice, and the test at every level proves the statement by induction on the
+length of an execution. The native file reports the levels' sizes. The kernel
+checks the first 12 and 20 levels, then all of them in a module of its own.
+The criterion stays the one above. If the whole fails it, the prefixes show
+how its cost grows.
+
 ## What other items use of this work
 
 | Item | Uses | Dependency |

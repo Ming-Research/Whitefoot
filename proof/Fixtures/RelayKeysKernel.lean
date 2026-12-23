@@ -1,7 +1,8 @@
 import Fixtures.RelayKeysCount
 
-/-! The kernel's check of the set `RelayKeysCount.lean` gathers, with the
-process's peak memory before and after. A measurement for item #1209. -/
+/-! The kernel's check of a prefix of the levels `RelayKeysCount.lean`
+defines, with the clock and the process's peak memory between theorems. A
+measurement for item #1209. -/
 
 namespace RelayKeys
 
@@ -13,8 +14,12 @@ def stamp (tag : String) : IO Unit := do
 
 #eval stamp "before"
 
-theorem relay_closes : closes 1000 = true := by decide +kernel
+theorem relay_levels12 : levels true 12 start = true := by decide +kernel
 
-#eval stamp "after"
+#eval stamp "after 12 levels"
+
+theorem relay_levels20 : levels true 20 start = true := by decide +kernel
+
+#eval stamp "after 20 levels"
 
 end RelayKeys

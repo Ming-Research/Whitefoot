@@ -79,6 +79,35 @@ def sameEvents (m : M) : Bool :=
 
 #guard closes 1000
 
+/-! ## The states level by level -/
+
+/-- The machines `xs` with their traces reduced and counts reset, one of each
+state. -/
+def distinct (xs : List M) : List M :=
+  xs.foldl (fun S x => let x := x.forget; if S.any (·.sameKeyB x) then S else x :: S) []
+
+/-- Whether the walk's test holds at each machine of the level `L` and of the
+levels after it, each the distinct machines one step from the last, until a
+level is empty. With `cut`, running out of fuel passes, to time a prefix. -/
+def levels (cut : Bool) : Nat → List M → Bool
+  | _, [] => true
+  | 0, _ :: _ => cut
+  | n + 1, L =>
+    let ms := L.map fix
+    ms.all relayNode && levels cut n (distinct (ms.flatMap (nextMachines relayCode env0)))
+
+def start : List M := [(Machine.start relayCode).forget]
+
+def levelSizes : Nat → List M → List Nat
+  | 0, _ | _, [] => []
+  | n + 1, L => L.length :: levelSizes n (distinct ((L.map fix).flatMap (nextMachines relayCode env0)))
+
+#eval
+  let sizes := levelSizes 100 start
+  IO.println s!"relay levels: {sizes.length}, sizes {sizes}, states {sizes.sum}, pairs {(sizes.map fun n => n * n).sum}"
+
+#guard levels false 100 start
+
 private theorem relay_walks (src : Source) : relayParams.Walks src Owned.handles where
   create := by
     intro path k w eq
