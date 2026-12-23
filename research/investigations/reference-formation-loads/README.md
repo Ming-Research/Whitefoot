@@ -9,15 +9,22 @@ Measured on 2026-12-23 with the compiler of main 7c803c1f1:
 | Program | Verdict | What ran |
 | --- | --- | --- |
 | `form_after_write.wf` | accepted | Its LLVM text loads a pointer from the `Inner` that the assignment released. Built from that text at `-O0` with AddressSanitizer it stops with `heap-use-after-free` in `wf_stale`. At `-O2` the load, whose result nothing uses, is deleted, and the program ends with 0. |
+| `form_before_write.wf` | accepted | The row is `reads(r.a), writes(p)` and the caller passes `&h.b` as `p`. The reference into `r^.b` is formed before the write that releases its target and used after it. The unoptimized build stops with `heap-use-after-free` in `wf_stale`; the default build ends with 0. |
 | `form_unnamed_box.wf` | accepted | The parallel ledger permits `pair(put, form)`, though `form` loads the pointer that `put` replaces. A later stage of the compiler kept the two in order in this program (`release/borrow conflict`). |
 | `narrow_read.wf` | accepted | It reads `r^.a` after a write through `p`, which the caller pointed at `w.b`, and ends with 0. |
 | `actual_require.wf` | accepted | The supplied function's requirement reads a place that the formal does not name. It ends with 0. |
 
 The spelling with `reads(r.b)` added to `form_after_write.wf` is rejected at
-[EFF-2]: the rules count no read for the formation, so the entry is extra.
+[EFF-2]: the rules count no read for the formation, so the entry is extra. So
+is `reads(r.b)` added to `form_before_write.wf`.
+
+A reference into a window is not open to this: with `requires r^.w.len > 0_u64`,
+a reference `&r^.w[0_u64]` and a `clear` of `p`, the call with `p: &h.w, r: &h`
+is rejected at [EFF-5], because the requirement's read of the length is compared.
 
 The workflow that ran them is `.github/workflows/tmp-1841.yml` at commit
-4dd7f705e (runs 51318186355, 51319068957 and 51319928784).
+4dd7f705e (runs 51318186355, 51319068957 and 51319928784), and at commit
+b075e0b86 for `form_before_write.wf` and the window (run 51321673836).
 
 ## Cause
 
@@ -40,7 +47,8 @@ holds the Box apart as well: a write of the Box or of anything above it
 overlaps every path below it. A function that forms a reference and passes it
 to a callee that reads or writes below it therefore needs no new entry. A
 function whose row names nothing through the Box needs one, such as
-`reads(r.b)` in `form_after_write.wf`.
+`reads(r.b)` in `form_after_write.wf` and `form_before_write.wf`; their calls
+are then rejected at [EFF-5].
 
 In the compiler the formation is judged in
 `compiler/src/semantic/check/references.rs` (`check_place_borrow_through` and
