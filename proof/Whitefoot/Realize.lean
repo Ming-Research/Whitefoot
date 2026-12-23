@@ -851,9 +851,9 @@ def constWritesAt (prog : Prog T K) (site : CallSite) : List String :=
   match boundaryOf prog site.callee with
   | none => []
   | some g =>
-    (List.range site.args.length).flatMap fun k =>
-      match site.args[k]?, g.params[k]? with
-      | some (.ref paths), some p =>
+    (List.range site.args.length).flatMap fun (k : Nat) =>
+      match (site.args[k]? : Option CallArg), g.params[k]? with
+      | some (CallArg.ref paths), some p =>
         if g.row.any fun e => e.root == p.name && e.cat == .writes then
           paths.filterMap fun x => match x.root with
             | .constant c => some c

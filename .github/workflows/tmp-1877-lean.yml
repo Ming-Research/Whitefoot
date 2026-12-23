@@ -44,8 +44,8 @@ jobs:
           status=0
           (cd proof && perl ../.github/run-check.pl tmp-1877-lean \
             lake build $(grep -v '^#' ../.github/tmp-1877-targets.txt)) > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
-          awk '/^(error|warning): .*Views/ {show=1} /^(info|✔|⚠|ℹ|✖|==|trace)/ {show=0} show' "$RUNNER_TEMP/build.log" | head -c 60000
-          grep -E '^(error|info: .*Views)' "$RUNNER_TEMP/build.log" | head -40
+          awk '/^(error|warning): .*Views/ {show=1} /^(info|✔|⚠|ℹ|✖|==|trace)/ {show=0} show' "$RUNNER_TEMP/build.log" | head -c 45000
+          grep -E '^(error|info: .*Views)' "$RUNNER_TEMP/build.log" | head -60
           grep '^- ' "$RUNNER_TEMP/build.log" | tail -20
           tail -5 "$RUNNER_TEMP/build.log"
           tar --zstd -cf "$RUNNER_TEMP/lake.tar.zst" -C "$GITHUB_WORKSPACE" proof/.lake
