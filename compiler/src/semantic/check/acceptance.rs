@@ -460,8 +460,9 @@ impl<'unit> TypeContext<'unit> {
     /// in source order. A record left unanswered while another is answered
     /// undischarged is that failure's consequence: the engine stops judging
     /// what a failed obligation guards. Where the range walk then proved that
-    /// obligation, a record it guards is an unsupported form. Unanswered records alone, or a judgment answering none, are the
-    /// checker and the engine disagreeing, and the function is not accepted.
+    /// obligation, a record it guards is an unsupported form. Unanswered
+    /// records alone, or a judgment answering none, are the checker and the
+    /// engine disagreeing, and the function is not accepted.
     ///
     /// This is the active checker's verdict under either rule set: a bodyless
     /// [FN-4] query and the replay of a callee's rejection read it.
