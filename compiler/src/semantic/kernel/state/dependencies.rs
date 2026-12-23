@@ -82,7 +82,7 @@ impl State<'_> {
                 continue;
             }
             match self.origin(value)? {
-                Some(Origin::Storage(root)) => self.held_dependencies(root, found)?,
+                Some(Origin::Storage(_)) => {}
                 Some(Origin::Formed(naming)) => self.formation_dependencies(&naming, found)?,
                 Some(Origin::Joined { arms, .. }) => found.pending.extend(arms),
                 Some(Origin::Described { places, .. }) => {
@@ -97,17 +97,8 @@ impl State<'_> {
         Ok(())
     }
 
-    /// The key set an atomic statement selected the state `root` by, where
-    /// `root` is a state it holds.
-    fn held_dependencies(&mut self, root: IrRootId, found: &mut Found) -> Result<(), StateFailure> {
-        match self.held_in.get(&root).and_then(|held| held.key) {
-            Some(key) => self.note_key(key, found),
-            None => Ok(()),
-        }
-    }
-
     /// The key sets the steps of one formation select by, and the reference
-    /// it was formed through.
+    /// it was formed through or the state an atomic statement holds.
     fn formation_dependencies(
         &mut self,
         naming: &Naming,
@@ -118,10 +109,22 @@ impl State<'_> {
                 self.note_offset(offset, found)?;
             }
         }
-        if let From::Reference(through) = naming.from {
-            found.pending.push(through);
+        match naming.from {
+            From::Reference(through) => {
+                found.pending.push(through);
+                Ok(())
+            }
+            From::Root(root) => self.held_dependencies(root, found),
         }
-        Ok(())
+    }
+
+    /// The key set an atomic statement selected `root` by [SHARE-2]; none
+    /// where `root` is no state one holds.
+    fn held_dependencies(&mut self, root: IrRootId, found: &mut Found) -> Result<(), StateFailure> {
+        match self.graph.held_keys.get(&root).copied() {
+            Some(key) => self.note_key(key, found),
+            None => Ok(()),
+        }
     }
 
     /// The key sets a place a loop header describes was selected by. Unknown

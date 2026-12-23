@@ -92,7 +92,7 @@ pub(crate) fn over_limit(
                     // Each result of a list is a position of its own.
                     listed_results(types, formed).map_or_else(|| vec![formed], |_| Vec::new())
                 }
-                IrAnalysisInstruction::Hold { held, .. } => match form.values.get(held.content.index()) {
+                IrAnalysisInstruction::Hold { new_content, .. } => match form.values.get(new_content.index()) {
                     Some(IrType::Checked(ty)) => form.analysis.types.get(ty.index()).copied().into_iter().collect(),
                     _ => Vec::new(),
                 },

@@ -485,16 +485,17 @@ pub enum IrAnalysisInstruction {
         value: IrValueId,
         step: IrStep,
     },
-    /// One atomic target's state held for the statement [SHARE-2]: the
-    /// target's binding, whose root is `root`, takes a path to that state,
-    /// and `held` is the state itself, storage of its own.
+    /// One atomic target's state held for the statement [SHARE-2]. In the
+    /// analysis phase `root` is that state's storage, and the borrow and the
+    /// rebinding after the hold give the target's binding the path to it; from
+    /// the attached phase on `root` is the binding's, whose content is the
+    /// state's address.
     Hold {
         root: IrRootId,
         handle: IrValueId,
         /// The key a map entry or entry-set target selects.
         key: Option<IrValueId>,
         new_content: IrValueId,
-        held: IrNewContent,
         /// The target's ordinal in its statement.
         target: u32,
         kept_by_place: bool,
@@ -753,8 +754,9 @@ impl IrAnalysisInstruction {
             Self::Write { new_contents, .. } => {
                 new_contents.iter().map(|write| write.content).collect()
             }
-            Self::Rebind { new_content, .. } => vec![*new_content],
-            Self::Hold { new_content, held, .. } => vec![*new_content, held.content],
+            Self::Rebind { new_content, .. } | Self::Hold { new_content, .. } => {
+                vec![*new_content]
+            }
             Self::Call { result, call } | Self::GuardedCall { result, call, .. } => {
                 std::iter::once(*result)
                     .chain(call.new_contents.iter().map(|write| write.content))
@@ -786,19 +788,10 @@ impl IrAnalysisInstruction {
                 new_contents.clone()
             }
             Self::Call { call, .. } | Self::GuardedCall { call, .. } => call.new_contents.clone(),
-            Self::Hold {
-                root,
-                new_content,
-                held,
-                ..
-            } => vec![
-                IrNewContent {
-                    root: *root,
-                    content: *new_content,
-                },
-                *held,
-            ],
             Self::Rebind {
+                root, new_content, ..
+            }
+            | Self::Hold {
                 root, new_content, ..
             }
             | Self::Atomic(IrAtomicStep::Entry {

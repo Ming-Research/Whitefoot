@@ -40,11 +40,9 @@ entries it did not reach at first are back (section 7). The owner's rule (questi
 words of the item) puts a target that today's compiler does not reach, which
 the test would fail, in section 4 as a ready ledger line and not in the file.
 
-Cases of this family still owed after this item, each with a reason in section
-4: `op2-neg-runtime-division-product-domain`,
-`op2-neg-branch-runtime-quotient-images`, `op5-pos-redundant-comparison-transport`
-and `op5-pos-redundant-comparison-not-l0`; the case
-`op5-pos-redundant-explicit-use-needed` has a ready line and no entry.
+Which cases of this family have an entry now is in the ledger,
+`tests/conformance/next/ledger/`; section 4 gives the reason for each case that
+waits for a target or for the checker.
 
 ### The section 6 kinds
 
@@ -218,15 +216,14 @@ rule's accept coverage.
 
 ### Pending lines (no target yet)
 
-These cases are not in the ledger and are owed. A target is written when the
-named text exists; both candidate targets are given.
+These cases have no entry in the ledger. A target is written when the named
+text exists; both candidate targets are given.
 
 | Case | Today | Candidate targets | Waits for |
 | --- | --- | --- | --- |
 | `op2-neg-runtime-division-product-domain`, `op2-neg-branch-runtime-quotient-images` | reject at OP-2 | accept, since the `/` row (unsigned) publishes that the value of `*` at (r, b) is at most a, which bounds `quotient * divisor` above before the multiplication, and a row's own result facts are not used for its domain (1173); the lower bound `0 <= q * d` needs a sign rule for a product that [OP-17] does not state; otherwise reject at [OP-17] as today | chapter 11's theory step (C3) |
 | `op5-pos-redundant-comparison-transport` | accept | the owner's bounds-alone rule leaves `m <= n` undecided (accept); the draft's [OP-5] text with [OP-17]'s one value per row at equal operands (1168) decides it true (reject, now-redundant; the pair is `op5-pos-redundant-same-value-test-deleted`) | chapter 11 states which question [OP-5] asks (the draft's 1251 is wider than `redundancy-basis`) |
 | `op5-pos-redundant-comparison-not-l0` | accept | reject; both rules fire, the redundant certificate [PRF-1] at the invariant `total` and the decided test [OP-5], and the case cites one | chapter 13's order of rejections |
-| `op4-pos-segment-place-measure-and-element` | run, exit 0 | the prototype decides `slot < borrowed^.len` true because the borrow's length equals the segment's; the draft's [REF-4] states no such fact for `&s[i]`, so the test stays admitted (run); its second flagged condition is decided in both truths, a contradictory state of the prototype's walk, which [OP-5] admits | T6's [REF-4] reading |
 
 The disagreements between the prototype and the draft text, where the
 entries of this ledger follow the text: `op5-neg-redundant-origin-transport`

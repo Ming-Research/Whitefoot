@@ -246,8 +246,7 @@ impl State<'_> {
     }
 
     /// What the reference `value` names, from where it was formed: a
-    /// parameter's storage, the state an atomic statement holds, the place a
-    /// formation names, and through a
+    /// parameter's storage, the place a formation names, and through a
     /// rebinding, a read of a reference variable or a join the reference
     /// any entering arm gives. `found` holds what one lookup found so far, a
     /// value under way naming nothing.
@@ -280,10 +279,6 @@ impl State<'_> {
                         IrRootKey::Storage(_) => Ok(None),
                     },
                     IrAnalysisInstruction::Rebind { value, .. } => self.reference_named(*value, found),
-                    IrAnalysisInstruction::Hold { .. } => match self.held_by(value) {
-                        Some(held) => self.root_named(held.root),
-                        None => Ok(None),
-                    },
                     IrAnalysisInstruction::Borrow { place, .. } => self.formed_named(*place, point, found),
                     IrAnalysisInstruction::Read { .. } => match self.read_holder(value)? {
                         Some(content) => self.reference_named(content, found),

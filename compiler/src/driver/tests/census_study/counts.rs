@@ -2,6 +2,7 @@
 //! model gives for the same shapes, the paths are counted from the source.
 
 use super::*;
+use crate::ir::{IrAnalysisInstruction, IrInstruction};
 
 /// The counts of one program's functions, which must be judged.
 fn counted(source: String) -> Tally {
@@ -72,10 +73,60 @@ fn a_loop_header_counts_back_edge_shapes_apart_from_entering_ones() {
     assert_eq!(greatest(&tally, "header back-edge shapes"), 2, "{:?}", tally.rows("test"));
 }
 
-/// A reference a loop rebinds between the targets of an `atomic` statement
-/// names the states the statement holds, one place at each.
+/// How many roots a holder names exactly one place at, by `quantity`.
+fn ones(tally: &Tally, quantity: &'static str) -> usize {
+    tally.histograms.get(&(quantity, bucket(1))).copied().unwrap_or(0)
+}
+
+/// The paths of `unit`'s functions, each function's form altered first: the
+/// place an atomic statement's target is borrowed at may also be another
+/// root's, so the state does not know what its binding names. No program is
+/// known to leave a reference so, and the study must list one that does.
+fn paths_with_targets_unknown(unit: &Unit) -> Tally {
+    let tally = Arc::new(Mutex::new(Tally::default()));
+    let visited = Arc::clone(&tally);
+    let states = States::visiting(move |function, form, inputs| {
+        let mut form = form.clone();
+        let held = form
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => Some(*root),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        for place in form.analysis.places.iter_mut().filter(|place| held.contains(&place.base)) {
+            let other = held.iter().copied().find(|root| *root != place.base);
+            place.possible_roots.extend(other);
+        }
+        let types = Types {
+            nominals: inputs.nominals,
+            elements: inputs.elements,
+            derived_consts: inputs.derived_consts,
+            constants: inputs.constants,
+        };
+        census::start();
+        let counted = State::new(&form, function.id, inputs.callees, types).and_then(|mut state| state.census_paths());
+        let counts = census::take();
+        let mut tally = visited.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Err(failure) = counted {
+            *tally.unsupported.entry(failure.0).or_default() += 1;
+        }
+        tally.function("altered", &function.name, &counts);
+    });
+    let refusal = unit.check();
+    drop(states);
+    let tally = std::mem::take(&mut *tally.lock().unwrap_or_else(PoisonError::into_inner));
+    assert!(tally.unsupported.is_empty(), "{:?} rejected: {refusal:?}", tally.unsupported);
+    tally
+}
+
+/// A reference a loop rebinds from one atomic statement's target to another
+/// names one place at each. Where the targets' places are not known, its
+/// header is listed rather than left out of the counts.
 #[test]
-fn a_loop_header_counts_the_states_an_atomic_statement_holds() {
+fn a_loop_header_it_cannot_describe_is_listed() {
     let source = "fn probe(first: &Shared<u64>, second: &Shared<u64>, n: u64) -> result: u64 reads(first), reads(second) waits {
   let r = 0_u64;
   atomic a = &first^, b = &second^ {
@@ -92,36 +143,28 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
+    let undescribed = "header reference not described";
     let tally = counted(source.to_owned());
-    assert_eq!(tally.histograms.get(&("header described places", bucket(1))), Some(&2), "{:?}", tally.rows("test"));
-    assert!(!tally.listed.contains_key("header reference not described"), "{:?}", tally.rows("test"));
+    assert_eq!(ones(&tally, "header described places"), 2, "{:?}", tally.rows("test"));
+    assert!(!tally.listed.contains_key(undescribed), "{:?}", tally.listed);
+    let tally = paths_with_targets_unknown(&Unit::Text("counted.wf".to_owned(), source.to_owned()));
+    let listed = tally.listed.get(undescribed).cloned().unwrap_or_default();
+    assert!(listed.iter().any(|line| line.contains("probe") && line.contains("entering place unknown")), "{:?}", tally.rows("test"));
 }
 
 /// The same at an ordinary join.
 #[test]
-fn a_join_counts_the_states_an_atomic_statement_holds() {
+fn a_join_reference_it_cannot_count_is_listed() {
+    let uncounted = "join reference not counted";
+    let unit = Unit::Case(repository().join("tests/conformance/cases/hold-pos-joined-held-alias.wf"), RuleSet::Active);
     let tally = Arc::new(Mutex::new(Tally::default()));
-    let path = repository().join("tests/conformance/cases/hold-pos-joined-held-alias.wf");
-    count_unit(&tally, &Unit::Case(path, RuleSet::Active), None);
+    count_unit(&tally, &unit, None);
     let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
-    assert_eq!(tally.histograms.get(&("join places", bucket(1))), Some(&2), "{:?}", tally.rows("test"));
-    assert!(!tally.listed.contains_key("join reference not counted"), "{:?}", tally.rows("test"));
-}
-
-/// A reference whose places are not known is in no count, so its function is
-/// listed. No program here has one, so the counts are given by hand.
-#[test]
-fn a_reference_whose_places_are_not_known_is_listed() {
-    let mut tally = Tally::default();
-    let counts = Counts {
-        undescribed: BTreeMap::from([(1, vec!["entering place unknown".to_owned()])]),
-        unknown_joins: vec![3],
-        ..Counts::default()
-    };
-    tally.function("counted.wf", "probe", &counts);
-    let listed = |kind: &str| tally.listed.get(kind).cloned().unwrap_or_default();
-    assert_eq!(listed("header reference not described"), ["counted.wf: probe entering place unknown"]);
-    assert_eq!(listed("join reference not counted"), ["counted.wf: probe holder=3"]);
+    assert_eq!(ones(&tally, "join places"), 2, "{:?}", tally.rows("test"));
+    assert!(!tally.listed.contains_key(uncounted), "{:?}", tally.listed);
+    let tally = paths_with_targets_unknown(&unit);
+    let listed = tally.listed.get(uncounted).cloned().unwrap_or_default();
+    assert!(listed.iter().any(|line| line.contains("sample")), "{:?}", tally.rows("test"));
 }
 
 /// Paths that differ only in a subscript are one shape.
@@ -130,6 +173,45 @@ fn paths_that_differ_in_a_subscript_are_one_shape() {
     let tally = counted(shapes::loop_subscripts());
     assert_eq!(greatest(&tally, "header entering shapes"), 1, "{:?}", tally.rows("test"));
     assert_eq!(greatest(&tally, "header entering places"), 2, "{:?}", tally.rows("test"));
+}
+
+/// A cursor that goes down either side of a tree: its back edge carries each
+/// side below the root, and then the root's unknown steps once, whichever
+/// side is taken below them.
+#[test]
+fn a_back_edge_shape_ends_at_unknown_steps() {
+    let tally = counted(
+        "enum Tree {
+  Leaf(value: u64);
+  Fork(left: Box<Tree>, right: Box<Tree>);
+}
+
+fn probe(root: &Tree, right: Bool) -> result: u64 reads(root) {
+  let cursor = root;
+  loop {
+    match cursor^ {
+      Leaf(value: leaf_value) => {
+        return leaf_value^;
+      }
+      Fork(left: first, right: next) => {
+        if right {
+          set cursor = &next^.inner;
+        } else {
+          set cursor = &first^.inner;
+        }
+      }
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"
+        .to_owned(),
+    );
+    assert_eq!(greatest(&tally, "header entering shapes"), 1, "{:?}", tally.rows("test"));
+    assert_eq!(greatest(&tally, "header back-edge shapes"), 3, "{:?}", tally.rows("test"));
 }
 
 /// Three conjoined disjunctions of two expand into eight alternatives of

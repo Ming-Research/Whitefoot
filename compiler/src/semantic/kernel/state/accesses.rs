@@ -96,19 +96,17 @@ impl State<'_> {
                 let written = new_contents.iter().map(|write| write.root).collect::<Vec<_>>();
                 self.place_accesses(AccessKind::Write, *place, point, subscripts, &written, &mut accesses)?;
             }
-            IrAnalysisInstruction::Rebind { .. } | IrAnalysisInstruction::Hold { .. } => {
+            IrAnalysisInstruction::Rebind { root, .. } | IrAnalysisInstruction::Hold { root, .. } => {
                 // An atomic statement on an entry of a shared map finds the
                 // entry by what its key names [SHARE-2].
                 if let IrAnalysisInstruction::Hold { key: Some(key), .. } = instruction {
                     self.key_accesses(*key, subscripts, &mut accesses)?;
                 }
-                for written in instruction.new_contents() {
-                    accesses.push(Access {
-                        kind: AccessKind::Write,
-                        place: self.accessed(written.root, &[]),
-                        argument: None,
-                    });
-                }
+                accesses.push(Access {
+                    kind: AccessKind::Write,
+                    place: self.accessed(*root, &[]),
+                    argument: None,
+                });
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
             // Naming a referent reads and writes none of it [REF-1], only

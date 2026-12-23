@@ -85,12 +85,13 @@ description). It listed none in the corpus or in Firn, Halo or Snowghost, so
 no reference was left out of these numbers, and the downstream programs, which
 have no rows, carry no reference through a loop's header that they rebind.
 
-At ordinary joins, two references had places the checker did not know in that
-run and are in no count: `probe` of
+At ordinary joins, two references had places the checker did not know when
+this was counted, and are in no count: `probe` of
 `fn8-neg-guard-through-rebound-atomic-binder` and `sample` of
 `hold-pos-joined-held-alias`, both bound to shared state by an `atomic`
-statement (run 51364519684). The checker now knows the states such a statement
-holds (#1770), so a new count includes references to them.
+statement (run 51364519684). Since #1704 gave the state an `atomic` holds a
+place, `sample`'s reference is counted, with one place at each of its two
+roots.
 
 | | conformance | next | programs | distribution (root:places) |
 | --- | --- | --- | --- | --- |
