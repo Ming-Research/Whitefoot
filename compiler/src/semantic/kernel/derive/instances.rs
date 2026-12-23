@@ -85,6 +85,8 @@ impl Template {
     /// often `walked` has met it.
     fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Shared<Template>])>, walked: &mut HashSet<usize>) {
         for (key, _) in &self.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Walk);
             if let Key::Read { base, subscripts } = key {
                 out.push((*base, subscripts));
                 for subscript in subscripts {

@@ -298,7 +298,11 @@ impl Lifting<'_> {
         let mut terms = linear
             .terms
             .iter()
-            .map(|(read, coefficient)| (self.read(read), coefficient.clone()))
+            .map(|(read, coefficient)| {
+                #[cfg(test)]
+                super::tallies::add(super::tallies::Tally::Walk);
+                (self.read(read), coefficient.clone())
+            })
             .collect::<Vec<_>>();
         terms.sort_by(|left, right| left.0.cmp(&right.0));
         Linear {

@@ -863,6 +863,8 @@ fn read_reads(read: &Read, reads: &mut Vec<Read>) {
 
 fn linear_reads_in(linear: &Linear<Read>, reads: &mut Vec<Read>, walked: &mut HashSet<usize>) {
     for (read, _) in &linear.terms {
+        #[cfg(test)]
+        tallies::add(Tally::Walk);
         read_reads_in(read, reads, walked);
     }
 }

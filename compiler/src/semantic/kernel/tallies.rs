@@ -18,10 +18,12 @@ pub(crate) enum Tally {
     Term,
     /// Two shared values compared by what they hold.
     Comparison,
+    /// A term visited by a walk below a relation's reads that evaluates none.
+    Walk,
 }
 
 #[derive(Default)]
-pub(crate) struct Tallies([AtomicU64; 4]);
+pub(crate) struct Tallies([AtomicU64; 5]);
 
 impl Tallies {
     pub(crate) fn of(&self, tally: Tally) -> u64 {
