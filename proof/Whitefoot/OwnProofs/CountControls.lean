@@ -399,7 +399,10 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
     have clear : mark st' q = 0 := by simp [mark, mode, holding, Mode.begun]
     have had : mark st q = [o].count q := by
       rw [T.unmarked, holds]
-      simp [List.count_singleton, eq_comm]
+      by_cases same : q = o
+      · subst same
+        simp
+      · simp [same, Ne.symm same]
     show _ + 0 + [o].count q = _ + 0 + 0
     omega
   · rw [holds] at hq
@@ -603,7 +606,9 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
         frames := { f with point := n, children := f.children ++ [child] } :: callers
         steps := st.steps + 1 } : Strand P) q = mark st q := fun c => e1 c
     rw [e1, e2] at all
-    rw [strands]
+    have all : hands m₂.strands q + mark st q = hands m.strands q + mark st q := by
+      rw [strands]
+      exact all
     show _ + 0 + (0 + (args.flatMap fun x => x.2.handleList).count q) =
       _ + 0 + ((args.flatMap fun x => x.2.handleList).count q + 0)
     omega
