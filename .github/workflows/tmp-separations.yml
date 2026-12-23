@@ -49,17 +49,17 @@ jobs:
         if: "!cancelled()"
         run: |
           status=0
-          perl .github/run-check.pl tmp-kernel cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- semantic:: place_questions each_draft_repair --nocapture --skip seeded_closures --skip generated_flows > "$RUNNER_TEMP/kernel.log" 2>&1 || status=1
-          grep -E '^test result|^test .*FAILED|FAILED$| levels$|told apart$' "$RUNNER_TEMP/kernel.log" || true
-          grep -E -A45 'panicked at' "$RUNNER_TEMP/kernel.log" | cut -c1-1500 | head -c 30000 || true
+          perl .github/run-check.pl tmp-kernel cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- semantic:: place_questions each_draft_repair --show-output --skip seeded_closures --skip generated_flows > "$RUNNER_TEMP/kernel.log" 2>&1 || status=1
+          grep -E '^test result|^test .*FAILED|FAILED$| levels$|told apart' "$RUNNER_TEMP/kernel.log" || true
+          sed -n '/^failures:$/,$p' "$RUNNER_TEMP/kernel.log" | cut -c1-1500 | head -c 30000 || true
           exit $status
       - name: Corpus walks
         if: "!cancelled()"
         run: |
           status=0
-          perl .github/run-check.pl tmp-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- kernel_corpus --nocapture > "$RUNNER_TEMP/corpus.log" 2>&1 || status=1
+          perl .github/run-check.pl tmp-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- kernel_corpus --show-output > "$RUNNER_TEMP/corpus.log" 2>&1 || status=1
           grep -E '^test result|^test .*(FAILED|ok)|^separations' "$RUNNER_TEMP/corpus.log" || true
-          grep -E -A60 'panicked at' "$RUNNER_TEMP/corpus.log" | cut -c1-900 | head -c 30000 || true
+          sed -n '/^failures:$/,$p' "$RUNNER_TEMP/corpus.log" | cut -c1-900 | head -c 30000 || true
           exit $status
       - name: Ledger
         if: "!cancelled()"
