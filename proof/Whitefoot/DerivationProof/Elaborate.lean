@@ -18,7 +18,8 @@ atom the derivation introduces is fresh: every atom the completed problem
 names lies below its next atom (`Bnd`), so an extension leaves every literal
 already there as it was (`holds_of_agree`). Each step of steps 1 and 2 keeps
 the invariant `Inv`, from the problem before them (`init_ext`) through every
-opening of step 2 (`openRead_ext`, `openValue_inv`, `openAll_ext`) and every
+opening of step 2 (`openRead_ext`, `openTruth_inv`, `openValue_inv`,
+`openAll_ext`) and every
 round of step 1 (`instRound_ext`) to the completed problem
 (`elaborate_ext`). A definition and a join choice hold in the case the
 version's definition and the join's taken case select; an instance holds
@@ -629,8 +630,20 @@ theorem facts_concl_lt {p : Problem} (hW : p.WellFormed) {f : List Lit × Lit} (
   unfold Problem.valueAtoms
   apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
   apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
-  apply List.mem_append_left
+  apply List.mem_append_left; apply List.mem_append_right
   exact mem_foldl_app (fun f : List Lit × Lit => f.2.atoms) [] hf ha
+
+theorem truths_lt {p : Problem} (hW : p.WellFormed) {t : TruthDef} (ht : t ∈ p.truths) :
+    t.tag < p.next ∧ ∀ a ∈ t.stated.atoms, a < p.next := by
+  have h : ∀ a ∈ t.tag :: t.stated.atoms, a < p.next := by
+    intro a ha
+    apply lt_value hW
+    unfold Problem.valueAtoms
+    apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
+    apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
+    apply List.mem_append_left; apply List.mem_append_left
+    exact mem_foldl_app (fun t : TruthDef => t.tag :: t.stated.atoms) [] ht ha
+  exact ⟨h t.tag List.mem_cons_self, fun a ha => h a (List.mem_cons_of_mem _ ha)⟩
 
 theorem facts_cond_lt {p : Problem} (hW : p.WellFormed) {f : List Lit × Lit} (hf : f ∈ p.facts) :
     LB p.next f.1 := by
@@ -1243,6 +1256,56 @@ theorem ver_joined {p : Problem} {I J : Interp} (hW : p.WellFormed) (hM : Model 
 
 /-! ## Step 2: opening a value -/
 
+/-- Opening a computed truth value adds a definition one of whose two cases,
+the one the value it states selects, holds. -/
+theorem openTruth_inv {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
+    {st : St} {J : Interp} (h : Inv p I st J) {t : TruthDef} (ht : t ∈ p.truths)
+    (seen : List Atom) :
+    Inv p I { st with seen := seen, defs := st.defs ++ [t.opened] } J := by
+  have hb := truths_lt hW ht
+  have htag : t.tag < st.next := Nat.lt_of_lt_of_le hb.1 h.le
+  have hst : ∀ a ∈ t.stated.atoms, a < st.next :=
+    fun a ha => Nat.lt_of_lt_of_le (hb.2 a ha) h.le
+  have hiff : t.stated.holds J ↔ t.stated.holds I := holds_agree h.agree hb.2
+  have hval : J.val t.tag = I.val t.tag := h.agree.val _ hb.1
+  have hnum : ∀ n : Nat, J.val t.tag = (n : Int) →
+      (Lit.eq (Affine.var t.tag - Affine.ofConst (n : Int))).holds J := by
+    intro n hn
+    show (Affine.var t.tag - Affine.ofConst (n : Int)).eval J.val = 0
+    rw [eval_var_sub_const, hn]
+    omega
+  refine ⟨Good.seen (Good.addDef h.good t.opened ?_ ?_) seen, h.le, h.agree⟩
+  · intro cs hcs l hl a ha
+    have hv : ∀ n : Nat, ∀ b ∈ (Affine.var t.tag - Affine.ofConst (n : Int)).atoms, b < st.next :=
+      fun n b hb' => ap_sub (P := (· < st.next)) (ap_var htag) (ap_ofConst _) b hb'
+    simp only [TruthDef.opened, List.mem_cons, List.not_mem_nil, or_false] at hcs
+    rcases hcs with rfl | rfl
+    · rcases List.mem_cons.mp hl with rfl | hl
+      · exact hv _ a ha
+      · rw [List.mem_singleton] at hl
+        subst hl
+        exact hst a ha
+    · rcases List.mem_cons.mp hl with rfl | hl
+      · exact hv _ a ha
+      · rw [List.mem_singleton] at hl
+        subst hl
+        exact neg_atoms (P := (· < st.next)) t.stated hst a ha
+  · rcases hM.truths t ht with ⟨hs, hn⟩ | ⟨hs, hn⟩
+    · refine ⟨_, List.mem_cons_self, ?_⟩
+      intro l hl
+      rcases List.mem_cons.mp hl with rfl | hl
+      · exact hnum _ (hval.trans hn)
+      · rw [List.mem_singleton] at hl
+        subst hl
+        exact hiff.mpr hs
+    · refine ⟨_, List.mem_cons_of_mem _ (List.mem_singleton_self _), ?_⟩
+      intro l hl
+      rcases List.mem_cons.mp hl with rfl | hl
+      · exact hnum _ (hval.trans hn)
+      · rw [List.mem_singleton] at hl
+        subst hl
+        exact (Lit.holds_neg J _).mpr (fun h' => hs (hiff.mp h'))
+
 /-- Opening a joined value adds a choice one of whose cases, the taken one,
 holds. -/
 theorem openValue_inv {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
@@ -1689,7 +1752,15 @@ theorem openPass_ext {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model 
     split
     · exact ⟨J2, hE2⟩
     · exact ⟨J2, hE2.trans (Ext.same (openValue_inv hW hM (h.ext hE2) hjn hv (v.1 :: st2.seen)).good rfl)⟩
-  · refine foldl_inv (Q := fun st' => ∃ J', Ext st J st' J') (R := fun r => r ∈ st.reads) ?_ _
+  · refine foldl_inv (Q := fun st' => ∃ J', Ext st J st' J') (R := fun t => t ∈ p.truths) ?_ _
+      (fun _ hx => hx) _ ?_
+    · intro st1 t ht hst1
+      obtain ⟨J1, hE1⟩ := hst1
+      try dsimp only
+      split
+      · exact ⟨J1, hE1⟩
+      · exact ⟨J1, hE1.trans (Ext.same (openTruth_inv hW hM (h.ext hE1) ht (t.tag :: st1.seen)).good rfl)⟩
+    refine foldl_inv (Q := fun st' => ∃ J', Ext st J st' J') (R := fun r => r ∈ st.reads) ?_ _
       (fun _ hx => hx) _ ⟨J, Ext.refl h.good⟩
     intro st1 r hr hst1
     obtain ⟨J1, hE1⟩ := hst1

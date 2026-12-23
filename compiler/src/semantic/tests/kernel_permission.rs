@@ -911,10 +911,11 @@ fn the_drafts_permission_cases_get_their_stated_permissions() {
 }
 
 /// [PRF-1, PRF-2, PAR-3] the one-object share2 case (`tests/conformance/next/
-/// cases`) writes a step on its generic function's requirement; its ledger
-/// target accepts the program, and the draft's PRF-1 judges the certificate
-/// as written. The case's certificate verdict is read here from the new
-/// permission, which no other comparison reaches.
+/// cases`) writes a step on its generic function's requirement. The loop
+/// writes nothing, so its certificate is redundant, which is judged once, for
+/// the written body [FN-2]. At the `Bool` instance the requirement is inactive
+/// [REL-3]: the step states nothing and the certificate holds. The verdicts
+/// are read here from the new permission, which no other comparison reaches.
 #[test]
 fn the_drafts_share2_certificate_is_judged_as_written() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -923,14 +924,123 @@ fn the_drafts_share2_certificate_is_judged_as_written() {
         .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-inactive-apart-use-one-object.wf");
     let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
     let (_, groups) = judged(&source);
-    let records = concrete_of(groups);
+    let (concrete, symbolic): (Vec<_>, Vec<_>) = groups.into_iter().partition(|group| group.old.is_some());
+    let records = concrete_of(concrete);
     let counted = only_loop(&records, "probe");
-    assert!(
-        matches!(&counted.apart, Some(Apart::Gap(why)) if why.starts_with("reflexive")),
-        "{:?}\n{}",
-        counted.apart,
-        report(&records, "probe")
-    );
+    assert_eq!(counted.apart, Some(Apart::Holds), "{}", report(&records, "probe"));
+    let records = symbolic.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let counted = only_loop(&records, "probe");
+    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &counted.apart else {
+        panic!("{:?}\n{}", counted.apart, report(&records, "probe"));
+    };
+    assert_eq!(payload.condition, Condition::Redundant, "{payload:?}");
+}
+
+/// [PRF-1, PAR-3, DER-1] the share2 case whose separation certificate is
+/// needed (`tests/conformance/next/cases`): its certificate holds for the
+/// written body, and without either step on `inv` the pair of writes is left
+/// overlapping, the automatic instances included. The state names no value
+/// for a read of the object an atomic statement holds, so here the step on
+/// `reflexive` has a constant in place of `t^.len`, and a read before the
+/// loop names the binding [SHARE-2]. The active checker refuses the case at
+/// the written body, since its range judgment forgets every location at an
+/// atomic statement, so no concrete instance is made.
+#[test]
+fn the_share2_apart_case_needs_its_written_instances() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
+    let written = source
+        .replacen("  atomic t = &store {\n", "  atomic t = &store {\n    let filled = t^.len;\n", 1)
+        .replacen("use reflexive(t^.len);", "use reflexive(0_u64);", 1);
+    assert!(written.contains("let filled") && written.contains("use reflexive(0_u64);"), "{written}");
+    let verdict = |source: &str| {
+        let (outcome, groups) = judged(source);
+        let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        assert!(records.iter().any(|record| record.function == "scatter"), "scatter is judged: {outcome}");
+        let counted = only_loop(&records, "scatter");
+        (counted.apart.clone(), format!("{outcome}\n{}", report(&records, "scatter")))
+    };
+    let (apart, report) = verdict(&written);
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+    for step in ["        use inv(i);\n", "        use inv(j);\n"] {
+        let without = written.replace(step, "");
+        assert_ne!(without, written);
+        let (apart, report) = verdict(&without);
+        assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{apart:?}\n{report}");
+    }
+}
+
+/// [PRF-1, REL-3, PAR-3] a separation certificate whose steps on `inv` are
+/// needed and whose other step names a requirement inactive at `Bool`: it
+/// holds for the written body and at the `Bool` instance, where that step
+/// states nothing.
+#[test]
+fn an_inactive_step_leaves_a_needed_separation_certificate_holding() {
+    let generic = |steps: &str| {
+        let function = bounded_with(steps)
+            .replacen("fn scatter_bounded(", "fn scatter_bounded<T: copy>(value: T, ", 1)
+            .replacen(
+                "\n} {\n",
+                "\n  requires forall reflexive(q in 0_u64..1_u64): value <= value;\n} {\n",
+                1,
+            );
+        let (header, _) = BOUNDED_APART.split_once("} {\n").expect("the contract ends before the body");
+        let caller = header.replacen("fn scatter_bounded(", "fn caller(flag: Bool, ", 1);
+        format!(
+            "{function}\n{caller}}} {{\n  scatter_bounded::<Bool>(value: flag, order: order, twin: twin, mirror: mirror, pos: pos, out: out);\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let (outcome, groups) = judged(&generic(&format!("{BOUNDED_STEPS}      use reflexive(0_u64);\n")));
+    assert_eq!(outcome, "accepted", "the fixture is accepted");
+    let (concrete, symbolic): (Vec<_>, Vec<_>) = groups.into_iter().partition(|group| group.old.is_some());
+    for groups in [concrete, symbolic] {
+        let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        let counted = only_loop(&records, "scatter_bounded");
+        assert_eq!(counted.apart, Some(Apart::Holds), "{}", report(&records, "scatter_bounded"));
+    }
+}
+
+/// [PRF-1, REL-3, PAR-3] a separation certificate whose needed steps name a
+/// requirement on elements of the type parameter: at `u64` it holds, and at
+/// `Bool`, where the requirement compares a truth value with an integer and
+/// is inactive, the steps state nothing and the pair is left overlapping,
+/// unproved and no gap of the compiler.
+#[test]
+fn a_separation_certificate_that_needs_an_inactive_step_leaves_the_pair_unproved() {
+    let source = |argument: &str| {
+        let function = BOUNDED_APART.replacen("fn scatter_bounded(", "fn scatter_bounded<T: copy>(", 1).replacen(
+            "pos: &[u64]",
+            "pos: &[T]",
+            1,
+        );
+        let (header, _) = BOUNDED_APART.split_once("} {\n").expect("the contract ends before the body");
+        let caller = header
+            .replacen("fn scatter_bounded(", "fn caller(", 1)
+            .replacen("pos: &[u64]", &format!("pos: &[{argument}]"), 1);
+        let caller = if argument == "u64" {
+            caller
+        } else {
+            let start = caller.find("  requires forall inv(").expect("the requirement on pos");
+            caller[..start].to_owned()
+        };
+        format!(
+            "{function}\n{caller}}} {{\n  scatter_bounded::<{argument}>(order: order, twin: twin, mirror: mirror, pos: pos, out: out);\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let verdict = |argument: &str| {
+        let (outcome, groups) = judged(&source(argument));
+        let records = concrete_of(groups);
+        assert!(!records.is_empty(), "the concrete instances are judged: {outcome}");
+        let counted = only_loop(&records, "scatter_bounded");
+        (counted.apart.clone(), format!("{outcome}\n{}", report(&records, "scatter_bounded")))
+    };
+    let (apart, report) = verdict("u64");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+    let (apart, report) = verdict("Bool");
+    assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{apart:?}\n{report}");
 }
 
 /// [PAR-1, PAR-4] a read is part of a pair of accumulating accesses of one

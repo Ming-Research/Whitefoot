@@ -14,6 +14,15 @@ A partial operation is admitted only where the specification's fixed proof syste
 ### decision redundant-certificate-rejected
 A nonempty written certificate is rejected when automatic derivation already proves its target [PRF-1].
 - replaced: tolerating an unused written certificate as advice, not an error, was on main; the owner changed it, because where automatic proof ends and written proof begins must follow from the language rules, so the writer's choice is tied to the language version, not to compiler behavior.
+- rejected: an agent proposed accepting unneeded steps where a loop has no reads or writes to compare; the overseer rejected it for the owner, because the rule would gain an exception, and the unneeded steps of most of the cases in question had nothing to do with it.
+
+### decision generic-certificate-judged-once
+In the draft `spec/next/`, whether a certificate is redundant and whether it repeats a step are judged once, of the function as written, and not at a concrete instance.
+- rejected: an agent proposed judging them at each concrete instance; the owner rejected it, because a step the written function needs would then be refused when a caller chose another type.
+
+### decision inactive-steps-state-nothing
+In the draft `spec/next/`, a certificate step that is inactive at a concrete instance states nothing there and is no failure.
+- rejected: an agent proposed rejecting such a step; the overseer rejected it for the owner, because the error would appear at the caller, and the function's author has no way to write steps for each type.
 
 ### decision structural-proof-ceilings
 One `proof_use` block holds at most 4096 entries, and one invariant's affine formation at most 4096 expression nodes, 4096 input terms and 4096 result terms.
