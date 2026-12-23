@@ -247,7 +247,7 @@ fn an_access_past_the_pair_keeps_what_the_pairs_first_call_ensures() {
 fn a_certified_loop_that_yields_takes_nothing_from_the_loop_inside_it() {
     let source = |condition: &str| {
         spread(&format!(
-            "    let own = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+            "    let own = box_array_filled::<u64>(count: steps, value: 0_u64);
     for (
       w in 0_u64..steps,
       invariant few: w <= 3_u64,
@@ -260,15 +260,17 @@ fn a_certified_loop_that_yields_takes_nothing_from_the_loop_inside_it() {
           let v = out^[p];
         }}
       }}
-      if w <= 3_u64 {{
+      if w <= 2_u64 {{
         let slot = w * 4_u64;
-        set own.inner[slot] = w;
+        if slot < own.inner.len {{
+          set own.inner[slot] = w;
+        }}
         for (
           m in 0_u64..steps,
           invariant tight: m <= 3_u64
         ) {{
           let q = slot +wrap m;
-          if q < 64_u64 {{
+          if q < own.inner.len {{
             let u = own.inner[q];
           }}
           if 3_u64 <= m {{
@@ -291,7 +293,7 @@ fn a_certified_loop_that_yields_takes_nothing_from_the_loop_inside_it() {
     assert_eq!(loops(&judged), [true, false, true], "{judged:?}");
     // The condition separates the outer iterations, so the middle loop keeps
     // its permission and takes the innermost one's.
-    let judged = permissions(&source("w < 4_u64"), "spread");
+    let judged = permissions(&source("w <= 2_u64"), "spread");
     assert_eq!(loops(&judged), [true, true, false], "{judged:?}");
 }
 
