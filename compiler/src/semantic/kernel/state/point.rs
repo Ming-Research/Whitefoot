@@ -827,7 +827,6 @@ impl State<'_> {
             })
     }
 
-    /// The content a root holds where the body is entered.
     /// Whether the reference parameter `binding` holds at `point` the
     /// reference it held at entry.
     pub(crate) fn names_entry_path(&self, point: Point, binding: BindingId) -> bool {
@@ -835,6 +834,7 @@ impl State<'_> {
             .is_none_or(|holder| self.content_at(holder, point) == self.entry_content(holder))
     }
 
+    /// The content a root holds where the body is entered.
     pub(super) fn entry_content(&self, root: IrRootId) -> Option<crate::ir::IrValueId> {
         self.form.blocks.first().and_then(|block| {
             block.instructions.iter().find_map(|instruction| match instruction {
