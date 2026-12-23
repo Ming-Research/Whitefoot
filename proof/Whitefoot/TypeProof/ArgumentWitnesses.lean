@@ -19,7 +19,7 @@ variable {sc : NameScope} {pt : Point} {w : TyW} {s : Site}
 
 /-- The binding induction in a declaration of a unit module: the checks of
 the declaration, every supplier's arguments and every member's table. -/
-private theorem supplied (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+theorem supplied (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
     (encoding : ArgumentEncoding) :
     OnArgumentScopes fun sc => ArgumentsPass sc.pr sc.l3 sc.p → CompleteRecords sc.p →
       ∃ u, Checked u sc ∧ (∀ ref, SuppliedAt sc.pr sc.l3 sc.p u ref) ∧ MemberResults sc := by

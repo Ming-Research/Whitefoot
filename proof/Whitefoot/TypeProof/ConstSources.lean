@@ -735,7 +735,7 @@ private theorem application_mem (app : ConstApplication sc root head pt s dom q 
       · simp [slotsAt, take, paramsAt, noGroup, show (Modules.Domain.typeName == .typeName) = true from rfl]
 
 -- A slot's root and head fix the entire application, including its domain.
-private theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
+theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
     {q' : Modules.Path} {items' : List TyW}
     (app : ConstApplication sc root head pt s dom q items)
     (other : ConstApplication sc root head pt' s' dom' q' items') :
