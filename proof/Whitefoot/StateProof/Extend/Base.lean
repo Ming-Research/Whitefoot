@@ -298,7 +298,7 @@ structure FactOk (st : State σ) (f : Fact) : Prop where
   inScope : f.stated.scoped = true
   route : st.routeReads f.route = true
   stable : f.stated.stable = true
-  source : (f.route.isNone || f.source == .call) = true
+  source : (f.route.isNone || f.source == .call || f.source == .join) = true
 
 theorem FactOk.mono {st T : State σ} (hn : NodesKept st T) (hc : NoConst T) {f : Fact} (h : FactOk st f) :
     FactOk T f :=
@@ -561,15 +561,15 @@ theorem routeTest_names {x v y : String} (h : y ∈ (routeTest x v).names) : y =
 
 /-- A clause is added only where the state can read it, so the state stays
 well formed. -/
-theorem addRead_wf {st : State σ} (w : WF st) (id : String) (c : Cond) (s : Stated) (src : FactSource)
-    (route : Option (String × String)) (hs : route = none ∨ src = .call) :
+theorem addRead_wf_of {st : State σ} (w : WF st) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) (hs : (route.isNone || src == .call || src == .join) = true) :
     FactsWF st (st.addRead id c s src route) := by
   unfold State.addRead
   split
   · next h =>
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-    refine addFact_wf w id c s src route ⟨h1, h2, ?_, h3, ?_⟩
+    refine addFact_wf w id c s src route ⟨h1, h2, ?_, h3, hs⟩
     · cases route with
       | none => rfl
       | some p =>
@@ -582,12 +582,17 @@ theorem addRead_wf {st : State σ} (w : WF st) (id : String) (c : Cond) (s : Sta
         intro y hy
         rw [routeTest_names hy, hx]
         rfl
-    · rcases hs with hs | hs
-      · subst hs
-        rfl
-      · subst hs
-        exact Bool.or_true _
   · exact ⟨Facts.refl st, w⟩
+
+theorem addRead_wf {st : State σ} (w : WF st) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) (hs : route = none ∨ src = .call) :
+    FactsWF st (st.addRead id c s src route) := by
+  refine addRead_wf_of w id c s src route ?_
+  rcases hs with hs | hs
+  · subst hs
+    rfl
+  · subst hs
+    cases route <;> rfl
 
 theorem addMapped_wf {st : State σ} (w : WF st) (id : String) (s : Stated) (m : ReadMap) (src : FactSource)
     (route : Option (String × String)) (hs : route = none ∨ src = .call) :

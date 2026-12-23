@@ -30,9 +30,9 @@ variable {σ : StateSetting}
 theorem join_eq {j : String} {fork : State σ} {inputs : List (State σ)} {i : Nat} {first : State σ}
     {rest : List (Nat × State σ)} (hl : liveInputs σ inputs = (i, first) :: rest)
     (hne : (joinRemaining σ inputs).isEmpty = false) :
-    join σ j fork inputs = joinBounds σ j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
+    joinWhole σ j fork inputs = joinBounds σ j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
       (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1 := by
-  simp only [Kernel.join, placesOf, versionsOf, hl, hne, Bool.false_eq_true, ↓reduceIte]
+  simp only [Kernel.joinWhole, placesOf, versionsOf, hl, hne, Bool.false_eq_true, ↓reduceIte]
 
 /-! ## The inputs the basis keeps -/
 
