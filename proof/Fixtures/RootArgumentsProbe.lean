@@ -1451,7 +1451,7 @@ private def windowing (put : List DeclView) (base other : Int) (target : String)
       (rootIface, { items := [.decl (konst2 "base" base 40), .decl (konst2 "other" other 50), .decl counter] }),
       (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9,
         pathAlias "near" false [target] rootMain 10 19] ++
-          put.map fun d => .decl { d with generic := true } })] }
+          put.map (fun d => .decl { d with generic := true }) })] }
 
 private def putting (op : String) (window other : Param) (args : List (String × AtomW)) : List DeclView :=
   [fnDef "put" rootMain 20 90 [stmt (.call (callW (here op) (mainAt 40 50) args)) (mainAt 38 51), zero]
