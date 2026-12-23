@@ -225,17 +225,17 @@ def keySite (offset : Ty) : SubscriptSite :=
 
 /-- A condition the basis decides true, whose deletion leaves `kept` of the
 branch it selects. -/
-def decidedCondition (kept : Kept) : Condition :=
+def decidedCondition (kept : KeptBranch) : Condition :=
   { ty := Ty.bool, decides := fun | .cmp .eq _ _ => true | _ => false,
     trueEdge := .cmp .eq (.lit 8 false 0) (.lit 8 false 0),
     falseEdge := .cmp .ne (.lit 8 false 0) (.lit 8 false 0), kept := fun _ => kept }
 
-def redundantAt (kept : Kept) : Bool :=
+def redundantAt (kept : KeptBranch) : Bool :=
   match judgeOp5 (decidedCondition kept) with
   | .reject "OP-5" .semantic "expression" (.condition (.redundant true)) (some (.removeTest true)) => true
   | _ => false
 
-def decidedAt (kept : Kept) : Bool :=
+def decidedAt (kept : KeptBranch) : Bool :=
   match judgeOp5 (decidedCondition kept) with
   | .reject "OP-5" .semantic "expression" (.condition (.decided true)) (some (.removeTest true)) => true
   | _ => false

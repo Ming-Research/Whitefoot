@@ -2443,7 +2443,7 @@ fn a_helper_that_changes_the_length_or_reads_another_element_accumulates_nothing
 /// in another iteration would see.
 #[test]
 fn a_helper_that_marks_a_value_with_a_measure_and_reads_one_accumulates_nothing() {
-    let windows = "fn empty(cells: &Array<Slots<u64, 8>, 2>) -> result: unit writes(cells) {\n  let none = slots_new::<u64, 8>();\n  if 0_u64 < cells^[0_u64].len {\n    set cells^[0_u64] = none;\n  }\n  return unit;\n}\n";
+    let windows = "fn empty(cells: &Array<Slots<u64, 8>, 2>) -> result: unit writes(cells) {\n  let none = slots_new::<u64, 8>();\n  if 0_u64 < cells^[0_u64].len {\n    set cells^[0_u64] = move none;\n  }\n  return unit;\n}\n";
     let (verdict, cells, report) = helper_loop(windows, "Array<Slots<u64, 8>, 2>", "    empty(cells: cells);\n");
     assert_ne!(verdict, "granted", "{report}");
     assert_eq!(cells, [], "{report}");
@@ -2476,13 +2476,51 @@ fn marks_through_two_helpers_accumulate_only_with_one_value() {
     assert_eq!(verdict, "granted", "{report}");
     let (verdict, _, report) = helper_loop(&marks("8_u64"), "[u64]", both);
     assert_ne!(verdict, "granted", "{report}");
-    let beside = |value: &str| {
-        format!("    first(cells: cells);\n    if 0_u64 < cells^.len {{\n      set cells^[0_u64] = {value};\n    }}\n")
-    };
-    let first = marks("7_u64");
-    let (verdict, _, report) = helper_loop(&first, "[u64]", &beside("7_u64"));
+    let first = "fn first(cells: &Array<u64, 4>) -> result: unit writes(cells) {\n  set cells^[0_u64] = 7_u64;\n  return unit;\n}\n";
+    let beside = |value: &str| format!("    first(cells: cells);\n    set cells^[0_u64] = {value};\n");
+    let (verdict, _, report) = helper_loop(first, "Array<u64, 4>", &beside("7_u64"));
     assert_eq!(verdict, "granted", "{report}");
-    let (verdict, _, report) = helper_loop(&first, "[u64]", &beside("8_u64"));
+    let (verdict, _, report) = helper_loop(first, "Array<u64, 4>", &beside("8_u64"));
+    assert_ne!(verdict, "granted", "{report}");
+}
+
+/// [PAR-4] a helper whose own loop marks at places it reads elsewhere, each
+/// tested against the length first, accumulates for its caller, whether the
+/// length is a range reference's or that of an array in a box.
+#[test]
+fn a_helper_that_tests_each_place_against_a_length_accumulates_through_a_slice_and_a_box() {
+    for (ty, cells, passed) in [
+        ("[u64]", "words^", "&words.inner[0_u64..64_u64]"),
+        ("Box<Array<u64>>", "words^.inner", "&words"),
+    ] {
+        let functions = concrete(&format!(
+            "fn mark(ids: &[u64], words: &{ty}, bit: u64) -> result: unit reads(ids), writes(words) {{\n  for (step in 0_u64..ids^.len) {{\n    let slot = ids^[step];\n    if slot < {cells}.len {{\n      let old = {cells}[slot];\n      let marked = ior(old, bit);\n      set {cells}[slot] = marked;\n    }}\n  }}\n  return unit;\n}}\n\nfn loops(ids: &[u64], rounds: u64) -> result: Box<Array<u64>> reads(ids) {{\n  let words = box_array_filled::<u64>(count: 64_u64, value: 0_u64);\n  for (round in 0_u64..rounds) {{\n    mark(ids: ids, words: {passed}, bit: round);\n  }}\n  return move words;\n}}\n"
+        ));
+        assert_eq!(kind(&only_loop(&functions, "loops").verdict), "granted", "{ty}: {}", report(&functions, "loops"));
+    }
+}
+
+/// [PAR-4] a call's row does not say what its body accumulates, so the body
+/// is read for every other access: two helpers of one row, each accumulating
+/// the field the other reads, accumulate nothing for their caller.
+#[test]
+fn two_helpers_that_each_read_what_the_other_accumulates_accumulate_nothing() {
+    let helpers = "struct Cell {\n  a: u64;\n  b: u64;\n}\n\nfn first(cell: &Cell) -> result: unit writes(cell) {\n  set cell^.a = cell^.a +wrap cell^.b;\n  return unit;\n}\n\nfn second(cell: &Cell) -> result: unit writes(cell) {\n  set cell^.b = cell^.b +wrap cell^.a;\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(helpers, "Cell", "    first(cell: cells);\n    second(cell: cells);\n");
+    assert_ne!(verdict, "granted", "{report}");
+    assert_eq!(cells, [], "{report}");
+}
+
+/// [PAR-2, PAR-4] a helper that reads a length accumulates for its caller, and
+/// a statement beside the call that changes the length still overlaps it.
+#[test]
+fn a_statement_that_changes_the_length_overlaps_a_helper_that_reads_it() {
+    let added = "fn add(cells: &Slots<u64, 8>, value: u64) -> result: unit writes(cells) {\n  if 0_u64 < cells^.len {\n    set cells^[0_u64] = cells^[0_u64] +wrap value;\n  }\n  return unit;\n}\n";
+    let call = "    add(cells: cells, value: i);\n";
+    let (verdict, _, report) = helper_loop(added, "Slots<u64, 8>", call);
+    assert_eq!(verdict, "granted", "{report}");
+    let grown = format!("{call}    if cells^.len < cells^.cap {{\n      place_back(window: cells, value: 0_u64);\n    }}\n");
+    let (verdict, _, report) = helper_loop(added, "Slots<u64, 8>", &grown);
     assert_ne!(verdict, "granted", "{report}");
 }
 
@@ -2524,8 +2562,8 @@ fn a_call_overlaps_by_its_row_and_not_by_its_body() {
 #[test]
 fn an_append_overlaps_across_iterations_and_a_write_at_the_index_does_not() {
     let functions = concrete(
-        "fn append(out: &Slots<u64, 8>) -> result: unit writes(out) contract {\n  requires out^.len == 0_u64;\n} {\n  for (\n    k in 0_u64..8_u64,\n    invariant filled: out^.len == k\n  ) {\n    place_back(window: out, value: k);\n  }\n  return unit;\n}\n\nfn fill(out: &Slots<u64, 8>) -> result: unit writes(out) contract {\n  requires out^.len == 8_u64;\n} {\n  for (k in 0_u64..8_u64) {\n    set out^[k] = k;\n  }\n  return unit;\n}\n",
+        "fn push_all(out: &Slots<u64, 8>) -> result: unit writes(out) contract {\n  requires out^.len == 0_u64;\n} {\n  for (\n    k in 0_u64..8_u64,\n    invariant filled: out^.len == k\n  ) {\n    place_back(window: out, value: k);\n  }\n  return unit;\n}\n\nfn fill(out: &Slots<u64, 8>) -> result: unit writes(out) contract {\n  requires out^.len == 8_u64;\n} {\n  for (k in 0_u64..8_u64) {\n    set out^[k] = k;\n  }\n  return unit;\n}\n",
     );
-    assert_ne!(kind(&only_loop(&functions, "append").verdict), "granted", "{}", report(&functions, "append"));
+    assert_ne!(kind(&only_loop(&functions, "push_all").verdict), "granted", "{}", report(&functions, "push_all"));
     assert_eq!(kind(&only_loop(&functions, "fill").verdict), "granted", "{}", report(&functions, "fill"));
 }

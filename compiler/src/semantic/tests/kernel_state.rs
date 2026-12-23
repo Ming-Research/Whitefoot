@@ -2218,7 +2218,11 @@ fn a_measure_has_the_measure_that_bounds_it_beside_it() {
             Some((CheckedMeasure::Pages, len)),
             "paged^.len beside paged^.pages.len"
         );
-        assert_eq!(state.bound_beside(len).expect("a value"), None, "paged^.len");
+        let capacity = state.bound_beside(len).expect("a value");
+        assert!(
+            matches!(capacity, Some((CheckedMeasure::Length, _))),
+            "paged^.cap beside paged^.len: {capacity:?}"
+        );
     });
 }
 

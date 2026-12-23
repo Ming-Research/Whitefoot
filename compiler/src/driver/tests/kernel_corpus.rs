@@ -1289,7 +1289,7 @@ const HELPERS: &[(&str, &[CaseLoop])] = &[
     ),
     (
         "par2-neg-indexed-helper-mixed-operations.wf",
-        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &["ixor"])],
+        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &["ixor", "ior"])],
     ),
     (
         "par2-neg-indexed-helper-recursive.wf",

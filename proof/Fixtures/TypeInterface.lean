@@ -428,7 +428,7 @@ private def cells := actualCells (Inventory.of []) (fun _ => none)
 #guard ownedPartTypes cells (Ty.prelude "Array" [Ty.u8] [.lit 0]) == [Ty.u8]
 #guard ownedPartTypes cells (Ty.prelude "Box" [Ty.u8]) == [Ty.u8]
 #guard ownedPartTypes cells (Ty.prelude "Entries" [Ty.u8]) == []
-#guard !(cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
+#guard (cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
 
 namespace ReleaseProjection
 

@@ -447,7 +447,7 @@ delivers; `lastAlone` that only its last statement does, and that this
 statement is a delivery or a form the binding can take [GIVE-1, GRAM-7]; and
 `workingRelease` that some binding of the branch's block is released at the
 block's end by a release that does work [TYPE-12]. -/
-structure Kept where
+structure KeptBranch where
   inEnclosing : Bool := false
   binds : Bool := false
   delivers : Bool := false
@@ -460,7 +460,7 @@ admitted form that does what the program did: it leaves a block or a link of
 the chain, or it leaves statements that deliver what the binding needs and
 delays no release that does work to the end of the enclosing block
 [STOR-3]. -/
-def Kept.deletes (k : Kept) : Bool :=
+def KeptBranch.deletes (k : KeptBranch) : Bool :=
   !k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease)
 
 /-- A branch condition: its type and whether its value mode is exact, whether
@@ -477,7 +477,7 @@ structure Condition where
   decides : Rel → Bool
   trueEdge : Rel
   falseEdge : Rel
-  kept : Bool → Kept := fun _ => {}
+  kept : Bool → KeptBranch := fun _ => {}
 
 -- spec OP-5 2660066bd8a2b8a9
 -- spec OP-5 51ef10dbf847549c
@@ -500,7 +500,7 @@ instance or once at a generic body's symbolic instance. In a contradictory
 state the condition is admitted; otherwise it is rejected when the basis
 decides the relation its true edge publishes, tried first, or its false
 edge's, with no certificate and publishing nothing: as redundant where the
-deletion alone does what the program did (`Kept.deletes`), and as decided
+deletion alone does what the program did (`KeptBranch.deletes`), and as decided
 where it does not. The repair removes the test and its dead branch and keeps
 the selected branch. The judgment adds no runtime check or effect. -/
 def judgeOp5 (c : Condition) : Verdict :=
