@@ -77,7 +77,10 @@ were found and corrected by items 833 and 834: the first four are in
 `proof/Fixtures/ConcurrencyCounterexamples.lean`, where a guard shows the
 premise named false of the instance, and the others in
 `proof/Fixtures/CleanupTransfer.lean`, where the corrected pieces and the three
-statements hold of each. That file keeps two more, `nestedStuck` and
+statements hold of each. The `proof` check of b7038b2aa (run 51370195256)
+showed the first four against the statements as they were; that of 75e78afbd
+(run 51385683786) passed with the corrected statements and every instance.
+`CleanupTransfer.lean` keeps two more, `nestedStuck` and
 `closesSee`, of which the statements still fail: two members each end a handle
 of one shared object, for which item 834 adds a premise. The table and section 2 name the
 premises as first written; the corrected ones are `CoveredIn`,
@@ -2051,7 +2054,11 @@ machines the two sides reach together from the start, over every serial
 interleaving of the scripts it names, nested sites and contexts among them,
 and each guard names the kinds of step it met. `copyWrite` and
 `divergentCell`, which the premises exclude, fail there. The scripts are
-small, so this is a check of the statements and no proof of them.
+small, so this is a check of the statements and no proof of them. It passed
+in the `proof` check of 41facf976 (run 51393880811). Two trials with a wrong
+relation failed five of its guards each: with the running member's contribution
+left out of the cell (4562fd732, run 51393875555) and with the first completed
+copy skipped by the reduction (6ee689327, run 51393875807).
 
 Before a proof of any piece is written, block A states each lemma the
 pieces exchange as a closed `Prop` and tests it over every interleaving of
