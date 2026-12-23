@@ -644,7 +644,7 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
         matches!(of(&decisions, "separated")[..], [Decision::Kept { why: Kept::Apart, .. }]),
         "{decisions:?}"
     );
-    let constant = "const turned: Pair<Bool> = Pair<Bool>(first: True(), second: False());\n";
+    let constant = "const turned: Pair<f32> = Pair<f32>(first: 2.0_f32, second: 1.0_f32);\n";
     let verdict = judge(&format!("{pair}{constant}{MAIN}"), RuleSet::Draft);
     assert!(verdict.is_ok(), "{verdict:?}");
 }
