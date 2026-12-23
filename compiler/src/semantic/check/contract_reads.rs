@@ -98,7 +98,7 @@ impl Checker<'_, '_> {
             let binding = BindingId(
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?,
             );
-            let local = Checker::parameter_local(parameter, binding)?;
+            let local = self.types.parameter_local(parameter, binding)?;
             if let Some(reference) = &local.reference {
                 self.body
                     .record_reference_origins(binding, &reference.paths);
