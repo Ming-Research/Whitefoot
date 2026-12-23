@@ -16,7 +16,10 @@ exists only while its activation does, and a share is defined only while its
 object has a handle that has not ended. Section 5 tests, on the scripts of
 `Examples.lean` and `Orders.lean`, the statement's conclusion and the two
 statements it rests on that are hardest to prove, `StepsCommute` and
-`EndIsKept`, at every state of every interleaving; its controls fail them. A
+`EndIsKept`, at every state of every interleaving; its controls fail them.
+Section 7 tests `SameRespectsSteps` on two pairs of machines that a comparison
+of list orders, or one that leaves an object's walk out, would get wrong, and
+section 8 shows two scripts of which the statement does not hold yet. A
 change of the machine that breaks one of them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
@@ -346,15 +349,33 @@ def countsSame (a b : Counts) : Bool :=
   a.acts == b.acts && a.started == b.started && a.creations == b.creations &&
     a.inputs == b.inputs && a.hostCalls == b.hostCalls && a.sites == b.sites
 
+/-- Two lists of events alike (`EventsAlike`): the same events in the same order, the roots of
+a scope end in any order. -/
+def eventsAlike : List Event → List Event → Bool :=
+  listSame fun e e' =>
+    match e.kind, e'.kind with
+    | .scopeEnd rs, .scopeEnd rs' => rs.isPerm rs' && { e with kind := e'.kind } == e'
+    | _, _ => e == e'
+
+/-- Whether two machines give an object the same walk of the value it holds in
+the first: a walk is a function, compared by the handles it gives there. An
+object that holds no value has nothing left to walk. -/
+def walkSame (m n : Machine P) (o : ObjId) (ob : Obj) : Bool :=
+  match m.store.get? ⟨ob.kind.root o, []⟩, m.walk? o, n.walk? o with
+  | some (.owned x), some w, some w' => w x == w' x
+  | some _, w, w' => w.isSome == w'.isSome
+  | none, _, _ => true
+
 /-- Tests `Machine.Same`: the same value at each root, the same activations
-that exist, the same objects and strands, the same counts of each origin and
+that exist, the same bindings ended, the same objects with their walks
+(`walkSame`) and strands, the same counts of each origin and
 the same members of overlap sites, whatever the order of their lists;
 the same `record`, end and counts of ordered effects; the same external
-history; and the same events of each strand, compared for every strand that
-has an event in either trace, the other strands having none in both. A root,
-an object and a strand are looked up by identity, which no two entries of
-one list share. A cell of a join holds a function, which no test compares:
-the cells of two modes are compared by their number. -/
+history; and alike events of each strand (`eventsAlike`), compared for every
+strand that has an event in either trace, the other strands having none in
+both. A root, an object and a strand are looked up by identity, which no two
+entries of one list share. A cell of a join holds a function, which no test
+compares: the cells of two modes are compared by their number. -/
 def same (m n : Machine P) : Bool :=
   let within (a b : Store) : Bool := a.roots.all fun (r, h) =>
     match b.root? r with
@@ -367,7 +388,9 @@ def same (m n : Machine P) : Bool :=
   within m.store n.store && within n.store m.store &&
     m.store.acts.all (fun a => n.store.acts.contains a) &&
     n.store.acts.all (fun a => m.store.acts.contains a) &&
-    m.objects.all (fun (o, ob) => n.obj? o == some ob) &&
+    m.endedBindings.all (fun r => n.endedBindings.contains r) &&
+    n.endedBindings.all (fun r => m.endedBindings.contains r) &&
+    m.objects.all (fun (o, ob) => n.obj? o == some ob && walkSame m n o ob) &&
     n.objects.all (fun (o, ob) => m.obj? o == some ob) &&
     strandsIn m n && strandsIn n m &&
     m.origins.all (fun (o, k) => countsSame (n.counts o) k) &&
@@ -377,7 +400,7 @@ def same (m n : Machine P) : Bool :=
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends &&
     history m.trace == history n.trace &&
     ((m.trace.toList ++ n.trace.toList).map (·.strand)).all fun s =>
-      strandEvents m.trace s == strandEvents n.trace s
+      eventsAlike (strandEvents m.trace s) (strandEvents n.trace s)
 
 /-- The inputs whose orders are those a trace took: the origin of each shared
 effect, of each host effect, of each end of a handle of each object and of
@@ -479,10 +502,9 @@ def completedIn (m : Machine P) (s : StrandId) : Bool :=
 that are final, that the orders cover and that meet no exhaustion: each two
 have the same observable behavior, and of each context's events those of one
 are a prefix of those of the other, and the same where the context completed
-in both. There is at least one such machine. `alike` compares two lists of
-events of one length. -/
-def agree (c : C) (env : Env) (ms : List (Machine P))
-    (alike : List Event → List Event → Bool := (· == ·)) : Bool :=
+in both, up to the order of the roots of a scope end (`eventsAlike`). There
+is at least one such machine. -/
+def agree (c : C) (env : Env) (ms : List (Machine P)) : Bool :=
   let fs := ms.filter fun m => isFinal c env m && covers env m && !meetsExhaustion env m
   !fs.isEmpty && fs.all fun m => fs.all fun n =>
     history m.trace == history n.trace && optHeldSame m.ended n.ended &&
@@ -490,7 +512,7 @@ def agree (c : C) (env : Env) (ms : List (Machine P))
         !(isContext m s || isContext n s) ||
           let (l, l') := (strandEvents m.trace s, strandEvents n.trace s)
           let k := min l.length l'.length
-          alike (l.take k) (l'.take k) &&
+          eventsAlike (l.take k) (l'.take k) &&
             (!(completedIn m s && completedIn n s) || l.length == l'.length)
 
 /-- The states of every interleaving under `env`, when `fuel` steps reach the
@@ -622,8 +644,10 @@ def rootEndsHandle : Env :=
 A store lists an activation's roots in the order their last whole writes were
 made, so two members that each write a binding of their starter leave the two
 in either order, and the end of the starter's activation lists the roots it
-ends in that order. The walk that an object's creation gives is state as well:
-the end of the object's life reads it, and no event records it. -/
+ends in that order. No rule reads the order, so `Machine.Same` compares the
+roots of a scope end in any order. The walk that an object's creation gives
+is state: the end of the object's life reads it, and no event records it, so
+`Machine.Same` compares it. -/
 
 /-- Tests `SameRespectsSteps` along `sched`: wherever the two machines hold
 the same state, a step of the next strand from both leaves them so. -/
@@ -680,6 +704,18 @@ def returned (m : Machine Pt) : Option (Machine Pt) :=
       isFinal membersWriteBindings rootReturns n' && agree membersWriteBindings rootReturns [n, n']
   | _, _ => false
 
+/-- The machine with the roots of each scope end of its trace changed. -/
+def endsChanged (f : List Root → List Root) (m : Machine Pt) : Machine Pt :=
+  { m with trace := m.trace.map fun e =>
+      match e.kind with
+      | .scopeEnd rs => { e with kind := .scopeEnd (f rs) }
+      | _ => e }
+
+-- `same` ignores the order of the roots of a scope end alone, not the roots.
+#guard (writtenBindings.bind fun (m, _) => returned m).any fun n =>
+  same n (endsChanged List.reverse n) && !same n (endsChanged List.tail n) &&
+    !same n (endsChanged (fun rs => rs ++ rs.take 1) n)
+
 /-- The root context creates a one-word cell and two frozen objects, starts
 context `[0]`, which claims the cell, and reads the cell; the value it read
 chooses the walk its creation of a third object gives, the two handles that
@@ -720,6 +756,8 @@ def walkMachines : Option (Machine Pt × Machine Pt) := do
   match ends m, ends m' with
   | some n, some n' => strandEvents n.trace [] != strandEvents n'.trace []
   | _, _ => false
+-- So the two machines, which differ in that walk alone, are not the same.
+#guard walkMachines.any fun (m, m') => !same m m'
 #guard walkMachines.any fun (m, m') =>
   respectsAlong walkByWord (Env.unordered {}) [[], [], [], []] m m'
 
@@ -733,14 +771,6 @@ guard that tested false reads its words again, by a step that no input
 orders. The guards below state what the machine does now; #779, which proves
 `StepsCommute`, has both to correct. -/
 
-/-- Two lists of events alike: the same events in the same order, the roots of
-a scope end in any order. -/
-def eventsAlike : List Event → List Event → Bool :=
-  listSame fun e e' =>
-    match e.kind, e'.kind with
-    | .scopeEnd rs, .scopeEnd rs' => rs.isPerm rs' && { e with kind := e'.kind } == e'
-    | _, _ => e == e'
-
 /-- The machine after `sched` and then, `fuel` times at most, a step of the
 first source that has one. -/
 def finishedAfter (c : C) (env : Env) (sched : List StrandId) (fuel : Nat) : Option (Machine P) :=
@@ -752,7 +782,7 @@ not agree even up to the order of the roots of a scope end. -/
 def part (c : C) (env : Env) (m m' : Option (Machine P)) : Bool :=
   match m, m' with
   | some m, some m' => [m, m'].all (fun m => isFinal c env m && covers env m && m.ended.isSome) &&
-      !agree c env [m, m'] eventsAlike
+      !agree c env [m, m']
   | _, _ => false
 
 /-- The root ends the scope of a binding of the activation that the started
@@ -815,11 +845,4 @@ def guardOrder : Env :=
 #guard part guardReadsAgain guardOrder
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], []]) 24)
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], [0], [0], [0]]) 24)
--- The same comparison accepts the two executions of section 7, which differ
--- in the order of the roots alone.
-#guard writtenBindings.any fun (m, m') =>
-  match returned m, returned m' with
-  | some n, some n' => agree membersWriteBindings rootReturns [n, n'] eventsAlike
-  | _, _ => false
-
 end Probe.Determinism
