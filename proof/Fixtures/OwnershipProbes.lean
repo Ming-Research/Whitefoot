@@ -165,12 +165,16 @@ def probeRangeRowPop : Lowered := {
   facts := [(0, .le 0 2), (0, .leLen 2 (B "outer"))] }
 #eval expectVerdict "ref2-neg-element-reference-after-range-row-pop" probeRangeRowPop (some "REF-2")
 
-/-- `observed = &w[0]`, with `0 < w.len` proved before and after, then a call
-whose row is that of `take_back` (`w.last` and `w.len`) or of `remove_at`
-(`w.filled` and `w.len`): an end take or a removal at an index ends the
-reference whatever bound still holds, as `pop` does. -/
-def probeRowRemoves (atIndex : Bool) : Lowered := {
+/-- `observed = &w[0]`, then a call whose row is that of `take_back` (`w.last`
+and `w.len`) or of `remove_at` (`w.filled` and `w.len`). With `direct` the call
+applies the window row itself, which ends the reference whatever bound still
+holds, as `pop` does. Otherwise it calls a function that declares the row,
+which keeps the reference exactly where `0 < w.len` is proved after the call,
+as in `ref2-pos-slot-reference-after-user-length-ensures` and
+`ref2-neg-reference-after-user-remove` [OP-10]. -/
+def probeRowRemoves (atIndex direct proved : Bool) : Lowered := {
   prog := [{
+      rowCalls := if direct then [2] else []
       locals := [("w", "Slots<u64>", .own), ("observed", "u64", .ref), ("got", "u64", .own), ("seen", "u64", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (storage 3 4 0 [some (u 1), some (u 2), some (u 3), none])))] [1],
@@ -182,11 +186,110 @@ def probeRowRemoves (atIndex : Bool) : Lowered := {
         nd [.scopeExit [["w", "observed", "got", "seen"]]] [5],
         nd [retStatus 0] []] },
     { params := [("window", "Slots<u64>", .ref)], nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }],
-  facts := [(0, .ltLen 0 (B "w"))] }
-#eval expectVerdict "an end take through a row ends a reference whose bound still holds" (probeRowRemoves false)
-  (some "REF-2")
-#eval expectVerdict "a removal at an index through a row ends a reference whose bound still holds"
-  (probeRowRemoves true) (some "REF-2")
+  facts := if proved then [(0, .ltLen 0 (B "w"))] else [] }
+#eval expectVerdict "an end take ends a reference whose bound still holds"
+  (probeRowRemoves false true true) (some "REF-2")
+#eval expectVerdict "a removal at an index ends a reference whose bound still holds"
+  (probeRowRemoves true true true) (some "REF-2")
+#eval expectVerdict "a function that may take back keeps a reference whose bound is proved"
+  (probeRowRemoves false false true) none
+#eval expectVerdict "a function that may remove keeps a reference whose bound is proved"
+  (probeRowRemoves true false true) none
+#eval expectVerdict "a function that may take back ends a reference whose bound is not proved"
+  (probeRowRemoves false false false) (some "REF-2")
+#eval expectVerdict "a function that may remove ends a reference whose bound is not proved"
+  (probeRowRemoves true false false) (some "REF-2")
+
+/-- `held`, a reference into the window `w` or below its element 0, then a
+call whose row writes `w`'s `last` or `filled` part and `w.len`, then a read
+through `held`. `facts` are what the derivation proves at the nodes of the
+body: 1 forms the reference, 2 calls, and 3 reads in the state after the
+call. -/
+def probeRowCall (t : T) (slot : Owned) (form : Ev T) (heldTy : T) (read : RPlace T) (part : WinPart)
+    (direct : Bool) (nodeFacts : List (Pt × Query T)) : Lowered := {
+  prog := [{
+      rowCalls := if direct then [2] else []
+      locals := [("w", t, .own), ("held", heldTy, .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 3 0 [some slot, some slot, none])))] [1],
+        nd [form] [2],
+        nd [.call 1 [.ref (B "w")] [at_ "w" [.part t part], at_ "w" [.measure Layout.len]] none false] [3],
+        nd [.init "seen" (.leaf (bare read))] [4],
+        nd [.scopeExit [["w", "held", "seen"]]] [5],
+        nd [retStatus 0] []] },
+    { params := [("window", t, .ref)], nodes := [nd [retUnit] []] }],
+  nodeFacts := nodeFacts }
+
+/-- `held = &w[0..2]`, its bound `2 <= w.len` proved at the nodes given. -/
+def probeRangeRowCall (part : WinPart) (direct : Bool) (nodes : List Nat) : Lowered :=
+  probeRowCall "Slots<u64>" (u 1) (.formRange "held" (B "w") 0 2) "Range<u64>"
+    (via "held" [.index "Range<u64>" 0]) part direct
+    ([1, 2, 3].map (fun j => ((0, j), .le 0 2)) ++ nodes.map fun j => ((0, j), .leLen 2 (B "w")))
+
+-- A range is kept or ended as an element is, by `hi <= w.len` after the call.
+#eval expectVerdict "a function that may take back keeps a range whose end is proved filled"
+  (probeRangeRowCall .last false [1, 2, 3]) none
+#eval expectVerdict "a function that may remove keeps a range whose end is proved filled"
+  (probeRangeRowCall .filled false [1, 2, 3]) none
+#eval expectVerdict "a removal at an index ends a range whose end is still proved filled"
+  (probeRangeRowCall .filled true [1, 2, 3]) (some "REF-2")
+-- The bound is the state's after the call: its proof before the call is none.
+#eval expectVerdict "a range's bound proved only before a function's take keeps nothing"
+  (probeRangeRowCall .last false [1, 2]) (some "REF-2")
+#eval expectVerdict "a range's bound proved only before a function's removal keeps nothing"
+  (probeRangeRowCall .filled false [1, 2]) (some "REF-2")
+
+/-- `held = &w[0]`, its bound proved at the nodes given. -/
+def probeElementRowCall (part : WinPart) (nodes : List Nat) : Lowered :=
+  probeRowCall "Slots<u64>" (u 1) (.formRef "held" (at_ "w" [.index "Slots<u64>" 0])) "u64" (via "held")
+    part false (nodes.map fun j => ((0, j), .ltLen 0 (B "w")))
+#eval expectVerdict "an element's bound proved only before a function's take keeps nothing"
+  (probeElementRowCall .last [1, 2]) (some "REF-2")
+#eval expectVerdict "an element's bound proved after a function's take keeps the reference"
+  (probeElementRowCall .last [1, 3]) none
+
+/-- `held = &w[0][0]` or `held = &w[0]` in a window of windows, `0 < w.len`
+proved throughout. The call may replace the element 0 whole, a proper prefix
+of the first path, so the proved bound does not keep it [REF-2]; the element's
+own reference stays. -/
+def probeBelowElement (part : WinPart) (below : Bool) : Lowered :=
+  let elem : StepR T := .index "Slots<Slots<u64>>" 0
+  probeRowCall "Slots<Slots<u64>>" (storage 1 2 0 [some (u 5), none])
+    (.formRef "held" (at_ "w" (if below then [elem, .index "Slots<u64>" 0] else [elem])))
+    (if below then "u64" else "Slots<u64>")
+    (if below then via "held" else via "held" [.measure Layout.len]) part false
+    ([1, 2, 3].flatMap fun j => [((0, j), .ltLen 0 (B "w")), ((0, j), .ltLen 0 (at_ "w" [elem]))])
+#eval expectVerdict "a function's take ends a reference below an element it may replace"
+  (probeBelowElement .last true) (some "REF-2")
+#eval expectVerdict "a function's removal ends a reference below an element it may replace"
+  (probeBelowElement .filled true) (some "REF-2")
+#eval expectVerdict "a function's take keeps a reference to the element" (probeBelowElement .last false) none
+
+/-- Two calls with one removing row, the first on `w`, which `held = &w[0]`
+points into, the second on `v` where `apart` and on `w` otherwise. Every bound
+is proved, and only the call at `direct` applies the window row itself. -/
+def probeTwoRowCalls (apart : Bool) (direct : Nat) : Lowered :=
+  let row (x : String) : Ev T :=
+    .call 1 [.ref (B x)] [at_ x [.part "Slots<u64>" .filled], at_ x [.measure Layout.len]] none false
+  let two := lit (storage 2 3 0 [some (u 1), some (u 2), none])
+  { prog := [{
+      rowCalls := [direct]
+      locals := [("w", "Slots<u64>", .own), ("v", "Slots<u64>", .own), ("held", "u64", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf two), .init "v" (.leaf two)] [1],
+        nd [.formRef "held" (at_ "w" [.index "Slots<u64>" 0])] [2],
+        nd [row "w"] [3],
+        nd [row (if apart then "v" else "w")] [4],
+        nd [.init "seen" (.leaf (bare (via "held")))] [5],
+        nd [.scopeExit [["w", "v", "held", "seen"]]] [6],
+        nd [retStatus 0] []] },
+      { params := [("window", "Slots<u64>", .ref)], nodes := [nd [retUnit] []] }],
+    facts := [(0, .ltLen 0 (B "w")), (0, .ltLen 0 (B "v"))] }
+#eval expectVerdict "a window row applied to another window leaves the function's call its own answer"
+  (probeTwoRowCalls true 3) none
+#eval expectVerdict "a window row applied after a function's call ends the reference"
+  (probeTwoRowCalls false 3) (some "REF-2")
+#eval expectVerdict "a function's call after a window row restores nothing" (probeTwoRowCalls false 2) (some "REF-2")
 
 /-- A callee of `insert_at`'s row. -/
 def insertFn : Body T := {

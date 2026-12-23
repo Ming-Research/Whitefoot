@@ -1,0 +1,22 @@
+fn chosen(ids: &[u64], rows: &Slots<Slots<u64, 4>, 16>, k: u64) -> result: u64 reads(rows), writes(ids) contract {
+  requires k < ids^.len;
+  requires forall bounded(j in 0_u64..ids^.len): ids^[j] < rows^.len;
+} {
+  let row = &rows^[ids^[k]];
+  set ids^[k] = 16_u64;
+  if 1_u64 <= row^.len {
+    return row^[0_u64];
+  }
+  return 0_u64;
+}
+
+fn chosen_value(ids: &[u64], rows: &Slots<Array<u64, 4>, 16>, k: u64) -> result: u64 reads(ids), reads(rows) contract {
+  requires k < ids^.len;
+  requires forall bounded(j in 0_u64..ids^.len): ids^[j] < rows^.len;
+} {
+  return rows^[ids^[k]][1_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
