@@ -263,6 +263,7 @@ import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.ConcurrencyProof.FrameReads
 import Whitefoot.ConcurrencyProof.FrameRows
 import Whitefoot.ConcurrencyProof.FrameObjects
+import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ConcurrencyProof.FrameSites
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.Guards

@@ -1,0 +1,42 @@
+# Temporary (#826): builds the modules of the frame of reads alone and prints
+# their errors; removed before merge.
+name: tmp-lean
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      WHITEFOOT_CHECK_TIMEOUT: 3000
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-none
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build
+        run: |
+          cd proof
+          status=0
+          perl ../.github/run-check.pl tmp-lean lake build -v $(cat ../.github/tmp-lean-targets) > "$RUNNER_TEMP/lean.log" 2>&1 || status=1
+          awk '/^error: .*\.lean/ {p=1} /^(warning|trace|info|. \[|- |==)/ {p=0} p' "$RUNNER_TEMP/lean.log" > "$RUNNER_TEMP/errors.txt"
+          head -c 45000 "$RUNNER_TEMP/errors.txt"
+          grep -E 'ConcurrencyLemmas|FrameReads|ExchangeCounter|FrameSites|FrameSample|^Build|^- |^== ' "$RUNNER_TEMP/lean.log" | grep -E '\([0-9.]+(s|ms)\)$|^Build|^- |^== ' | tail -40 || true
+          grep -A2 PROBE "$RUNNER_TEMP/lean.log" || true
+          exit $status
