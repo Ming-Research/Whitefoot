@@ -370,36 +370,31 @@ fn integer_result(name: &str, generics: &str, ensures: &[&str]) -> (String, Opti
 
 const PARAMETER_WITH_CONTRACT: &str = "<fn f(x: u64) -> out: u64 pure contract {\n  requires x < 4_u64;\n}>";
 
-/// [FN-9] a result's name differs from every definition live in a clause that
-/// names a result, so beside such a clause it is taken.
+/// [FN-9] a result's name differs from every definition of its function,
+/// whatever the function ensures. The compiler accepts such a definition where
+/// no clause can name the result, so the offer itself is what is judged.
+#[track_caller]
+fn withheld(case: (String, Option<String>)) {
+    let (rejection, applied) = case;
+    assert_eq!(applied, None, "{rejection}");
+}
+
 #[test]
 fn a_restatement_does_not_redeclare_a_result_binder() {
-    never_wrong(integer_result("d3", "", &["ensures d3 == 0_u64;"]));
+    withheld(integer_result("d3", "", &[]));
 }
 
 /// The same where a function parameter's own contract stands before the
 /// caller's result in the declaration.
 #[test]
 fn a_restatement_does_not_redeclare_a_result_binder_after_a_parameters_contract() {
-    never_wrong(integer_result("d3", PARAMETER_WITH_CONTRACT, &["ensures d3 == 0_u64;"]));
+    withheld(integer_result("d3", PARAMETER_WITH_CONTRACT, &[]));
 }
 
-/// [FN-9, RANGE-1] a range postcondition is such a clause.
+/// The same beside routed clauses, which cannot name the result.
 #[test]
-fn a_restatement_does_not_redeclare_a_result_binder_beside_a_range_postcondition() {
-    never_wrong(integer_result("d3", "", &["ensures forall kept(k in 0_u64..v^.len): v^[k] == v^[k];"]));
-}
-
-/// [FN-9] with no clause to name it in, a result's name is free.
-#[test]
-fn a_restatement_beside_a_result_binder_no_clause_can_name_is_accepted() {
-    repaired(integer_result("d3", "", &[]));
-}
-
-/// [FN-9] nor is it taken beside routed clauses alone, which cannot name it.
-#[test]
-fn a_restatement_beside_the_result_binder_of_a_routed_clause_is_accepted() {
-    repaired(restate(
+fn a_restatement_does_not_redeclare_a_result_binder_beside_a_routed_clause() {
+    withheld(restate(
         &sum_callee(),
         "v: &[u64], n: u64) -> d3: Option<u64> pure",
         &["ensures when Some(value: w): w < 4_u64;"],
@@ -473,8 +468,8 @@ fn a_restatement_in_a_public_caller_does_not_redeclare_a_generic_of_its_interfac
     never_wrong(public_caller_elsewhere("", ["<const d3: u64>", "<const size: u64>"]));
 }
 
-/// [FN-9] a result's name and a route's binder are not live in a `requires`,
-/// so a variable it binds may have either.
+/// [TYPE-6] a variable a `requires` binds is in no scope with a result's name
+/// or a route's binder, so it may have either.
 #[test]
 fn a_restatement_binding_a_variable_of_a_results_name_is_accepted() {
     repaired(integer_result("k", "", &["ensures k == 0_u64;"]));
