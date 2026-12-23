@@ -8,13 +8,14 @@ The lemmas the blocks of part L12's proofs exchange
 (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7), each
 a closed `Prop` of part L12, and the theorems that join them:
 
-- three frame statements: what a step writes (`FrameWrites`) and what it
-  changes of the records it does not own (`FrameRecords`), each proved whole
-  by one walk over every kind of step (`ConcurrencyProof/FrameStep.lean`),
-  and that a step is taken alike where what it reads agrees
-  (`FrameRepeats`), with a part for each class of a source's step
-  (`sourceClass`) and a theorem that gives the whole from its three parts,
-  which splits the class and not the step function;
+- four frame statements: what a step writes (`FrameWrites`), what it
+  changes of the records it does not own (`FrameRecords`) and what its events
+  decide of objects and binding scopes (`FrameFromEvents`), each proved whole
+  by a walk over every kind of step (`ConcurrencyProof/FrameStep.lean`,
+  `ConcurrencyProof/FrameReads.lean`), and that a step is taken alike where
+  what it reads agrees (`FrameRepeats`), with a part for each class of a
+  source's step (`sourceClass`) and a theorem that gives the whole from its
+  three parts, which splits the class and not the step function;
 - this part's invariants;
 - the exchange of two steps that do not depend on each other under the
   environment with every order open, that steps respect the equivalence it
@@ -269,45 +270,149 @@ theorem EventsAlike.trans {l l' l'' : List Event} (h₁ : EventsAlike l l') (h�
     EventsAlike l l'' :=
   ⟨h₁.1.trans h₂.1, fun i r => (h₁.2 i r).trans (h₂.2 i r)⟩
 
+/-- What the test of a begun atomic statement's guard reads: the statement's
+object, which no other strand may hold; the one-word cells whose words the
+guard has read, whose counts of claims say whether it reads them again; and
+the places the test reads [SHARE-3]. -/
+structure GuardReads where
+  object : ObjId
+  words : List Place
+  reads : List Access
+  deriving DecidableEq
+
+/-- What strand `s`'s next step at `m` reads as it tests its atomic
+statement's guard, and `none` where that step tests no guard: the strand owes
+a step, has no begun statement, or has a word of its guard left to read. The
+step that finds the test false and reads the words again makes no event, so
+its events do not show these reads [SHARE-3]. -/
+def Machine.guardReads {P : Type} (m : Machine P) (s : StrandId) : Option GuardReads :=
+  match m.strand? s with
+  | none => none
+  | some st =>
+    match st.pending, st.mode with
+    | [], .atomic o h seen _ =>
+      if h.words.length ≤ seen.length then
+        some { object := o, words := h.words,
+               reads := match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+                 | .ok (_, reads) => reads
+                 | .error _ => [] }
+      else none
+    | _, _ => none
+
+/-- The activations the step from `m` to `m'` of a source that concerns strand
+`s` begins or ends, or reads as a whole: those that exist at one of the two
+machines only; the running activation, where the step ends the execution or
+leaves the strand's frames without it, since a return reads every binding of
+the activation it leaves; the one a drop the strand owes ends; and the first
+activation of each strand the step joins, which may have ended before. Each
+reading takes which of the activation's bindings have left scope. -/
+def Machine.stepActs {P : Type} (m m' : Machine P) (s : StrandId) : List ActId :=
+  ((m.store.acts ++ m'.store.acts).filter fun act =>
+    m.store.acts.contains act != m'.store.acts.contains act) ++
+  match m.strand? s with
+  | none => []
+  | some st =>
+    match st.pending, st.mode, st.frames with
+    | .drop act :: _, _, _ => [act]
+    | [], .joining ids _ _, _ => ids.map fun t => (t, 0)
+    | [], .run, f :: _ =>
+      let stays := m'.ended.isNone && m'.store.acts.contains f.act &&
+        match m'.strand? s with
+        | some st' => st'.frames.any (·.act == f.act)
+        | none => false
+      if stays then [] else [f.act]
+    | _, _, _ => []
+
 /-- Machine `n` agrees with `m` on what the step from `m` to `m'` reads, of a
 source that concerns strand `s` (`StepSource.concerns`), under `env`: the
 end; whether the trace is kept; the record of `s` and the counts of its
-origin; the strands its record names, those its frames started and those it
-joins; every place under one its accesses name, and whether that place
-exists; the bindings of its running activation, whose values a return reads;
-the bindings of every activation the step begins or ends, and whether it
-exists; the objects its events name; which strands other than `s` hold an
-object its events name; and, at each place of the order of host effects that
-the step's host effects take, one for each of its host events, whether the
-host's termination has come [HOST-2] (`terminatesBy`), which a host effect
-reads and the termination takes. -/
+origin; the records of the strands it joins, and of the strands its frames
+started only where each one's result goes, which a join of one binding reads
+to find its strand; every place under one its accesses name, whether that
+place exists and whether it is an entry of a map, which takes an `Option`
+value alone [PRE-1]; of every activation it begins, ends, leaves, drops or joins
+(`Machine.stepActs`), whether it exists, its bindings and which of them have
+left scope [REF-2]; of each object its events name, what the event reads of
+its record: the count of claims at an access of its word, whether it has a
+handle left where the event only adds one, and its kind, life, handles and
+release walk at every other use; what the test of a guard reads
+(`Machine.guardReads`): whether another strand holds the statement's object,
+the counts of claims of the guard's words and the places the test reads; and,
+at each place of the order of host effects that the step's host effects take,
+one for each of its host events, whether the host's termination has come
+[HOST-2] (`terminatesBy`), which a host effect reads and the termination
+takes. -/
 structure ReadsAgree {P : Type} (env : Env) (m n m' : Machine P) (s : StrandId) : Prop where
   ended : n.ended = m.ended
   record : n.record = m.record
   strand : n.strand? s = m.strand? s
   counts : n.counts (m.originOf s) = m.counts (m.originOf s)
-  named : ∀ st, m.strand? s = some st → ∀ t, (st.mode.joins t = true ∨ ∃ f ∈ st.frames, t ∈ f.children) →
-    n.strand? t = m.strand? t
+  joined : ∀ st, m.strand? s = some st → ∀ t, st.mode.joins t = true → n.strand? t = m.strand? t
+  children : ∀ st, m.strand? s = some st → ∀ f ∈ st.frames, ∀ t ∈ f.children,
+    (n.strand? t).map (·.resultTo) = (m.strand? t).map (·.resultTo)
   places : ∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a →
     n.store.placeExists a.place = m.store.placeExists a.place ∧
+      n.store.selectsEntry a.place = m.store.selectsEntry a.place ∧
       ∀ q, a.place.covers q = true → n.store.get? q = m.store.get? q
-  running : ∀ st (f : Frame P) (callers : List (Frame P)), m.strand? s = some st →
-    st.frames = f :: callers → ∀ name, n.store.root? (.binding f.act name) = m.store.root? (.binding f.act name)
-  activations : ∀ act, ¬ (act ∈ m.store.acts ↔ act ∈ m'.store.acts) →
-    (act ∈ n.store.acts ↔ act ∈ m.store.acts) ∧
-      ∀ name, n.store.root? (.binding act name) = m.store.root? (.binding act name)
-  objects : ∀ e ∈ stepEvents m m', ∀ o ∈ e.objects, n.obj? o = m.obj? o ∧ n.walk? o = m.walk? o
-  holders : ∀ e ∈ stepEvents m m', ∀ o ∈ e.objects,
-    ((∃ x ∈ n.strands, x.id ≠ s ∧ o ∈ x.holding) ↔ (∃ x ∈ m.strands, x.id ≠ s ∧ o ∈ x.holding))
+  activations : ∀ act ∈ m.stepActs m' s, (act ∈ n.store.acts ↔ act ∈ m.store.acts) ∧
+    ∀ name, n.store.root? (.binding act name) = m.store.root? (.binding act name) ∧
+      (Root.binding act name ∈ n.endedBindings ↔ Root.binding act name ∈ m.endedBindings)
+  claims : ∀ e ∈ stepEvents m m', ∀ a w, e.kind = .access a → a.place.root = .word w →
+    (n.obj? w).map (·.claims) = (m.obj? w).map (·.claims)
+  added : ∀ e ∈ stepEvents m m', ∀ o, e.kind.objectUse = some (o, true) →
+    (n.obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0)
+  used : ∀ e ∈ stepEvents m m', ∀ o, e.kind.objectUse = some (o, false) →
+    (n.obj? o).map (fun x => (x.kind, x.live, x.handles)) =
+      (m.obj? o).map (fun x => (x.kind, x.live, x.handles)) ∧ n.walk? o = m.walk? o
+  guard : ∀ g, m.guardReads s = some g →
+    ((∃ x ∈ n.strands, x.id ≠ s ∧ g.object ∈ x.holding) ↔
+      (∃ x ∈ m.strands, x.id ≠ s ∧ g.object ∈ x.holding)) ∧
+    (∀ p ∈ g.words, ∀ w, p.root = .word w →
+      (n.obj? w).map (·.claims) = (m.obj? w).map (·.claims)) ∧
+    ∀ a ∈ g.reads, n.store.placeExists a.place = m.store.placeExists a.place ∧
+      ∀ q, a.place.covers q = true → n.store.get? q = m.store.get? q
   terminates : ∀ i, i < ((stepEvents m m').filter Event.host).length →
     terminatesBy env (n.hostDone + i) = terminatesBy env (m.hostDone + i)
+
+/-- The record of object `o` after an event: a share or the beginning of an
+atomic statement adds a handle; the end of a handle takes one and counts it
+among the ended; an end of life ends the object's life; and a claim of its
+word counts one claim [EXEC-2, SHARE-3]. No other event changes it. -/
+def Obj.after (o : ObjId) (ob : Obj) (e : Event) : Obj :=
+  match e.kind with
+  | .share x => if x = o then { ob with handles := ob.handles + 1 } else ob
+  | .atomicBegin x => if x = o then { ob with handles := ob.handles + 1 } else ob
+  | .handleEnd x => if x = o then { ob with handles := ob.handles - 1, ended := ob.ended + 1 } else ob
+  | .endOfLife x _ => if x = o then { ob with live := false } else ob
+  | .access a => if a.claim = true ∧ a.place.root = .word o then { ob with claims := ob.claims + 1 } else ob
+  | _ => ob
+
+/-- What a step's events decide of the machine after it, whatever the step
+reads: from a machine an execution reaches, an object that existed has the
+record its events give it, one after the other (`Obj.after`), and the release
+walk it had; and the bindings out of scope are those the events leave
+(`Machine.noteBindingEvent`), but for the bindings of the activations the step
+begins, ends, leaves, drops or joins (`Machine.stepActs`), which
+`FrameRepeats` compares. -/
+def FrameFromEvents : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StepSource),
+    Reaches c env (Machine.start c) m → stepAt c env m s = some m' →
+    (∀ o ob, m.obj? o = some ob →
+      m'.obj? o = some ((stepEvents m m').foldl (Obj.after o) ob) ∧ m'.walk? o = m.walk? o) ∧
+    ∀ r, (∀ act name, r = .binding act name → act ∉ m.stepActs m' s.concerns) →
+      (r ∈ m'.endedBindings ↔
+        r ∈ ((stepEvents m m').map (·.kind)).foldl Machine.noteBindingEvent m.endedBindings)
 
 /-- The frame of reads, at the steps whose class `cls` admits, under every
 order open: a source's step is taken, with alike events, from every machine
 an execution reaches that agrees with this one on what the step reads
 (`ReadsAgree`), and gives there what it gave here to the record of the strand
 it concerns, that strand's origin's counts, the end, every place under one it
-writes, every object its events name, and every strand it starts. -/
+writes, every activation it begins, ends, leaves, drops or joins with that
+activation's bindings and which of them have left scope, every object it
+creates with its release walk, every member it adds, and every strand it
+starts. What it does to an object that existed and to every other binding's
+scope its events decide (`FrameFromEvents`). -/
 def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource),
     Reaches c env.unordered (Machine.start c) m → Reaches c env.unordered (Machine.start c) n →
@@ -319,7 +424,12 @@ def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
       n'.ended = m'.ended ∧
       (∀ q, (∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ a.writes = true ∧ a.place.covers q = true) →
         n'.store.get? q = m'.store.get? q) ∧
-      (∀ e ∈ stepEvents m m', ∀ o ∈ e.objects, n'.obj? o = m'.obj? o) ∧
+      (∀ act ∈ m.stepActs m' s.concerns, (act ∈ n'.store.acts ↔ act ∈ m'.store.acts) ∧
+        ∀ name, n'.store.root? (.binding act name) = m'.store.root? (.binding act name) ∧
+          (Root.binding act name ∈ n'.endedBindings ↔ Root.binding act name ∈ m'.endedBindings)) ∧
+      (∀ e ∈ stepEvents m m', ∀ o, e.kind = .create o → n'.obj? o = m'.obj? o ∧ n'.walk? o = m'.walk? o) ∧
+      (∀ y, (y ∈ m'.members → y ∈ m.members ∨ y ∈ n'.members) ∧
+        (y ∈ n'.members → y ∈ n.members ∨ y ∈ m'.members)) ∧
       ∀ e ∈ stepEvents m m', ∀ t, e.kind = .start t → n'.strand? t = m'.strand? t
 
 /-- A step is taken alike from a machine that agrees on what it reads. -/
@@ -435,70 +545,222 @@ theorem Machine.Alike.trans {m n k : Machine P} (h₁ : Machine.Alike m n) (h₂
     h₁.shared.trans h₂.shared, h₁.hostDone.trans h₂.hostDone, h₁.ends.trans h₂.ends,
     fun s => (h₁.events s).trans (h₂.events s)⟩
 
-/-- Whether strand `s`'s next step at `m` evaluates its atomic statement's
-guard: a step that reads the counts of claims of the words the guard read,
-and makes no event when it reads them again [SHARE-3]. -/
-def Machine.testsGuard {P : Type} (m : Machine P) (s : StrandId) : Bool :=
-  match m.strand? s with
-  | some st =>
-    st.pending.isEmpty &&
-      (match st.mode with
-       | .atomic _ h seen _ => seen.length == h.words.length
-       | _ => false)
-  | none => false
-
-/-- What a step shows of itself: its source, the events it made, and
-whether it evaluated a guard. -/
+/-- What a step shows of itself: its source, the events it made, what the
+test of a guard read, where it tested one (`Machine.guardReads`), and the
+activations it began, ended, left, dropped or joined (`Machine.stepActs`). -/
 structure StepLabel where
   source : StepSource
   events : List Event
-  testsGuard : Bool
+  guard : Option GuardReads
+  acts : List ActId
 
 /-- The label of source `s`'s step from `m` to `m'`; a step of the host
-evaluates no guard. -/
+tests no guard. -/
 def stepLabelOf {P : Type} (m m' : Machine P) (s : StepSource) : StepLabel :=
   { source := s, events := stepEvents m m',
-    testsGuard := match s with
-      | .strand x => m.testsGuard x
-      | _ => false }
+    guard := match s with
+      | .strand x => m.guardReads x
+      | _ => none,
+    acts := m.stepActs m' s.concerns }
 
-/-- Two labels alike: one source, alike events and the same guard. -/
+/-- Two labels alike: one source, alike events, the same guard and the same
+activations. -/
 def StepLabel.Alike (x y : StepLabel) : Prop :=
-  x.source = y.source ∧ EventsAlike x.events y.events ∧ x.testsGuard = y.testsGuard
+  x.source = y.source ∧ EventsAlike x.events y.events ∧ x.guard = y.guard ∧ ∀ act, act ∈ x.acts ↔ act ∈ y.acts
 
 theorem StepLabel.Alike.symm {x y : StepLabel} (h : x.Alike y) : y.Alike x :=
-  ⟨h.1.symm, h.2.1.symm, h.2.2.symm⟩
+  ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm, fun act => (h.2.2.2 act).symm⟩
 
 theorem StepLabel.Alike.trans {x y z : StepLabel} (h₁ : x.Alike y) (h₂ : y.Alike z) : x.Alike z :=
-  ⟨h₁.1.trans h₂.1, h₁.2.1.trans h₂.2.1, h₁.2.2.trans h₂.2.2⟩
+  ⟨h₁.1.trans h₂.1, h₁.2.1.trans h₂.2.1, h₁.2.2.1.trans h₂.2.2.1,
+    fun act => (h₁.2.2.2 act).trans (h₂.2.2.2 act)⟩
+
+/-- Whether an event leaves what a guard's test read as it was: it claims none
+of the guard's words, is neither the point nor the completion of a statement
+on the guard's object, and writes or consumes no place that overlaps one the
+test read. A handle of the object may be added or end: the test reads neither
+count. -/
+def GuardReads.Keeps (g : GuardReads) (e : Event) : Prop :=
+  e.kind ≠ .atomicEffect g.object ∧ e.kind ≠ .atomicEnd g.object ∧
+    ∀ a, e.kind = .access a →
+      (a.claim = true → ∀ p ∈ g.words, p.root ≠ a.place.root) ∧
+      (a.writes = true → ∀ b ∈ g.reads, a.overlaps b = false)
+
+/-- The root an event names as a binding: an access's place's, a reference
+binding's, or, for a scope's end, each root it lists. -/
+def Event.names (e : Event) (r : Root) : Prop :=
+  match e.kind with
+  | .access a => a.place.root = r
+  | .refBind x _ _ => x = r
+  | .scopeEnd rs => r ∈ rs
+  | _ => False
+
+/-- Whether an event begins a new lifetime of a binding: a write of its whole
+root, or a reference put into it (`Machine.noteBindingEvent`). -/
+def Event.rebinds (e : Event) (r : Root) : Prop :=
+  match e.kind with
+  | .access a => a.kind = .write ∧ a.place = ⟨r, []⟩
+  | .refBind x _ _ => x = r
+  | _ => False
+
+/-- What the independence of two steps asks of each beside the other: step `y`
+neither starts nor joins the strand `x` concerns and does not end the execution
+(`Event.ending`); where `x` tested a guard, `y` leaves what the test read as
+it was; `y` names no binding of an activation `x` began, ended, left, dropped
+or joined; and `y` begins no new lifetime of a binding whose scope `x`
+ends. Nor did `y` begin, end, leave, drop or join an activation one of whose
+bindings `x`'s test read. That asks nothing of an event, since either step may
+make none: the step that reads a guard's words again shows its reads in its
+guard alone, and an activation all of whose bindings have left scope ends with
+no event. -/
+def StepLabel.Spares (y x : StepLabel) : Prop :=
+  (∀ g, x.guard = some g → ∀ b ∈ g.reads, ∀ act ∈ y.acts, ∀ name, b.place.root ≠ .binding act name) ∧
+  ∀ e ∈ y.events,
+    e.kind ≠ .start x.source.concerns ∧ e.kind ≠ .join x.source.concerns ∧ e.ending = false ∧
+    (∀ g, x.guard = some g → g.Keeps e) ∧
+    (∀ act ∈ x.acts, ∀ name, ¬ e.names (.binding act name)) ∧
+    ∀ e' ∈ x.events, ∀ rs, e'.kind = .scopeEnd rs → ∀ r ∈ rs, ¬ e.rebinds r
 
 /-- Two steps that do not depend on each other, as their labels show: of
 sources that concern different strands (`StepSource.concerns`), so a host
 call's production and its strand's steps depend on each other; no two of
-their accesses overlap with a write or a consumption; neither starts or joins
-the other's strand or ends the execution (`Event.ending`); they name no
-object both, unless each only adds a handle to it; and where one evaluates a
-guard, the other claims no word. -/
+their accesses overlap with a write or a consumption; they name no object
+both, unless each only adds a handle to it; and each spares what the other
+read or changed that its events alone do not show (`StepLabel.Spares`). -/
 def StepLabel.Independent (x y : StepLabel) : Prop :=
   x.source.concerns ≠ y.source.concerns ∧
-  (∀ e ∈ x.events.map Event.key, ∀ e' ∈ y.events.map Event.key, ∀ (a b : Access),
+  (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (a b : Access),
     e.kind = .access a → e'.kind = .access b → a.overlaps b = true → a.writes = false ∧ b.writes = false) ∧
-  (∀ e ∈ x.events.map Event.key,
-    e.kind ≠ .start y.source.concerns ∧ e.kind ≠ .join y.source.concerns ∧ e.ending = false) ∧
-  (∀ e ∈ y.events.map Event.key,
-    e.kind ≠ .start x.source.concerns ∧ e.kind ≠ .join x.source.concerns ∧ e.ending = false) ∧
-  (∀ e ∈ x.events.map Event.key, ∀ e' ∈ y.events.map Event.key, ∀ (o : ObjId) (b b' : Bool),
+  (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (o : ObjId) (b b' : Bool),
     e.kind.objectUse = some (o, b) → e'.kind.objectUse = some (o, b') → b = true ∧ b' = true) ∧
-  (x.testsGuard = true → ∀ e ∈ y.events.map Event.key, ∀ a, e.kind = .access a → a.claim = false) ∧
-  (y.testsGuard = true → ∀ e ∈ x.events.map Event.key, ∀ a, e.kind = .access a → a.claim = false)
+  y.Spares x ∧ x.Spares y
+
+/-- An event and one alike it are one event, or two scope ends of the same
+bindings. -/
+def Event.Alike (e e' : Event) : Prop :=
+  e' = e ∨ ∃ rs rs', e.kind = .scopeEnd rs ∧ e'.kind = .scopeEnd rs' ∧ ∀ r, r ∈ rs ↔ r ∈ rs'
+
+theorem Event.Alike.symm {e e' : Event} (h : e.Alike e') : e'.Alike e := by
+  rcases h with rfl | ⟨rs, rs', h, h', same⟩
+  · exact .inl rfl
+  · exact .inr ⟨rs', rs, h', h, fun r => (same r).symm⟩
+
+/-- Events with one key are one event, or two scope ends. -/
+theorem Event.key_cases {e e' : Event} (h : e.key = e'.key) :
+    e' = e ∨ ∃ rs rs', e.kind = .scopeEnd rs ∧ e'.kind = .scopeEnd rs' := by
+  have plain : ∀ {x : Event}, (∀ rs, x.kind ≠ .scopeEnd rs) → x.key = x := by
+    intro x no
+    unfold Event.key
+    split
+    · rename_i k
+      exact absurd k (no _)
+    · rfl
+  have scope : ∀ {x : Event} {rs : List Root}, x.kind = .scopeEnd rs → x.key.kind = .scopeEnd [] := by
+    intro x rs k
+    simp [Event.key, k]
+  by_cases he : ∃ rs, e.kind = .scopeEnd rs
+  · obtain ⟨rs, k⟩ := he
+    by_cases he' : ∃ rs, e'.kind = .scopeEnd rs
+    · obtain ⟨rs', k'⟩ := he'
+      exact .inr ⟨rs, rs', k, k'⟩
+    · have no : ∀ rs, e'.kind ≠ .scopeEnd rs := fun rs k' => he' ⟨rs, k'⟩
+      have k' := scope k
+      rw [h, plain no] at k'
+      exact absurd k' (no _)
+  · have no : ∀ rs, e.kind ≠ .scopeEnd rs := fun rs k => he ⟨rs, k⟩
+    by_cases he' : ∃ rs, e'.kind = .scopeEnd rs
+    · obtain ⟨rs', k'⟩ := he'
+      have k := scope k'
+      rw [← h, plain no] at k
+      exact absurd k (no _)
+    · rw [plain no, plain fun rs k' => he' ⟨rs, k'⟩] at h
+      exact .inl h.symm
+
+/-- Each event of a list alike another's is alike one of the other's. -/
+theorem EventsAlike.mem {l l' : List Event} (h : EventsAlike l l') {e' : Event} (he : e' ∈ l') :
+    ∃ e ∈ l, e.Alike e' := by
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+  have keys : (l.map Event.key)[i]? = (l'.map Event.key)[i]? := by rw [h.1]
+  rw [List.getElem?_map, List.getElem?_map, hi] at keys
+  cases hl : l[i]? with
+  | none => simp [hl] at keys
+  | some e =>
+    simp only [hl, Option.map_some, Option.some.injEq] at keys
+    refine ⟨e, List.mem_of_getElem? hl, ?_⟩
+    rcases Event.key_cases keys with same | ⟨rs, rs', k, k'⟩
+    · exact .inl same
+    · refine .inr ⟨rs, rs', k, k', fun r => ?_⟩
+      have count := h.2 i r
+      rw [List.getElem?_map, List.getElem?_map, hi, hl] at count
+      simp only [Option.map_some, Option.getD_some, Event.scopeRoots, k, k'] at count
+      rw [← List.count_pos_iff, ← List.count_pos_iff, count]
+
+theorem Event.Alike.kind {e e' : Event} (h : e.Alike e') {k : EvKind} (hk : e'.kind = k)
+    (no : ∀ rs, k ≠ .scopeEnd rs) : e.kind = k := by
+  rcases h with rfl | ⟨_, rs', _, h', _⟩
+  · exact hk
+  · exact absurd (hk.symm.trans h') (no rs')
+
+theorem Event.Alike.names {e e' : Event} (h : e.Alike e') {r : Root} (n : e'.names r) : e.names r := by
+  rcases h with rfl | ⟨rs, rs', h, h', same⟩
+  · exact n
+  · unfold Event.names at n ⊢
+    rw [h'] at n
+    rw [h]
+    exact (same r).mpr n
+
+theorem Event.Alike.rebinds {e e' : Event} (h : e.Alike e') {r : Root} (n : e'.rebinds r) : e.rebinds r := by
+  rcases h with rfl | ⟨rs, rs', h, h', _⟩
+  · exact n
+  · unfold Event.rebinds at n
+    rw [h'] at n
+    exact False.elim n
+
+theorem Event.Alike.ending {e e' : Event} (h : e.Alike e') : e'.ending = e.ending := by
+  rcases h with rfl | ⟨rs, rs', h, h', _⟩
+  · rfl
+  · simp [Event.ending, h, h']
+
+theorem StepLabel.Spares.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y.Alike y')
+    (h : y.Spares x) : y'.Spares x' := by
+  obtain ⟨kept, h⟩ := h
+  refine ⟨fun g eq b hb act ha => kept g (hx.2.2.1.trans eq) b hb act ((hy.2.2.2 act).mpr ha), ?_⟩
+  intro e' he'
+  obtain ⟨e, he, al⟩ := hy.2.1.mem he'
+  obtain ⟨hs, hj, hend, hg, hn, hr⟩ := h e he
+  rw [← hx.1]
+  refine ⟨fun k => hs (al.kind k (by simp)), fun k => hj (al.kind k (by simp)), al.ending.trans hend, ?_, ?_, ?_⟩
+  · intro g eq
+    obtain ⟨h1, h2, h3⟩ := hg g (hx.2.2.1.trans eq)
+    exact ⟨fun k => h1 (al.kind k (by simp)), fun k => h2 (al.kind k (by simp)),
+      fun a k => h3 a (al.kind k (by simp))⟩
+  · exact fun act ha name n => hn act ((hx.2.2.2 act).mpr ha) name (al.names n)
+  · intro f' hf' rs' k' r mem n
+    obtain ⟨f, hf, alf⟩ := hx.2.1.mem hf'
+    rcases alf with rfl | ⟨ts, ts', t, t', same⟩
+    · exact hr _ hf rs' k' r mem (al.rebinds n)
+    · have eq : ts' = rs' := EvKind.scopeEnd.inj (t'.symm.trans k')
+      subst eq
+      exact hr f hf ts t r ((same r).mpr mem) (al.rebinds n)
 
 theorem StepLabel.Independent.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y.Alike y')
     (h : x.Independent y) : x'.Independent y' := by
-  obtain ⟨hs, ⟨hk, _⟩, hg⟩ := hx
-  obtain ⟨hs', ⟨hk', _⟩, hg'⟩ := hy
-  unfold StepLabel.Independent at h ⊢
-  rw [← hs, ← hs', ← hk, ← hk', ← hg, ← hg']
-  exact h
+  obtain ⟨hs, ha, ho, hyx, hxy⟩ := h
+  refine ⟨by rw [← hx.1, ← hy.1]; exact hs, ?_, ?_, hyx.congr hx hy, hxy.congr hy hx⟩
+  · intro e' he' f' hf' a b ka kb
+    obtain ⟨e, he, ale⟩ := hx.2.1.mem he'
+    obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf'
+    exact ha e he f hf a b (ale.kind ka (by simp)) (alf.kind kb (by simp))
+  · intro e' he' f' hf' o b b' ub ub'
+    obtain ⟨e, he, ale⟩ := hx.2.1.mem he'
+    obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf'
+    have use : ∀ {g g' : Event} {u : ObjId × Bool}, g.Alike g' → g'.kind.objectUse = some u →
+        g.kind.objectUse = some u := by
+      intro g g' u al hu
+      rcases al with rfl | ⟨_, _, _, t', _⟩
+      · exact hu
+      · simp [t', EvKind.objectUse] at hu
+    exact ho e he f hf o b b' (use ale ub) (use alf ub')
 
 /-- Under the environment with every order open: the second of two steps
 that do not depend on each other, taken one after the other, is taken first,
