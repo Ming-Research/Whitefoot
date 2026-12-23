@@ -2460,8 +2460,10 @@ def RowEditShares : Prop :=
 
 /-- The two accesses of an end take that write a place of the window: its
 consumption of the last slot and its length write. The window is no proper
-ancestor of the surviving holder's selections (`RowPop.window_noProper`), so
-the consumed slot is apart from them. The length write needs
+ancestor of the surviving holder's selections and covers no range base
+(`RowPop.window_noProper`), so the consumed slot, which lies below the
+window, covers none of them and no range base. It may lie inside a selected
+place, as when the holder names the window itself. The length write needs
 to exclude storage steps of the holder's location at the window, including
 a step selecting an empty range. A step ending in `next` or `free` is apart from the filled slots
 but [TYPE-10] rejects its formation. A positive `apart` answer used for an
