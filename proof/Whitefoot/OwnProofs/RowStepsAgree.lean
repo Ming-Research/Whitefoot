@@ -41,9 +41,10 @@ private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Strand
   have here := RowControl.acting_found hfrom left strands rfl
   refine RowControl.allAgree_of_others otherStrandsAgree hfrom here (fun _ => ?_)
     (fun _ t x old new => RowControl.none_started hfrom left strands rfl t x old new)
+  have now := stack _ here rfl
   show R.StackAgrees m' (pendingPlaces st.pending) _
   rw [pend]
-  exact stack _ here rfl
+  exact now
 
 /-- While a transfer binds the parameters, its old state has no live
 own-mode binding beyond primitives. This follows from scope closure
