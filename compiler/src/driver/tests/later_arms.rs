@@ -239,7 +239,6 @@ fn a_leaf_store_beside_an_entry_arm_keeps_an_unknown_depth_cursor() {
 #[test]
 fn an_entry_arm_beside_leaf_arms_is_judged_on_its_own() {
     let (leaf, index, entry) = ("&root^.value", "&slot", "&kept^[1_u64].value");
-    let mut found = Vec::new();
     for arms in [
         [leaf, index, entry],
         [leaf, entry, index],
@@ -253,12 +252,17 @@ fn an_entry_arm_beside_leaf_arms_is_judged_on_its_own() {
             descent("        "),
             leaf_store(&arms)
         );
-        let apart = source.replace("requires i < 2_u64", "requires i < 1_u64");
-        found.push(format!(
-            "{arms:?}\n{}\n{}",
-            rejection(&apart).unwrap_or_default(),
-            rejection(&source).unwrap_or_default()
-        ));
+        assert_eq!(
+            rejection(&source).as_deref(),
+            Some(
+                r#"later.wf:32:27: error[REF-2]: InvalidReferenceUse
+  source:         set root^.value = cursor^.value;
+  marker:                           ^^^^^^^^^^^^^
+  binder: cursor
+  event: a proper prefix of the reference's path was written
+  mechanical_fix: form the reference again after that event"#
+            ),
+            "{source}"
+        );
     }
-    panic!("{}", found.join("\n====\n"));
 }
