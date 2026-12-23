@@ -2713,3 +2713,31 @@ fn the_places_of_a_chain_of_joined_references_resolve_each_reference_once() {
     assert!(short >= 12, "the places are read through the joins: {short}");
     assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
 }
+
+/// Temporary probe of #1886: the values one element's read forms after rounds
+/// of calls that move elements between two windows.
+#[test]
+fn moved_elements_growth_probe() {
+    let round = |split: bool, place: &str| {
+        let cut = format!("  if p > a^{place}.len {{\n    return k;\n  }}\n  if a^{place}.len - p > b^{place}.cap - b^{place}.len {{\n    return k;\n  }}\n  split_off(source: &a^{place}, index: p, destination: &b^{place});\n").replace("(source: &a^,", "(source: a,").replace("destination: &b^)", "destination: b)");
+        let join = format!("  if b^{place}.len > a^{place}.cap - a^{place}.len {{\n    return k;\n  }}\n  append(destination: &a^{place}, source: &b^{place});\n").replace("(destination: &a^,", "(destination: a,").replace("source: &b^)", "source: b)");
+        if split { format!("{cut}{join}") } else { join }
+    };
+    let mut said = String::new();
+    for (what, split) in [("split and append", true), ("append", false)] {
+        for rounds in [1, 2, 3, 4, 6, 8, 10, 12, 14, 18] {
+            let body = round(split, "").repeat(rounds);
+            let items = format!("fn turn(a: &Slots<u64, 100>, b: &Slots<u64, 100>, p: u64, k: u64) -> result: u64 writes(a), writes(b) {{\n{body}  return k;\n}}\n");
+            with_state_of(&items, "turn", |kept, state| {
+                let a = root(&kept.form, storage(parameter(&kept.function, "a")));
+                let k = parameter_value(kept, state, "k");
+                let exit = return_point_after_call(&kept.form);
+                let before = state.value_count();
+                let start = std::time::Instant::now();
+                let value = state.value_at(exit, a, &[Step::Index(k)]).expect("a value").expect("held");
+                said.push_str(&format!("{what} {rounds}: {} values, {:?}, over {}\n", state.value_count() - before, start.elapsed(), matches!(state.node(value), Node::OverCeiling(_))));
+            });
+        }
+    }
+    panic!("{said}");
+}
