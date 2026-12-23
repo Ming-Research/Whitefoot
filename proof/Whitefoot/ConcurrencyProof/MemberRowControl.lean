@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.MemberRowRun
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.ConcurrencyProof.ReplayPlaces
 import Whitefoot.ConcurrencyProof.ReplayTurn
 import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.RowNext
@@ -33,6 +34,7 @@ namespace MemberRowControl
 open StorePut (Agrees)
 open MemberEdits (Edited)
 open MemberRowRun (definedSame)
+open ReplayPlaces (redirectOf)
 open ReplayTurn (none_of_absent)
 
 variable {P : Type} {u v v' : Machine P} {y : StrandId} {hs : List ObjId} {p : Place}
@@ -287,10 +289,6 @@ structure Sides (a b u v : Machine P) (y : StrandId) (s t : Strand P) (f : Frame
   named : t.id.isEmpty = false
   unique : HandleCount.Unique u.store
   bind : ∀ name, PlaceAgrees u.store v.store (Place.binding f.act name)
-
-theorem redirectOf (s : Strand P) : s.reach.redirect = s.redirect := by
-  unfold Strand.reach
-  split <;> rfl
 
 variable {a b v₂ : Machine P} {s t : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
   {accs : List Access} {eff e₂ : List Effect} {env : Env}

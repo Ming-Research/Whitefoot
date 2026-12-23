@@ -2199,8 +2199,8 @@ agreement of every other place across them, so the storage clause of
 `MemberPosition` holds at the successor.
 
 Three other ways were rejected. Equal shapes at every ancestor of a
-needed place asks for more than a write reads, and an outside write to a
-sibling of an ancestor can break it. A clause about parents in
+needed place asks for more than a write reads, and would prove again what
+`StateProof.setAt_isSome` already gives. A clause about parents in
 `MemberPosition` would change a shared statement and each of its proofs
 for a fact that follows from the ones it has. A premise that each value
 written has its place's type would bring part L3 into part L12, and

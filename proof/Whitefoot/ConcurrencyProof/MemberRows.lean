@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.MemberParents
 import Whitefoot.ConcurrencyProof.MemberRowControl
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.ReplayAdvance
+import Whitefoot.ConcurrencyProof.ReplayPlaces
 
 /-! # A member's row in the actual run (#1124)
 
@@ -32,6 +33,7 @@ namespace MemberRows
 
 open MemberEdits (Edited)
 open MemberRowControl (Logs Shown Sides)
+open ReplayPlaces (writesHeld)
 open ReplaySteps (rowMachine)
 
 /-! ## What a row leaves -/
@@ -57,13 +59,6 @@ theorem rowLogs (record : m.record = true) : Logs m (rowMachine m s store evs) :
   refine ⟨by rw [Machine.noteClaims_record, Machine.emit_record], ?_⟩
   exact ⟨_, (congrArg Array.toList (PlaceFrame.trace_note _ _)).trans
     (PlaceFrame.emit_trace { m with store } s _ record)⟩
-
-/-- What a strand's writes are admitted under, it reaches. -/
-theorem writesHeld {t : Strand P} {o : ObjId} (h : o ∈ t.writes) : o ∈ t.reach.holding := by
-  unfold Strand.writes StrandReach.writeHolding at h
-  split at h
-  · cases h
-  · exact h
 
 /-- A place whose write the strand is admitted needs no handle. -/
 theorem writeStorage {n : Machine P} {t : Strand P} {p : Place}
