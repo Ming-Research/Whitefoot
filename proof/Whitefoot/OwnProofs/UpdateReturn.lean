@@ -767,13 +767,13 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
   obtain rfl := Option.some.inj bodyA
   have position : pendingPosition R.tc y.store (R.rootTy (g :: fs) y.store) t q' = true := position
   have typed := (Bool.and_eq_true_iff.mp position).1
-  obtain ⟨t', v', result', hv', fit, _⟩ := h.received hseq hp hm hs hr hfn hcb hq
+  obtain ⟨t', v', result', hv', fit, _⟩ := h.received hp hm hs hr hfn hcb hq
   obtain rfl := Option.some.inj (result.symm.trans result')
   obtain rfl := (List.cons.inj hv').1
   have fixed : ∀ c, q'.root ≠ .constant c := by
     rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root⟩
     · intro c root
-      obtain ⟨_, _, _, stack⟩ := reach.stack hseq h.2.2.1
+      have stack := reach.stack h.live h.2.2.1
       rw [hs, StackBelow] at stack
       have old := before.2
       rw [Realized.SuspendedAgree] at old
