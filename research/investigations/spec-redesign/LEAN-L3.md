@@ -8057,13 +8057,14 @@ once still has this cost. Sharing property summaries removes repeated
 work in those columns and does not settle the broader conflict with
 the goal recorded in decision `checking-work-never-grows-exponentially`.
 
-The direction selected in #1088 keeps the cost requirement relative to
-the written program and proofs. The planned structural rule will
-bound implicit expansion and retain per-instance checking and direct calls
-within that rule. The counting unit, scope, limit and permitted rewrites
-await comparisons on real programs and a further choice by the owner.
-The rule work must prove a separate bound on instance discovery and
-work repeated per instance for both accepted and rejected inputs.
-Obtaining the rejection witness must itself fit the bound. This result
-does not bound all compiler work. Neither a traversal budget nor an
-unselected structural limit may change a verdict.
+The structural rule that bounds implicit expansion is chosen and proved in
+[A limit that grows with the written code](../generic-expansion/LIMIT.md).
+It retains per-instance checking and direct calls. Each module's own check
+judges it, so the family above is refused at nine levels in one module. The
+same family with each level in the body of a different module is accepted
+and still doubles at every level, which the narrowed goal allows.
+`ExpansionCoversInstances` bounds the instances one module's input
+generates once the limit passes. `ExpansionWalkBounded` bounds the search
+on acceptance and refusal, and the search returns the rejection witness.
+These results do not bound all compiler work. No traversal budget changes a
+verdict.
