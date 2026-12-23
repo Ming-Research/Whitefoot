@@ -243,7 +243,7 @@ private def holderFor (t : TyW) (params : List Generic) : ItemView :=
     { params := refs, results := [unitResult]
       row := [.lit "writes", .binder "first", .lit "writes", .binder "second"] }
   let g : Generic := { name := "exchange", kind := "fn", fnSig := some sig }
-  .decl { kind := .struct, name := "Holder", generic := true, header := { generics := params ++ [g] }, site := cat 5 75 }
+  .decl { kind := .struct, name := "Holder", header := { generics := params ++ [g] }, site := cat 5 75 }
 
 private def holder := holderFor arrayW []
 private def holding := tyN "Holder" [.fnArg (here "swap") 1 :: arrayW]
@@ -279,7 +279,7 @@ private def fieldExchange (first : Bool) : Program :=
 private def pairDecl : DeclView :=
   let t := tyN "T"
   let field := tyN "Holder" [t, .fnArg (here "swap") 1 :: t]
-  { kind := .struct, name := "Pair", generic := true, site := cat 100 201
+  { kind := .struct, name := "Pair", site := cat 100 201
     header := { generics := [{ name := "T" }] }
     fields := [{ name := "h", ty := field, site := cat 108 148 }]
     rawArgSites := [(0, cat 117 145)] }
@@ -344,7 +344,7 @@ private def memberGroups : List Generic :=
    introGroup "U" "m", introGroup "V" "k"]
 
 private def memberHost : DeclView :=
-  { kind := .struct, name := "Hosted", generic := true, site := cat 260 295
+  { kind := .struct, name := "Hosted", site := cat 260 295
     header := { generics := memberGroups } }
 
 private def memberProgram : Program :=
@@ -395,7 +395,7 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
   let intro (a n : String) (s : Option Site) : Generic :=
     { name := "I", kind := "interface", group := some (here "I"), binders := [a, n], groupSite := s }
   let pack : DeclView :=
-    { kind := .struct, name := "Pack", generic := true, site := cat 435 490
+    { kind := .struct, name := "Pack", site := cat 435 490
       header := { generics := [intro "X" "y" (some (cat 459 460))] } }
   let forwarded := tyN "Pack" [tyN "I" [tyN "U", cTerm (.name "m")]]
   let between :=
@@ -413,7 +413,7 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
     else [(0, cat 712 735), (1, cat 745 767), (2, cat 571 599), (3, cat 610 647)]
   let d : DeclView :=
     { kind := if nominal then .struct else .func, name := if nominal then "Ordered" else "ordered"
-      generic := true, header := { generics := gs, params }, site := cat 500 775
+      header := { generics := gs, params }, site := cat 500 775
       rawArgSites := rawSites
       clientNames := if nominal then paths.map (·, none) else [] }
   let r := memberProgram.view constructedFile
@@ -446,7 +446,7 @@ private def otherArray := Ty.prelude "Array" [.int 16 false]
 independently, including the caller and call site on the reported error. -/
 
 private def makeDecl (g : Generic) (t : TyW) : DeclView :=
-  { kind := .func, name := "make", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "make", isPublic := true, doc := true,
     site := ⟨dataIface, 141, 216⟩,
     header := { generics := [g], results := [{ name := "result", ty := t }], row := [.lit "pure"] } }
 

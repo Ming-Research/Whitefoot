@@ -29,7 +29,7 @@ private def marker (arg : TyW) : TyW := tyN "Marker" [arg]
 reads `item.size`. -/
 private def markerProgram (arg : TyW) : Program :=
   constructed
-    [.decl { kind := .struct, name := "Marker", generic := true,
+    [.decl { kind := .struct, name := "Marker",
              header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
              fields := [{ name := "size", ty := tyP "u8", site := cat 16 20 }], site := cat 10 15 },
      .decl (constItem "item" (marker arg) [.construct (here "Marker") [arg] none ["size"], .num 1 "u8"]
@@ -98,7 +98,7 @@ questions that `WrittenEvaluation` takes exclude that instance. -/
 /-- `struct S<const n: u64> { items: Array<u8, n - 1> }` beside `main`. -/
 private def fieldProgram : Program :=
   withMain
-    [.decl { kind := .struct, name := "S", generic := true,
+    [.decl { kind := .struct, name := "S",
              header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
              fields := [{ name := "items", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)],
                           site := cat 16 20 }],
@@ -149,12 +149,11 @@ private def member : MemberView :=
     site := ⟨rootIface, 12, 24⟩ }
 
 private def declaration (members : List MemberView) : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig, members, site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] sig with
-    generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] sig
 
 private def program (members : List MemberView) : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -291,12 +290,11 @@ private def sig (binder : String) : Sig :=
                  { name := "n", kind := "const", ty := tyP "u64" }] }
 
 private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig "T", site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "t") with
-    generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "t")
 
 private def p : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -370,12 +368,11 @@ private def sig (g : Generic) : Sig :=
   { u8Sig with generics := [{ name := "n", kind := "const", ty := tyP "u64" }, g] }
 
 private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig declared, site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig defined) with
-    generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig defined)
 
 private def p : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -452,12 +449,11 @@ private def sig (g : Generic) : Sig :=
   { u8Sig with generics := [{ name := "n", kind := "const", ty := tyP "u64" }, g] }
 
 private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig declared, site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig defined) with
-    generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig defined)
 
 private def p : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -538,12 +534,11 @@ private def sig (right : String) (clauses : List Clause) : Sig :=
     clauses }
 
 private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig "g" [.define "g" [.binder "m"]], site := ⟨rootIface, 30, 90⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "m" []) with
-    generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "m" [])
 
 private def p : Program :=
   { host := { dirs := [[], ["data"]], files := [graphFile, rootIface, rootMain, dataIface] }, stdRoot := ["lib"],
@@ -627,12 +622,11 @@ private def sig (fnName : String) : Sig :=
   arraySig [u64Generic "n", unitFormal fnName] (cOp (.name "n") "-" (.name fnName))
 
 private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig "g", site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "h") with
-    generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "h")
 
 private def p : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -686,12 +680,11 @@ private def sig (fnName first second used : String) : Sig :=
   arraySig [unitFormal fnName, u64Generic first, u64Generic second] (cOp (.name used) "-" (.num 1))
 
 private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig "g" "m" "g" "g", site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "h" "h" "m" "h") with
-    generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "h" "h" "m" "h")
 
 private def p : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -753,12 +746,11 @@ private def sig (first second : String) : Sig :=
   { u8Sig with generics := [u64Formal first, u64Formal second, calling] }
 
 private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig "a" "c", site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "c" "a") with
-    generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "c" "a")
 
 private def p : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -803,12 +795,11 @@ private def formal (clauses : List Clause) : Generic :=
 private def sig (clauses : List Clause) : Sig := { u8Sig with generics := [formal clauses] }
 
 private def declaration (clauses : List Clause) : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig clauses, site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation (clauses : List Clause) : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig clauses) with
-    generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig clauses)
 
 private def p (declared defined : List Clause) : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -946,7 +937,7 @@ private def konst (name : String) (value a : Nat) : DeclView :=
     site := at' a (a + 9) }
 
 private def slot : DeclView :=
-  { kind := .struct, name := "Slot", isPublic := true, generic := true,
+  { kind := .struct, name := "Slot", isPublic := true,
     header := { generics := [u64Generic "n"] },
     fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' 64 66 }], site := at' 60 69 }
 
@@ -962,12 +953,11 @@ private def sig (ty co cell least : String) : Sig :=
                  u64Generic "n"] }
 
 private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "f", isPublic := true, doc := true,
     header := sig "T" "m" "Cell" "least", site := at' 80 99 }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "U" "k" "Slab" "low") with
-    generic := true }
+  fnDef "f" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "U" "k" "Slab" "low")
 
 /-- The module, whose definition writes `alias low = pkg::target;`. -/
 private def program (target : String) : Program :=
@@ -1045,7 +1035,7 @@ instantiates `f`. -/
 namespace EveryKind
 
 private def holder (name : String) (g : Generic) (a : Nat) : DeclView :=
-  { kind := .struct, name, isPublic := true, generic := true, header := { generics := [g] },
+  { kind := .struct, name, isPublic := true, header := { generics := [g] },
     fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' (a + 4) (a + 6) }], site := at' a (a + 9) }
 
 private def introduces (ty co : String) : Generic :=
@@ -1059,7 +1049,7 @@ private def workSig : Sig := { u8Sig with generics := [u64Generic "k"] }
 private def idleSig : Sig := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
 
 private def declared (name : String) (header : Sig) (a : Nat) : DeclView :=
-  { kind := .func, name, isPublic := true, doc := true, generic := !header.generics.isEmpty, header,
+  { kind := .func, name, isPublic := true, doc := true, header,
     site := at' a (a + 9) }
 
 private def sig (ty co cell least : String) : Sig :=
@@ -1074,9 +1064,9 @@ private def sig (ty co cell least : String) : Sig :=
 private def declaration : DeclView := declared "f" (sig "T" "m" "Cell" "least") 80
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 20 40
+  fnDef "f" rootMain 20 40
       [stmt (.ret [.call (callW (here "work") (mainAt 30 34) [] [cTerm (.num 3)])]) (mainAt 23 35)]
-      (sig "U" "k" "Slab" "low") with generic := true }
+      (sig "U" "k" "Slab" "low")
 
 /-- The module, whose definition of `f` writes `alias low = pkg::target;`. -/
 private def program (target : String) : Program :=
@@ -1088,8 +1078,8 @@ private def program (target : String) : Program :=
                     .decl binding', .decl (declared "work" workSig 130), .decl (declared "idle" idleSig 140)] }),
                 (rootMain, { items := [pathAlias "low" false [target] rootMain 0 9,
                     pathAlias "Slab" true ["Slot"] rootMain 10 19, .decl implementation,
-                    .decl { fnDef "work" rootMain 50 69
-                      [retAtom (lit "0" "u8" (mainAt 60 64)) (mainAt 53 65)] workSig with generic := true },
+                    .decl (fnDef "work" rootMain 50 69
+                      [retAtom (lit "0" "u8" (mainAt 60 64)) (mainAt 53 65)] workSig),
                     .decl (fnDef "idle" rootMain 70 89
                       [retAtom (lit "unit" "" (mainAt 80 84)) (mainAt 73 85)] idleSig)] })] }
 
@@ -1155,7 +1145,7 @@ private def konst (value : Int) : DeclView :=
 private def i32Generic (name : String) : Generic := { name, kind := "const", ty := tyP "i32" }
 
 private def counter : DeclView :=
-  { kind := .struct, name := "Counter", isPublic := true, generic := true,
+  { kind := .struct, name := "Counter", isPublic := true,
     header := { generics := [i32Generic "n"] },
     fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' 64 66 }], site := at' 60 69 }
 
@@ -1165,12 +1155,11 @@ private def sig (least : String) : Sig :=
       { name := "q", kind := "const", ty := tyN "Counter" [cOp (.name "n") "+" (.name least)] }] }
 
 private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true, header := sig "least",
+  { kind := .func, name := "f", isPublic := true, doc := true, header := sig "least",
     site := at' 80 99 }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "low") with
-    generic := true }
+  fnDef "f" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "low")
 
 private def program (value : Int) : Program :=
   { TwoScopes.program "base" with
@@ -1230,15 +1219,13 @@ private def calling (base other : Int) (near target : String) : Program :=
     records := [
       (rootIface, { items := [pathAlias "least" false ["base"] rootIface 0 9, .decl (konst2 "base" base 40),
         .decl (konst2 "other" other 50), .decl counter,
-        .decl { kind := .func, name := "take", isPublic := true, doc := true, generic := true,
+        .decl { kind := .func, name := "take", isPublic := true, doc := true,
                 header := taking "least", site := at' 80 99 }] }),
       (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, pathAlias near false [target] rootMain 10 19,
-        .decl { fnDef "take" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (taking "low") with
-                generic := true },
-        .decl { fnDef "pass" rootMain 50 70
+        .decl (fnDef "take" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (taking "low")),
+        .decl (fnDef "pass" rootMain 50 70
                   [stmt (.ret [.call (callW (here "take") (mainAt 55 68) [("x", mv "x" (mainAt 60 62))]
-                    [cTerm (.name "n")])]) (mainAt 53 69)] (taking near) with
-                generic := true }] })] }
+                    [cTerm (.name "n")])]) (mainAt 53 69)] (taking near))] })] }
 
 private def rules (p : Program) : List String := (reports p).map (·.1)
 
@@ -1267,21 +1254,18 @@ private def between (base other : Int) (target : String) : Program :=
     records := [
       (rootIface, { items := [.decl (konst2 "base" base 40), .decl (konst2 "other" other 50), .decl counter] }),
       (rootMain, { items := [
-        .decl { fnDef "pass" rootMain 50 90
+        .decl (fnDef "pass" rootMain 50 90
                   [letCall "c" (callW (here "make") (mainAt 55 60) [] [cTerm (.name "n")]) (mainAt 53 61),
                    stmt (.ret [.call (callW (here "take") (mainAt 65 78) [("x", mv "c" (mainAt 70 72))]
-                    [cTerm (.name "n")])]) (mainAt 63 79)] { u8Sig with generics := [i32Generic "n"] } with
-                generic := true }] }),
+                    [cTerm (.name "n")])]) (mainAt 63 79)] { u8Sig with generics := [i32Generic "n"] })] }),
       (makeFile, { items := [pathAlias "least" false ["base"] makeFile 0 9,
-        .decl { fnDef "make" makeFile 20 40
+        .decl (fnDef "make" makeFile 20 40
                   [stmt (.ret [.call (callW (here "make") ⟨makeFile, 30, 34⟩ [] [cTerm (.name "n")])]) ⟨makeFile, 23, 35⟩]
                   { u8Sig with generics := [i32Generic "n"],
-                               results := [{ name := "r", ty := tyN "Counter" [cOp (.name "n") "+" (.name "least")] }] } with
-                generic := true }] }),
+                               results := [{ name := "r", ty := tyN "Counter" [cOp (.name "n") "+" (.name "least")] }] })] }),
       (takeFile, { items := [pathAlias "low" false [target] takeFile 0 9,
-        .decl { fnDef "take" takeFile 20 40
-                  [retAtom (lit "0" "u8" ⟨takeFile, 30, 34⟩) ⟨takeFile, 23, 35⟩] (taking "low") with
-                generic := true }] })] }
+        .decl (fnDef "take" takeFile 20 40
+                  [retAtom (lit "0" "u8" ⟨takeFile, 30, 34⟩) ⟨takeFile, 23, 35⟩] (taking "low"))] })] }
 
 #guard rules (between 1 2 "base") == []
 #guard rules (between 1 2 "other") == ["TYPE-5"]
@@ -1304,9 +1288,8 @@ private def holding (value : Int) (left : CTerm) (op : String) (right : CTerm) (
                                  sig := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } }]
                   (at' 70 79) [i32Generic "m"] with isPublic := true }] }),
       (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9,
-        .decl { fnDef "hold" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)]
-                  { u8Sig with generics := [given], params := [{ name := "x", ty := tyN "Counter" [cOp left op right] }] } with
-                generic := true }] })] }
+        .decl (fnDef "hold" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)]
+                  { u8Sig with generics := [given], params := [{ name := "x", ty := tyN "Counter" [cOp left op right] }] })] })] }
 
 #guard reports (holding (-1) (.name "n") "+" (.name "low")) == [outside "n + low" "-1"]
 #guard reports (holding (-1) (.name "low") "+" (.name "n")) == [outside "low + n" "-1"]
@@ -1339,26 +1322,25 @@ private def holders : List ItemView :=
 /-- `fn leaf<const k: i32>() -> result: u8 pure`, declared and defined. -/
 private def leafSig : Sig := { u8Sig with generics := [i32Generic "k"] }
 private def leafDecl : ItemView :=
-  .decl { kind := .func, name := "leaf", isPublic := true, doc := true, generic := true, header := leafSig,
+  .decl { kind := .func, name := "leaf", isPublic := true, doc := true, header := leafSig,
           site := at' 120 129 }
 private def leafDef : ItemView :=
-  .decl { fnDef "leaf" rootMain 200 220 [retAtom (lit "0" "u8" (mainAt 210 214)) (mainAt 208 215)] leafSig with
-          generic := true }
+  .decl (fnDef "leaf" rootMain 200 220 [retAtom (lit "0" "u8" (mainAt 210 214)) (mainAt 208 215)] leafSig)
 
 /-- `enum Choice<const k: i32> { Left(x: u8), }` and `fn apply<fn h() -> result: u8 pure>() -> result: u8 pure`. -/
 private def choice : ItemView :=
-  .decl { kind := .enum, name := "Choice", isPublic := true, generic := true, variants := ["Left"],
+  .decl { kind := .enum, name := "Choice", isPublic := true, variants := ["Left"],
           header := { generics := [i32Generic "k"] },
           fields := [{ name := "x", ty := tyP "u8", variant := some "Left", site := at' 133 136 }], site := at' 130 139 }
 private def applyDef' : ItemView :=
-  .decl { fnDef "apply" rootMain 230 250 [retAtom (lit "0" "u8" (mainAt 240 244)) (mainAt 238 245)]
-            { u8Sig with generics := [u8Formal "h"] } with generic := true }
+  .decl (fnDef "apply" rootMain 230 250 [retAtom (lit "0" "u8" (mainAt 240 244)) (mainAt 238 245)]
+            { u8Sig with generics := [u8Formal "h"] })
 
 private def placing (d : DeclView) (value : Int) : Program :=
   { TwoScopes.program "base" with
     records := [
       (rootIface, { items := [.decl (konst value), .decl counter] ++ holders ++ [leafDecl, choice] }),
-      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, leafDef, applyDef', .decl { d with generic := true }] })] }
+      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, leafDef, applyDef', .decl d] })] }
 
 private def templ (body : List StmtW) (header : Sig := i32Sig) : DeclView := fnDef "g" rootMain 20 90 body header
 
@@ -1470,7 +1452,7 @@ gives CONST-1 alone. A shape that is no window is refused beside it. -/
 private def slotsOf (e : TyW) : TyW := tyN "Slots" [e, cTerm (.num 4)]
 
 private def windowing (put : List DeclView) (base other : Int) (target : String) : Program :=
-  let templates : List ItemView := put.map fun d => .decl { d with generic := !d.header.generics.isEmpty }
+  let templates : List ItemView := put.map .decl
   { TwoScopes.program "base" with
     records := [
       (rootIface, { items := [.decl (konst2 "base" base 40), .decl (konst2 "other" other 50), .decl counter] }),
@@ -1636,8 +1618,8 @@ private def classed (p : Program) : Bool := p.records.all fun (_, r) => r.aliase
 find the interface past the parameter. -/
 
 private def shadowing : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)]
-      { u8Sig with generics := [{ name := "I" }] } with generic := true }
+  fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)]
+      { u8Sig with generics := [{ name := "I" }] }
 
 private def shadowed' : Program :=
   { program "base" with
