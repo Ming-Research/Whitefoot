@@ -147,6 +147,9 @@ theorem close_eq (c : Ctx) (t : Bool) (lower : List Lit → Bool) (ls : List Lit
         | some (w :: _) =>
           if _h : c.room (ls ++ w) < c.room ls then c.close t lower (ls ++ w) else some ls := by
   rw [Ctx.close]
+  rcases c.clash ls with _ | _
+  · rcases c.next t lower ls with _ | ⟨_ | ⟨w, rest⟩⟩ <;> rfl
+  · rfl
 
 /-- What settling a set does: it refutes the set, by the theory step or a
 source that leaves no case, stops where no source changes it, or goes on with
@@ -573,7 +576,7 @@ theorem left_sound (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat c I
     · have h1 := contra_false hT hc hls (hone hq)
       rw [ite_eq_right (by rw [h1]; exact Bool.false_ne_true)]
       exact ⟨[q], List.mem_append_left _ (List.mem_singleton.2 rfl), hone hq⟩
-    · rw [ite_eq_right (a := [[q.neg]]) (fun h => hq (entails_holds hT hc hls h))]
+    · rw [ite_eq_right (e := [[q.neg]]) (fun h => hq (entails_holds hT hc hls h))]
       exact ⟨[q.neg], List.mem_append_right _ (List.mem_singleton.2 rfl),
         hone ((Lit.holds_neg I q).2 hq)⟩
   | fact i =>
