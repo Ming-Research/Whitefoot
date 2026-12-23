@@ -138,18 +138,21 @@ pub(super) fn render_place_projections<N: PlaceNames>(
                 rendered.push_str(&format!("[{}]", names.offset(offset)?));
                 let segment = !range && matches!(ty, Some(CheckedType::Segments { .. }));
                 match names.table_entry(ty)? {
-                    Some(entry) if !range => {
-                        ty = Some(entry);
-                        range = matches!(
-                            path.get(position + 1),
-                            Some(PlaceProjection::Place(PlaceStep::Index(_)))
-                        );
-                    }
+                    Some(entry) if !range => ty = Some(entry),
                     _ => {
                         ty = names.element(ty, range)?;
                         range = segment;
                     }
                 }
+            }
+            PlaceStep::Entries(set) => {
+                // An atomic binder over a key set already names its entries.
+                if position < index_prefix {
+                    continue;
+                }
+                rendered.push_str(&format!("[{}]", names.offset(set)?));
+                ty = names.table_entry(ty)?;
+                range = true;
             }
             PlaceStep::Range(_)
                 if !range && matches!(ty, Some(CheckedType::Segments { .. })) =>

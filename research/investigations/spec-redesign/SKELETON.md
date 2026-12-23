@@ -616,10 +616,11 @@ program's, with host effects ordered by HOST-1, which stands apart in L12.
   `family`, `outside ID HASH reason`, `skip ID reason`, marks `-- spec ID
   HASH` in the model) and adds `pending ID Lk`, a rule not yet modeled, owned
   by part Lk. The new library's list names every family of the new
-  specification from the first L item on, so every rule has a `rule`, `skip`
-  or `pending Lk` entry. Today's list names one family, OP, and the other
-  rules pass unlisted; the new list does not allow that, or what remains to
-  model would not show.
+  specification from the first L item on, so every rule had a `rule`, `skip`
+  or `pending Lk` entry while the model was written. The active list names one
+  family, OP, and the other rules pass unlisted; the new list does not allow
+  that. With every part written it takes only `rule` entries, and each line
+  outside has its reason.
 - Each statement is a `Prop` definition. It is proved when a theorem's type is
   exactly that statement, and open when it has its file under
   `proof/Whitefoot/open/`; `lake exe theorems` fails on a statement with
@@ -647,9 +648,9 @@ graph LR
 - Modeling follows 352 section 8: models may be completed between C13 and Z1,
   and at Z1 every model and statement is written. The proofs go on to P14,
   and the first release waits for P14.
-- Z1's acceptance: the coverage list has no `pending` line, and no line that
-  was `pending` has become `outside` or `skip`, checked against the list of
-  the last commit before Z1.
+- Z1's acceptance: the coverage list has no `pending` and no `skip` line, which
+  the check refuses. A line of a rule that was `pending` may be `outside` only
+  where it changes neither a verdict nor a run, with the reason beside it.
 - The build downstreams migrate to between C13 and the first release gets a
   name of its own; A1 names it and changes the release flow before D1.
 - A1 confirms the baselines by commits, tags and release assets that resolve,

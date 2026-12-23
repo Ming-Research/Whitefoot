@@ -391,7 +391,8 @@ library at eb2fa8316, LEAN-L1.md's figure.
 Per counted line the definitions are above chapter 10's 17.3 (LEAN-L7.md):
 PRF-1's lines are long, its multiplicity bullet alone carries the fold, the
 multiplicity's lookup and DER-1's writing, and the payload's text and the
-ranking of failures by stage are written here for want of part L14. Of the
+ranking of failures by stage are written here, since no other part models
+the choice of the reported rejection. Of the
 proofs, about two thirds are `NamedInstanceSound`'s (from line 711 of
 `CertProofs.lean`): its substitution lemma is a walk of every form of a term
 and a relation, as formation, evaluation and definedness each walk them.

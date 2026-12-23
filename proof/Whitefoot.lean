@@ -916,6 +916,12 @@ import Whitefoot.TypeProof.BoundaryTypes
 import Whitefoot.TypeProof.ViewSources
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
+import Whitefoot.StuckOwners
+import Whitefoot.TargetLayout
+import Whitefoot.Safety
+import Whitefoot.SafetyMachine
+import Whitefoot.SafetyPremises
+import Whitefoot.SafetyProof
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!

@@ -13,7 +13,7 @@ MOD-16].
 namespace Kernel.Modules
 
 /-- How a judgment over the host's tree ends: with its result, with a
-rejection, or with an input-envelope failure, which BUILD-1 (part L14)
+rejection, or with an input-envelope failure, which BUILD-1
 states is not a source-language rejection. -/
 inductive Formed (α : Type) where
   | ok (a : α)
