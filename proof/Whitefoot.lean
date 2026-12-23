@@ -217,6 +217,8 @@ import Whitefoot.ForgetProof
 import Whitefoot.WalkClosure
 import Whitefoot.MachineKey
 import Whitefoot.MachineKeyProof
+import Whitefoot.Levels
+import Whitefoot.LevelsProof
 import Whitefoot.FirstCaseProof.Fixed
 import Whitefoot.WalkTests
 import Whitefoot.OpenOrders
@@ -328,6 +330,7 @@ import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.ConcurrencyProof.ReplayTurn
 import Whitefoot.ConcurrencyProof.ReplayMatch
 import Whitefoot.ConcurrencyProof.ReplayEdits
+import Whitefoot.ConcurrencyProof.MemberEdits
 import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.ReplayAdvance
@@ -376,7 +379,7 @@ import Whitefoot.WaitRestoration
 import Whitefoot.WaitingChild
 import Whitefoot.WaitingChildKept
 import Whitefoot.RelayCase
-import Whitefoot.RelayWalk
+import Whitefoot.RelayLevels
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.ReferentOperand
@@ -518,6 +521,7 @@ import Whitefoot.OwnProofs.LiveSelectors
 import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.ReleaseWork
 import Whitefoot.OwnProofs.RowOwners
+import Whitefoot.OwnProofs.StackNext
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
@@ -616,6 +620,8 @@ import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
 import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.SharesKept
+import Whitefoot.OwnProofs.WaitingValid
+import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.StepShares
@@ -1029,6 +1035,11 @@ variant's division, read from its state there, in
 `FirstCaseFacts.lean`. The two kernel proofs in `FirstCaseProof/FactsClosure.lean`
 and `FirstCaseProof/DivisionClosure.lean` establish coverage for the first case
 and the guarded variant. `FirstCaseWhole.lean` joins these results.
+`RelayCase.lean` is a second program whose root context meets a started
+context waiting at its guard, there in two frames. The kernel takes each of
+its distinct machines once, level by level (`Levels.lean`, sound by
+`LevelsProof.lean`), in `RelayLevels.lean`, and `WaitingChildKept.lean` proves
+of both programs that the root context's steps keep the waiting context.
 
 The first case of automatic overlap is
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
