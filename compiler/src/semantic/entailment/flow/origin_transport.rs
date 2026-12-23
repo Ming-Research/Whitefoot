@@ -240,6 +240,10 @@ impl OriginQueryCache {
         self.keys.start_collection();
     }
 
+    #[allow(
+        clippy::mutable_key_type,
+        reason = "an expression's hash and equality skip its admission views, which alone reach a graph of places"
+    )]
     fn source_collection(
         &mut self,
         goals: &GoalTable,
@@ -290,6 +294,10 @@ impl OriginQueryCache {
     }
 }
 
+#[allow(
+    clippy::mutable_key_type,
+    reason = "an expression's hash and equality skip its admission views, which alone reach a graph of places"
+)]
 fn collect(
     expression: GoalExpression,
     expressions: &mut Vec<GoalExpression>,

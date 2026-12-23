@@ -13,7 +13,7 @@ use super::{CountedLoop, Decline, Layout, Regions, RewriteFailure, intern, whole
 use crate::lowering::builder::{accumulator_decline_detail, payload_family_decline_detail};
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
-    BindingId, CheckedFunction, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace,
+    BindingId, CheckedFunction, CheckedPlaceListing, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace,
     CheckedResolvedStep, CheckedStatement, CheckedType,
     FunctionPermissions, IndexedReduction, LoopActualization, LoopPermission,
 };
@@ -589,16 +589,18 @@ fn outline_families(
 /// `scope`, only where the loop `permission` splits writes it; the chunks of
 /// the loops in it included, which lie inside the chunk.
 fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[BindingId], permission: &LoopPermission) {
+    let in_scope = |root| matches!(root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding));
     for instruction in outlined.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
             writable: writable @ Some(true),
             write_places,
             ..
         }) = instruction
-            && write_places.iter().any(|place| {
-                matches!(place.root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding))
-                    && !permission.writes_overlap(place)
-            })
+            && write_places.roots().iter().any(|root| in_scope(*root))
+            && write_places
+                .list(CheckedPlaceListing::HandOver)
+                .iter()
+                .any(|place| in_scope(place.root) && !permission.writes_overlap(place))
         {
             *writable = Some(false);
         }

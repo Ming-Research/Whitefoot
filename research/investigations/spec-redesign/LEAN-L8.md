@@ -48,6 +48,7 @@ state reads from other chapters beyond the relation language:
 | `constBounds` | the least and greatest integer a constant's read may select | CONST-2 | L3 |
 | `rowPaths` | the paths at or below a reference parameter's referent its effect row names | EFF-1 | L6 |
 | `rowWrites` | the entries a function's effect row writes | EFF-1 | L6 |
+| `rowOp` | the operation table row a function is the record of, which `rowChanges` reads | OP-17 | L5 |
 | `component` | the functions of a function's call-graph component | CALL-6 | L6 |
 | `carriedClause` | an invariant a type carries, as a clause over its binder | INV-2 | L11 |
 | `theoryContra` | DER-1's theory step over a list of relations | DER-1 | L9 |
@@ -2262,7 +2263,7 @@ differ only at or below a place written through another root.
 | --- | --- |
 | Entry | `formalAgreement` makes the version at entry equal to what the entry store holds at the capture. |
 | An act | A write puts the same content at the same place on both sides. A write through another root changes only the store, apart from what the formal observes (`PlaceApart`). |
-| A header | `FromHeader` gives the parts the loop writes what the store holds. The other parts are the entering version's. |
+| A header | `FromHeader` gives the parts the loop changes what the store holds. The other parts are the entering version's. |
 | A call | `CallInputs` gives the written parts what the store holds after the call. The other parts are those of the version before it. |
 | A join | It passes on the version of the input taken. |
 | Another source's step | `Untouched` keeps every place of the formal's capture. |
@@ -2431,6 +2432,45 @@ therefore owes neither comparison.
 **Affected blocks.** Only the composition (item 893) and the assemblies that
 prove `Describes` read `Untouched`. The statements of the other pieces are
 unchanged.
+
+### The places a loop's header takes as changed (item 1771)
+
+STATE-3 says which places a step changes: those it writes or, for a call of
+an operation table row, those of them whose value the row's cells do not give
+as before. STATE-5's header version keeps every place no iteration changes.
+`StateSetting.rowChanges` gives a call's changed places and `callChanges`
+substitutes them. `headerOf` lists them for the header, and `HeaderInfo.writes`
+names each as a `ChangedPlace`: a path, or the word that stores a measure of the
+window there. For a growth that is the capacity of the window in the cell, and
+for a ring's two front rows the length, the head and every element.
+`overlayWord` takes the word from the header's own value. It also takes the
+number of slots from there, which no read observes, and each slot keeps the
+entering content's value where both contents hold one.
+
+`StateProof/Header/Windows.lean` proves the list against part L5's rows: the
+window or cell each of the four rows stores is the one before it with the
+listed places taken from the new one (`grow_changes`, `growPaged_changes`,
+`placeFront_changes`, `takeFront_changes`). `Fixtures/HeaderChanges.lean` has
+a header over a growing cell. Its version has the entering length and
+elements whatever the header's own value is, and its capacity is the own
+value's. With the whole cell listed instead, it has neither. An
+iteration that changes an element fails the comparison of `UnwrittenKept`.
+
+Two readings are coarser than STATE-3's sentence, and item 1790 takes both up:
+
+- **A call in straight-line code.** `callWritten` gives every place the
+  callee's row writes a value of its own, changed or not. After a growth or a
+  front row the state holds of the window only what the call's postconditions
+  state, so the elements a growth keeps have no known value.
+- **The elements below an index.** `insert_at`, `remove_at` and `split_off`
+  keep the elements below theirs, and `changedPlaces` lists every filled slot
+  their rows write. A header's subscripts stand for any offset, so no header
+  can keep those elements. A call in straight-line code can.
+
+Both are sound. A place that takes a value of its own has no fact of the old
+content, and the valuation gives it what the store holds, so the state says
+less and what it says stays true. What they cost is completeness: the draft
+accepts programs whose relations this model does not derive.
 
 ### The header's corrections before its parts (item 1685)
 
@@ -3828,13 +3868,26 @@ makes its steps:
   creates or `shared_share` shares (a value of its own), and of a starting
   call, whose arguments the start evaluates and whose result its join point
   (phase 5) binds as a value of its own;
-- `set` of a binding, of an element and through a reference whose referent
-  root the code knows: a reference parameter's `x^`, or an atomic
-  statement's state;
-- an expression statement, a conditional, an ordinary loop, `break`,
-  `continue` and an invariant statement;
-- a return of any expression whose activation goes on to phase 4, with the
-  consumption of each value it releases;
+- `let` of a result list: once the call has returned (phase 1), a root of its
+  own holds what it returned while each result is read as a field and bound.
+  `CallInfo` has one result, so the setting gives a function of several
+  results a struct type with the results as its fields, the shape
+  `packResults` gives the machine's value, and its postconditions read them
+  as those fields;
+- a propagation, tested at the point that has the operand's value: edge 0
+  knows a success, reads its payload in the same way and binds it; edge 1
+  knows a failure and goes where the return it makes goes (`leavesVia`), and
+  is missing where that return ends the activation at once [ERR-3];
+- `set` of a binding, of a part of one, and of a place reached through any
+  reference, whether or not the code knows the root it refers to;
+- an object's creation or share as the value of a `set` or a `return`, which
+  phase 1 stores or returns, and of a delivery, written to its receiver;
+- an expression statement, a call it starts going on with the statement
+  after it, a conditional, an ordinary loop, `break`, `continue` and an
+  invariant statement;
+- a return of one value or of a list, where its activation goes on: to the
+  join of the calls it started as whole statements (phase 9), then to phase 4
+  with the consumption of each value the return releases;
 - a counted loop: the preheader enters the header (phase 2) with the
   captures and the binder declared; the header's two edges carry the
   binder's facts (`Act.binder`); the update (phase 3), a next-header input,
@@ -3844,8 +3897,10 @@ makes its steps:
   state a root of its own (`Act.atomic`), forms the binding's reference to
   it and adds the guard's fact; a `set` through the binding writes through
   the reference; the block's end (phase 7) ends the state's scope;
-- a `match` whose every arm is a variant, an integer literal or `else`: one
-  edge for each arm, with the arm's fact (`Act.arm`). An arm's payload
+- a `match` whose every arm is a variant, an integer literal, a const of an
+  integer type whose value `Params.constant` gives, or `else`: one edge for
+  each arm, with the arm's fact (`Act.arm`), a const's the same as its
+  value's literal. An arm's payload
   binders read their payloads from the scrutinee's own place, so that a
   binder is one value with a later read of its payload by that place; a
   scrutinee that is an operation's or a call's result is held in a root of
@@ -3858,22 +3913,56 @@ path, or a subscript, whose offset is read first.
 A call of a declared function, a function of the source or one the rows
 carry out as an operation, such as `std::process::exit_status`, is a call
 [CALL-6]: its arguments' acts, then its continuation, its result a value of
-its own. `Act.row` is used only for the operation table's rows. A `match`
-with an arm that names a constant or that binds a payload through a
-reference, a value initializer, a delivery, a propagation, a result list, a
-destructuring, a construction with fields, a `move` out of a proper part of
-a binding, a whole-statement starting call, a
-return that joins started contexts (phase 9) and an atomic
-statement whose guard calls a declared function have no edge.
+its own. So is the exchange, `swap(first: &p, second: &q)`, whose declaration
+at the type of its places `SourceStateParams.exchange` gives and which writes
+both of them [OP-11]: a loop's header lists both, and a third place of the
+same root keeps its value. `Act.row` is used only for the
+operation table's rows. A delivery, a return or a propagation that leaves an
+atomic block, an atomic statement whose guard calls a declared function, and
+a statement whose expression refers to a run of elements, such as
+`&v[1_u64..3_u64]`, have no edge. The rows themselves end outside the model at
+the first (`leavingAtomic`) and the last, so a run gives nothing to compare
+such an edge with. A result list that holds a call ends there too.
 
-A `move` out of a field, a payload field or an element, an in-place update's
-among them, has no edge because reading and consuming the part alone leave
-the root a value with a part missing at the next arrival, and `StoreTyped`
-asks for a value of its version's type. The two cases need different acts. In
+`incompleteFlow` names each point a run may reach from which the code lacks a
+state or an edge its row takes, so it also finds what no run of a test
+program reaches. `Fixtures/StatementStepsTesting.lean` runs both checks over
+these statements.
+
+What a run of elements lacks was measured on four programs, in
+`proof/Fixtures/ProbeGaps.lean` at commit 909342ee9 (run 51303174891), each
+over `let v = array_filled::<u64, 3>(value: 1_u64);`:
+
+| program | the machine | the comparison |
+|---|---|---|
+| `let part = &v[1_u64..3_u64];` | stops: "a run of elements waits for part L4" | not reached |
+| the same, then `let y = part^[0_u64];` | stops at the same place | not reached |
+| `let y = part_sum(part: &v[1_u64..3_u64]);` | stops at the same place | not reached |
+| `let y = part_sum(part: &v);`, the whole array for a parameter `&[u64]` | ends with 0, `y` holding 1 | at `part_sum`'s entry the root `part^` disagrees with its observations or entry snapshot |
+
+A place reached through a reference is written, read or referred to again by
+the reference's value (`Act.through`, `Act.readThrough`, `Act.refPart`),
+whether or not the code knows the root it refers to. A value `if` or `match`
+has the edges of its statement form, and a delivery binds the initializer's
+name on its edge to the point after the initializer [GIVE-1]. A destructuring
+reads each field it names and binds it.
+
+A loop that assigns another reference to a reference variable declared before
+it has its edges, but the state at its header gives that variable no path:
+`headerOf` leaves `HeaderInfo.summaries` empty. A write, read or call through
+the variable after the header is then not formed, whether it refers to a whole
+binding or to a part, so `StepStaysCovered` says nothing of such a program.
+REF-1 gives the variable a description at the header: the entering paths, or a
+known prefix with an unknown tail where the loop adds a path of the same root.
+`HeaderInfo.formedIn` admits such a tail only below a range.
+
+A `move` out of a field, a payload field or an element cannot read and
+consume the part alone: the root would hold a value with a part missing at
+the next arrival, and `StoreTyped` asks for a value of its version's type. In
 an in-place update, `set s.f = g(old: move s.f);`, the owner stays, nothing is
 released, and the call's result fills the part [OP-12]. Elsewhere a move out
 of a field ends the whole owner, whose other parts are released [WIN-3,
-OWN-17].
+OWN-17], on an edge to the statement's second row.
 
 After an edge's other acts, each root that leaves scope on it leaves the
 state (`Act.leave`), by STATE-3's line "A root that leaves scope [REF-2] has
@@ -3886,6 +3975,14 @@ with the content the statement wrote, which another strand may since have
 written (`Fixtures/FirstCaseStates.lean`, the first control).
 
 Each arrival (`Arrive`) records the join input and the returned result.
+`Arrive.writes` records each write of the edge's call by the reference value
+the callee writes through. Each version the write makes takes what the store
+holds of its whole root after the call (`CallInputs`), and the arrival finds
+those roots among the reference value's paths (`writtenRoots`) in the state
+just after the call (`Arrive.called`). The state of the point the edge
+reaches need not have the reference, as where a loop ends in the call and the
+edge passes the loop's header (`callAtLoopEndProblems` in `Runs.lean`). A call that writes a run of
+elements has no such record, and `unformedCalls` lists it.
 `Arrive.owns` pairs each other value the edge makes, including each
 version with no cases, with its root. These include an object's handle, a
 starting call's result, an atomic statement's state, a header's versions
@@ -3897,12 +3994,47 @@ A root that stands for what a reference refers to is named
 `x^` after the binding `x` that holds the reference, so `referentBinding`
 gives `arrivalsOf` the `referent` that `placesAt` reads.
 
+### The requirements of a call `spawn` starts (item 1837)
+
+REL-3 owes a callee's requirements at each call, in the caller's state before
+the call's transfer, and WAIT-3 has the starting strand evaluate a started
+call's arguments. So the start owes them. A binding statement's join only
+brings the result and the postconditions [CALL-6], and a whole-statement
+start never brings any.
+
+Run 51312686021 on `4144b5de1` printed what the checks of
+`StateAcceptance.lean` found in ten programs, and showed two faults:
+- The code did not record the call at its start, so `missingCalls` named every
+  start, the first concurrent case's among them.
+- `callRejections` derived a bound start's requirements at the join. In this
+  program nothing is known of `a`; `gate` ensures `out <= x` and `out >= 5`, and
+  `need` requires `v >= 5`:
+
+      let p = spawn gate(x: a);
+      let q = spawn need(v: a);
+      let s = p;
+      let t = q;
+
+  The start of `need` cannot derive its requirement. The check found no
+  rejection, because the join of `gate` comes before the join of `need`.
+  Recording the start alone would have accepted it.
+
+The edge of a start now carries the call it starts, with the acts that
+evaluate its arguments (`SymEdge.start`), and `SrcCode.starts` lists them. A
+start changes nothing the caller knows, so it is no form of `Into`, and the
+transfers and the statements over them stay as they were.
+`SrcCode.owedCalls` lists every call that owes requirements, the ordinary
+calls' continuations and the starts. `callRejections` and `missingCalls` both
+read it, so a call that counts as recorded is also checked.
+`Fixtures/StartedCalls.lean` holds the program above, starts of both forms
+whose requirement holds and does not, and the first concurrent case with its
+two divisions.
+
 ### The runs of the fragment over L2's rows
 
 `SourceStates.lean` instantiates `srcCode` for each case's source: typing by
 `FnInfo`'s binding types and `exprTy`, the declared functions the source's
-functions of one result and `exit_status`, and the relations by
-`fnRelations`. Its setting extends L7's `fragmentSetting`
+functions and `exit_status`, and the relations by `fnRelations`. Its setting extends L7's `fragmentSetting`
 (`FragmentRelations.lean`) to a `StateSetting`.
 `Runs.lean` runs every run and accept case of `proof/fragment-cases.txt` on
 the rows, whatever relations it writes, and decides STATE-1 at every arrival.

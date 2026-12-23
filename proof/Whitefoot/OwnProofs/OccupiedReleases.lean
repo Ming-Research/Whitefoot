@@ -654,9 +654,7 @@ private theorem call_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
     · exact ⟨_, rfl, fun h => by simp [Used, f, h]⟩
   let afterWrites (s : AState Ty) :=
       (windowChanges c ws).foldl (fun b (x, w, k) =>
-        endWindowRefs c b x w fun xl t => match k with
-          | .removes => false
-          | .inserts => ((windowBound xl t).map c.after).getD false)
+        endWindowRefs c b x w fun xl t => callKeeps c b k xl t)
         (ws.foldl (writeEffect c) s)
   have same (s : AState Ty) : (afterWrites s).live = s.live := by
     unfold afterWrites

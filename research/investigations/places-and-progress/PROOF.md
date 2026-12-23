@@ -13,8 +13,9 @@ checking the active compiler would be separate experiments.
 Keep moves, references and calls. Prove their current rules where this
 fragment uses them. Keep explicit starts and use the draft's one-object
 atomic statements. Defer the alternative service model. This is a proposal
-for the order of work. The [coverage list](../../../proof/Whitefoot/coverage.txt)
-still puts SAFE-1 through SAFE-3 in L14 as pending. The
+for the order of work. SAFE-1 through SAFE-3 are
+[stated for every accepted program](../../../proof/Whitefoot/Safety.lean)
+and not yet proved. The
 [proof ledger](../../../proof/Whitefoot/theorems.txt) lists isolation of
 started strands, atomic exclusion, race freedom and preservation of order
 under overlap as open.

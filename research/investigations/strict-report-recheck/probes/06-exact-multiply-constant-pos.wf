@@ -1,0 +1,16 @@
+fn takes(product: u64, a: u64) -> result: unit pure contract {
+  requires product == 3_u64 * a;
+} {
+  return unit;
+}
+
+fn probe(p: u8) -> result: unit pure {
+  let a = cvt::<u8, u64>(p);
+  let product = a * 3_u64;
+  takes(product: product, a: a);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

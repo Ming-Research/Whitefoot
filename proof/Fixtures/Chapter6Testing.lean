@@ -43,11 +43,12 @@ def accepted (p : Program) : Bool := runProbe p == .accept
 
 /-! ## CONST-1: a const argument's value
 
-CONST-1 (spec/next/kernel-spec.md:1065-1082): a name in a const argument is an
+CONST-1 (spec/next/kernel-spec.md:1067-1086): a name in a const argument is an
 in-scope const generic, an interface's const binder or a top-level named
-const; the argument is evaluated at instantiation exactly over `u64` under
-`const-reject`, and its value must lie in its parameter's type P. A named
-const's own value is fixed by CONST-2 (line 1094): a const of a type whose
+const; the argument is evaluated exactly over `u64` under `const-reject`,
+each judgment at the place condition 4 gives it, and its value must lie in
+its parameter's type P. A named const's own value is fixed by CONST-2 (line
+1096): a const of a type whose
 Parts cell is `none` takes a literal or an IDENT naming a const of that exact
 type. -/
 
@@ -135,7 +136,7 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
 -- self-cycle of Reset<u8> unless the field's layout stops at Box.
 private def resetProgram (boxed : Bool) : Program :=
   let inner := tyN "Reset" [tyP "u8"]
-  withMain [.decl { kind := .struct, name := "Reset", generic := true,
+  withMain [.decl { kind := .struct, name := "Reset",
                     header := { generics := [{ name := "T" }] }, site := cat 10 20,
                     fields := [{ name := "next", ty := if boxed then tyN "Box" [inner] else inner,
                                  site := cat 21 40 }] }]
@@ -311,11 +312,11 @@ is rejected at the call or type that supplies it. -/
 -- written dependency on A intact. A literal capacity closes the argument.
 private def threeNominals (capacity : CTerm) : Program :=
   withMain
-    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 30,
+    [.decl { kind := .struct, name := "A", site := cat 10 30,
              header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
              fields := [{ name := "b", site := cat 31 52,
                           ty := tyN "B" [tyN "Array" [tyP "u8", cTerm capacity]] }] },
-     .decl { kind := .struct, name := "B", generic := true, site := cat 60 74,
+     .decl { kind := .struct, name := "B", site := cat 60 74,
              header := { generics := [{ name := "T" }] },
              fields := [{ name := "c", ty := tyN "C", site := cat 75 81 }] },
      structOf "C" [("a", tyN "Box" [tyN "A" [cTerm (.num 2)]])] 90]
@@ -337,7 +338,7 @@ private def threeNominals (capacity : CTerm) : Program :=
 -- [FN-6 lines 1192-1196].
 def nested (inner : TyW) : Program :=
   withMain
-    [.decl { kind := .struct, name := "P", generic := true, header := { generics := [{ name := "T" }] },
+    [.decl { kind := .struct, name := "P", header := { generics := [{ name := "T" }] },
              site := cat 10 15,
              fields := [{ name := "item", ty := tyN "T", site := cat 16 20 },
                         { name := "rest", ty := tyN "Option" [tyN "Box" [tyN "P" [inner]]], site := cat 21 40 }] }]
@@ -436,10 +437,10 @@ private def constLayout (inner : TyW) : Program :=
   let n : Generic := { name := "n", kind := "const", ty := tyP "u64" }
   let arg := cTerm (.name "n")
   withMain
-    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 34,
+    [.decl { kind := .struct, name := "A", site := cat 10 34,
              header := { generics := [n] },
              fields := [{ name := "b", ty := tyN "B" [arg, tyN "A" [inner]], site := cat 35 48 }] },
-     .decl { kind := .struct, name := "B", generic := true, site := cat 50 77,
+     .decl { kind := .struct, name := "B", site := cat 50 77,
              header := { generics := [n, { name := "T" }] },
              fields := [{ name := "a", ty := tyN "A" [arg], site := cat 78 86 }] }]
 
@@ -510,7 +511,7 @@ def typed (body : List StmtW) : Program :=
     [structOf "Pair" [("x", tyP "u64"), ("y", tyP "u64")] 10,
      .decl (fnView "one" { results := [{ name := "r", ty := tyP "u64" }], row := [.lit "pure"] }
        [stmt (.ret [.atom (lit "1" "u64" (cat 105 110))]) (cat 102 111)] (cat 100 101)),
-     .decl { kind := .struct, name := "Wrap", generic := true, header := { generics := [{ name := "T" }] },
+     .decl { kind := .struct, name := "Wrap", header := { generics := [{ name := "T" }] },
              site := cat 200 205, fields := [{ name := "v", ty := tyN "T", site := cat 206 210 }] },
      unitGeneric "take" [] 300 [] [{ name := "x", ty := tyP "u64" }],
      mainWith body]
@@ -579,27 +580,26 @@ def u64Ref : TyRef := Kernel.Ty.toTyRef 0 Kernel.Ty.u64
 
 -- The parameter's `u64` is among `keep`'s types whether or not its body has a
 -- statement.
-#guard (derivedDecl (keep [stmt (.ret [.atom (lit "unit" "" (cat 110 114))]) (cat 105 115)]) constructedFile
+#guard (derivedDecl (keep [stmt (.ret [.atom (lit "unit" "" (cat 110 114))]) (cat 105 115)]) bundleModule constructedFile
   "keep").any (·.types.contains u64Ref)
-#guard (derivedDecl (keep []) constructedFile "keep").any (·.types.contains u64Ref)
+#guard (derivedDecl (keep []) bundleModule constructedFile "keep").any (·.types.contains u64Ref)
 
 /-- `fn f() -> r: unit pure` with no statement, and a call written into its
-view. This is the one view of the fixtures that writes `calls`: it checks
-that typing replaces what a view holds with the calls the body writes. -/
+view. Typing replaces this prefilled result with the calls the body writes. -/
 def leftoverCall : Program :=
   constructed [.decl { kind := .func, name := "f", body := true, site := cat 100 101,
                        header := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] },
-                       calls := [{ callee := .op .other [], site := cat 102 103 }] },
+                       typing := [(bundleModule, { calls := [{ callee := .op .other [], site := cat 102 103 }] })] },
                mainWith []]
 
 -- A body with no statement writes no call.
-#guard (derivedDecl leftoverCall constructedFile "f").any (·.calls.isEmpty)
+#guard (derivedDecl leftoverCall bundleModule constructedFile "f").any (·.calls.isEmpty)
 
 -- `one();` evaluates and releases a `u64`, as `let y = one();` binds one.
 #guard (derivedDecl (typed [stmt (.letE "y" (.call (callW (here "one") (cat 805 810)))) (cat 800 811)])
-  constructedFile "main").any (·.types.contains u64Ref)
+  bundleModule constructedFile "main").any (·.types.contains u64Ref)
 #guard (derivedDecl (typed [stmt (.call (callW (here "one") (cat 805 810))) (cat 800 811)])
-  constructedFile "main").any (·.types.contains u64Ref)
+  bundleModule constructedFile "main").any (·.types.contains u64Ref)
 
 /-! ## TYPE-5: binders declared below the body's own block
 
@@ -1312,7 +1312,7 @@ def cond8 (p : Program) : List Kernel.Staged :=
   let p := withMain [.decl (ifaceView "J" [] (cat 10 24)), .decl i]
   cond8 p == [(Stage.semantic, Kernel.condRej "FN-3" 8 (cat 45 67) ["I", "g"]),
               (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 84 95) ["I", "J"])] &&
-    i.pathSites == [(here "J", cat 94 95)]
+    i.pathSites bundleModule == [(here "J", cat 94 95)]
 
 -- A header containing only type and const parameters is admitted.
 #guard runProbe (withMain [.decl (ifaceView "I" [] (cat 30 68)
@@ -2114,7 +2114,7 @@ private def closingWork (top : String) (wrap : Bool) : Option Nat := do
 private def memberProgram (top : String) (left : String := "C") (right : String := "C")
     (twice : Bool := false) : Program :=
   let holder : DeclView := {
-    kind := .struct, name := "Holder", generic := true
+    kind := .struct, name := "Holder"
     header := { generics := [iGroup] }, site := mainAt 300 306
     fields := [{ name := "value", ty := tyP "u8", site := mainAt 307 312 }] }
   let x : Modules.Param := { name := "x", kind := "&", ty := tyN "Holder" [tyN top] }
@@ -2351,7 +2351,7 @@ private def indirectArray (length : CTerm) (runSecond : Bool) : Program :=
 -- and FN-6 (line 1205) select that type inside the field.
 private def recursiveField : Program :=
   let p : DeclView :=
-    { kind := .struct, name := "P", generic := true, site := cat 7 8
+    { kind := .struct, name := "P", site := cat 7 8
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "item", ty := tyN "T", site := cat 14 22 },
         { name := "rest", ty := tyN "Box" [tyN "P" [tyN "Option" [tyN "T"]]], site := cat 23 47 }]
@@ -2398,7 +2398,7 @@ private def recursiveField : Program :=
 #eval show IO Unit from do
   let action : Generic := { kind := "fn", name := "action", fnSig := some (i32Member "action" default).sig }
   let holder : DeclView :=
-    { kind := .struct, name := "Holder", generic := true, site := cat 10 16
+    { kind := .struct, name := "Holder", site := cat 10 16
       header := { generics := [action] } }
   let ty := tyN "Box" [tyN "Holder" [[.fnArg (here "work") 0]]]
   let host : DeclView :=
@@ -2423,7 +2423,7 @@ private def fieldOccurrences (both : Bool) : Program :=
   let spans := [cat 29 (stop - 1), cat 33 (stop - 2), cat 40 52, cat 42 51, cat 49 50] ++
     (if both then [cat 54 66, cat 56 65, cat 63 64] else [cat 54 58, cat 56 57])
   let p : DeclView :=
-    { kind := .struct, name := "P", generic := true, site := cat 7 8
+    { kind := .struct, name := "P", site := cat 7 8
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "item", ty := t, site := cat 14 22 },
         { name := "rest", ty := tyN "Box" [tyN "Result" [growing, other]], site := cat 23 stop }]
@@ -2464,13 +2464,13 @@ private def fn6Sites (p : Program) (src dst : String) : List Site × List (Site 
 private def mutualFields : Program :=
   let t := tyN "T"
   let a : DeclView :=
-    { kind := .struct, name := "A", generic := true, site := cat 7 8
+    { kind := .struct, name := "A", site := cat 7 8
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "b", ty := tyN "Box" [tyN "B" [t]], site := cat 14 28 }]
       argumentSites := [((0, 0), { argument := cat 17 26 }), ((0, 1), { argument := cat 21 25 }),
         ((0, 2), { argument := cat 23 24 })] }
   let b : DeclView :=
-    { kind := .struct, name := "B", generic := true, site := cat 40 41
+    { kind := .struct, name := "B", site := cat 40 41
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "a", ty := tyN "Box" [tyN "A" [tyN "Option" [t]]], site := cat 47 70 }]
       argumentSites := [((0, 0), { argument := cat 50 69 }), ((0, 1), { argument := cat 54 68 }),
@@ -2487,7 +2487,7 @@ private def mutualFields : Program :=
 -- A variant's payload field supplies the argument as a struct field does.
 private def recursiveVariant : Program :=
   let e : DeclView :=
-    { kind := .enum, name := "E", generic := true, variants := ["Leaf", "Node"], site := cat 5 6
+    { kind := .enum, name := "E", variants := ["Leaf", "Node"], site := cat 5 6
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "next", variant := some "Node", site := cat 23 41
                    ty := tyN "Box" [tyN "E" [tyN "Option" [tyN "T"]]] }]
@@ -2508,10 +2508,10 @@ private def recursiveVariant : Program :=
 private def callTypeArgument : Program :=
   let action : Generic := { kind := "fn", name := "action", fnSig := some (i32Member "action" default).sig }
   let holder : DeclView :=
-    { kind := .struct, name := "Holder", generic := true, site := cat 10 16
+    { kind := .struct, name := "Holder", site := cat 10 16
       header := { generics := [action] } }
   let s : DeclView :=
-    { kind := .struct, name := "S", generic := true, site := cat 40 41
+    { kind := .struct, name := "S", site := cat 40 41
       header := { generics := [{ name := "T" }] }
       fields := [{ name := "h", ty := tyN "Holder" [.fnArg (here "f") 1 :: tyN "T"], site := cat 47 67 }]
       argumentSites := [((0, 0), { argument := cat 50 66 }), ((0, 2), { argument := cat 64 65 })] }
