@@ -3,67 +3,34 @@ struct Leaf {
   invariant small(leaf): leaf.value <= 9_u64;
 }
 
-struct Fork1 {
-  left: Leaf;
-  right: Leaf;
+struct Triple1 {
+  a: Leaf;
+  b: Leaf;
+  c: Leaf;
 }
 
-struct Fork2 {
-  left: Fork1;
-  right: Fork1;
+struct Triple2 {
+  a: Triple1;
+  b: Triple1;
+  c: Triple1;
 }
 
-struct Fork3 {
-  left: Fork2;
-  right: Fork2;
+struct Triple3 {
+  a: Triple2;
+  b: Triple2;
+  c: Triple2;
 }
 
-struct Fork4 {
-  left: Fork3;
-  right: Fork3;
+struct Triple4 {
+  a: Triple3;
+  b: Triple3;
+  c: Triple3;
 }
 
-struct Fork5 {
-  left: Fork4;
-  right: Fork4;
+struct Triple5 {
+  a: Triple4;
+  b: Triple4;
+  c: Triple4;
 }
 
-struct Fork6 {
-  left: Fork5;
-  right: Fork5;
-}
-
-struct Fork7 {
-  left: Fork6;
-  right: Fork6;
-}
-
-struct Fork8 {
-  left: Fork7;
-  right: Fork7;
-}
-
-struct Fork9 {
-  left: Fork8;
-  right: Fork8;
-}
-
-const c0: Leaf = Leaf(value: 1_u64);
-
-const c1: Fork1 = Fork1(left: c0, right: c0);
-
-const c2: Fork2 = Fork2(left: c1, right: c1);
-
-const c3: Fork3 = Fork3(left: c2, right: c2);
-
-const c4: Fork4 = Fork4(left: c3, right: c3);
-
-const c5: Fork5 = Fork5(left: c4, right: c4);
-
-const c6: Fork6 = Fork6(left: c5, right: c5);
-
-const c7: Fork7 = Fork7(left: c6, right: c6);
-
-const c8: Fork8 = Fork8(left: c7, right: c7);
-
-const c9: Fork9 = Fork9(left: c8, right: c8);
+const table: Triple5 = Triple5(a: Triple4(a: Triple3(a: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), b: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), c: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)))), b: Triple3(a: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), b: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), c: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)))), c: Triple3(a: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), b: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), c: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))))), b: Triple4(a: Triple3(a: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), b: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), c: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)))), b: Triple3(a: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), b: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), c: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)))), c: Triple3(a: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), b: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), c: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))))), c: Triple4(a: Triple3(a: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), b: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), c: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)))), b: Triple3(a: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), b: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), c: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)))), c: Triple3(a: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), b: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))), c: Triple2(a: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), b: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64)), c: Triple1(a: Leaf(value: 1_u64), b: Leaf(value: 1_u64), c: Leaf(value: 1_u64))))));

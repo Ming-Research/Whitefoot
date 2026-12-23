@@ -68,29 +68,51 @@ fn each_position_refuses_a_type_over_the_limit_at_its_node() {
     );
 }
 
-/// A const of the leaf and of each of the fork's first `levels` levels, each
-/// written with the const of the level below it.
-fn constants(levels: usize) -> String {
-    let leaf = "const c0: Leaf = Leaf(v: 1_u64);\n\n".to_owned();
-    (1..=levels).fold(leaf, |text, level| {
-        let part = level - 1;
-        text + &format!("const c{level}: Fork{level} = Fork{level}(left: c{part}, right: c{part});\n\n")
-    })
+/// `levels` structs, each of three fields of the one before it, the first of
+/// three leaves: five levels carry the leaf's invariant on 243 paths, where 15
+/// distinct steps allow 240.
+fn triples(levels: usize) -> String {
+    (1..=levels)
+        .map(|level| {
+            let part = if level == 1 { "Leaf".to_owned() } else { format!("Triple{}", level - 1) };
+            format!("struct Triple{level} {{\n  a: {part};\n  b: {part};\n  c: {part};\n}}\n\n")
+        })
+        .collect()
+}
+
+/// The construction of a `Triple` of `level`, or of a leaf at level 0, written
+/// out: a const's name stands for no value of a struct [CONST-2].
+fn written(level: usize) -> String {
+    if level == 0 {
+        return "Leaf(v: 1_u64)".to_owned();
+    }
+    let part = written(level - 1);
+    format!("Triple{level}(a: {part}, b: {part}, c: {part})")
 }
 
 /// [INV-2, REL-3, CONST-2] a construction a `const` item writes forms a value
-/// though no function has it, so a type over the limit is refused there, the
-/// element of an array of them included; a const at the allowance is
-/// accepted, and the active rules take the refused one.
+/// though no function has it, so a type over the limit is refused there, as
+/// the element of an array too; a const within the limit is accepted, and the
+/// active rules take the refused ones.
 #[test]
 fn a_const_items_construction_is_a_position() {
-    let formed = "Fork9(left: c8, right: c8)";
-    refused(&constants(9), formed, "const c9: Fork9");
-    let row = format!("{}const row: Array<Fork9, 1> = [{formed}];\n\n", constants(8));
-    refused(&row, formed, "const row");
-    let forks = fork("Leaf", 9);
-    assert_accepted(&format!("{LEAF}{forks}{}{MAIN}", constants(8)), RuleSet::Draft);
-    assert_accepted(&format!("{LEAF}{forks}{}{MAIN}", constants(9)), RuleSet::Active);
+    let types = format!("{LEAF}{}", triples(5));
+    let formed = written(5);
+    for item in [
+        format!("const table: Triple5 = {formed};\n"),
+        format!("const table: Array<Triple5, 1> = [{formed}];\n"),
+    ] {
+        let source = format!("{types}{item}{MAIN}");
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        assert_eq!(
+            (failure.rule_id(), failure.kind_name(), at),
+            (Some("INV-2"), Some("CarriedInvariantOverLimit"), formed.as_str()),
+            "{failure}"
+        );
+        assert_accepted(&source, RuleSet::Active);
+    }
+    let within = written(4);
+    assert_accepted(&format!("{types}const table: Triple4 = {within};\n{MAIN}"), RuleSet::Draft);
 }
 
 /// [INV-2] a type at its allowance is accepted at a position, and so is a
