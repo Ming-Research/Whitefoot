@@ -426,7 +426,10 @@ compares its exit code. It differs from the stopped branch in five ways.
   reaches, by owning it, by its object's lock or by a whole hold, is now
   written in the index at once, and only nodes that may be `None` are listed,
   to be removed when no reference can name them. The checker says per
-  statement whether a named reference to an entry may still be valid.
+  statement whether a named reference to an entry may still be valid. The
+  release of a whole hold wakes the map's guards whenever the statement may
+  have written the map, which lowering knows and the runtime does not: a
+  write below an entry's payload calls no function of it.
 - **In-place updates.** `set s^.m = f(map: move s^.m)` gave the callee the
   map's own address and stored the one it returned, though another statement
   may read that address without the object's lock. The callee now gets a new

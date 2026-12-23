@@ -5184,7 +5184,7 @@ static void own_references_stay(int held) {
     if (held) {
         uint64_t calls = atomic_load(&written_calls);
         map->watch.count = 1;
-        wf__table_hold_release(&hold, 0, 4, 0);
+        wf__table_hold_release_written(&hold, 0, 4, 0);
         map->watch.count = 0;
         if (atomic_load(&written_calls) != calls + 1)
             fail("a whole hold's exclusive writes woke no guard", atomic_load(&written_calls), calls + 1);

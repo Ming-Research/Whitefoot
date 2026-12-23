@@ -2236,7 +2236,6 @@ void wf_cmap_hold_take(wf_cmap_user *u, wf_cmap_holding *hold) {
     } else if (hold->wants) {
         wf_cmap_hold(u);
         hold->whole = 1;
-        u->map->own_written = 0;
         if (hold->count != 0)
             lock_whole(u, hold, leaders);
     } else if (hold->count != 0) {
@@ -2384,7 +2383,6 @@ static void settle_own(wf_cmap *map) {
 
 void wf_cmap_settle(wf_cmap *map) {
     settle_own(map);
-    map->own_written = 0;
 }
 
 /* Finds key's cell in an exclusively reached table: FOUND, or REUSED or
@@ -2434,7 +2432,6 @@ static void begin_own(wf_cmap *map, uint32_t access) {
         abort(); /* Only a map made with its tag's place is written this way. */
     if (hold != NULL && hold->read)
         WF_CMAP_REFUSED(WF_CMAP_WRITE_UNDER_READ);
-    map->own_written = 1;
 #ifdef WF_CMAP_OWN_RETAINS
     /* The negative tests keep a record of every write and look through them
      * on each, as a whole hold's own records do. */
@@ -2681,8 +2678,6 @@ int wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t ta
             /* Exclusive writes under this hold: their None entries go before
              * a keyed statement can find one. */
             settle_own(map);
-            wrote |= map->own_written != 0;
-            map->own_written = 0;
             if (map->whole_hold == hold)
                 map->whole_hold = NULL;
             wf_cmap_unhold(u);

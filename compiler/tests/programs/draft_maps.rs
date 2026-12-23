@@ -175,32 +175,3 @@ fn statements_on_different_keys_compute_together_until_the_metadata_part() {
         &build("meta_commit_held.wf"),
     );
 }
-
-#[test]
-fn probe_two_keys() {
-    runs("probe_1.wf", &["1"], 1);
-}
-
-#[test]
-fn probe_callee() {
-    runs("probe_2.wf", &["1"], 1);
-}
-
-#[test]
-fn probe_entry_map() {
-    runs("probe_3.wf", &["1"], 1);
-}
-
-#[test]
-fn probe_active_rules() {
-    let program = build_program(&super::support::compile_program("probe_active.wf"));
-    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-}
-
-#[test]
-fn probe_active_rules_copy() {
-    let program = build_program(&super::support::compile_program("probe_active_copy.wf"));
-    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-}

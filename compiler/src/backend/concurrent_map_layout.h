@@ -162,11 +162,9 @@ struct wf_cmap {
     struct wf_cmap *cleared_next;
     /* The nodes an exclusive write may have left None (wf_cmap_own_entry):
      * those of accesses that end with their statement, and those a reference
-     * may name for longer; and whether such a write ran since the map was
-     * last taken whole. */
+     * may name for longer. */
     node_list passing;
     node_list kept;
-    uint32_t own_written;
     /* Where and how a slot's tag says None, for the exclusive operations. */
     uint32_t tag_width;
     uint64_t tag_offset;

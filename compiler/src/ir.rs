@@ -1630,10 +1630,14 @@ pub enum IrOperation {
         position: IrValueId,
     },
     /// [SHARE-3] gives up a hold, each entry kept when it holds `Some` and
-    /// removed when it holds `None`. Defines `Unit`.
+    /// removed when it holds `None`. It wakes the guards on the map when the
+    /// hold's own record shows a write, and always when `wrote`: a statement
+    /// may write below an entry's payload, of which the runtime learns
+    /// nothing. Defines `Unit`.
     TableHoldRelease {
         nominal: IrNominalId,
         record: IrRecord,
+        wrote: bool,
     },
     /// [SHARE-1] an empty key set with room for `capacity` keys. Defines the
     /// set.

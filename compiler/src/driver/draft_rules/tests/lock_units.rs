@@ -422,6 +422,46 @@ fn the_objects_lock_is_taken_and_released_by_its_place_and_its_writes() {
     assert_eq!(object_lock_calls(&text), ["acquire", "unlock_unwritten"]);
 }
 
+/// A write below an entry's payload tells the runtime nothing, so the release
+/// of a map held whole says whether the statement may have written it. After
+/// a false guard it has not.
+#[test]
+fn a_whole_hold_that_may_have_written_says_so_at_its_release() {
+    let releases = |guard, body| {
+        let text = module(&Statement { guard, body, ..PLAIN });
+        let (_, function) = text
+            .split_once("@wf_lock_run(")
+            .expect("the module defines the function");
+        let function = function.split_once("\n}").expect("the function ends").0;
+        let calls = |name: &str| function.matches(&format!("call void @{name}(")).count() != 0;
+        (calls("wf__table_hold_release_written"), calls("wf__table_hold_release"))
+    };
+    let below = "    match &s^.left[a] {
+      Some(value: v) => {
+        set v^ = v^ +wrap 1_u64;
+      }
+      None() => {
+      }
+    }
+    match &s^.left[b] {
+      Some(value: v) => {
+        set v^ = v^ +wrap 1_u64;
+      }
+      None() => {
+      }
+    }
+";
+    assert_eq!(releases("", below), (true, false));
+    assert_eq!(
+        releases(" when filled(slot: &s^.left[a], count: 0_u64)", below),
+        (true, true)
+    );
+    assert_eq!(
+        releases("", "    let counted = map_count::<u64>(map: &s^.left);\n    set seen = counted;\n"),
+        (false, true)
+    );
+}
+
 /// Releasing a cleared map's values can take long, and may take locks of its
 /// own, so the statement does it once it holds nothing.
 #[test]

@@ -593,7 +593,13 @@ uint64_t wf__table_hold_key(void *hold, const unsigned char *key, uint64_t lengt
 uint64_t wf__table_hold_keys(void *hold, const struct wf_key_set *set);
 void wf__table_hold_take(void *hold);
 void *wf__table_hold_slot(void *hold, uint64_t position);
+/* Gives up a hold and wakes the table's watches when the hold recorded a
+ * write: an entry it selected to write, or a swap. */
 void wf__table_hold_release(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
+/* The same for a statement that may have written the table without such a
+ * record, by wf__map_own_entry or below an entry it only looked up: it always
+ * wakes them. */
+void wf__table_hold_release_written(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
 
 /* A guard that reads a table [SHARE-2, SHARE-3]: after it reads false, its
  * statement begins a watch reserved in its frame, registers it on each unit

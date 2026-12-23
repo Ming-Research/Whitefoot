@@ -351,6 +351,11 @@ pub(super) fn shared_runtime_declarations() -> Module {
             "void",
             &["ptr", "i64", "i32", "i64"],
         ),
+        (
+            "wf__table_hold_release_written",
+            "void",
+            &["ptr", "i64", "i32", "i64"],
+        ),
         ("wf__key_set_new", "void", &["ptr", "i64"]),
         ("wf__key_set_insert", "i64", &["ptr", "ptr", "i64"]),
         ("wf__key_set_bytes", "i64", &["ptr"]),

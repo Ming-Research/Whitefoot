@@ -279,15 +279,23 @@ void *wf__table_entries_slot(void *base, uint64_t first, const wf_key_set *set, 
     return slot != NULL ? slot : map->none;
 }
 
-void wf__table_hold_release(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
+static void hold_release(void *hold, int written, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
     wf_cmap_holding *h = (wf_cmap_holding *)hold;
     wf_cmap *map = h->map;
     /* Taken while the hold still keeps every other clear out. */
     wf_cmap *cleared = h->user != NULL && h->whole && !h->read && map->whole_hold == h
                            ? wf_cmap_take_cleared(map) : NULL;
-    if (wf_cmap_hold_release(h, tag_offset, tag_width, none_tag))
+    if (wf_cmap_hold_release(h, tag_offset, tag_width, none_tag) || written)
         table_written(map);
     wf_cmap_release_cleared(cleared);
+}
+
+void wf__table_hold_release(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
+    hold_release(hold, 0, tag_offset, tag_width, none_tag);
+}
+
+void wf__table_hold_release_written(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
+    hold_release(hold, 1, tag_offset, tag_width, none_tag);
 }
 
 void wf__watch_table(void *watch, void *table) { wf__watch_unit(watch, &((wf_cmap *)table)->watch); }

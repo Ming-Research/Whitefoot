@@ -1017,20 +1017,27 @@ impl FunctionEmitter<'_, '_> {
         .map_err(|_| BackendFailure::TextEmission)
     }
 
-    /// Gives up a hold: the runtime reads each entry's count-sized tag at
+    /// Gives up a hold, waking the map's guards whatever the hold recorded
+    /// when `wrote`: the runtime reads each entry's count-sized tag at
     /// offset 0 whose `None` is 0, to keep or remove it.
     pub(super) fn emit_table_hold_release(
         &mut self,
         result: IrValueId,
         nominal: IrNominalId,
         record: IrRecord,
+        wrote: bool,
     ) -> Result<(), BackendFailure> {
         let tag_bytes = self.entry_tag_width(nominal)?.div_ceil(8);
         if record.kind() != IrRecordKind::TableHold {
             return Err(BackendFailure::InvalidIr);
         }
         let arguments = format!("ptr {}, i64 0, i32 {tag_bytes}, i64 0", record_name(record));
-        self.emit_unit_call(result, "wf__table_hold_release", &arguments)
+        let entry = if wrote {
+            "wf__table_hold_release_written"
+        } else {
+            "wf__table_hold_release"
+        };
+        self.emit_unit_call(result, entry, &arguments)
     }
 
     /// [SHARE-1] an empty key set: the runtime writes it to the scratch
