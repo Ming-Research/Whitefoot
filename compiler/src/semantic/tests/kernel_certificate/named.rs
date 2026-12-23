@@ -905,15 +905,13 @@ fn caller(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
 
 /// [PRF-2, SHARE-2] a named step may write a measure of an atomic target:
 /// the target's binding names the state the statement holds, so its length
-/// is a value of the state there.
+/// is a value of the state there. The step owes that this read is defined and
+/// nothing of `f`, which the state holds, and the target follows from `f` at
+/// `k`, which the read `a^[k]` selects.
 #[test]
 fn a_step_may_write_a_value_of_an_atomic_target() {
     let items = "fn inner(a: &Array<u64, 4>, k: u64) -> r: u64 reads(a) waits contract {\n  requires k < 4_u64;\n  requires forall f(q in 0_u64..4_u64): a^[q] <= 9_u64;\n} {\n  let x = a^[k];\n  let keys = key_set_new(capacity: 1_u64);\n  let store = shared_new::<KeySet>(value: move keys);\n  atomic t = &store {\n    invariant small: x <= 9_u64 {\n      use f(t^.len);\n    }\n  }\n  return x;\n}\n";
-    let (_, outcomes) = fixture(items, "inner").walked();
-    assert!(
-        !matches!(outcomes.as_slice(), [Outcome::Unsupported(_)]),
-        "the step's value is named: {outcomes:?}"
-    );
+    assert_eq!(verdict(items), Outcome::Holds);
 }
 
 /// [PRF-1, PRF-2] the state holds the range requirement, so `use f(v);`
@@ -969,6 +967,62 @@ fn a_fact_is_held_past_a_join() {
 }
 ";
     assert_eq!(verdict(items), Outcome::Holds);
+}
+
+/// [PRF-1] a range fact the lexical lookup finds, held under a join's
+/// condition alone, leaves the step to its derivation, and the same fact under
+/// none holds the step. The walk holds a requirement and an enclosing loop's
+/// invariant on every path of the body, so the test adds the fact itself, as
+/// one of another site that the step then names.
+#[test]
+fn a_lexical_fact_under_a_condition_leaves_its_step_to_derivation() {
+    let items = "fn inner(v: u64, n: u64, m: u64, flag: Bool) -> r: u64 pure contract {
+  requires v < n;
+  requires forall f(q in 0_u64..n): q <= m;
+} {
+  let extra = 0_u64;
+  if flag {
+    set extra = 1_u64;
+  }
+  invariant small: v <= m {
+    use f(v);
+  }
+  return extra;
+}
+";
+    let test = fixture(items, "inner");
+    let site = NodePath { components: vec![9] };
+    let judged = |excluded: Vec<usize>| {
+        test.judge_with(
+            "small",
+            false,
+            |state, point| {
+                let facts = state.facts(point).expect("the facts");
+                let Some(Fact::Clause { clause, at, roots, .. }) = facts
+                    .into_iter()
+                    .find(|fact| matches!(fact, Fact::Clause { name: ClauseName::Lexical(_), .. }))
+                else {
+                    panic!("the state holds the requirement");
+                };
+                let fact = Fact::Clause { name: ClauseName::Lexical(site.clone()), clause, at, roots };
+                let fact = if excluded.is_empty() {
+                    fact
+                } else {
+                    Fact::Guarded { join: point.block, excluded, fact: Box::new(fact) }
+                };
+                state.add(point, fact);
+            },
+            |steps| {
+                let [Step { premise: Premise::Named(Named { lexical: Some(Ok((named, _))), .. }), .. }] = steps.as_mut_slice() else {
+                    panic!("one step the lexical lookup finds: {steps:?}");
+                };
+                *named = site.clone();
+            },
+        )
+        .0
+    };
+    assert_eq!(judged(Vec::new()), Outcome::Holds);
+    assert_eq!(prf1(&judged(vec![0])).condition, Condition::Derivation);
 }
 
 /// [PRF-2, STATE-3] the write replaces an element of `c`, and the instance
