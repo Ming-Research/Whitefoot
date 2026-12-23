@@ -22,7 +22,8 @@ fn outer_set(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>, out: &[u64], la
   requires last < sets^.len;
   requires last <= out^.len;
 } {
-  let entries = &m^[sets^[last]];
+  let chosen = &sets^[last];
+  let entries = &m^[chosen^];
   for (at in 0_u64..last) {
     let count = total(entries: entries);
     set out^[at] = count;
@@ -36,7 +37,8 @@ fn own_set_formed(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>, out: &[u64
   requires 4_u64 <= out^.len;
 } {
   for (i in 0_u64..4_u64) {
-    let entries = &m^[sets^[i]];
+    let chosen = &sets^[i];
+    let entries = &m^[chosen^];
     let count = total(entries: entries);
     set out^[i] = count;
     fill(keys: &sets^[i]);
