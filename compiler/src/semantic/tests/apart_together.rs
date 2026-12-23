@@ -821,30 +821,34 @@ fn members_beside(permissions: &FunctionPermissions, name: &str) -> usize {
         .map_or(1, |run| run.sites.len())
 }
 
-/// The pair the certificate leaves open lies in both runs, and it is enough
-/// that the first yields: `named` ensures nothing the certificate needs.
+const POKE: &str = "fn poke(cell: &u64, value: u64) -> result: unit writes(cell) {
+  set cell^ = value;
+  return unit;
+}
+
+";
+
+/// The read of one iteration and the write of another that the certificate
+/// leaves open lie in both runs, and it is enough that the first yields:
+/// `named` ensures nothing the certificate needs.
 #[test]
 fn of_two_runs_beside_each_other_only_the_one_the_certificate_needs_yields() {
-    // Each iteration reads an element of its own, so what the one that peeks
-    // knows of its `at` says nothing of the one that writes.
     let source = format!(
-        "{SETTLED}{}{}",
+        "{SETTLED}{POKE}{}{}",
         beside("named", "plain"),
         spread(
             "",
-            "    if k < seen^.len {
-      let at = seen^[k];
-      if at < 1000000_u64 {
-        let p = base + at;
-        let far = base + 9000_u64;
-        if p < out^.len {
-          if far < out^.len {
-            let one = settled(value: at);
-            invariant small: at < 4_u64;
-            set out^[p] = k;
-            let next = named(value: one);
-            let two = peek(cell: &out^[far]);
-          }
+            "    let at = seen^[0_u64];
+    if at < 1000000_u64 {
+      let p = base + at;
+      let far = base + 9000_u64;
+      if p < out^.len {
+        if far < out^.len {
+          let one = settled(value: at);
+          invariant small: at < 4_u64;
+          let two = peek(cell: &out^[p]);
+          let next = named(value: one);
+          poke(cell: &out^[far], value: k);
         }
       }
     }
@@ -853,9 +857,9 @@ fn of_two_runs_beside_each_other_only_the_one_the_certificate_needs_yields() {
     );
     let judged = permissions(&source, "spread");
     assert_eq!(loops(&judged), [true], "{judged:?}");
-    let kept = verdict(&judged, "named", "peek");
+    let kept = verdict(&judged, "named", "poke");
     assert!(kept.is_eligible(), "{kept:?}");
-    // The write begins a run: `settled` keeps only the proof statement.
+    // The read begins a run: `settled` keeps only the proof statement.
     assert_eq!(members_beside(&judged, "settled"), 2, "{judged:?}");
 }
 
@@ -941,14 +945,9 @@ let at3 = seen^[7_u64];
         [true, false, false, false, false, true],
         "{judged:?}"
     );
-    // The judgments did run out on the chain.
-    assert!(
-        judged.pairs.iter().any(|pair| matches!(
-            pair.verdict,
-            PermissionVerdict::Denied(Denial::SeparatesOuterIterations { judged: false, .. })
-        )),
-        "{judged:?}"
-    );
+    // The judgments did run out on the chain: only for want of one does the
+    // proof statement before `peek` begin a run, which then holds both.
+    assert_eq!(members_beside(&judged, "peek"), 2, "{judged:?}");
     assert!(!together(&judged, ["watched", "peek"]), "{judged:?}");
     assert!(
         together(&judged, ["vouch_early", "plain_early"]),
