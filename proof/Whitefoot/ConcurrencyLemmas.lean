@@ -329,8 +329,9 @@ source that concerns strand `s` (`StepSource.concerns`), under `env`: the
 end; whether the trace is kept; the record of `s` and the counts of its
 origin; the records of the strands it joins, and of the strands its frames
 started only where each one's result goes, which a join of one binding reads
-to find its strand; every place under one its accesses name, and whether that
-place exists; of every activation it begins, ends, leaves, drops or joins
+to find its strand; every place under one its accesses name, whether that
+place exists and whether it is an entry of a map, which takes an `Option`
+value alone [PRE-1]; of every activation it begins, ends, leaves, drops or joins
 (`Machine.stepActs`), whether it exists, its bindings and which of them have
 left scope [REF-2]; of each object its events name, what the event reads of
 its record: the count of claims at an access of its word, whether it has a
@@ -352,6 +353,7 @@ structure ReadsAgree {P : Type} (env : Env) (m n m' : Machine P) (s : StrandId) 
     (n.strand? t).map (·.resultTo) = (m.strand? t).map (·.resultTo)
   places : ∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a →
     n.store.placeExists a.place = m.store.placeExists a.place ∧
+      n.store.selectsEntry a.place = m.store.selectsEntry a.place ∧
       ∀ q, a.place.covers q = true → n.store.get? q = m.store.get? q
   activations : ∀ act ∈ m.stepActs m' s, (act ∈ n.store.acts ↔ act ∈ m.store.acts) ∧
     ∀ name, n.store.root? (.binding act name) = m.store.root? (.binding act name) ∧

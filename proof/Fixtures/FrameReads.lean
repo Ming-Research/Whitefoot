@@ -409,6 +409,34 @@ def safeStates (c : Script) (fuel : Nat) : Bool :=
 #guard safeStates endedApart 40
 #guard safeStates tailApart 40
 
+/-- The reader writes the root's `x`: an aggregate whose one part is a `None`
+where it saw 1, and a map with no entry, whose every key reads as `None`,
+where it saw 0. The root then writes a `u8` at part 0. -/
+def entryApart : Script :=
+  let c := sharedBranch [
+    fun a => .consume (v a "c") fun h => .write ⟨.binding ([], 0) "x", []⟩
+      (.owned (if isOne h then .agg false 0 (.full (.agg false 0 .nil) .nil) else .keyed .nil))
+      (.finish (.goto (2, 5))),
+    fun _ => .finish (.ret []) ]
+  ⟨match c.fns with
+    | root :: rest => (root.dropLast ++
+        [ fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 5)) (.finish (.goto (0, 8))),
+          fun _ => .finish (.ret [(statusOwned 0)]) ]) :: rest
+    | [] => []⟩
+
+/-- The root about to write `x`, the two contexts run one after the other. -/
+def atEntry (x y : Nat) : Option (Machine Pt) :=
+  let u := Env.unordered {}
+  let ready (m : Machine Pt) : Bool := match m.strand? [] with
+    | some st => st.pending.isEmpty && st.frames.any (·.point == (0, 7))
+    | none => false
+  (atJoin entryApart x y).map fun m =>
+    (List.range 12).foldl (fun m _ => if ready m then m else (stepAt entryApart u m (.strand [])).getD m) m
+
+-- The part and the entry hold alike and both exist, but an entry of a map
+-- takes an `Option` value alone, so the write is stuck at one of them.
+#guard leftOut .rows entryApart (atEntry 0 1) (atEntry 1 0) (.strand []) == some true
+
 /-! ## Every two states
 
 `FrameRepeats` at the steps of each class, over every two states of each
