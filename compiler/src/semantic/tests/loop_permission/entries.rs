@@ -280,7 +280,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    denied(source.as_bytes(), "fill", 2);
+    let denial = denied(source.as_bytes(), "fill", 2);
+    assert!(matches!(denial, LoopDenial::EntersMap { .. }), "{denial:?}");
     let reading = source.replace("    set entries^[at] = Some<u8>(value: 1_u8);\n", "    let count = beside^.len;\n");
     permitted(reading.as_bytes(), "fill");
 }

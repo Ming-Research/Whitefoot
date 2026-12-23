@@ -108,10 +108,11 @@ use super::loop_permission::LoopPermission;
 use super::model::{
     BindingId, CheckedArrayRoot, CheckedEffects, CheckedExpression, CheckedFunction,
     CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedRangeSource, CheckedSegmentSource,
-    CheckedSetTarget, CheckedStatePath, CheckedStatement, FunctionId, expression_children,
+    CheckedSetTarget, CheckedStatePath, CheckedStatement, CheckedType, FunctionId,
+    expression_children,
 };
 use super::places::{
-    CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
+    CaptureId, CapturedRange, CapturedValue, Listing, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
     ResolvedPlace, SeparationOracle, UnprovedSeparations, named_place, places_overlap,
     range_separation_candidate,
 };
@@ -1514,6 +1515,15 @@ impl<'check> Program<'check> {
                 | CheckedExpression::BorrowSegment { .. }
                 | CheckedExpression::RangeOf { .. } => {
                     extend_storage_places(&mut effects.borrowed, places, Some(expression), source);
+                    // Selecting an entry to write may free another, so it
+                    // stays apart from every use of the map [SHARE-2].
+                    effects
+                        .released
+                        .extend(entered_maps(expression).into_iter().map(|map| StoragePlace {
+                            place: Some(map),
+                            source: source.clone(),
+                            owner: false,
+                        }));
                     if let Some(named) = named_place(expression) {
                         let mut prefix = Vec::new();
                         for step in named.steps.iter().chain(&named.suffix) {
@@ -2766,6 +2776,27 @@ fn resolve_storage_places(
     } else {
         into.push(None);
     }
+}
+
+/// The maps in which forming the reference `expression`, which may be written
+/// through, may add an entry and free an emptied one: no other access of such
+/// a map may run beside it. A path selects entries of a map only by its last
+/// subscript [OP-4].
+pub(super) fn entered_maps(expression: &CheckedExpression) -> Vec<ResolvedPlace> {
+    let (last, entries) = match expression {
+        CheckedExpression::BorrowAddressed {
+            root,
+            writable: true,
+            write_places,
+            ..
+        } => (root.path.last(), write_places),
+        _ => return Vec::new(),
+    };
+    // Of the bases a subscript has, only a map is a nominal type.
+    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
+        return Vec::new();
+    }
+    entries.above_last_index().list(Listing::HandOver)
 }
 
 /// The caller places one actual names [REF-1].
