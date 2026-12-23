@@ -26,6 +26,8 @@ jobs:
             args: --test corpus -- conformance::adapter::ledger
           - part: ready
             args: --test corpus -- conformance::adapter::ledger::the_ledger_reaches --nocapture
+          - part: ledger-cases
+            args: --lib -- driver::tests::kernel_corpus::no_obligation --nocapture
     name: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
@@ -44,13 +46,36 @@ jobs:
           (ledger / 't3.jsonl').write_text((ledger / 't3.jsonl').read_text() + '\n'.join(added) + '\n')
           PY
           fi
-          # The two checkers compared over the draft's own cases.
+          # The two checkers compared over the draft's own cases alone.
           if [ "${{ matrix.part }}" = ledger-cases ]; then
-            cp -R tests/conformance/next/cases/. tests/conformance/cases/
+            python3 - <<'PY'
+          import pathlib
+          walk = pathlib.Path('compiler/src/driver/tests/conformance_walk.rs')
+          text = walk.read_text()
+          for old, new in [
+              ('cases_in("tests/conformance/cases", keep)', 'cases_in("tests/conformance/next/cases", keep)'),
+              ('|case| (case.clone(), each(case)))', '|case| { eprintln!("begins {}", case.display()); let from = std::time::Instant::now(); let made = each(case); eprintln!("took {} ms {}", from.elapsed().as_millis(), case.display()); (case.clone(), made) })'),
+          ]:
+              assert text.count(old) == 1, old
+              text = text.replace(old, new)
+          walk.write_text(text)
+          corpus = pathlib.Path('compiler/src/driver/tests/kernel_corpus.rs')
+          text = corpus.read_text()
+          old = 'let redundancy = judge_forms(&kept, &relations, 2).map_err(|failure| failure.0);'
+          assert text.count(old) == 1
+          corpus.write_text(text.replace(old, 'let redundancy = if case_name_is_never(path) { judge_forms(&kept, &relations, 2).map_err(|failure| failure.0) } else { Err(String::new()) };') + '\nfn case_name_is_never(path: &Path) -> bool { path.as_os_str().is_empty() }\n')
+          PY
+            export WHITEFOOT_CHECK_TIMEOUT=1500
           fi
           perl .github/run-check.pl tmp-1774 cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} >"$RUNNER_TEMP/out" 2>&1
           code=$?
           grep -nE '^(error|warning)' -A12 "$RUNNER_TEMP/out" | head -200
+          grep -aoE 'took [0-9]+ ms .*' "$RUNNER_TEMP/out" | sort -k2 -rn | head -15
+          if [ "${{ matrix.part }}" = ledger-cases ]; then
+            grep -aoE '^begins .*' "$RUNNER_TEMP/out" | cut -d' ' -f2 | sort >"$RUNNER_TEMP/begun"
+            grep -aoE '^took .*' "$RUNNER_TEMP/out" | cut -d' ' -f4 | sort >"$RUNNER_TEMP/ended"
+            echo 'cases that did not end:'; comm -23 "$RUNNER_TEMP/begun" "$RUNNER_TEMP/ended"
+          fi
           grep -aE 'records (discharged|proved by)|^  .*(Postcondition|ensures|unanswered)|subscripts postconditions|refuted records by|ready lines' "$RUNNER_TEMP/out" | cut -c1-600 | head -150
           awk '/^failures:/{f=1} f' "$RUNNER_TEMP/out" | cut -c1-1500 | head -600
           if [ "${{ matrix.part }}" = ready ]; then
