@@ -3722,6 +3722,18 @@ mod tests {
         unwritten.join(&written);
         assert_eq!(unwritten.paths, written.paths);
 
+        // A key set selected by the same index follows the same rule, here
+        // where no path of the reference holds the index.
+        let over_set = |anchor: &ReferenceInfo| {
+            let map = ResolvedPlace::binding(BindingId(2));
+            let mut entries = ReferenceInfo::formed(ReferenceKind::Single, map, None);
+            entries.anchors.clone_from(&anchor.paths);
+            entries
+        };
+        let mut entries = over_set(&indexed(0));
+        entries.join(&over_set(&written));
+        assert_eq!(entries.anchors, written.paths);
+
         let mut other_formation = indexed(1);
         other_formation.join(&written);
         assert_eq!(other_formation.paths.len(), 2);
