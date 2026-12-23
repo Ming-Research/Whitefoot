@@ -22,4 +22,14 @@ jobs:
           clang="/usr/lib/llvm-$(cat .github/llvm-major)/bin/clang"
           [ -x "$clang" ] || clang=clang
           "$clang" --version | head -1
-          perl .github/run-check.pl tmp-probes sh research/investigations/large-array-values/probe.sh compiler/target/gate/whitefootc "$clang" "$RUNNER_TEMP"
+          d=research/investigations/large-array-values
+          wf=compiler/target/gate/whitefootc
+          cp $wf "$RUNNER_TEMP/base-whitefootc"
+          echo "######## BASE"
+          sh $d/probe.sh "$RUNNER_TEMP/base-whitefootc" "$clang" "$RUNNER_TEMP/base" "64 4096" $d/loop_*.wf $d/option_*.wf
+          sh $d/probe.sh "$RUNNER_TEMP/base-whitefootc" "$clang" "$RUNNER_TEMP/base" "4096 16384" $d/box_field.wf
+          git apply $d/prototype.patch
+          perl .github/run-check.pl tmp-build2 cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { grep -A12 '^error' "$RUNNER_TEMP/b" | head -80; exit 1; }
+          echo "######## PROTOTYPE"
+          sh $d/probe.sh $wf "$clang" "$RUNNER_TEMP/proto" "4096 16384"
+          sh $d/probe.sh $wf "$clang" "$RUNNER_TEMP/proto" "100000" $d/box_field.wf

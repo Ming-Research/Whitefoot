@@ -1,0 +1,32 @@
+diff --git a/compiler/src/backend/emitter/places.rs b/compiler/src/backend/emitter/places.rs
+index 4cb9e0937..d985493b8 100644
+--- a/compiler/src/backend/emitter/places.rs
++++ b/compiler/src/backend/emitter/places.rs
+@@ -430,6 +430,15 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
+ 
+     fn zero_value_at(&mut self, ty: IrType, destination: &str) -> Result<(), BackendFailure> {
+         let llvm = self.output.type_name(self.program, ty)?;
++        if self.is_memory_only(ty)? {
++            self.intrinsics.insert(IntrinsicDeclaration::MemorySet);
++            self.output.symbol("llvm.memset.p0.i64");
++            return writeln!(
++                self.output,
++                "  call void @llvm.memset.p0.i64(ptr {destination}, i8 0, i64 ptrtoint (ptr getelementptr ({llvm}, ptr null, i32 1) to i64), i1 false)"
++            )
++            .map_err(|_| BackendFailure::TextEmission);
++        }
+         writeln!(
+             self.output,
+             "  store {llvm} zeroinitializer, ptr {destination}"
+diff --git a/compiler/src/target.rs b/compiler/src/target.rs
+index 245c83b40..ca43536a0 100644
+--- a/compiler/src/target.rs
++++ b/compiler/src/target.rs
+@@ -808,6 +808,7 @@ fn holds_union_enum(
+         | IrType::Window {
+             capacity: Some(0), ..
+         } => Ok(false),
++        IrType::Array { length, .. } if length > 16 => Ok(true),
+         IrType::Array { element, .. }
+         | IrType::Window {
+             element,

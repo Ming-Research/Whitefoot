@@ -10,7 +10,7 @@ fn make(value: u64) -> result: S pure {
 }
 
 fn present(s: S) -> result: Option<S> pure {
-  return Some(value: move s);
+  return Some<S>(value: move s);
 }
 
 fn main() -> status: std::process::ExitStatus pure {
