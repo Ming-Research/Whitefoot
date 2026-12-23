@@ -590,13 +590,14 @@ theorem resultTrace {ended : Machine P} {d : Place}
   simp
 
 omit [Code C P] in
-/-- An owned value written to a declared binding of the frame `above`
-discharges the pending place `d` under that binding for every older frame.
-None of them can refer into `above`, even through a range base or a key set, so the
-exemption at `d` covers nothing they read. The handle a creation writes ends
-this way. -/
+/-- An owned value written to a declared binding of the frame `above` leaves
+every older frame in agreement, and discharges the place `d` it is written to
+where the step left that pending (`extra`). None of them can refer into
+`above`, even through a range base or a key set, so an exemption at `d` covers
+nothing they read. A return to a local binding, the handle a creation writes
+and a joined strand's result all end this way. -/
 theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Frame P}
-    {name : String} {v : Owned} {d : Place} {a : StrandId}
+    {name : String} {v : Owned} {d : Place} {a : StrandId} {extra : List Place} (under : ∀ q ∈ extra, q = d)
     (root : d.root = .binding above.act name) (user : machineName name = false)
     (stored : y.store = x.store.setRoot (.binding above.act name) (some (.owned v)))
     (trace : y.trace = x.trace.push ⟨s, Creation.written d, a, false⟩)
@@ -606,7 +607,7 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     (ranges : rangesWellFormed x.store = true)
     (types : R.rootTy frames y.store = R.rootTy frames x.store)
     (older : ∀ z ∈ fs, z.act.2 < above.act.2)
-    (old : (R.valuedAt m).SuspendedAgree x frames [d] above fs) :
+    (old : (R.valuedAt m).SuspendedAgree x frames extra above fs) :
     (R.valuedAt m).SuspendedAgree y frames [] above fs := by
   have view : BelowView above.act.2 x.store y.store := by
     rw [stored]
@@ -616,9 +617,9 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     exact Nat.lt_irrefl _
   have valid : KeepsHeldValid above.act.2 x.store x.trace y.trace :=
     earlier.writeValid keys away view recorded s a trace
-  have outside : BelowView.Outside above.act.2 [d] := by
+  have outside : BelowView.Outside above.act.2 extra := by
     intro p mem
-    obtain rfl := List.mem_singleton.mp mem
+    obtain rfl := under p mem
     exact away
   have formed : rangesWellFormed y.store = true := by
     rw [stored]
@@ -627,8 +628,9 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     rcases List.mem_cons.mp hz with rfl | hz
     · rfl
     · exact List.all_eq_true.mp ranges z (List.mem_filter.mp hz).1
-  refine view.suspended (R := R) (above := above) (next := above) (extra := [d]) (holes := [])
-    earlier keys (fun r _ => congrFun types r) valid formed outside ?_ older rfl rfl rfl old
+  refine view.suspended (R := R) (above := above) (next := above) (extra := extra) (holes := [])
+    earlier keys (fun r _ => congrFun types r) valid formed outside ?_ older rfl rfl rfl
+    (by rw [List.append_nil]; exact old)
   rw [stored]
   exact localWrites _ _ _ _ user
 

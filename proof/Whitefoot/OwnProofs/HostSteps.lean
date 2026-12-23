@@ -4,7 +4,22 @@ import Whitefoot.OwnProofs.ShareStep
 import Whitefoot.OwnProofs.StepSharesWaits
 
 /-!
-# Part L4: the steps of a host call, an input and an end keep both invariants
+# Part L4, block F, part 1 (#819): the steps of a host call, an input and an end
+
+Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
+Part 3 covers `CallEntryAgrees` of every program in `CallSteps.lean` (#930,
+#1796), which joins `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean` and
+`CallReturn.lean`, and `ReturnAgrees` of every program in `ReturnStep.lean`
+(#1797), which writes the result by `UpdateReturn.lean` (#1674).
+Part 4 shares the argument and resume-edge corrections (#931) between
+the waiting and call aliasing proofs. The call checks and lemmas in
+`Waiting.lean` (#1082) support the stack order (#1146) used by
+`SuspendedFramesAgree` (#1144) and by `createKeepsSuspended` (#1145), which
+`WaitingCreate.lean` proves of every program.
+`CallAliasing` in `Aliasing.lean` (#1147) uses what one call selects for
+its callee in `CallCover.lean` (#1148).
+`research/investigations/spec-redesign/LEAN-L4.md`, "Block F's parts", gives
+what each proves and may take as a premise.
 -/
 
 namespace Kernel

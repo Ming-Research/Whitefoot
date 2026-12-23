@@ -2113,6 +2113,14 @@ theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
 
+/-- Each reference of the store is held by a binding, and reaches what that
+binding's activation may. -/
+theorem refsIn {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
+    (hv : (r, v) ∈ m.store.roots) (ht : v.targets = some ts) :
+    ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) := by
+  obtain ⟨a, x, eq, lim⟩ := (reached h).1 r v hv ts ht
+  exact ⟨a, x, eq, lim.roots⟩
+
 /-- Only bindings hold references. -/
 theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
     (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by

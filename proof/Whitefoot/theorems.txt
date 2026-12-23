@@ -743,7 +743,7 @@ RowCallApart L4 proved rowCallApart
 # StepSharesCalls.lean, StepSharesReturns.lean, StepSharesWaits.lean (a join,
 # an atomic begin, a waiting strand) and StepSharesOwed.lean.
 # SharesReached.lean gives both invariants at every reached machine from the
-# frame invariant's step obligations that stay open below.
+# frame invariant's step obligation that stays open below, a return's.
 OwedStepShares L4 proved owedStepShares
 GotoStepShares L4 proved gotoStepShares
 ScopeExitStepShares L4 proved scopeExitStepShares
@@ -934,38 +934,38 @@ OwedObjectReleaseAgrees L4 proved owedObjectReleaseAgrees
 OwedDiscardAgrees L4 proved owedDiscardAgrees
 OwedDropAgrees L4 proved owedDropAgrees
 
-# #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
-# and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
-# statement about the step of a strand that joins, and #1223 about the steps
-# of a strand whose atomic statement has begun. #1811 proves it for every
-# program
-OtherStepsAgree L4 open
+# #1811 OwnProofs/OtherSteps.lean, the steps of a strand that waits at a join
+# or at an atomic statement
+OtherStepsAgree L4 proved otherStepsAgree
+# #1876 OwnProofs/HostSteps.lean, block F's part 1: the steps that call a host
+# function, take its outcome, take an input and end the execution, and the
+# steps of the host
 HostStepsAgree L4 proved hostStepsAgree
 HostStepsShare L4 proved hostStepsShare
+InputStepAgrees L4 proved inputStepAgrees
+InputStepShares L4 proved inputStepShares
+EndExecutionStepAgrees L4 proved endExecutionStepAgrees
+EndExecutionStepShares L4 proved endExecutionStepShares
+HostCallStepAgrees L4 proved hostCallStepAgrees
+HostCallStepShares L4 proved hostCallStepShares
+HostResumeAgrees L4 proved hostResumeAgrees
+HostResumeShares L4 proved hostResumeShares
 StepsKeepStates L4 proved stepsKeepStates
 
-# #1221 the steps that start and join a strand (OwnProofs/Interface.lean).
-# #1799 startStepAgrees_of_obligations (OwnProofs/StartStep.lean) gives the
-# start from RowEventsAgreeShared and OtherStrandsAgree, for every program.
-# #1514 proves the two premises, and #1811 closes the row.
-StartStepAgrees L4 open
-# #1799 joinStepAgrees_of_obligations (OwnProofs/RowStatements.lean) gives this
-# from OtherStrandsAgree, for every program. #1514 proves the premise, and
-# #1811 closes the row.
-JoinStepAgrees L4 open
+# #1221 the steps that start and join a strand (OwnProofs/Interface.lean),
+# #1799 proved from RowEventsAgreeShared and OtherStrandsAgree
+# (OwnProofs/StartStep.lean, OwnProofs/RowStatements.lean), and closed in
+# OwnProofs/OtherSteps.lean
+StartStepAgrees L4 proved startStepAgrees
+JoinStepAgrees L4 proved joinStepAgrees
 
 # #1223 the steps that share a handle and begin and complete an atomic
-# statement (OwnProofs/Interface.lean).
-# #1799 shareStepAgrees_of_obligations (OwnProofs/ShareStep.lean) gives the
-# share from RowEventsAgreeShared and OtherStrandsAgree, for every program.
-# #1514 proves the two premises, and #1811 closes the row.
-ShareStepAgrees L4 open
-# #1799 atomicBeginStepAgrees_of_obligations and
-# atomicEndStepAgrees_of_obligations (OwnProofs/RowStatements.lean) give these
-# from RowEventsAgreeShared and OtherStrandsAgree, for every program. #1514
-# proves the two premises, and #1811 closes the rows.
-AtomicBeginStepAgrees L4 open
-AtomicEndStepAgrees L4 open
+# statement (OwnProofs/Interface.lean), #1799 proved from the same two
+# (OwnProofs/ShareStep.lean, OwnProofs/RowStatements.lean), and closed in
+# OwnProofs/OtherSteps.lean
+ShareStepAgrees L4 proved shareStepAgrees
+AtomicBeginStepAgrees L4 proved atomicBeginStepAgrees
+AtomicEndStepAgrees L4 proved atomicEndStepAgrees
 
 # #929 OwnProofs/Cover.lean, block F's part 2
 WritesUnderRow L4 proved writesUnderRow
@@ -1037,7 +1037,7 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # composition (#814).
 ReleasedExactlyOnce L4 open
 
-# #814 FramesAgree from the obligations above that stay open
+# #814 FramesAgree from ReturnAgrees, which stays open
 # (framesAgree_of_agreeing, OwnProofs/SharesReached.lean)
 FramesAgree L4 open
 
