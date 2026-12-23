@@ -218,8 +218,11 @@ range's end at most it, or a page's index below the base's initialized page
 count [OP-4, REF-4]. Only a value-independent equality in
 the type's Measures cell makes `len` a literal. `fixedLen` passes a fresh term
 for the result, with no sample `Owned` value. Otherwise the comparison reads
-the measure of the actual base. A variant question and `apart` have no
-obligation here. Part L6's `rowApart` answers the latter. -/
+the measure of the actual base. That a part of a page is filled has no
+obligation yet and is answered no, so a page reference ends at a call that may
+remove elements: the state has no term for a symbol or an extent captured
+before the node (`symTerm`), and #762 supplies them. A variant question and
+`apart` have no obligation here. Part L6's `rowApart` answers the latter. -/
 def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Option Obligation
   | .ne x y => cmpObligation .ne (symTerm b j st x) (symTerm b j st y)
   | .lt x y => cmpObligation .lt (symTerm b j st x) (symTerm b j st y)
@@ -227,6 +230,7 @@ def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Opti
   | .ltLen i p => lenObligation σ .lt (symTerm b j st i) (placeTerm b j st p)
   | .leLen i p => lenObligation σ .le (symTerm b j st i) (placeTerm b j st p)
   | .ltPageCount _ i p => pageCountObligation σ (symTerm b j st i) (placeTerm b j st p)
+  | .pageFilled .. => none
   | .variant .. => none
   | .apart .. => none
 

@@ -131,9 +131,21 @@ inductive Loc (Ty : Type) where
   | cover (anchor : RPlace Ty) (target : Nat × String) (suffix : List (StepR Ty))
   deriving DecidableEq, Repr
 
+/-- What of a page a reference selects, as far as the filled window must reach
+to hold it [OP-10]: the element at an offset of the page, the elements of the
+page up to an offset, or the whole extent the page's formation captured, where
+the reference held at a place is one to that page [REF-4]. A variable that may
+name several pages owes each page only what a reference to it captured. -/
+inductive PagePart (Ty : Type) where
+  | index (i : Sym)
+  | upto (hi : Sym)
+  | whole (held : RPlace Ty)
+  deriving DecidableEq, Repr
+
 /-- A question the overlap judgment asks of the state at the point it judges:
 two captured values are distinct, one is below another or at most another, a
-captured value is below or at most a base's `len` or below its page count, the enum at a place holds a
+captured value is below or at most a base's `len` or below its page count, a
+part of a base's page lies below its `len`, the enum at a place holds a
 variant, or two places with different roots that no root separates select
 disjoint storage, and neither covers the base of a range the other selects
 (`Query.holds`). The state and the one derivation answer the questions about values
@@ -156,6 +168,7 @@ inductive Query (Ty : Type) where
   | ltLen (i : Sym) (base : RPlace Ty)
   | leLen (i : Sym) (base : RPlace Ty)
   | ltPageCount (t : Ty) (i : Sym) (base : RPlace Ty)
+  | pageFilled (t : Ty) (k : Sym) (part : PagePart Ty) (base : RPlace Ty)
   | variant (p : RPlace Ty) (v : Nat)
   | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
@@ -932,6 +945,18 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     | some n => decide (val i ≤ n)
     | none => false
   | .ltPageCount t i b => (concretize tc val st act b).any (Sel.pageBound tc st t (val i))
+  | .pageFilled t k part b =>
+    let first := val k * tc.pageSize t
+    match part with
+    | .index i => (lenOf tc val st act b).any fun n => decide (first + val i < n)
+    | .upto hi => (lenOf tc val st act b).any fun n => decide (first + val hi ≤ n)
+    | .whole held =>
+      match concretize tc val st act b, concretize tc val st act held with
+      | some (.one q), some (.elems base es) =>
+        (descriptor st q).any fun (n, h, c) =>
+          let page := slotPlaces (tc.subscript t) q h c (offsets first (first + tc.pageSize t))
+          !(base == q && !es.isEmpty && es.isPrefixOf page) || decide (first + es.length ≤ n)
+      | _, _ => false
   | .variant p v =>
     match concretize tc val st act p with
     | some (.one q) =>
