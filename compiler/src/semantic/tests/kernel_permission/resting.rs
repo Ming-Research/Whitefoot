@@ -739,6 +739,8 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
         ("a conversion", "", "<= 9_u64", format!("      let narrow = cvt::<u64, u8>(v);\n{wide}")),
         ("a range", "", "<= 9_u64", format!("      invariant within: v <= 9_u64;\n      let part = &order^[v..9_u64];\n      let n = part^.len;\n{wide}")),
         ("a call", limited, "<= 9_u64", format!("      let same = limited(value: v);\n{wide}")),
+        ("a product", "", "<= 9_u64", format!("      invariant within: v <= 9_u64;\n      let big = v * 4294967296_u64;\n{wide}")),
+        ("a remainder", "", "== 1_u64", near("        invariant within: v == 1_u64;\n        let rest = 5_u64 % v;\n")),
         ("a taken element", "", "== 1_u64", near(taken)),
     ] {
         for own in [true, false] {
