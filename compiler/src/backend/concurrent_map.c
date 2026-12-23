@@ -2292,182 +2292,6 @@ static int slot_present(const void *slot, uint64_t tag_offset, uint32_t tag_widt
     return tag != none_tag;
 }
 
-/* Settles a taken hold's entries: each kept when its slot's tag says it holds
- * a value, else removed with its slot, and unlocked, counted as it now
- * stands. Answers whether one was created for the hold. */
-static int settle_entries(wf_cmap_user *u, wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width,
-                          uint64_t none_tag) {
-    wf_cmap *map = u->map;
-    wf_cmap_held *keys = held_keys(hold);
-    int fresh = 0;
-    for (uint64_t i = 0; i < hold->count; i++) {
-        wf_cmap_held *e = &keys[i];
-        if (!e->leads || e->cell == NULL)
-            continue;
-        cell *c = e->cell;
-        int present = slot_present(e->slot, tag_offset, tag_width, none_tag);
-        /* Counted before the unlock: a mover waiting for this cell sums the
-         * counts once it has the cell, into the next table's base. */
-        count(u, 0, (int64_t)present - (int64_t)(e->fresh == 0));
-        if (present) {
-            unlock(c, atomic_load_explicit(&c->key, memory_order_relaxed) & ~LOCKED);
-        } else {
-            node *n = node_at(c);
-            free_node(u, n, node_bytes(map, n->length));
-            unlock(c, REMOVED);
-        }
-        fresh |= e->fresh != 0;
-        e->cell = NULL;
-    }
-    return fresh;
-}
-
-/* The enclosing ownership or shared outer hold keeps this index stable.
- * Reads touch neither the table nor a hold, even if local writes retained one.
- * Only writes claim cells and change the exclusive whole hold's descriptors. */
-void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length, int write) {
-    if (!write) {
-        /* Several readers may share an outer entry containing this table.
-         * No user publication, hold update or allocation occurs here. */
-        table *t = atomic_load_explicit(&map->current, memory_order_relaxed);
-        uint64_t tag = tag_of(key, length), at = start_of(t, tag), left = t->capacity;
-        while (left-- != 0) {
-            cell *c = &t->cells[at];
-            uint64_t k = atomic_load_explicit(&c->key, memory_order_relaxed);
-            uint64_t bare = k & ~(LOCKED | PENDING);
-            if (bare == EMPTY) break;
-            if (bare == tag && same_key(node_at(c), key, length)) return slot_of(map, node_at(c));
-            at = (at + 1) & t->mask;
-        }
-        return NULL;
-    }
-    wf_cmap_holding *hold = map->whole_hold;
-    if (hold == NULL)
-        abort(); /* Accepted writes always run under a whole atomic hold. */
-    /* A read-only hold's release never unlocks a cell this would lock. */
-    if (hold->read)
-        WF_CMAP_REFUSED(WF_CMAP_WRITE_UNDER_READ);
-    wf_cmap_user *u = hold->user;
-    uint64_t tag = tag_of(key, length);
-    table *t = use_current(u);
-    wf_cmap_held *keys = held_keys(hold);
-    for (uint64_t i = 0; i < hold->count; i++) {
-        wf_cmap_held *e = &keys[i];
-        if (e->cell != NULL && e->tag == tag && same_key(node_at(e->cell), key, length))
-            return e->slot;
-    }
-    cell *c;
-    int r;
-    for (;;) {
-        r = acquire_whole(hold, t, tag, key, length, &c);
-        if (r != FULL && r != MOVED) break;
-        /* Keep every held node, including None slots, stable while the
-         * index moves. Count each physical node before unlocking it; the
-         * hold's logical count still subtracts its None slots. */
-        keys = held_keys(hold);
-        uint64_t saved = hold->count;
-        for (uint64_t i = 0; i < saved; i++) {
-            wf_cmap_held *e = &keys[i];
-            if (e->cell == NULL) continue;
-            if (e->fresh != 0) count(u, 0, 1);
-            e->fresh = 0;
-            unlock(e->cell, atomic_load_explicit(&((cell *)e->cell)->key, memory_order_relaxed) & ~LOCKED);
-            e->cell = NULL;
-        }
-        start_move_for(map, t, 1);
-        finish_move(map, t);
-        t = use_current(u);
-        for (uint64_t i = 0; i < saved; i++) {
-            wf_cmap_held *e = &keys[i];
-            if (!e->leads) continue;
-            cell *previous;
-            int found = acquire_whole(hold, t, e->tag, e->key, e->length, &previous);
-            if (found != FOUND) abort();
-            e->cell = previous;
-        }
-    }
-    node *n;
-    if (r == FOUND) n = node_at(c);
-    else {
-        n = new_node(u, node_bytes(map, length));
-        n->length = length;
-        n->listed = 0;
-        if (length != 0) memcpy(n->bytes, key, (size_t)length);
-        memset(slot_of(map, n), 0, (size_t)map->slot_size);
-        name_node(c, n);
-        if (r == CLAIMED) count(u, 1, 0);
-    }
-    keys = reserve_keys(hold, 1);
-    wf_cmap_held *e = &keys[hold->count++];
-    set_held(e, n->bytes, length, tag);
-    e->cell = c;
-    e->slot = slot_of(map, n);
-    e->fresh = r == FOUND ? 0 : (uint32_t)r;
-    e->leads = 1;
-    hold->table = t;
-    hold->generation = map->generation;
-    return e->slot;
-}
-
-int wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
-    wf_cmap_user *u = hold->user;
-    int wrote = 0;
-    if (u != NULL && hold->read) {
-        if (!hold->held && !hold->whole) unread_set(hold);
-        if (hold->whole) {
-            if (hold->map->whole_hold == hold) hold->map->whole_hold = NULL;
-            wf_cmap_unhold(u);
-        } else if (!hold->held && hold->count != 0) {
-            atomic_store_explicit(&u->active, 0, memory_order_release);
-        }
-        if (hold->keys != NULL) give_keys(u, hold->keys, hold->room);
-        wf_cmap_hold_begin(hold, hold->map);
-        return 0;
-    }
-    if (u != NULL) {
-        wf_cmap *map = u->map;
-        /* Swapped since the take, the hold's entries were settled by the
-         * swap and went with the other map; they are not this map's to keep
-         * or count. */
-        int swapped = (hold->whole || hold->held || hold->count != 0) && hold->generation != map->generation;
-        int fresh = 0;
-        table *t = hold->table;
-        wrote = swapped;
-        if (hold->count != 0 && !swapped) {
-            wrote = 1;
-            fresh = settle_entries(u, hold, tag_offset, tag_width, none_tag);
-        }
-        /* A claim may cross the threshold, as an insert's may. A move it
-         * starts ends before the statement leaves the map, so that a hold of
-         * the whole map finds no move under way. */
-        if (fresh &&
-            (t->capacity <= (1ull << 16) || (atomic_load_explicit(&u->used, memory_order_relaxed) & 31) == 0)) {
-            int64_t used, live;
-            totals(map, &used, &live);
-            if (used - t->base > (int64_t)(t->capacity / 2)) {
-                start_move(map, t);
-                if (atomic_load_explicit(&t->next, memory_order_acquire) != NULL)
-                    finish_move(map, t);
-            }
-        }
-        if (hold->whole) {
-            /* Exclusive writes under this hold: their None entries go before
-             * a keyed statement can find one. */
-            settle_own(map);
-            wrote |= map->own_written != 0;
-            map->own_written = 0;
-            if (map->whole_hold == hold)
-                map->whole_hold = NULL;
-            wf_cmap_unhold(u);
-        } else if (!hold->held && hold->count != 0)
-            atomic_store_explicit(&u->active, 0, memory_order_release);
-    }
-    if (hold->keys != NULL)
-        give_keys(u != NULL ? u : WF_CMAP_CURRENT_USER(hold->map), hold->keys, hold->room);
-    wf_cmap_hold_begin(hold, hold->map);
-    return wrote;
-}
-
 /* Exclusive writes: entries of a map no other context reaches while they
  * run, a local, a part of one, a map under its object's lock or inside a
  * locked entry, or one the running statement holds whole. They find and make
@@ -2677,6 +2501,182 @@ void wf_cmap_set_tag(wf_cmap *map, uint64_t tag_offset, uint32_t tag_width, uint
     map->tag_offset = tag_offset;
     map->tag_width = tag_width;
     map->none_tag = none_tag;
+}
+
+/* Settles a taken hold's entries: each kept when its slot's tag says it holds
+ * a value, else removed with its slot, and unlocked, counted as it now
+ * stands. Answers whether one was created for the hold. */
+static int settle_entries(wf_cmap_user *u, wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width,
+                          uint64_t none_tag) {
+    wf_cmap *map = u->map;
+    wf_cmap_held *keys = held_keys(hold);
+    int fresh = 0;
+    for (uint64_t i = 0; i < hold->count; i++) {
+        wf_cmap_held *e = &keys[i];
+        if (!e->leads || e->cell == NULL)
+            continue;
+        cell *c = e->cell;
+        int present = slot_present(e->slot, tag_offset, tag_width, none_tag);
+        /* Counted before the unlock: a mover waiting for this cell sums the
+         * counts once it has the cell, into the next table's base. */
+        count(u, 0, (int64_t)present - (int64_t)(e->fresh == 0));
+        if (present) {
+            unlock(c, atomic_load_explicit(&c->key, memory_order_relaxed) & ~LOCKED);
+        } else {
+            node *n = node_at(c);
+            free_node(u, n, node_bytes(map, n->length));
+            unlock(c, REMOVED);
+        }
+        fresh |= e->fresh != 0;
+        e->cell = NULL;
+    }
+    return fresh;
+}
+
+/* The enclosing ownership or shared outer hold keeps this index stable.
+ * Reads touch neither the table nor a hold, even if local writes retained one.
+ * Only writes claim cells and change the exclusive whole hold's descriptors. */
+void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length, int write) {
+    if (!write) {
+        /* Several readers may share an outer entry containing this table.
+         * No user publication, hold update or allocation occurs here. */
+        table *t = atomic_load_explicit(&map->current, memory_order_relaxed);
+        uint64_t tag = tag_of(key, length), at = start_of(t, tag), left = t->capacity;
+        while (left-- != 0) {
+            cell *c = &t->cells[at];
+            uint64_t k = atomic_load_explicit(&c->key, memory_order_relaxed);
+            uint64_t bare = k & ~(LOCKED | PENDING);
+            if (bare == EMPTY) break;
+            if (bare == tag && same_key(node_at(c), key, length)) return slot_of(map, node_at(c));
+            at = (at + 1) & t->mask;
+        }
+        return NULL;
+    }
+    wf_cmap_holding *hold = map->whole_hold;
+    if (hold == NULL)
+        abort(); /* Accepted writes always run under a whole atomic hold. */
+    /* A read-only hold's release never unlocks a cell this would lock. */
+    if (hold->read)
+        WF_CMAP_REFUSED(WF_CMAP_WRITE_UNDER_READ);
+    wf_cmap_user *u = hold->user;
+    uint64_t tag = tag_of(key, length);
+    table *t = use_current(u);
+    wf_cmap_held *keys = held_keys(hold);
+    for (uint64_t i = 0; i < hold->count; i++) {
+        wf_cmap_held *e = &keys[i];
+        if (e->cell != NULL && e->tag == tag && same_key(node_at(e->cell), key, length))
+            return e->slot;
+    }
+    cell *c;
+    int r;
+    for (;;) {
+        r = acquire_whole(hold, t, tag, key, length, &c);
+        if (r != FULL && r != MOVED) break;
+        /* Keep every held node, including None slots, stable while the
+         * index moves. Count each physical node before unlocking it; the
+         * hold's logical count still subtracts its None slots. */
+        keys = held_keys(hold);
+        uint64_t saved = hold->count;
+        for (uint64_t i = 0; i < saved; i++) {
+            wf_cmap_held *e = &keys[i];
+            if (e->cell == NULL) continue;
+            if (e->fresh != 0) count(u, 0, 1);
+            e->fresh = 0;
+            unlock(e->cell, atomic_load_explicit(&((cell *)e->cell)->key, memory_order_relaxed) & ~LOCKED);
+            e->cell = NULL;
+        }
+        start_move_for(map, t, 1);
+        finish_move(map, t);
+        t = use_current(u);
+        for (uint64_t i = 0; i < saved; i++) {
+            wf_cmap_held *e = &keys[i];
+            if (!e->leads) continue;
+            cell *previous;
+            int found = acquire_whole(hold, t, e->tag, e->key, e->length, &previous);
+            if (found != FOUND) abort();
+            e->cell = previous;
+        }
+    }
+    node *n;
+    if (r == FOUND) n = node_at(c);
+    else {
+        n = new_node(u, node_bytes(map, length));
+        n->length = length;
+        n->listed = 0;
+        if (length != 0) memcpy(n->bytes, key, (size_t)length);
+        memset(slot_of(map, n), 0, (size_t)map->slot_size);
+        name_node(c, n);
+        if (r == CLAIMED) count(u, 1, 0);
+    }
+    keys = reserve_keys(hold, 1);
+    wf_cmap_held *e = &keys[hold->count++];
+    set_held(e, n->bytes, length, tag);
+    e->cell = c;
+    e->slot = slot_of(map, n);
+    e->fresh = r == FOUND ? 0 : (uint32_t)r;
+    e->leads = 1;
+    hold->table = t;
+    hold->generation = map->generation;
+    return e->slot;
+}
+
+int wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
+    wf_cmap_user *u = hold->user;
+    int wrote = 0;
+    if (u != NULL && hold->read) {
+        if (!hold->held && !hold->whole) unread_set(hold);
+        if (hold->whole) {
+            if (hold->map->whole_hold == hold) hold->map->whole_hold = NULL;
+            wf_cmap_unhold(u);
+        } else if (!hold->held && hold->count != 0) {
+            atomic_store_explicit(&u->active, 0, memory_order_release);
+        }
+        if (hold->keys != NULL) give_keys(u, hold->keys, hold->room);
+        wf_cmap_hold_begin(hold, hold->map);
+        return 0;
+    }
+    if (u != NULL) {
+        wf_cmap *map = u->map;
+        /* Swapped since the take, the hold's entries were settled by the
+         * swap and went with the other map; they are not this map's to keep
+         * or count. */
+        int swapped = (hold->whole || hold->held || hold->count != 0) && hold->generation != map->generation;
+        int fresh = 0;
+        table *t = hold->table;
+        wrote = swapped;
+        if (hold->count != 0 && !swapped) {
+            wrote = 1;
+            fresh = settle_entries(u, hold, tag_offset, tag_width, none_tag);
+        }
+        /* A claim may cross the threshold, as an insert's may. A move it
+         * starts ends before the statement leaves the map, so that a hold of
+         * the whole map finds no move under way. */
+        if (fresh &&
+            (t->capacity <= (1ull << 16) || (atomic_load_explicit(&u->used, memory_order_relaxed) & 31) == 0)) {
+            int64_t used, live;
+            totals(map, &used, &live);
+            if (used - t->base > (int64_t)(t->capacity / 2)) {
+                start_move(map, t);
+                if (atomic_load_explicit(&t->next, memory_order_acquire) != NULL)
+                    finish_move(map, t);
+            }
+        }
+        if (hold->whole) {
+            /* Exclusive writes under this hold: their None entries go before
+             * a keyed statement can find one. */
+            settle_own(map);
+            wrote |= map->own_written != 0;
+            map->own_written = 0;
+            if (map->whole_hold == hold)
+                map->whole_hold = NULL;
+            wf_cmap_unhold(u);
+        } else if (!hold->held && hold->count != 0)
+            atomic_store_explicit(&u->active, 0, memory_order_release);
+    }
+    if (hold->keys != NULL)
+        give_keys(u != NULL ? u : WF_CMAP_CURRENT_USER(hold->map), hold->keys, hold->room);
+    wf_cmap_hold_begin(hold, hold->map);
+    return wrote;
 }
 
 /* Swaps: what follows a map's entries, exchanged by wf_cmap_swap, and what
