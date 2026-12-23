@@ -11,6 +11,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 use super::search::Problem;
 use super::super::relation::Relation;
@@ -22,6 +24,18 @@ pub(crate) const MAX_LEVEL: u8 = 4;
 pub(crate) const PROBE_LEVEL: u8 = 2;
 /// The case trials one bounded decision may make before its level is unknown.
 pub(crate) const TRIALS: usize = 5_000;
+/// [`TRIALS`], or what [`limit_trials`] set for every thread of the run.
+static TRIAL_LIMIT: AtomicUsize = AtomicUsize::new(TRIALS);
+/// A problem over this size, or a count over this many seconds, prints a
+/// line, so that a run that exceeds its time limit names what it was counting.
+const LARGE: usize = 256;
+const SLOW_SECONDS: u64 = 10;
+
+/// Lowers the case trials for a run whose problems are too slow to try
+/// [`TRIALS`] times; a level beyond them is unknown.
+pub(crate) fn limit_trials(trials: usize) {
+    TRIAL_LIMIT.store(trials, Ordering::Relaxed);
+}
 
 /// The level of a problem the full search proves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -144,13 +158,25 @@ pub(crate) fn problem(kind: &str, problem: &Problem) {
     if !active() {
         return;
     }
+    let size = problem.size();
+    if size > LARGE {
+        println!("CENSUS counting kind={kind} size={size}");
+    }
+    let started = Instant::now();
     let count = paused(|| count(kind, problem));
+    let seconds = started.elapsed().as_secs();
+    if size > LARGE || seconds >= SLOW_SECONDS {
+        println!(
+            "CENSUS counted kind={kind} size={size} items={} cases={} proved={} level={:?} seconds={seconds}",
+            count.items, count.cases, count.proved, count.level
+        );
+    }
     with(|counts| counts.problems.push(count));
 }
 
 /// What one problem counts.
 pub(crate) fn count(kind: &str, problem: &Problem) -> ProblemCount {
-    count_with(kind, problem, &|level, joins| problem.contradictory_within(level, joins, TRIALS))
+    count_with(kind, problem, &|level, joins| problem.contradictory_within(level, joins, TRIAL_LIMIT.load(Ordering::Relaxed)))
 }
 
 /// [`count`] with the bounded decision given, which a test replaces by a

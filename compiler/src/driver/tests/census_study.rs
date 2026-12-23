@@ -368,7 +368,8 @@ fn library_functions() -> BTreeSet<String> {
 /// `next`, `programs`, `shapes`, `firn`, `halo` or `snowghost`), with
 /// `_SOURCE` a downstream checkout, `_SHARD` the share of functions judged as
 /// `INDEX/COUNT`, and `_SKIP` and `_ONLY` comma-separated parts of unit names
-/// to leave out or keep.
+/// to leave out or keep. `_TRIALS` lowers the case trials of a run too slow
+/// for the default.
 #[test]
 #[ignore = "research study run on demand"]
 fn census_over_target() {
@@ -385,6 +386,9 @@ fn census_over_target() {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
+    if let Ok(trials) = std::env::var("WHITEFOOT_CENSUS_TRIALS") {
+        census::limit_trials(trials.parse().expect("a number"));
+    }
     let (skip, only) = (parts("WHITEFOOT_CENSUS_SKIP"), parts("WHITEFOOT_CENSUS_ONLY"));
     let units = units_of(&target)
         .into_iter()
@@ -399,12 +403,13 @@ fn census_over_target() {
     over_cases(&indexes, |index| {
         let unit = &units[index.to_str().and_then(|i| i.parse::<usize>().ok()).expect("an index")];
         println!("CENSUS {target} start {}", unit.name());
+        let started = std::time::Instant::now();
         let refusal = count_unit(&tally, unit, shard);
         // The downstream programs must check; a case may be a rejected one.
         if let (Unit::Graph(_), Some(why)) = (unit, &refusal) {
             println!("CENSUS {target} rejected: {why}");
         }
-        println!("CENSUS {target} done {}", unit.name());
+        println!("CENSUS {target} done {} after {}s", unit.name(), started.elapsed().as_secs());
     });
     let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
     for row in tally.rows(&target) {
