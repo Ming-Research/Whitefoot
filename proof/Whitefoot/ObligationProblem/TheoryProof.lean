@@ -144,15 +144,15 @@ theorem theory_shift (hfm : DerFMDecidesRational) (ch : TheoryChoice) (reads : L
     refine (theory_eq_true hfm hs').mpr ?_
     rcases (theory_eq_true hfm hs).mp h with hd | hd | ⟨g, hg, h0⟩ | ⟨g, s, hg, h1, h2⟩ | hf
     · obtain ⟨p, c, c', h1, h2, h3⟩ := domClash_iff.mp hd
-      exact Or.inl (domClash_iff.mpr ⟨p, c, c', (mem _ (fun _ h => nomatch h)).1 h1,
-        (mem _ (fun _ h => nomatch h)).1 h2, h3⟩)
+      exact Or.inl (domClash_iff.mpr ⟨p, c, c', (mem _ (by intro _ h; cases h)).1 h1,
+        (mem _ (by intro _ h; cases h)).1 h2, h3⟩)
     · obtain ⟨v, p, v', p', h1, h2⟩ := sameClash_iff.mp hd
-      refine Or.inr (Or.inl (sameClash_iff.mpr ⟨v, p, v', p', (mem _ (fun _ h => nomatch h)).1 h1, ?_⟩))
+      refine Or.inr (Or.inl (sameClash_iff.mpr ⟨v, p, v', p', (mem _ (by intro _ h; cases h)).1 h1, ?_⟩))
       rcases h2 with h2 | ⟨w, q, w', q', h3, h4⟩
       · exact Or.inl h2
-      · exact Or.inr ⟨w, q, w', q', (mem _ (fun _ h => nomatch h)).1 h3, h4⟩
-    · exact Or.inr (Or.inr (Or.inl ⟨g, (mem _ (fun _ h => nomatch h)).1 hg, h0⟩))
-    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨g, s, (mem _ (fun _ h => nomatch h)).1 hg, h1, h2⟩)))
+      · exact Or.inr ⟨w, q, w', q', (mem _ (by intro _ h; cases h)).1 h3, h4⟩
+    · exact Or.inr (Or.inr (Or.inl ⟨g, (mem _ (by intro _ h; cases h)).1 hg, h0⟩))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨g, s, (mem _ (by intro _ h; cases h)).1 hg, h1, h2⟩)))
     · by_cases hz : ∃ q ∈ apartFrom sol (.le e' :: L), ∀ t, q.eval t = 0
       · obtain ⟨q, hq, h0⟩ := hz
         rcases apartFrom_zero hq h0 with h1 | h1
@@ -569,8 +569,29 @@ theorem contra_sound {fs : List Rel} {f : RelFrame σ} (hr : ConstantsRead σ f)
 integer. -/
 theorem contra_grows (fs : List Rel) (F : Term) {c d : Int} (hcd : c ≤ d)
     (h : contra σ (atLeastNext F c :: fs) = true) : contra σ (atLeastNext F d :: fs) = true := by
-  have ht : ∀ c, tableOf σ (membersOf (atLeastNext F c :: fs)) = tableOf σ (membersOf (atLeastNext F 0 :: fs)) :=
-    fun _ => rfl
+  have hlit : ∀ k, Term.lin σ (.lit 128 true k) = some { k := k } := fun k => by simp only [Term.lin]
+  have hterms : ∀ k, comparedTerms σ (.ge, F, .lit 128 true k) = comparedTerms σ (.ge, F, .lit 128 true 0) := by
+    intro k
+    unfold comparedTerms
+    dsimp only
+    rw [hlit k, hlit 0]
+    cases Term.lin σ F <;> rfl
+  have hints : ∀ k, integerTerms σ (.ge, F, .lit 128 true k) = integerTerms σ (.ge, F, .lit 128 true 0) := by
+    intro k
+    unfold integerTerms
+    dsimp only
+    rw [hlit k, hlit 0]
+    cases Term.lin σ F <;> rfl
+  have ht : ∀ c, tableOf σ (membersOf (atLeastNext F c :: fs)) = tableOf σ (membersOf (atLeastNext F 0 :: fs)) := by
+    intro c
+    have hm : ∀ c, membersOf (atLeastNext F c :: fs) = (true, atLeastNext F c) :: membersOf fs := fun _ => rfl
+    have hf : ∀ c, ((true, atLeastNext F c) :: membersOf fs).filterMap comparison =
+        (.ge, F, .lit 128 true (c + 1)) :: (membersOf fs).filterMap comparison := fun _ => rfl
+    have ha : ∀ c, (((true, atLeastNext F c) :: membersOf fs).filterMap fun p => (atomPart p).map (·.1)) =
+        (membersOf fs).filterMap fun p => (atomPart p).map (·.1) := fun _ => rfl
+    unfold tableOf
+    rw [hm c, hm 0, hf c, hf 0, ha c, ha 0, List.flatMap_cons, List.flatMap_cons, List.flatMap_cons,
+      List.flatMap_cons, hterms (c + 1), hterms (0 + 1), hints (c + 1), hints (0 + 1)]
   have hs : ∀ c, relLits σ (atLeastNext F c :: fs) =
       (partLit σ (tableOf σ (membersOf (atLeastNext F 0 :: fs))) (true, atLeastNext F c)).toList ++
         (membersOf fs).filterMap (partLit σ (tableOf σ (membersOf (atLeastNext F 0 :: fs)))) := by
