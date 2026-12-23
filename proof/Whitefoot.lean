@@ -217,6 +217,8 @@ import Whitefoot.ForgetProof
 import Whitefoot.WalkClosure
 import Whitefoot.MachineKey
 import Whitefoot.MachineKeyProof
+import Whitefoot.Levels
+import Whitefoot.LevelsProof
 import Whitefoot.FirstCaseProof.Fixed
 import Whitefoot.WalkTests
 import Whitefoot.OpenOrders
@@ -328,6 +330,7 @@ import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.ConcurrencyProof.ReplayTurn
 import Whitefoot.ConcurrencyProof.ReplayMatch
 import Whitefoot.ConcurrencyProof.ReplayEdits
+import Whitefoot.ConcurrencyProof.MemberEdits
 import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.ReplayAdvance
@@ -376,7 +379,7 @@ import Whitefoot.WaitRestoration
 import Whitefoot.WaitingChild
 import Whitefoot.WaitingChildKept
 import Whitefoot.RelayCase
-import Whitefoot.RelayWalk
+import Whitefoot.RelayLevels
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.ReferentOperand
@@ -751,6 +754,7 @@ import Whitefoot.TypeProof.ApplicationTrace
 import Whitefoot.TypeProof.ApplicationChecks
 import Whitefoot.TypeProof.ArgumentKinds
 import Whitefoot.TypeProof.ArgumentHeaders
+import Whitefoot.TypeProof.ConstructionHeaders
 import Whitefoot.TypeProof.ArgumentParamScopes
 import Whitefoot.TypeProof.ArgumentFunctionKinds
 import Whitefoot.TypeProof.ArgumentTypes
