@@ -1381,7 +1381,9 @@ referent, has in each next-header input; the binder's root is no formal's
 referent root, whose observations the state protects and no name reads
 (`State.WellFormed`), and where the entering state does not have that root it
 has no version at entry of it either, which the entry store would be compared
-with; the binder's value and version are new to it, and no node of it has a
+with, while where it has the root, its version there has the endpoints' type,
+which the header's version of it has, so a name that reads the root keeps its
+type; the binder's value and version are new to it, and no node of it has a
 name the header gives what it makes, each of which begins with the header's
 name; each next-header input gives each root of the entering state a version of
 the type it has there; the loop's invariants read, in each next-header
@@ -1426,6 +1428,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
        (match (entering.names.lookup b.lower).bind (entering.versionType · []),
          (entering.names.lookup b.upper).bind (entering.versionType · []) with
        | some lo, some hi => (σ.range lo).isSome && σ.sameTy lo hi &&
+         (entering.versionType b.root []).all (σ.sameTy lo) &&
          nexts.all fun s => (s.formal? b.next).isNone && (s.versionType b.next []).any (σ.sameTy lo)
        | _, _ => false)
      | none => true) &&
