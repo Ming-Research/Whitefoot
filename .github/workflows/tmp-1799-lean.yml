@@ -50,7 +50,7 @@ jobs:
           cd proof
           perl ../.github/run-check.pl tmp-1799 lake build Whitefoot.OwnProofs.RowStatements \
             Whitefoot.OwnProofs.StartStep Whitefoot.OwnProofs.ShareStep Whitefoot.OwnProofs.WaitingCreate 2>&1 |
-            grep -v '^. \[[0-9]*/[0-9]*\] \(Replayed\|Built\)'
+            awk '/^(error|warning|info|✖|⚠|✔|== |ℹ)/{p=/^(error|== )/ || /OwnProofs\/(Row(Create|Control|Statements)|StartStep|ShareStep)/} p'
       - name: Pack the build
         if: always()
         run: tar -cf "$RUNNER_TEMP/lake.tar" -C proof .lake

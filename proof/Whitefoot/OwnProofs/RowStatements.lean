@@ -204,7 +204,8 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
     refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
       (fun _ t x old new => none_started h eq strands rfl t x old new)
     show d.R.StackAgrees m' (pendingPlaces d.st.pending) _
-    rw [pend]
+    have settled : pendingPlaces d.st.pending = [] := by rw [pend]; rfl
+    rw [settled]
     refine stay d h frames (cs := d.f.children) (acting_found h eq strands rfl) rfl ?_ ?_
     · rw [store]
       exact ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events entry

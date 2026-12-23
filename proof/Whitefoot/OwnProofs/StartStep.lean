@@ -486,7 +486,9 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       ⟨fun _ _ hp => given.passes hp, fun _ _ hp => given.no_ref hp, fun _ _ hp => given.no_ref hp⟩
       (fun _ _ hp => given.no_ref hp) ranges (fun _ _ => rfl)
       (by unfold rowsApartHeld; rw [given.no_row]; rfl) m' d.strand record (d.R.val m' (started d entry))
-    have still : (m'.emit d.strand []).trace = m'.trace := by simp [Machine.emit]
+    have still : (m'.emit d.strand []).trace = m'.trace := by
+      unfold Machine.emit
+      split <;> simp
     rw [quiet, still, ← store] at made
     exact next.atEntry (f := started d entry) given.point given.body node made
 

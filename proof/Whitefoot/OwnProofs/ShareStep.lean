@@ -115,7 +115,7 @@ theorem share_ok {P : Type} {x mc : Machine P} {s : StrandId} {holding : List Ob
     | (cases ok; done)
     | skip
   constructor
-  · have put := lifecycleWrite_put ok
+  · have put := StoreSame.lifecycleWrite_put ok
     rw [Machine.emit_store] at put
     exact put
   · simp only [lifecycleWrite] at ok
@@ -204,7 +204,7 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   obtain ⟨sid, a, trace⟩ : ∃ sid a : StrandId, m'.trace = ((rowMachine d).trace.push ⟨sid, .share o, a, false⟩).push
       ⟨sid, Creation.written (Place.binding d.f.act name), a, false⟩ := by
     rw [target, WaitingCreate.append_one, WaitingCreate.append_one] at traced
-    refine ⟨_, _, ?_⟩
+    refine ⟨d.st.id, (d.m.afterRow d.strand d.store d.events).originOf d.st.id, ?_⟩
     rw [eq]
     exact traced
   let mid : History := (rowMachine d).trace.push ⟨sid, .share o, a, false⟩
@@ -241,12 +241,13 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     rw [running, d.point, Option.bind_some] at hc
     obtain rfl := Option.some.inj (d.body.symm.trans hc)
     obtain ⟨t, reference⟩ := Guards.binder_ref d.reached.1.2.2.2.1 d.body hx
-    rw [← name_eq, Guards.not_own_of_ref reference] at own
+    rw [name_eq, Guards.not_own_of_ref reference] at own
     cases own
   refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
     (fun _ t x old new => none_started h eq strands rfl t x old new)
   show d.R.StackAgrees m' (pendingPlaces d.st.pending) _
-  rw [pend]
+  have settled : pendingPlaces d.st.pending = [] := by rw [pend]; rfl
+  rw [settled]
   refine advance d h frames (cs := d.f.children) goes.2 (acting_found h eq strands rfl) rfl ?_ ?_
   · -- the running frame
     rw [types]
