@@ -853,13 +853,6 @@ private theorem formal_slot (xs : List Argument) (closed : closedArgs xs = true)
       · exact ih closed.2 k found
       · intro _ _ impossible; cases impossible
 
-theorem formal_key {k : Nat} {j : Instance} (closed : closedArgs i.args = true)
-    (sub : substitute i.args (.fnParam k) = some (.function j.fn j.args)) :
-    (encoding.pack i).fns[k]? = some (encoding.pack j) := by
-  obtain ⟨_, _, eq, get⟩ := formal_slot _ closed k sub
-  obtain ⟨rfl, rfl⟩ := Argument.function.inj eq
-  exact get
-
 theorem skip_head (nt : Nat) (a : Argument) (h : a.kind ≠ .fn) (xs : List Argument) :
     functionRefs nt (a :: xs) = functionRefs nt xs ∧ encodeFns (a :: xs) = encodeFns xs := by
   cases a with
@@ -1048,16 +1041,6 @@ private theorem operation_template (op : Modules.OpKind) (ty : TyRef) :
   cases eq
   cases step
 
-private theorem unresolved_template
-    (miss : Modules.resolveFn sc.pr sc.p sc.m sc.f c.callee = none) :
-    Tracks sc nt c.site (fun _ => False) (functionView sc nt k c) := by
-  refine ⟨fun _ h => h.elim, ?_⟩
-  intro ce view _ _ _ step
-  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp view
-  cases eq
-  simp only [Modules.stepOf, miss, Option.map_none] at step
-  cases step
-
 private theorem formal_template {name : String} (slot : SlotAt sc name) :
     Tracks sc nt s (fun a => ∃ j : Nat, (fnBinders sc)[j]? = some name ∧ a = .fnParam j)
       (((fnBinders sc).findIdx? (· == name)).map Modules.Callee.formal) := by
@@ -1109,14 +1092,7 @@ theorem templates_of (src : SourceFormat p) (args : ArgumentsPass pr l3 p)
   change calleeOf sc (some k) c = _ at same
   simp only [TargetOf, ← same, calleeView]
   cases found : calleeOf sc (some k) c with
-  | none =>
-    dsimp only
-    split
-    · exact no_template
-    · rename_i miss
-      cases hit : Modules.resolveFn sc.pr sc.p sc.m sc.f c.callee with
-      | none => exact unresolved_template hit
-      | some => simp [hit] at miss
+  | none => exact no_template
   | some result =>
     rw [found] at path
     cases result with
@@ -1518,15 +1494,6 @@ theorem traced_part (reach : Reachable pr l3 p r i)
     exact GeneratedProof.trans part sub
   exact ⟨_, ⟨i, d, reach, source d demand rfl, key⟩, same⟩
 
-theorem traced_actuals {sc : NameScope} (reach : Reachable pr l3 p r i)
-    (boundary : boundaryScope pr l3 p i.fn = some sc)
-    (args : ∀ u ∈ typeParts i.args, Applied (Inventory.ofProgram pr l3 p) u)
-    (mem : t ∈ typeParts i.args) : Traced pr l3 p r t := by
-  obtain ⟨y, hy, ty⟩ := PartTypes.mem_typeParts mem
-  exact traced_part (s := sc.d.site) (a := .function i.fn i.args)
-    reach (fun d hd hs => .argument sc d boundary hd hs)
-    (.function _ _ y _ hy (.self _)) ty (args t mem)
-
 theorem traced_written {sc : NameScope} (reach : Reachable pr l3 p r i)
     (body : Defined pr l3 p i.fn sc) (use : Use sc s a) (sub : substitute i.args a = some b)
     {y : Argument} (part : Subterm b y) (proj : typePart y = some t)
@@ -1557,11 +1524,6 @@ theorem traced_named (fixed : ∀ m n, id ≠ .program m n)
   · obtain ⟨u, hu, hx⟩ := List.mem_flatMap.mp child
     exact args u hu _ (root_iff.mpr ⟨hx, m, n, us, ds, gs, rfl⟩)
 
-private theorem traced_run {paged : Bool} (h : Traced pr l3 p r t) :
-    Traced pr l3 p r (.run paged t) := by
-  simpa only [Traced, rootNominals, Ty.withArgs, List.filter_cons, Bool.false_eq_true,
-    ↓reduceIte] using h
-
 /-- The converses: a part of a type has no head the type lacks, and a
 program head is itself requested. -/
 theorem traced_arg (h : Traced pr l3 p r (.named id ts cs fs)) (mem : t ∈ ts) : Traced pr l3 p r t := by
@@ -1581,52 +1543,5 @@ theorem traced_head {m : Modules.ModId} {n : String}
   refine h _ (root_iff.mpr ⟨?_, m, n, ts, cs, fs, rfl⟩)
   rw [Ty.withArgs]
   exact List.mem_cons_self
-
-/-- A template with no program head can acquire one only from an actual.
-In particular substitution may insert an entire nested application. -/
-theorem traced_subst {σ : List Ty} {ρ : List CArg} {φ : List FnTy}
-    (fixed : ∀ m n us ds gs, Ty.named (.program m n) us ds gs ∉ t.withArgs)
-    (args : ∀ u ∈ σ, Traced pr l3 p r u) : Traced pr l3 p r (t.subst σ ρ φ) := by
-  induction t using tyInduction with
-  | int | float | unit => simp [Traced, rootNominals, Ty.subst, Ty.withArgs]
-  | param k =>
-    rw [Ty.subst]
-    by_cases h : k < σ.length
-    · exact args _ (getD_mem h (.param k))
-    · simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt h),
-        Traced, rootNominals, Ty.withArgs]
-  | run b u ih =>
-    rw [Ty.subst]
-    apply traced_run
-    apply ih
-    intro m n us ds gs hx
-    apply fixed m n us ds gs
-    rw [Ty.withArgs]
-    exact List.mem_cons_of_mem _ hx
-  | named d us ds gs ih =>
-    rw [Ty.subst, substList_eq_map]
-    apply traced_named
-    · rintro m n rfl
-      apply fixed m n us ds gs
-      rw [Ty.withArgs]
-      exact List.mem_cons_self
-    · intro y hy
-      obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hy
-      apply ih u hu
-      intro m n vs es hs hx
-      apply fixed m n vs es hs
-      rw [Ty.withArgs, withArgsList_eq]
-      exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨u, hu, hx⟩)
-
-theorem traced_template {σ : List Ty} {ρ : List CArg} {φ : List FnTy}
-    (scope : Scoped σ.length ρ.length t) (bound : ∀ k ∈ t.fnParams, k < φ.length)
-    (fixed : ∀ m n us ds gs, Ty.named (.program m n) us ds gs ∉ t.withArgs)
-    (args : ∀ u ∈ σ, Traced pr l3 p r (AtInstance i u)) :
-    Traced pr l3 p r (AtInstance i (t.subst σ ρ φ)) := by
-  rw [AtInstance, subst_comp _ _ _ scope bound]
-  apply traced_subst fixed
-  intro u hu
-  obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-  exact args v hv
 
 end Kernel.L3.ViewProof

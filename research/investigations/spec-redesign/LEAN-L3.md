@@ -4141,13 +4141,15 @@ passed the following additional guards in the same file.
   admits this operation. Neither test entails the literal clause of
   `Concrete`.
 * With the ordinary fixture table, `slots_new::<u8, 1 + 2>();` passed.
-  `typesOf` at the entry contains the type with the sum and lacks the
-  type with capacity 3. `AtInstance` gives the latter. This contradicts
-  the correspondence required of the root key in `ViewOf` (#1271).
-  `EncodingFaithful` fixes that key even before choosing an encoder.
-  `Modules.substTy` in `Modules/Composition.lean` replaces parameter
-  tokens, whereas `CArg.subst` in `Types.lean` evaluates the sum. This
-  case tests the premise, not the conclusion under that premise.
+  At the time of this trial `typesOf` at the entry contained the type with
+  the sum and lacked the type with capacity 3, which `AtInstance` gives.
+  This contradicted the correspondence required of the root key in
+  `ViewOf`. `EncodingFaithful` fixes that key even before choosing an
+  encoder. `Modules.substTy` in `Modules/Composition.lean` then replaced
+  only parameter tokens, whereas `CArg.subst` in `Types.lean` evaluates
+  the sum. `substTy` now evaluates it too
+  ([#1271](#calls-and-types-at-an-instance-1271)). This case tested the
+  premise, not the conclusion under that premise.
 * Take `struct R<T> { next: R<u8>; }` and call
   `slots_new::<R<u8>, 1>();` in main. The program passed, the result was
   in the view and the demand for `R<u8>` gave no nominal faults.

@@ -926,8 +926,7 @@ private theorem calleeEq (nt i : Nat) (c : CallW) :
   have resolved : calleeOf (inScope es sc) (some i) c = calleeOf sc (some i) c :=
     congrArg (fun x : TM (Option CalleeIs) => (Id.run (x.run {})).1)
       (resolveEq (es := es) (cx := { sc, inv := ⟨[]⟩, bounds := [] }) (some i) c)
-  simp only [calleeView, resolved, bindersEq, memberAppEq, scL3, functionView, resolvedEq,
-    Modules.resolveFn, scPr, scProgram, scModule, scFile, pathEq, ↓boolBranch]
+  simp only [calleeView, resolved, bindersEq, memberAppEq, scL3, functionView, resolvedEq, ↓boolBranch]
 
 private theorem writtenPartsEq (nt : Nat) :
     writtenParts (inScope es sc) nt = writtenParts sc nt := by

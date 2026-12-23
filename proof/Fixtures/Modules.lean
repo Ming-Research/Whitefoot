@@ -1403,13 +1403,23 @@ def twoCalls := inLibrary { items := [.decl (fnView "f" {}
   items := [.decl (fnView "f" {} [stmt (.call (callW target (atX 40))) (atX 40)] (atX 10))]
   uses := [{ kind := .path .callable target, site := atX 40 }] }) == [atX 40]
 
-def passedFn := inLibrary { items := [.decl
+private def passing : ItemView := .decl
   { fnView "f" {} [stmt (.call (callW (here "apply") (atX 40) [] [[.fnArg target 0]])) (atX 40)] (atX 10) with
-    rawArgSites := [(0, atX 45)] }] }
+    rawArgSites := [(0, atX 45)] }
+private def applied : ItemView := .decl (fnView "apply"
+  { generics := [{ name := "work", kind := "fn", fnSig := some {} }] } [] (atX 70))
+def passedFn := inLibrary { items := [passing, applied] }
 #guard prefixSites passedFn == [atX 45]
 #guard ((passedFn.typed fixtureParams l3Fixture).view x.interfaceFile).decls.flatMap (fun d => (d.typingIn x).calls) ==
   [{ callee := .func (here "apply") [] [.ref (.decl x "f") [] []], site := atX 40 }]
 #guard prefixSites (passedFn.typed fixtureParams l3Fixture) == [atX 45]
+-- A callee that names nothing leaves no record. MOD-10 reads the prefix in
+-- its argument from the source.
+private def passedToNone := inLibrary { items := [passing] }
+#guard ((passedToNone.typed fixtureParams l3Fixture).view x.interfaceFile).decls.all
+  fun d => (d.typingIn x).calls.isEmpty
+#guard prefixSites passedToNone == [atX 45]
+#guard prefixSites (passedToNone.typed fixtureParams l3Fixture) == [atX 45]
 def nestedTy := inLibrary { items := [.decl
   { kind := .constDecl, name := "k", site := atX 10,
     constTy := [.name (here "Box") 1, .name (stdP ["x", "T"]) 0],
