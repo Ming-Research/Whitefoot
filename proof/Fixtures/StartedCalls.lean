@@ -114,6 +114,25 @@ private def report (what : String) (bad : List String) : IO Unit :=
 
 #eval report "started calls" (cases.flatMap Case.failures)
 
+/-- What the checks give for the start in `boundUnmet` that `want` does not,
+once `change` is made to the code's record of it. -/
+private def finds (change : {σ : StateSetting} → SrcCode σ → SrcCode σ) (want : Found) : List String :=
+  match DeclaredPlaces.treeOf boundUnmet with
+  | none => ["part L2's syntactic stages reject its source"]
+  | some tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    compared "changed record" (found params (sourceParams src (fnInfos tree src d) d) src
+      (change (DeclaredPlaces.symOf tree)) srcDerives) want
+
+-- A start that is not recorded is missing, and its join does not stand for
+-- it. A start whose argument is no value of the state is not formed.
+#eval report "controls" <|
+  finds (fun c => { c with starts := [] }) { missing := [({ fn := "start", pos := [0] }, "need")] } ++
+  finds (fun c => { c with starts := c.starts.map fun (p, acts, info) =>
+      (p, acts, { info with values := info.values.map fun (x, _) => (x, "no value") }) })
+    { unformed := [({ fn := "start", pos := [0] }, "need")], rejected := [("[0].0 call", some 0)] }
+
 /-! ## The first concurrent case and its divisions -/
 
 /-- The loop headers whose invariants are not all derived, as

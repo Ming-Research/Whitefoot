@@ -70,6 +70,9 @@ structure SymEdge (σ : StateSetting) where
   acts : List (Act σ)
   call : Option (SymCall σ) := none
   owns : List (String × String) := []
+  /-- The call the edge starts [WAIT-3]: the acts that evaluate its
+  arguments, and what it is given. -/
+  start : Option (List (Act σ) × CallInfo σ) := none
 
 -- spec STATE-3 c439e6559372cdb0
 /-- The edge from `pt` to where `q` goes, if anywhere: its acts or its call,
@@ -112,20 +115,22 @@ def SymEdge.callWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : Lis
     (callWritePlaces (fun r => (referentPlaceAt f e.src.pos r).map fun p => (p.root, p.path)) e.acts c.info)
 
 -- spec CALL-6 0e3e423fa1cd6bb3
-/-- Recover the names given to a bound start's arguments by phase 0.
-Only that phase executes the argument acts. The join uses those names
-in the state that arrives at the join, with no second evaluation. A launch
-that moves a part evaluates its arguments in the statement's second row, whose
-names are phase 0's (`symEdgesOf`). -/
-def startInfo {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
-    (rd : ActReads σ) (fuel : Nat) (ck : List Tree) (launch joinName : String → String) :
-    Option (CallInfo σ) := do
-  let (g, args) ← spawnOf prm src (.node "expr" [.node "call" ck])
+/-- What the call `e` that `spawn` starts is given, with the acts that evaluate
+its arguments, whose values `launch` names. Only the start makes those acts. A
+binding statement's join uses the names they gave, in the state that arrives
+at the join, with no second evaluation. A launch that moves a part evaluates
+its arguments in the statement's second row, whose names are phase 0's
+(`symEdgesOf`). Nothing is given where the callee is not declared or takes a
+reference, which WAIT-3 does not let a started call do. -/
+def startCall {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
+    (rd : ActReads σ) (fuel : Nat) (e : Tree) (launch : String → String) (result site : String) :
+    Option (List (Act σ) × CallInfo σ) := do
+  let (g, args) ← spawnOf prm src e
   let decl ← sp.declared g.name
   let dc : DeclaredCall σ := { callee := g.name, decl, args, enters := true }
-  let (_, info) ← callInfoOf rd fuel dc launch (joinName "result") (joinName "call")
+  let (acts, info) ← callInfoOf rd fuel dc launch result site
   guard info.refs.isEmpty
-  return info
+  return (acts, info)
 
 -- spec STATE-3 18d539ec46601c5f
 /-- Where an arm finds the payloads it binds: the path of the matched value
@@ -278,9 +283,12 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
       | some (acts, _), some ty => edge 0 q (acts ++ [.own name ty] ++ after) none [(name, holder)]
       | _, _ => []
     | _ => []
-  -- The arguments of a starting call, which its row evaluates.
-  let startActs := fun (as : List (String × Tree)) =>
-    (as.mapM fun (n, a) => atomActs rd (nm s!"argument {n}") fuel a).map fun parts => parts.flatMap (·.1)
+  -- The start of the call `e`, whose row evaluates its arguments. The
+  -- caller learns nothing of the result here.
+  let startEdge := fun (q : Option Arrival) (e : Tree) =>
+    match startCall prm sp src rd fuel e nm (nm "result") (nm "call") with
+    | some (acts, info) => (edge 0 q acts none []).map ({ · with start := some (acts, info) })
+    | none => []
   -- What a propagation does with the outcome `v` [ERR-3]: a success's
   -- payload, read while a root of its own holds the outcome, is bound; a
   -- failure is known to be one.
@@ -324,8 +332,8 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
         | _ :: j :: _ => ((pt.pos.dropLast ++ [j], 5), [])
         | _ => ((pt.pos, 6), [])
       let root := binderName x pt.pos
-      match startInfo prm sp src rd fuel ck nm0 nm with
-      | some info =>
+      match startCall prm sp src rd fuel (.node "expr" [.node "call" ck]) nm0 (nm "result") (nm "call") with
+      | some (_, info) =>
         let take : List (Act σ) := [.declare x root info.result (nm "version")]
         edge 0 (some after) [] (some { info, after := take }) [(info.result, root)]
       | none => []
@@ -395,11 +403,8 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
       match declaredCall? prm sp src rd.exprTy e, spawnOf prm src e, objectOf prm src e with
       | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc
           (bind (nm0 "result")) (some root)
-      | none, some (_, as), _ =>
-        -- A starting call evaluates its arguments; its join binds.
-        match startActs as with
-        | some acts => edge 0 next acts none []
-        | none => []
+      -- A starting call's join binds its result.
+      | none, some _, _ => startEdge next e
       | none, none, some _ => objectEdge resume e (nm "object") root (bind (nm "object"))
       | none, none, none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
@@ -475,10 +480,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
     | c :: _ =>
       match declaredCall? prm sp src rd.exprTy (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
       | some dc, _ => callEdge 0 (if dc.enters then resume else next) dc [] none
-      | none, some (_, as) =>
-        match startActs as with
-        | some acts => edge 0 resume acts none []
-        | none => []
+      | none, some _ => startEdge resume (.node "expr" [c])
       | none, none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") (.node "expr" [c]) with
         | some (acts, _) => edge 0 next acts none []
