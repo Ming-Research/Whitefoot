@@ -498,7 +498,7 @@ def StepJudge.repeated (S : StepJudge) (formed : List FormedStep) : Option (Nat 
 
 -- spec PRF-1 8787fe5131e3d6b9
 -- spec PRF-1 03a02565f6f6e6f1
--- spec PRF-1 788e865c041c4cab
+-- spec PRF-1 941dff16565563be
 -- spec PRF-1 465c4b7ef7a18625
 -- spec FN-2 cf0eb184c18db9af
 /-- The judgment of a certificate's steps, in PRF-1's order: each step's
