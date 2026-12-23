@@ -23,13 +23,15 @@ use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 pub(crate) enum RecordKind {
     /// [OP-4] a subscript's offset lies below its base's length.
     Bounds,
-    /// [REL-3, REL-4] the bounds of a subscript a requirement of the function
-    /// reads, owed at the entry after its earlier requirements.
-    RequirementBounds,
-    /// [REL-3, REL-4] the bounds of a subscript a postcondition, a loop
-    /// header invariant, a local invariant or a certificate's step reads,
-    /// which the walk forms no goal of.
-    RelationBounds,
+    /// [REL-3, REL-4] the bounds of a subscript a relation of the function
+    /// reads, owed where the relation's place is judged, before the relation:
+    /// a requirement's at the entry after the earlier ones, a local
+    /// invariant's at its point and a loop header invariant's at each input
+    /// of its header. The walk forms no goal of a postcondition's.
+    RelationBounds(RelationPlace),
+    /// [REL-4, PRF-1] the bounds of a subscript a certificate's comparison
+    /// step reads, which the certificate's own judgment answers.
+    CertificateBounds,
     /// [OP-17] an exact integer row's domain.
     IntegerDomain,
     /// [OP-17] an exact conversion's domain.
@@ -126,8 +128,8 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
         ObligationSubject::Source { family, conjunct } => match family {
             ObligationFamily::Bounds => match &record.owed_in {
                 OwedIn::Body => RecordKind::Bounds,
-                OwedIn::Relation { place: RelationPlace::Requirement, .. } => RecordKind::RequirementBounds,
-                OwedIn::Relation { .. } | OwedIn::CertificateStep => RecordKind::RelationBounds,
+                OwedIn::Relation { place, .. } => RecordKind::RelationBounds(*place),
+                OwedIn::CertificateStep => RecordKind::CertificateBounds,
             },
             ObligationFamily::IntegerDomain => RecordKind::IntegerDomain,
             ObligationFamily::ConversionDomain => RecordKind::ConversionDomain,
@@ -265,12 +267,13 @@ pub(crate) fn record_goal(
         RecordKind::IntegerDomain => domain_goal(walk, state, point, site, RecordKind::IntegerDomain),
         RecordKind::ConversionDomain => domain_goal(walk, state, point, site, RecordKind::ConversionDomain),
         RecordKind::Bounds => bounds_goal(walk, state, point, site),
-        RecordKind::RequirementBounds => super::contracts::requirement_bounds(walk, state, point, entry),
+        RecordKind::RelationBounds(RelationPlace::Requirement) => super::contracts::requirement_bounds(walk, state, point, entry),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
         RecordKind::CarriedRequirement => crate::semantic::kernel::invariant::boundary::requirement_goal(walk, state, point, entry),
         RecordKind::Construction => crate::semantic::kernel::invariant::boundary::construction_goal(walk, state, point, entry),
-        RecordKind::RelationBounds
+        RecordKind::RelationBounds(_)
+        | RecordKind::CertificateBounds
         | RecordKind::Postcondition
         | RecordKind::CarriedPostcondition
         | RecordKind::HeaderInvariant

@@ -17,7 +17,8 @@ node's last event the row's end gives the shape (`rowLiveFit`,
 `rowEntryTargetsFit`, `openStateFit`).
 
 `rowShapeStart_of_openState` gives the first boundary its shape from the
-frame's agreement on entry and `OpenStateShapedOnEntry`.
+frame's agreement on entry and `OpenStateShapedOnEntry`, which
+`OpenStateShaped.lean` proves.
 -/
 
 namespace Kernel.RowShape
@@ -386,13 +387,11 @@ theorem Here.swap_apart {p q : RPlace Ty} (H : Here d pre (.swap p q) post s pri
     (fun h ph => by rw [bef]; exact atBoundary h ph.1 ph.2.1)
     (passes.mono (by simp)) (by rw [bef]; exact hw) (by rw [kind]; exact fun h => nomatch h)
     (fun _ _ _ eq => by cases eq)).1
-  unfold RowAccess.Keeps keepsAccess at keeps
-  simp only [Bool.and_eq_true] at keeps
   have known := hw.1
   rw [← named, known.1] at hx
   have targets := (RowFormedStep.held_parts (held := w.held) hx).1
   have eq : w.targets = x0.places := Option.some.inj (known.2.1.symm.trans targets)
-  exact safe_of_protected (RowKept.protected_targets keeps.1.1 wr (by rw [eq]; exact hz)) cov
+  exact safe_of_protected (RowKept.protected_targets keeps.1 wr (by rw [eq]; exact hz)) cov
 
 theorem value_leaves {v : Held} {o h : Option Held} (found : o = some v)
     (w : (Written.value o : Written Ty).leaves d.R.tc h = true) : h = some v := by
@@ -1008,6 +1007,7 @@ theorem Here.step (H : Here d pre e post s prior) (next : post ≠ []) {u : Stor
   | read p => exact H.read next cut'
   | formRef r p => exact H.formRef next cut'
   | formRange r b lo hi => exact H.formRange next cut'
+  | formEntries r m ks i => exact H.formEntries next cut'
   | selectRef p v bs => exact H.selectRef next cut'
   | select l v bs cov => exact H.select next cut'
   | destructure l bs cov => exact H.destructure next cut'
@@ -1044,7 +1044,7 @@ theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) : B
   · have ofit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
       have h := d.stepChecks.2
       simp only [stepLeaves, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.1.1.1
+      exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
     have hs : boundState d.m.store d.f.act x = some q := by
       unfold Body.openState at ho
       rw [hb] at ho
@@ -1058,15 +1058,12 @@ theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) : B
       exact mem_of_guard hz
     · cases hz
 
-/-- The first boundary's store is the row's. -/
-theorem start_store (cut : d.boundary [] s prior) : s = d.m.store := by
-  have here : d.snapshot (d.captures []).accesses = some s :=
-    (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
+/-- The first boundary is the row's start. -/
+theorem start_cut (cut : d.boundary [] s prior) : s = d.m.store ∧ prior = [] := by
   obtain ⟨_, count, row, path, _⟩ := cut
-  have same := path.same_cut d.f.point
+  exact path.same_cut d.f.point
     (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
       (initial := d.m.store)) (by rw [count]; rfl)
-  exact same.1
 
 end Row
 
@@ -1074,7 +1071,7 @@ end Row
 entry. -/
 theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeStart := by
   intro C P Ty _ _ d s prior cut
-  obtain rfl := start_store cut
+  obtain ⟨rfl, _⟩ := start_cut cut
   have agrees := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees
   have live := agrees.1.1.1.1.1

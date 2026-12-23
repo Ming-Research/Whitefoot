@@ -433,6 +433,24 @@ theorem window_mono {t : Ty} {v : Owned} {f f' : Nat → Bool} (hf : ∀ j, f j 
   · exact .inl (hf j e)
   · exact .inr m
 
+/-- A map's entries fit cell by cell. -/
+theorem sparse_mono {fit : Owned → List Path → Bool} {ps ps' : List Path}
+    (mono : ∀ v qs qs', (∀ y ∈ qs, y ∈ qs') → fit v qs = true → fit v qs' = true)
+    (hps : ∀ y ∈ ps, y ∈ ps') : ∀ (s : Sparse) (start : Nat),
+    Sparse.fits fit ps s start = true → Sparse.fits fit ps' s start = true
+  | .nil, _, _ => rfl
+  | .cell k parts tail, start, h => by
+    simp only [Sparse.fits, Bool.and_eq_true] at h ⊢
+    refine ⟨?_, sparse_mono mono hps tail (start + k + 1) h.2⟩
+    have here := h.1
+    simp only [Bool.or_eq_true] at here ⊢
+    rcases here with hc | hf
+    · exact .inl (sub_contains (sub_pathsUnder hps _) hc)
+    · right
+      cases parts with
+      | nil => cases hf
+      | full _ _ | vacant _ => exact mono _ _ _ (sub_pathsUnder hps _) hf
+
 /-- A fit holds with more paths exempt. -/
 theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
     (∀ y ∈ ps, y ∈ ps') → fitsF tc n t v ps = true → fitsF tc n t v ps' = true
@@ -454,6 +472,7 @@ theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
     | float _ _ => exact h
     | unit => exact h
     | handle _ => exact h
+    | keyed _ => exact h
     | agg heap tag parts =>
       simp only [Bool.and_eq_true] at h ⊢
       refine ⟨h.1, ?_⟩
@@ -472,7 +491,13 @@ theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
         cases hv : tc.variants t with
         | nil =>
           simp only [he, hv] at body ⊢
-          exact pm _ body
+          split at body
+          · rename_i isSet
+            rw [ite_eq_left isSet]
+            exact body
+          · rename_i notSet
+            rw [ite_eq_right notSet]
+            exact pm _ body
         | cons f fs =>
           cases hh : (f :: fs)[tag]? with
           | none => simp [he, hv, hh] at body
@@ -480,17 +505,24 @@ theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
             simp only [he, hv, hh] at body ⊢
             exact pm _ body
       | some e =>
-        simp only [he, Bool.and_eq_true] at body ⊢
         have sl := sub_pathsUnder hps Layout.slots
-        refine ⟨window_mono (fun j hj => sub_contains (sub_pathsUnder sl j) hj) body.1, ?_⟩
-        have slots := body.2
-        split at slots
-        · exact slots_point 0 _ (fun i w _ hc => by
-            simp only [Bool.or_eq_true] at hc ⊢
-            rcases hc with hc | hc
-            · exact .inl (sub_contains (sub_pathsUnder sl _) hc)
-            · exact .inr (mono _ _ _ _ (sub_pathsUnder sl _) hc)) slots
-        · contradiction
+        cases hk : tc.keyed t with
+        | true =>
+          simp only [he, hk, ↓reduceIte] at body ⊢
+          split at body <;> try contradiction
+          have hb := Bool.and_eq_true_iff.mp body
+          exact Bool.and_eq_true_iff.mpr ⟨hb.1, sparse_mono (mono e) sl _ 0 hb.2⟩
+        | false =>
+          simp only [he, hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body ⊢
+          refine ⟨window_mono (fun j hj => sub_contains (sub_pathsUnder sl j) hj) body.1, ?_⟩
+          have slots := body.2
+          split at slots
+          · exact slots_point 0 _ (fun i w _ hc => by
+              simp only [Bool.or_eq_true] at hc ⊢
+              rcases hc with hc | hc
+              · exact .inl (sub_contains (sub_pathsUnder sl _) hc)
+              · exact .inr (mono _ _ _ _ (sub_pathsUnder sl _) hc)) slots
+          · contradiction
 
 theorem exempt_sub {L L' : List Place} (h : ∀ d ∈ L, d ∈ L') (x : Place) :
     ∀ y ∈ exemptUnder x L, y ∈ exemptUnder x L' := by
@@ -557,6 +589,10 @@ theorem heldFitsWithHoles : HeldFitsWithHoles := by
     cases mode with
     | own => simp
     | ref =>
+      simp only [Bool.and_eq_true]
+      rintro ⟨fits, live⟩
+      refine ⟨?_, live⟩
+      revert fits
       cases v with
       | owned _ => simp [Held.sel?, selFitsExcept]
       | ref q => exact holdsFitExcept_with_holes tc s t q holes
@@ -755,9 +791,10 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
 agreement and target sharing, with the same valuation and stack root
 types. Sharing chooses the qualified location. Agreement supplies
 existence, validity, the typed position and the shape with no hole. -/
-private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
+theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     (hin : h ∈ d.input.holders) (hv : h.invalid = none) :
-    ∃ w, RowSelected d.toRowRun h d.m.store [] w := by
+    ∃ w, RowSelected d.toRowRun h d.m.store [] w ∧
+      heldFits d.R.tc d.m.store [] d.b h.name w.held = true := by
   obtain ⟨v, ts, root, targets, _, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
   obtain ⟨G, shared⟩ := d.shares
   have hit := List.all_eq_true.mp shared h hin
@@ -775,7 +812,7 @@ private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     simp only [hv, Option.isSome_none, Bool.false_or] at t
     exact t
   refine ⟨⟨v, ts, loc⟩, RowSelected.intro root targets mem selected existsAt ?_ typed
-    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit) qualified known⟩
+    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit) qualified known, fit⟩
   rw [empty]
   exact valid
 
@@ -783,7 +820,8 @@ private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
 this root. A new binding supplies all the witnesses together. Every later
 access keeps those same witnesses by parts 5 and 6. -/
 theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
-    (sound : RowInvalidationSound) (kept : RowSelectionKept) (d : RowContext C P Ty)
+    (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
+    (d : RowContext C P Ty)
     (h : Holder Ty) (hm : h ∈ d.output.holders) (hv : h.invalid = none) :
     ∃ w, RowSelected d.toRowRun h d.store d.events w := by
   let root := Root.binding d.f.act h.name
@@ -794,7 +832,8 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
       d.store d.events d.ctl d.result Q ?_ ?_
     · intro tail he noBind
       have noneHere : ¬ BindsRoot root d.events := by rw [he, List.nil_append]; exact noBind
-      exact selected_on_entry d h (entry C P Ty d h hm hv noneHere) hv
+      obtain ⟨w, selected, _⟩ := selected_on_entry d h (entry C P Ty d h hm hv noneHere) hv
+      exact ⟨w, selected⟩
     · intro row s acc a added next t pre move run ih tail he noLater
       let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
       have survives : x.SurvivesTo h := by
@@ -810,32 +849,36 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
           · exact binds ⟨ts, base, here⟩
           · exact noLater ⟨ts, base, later⟩
         obtain ⟨w, hw⟩ := ih (added ++ tail) (he.trans (List.append_assoc _ _ _)) noBind
-        have safe := sound C P Ty d x h w matched survives binds hw
+        have safe := (sound C P Ty d x h w matched survives binds hw).keeps
+          (keysApart C P Ty d x h w matched survives binds hw)
         exact ⟨w, kept C P Ty d x h w matched survives binds hw safe⟩
   exact finished [] (List.append_nil _).symm (by simp [BindsRoot])
 
 end
 
-/-- The complete row conclusion, conditional on the twelve statements of
-block D still to prove. In particular, no invariant of all reached machines
+/-- The complete row conclusion, from the thirteen statements of block D
+it takes, some of them still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
-hypothesis of the statement, which `Realized.StepFrom` supplies. The typed
+hypothesis of the statement, as are both invariants at the machines before
+the row, and `Realized.StepFrom` supplies them. The typed
 position of each valid holder at the row's end is `RowSelected`'s, and the
 shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)
     (temps : RowTemporariesFit) (owners : RowOwnersLive) (apart : RowEntriesApart)
     (typed : RowEntriesTyped) (wellFormed : RowHeldWellFormed)
     (entry : RowEntryHolder) (bound : RowLastBinding)
-    (sound : RowInvalidationSound) (kept : RowSelectionKept) (heldFit : RowHeldFit) :
+    (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
+    (heldFit : RowHeldFit) :
     RowEventsAgreeShared := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
-    hr hrun hp hb hn ht ha ho hag hsh hok
+    hr hrun hp hb hn ht ha ho hag hsh hist hok
   let d : RowContext C P Ty :=
-    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hag, hsh⟩
+    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hag,
+      hsh, hist⟩
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
     exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩
-  have selected := rowSelected_at_finish entry bound sound kept d
+  have selected := rowSelected_at_finish entry bound sound keysApart kept d
   unfold frameAgrees refsTyped
   simp only [Bool.and_eq_true, List.all_eq_true]
   refine ⟨⟨⟨fit, owners C P Ty d⟩, ⟨apart C P Ty d, typed C P Ty d, ?_⟩,

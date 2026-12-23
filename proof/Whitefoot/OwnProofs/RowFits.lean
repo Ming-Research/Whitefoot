@@ -1,6 +1,5 @@
 import Whitefoot.OwnProofs.RowEdits
 import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.OwnProofs.RowTailSelections
 
 /-!
 # A place a row's edits keep fits its type when the row ends
@@ -40,7 +39,7 @@ started, and a value of it but at the pending destinations. -/
 theorem entry_end (d : RowContext C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ t, holdsFitExcept d.R.tc d.store t x d.ctl.pendingDest = true ∧
       typedAt d.R.tc d.store (startTy d) t x = true := by
-  obtain ⟨t, fit, typed⟩ := entry_target d (rowEntriesTyped_of_tails rowTailSelections) hx
+  obtain ⟨t, fit, typed⟩ := entry_target d rowEntriesTyped hx
   obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d hx
   refine ⟨t, fit, ?_⟩
   rw [EntriesTyped.typedAt_root (EntriesTyped.rootTy_kept d d.finalBoundary row saved hz)] at typed
@@ -147,21 +146,19 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
           rw [eq]
           exact sameRoot (q := c) cover
         exact (no_slots eq address el (CallFill.address_of_typed fixed typedX)).elim
-    · intro h mem c t e cover eq address el hp tag ps held
+    · intro h mem c t e cover eq address el w held
       rcases List.mem_append.mp mem with pending | old
       · rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
         · have len := congrArg (fun q : Place => q.path.length) (own.symm.trans eq)
           simp [Place.binding, Place.below] at len
         · rw [empty] at held
           cases held
-        · have agg := primitive_of_agg (shape _ held)
-          rw [prim] at agg
-          cases agg
+        · exact slotsPart_of_primitive prim (shape _ held)
       · obtain ⟨_, typedH⟩ := holes h old
         have fixed : ∀ k, h.root ≠ .constant k := by
           rw [eq]
           exact sameRoot (q := c) cover
-        exact no_slots eq address el (CallFill.address_of_typed fixed typedH)
+        exact (no_slots eq address el (CallFill.address_of_typed fixed typedH)).elim
     · intro h mem
       rcases List.mem_append.mp mem with entry | old
       · exact List.mem_append_right _ entry

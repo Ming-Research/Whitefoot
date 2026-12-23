@@ -1,4 +1,12 @@
 import Fixtures.Provisional
+import Fixtures.Prelude
+import Fixtures.PreludeCalls
+import Fixtures.PreludeCallsTesting
+import Fixtures.PreludeRealization
+import Fixtures.MapPlaces
+import Fixtures.MapReferences
+import Fixtures.MapReferencesTesting
+import Fixtures.MapScans
 import Fixtures.FragmentRelations
 import Fixtures.Examples
 import Fixtures.Orders
@@ -122,6 +130,7 @@ import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
+import Fixtures.OpenStatesFit
 import Fixtures.DraftReferenceGaps
 import Fixtures.DraftReferenceGapsTesting
 import Fixtures.StateRootsHeld
@@ -148,6 +157,8 @@ import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting
 import Fixtures.SuffixCounterexamples
 import Fixtures.ProgramNames
+import Fixtures.SoloMembers
 import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
+import Fixtures.DeclaredPlacesTesting

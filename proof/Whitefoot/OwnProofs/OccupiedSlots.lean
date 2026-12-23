@@ -47,7 +47,7 @@ private theorem fits_of_no_holes (h : holdsFitExcept tc st t q [] = true) : Fits
 
 /-- Reading a child forces its parent to be an owned aggregate, even
 when the selection of the parent itself did no lookup. -/
-private theorem parent_of_child {i : Nat} {w : Owned} (hg : st.get? (q.below [i]) = some (.owned w)) :
+private theorem parent_of_child {i : Nat} {w : Owned} (hf : FitsIfPresent tc st t q) (hg : st.get? (q.below [i]) = some (.owned w)) :
     ∃ heap tag ps, st.get? q = some (.owned (.agg heap tag ps)) ∧ ps.get? i = some (some w) := by
   have parent : ∃ v, st.get? q = some (.owned v) := by
     obtain ⟨r, path⟩ := q
@@ -77,6 +77,9 @@ private theorem parent_of_child {i : Nat} {w : Owned} (hg : st.get? (q.below [i]
       cases o <;> simp [Owned.at?, hi] at hg
       subst w
       rfl
+  | keyed s =>
+    obtain ⟨n, h⟩ := hf _ hv
+    cases n <;> simp [fitsF] at h
   | _ => simp [Owned.at?] at hg
 
 /-- A struct step reads a declared field. For a payload step the
@@ -89,7 +92,7 @@ private theorem field_fit {i : Nat} {fs : List Ty}
        | vs => vs[tag]?) = some fs) :
     FitsIfPresent tc st e (q.below [i]) := by
   intro w hw
-  obtain ⟨heap, tag, ps, hg, hp⟩ := parent_of_child hw
+  obtain ⟨heap, tag, ps, hg, hp⟩ := parent_of_child hf hw
   obtain ⟨n, h⟩ := hf _ hg
   cases n with
   | zero => cases h
@@ -103,7 +106,11 @@ private theorem field_fit {i : Nat} {fs : List Ty}
       | nil =>
         simp [hv] at ht
         subst fs
-        simpa only [hv] using shape
+        have nonempty : (tc.fields t).isEmpty = false := by
+          cases eq : tc.fields t with
+          | nil => simp [eq] at hi
+          | cons => rfl
+        simpa only [hv, nonempty, Bool.false_eq_true, and_false, ↓reduceIte] using shape
       | cons u us =>
         simp only [hv] at ht shape
         rw [ht] at shape
@@ -145,14 +152,24 @@ private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q
   unfold wordAt at hl
   split at hl
   · rename_i hg
-    obtain ⟨heap, tag, ps, hv, _⟩ := parent_of_child hg
+    obtain ⟨heap, tag, ps, hv, hp⟩ := parent_of_child hf hg
     obtain ⟨n, h⟩ := hf _ hv
     cases n with
     | zero => cases h
     | succ n =>
       simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
         Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at h
-      obtain ⟨hw, hs⟩ := h.2
+      have dense : tc.keyed t = false := by
+        cases hk : tc.keyed t with
+        | false => rfl
+        | true =>
+          have shape := h.2
+          simp only [hk, ↓reduceIte] at shape
+          split at shape <;> try contradiction
+          simp [Layout.len, Parts.get?] at hp
+      have shape := h.2
+      simp only [dense, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
+      obtain ⟨hw, hs⟩ := shape
       unfold windowShapedExcept at hw
       split at hw
       · rename_i eq
@@ -175,6 +192,30 @@ private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q
         simp [Owned.at?, j, hget]
       · cases hw
   · cases hl
+
+/-- A byte-key step needs neither a length bound nor a descriptor.
+Its parent supplies the fit of both the default and the finite support. -/
+private theorem key_fit {heap : Bool} {tag : Nat} {ps : Parts}
+    (hf : FitsIfPresent tc st t q) (he : tc.elem t = some e) (hk : tc.keyed t = true)
+    (hg : st.get? q = some (.owned (.agg heap tag ps))) (i : Nat) :
+    Fits tc st e (q.below [Layout.slots, i]) := by
+  obtain ⟨n, h⟩ := hf _ hg
+  cases n with
+  | zero => cases h
+  | succ n =>
+    simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, hk, pathsUnder, List.filterMap_nil] at h
+    have shape := h.2
+    split at shape <;> try contradiction
+    simp only [Bool.and_eq_true] at shape
+    obtain ⟨v, hv, fit⟩ := Sparse.fits_get shape.1.2 _ _ i shape.2
+    refine ⟨v, n, ?_, fit⟩
+    have hslt := ov_get_below hg Layout.slots
+    simp only [Layout.slots, Owned.at?, Parts.get?, Option.map_some] at hslt
+    rw [show q.below [Layout.slots, i] = (q.below [3]).below [i] by
+          simp [Place.below, Layout.slots, List.append_assoc]]
+    rw [ov_get_below hslt]
+    simp [Owned.at?, hv]
 
 /-! ## A prefix of a typed slot path -/
 
@@ -386,7 +427,20 @@ private theorem segment_step [DecidableEq Ty] {u : Ty} {i : Sym}
             | agg heap tag ps =>
               simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
                 Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit
-              simpa [windowShaped, pathsUnder] using fit.2.1
+              have shape := fit.2
+              cases hk : tc.keyed t with
+              | false =>
+                simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
+                simpa [windowShaped, pathsUnder] using shape.1
+              | true =>
+                -- A map's first part is not a length word. It cannot
+                -- supply the descriptor that selected this segment.
+                have hl := (ov_desc_words hd).1
+                unfold wordAt at hl
+                rw [ov_get_below hg] at hl
+                simp only [hk, ↓reduceIte] at shape
+                split at shape <;> contradiction
+            | keyed => simp [fitsF] at fit
             | _ =>
               have hl := (ov_desc_words hd).1
               unfold wordAt at hl
@@ -473,6 +527,18 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
   | payload v j =>
     apply payload_step _ hc hf (sound _ hv) next
     simpa only [slotStepTyped, hp, hs] using ht
+  | key j =>
+    cases sel with
+    | elems => cases next
+    | one q =>
+      simp only [slotStepTyped, hp, hs, Bool.and_eq_true] at ht
+      obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp ht.1.2
+      simp only [selStep] at next
+      split at next <;> try contradiction
+      rename_i hg
+      cases next
+      exact ⟨e, he, (key_fit hf.1 he ht.1.1 hg (val j)).ifPresent, trivial⟩
+  | keys => simp [slotStepTyped, hp, hs] at ht
   | index a j =>
     obtain ⟨e, he, tag⟩ := slot_type (u := a) ht hs rfl hp hf
     have seg : ∀ q, sel = .one q → tc.segmented t = false := by
@@ -616,6 +682,7 @@ private theorem reference_start {x : String} {trace : History} {rootTy : Root �
     | own => simp [decl] at fit
     | ref =>
       simp only [decl] at fit
+      replace fit := (Bool.and_eq_true_iff.mp fit).1
       intro sel hc
       refine ⟨t, by simp [Body.placeTy, decl, stepsTy, stepTy], ?_⟩
       have read : st.get? (Place.binding act x) = some held := hg
@@ -780,7 +847,7 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
   obtain ⟨k, le, fit, nderef⟩ := start frame (constantsHeld_reached constants reached)
     (List.mem_of_getElem? hb) place root nonempty typed
-  have all := follow law (proves m s st f fn j run point) last bounds variants parts typed
+  have all := follow law (proves m s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed
     fit nderef (p.steps.length - k) (by omega)
   rw [Nat.add_sub_of_le le] at all
   have whole : p.take p.steps.length = p := by simp [RPlace.take]

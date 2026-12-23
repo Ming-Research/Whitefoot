@@ -31,16 +31,12 @@ theorem selectedId_ref (unit : Selection.InUnit u sc) {r : DeclRef}
     subst r
     exact ⟨by rw [Modules.Program.unitModules, unit.formed]; exact home, eq⟩
 
+/-- A bare variant's owner is a PRE-1 enum, never a program declaration. -/
 private theorem selectedOwner {n d} (h : Prelude.variantOwner n = some (id, d)) :
     SelectedId sc id := by
-  have mem : (id, d) ∈ Prelude.decls := List.mem_of_find?_eq_some h
-  cases id with
-  | host | prelude => trivial
-  | program m name =>
-    have fixed : Prelude.decls.all
-        (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
-    have bad : false = true := List.all_eq_true.mp fixed _ mem
-    contradiction
+  obtain ⟨k, _, eq⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨rfl, -⟩ := Prod.mk.inj eq
+  exact True.intro
 
 private theorem pureResult (x : Option CalleeIs) :
     (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl

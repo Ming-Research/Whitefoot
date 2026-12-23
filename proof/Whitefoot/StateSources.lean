@@ -538,8 +538,11 @@ def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
       d.requirements.any (names true) || d.postconditions.any (names false)
 
 /-- A position frozen by EFF-5 depends on the versions read in its
-subscript, including the target of each dereference. A widened position
-can use any protected offset and needs no such identity. -/
+subscript, including the target of each dereference. The entry version of
+a target agrees with the store at what its own formal observes alone, so
+that formal must observe the read, at the type the reference reads, and freeze
+its positions over the same parameters. A widened position can use any
+protected offset and needs no such identity. -/
 def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) : Term → Bool
   | .field b _ | .payload b _ _ | .measure b _ => st.positionsKept d req u b
   | .index b i =>
@@ -549,7 +552,10 @@ def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) :
         if !d.params.contains y then (st.names.lookup y).isNone && (σ.constant y).isSome
         else (st.names.lookup y).bind st.rootVer == some (entryVerName y) &&
           (dep.selection != some false || st.known.any fun (r, desc) =>
-            desc.parameter == y && st.rootVer r == some (entryVerName r)))
+            desc.parameter == y && st.rootVer r == some (entryVerName r) && desc.params == d.params &&
+              ((st.tyOf (entryVerName y)).bind σ.referent).any (fun ty =>
+                (st.tyOf (entryVerName r)).any (σ.sameTy ty)) &&
+              (desc.requirements.any dep.same || desc.postconditions.any dep.same)))
   | _ => true
 
 /-- A contract occurrence can reuse its own activation's descriptor
@@ -792,17 +798,15 @@ namespace State
 
 variable {σ : StateSetting}
 
-/-- The reads `valuesFor` makes of names in scope, as reads of the names a
-point reads: each name whose root has a version, and the referent it selects
-where its value is a reference of one path. -/
+/-- The names `valuesFor` reads: each name in scope whose root has a
+version. What a clause reads of a name's referent is among the clause's own
+reads (`Stated.rootReads`). -/
 def valueReads (st : State σ) (xs : List String) : List Term :=
   xs.flatMap fun x =>
     match st.names.lookup x with
     | some r =>
       match st.rootVer r with
-      | some ver =>
-        if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then [.name x, .deref (.name x)]
-        else [.name x]
+      | some _ => [.name x]
       | none => []
     | none => []
 
@@ -814,39 +818,28 @@ def bindingsApart (st : State σ) (xs : List String) : Bool :=
     | _ => true
 
 /-- The reads a transfer that adds clauses over the names a point reads
-makes: those `valuesFor` makes of the names the clauses read, and each
-clause's reads of roots. -/
+makes: the names `valuesFor` reads of those the clauses read, and each
+clause's reads of roots, a selected referent's among them. -/
 def readsFor (st : State σ) (ss : List Stated) : List Term :=
   st.valueReads (ss.flatMap Stated.names).eraseDups ++ ss.flatMap Stated.rootReads
 
 end State
 
-/-- Whether the reads `valuesFor` makes of names hold values at an arrival,
-over its store and no valuation: each name in scope whose root has a version
-has a root whose place holds a content, and where `valuesFor` reads the
-name's referent, the place the
-reference held there names holds one. -/
+/-- Whether the names `valuesFor` reads hold values at an arrival, over its
+store and no valuation: each name in scope whose root has a version has a
+root whose place holds a content. -/
 def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Bool :=
   xs.all fun x =>
     match st.names.lookup x with
     | some r =>
       match st.rootVer r, a.place r with
-      | some ver, some p =>
-        match a.store.get? p with
-        | some h =>
-          if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then
-            match h with
-            | .ref q => (a.store.get? q).isSome
-            | _ => true
-          else true
-        | none => false
+      | some _, some p => (a.store.get? p).isSome
       | some _, none => false
       | none, _ => true
     | none => true
 
-/-- The reads `valuesFor` makes of names hold values at an arrival
-(`heldAt`): a consumed place is read nowhere [OWN-17], which part L4
-gives. -/
+/-- The names `valuesFor` reads hold values at an arrival (`heldAt`): a
+consumed place is read nowhere [OWN-17], which part L4 gives. -/
 def HeldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Prop :=
   heldAt σ st a xs = true
 
@@ -1038,7 +1031,7 @@ end State
 
 /-- A step of a program point's symbolic code, each a transfer of STATE-3 or
 a source of STATE-2: a literal, the read of a place, a row's application, a
-measure's read, a constant's read and a value of its own enter as values;
+construction from its fields' values, a measure's read, a constant's read and a value of its own enter as values;
 a reference's formation, a payload binder's referent, a binding's coming to
 exist, a write of a place and a write through a reference change roots; a
 branch's edge and a selection's arm add their facts; the entry of an
@@ -1051,6 +1044,7 @@ inductive Act (σ : StateSetting) where
   | read (name root : String) (path : SPath)
   | readThrough (name ref : String) (path : SPath)
   | row (name r : String) (args : List String) (ty : σ.Ty)
+  | construct (name : String) (tag : Nat) (fields : List (SStep × String)) (ty : σ.Ty)
   | measure (name x m : String)
   | constant (name c : String)
   | own (name : String) (ty : σ.Ty)
@@ -1220,6 +1214,8 @@ def perform (st : State σ) : Act σ → State σ
   | .read name root path => st.readPlace name root path
   | .readThrough name ref path => st.readThrough name ref path
   | .row name r args ty => st.applyRow name r args ty
+  | .construct name tag fields ty =>
+    st.addValue name (.construct tag (fields.map fun (s, x) => (s, st.canon x))) ty
   | .measure name x m => st.measureRead name x m
   | .constant name c => st.constRead name c
   | .own name ty => st.addValue name .own ty
@@ -1290,7 +1286,7 @@ def placementFresh (st : State σ) (root : String) : Bool :=
       match n.kind with
       | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
       | .val (.slot _ src _) | .val (.projection _ src)
-      | .ver (.slots _ src _ _) | .ver (.region _ src _) => src.root != root
+      | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => src.root != root
       | _ => true
 
 def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
@@ -1354,6 +1350,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         | _ => false
   | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome
   | .row name r args _ => st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)
+  | .construct name _ fields _ => st.fresh name && fields.all fun f => st.readsVal f.2
   | .measure name x _ => st.fresh name && st.readsVal x
   | .constant name k => st.fresh name && st.constantFormed k
   | .own name _ => st.fresh name
@@ -1449,6 +1446,7 @@ def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
       | .val (.row r args) => args.all st.isVal && st.truthOperands r args
+      | .val (.construct _ fields) => fields.all fun f => st.isVal f.2
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
@@ -1458,8 +1456,8 @@ def nodeKinds (st : State σ) : Bool :=
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- A state is well formed when its nodes' names are distinct, each node
-reads only older nodes, roots name versions, row operands and the
-operand of a `.value` version name values, a truth row's operands of the
+reads only older nodes, roots name versions, row operands, a construction's
+fields and the operand of a `.value` version name values, a truth row's operands of the
 truth type (`nodeKinds`), no node
 has the name of a named const, each fact
 reads only values of the state, named consts and its own bound variables,

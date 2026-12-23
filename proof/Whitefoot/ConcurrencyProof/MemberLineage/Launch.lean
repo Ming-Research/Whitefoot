@@ -146,7 +146,7 @@ private theorem copyArgs (o : StrandId) (cells : List Cell) :
   obtain ⟨h, hh, rfl⟩ := eq
   cases kind : cl.family <;> simp [kind, Family.initialCopy] at hh
   subst h
-  simp [Held.places, Held.targets, Held.base]
+  simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
 theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
     {entries : List (P × List (String × Held))} {ids : List StrandId}

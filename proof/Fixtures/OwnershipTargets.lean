@@ -710,7 +710,7 @@ example {a : AState T} {y : Holder T} {v v' : Valuation} {st : Store} {act : Act
     (hy : y ∈ a.holders) (hv : y.invalid = none)
     (hl : Loc.cover (B "top") (5, "x") [.index "Ring<Outer>" 0, .field 0] ∈ y.targets)
     (hc : CapturesCarried cells [] a v v' st act) : v' 0 = v 0 :=
-  (hc y hy hv).2 (by simp) _ hl 0 (by decide)
+  ((hc y hy hv).2 (by simp)).1 _ hl 0 (by decide)
 
 /-! ## A subscript past a ring's length below a cover
 
@@ -869,7 +869,7 @@ private def beforeRead (L : Lowered) : Option (Bool × Bool × Bool) := do
 
 private def firstRingSelection (L : Lowered) : Option (Nat × Nat × Bool) := do
   let (m, f, _) ← stepAt L (0, 7)
-  let some (.ref q) := m.store.root? (.binding f.act "x") | none
+  let some (.ref q _) := m.store.root? (.binding f.act "x") | none
   let (n, _, cap) ← descriptor m.store q
   let s : StepR T := .index "Ring<Outer>" 0
   guard ((selStep cells Sym.own m.store (.one q) s).map Sel.places == some [q.below [Layout.slots, 0]])
@@ -902,7 +902,7 @@ private def joinedSegment (i : Nat) : Lowered :=
     | .read r _ =>
       match r.root with
       | .binding act _ => .read r fun
-        | .ref q => .write (Place.binding act "y") (.range q [q.below [Layout.slots, 0]]) (.finish (.goto (0, 8)))
+        | .ref q ks => .write (Place.binding act "y") (.range q [q.below [Layout.slots, 0]] ks) (.finish (.goto (0, 8)))
         | _ => .outside "z holds no place"
       | _ => .outside "expected a binding"
     | _ => .outside "the formation did not read z"
@@ -1126,7 +1126,7 @@ private def unavailablePage : Bool × Bool :=
 -- alone is the right capture for a reference formed before the append.
 private def shortPageRecord : Lowered :=
   { pageBinding 6 1 with patch := [((0, 1), patchRow (fun _ h => match h with
-      | .range b es => .range b (es.take 1)
+      | .range b es ks => .range b (es.take 1) ks
       | _ => h) id)] }
 
 #eval expectEq "fresh page, complete and shortened binding records and final stores"
@@ -1682,9 +1682,9 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
   let some (.pop window dest) := node.evs.head? | none
   let out ← ((analyzeBody cells (L.pr 1) c.body).pass.outs[1]?).bind id
   let h ← out.holders.find? (·.name == "r")
-  let some (.ref p) := m.store.root? (.binding f.act "p") | none
-  let some (.range q []) := m.store.root? (.binding f.act "r") | none
-  let some (.range q' []) := store.root? (.binding f.act "r") | none
+  let some (.ref p _) := m.store.root? (.binding f.act "p") | none
+  let some (.range q [] _) := m.store.root? (.binding f.act "r") | none
+  let some (.range q' [] _) := store.root? (.binding f.act "r") | none
   guard (q == q')
   let val := ownAt L (1, 1)
   let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
@@ -1743,9 +1743,9 @@ realization checks below are read of their steps all the same. -/
 
 private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
   | .read p k => .read p fun h => changeFirstArgument sibling (k h)
-  | .write p (.ref q) next =>
+  | .write p (.ref q ks) next =>
     let slot := q.below [Layout.slots, 0]
-    let h := if sibling then Held.ref ⟨q.root, [1]⟩ else .range q [slot, slot]
+    let h := if sibling then Held.ref ⟨q.root, [1]⟩ ks else .range q [slot, slot] ks
     .write p h next
   | .write p h next => .write p h (changeFirstArgument sibling next)
   | row => row
@@ -1823,8 +1823,8 @@ private def differentPreparations : Option (List Bool) := do
   let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
   let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
   let r := Root.binding f.act (tempName "arg" 1)
-  let some (.ref first) := now.root? r | none
-  let some (.ref last) := store.root? r | none
+  let some (.ref first []) := now.root? r | none
+  let some (.ref last []) := store.root? r | none
   return [first.root == last.root, first.path == [0], last.path == [1],
     premisesHold L, OwnTesting.runChecks L]
 
@@ -1843,9 +1843,9 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
   let node := nd [prepare 0 1, prepare 2 2, prepare 0 2, prepare 0 1,
     .scopeExit [["x", "cur"], ["more", "p"]]] [5]
   let change (_ : Place) (h : Held) : Held := match h with
-    | .range base [] => if moveBase then .range (base.below [Layout.slots, 0]) [] else h
-    | .range base [x, y] =>
-      if repeatSlot then .range base [x, x] else if reverseSlots then .range base [y, x] else h
+    | .range base [] ks => if moveBase then .range (base.below [Layout.slots, 0]) [] ks else h
+    | .range base [x, y] ks =>
+      if repeatSlot then .range base [x, x] ks else if reverseSlots then .range base [y, x] ks else h
     | _ => h
   let l := { l with
     prog := l.prog.set 1 { b with nodes := b.nodes.set 4 node }
@@ -1854,11 +1854,11 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
   expectEq "covered range preparations" (premisesHold l, unformedNodes l, coveredAt l 1 4 "cur",
     factsHoldAt l (· == 4)) (false, [(1, 4)], true, true)
   let some (m, f, .ok store rows _) := stepAt l (1, 4) | throw (IO.userError "no preparation step")
-  let some (.range base [x, y]) := m.store.root? (.binding f.act "cur") |
+  let some (.range base [x, y] []) := m.store.root? (.binding f.act "cur") |
     throw (IO.userError "expected the two input slots")
   let arg := Root.binding f.act (tempName "arg" 1)
   let writes := rows.filterMap fun
-    | .refBind r es (some q) => if r == arg then some (q, es) else none
+    | .refBind r es ⟨some q, []⟩ => if r == arg then some (q, es) else none
     | _ => none
   let emptyBase := if moveBase then x else base
   let both := if repeatSlot then [x, x] else if reverseSlots then [y, x] else [x, y]
@@ -1872,7 +1872,7 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
     return heldWellFormed s f.act)
     | throw (IO.userError "no preparation prefix store")
   expectEq "held ranges after each preparation" wellFormed [true, true, !repeatSlot, true]
-  let some (.range q es) := store.root? arg | throw (IO.userError "no final range")
+  let some (.range q es []) := store.root? arg | throw (IO.userError "no final range")
   let run := checkRun l
   expectEq "unchanged handoff" (q == base && es == [x], run.exit) (true, some 0)
   expectEq "range preparation at an interior event" (run.of "realizes").head?
@@ -2174,8 +2174,8 @@ private def payloadNames (same : Bool) : Lowered :=
   let second := if same then "r" else "s"
   let win := full [strct [u 7, u 9]]
   let bind : Row Pt := .read (Place.binding oneAct "cur") fun
-    | .ref q =>
-      let field := fun i => Held.ref (q.below [Layout.slots, 0, i])
+    | .ref q ks =>
+      let field := fun i => Held.ref (q.below [Layout.slots, 0, i]) ks
       .write (Place.binding oneAct "r") (field 0)
         (.write (Place.binding oneAct second) (field (if same then 0 else 1)) (.finish (.goto (0, 5))))
     | _ => .outside "expected a window reference"
@@ -2218,7 +2218,7 @@ private def payloadWitness (L : Lowered) : Option (Bool × Bool × Bool × Bool)
   let p ← e.formedPlace c "r"
   let held ← store.root? (.binding f.act "r")
   let ts ← held.targets
-  let some (.ref q) := m.store.root? (.binding f.act "cur") | none
+  let some (.ref q []) := m.store.root? (.binding f.act "cur") | none
   let g : TargetMap := fun t => if t == (3, "cur") then some (.one q) else none
   guard (h.invalid.isNone && isCover l && targetsShared cells Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a)
   guard (held == .ref (q.below [Layout.slots, 0, 0]))
@@ -2268,10 +2268,11 @@ private def successiveBindings : Option (List Bool) := do
     let p ← e.formedPlace c "r"
     let held := Held.ref (Place.binding f.act name)
     let (_, sel, _) ← captureSelection c Sym.own f.act pre (before pre.accesses) e "r"
-    let [.access _ _, .refBind root targets base] := write.added | none
+    let [.access _ _, .refBind root targets support] := write.added | none
     let (t, .ref) ← c.body.decl? "r" | none
     let check := sourceTyped c Sym.own m.store x.before (frameTypes L st.frames x.before) f.act
-    return held.selects sel && root == .binding f.act "r" && targets == sel.places && base == sel.base? &&
+    return held.selects sel && root == .binding f.act "r" && targets == sel.places &&
+      support == ⟨sel.base?, []⟩ &&
       (after.root? root).any (·.selects sel) &&
       check pre.refs p t && check (boundSoFar f.act x.prior) p t &&
       (resolveFormation c Sym.own x.before f.act (boundSoFar f.act x.prior) p).any held.selects
@@ -2647,7 +2648,7 @@ private def payloadRecords (L : Lowered) : Option (List (String × Path)) := do
   let (_, f, .ok s es _) ← stepAt L (0, 1) | none
   guard (s.root? (.binding f.act "r") == some (.ref (Place.binding f.act "y")))
   return es.filterMap fun
-    | .refBind (.binding _ "r") [⟨.binding _ x, path⟩] none => some (x, path)
+    | .refBind (.binding _ "r") [⟨.binding _ x, path⟩] ⟨none, []⟩ => some (x, path)
     | _ => none
 
 -- The reference follows the take of the old value [OP-12]. Its

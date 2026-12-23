@@ -36,7 +36,7 @@ mod module_syntax;
 
 /// Places each record in the module its directory names, in the
 /// interface role when it is that directory's `module.wfm` [MOD-2].
-fn module_inputs<'a>(
+pub(super) fn module_inputs<'a>(
     graph: &crate::ModuleGraph,
     records: &'a [(&'a str, &'a [u8])],
 ) -> Vec<SourceInput<'a>> {
