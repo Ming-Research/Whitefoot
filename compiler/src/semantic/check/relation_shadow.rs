@@ -285,13 +285,6 @@ impl Checker<'_, '_> {
             names: text.names.clone(),
             subscripts: text.subscripts.clone(),
         };
-        if std::env::var_os("PROBE_1774").is_some() && site.site != Site::TypeInvariant {
-            let kept = contract(false);
-            if !kept.subscripts.is_empty() || kept.spelling.contains('[') {
-                println!("KEPT {:?} `{}` formed={} subscripts={:?}", site.site, kept.spelling, kept.formed.is_ok(),
-                    kept.subscripts.iter().map(|s| format!("{}[{}]", s.base_text, s.offset_text)).collect::<Vec<_>>());
-            }
-        }
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let clause = match site.site {
             Site::Requires => ClauseKind::Requires,
