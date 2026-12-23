@@ -19,6 +19,11 @@ pub(crate) fn add_requirement(goal: &str) -> String {
     format!("add `requires {goal};` to the function, so that each caller establishes it")
 }
 
+/// An unproved read of a requirement's own ranges: a requirement before it.
+pub(crate) fn add_requirement_before_range(goal: &str, clause: &str) -> String {
+    format!("add `requires {goal};` before `{clause}`, so that each caller establishes it and the read in the clause's range is defined")
+}
+
 /// An unproved bound of a subscript a requirement reads: a requirement
 /// before it, since each is judged after the earlier ones alone.
 pub(crate) fn add_earlier_requirement(construct: &str, goal: &str) -> String {

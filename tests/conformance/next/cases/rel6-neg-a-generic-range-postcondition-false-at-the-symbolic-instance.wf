@@ -1,0 +1,10 @@
+fn alike<T: copy>(values: &[T], value: T) -> result: u64 pure contract {
+  ensures forall same(k in 0_u64..values^.len): values^[k] == value;
+} {
+  doc "Nothing makes the elements equal to `value`; no call instantiates the function.";
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
