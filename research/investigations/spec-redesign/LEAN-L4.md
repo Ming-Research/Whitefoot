@@ -15934,3 +15934,48 @@ binding the arguments writes only the fresh activation.
 of an opened state in place while its callee writes the part beside it. The
 check of the waiting frame accepts the store the run reaches and refuses the
 callee's entry moved to the part the update took.
+
+## The reads of a map's key (#1828)
+
+A map's subscript `table[k]` reads the reference `k` and each byte it names,
+in order [OP-4], and `Row.mapEntry` makes these reads. The static list
+`resolveAccesses` left them out, and left out the index a segment step
+reads, so no step that made them realized its node. The key set of an entries
+selection was already listed, by `evAccesses`.
+
+**Two lists from one function.** The number of a key's bytes is known only
+when the program runs, while an effect row is judged from the source. The
+functions that list accesses therefore take the number of reads of each key
+(`KeyWidths`).
+
+| Number of reads | Where | What it is for |
+| --- | --- | --- |
+| `oneRead`: one, also for a key that turns out empty | `rowsCover`, `structuralWritesCovered`, `noLocalState` | judging a row, which must declare the read of `k` |
+| `keyWidths val`: the bytes of the key whose code the valuation gives the symbol | the realization of a step, and every position counted in a step's accesses | comparing a step's accesses with the list, one to one |
+
+`nodeAccesses_listed` (`StaticAccesses.lean`) carries a judgment of kinds,
+locations and written places from the first list to the second.
+
+**The key read is the key selected.** The valuation gives a key's symbol the
+code of the entry selected, and nothing else ties it to the bytes read.
+`keyHeld` does. At the read of `k`, the range `k` names has as many places as
+that key has bytes. This read is made for an empty key too, so a step that
+reads no byte of a key that has some, and selects the empty key's entry, is
+refused. The read of byte `n` is at place `n` of the range and finds byte `n`
+of the key.
+
+**Two further conditions.** `keysTyped`, in the premise `callsTyped`, asks
+that a key step's symbol comes from a declared reference to a range of
+primitive elements, the operand OP-4 takes; without it a body could name no
+binding for the symbol and list no read. `keyRejection` refuses a key read
+through an invalid reference [REF-2]. An assignment applies it to every
+target, also one that starts at an own binding, whose other judgments of an
+access a reinitialization of a dead binding does not owe.
+
+**Cases.** `proof/Fixtures/KeyReads.lean` runs a formation and an assignment
+under a key of two bytes and under an empty key, and an entry of a map and
+key passed as parameters. It refuses a byte left out, a byte too many, the
+bytes in another order, another key's entry, the empty key's entry with no
+byte read, a row that leaves `reads(k)` out, and a key whose reference a write
+ended. No row of the construct table forms an entry or a segment yet, so
+these rows are the fixtures' own.
