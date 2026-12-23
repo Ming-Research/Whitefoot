@@ -342,7 +342,8 @@ theorem addSame_wf {st : State σ} (w : WF st) {name : String} {sv : SVal} {ty :
     have hmem := List.mem_of_find?_eq_some hm
     refine ⟨hq.1, hq.2, fun _ => ?_⟩
     rw [aliased_canon hn.new (fun n hin => w.canon (has_of_mem hin)) hmem]
-    obtain ⟨sv', hk'⟩ := hk m (List.find?_some hm)
+    have hp := List.find?_some hm
+    obtain ⟨sv', hk'⟩ := hk m hp
     exact hq.1.adds.kept.isVal (w.isVal_of_kind hmem hk')
   · exact addValue_reads w _ hn.value fun _ => h
 
