@@ -2372,6 +2372,70 @@ def hj : HeaderInfo :=
 
 end ReusedBinderRoot
 
+/-! ## HeaderInvariantsCovered: a counted binder's root of another type
+
+The header gives the binder's root a version of the lower endpoint's type. A
+name of the entering state may read that root already, and an invariant that
+reads the name is derived with the version it has there. The setting below
+gives a 64-bit integer value both types of that width, and a measure `len`
+of 3 at `i64` and of 9 at `u64`. So `j.len <= 4` holds on entering, where
+`j` is an `i64`, and not in the header's state, where the binder's version
+has made `j` a `u64`. The derivation derives that clause and its measure's
+definedness alone, and only in states where `j` is an `i64`, so it is sound.
+`HeaderInfo.formedIn` now asks that a version the entering state gives the
+binder's root has the endpoints' type. -/
+
+namespace BinderRootType
+
+def i64 : T := .int 64 true
+def word : T → Bool | .int 64 _ => true | _ => false
+def two : StateSetting :=
+  { cx with
+    toRelSetting := { setting with
+      hasMeasure := fun (ty : T) m => m == "len" && word ty || tHasMeasure ty m
+      measure := fun (ty : T) m w => match ty, m with
+        | .int 64 true, "len" => some 3
+        | .int 64 false, "len" => some 9
+        | _, _ => tMeasure ty m w }
+    typed := fun w (ty : T) => match ty, w with
+      | .int 64 _, .int 64 _ z => fits i64 z && fits u64 z
+      | _, _ => cxTyped w ty }
+
+def isI64 (ty : two.Ty) : Bool := match (show T from ty) with | .int 64 true => true | _ => false
+
+def entering (ty : T) : State two :=
+  stateAtEntry two
+    { fn := "f", params := [("lo", u64, false), ("hi", u64, false), ("j", ty, false)],
+      contract := { params := ["lo", "hi", "j"], result := "result", requires := [], ensures := [] }, ctx := {} }
+def h : HeaderInfo :=
+  { name := "L", writes := [("j", [])],
+    counted := some { name := "i", root := "j", value := "L i value", ver := "L i version",
+                      lower := "lo", upper := "hi", next := "i next" },
+    invariants := [.rel "short" (.cmp .le (.measure (n "j") "len") (lit 4))] }
+def deriveLen (st : State two) : Obligation → Bool
+  | .defined .headerInvariant _ (.measure (.name "j") "len") =>
+    ((st.names.lookup "j").bind (st.versionType · [])).any isI64
+  | .holds .headerInvariant _ (.rel (.cmp .le (.measure (.name "j") "len") (.lit _ _ 4))) _ =>
+    ((st.names.lookup "j").bind (st.versionType · [])).any isI64
+  | _ => false
+def a : ArrivalAt two :=
+  { store := storeOf [("lo", o 5), ("hi", o 9), ("j", o 5)], entry := storeOf [("lo", o 5), ("hi", o 9), ("j", o 5)],
+    history := ([] : List Root), place := fun r => some (pl r), took := fun _ => none }
+def v : SValuation :=
+  { base := fun x => [("entry lo", u 5), ("entry hi", u 9), ("entry j", u 5)].lookup x,
+    own := fun x => [("L i value", o 5)].lookup x, took := a.took, place := a.place }
+def fails (st : State two) : List String := (checkCovers two st a v (fun _ => "")).problems
+
+#guard (entering i64).WellFormed && (fails (entering i64)).isEmpty
+#guard (headerRejection deriveLen h none (entering i64) []).isNone
+#guard frameReads two (pointFrame two (baseBatchState (entering i64) h) v a)
+  ((baseBatchState (entering i64) h).readsFor h.stated)
+#guard (fails (headerValues two deriveLen (entering i64) h)).isEmpty
+#guard (fails (header two deriveLen (entering i64) h)).any (·.startsWith "the fact")
+#guard !h.formedIn (entering i64) [] && h.formedIn (entering u64) []
+
+end BinderRootType
+
 /-! ## HeaderCoversEveryIteration: a summary of a formal's referent
 
 A header summarizes a root that holds a reference, and gives its version
@@ -3862,15 +3926,44 @@ def a : ArrivalAt stSetting :=
     history := [rootOf "slot"] }
 def v := witness a [("entry p^", u 3)]
 def wrong : ArrivalAt stSetting := { a with history := [rootOf "p"] }
+def clause : Stated := .rel (.cmp .le (deref "p") (lit 5))
 
 #guard covered st a v && covered st wrong v && heldAt stSetting st a ["p"]
-#guard (st.valueReads ["p"]).length == 2
 #guard (readAt stSetting.toRelSetting (pointFrame stSetting st v a) false (deref "p")).isSome
 #guard (readAt stSetting.toRelSetting (pointFrame stSetting st v wrong) false (deref "p")).isNone
-#guard frameReads stSetting (pointFrame stSetting st v a) (st.valueReads ["p"])
-#guard !frameReads stSetting (pointFrame stSetting st v wrong) (st.valueReads ["p"])
+#guard frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [clause])
+#guard !frameReads stSetting (pointFrame stSetting st v wrong) (st.readsFor [clause])
 
 end ReferenceRoot
+
+/-! ## A clause that reads a reference's referent only at the entry
+
+`p`'s referent was consumed after the entry, so the store holds nothing
+there now. The clause reads `p^` at the entry alone, and `valuesFor` with
+that request makes no read of the referent's present version. So what
+`valuesFor` reads of `p` holds a value where `p` does, and the clause's own
+reads (`Stated.rootReads`) name the referent only at the entry. -/
+
+namespace EntryReferent
+
+def entered := stateAtEntry stSetting (sig [("p", T.ref u64, true)])
+def st := entered.applyAll [.write "p^" [] .consumed "gone"]
+def a : ArrivalAt stSetting :=
+  { ReferenceRoot.a with store := storeOf [("slot", .ref (pl "obj"))] }
+def v := witness a [("entry p^", u 3)]
+def atEntry : Stated := .rel (.cmp .le (.entry (deref "p")) (lit 5))
+def nowToo : Stated := .rel (.cmp .le (deref "p") (lit 5))
+def after := st.valuesFor ["p"] (fun r => if r == "p^" then some "entry p^" else none) (some atEntry.readUses)
+
+#guard entered.actsFormed [.write "p^" [] .consumed "gone"] && st.WellFormed && covered st a v
+#guard (a.store.get? (pl "obj")).isNone && atEntry.names == ["p"] && nowToo.names == ["p"]
+#guard heldAt stSetting st a ["p"]
+#guard frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [atEntry])
+#guard (after.2.entryDeref "p").isSome && (after.2.deref "p").isNone && covered after.1 a v
+-- A clause that reads the referent now is still refused by its own reads.
+#guard !frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [nowToo])
+
+end EntryReferent
 
 /-! ## A consumed name and a constant with the same spelling
 
