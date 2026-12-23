@@ -1140,7 +1140,8 @@ fn captured_call_step(step: PlaceStep) -> Option<CheckedCallStep> {
         },
         PlaceStep::Part(part) => CheckedCallStep::Part(part),
         PlaceStep::Measure(measure) => CheckedCallStep::Measure(measure),
-        PlaceStep::Descendant(_) => return None,
+        // No parameter of a call is a selection of entries or a descent.
+        PlaceStep::Entries(_) | PlaceStep::Descendant(_) => return None,
     })
 }
 

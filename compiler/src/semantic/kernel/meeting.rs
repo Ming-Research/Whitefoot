@@ -187,7 +187,7 @@ impl Standing {
 /// that adds one where the path ends at it.
 const fn storage(step: Step) -> (i32, bool) {
     match step {
-        Step::Range { .. } | Step::Page(_) | Step::All => (0, true),
+        Step::Range { .. } | Step::Page(_) | Step::All | Step::Entries(_) => (0, true),
         _ => (2, false),
     }
 }
@@ -297,12 +297,17 @@ impl Inquiry for Walked<'_, '_, '_> {
         match self.question {
             Question::Overlap => {}
             Question::Exchange => {
+                // [OWN-7] two places of one length are equal or disjoint
+                // where each two steps are identical or both index steps,
+                // whatever the positions above say.
                 standing.exchange &= same
-                    || above.on
-                        && matches!(
-                            (one, other),
-                            (Step::Index(_), Step::Index(_)) | (Step::Key(_), Step::Key(_))
-                        );
+                    || one == other
+                    || matches!(
+                        (one, other),
+                        (Step::Index(_), Step::Index(_))
+                            | (Step::Key(_), Step::Key(_))
+                            | (Step::Entries(_), Step::Entries(_))
+                    );
             }
             Question::Prefix { .. } => {
                 let ((left_depth, left_run), (right_depth, right_run)) = (storage(one), storage(other));
@@ -384,7 +389,8 @@ pub(crate) fn found<'f>(
         return Ok(Found::default());
     }
     let (left_node, right_node) = match question {
-        // [REF-4] the `len` of a range is no storage.
+        // [REF-4, SHARE-2] the `len` of a range or of a selection of entries
+        // is no storage.
         Question::Overlap | Question::Exchange => {
             let places = state.places_mut();
             match (stored(places, left.node), stored(places, right.node)) {

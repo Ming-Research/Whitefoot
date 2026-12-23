@@ -101,7 +101,7 @@ fn listed(lefts: &[Listed], rights: &[Listed]) -> Stands {
             path.as_slice(),
             [
                 ..,
-                Step::Range { .. },
+                Step::Range { .. } | Step::Entries(_),
                 Step::Measure(CheckedMeasure::Length)
             ]
         )
@@ -192,7 +192,10 @@ impl Lcg {
                 4 => Step::Measure(CheckedMeasure::Length),
                 _ => Step::Index(self.value()),
             },
-            3 => Step::Key(self.value()),
+            3 => match self.below(2) {
+                0 => Step::Key(self.value()),
+                _ => Step::Entries(self.value()),
+            },
             4 => match self.below(3) {
                 0 => Step::Index(self.value()),
                 1 => Step::Range {
@@ -339,15 +342,18 @@ fn the_pairs_met_grow_with_the_levels_of_a_two_way_descent() {
     );
 }
 
-/// [SHARE-1, REF-1] two keys of one map may be one key, and the unknown steps
+/// [SHARE-1, SHARE-2, REF-1] two keys of one map may be one key, two
+/// selections of its entries may share one, and the unknown steps
 /// of a cursor in two iterations may lead to one place, so the places below
 /// either are left open: neither separated nor sure to meet.
 #[test]
-fn two_keys_and_two_iterations_unknown_steps_stay_open() {
+fn two_keys_two_selections_and_two_iterations_unknown_steps_stay_open() {
     let (one, other, varying) = (ValueId(0), ValueId(1), ValueId(3));
     for (left, right) in [
         (Step::Key(one), Step::Key(other)),
         (Step::Key(varying), Step::Key(varying)),
+        (Step::Entries(one), Step::Entries(other)),
+        (Step::Entries(varying), Step::Entries(varying)),
         (Step::Tail(varying), Step::Tail(varying)),
     ] {
         let mut graph = Graph::default();
@@ -407,6 +413,8 @@ enum Selected {
     Deref,
     Length,
     Key(u32),
+    /// The entries of one formation, whichever keys its set holds.
+    Entries(ValueId),
     /// The unknown steps of one captured reference.
     Tail(ValueId),
     /// The elements from the first number to before the second, of the run the
@@ -465,12 +473,18 @@ fn selected(path: &[Step], values: Values, right: bool) -> Option<Vec<Selected>>
                 found.push(Selected::Deref);
                 continue;
             }
+            // [SHARE-2] the length of a selection is in no storage of the map.
+            Step::Measure(_) if matches!(found.last(), Some(Selected::Entries(_))) => return None,
             Step::Measure(_) => {
                 found.push(Selected::Length);
                 continue;
             }
             Step::Key(value) => {
                 found.push(Selected::Key(of(value)));
+                continue;
+            }
+            Step::Entries(value) => {
+                found.push(Selected::Entries(value));
                 continue;
             }
             Step::Tail(value) => {
@@ -536,6 +550,9 @@ fn storage(left: &[Step], right: &[Step], values: Values) -> Storage {
             }
             (Selected::Tail(one), Selected::Tail(other)) if one == other && same(*one) => {}
             (Selected::Tail(_), Selected::Tail(_)) => return Storage::Counted,
+            (Selected::Entries(one), Selected::Entries(other)) if one == other && same(*one) => {}
+            (Selected::Entries(_), Selected::Entries(_) | Selected::Key(_))
+            | (Selected::Key(_), Selected::Entries(_)) => return Storage::Counted,
             (Selected::Field(_), Selected::Field(_))
             | (Selected::Payload(..), Selected::Payload(..))
             | (Selected::Key(_), Selected::Key(_)) => {
@@ -709,14 +726,12 @@ fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
             .unwrap_or_else(|never| match never {})
     };
     let (mut surely, mut over, mut compared) = (true, false, true);
-    // How many positions are compared, and how many from the first on
-    // provably select one storage.
-    let (mut met, mut same) = (0, 0);
+    // How many positions from the first on provably select one storage.
+    let mut same = 0;
     for (index, (left, right)) in left.iter().zip(right).enumerate() {
         if !compared {
             break;
         }
-        met += 1;
         match one_state(*left, *right) {
             Position::Apart => return None,
             Position::Meet { surely: here, on, over: undecided } => {
@@ -728,7 +743,7 @@ fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
         }
     }
     let shared = left.len().min(right.len());
-    let run = |step: &Step| matches!(step, Step::Range { .. } | Step::Page(_) | Step::All);
+    let run = |step: &Step| matches!(step, Step::Range { .. } | Step::Page(_) | Step::All | Step::Entries(_));
     // A path's depth in storage: a run and the element taken of it are one
     // level, and a run with nothing taken lies half way [REF-2].
     let depth = |path: &[Step]| {
@@ -737,14 +752,20 @@ fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
     let unknown = left.iter().chain(right).any(|step| matches!(step, Step::Tail(_)));
     let open = match question {
         Question::Overlap => true,
-        // [OP-11] one place, or two elements of one run at each position
-        // where they differ, with nothing left uncompared.
+        // [OWN-7] one length, and at every position two identical steps or two
+        // index steps.
         Question::Exchange => {
             let elements = |(left, right): (&Step, &Step)| {
                 one_state(*left, *right) == Position::SAME
-                    || matches!((left, right), (Step::Index(_), Step::Index(_)) | (Step::Key(_), Step::Key(_)))
+                    || left == right
+                    || matches!(
+                        (left, right),
+                        (Step::Index(_), Step::Index(_))
+                            | (Step::Key(_), Step::Key(_))
+                            | (Step::Entries(_), Step::Entries(_))
+                    )
             };
-            left.len() != right.len() || met < shared || !left.iter().zip(right).all(elements)
+            left.len() != right.len() || !left.iter().zip(right).all(elements)
         }
         Question::Prefix { include_equal, key_sets } if unknown => {
             let within = same == shared && (right.len() < left.len() || right.len() == left.len() && !key_sets);
@@ -795,7 +816,7 @@ fn each_question_is_answered_as_every_pair_of_paths_does() {
         for (index, question) in questions.into_iter().enumerate() {
             let storage = |(_, path): &&Listed| {
                 matches!(question, Question::Prefix { .. })
-                    || !matches!(path.as_slice(), [.., Step::Range { .. }, Step::Measure(CheckedMeasure::Length)])
+                    || !matches!(path.as_slice(), [.., Step::Range { .. } | Step::Entries(_), Step::Measure(CheckedMeasure::Length)])
             };
             let mut expected = Found::default();
             for (left_root, left) in left.paths.iter().filter(storage) {

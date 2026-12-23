@@ -117,9 +117,13 @@ pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
     Overlap::Meet { conditions, meet }
 }
 
-/// Whether `path` reads the `len` of a range, which is no storage [REF-4].
+/// Whether `path` reads the `len` of a range or of a selection of entries,
+/// which is no storage [REF-4, SHARE-2].
 const fn range_length(path: &[Step]) -> bool {
-    matches!(path, [.., Step::Range { .. }, Step::Measure(CheckedMeasure::Length)])
+    matches!(
+        path,
+        [.., Step::Range { .. } | Step::Entries(_), Step::Measure(CheckedMeasure::Length)]
+    )
 }
 
 /// The answer for one step of the read path beside the written path's step
@@ -173,6 +177,7 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
             }
         }
         (Step::Key(left), Step::Key(right))
+        | (Step::Entries(left), Step::Entries(right))
         | (Step::Tail(left), Step::Tail(right))
             if left == right && same(left) =>
         {
@@ -366,8 +371,8 @@ pub(crate) fn position<F>(
     })
 }
 
-/// The places of `node` that are storage: the `len` of a range is none
-/// [REF-4]; `None` where no place is left.
+/// The places of `node` that are storage: the `len` of a range or of a
+/// selection of entries is none [REF-4, SHARE-2]; `None` where no place is left.
 pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> Option<PlaceId> {
     let mut kept = Vec::new();
     for arm in graph.arms(node) {
@@ -378,7 +383,7 @@ pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> O
         let measured = graph
             .arms(parent)
             .into_iter()
-            .filter(|above| !matches!(graph.last(*above), Some((_, Step::Range { .. }))))
+            .filter(|above| !matches!(graph.last(*above), Some((_, Step::Range { .. } | Step::Entries(_)))))
             .collect::<Vec<_>>();
         if let Some(measured) = graph.join(measured) {
             kept.push(graph.step(measured, step));

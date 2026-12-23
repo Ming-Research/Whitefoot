@@ -90,7 +90,7 @@ impl Raw {
             Step::Field(field) => Self::Field(field),
             Step::Payload { variant, field } => Self::Payload { variant, field },
             Step::Deref => Self::Deref,
-            Step::Index(value) | Step::Key(value) => Self::Index(Offset::Value(value)),
+            Step::Index(value) | Step::Key(value) | Step::Entries(value) => Self::Index(Offset::Value(value)),
             Step::Page(value) => Self::Page(Offset::Value(value)),
             Step::Range { start, end } => Self::Range {
                 start: Offset::Value(start),

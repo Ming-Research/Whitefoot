@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 
 use super::graph::Def;
-use super::types::Named;
+use super::types::{Named, Types};
 use super::values::{Node, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootKey, IrStep, IrValueId};
@@ -323,7 +323,6 @@ impl State<'_> {
         };
         let unknown = self.values.intern(Node::Unspecified);
         for step in steps {
-            let mut named = None;
             let step = match *step {
                 IrStep::Referent => return Ok(None),
                 IrStep::Field(field) => Step::Field(field),
@@ -331,8 +330,7 @@ impl State<'_> {
                 IrStep::Deref => Step::Deref,
                 IrStep::Index { offset, .. } => {
                     if self.types.is_map(at) {
-                        named = self.value_type(offset).map(Named::Value);
-                        Step::Key(unknown)
+                        Types::map_step(unknown, self.value_type(offset).map(Named::Value))
                     } else {
                         Step::Index(unknown)
                     }
@@ -345,7 +343,7 @@ impl State<'_> {
                 IrStep::All => Step::All,
                 IrStep::Measure(measure) => Step::Measure(measure),
             };
-            at = self.types.step(at, &step, |_| named)?;
+            at = self.types.step(at, &step, |_| None)?;
         }
         Ok(Some(at))
     }

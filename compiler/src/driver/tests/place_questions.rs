@@ -63,6 +63,8 @@ const CASES: &[(&str, &str, bool)] = &[
     ("next/cases/own7-pos-inner-pair-below-unrelated-outer-indices", CALL, true),
     ("next/cases/own7-neg-inner-pair-not-proved-below-unrelated-outer-indices", CALL, false),
     ("cases/eff5-pos-paged-distinct-pages", CALL, true),
+    // Two positions of one selection of a map's entries.
+    ("cases/eff5-pos-one-selection-of-entries-passed-twice", CALL, true),
     // An argument beside a read of the callee's contract.
     ("cases/eff5-pos-contract-nested-index-separate", CALL, true),
     ("cases/eff5-neg-contract-nested-index-alias", CALL, false),
@@ -90,6 +92,8 @@ const CASES: &[(&str, &str, bool)] = &[
     ("cases/ref2-neg-second-page-reference-after-user-shrink", REFERENCE, false),
     ("next/cases/ref2-pos-page-reference-from-two-formations-after-a-replacement", REFERENCE, true),
     ("cases/ref2-neg-page-reference-from-two-formations-after-shrink", REFERENCE, false),
+    // An entry a key set selects after a write of another position.
+    ("cases/ref2-pos-payload-of-kept-entries-after-another-position-of-them-is-replaced", REFERENCE, true),
     // The entries of a map after a write of a key set.
     ("cases/ref2-pos-entries-after-another-key-set-of-the-window-is-written", REFERENCE, true),
     ("cases/ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written", REFERENCE, false),

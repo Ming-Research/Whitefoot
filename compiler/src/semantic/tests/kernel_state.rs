@@ -1348,6 +1348,7 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Deref => PlaceStep::Deref,
         // The active judgment subscripts a shared map as any other place.
         Step::Index(index) | Step::Key(index) => PlaceStep::Index(captured(index)),
+        Step::Entries(selection) => PlaceStep::Entries(captured(selection)),
         Step::Page(index) => PlaceStep::Page(captured(index)),
         Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
         Step::Part { part, .. } => PlaceStep::Part(part),
@@ -1393,10 +1394,10 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
             let pair = format!("{read:?} beside {written:?}: {mine:?}, active {overlaps} asking {asked:?}");
-            // A key is no integer: where the paths first differ at a key, no
-            // condition relates them, whatever the active judgment asks.
+            // A key and a key set are no integers: where the paths first differ
+            // at one, no condition relates them, whatever the active judgment asks.
             if let Some((left, right)) = read.iter().zip(written).find(|(left, right)| left != right)
-                && (matches!(left, Step::Key(_)) || matches!(right, Step::Key(_)))
+                && (matches!(left, Step::Key(_) | Step::Entries(_)) || matches!(right, Step::Key(_) | Step::Entries(_)))
             {
                 assert!(
                     matches!(mine, Overlap::Possible),
@@ -1471,6 +1472,8 @@ fn compare_agrees_with_the_active_overlap_judgment() {
         Step::Range { start: c, end: d },
         Step::Key(a),
         Step::Key(b),
+        Step::Entries(a),
+        Step::Entries(b),
     ];
     steps.extend(measures.map(Step::Measure));
     let mut shared = steps
@@ -1490,9 +1493,9 @@ fn compare_agrees_with_the_active_overlap_judgment() {
         vec![Step::Field(0), Step::Index(a)],
         vec![Step::Field(0), Step::Index(b)],
         vec![Step::Field(1), Step::Index(a)],
-        vec![Step::Key(a), Step::Index(c)],
-        vec![Step::Key(b), Step::Index(c)],
-        vec![Step::Key(a), Step::Index(d)],
+        vec![Step::Entries(a), Step::Index(c)],
+        vec![Step::Entries(b), Step::Index(c)],
+        vec![Step::Entries(a), Step::Index(d)],
     ]);
     let mut unshared = steps.iter().map(|step| vec![*step]).collect::<Vec<_>>();
     unshared.extend(parts.map(|part| vec![Step::Part { part, length: None }]));
