@@ -460,8 +460,8 @@ RawExchangeSources L3 open
 # The prelude half of RowsInDomain, which ScopeTypeSources assumes: every
 # PRE-1 signature, read in its own scope, writes types of that scope's
 # domain. Its Fixtures/TypeInterface.lean fixture proves the operation half.
-# Open for the 47 records (#766).
-PreludeSignatureTypes L3 open
+# #515 TypeProof/PreludeSignatures.lean proves it for the 47 records.
+PreludeSignatureTypes L3 proved preludeSignatureTypes
 
 # #1271, piece 11's part 6: ViewOf
 ViewSources L3 open
@@ -520,9 +520,8 @@ L3.InterfaceHeadsAgree L3 proved L3.interfaceHeadsAgree
 L3.InterfaceConstsAgree L3 proved L3.interfaceConstsAgree
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # The integer const parameter types of that interface declaration and of the
-# definition, position by position, under MOD-15 (#1552). Types that are no
-# integer type can differ in the alias of a const below zero
-# (`NegativeConst` in Fixtures/RootArgumentsProbe.lean, #1658).
+# definition, position by position, under MOD-15 (#1552). Its users read no
+# other type (#1658).
 BoundaryConstTypes L3 proved boundaryConstTypes
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
@@ -1260,34 +1259,35 @@ MemberPrefixesMatch L12 open
 # #822 supplies their proofs and registers the exact-type theorem.
 TakenMemberStepsDefined L12 open
 
-Prelude.InventoryAgreement L13 open
+Prelude.InventoryAgreement L13 proved Prelude.inventoryAgreement
 Prelude.ConstructorEncoding L13 proved Prelude.constructorEncoding
 Prelude.EntryStorage L13 proved Prelude.entryStorage
 Prelude.SelectionEncoding L13 proved Prelude.selectionEncoding
 Prelude.SelectorAgreement L13 proved Prelude.selectorAgreement
 Prelude.ExchangeAgreement L13 proved Prelude.exchangeAgreement
-Prelude.LinkedEntriesConfined L13 open
+Prelude.LinkedEntriesConfined L13 proved Prelude.linkedEntriesConfined
 FirstCasePrelude.BindingsAgree L13 proved FirstCasePrelude.bindings_agree
 
-Modules.ModuleVerdictReadsOnlyInterfaces L13 open
-Modules.Ch5JudgmentsReadNamedInterfaces L13 open
-Modules.StdVerdictIndependentOfProgram L13 open
-Modules.ProgramOrdinalsStable L13 open
+Modules.ModuleVerdictReadsOnlyInterfaces L13 proved Modules.moduleVerdictReadsOnlyInterfaces
+Modules.Ch5JudgmentsReadNamedInterfaces L13 proved Modules.ch5JudgmentsReadNamedInterfaces
+Modules.StdVerdictIndependentOfProgram L13 proved Modules.stdVerdictIndependentOfProgram
+Modules.ProgramOrdinalsStable L13 proved Modules.programOrdinalsStable
 # #1416 Graph rows of the formed bound unit, including selected library modules.
 # #1672 Modules/Acyclic.lean proves it from graph formation.
 Modules.AcceptedGraphAcyclic L13 proved Modules.acceptedGraphAcyclic
-Modules.PackageOrderNoRepeat L13 open
-Modules.LabelsDistinct L13 open
+Modules.PackageOrderNoRepeat L13 proved Modules.packageOrderNoRepeat
+Modules.LabelsDistinct L13 proved Modules.labelsDistinct
 Modules.OneDirectoryOnePackage L13 proved Modules.oneDirectoryOnePackage
-Modules.ResolutionAtMostOne L13 open
-Modules.PublicSignatureVisibleToClients L13 open
+Modules.ResolutionAtMostOne L13 proved Modules.resolutionAtMostOne
+Modules.PublicSignatureVisibleToClients L13 proved Modules.publicSignatureVisibleToClients
 Modules.CorrespondenceEquivalence L13 proved Modules.correspondenceEquivalence
-Modules.ComposedClosureDefined L13 open
-Modules.NoHeapClosureSound L13 open
-Modules.NoHeapReportUsesHeap L13 open
-Modules.EntriesIndependent L13 open
+# Part L3's typing owes its premise CallArgumentsDeclared.
+Modules.ComposedClosureDefined L13 proved Modules.composedClosureDefined
+Modules.NoHeapClosureSound L13 proved Modules.noHeapClosureSound
+Modules.NoHeapReportUsesHeap L13 proved Modules.noHeapReportUsesHeap
+Modules.EntriesIndependent L13 proved Modules.entriesIndependent
 Modules.ClosedWorld L13 proved Modules.closedWorld
-Modules.GraphMeaningOrderFree L13 open
+Modules.GraphMeaningOrderFree L13 proved Modules.graphMeaningOrderFree
 
 # #507 OpStatements.lean
 RowsDefinedOnDomain L5 proved rowsDefinedOnDomain

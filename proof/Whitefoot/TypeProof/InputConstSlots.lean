@@ -729,6 +729,17 @@ theorem const4Fault_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l
   unfold const4Fault
   rw [constNameInt_onto L h pt site]
 
+theorem constTermFault_onto (L : Lookups pr l3 p m) {sc : NameScope} (h : Kept pr l3 p m sc)
+    (pt : Point) (site : Modules.Site) (c : Modules.ConstW) :
+    constTermFault (onto (read p m).program sc) pt site c = constTermFault sc pt site c := by
+  have term : ctermFault (onto (read p m).program sc) pt site = ctermFault sc pt site := by
+    funext t
+    cases t with
+    | num _ => rfl
+    | name s => simp only [ctermFault, ctermInt, constNameInt_onto L h pt site]
+  unfold constTermFault
+  rw [term]
+
 theorem constParamTy_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     {n : ModId} {f : FileId} {d : DeclView} (ret : retained p m n f d) (name : String) :
     constParamTy (NameScope.of pr l3 (read p m).program n f d) name =
@@ -778,7 +789,7 @@ theorem constSemantics_onto (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E 
     fun site ty' a => const4Fault_onto L h pt site ty' c a
   have symFn : ∀ site, ctermSymbolic (onto (read p m).program sc) pt site = ctermSymbolic sc pt site :=
     fun site => funext (symEq site)
-  simp only [constSemantics, tyEq, symFn, const_onto L h, faultEq]
+  simp only [constSemantics, tyEq, symFn, const_onto L h, faultEq, constTermFault_onto L h]
 
 theorem flatMap_map_ext {α β γ : Type} (f : α → β) (g : β → List γ) (g' : α → List γ) (l : List α)
     (h : ∀ x ∈ l, g (f x) = g' x) : (l.map f).flatMap g = l.flatMap g' := by
