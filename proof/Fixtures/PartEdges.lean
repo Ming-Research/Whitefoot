@@ -1,4 +1,5 @@
 import Fixtures.DeclaredPlaces
+import Whitefoot.StateAcceptance
 
 /-!
 # Runs through references to a part, value initializers and destructurings (#1756)
@@ -160,6 +161,10 @@ private def destructured : List Trial := [
 
 private def bumpDecl := "fn bump(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 3_u64;\n}\n\n"
 
+/-- A call through a reference with two paths, the first taken at `k = 3`. -/
+private def bumpEither (k : Nat) := program (pairDecl ++ bumpDecl) [pair, s!"  let k = {k}_u64;", "  let x = if k == 3_u64 {",
+  "    give &p.left;", "  } else {", "    give &p.right;", "  }", "  bump(slot: x);", "  let e = p.left;", "  let o = p.right;"]
+
 private def callWrites : List Trial := [
   { what := "call writing a field", text := program (pairDecl ++ bumpDecl) [pair, "  let x = bump(slot: &p.left);", "  let e = p.left;", "  let o = p.right;",
       "  let g = o;"], holds := [("e", [2], 9), ("o", [3], 2)], underived := [([4], "e", 1)] },
@@ -174,6 +179,13 @@ private def callWrites : List Trial := [
   { what := "call writing an element"
     text := program bumpDecl ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let i = 1_u64;", "  bump(slot: &v[i]);", "  let e = v[1_u64];",
       "  let o = v[0_u64];"], holds := [("e", [3], 9), ("o", [4], 1)] },
+  { what := "call writing through a rebound reference"
+    text := program bumpDecl ["  let c = 1_u64;", "  let n = 2_u64;", "  let r = &c;", "  set r = &n;", "  bump(slot: r);", "  let e = n;", "  let o = c;"]
+    holds := [("e", [5], 9), ("o", [6], 1)] },
+  { what := "call writing through a delivered reference, to the first place", text := bumpEither 3
+    holds := [("e", [4], 9), ("o", [5], 2)] },
+  { what := "call writing through a delivered reference, to the second place", text := bumpEither 4
+    holds := [("e", [4], 1), ("o", [5], 9)] },
   { what := "call whose result replaces another part"
     text := program (pairDecl ++ bumpDecl) [pair, "  set p.right = bump(slot: &p.left);", "  let e = p.left;", "  let o = p.right;"]
     holds := [("e", [2], 9), ("o", [3], 3)] }]
@@ -181,5 +193,35 @@ private def callWrites : List Trial := [
 #eval show IO Unit from do
   let bad := (partWrites ++ deeper ++ initializers ++ destructured ++ callWrites).flatMap Trial.failures
   unless bad.isEmpty do throw (IO.userError ("part edges:\n" ++ "\n".intercalate bad))
+
+/-! ## What the comparison refuses -/
+
+/-- The code whose arrivals record nothing of what a call wrote. -/
+private def unrecorded (tree : Tree) : SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+  let c := symOf tree
+  { c with arrivals := c.arrivals.map fun (key, es) => (key, es.map fun e => { e with writes := [] }) }
+
+/-- A run whose code is changed holds some content its state does not give. -/
+private def differs (text : String) (code : (tree : Tree) → SrcCode (sourceStateSettingOf (typeDeclsOf tree))) : Bool :=
+  (treeOf text).any fun tree => (runProblems tree (code tree)).any fun p => (p.splitOn "does not hold the content").length > 1
+
+private def bumped := program (pairDecl ++ bumpDecl) [pair, "  let x = bump(slot: &p.left);", "  let e = p.left;"]
+#guard differs bumped unrecorded
+#guard differs (bumpEither 4) unrecorded
+#guard (treeOf bumped).any fun tree =>
+  let c := symOf tree
+  let bare := unrecorded tree
+  (unformedCalls c (Kernel.statesOf c srcDerives)).isEmpty &&
+    unformedCalls bare (Kernel.statesOf bare srcDerives) == [({ fn := "main", pos := [1] }, "bump")]
+
+-- A reference formed below another at the wrong field.
+#guard differs (shelf ["  let q = &h^.pair.right;", "  let x = q^;"]) fun tree => changed tree fun
+  | .refPart n r [.field "pair", .field "right"] ty => some (.refPart n r [.field "pair", .field "left"] ty)
+  | a => some a
+
+-- A destructuring that reads one field for the other.
+#guard differs (program pairDecl [pair, "  let Pair(left: a, right: b) = p;", "  let y = b;"]) fun tree => changed tree fun
+  | .read n r [.field "right"] => some (.read n r [.field "left"])
+  | a => some a
 
 end DeclaredPlaces.PartEdges

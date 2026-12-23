@@ -630,7 +630,7 @@ def ValueActsCovered : Prop :=
       (∃ name k, act = .constant name k) ∨ (∃ name ty, act = .own name ty) ∨
       (∃ name root path ty e, act = .form name root path ty e) ∨
       (∃ name len root path ty sel e, act = .formRange name len root path ty sel e) ∨
-      (∃ name s vn f ty, act = .payloadRef name s vn f ty) ∨
+      (∃ name ref path ty, act = .refPart name ref path ty) ∨
       (∃ name tag fields ty, act = .construct name tag fields ty) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 

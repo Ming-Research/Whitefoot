@@ -4747,7 +4747,7 @@ def missing := base.setRoot "xs" "gone"
 #guard !(formSlice left 1).formedIn (operands.setRoot "xs" "gone")
 def insnRef := ({} : Cx).applyAll [.own "arg" T.insn,
   .declare "op" "op" "arg" "op0", .form "r" "op" [] (T.ref T.insn) none]
-def payload : Act cx := .payloadRef "p" "r" "Branch" "t" (T.ref u64)
+def payload : Act cx := .refPart "p" "r" [.payload "Branch" "t"] (T.ref u64)
 #guard insnRef.WellFormed && payload.formedIn insnRef && (insnRef.perform payload).WellFormed
 #guard !payload.formedIn (insnRef.setRoot "op" "gone")
 def missingField : Act cx := .form "r" "xs" [.field "missing"] refTy (some (lit 2))
@@ -5495,6 +5495,20 @@ def indexed (r : Bool) : St :=
   let w := (v r).supply [("returned", some (o 0)), ("set write 0#0", some (o 9))]
   out.WellFormed && out.sameFormals st &&
     sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (versionOf r [3, 9])))
+
+-- An arrival records what a call wrote through a reference to one place. The
+-- same call through a reference to a run of elements is not usable, though
+-- its arguments are formed and the edge names the write.
+def setAtUnformed (r : Bool) : List (SPt × String) :=
+  let src : SourcePt := { fn := "caller", pos := [0] }
+  let dst : SourcePt := { fn := "caller", pos := [1] }
+  let c : SrcCode stSetting :=
+    { table := [(SPt.of dst, .continuation (SPt.of src) [] setAtInfo [])], nexts := [], order := [SPt.of dst],
+      arrivals := [((src, dst), [{ src, choice := none, result := some setAtInfo.result,
+        writes := [(setAtInfo.writeName 0, "&p", [.index "position"])] }])] }
+  unformedCalls c [(SPt.of src, indexed r)]
+#guard setAtUnformed false == []
+#guard setAtUnformed true == [({ fn := "caller", pos := [0] }, "setAt")]
 
 -- Install the inputs from the actual return frame. The two legs
 -- use two distinct names even when the callee did not write.
@@ -7125,7 +7139,7 @@ def wholeRef (ty : T) (extent : Option Term) : Act cx := .form "ref" "xs" [] ty 
 #guard !(wholeRef (T.ref u64) none).formedIn base
 #guard !(wholeRef (T.ref u64) (some (lit 2))).formedIn base
 #guard !(wholeRef u64 none).formedIn base
-#guard !(.payloadRef "p" "r" "Branch" "t" refTy : Act cx).formedIn insnRef
+#guard !(.refPart "p" "r" [.payload "Branch" "t"] refTy : Act cx).formedIn insnRef
 #guard !(.formRange "r" "size" "xs" [] (T.ref (T.arr u8)) left (lit 1) : Act cx).formedIn operands
 
 -- A known read and a through write still need the current binding's

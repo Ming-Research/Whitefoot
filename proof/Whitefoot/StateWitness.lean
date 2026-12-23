@@ -9,7 +9,8 @@ STATE-1 hold there (`Covers`, `State.lean`). This file gives the valuation
 the library's checks read, from a source's symbolic code (`SrcCode`): at each
 arrival over an edge of the code (`SrcCode.arrive`), each value of its own
 the edge makes, a version with no cases among them, holds what the store
-holds at the place of the root that holds it (`witnessOver`), and a
+holds at the place of the root that holds it (`witnessOver`), what a call
+wrote at a place holds the store's content there (`witnessWrites`), and a
 parameter's version at entry holds what the activation's entry store holds
 (`entryBaseOf`). An activation's witness (`Wit`) keeps those contents from
 one arrival to the next.
@@ -57,6 +58,38 @@ def witnessOver {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive σ) (p
         | some h => (n, h) :: owns
         | none => owns
       { w with own }) w
+
+/-- What a call left at each place it wrote, by the name of the version that
+takes it: the store's content at the place the reference value selects, given
+to the version of the path taken among the value's paths [STATE-3, CALL-6].
+The place is read from the store, since the root's own new version has no
+content before this value is known. -/
+def writtenHeld {σ : StateSetting} (st : State σ) (v : SValuation) (store : Store)
+    (writes : List (String × String × SPath)) : List (String × Option Held) :=
+  match writes with
+  | [] => []
+  | _ =>
+    let memo := evalAll σ v st
+    writes.flatMap fun (ver, ref, path) =>
+      let r := st.canon ref
+      let held : Option Held := do
+        let h ← contentIn memo r
+        let ty ← (st.tyOf r).bind σ.referent
+        let p ← selectedPlace σ store (contentIndex memo) ty h (path.canonical st.canon)
+        store.get? p
+      (st.targetsOf st.nodes.length r).zipIdx.map fun (t, i) =>
+        (State.writtenVersion ver i, if t.selected v memo then held else none)
+
+/-- The witness with what an edge's call wrote (`writtenHeld`). -/
+def witnessWrites {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive σ) (v : Wit → SValuation)
+    (store : Store) : Wit :=
+  match x.writes with
+  | [] => w
+  | ws => (writtenHeld st (v w) store ws).foldl (fun w (n, held) =>
+      let own := w.own.filter (·.1 != n)
+      { w with own := match held with
+          | some h => (n, h) :: own
+          | none => own }) w
 
 /-- The valuation an arrival of activation `act` at `pt` reads under the
 witness `w`: a parameter's version at entry from the activation's entry store

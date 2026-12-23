@@ -567,9 +567,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧
       (extent.isNone || st.versionRead root path ||
         independentRead σ st v a (st.formationTarget name) root path) = true
-  | .payloadRef name s variant field ty =>
-    a' = a ∧ NewNodesTaken σ st v (.payloadRef name s variant field ty) ∧
-      referenceValid st a v s = true
+  | .refPart name ref path ty =>
+    a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
+      referenceValid st a v ref = true
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧

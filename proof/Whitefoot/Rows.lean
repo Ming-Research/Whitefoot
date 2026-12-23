@@ -1256,11 +1256,19 @@ def callOf (prm : Params) (src : Source) (e : Tree) : Option (SourceFn × List (
       | _ => none
   | _ => none
 
+/-- Whether a statement tests a value with a conditional, `if_stmt`, or a
+`match`, `match_stmt`, the value forms of either among them. -/
+def testKind? (s : Tree) : Option String :=
+  match ((valueForm? s).getD s).prod with
+  | "if_stmt" | "value_if" => some "if_stmt"
+  | "match_stmt" | "value_match" => some "match_stmt"
+  | _ => none
+
 /-- The phase at which the conditional or `match` statement `s` tests its
 value: at 1, once a function its expression calls has returned; else at the
 second row, where it moves a part; else at 0. -/
 def testPhase (prm : Params) (src : Source) (scope : List (String × String)) (s : Tree) : Nat :=
-  if ((s.kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome then 1
+  if ((((valueForm? s).getD s).kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome then 1
   else if (partMove? scope s).isSome then afterPartMove
   else 0
 

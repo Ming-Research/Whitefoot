@@ -768,9 +768,10 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
     | some s0, 1 =>
       let s := s0.stmt
       let result := store.get? (Place.binding act "%result")
-      if s.prod == "if_stmt" then result.bind ofBool
-      else if s.prod == "match_stmt" then result.bind (ofArm s)
-      else none
+      match testKind? s with
+      | some "if_stmt" => result.bind ofBool
+      | some "match_stmt" => result.bind (ofArm ((valueForm? s).getD s))
+      | _ => none
     | some s0, phase =>
       let scope := scopeAt f pt.pos
       let (scope, s) := match partMove? scope s0.stmt with
@@ -778,9 +779,11 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
         | none => (scope, s0.stmt)
       if phase != testPhase c.code.params c.code.source (scopeAt f pt.pos) s0.stmt then none
       else
-        match s.prod, s.kids.find? (·.prod == "expr") with
-        | "if_stmt", some cnd => (tested scope s cnd).bind ofBool
-        | "match_stmt", some scrutinee => (tested scope s (dispatchedExpr scrutinee)).bind (ofArm s)
+        let kind := testKind? s
+        let s := (valueForm? s).getD s
+        match kind, s.kids.find? (·.prod == "expr") with
+        | some "if_stmt", some cnd => (tested scope s cnd).bind ofBool
+        | some "match_stmt", some scrutinee => (tested scope s (dispatchedExpr scrutinee)).bind (ofArm s)
         | _, _ => none
     | none, _ => none
   | none => none
@@ -921,6 +924,11 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
           let setOwn : Witness → String × String → Witness := fun w (n, r) =>
             w.set (isBase n) n (heldAt store place r)
           let w := edgeOwns.foldl setOwn w
+          let w := match x.writes, hop.target with
+            | _ :: _, some t =>
+              let (_, v) := w.atPoint c act dst store entry
+              (writtenHeld t.state v store x.writes).foldl (fun w (n, h) => w.set false n h) w
+            | _, _ => w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
           let w := headerOwns.foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.afterHeader

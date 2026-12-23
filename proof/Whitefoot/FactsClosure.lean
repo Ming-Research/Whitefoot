@@ -388,14 +388,14 @@ variable {σ : StateSetting} {C : Type} [Code C SourcePt]
 def startKey (F : FactsSpec σ) (m : Machine SourcePt) : FactsKey :=
   { m := m.dropTrace,
     records := arrivalsInto F.sym.joinOf F.sym.preds [] (startArrivals m) m,
-    wits := (witsAfter F m [] (startArrivals m)).1 }
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds [] (startArrivals m) m) m [] (startArrivals m)).1 }
 
 /-- The key a step from `M`, the machine the checks read of key `e`, to `x`
 reaches. -/
 def edgeKey (F : FactsSpec σ) (e : FactsKey) (M x : Machine SourcePt) : FactsKey :=
   { m := x.dropTrace,
     records := arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals M x) x,
-    wits := (witsAfter F x e.wits (stepArrivals M x)).1 }
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals M x) x) x e.wits (stepArrivals M x)).1 }
 
 /-- The checks at key `e` of the set `S`, on the machine `fix` gives of it:
 it passes `node`; each ready strand is covered under the key's records and
@@ -409,7 +409,7 @@ def keyChecks (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt �
   node M &&
     (readyOf M).all (fun sf => (readyCheck F e.records e.wits M sf.1 sf.2).isEmpty) &&
     (strandSteps c env M).all fun sx =>
-      stepVisible M sx.2 sx.1 && (witsAfter F sx.2 e.wits (stepArrivals M sx.2)).2.isEmpty &&
+      stepVisible M sx.2 sx.1 && (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals M sx.2) sx.2) sx.2 e.wits (stepArrivals M sx.2)).2.isEmpty &&
         FactsKey.memIn same S (edgeKey F e M sx.2)
 
 /-- Whether the keys `S` pass the checks at each, the start's key among

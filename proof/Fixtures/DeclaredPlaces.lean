@@ -417,7 +417,7 @@ private def constructedNested := program (choiceDecl ++ purseDecl ++ "nocopy str
    "  let x = s.purse.token.number;", "  let y = s.choice.Taken.spare;"]
 
 /-- The code with each act of its edges as `change` gives it, or dropped. -/
-private def changed (tree : Tree) (change : Act (sourceStateSettingOf (typeDeclsOf tree)) →
+def changed (tree : Tree) (change : Act (sourceStateSettingOf (typeDeclsOf tree)) →
     Option (Act (sourceStateSettingOf (typeDeclsOf tree)))) : SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
   let c := symOf tree
   { c with table := c.table.map fun (q, i) => (q, match i with
@@ -581,8 +581,7 @@ private def movedPayload := program (folderDecl ++ "nocopy enum Pouch {\n  Empty
   ["  let u = fill(first: 6_u64);", "  let c = move u.Full.pass;", "  let n = c.Issued.serial;"]
 #guard endHolds movedPayload "n" [2] 6
 
-/-- A part taken apart by a destructuring, a field and a payload field. The
-setting gives a destructuring no edge, so these runs are the machine's alone. -/
+/-- A part taken apart by a destructuring, a field and a payload field. -/
 private def takenApart := program purseDecl ["  let s = make_purse(first: 6_u64);",
   "  let Token(number: n, mark: m) = move s.token;", "  let x = n;"]
 private def payloadTakenApart := program (purseDecl ++
@@ -743,7 +742,7 @@ private def binderLoop (write : String) := program (choiceDecl ++ nineDecl) ["  
   "  let r = &m;", "  for (i in 0_u64..2_u64) {", "    match r^ {", "      Missing() => {", "      }",
   "      Taken(amount: a, spare: b) => {", s!"        {write}", "      }", "    }", "  }", "  let e = m.Taken.amount;", "  let g = e;"]
 
-/-- In the arm of a value `match`, whose statements have no edge. -/
+/-- In the arm of a value `match`. -/
 private def valueArmLoop := program choiceDecl ["  let m = Taken(amount: 1_u64, spare: 2_u64);", "  let r = &m;",
   "  for (i in 0_u64..2_u64) {", "    let x = match r^ {", "      Missing() => {", "        give 1_u64;", "      }",
   "      Taken(amount: a, spare: b) => {", "        set a^ = 9_u64;", "        give 2_u64;", "      }", "    }", "  }",
@@ -789,25 +788,21 @@ these read the later statement's own edges. -/
 private def runDecl := "fn clear(part: &[u64]) -> result: unit writes(part) {\n  set part^[0_u64] = 9_u64;\n  return unit;\n}\n\n"
 
 /-- The one edge of the third statement of `main`, after `part` borrows
-`borrow` and `q` copies it: the roots it reads, and those it records as
-holding what its call wrote. -/
-private def throughCopy (borrow stmt : String) : Option (List String × List String) := do
+`borrow` and `q` copies it: the roots it reads. -/
+private def throughCopy (borrow stmt : String) : Option (List String) := do
   let tree ← treeOf (program runDecl ["  let v = array_filled::<u64, 3>(value: 1_u64);", s!"  let part = {borrow};",
     "  let q = part;", s!"  {stmt}", "  let y = 0_u64;"])
   let src := readSource tree
   let d := typeDeclsOf tree
   let f ← src.fn? "main"
   let [e] := symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos := [3] } | none
-  return (e.acts.filterMap fun | .read _ r _ => some r | _ => none, e.owns.map (·.2))
+  return e.acts.filterMap fun | .read _ r _ => some r | _ => none
 
--- A read below a copy of a reference to a run reads no place of `v`, and a
--- call given one records nothing as the content of `v`.
-#guard (throughCopy "&v[1_u64..3_u64]" "let x = q^[0_u64];").any fun (reads, _) =>
+-- A read below a copy of a reference to a run reads no place of `v`.
+#guard (throughCopy "&v[1_u64..3_u64]" "let x = q^[0_u64];").any fun reads =>
   reads.contains (binderName "q" [2]) && !reads.contains (binderName "v" [0])
-#guard (throughCopy "&v[1_u64..3_u64]" "clear(part: q);").any fun (_, owns) => !owns.contains (binderName "v" [0])
--- The same statements through a reference to the whole of `v` do.
-#guard (throughCopy "&v" "let x = q^[0_u64];").any fun (reads, _) => reads.contains (binderName "v" [0])
-#guard (throughCopy "&v" "clear(part: q);").any fun (_, owns) => owns.contains (binderName "v" [0])
+-- The same read through a reference to the whole of `v` does.
+#guard (throughCopy "&v" "let x = q^[0_u64];").any fun reads => reads.contains (binderName "v" [0])
 
 -- The check sees a binder formed at another payload field.
 #guard (treeOf referentMatch).any fun tree =>
@@ -820,6 +815,8 @@ private def partProblems : List String :=
   problems "construction of constructions" constructedNested ++
   partMoves.flatMap (fun (what, text) => problems what text) ++
   updates.flatMap (fun (what, text) => problems what text) ++
+  problems "field taken apart" takenApart ++
+  problems "payload field taken apart" payloadTakenApart ++
   problems "match through a reference" referentMatch ++
   problems "match on a referent's field" referentFieldMatch ++
   problems "match on a reference it forms" borrowMatch ++
