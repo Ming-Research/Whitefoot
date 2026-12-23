@@ -1924,7 +1924,9 @@ pub enum UnsupportedSemanticFeature {
     /// arithmetic has no bound, so reaching here is a checker gap.
     RangeArithmetic,
     /// A selected ordinary goal whose site the range walk cannot represent or
-    /// reach. Goals outside RANGE-2's range-term shape keep their ordinary verdict.
+    /// reach, or a goal the ordinary judgment left out because a bound that only
+    /// the range walk proves guards it. Goals outside RANGE-2's range-term shape
+    /// keep their ordinary verdict.
     RangeOrdinaryGoal,
     /// A live operation in the range walk has no operand intervals from the
     /// preceding ordinary judgment [RANGE-2, ENT-3.S7].

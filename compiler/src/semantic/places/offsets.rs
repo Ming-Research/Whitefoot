@@ -136,7 +136,7 @@ pub(crate) fn tracked_offset_place(
     expression: &crate::semantic::model::CheckedExpression,
 ) -> Option<ResolvedPlace> {
     use super::PlaceStep;
-    use crate::semantic::model::CheckedExpression;
+    use crate::semantic::model::{CheckedExpression, CheckedPlaceStep};
     match expression {
         CheckedExpression::Binding {
             binding,
@@ -169,6 +169,19 @@ pub(crate) fn tracked_offset_place(
             let mut place = tracked_offset_place(value)?;
             place.path.push(PlaceStep::Field(*field));
             Some(place)
+        }
+        // An enum-payload read is checked as storage below its root.
+        CheckedExpression::ReadStorage { root, .. }
+            if root.path.iter().all(|step| {
+                matches!(
+                    step,
+                    CheckedPlaceStep::Field(_)
+                        | CheckedPlaceStep::Payload { .. }
+                        | CheckedPlaceStep::BoxReferent(_)
+                )
+            }) =>
+        {
+            Some(root.proof_place())
         }
         _ => None,
     }

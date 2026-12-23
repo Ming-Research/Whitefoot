@@ -9,9 +9,10 @@ kept place only at or under a typed place of a fixed list. It is at a whole
 root, at a typed address, or at the length word of a storage of which no kept
 place is a part. Such a chain leaves these facts of a kept place as they
 were: that it exists, its typed position, whether its storage counts it
-filled, the selection a reference to it was formed by, and the shape of its
-value but at the listed places (`Chain.existsAt`, `Chain.typed`,
-`Chain.filled`, `Chain.known`, `Chain.fit`). A place apart from every edit
+filled, the selection a reference to it was formed by and what that selection
+reads below, and the shape of its value but at the listed places
+(`Chain.existsAt`, `Chain.typed`, `Chain.filled`, `Chain.known`,
+`Chain.witness`, `Chain.fit`). A place apart from every edit
 keeps its value (`Chain.value`), and so does a root that is apart, or kept
 and holds no listed place (`Limits.still`, `Chain.root`).
 
@@ -162,53 +163,96 @@ theorem Step.above (h : Step k tc rt s p t) (kept : k.kept z) {q : Place} (above
     (lt : q.path.length < z.path.length) : t.holds q = s.holds q :=
   (h.edit.head (h.protect z kept q above lt)).present.symm
 
+/-- An edit passes the tests of a reference whose targets, and the slots of
+whose range's base, it keeps. -/
+private theorem Step.tests {w : RowSelection Ty} (st : Step k tc rt s p t)
+    (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots])) :
+    keepsPathTests ([] : StrandId) ([] : StrandId) { kind := .write, place := p } w = true := by
+  simp only [keepsPathTests, invEvOf, Bool.and_eq_true, Bool.not_eq_true']
+  constructor
+  · refine Bool.eq_false_iff.mpr fun bad => ?_
+    obtain ⟨q, mem, hit⟩ := List.any_eq_true.mp bad
+    simp only [invalidates, machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+      List.isPrefixOf_iff_prefix] at hit
+    exact st.protect q (targets q mem) p (ov_covers_iff.mpr ⟨hit.1.1.symm, hit.2⟩) hit.1.2
+      (ov_covers_refl p)
+  · cases hb : w.held.base with
+    | none => rfl
+    | some q =>
+      exact not_covers (st.protect _ (base q (by simp [hb]))) (ov_covers_below q _) below_lt
+
+omit [DecidableEq Ty] in
+/-- A storage no kept place is a part of is none a kept selection is read through. -/
+private theorem no_storage {w : RowSelection Ty} {q : Place} (away : ∀ z, k.kept z → Protected q z)
+    (held : w.held.targets = some w.targets) (targets : ∀ q ∈ w.targets, k.kept q)
+    (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
+    (above : ∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length)
+    (aboveBase : ∀ b ∈ w.held.base, q.covers b = true) : False := by
+  have none_ : ∀ x ∈ w.targets, False := fun x mem =>
+    away x (targets x mem) q (above x mem).1 (above x mem).2 (ov_covers_refl q)
+  have noBase : ∀ x ∈ w.held.base, False := fun x mem => by
+    have cover := aboveBase x mem
+    have lt : q.path.length < (x.below [Layout.slots]).path.length :=
+      Nat.lt_of_le_of_lt (ov_covers_iff.mp cover).2.length_le below_lt
+    exact away _ (base x mem) q (ov_covers_trans cover (ov_covers_below x _)) lt (ov_covers_refl q)
+  cases hh : w.held with
+  | owned => simp [hh, Held.targets] at held
+  | ref x _ => exact none_ x (by simp [hh, Held.targets] at held; simp [← held])
+  | range x _ _ => exact noBase x (by simp [hh, Held.base])
+
+/-- An edit as `RowEdit` reads the effect of a write. -/
+theorem Step.effect (st : Step k tc rt s p t) :
+    t = s ∨ ∃ v, s.put p v = some t ∧ AccessKind.write ≠ .read := by
+  rcases st.edit with rfl | ⟨v, put⟩
+  · exact .inl rfl
+  · exact .inr ⟨v, put, by decide⟩
+
+private theorem no_known_storage {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation}
+    {w : RowSelection Ty} {q : Place} (away : ∀ z, k.kept z → Protected q z)
+    (hd : .deref ∉ w.loc.known.steps) (targets : ∀ q ∈ w.targets, k.kept q)
+    (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots])) (old : w.Known tc val act s rt b h)
+    (a : StepR Ty) : ¬ w.loc.knownStorageStep tc val s act q a := by
+  rintro ⟨_, n, hn, hq⟩
+  obtain ⟨_, held, _, holds, _⟩ := old
+  have enclose := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
+  rw [ov_conc_fold] at enclose hq
+  obtain ⟨above, aboveBase⟩ := RowEdit.projected_encloses (val := val) hd enclose held hn hq
+  exact no_storage away held targets base above aboveBase
+
 /-- An edit is none the selection's own storages are read through. -/
 private theorem Step.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
     (law : LawfulCells tc) (st : Step k tc rt s p t) (hd : .deref ∉ w.loc.known.steps)
     (binds : RowEdit.bindingsKept act h.name w.loc.root { kind := .write, place := p })
     (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
     (old : w.Known tc val act s rt b h) : w.Known tc val act t rt b h := by
-  have keep : keepsPathTests ([] : StrandId) ([] : StrandId) { kind := .write, place := p } w = true := by
-    simp only [keepsPathTests, invEvOf, Bool.and_eq_true, Bool.not_eq_true']
-    constructor
-    · refine Bool.eq_false_iff.mpr fun bad => ?_
-      obtain ⟨q, mem, hit⟩ := List.any_eq_true.mp bad
-      simp only [invalidates, machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
-        List.isPrefixOf_iff_prefix] at hit
-      exact st.protect q (targets q mem) p (ov_covers_iff.mpr ⟨hit.1.1.symm, hit.2⟩) hit.1.2
-        (ov_covers_refl p)
-    · cases hb : w.held.base with
-      | none => rfl
-      | some q =>
-        exact not_covers (st.protect _ (base q (by simp [hb]))) (ov_covers_below q _) below_lt
   have form : RowEdit.classified tc s rt { kind := .write, place := p }
       (w.loc.knownStorageStep tc val s act) := by
     rcases st.form with whole | typed | ⟨q, T, len, storage, away⟩
     · exact .inr (.inl whole)
     · exact .inr (.inr (.inl typed))
+    · exact .inr (.inr (.inr ⟨q, T, rfl, len, storage, no_known_storage away hd targets base old⟩))
+  exact (RowEdit.known_kept (a := { kind := .write, place := p }) law st.wf hd binds
+    (st.tests targets base) old st.effect form (fun _ _ h => h)).2.2
+
+/-- An edit is none the storages of the selection's anchor or suffix are read through. -/
+private theorem Step.witness {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
+    {G : TargetMap} (law : LawfulCells tc) (st : Step k tc rt s p t) (hd : .deref ∉ w.loc.known.steps)
+    (suffix : w.loc.suffixResolved)
+    (binds : RowEdit.bindingsKept act h.name w.loc.root { kind := .write, place := p })
+    (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
+    (old : w.Witness tc val act G s rt b h) : w.Witness tc val act G t rt b h := by
+  have form : RowEdit.classified tc s rt { kind := .write, place := p }
+      (w.loc.storageStep tc val s act G) := by
+    rcases st.form with whole | typed | ⟨q, T, len, storage, away⟩
+    · exact .inr (.inl whole)
+    · exact .inr (.inr (.inl typed))
     · refine .inr (.inr (.inr ⟨q, T, rfl, len, storage, ?_⟩))
-      rintro a ⟨_, n, hn, hq⟩
-      obtain ⟨_, held, _, holds, _⟩ := old
-      have enclose := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
-      rw [ov_conc_fold] at enclose hq
-      obtain ⟨above, aboveBase⟩ := RowEdit.projected_encloses (val := val) hd enclose held hn hq
-      have none_ : ∀ x ∈ w.targets, False := fun x mem =>
-        away x (targets x mem) q (above x mem).1 (above x mem).2 (ov_covers_refl q)
-      have noBase : ∀ x ∈ w.held.base, False := fun x mem => by
-        have cover := aboveBase x mem
-        have lt : q.path.length < (x.below [Layout.slots]).path.length :=
-          Nat.lt_of_le_of_lt (ov_covers_iff.mp cover).2.length_le below_lt
-        exact away _ (base x mem) q (ov_covers_trans cover (ov_covers_below x _)) lt (ov_covers_refl q)
-      cases hh : w.held with
-      | owned => simp [hh, Held.targets] at held
-      | ref x => exact none_ x (by simp [hh, Held.targets] at held; simp [← held])
-      | range x _ => exact noBase x (by simp [hh, Held.base])
-  have effect : t = s ∨ ∃ v, s.put p v = some t ∧ AccessKind.write ≠ .read := by
-    rcases st.edit with rfl | ⟨v, put⟩
-    · exact .inl rfl
-    · exact .inr ⟨v, put, by decide⟩
-  exact (RowEdit.known_kept (a := { kind := .write, place := p }) law st.wf hd binds keep old effect
-    form (fun _ _ h => h)).2.2
+      rintro a (known | ⟨_, r, id, ss, start, n, loc, mapped, step, atStep⟩)
+      · exact no_known_storage away hd targets base old.1 a known
+      · obtain ⟨above, aboveBase⟩ := RowEdit.suffix_encloses old.1.2.1 suffix old.2 loc mapped step atStep
+        exact no_storage away old.1.2.1 targets base above aboveBase
+  exact (RowEdit.witness_kept (a := { kind := .write, place := p }) law st.wf hd suffix binds
+    (st.tests targets base) old st.effect form).2.2
 
 /-! ## The chain -/
 
@@ -302,6 +346,19 @@ def readThrough (name : String) : SRoot → List String
   | .state x => [name, x]
   | _ => [name]
 
+/-- An edit is in none of the bindings a reference is read through, where they
+are still. -/
+private theorem Step.binds {name : String} {act : ActId} {r : SRoot} (st : Step k tc rt s p t)
+    (still : ∀ n ∈ readThrough name r, k.still (.binding act n)) :
+    RowEdit.bindingsKept act name r { kind := .write, place := p } := by
+  have off : ∀ n ∈ readThrough name r, p.root ≠ .binding act n := fun n mem => st.root (still n mem)
+  right
+  cases r with
+  | binding x => exact ⟨off _ (by simp [readThrough]), trivial⟩
+  | constant c => exact ⟨off _ (by simp [readThrough]), trivial⟩
+  | refParam x => exact ⟨off _ (by simp [readThrough]), off _ (by simp [readThrough])⟩
+  | state x => exact ⟨off _ (by simp [readThrough]), off _ (by simp [readThrough])⟩
+
 /-- A reference read through bindings no edit is in still selects its
 targets, where the edits keep them and its base. -/
 theorem Chain.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
@@ -311,16 +368,18 @@ theorem Chain.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation
     (old : w.Known tc val act s rt b h) : w.Known tc val act t rt b h := by
   induction ch with
   | refl => exact old
-  | @step _ _ p _ st ih =>
-    refine st.known law hd ?_ targets base ih
-    have off : ∀ n ∈ readThrough h.name w.loc.root, p.root ≠ .binding act n := fun n mem =>
-      st.root (still n mem)
-    right
-    cases hr : w.loc.root with
-    | binding x => exact ⟨off _ (by simp [hr, readThrough]), trivial⟩
-    | constant c => exact ⟨off _ (by simp [hr, readThrough]), trivial⟩
-    | refParam x => exact ⟨off _ (by simp [hr, readThrough]), off _ (by simp [hr, readThrough])⟩
-    | state x => exact ⟨off _ (by simp [hr, readThrough]), off _ (by simp [hr, readThrough])⟩
+  | step _ st ih => exact st.known law hd (st.binds still) targets base ih
+
+/-- Such a reference still reads below its target, under the same map. -/
+theorem Chain.witness {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
+    {G : TargetMap} (law : LawfulCells tc) (ch : Chain k tc rt s t) (hd : .deref ∉ w.loc.known.steps)
+    (suffix : w.loc.suffixResolved)
+    (still : ∀ n ∈ readThrough h.name w.loc.root, k.still (.binding act n))
+    (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
+    (old : w.Witness tc val act G s rt b h) : w.Witness tc val act G t rt b h := by
+  induction ch with
+  | refl => exact old
+  | step _ st ih => exact st.witness law hd suffix (st.binds still) targets base ih
 
 end StoreEdits
 end Kernel
