@@ -265,11 +265,11 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
 /-- At an ordinary node a reference recorded for a reserved name was prepared
 as a self-tail argument: a source binding and an atomic statement's binding
 have source names. -/
-private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Place} {base : Option Place}
+private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Place} {support : RefSupport}
     (reserved : machineName x = true)
-    (bind : RowEvent.refBind (.binding d.f.act x) ts base ∈ d.events) :
+    (bind : RowEvent.refBind (.binding d.f.act x) ts support ∈ d.events) :
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
-      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts base = true := by
+      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts support = true := by
   have recs := (stepLeaves_parts d.stepChecks.2).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at recs
   rcases matchRefRecords_origin recs.2 bind with ⟨cap, hc, eq, _⟩ | other
@@ -287,8 +287,8 @@ private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Plac
 
 /-- An ordinary node prepares arguments and forms source references, so it
 records no reference for an entry name. -/
-private theorem entry_kept (d : RowRun C P Ty) (x : String) {ts : List Place} {base : Option Place}
-    (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts base ∈ d.events) : False := by
+private theorem entry_kept (d : RowRun C P Ty) (x : String) {ts : List Place} {support : RefSupport}
+    (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts support ∈ d.events) : False := by
   have record := reserved_record d (Creation.entry_machine x) bind
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
     Bool.true_and] at record
@@ -353,7 +353,7 @@ theorem row_reference (reach : R.Reached m) (run : RunningFrame R.code R.env m s
     (res : R.result m st f = .ok t evs ctl) {r : Root} {held : Held} {ts : List Place}
     (hr : t.root? r = some held) (ht : held.targets = some ts) :
     m.store.root? r = some held ∨
-      (∃ x, r = .binding f.act x) ∧ RowEvent.refBind r ts held.base ∈ evs := by
+      (∃ x, r = .binding f.act x) ∧ RowEvent.refBind r ts held.support ∈ evs := by
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
   rw [res] at hz
