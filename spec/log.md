@@ -26,12 +26,18 @@ outgoing version with every amendment; git holds the rest of the history.
 Rules: changed ENT-5
 
 Summary: The counted head state lost the facts of the binder only where some path of the body reaches the hidden update. Where none does, `binder = lower_capture` stayed a fact of the body, so a body could rest on being the first iteration: it read `data^[k]` with no more than `1 <= data^.len` known, in order only the first iteration ran, and the iterations that overlapped under PAR-2 read past the end (#1836; `research/investigations/apart-iteration-facts/README.md`). PAR-2 excludes that for one loop but not for a loop nested in such a body, and RANGE-5 does not exclude it from the loop's own certificate. ENT-5 now removes the binder's facts from every counted head state, so in the body the binder is any value of its range whether or not the body reaches the next iteration. A program safe only because its first iteration never ends is now rejected, by OP-4 or the rule whose obligation used the fact; one that proves its obligations for every value of the range is judged as before and keeps its permission. The owner chose option 1 of `never-finishing-iterations-overlap` over refusing the permission of every such loop, which adds a condition to PAR-2 for one kind of loop, and over judging the permission again with any value, which costs a second judgment for a parallel run with no visible result.
+## 2026-12-22 a statement reads the key sets its references depend on
+
+Rules: changed PAR-1, SHARE-2
+
+Summary: An entries reference finds its entries through the key set it was formed under, but neither overlap judgment counted that read, so `--par` ran a statement that used the reference beside one that wrote the set, with wrong results and data races (#1755). PAR-1 now says that a statement that forms or names a reference reads each key set the reference depends on; PAR-2 takes its reads from PAR-1's, so it holds for iterations too. SHARE-2 says that evaluating a map subscript reads the key's bytes and forming an entries reference reads its key set, which offset evaluation already gave [EFF-2]. No source verdict changes; some statement pairs and loops lose a permission. Option 1 of the question `parallel-key-set-read`, which the owner chose, takes the first wording over copying a set's keys into each reference, which would allocate in programs that run nothing in parallel; option 1 of `map-key-read`, which the owner also chose, takes the second.
 
 ## 2026-12-22 positions tell map entries apart below one key-set selection only
 
 Rules: changed SHARE-2
 
 Summary: SHARE-2 said what `&t^[ks]` names at each index but not when two indices name two entries. The compiler separated distinct indices whichever key sets selected the entries, so a payload reference stayed in use after another set's reference had replaced the same entry, and a call took one entry by two writable arguments (#1766): two sets may hold one key at different positions. SHARE-2 now says that distinct indices select distinct entries below one formation, whose keys are distinct, and that indices below two formations, or below a formation and a key, establish no separation. OWN-7 already overlaps every pair no rule separates. A program that uses a payload reference after a write through another selection of its map is now rejected by REF-2, and a call that passes entries of two selections at distinct positions, one of them written, by EFF-5; below one selection distinct positions separate as before. The owner chose option 1 of `key-set-entry-wording`: the sentence stands beside the borrow it is about, and OWN-7 names no type.
+
 ## 2026-12-22 a float type has one NaN
 
 Rules: changed OP-6, OP-8, SNAP-2

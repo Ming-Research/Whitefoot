@@ -190,11 +190,11 @@ theorem index_form (i : String → Option Int) (z : Int) (o : ObservationPath) (
   | none =>
     rw [step_index_none i z o base ty w projected he]
     simp only [wordsAt, belowAt, elementSlot, he, Option.bind_none, Option.map_none, Option.isSome_none,
-      Bool.false_eq_true, if_false, List.nil_append]
+      Bool.false_eq_true, ite_false, List.nil_append]
     rfl
   | some el =>
     rw [step_index i z o base ty el w projected he]
-    simp only [wordsAt, belowAt, elementSlot, he, Option.bind_some, Option.isSome_some, if_true]
+    simp only [wordsAt, belowAt, elementSlot, he, Option.bind_some, Option.isSome_some, ite_true]
     cases slotOf σ projected ty w z <;> rfl
 
 theorem layoutWords_words (base : Path) (ty : σ.Ty) (w : Option Owned) (q : LayoutQuery) (projected : Bool) :
@@ -637,14 +637,14 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
           rw [← htag] at h2
           cases hc : ((w.bind Owned.tag?).isSome && indexIn u vs == w.bind Owned.tag?) with
           | false =>
-            simp only [Bool.false_eq_true, if_false]
+            simp only [Bool.false_eq_true, ite_false]
             refine ⟨trivial, ?_⟩
             intro p hp
             rw [List.mem_singleton.1 hp]
             rfl
           | true =>
             rw [hc] at h2 ht'
-            simp only [if_true] at h2 ht' ⊢
+            simp only [ite_true] at h2 ht' ⊢
             obtain ⟨h3, h4⟩ := ih hP' _ _ _ _ false ⟨h2, ht'⟩
             refine ⟨by rw [h3], ?_⟩
             intro p hp
