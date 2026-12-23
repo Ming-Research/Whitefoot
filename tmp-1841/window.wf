@@ -1,0 +1,25 @@
+struct Holder {
+  a: u64;
+  w: Slots<u64, 4>;
+}
+
+fn touch(x: &u64) -> result: unit pure {
+  return unit;
+}
+
+fn stale(p: &Slots<u64, 4>, r: &Holder) -> result: u64 reads(r.a), writes(p) contract {
+  requires r^.w.len > 0_u64;
+} {
+  let first = &r^.w[0_u64];
+  clear(window: p);
+  touch(x: first);
+  return r^.a;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = slots_new::<u64, 4>();
+  place_back(window: &w, value: 1_u64);
+  let h = Holder(a: 3_u64, w: move w);
+  let seen = stale(p: &h.w, r: &h);
+  return std::process::exit_status(code: 0_u8);
+}
