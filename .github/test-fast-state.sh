@@ -380,9 +380,8 @@ printf '' > "$work/select/ledger"
 test "$(cd "$work/select" && bash "$script" select names cases ledger 2> /dev/null | tr '\n' ' ')" = ""
 
 # `names` sorts what was named into tests, conformance cases and ledger
-# entries, refuses a listed whole walk with the part to name instead, and
-# refuses an entry for a commit whose ledger test does not read the entries
-# named. The list is given as a file of its own, as main's copy is, so a tree
+# entries, skips a listed whole walk with the part to name instead, and refuses
+# an entry for a commit whose ledger test does not read the entries named. The list is given as a file of its own, as main's copy is, so a tree
 # that has no list is held to it too.
 mkdir -p "$work/names/compiler/tests/conformance/adapter" "$work/names/out"
 printf 'const ENTRIES: &str = "WHITEFOOT_LEDGER_ENTRIES";\n' > "$work/names/compiler/tests/conformance/adapter/ledger.rs"

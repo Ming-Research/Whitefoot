@@ -209,18 +209,20 @@ names)
     # words of letters, digits and `_` joined by `::`; `cases`, the ids of the
     # conformance cases, each named `conformance/<id>`; `ledger`, the ids of the
     # ledger's entries, each named `ledger/<id>`; `named`, every name taken,
-    # as given; and `refused`, a name with the reason it is not taken, apart by a
-    # tab. A name of the form of none of these is no test's name: it is said and
-    # taken for none. A test the file WALKS lists walks the whole corpus or the
-    # whole ledger or takes long, and is refused with the part to name instead
-    # (decision `fast-checks-never-run-a-whole-walk`); WALKS is main's copy,
-    # not the commit's, so that a commit older than the list is held to it too.
-    # A `ledger/<id>` is refused for a commit whose ledger test does not read
-    # the entries named, which would walk the whole ledger.
+    # as given; `skipped`, a name the fast check does not run, with the reason,
+    # apart by a tab: a test the file WALKS, which walks the whole corpus or the
+    # whole ledger or takes long, with the part to name instead (decision
+    # `fast-checks-never-run-a-whole-walk`; WALKS is main's copy, not the
+    # commit's, so that a commit older than the list is held to it too); and
+    # `refused`, a name this commit cannot read, with the reason, apart by a
+    # tab: a `ledger/<id>` for a commit whose ledger test does not read the
+    # entries named, which would walk the whole ledger. A name of the form of
+    # none of these is no test's name: it is said and taken for none.
     [ $# -eq 4 ] || { echo "usage: fast-state.sh names GIVEN WALKS OUTDIR" >&2; exit 2; }
     given=$2 walks=$3 out=$4
     mkdir -p "$out"
-    : > "$out/names"; : > "$out/cases"; : > "$out/ledger"; : > "$out/named"; : > "$out/refused"
+    : > "$out/names"; : > "$out/cases"; : > "$out/ledger"; : > "$out/named"
+    : > "$out/skipped"; : > "$out/refused"
     ledger_reads=
     if grep -qF WHITEFOOT_LEDGER_ENTRIES compiler/tests/conformance/adapter/ledger.rs 2> /dev/null; then
         ledger_reads=1
@@ -229,6 +231,10 @@ names)
         printf '%s\t%s\n' "$1" "$2" >> "$out/refused"
         echo "Refused $1: $2"
     }
+    skip() {
+        printf '%s\t%s\n' "$1" "$2" >> "$out/skipped"
+        echo "Skipped, not run: $1: $2"
+    }
     while IFS= read -r n || [ -n "$n" ]; do
         n=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<< "$n")
         [ -n "$n" ] || continue
@@ -236,9 +242,9 @@ names)
         if [ -n "$walk" ]; then
             IFS=$'\t' read -r _ form what <<< "$walk"
             if [ "$form" = "-" ] || [ -z "$form" ]; then
-                refuse "$n" "$n $what and has no part to name; the full check runs it"
+                skip "$n" "$n $what and has no part to name; the full check runs it"
             else
-                refuse "$n" "$n $what; name $form for the part you changed; the full check runs the whole walk"
+                skip "$n" "$n $what; name $form for the part you changed; the full check runs the whole walk"
             fi
         elif [[ $n =~ ^[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*$ ]]; then
             echo "Named: $n"

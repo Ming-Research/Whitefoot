@@ -9,7 +9,7 @@ JUnit; this script reads what libtest and cargo print and writes it.
 
   junit.py job --job NAME --out FILE [--log FILE]... [--stamped]
                [--tests-step NAME] [--step OUTCOME NAME]...
-               [--named FILE] [--refused FILE] [--listed FILE] [--cases-log FILE]
+               [--named FILE] [--skipped FILE] [--refused FILE] [--listed FILE] [--cases-log FILE]
                [--budget-out SECONDS]
 
     The results of one job. Each Rust test a log reports is a testcase named
@@ -29,10 +29,13 @@ JUnit; this script reads what libtest and cargo print and writes it.
     as gate.yml writes its stage log.
 
     The fast workflow also gives the names it was asked for, one a line
-    (`--named`), the names it refused with the reason, a name and the reason
-    apart by a tab a line (`--refused`; each is a failed testcase of its name
-    that says the reason, so that the agent who named it is told the part to
-    name instead), what libtest listed of them in each binary before the run
+    (`--named`), the names it skipped with the reason, a name and the reason
+    apart by a tab a line (`--skipped`; each is a skipped testcase of its name
+    that says the reason: a whole walk, or a test the fast check does not
+    run, with the part to name instead), the names it refused with the reason,
+    apart the same way (`--refused`; each is a failed testcase of its name
+    that says the reason, for a name the commit cannot read), what libtest
+    listed of them in each binary before the run
     (`--listed`, a log of `cargo test -- --list`), and the log of its run of
     named conformance cases (`--cases-log`). That run is the corpus test
     walking only the cases named, and the ledger test judging only the
@@ -301,7 +304,8 @@ def suite(name, cases=(), error=None, times=None):
 
 
 def job_results(job, logs, stamped, steps, tests_step,
-                named=(), held=None, cases_log=None, budget_out=None, refused=(), note=""):
+                named=(), held=None, cases_log=None, budget_out=None, refused=(), note="",
+                skipped=()):
     built, ran, first_error = parse(lines_of(logs, stamped))
     # A run of named cases alone runs no binary of the ordinary run.
     ordinary_ran = bool(ran) or not cases_log
@@ -385,6 +389,10 @@ def job_results(job, logs, stamped, steps, tests_step,
             suites.append(suite(name, error="the test binary was built but did not run: cargo stopped before it"))
     if added.get(None):
         suites.append(suite(job, added[None]))
+    if skipped:
+        # A skipped name is said as a test not run, which the suite renders as a
+        # skipped testcase that carries its reason.
+        suites.append(suite(job, [(name, "not run", why) for name, why in skipped]))
     if refused:
         suites.append(suite(job, [(name, "failed", why) for name, why in refused]))
     explained = (any_failed or budget_out is not None) and not problems
@@ -564,6 +572,7 @@ def main(argv):
     job.add_argument("--tests-step")
     job.add_argument("--step", nargs=2, action="append", default=[], metavar=("OUTCOME", "NAME"))
     job.add_argument("--named")
+    job.add_argument("--skipped")
     job.add_argument("--refused")
     job.add_argument("--listed", action="append", default=[])
     job.add_argument("--cases-log")
@@ -593,9 +602,12 @@ def main(argv):
     named = [name for name in lines_of([args.named], False) if name] if args.named else []
     refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
                if "\t" in line] if args.refused else []
+    skipped = [tuple(line.split("\t", 1)) for line in lines_of([args.skipped], False)
+               if "\t" in line] if args.skipped else []
     note = "\n".join(lines_of([args.note], False)).strip() if args.note else ""
     write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
-                                named, listed(args.listed), args.cases_log, args.budget_out, refused, note))
+                                named, listed(args.listed), args.cases_log, args.budget_out, refused, note,
+                                skipped=skipped))
     return 0
 
 
