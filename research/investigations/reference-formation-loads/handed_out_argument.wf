@@ -16,19 +16,21 @@ fn make(value: u64) -> result: Holder pure {
 }
 
 fn heavy(x: &u64, seed: u64) -> result: u64 pure {
-  let state = seed;
-  for (step in 0_u64..20000000_u64) {
-    let turned = irotl(state, 13_u32);
-    set state = ixor(turned, step);
+  if seed < 2_u64 {
+    return seed;
   }
-  return state;
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = heavy(x: x, seed: less);
+  let right = heavy(x: x, seed: least);
+  return left +wrap right;
 }
 
 fn stale(p: &Holder, r: &Holder, fresh: Holder) -> result: u64 writes(p) {
   let inner = &r^.b.inner;
   set p^ = move fresh;
-  let one = heavy(x: &inner^.c.inner, seed: 1_u64);
-  let two = heavy(x: &inner^.c.inner, seed: 2_u64);
+  let one = heavy(x: &inner^.c.inner, seed: 30_u64);
+  let two = heavy(x: &inner^.c.inner, seed: 31_u64);
   return ixor(one, two);
 }
 

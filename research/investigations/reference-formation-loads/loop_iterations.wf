@@ -16,12 +16,14 @@ fn make(value: u64) -> result: Holder pure {
 }
 
 fn heavy(x: &u64, seed: u64) -> result: u64 pure {
-  let state = seed;
-  for (step in 0_u64..200000_u64) {
-    let turned = irotl(state, 13_u32);
-    set state = ixor(turned, step);
+  if seed < 2_u64 {
+    return seed;
   }
-  return state;
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = heavy(x: x, seed: less);
+  let right = heavy(x: x, seed: least);
+  return left +wrap right;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -38,8 +40,8 @@ fn main() -> status: std::process::ExitStatus pure {
     let fresh = make(value: i);
     set cells[i] = move fresh;
     let other = 63_u64 - i;
-    let one = heavy(x: &cells[other].b.inner.c.inner, seed: 1_u64);
-    let two = heavy(x: &cells[other].b.inner.c.inner, seed: 2_u64);
+    let one = heavy(x: &cells[other].b.inner.c.inner, seed: 18_u64);
+    let two = heavy(x: &cells[other].b.inner.c.inner, seed: 19_u64);
     let both = one +wrap two;
     set total = total +wrap both;
   }

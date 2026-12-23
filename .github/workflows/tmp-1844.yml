@@ -22,12 +22,13 @@ jobs:
           set +e
           wf=compiler/target/gate/whitefootc; d=research/investigations/reference-formation-loads
           for f in "$d"/*.wf; do
-            n=$(basename "$f" .wf); case $n in form_*) continue ;; esac
+            n=$(basename "$f" .wf); case $n in form_*|made*|put*|paged*) continue ;; esac
             echo "=== $n"
-            for mode in plain par asan par-asan par-tsan; do
+            for mode in plain par asan par-asan par-tsan grain-asan grain-tsan; do
               case $mode in
                 plain) flags= ;; par) flags='--par' ;; asan) flags='--sanitize address' ;;
-                par-asan) flags='--par --sanitize address' ;; par-tsan) flags='--par --sanitize thread' ;;
+                par-asan) flags='--par --sanitize address' ;;
+                grain-asan) flags="--par --par-call-grain off --sanitize address" ;; grain-tsan) flags="--par --par-call-grain off --sanitize thread" ;; par-tsan) flags='--par --sanitize thread' ;;
               esac
               o="$RUNNER_TEMP/$n-$mode"
               if ! timeout 120 "$wf" $flags -o "$o" "$f" > "$o.log" 2>&1; then echo "$mode REFUSED"; head -c 1500 "$o.log"; break; fi
