@@ -7459,6 +7459,26 @@ A mismatch at a prelude operation needs the call's own typing.
 says nothing about a callee that the supplier classifies as an operation.
 `callTy` still compares the written kinds with the PRE-1 header there.
 
+**A construction whose head declares no parameter.** The integrated
+prelude leaves one more application without a receiver. In `RunMember`
+of [`ConstSources.lean`](../../../proof/Fixtures/ConstSources.lean),
+`let x = Run<3>::V();` passes the source record checks, and its module
+has no report and no rejection. The full reader returns the constant at
+index 0, and the collected slot has no receiver. The same holds with a
+symbolic argument. An example proves that no type satisfies
+`ReceivesConst` at that head. The same call on an enum with a `const`
+parameter receives `u64`
+([proof run 51269242742](https://github.com/Ming-Research/Whitefoot/actions/runs/51269242742)
+at `45e6bb7b3`). The guards evaluate the verdict, so this is again
+executable evidence, not a kernel proof of the negation of
+`ConstApplicationReceivers`.
+
+This is the construction with no header that #1415 found, now with an
+argument. `ConstructionHeaders` rules it out and stays open until the
+draft rejects such a callee, which #1307 covers. The receiver proof
+therefore takes `ConstructionHeaders` as its premise, as the proof of
+`ArgumentKindsAndScope` does.
+
 ### Module inputs (#1063)
 
 `Chapter6Statements.lean` asks for two different comparisons. For any
