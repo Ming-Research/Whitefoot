@@ -288,20 +288,24 @@ fn owned(out: &[u64]) -> result: unit writes(out) {
   return unit;
 }
 
-fn through(r: &Two, out: &[u64]) -> result: unit reads(r.b.inner), writes(out) {
-  let count = out^.len;
+fn through(r: &Two, count: u64) -> result: u64 reads(r.b.inner) {
+  let total = 0_u64;
   for (i in 0_u64..count) {
-    set out^[i] = r^.b.inner;
+    let seen = r^.b.inner;
+    let mixed = seen +wrap i;
+    set total = total +wrap mixed;
   }
-  return unit;
+  return total;
 }
 
-fn lengths(part: &[u64], out: &[u64]) -> result: unit reads(part.len), writes(out) {
-  let count = out^.len;
+fn lengths(part: &[u64], count: u64) -> result: u64 reads(part.len) {
+  let total = 0_u64;
   for (i in 0_u64..count) {
-    set out^[i] = part^.len;
+    let seen = part^.len;
+    let mixed = seen +wrap i;
+    set total = total +wrap mixed;
   }
-  return unit;
+  return total;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -321,12 +325,12 @@ fn main() -> status: std::process::ExitStatus pure {
   if cells[61_u64] != 61_u64 {
     return std::process::exit_status(code: 3_u8);
   }
-  through(r: &two, out: &cells[0_u64..8_u64]);
-  if cells[7_u64] != 40_u64 {
+  let read = through(r: &two, count: 8_u64);
+  if read != 348_u64 {
     return std::process::exit_status(code: 4_u8);
   }
-  lengths(part: &part[2_u64..7_u64], out: &cells[8_u64..16_u64]);
-  if cells[15_u64] != 5_u64 {
+  let measured = lengths(part: &part[2_u64..7_u64], count: 8_u64);
+  if measured != 68_u64 {
     return std::process::exit_status(code: 5_u8);
   }
   return std::process::exit_status(code: 0_u8);
@@ -365,6 +369,8 @@ fn a_split_loop_that_reads_through_a_captured_reference_loads_it() {
     let module = emit_with_overlap(LOOPS.as_bytes());
     let through = chunk(&module, "through");
     assert!(through.contains("= load ptr, "), "{through}");
+    let lengths = chunk(&module, "lengths");
+    assert!(lengths.contains("extractvalue { ptr, i64 } %"), "{lengths}");
     assert_exits(&module, 0);
 }
 
