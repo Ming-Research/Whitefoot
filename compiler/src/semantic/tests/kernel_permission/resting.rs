@@ -8,10 +8,14 @@ use super::{MAIN, assert_holds, assert_overlaps, function, judged, kind, report}
 
 /// Each counted loop of `name` in source order: whether it is granted, and
 /// the function's report with the active checker's outcome. Some programs
-/// here the active checker rejects, so every inventory is read.
+/// here the active checker rejects, so every inventory is read; none where it
+/// rejects one before the permissions are judged.
 fn loops(source: &str, name: &str) -> (Vec<bool>, String) {
     let (outcome, groups) = judged(&format!("{source}{MAIN}"));
     let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    if functions.iter().all(|judged| judged.function != name) {
+        return (Vec::new(), format!("{name} is not judged; the active checker's outcome is {outcome}"));
+    }
     let (_, permissions) = function(&functions, name);
     let granted = permissions.loops.iter().map(|counted| kind(&counted.verdict) == "granted").collect();
     (granted, format!("the active checker's outcome is {outcome}:\n{}", report(&functions, name)))
@@ -27,7 +31,7 @@ fn assert_granted(source: &str, name: &str, expected: &[bool]) {
 /// the words `reason`.
 fn assert_rests(source: &str, name: &str, reason: &str) {
     let (granted, shown) = loops(source, name);
-    assert!(!granted[0], "{shown}");
+    assert_eq!(granted.first(), Some(&false), "{shown}");
     assert!(shown.contains(reason), "{reason}: {shown}");
 }
 
@@ -542,7 +546,7 @@ fn an_inner_invariant_resting_on_the_loop_around_it_leaves_that_loop_not_granted
     };
     assert_rests(&source("done"), "trail", "an invariant of an inner loop");
     let (granted, shown) = loops(&source("k"), "trail");
-    assert!(granted[0], "{shown}");
+    assert_eq!(granted.first(), Some(&true), "{shown}");
 }
 
 /// [PAR-1, EFF-5] two reference arguments of one call are apart in the
@@ -644,7 +648,7 @@ fn an_invariant_read_after_its_loop_rests_on_no_iteration_before() {
     let bounded = replaced(&bounded, "u64 writes(out)", "u64 reads(data), writes(out)");
     assert_granted(&bounded, "settled", &[true, true]);
     let (granted, shown) = loops(&source("r in 0_u64..4_u64"), "settled");
-    assert!(!granted[0], "{shown}");
+    assert_eq!(granted.first(), Some(&false), "{shown}");
 }
 
 /// [PAR-2, PAR-3] an inner invariant that each outer iteration derives itself
@@ -686,7 +690,7 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
     for (what, items, goal, form) in [
         ("a difference", "", "<= 9_u64", format!("      let rest = 9_u64 - v;\n{wide}")),
         ("a conversion", "", "<= 9_u64", format!("      let narrow = cvt::<u64, u8>(v);\n{wide}")),
-        ("a range", "", "<= 9_u64", format!("      let part = &order^[v..9_u64];\n      let n = part^.len;\n{wide}")),
+        ("a range", "", "<= 9_u64", format!("      invariant within: v <= 9_u64;\n      let part = &order^[v..9_u64];\n      let n = part^.len;\n{wide}")),
         ("a call", limited, "<= 9_u64", format!("      let same = limited(value: v);\n{wide}")),
         ("a product", "", "<= 9_u64", format!("      let big = v * 4294967296_u64;\n{wide}")),
         ("a remainder", "", "== 1_u64", near("        let rest = 5_u64 % v;\n")),
@@ -694,11 +698,37 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
     ] {
         for own in [true, false] {
             let (granted, shown) = loops(&formed(items, goal, &form, own), "trail");
-            if granted[0] == own {
+            if granted.first() != Some(&!own) {
                 failures.push(format!("{what}, by the header invariant {own}: {shown}"));
             }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
     assert_overlaps(&formed("", "<= 9_u64", wide, true), "trail");
+}
+
+/// A loop over a held state, whose own header invariant reads the state's
+/// length, which the walk has no value for, with `body` in it.
+fn held(own: &str, body: &str) -> String {
+    format!(
+        "fn held() -> result: u64 pure waits {{\n  let store = shared_map_new::<u8>(capacity: 1_u64);\n  let keys = key_set_new(capacity: 1_u64);\n  atomic es = &store[keys] {{\n    for (\n      i in 0_u64..2_u64,\n      invariant {own}\n    ) {{\n{body}    }}\n  }}\n  return 0_u64;\n}}\n"
+    )
+}
+
+/// [PAR-1] a fact the walk cannot form only leaves the iteration with fewer:
+/// the loop's own header invariant is no obligation of its body, so the loop
+/// is permitted. An obligation of the body that the walk cannot form is not
+/// derived, so the loop is not; the loop inside, whose body owes nothing, is.
+#[test]
+fn what_cannot_be_formed_denies_only_where_the_body_owes_it() {
+    let single = "nonnegative: 0_u64 <= es^.len";
+    let range = "forall nonnegative(q in 0_u64..es^.len): 0_u64 <= q";
+    for own in [single, range] {
+        assert_granted(&held(own, "      let count = i;\n"), "held", &[true]);
+        for inner in [single, range] {
+            let inner = inner.replace("nonnegative", "inner");
+            let body = format!("      for (\n        j in 0_u64..2_u64,\n        invariant {inner}\n      ) {{\n        let count = j;\n      }}\n");
+            assert_granted(&held(own, &body), "held", &[false, true]);
+        }
+    }
 }

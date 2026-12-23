@@ -250,9 +250,9 @@ pub(crate) struct Sources {
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
     pub(crate) unformed: Vec<Unsupported>,
-    /// Each requirement of a call that the walk of an iteration judged alone
-    /// could not form or judge, with why: it is no fact not formed.
-    pub(crate) unjudged: Vec<Unsupported>,
+    /// Each obligation with no record that the walk of an iteration judged
+    /// alone could not form or judge: the point it is owed at, and why.
+    pub(crate) unjudged: Vec<(Point, Unsupported)>,
     /// Each local invariant's certificate the walk judged, in the order it
     /// judged them: a record answered as not proved whose certificate is
     /// rejected has its rejection here.
@@ -677,7 +677,7 @@ impl<'c> Walk<'c> {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
             }
             IrAnalysisInstruction::Hold { new_content, target, .. } => {
-                invariant::boundary::hold(self, state, *new_content, *target)?;
+                invariant::boundary::hold(self, state, point, *new_content, *target)?;
                 #[cfg(test)]
                 if self.atomic_guard_facts {
                     let after = Point { index: point.index + 1, ..point };
@@ -853,7 +853,7 @@ impl<'c> Walk<'c> {
         drafted: obligations::Formed,
     ) -> Result<Option<Outcome>, StateFailure> {
         let Some(judged) = derivation.judge(state, point, &drafted.goal)? else {
-            self.sources.unformed.push(Unsupported::RangeClause);
+            self.open(point, Unsupported::RangeClause);
             return Ok(None);
         };
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
@@ -977,6 +977,15 @@ impl<'c> Walk<'c> {
             self.sources.unformed.push(why.clone());
         }
         self.stops.insert(record, why);
+    }
+
+    /// Lists an obligation with no record, owed at `point`, that the walk
+    /// could not form or judge for `why`.
+    pub(crate) fn open(&mut self, point: Point, why: Unsupported) {
+        if self.context.alone.is_some() {
+            self.sources.unjudged.push((point, why.clone()));
+        }
+        self.sources.unformed.push(why);
     }
 
     /// The outcomes of the records of `kind` that guard the instruction at

@@ -21,7 +21,8 @@
 //! header invariants takes a fact away: the obligations of any other were
 //! judged with those of the loops around it.
 //!
-//! What cannot be judged is not proved, so it gives no permission.
+//! An obligation of the body that cannot be judged is not proved, so its loop
+//! has no permission.
 
 use std::collections::HashSet;
 
@@ -252,7 +253,9 @@ impl Nest<'_, '_> {
 
     /// The first obligation of the candidate's body that `iteration` does not
     /// derive, its certificates apart: each record's, each goal posed with no
-    /// record, and each invariant of a loop inside it that was withheld.
+    /// record, and each invariant of a loop inside it that was withheld. A
+    /// fact that a source could not form leaves the state weaker, so what is
+    /// derived without it stands.
     fn obligation(&self, iteration: &mut Iteration<'_>) -> Result<Option<Resting>, StateFailure> {
         let function = &self.body.function;
         let region = self.candidate.region;
@@ -312,10 +315,12 @@ impl Nest<'_, '_> {
                 what: record_name(RecordKind::HeaderInvariant),
             }));
         }
-        // An obligation a source could not form is listed among the facts it
-        // could not form, or among the requirements not judged.
-        let unjudged = iteration.unformed.first().or(iteration.sources.unjudged.first());
-        Ok(unjudged.map(|why| Resting::Unjudged(format!("{why:?}"))))
+        let unjudged = iteration
+            .sources
+            .unjudged
+            .iter()
+            .find(|(point, _)| entry.is_some_and(|entry| iteration.state.dominates(entry, point.block)));
+        Ok(unjudged.map(|(_, why)| Resting::Unjudged(format!("{why:?}"))))
     }
 
     /// The first block of the candidate's body, where its test holds.

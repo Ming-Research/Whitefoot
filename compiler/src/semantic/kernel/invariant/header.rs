@@ -104,12 +104,13 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
             },
         }
     }
+    let at = Point { block: header, index: 0 };
     let ranges = function.range_facts.loops.get(&id);
     for clause in ranges.into_iter().flat_map(|range| &range.invariants) {
         match contracts.header_invariant(function.id, &clause.node) {
-            None => walk.sources.unformed.push(Unsupported::NoContract),
+            None => walk.open(at, Unsupported::NoContract),
             Some(contract) => match &contract.formed {
-                Err(why) => walk.sources.unformed.push(Unsupported::Unformed(why.clone())),
+                Err(why) => walk.open(at, Unsupported::Unformed(why.clone())),
                 Ok(relation) => members.push(Member {
                     record: None,
                     site: &clause.node,
@@ -272,7 +273,7 @@ fn judge_input(
             Err(unsupported) => {
                 match member.record {
                     Some(record) => walk.stop(record, unsupported),
-                    None => walk.sources.unformed.push(unsupported),
+                    None => walk.open(point, unsupported),
                 }
                 proved.push(false);
                 continue;
