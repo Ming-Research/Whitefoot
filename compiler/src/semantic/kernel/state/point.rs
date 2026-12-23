@@ -626,59 +626,116 @@ impl State<'_> {
         }
     }
 
-    /// The value of `terms + constant`, each coefficient 1 or -1: the term
-    /// itself where it is the whole sum, which needs no row and so no type of
-    /// the analysis phase, and any other through the exact `+` and `-` rows at
-    /// the integer type of a term whose coefficient is 1, one value for one
-    /// sum, as the program's own application of those rows to those operands
-    /// is [OP-17]. `None` for any other sum.
+    /// The value of `terms + constant`: the term itself where it is the whole
+    /// sum, which needs no row and so no type of the analysis phase, and any
+    /// other through the exact `+`, `-` and `*` rows at its terms' integer
+    /// type, one value for one sum, as the program's own application of those
+    /// rows to those operands is [OP-17]. The sum starts from a term whose
+    /// coefficient is 1, else from one it adds, else from the constant, and
+    /// a term of any other coefficient enters as its product. `None` for a
+    /// sum the phase names no such rows or constants for.
     pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
-        let Some(start) = terms.iter().position(|(_, coefficient)| *coefficient == Num::ONE) else {
-            return Ok(None);
-        };
-        let first = terms[start].0;
-        if terms.len() == 1 && constant.is_zero() {
-            return Ok(Some(first));
+        let start = terms
+            .iter()
+            .position(|(_, coefficient)| *coefficient == Num::ONE)
+            .or_else(|| terms.iter().position(|(_, coefficient)| coefficient.is_positive()));
+        if let [(value, coefficient)] = terms
+            && *coefficient == Num::ONE
+            && constant.is_zero()
+        {
+            return Ok(Some(*value));
         }
-        let Some(CheckedType::Integer(ty)) = self.values.ty(first) else {
+        let Some(CheckedType::Integer(ty)) = terms.first().and_then(|(value, _)| self.values.ty(*value)) else {
             return Ok(None);
         };
+        let mut sum = None;
+        if let Some(start) = start {
+            let (value, coefficient) = &terms[start];
+            let Some(value) = self.multiple(ty, *value, coefficient)? else {
+                return Ok(None);
+            };
+            sum = Some(value);
+        }
+        // With no term to add, the constant is what the terms are taken from.
+        let (from, constant) = match sum {
+            Some(value) => (Some(value), constant.clone()),
+            None => (
+                match constant.small() {
+                    Some(constant) => self.constant(ty, constant)?,
+                    None => None,
+                },
+                Num::ZERO,
+            ),
+        };
+        let Some(mut value) = from else {
+            return Ok(None);
+        };
+        for (position, (term, coefficient)) in terms.iter().enumerate() {
+            if Some(position) == start {
+                continue;
+            }
+            let Some(term) = self.multiple(ty, *term, &coefficient.abs())? else {
+                return Ok(None);
+            };
+            let Some(next) = self.added(ty, value, term, coefficient.is_positive())? else {
+                return Ok(None);
+            };
+            value = next;
+        }
+        if constant.is_zero() {
+            return Ok(Some(value));
+        }
+        let Some(magnitude) = constant.abs().small() else {
+            return Ok(None);
+        };
+        let Some(magnitude) = self.constant(ty, magnitude)? else {
+            return Ok(None);
+        };
+        self.added(ty, value, magnitude, constant.is_positive())
+    }
+
+    /// `value` taken `coefficient` times, `coefficient` being positive.
+    fn multiple(&mut self, ty: IntegerType, value: ValueId, coefficient: &Num) -> Result<Option<ValueId>, StateFailure> {
+        if *coefficient == Num::ONE {
+            return Ok(Some(value));
+        }
+        let Some(coefficient) = coefficient.small() else {
+            return Ok(None);
+        };
+        let Some(coefficient) = self.constant(ty, coefficient)? else {
+            return Ok(None);
+        };
+        self.exact(ty, IrIntegerOperation::MultiplyExact, vec![value, coefficient])
+    }
+
+    /// `left + right` where `adds`, else `left - right`.
+    fn added(&mut self, ty: IntegerType, left: ValueId, right: ValueId, adds: bool) -> Result<Option<ValueId>, StateFailure> {
+        let operation = if adds {
+            IrIntegerOperation::AddExact
+        } else {
+            IrIntegerOperation::SubtractExact
+        };
+        self.exact(ty, operation, vec![left, right])
+    }
+
+    /// The exact row `operation` of type `ty` applied to `operands`; `None`
+    /// where the phase names no such type.
+    fn exact(
+        &mut self,
+        ty: IntegerType,
+        operation: IrIntegerOperation,
+        operands: Vec<ValueId>,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let Some(operand_type) = self.ir_type(CheckedType::Integer(ty)) else {
             return Ok(None);
         };
-        let row = |operation| IrOperation::Integer {
+        let row = IrOperation::Integer {
             operation,
             operand_type,
-            arguments: vec![IrValueId(0); 2],
+            arguments: vec![IrValueId(0); operands.len()],
         };
-        let mut value = first;
-        for (position, (term, coefficient)) in terms.iter().enumerate() {
-            if position == start {
-                continue;
-            }
-            let operation = match coefficient {
-                Num::Small(1) => IrIntegerOperation::AddExact,
-                Num::Small(-1) => IrIntegerOperation::SubtractExact,
-                _ => return Ok(None),
-            };
-            value = self.apply_row(&row(operation), vec![value, *term])?;
-            self.values.note_type(value, CheckedType::Integer(ty))?;
-        }
-        if !constant.is_zero() {
-            let operation = if constant.is_positive() {
-                IrIntegerOperation::AddExact
-            } else {
-                IrIntegerOperation::SubtractExact
-            };
-            let Some(magnitude) = constant.abs().small() else {
-                return Ok(None);
-            };
-            let Some(magnitude) = self.constant(ty, magnitude)? else {
-                return Ok(None);
-            };
-            value = self.apply_row(&row(operation), vec![value, magnitude])?;
-            self.values.note_type(value, CheckedType::Integer(ty))?;
-        }
+        let value = self.apply_row(&row, operands)?;
+        self.values.note_type(value, CheckedType::Integer(ty))?;
         Ok(Some(value))
     }
 
