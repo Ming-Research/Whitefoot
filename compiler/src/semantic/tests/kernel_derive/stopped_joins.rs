@@ -97,20 +97,20 @@ fn explore_work() {
         }
         eprintln!("WORK {line}");
     }
+    panic!("print");
 }
 
 #[test]
 fn explore_clamp() {
-    let rest = "  if v0 > 10_u64 {\n    set v0 = 10_u64;\n  }\n  let x = v0;\n  let y = x * x;\n  invariant same: x <= 10_u64;\n  invariant product: y <= 100_u64;\n";
-    let posed = Posed::of(&chain(5, two, "u64", plain, rest), "probe");
-    for (ceiling, trial) in [(4096, Trial::default()), (16, FORMS), (16, Trial::default()), (40, FORMS), (40, Trial::default())] {
-        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
-        let walked = walk(&posed.kept, &mut state, Shortcuts::On);
-        eprintln!("CLAMP {ceiling} all={} walk {:?}", trial.forms_all, walked.invariants);
-        for name in ["same", "product"] {
-            let (point, goal) = posed.goal(&mut state, name);
+    for (what, step) in [("mul", "x * x"), ("wrap", "x *wrap x"), ("sat", "x *sat x"), ("divide", "100_u64 /defined x"), ("rest", "x % 7_u64"), ("add", "x + x"), ("and", "iand(x, x)")] {
+        let rest = format!("  if v0 > 10_u64 {{\n    set v0 = 10_u64;\n  }}\n  let x = v0;\n  let y = {step};\n  invariant product: y <= 100_u64;\n");
+        let Ok(posed) = std::panic::catch_unwind(|| Posed::of(&chain(5, two, "u64", plain, &rest), "probe")) else { eprintln!("CLAMP {what} no form"); continue; };
+        for (ceiling, trial) in [(4096, Trial::default()), (16, FORMS), (16, Trial::default())] {
+            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
+            walk(&posed.kept, &mut state, Shortcuts::On);
+            let (point, goal) = posed.goal(&mut state, "product");
             let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
-            eprintln!("CLAMP {ceiling} all={} {name}: {outcome:?} interval {:?}", trial.forms_all, interval(&mut state, point, only_value(&goal)).expect("interval"));
+            eprintln!("CLAMP {what} {ceiling} all={}: {outcome:?} interval {:?}", trial.forms_all, interval(&mut state, point, only_value(&goal)).expect("interval"));
         }
     }
     panic!("print");
