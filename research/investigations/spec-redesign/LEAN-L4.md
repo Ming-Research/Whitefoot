@@ -13015,7 +13015,7 @@ discharges the hypotheses.
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
-| 3, calls and returns (item 930) | `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | Entry takes `RowEventsAgreeShared`, `SuspendedFramesAgree`, `RowBoundaryWitnesses` and `RowBoundarySelected`. Update separation takes `RowBoundaryWitnesses`. Return takes `SuspendedFramesAgree` and `UpdateReturnAgrees`, the return to a caller waiting at an update, which item 1674 proves. |
+| 3, calls and returns (item 930) | `CallEntry.lean`, `CallHistory.lean`, `CallWaits.lean`, `CallReturn.lean`, `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean`, and for item 1674 `UpdateTarget.lean`, `UpdateReturn.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514), and `UpdateReturnAgrees`, which is stated of sequential programs | Entry takes `RowEventsAgreeShared`, `RowBoundaryWitnesses` and `RowBoundarySelected`. Update separation takes `RowBoundaryWitnesses`. Return takes none. |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |
@@ -13867,6 +13867,7 @@ protected.
 | `WaitingWrites.lean` | what the waiting condition gives of one write, passed from frame to frame down the stack |
 | `SlotOfFit.lean`, `RowFits.lean` | a filled slot of a value that fits, and the fit of a protected place when the row ends |
 | `RowDests.lean` | a place the row's control writes later lies above no protected place with parts, though it can be primitive |
+| `FrameKept.lean` | a frame that agrees before a chain of edits agrees after it, where the chain keeps what the frame reads (`Carries.agrees`); it names no row, and the return to an update uses it too |
 | `WaitingKept.lean` | one waiting frame agrees with its state after the row, and its pending places stay ready |
 | `StructuralRow.lean`, `Narrowing.lean` | the entries of a live activation, all or the structural ones, only narrow through a call and a self transfer |
 
@@ -13888,6 +13889,37 @@ activation, which no waiting frame reads.
 an opened object two calls down. The condition holds at both waiting frames,
 and fails at the middle one when the write is moved to a part of the state
 its row does not write.
+
+### A return to an update (#1674)
+
+`updateReturnAgrees` proves `UpdateReturnAgrees`, and with it
+`returnAgrees_of_obligations` gives `ReturnAgrees`'s conclusion for every
+sequential program with no open premise. The returns of the other programs
+stay with item 1514.
+
+The callee's result is written to the place the update saved. That place can
+be inside a binding of any waiting frame, or inside what one was passed. Each
+frame agrees but at the place before the write (`afterDrop`), and the write is
+a chain of one edit, so `Carries.agrees` applies to each once two facts hold:
+
+- the place is in no binding of the frame that is not live;
+- no entry target the frame's row reaches lies strictly inside the place. A
+  write there would replace the target's parent.
+
+| Frame | Where the facts come from |
+| --- | --- |
+| the caller that updates | its calling row (`UpdateTarget.lean`). The analysis accepts the update only where the caller's row covers the place, or the place is in a binding still live after the node (`row_source`). The history of the calls says that the caller's entry references are unchanged since that row, so both hold at the return (`site_source`) |
+| each frame below | the condition it waits under (`WaitingWrites.Apart`), passed down the stack. `WaitingKept.entry_protects` is the second fact for one place, and the row's proof uses it too |
+
+`site_source` reads no agreement at the caller's machine. The history
+(`SavedBy` in `CallHistory.lean`) gained one clause: each reference an entry
+binding of the waiting caller holds now is the one it held where its calling
+row started.
+
+In `proof/Fixtures/OwnershipTesting.lean`, `returnNested` and
+`returnNestedTaken` return to a field of the oldest of three waiting frames,
+copied and taken. `returnAbove` moves the saved place to the parent of an
+entry target, and the frame that holds the target disagrees after the return.
 
 ### A segment selected after a loop summary (#1083)
 
