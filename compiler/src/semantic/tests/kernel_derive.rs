@@ -729,9 +729,10 @@ fn an_element_of_a_joined_value_is_no_part() {
     assert_eq!(bounded, [vec![count]]);
 }
 
-/// The parts of values the join of `nested` resolves, `depth` struct types
-/// each with two fields of the one before, one branch writing one integer.
-fn parts_a_nested_struct_s_join_resolves(depth: usize) -> usize {
+/// The parts of values the joins of `nested` resolve, whose body is `body` with
+/// a value of a type of `depth` struct declarations, each with two fields of
+/// the one before.
+fn parts_a_nested_struct_s_joins_resolve(depth: usize, body: &str) -> usize {
     use std::fmt::Write as _;
 
     let name = |level: usize| format!("Level{}", char::from(b'a' + u8::try_from(level).expect("a letter")));
@@ -741,33 +742,55 @@ fn parts_a_nested_struct_s_join_resolves(depth: usize) -> usize {
         let _ = write!(items, "struct {} {{\n  left: {below};\n  right: {below};\n}}\n\n", name(level));
     }
     let top = name(depth - 1);
-    let path = ".left".repeat(depth);
     let _ = write!(
         items,
-        "fn nested(flag: Bool, first: {top}) -> r: {top} pure {{\n  let kept = first;\n  if flag {{\n    set kept{path} = 1_u64;\n  }}\n  return kept;\n}}\n"
+        "fn nested(flag: Bool, other: Bool, first: {top}, second: {top}) -> r: {top} pure {{\n{body}}}\n"
     );
     let (kept, _) = checked(&items, "nested");
     let mut state = kept.state().expect("the state forms");
-    let join = the_join(&kept.form, &state);
-    let mut inputs = Vec::new();
-    for source in state.arm_sources(join) {
-        let end = state.end(source);
-        inputs.push(state.facts(end).expect("the input's facts"));
+    let mut resolved = 0;
+    for join in (0..kept.form.blocks.len()).map(block_id) {
+        let sources = state.arm_sources(join);
+        if sources.len() < 2 {
+            continue;
+        }
+        let mut inputs = Vec::new();
+        for source in sources {
+            let end = state.end(source);
+            inputs.push(state.facts(end).expect("the input's facts"));
+        }
+        let before = state.parts_resolved();
+        bounds(&mut state, join, &inputs).expect("bounds");
+        resolved += state.parts_resolved() - before;
     }
-    let before = state.parts_resolved();
-    bounds(&mut state, join, &inputs).expect("bounds");
-    state.parts_resolved() - before
+    resolved
+}
+
+fn grows_with_its_declarations(body: &str) {
+    let work = [5, 10].map(|depth| parts_a_nested_struct_s_joins_resolve(depth, body));
+    assert!(work[1] <= 5 * work[0].max(1), "parts resolved at 5 and 10 declarations: {work:?}");
 }
 
 /// [STATE-4, decision `checking-work-never-grows-exponentially`] a struct type
 /// of `n` declarations, each with two fields of the one before, has `2^n`
-/// integers, and a branch that writes one of them makes one part whose inputs
-/// differ: the parts a join resolves to find it grow with the declarations,
-/// at most five-fold when they double, and not with the integers.
+/// integers, of which no fact here speaks: the parts a join of such a value
+/// resolves grow with the declarations, at most five-fold when they double,
+/// and not with the integers. Here one input was read back through a
+/// reference.
 #[test]
-fn a_nested_struct_s_join_grows_with_its_declarations() {
-    let work = [5, 10].map(parts_a_nested_struct_s_join_resolves);
-    assert!(work[1] <= 5 * work[0].max(1), "parts resolved at 5 and 10 declarations: {work:?}");
+fn a_nested_struct_read_back_at_a_join_grows_with_its_declarations() {
+    grows_with_its_declarations(
+        "  let a = first;\n  let b = first;\n  let q = &a;\n  if other {\n    set q = &b;\n  }\n  let kept = if flag {\n    set q^ = second;\n    let back = q^;\n    give back;\n  } else {\n    give first;\n  }\n  return kept;\n",
+    );
+}
+
+/// [STATE-4, STATE-5, decision `checking-work-never-grows-exponentially`] as
+/// above, where one input passes a loop header's value.
+#[test]
+fn a_nested_struct_a_loop_replaces_grows_with_its_declarations() {
+    grows_with_its_declarations(
+        "  let kept = first;\n  for (i in 0_u64..4_u64) {\n    if flag {\n      set kept = second;\n    }\n  }\n  return kept;\n",
+    );
 }
 
 /// [STATE-4, DER-2] a value read through a reference that may name more places
