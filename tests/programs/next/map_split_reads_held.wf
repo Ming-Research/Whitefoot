@@ -9,8 +9,8 @@ struct Pair {
   finished: u64;
 }
 
-fn worth(entry: Option<u64>) -> value: u64 pure {
-  match entry {
+fn worth(slot: Option<u64>) -> value: u64 pure {
+  match slot {
     Some(value: seen) => {
       return seen;
     }
@@ -25,9 +25,9 @@ fn count_up(pair: Shared<Pair>) -> result: unit pure waits {
   let a = &names[0_u64..1_u64];
   for (round in 0_u64..400_u64) {
     atomic p = &pair {
-      let left = worth(entry: p^.left[a]);
+      let left = worth(slot: p^.left[a]);
       set p^.left[a] = Some<u64>(value: left +wrap 1_u64);
-      let right = worth(entry: p^.right[a]);
+      let right = worth(slot: p^.right[a]);
       set p^.right[a] = Some<u64>(value: right +wrap 1_u64);
     }
   }
@@ -124,8 +124,8 @@ fn main() -> status: ExitStatus pure waits {
   let a = &names[0_u64..1_u64];
   let last = 0_u64;
   atomic p = &pair when p^.finished == 2_u64 {
-    let left_count = worth(entry: p^.left[a]);
-    let right_count = worth(entry: p^.right[a]);
+    let left_count = worth(slot: p^.left[a]);
+    let right_count = worth(slot: p^.right[a]);
     if left_count == right_count {
       set last = left_count;
     }
