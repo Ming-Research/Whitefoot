@@ -16,7 +16,7 @@ The NUC's runners take only the measurement workflows the engine dispatches: a r
 
 ### decision the-14900k-times-nothing
 No workflow, script or guide times a program on the 14900K.
-- replaced: Timing runs the owner started on the whole 14900K, behind its machine gate, were on main; the owner changed it, because results compare only on one machine, and perf cannot count instructions in its Hyper-V guest.
+- replaced: Letting the owner start a timing run on the whole 14900K, behind its machine gate, was on main; the owner changed it, because results compare only on one machine, and perf cannot count instructions in its Hyper-V guest.
 
 ### decision diagnostics-without-a-ratio-stay-out-of-measurements
 The interpreter's instruction sample, the firn profile and the placement study's layout reading stay in manual workflows without timing; the one-off probe and the then pairs are gone.
