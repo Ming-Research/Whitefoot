@@ -150,13 +150,14 @@ theorem rangesWellFormed_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {s
   exact hE.2
 
 /-- The node of a row whose control is no jump is an ordinary one, and has an
-output state. -/
+input and an output state. -/
 theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n) {fn j : Nat} {b : Body Ty}
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
-    ∃ node o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.outAt fn j = some o := by
+    ∃ node a o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.stateAt fn j = some a ∧
+      R.outAt fn j = some o := by
   obtain ⟨fn', j', pt, hz⟩ := realizes_at reach.1 run
   obtain ⟨fg, ik⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans hn))
   subst fg
@@ -184,7 +185,8 @@ theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
       case goto n => exact (plain n rfl).elim
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-  exact ⟨node, _, hnd, ordinary, Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
+  exact ⟨node, _, _, hnd, ordinary, Realized.stateAt_of (R := R) hb hi,
+    Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
 
 /-- The node a scope exit's row runs is an ordinary one, and has an output state. -/
 theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
@@ -193,8 +195,9 @@ theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine 
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store evs (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty}
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
-    ∃ node o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.outAt fn j = some o :=
-  row_node reach run res (fun _ h => by cases h) hn hb
+    ∃ node o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.outAt fn j = some o := by
+  obtain ⟨node, _, o, atNode, ordinary, _, out⟩ := row_node reach run res (fun _ h => by cases h) hn hb
+  exact ⟨node, o, atNode, ordinary, out⟩
 
 /-- Whether a waiting call can install its result at a place reads the store
 only under the place's root. -/

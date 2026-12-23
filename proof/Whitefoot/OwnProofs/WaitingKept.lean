@@ -351,6 +351,19 @@ theorem targets_mem {v : Held} {z : Place} (hz : z ∈ v.targets.getD []) : ∃ 
   | none => simp [ht] at hz
   | some ts => exact ⟨ts, rfl, by simpa [ht] using hz⟩
 
+/-- A place under one the frame above may write, or in a root the frames from
+`g` down do not name, is in no binding of `g` that is not live. -/
+theorem dead_apart {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m g above fn r b a)
+    {p : Place} (place : WaitingWrites.Apart R m id above (g :: rest) p) {x : String} (dead : x ∉ a.live) :
+    p.root ≠ .binding g.act x := by
+  intro root
+  rcases place with ⟨w, hw, cover⟩ | off
+  · have live := (waits.allows w hw).2.1
+    have eq : w.root = .binding g.act x := (ov_covers_iff.mp cover).1.symm.trans root
+    simp only [liveHeld, eq, bne_self_eq_false, Bool.false_or] at live
+    exact dead (List.contains_iff_mem.mp live)
+  · exact off (by rw [root]; exact Foot.own x)
+
 /-- No target a parameter the function's row reaches was passed lies strictly
 inside a place that is under one the frame above may write, or in a root the
 frames from `g` down do not name. -/
@@ -521,14 +534,8 @@ theorem ref_dead {x : String} (ref : ReferenceNames.MayHoldRef b x) : x ∉ a.li
 
 /-- No edit of the row is in a binding of the frame that is not live. -/
 theorem still {x : String} (dead : x ∉ a.live) : (limits d).still (.binding g.act x) := by
-  refine .inl ⟨h.outside (Foot.own x), fun p entry _ => ov_overlaps_of_root fun same => ?_⟩
-  have root : p.root = .binding g.act x := same
-  rcases h.apart p entry with ⟨w, hw, cover⟩ | off
-  · have live := (h.waits.allows w hw).2.1
-    have eq : w.root = .binding g.act x := (ov_covers_iff.mp cover).1.symm.trans root
-    simp only [liveHeld, eq, bne_self_eq_false, Bool.false_or] at live
-    exact dead (List.contains_iff_mem.mp live)
-  · exact off (by rw [root]; exact Foot.own x)
+  exact .inl ⟨h.outside (Foot.own x), fun p entry _ =>
+    ov_overlaps_of_root (dead_apart h.waits (h.apart p entry) dead)⟩
 
 theorem same {x : String} (dead : x ∉ a.live) :
     d.store.root? (.binding g.act x) = d.m.store.root? (.binding g.act x) := (chain d).root (h.still dead)
