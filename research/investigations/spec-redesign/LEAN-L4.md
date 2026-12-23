@@ -12,7 +12,9 @@ on before any block had proved against them, and merged without block H's
 proofs (item 821's `land-shared-first`, option 1), so that blocks D, E and F
 prove against the corrected statements from their start. Item 942 gives
 block H its trace proof and the statements joining its four parts. Item 1038
-proves the handle count under the row, walk and frame premises below. This note
+proves the handle count under the row, walk and frame premises below. Item 1798
+proves the four parts of every realized program, with several strands, shared
+objects and atomic statements. This note
 gives each block what it proves, what it may take as a premise and where it
 writes, and records the corrections and their instances. It is a design
 record of the day it names; it is deleted with `spec/next/` at the switch
@@ -39,7 +41,7 @@ other.
 | F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
 | Steps of several strands | 1799 and 1811, described in [their section](#the-steps-of-several-strands-1799) | `RowControl.lean`, `RowStatements.lean`, `StartStep.lean`, `ShareStep.lean`; 1811's are its own | `StartStepAgrees`, `JoinStepAgrees`, `ShareStepAgrees`, `AtomicBeginStepAgrees`, `AtomicEndStepAgrees` (1799), the general case of F's `OtherStepsAgree` (1811) | D's `RowEventsAgreeShared` and `OtherStrandsAgree`, both proved by 1514 |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
-| H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` (C2 only at the root's return) and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and both invariants along the run to a reached machine (`Realized.AgreedRun`) for the count, and part L1's `ReachableWellFormed` (item 777) |
+| H | 942, 1037, 1038 and 1039, grouped in 1036, and 1798 for every realized program | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` (C2 only at the root's return) and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, both invariants along the run to a reached machine (`Realized.AgreedRun`) for the count and the end, and part L1's `ReachableWellFormed` (item 777) |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 Item 816 first held block C. Its research found the pass over a body and
@@ -2497,10 +2499,11 @@ which the rows' check, part L6's, gives. An entry is read below the target
 its parameter was passed (`entryName`), and a parameter of another mode has
 none, so a transfer's entry agrees on every row entry only with it.
 
-The construct table owes `ReleasedExactlyOnce` three premises outside
+The construct table owes `ReleasedExactlyOnce` four premises outside
 `RealizesProgram` (item 821's `handle-premise` and `release-premises-more`,
-both option 1). The independent count `Realized.CountHandles` also takes
-the first two. Part L2 must supply both before race freedom is available.
+both option 1, and `StartsWalkTheirType` since item 1798). The independent
+count `Realized.CountHandles` also takes the first three. Part L2 must supply
+those three before race freedom is available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
 row and in an exit walk respectively.
 
@@ -2520,6 +2523,11 @@ row and in an exit walk respectively.
   of its node's `k`th release's type, as a function, and that walk ends
   exactly the handles of the value it meets, the value its place holds after
   the exit's earlier releases (`Store.releasedBefore`).
+- `StartsWalkTheirType`: a start carries the walk of the result type of the
+  function it starts, as a function, where no binding receives the result
+  (`StartWalkAgrees`) [WAIT-3]. `controlMatches` checks only that the walk is
+  there. With the walk that names no handle, the started strand ends without
+  ending its result's handle (`Fixtures/SpawnResultRelease.lean`).
 - `programReleasesOwners`: after a return's events no own-mode binding of a
   type that is not primitive is live; after a self-tail call only scope exits
   follow in its node, which goes on only to transfers
@@ -4210,7 +4218,8 @@ model did not state:
 - A descriptor word's type is primitive, a window's slot map is injective and a
   window is no run of segments (`LawfulCells`) [WIN-1]. Without the last two a
   take of the last element would vacate a slot below the new length, or leave
-  one past it that must hold a value.
+  one past it that must hold a value. Since item 1798 the slot map of every type
+  with an element type is injective below the capacity.
 
 **Occupancy.** `RowShapeStep` has the premise `RowOccupied.BoundaryOccupied`.
 A write needs only that its place exists, so an assignment through a valid
@@ -8918,8 +8927,9 @@ verdicts, which the oracle's guard `verdictCounts` now fixes.
 `nonInjectiveSteps` was found after those corrections. On commit
 `8ff2a93ae`, before its correction, the check (run 48514591514) ran its first
 form green, under the cells of `nonInjectiveRange`, which `LawfulCells` now
-excludes. It is now written under `entryCells`, which meet every clause of
-`LawfulCells`: on the side commit `cd1cf240a`, `8ff2a93ae` with only the two
+excludes. It is now written under `entryCells`, which met every clause of
+`LawfulCells` until item 1798 asked distinct slots of every type with an
+element type: on the side commit `cd1cf240a`, `8ff2a93ae` with only the two
 pairs over `Entries<u64>` added and not merged into the work's branch, the
 check (run 48523888908) passed whole, so the judgment without the fourth rule
 separates both pairs under lawful cells while each selects slot 0 twice. `dupStore`'s range first held slots of a binding of the frame's
@@ -8936,7 +8946,7 @@ named constant `W`, and it breaks the range clause alone.
 | `entryTargetFact`: a reference parameter whose entry target is the frame's own binding `x` | `OverlapSound` | `rootsApart` separates a parameter's target from the body's bindings, which no judgment at a node states | conjunct 9 (`entryTargetsOutside`, which item 920 widened to `passedRefsOutside`), as above |
 | `nonInjectiveRange`: cells that give `Keys<u64>` a range kind and a slot map sending every offset to slot 0; the accepted `&w[0..2]` selects slot 0 twice | conjunct 9, so the statements as now written | nothing tied a type's range kind to an injective slot map | the cells are lawful (`LawfulCells`, a conjunct of `RealizesProgram` that part L3 discharges, `cell-premises-home`, option 1) |
 | `allOverEntries`: `&e.all` over `Entries<u64>`, whose slot map sends every offset to slot 0 | as above | the model formed a segment index, `all` and a page over any base | `selectorRejection` [REF-4]: a segment index and `all` only over a run of segments (`TypeCells.segmented`, a new column), a page only over paged storage (`restrict-page-segment-all`, option 1) |
-| `nonInjectiveSteps`: under `entryCells`, lawful since `Entries<u64>` has no range kind, page size or segments, `e[0..1]` beside `e[1..2]`, and `e[0..2][0]` beside `e[0..2][1]` | `OverlapSound` | two ranges, an index beside a range, two pages and the parts separated by offsets alone, and the elements an earlier step selected are distinct only where its type's map is injective | two slot steps overlap unless their type's cell is injective and so is that of every step before them that selected elements (`injectiveIn`, `elemsDistinct`) |
+| `nonInjectiveSteps`: under `entryCells`, lawful before item 1798 since `Entries<u64>` has no range kind, page size or segments, `e[0..1]` beside `e[1..2]`, and `e[0..2][0]` beside `e[0..2][1]` | `OverlapSound` | two ranges, an index beside a range, two pages and the parts separated by offsets alone, and the elements an earlier step selected are distinct only where its type's map is injective | two slot steps overlap unless their type's cell is injective and so is that of every step before them that selected elements (`injectiveIn`, `elemsDistinct`) |
 
 The judgment's four rules (`rootsApartFor`, the measure's word, `typesDiffer`,
 `injectiveIn` with `elemsDistinct`) judge places a resolution never forms:
@@ -8949,10 +8959,12 @@ judge a write against a place cut to its depth (`takeLevels`), and the cut
 keeps a leading referent step, whose level is 0, so `rootsApartFor` sees it;
 `ContentWriteKeepsValidity` reads them on one root.
 
-`LawfulCells` (`proof/Whitefoot/Realizes.lean`) requires a slot bound for
-all storage with an element type, including non-injective cells
-([block G](#where-to-supply-the-missing-facts)). Four clauses concern the
-property table's injectivity and segment extents. `LawfulSubscripts` gives
+`LawfulCells` (`proof/Whitefoot/Realizes.lean`) requires of all storage with
+an element type, including cells that declare no injectivity, that each
+offset below the capacity selects a slot below it
+([block G](#where-to-supply-the-missing-facts)) and that distinct ones select
+distinct slots ([the double visit](#three-corrections-1798)). Four clauses
+concern the property table's declared injectivity and segment extents. `LawfulSubscripts` gives
 injectivity where declared. A type with a range kind has an
 injective slot map (the rows `arrayConst`, `arrayRuntime`, `slotsConst`,
 `slotsRuntime` and `runSlice`, origin `range`, and `paged` and `runPaged`,
@@ -10610,159 +10622,193 @@ the two type classifications disjoint.
 
 ## Block H's parts
 
-Item 942's `split-release`, option 1, divides H into four parts. Item 1036
-groups them for item 814. The three proofs after item 942 can proceed in
-parallel, each importing `OwnProofs/Handles.lean` and using the other
-parts' statements. C1 to C5 follow the order in `ReleasedExactlyOnce`.
+Item 942's `split-release`, option 1, divides H into four parts, which item
+1036 groups for item 814. C1 to C5 follow the order in `ReleasedExactlyOnce`.
+Items 942, 1037, 1038 and 1039 proved them of programs with one strand and
+no further handle; item 1798 proves them of every realized program.
 
-| Item | File in `OwnProofs/` | Result | Inputs |
+| Part | Files in `OwnProofs/` | Result | Inputs |
 | --- | --- | --- | --- |
-| 942 | `Handles.lean` | C1 and C3, and `releasedExactlyOnce_of_obligations` | The trace uses realization, reachability and `ReachableWellFormed`. The composition also takes the frame, row, edge and three remaining obligations. |
-| 1037 | `ReleaseOwners.lean` | `scopeAndReturn` proves `Realized.ScopeAndReturn` (C4 and C5) | Run premises, the three construct facts and the common inputs below |
-| 1038 | `HandleCount.lean` | `countHandles_of_suspended` proves `Realized.CountHandles` at every passed machine | `SuspendedFramesAgree`, `Realized.AgreedRun` at every reached machine, `Realized.Reached`, `RowsKeepHandles`, `ExitsWalkTheirType` and the common inputs |
-| 1039 | `TerminalHandles.lean` | `Realized.TerminalHandles` gives C2 | The inputs of 1037, its row conclusions, the count throughout the run and `ReleaseTrace` |
+| Trace | `Handles.lean` | `ReleaseTrace.of_reaches` gives C1 and C3 | realization, reachability and `ReachableWellFormed` |
+| Scope exits and returns | `ReleaseOwners.lean` | `scopeAndReturn` proves `Realized.ScopeAndReturn` (C4 and C5), and `rowReleases` says it of a row at any reached machine | the row, frame and program premises |
+| Count | `StrandJoins.lean`, `ReturnPlaces.lean`, `HandleMoves.lean`, `StrandCount.lean`, `CountRows.lean`, `CountControls.lean`, `CountReturns.lean`, `CountSteps.lean`, over the store sums of `HandleCount.lean` and the walks of `ReleaseWalks.lean` | `countHandles` proves `Realized.CountHandles` at every passed machine | `Realized.AgreedRun` at every reached machine, `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` |
+| End | `HandlesAtEnd.lean`, and `TerminalHandles.lean` for sequential programs | `terminalHandles` proves `Realized.TerminalHandles` (C2), and `releasedExactlyOnce_of_obligations` joins the parts | those of the count and of C5 |
 
-The common inputs of the last three parts are `ReachableWellFormed`,
-`RowEventsAgree`, `EdgeKeepsAgreement` and `Realized.ReachableFrames`.
-The last gives `AllAgree` at any machine satisfying `Reached`. At a prefix,
-the first conjunct of `PassesThrough` supplies reachability from the start
-and the other facts of `Reached` concern the same program. Thus the count
-has exactly the form of `StepsFaithful.counted` without needing race freedom.
-The composition passes the two handle premises to the count and supplies
-that count and the row conclusions to the terminal proof. Item 814 can
-close the theorem table entry only after discharging the obligations.
+`releasedExactlyOnce_of_obligations` takes `ReachableWellFormed`,
+`RowEventsAgree`, `EdgeKeepsAgreement` and agreement along the run to each
+reached machine (`Realized.AgreedRun`), which `allAgree_of_reached` gives
+from the step obligations of `FramesAgree`, and the premises the statement
+names. So the table's row is closed by item 814 when it proves
+`FramesAgree`. At a prefix, the first conjunct of `PassesThrough` supplies
+reachability from the start and the other facts of `Reached` concern the same
+program, so the count has exactly the form of `StepsFaithful.counted` and
+needs no race freedom.
 
-`Realized.CountHandles` includes the machine after host termination.
-Under EXEC-2, creation and sharing give handles. A context can move a
-handle into its exit status, while a host termination [HOST-2] leaves
-every holder in place. `handlesHeld` uses `Machine.endedByHost` to tell
-these cases apart even with recording off. `stepAt_terminate` preserves
-the count for each object, and `HandlesCountedIn.terminate` carries the
-invariant across that step for any status. In `OwnershipCounterexamples.lean`,
-`checkStatusHandle` checks the same status in both cases. The single
-handle is in the binding when the host interrupts and in the exit status
-when the entry moves it out and returns.
+### Three corrections (#1798)
 
-Item 942 proves `ReleaseTrace.of_reaches` by induction from the empty trace.
-`reached_shape` gives a running strand and `stepRealizes_realizable` restricts
-row controls to a jump, scope exit, call, return or shared creation.
-Each write of an ordered return preserves the balance and free ordering.
-The only possible host step here is termination. Its event leaves counts and
-objects unchanged and appends no free. Only C2 excludes this step.
-For each object, `handlesEnded + outstanding = handlesGiven`, where
-`outstanding` reads the object table and gives zero for an absent object.
-The creation counter bound in `ReachableWellFormed` gives a fresh identity.
-Each successful `endHandle` subtracts one from a positive count, and
-induction over `endHandles` covers a release of any number of handles.
-The equality gives C1. A release that frees allocations emits its consume
-and free together in that order on one strand. Appending such a pair or
-any list with no free preserves C3, including during pending work.
+Three statements were false of a program with several strands or a shared
+object that is written.
 
-Item 1037's `scopeAndReturn` uses `RowEventsAgree` at the successful row's
-result, before `stepInTurn` can prevent a commit. For C4 the exit removes
-each listed name from liveness and `scopesNameDeclared` rules out argument
-temporaries. Thus `ownersLive` puts a release at the binding's root.
-The walk of siblings left by a field move includes the whole binding after
-its parts. Induction over the release list and `releasesMatch` therefore
-gives membership of the whole binding in the machine's release list.
+- **C2 asked that every handle has ended.** SHARE-1 lets a droppable state
+  hold a handle of its own object, so an accepted program can store one there
+  in an atomic statement. That object's life never ends [EXEC-2] and the
+  entry returns with the handle left. `Fixtures/OwnershipHandleCycle.lean`
+  reports 3 handles given, 2 ended and 1 in the state; with the state left
+  empty, 3, 3 and 0. `HandlesEndedOrKept` says that the handles given are
+  those ended and those the states of shared objects hold, and that an object
+  whose state is there to hold one has a handle left. A trace that loses a
+  handle no state holds is still refused (`lostHandle`). Where no object leads
+  back to itself through the states left, every handle has ended
+  (`HandlesEndedOrKept.allEnded`), and in every sequential program
+  (`allHandlesEnded_of_sequential`). Two other corrections were weighed. A
+  premise that no object leads back to itself would keep the full equality
+  and say nothing of a program with such a cycle. Forbidding a state type that
+  can hold a handle of its own object would refuse programs accepted today
+  and change the specification and its verdicts.
+- **A walk could end one handle twice.** `LawfulCells` asked an injective slot
+  map only of a type with a range, page, segment or window. Another type with
+  elements could send two offsets to one slot: its value fits, and its
+  derived walk names the slot's one handle twice
+  (`Fixtures/ReleaseWalkCells.lean`, `repeatingNotLawful`). With one handle for
+  each object the second end cannot succeed, which hid the gap; a further
+  handle [SHARE-1] lets it end another holder's. The law now asks distinct
+  slots of every type with an element type (`LawfulCells.slot_inj`), which
+  `rowCellsLawful_of_bounds` proves of the property table.
+- **A start's walk was not tied to its result's type.** Realization checked
+  only that a start whose result no binding receives carries some walk. With
+  a walk that names no handle the started strand ends and its result's handle
+  never does (`Fixtures/SpawnResultRelease.lean`). `StartsWalkTheirType` asks
+  for the walk of the started function's result type.
+
+### The trace (#942, #1798)
+
+`ReleaseTrace.of_reaches` goes by induction from the empty trace. For each
+object, `handlesEnded + outstanding = handlesGiven`, where `outstanding` reads
+the object table and gives zero for an absent object. A creation, a share and
+the beginning of an atomic statement each give one handle, and each
+successful `endHandle` takes one from a positive count, whichever strand it
+is of. The creation counter bound in `ReachableWellFormed` gives a fresh
+identity. The equality gives C1. A release that frees allocations emits its
+consume and free together in that order on one strand, and appending such a
+pair or any list with no free preserves C3. The host's termination leaves
+counts and objects unchanged and appends no free. Only C2 excludes it.
+
+### Scope exits and returns (#1037, #1798)
+
+`scopeAndReturn` uses `RowEventsAgree` at the successful row's result, before
+`stepInTurn` can prevent a commit. For C4 the exit removes each listed name
+from liveness and `scopesNameDeclared` rules out argument temporaries. Thus
+`ownersLive` puts a release at the binding's root. The walk of siblings left
+by a field move includes the whole binding after its parts. Induction over
+the release list and `releasesMatch` therefore gives membership of the whole
+binding in the machine's release list.
 
 For C5 a live own-mode binding fits a primitive type at return by
 `programReleasesOwners` and row agreement. Such a value has no release
 work. To exclude the argument temporaries that `ownersLive` also allows,
 an induction over execution prefixes keeps each occupied argument slot in
-the top frame at a transfer-only node, even during pending releases.
-The analysis pass preserves the exclusion of machine names from local
-reference roots. A reached reference parameter's entry binding belongs to
-a declared parameter, so its typed targets also exclude those names.
+the top frame of its strand at a transfer-only node, even during pending
+releases. The analysis pass preserves the exclusion of machine names from
+local reference roots. A reached reference parameter's entry binding belongs
+to a declared parameter, so its typed targets also exclude those names.
 This covers indirect writes and saved update destinations. Matching the
 recorded accesses to the events then leaves only a self-tail call able to
 write an argument slot. Its successors are transfers by `tailCallsTransfer`,
 and the transfer consumes every slot in the parameter range. This argument
 also covers the entry return, which ends execution without checking the
-activation for owners.
+activation for owners. Another strand writes none of these bindings
+(`ExitSeparate.exit_writes_apart`), and the writes of a join and of a start's
+result reach only a binding its strand waits for.
 
-Writing the results in order preserves the reserved bindings of each
-caller after every write. The pending queue holds releases and end-of-life
-steps without receivers. The transfer in this view uses a jump, so it never queues a
-frame drop. The single running strand excludes host production. Host
-termination ends the execution, and the stack invariant applies only
-while it runs.
+### The count (#1038, #1798)
 
-Item 1038 proves `HandleCount.invariant_of_reached` by induction on successful
-steps. Until host termination, the outstanding count for every identity,
-even an absent one, equals its multiplicity in the store plus its multiplicity
-in the status returned by the entry.
-The single running strand carries no result or holding and has begun no
-atomic statement. Thus `HandleCount.counted` gives `HandlesCountedIn`,
-which `HandlesCountedIn.terminate` preserves for any host status.
-`counted_of_reached` applies it at every prefix. The proof retains the
-`EdgeKeepsAgreement` argument of `Realized.CountHandles` but needs no edge
-argument once it has agreement at reached machines.
+`StrandCount.Count` holds at every machine until the host ends the execution
+(`CountSteps.counted`): the outstanding count of every object is the number
+of its handles in the store, in the strands and in the status the entry
+returned. A strand's share is its result while a join is to take it, and one
+for the object its atomic statement holds. `HandleMoves.Moves` says what a
+part of a step moves between the store, the stepping strand's hands and the
+trace, and composes, so each control is a short chain of parts.
 
-`RowsKeepHandles` accounts for the post-row store and the handles the
-control carries. Calls bind arguments in a fresh activation. A creation
-stores its input as the new object's state and writes one fresh handle.
-The machine guards a return against discarding handles with the activation
-or an unreceived result. Chapter 7's return event holds an optional source,
-so `controlMatches` bounds the result list by one. A successful write to a
-caller therefore has one destination. A return from the entry puts its
-result in the exit status. Conjunct 7 of frame agreement rules out
-displacing a handle at a result destination. Creation uses `RowEventsAgree`
-for the running frame. Return uses block F's `SuspendedFramesAgree` after the row to
-find the destination in the waiting frame of its activation. That
-statement reads both invariants along the run (`Realized.AgreedRun`), which
-the theorem takes at every reached machine. These two premises are outside
-`Realized.CountHandles`, so supplying both gives the count argument of
-`releasedExactlyOnce_of_obligations` unchanged. `suspendedFramesAgree`
-proves the first (#1144).
+`RowsKeepHandles` accounts for the store after a row and the handles its
+control carries. Each write after it finds a place that owns nothing: a
+creation's, a share's or a join's destination by the row's end, and a
+return's by block F's `SuspendedFramesAgree` after the row, which is proved
+(#1144). A return that would discard a handle with its activation or an
+unreceived result is stuck. What the count needs besides the sums:
 
-`HandleCount.Ready` relates each pending release to the store after the
-preceding releases. `ExitsWalkTheirType` establishes it at a scope exit.
-An end of life can insert another release of a whole state root. Clearing
-a whole root preserves the condition on the remaining queue. Without a
-holding, a row cannot write a shared state, so the creation's walk still
-applies when that state is released.
+- a started strand is joined by one strand, once, and joins its own before
+  it completes (`StrandJoins.Joins`), so a result is taken once;
+- each release a strand owes finds at its binding a value its walk visits
+  handle by handle (`StrandCount.Ready`), by `ExitsWalkTheirType` at a scope
+  exit and by `StartsWalkTheirType` for a result no binding receives;
+- the state of an object no strand holds is visited exactly by the walk its
+  creation recorded. An atomic statement can write the state, and at its end
+  the state fits the type its binding declares
+  (`StatementBindings.bindersTyped_reached`), whose walk the creation recorded;
+- an object whose last handle ended while its state is there is owed its end
+  of life or its state's release by some strand;
+- each activation in the store is a frame's, is owed its drop, or is a
+  completed strand's and owns nothing.
 
-For a fitting value, `release_visits` proves that its walk visits exactly
-the handle identities it contains. For a window this uses the occupied
-slot membership check in `windowShapedExcept`. Logical indices may revisit
-a slot. In this fragment only creation issues a handle, always for a fresh
-identity, so the outstanding count is at most one. The store equality
-bounds each multiplicity in the value by one, and successful `endHandles`
-bounds each multiplicity in the walk by one. Hence membership gives equal
-counts (`removed_count`) without an injectivity premise. This bound relies
-on the absence of controls that share an existing object.
+For a fitting value `ReleaseWalks.releaseWalk_perm` proves that its walk is a
+permutation of the handles it contains, by the law of distinct slots.
 
-### Handles at termination (#1039)
+`Realized.CountHandles` includes the machine after host termination.
+Under EXEC-2 a context can move a handle into its exit status, while a host
+termination [HOST-2] leaves every holder in place. `handlesHeld` uses
+`Machine.endedByHost` to tell these cases apart even with recording off.
+`stepAt_terminate` preserves the count for each object, and
+`HandlesCountedIn.terminate` carries it across that step for any status. In
+`OwnershipCounterexamples.lean`, `checkStatusHandle` checks the same status in
+both cases.
 
-In `OwnProofs/TerminalHandles.lean`, `terminalHandles` proves C2 under the
-premises of `Realized.TerminalHandles`. It uses C5 at the returning row and
-`HandlesCountedIn` at the final machine. Of the controls allowed in
-`OwnProofs/Common.lean`, only the entry return ends the execution.
-A host termination is a separate step. Its recorded event excludes the
-run from C2. The count in #1038 still applies after that step.
-The general machine also admits an explicit end without cleanup [EXEC-8].
-C2 requires that the returned status carry no handle.
+### The count and the objects statements hold (#1838)
 
-All creations in this fragment have one origin. The invariant in
-`Terminal.Safe` bounds each handle number in the store by the next creation
-number. At a return to a caller, `Safe.writeResults` preserves the bound
-through each write in destination order. At creation, `RowsKeepHandles`
-puts that same strict bound on the handles the new state receives. Thus a
-state holds handles of strictly earlier objects. There is no atomic
-holding under which a row could write the state. A state that remains
-after its object's count reaches zero
-still owes the end of life or the release of its root. Dead objects have
-zero count.
+`RealizesProgram` has the conjunct `StatementObjectsLive`: at every machine
+the execution reaches, the objects its atomic statements hold live. Part
+L12's `HeldObjectsLive` gives that from `HandlesCountedIn`, and `countHandles`
+proves `HandlesCountedIn` under `RealizesProgram`. So the two have to be
+proved together, by one induction over the steps of the run. Read from the
+definitions, not built:
 
-The entry returns with no pending work or callers. C5 leaves no handle
-in its bindings. With no result awaiting a join or atomic statement in
-progress, every positive count must therefore come from a handle in a
-newer object's state, and that object must itself have positive count.
-Induction on the distance to the next creation number rules this out.
-`ReleaseTrace.ended_eq` gives equality for every identity, including one
-absent from the table. This argument needs no further assumption on the
-walk applied to a created state.
+- **What already fits.** `CountSteps.counted` is an induction over the run,
+  and its step (`CountSteps.step`) goes from the count at a machine to the
+  count at the next with facts of that machine and the ones before it.
+  `HeldObjectsLive` asks the count only of the machines passed up to the one
+  it speaks of. So from the count up to a machine follow the live objects up
+  to it, and from these the count at the next.
+- **What does not.** The step takes `Realized.Reached`, whose first part is
+  the whole `RealizesProgram`, so it asks for `StatementObjectsLive` at the
+  later machines too. No proof reads it there:
+  `statementObjectsLive_of_realizes` is used in four places
+  (`ConsumeKeeps.lean`, `EntryKeySets.lean`, `OpenStateShaped.lean`,
+  `ExitHolding.lean`), each at the machine its own `Reached` is given for.
+- **The change.** Take the conjunct out of `RealizesProgram` and have
+  `Realized.Reached m` say `statementsLive` of every machine passed on the way
+  to `m` (`PassesThrough`). The four places then read it from `Reached`. About
+  thirty places in more than twenty files of `OwnProofs/` build `Reached` of an
+  earlier machine from that of a later one and would restrict the new part to
+  the shorter run. The walks that prove `RealizesProgram` of a fixture, and
+  `OwnershipPremises.realizes` (`SafetyPremises.lean`), change with the
+  definition. The proofs of the count and of the end need no new argument.
+
+### Handles at termination (#1039, #1798)
+
+When the entry has returned it joins nothing, and a strand that has not
+completed is joined by one that has not completed either, so every other
+strand has completed (`StrandJoins.rest_done`). Then no strand owes a step,
+holds an object or has a result to be joined, and by C5 at the entry's
+returning row no activation owns anything (`HandlesAtEnd.settled`). With a
+status that holds no handle, the outstanding count of each object is what the
+states hold of it. A state still there belongs to an object with a handle
+left, since some strand would owe its end of life otherwise. The balance of
+the trace gives C2. The host's event excludes a run it ended.
+
+A sequential program forms no further handle, so a state holds handles of
+strictly earlier objects only: `Terminal.allHandlesEnded` bounds each handle
+number in the store by the next creation number, and descent by that number
+leaves none.
 
 ## Block G's proofs
 
@@ -11440,8 +11486,8 @@ the check in its existing subtree walks.
 `OwnStatements.lean`. Deriving the bound by full handle conservation
 would need both kinds of evidence above, plus the effects of controls,
 result destinations, starts and joins and the walk of a potentially
-modified shared state. The count argument in [block H](#handles-at-termination-1039)
-uses the sequential fragment's one-handle bound. `Realized.CountHandles`
+modified shared state. The count in [block H](#block-hs-parts) has these for
+every realized program, but `Realized.CountHandles`
 also needs `ReachableFrames`, the agreement this induction is to prove.
 The open L12 statement `HeldObjectsLive` requires `HandlesCountedIn`
 throughout the prefix and concludes the chosen liveness. This is the way
@@ -12332,32 +12378,30 @@ release work can hold a reference is the open question left to the item that
 needs whole-binding releases (`releasesMatch` checks a release walk only
 where the place holds an owned value and is silent otherwise).
 
-**Lemmas that repeat #1586's.** The proof started before `StrandLocal.lean`
-merged, and #1586's `frameAgrees_local` does not cover a consumed root: its
-premise `hact` puts every binding of the frame's activation in the readable
-set, and the consumed binding is one. The definitions that do not depend on
-the readable set (`selRoot`, `SelWF`, `selWalk`, `concretize_selWalk`,
-`selWalk_cons`, `selWalk_none`) are #1586's, imported from `StrandLocal`. The
-walk lemma is the part both prove, as each states it:
-`wordAt_same` (`ConsumeKeeps.lean:511`), `descriptor_same` (516),
-`selStep_same` (521), `WalkSame` (753), `concretize_good` (758) and
-`rootSel_same` (338). The congruence lemmas of the frame invariant repeat as
-`holdsFitExcept_release` (289), `selFitsExcept_release` (295),
-`liveFit_release` (360), `entryTargetsFit_release` (374),
-`temporariesFit_release` (390), `fitsIn_release` (470),
-`typedAt_release` (1018), `bindingTyped_release` (1032),
-`entriesTyped_release` (1057), `holderTyped_release` (1078),
-`refsTyped_release` (1090), `heldFits_release` (1105),
-`rowsApartHeld_release` (1129), `ownersLive_release` (1159),
-`heldWellFormed_release` (230), `writeEntryPlaces_release` (1731),
-`waitsHeld_release` (1756) and `stackRootTy_release` (1618), against
-`StrandLocal`'s `holdsFitExcept_congr` through `waitsHeld_congr`,
-`stackRootTy_congr`. The two sets differ in what the store before and after
-agree on (`SameOn Z`, with `Z` the readable roots; here every root but `d`,
-and at `d` no reference) and in the sink argument for `d` itself. A common
-form of both would take `Z` as every root but `d` and the walk facts for `d`
-as a premise; it is not made. `ExitHistory.frame_ids` of #1586 is used here,
-in place of a lemma of the same statement this work wrote first.
+**Lemmas shared with #1586.** The walk definitions (`selRoot`, `SelWF`,
+`selWalk`, `WalkSame`) and the congruence lemmas of the frame invariant are
+`StrandLocal`'s. This work first proved its own copies, because #1586's
+lemmas put every binding of the frame's activation in the readable set `Z`,
+and the consumed binding is one. #1650 merged the two sets: a lemma that reads
+the activation's references takes `BindRead Z s s' act`, that each binding is
+in `Z` or holds no reference in either store, and the others take only the
+bindings they read. With `Z` every root but `d`, `Released.sameOn` and
+`Released.bindRead` give the premises for a consumed root `d`.
+
+These lemmas stay in `ConsumeKeeps.lean`:
+
+- `selStep_sink`, `selWalk_sink`, `selWalk_good`, `concretize_wf`,
+  `concretize_good` and `locHolds_release` rest on `d` holding no reference
+  (`NoRef`): a walk that stands under `d` stays under it, so one that ends
+  elsewhere never stood there. `concretize_good` gives `StrandLocal.WalkSame`.
+- `temporariesFit_release`, `fitsIn_release`, `ownersLive_release`,
+  `noPreparedRefs_release`, `protectHeld_release`, `waitsHeld_release` and
+  `heldWellFormed_release` go from the store before to the store after only.
+  The entry of `d` itself may change or go, so the two sides are not equal and
+  no congruence gives them.
+
+`ExitHistory.frame_ids` of #1586 is used here, in place of a lemma of the same
+statement this work wrote first.
 
 ### The step that releases a binding (#1634)
 
@@ -12791,7 +12835,7 @@ included (run 50811653199 at `c0a99f15c`).
   variable needs only that `x` is declared, of either mode (`argsTyped`,
   `placeTy`), and a one-row step has no fact that ties an entry binding to a
   reference parameter. That only reference parameters have entry bindings is
-  proved privately, for sequential programs only (`ReleaseOwners.lean`). The
+  proved privately, for every realized program (`ReleaseOwners.lean`). The
   fixture's `entryStates` reads each entry name the trace binds in the
   activation; in the fixture's programs every such name is a reference
   parameter's, so its verdicts are unchanged.
@@ -14143,7 +14187,7 @@ program, concurrent ones included, and take no open statement.
   descriptor word on the way to a held target, such as the length a subscript
   was judged by, is not told apart from a primitive written in its place.
   The step obligations have the invariant from `Realized.StepFrom`. The
-  handle count (`countHandles_of_suspended`) has only reached machines and
+  handle count (`countHandles`) has only reached machines and
   takes the invariant at each of them as a hypothesis.
 - `coverHeld` allows a write in an object's state only to a waiting frame that
   has a statement open, or under the frame's own row (`WaitingView.opened`).
@@ -15230,7 +15274,7 @@ agreement of frames, so it is a clause of the shape and neither a conjunct of
 of a program that starts and joins no strand (`Program.sequential`), is its
 corollary. By the build and the axiom check.
 
-**What stays one-strand.** The proofs that read `m.strands = [st]`
+**What stayed one-strand.** The proofs that read `m.strands = [st]`
 (`Calls.lean`, `Handles.lean`, `HandleCount.lean`, `ReleaseOwners.lean`,
 `RowCreate.lean`, `RowNext.lean`, `TerminalHandles.lean`) took
 `prog.sequential = true` at #1221, and their block statements, then all open
@@ -15244,7 +15288,9 @@ gives its statement's conclusion for one realized program `R` with
 program, the premise would hold of none that starts a strand, and nothing
 could apply them. `ReleaseWalkOrder` stays proved for every program:
 `WalkOrder.lean` splits on the stepping strand's mode, and a joining step
-creates no object. `StartStepAgrees` and `JoinStepAgrees` are new open rows,
+creates no object. Item 1798 has since proved `releasedExactlyOnce_of_obligations`
+of every realized program ([block H's parts](#block-hs-parts)).
+`StartStepAgrees` and `JoinStepAgrees` are new open rows,
 premises of `framesAgree_of_obligations`
 ([#1799](#the-steps-of-several-strands-1799) proves them from two premises). Beyond the eight uses of
 `reached_shape` the plan counted, `ReleaseOwners.lean`'s `route` needed the
@@ -15376,8 +15422,8 @@ start of `wait_until_set` moves its handle into the started strand, and the
 walk reported `RowsKeepHandles` at that start (`proof` check of `81880ee4a`);
 `carriedHandles` now counts a starting call's arguments as a call's, and the
 finding is gone (`proof` check of `6c277b281`). No proof read the start's
-case: the count's proofs rule out every control a sequential run does not
-take, until item 1798 takes them to every program.
+case: the count's proofs ruled out every control a sequential run does not
+take, until item 1798 took them to every program.
 [#1799](#the-steps-of-several-strands-1799) proves the three statements above,
 with those of starts and joins, from two premises, and #1811 has the step of a
 strand that waits (`OtherStepsAgree`).
@@ -15735,7 +15781,7 @@ request, and this work leaves the table as it is.
 
 `RealizesProgram` joins two readings of one program. One is the code:
 `Rows.lean` gives each statement position's row, with the values part L2
-takes from other parts in `Params`. The other is chapter 7's ownership body.
+takes from other parts in `RowParams`. The other is chapter 7's ownership body.
 The relation asks of each machine step of a running frame that its row makes
 its node's accesses, ends with its node's control and leaves what its node
 gives (`stepRealizes`), and of the program the premises the section on the
@@ -15824,8 +15870,8 @@ files, six lemmas: `RowKept.state_untyped`, and in `RowCreate.lean`
 `formation_roots` and `typed_input`. The proof of a return uses them
 (`CallReturn.lean`, `CallSteps.lean`, `UpdateReturn.lean`), and #1797 removes
 them with their last use.
-`Handles.lean`, `HandleCount.lean`, `ReleaseOwners.lean` and
-`TerminalHandles.lean` are #1798's.
+In block H, since #1798, only the corollary that every handle has ended takes
+it (`TerminalHandles.lean`, `allHandlesEnded_of_sequential`).
 
 ## A call's entry of every program (#1796)
 

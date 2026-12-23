@@ -38,6 +38,7 @@ private theorem SameMachine.at (h : SameMachine s t act) {n : String}
   · exact h _ (Creation.entry_machine y)
   · exact h _ (Creation.argument_machine i)
 
+omit [DecidableEq Ty] in
 theorem rows_same (h : SameMachine s t act) : rowsApartHeld t b act = rowsApartHeld s b act := by
   simp only [rowsApartHeld]
   apply own_all_congr
@@ -49,19 +50,20 @@ theorem rows_same (h : SameMachine s t act) : rowsApartHeld t b act = rowsApartH
   apply own_all_congr
   rintro ⟨n1, n2⟩ hp
   have hp' := List.of_mem_zip hp
-  have h1 := h.at (ConsumeKeeps.mem_roots_name hp'.1)
-  have h2 := h.at (ConsumeKeeps.mem_roots_name hp'.2)
+  have h1 := h.at (StrandLocal.mem_roots_name hp'.1)
+  have h2 := h.at (StrandLocal.mem_roots_name hp'.2)
   simp only [h1, h2]
 
+omit [DecidableEq Ty] in
 theorem writes_same (h : SameMachine s t act) : writeEntryPlaces t b act = writeEntryPlaces s b act := by
   unfold writeEntryPlaces
   congr 1
   funext e
   split
-  · apply ConsumeKeeps.flatMap_congr_mem
+  · apply StrandLocal.flatMap_congr_mem
     intro x hx
     show heldRowPlaces e.path (t.root? (.binding act x)) = heldRowPlaces e.path (s.root? (.binding act x))
-    rw [h.at (ConsumeKeeps.mem_roots_name hx)]
+    rw [h.at (StrandLocal.mem_roots_name hx)]
   · rfl
 
 omit [DecidableEq Ty] in
