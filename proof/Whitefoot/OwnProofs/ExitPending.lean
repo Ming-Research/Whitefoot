@@ -305,7 +305,7 @@ theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
   suffices h : Queues R m.strands from h st (List.mem_of_find?_eq_some found)
   refine reaches_invariant (fun m => Queues R m.strands) ?_ ?_ reach.2.2.1
   · intro x hx
-    simp only [Machine.start, List.mem_singleton] at hx
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     exact Due.nil
   intro x y src path h step

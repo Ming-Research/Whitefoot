@@ -459,7 +459,7 @@ def stateTracking (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized
     refine ⟨fun h _ _ o sel => ?_, fun _ _ _ _ o sel => ?_, binders_closed reach hb ha⟩
     all_goals
       obtain ⟨held, ts, get, ht, _⟩ := sel
-      obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
+      obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some0 get
       cases ht
   landing reach run stack res _ input := by
     obtain ⟨fn, j, b, a, pt, hb, ha⟩ := frame_at reach run res

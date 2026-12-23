@@ -57,7 +57,7 @@ def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   initial _ := by
     intro fn j b a pt hb ha g hg valid name p
     obtain ⟨held, ts, get, ht, _⟩ := p
-    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
+    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some0 get
     cases ht
   landing reach run _ res _ input := lands (row_landing reach run res input).1
   call reach run _ res input _ hN _ := by

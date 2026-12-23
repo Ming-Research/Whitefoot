@@ -1336,17 +1336,17 @@ private def Inv (m : Machine P) : Prop :=
 private theorem inv_start [Code C P] (c : C) : Inv (Machine.start c : Machine P) := by
   refine ⟨?_, ?_⟩
   · intro r v hv ts ht
-    obtain ⟨_, _, _, rfl, rfl⟩ := Machine.start_root_mem hv
+    obtain ⟨_, _, _, rfl, rfl⟩ := Machine.start_root_mem0 hv
     cases ht
   · intro x hx
-    simp only [Machine.start, List.mem_singleton] at hx
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     refine ⟨⟨rfl, fun _ h => by simp at h, fun _ h => by simp at h, trivial⟩, ?_,
       fun _ h => by simp at h⟩
     intro g hg
     simp only [List.mem_singleton] at hg
     subst hg
-    simp [Machine.counts, Machine.start]
+    exact (Machine.start_acts (EntryStart.act_mem (Code.entryStart c))).2
 
 /-! ## Steps outside the row -/
 

@@ -531,7 +531,7 @@ private theorem kept (reach : R.Reached m) : Kept m := by
   refine reaches_invariant Kept ?_ ?_ reach.2.2.1
   · refine ⟨rfl, ?_⟩
     intro r x ts hx ht
-    obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some hx
+    obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some0 hx
     simp [Held.targets] at ht
   intro x y src path h step
   cases src with

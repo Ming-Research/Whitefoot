@@ -567,7 +567,7 @@ theorem constantsHost (s : StrandId) : HostWalk s (Kept (P := P)) where
 /-- The start owes no step. -/
 theorem pendingApart_start [Code C P] (c : C) : PendingApart (Machine.start c : Machine P) := by
   intro t ht
-  simp only [Machine.start, List.mem_singleton] at ht
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
   subst ht
   intro _ he
   cases he

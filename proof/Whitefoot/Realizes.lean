@@ -3871,7 +3871,8 @@ theorem constantsHeld_start {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) 
       rw [hg] at hc
       simp at hc
     | some w =>
-      obtain ⟨x, v, hx, hr, hw⟩ := Machine.start_root?_some (h := w) hg
+      obtain ⟨x, v, hx, hr, hw⟩ := (Machine.start_root?_some (h := w) hg).resolve_left
+        fun held => held.ne_constant cn rfl
       cases hr
       subst hw
       rw [hg] at hc

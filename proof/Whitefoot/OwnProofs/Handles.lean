@@ -433,9 +433,11 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
     (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (hr : Reaches R.code R.env (Machine.start R.code) m) : ReleaseTrace m := by
   refine reaches_invariant ReleaseTrace ?_ ?_ hr
-  · refine ⟨rfl, fun _ => rfl, ?_⟩
+  · refine ⟨rfl, fun _ => ?_, ?_⟩
+    · simp [Machine.start, Machine.startAt, emptyStart, startEvents, bindEvents, handlesEnded, handlesGiven,
+        Machine.outstanding, Machine.obj?]
     apply no_free
-    simp [Machine.start]
+    simp [Machine.start, Machine.startAt, emptyStart, startEvents, bindEvents]
   · intro m m' src hrm hm hstep
     obtain ⟨x, hsts, hxm, _⟩ := reached_shape hseq hreal hrm
     cases src with

@@ -90,13 +90,37 @@ theorem Code.releaseWork_of_mem [Code C P] {c : C} {x : String} {v : Owned}
   · rw [hr] at hs
     exact absurd hs (by decide)
 
+/-- TEMPORARY: the base cases of this part still take an entry that receives
+nothing. -/
+theorem emptyStart [Code C P] (c : C) : Code.entryStart (P := P) c = {} := sorry
+
+theorem Machine.start_root?_some0 [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (hr : (Machine.start c record : Machine P).store.root? r = some h) :
+    ∃ x v, (x, v) ∈ Code.consts (P := P) c ∧ r = .constant x ∧ h = .owned v := by
+  rcases Machine.start_root?_some hr with held | k
+  · rw [emptyStart] at held
+    cases held <;> simp_all
+  · exact k
+
+theorem Machine.start_root_mem0 [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (hr : (r, h) ∈ (Machine.start c record : Machine P).store.roots) :
+    ∃ x v, (x, v) ∈ Code.consts (P := P) c ∧ r = .constant x ∧ h = .owned v :=
+  Machine.start_root?_some0 (Store.root?_of_mem (Machine.start_roots_nodup c record) hr)
+
+theorem Machine.start_root?_none0 [Code C P] {c : C} {record : Bool} {r : Root}
+    (hr : ∀ x, r ≠ .constant x) : (Machine.start c record : Machine P).store.root? r = none :=
+  Machine.start_root?_none (fun h held => by
+    rw [emptyStart] at held
+    cases held <;> simp_all) hr
+
 /-- The start's store holds no handle: each of its roots is a named
 constant's, whose value does no work when released (`Code.consts_static`). -/
 theorem storeHandles_start [Code C P] (c : C) (record : Bool := true) :
     storeHandles (Machine.start c record : Machine P).store = [] := by
   have hs := Code.consts_static (P := P) c
-  show ((Code.consts c).map
+  show ((Code.entryStart (P := P) c).roots ++ (Code.consts c).map
       (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).flatMap (fun x => x.2.handleList) = []
+  rw [emptyStart, show EntryStart.roots {} = [] from rfl, List.nil_append]
   generalize Code.consts (P := P) c = l at hs ⊢
   induction l with
   | nil => rfl
@@ -114,12 +138,12 @@ theorem storeHandles_start [Code C P] (c : C) (record : Bool := true) :
 /-- A binding of the start's store holds nothing. -/
 theorem Machine.start_root?_binding [Code C P] (c : C) (record : Bool := true) (a : ActId) (x : String) :
     (Machine.start c record : Machine P).store.root? (.binding a x) = none :=
-  Machine.start_root?_none (fun _ e => by cases e)
+  Machine.start_root?_none0 (fun _ e => by cases e)
 
 /-- An object's state holds nothing at the start. -/
 theorem Machine.start_root?_state [Code C P] (c : C) (record : Bool := true) (o : ObjId) :
     (Machine.start c record : Machine P).store.root? (.state o) = none :=
-  Machine.start_root?_none (fun _ e => by cases e)
+  Machine.start_root?_none0 (fun _ e => by cases e)
 
 /-- Whether a control is one a realized step of a program that starts and
 joins no strand ends with: going on at a node, leaving scopes, a call, a

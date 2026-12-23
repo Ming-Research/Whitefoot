@@ -459,7 +459,7 @@ theorem savedClear {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRu
   induction run with
   | start _ _ =>
     intro _ y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact List.pairwise_singleton _ _
   | @step m m' src run step agree share old =>

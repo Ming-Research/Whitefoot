@@ -196,7 +196,7 @@ theorem overlapStallHostHistory : OverlapStallHostHistory := by
     · obtain ⟨m', ht', hend, hhist⟩ := terminateStep_alike (y := Machine.start overlapStallPlainCode)
         hxt hd rfl hrec (by rw [← Machine.history_forget x]; exact hh) rfl
       have hmay : (Machine.start overlapStallPlainCode : Machine SourcePt).hostMay env.unordered = true := by
-        simp [Machine.hostMay, exhausted_unordered, Machine.start]
+        simp [Machine.hostMay, exhausted_unordered, Machine.start, Machine.startAt]
       refine ⟨m', Reaches.step _ m' m' .terminate ?_ (Reaches.refl _), hend, by rw [hhist]⟩
       simp [stepAt, hmay, ht']
     · cases hxt

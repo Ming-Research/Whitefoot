@@ -60,6 +60,11 @@ def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Rea
   okTag := w.okTag
   errTag := w.errTag
 
+/-- The code of a program whose entry receives `start`: the runs from its
+start are the program's from `start` (`startWith_started`). -/
+def Reader.started (R : Reader) (src : SourceProgram) (start : EntryStart) (formed : start.Formed) :
+    Started SiteCode := ⟨R.code src, start, formed⟩
+
 section Runs
 
 variable {C P : Type} [Code C P]
@@ -76,7 +81,8 @@ def StopsExcluded (c : C) (env : Env) (owner : StopOwner) : Prop :=
 
 end Runs
 
-variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
+variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+  (formed : start.Formed)
 
 /-! ## Chapter 7 -/
 
@@ -102,17 +108,17 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   chapter 7's. No statement of part L4 says it: `stepRealizes` is true of a
   row that is not defined, so it does not follow from `realizes` (#1838). -/
 structure OwnershipPremises : Prop where
-  realizes : RaceFreeRuns (R.code src) env → accepted (R.cells src) (R.answers src) (R.bodies src) = true →
-    RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
-  holds : RaceFreeRuns (R.code src) env →
-    ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  realizes : RaceFreeRuns (R.started src start formed) env → accepted (R.cells src) (R.answers src) (R.bodies src) = true →
+    RealizesProgram (R.started src start formed) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
+  holds : RaceFreeRuns (R.started src start formed) env →
+    ProvesHolds (R.started src start formed) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
   constants : constantsHeld (R.cells src) (R.bodies src)
-    (Machine.start (R.code src) : Machine SourcePt).store = true
-  stops : RaceFreeRuns (R.code src) env →
-    RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal →
-    ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal →
-    constantsHeld (R.cells src) (R.bodies src) (Machine.start (R.code src) : Machine SourcePt).store = true →
-    StopsExcluded (R.code src) env .ownership
+    (Machine.start (R.started src start formed) : Machine SourcePt).store = true
+  stops : RaceFreeRuns (R.started src start formed) env →
+    RealizesProgram (R.started src start formed) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal →
+    ProvesHolds (R.started src start formed) env (R.cells src) (R.answers src) w.nodeOf w.ownVal →
+    constantsHeld (R.cells src) (R.bodies src) (Machine.start (R.started src start formed) : Machine SourcePt).store = true →
+    StopsExcluded (R.started src start formed) env .ownership
 
 /-! ## Chapter 9 -/
 
@@ -128,11 +134,11 @@ and the other chapters give (part L6).
 - `values` and `exact`: values are of their types and a type's values are
   its integers and variants (part L3, #1838). -/
 structure CallPremises : Prop where
-  realizes : RaceFreeRuns (R.code src) env →
-    RealizesCalls (R.code src) env (R.functions src) (w.realization src)
-  structural : ControlCellsStructural (R.code src) (R.functions src) (w.realization src)
-  values : RaceFreeRuns (R.code src) env →
-    ValuesWellTyped (R.code src) (R.functions src) (w.realization src) env
+  realizes : RaceFreeRuns (R.started src start formed) env →
+    RealizesCalls (R.started src start formed) env (R.functions src) (w.realization src)
+  structural : ControlCellsStructural (R.started src start formed) (R.functions src) (w.realization src)
+  values : RaceFreeRuns (R.started src start formed) env →
+    ValuesWellTyped (R.started src start formed) (R.functions src) (w.realization src) env
   exact : TypeValuesExact (w.realization src)
 
 /-! ## Chapters 8, 10 and 11 -/
@@ -157,13 +163,13 @@ structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
   formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)
-  describes : RaceFreeRuns (R.code src) env →
-    Describes (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
+  describes : RaceFreeRuns (R.started src start formed) env →
+    Describes (R.setting src) (R.symbolic src) (R.started src start formed) env (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of
-  stops : RaceFreeRuns (R.code src) env →
-    CoveredRuns (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
+  stops : RaceFreeRuns (R.started src start formed) env →
+    CoveredRuns (R.setting src) (R.symbolic src) (R.started src start formed) env (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of →
-    StopsExcluded (R.code src) env .operations
+    StopsExcluded (R.started src start formed) env .operations
 
 /-! ## Chapter 12 -/
 
@@ -187,10 +193,10 @@ That every start passes only values is proved of the code itself
 structure ContextPremises : Prop where
   separation : SeparationSound (R.judges src) (R.views src) w.denotes
   faithful : ∀ (m m' : Machine SourcePt) (from_ : StepSource),
-    Reaches (R.code src) env (Machine.start (R.code src)) m → ¬ Race m.trace →
-    stepAt (R.code src) env m from_ = some m' →
-    StepsFaithful (R.code src) env (R.judges src) (R.views src) w.denotes m'
-  stops : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .contexts
+    Reaches (R.started src start formed) env (Machine.start (R.started src start formed)) m → ¬ Race m.trace →
+    stepAt (R.started src start formed) env m from_ = some m' →
+    StepsFaithful (R.started src start formed) env (R.judges src) (R.views src) w.denotes m'
+  stops : RaceFreeRuns (R.started src start formed) env → StopsExcluded (R.started src start formed) env .contexts
 
 /-! ## The other reasons a row gives -/
 
@@ -211,20 +217,20 @@ structure ContextPremises : Prop where
   table (`Fixtures/StuckOwners.lean`); an operation or a forwarding outcome
   the reader supplies may give a text of its own (`Params`, #762). -/
 structure RowPremises : Prop where
-  form : StopsExcluded (R.code src) env .form
-  typing : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .typing
-  modeled : StopsExcluded (R.code src) env .unmodeled
+  form : StopsExcluded (R.started src start formed) env .form
+  typing : RaceFreeRuns (R.started src start formed) env → StopsExcluded (R.started src start formed) env .typing
+  modeled : StopsExcluded (R.started src start formed) env .unmodeled
   named : ∀ (m : Machine SourcePt) (s : StrandId) (why : String),
-    Reaches (R.code src) env (Machine.start (R.code src)) m →
-    stepStrand (R.code src) env m s = .stop (.stuck why) → stuckOwner why ≠ none
+    Reaches (R.started src start formed) env (Machine.start (R.started src start formed)) m →
+    stepStrand (R.started src start formed) env m s = .stop (.stuck why) → stuckOwner why ≠ none
 
 /-- What each chapter's statements take of one program under one
-environment. -/
+environment, from one start of its entry. -/
 structure ChapterPremises : Prop where
-  ownership : OwnershipPremises w src env
-  calls : CallPremises w src env
-  states : StatePremises (R := R) src env
-  contexts : ContextPremises w src env
-  rows : RowPremises (R := R) src env
+  ownership : OwnershipPremises w src env start formed
+  calls : CallPremises w src env start formed
+  states : StatePremises (R := R) src env start formed
+  contexts : ContextPremises w src env start formed
+  rows : RowPremises (R := R) src env start formed
 
 end Kernel

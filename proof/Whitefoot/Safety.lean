@@ -211,39 +211,54 @@ end Reader
 
 /-! ## The start of an execution -/
 
-/-- What the call of the entry brings to an execution [PROG-3]: the value of
-each argument, by its parameter's name; the storage outside the program's
-activations that a reference argument selects, with the activations it
-belongs to; the objects the arguments' handles name, with the walk of each
-one's state; and the counts by which that storage was named, so that no
-activation or object of the execution takes the same name. -/
-structure EntryStart where
-  args : List (String × Held) := []
-  roots : List (Root × Held) := []
-  acts : List ActId := []
-  objects : List (ObjId × Obj) := []
-  walks : List (ObjId × (Owned → List ObjId)) := []
-  origins : List (StrandId × Counts) := []
-
 section Start
 
 variable {C P : Type} [Code C P]
 
 /-- The machine at the start of an execution whose entry receives `start`:
-the start of `Machine.start`, with each argument bound to its parameter in
-the entry's activation and the storage the arguments reach. -/
+the start of `Machine.start`, with `start` in the place of what the code
+says its entry receives. -/
 def startWith (c : C) (start : EntryStart) : Machine P :=
-  { (Machine.start c : Machine P) with
-    store := {
-      roots := start.args.map (fun x => (Root.binding ([], 0) x.1, x.2)) ++ (start.roots ++
-        (Machine.start c : Machine P).store.roots)
-      acts := start.acts ++ (Machine.start c : Machine P).store.acts }
-    objects := start.objects
-    walks := start.walks
-    origins := start.origins }
+  Machine.startAt (Code.entry c) (Code.consts c) start
 
-/-- An entry that takes nothing starts at the machine's start. -/
-theorem startWith_empty (c : C) : (startWith c {} : Machine P) = Machine.start c := rfl
+/-- An execution whose entry receives `start` is one of the code that carries
+`start` (`Started`), whose start a caller established. -/
+theorem startWith_started (c : C) (start : EntryStart) (formed : start.Formed) :
+    (startWith c start : Machine P) = Machine.start (⟨c, start, formed⟩ : Started C) := rfl
+
+/-- An entry that takes nothing starts at the start of a code that says its
+entry receives nothing. -/
+theorem startWith_empty (c : C) (none : Code.entryStart c = {}) :
+    (startWith c {} : Machine P) = Machine.start c := by
+  unfold Machine.start startWith
+  rw [none]
+
+/-- What an entry receives changes no step: each reads the code's rows. -/
+theorem stepStrand_started (c : Started C) (env : Env) (m : Machine P) (s : StrandId) :
+    stepStrand c env m s = stepStrand c.code env m s :=
+  stepStrand_of_rows (fun _ _ => rfl) env m s
+
+theorem stepAt_started (c : Started C) (env : Env) (m : Machine P) (src : StepSource) :
+    stepAt c env m src = stepAt c.code env m src := by
+  cases src with
+  | strand s =>
+    show stepBy c env m s = stepBy c.code env m s
+    unfold stepBy
+    rw [stepStrand_started]
+  | host s => rfl
+  | terminate => rfl
+
+theorem reaches_started {c : Started C} {env : Env} {m n : Machine P} :
+    Reaches c env m n ↔ Reaches c.code env m n := by
+  constructor
+  · intro h
+    induction h with
+    | refl m => exact .refl m
+    | step m m' n src hs _ ih => exact .step m m' n src ((stepAt_started c env m src).symm.trans hs) ih
+  · intro h
+    induction h with
+    | refl m => exact .refl m
+    | step m m' n src hs _ ih => exact .step m m' n src ((stepAt_started c env m src).trans hs) ih
 
 /-- The machines of an execution from machine `start`, newest first, as
 `Execution` lists those from the machine's start. -/
@@ -257,6 +272,15 @@ theorem executionFrom_start {c : C} {env : Env} :
   | [] => Iff.rfl
   | [_] => Iff.rfl
   | _ :: m :: rest => and_congr Iff.rfl (executionFrom_start (m :: rest))
+
+/-- An execution of a code from what its entry receives is one of the code
+that carries it. -/
+theorem executionFrom_started {c : Started C} {env : Env} :
+    ∀ ms : List (Machine P), ExecutionFrom c.code env (startWith c.code c.start) ms ↔ Execution c env ms
+  | [] => Iff.rfl
+  | [_] => Iff.rfl
+  | m' :: m :: rest => and_congr
+      (exists_congr fun src => by rw [stepAt_started c env m src]) (executionFrom_started (m :: rest))
 
 /-- Strand `s` runs the row of its frame `f` at machine `m` of an execution
 from `start`, as `RunningFrame` says from the machine's start. -/
@@ -383,16 +407,26 @@ structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Ev
   status : ∀ n h, env.inputs.termination = some (n, h) → ∃ w, h = .owned w
 
 /-- The machine starts with what the entry's caller owns [PROG-3, EXEC-2]:
-no two of its roots, activations and objects share a name, and none has the
-name a later one will take; each object is live and each of its handles is
-held once; and each object's state is of the type its handles name. -/
-structure StartFormed (T : TypeTable) (m : Machine P) : Prop where
-  roots : (m.store.roots.map (·.1)).Nodup
-  acts : m.store.acts.Nodup ∧ ∀ a ∈ m.store.acts, a.2 < (m.counts a.1).acts
-  objects : (m.objects.map (·.1)).Nodup ∧ ∀ x ∈ m.objects, x.1.2 < (m.counts x.1.1).creations
-  live : ∀ x ∈ m.objects, x.2.live = true
-  counted : HandlesCountedIn m
+every caller establishes it (`EntryStart.Formed`), and each object's state is
+of the type its handles name. -/
+structure StartFormed (T : TypeTable) (start : EntryStart) (m : Machine P) : Prop where
+  formed : start.Formed
   typed : ∃ ty : ObjId → Nat, StatesTyped T ty m
+
+/-- The entry's call passes each parameter's argument under its name, in
+order, and after them, for each reference parameter, the reference it passes,
+again: the binding that keeps what the parameter selected at the entry, as
+every call of the model binds (`entryArgsMatch`, `Realizes.lean`). -/
+def Receives {T : Type} (params : List (String × T × Bool)) (args : List (String × Held)) : Prop :=
+  (args.take params.length).map (·.1) = params.map (·.1) ∧
+    (args.drop params.length).map (·.2) =
+      (params.zip args).filterMap fun x => if x.1.2.2 then some x.2.2 else none
+
+/-- The entry writes no named constant and no frozen object [CONST-2,
+SHARE-1]: no place its row writes through an argument lies under one. -/
+def WritesNoFrozen (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  ∀ parts, comparisonParts σ sig a.entry (entryFrame σ sig a).roots = some parts →
+    ∀ p ∈ parts, p.writes = true → (∀ x, p.place.root ≠ .constant x) ∧ ∀ o, p.place.root ≠ .frozen o
 
 end Conditions
 
@@ -400,9 +434,10 @@ namespace Reader
 
 variable (R : Reader)
 
-/-- The frame an execution of a program starts in. -/
-def entryFrame (src : SourceProgram) : Frame SourcePt :=
-  { point := Code.entry (R.code src), act := ([], 0), origin := [] }
+/-- The frame an execution of a program whose entry receives `start` starts
+in. -/
+def entryFrame (src : SourceProgram) (start : EntryStart) : Frame SourcePt :=
+  { point := Code.entry (R.code src), act := start.act, origin := [] }
 
 /-- The start of an execution of a program whose entry receives `start`. -/
 def startOf (src : SourceProgram) (start : EntryStart) : Machine SourcePt := startWith (R.code src) start
@@ -419,7 +454,8 @@ one.
 
 - `entry`: the implementation establishes the entry's arguments, their
   declared types, their ownership and the entry's requirements, before the
-  call [PROG-3].
+  call [PROG-3]. The place an argument lets the entry write is no constant's
+  and no frozen object's.
 - `host`: the host's execution histories meet appendix B, and the outcomes it
   produces its declarations [HOST-2, HOST-3]. The construct table's rows
   make no host call, receive no host input and end no execution yet, so it
@@ -437,11 +473,14 @@ implement, so there is nothing of them to state about it. The availability of
 resources is not a condition: the statements hold for every trusted base's
 exhaustion (`Env.exhaust`), which stops an execution [EXEC-8]. -/
 structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop where
-  entry : (∃ sig, R.entrySig src = some sig ∧ start.args.map (·.1) = sig.params.map (·.1) ∧
+  entry : (∃ sig, R.entrySig src = some sig ∧ Receives sig.params start.args ∧
       EntryMeets (R.setting src) sig
-        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src)
+        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
+          (R.startOf src start)) ∧
+      WritesNoFrozen (R.setting src) sig
+        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start)
           (R.startOf src start))) ∧
-    StartFormed (R.typing src).table (R.startOf src start)
+    StartFormed (R.typing src).table start (R.startOf src start)
   host : HostMeets permits (R.setting src) (R.history src) (R.declaration src) (R.hostArguments src)
     (R.inputTy src) (R.code src) env (R.startOf src start)
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)

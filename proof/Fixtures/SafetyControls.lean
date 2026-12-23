@@ -185,26 +185,28 @@ theorem firstCase_meets (env : Env) :
 
 /-- What the entry's condition asks of a signature with no parameter, no
 requirement and no compared place, decided. -/
-def entryTakesNothing (c : SourceCodeK) : Bool :=
+def entryReceivesNothing (c : SourceCodeK) : Bool :=
   match (reader c).entrySig program with
   | some sig => sig.params.isEmpty && sig.contract.requires.isEmpty &&
       (let a := arrivalRead firstCaseStateSetting (fun _ => ()) referentBinding none []
-        ((reader c).entryFrame program) ((reader c).startOf program {})
-       comparedApart firstCaseStateSetting sig a.entry (entryFrame firstCaseStateSetting sig a).roots)
+        ((reader c).entryFrame program {}) ((reader c).startOf program {})
+       comparedApart firstCaseStateSetting sig a.entry (entryFrame firstCaseStateSetting sig a).roots &&
+         (comparisonParts firstCaseStateSetting sig a.entry (entryFrame firstCaseStateSetting sig a).roots).all
+           (·.isEmpty))
   | none => false
 
 /-- The default environment is one the trusted base allows a program whose
 entry takes nothing, that calls no host function and links no definition. -/
-theorem trusted {c : SourceCodeK} (takes : entryTakesNothing c = true) :
+theorem trusted {c : SourceCodeK} (takes : entryReceivesNothing c = true) :
     (reader c).TrustedBase (fun _ => True) program firstCaseEnv {} where
   entry := by
     refine ⟨?_, ?_⟩
-    · unfold entryTakesNothing at takes
+    · unfold entryReceivesNothing at takes
       split at takes
       · rename_i sig found
         simp only [Bool.and_eq_true, List.isEmpty_iff] at takes
-        obtain ⟨⟨params, requires⟩, apart⟩ := takes
-        refine ⟨sig, found, by rw [params]; rfl, ?_, apart, ?_, ?_⟩
+        obtain ⟨⟨params, requires⟩, apart, none⟩ := takes
+        refine ⟨sig, found, ⟨by rw [params]; rfl, by rw [params]; rfl⟩, ⟨?_, apart, ?_, ?_⟩, ?_⟩
         · intro x ty isRef mem
           rw [params] at mem
           cases mem
@@ -214,23 +216,15 @@ theorem trusted {c : SourceCodeK} (takes : entryTakesNothing c = true) :
         · intro x cl _ ty isRef mem
           rw [params] at mem
           cases mem
+        · intro parts eq p mem
+          rw [eq] at none
+          rw [List.isEmpty_iff.mp none] at mem
+          cases mem
       · cases takes
-    · refine ⟨List.nodup_nil, ⟨?_, ?_⟩, ⟨List.nodup_nil, ?_⟩, ?_, ?_, ⟨fun _ => 0, ?_⟩⟩
-      · exact List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩
-      · intro a mem
-        have eq : a = (([], 0) : ActId) := List.mem_singleton.mp mem
-        subst eq
-        exact Nat.zero_lt_one
-      · intro x mem
-        exact absurd mem List.not_mem_nil
-      · intro x mem
-        exact absurd mem List.not_mem_nil
-      · intro o ob found
-        have none_ : (none : Option Obj) = some ob := found
-        cases none_
-      · intro o h v found
-        have none_ : (none : Option Held) = some (.owned v) := found
-        cases none_
+    · refine ⟨EntryStart.formed_empty, fun _ => 0, ?_⟩
+      intro o h v found
+      have none_ : (none : Option Held) = some (.owned v) := found
+      cases none_
   host := {
     histories := fun _ _ => True.intro
     outcomes := by
@@ -344,7 +338,7 @@ theorem zeroDivision_accepted : (reader zeroDivisionCode).Accepts program := by
       intro l mem
       exact absurd mem List.not_mem_nil }
 
-theorem zeroDivision_takesNothing : entryTakesNothing zeroDivisionCode = true := by
+theorem zeroDivision_takesNothing : entryReceivesNothing zeroDivisionCode = true := by
   decide +kernel
 
 /-- Whether the root context's step after `n` of its steps is stuck at the

@@ -204,7 +204,7 @@ theorem startAgrees : StartAgrees := by
   intro C P Ty code dec R hr
   have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.2.1
   have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.2.1
-  let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
+  let f : Frame P := { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] }
   let st : Strand P := { id := [], frames := [f] }
   have hrun : RunningFrame R.code R.env (Machine.start R.code) [] st f :=
     ⟨.refl _, rfl, rfl, rfl, rfl, [], rfl⟩
@@ -234,9 +234,14 @@ theorem startAgrees : StartAgrees := by
       have hc : ∀ e ∈ (Machine.start R.code : Machine P).store.roots,
           ∃ x v, e = ((Root.constant x : Root), (Held.owned v : Held)) := by
         intro ⟨r, h⟩ hm
-        obtain ⟨x, v, _, rfl, rfl⟩ := Machine.start_root_mem hm
+        obtain ⟨x, v, _, rfl, rfl⟩ := Machine.start_root_mem0 hm
         exact ⟨x, v, rfl⟩
-      exact ⟨⟨0, 0, b, {}, he, hb, hin, Joins.empty_agrees _ _ _ b hem hc⟩, trivial⟩
+      refine ⟨⟨0, 0, b, {}, he, hb, hin, ?_⟩, trivial⟩
+      have nothing := emptyStart (P := P) R.code
+      show frameAgrees _ _ _ (Machine.start R.code : Machine P).trace _ b (Code.entryStart R.code).act _ _ _ = true
+      rw [show (Machine.start R.code : Machine P).trace = #[] by
+        simp [Machine.start, Machine.startAt, nothing, startEvents, bindEvents], nothing]
+      exact Joins.empty_agrees _ _ _ b hem hc
 
 namespace Joins
 

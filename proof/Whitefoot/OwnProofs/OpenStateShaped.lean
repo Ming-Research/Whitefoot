@@ -991,7 +991,7 @@ theorem openFit {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m
   induction run with
   | start _ _ =>
     intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact statesFit_none
   | @step m m' src run step _ _ old =>

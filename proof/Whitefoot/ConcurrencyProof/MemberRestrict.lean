@@ -620,7 +620,8 @@ private theorem Progress.path (h : Progress a m) (path : Reaches c env m n) :
   | step _ _ _ _ first _ ih => exact ih (h.source first)
 
 private theorem initial (c : C) : Progress (Machine.start c) (Machine.start c) :=
-  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Queued], by simp [Machine.start]⟩
+  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Machine.startAt, Queued],
+    fun _ he o r k => absurd k (Machine.start_event_keeps he o r)⟩
 
 /-! ## Earlier accesses keep their classification -/
 

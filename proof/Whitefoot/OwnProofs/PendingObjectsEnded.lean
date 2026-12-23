@@ -331,7 +331,7 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     (reach : R.Reached m) : PendingObjectsEnded m := by
   refine reaches_invariant (fun m => PendingObjectsEnded m) ?_ ?_ reach.2.2.1
   · intro x hx p w k o hm
-    simp only [Machine.start, List.mem_singleton] at hx
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     simp at hm
   intro x y src path h step

@@ -2334,22 +2334,22 @@ end
 omit [DecidableEq Ty] in
 private theorem valid_start (R : Realized C P Ty) : Valid R (Machine.start R.code) := by
   intro _ st he
-  simp only [Machine.start, List.cons.injEq] at he
+  simp only [Machine.start, Machine.startAt, List.cons.injEq] at he
   obtain rfl := he.1
   refine ⟨rfl, rfl, by simp [SafePending], ⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-  · simp [Machine.start]
+  · simp [Machine.start, Machine.startAt]
   · simp
   · simp [SafeDest]
   · intro a x h
-    exact absurd (Machine.start_root?_none (fun _ e => by cases e)) h
+    exact absurd (Machine.start_root?_none0 (fun _ e => by cases e)) h
   · intro g _ fn j b _ _
     unfold Entries
     intro x h hx
-    rw [Machine.start_root?_none (fun _ e => by cases e)] at hx
+    rw [Machine.start_root?_none0 (fun _ e => by cases e)] at hx
     cases hx
   · unfold Ready
     intro a i h
-    exact absurd (Machine.start_root?_none (fun _ e => by cases e)) h
+    exact absurd (Machine.start_root?_none0 (fun _ e => by cases e)) h
 
 private theorem valid_reached (hseq : R.prog.sequential = true) (wf : ReachableWellFormed)
     (row : RowEventsAgree) (frames : R.ReachableFrames)

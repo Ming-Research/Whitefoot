@@ -791,7 +791,7 @@ theorem edgeKeepsSharing : EdgeKeepsSharing := by
 
 theorem startShares : StartShares := by
   intro C P Ty code dec R hr running s strand hst g hg
-  let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
+  let f : Frame P := { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] }
   let st : Strand P := { id := [], frames := [f] }
   have hm : strand ∈ [st] := List.mem_of_find?_eq_some (show [st].find? (·.id == s) = _ from hst)
   have heq := List.mem_singleton.mp hm

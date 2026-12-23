@@ -1592,16 +1592,13 @@ theorem step (h : Valid m) {src : StepSource} (ok : stepAt c env m src = some n)
 
 theorem reached (r : Reaches c env (Machine.start c) m) : Valid m := by
   refine reaches_invariant Valid ?_ (fun _ _ _ _ h ok => (step h ok).2.1) r
-  refine ⟨rfl, ?_, fun _ => Nat.zero_lt_succ _, ?_, ?_⟩
+  refine ⟨rfl, ?_, Machine.start_acts_pos c true, ?_, ?_⟩
   · intro x v hm
-    obtain ⟨name, _, _, rfl, _⟩ := Machine.start_root_mem hm
-    rfl
+    exact Machine.start_rootExists hm
   · intro a ha
-    simp [Machine.start] at ha
-    subst a
-    exact Nat.zero_lt_succ _
+    exact (Machine.start_acts ha).2
   · intro o k hk
-    have e : o ++ [k] = [] := congrArg Prod.fst (List.mem_singleton.mp hk)
+    have e : o ++ [k] = [] := (Machine.start_acts hk).1
     simp at e
 
 /-- One strand's run keeps the machine invariant. -/

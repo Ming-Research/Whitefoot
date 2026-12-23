@@ -1024,17 +1024,17 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
     (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x) (prem : R.premises m) : Inv m := by
   obtain ⟨real, proves, path, _, _, consts⟩ := prem
   refine reaches_invariant Inv ?_ ?_ path
-  · let st : Strand P := {id := [], frames := [{point := Code.entry R.code, act := ([], 0), origin := []}]}
+  · let st : Strand P := {id := [], frames := [{point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := []}]}
     have hc : Clean st := ⟨rfl, rfl, rfl, rfl, rfl⟩
     refine Or.inl ⟨st, rfl, hc, rfl, ⟨st, rfl, hc⟩, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_⟩
     all_goals try simp only [storeHandles_start]
     all_goals first
       | (intro r v hv
-         obtain ⟨x, w, hx, rfl, rfl⟩ := Machine.start_root_mem hv
+         obtain ⟨x, w, hx, rfl, rfl⟩ := Machine.start_root_mem0 hv
          show Below 0 (Held.owned w).handleList
          intro o ho
          simp [Held.handleList, Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem hx)] at ho)
-      | simp [Machine.start, Machine.obj?, st, Unreceived, Below]
+      | simp [Machine.start, Machine.startAt, emptyStart, startEvents, bindEvents, Machine.obj?, st, Unreceived, Below]
   · intro x y src pathx inv step
     cases src
     case host s =>

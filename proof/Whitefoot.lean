@@ -3,6 +3,7 @@ import Whitefoot.Sparse
 import Whitefoot.Prelude.Maps
 import Whitefoot.Prelude.MapRows
 import Whitefoot.Store
+import Whitefoot.Start
 import Whitefoot.Step
 import Whitefoot.Strand
 import Whitefoot.Execution

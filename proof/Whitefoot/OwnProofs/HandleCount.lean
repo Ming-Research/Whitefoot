@@ -1797,9 +1797,9 @@ theorem start (c : C) : Invariant (Machine.start c : Machine P) := by
   have binding := Machine.start_root?_binding (P := P) c true
   have state := Machine.start_root?_state (P := P) c true
   refine ⟨⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, rfl⟩, {id := [], frames :=
-    [{point := Code.entry c, act := ([], 0), origin := []}]}, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_⟩
+    [{point := Code.entry c, act := (Code.entryStart c).act, origin := []}]}, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_⟩
   all_goals try simp only [Active, binding, state, storeHandles_start]
-  all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
+  all_goals simp [Machine.start, Machine.startAt, emptyStart, startEvents, bindEvents, handlesEnded, handlesGiven, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
 
 theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
     (hWait : SuspendedFramesAgree) (hRun : ∀ m, R.Reached m → R.AgreedRun m)

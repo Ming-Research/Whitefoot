@@ -370,7 +370,7 @@ def nameTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   closed _ _ _ _ _ _ := trivial
   initial _ := by
     rintro fn j b pt hb x r ⟨held, ts, get, ht, _⟩
-    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
+    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some0 get
     cases ht
   landing reach run _ res _ input := by
     obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input

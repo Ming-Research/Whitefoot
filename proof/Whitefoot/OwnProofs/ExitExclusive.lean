@@ -139,11 +139,11 @@ theorem own_head {i : StrandId} {f f' : Frame P} {callers : List (Frame P)}
 theorem start_inv1 {C : Type} [Code C P] {c : C} : Inv1 (Machine.start c : Machine P).strands := by
   refine ⟨?_, ?_⟩
   · intro a ha b hb hab
-    simp only [Machine.start, List.mem_singleton] at ha hb
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ha hb
     rw [ha, hb] at hab
     exact absurd rfl hab
   · intro y hy g hg
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     simp only [List.mem_singleton] at hg
     subst hg

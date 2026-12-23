@@ -670,7 +670,7 @@ theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
   have none : ∀ o d, ¬ BinderNames R (Machine.start R.code : Machine P) o d := by
     intro o d h
     obtain ⟨g, b, x, _, hr, _⟩ := h
-    obtain ⟨_, _, _, e, _⟩ := Machine.start_root?_some hr
+    obtain ⟨_, _, _, e, _⟩ := Machine.start_root?_some0 hr
     cases e
   exact ⟨fun o d h => (none o d h).elim, fun o d d' h => (none o d h).elim⟩
 

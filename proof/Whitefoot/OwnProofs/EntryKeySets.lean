@@ -1098,11 +1098,11 @@ theorem keysHeld {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun 
   induction run with
   | start _ _ =>
     intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     refine StackKeys.none.push ?_ fun _ h => (by cases h)
     rintro q ⟨_, _, _, _, _, p, _, v, saved, _⟩
-    obtain ⟨_, _, _, root, _⟩ := Machine.start_root?_some saved
+    obtain ⟨_, _, _, root, _⟩ := Machine.start_root?_some0 saved
     cases root
   | @step m m' src run step _ _ old =>
     have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩

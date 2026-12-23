@@ -750,11 +750,11 @@ theorem safe_reached {R : Realized C P Ty} (hseq : R.prog.sequential = true)
     Safe m := by
   refine reaches_invariant Safe ?_ ?_ reach
   · refine ⟨rfl, ?_, ?_⟩
-    · simp [Machine.start, Strand.writes, Strand.reach, StrandReach.writeHolding, Jobs]
+    · simp [Machine.start, Machine.startAt, Strand.writes, Strand.reach, StrandReach.writeHolding, Jobs]
     · intro o _
       refine ⟨Machine.start_root?_state _ _ o, ?_⟩
       intro r x ts hx ht
-      obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some hx
+      obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some0 hx
       simp [Held.targets] at ht
   intro x y src path h step
   cases src

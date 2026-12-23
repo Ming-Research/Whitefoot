@@ -9,12 +9,13 @@ import Whitefoot.SourceRowsProof
 
 `ChaptersGiveSafety` composes the chapters: for every reader, every program
 it accepts and every environment the trusted base allows, if some witness
-meets the chapters' premises, then no execution of the program from an entry
-that takes nothing is stuck, every recorded fact holds and none has a race.
+meets the chapters' premises, then no execution of the program is stuck,
+every recorded fact holds and none has a race, whatever start of the entry
+the trusted base makes.
 
 It is the composition and not the safety statement, which is `NeverStuck`,
 `FactsHold` and `RaceFree` at the reader that reads every view from the
-records (#762). Four things stand between them.
+records (#762). Three things stand between them.
 
 1. The construct table's rows do not meet `RealizesProgram` (#1225).
 2. `RealizesCalls` admits no overlapped member that completes (#1838).
@@ -25,55 +26,62 @@ records (#762). Four things stand between them.
    `Rows.lean` makes no host call, takes no host input, ends no execution and
    links no definition of `Prelude/Supplied.lean`, so the trusted base's
    conditions on both speak of no step of a program yet.
-4. The statements of the chapters start an execution at `Machine.start`, so an
-   entry with parameters, which `startWith` begins, is outside the
-   composition (#1824).
 -/
 
 namespace Kernel
 
 open ReadyArrivalsProof
 
-/-- The composition, for an entry that takes nothing. The three statements
-it takes first are the parts' own, each stated for every code. -/
+/-- The composition, for every start of the entry the trusted base makes. The
+three statements it takes first are the parts' own, each stated for every
+code, so for the code that carries the start (`Started`). -/
 def ChaptersGiveSafety : Prop :=
   CallStepsProgress → StepStaysCovered → ChapterTwelveRaceFree →
-  ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env),
-    R.Accepts src → R.TrustedBase permits src env {} →
-    (∃ w : Witness R, ChapterPremises w src env) →
-    R.NeverStuckAt src env {} ∧ R.FactsHoldAt src env {} ∧ R.RaceFreeAt src env {}
+  ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env)
+    (start : EntryStart) (base : R.TrustedBase permits src env start),
+    R.Accepts src → (∃ w : Witness R, ChapterPremises w src env start base.entry.2.formed) →
+    R.NeverStuckAt src env start ∧ R.FactsHoldAt src env start ∧ R.RaceFreeAt src env start
 
-variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
+variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {formed : start.Formed}
 
-/-- No execution has a race, by induction on its steps: the start's trace is
-empty, and a step from a machine with no race is faithful, so chapter 12's
+/-- The start of an execution has no race: it makes no access. -/
+theorem start_raceFree {C P : Type} [Code C P] (c : C) : ¬ Race (Machine.start c : Machine P).trace := by
+  intro race
+  obtain ⟨i, _, found⟩ := List.any_eq_true.mp race
+  obtain ⟨j, _, found⟩ := List.any_eq_true.mp found
+  simp only [Bool.and_eq_true] at found
+  have accesses := found.1.2
+  unfold conflict at accesses
+  split at accesses
+  · rename_i first second
+    have mem := List.mem_of_getElem? ((Array.getElem?_toList).trans first)
+    obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event mem <;> simp at k
+  · cases accesses
+
+/-- No execution has a race, by induction on its steps: the start makes
+no access, and a step from a machine with no race is faithful, so chapter 12's
 statement gives the next machine none. -/
 theorem racesExcluded (races : ChapterTwelveRaceFree) (choice : PermittedChoice (R.judges src) (R.views src) env)
-    (h : ContextPremises w src env) : RaceFreeRuns (R.code src) env := by
-  have along : ∀ m n : Machine SourcePt, Reaches (R.code src) env m n →
-      Reaches (R.code src) env (Machine.start (R.code src)) m → ¬ Race m.trace → ¬ Race n.trace := by
+    (h : ContextPremises w src env start formed) : RaceFreeRuns (R.started src start formed) env := by
+  have along : ∀ m n : Machine SourcePt, Reaches (R.started src start formed) env m n →
+      Reaches (R.started src start formed) env (Machine.start (R.started src start formed)) m → ¬ Race m.trace → ¬ Race n.trace := by
     intro m n reach
     induction reach with
     | refl m => intro _ free; exact free
     | step m m' n s hs _ ih =>
-      intro start free
-      have next := start.tail hs
-      exact ih next (races SiteCode SourcePt R.OverlapPlace (R.code src) env (R.judges src) (R.views src) w.denotes
-        m' h.separation choice (siteCode_startArgsAreValues _) next (h.faithful m m' s start free hs))
+      intro past free
+      have next := past.tail hs
+      exact ih next (races (Started SiteCode) SourcePt R.OverlapPlace (R.started src start formed) env (R.judges src) (R.views src) w.denotes
+        m' h.separation choice (siteCode_startArgsAreValues (R.code src)) next (h.faithful m m' s past free hs))
   intro m reach
-  refine along _ m reach (.refl _) ?_
-  intro race
-  have race : Kernel.races (#[] : Array Event) = true := race
-  have none : Kernel.races (#[] : Array Event) = false := by decide
-  rw [none] at race
-  cases race
+  exact along _ m reach (.refl _) (start_raceFree _)
 
 /-- Every ready strand is covered, by part L8's statements. -/
-theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : StatePremises (R := R) src env)
-    (free : RaceFreeRuns (R.code src) env) :
-    CoveredRuns (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
+theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : StatePremises (R := R) src env start formed)
+    (free : RaceFreeRuns (R.started src start formed) env) :
+    CoveredRuns (R.setting src) (R.symbolic src) (R.started src start formed) env (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of :=
-  describedRunsCovered (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
+  describedRunsCovered (R.setting src) (R.symbolic src) (R.started src start formed) env (R.derives src) (R.history src)
     (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of
     covered h.laws h.sound accepts.headers h.formed (h.describes free)
 
@@ -81,18 +89,18 @@ theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : 
 reader's layout, is chapter 9's over the witness's realization, which takes
 its points from that layout. -/
 theorem suppliedCodeConfined (w : Witness R)
-    (h : SuppliedConfined (R.code src) (R.functions src) (R.layout src)) :
-    SuppliedCodeConfined (R.code src) (R.functions src) (w.realization src) := h
+    (h : SuppliedConfined (R.started src start formed) (R.functions src) (R.layout src)) :
+    SuppliedCodeConfined (R.started src start formed) (R.functions src) (w.realization src) := h
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (progress : CallStepsProgress) (covered : StepStaysCovered) (accepts : R.Accepts src)
-    (supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
-    (h : ChapterPremises w src env) (free : RaceFreeRuns (R.code src) env) :
-    ∀ m : Machine SourcePt, Reaches (R.code src) env (Machine.start (R.code src)) m →
-      ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why) := by
-  have own : StopsExcluded (R.code src) env .ownership :=
+    (supplied : SuppliedConfined (R.started src start formed) (R.functions src) (R.layout src))
+    (h : ChapterPremises w src env start formed) (free : RaceFreeRuns (R.started src start formed) env) :
+    ∀ m : Machine SourcePt, Reaches (R.started src start formed) env (Machine.start (R.started src start formed)) m →
+      ∀ s why, stepStrand (R.started src start formed) env m s ≠ .stop (.stuck why) := by
+  have own : StopsExcluded (R.started src start formed) env .ownership :=
     h.ownership.stops free (h.ownership.realizes free accepts.ownership) (h.ownership.holds free) h.ownership.constants
-  have ctx : StopsExcluded (R.code src) env .contexts := h.contexts.stops free
+  have ctx : StopsExcluded (R.started src start formed) env .contexts := h.contexts.stops free
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none => exact h.rows.named m s why reach stuck owner
@@ -106,25 +114,26 @@ theorem stuckExcluded (progress : CallStepsProgress) (covered : StepStaysCovered
     | operations =>
       exact h.states.stops free (runsCovered covered accepts h.states free) m s why reach stuck owner
     | calls =>
-      have noRelease : ReturnsLeaveNoReleaseWork (R.code src) env := fun m s reach =>
+      have noRelease : ReturnsLeaveNoReleaseWork (R.started src start formed) env := fun m s reach =>
         ⟨fun e => own m s _ reach e ownership_owns.1, fun e => own m s _ reach e ownership_owns.2.1,
           fun e => own m s _ reach e ownership_owns.2.2.1⟩
-      have dests : DestinationsExist (R.code src) env := fun m s why reach e eq =>
+      have dests : DestinationsExist (R.started src start formed) env := fun m s why reach e eq =>
         own m s why reach e (by rw [eq]; exact ownership_owns.2.2.2)
-      have joined : ChildrenJoinedBeforeLeave (R.code src) env := fun m s reach =>
+      have joined : ChildrenJoinedBeforeLeave (R.started src start formed) env := fun m s reach =>
         ⟨fun e => ctx m s _ reach e contexts_own.1, fun e => ctx m s _ reach e contexts_own.2⟩
-      exact progress R.CallTy R.Clause SiteCode SourcePt (R.functions src) (R.code src) (w.realization src) env
+      exact progress R.CallTy R.Clause (Started SiteCode) SourcePt (R.functions src) (R.started src start formed) (w.realization src) env
         m s why accepts.calls (h.calls.realizes free) h.calls.structural
         (suppliedCodeConfined w supplied) (h.calls.values free) h.calls.exact
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
-  intro progress covered races R src permits env accepts base ⟨w, h⟩
+  intro progress covered races R src permits env start base accepts ⟨w, h⟩
   have free := racesExcluded races base.choice h.contexts
-  refine ⟨fun m reach => stuckExcluded progress covered accepts base.supplied h free m reach, ?_,
-    fun m reach => free m reach⟩
+  refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
+  · have moves := stuckExcluded progress covered accepts base.supplied h free m (reaches_started.mpr reach) s why
+    rwa [stepStrand_started] at moves
   intro ms ex x hx
   exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ (runsCovered covered accepts h.states free) ms
-    ((executionFrom_start ms).mp ex) x hx
+    ((executionFrom_started (c := R.started src start base.entry.2.formed) ms).mp ex) x hx
 
 end Kernel

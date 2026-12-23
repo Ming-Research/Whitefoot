@@ -293,7 +293,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     exact h.1
   refine reaches_invariant (fun m => ∀ o w, (o, w) ∈ m.walks →
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t)
-    (by simp [Machine.start]) ?_ hr
+    (by simp [Machine.start, Machine.startAt, emptyStart]) ?_ hr
   intro m m' s hrm ih hstep o w hw
   have oldRecord (mem : (o, w) ∈ m.walks) :
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m' o t ∧ w = releaseWalk R.tc t := by

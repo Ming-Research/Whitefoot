@@ -1049,9 +1049,9 @@ theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat 
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val) :
     StrandsShape tc prog nodeOf (Machine.start c : Machine P) := by
   have hentry : nodeOf (Code.entry c) = some (0, 0) := hreal.2.2.2.2.2.2.2.2.2.2.1
-  refine ⟨by simp [Machine.start], fun _ => rfl, ?_⟩
+  refine ⟨by simp [Machine.start, Machine.startAt], fun _ => rfl, ?_⟩
   intro x hx
-  simp only [Machine.start, List.mem_singleton] at hx
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
   subst hx
   refine ⟨rfl, rfl, .inl rfl, ?_, (fun h => by cases h), .inl rfl, ?_⟩
   · intro g hg

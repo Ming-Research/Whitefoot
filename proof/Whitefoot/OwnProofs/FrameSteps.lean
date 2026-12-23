@@ -491,7 +491,7 @@ structure Tracking (R : Realized C P Ty) where
     N.strand? sid = some y → (y.holding = [] ∨ ∃ o hd seen p, y.mode = .atomic o hd seen p) →
     ∀ g ∈ y.frames, Closed g
   initial : R.Reached (Machine.start R.code) → At (Machine.start R.code).store (Machine.start R.code).trace []
-    { point := Code.entry R.code, act := ([], 0), origin := [] } []
+    { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] } []
   landing : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {u : Store} {es : List RowEvent} {ctl : Control P},
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
@@ -1028,7 +1028,7 @@ theorem row_holds {es : List RowEvent} {ctl : Control P} (reach : R.Reached m)
 theorem start_unrecorded (c : C) (r : Root) : lastBind (Machine.start c : Machine P).trace r = none := by
   first
     | rfl
-    | simp [Machine.start, lastBind]
+    | simp [Machine.start, Machine.startAt, emptyStart, startEvents, bindEvents, lastBind]
 
 private theorem pending_silent {p : Pending} (step : pendingStep m st p = .next n e) :
     Silent m.trace n.trace := by
@@ -1368,7 +1368,7 @@ private theorem reached (reach : R.Reached m) :
     m.ended = none → All T m.store m.trace m.strands := by
   refine reaches_invariant (fun x => x.ended = none → All T x.store x.trace x.strands) ?_ ?_ reach.2.2.1
   · intro _ x hx
-    simp only [Machine.start, List.mem_singleton] at hx
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     exact Ready.run rfl ⟨⟨rfl, rfl, T.initial ⟨reach.1, reach.2.1, .refl _, reach.2.2.2⟩⟩, trivial⟩
   intro x y src path k step live

@@ -1405,28 +1405,28 @@ theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine
   record := rfl
   bound := by
     intro act name h
-    rw [Machine.start_root?_none (fun _ e => by cases e)] at h
-    simp at h
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h
+    rcases Machine.start_root?_some hw with held | ⟨_, _, _, e, _⟩
+    · exact held.act_mem rfl
+    · cases e
   acts := by
     intro act hact
-    simp [Machine.start] at hact
-    subst hact
-    exact ⟨by simp [Machine.counts, Machine.start], reservedNil _⟩
+    obtain ⟨root, lt⟩ := Machine.start_acts hact
+    exact ⟨lt, by rw [root]; exact reservedNil _⟩
   ids := by
     intro y hy
-    simp [Machine.start] at hy
+    simp [Machine.start, Machine.startAt] at hy
     subst hy
     exact reservedNil _
   frames := by
     intro y hy g hg
-    simp [Machine.start] at hy
+    simp [Machine.start, Machine.startAt] at hy
     subst hy
     simp at hg
     subst hg
     exact reservedNil _
   first := by
-    intro x
-    simp [Machine.counts, Machine.start]
+    exact Machine.start_acts_pos c true
 
 /-! ## The host's steps -/
 

@@ -47,9 +47,9 @@ def RootsEmpty (m : Machine P) : Prop :=
     m.store.root? (.frozen o) = none ∧ m.store.root? (.word o) = none
 
 theorem emptyStart (c : C) : RootsEmpty (Machine.start c : Machine P) := by
-  intro o _
-  exact ⟨Machine.start_root?_none (fun x h => by cases h),
-    Machine.start_root?_none (fun x h => by cases h)⟩
+  intro o h
+  have absent := (life_none _ _).mp h
+  exact ⟨Machine.start_root?_object (k := .frozen) absent, Machine.start_root?_object (k := .word) absent⟩
 
 theorem validStep (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSource}
     {o : ObjId} {r : Root} (ok : Valid o r m) (step : stepAt c env m src = some n) :
@@ -174,8 +174,8 @@ def StateInv (o : ObjId) (m : Machine P) : Prop :=
     (life m o = none → ValidAny o (.state o) m ∧ m.store.root? (.state o) = none)
 
 theorem stateStart (c : C) (o : ObjId) : StateInv o (Machine.start c : Machine P) :=
-  ⟨initial c (Or.inl rfl), fun _ => ⟨initialAny c (Or.inr rfl),
-    Machine.start_root?_none (fun x h => by cases h)⟩⟩
+  ⟨initial c (Or.inl rfl), fun h => ⟨initialAny c (Or.inr rfl),
+    Machine.start_root?_object (k := .shared) ((life_none _ _).mp h)⟩⟩
 
 theorem stateStep (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSource}
     {o : ObjId} (inv : StateInv o m) (step : stepAt c env m src = some n) : StateInv o n := by
