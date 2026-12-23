@@ -514,6 +514,11 @@ def partRead (m : Machine Pt) : List Place :=
         match e.kind with
         | .access a => !a.writes || (partRead m).all fun p => !a.place.overlaps p
         | _ => true) &&
+      -- The premise on the word's cell, which the claim breaks.
+      (stepEvents m m').any (fun e =>
+        match e.kind with
+        | .access a => a.writes && (partRead m).any fun p => a.place.root == p.root
+        | _ => false) &&
       m'.ended.isNone && !waitsAtomic guardPart {} m' [] && (stepBy guardPart {} m' []).isSome
     | none => false) == some true
 

@@ -167,7 +167,7 @@ one exists.
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
 | `¬ Race m.trace` (`TakenFaithful.raceFree`), for the pieces of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
-| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement |
+| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
 | `CellsAccumulate` | the code | L2, the construct table's dataflow (PAR-4) | none; it cannot be of the execution at hand: it compares two runs of one member from different starting values of the cell, which no one execution takes |
 | `StartArgsAreValues` | the code | L2 and L6, the starting calls (WAIT-3) | none; unchanged |
