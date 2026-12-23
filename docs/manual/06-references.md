@@ -291,6 +291,52 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+## 并发表按键集取的条目，只有同一次取出来的才能靠下标分开
+
+一个键集里的键互不相同，所以同一个 `&m^[keys^]` 下，下标不同就是不同的条目：换掉 `[1]`，从 `[0]` 取的载荷引用还能用。分两次取就不行：两个键集可能含同一个键，位置却不同，所以不管下标是多少，都算可能是同一个条目。同一个键集取两次，也按两次算。要同时用几个位置，就只取一次，再起别名。
+
+能过：`other` 是 `entries` 的别名，是同一次取出来的。
+
+```whitefoot
+fn keep(m: &ConcurrentHashMap<Box<u64>>, keys: &KeySet) -> result: u64 reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  let other = entries;
+  if 1_u64 < entries^.len {
+    match entries^[0_u64] {
+      Some(value: kept) => {
+        set other^[1_u64] = None<Box<u64>>();
+        return kept^.inner;
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+```
+
+被拒：`other` 是另取的一次。
+
+```whitefoot reject REF-2
+fn keep(m: &ConcurrentHashMap<Box<u64>>, keys: &KeySet) -> result: u64 reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  let other = &m^[keys^];
+  if 1_u64 < entries^.len {
+    match entries^[0_u64] {
+      Some(value: kept) => {
+        set other^[1_u64] = None<Box<u64>>();
+        return kept^.inner;
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+```
+
 ## 所有者移走以后，老引用不会跟着搬家
 
 `let w = move v;` 之后，从 `v` 取的引用全部失效，不会改指 `w`；要用，从 `w` 重新取。
