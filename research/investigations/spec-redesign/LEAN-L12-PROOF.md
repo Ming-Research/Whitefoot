@@ -2150,10 +2150,10 @@ one `MemberStepResult`. When its effects are in turn, `MemberAdvance`
 keeps the input launch through that very step, as required by the
 prefix proof below. The endpoint proof still uses unconditional definedness.
 
-| Open statement | Separate proof after #1033 | Case |
+| Statement | Separate proof after #1033 | Case |
 | --- | --- | --- |
-| `MemberRowTransfers` | `MemberRows.lean` | Empty list. Execute the row, including a call, return, nested launch or the scheduling of releases. |
-| `MemberPendingTransfers` | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
+| `MemberRowTransfers` (proved, #1124) | `MemberRows.lean` | Empty list. Execute the row, including a call, return, nested launch or the scheduling of releases. |
+| `MemberPendingTransfers` (open) | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
 
 In `Interpreter.lean`, `stepStrand` dispatches on that list before the
 mode. `MemberControl` already requires the running mode. Filtering the
@@ -2162,8 +2162,49 @@ even though the actual strand must release the frozen root. Splitting
 the unfiltered list suffices for `memberStepTransfers_of` in #1033.
 Neither branch needs a successful actual step or the prefix induction
 as an input. The two proofs can proceed independently after #1033.
-The conditional composition leaves all three rows open until their
-exact statements have proofs.
+`memberRowTransfers` proves the first statement. The conditional
+composition leaves `MemberPendingTransfers` and `MemberStepTransfers`
+open until the second has a proof.
+
+**What a write needs beyond agreement at its place (#1124).**
+`MemberPlacesStable` gives that the actual and the isolated store agree
+at each place the member's next isolated step needs: the place exists in
+both or in neither, and it and every place below it hold the same. That
+settles each read and each consumption. It does not settle a write. A
+vacant slot of an aggregate and a consumed entry of a map both exist and
+hold nothing, and a map takes only `Option` values (`Sparse.pack`), so a
+write of an integer succeeds at the first and fails at the second.
+`proof/Fixtures/MemberRows.lean` has such a pair of stores. One bit is
+missing: whether the place's direct parent is a map
+(`Store.selectsEntry`). A write below an entry leaves an entry, so no
+higher ancestor matters (`StorePut.putDefined`). A write of `none`, which a
+consumption makes, packs at every parent and needs only that the place
+exists.
+
+`StorePut.Agrees` is the agreement at a place with that bit, and
+`MemberParents.agreesNeeded` gives it at every needed place. A binding of
+an activation of the member's own, a frozen value and a private word are protected as
+whole roots, so the stores agree at the parent too. For the other
+places, take the writes of the member's subtree, in either run, at the
+parent or above it. Where there is one, its access is covered by the
+same views as the needed place, so its own place is protected and the
+stores agree there, the parent included. Where there is none, the parent
+holds in both runs the kind of value it held at the member's launch: an
+outside write at the parent or above it would overlap the needed place.
+
+With that, the row runs to the same control and both stores receive the
+same edits (`MemberRowRun.rowRuns`), and so does the control
+(`MemberRowControl.controlRuns`). `MemberEdits.Edited` carries the
+agreement of every other place across them, so the storage clause of
+`MemberPosition` holds at the successor.
+
+Three other ways were rejected. Equal shapes at every ancestor of a
+needed place asks for more than a write reads, and an outside write to a
+sibling of an ancestor can break it. A clause about parents in
+`MemberPosition` would change a shared statement and each of its proofs
+for a fact that follows from the ones it has. A premise that each value
+written has its place's type would bring part L3 into part L12, and
+`MemberRowTransfers` has no such premise.
 
 **The six parts of #1126.** The architect chose this division for the
 owner. #1034 keeps the field witness of section 4, corrects the shared

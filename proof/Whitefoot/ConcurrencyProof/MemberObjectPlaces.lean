@@ -2514,24 +2514,23 @@ private theorem fresh (law : StepLaw c) (facts : MemberFacts c env J V den T m)
   rw [← target.ofObject root]
   simp [ObjectRetained, absent, good.absent index]
 
-private theorem coverReads (law : StepLaw c) (facts : MemberFacts c env J V den T m)
+/-- A handle the isolated row selects through what it read is live and
+counted in the actual machine. -/
+theorem coverReads (law : StepLaw c) (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st)
     (pos : MemberPosition c env m y k st start n)
     (base : OrdinaryNeedsAgree c env m n y)
-    {t : Strand P} {f : Frame P} {next : Machine P} {evs : List RowEvent}
+    {t : Strand P} {f : Frame P} {evs : List RowEvent}
     {prior : List Access} {words : List Place}
     (lookup : n.strand? y = some t)
-    (move : stepBy c env.solo n y = some next)
     (sources : HandleSources n t f (RowEvent.accesses evs) words)
-    (seen : ∀ a ∈ prior, Seen n next a)
+    (needed : ∀ p, ReadIn prior p → MemberStorage n t p → MemberNeeds c env n y p)
     (included : ∀ a ∈ prior, a ∈ RowEvent.accesses evs)
     (sel : SelectsHandle n.store t f (ReadIn prior) o) :
     ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ 0 < ob.handles := by
   refine pos.selectedHandleOfReads facts lookup sources (fun _ h => included _ h) ?_ ?_ sel
   · intro p src storage kind
-    obtain ⟨e, he, eq⟩ := seen { kind := .read, place := p } src
-    refine base p ?_ kind
-    exact ⟨t, lookup, storage, .inr ⟨next, move, .inl ⟨e, he, _, eq, rfl⟩⟩⟩
+    exact base p (needed p src storage) kind
   · intro p _ obj root live alive
     have target : Target obj p.root := .inl root
     have fromStart := (solo law (launchValid law hist target) pos.alone).2 (present live)
@@ -2575,7 +2574,9 @@ private theorem byHandle (law : StepLaw c) (facts : MemberFacts c env J V den T 
   simp [Member.barred] at free
   have soloRow := (facts.obligations y k start pos.birth free.2 n pos.alone).2.1
   have src := (soloRow t f fs store evs ctl lookup ctrl.2.2.2.2.2.2.1 pending frames row).2.1
-  have handle := coverReads law facts hist pos base lookup move src.2.2.1 seen included sel
+  have handle := coverReads law facts hist pos base lookup src.2.2.1 (fun q read storage => by
+    obtain ⟨e, he, eq⟩ := seen { kind := .read, place := q } read
+    exact ⟨t, lookup, storage, .inr ⟨next, move, .inl ⟨e, he, _, eq, rfl⟩⟩⟩) included sel
   constructor
   · obtain ⟨ob, found, alive, _⟩ := handle
     exact protect law facts hist (p := ⟨p.root, []⟩) target

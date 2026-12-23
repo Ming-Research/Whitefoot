@@ -43,10 +43,12 @@ variable {P : Type} {u v v' : Machine P} {y : StrandId} {hs : List ObjId} {p : P
 def Logs (m n : Machine P) : Prop :=
   n.record = m.record ∧ ∃ es, n.trace.toList = m.trace.toList ++ es
 
-/-- An event `n` has over `m` is an access of the place. -/
-def Shown (m n : Machine P) (p : Place) : Prop :=
+/-- An event `n` has over `m` is a write of the place, which what the strand
+writes admits. The root a creation begins is written with no such admission. -/
+def Shown (m n : Machine P) (hs : List ObjId) (p : Place) : Prop :=
+  ({ kind := .write, place := p } : Access).admitted hs = true ∧
   ∃ es, n.trace.toList = m.trace.toList ++ es ∧
-    ∃ e ∈ es, ∃ a : Access, e.kind = .access a ∧ a.place = p
+    ∃ e ∈ es, e.kind = .access { kind := .write, place := p }
 
 theorem Logs.refl (m : Machine P) : Logs m m := ⟨rfl, [], by simp⟩
 
@@ -61,12 +63,12 @@ theorem Logs.emit (m : Machine P) (s : StrandId) (ks : List EvKind) : Logs m (m.
   · exact ⟨_, PlaceFrame.emit_trace m s ks r⟩
   · exact ⟨[], by unfold Machine.emit; simp [r]⟩
 
-theorem Shown.within {m a b n : Machine P} (h : Logs m a) (s : Shown a b p) (g : Logs b n) :
-    Shown m n p := by
+theorem Shown.within {m a b n : Machine P} (h : Logs m a) (s : Shown a b hs p) (g : Logs b n) :
+    Shown m n hs p := by
   obtain ⟨_, es, t⟩ := h
-  obtain ⟨es', t', e, he, shown⟩ := s
+  obtain ⟨admits, es', t', e, he, shown⟩ := s
   obtain ⟨_, es'', t''⟩ := g
-  exact ⟨es ++ es' ++ es'', by rw [t'', t', t]; simp only [List.append_assoc],
+  exact ⟨admits, es ++ es' ++ es'', by rw [t'', t', t]; simp only [List.append_assoc],
     e, List.mem_append_left _ (List.mem_append_right _ he), shown⟩
 
 /-! ## The writes of a control -/
@@ -85,10 +87,11 @@ theorem writeParts {h : Held} (ok : lifecycleWrite v y hs p h = .ok v') :
   · cases ok
 
 theorem writeShown {h : Held} (record : v.record = true) (ok : lifecycleWrite v y hs p h = .ok v') :
-    Logs v v' ∧ Shown v v' p := by
-  obtain ⟨_, store, _, rfl⟩ := writeParts ok
-  refine ⟨Logs.emit { v with store } y _, _, PlaceFrame.emit_trace { v with store } y _ record, ?_⟩
-  refine ⟨_, List.mem_map.mpr ⟨.access { kind := .write, place := p }, ?_, rfl⟩, _, rfl, rfl⟩
+    Logs v v' ∧ Shown v v' hs p := by
+  obtain ⟨d, store, _, rfl⟩ := writeParts ok
+  refine ⟨Logs.emit { v with store } y _, (Bool.and_eq_true_iff.mp d).2, _,
+    PlaceFrame.emit_trace { v with store } y _ record, ?_⟩
+  refine ⟨_, List.mem_map.mpr ⟨.access { kind := .write, place := p }, ?_, rfl⟩, rfl⟩
   unfold EvKind.ofWrite RowEvent.ofWrite
   split <;> simp [RowEvent.toEvKind]
 
@@ -106,7 +109,7 @@ theorem writeRuns {h : Held} (same : Agrees u.store v.store p)
     exact Edited.put put' put (ReplayRows.defined_exists d') (ReplayRows.defined_exists d)
 
 theorem pairsShown : ∀ (pairs : List (Place × Held)) {v v' : Machine P}, v.record = true →
-    writePairs v y hs pairs = .ok v' → Logs v v' ∧ ∀ pr ∈ pairs, Shown v v' pr.1
+    writePairs v y hs pairs = .ok v' → Logs v v' ∧ ∀ pr ∈ pairs, Shown v v' hs pr.1
   | [], v, v', _, ok => by
     simp only [writePairs, Except.ok.injEq] at ok
     subst ok
@@ -139,6 +142,72 @@ theorem pairsRun : ∀ (pairs : List (Place × Held)) {u v v' : Machine P},
         (fun pr mem => edited.entry _ (same pr (List.mem_cons_of_mem _ mem)))
       exact ⟨u', by simp only [writePairs, first', ok'], edited.trans edited'⟩
     · cases ok
+
+/-- What a step shows after its first events, it shows from its start. -/
+theorem Shown.after {m n o : Machine P} {s : StrandId} {ks : List EvKind} (trace : n.trace = m.trace)
+    (record : n.record = m.record) (h : Shown (n.emit s ks) o hs p) : Shown m o hs p := by
+  refine Shown.within ?_ h (.refl _)
+  obtain ⟨r, es, t⟩ := Logs.emit n s ks
+  exact ⟨r.trans record, es, by rw [t, trace]⟩
+
+/-- A creation: the object's root, then the new handle. -/
+theorem createRuns {o : ObjId} {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned}
+    (record : v.record = true) (same : Shown v v' hs p → Agrees u.store v.store p)
+    (ok : create v y hs o kind walk value p = .ok v') :
+    ∃ u', create u y hs o kind walk value p = .ok u' ∧ Edited u.store v.store u'.store v'.store := by
+  have start := Edited.setRoot u.store v.store (kind.root o) (some (.owned value))
+    (by cases kind <;> rfl)
+  unfold create at ok
+  dsimp only at ok
+  have shown := (writeShown (by rw [Machine.emit_record]; exact record) ok).2
+  have here := start.entry _ (same (Shown.after rfl rfl shown))
+  obtain ⟨x, ok', edited⟩ := writeRuns
+    (u := ({ u with store := u.store.setRoot (kind.root o) (some (.owned value)),
+                    objects := u.objects ++ [(o, { kind, handles := 1 })],
+                    walks := u.walks ++ [(o, walk)] } : Machine P).emit y
+      [.create o, .access { kind := .write, place := ⟨kind.root o, []⟩ }])
+    (by rw [Machine.emit_store, Machine.emit_store]; exact here) ok
+  rw [Machine.emit_store, Machine.emit_store] at edited
+  exact ⟨x, ok', start.trans edited⟩
+
+/-- A share of an object the actual machine holds a handle of. -/
+theorem shareRuns {o : ObjId} {ob : Obj} (look : u.obj? o = some ob) (alive : 0 < ob.handles)
+    (record : v.record = true) (same : Shown v v' hs p → Agrees u.store v.store p)
+    (ok : share v y hs o p = .ok v') :
+    ∃ u', share u y hs o p = .ok u' ∧ Edited u.store v.store u'.store v'.store := by
+  unfold share at ok
+  split at ok
+  case h_2 => cases ok
+  split at ok
+  case isFalse => cases ok
+  have shown := (writeShown (by rw [Machine.emit_record]; exact record) ok).2
+  have here := same (Shown.after rfl rfl shown)
+  obtain ⟨x, ok', edited⟩ := writeRuns
+    (u := (u.setObj o { ob with handles := ob.handles + 1 }).emit y [.share o])
+    (by rw [Machine.emit_store, Machine.emit_store]; exact here) ok
+  rw [Machine.emit_store, Machine.emit_store] at edited
+  refine ⟨x, ?_, edited⟩
+  have counted : (ob.handles != 0) = true := by simp; omega
+  unfold share
+  simp only [look, counted, ↓reduceIte]
+  exact ok'
+
+/-- A host call's writes, then its outcome. -/
+theorem hostRuns {ks : List EvKind} {pairs : List (Place × Held)} {h : Held} {w : Machine P}
+    (record : v.record = true) (same : ∀ q, Shown v v' hs q → Agrees u.store v.store q)
+    (first : writePairs (v.emit y ks) y hs pairs = .ok w) (last : lifecycleWrite w y hs p h = .ok v') :
+    ∃ x u', writePairs (u.emit y ks) y hs pairs = .ok x ∧ lifecycleWrite x y hs p h = .ok u' ∧
+      Edited u.store v.store u'.store v'.store := by
+  have recordE : (v.emit y ks).record = true := by rw [Machine.emit_record]; exact record
+  obtain ⟨logs, shown⟩ := pairsShown _ recordE first
+  obtain ⟨logs', shown'⟩ := writeShown (logs.1.trans recordE) last
+  obtain ⟨x, first', edited⟩ := pairsRun _ (u := u.emit y ks) first (fun pr mem => by
+    rw [Machine.emit_store, Machine.emit_store]
+    exact same _ (Shown.within (Logs.emit v y ks) (shown pr mem) logs'))
+  rw [Machine.emit_store, Machine.emit_store] at edited
+  obtain ⟨u', last', edited'⟩ := writeRuns (u := x)
+    (edited.entry _ (same _ (Shown.within ((Logs.emit v y ks).trans logs) shown' (.refl _)))) last
+  exact ⟨x, u', first', last', edited.trans edited'⟩
 
 /-! ## The members of a site run in order -/
 
@@ -187,7 +256,8 @@ theorem heldFree {a b : Store} {act : ActId} {copies : List Place} (unique : Han
         ((bind name).2 (Place.binding act name) (ov_covers_refl _)).symm.trans
           (Store.root?_of_mem unique inRoots)
       obtain ⟨⟨r', h''⟩, found, eq⟩ := Option.map_eq_some_iff.mp look
-      have key : r' = .binding act name := beq_iff_eq.mp (List.find?_some found)
+      have test := List.find?_some found
+      have key : r' = .binding act name := beq_iff_eq.mp test
       change h'' = h at eq
       subst key eq
       exact free (List.any_eq_true.mpr
@@ -259,7 +329,7 @@ theorem asOrdered (choice : ∀ members cells next, ctl = .overlap members cells
 
 /-- The return of a member's activation. -/
 theorem returnRuns {results : List Owned} (S : Sides a b u v y s t f)
-    (agree : ∀ p, Shown v v₂ p → Agrees u.store v.store p)
+    (agree : ∀ p, Shown v v₂ t.writes p → Agrees u.store v.store p)
     (ok : applyControl env v t f fs (.ret results) accs eff = .next v₂ e₂) :
     ∃ u₂ e, applyControl env u s f fs (.ret results) accs eff = .next u₂ e ∧
       Edited u.store v.store u₂.store v₂.store := by
@@ -332,7 +402,7 @@ in order. -/
 theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o i = false)
     (now : ctl.waits = false) (notEnd : ∀ k, ctl ≠ .atomicEnd k)
     (shares : ∀ o dest next, ctl = .share o dest next → ∃ ob, u.obj? o = some ob ∧ 0 < ob.handles)
-    (agree : ∀ p, Shown v v₂ p → Agrees u.store v.store p)
+    (agree : ∀ p, Shown v v₂ t.writes p → Agrees u.store v.store p)
     (ok : applyControl env v t f fs ctl accs eff = .next v₂ e₂) :
     ∃ u₂ e, applyControl env u s f fs ctl accs eff = .next u₂ e ∧
       Edited u.store v.store u₂.store v₂.store := by
@@ -393,25 +463,9 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     case h_2 => cases ok
     rename_i w made
     cases ok
-    unfold create at made ⊢
-    dsimp only at made ⊢
-    have start := Edited.setRoot u.store v.store (kind.root (f.origin, (v.counts f.origin).creations))
-      (some (.owned value)) (by cases kind <;> rfl)
-    have shown := (writeShown ((Machine.emit_record _ _ _).trans record) made).2
-    have here : Agrees u.store v.store (t.reached dest) :=
-      agree _ (Shown.within (Logs.emit _ _ _) shown (.refl _))
-    obtain ⟨x, made', edited⟩ := writeRuns
-      (u := (({ u with
-          store := u.store.setRoot (kind.root (f.origin, (v.counts f.origin).creations)) (some (.owned value)),
-          objects := u.objects ++ [((f.origin, (v.counts f.origin).creations), { kind, handles := 1 })],
-          walks := u.walks ++ [((f.origin, (v.counts f.origin).creations), walk)] } : Machine P).emit t.id
-        [.create (f.origin, (v.counts f.origin).creations),
-          .access { kind := .write, place := ⟨kind.root (f.origin, (v.counts f.origin).creations), []⟩ }]))
-      (by rw [Machine.emit_store, Machine.emit_store]; exact start.entry _ here) made
+    obtain ⟨x, made', edited⟩ := createRuns (u := u) record (agree _) made
     rw [made']
-    refine ⟨_, _, rfl, ?_⟩
-    rw [Machine.emit_store, Machine.emit_store] at edited
-    exact start.trans edited
+    exact ⟨_, _, rfl, edited⟩
   case share o dest next =>
     simp only [applyControl] at ok ⊢
     rw [S.reached, S.writes, S.id]
@@ -419,26 +473,10 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     case h_2 => cases ok
     rename_i w made
     cases ok
-    unfold share at made ⊢
     obtain ⟨ob, look, alive⟩ := shares o dest next rfl
-    have counted : (ob.handles != 0) = true := by simp; omega
-    simp only [look, counted, ↓reduceIte]
-    split at made
-    case h_2 => cases made
-    rename_i ob' _
-    split at made
-    case isFalse => cases made
-    have shown := (writeShown ((Machine.emit_record _ _ _).trans record) made).2
-    have here : Agrees u.store v.store (t.reached dest) :=
-      agree _ (Shown.within (Logs.emit (v.setObj o { ob' with handles := ob'.handles + 1 }) _ _) shown
-        (.refl _))
-    obtain ⟨x, made', edited⟩ := writeRuns
-      (u := (u.setObj o { ob with handles := ob.handles + 1 }).emit t.id [.share o])
-      (by rw [Machine.emit_store, Machine.emit_store]; exact here) made
+    obtain ⟨x, made', edited⟩ := shareRuns look alive record (agree _) made
     rw [made']
-    refine ⟨_, _, rfl, ?_⟩
-    rw [Machine.emit_store, Machine.emit_store] at edited
-    exact edited
+    exact ⟨_, _, rfl, edited⟩
   case scopeExit ends rel next =>
     simp only [applyControl] at ok ⊢
     rw [S.reached, S.writes, S.id]
@@ -464,31 +502,15 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     case h_2 => cases ok
     rename_i w' last
     cases ok
-    have recordW := (Machine.emit_record (v.setCounts f.origin
-      { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 }) t.id _).trans record
-    obtain ⟨logs, shown⟩ := pairsShown _ recordW pairs
-    obtain ⟨logs', shown'⟩ := writeShown (logs.1.trans recordW) last
-    have enter := Logs.emit (v.setCounts f.origin
-      { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 }) t.id
-      [.hostNow fn args (v.counts f.origin).hostCalls
-        (env.inputs.hostOutcome f.origin (v.counts f.origin).hostCalls)
-        (((writes.map t.reached).zip
-          (env.inputs.hostWrites f.origin (v.counts f.origin).hostCalls)).map Prod.snd) accs]
-    obtain ⟨x, pairs', edited⟩ := pairsRun _
-      (u := (u.setCounts f.origin
-        { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 }).emit t.id
-        [.hostNow fn args (v.counts f.origin).hostCalls
-          (env.inputs.hostOutcome f.origin (v.counts f.origin).hostCalls)
-          (((writes.map t.reached).zip
-            (env.inputs.hostWrites f.origin (v.counts f.origin).hostCalls)).map Prod.snd) accs]) pairs
-      (fun pr mem => by
-        rw [Machine.emit_store, Machine.emit_store]
-        exact agree _ (Shown.within enter (shown pr mem) logs'))
-    rw [Machine.emit_store, Machine.emit_store] at edited
-    obtain ⟨x', last', edited'⟩ := writeRuns (u := x)
-      (edited.entry _ (agree _ (Shown.within (enter.trans logs) shown' (.refl _)))) last
-    simp only [pairs', last']
-    exact ⟨_, _, rfl, edited.trans edited'⟩
+    obtain ⟨x, x', pairs', last', edited⟩ := hostRuns
+      (u := u.setCounts f.origin
+        { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 })
+      (v := v.setCounts f.origin
+        { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 })
+      record agree pairs last
+    rw [pairs']
+    simp only [last']
+    exact ⟨_, _, rfl, edited⟩
   case input dest next =>
     simp only [applyControl] at ok ⊢
     rw [S.counts, S.reached, S.writes, S.id]
