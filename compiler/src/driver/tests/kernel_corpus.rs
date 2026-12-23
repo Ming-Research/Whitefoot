@@ -340,6 +340,123 @@ pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
     compared
 }
 
+/// The answers to the questions about places over some runs [EFF-5, OP-11,
+/// REF-2], beside the active checker's.
+#[derive(Default)]
+struct Separations {
+    /// The questions both checkers answered, by kind.
+    compared: BTreeMap<String, usize>,
+    /// The questions the active checker discharged and the new checker does
+    /// not prove.
+    lost: Vec<String>,
+    /// The questions the new checker proves and the active checker does not.
+    gained: BTreeSet<(String, String)>,
+    /// The questions left unanswered, by why.
+    unanswered: BTreeMap<String, usize>,
+}
+
+/// Compares the answers to the questions about places of each function of
+/// `states`, the new checker's as `proved` reads a slot.
+fn separations_of(
+    label: &str,
+    states: &[StateRecord],
+    proved: &impl Fn(&Slot) -> Option<bool>,
+    found: &mut Separations,
+) {
+    for record in states {
+        let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
+            continue;
+        };
+        for (number, why) in &judged.sources.unanswered {
+            if judged.kinds.get(*number as usize).is_some_and(|kind| kind.separation()) {
+                *found.unanswered.entry(format!("{why:?}")).or_default() += 1;
+            }
+        }
+        for ((slot, kind), discharged) in judged.sources.answers.iter().zip(&judged.kinds).zip(&active.discharged) {
+            let (true, Some(new), Some(old)) = (kind.separation(), proved(slot), discharged) else {
+                continue;
+            };
+            *found.compared.entry(kind_name(*kind)).or_default() += 1;
+            match (*old, new) {
+                (true, false) => found.lost.push(format!("{label}\t{}\t{kind:?}", record.function)),
+                (false, true) => {
+                    found.gained.insert((label.to_owned(), kind_name(*kind)));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Whether the new checker proves a record that has one answer.
+fn proved_one(slot: &Slot) -> Option<bool> {
+    match slot {
+        Slot::One(answer) => Some(answer.outcome == Outcome::Proved),
+        _ => None,
+    }
+}
+
+/// The cases with a question about places the new checker alone proves, each
+/// with the draft's rule that proves it.
+const SEPARATIONS_GAINED: [(&str, &str, &str); 0] = [];
+
+/// [EFF-5, OP-11, REF-2] the new checker answers each question about places
+/// the active checker is asked over the corpus: it loses none the active
+/// checker proves, proves alone only the ones [`SEPARATIONS_GAINED`] names,
+/// and leaves unanswered only those the draft has no rule for and those at
+/// no reachable point.
+#[test]
+fn the_questions_about_places_are_answered_as_the_active_checker_answers_them() {
+    let mut found = Separations::default();
+    for case in corpus() {
+        separations_of(case_name(case), &case.states, &proved_one, &mut found);
+    }
+    eprintln!(
+        "separations: compared {:?}, unanswered {:?}, gained {:?}",
+        found.compared, found.unanswered, found.gained
+    );
+    assert!(
+        found.lost.is_empty(),
+        "{} questions the active checker proves are not proved:\n{}",
+        found.lost.len(),
+        found.lost.join("\n")
+    );
+    let gained = SEPARATIONS_GAINED
+        .iter()
+        .map(|(case, kind, _)| ((*case).to_owned(), (*kind).to_owned()))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(found.gained, gained, "the questions the new checker alone proves");
+    let unanswered = found
+        .unanswered
+        .keys()
+        .filter(|why| !["HeldSeparation", "AtomicTargets", "Unreached"].contains(&why.as_str()))
+        .collect::<Vec<_>>();
+    assert!(unanswered.is_empty(), "questions with no answer: {unanswered:?}");
+    for kind in ["CallSeparation", "ExchangeSeparation", "ReferencePreservation"] {
+        assert!(found.compared.contains_key(kind), "the corpus asks a {kind} question: {:?}", found.compared);
+    }
+}
+
+/// A wrong answer to a question about places is found in either direction:
+/// each answer of these cases turned over is a question lost or gained.
+#[test]
+fn a_wrong_answer_about_places_is_found() {
+    let turned = |slot: &Slot| proved_one(slot).map(|proved| !proved);
+    for (case, lost, gained) in [
+        ("eff5-pos-contract-computed-index-separate", true, false),
+        ("eff5-neg-contract-computed-index-alias", false, true),
+    ] {
+        let case = corpus()
+            .iter()
+            .find(|records| case_name(records).trim_end_matches(".wf") == case)
+            .unwrap_or_else(|| panic!("the corpus has {case}"));
+        let mut found = Separations::default();
+        separations_of(case_name(case), &case.states, &turned, &mut found);
+        assert_eq!(!found.lost.is_empty(), lost, "{}: {:?}", case_name(case), found.lost);
+        assert_eq!(!found.gained.is_empty(), gained, "{}: {:?}", case_name(case), found.gained);
+    }
+}
+
 /// A kind's name, its conjunct apart.
 fn kind_name(kind: RecordKind) -> String {
     match kind {

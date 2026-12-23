@@ -18,7 +18,8 @@ use crate::semantic::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjec
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::meeting::{self, Answers, Found, Question};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::{DomainSide, Read, Root, Step as ReadStep, Sum, Version};
+use crate::semantic::kernel::relation::{DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare};
+use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::sides::Side;
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
@@ -39,6 +40,8 @@ struct Posed {
     pairs: Vec<(Question, Side, Side)>,
     /// Where what it compares is read.
     at: Point,
+    /// What each offset the call computes from a contract is equal to.
+    given: Vec<Fact>,
 }
 
 /// The call a judgment is about: where it was made, and where it returned.
@@ -46,6 +49,8 @@ struct Made<'f> {
     call: &'f IrAnalysisCall,
     before: Point,
     after: Point,
+    /// What each offset computed for it is equal to.
+    given: Vec<Fact>,
 }
 
 /// Answers the judgment `number` at `point`, its proof instruction's.
@@ -98,9 +103,9 @@ fn decide(
     for (question, left, right) in &posed.pairs {
         let mut ask = |state: &mut State<'_>, condition| {
             answers.get((condition, (0, 0)), &[], |((condition, _), _)| {
-                let outcome = derivation.meeting(state, point, condition)?;
+                let outcome = derivation.meeting(state, point, &posed.given, condition)?;
                 if let Outcome::OverCeiling(over) = &outcome {
-                    ceiling.get_or_insert_with(|| over.clone());
+                    ceiling.get_or_insert(*over);
                 }
                 Ok(Some(outcome))
             })
@@ -130,32 +135,35 @@ fn posed(
     let mut pairs = Vec::new();
     match judgment {
         CheckedSeparationJudgment::Call { exchange, left, rights } => {
-            let made = next_call(state, point)?;
+            let mut made = next_call(state, point)?;
             let question = if *exchange { Question::Exchange } else { Question::Overlap };
             // Where a side names no place, nothing of it is compared.
-            let left = match accessed(state, &made, left, true)? {
+            let left = match accessed(state, &mut made, left, true)? {
                 None => return Ok(None),
-                Some(None) => return Ok(Some(Posed { pairs, at: made.before })),
+                Some(None) => return Ok(Some(Posed { pairs, at: made.before, given: made.given })),
                 Some(Some(left)) => left,
             };
             for right in rights {
-                match accessed(state, &made, right, true)? {
+                match accessed(state, &mut made, right, true)? {
                     None => return Ok(None),
                     Some(None) => {}
                     Some(Some(right)) => pairs.push((question, left.clone(), right)),
                 }
             }
-            Ok(Some(Posed { pairs, at: made.before }))
+            Ok(Some(Posed { pairs, at: made.before, given: made.given }))
         }
         CheckedSeparationJudgment::Preserved {
             event,
             holder,
             bound: CheckedPreservation::Prefix { include_equal },
         } => {
+            let mut given = Vec::new();
             let written = match event {
                 CheckedReferenceEvent::Call(access) => {
-                    let made = next_call(state, point)?;
-                    accessed(state, &made, access, false)?.flatten()
+                    let mut made = next_call(state, point)?;
+                    let written = accessed(state, &mut made, access, false)?.flatten();
+                    given = made.given;
+                    written
                 }
                 CheckedReferenceEvent::Target => state.place_side(next_write(state, point)?, point)?,
             };
@@ -174,7 +182,7 @@ fn posed(
                 pairs.push((asked(true), written.clone(), sets));
             }
             pairs.push((asked(false), written, named));
-            Ok(Some(Posed { pairs, at: point }))
+            Ok(Some(Posed { pairs, at: point, given }))
         }
         CheckedSeparationJudgment::Preserved {
             event,
@@ -188,13 +196,13 @@ fn posed(
             else {
                 return Ok(None);
             };
-            let made = returned_call(state, point)?;
+            let mut made = returned_call(state, point)?;
             // The window is what the row entry's part or measure is of.
             let window = steps
                 .iter()
                 .take_while(|step| !matches!(step, CheckedCallStep::Part(_) | CheckedCallStep::Measure(_)))
                 .collect::<Vec<_>>();
-            let Some(below) = below(state, &made, window)? else {
+            let Some(below) = below(state, &mut made, window)? else {
                 return Ok(None);
             };
             let position = *argument as usize;
@@ -206,7 +214,7 @@ fn posed(
             };
             let length = state.argument_length(made.call, position, &below, made.after)?;
             pairs.push((Question::WindowBound { length }, written, named));
-            Ok(Some(Posed { pairs, at: made.after }))
+            Ok(Some(Posed { pairs, at: made.after, given: made.given }))
         }
         CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => Ok(None),
     }
@@ -216,13 +224,13 @@ fn posed(
 /// none, and `None` where one is not known.
 fn accessed(
     state: &mut State<'_>,
-    made: &Made<'_>,
+    made: &mut Made<'_>,
     access: &CheckedCallAccess,
     with_subscripts: bool,
 ) -> Result<Option<Option<Side>>, StateFailure> {
+    let call = made.call;
     let argument = |position: u32| {
-        made.call
-            .arguments
+        call.arguments
             .get(position as usize)
             .map(|argument| argument.value)
             .ok_or_else(|| StateFailure(format!("the call has no argument {position}")))
@@ -250,7 +258,7 @@ fn accessed(
 /// none.
 fn below<'s>(
     state: &mut State<'_>,
-    made: &Made<'_>,
+    made: &mut Made<'_>,
     steps: impl IntoIterator<Item = &'s CheckedCallStep>,
 ) -> Result<Option<Vec<Step>>, StateFailure> {
     let mut below = Vec::new();
@@ -282,7 +290,7 @@ fn below<'s>(
 }
 
 /// The value the call gives `offset`.
-fn supplied(state: &mut State<'_>, made: &Made<'_>, offset: &CheckedCallOffset) -> Result<Option<ValueId>, StateFailure> {
+fn supplied(state: &mut State<'_>, made: &mut Made<'_>, offset: &CheckedCallOffset) -> Result<Option<ValueId>, StateFailure> {
     match offset {
         CheckedCallOffset::Argument(position) => match made.call.arguments.get(*position as usize) {
             Some(argument) => state.class(argument.value).map(Some),
@@ -298,7 +306,23 @@ fn supplied(state: &mut State<'_>, made: &Made<'_>, offset: &CheckedCallOffset) 
                 after: made.after,
                 results: None,
             };
-            binder.linear(state, &sum.linear(), Some(IntegerType::U64))
+            let Some(value) = binder.linear(state, &sum.linear(), Some(IntegerType::U64))? else {
+                return Ok(None);
+            };
+            // The value of a sum the program writes nowhere has no row that
+            // gives its equality, which holds here where the contract's own
+            // reads are defined [REL-4].
+            let mut equal = Sum::constant(sum.parts().1.clone());
+            for (read, coefficient) in sum.parts().0 {
+                let Some(term) = binder.resolve(state, read)? else {
+                    return Ok(None);
+                };
+                equal.add_term(term, coefficient);
+            }
+            if equal.as_constant().is_none() && equal != Sum::term(value) {
+                made.given.push(Fact::Relation(compare(&Sum::term(value), Written::Equal, &equal)));
+            }
+            Ok(Some(value))
         }
     }
 }
@@ -418,6 +442,7 @@ fn next_call<'f>(state: &State<'f>, point: Point) -> Result<Made<'f>, StateFailu
             call,
             before: at,
             after: Point { index: at.index + 1, ..at },
+            given: Vec::new(),
         }),
         _ => Err(StateFailure(format!("the judgment at {point:?} stands before no call"))),
     }
@@ -457,6 +482,7 @@ fn returned_call<'f>(state: &State<'f>, point: Point) -> Result<Made<'f>, StateF
         call,
         before,
         after: point,
+        given: Vec::new(),
     })
 }
 

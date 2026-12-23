@@ -554,7 +554,8 @@ fn meeting_sides(former: &mut Former<'_, '_>, (condition, copies): &(Condition, 
 }
 
 /// [`meeting`] with the facts of `extra` holding as well as the state's: a
-/// separation certificate's steps [PRF-1, PAR-3].
+/// separation certificate's steps [PRF-1, PAR-3], or what the offsets of a
+/// call's contract are equal to [EFF-5].
 pub(crate) fn meeting_with(
     state: &mut State<'_>,
     point: Point,
