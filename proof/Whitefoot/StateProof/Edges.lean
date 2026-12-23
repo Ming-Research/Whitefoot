@@ -1747,7 +1747,7 @@ theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFr
   | ver vr =>
     cases vr with
     | slots _ src _ _ => exact source src.root h' hm
-    | region _ src _ => exact source src.root h' hm
+    | region _ _ src _ => exact source src.root h' hm
     | _ => cases hm
 
 theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)

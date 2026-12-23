@@ -185,7 +185,7 @@ UntouchedKeepsCovered L8 proved untouchedKeepsCovered
 # #902 StateProof/Call.lean proves CallContinuationCovered from these two and ReadMapMeans:
 # a call's writes keep the returned arrival covered (piece 9a), and the reads of its
 # continuation agree with the frame of the return (piece 9b)
-CallWritesCovered L8 open
+CallWritesCovered L8 proved callWritesCovered
 CallReadMapAgrees L8 open
 
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten

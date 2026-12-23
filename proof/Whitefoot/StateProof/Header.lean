@@ -606,7 +606,7 @@ theorem rootValues_has {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ}
     · refine keepNode _ _ _ _ ?_
       obtain ⟨n, hn, hne⟩ := node_of_has (keepNodes (h.choiceNames entering q ts) (.val .own) _ s hs)
       rw [← hne]
-      exact has_of_mem (addValue_keeps _ _ _ _ n hn)
+      exact has_of_mem ((addValue_keeps _ _ _ _).1 n hn)
     · exact hs
 
 /-! ## The composition -/

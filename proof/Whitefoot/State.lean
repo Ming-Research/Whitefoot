@@ -724,7 +724,8 @@ def Owned.takePart (post : Owned) (q : Path) (w : Owned) : Option Owned :=
 
 /-- One input supplies the returned root in version coordinates. The row
 selects its places in the version `before`, and only the parts of `old` there
-take the input's. -/
+take the input's. An input that is no owned value, which has no parts, is the
+root's whole content. -/
 def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRegion)
     (args : List (String × Option Int)) (base : Option Place) (parent capture : Option Held)
     (refTy : Option σ.Ty) (before old : Option Owned) (input : Option Held) : Option Held := do
@@ -732,9 +733,11 @@ def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRe
   let ty ← refTy.bind σ.referent
   let selected ← before.bind (src.selected base parent h)
   let ps ← row.places σ (fun x => (args.lookup x).join) ty h (some selected)
-  let post ← ownedOf input
-  let out ← ps.foldlM (fun (acc : Owned) p => (src.versionPath base parent p).bind (post.takePart · acc)) (← old)
-  return .owned out
+  match ownedOf input with
+  | none => input
+  | some post =>
+    let out ← ps.foldlM (fun (acc : Owned) p => (src.versionPath base parent p).bind (post.takePart · acc)) (← old)
+    return .owned out
 
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 28ff4a67a73d3d95
