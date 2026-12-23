@@ -579,7 +579,7 @@ const parameter of an integer type exactly when its definition has one of the
 same type. The two need not expand to one type where it is no integer type:
 `elabCTerm` keeps the written name of a const below zero, and the two headers
 may name one const by different aliases (`NegativeConst` in
-`Fixtures/RootArgumentsProbe.lean`). `Facts.constInteger` reads the integer
+`Fixtures/RootArgumentsProbe.lean`). `Supply.constInteger` reads the integer
 case, the only one a supplied argument admits [CONST-1].
 `TypeProof/BoundaryTypes.lean` proves it. -/
 def BoundaryConstTypes : Prop :=

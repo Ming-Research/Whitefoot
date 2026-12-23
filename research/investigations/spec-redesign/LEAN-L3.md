@@ -338,7 +338,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
 | 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
-| 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
+| 11 #1271 | `Views.lean`, `ValueSources.lean`, `ViewSources.lean` | Part 6: [`viewOf_of`](#the-proof-of-the-view) proves `ViewOf` for one accepted program, `viewOf_of_constructions` from a check of its written constructions, and `viewSources_of` gives `ViewSources` | 2 (`ExpandedArguments`) for `ViewSources`, and no open statement for one program |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
 | 12 #1060 | `Graph.lean`, `GraphEdges.lean`, `GraphSites.lean`, `GraphPaths.lean` | [Written graph](#the-written-graph-1060), `writtenEdges` proves `WrittenEdges` including rejection sites | Merged reader and discovery lemmas, no other statement assumed |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
@@ -2815,10 +2815,11 @@ individual fixtures but do not isolate a change in overall build time.
 #### A prelude function supplied as an argument
 
 `PreludeActual` in `Fixtures/ViewShared.lean` uses the same two modules.
-The bundle passes `fn frozen_new` to `std::x::g`. The function `g` takes
-one callback and returns unit without calling it. Only the library
-declares interface `I`, with one member. The probe varies the signature
-that the model lets the supplier associate with the callable name.
+At the revisions of the two runs below, the bundle passed `fn frozen_new`
+to `std::x::g`. The function `g` took one callback and returned unit
+without calling it. Only the library declared interface `I`, with one
+member. The probe varied the signature that the model let the supplier
+associate with the callable name.
 PRE-1 defines the actual records in the appendix. Neither a missing
 record nor a reference to a program's private interface is a PRE-1
 declaration.
@@ -2834,13 +2835,13 @@ completeness failed too. The proof of `Defined` failed separately at
 line 351, so this run did not establish the contradiction for every
 encoder. It predates #1272's external-result premise.
 
-The two lookups differ in the current model. In `Generics.lean`,
-`functionParams` uses an empty list for a missing signature, whereas `functionHeader`
-in `TypeProof/Expansion.lean` returns `none`. When a signature exists,
-both use `expandParams` in the module reading the argument. Its group
-lookup can give the same callback different arities across modules.
-The first discrepancy affects `ApplicationChecks` at the written use.
-The second arises when transferring completeness to the receiving
+The two lookups differed in that model. In `Generics.lean`,
+`functionParams` used an empty list for a missing signature, whereas `functionHeader`
+in `TypeProof/Expansion.lean` returned `none`. When a signature existed,
+both used `expandParams` in the module reading the argument. Its group
+lookup could give the same callback different arities across modules.
+The first discrepancy affected `ApplicationChecks` at the written use.
+The second arose when transferring completeness to the receiving
 scope in `ViewOf`, without reading any operation or prelude result.
 
 [Run 49821179861](https://github.com/Ming-Research/Whitefoot/actions/runs/49821179861/job/153503734056)
@@ -2875,6 +2876,54 @@ changes were absent from the tested revision. So was #1272's
 `ExternalResults`, which at `0716c3169` checks operation results,
 prelude results at calls and integer receivers. This run establishes
 no counterexample to those revised statements.
+
+Both counterexamples concern those revisions only. PRE-1's records are
+now the model's own fixed table, so no input can leave a callable without
+a signature or give it an introduction of a program's interface, and the
+two refutations are removed with their inputs. `PreludeActual` keeps the
+part that is still a question about programs. `fn frozen_new::<u8>` is
+accepted with a complete list in both modules, and the bare
+`fn frozen_new` is refused by FN-3 condition 6.
+
+#### The proof of the view
+
+`viewOf_of` in `TypeProof/ViewSources.lean` proves the nine conjuncts of
+`ViewOf` for one program, with the encoder `L3.encoding`, from three
+premises about that program: `ModulesPass`, `ExternalResults` and
+`UnitApplications`, the application checks of the unit's own
+declarations. No statement about other programs enters.
+
+- Induction along the calls from an entry gives each reachable instance
+  closed arguments that fit both of its declarations. An entry has no
+  parameter at either (`entry_header`), also where no definition exists.
+  The boundary's kinds agree with the definition's by MOD-15.
+- The types that signatures, constants and requests supply are complete
+  by the same application checks, read at the receiving declaration.
+- The type of each value is traced to requests by the value induction of
+  `RootValuesConcrete`. `ValueSources.lean` states it for one program and
+  for any property that the supplied types have and field selection and
+  projection keep. `RootValues.lean` instantiates it with concreteness,
+  `ViewSources.lean` with the requests alone. Neither takes `RowsInDomain`.
+- A written call has an expansion exactly where its record has a list.
+  The function arguments in the record come from a memo keyed by binding
+  entries, and `ExpansionMemo.resolves` keeps, for each entry in it, the
+  argument that entry stands for. TYPE-6 makes the binding of a name
+  unique, so a memo hit gives the argument of the occurrence that asks.
+
+`viewOf_of_constructions` replaces `UnitApplications` by `ConstructionKnown`
+at each declaration of the unit, since #1415 proves the other application
+checks. `ConstructionKnown` is decidable for a given program: it asks
+whether each construction the declaration writes names a nominal with a
+header. `Fixtures/ViewSources.lean` runs that check on a program whose
+`main` calls `g::<u8>()`, proves its other two premises and derives its
+`ViewOf` with no hypothesis left.
+
+`viewSources_of` gives `ViewSources` from `ExpandedArguments`.
+`ViewSources` therefore stays open for one reason only. By #1415,
+`ExpandedArguments` rests on `ConstructionHeaders`, and the draft states
+no rejection of `Run::v()`, a construction that names no header
+([above](#kinds-and-scope-of-the-arguments-1415)). `ScopeTypeSources`,
+`ModuleVerdictSources` and the const statements are no premises of it.
 
 ### Typing under a change of entries (#1268)
 
@@ -6320,7 +6369,8 @@ condition 4 with the two types in order. The comparison still separates
 derives `RootValuesConcrete` from `ConstsTraced`, `BoundaryConstsQuiet`,
 `BoundaryConstTypes`, `ConstApplicationSources`, `ModuleVerdictSources`,
 `ExpandedArguments` and the first part of `RootFieldsConcrete`. The
-statement is unchanged and takes no `RowsInDomain`. It applies the
+statement is unchanged and takes no `RowsInDomain`. The proof no longer
+uses `ConstApplicationSources`, which stays in its type. It applies the
 value induction `Scope.values`, which `scopeTypeSources_of` also uses,
 to the property `Ready`. An open type has this property when it lies in
 its declaration's domain and its substitution at the instance is
@@ -6346,13 +6396,13 @@ binders substituted in order.
 
 **Const parameter types.** A body reads a const binder at its declared
 type. The model refuses no non-integer type there, so
-`Facts.constInteger` takes the type from the writer of the argument.
+`Supply.constInteger` takes the type from the writer of the argument.
 `TypeProof/RootReceivers.lean` traces each const position of a reachable
 instance through calls, nested function arguments, bound members and
 binding entries to the application that wrote it. There
 `integerReceivers` in `ExternalResults` checked the receiver at that
-position. `ConstApplicationSources` places the receiver in the header of
-the declaration lookup selects, and `lookupBoundary` in
+position. The head that the record reads there selects the declaration
+lookup selects, whose header holds the receiver, and `lookupBoundary` in
 `TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
 function with a separate interface declaration has its definition in a
 different record. `BoundaryConstTypes`, proved in
@@ -7039,9 +7089,9 @@ equality of token lists. The comparison proves that the primitive heads
 that the typed view emits the second spelling.
 
 `ViewOf` now requires `enc.pack i = encoding.pack i` at each reachable
-`i`. The producer of `ViewSources` (#1271) can discharge this clause by
-reflexivity for the concrete encoder and still has to establish the rest
-of the view. `ViewOf.agree` transports the requesting instance across
+`i`. The producer of `ViewSources`
+([#1271](#the-proof-of-the-view)) discharges this clause by reflexivity
+for the concrete encoder. `ViewOf.agree` transports the requesting instance across
 views. The laws for arbitrary inputs in `EncodingFaithful`, the
 identity of nominals, the call and type equivalences, and the schedule
 and report statements stay intact.
