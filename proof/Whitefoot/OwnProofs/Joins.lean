@@ -2415,7 +2415,6 @@ theorem headerOneDescription : HeaderOneDescription := by
     · rw [Holder.joinKeySets_targets]
       obtain ⟨e, he, eqw⟩ := List.mem_map.mp hw
       obtain ⟨s, _, rfl⟩ := List.mem_map.mp he
-      dsimp only at eqw
       have hn : w.name = s.name := by
         rw [← eqw]
         split <;> exact Holder.joinEntering_name _ _ _

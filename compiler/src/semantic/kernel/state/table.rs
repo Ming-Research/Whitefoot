@@ -35,9 +35,6 @@ use crate::ir::{
 use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, CheckedValue, IntegerType, MeasureCell};
 use crate::semantic::place_graph::PlaceId;
 
-/// The places a construct may name; `None` where they are not known.
-pub(super) type Targets = Option<Vec<Target>>;
-
 /// How the subscripts of a path become values.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Subscripts {
