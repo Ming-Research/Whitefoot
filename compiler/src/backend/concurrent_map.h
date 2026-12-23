@@ -208,6 +208,32 @@ void *wf_cmap_hold_slot(const wf_cmap_holding *hold, uint64_t position);
  * held entries then went with the other map. */
 int wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
 
+/* Says where in a slot its tag lies, `width` bytes at `offset` (1, 2, 4 or
+ * 8), and which value is None, as the exclusive operations below read it. */
+void wf_cmap_set_tag(wf_cmap *map, uint64_t offset, uint32_t width, uint64_t none_tag);
+/* How long an exclusive write's reference lasts and which earlier ones have
+ * ended. KEEP: the reference may be used after the statement that selects
+ * it. PASSED: no reference an earlier access of the running statement
+ * selected without KEEP is in use. UNKEPT, only with PASSED: no reference
+ * selected with KEEP may be used again either. */
+enum { WF_CMAP_OWN_KEEP = 1, WF_CMAP_OWN_PASSED = 2, WF_CMAP_OWN_UNKEPT = 4 };
+/* Selects key's entry to be written, making it None when absent, in a map
+ * no other context reaches meanwhile, or that the caller's statement holds
+ * whole for writing. The slot stays where it is while other keys are
+ * written and the index grows. An entry left None is removed by a later
+ * call that `access` lets reclaim it, or by wf_cmap_settle, a swap, a clear
+ * or the release of the whole hold. */
+void *wf_cmap_own_entry(wf_cmap *map, const unsigned char *key, uint64_t length, uint32_t access);
+/* The same for every key of a set; wf_cmap_held_entry then finds each. */
+void wf_cmap_own_entries(wf_cmap *map, const wf_key_set *set, uint32_t access);
+/* Removes every entry an exclusive write left None, before the map becomes
+ * one that keyed statements may reach. No reference to an entry is used
+ * after. */
+void wf_cmap_settle(wf_cmap *map);
+/* A new map of map's layout with map's entries, map being left empty where
+ * it is. */
+wf_cmap *wf_cmap_take_contents(wf_cmap *map);
+
 /* Exchanges the entries of two maps of one slot layout, with their counts,
  * tables and memory, while each map keeps its identity: its gate, its whole
  * holds' line, its users and their marks, and the includer's members. No

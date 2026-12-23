@@ -101,6 +101,9 @@ static uint64_t counted_key(uint64_t k, unsigned char *bytes);
 #define WF_CMAP_BEFORE_LOCK(c) before_lock(c)
 static void read_found(struct table *t);
 #define WF_CMAP_READ_FOUND(t) read_found(t)
+/* The cells and listed nodes exclusive writes looked at. */
+static uint64_t own_steps;
+#define WF_CMAP_OWN_STEP() ((void)own_steps++)
 struct wf_cmap_user;
 static uint64_t patience_of(struct wf_cmap_user *u);
 static void hold_seen(struct wf_cmap_user *u, int closed);
@@ -204,6 +207,11 @@ void wf__shared_unlock(void *object, uint32_t write) { (void)object; (void)write
 void wf__shared_unlock_unwritten(void *object, uint32_t write) { (void)object; (void)write; abort(); }
 
 unsigned wf__driver_index(void) { return test_driver; }
+
+/* What the scheduler keeps for a statement's parts, on one thread. */
+static void **running_statement;
+void **wf__par_statement(void) { return running_statement; }
+void wf__par_set_statement(void **statement) { running_statement = statement; }
 
 void wf__watch_written(wf_watch_list *list) {
     (void)list;
@@ -5109,6 +5117,225 @@ static void heap_accounting(void) {
         fail("direct destroy leaked small or pool nodes", atomic_load(&mapped_bytes_out), before);
 }
 
+/* Exclusive writes (wf_cmap_own_entry), on a map no statement holds or on one
+ * held whole. A slot here is a 32-bit tag, 0 for None, and a value. */
+enum { OWN_ALL = WF_CMAP_OWN_PASSED | WF_CMAP_OWN_UNKEPT };
+
+static uint64_t *own(wf_cmap *map, uint64_t k, uint32_t access) {
+    unsigned char bytes[16];
+    return wf__map_own_entry(map, bytes, counted_key(k, bytes), access);
+}
+
+static uint64_t *own_read(wf_cmap *map, uint64_t k) {
+    unsigned char bytes[16];
+    return wf__table_held_entry(map, bytes, counted_key(k, bytes), 0);
+}
+
+static uint64_t own_count(wf_cmap *map) { return wf__keyed_table_count(map, 0, 4, 0); }
+
+static void own_hold(wf_cmap_holding *hold, wf_cmap *map) {
+    wf__table_hold_begin(hold, map);
+    wf__table_hold_whole(hold);
+    wf__table_hold_take(hold);
+}
+
+static uint64_t own_nodes(wf_cmap *map) {
+    int64_t used, live;
+    totals(map, &used, &live);
+    return (uint64_t)live;
+}
+
+/* References stay where they are while other keys are written and removed
+ * and the index grows many times, one to an entry that is None meanwhile
+ * included, and the count and scans see only what is Some. */
+static void own_references_stay(int held) {
+    wf_cmap *map = wf__map_new(16, 8, 1, 0, 4, 0);
+    wf_cmap_holding hold;
+    if (held) own_hold(&hold, map);
+    uint64_t *kept = own(map, 1000000, WF_CMAP_OWN_KEEP | OWN_ALL);
+    uint64_t *emptied = own(map, 1000001, WF_CMAP_OWN_KEEP | WF_CMAP_OWN_PASSED);
+    kept[0] = 1;
+    kept[1] = 5;
+    emptied[0] = 1;
+    /* The same entry through a passing access, which must not free it. */
+    uint64_t *again = own(map, 1000001, WF_CMAP_OWN_PASSED);
+    if (again != emptied) fail("one key had two exclusive slots", 0, 0);
+    again[0] = 0;
+    for (uint64_t k = 0; k < 5000; k++) {
+        uint64_t *slot = own(map, k, WF_CMAP_OWN_PASSED);
+        slot[0] = 1;
+        slot[1] = k;
+        if (k % 2 == 1) own(map, k, WF_CMAP_OWN_PASSED)[0] = 0;
+    }
+    if (kept[0] != 1 || kept[1] != 5 || own_read(map, 1000000) != kept || own_read(map, 1000001) != emptied)
+        fail("an exclusive write moved a referenced entry", kept[0], kept[1]);
+    if (own_count(map) != 2501)
+        fail("a count under kept references was wrong", own_count(map), 2501);
+    wf_key_set set;
+    wf_cmap_key_set_new(&set, 0);
+    if (wf__keyed_table_scan(map, 0, UINT64_MAX, &set, 0, 4, 0) != 0 || set.len != 2501)
+        fail("a scan did not pass over exclusive None entries", set.len, 2501);
+    wf_cmap_key_set_release(&set);
+    emptied[0] = 1;
+    emptied[1] = 6;
+    (void)own(map, 0, OWN_ALL);
+    if (own_count(map) != 2502 || own_read(map, 1000001)[1] != 6)
+        fail("an entry filled again through its reference was lost", own_count(map), 2502);
+    if (held) {
+        uint64_t calls = atomic_load(&written_calls);
+        map->watch.count = 1;
+        wf__table_hold_release(&hold, 0, 4, 0);
+        map->watch.count = 0;
+        if (atomic_load(&written_calls) != calls + 1)
+            fail("a whole hold's exclusive writes woke no guard", atomic_load(&written_calls), calls + 1);
+    } else {
+        wf__map_settle(map);
+    }
+    if (own_nodes(map) != 2502 || wf_cmap_count(map) != 2502)
+        fail("a settled map kept a None entry", own_nodes(map), 2502);
+    wf__keyed_table_free(map);
+}
+
+/* Narrowed hashes make every probe long, so that build writes fewer keys. */
+#define OWN_KEYS (SHARED_HASHES ? 2000u : 20000u)
+
+/* Distinct keys inserted and removed keep a bounded number of nodes and
+ * bytes. */
+static void own_churn(int held) {
+    wf_cmap *map = wf__map_new(16, 8, 1, 0, 4, 0);
+    wf_cmap_holding hold;
+    if (held) own_hold(&hold, map);
+    int64_t before = atomic_load(&pool_bytes_out) + atomic_load(&mapped_bytes_out);
+    for (uint64_t k = 0; k < OWN_KEYS; k++) {
+        own(map, k, OWN_ALL)[0] = 1;
+        own(map, k, OWN_ALL)[0] = 0;
+        if (own_nodes(map) > 2)
+            fail("insert and remove churn kept nodes", own_nodes(map), k);
+    }
+    int64_t after = atomic_load(&pool_bytes_out) + atomic_load(&mapped_bytes_out);
+    if (after - before > 65536)
+        fail("insert and remove churn kept bytes", (uint64_t)(after - before), 65536);
+    if (held) wf__table_hold_release(&hold, 0, 4, 0);
+    wf__keyed_table_free(map);
+}
+
+/* A write looks at a bounded number of cells and listed nodes however many
+ * keys were written before it. */
+static void own_steps_are_bounded(int held) {
+    wf_cmap *map = wf__map_new(16, 8, 1, 0, 4, 0);
+    wf_cmap_holding hold;
+    if (held) own_hold(&hold, map);
+    own_steps = 0;
+    for (uint64_t k = 0; k < OWN_KEYS; k++) {
+        uint64_t *slot = own(map, k, OWN_ALL);
+        slot[0] = 1;
+        slot[1] = k;
+    }
+    if (!SHARED_HASHES && own_steps > OWN_KEYS * 16u)
+        fail("exclusive writes looked through earlier keys", own_steps, OWN_KEYS * 16u);
+    if (own_count(map) != OWN_KEYS)
+        fail("exclusive writes lost keys", own_count(map), OWN_KEYS);
+    if (held) wf__table_hold_release(&hold, 0, 4, 0);
+    wf__keyed_table_free(map);
+}
+
+/* A set's keys each have an entry from the selection on, and stay until no
+ * reference is kept. */
+static void own_key_sets(void) {
+    wf_cmap *map = wf__map_new(16, 8, 1, 0, 4, 0);
+    wf_key_set set;
+    wf_cmap_key_set_new(&set, 0);
+    unsigned char bytes[16];
+    for (uint64_t k = 0; k < 300; k++)
+        wf_cmap_key_set_insert(&set, bytes, counted_key(k, bytes));
+    wf__map_own_entries(map, &set, WF_CMAP_OWN_KEEP | OWN_ALL);
+    for (uint64_t k = 0; k < 300; k += 3)
+        *(uint32_t *)wf__table_entries_slot(map, WF_TABLE_READ_FIRST, &set, k) = 1;
+    if (own_count(map) != 100 || own_nodes(map) != 300)
+        fail("a selected set's entries were miscounted", own_count(map), own_nodes(map));
+    own(map, 1000, OWN_ALL)[0] = 1;
+    if (own_count(map) != 101 || own_nodes(map) != 101)
+        fail("an ended selection kept None entries", own_count(map), own_nodes(map));
+    wf_cmap_key_set_release(&set);
+    wf__keyed_table_free(map);
+}
+
+/* After an exclusive hold's release keyed statements find the entries it
+ * left and none of the None ones, and a swap inside the hold settles each
+ * map once. */
+static void own_hold_leaves_no_none(void) {
+    wf_cmap *map = wf__map_new(16, 8, 1, 0, 4, 0);
+    wf_cmap *other = wf__map_new(16, 8, 1, 0, 4, 0);
+    wf_cmap_holding hold;
+    own(other, 7, OWN_ALL)[0] = 1;
+    (void)own(other, 8, OWN_ALL);
+    own_hold(&hold, map);
+    own(map, 1, OWN_ALL)[0] = 1;
+    (void)own(map, 2, WF_CMAP_OWN_KEEP | OWN_ALL);
+    wf__keyed_table_swap(map, other, 0, 4, 0);
+    if (own_nodes(map) != 1 || own_nodes(other) != 1 || own_read(map, 7) == NULL || own_read(other, 1) == NULL)
+        fail("a swap carried None entries or lost others", own_nodes(map), own_nodes(other));
+    (void)own(map, 3, OWN_ALL);
+    wf__table_hold_release(&hold, 0, 4, 0);
+    if (own_nodes(map) != 1)
+        fail("a whole hold left a None entry", own_nodes(map), 1);
+    unsigned char bytes[16];
+    wf_table_entry entry;
+    uint64_t *slot = wf__table_lock_entry(map, bytes, counted_key(3, bytes), 0, &entry);
+    if (slot[0] != 0) fail("a keyed statement found an emptied entry's value", slot[0], 0);
+    slot[0] = 1;
+    wf__table_unlock_entry(&entry, 1);
+    if (wf_cmap_count(map) != 2)
+        fail("a keyed statement after an exclusive hold miscounted", wf_cmap_count(map), 2);
+    wf__keyed_table_free(map);
+    wf__keyed_table_free(other);
+}
+
+/* A clear outside a statement releases at once; the clears of a statement
+ * release after it, whichever maps they emptied. */
+static void own_clears(void) {
+    wf_cmap *map = wf__map_new(8, 8, 1, 0, 4, 0);
+    wf_cmap *other = wf__map_new(8, 8, 1, 0, 4, 0);
+    cleared_runs = 0;
+    cleared_entries = 0;
+    cleared_sum = 0;
+    clear_source = map;
+    *own(map, 1, OWN_ALL) = 3;
+    wf__map_clear(map, release_cleared);
+    if (cleared_runs != 1 || cleared_sum != 3 || own_count(map) != 0)
+        fail("a clear outside a statement was not released at once", cleared_runs, cleared_sum);
+    void *cleared;
+    wf__statement_begin(&cleared);
+    *own(map, 1, OWN_ALL) = 4;
+    (void)own(map, 2, OWN_ALL);
+    wf__map_clear(map, release_cleared);
+    *own(other, 1, OWN_ALL) = 5;
+    wf__map_clear(other, release_cleared);
+    if (cleared_runs != 1)
+        fail("a statement's clear was released inside it", cleared_runs, 1);
+    wf__statement_end(&cleared);
+    if (cleared_runs != 3 || cleared_sum != 12 || cleared_entries != 3)
+        fail("a statement's clears were not released once each", cleared_entries, cleared_sum);
+    wf__keyed_table_free(map);
+    wf__keyed_table_free(other);
+}
+
+static void exclusive_writes(void) {
+    wf_cmap_key_set_drop_spare();
+    int64_t before = atomic_load(&blocks_out);
+    for (int held = 0; held < 2; held++) {
+        own_references_stay(held);
+        own_churn(held);
+        own_steps_are_bounded(held);
+    }
+    own_key_sets();
+    own_hold_leaves_no_none();
+    own_clears();
+    wf_cmap_key_set_drop_spare();
+    if (atomic_load(&blocks_out) != before)
+        fail("exclusive writes leaked blocks", atomic_load(&blocks_out), before);
+}
+
 int main(int argc, char **argv) {
     /* Writers that wait on each other in a cycle fail the test here rather
      * than at the gate's limit. */
@@ -5185,6 +5412,16 @@ int main(int argc, char **argv) {
         puts("concurrent-map-test: selection checks passed");
         return 0;
     }
+    if (argc == 2 && strcmp(argv[1], "own-churn") == 0) {
+        own_churn(0);
+        puts("concurrent-map-test: exclusive churn checks passed");
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "own-steps") == 0) {
+        own_steps_are_bounded(0);
+        puts("concurrent-map-test: exclusive step checks passed");
+        return 0;
+    }
     if (argc != 1) return 2;
     entries_noninserting();
     if (ENTRY_TESTS) {
@@ -5228,6 +5465,7 @@ int main(int argc, char **argv) {
         holds_wait_out_moves();
         maps_swap();
         maps_clear();
+        exclusive_writes();
         scan_within_one_long_key();
         scan_within_spare_arena_growth();
         scan_within_existing_arena_growth();

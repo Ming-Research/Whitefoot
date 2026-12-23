@@ -94,6 +94,23 @@ struct wf_cmap_user {
     uint64_t spare_room;
 };
 
+/* An entry's key and then its slot. `listed` says whether the map lists the
+ * node among those an exclusive write may have left None
+ * (wf_cmap_own_entry), and in which of its two lists; memory a node is made
+ * in holds anything, so whoever makes one clears it. */
+typedef struct node {
+    uint64_t length : 62;
+    uint64_t listed : 2;
+    unsigned char bytes[];
+} node;
+
+/* Nodes in host memory of `room` pointers, NULL while none was listed. */
+typedef struct node_list {
+    node **nodes;
+    uint64_t count;
+    uint64_t room;
+} node_list;
+
 struct wf_cmap {
     _Alignas(64) _Atomic(table *) current;
     _Alignas(64) _Atomic int64_t folded_used;
@@ -139,15 +156,21 @@ struct wf_cmap {
      * map, and on each listed map the next one and its release. */
     struct wf_cmap *cleared;
     struct wf_cmap *cleared_next;
+    /* The nodes an exclusive write may have left None (wf_cmap_own_entry):
+     * those of accesses that end with their statement, and those a reference
+     * may name for longer; and whether such a write ran since the map was
+     * last taken whole. */
+    node_list passing;
+    node_list kept;
+    uint32_t own_written;
+    /* Where and how a slot's tag says None, for the exclusive operations. */
+    uint32_t tag_width;
+    uint64_t tag_offset;
+    uint64_t none_tag;
     void (*cleared_release)(void *);
     void *raw;
     wf_cmap_user users[WF_CMAP_MAX_USERS];
 };
-
-typedef struct node {
-    uint64_t length;
-    unsigned char bytes[];
-} node;
 
 #endif
 

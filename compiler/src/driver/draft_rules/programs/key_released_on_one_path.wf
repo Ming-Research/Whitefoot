@@ -10,7 +10,8 @@ struct Pair {
 
 fn store_right(pair: &Shared<Pair>, early: Bool) -> result: unit reads(pair) waits {
   doc "The key's storage is released on the path that then writes the second map, and the first map is written with it only on the other path.";
-  let owner = box_new::<Array<u8, 1>>(value: names_of());
+  let bytes = array_filled::<u8, 1>(value: 97_u8);
+  let owner = box_new::<Array<u8, 1>>(value: bytes);
   let key = &owner.inner[0_u64..1_u64];
   let b = &names[1_u64..2_u64];
   atomic p = &pair^ {
@@ -24,20 +25,16 @@ fn store_right(pair: &Shared<Pair>, early: Bool) -> result: unit reads(pair) wai
   return unit;
 }
 
-fn names_of() -> made: Array<u8, 1> pure {
-  doc "The key a as an array of one byte.";
-  let made = array_filled::<u8, 1>(value: 97_u8);
-  return made;
-}
-
 fn main() -> status: ExitStatus pure waits {
   doc "Runs both paths and counts one entry in each map.";
   let left = map_new::<u64>(capacity: 1_u64);
   let right = map_new::<u64>(capacity: 1_u64);
   let state = Pair(left: move left, right: move right);
   let pair = shared_new::<Pair>(value: move state);
-  store_right(pair: &pair, early: True());
-  store_right(pair: &pair, early: False());
+  let yes = True();
+  let no = False();
+  store_right(pair: &pair, early: yes);
+  store_right(pair: &pair, early: no);
   let lefts = 0_u64;
   let rights = 0_u64;
   atomic p = &pair {

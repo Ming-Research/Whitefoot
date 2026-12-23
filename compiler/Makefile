@@ -554,9 +554,10 @@ floor-test: $(COMPLETION_TMP)/floor-probe $(COMPLETION_TMP)/floor-probe-hooks
 # includes the keyed tables' unit, and through it the map's source, so that
 # it can drive interleavings through the map's own steps.
 CONCURRENT_MAP_SOURCES := src/backend/concurrent_map.c src/backend/keyed_table.c src/backend/concurrent_map_test.c \
-	src/backend/concurrent_map.h src/backend/concurrent_map_layout.h $(COMPLETION_DIR)/bridge.h
+	src/backend/concurrent_map.h src/backend/concurrent_map_layout.h $(COMPLETION_DIR)/bridge.h \
+	$(SCHED_DIR)/core.h
 CONCURRENT_MAP_VARIANTS := copy-out locked collide
-concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/concurrent-map-test-$(v)) $(COMPLETION_TMP)/concurrent-map-test-ignore-activity $(COMPLETION_TMP)/concurrent-map-test-refusal-continues
+concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/concurrent-map-test-$(v)) $(COMPLETION_TMP)/concurrent-map-test-ignore-activity $(COMPLETION_TMP)/concurrent-map-test-refusal-continues $(COMPLETION_TMP)/concurrent-map-test-own-retains
 	@set -e; for v in $(CONCURRENT_MAP_VARIANTS); do \
 		"$(COMPLETION_TMP)/concurrent-map-test-$$v" selection; \
 		"$(COMPLETION_TMP)/concurrent-map-test-$$v"; \
@@ -582,6 +583,16 @@ concurrent-map-test: $(foreach v,$(CONCURRENT_MAP_VARIANTS),$(COMPLETION_TMP)/co
 			"$(COMPLETION_TMP)/concurrent-map-refusal-continues-$$kind.log" || { \
 			echo "concurrent-map-test: without the refusals, read-hold write selection $$kind was not caught as a failure (exit $$status)"; exit 1; }; \
 	done
+	@status=0; "$(COMPLETION_TMP)/concurrent-map-test-own-retains" own-churn \
+		> "$(COMPLETION_TMP)/concurrent-map-own-churn.log" 2>&1 || status=$$?; \
+	cat "$(COMPLETION_TMP)/concurrent-map-own-churn.log"; \
+	test "$$status" -eq 1 && grep -q '^concurrent-map-test: insert and remove churn kept nodes' \
+		"$(COMPLETION_TMP)/concurrent-map-own-churn.log"
+	@status=0; "$(COMPLETION_TMP)/concurrent-map-test-own-retains" own-steps \
+		> "$(COMPLETION_TMP)/concurrent-map-own-steps.log" 2>&1 || status=$$?; \
+	cat "$(COMPLETION_TMP)/concurrent-map-own-steps.log"; \
+	test "$$status" -eq 1 && grep -q '^concurrent-map-test: exclusive writes looked through earlier keys' \
+		"$(COMPLETION_TMP)/concurrent-map-own-steps.log"
 $(COMPLETION_TMP)/concurrent-map-test-copy-out: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) src/backend/concurrent_map_test.c -o "$@"
@@ -597,6 +608,10 @@ $(COMPLETION_TMP)/concurrent-map-test-collide: $(CONCURRENT_MAP_SOURCES) Makefil
 $(COMPLETION_TMP)/concurrent-map-test-refusal-continues: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$(dir $@)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_REFUSAL_CONTINUES src/backend/concurrent_map_test.c -o "$@"
+# The bounds on exclusive writes must reject a record kept for every write.
+$(COMPLETION_TMP)/concurrent-map-test-own-retains: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)
+	@mkdir -p "$(dir $@)"
+	$(CC) $(COMPLETION_BASE_CFLAGS) -DWF_CMAP_OWN_RETAINS src/backend/concurrent_map_test.c -o "$@"
 # The retired-table regression must reject ignoring statement activity.
 # Only its focused path runs: an unrelated failure is not a passing control.
 $(COMPLETION_TMP)/concurrent-map-test-ignore-activity: $(CONCURRENT_MAP_SOURCES) Makefile $(COMPLETION_CONFIG)

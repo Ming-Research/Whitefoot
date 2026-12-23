@@ -139,6 +139,12 @@ static _Noreturn void wf_cmap_refuse(const char *reason) {
 #define WF_CMAP_PATIENCE(u) PATIENCE
 #endif
 
+/* And each cell or listed node an exclusive write looks at, which the test
+ * counts. */
+#ifndef WF_CMAP_OWN_STEP
+#define WF_CMAP_OWN_STEP() ((void)0)
+#endif
+
 #include "concurrent_map_layout.h"
 
 static inline void pause_once(void) {
@@ -1130,6 +1136,7 @@ void *wf_cmap_lock_entry(wf_cmap_user *u, const unsigned char *key, uint64_t len
     } else {
         n = new_node(u, node_bytes(map, length));
         n->length = length;
+        n->listed = 0;
         if (length != 0)
             memcpy(n->bytes, key, (size_t)length);
         memset(slot_of(map, n), 0, (size_t)map->slot_size);
@@ -1954,6 +1961,7 @@ static void fill_slots(wf_cmap_user *u, wf_cmap_holding *hold) {
             } else {
                 n = new_node(u, node_bytes(map, e->length));
                 n->length = e->length;
+                n->listed = 0;
                 if (e->length != 0)
                     memcpy(n->bytes, e->key, (size_t)e->length);
                 memset(slot_of(map, n), 0, (size_t)map->slot_size);
@@ -2218,6 +2226,7 @@ void wf_cmap_hold_take(wf_cmap_user *u, wf_cmap_holding *hold) {
     } else if (hold->wants) {
         wf_cmap_hold(u);
         hold->whole = 1;
+        u->map->own_written = 0;
         if (hold->count != 0)
             lock_whole(u, hold, leaders);
     } else if (hold->count != 0) {
@@ -2382,6 +2391,7 @@ void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length
     else {
         n = new_node(u, node_bytes(map, length));
         n->length = length;
+        n->listed = 0;
         if (length != 0) memcpy(n->bytes, key, (size_t)length);
         memset(slot_of(map, n), 0, (size_t)map->slot_size);
         name_node(c, n);
@@ -2441,6 +2451,11 @@ int wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t ta
             }
         }
         if (hold->whole) {
+            /* Exclusive writes under this hold: their None entries go before
+             * a keyed statement can find one. */
+            settle_own(map);
+            wrote |= map->own_written != 0;
+            map->own_written = 0;
             if (map->whole_hold == hold)
                 map->whole_hold = NULL;
             wf_cmap_unhold(u);
@@ -2451,6 +2466,217 @@ int wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t ta
         give_keys(u != NULL ? u : WF_CMAP_CURRENT_USER(hold->map), hold->keys, hold->room);
     wf_cmap_hold_begin(hold, hold->map);
     return wrote;
+}
+
+/* Exclusive writes: entries of a map no other context reaches while they
+ * run, a local, a part of one, a map under its object's lock or inside a
+ * locked entry, or one the running statement holds whole. They find and make
+ * entries in the index at once, with no cell locked and nothing recorded for
+ * a later release, so an entry whose slot stays or becomes None is removed
+ * later: each node a write selects is listed until a write that may
+ * reclaim it finds it, when a None one is removed and any other leaves the
+ * list. The count of a map with listed nodes leaves out the None ones, and a
+ * scan passes them over by their tags. Nodes stay where they are while the
+ * index moves.
+ *
+ * They run as the map's first user, whose counts and free nodes no other
+ * statement touches meanwhile. A release of the map's reserve
+ * (wf_cmap_release_reserve) may run beside them only while the map is held
+ * whole, whose closed gate keeps every retired table. */
+enum { UNLISTED, PASSING, KEPT };
+
+static void list_node(node_list *list, node *n) {
+    if (list->count == list->room) {
+        uint64_t room = list->room == 0 ? 8 : list->room * 2;
+        node **grown = take((size_t)room * sizeof *grown);
+        if (list->count != 0)
+            memcpy(grown, list->nodes, (size_t)list->count * sizeof *grown);
+        if (list->nodes != NULL)
+            WF_CMAP_GIVE(list->nodes, (size_t)list->room * sizeof *grown);
+        list->nodes = grown;
+        list->room = room;
+    }
+    list->nodes[list->count++] = n;
+}
+
+static void free_list(node_list *list) {
+    if (list->nodes != NULL)
+        WF_CMAP_GIVE(list->nodes, (size_t)list->room * sizeof *list->nodes);
+    memset(list, 0, sizeof *list);
+}
+
+static int node_present(const wf_cmap *map, node *n) {
+    return slot_present(slot_of(map, n), map->tag_offset, map->tag_width, map->none_tag);
+}
+
+/* Removes a node of an exclusively reached map from the index and frees it. */
+static void remove_node(wf_cmap_user *u, node *n) {
+    wf_cmap *map = u->map;
+    table *t = atomic_load_explicit(&map->current, memory_order_relaxed);
+    uint64_t at = start_of(t, tag_of(n->bytes, n->length));
+    while (atomic_load_explicit(&t->cells[at].key, memory_order_relaxed) == REMOVED || node_at(&t->cells[at]) != n) {
+        WF_CMAP_OWN_STEP();
+        at = (at + 1) & t->mask;
+    }
+    free_node(u, n, node_bytes(map, n->length));
+    unlock(&t->cells[at], REMOVED);
+    count(u, 0, -1);
+}
+
+/* Empties one list. A node a longer-lived reference selected after a passing
+ * access listed it stands in both and is the kept list's. */
+static void settle_list(wf_cmap_user *u, node_list *list, unsigned kind) {
+    for (uint64_t i = 0; i < list->count; i++) {
+        node *n = list->nodes[i];
+        WF_CMAP_OWN_STEP();
+        if (n->listed != kind)
+            continue;
+        if (node_present(u->map, n))
+            n->listed = UNLISTED;
+        else
+            remove_node(u, n);
+    }
+    list->count = 0;
+}
+
+/* The passing list goes first: a node of both is freed with the kept one. */
+static void settle_own(wf_cmap *map) {
+    if (map->passing.count == 0 && map->kept.count == 0)
+        return;
+    wf_cmap_user *u = wf_cmap_user_at(map, 0);
+    settle_list(u, &map->passing, PASSING);
+    settle_list(u, &map->kept, KEPT);
+}
+
+void wf_cmap_settle(wf_cmap *map) {
+    settle_own(map);
+    map->own_written = 0;
+}
+
+/* Finds key's cell in an exclusively reached table: FOUND, or REUSED or
+ * CLAIMED with the cell an absent key takes, or FULL. */
+static int find_own(table *t, uint64_t tag, const unsigned char *key, uint64_t length, cell **out) {
+    cell *spared = NULL;
+    uint64_t at = start_of(t, tag);
+    for (uint64_t left = t->capacity; left != 0; left--) {
+        WF_CMAP_OWN_STEP();
+        cell *c = &t->cells[at];
+        uint64_t k = atomic_load_explicit(&c->key, memory_order_relaxed);
+        if (k == EMPTY) {
+            *out = spared != NULL ? spared : c;
+            return spared != NULL ? REUSED : CLAIMED;
+        }
+        if (k == tag && same_key(node_at(c), key, length)) {
+            *out = c;
+            return FOUND;
+        }
+        if (k == REMOVED && spared == NULL)
+            spared = c;
+        at = (at + 1) & t->mask;
+    }
+    *out = spared;
+    return spared != NULL ? REUSED : FULL;
+}
+
+/* Moves the map to a table with room for `extra` more keys. */
+static void move_own(wf_cmap_user *u, uint64_t extra) {
+    table *t = use_current(u);
+    start_move_for(u->map, t, extra);
+    finish_move(u->map, t);
+    (void)use_current(u);
+}
+
+static void begin_own(wf_cmap *map, uint32_t access) {
+    wf_cmap_holding *hold = map->whole_hold;
+    if (map->tag_width == 0)
+        abort(); /* Only a map made with its tag's place is written this way. */
+    if (hold != NULL && hold->read)
+        WF_CMAP_REFUSED(WF_CMAP_WRITE_UNDER_READ);
+    map->own_written = 1;
+#ifdef WF_CMAP_OWN_RETAINS
+    /* The negative tests keep a record of every write and look through them
+     * on each, as a whole hold's own records do. */
+    for (uint64_t i = 0; i < map->passing.count + map->kept.count; i++)
+        WF_CMAP_OWN_STEP();
+    return;
+#endif
+    if ((access & WF_CMAP_OWN_PASSED) == 0)
+        return;
+    if ((access & WF_CMAP_OWN_UNKEPT) != 0)
+        settle_own(map);
+    else if (map->passing.count != 0)
+        settle_list(wf_cmap_user_at(map, 0), &map->passing, PASSING);
+}
+
+static void *select_own(wf_cmap *map, const unsigned char *key, uint64_t length, uint32_t access) {
+    wf_cmap_user *u = wf_cmap_user_at(map, 0);
+    uint64_t tag = tag_of(key, length);
+    table *t = atomic_load_explicit(&map->current, memory_order_relaxed);
+    cell *c;
+    int r = find_own(t, tag, key, length, &c);
+    if (r == FULL) {
+        move_own(u, 1);
+        t = atomic_load_explicit(&map->current, memory_order_relaxed);
+        r = find_own(t, tag, key, length, &c);
+    }
+    node *n;
+    if (r == FOUND) {
+        n = node_at(c);
+    } else {
+        n = new_node(u, node_bytes(map, length));
+        n->length = length;
+        n->listed = UNLISTED;
+        if (length != 0)
+            memcpy(n->bytes, key, (size_t)length);
+        memset(slot_of(map, n), 0, (size_t)map->slot_size);
+        name_node(c, n);
+        unlock(c, tag);
+        count(u, r == CLAIMED, 1);
+        if (r == CLAIMED &&
+            (t->capacity <= (1ull << 16) || (atomic_load_explicit(&u->used, memory_order_relaxed) & 31) == 0)) {
+            int64_t used, live;
+            totals(map, &used, &live);
+            if (used - t->base > (int64_t)(t->capacity / 2))
+                move_own(u, 0);
+        }
+    }
+    if ((access & WF_CMAP_OWN_KEEP) != 0) {
+        if (n->listed != KEPT) {
+            n->listed = KEPT;
+            list_node(&map->kept, n);
+        }
+    } else if (n->listed == UNLISTED) {
+        n->listed = PASSING;
+        list_node(&map->passing, n);
+    }
+    return slot_of(map, n);
+}
+
+void *wf_cmap_own_entry(wf_cmap *map, const unsigned char *key, uint64_t length, uint32_t access) {
+    begin_own(map, access);
+    return select_own(map, key, length, access);
+}
+
+void wf_cmap_own_entries(wf_cmap *map, const wf_key_set *set, uint32_t access) {
+    begin_own(map, access);
+    for (uint64_t i = 0; i < set->len; i++) {
+        uint64_t length;
+        const unsigned char *key = wf_cmap_key_set_key(set, i, &length);
+        (void)select_own(map, key, length, access);
+    }
+}
+
+wf_cmap *wf_cmap_take_contents(wf_cmap *map) {
+    wf_cmap *taken = wf_cmap_create_entries(map->slot_size, map->slot_align, 1);
+    wf_cmap_set_tag(taken, map->tag_offset, map->tag_width, map->none_tag);
+    wf_cmap_swap(map, taken, map->tag_offset, map->tag_width, map->none_tag);
+    return taken;
+}
+
+void wf_cmap_set_tag(wf_cmap *map, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
+    map->tag_offset = tag_offset;
+    map->tag_width = tag_width;
+    map->none_tag = none_tag;
 }
 
 /* Swaps: what follows a map's entries, exchanged by wf_cmap_swap, and what
@@ -2519,6 +2745,8 @@ void wf_cmap_swap(wf_cmap *a, wf_cmap *b, uint64_t tag_offset, uint32_t tag_widt
         abort();
     settle_whole_hold(a, tag_offset, tag_width, none_tag);
     settle_whole_hold(b, tag_offset, tag_width, none_tag);
+    settle_own(a);
+    settle_own(b);
     fold_users(a);
     fold_users(b);
     /* No statement is inside either map, but a release of a reserve
@@ -2581,6 +2809,11 @@ uint64_t wf_cmap_count_held(wf_cmap *map, uint64_t tag_offset, uint32_t tag_widt
             live += (int64_t)slot_present(e->slot, tag_offset, tag_width, none_tag) - (int64_t)(e->fresh == 0);
         }
     }
+    /* A listed node counts from its making. */
+    for (uint64_t i = 0; i < map->passing.count; i++)
+        live -= map->passing.nodes[i]->listed == PASSING && !node_present(map, map->passing.nodes[i]);
+    for (uint64_t i = 0; i < map->kept.count; i++)
+        live -= !node_present(map, map->kept.nodes[i]);
     return live > 0 ? (uint64_t)live : 0;
 }
 
@@ -3042,6 +3275,8 @@ void wf_cmap_destroy(wf_cmap *map) {
         if (u->spare_keys != NULL)
             WF_CMAP_GIVE(u->spare_keys, (size_t)u->spare_room * sizeof(wf_cmap_held));
     }
+    free_list(&map->passing);
+    free_list(&map->kept);
     if (map->none)
         WF_CMAP_GIVE(map->none, none_bytes(map->slot_size));
     WF_CMAP_GIVE(map->raw, sizeof(wf_cmap) + 64);
