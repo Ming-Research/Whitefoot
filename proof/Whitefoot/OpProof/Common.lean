@@ -49,28 +49,13 @@ def RowFactsSound (row : ScalarRow) : Prop :=
       OperandsTyped inv tys vs → row.eval o targs vs = some v →
         ∀ f ∈ row.facts o c, f.Holds inv [] lay (appEnv tys vs rt v)
 
-/-- An element `List.findSome?` gives some value for is one of the list's. -/
-theorem mem_of_findSome? {α : Type u} {β : Type v} {f : α → Option β} {b : β} :
-    ∀ (l : List α), l.findSome? f = some b → ∃ a, a ∈ l ∧ f a = some b
-  | [], h => by simp at h
-  | a :: l, h => by
-    cases ha : f a with
-    | none =>
-      have h' : l.findSome? f = some b := by simpa [List.findSome?, ha] using h
-      obtain ⟨a', hm, h''⟩ := mem_of_findSome? l h'
-      exact ⟨a', List.mem_cons.mpr (Or.inr hm), h''⟩
-    | some b' =>
-      have hb : b' = b := by simpa [List.findSome?, ha] using h
-      subst hb
-      exact ⟨a, List.mem_cons.mpr (Or.inl rfl), ha⟩
-
 /-- The row a family selects is a row of the table that names the family,
 and its Operand types cell admits the operand types with that Result type. -/
 theorem Op.select?_some {inv : Inventory} {ctx : List Bound} {o : Op} {targs tys : List Ty}
     {row : ScalarRow} {rt : Ty} (h : o.select? inv ctx targs tys = some (row, rt)) :
     row ∈ scalarRows ∧ row.ops.contains o = true ∧ row.admits inv ctx o targs tys = some rt := by
   unfold Op.select? at h
-  obtain ⟨row', hmem, hrow⟩ := mem_of_findSome? _ h
+  obtain ⟨row', hmem, hrow⟩ := List.exists_of_findSome?_eq_some h
   cases ha : row'.admits inv ctx o targs tys with
   | none => simp [ha] at hrow
   | some rt' =>
