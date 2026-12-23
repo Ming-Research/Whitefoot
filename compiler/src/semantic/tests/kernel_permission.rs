@@ -1438,7 +1438,7 @@ fn a_call_that_selects_entries_reads_their_keys() {
 fn a_loop_reads_the_keys_that_select_its_entries() {
     use super::loop_permission::keys::{KEYED_LOOP_VERDICTS, KEYED_LOOPS};
     let functions = concrete(KEYED_LOOPS);
-    for (name, granted) in KEYED_LOOP_VERDICTS {
+    for (name, granted) in KEYED_LOOP_VERDICTS.into_iter().chain([("own_set", true)]) {
         let verdict = kind(&only_loop(&functions, name).verdict);
         assert_eq!(verdict == "granted", granted, "{}", report(&functions, name));
         assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
