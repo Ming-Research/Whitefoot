@@ -8116,6 +8116,73 @@ def payloadUpdateResumed (L : Lowered) (tag : Nat) : Bool :=
 #guard !selectionAgrees payloadCells (replaceThenUpdatePayload 1) (0, 2)
 #guard !selectionRealizes payloadCells (replaceThenUpdatePayload 1) 1
 
+/-! ### An update of a field of the shared state [OP-12, SHARE-2]
+
+The caller updates a field of an object's state inside its atomic statement,
+so the place its call saved lies in the state and in no binding of a waiting
+frame. A context it started waits for the same object when the callee
+returns. The second lowering saves the whole state as the destination, and
+the returned word then replaces the struct. -/
+
+def stateFieldUpdate : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared<Outer>", .own), ("g", "Shared<Outer>", .own), ("v", "Outer", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+        nd [.handle "g" (B "h")] [2],
+        nd [.start 1 [mv (B "g")] none] [3],
+        nd [.atomicBegin "v" (B "h") []] [4],
+        nd [.update (via "v" [.field 1]) 2 [] []] [5],
+        nd [.atomicEnd "v"] [6],
+        nd [.scopeExit [["v"]]] [7],
+        nd [.join] [8],
+        nd [.scopeExit [["h", "g"]]] [9],
+        nd [retStatus 0] []] },
+    { params := [("h", "Shared<Outer>", .own)], locals := [("w", "Outer", .ref)], result := some "unit",
+      nodes := [
+        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicEnd "w"] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [.scopeExit [["h"]]] [4],
+        nd [retUnit] []] },
+    { params := [("old", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (lit (u 9)))) none] []] }] }
+
+def stateWholeSaved : Lowered :=
+  { stateFieldUpdate with
+    patch := [((0, 4), patchRow (fun _ v => v) fun
+      | .call e args [q] r => .call e args [⟨q.root, []⟩] r
+      | ctl => ctl)] }
+
+/-- The machine at the callee's return, where the started context waits for the
+object, and the machine after the return: the path of the saved destination,
+which lies in the state the caller's statement holds, what the checks of each
+machine find, and whether the state is then `after`. -/
+private def stateFieldReturn (L : Lowered) (after : Owned) :
+    Option (List Path × List Finding × List Finding × Bool) := do
+  let (waiting, _, _) ← stepAt L (2, 0)
+  let started ← waiting.strand? [0]
+  let .atomic o _ _ _ := started.mode | none
+  let st ← waiting.strand? []
+  let [callee, caller] := st.frames | none
+  guard (st.holding == [o] && caller.point == (0, 5) && callee.point == (2, 0) &&
+    callee.dests.all (·.root == .state o))
+  let resumed ← stepBy L {} waiting []
+  guard (((← resumed.strand? []).frames.map (·.point)) == [(0, 5)])
+  return (callee.dests.map (·.path), machineChecks cells L [] waiting [], machineChecks cells L [] resumed [],
+    resumed.store.get? ⟨.state o, []⟩ == some (.owned after))
+
+#guard premisesHold stateFieldUpdate
+#guard realizedThroughout (checkRun stateFieldUpdate)
+#eval expectEq "state field update's rows, stack and trace" (checkUpdate stateFieldUpdate) []
+#eval expectEq "a return to a field of the state while a context waits for the object"
+  (stateFieldReturn stateFieldUpdate (strct [strct [u 1], u 9])) (some ([[1]], [], [], true))
+#guard premisesHold stateWholeSaved
+#eval expectEq "a return to the whole state replaces the struct"
+  ((stateFieldReturn stateWholeSaved (u 9)).map fun (paths, _, found, replaced) =>
+    (paths, found.contains ("FrameAgrees", "function 0 node 5"), replaced))
+  (some ([[]], true, true))
+
 /-- Move the only box out of slot zero for an in-place update. The
 callee returns it unchanged [OP-12]. -/
 def updateSlot : Lowered :=

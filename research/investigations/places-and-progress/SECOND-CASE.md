@@ -678,7 +678,7 @@ on `a88c88cb7` restored the recorded totals with the original assignment
 collection, which walked the whole body of the loop, so an assignment
 that returns or leaves the loop was still listed at the header.
 
-`setsIn` now lists a direct assignment only when an edge from its
+`writesIn` now lists a direct assignment only when an edge from its
 statement reaches the loop's next header, by the same backward walk
 (`headerReach`) that `continuingReferenceWrites` uses. The resolution of
 the assigned place (scope, subscript wildcards, references left to their
