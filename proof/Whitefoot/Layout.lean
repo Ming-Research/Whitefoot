@@ -35,7 +35,7 @@ def allocSize (target count stride : Nat) : SizeOutcome :=
 /-- The byte size of segmented storage, computed from the number of its
 lengths and their sum: the bytes of the block that holds one more boundary
 than there are lengths and that total of elements, which the target's
-checked arithmetic (`block`, STOR-6's, part L14) gives from the two, within
+checked arithmetic (`block`; `segmentBlock` in `TargetLayout.lean`) gives from the two, within
 the target's greatest allocation `target`. A sum that wraps `u64`, or a block
 the target cannot allocate, is heap exhaustion. -/
 def segmentsSize (target : Nat) (block : Nat → Nat → Nat) (lengths : List Nat) : SizeOutcome :=

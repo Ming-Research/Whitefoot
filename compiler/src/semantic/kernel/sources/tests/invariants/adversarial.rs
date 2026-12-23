@@ -15,7 +15,7 @@ use crate::semantic::kernel::invariant::limit::carried;
 use crate::semantic::kernel::relation::{Formed, Root, Step as ReadStep};
 use crate::semantic::kernel::sources::obligations::{DraftKind, RecordKind};
 use crate::semantic::kernel::sources::{Claim, ExitAnswer, Slot};
-use crate::semantic::kernel::state::facts::{Fact, Selected};
+use crate::semantic::kernel::state::facts::{ClauseRoot, Fact, Selected};
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::{Point, State};
@@ -130,7 +130,7 @@ fn a_routed_result_owes_its_payloads_invariant_only_at_the_variants_exit() {
             "the invariant reads the payload's field: {reads:?}"
         );
         assert!(
-            roots.iter().any(|(root, _, held)| *root == Root::Result(0) && *held == value),
+            roots.iter().any(|(root, _, held)| *root == Root::Result(0) && *held == ClauseRoot::Value(value)),
             "the result stands for the returned value: {roots:?}"
         );
         for block in [point.block, other.block] {
