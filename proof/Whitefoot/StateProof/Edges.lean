@@ -1174,7 +1174,7 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
   | val sv =>
     cases sv with
     | refRead reads selection =>
-      exact refRead_place rfl nm ty reads selection memo tyOf fun r hr src hs =>
+      exact refRead_place (v := v) (v' := { v with place := g }) rfl nm ty reads selection memo tyOf fun r hr src hs =>
         hg src.root (ne src.root (List.mem_flatMap.2 ⟨r, hr, by simp [hs]⟩))
     | slot ver src path =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))

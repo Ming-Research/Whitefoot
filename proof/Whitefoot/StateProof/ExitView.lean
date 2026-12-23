@@ -137,7 +137,7 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
   | val sv =>
     cases sv with
     | refRead reads selection =>
-      exact refRead_place rfl nm ty reads selection memo tyOf fun r hr src hs =>
+      exact refRead_place (v := v) (v' := viewValuation st T v) rfl nm ty reads selection memo tyOf fun r hr src hs =>
         hP src.root (List.mem_flatMap.2 ⟨r, hr, by simp [hs]⟩)
     | slot ver src path =>
       have h := hP src.root (by simp [SNode.placeRoots])

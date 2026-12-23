@@ -262,7 +262,11 @@ private theorem referent (prm : Params) (src : Source) (act : ActId) (scope : Li
   | succ n =>
     by_cases borrow : name = "borrow_expr"
     · subst name
-      cases n <;> simp only [withAtom, kids, withPlace, step, execRow] <;>
+      have whole : runBorrow? suffix = none := by
+        unfold runBorrow?
+        rw [step]
+        rfl
+      cases n <;> simp only [withAtom, kids, whole, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
     have plain : withAtom prm src act scope (n + 1) b k =
         withPlace prm src act scope n (.node name [.node "pbase" [.leaf x], suffix])
