@@ -270,7 +270,7 @@ pub(crate) struct Names {
     pub(crate) function: String,
     /// The source text of the function's whole declaration.
     pub(crate) declaration: String,
-    /// The values the function's module declares at its top.
+    /// The values declared at the top of the function's module that it sees.
     pub(crate) module_values: Vec<String>,
     /// Other functions' names, as a call requirement's key names its callee.
     pub(crate) functions: HashMap<FunctionId, String>,

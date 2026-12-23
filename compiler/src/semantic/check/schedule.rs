@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class};
 use super::{CheckStop, CheckedFunctionInventory, Checker};
-use crate::{DeclarationId, DeclarationRole};
+use crate::{DeclarationClass, DeclarationId, DeclarationRole};
 use crate::semantic::SemanticCompilerFailure;
 use crate::semantic::tree::TreeView;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
@@ -703,11 +703,13 @@ struct CheckerNames<'t> {
     /// empty elsewhere; read before the analyses because the declaration
     /// inventory is not shared between the threads they run on.
     supplied: &'t [bool],
-    /// The node of each function instance's declaration, by its id.
-    declared: Vec<Option<crate::NodePath>>,
-    /// Each module's top-level values, a named constant or an alias in lower
-    /// case.
-    module_values: Vec<(crate::ModuleId, String)>,
+    /// The node and the file of each function instance's declaration, by its
+    /// id.
+    declared: Vec<Option<(crate::NodePath, crate::SourceId)>>,
+    /// The top-level values of each module [TYPE-6]: a named constant, seen
+    /// by its whole module, and an alias of a constant or a module, seen by
+    /// the one file named here [MOD-4].
+    module_values: Vec<(crate::ModuleId, Option<crate::SourceId>, String)>,
 }
 
 impl<'t> CheckerNames<'t> {
@@ -731,7 +733,7 @@ impl<'t> CheckerNames<'t> {
                 .map(|checked| {
                     let declarations = types.declarations.resolved.declarations();
                     let record = declarations.get(checked.function.declaration.index())?;
-                    Some(record.origin().node().clone())
+                    Some((record.origin().node().clone(), record.origin().coordinate().source()))
                 })
                 .collect(),
             module_values: types
@@ -739,11 +741,20 @@ impl<'t> CheckerNames<'t> {
                 .resolved
                 .declarations()
                 .iter()
+                // An alias takes its target's classes, so this leaves out an
+                // alias of a function, which is no value.
                 .filter(|record| {
-                    matches!(record.role(), DeclarationRole::NamedConst | DeclarationRole::Alias)
+                    let value = |class: &DeclarationClass| {
+                        matches!(class, DeclarationClass::NamedConst | DeclarationClass::Module)
+                    };
+                    record.classes().iter().any(value)
                         && record.spelling().starts_with(|first: char| first.is_ascii_lowercase())
                 })
-                .filter_map(|record| Some((record.module()?, record.spelling().to_owned())))
+                .filter_map(|record| {
+                    let alias = record.role() == DeclarationRole::Alias;
+                    let file = alias.then(|| record.origin().coordinate().source());
+                    Some((record.module()?, file, record.spelling().to_owned()))
+                })
                 .collect(),
         }
     }
@@ -756,12 +767,16 @@ impl<'t> CheckerNames<'t> {
         let Some(module) = self.functions.get(function.0 as usize).map(|checked| checked.function.module) else {
             return Vec::new();
         };
-        let declared = self.module_values.iter().filter(|(owner, _)| *owner == module);
-        declared.map(|(_, name)| name.clone()).collect()
+        let own = self.declared.get(function.0 as usize).and_then(Option::as_ref).map(|&(_, file)| file);
+        let seen = self
+            .module_values
+            .iter()
+            .filter(|(owner, file, _)| *owner == module && (file.is_none() || *file == own));
+        seen.map(|(_, _, name)| name.clone()).collect()
     }
 
     fn declaration(&self, function: crate::semantic::model::FunctionId) -> Option<String> {
-        self.node(self.declared.get(function.0 as usize)?.as_ref()?)
+        self.node(&self.declared.get(function.0 as usize)?.as_ref()?.0)
     }
 
     fn function(&self, function: crate::semantic::model::FunctionId) -> Option<String> {

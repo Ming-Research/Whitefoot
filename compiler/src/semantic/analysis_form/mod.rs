@@ -66,8 +66,9 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) location: &'a (dyn Fn(&NodePath) -> Option<(String, u64)> + Sync),
     /// The source text of a function instance's whole declaration.
     pub(crate) declaration: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
-    /// The values a function instance's module declares at its top, which
-    /// every function there sees [TYPE-6]: its named constants and aliases.
+    /// The values declared at the top of a function instance's module that it
+    /// sees [TYPE-6]: the module's named constants, and its own file's aliases
+    /// of constants and modules.
     pub(crate) module_values: &'a (dyn Fn(super::model::FunctionId) -> Vec<String> + Sync),
     /// A function instance's name.
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
