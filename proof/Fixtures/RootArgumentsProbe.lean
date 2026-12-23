@@ -1219,7 +1219,7 @@ private def calling (base other : Int) (near target : String) : Program :=
     records := [
       (rootIface, { items := [pathAlias "least" false ["base"] rootIface 0 9, .decl (konst2 "base" base 40),
         .decl (konst2 "other" other 50), .decl counter,
-        .decl { kind := .func, name := "take", isPublic := true, doc := true, generic := true,
+        .decl { kind := .func, name := "take", isPublic := true, doc := true,
                 header := taking "least", site := at' 80 99 }] }),
       (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, pathAlias near false [target] rootMain 10 19,
         .decl { fnDef "take" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (taking "low") with
@@ -1328,7 +1328,7 @@ private def holders : List ItemView :=
 /-- `fn leaf<const k: i32>() -> result: u8 pure`, declared and defined. -/
 private def leafSig : Sig := { u8Sig with generics := [i32Generic "k"] }
 private def leafDecl : ItemView :=
-  .decl { kind := .func, name := "leaf", isPublic := true, doc := true, generic := true, header := leafSig,
+  .decl { kind := .func, name := "leaf", isPublic := true, doc := true, header := leafSig,
           site := at' 120 129 }
 private def leafDef : ItemView :=
   .decl { fnDef "leaf" rootMain 200 220 [retAtom (lit "0" "u8" (mainAt 210 214)) (mainAt 208 215)] leafSig with
@@ -1336,7 +1336,7 @@ private def leafDef : ItemView :=
 
 /-- `enum Choice<const k: i32> { Left(x: u8), }` and `fn apply<fn h() -> result: u8 pure>() -> result: u8 pure`. -/
 private def choice : ItemView :=
-  .decl { kind := .enum, name := "Choice", isPublic := true, generic := true, variants := ["Left"],
+  .decl { kind := .enum, name := "Choice", isPublic := true, variants := ["Left"],
           header := { generics := [i32Generic "k"] },
           fields := [{ name := "x", ty := tyP "u8", variant := some "Left", site := at' 133 136 }], site := at' 130 139 }
 private def applyDef' : ItemView :=
