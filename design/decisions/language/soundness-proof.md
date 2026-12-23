@@ -1016,6 +1016,11 @@ A code of the Lean model carries what its entry receives, as it carries its name
 An entry's arguments in the Lean model may hold handles of shared objects, which the implementation created before it calls the entry and whose handles are counted from the start.
 - rejected: an agent proposed starts with no shared object; the overseer rejected it for the owner, because the guarantees would say nothing of programs the checker accepts and a build can select as the entry, and no rule rejects them.
 
+### decision lean-entry-callers-storage-is-an-older-activations
+In the Lean model the storage an entry's reference arguments reach belongs to activation 0 and the entry then runs in activation 1; an entry given none runs in activation 0.
+- rejected: an agent proposed one activation for both, with a changed order of ages in `accessible` and `RootBelow`; the agent turned it down, because it changes what merged statements mean.
+- rejected: an agent proposed a constructor of `Root` for the caller's storage; the agent turned it down, because several dozen files take a root by cases and each would change.
+
 ### decision safety-premises-are-listed-and-proved-in-separate-items
 One Lean item lists what gives each premise of the safety composition and corrects the premise on overlapped members' ends; seven other parts prove the premises no chapter gives.
 - rejected: an agent proposed doing every part in one item in stages; the architect rejected it for the owner, because the parts would queue, and other items would start from the wrong premise until all of it merged.
