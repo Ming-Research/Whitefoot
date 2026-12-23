@@ -6,59 +6,18 @@ on:
 
 jobs:
   red:
-    name: new tests against the old behaviour
+    name: the ledger test against an unsupported entry that ends ok
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Each new test fails where the old behaviour is put back
-        shell: bash
+      - name: Put the old result word back and run the test
         run: |
-          base=4db4efc4ef7f2af8d0a0f65e18be6254ff88bf38
-          run() {
-            echo "=== $1"; shift
-            status=0; "$@" > "$RUNNER_TEMP/log" 2>&1 || status=$?
-            tail -25 "$RUNNER_TEMP/log"
-            echo "=== exit $status"
-            git checkout -q -- .
-          }
-          git show $base:.github/junit.py > "$RUNNER_TEMP/old_junit.py"
-          cat > "$RUNNER_TEMP/red.py" <<'PY'
-          import importlib.util, os, sys, unittest
-          sys.path.insert(0, os.path.join(os.getcwd(), '.github'))
-          def load(name, path):
-              spec = importlib.util.spec_from_file_location(name, path)
-              module = importlib.util.module_from_spec(spec)
-              spec.loader.exec_module(module)
-              return module
-          old = load('old_junit', os.path.join(os.environ['RUNNER_TEMP'], 'old_junit.py'))
-          new = load('new_junit', os.path.join('.github', 'junit.py'))
-          new.job_results, new.suite, new.recurs = old.job_results, old.suite, lambda lines: False
-          names = ['test_code_a_compiler_rejects_is_marked_to_recur',
-                   'test_named_ledger_entries_are_tests_of_their_own']
-          result = unittest.TextTestRunner().run(unittest.TestSuite(new.Tests(n) for n in names))
-          sys.exit(not result.wasSuccessful())
-          PY
-          run "junit: old results" python3 -B "$RUNNER_TEMP/red.py"
-
-          git show $base:.github/workflows/gate.yml > .github/workflows/gate.yml
-          sed -i "s/hashFiles('.github\/actions\/[a-z-]*\/action.yml') != ''/true/" .github/workflows/fast.yml
-          run "junit: old gate.yml, fast.yml without the guard" python3 -B .github/junit.py --self-test
-
-          sed -i 's/"\$build_label lake build --wfail"/"$build_label lake build"/' .github/proof-check.sh
-          run "proof check: build without --wfail" bash .github/test-proof-check.sh
-
-          sed -i 's/build_floor=2400/build_floor=/' .github/proof-check.sh
-          run "proof check: no floor for a build from nothing" bash .github/test-proof-check.sh
-
-          sed -i '/the_access_list_covers_the_old_checkers_footprints/d' .github/shard-tests.pl
-          run "shard tests: the footprint test left out of the readers" perl .github/shard-tests.pl --self-test
-
-          git show $base:.github/change-scope.sh > .github/change-scope.sh
-          run "change scope: main's script" sh .github/test-change-scope.sh
-
-          sed -i 's/"ignored"/"ok"/' compiler/tests/conformance/adapter/ledger.rs
-          run "ledger: an unsupported entry ends ok" cargo test --manifest-path compiler/Cargo.toml --locked --offline \
-            --test corpus -- named_ledger_entries_are_judged_alone_and_said_by_name
+          sed -i 's/"ignored"$/"ok"/' compiler/tests/conformance/adapter/ledger.rs
+          git diff --stat
+          cargo fetch --manifest-path compiler/Cargo.toml --locked
+          status=0
+          perl .github/run-check.pl ledger-red cargo test --manifest-path compiler/Cargo.toml --locked --offline \
+            --test corpus -- named_ledger_entries_are_judged_alone_and_said_by_name > "$RUNNER_TEMP/log" 2>&1 || status=$?
+          tail -30 "$RUNNER_TEMP/log"
+          echo "=== exit $status"
