@@ -623,7 +623,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REL-6",
         sentences: &[
-            "add `requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;` to the function, so that each caller establishes it",
+            "\n  mechanical_fix: add `requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;` to the function, so that each caller establishes it; or establish `forall small(k in 0_u64..v^.len): v^[k] < n` before `need(v: v, n: n)` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
         ],
         repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
   requires forall small(k in 0_u64..v^.len): v^[k] < n;
