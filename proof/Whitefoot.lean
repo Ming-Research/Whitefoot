@@ -265,6 +265,7 @@ import Whitefoot.ConcurrencyProof.FrameReads
 import Whitefoot.ConcurrencyProof.FrameRows
 import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.FrameSites
+import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.Holding

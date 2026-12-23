@@ -93,7 +93,7 @@ private theorem kept (env : Env) :
 
 private theorem row_ok {env : Env} {m : M} {s : StrandId} {st : Strand Pt} {f : F}
     (run : RunningFrame secondCaseLowered env m s st f) :
-    frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some
+    frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some }
       (valuation m f) ins m st f = true ∧ noCreation (rowResult m st f) = true := by
   have h := live_node run.1 run.2.1
   unfold node at h

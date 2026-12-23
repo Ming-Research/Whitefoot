@@ -76,7 +76,7 @@ theorem Machine.start_handles {C P : Type} [Code C P] (c : C) (record : Bool := 
 theorem Machine.start_outstanding {C P : Type} [Code C P] (c : C) (record : Bool := true) (o : ObjId) :
     (Machine.start c record : Machine P).outstanding o =
       (storeHandles (Machine.start c record : Machine P).store).count o := by
-  rw [Machine.start_handles]
+  rw [Machine.start_handles c record o]
   unfold Machine.outstanding
   cases h : (Machine.start c record : Machine P).obj? o with
   | some b =>
@@ -98,7 +98,7 @@ private def giving (x : StartObject × Nat) : List EvKind :=
   .create ([], x.2) :: List.replicate (x.1.handles - 1) (.share ([], x.2))
 
 private def gives (o : ObjId) : EvKind → Bool
-  | .create p | .share p => p == o
+  | .create p | .share p | .atomicBegin p => p == o
   | _ => false
 
 private theorem gives_none {o : ObjId} {x : StartObject × Nat} (ne : (([], x.2) : ObjId) ≠ o) :

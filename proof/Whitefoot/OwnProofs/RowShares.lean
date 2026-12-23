@@ -2003,10 +2003,10 @@ theorem access_edit {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)}
   have select := select_at events inside count read popOnly carried
   have roots : x.access.kind ≠ .read → d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before :=
     edit_roots (d := d) ⟨pre, e, s, prior, G, x, sa, h, w, boundary, prefixFacts, atEvent, facts, popOnly,
-      compare, select, beginReads, shared, member, answers popOnly, popKept, valid, named, hw⟩
+      compare, select, beginReads, shared, member, answers popOnly, valid, named, hw⟩
   have k := RowEditAccess.sharesOfAnswers d pre e s prior G x sa h w boundary prefixFacts atEvent facts
-    popOnly compare select roots beginReads shared member (answers popOnly) popKept valid named hw
-  exact ⟨k.1, k.2.2.2⟩
+    popOnly compare select roots beginReads shared member (answers popOnly) valid named hw
+  exact ⟨k.1, k.2.2⟩
 
 /-- One access carries a witness of a holder carried to it: a read leaves
 the store, an atomic begin's binder write is an obligation, and every other
