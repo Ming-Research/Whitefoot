@@ -725,11 +725,6 @@ def Elab.ctx (e : Elab) (s : Strategy) : Ctx :=
 /-- Whether every branch of the completed problem is contradictory. -/
 def Elab.allClosed (e : Elab) (s : Strategy) : Bool := (e.ctx s).decideBranch (itemUniverse e.st) e.root
 
-/-- Insertion of a number into a sorted list without repeats. -/
-def insertSorted (n : Nat) : List Nat → List Nat
-  | [] => [n]
-  | m :: rest => if n < m then n :: m :: rest else if n == m then m :: rest else m :: insertSorted n rest
-
 /-- The joins whose choice is undecided once the root is probed, in
 increasing order. -/
 def Elab.undecided (e : Elab) (s : Strategy) : List Nat :=

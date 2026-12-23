@@ -59,5 +59,8 @@ theorem p2 : provedF divisor = true := by decide +kernel
 theorem p3 : provedF fn8 = true := by decide +kernel
 theorem p5 : provedF { divisor with facts := [] } = false := by decide +kernel
 theorem p6 : divisor.WellFormed := by decide +kernel
+theorem q1 : deriveCanon twoX = .proved := by decide +kernel
+theorem q2 : deriveCanon divisor = .proved := by decide +kernel
+theorem q3 : deriveCanon fn8 = .proved := by decide +kernel
 #print axioms p2
 end DerProbe
