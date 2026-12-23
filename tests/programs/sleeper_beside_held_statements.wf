@@ -69,10 +69,10 @@ fn add_entry(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
 
 fn add_entries(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
   let free = &names[1_u64..2_u64];
-  let held = &names[0_u64..1_u64];
+  let taken = &names[0_u64..1_u64];
   let keys = key_set_new(capacity: 2_u64);
   key_set_insert(keys: &keys, key: free);
-  key_set_insert(keys: &keys, key: held);
+  key_set_insert(keys: &keys, key: taken);
   atomic slots = &map[keys] {
     for @each (index in 0_u64..slots^.len) {
       set slots^[index] = Some<u64>(value: 3_u64);

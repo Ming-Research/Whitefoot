@@ -56,10 +56,9 @@ fn add_entry(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
   return unit;
 }
 
-fn fill_and_record(map: Shared<ConcurrentHashMap<u64>>, clock: Clock, wake: Shared<Wake>, stop: DecisionCell) -> result: unit pure waits {
-  doc "Adds 200 keys no other statement names, one statement each, so that the map's table moves several times, records how many nanoseconds that took, and decides stop so that the computation ends.";
+fn fill_and_record(map: Shared<ConcurrentHashMap<u64>>, clock: Clock, wake: Shared<Wake>, stop: DecisionCell, started: Instant) -> result: unit pure waits {
+  doc "Adds 200 keys no other statement names, one statement each, so that the map's table moves several times, records how many nanoseconds after started that was done, and decides stop so that the computation ends.";
   let bytes = array_filled::<u8, 201>(value: 0_u8);
-  let begun = now(clock: &clock);
   for @fill (at in 1_u64..201_u64) {
     let key = &bytes[0_u64..at];
     atomic slot = &map[key] {
@@ -67,7 +66,7 @@ fn fill_and_record(map: Shared<ConcurrentHashMap<u64>>, clock: Clock, wake: Shar
     }
   }
   let ended = now(clock: &clock);
-  let took = nanoseconds_from(earlier: begun, later: ended);
+  let took = nanoseconds_from(earlier: started, later: ended);
   atomic record = &wake {
     set record^.late = took;
     set record^.woken = 1_u64;
@@ -113,12 +112,13 @@ fn run(beside_waiter: Bool, clock: &Clock, wake: &Shared<Wake>) -> result: u64 r
   let filler_clock = std::time::clock_share(clock: clock);
   let filler_wake = shared_share::<Wake>(shared: wake);
   let filler_stop = decision_cell_share(cell: &stop);
-  spawn fill_and_record(map: move filler_map, clock: move filler_clock, wake: move filler_wake, stop: move filler_stop);
+  let started = now(clock: clock);
+  spawn fill_and_record(map: move filler_map, clock: move filler_clock, wake: move filler_wake, stop: move filler_stop, started: started);
   return 0_u64;
 }
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  doc "Adds other keys to a map beside a statement that computes while it holds one entry: alone with no argument, and beside a statement that waits for the held entry with one. The exit status is how many milliseconds adding them took, 250 for 250 ms or more, and 251 for a run whose computing statement had not begun in time.";
+  doc "Adds other keys to a map beside a statement that computes while it holds one entry: alone with no argument, and beside a statement that waits for the held entry with one. The exit status is how many milliseconds after its context was started they were added, 250 for 250 ms or more, and 251 for a run whose computing statement had not begun in time.";
   let Inputs(args: args, cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
