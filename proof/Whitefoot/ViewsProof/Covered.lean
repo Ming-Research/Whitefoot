@@ -43,6 +43,9 @@ theorem static_anchor : ∀ steps : List RStep, (staticSteps steps).length ≤ (
     rw [List.takeWhile_cons, List.takeWhile_cons]
     cases s <;> simp [RStep.isStatic, RStep.isBelow] <;> exact ih
 
+theorem static_take (steps : List RStep) : steps.take (staticSteps steps).length = staticSteps steps :=
+  (List.prefix_iff_eq_take.mp (List.takeWhile_prefix _)).symm
+
 theorem static_append (callee : Boundary T K) (args : List CallArg) : ∀ s t : List RStep,
     staticSteps (s ++ t.map (substStep callee args)) = staticSteps (s ++ staticSteps t)
   | [], t => by
@@ -102,7 +105,6 @@ theorem structural_row {pr : Query T → Bool} {b : Body T} {l : Loc T} (h : und
     unfold entryCovers at covers
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at covers
     have eq := ov_judge_same covers.2
-    dsimp only
     rw [eq]
     exact parts _ covers.1.2
   | constant c => rw [hr] at entry; exact entry
@@ -179,8 +181,10 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
     rw [write, Bool.not_true, Bool.or_false] at cat
     rw [cat] at cats
     exact beq_iff_eq.mp cats
-  · rw [← List.prefix_iff_eq_take.mp whole, root, eroot]
-    exact res
+  · have path : (⟨a.path.root, a.path.steps.take (staticSteps e.steps).length⟩ : CodePath) =
+        ⟨.refParam e.root, staticSteps e.steps⟩ := by
+      rw [← List.prefix_iff_eq_take.mp whole, root, eroot]
+    exact (congrArg (states (vm.name fn) (vm.node fn j)).resolve path).trans res
 
 /-- A location of chapter 7's is under the row, given the entry over the
 access's path. -/
@@ -203,13 +207,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
     (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node) (he : e ∈ node.evs)
     (acc : accessesAt prog states vm fn (ctxAt tc (pr fn) b j) st e = true)
     (arg : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st e = true)
-    (kept : (let kept := fun (l : Loc T) => match l.root with
-        | .constant _ => false
-        | _ => true
-      (evAccesses (ctxAt tc (pr fn) b j) st 0 e).all (fun a => a.kind == .read || a.locs.all kept) &&
-        match e with
-        | .update p .. => (resolve st p).all kept
-        | _ => true) = true) :
+    (kept : constantKeptAt (ctxAt tc (pr fn) b j) st e = true) :
     (∀ a ∈ evAccesses (ctxAt tc (pr fn) b j) st 0 e, ∀ l ∈ a.locs, underRow tc (pr fn j) b.row (a.kind != .read) l = true) ∧
       (∀ sub ws, e.calledRow bodies = some (sub, ws) → ∀ i k p, (i, k, p) ∈ sub → ∀ l ∈ resolve st p,
         underRow tc (pr fn j) b.row (k == .writes) l = true) ∧
@@ -230,10 +228,9 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
     have stepwise : ∀ a ∈ nodeContributes prog v n, ∀ x, a.path.root = .refParam x → o.stepwise a.path = true := by
       intro a ha x hx
       have := List.all_eq_true.mp stepwise a ha
-      dsimp only at this
       rw [hx] at this
       exact this
-    dsimp only at kept
+    unfold constantKeptAt at kept
     obtain ⟨keptAccess, keptTarget⟩ := Bool.and_eq_true_iff.mp kept
     -- an access of the node at a path that resolves to the location itself
     have direct : ∀ a ∈ nodeContributes prog v n, ∀ (w : Bool), (w = true → a.write = true) → ∀ l x,
@@ -261,7 +258,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
         | false =>
           rw [isRead, Bool.false_or] at constant
           have := List.all_eq_true.mp constant l hl
-          dsimp only at this
+          unfold Loc.notConstant at this
           rw [root] at this
           cases this
       | refParam x =>
@@ -301,8 +298,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
               | some m =>
                 obtain ⟨_, _, known⟩ := stepwise_at step hm
                 have whole := known _ (static_anchor u.path.steps)
-                rw [← List.prefix_iff_eq_take.mp (List.takeWhile_prefix _ : staticSteps u.path.steps <+: u.path.steps),
-                  hw] at whole
+                rw [static_take, hw] at whole
                 have whole : w = m.known.take (staticSteps u.path.steps).length := Loc.path.inj (Option.some.inj whole)
                 have part := (known k (Nat.le_trans len (static_anchor _))).symm.trans place
                 have part : m.known.take k = e'.path.place := Loc.path.inj (Option.some.inj part)
@@ -329,9 +325,8 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
       obtain ⟨e₀, he₀, i', hi', paths, hp, q, hq, eqy⟩ := mem_substRow.mp hy
       obtain ⟨e₁, he₁, rfl⟩ := List.mem_map.mp he₀
       -- the effect with its positions, which the node contributes
-      let z : CallEffect := { arg := i', declared := some e₁.steps,
-        access := { write := e₁.cat == .writes,
-                    path := { q with steps := q.steps ++ e₁.steps.map (substStep callee site.args) } } }
+      let zpath : CodePath := { q with steps := q.steps ++ e₁.steps.map (substStep callee site.args) }
+      let z : CallEffect := ⟨i', ⟨e₁.cat == .writes, zpath⟩, some e₁.steps⟩
       have hz : z ∈ callee.substRow site.args := mem_substRow.mpr ⟨e₁, he₁, i', hi', paths, hp, q, hq, rfl⟩
       have contributed : z.access ∈ nodeContributes prog v' n' := by
         unfold nodeContributes
@@ -449,7 +444,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
           have mem : u ∈ nodeContributes prog v' n' := List.mem_append_left _ hu
           have lroot := stepwise_root (ca.paths _ (value_path hx ha)).1 res
           have constant := List.all_eq_true.mp keptTarget l hl
-          try dsimp only at constant
+          unfold Loc.notConstant at constant
           cases root : l.root with
           | constant c => rw [root] at constant; cases constant
           | refParam x => exact direct u mem true (fun _ => write) l x (lroot.symm.trans root) res
@@ -482,7 +477,8 @@ theorem rowsCover_of_views [TypeSys T] (va : ViewsAgree tc pr bodies prog states
       cases s : b.structural tc p with
       | false => rfl
       | true =>
-        rw [s, Bool.not_true, Bool.false_or] at here ⊢
+        rw [s] at here
+        rw [Bool.not_true, Bool.false_or] at here ⊢
         refine List.all_eq_true.mpr fun l hl => structural_row (under l hl) fun k hk => ?_
         exact List.all_eq_true.mp (List.all_eq_true.mp here l hl) k (List.mem_range.mpr (by omega))
     dsimp only

@@ -436,17 +436,23 @@ def writtenStructural (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool)
     (writtenPlaces bodies c st e).all fun (p, ls) => !b.structural tc p || ls.all fun l =>
       (List.range (l.known.steps.length + 1)).all fun k => b.structural tc (l.known.take k)
 
+/-- Whether a location is outside every named constant. -/
+def Loc.notConstant (l : Loc T) : Bool :=
+  match l.root with
+  | .constant _ => false
+  | _ => true
+
+/-- Whether an event writes no named constant itself. -/
+def constantKeptAt (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
+  (evAccesses c st 0 e).all (fun a => a.kind == .read || a.locs.all Loc.notConstant) &&
+    match e with
+    | .update p .. => (Kernel.resolve st p).all Loc.notConstant
+    | _ => true
+
 /-- Whether no event writes a named constant itself [SET-1]. A callee's writes
 are CONST-2's (`ConstArgsUnwritten`). -/
 def constantsKept (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
-  programEvsAll tc pr bodies fun _ _ c st e =>
-    let kept := fun (l : Loc T) => match l.root with
-      | .constant _ => false
-      | _ => true
-    (evAccesses c st 0 e).all (fun a => a.kind == .read || a.locs.all kept) &&
-      match e with
-      | .update p .. => (Kernel.resolve st p).all kept
-      | _ => true
+  programEvsAll tc pr bodies fun _ _ c st e => constantKeptAt c st e
 
 /-- The two views describe one execution: the point a frame runs at is one
 node in both, and both give the symbols captured there one value. -/

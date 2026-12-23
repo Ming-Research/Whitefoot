@@ -140,12 +140,14 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
         (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
       try dsimp only at one
       rw [hi] at one
-      split at one
-      · rename_i x tk _ hp
-        exact ⟨x, tk, hp⟩
-      · rename_i no
-        cases no
-      · cases one
+      cases hp : cb.params[i + k]? with
+      | none => rw [hp] at one; cases one
+      | some r =>
+        obtain ⟨x, tk, mode⟩ := r
+        rw [hp] at one
+        cases mode with
+        | own => cases one
+        | ref => exact ⟨x, tk, rfl⟩
     have callee' : ∀ {f' : Nat}, (∀ s, (v.node n).callSite? = some s → s.callee = vm.name f') →
         site.callee = vm.name f' := fun h => h site hs
     cases e with
@@ -153,7 +155,7 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
       cases hm
       unfold evTyped at typed'
       dsimp only at typed'
-      cases hcb : bodies[f']? with
+      cases hcb : bodies[g]? with
       | none => rw [hcb] at typed'; cases typed'
       | some cb =>
         rw [hcb] at typed'
@@ -176,7 +178,7 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
       cases hm
       unfold evTyped at typed'
       dsimp only at typed'
-      cases hcb : bodies[f']? with
+      cases hcb : bodies[g]? with
       | none => rw [hcb] at typed'; cases typed'
       | some cb =>
         cases hpt : b.placeTy tc p with
