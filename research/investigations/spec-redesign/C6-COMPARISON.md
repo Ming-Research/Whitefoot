@@ -60,7 +60,7 @@ The 43 cases with no recorded certificate fall into four groups.
 
 | Why | Cases |
 | --- | --- |
-| a separation certificate, which the overlap permission (#476) judges, and leaves unjudged where it has steps: 15 the active checker accepts and 16 it refuses first, one of them, `opaque-instant-neg-destructuring-let`, at its target's TYPE-2 | 31 |
+| a separation certificate, which the overlap permission (#476) judges: 15 the active checker accepts and 16 it refuses first, one of them, `opaque-instant-neg-destructuring-let`, at its target's TYPE-2 | 31 |
 | a case #483 wrote in the draft's spelling, which the active front end refuses at the step's name [INV-1] before it records a certificate; the new checker judges it once it reads the draft's source (#523): 3 targets reject PRF-2 and 2 accept | 5 |
 | a step in a retired spelling the active front end refuses at its name [INV-1]: 2 removed by their ready lines, which agree, and 2 whose target is no grammar rejection | 4 |
 | a step both grammars refuse [GRAM-4], with no target | 3 |
@@ -100,12 +100,11 @@ with `-without-certificate` beside it; the three other redundant certificates ab
 
 ## What waits for other works
 
-- Separation certificates are the overlap permission's (`compiler/src/semantic/kernel/permission/apart.rs`, merged
-  with #476). It judges a certificate without steps by the one derivation alone, and reports one with steps as "not
-  judged: the certificate has proof steps": it does not yet hand PAR-3's pair obligation and the steps to
-  `certificate::form` and `certificate::judge`, which the owner's answer to `apart-scope` gave to #476 and which #476
-  merged without. That hand-off waits for an item of its own. The 31 cases that write one are the rows whose cause
-  names #476.
+- Separation certificates are the overlap permission's (`compiler/src/semantic/kernel/permission/apart.rs`). It
+  judges each one, with or without steps, in a state that has run the fact sources: `certificate::form` and
+  `certificate::judge` judge its steps, and PAR-3's obligation is posed for each pair of accesses of two iterations
+  with the facts each iteration establishes up to its access [PAR-1, PAR-2]. The 31 cases that write one are the rows
+  whose cause names #476; this comparison, which reads the certificates of local invariants, does not count them.
 - The five cases #483 wrote in the draft's spelling that the active front end refuses at a step's name
   (`inv1-neg-arena-invariant-step-names-no-first-value`, `inv1-neg-loop-range-invariant-name-after-loop`,
   `inv1-neg-loop-range-invariant-name-before-loop`, `inv1-pos-concrete-arena-invariant-written-instance`,

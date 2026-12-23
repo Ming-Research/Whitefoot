@@ -51,6 +51,10 @@ pub(super) struct ClauseRead {
     read: Read,
     at: Point,
     roots: ClauseRoots,
+    /// The read at arbitrary subscripts.
+    value: ValueId,
+    /// The iteration it is read in; 0 where it is one read in both.
+    copy: u8,
     /// Whether the read is one of its version's own reads, with no definition
     /// by cases: a read of its version along its path then is one of its
     /// reads.
@@ -106,6 +110,7 @@ impl Former<'_, '_> {
     pub(crate) fn range_clauses(&mut self) -> Result<Option<RangeClauses>, StateFailure> {
         let mut clauses = Vec::new();
         for fact in std::mem::take(&mut self.range_facts) {
+            self.set_copy(fact.copy);
             let Some(mut clause) = self.guarded_clause(&fact.guards, &fact.clause, fact.at, &fact.roots)? else {
                 return Ok(None);
             };
@@ -121,12 +126,14 @@ impl Former<'_, '_> {
             clauses.push(clause);
         }
         let mut instances = Vec::new();
-        for (guards, instance) in std::mem::take(&mut self.instances) {
+        for (copy, guards, instance) in std::mem::take(&mut self.instances) {
+            self.set_copy(copy);
             let Some(clause) = self.guarded_clause(&guards, &instance.clause, instance.at, &instance.roots)? else {
                 return Ok(None);
             };
             instances.push((clause, self.values(&instance.values)?));
         }
+        self.set_copy(0);
         Ok(Some((clauses, instances)))
     }
 
@@ -516,10 +523,11 @@ impl Former<'_, '_> {
                 None => None,
             });
         }
-        let known = self
-            .clause_read_places
-            .get(&(at, read.clone()))
-            .and_then(|places| places.iter().copied().find(|place| self.clause_reads[*place].roots == *roots));
+        let places = self.clause_read_places.get(&(at, read.clone())).cloned().unwrap_or_default();
+        let known = places.into_iter().find(|place| {
+            let (value, copy) = (self.clause_reads[*place].value, self.clause_reads[*place].copy);
+            copy == self.copy_of(self.copy, AtomKey::Value(value)) && self.clause_reads[*place].roots == *roots
+        });
         let base = match known {
             Some(known) => known,
             None => match self.clause_place(at, roots, read, subscripts.len())? {
@@ -571,7 +579,7 @@ impl Former<'_, '_> {
                 }
                 _ => {}
             }
-            let Some((base, indexes)) = self.read_base(0, value)? else {
+            let Some((base, indexes)) = self.read_base(self.copy, value)? else {
                 continue;
             };
             let mut own = vec![None; count];
@@ -594,6 +602,8 @@ impl Former<'_, '_> {
             read: read.clone(),
             at,
             roots: roots.clone(),
+            value,
+            copy: self.copy_of(self.copy, AtomKey::Value(value)),
             direct,
             forms,
         }))
@@ -637,19 +647,20 @@ impl Reads for Former<'_, '_> {
         let place = self.clause_reads[read as usize].clone();
         let mut values = Vec::with_capacity(subscripts.len());
         for subscript in subscripts {
-            values.push(self.value_of(subscript)?);
+            values.push(self.value_of(subscript, place.copy)?);
         }
         let value = self
             .state
             .clause_read(place.at, &place.roots, &place.read, &values)?
             .ok_or_else(|| StateFailure(format!("a range clause's read {:?} names no value at an instance", place.read)))?;
-        self.lin_at(0, AtomKey::Value(value))
+        self.lin_at(place.copy, AtomKey::Value(value))
     }
 
     /// A read of the problem that a clause's read comes down to gives the
     /// clause's subscripts. Where the clause's version is defined by cases,
     /// they select an instance only where the problem names the clause's read
-    /// at them, whichever values were formed before.
+    /// at them, whichever values were formed before. A clause of one iteration
+    /// is read at the other's subscripts as that iteration's values.
     fn selected(&mut self, read: u32, position: usize) -> Result<Vec<Lin>, StateFailure> {
         let place = self.clause_reads[read as usize].clone();
         let mut out = Vec::new();
@@ -666,11 +677,14 @@ impl Reads for Former<'_, '_> {
                 let Some((_, indexes)) = self.read_base(copy, value)? else {
                     continue;
                 };
+                let across = place.copy != 0 && place.copy != copy;
+                let read_in = if across { place.copy } else { copy };
                 let mut own = Vec::with_capacity(form.own.len());
                 for found in &form.own {
                     own.push(match found {
                         Some((at, beyond)) => {
-                            Some(self.state.sum(&[(indexes[*at], Num::ONE), (*beyond, Num::from(-1))], &Num::ZERO)?)
+                            let index = if across { self.state.in_iteration(copy, indexes[*at])? } else { indexes[*at] };
+                            Some(self.state.sum(&[(index, Num::ONE), (*beyond, Num::from(-1))], &Num::ZERO)?)
                         }
                         None => None,
                     });
@@ -684,12 +698,12 @@ impl Reads for Former<'_, '_> {
                         continue;
                     };
                     let key = AtomKey::Value(whole);
-                    let named = (self.copy_of(copy, key), key);
+                    let named = (self.copy_of(read_in, key), key);
                     if !self.keys.contains_key(&named) {
                         continue;
                     }
                 }
-                out.push(self.lin_at(copy, AtomKey::Value(selected))?);
+                out.push(self.lin_at(read_in, AtomKey::Value(selected))?);
             }
         }
         Ok(out)

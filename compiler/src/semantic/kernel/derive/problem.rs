@@ -100,6 +100,7 @@ type Guards = Vec<(IrBlockId, Vec<usize>)>;
 /// its joins nor the tag of a routed result enter the basis [DER-3].
 #[derive(Clone)]
 struct RangeFact {
+    copy: u8,
     guards: Guards,
     route: Option<Fact>,
     clause: RangeClause<Read>,
@@ -156,7 +157,7 @@ pub(crate) struct Former<'s, 'f> {
     joins: BTreeMap<(u8, u32), JoinCases>,
     /// Each family of the state's facts [OP-17], with the joins whose
     /// conditions guard it, for step 1 to instantiate.
-    families: Vec<(Guards, FamilySum, FamilySum)>,
+    families: Vec<(u8, Guards, FamilySum, FamilySum)>,
     /// Whether step 1 formed more than [`INSTANCES`] instances of one
     /// family [DER-2].
     pub(crate) over_instances: bool,
@@ -166,10 +167,13 @@ pub(crate) struct Former<'s, 'f> {
     range_facts: Vec<RangeFact>,
     /// Each instance a fact states at written values [PRF-2], with the joins
     /// whose conditions guard it.
-    instances: Vec<(Guards, Instance)>,
+    instances: Vec<(u8, Guards, Instance)>,
     opened: usize,
     /// The counted loop two of whose iterations the problem judges.
     iterations: Option<CountedLoop>,
+    /// The block of each iteration's own access, whose facts the problem
+    /// holds [PAR-1].
+    accesses: [Option<IrBlockId>; 2],
     /// The iteration the values a caller names belong to.
     copy: u8,
     /// Whether each value differs between two iterations.
@@ -205,6 +209,7 @@ impl<'s, 'f> Former<'s, 'f> {
             instances: Vec::new(),
             opened: 0,
             iterations: None,
+            accesses: [None; 2],
             copy: 0,
             varies: HashMap::new(),
         }
@@ -234,6 +239,7 @@ impl<'s, 'f> Former<'s, 'f> {
             instances: self.instances.clone(),
             opened: self.opened,
             iterations: self.iterations.clone(),
+            accesses: self.accesses,
             copy: self.copy,
             varies: self.varies.clone(),
             truths: self.truths,
@@ -265,6 +271,13 @@ impl<'s, 'f> Former<'s, 'f> {
     /// outside a problem over two iterations.
     pub(crate) fn set_copy(&mut self, copy: u8) {
         self.copy = if self.iterations.is_some() { copy } else { 0 };
+    }
+
+    /// The access of the iteration values are named in lies in `block`.
+    pub(crate) fn reach(&mut self, block: IrBlockId) {
+        if let Some(access) = usize::from(self.copy).checked_sub(1).and_then(|iteration| self.accesses.get_mut(iteration)) {
+            *access = Some(block);
+        }
     }
 
     /// Whether `block` lies in the judged loop.
@@ -456,14 +469,16 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(Lin::atom(self.atom_at(copy, key)?))
     }
 
-    /// The state's value of a sum over the problem's atoms.
-    fn value_of(&mut self, lin: &Lin) -> Result<ValueId, StateFailure> {
+    /// The state's value of a sum over the problem's atoms, as iteration
+    /// `within` names it: a value of the other iteration keeps its own.
+    fn value_of(&mut self, lin: &Lin, within: u8) -> Result<ValueId, StateFailure> {
         let mut terms = Vec::with_capacity(lin.terms.len());
         for (atom, coefficient) in &lin.terms {
             let Some((copy, AtomKey::Value(value))) = self.atom_keys.get(*atom as usize).copied() else {
                 return Err(StateFailure("a subscript names an atom that is no value".to_owned()));
             };
-            terms.push((self.state.in_iteration(copy, value)?, coefficient.clone()));
+            let value = if copy == within { value } else { self.state.in_iteration(copy, value)? };
+            terms.push((value, coefficient.clone()));
         }
         self.state.sum(&terms, &lin.constant)
     }
@@ -588,6 +603,7 @@ impl<'s, 'f> Former<'s, 'f> {
         };
         if let Fact::Clause { clause, at, roots, .. } = body {
             self.range_facts.push(RangeFact {
+                copy: self.copy,
                 guards,
                 route: route.cloned(),
                 clause: clause.clone(),
@@ -599,11 +615,11 @@ impl<'s, 'f> Former<'s, 'f> {
         let (alternatives, reaches) = match inner {
             Fact::When { guard, fact } => return self.when(&guards, guard, fact),
             Fact::Family { when, then } => {
-                self.families.push((guards, when.clone(), then.clone()));
+                self.families.push((self.copy, guards, when.clone(), then.clone()));
                 return Ok(());
             }
             Fact::Instance(instance) => {
-                self.instances.push((guards, instance.clone()));
+                self.instances.push((self.copy, guards, instance.clone()));
                 return Ok(());
             }
             Fact::Guarded { .. } => return Ok(()),
@@ -790,7 +806,8 @@ impl<'s, 'f> Former<'s, 'f> {
             .chain(goal.iter().flatten())
             .cloned()
             .collect::<Vec<_>>();
-        for (guards, when, then) in families {
+        for (copy, guards, when, then) in families {
+            self.set_copy(copy);
             if then.terms.iter().any(|(_, _, c1)| *c1 != 0) || then.constant.1 == 0 {
                 continue;
             }
@@ -831,6 +848,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 });
             }
         }
+        self.set_copy(0);
         Ok(())
     }
 
@@ -891,7 +909,7 @@ impl<'s, 'f> Former<'s, 'f> {
         self.problem.given.push(Given { literal, reaches });
     }
 
-    fn range(&mut self, atom: AtomId, (_, key): Key) -> Result<(), StateFailure> {
+    fn range(&mut self, atom: AtomId, (copy, key): Key) -> Result<(), StateFailure> {
         let (low, high) = match key {
             // An arbitrary integer, which only its clause's ranges bound.
             AtomKey::Value(value) if matches!(self.state.node(value), Node::Binder(_)) => return Ok(()),
@@ -901,8 +919,15 @@ impl<'s, 'f> Former<'s, 'f> {
             },
             AtomKey::Selector(join) => {
                 let arms = self.state.arm_sources(join).len() as i128;
-                // A join that dominates the point was reached on the way.
-                let bypassed = !self.state.dominates(join, self.point.block);
+                // A join that dominates the point, or its own iteration's
+                // access, was reached on the way.
+                let access = usize::from(copy)
+                    .checked_sub(1)
+                    .and_then(|iteration| self.accesses.get(iteration).copied().flatten());
+                let bypassed = ![Some(self.point.block), access]
+                    .into_iter()
+                    .flatten()
+                    .any(|block| self.state.dominates(join, block));
                 (Num::ZERO, Num::from(if bypassed { arms } else { arms - 1 }))
             }
         };

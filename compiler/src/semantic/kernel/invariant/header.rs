@@ -12,6 +12,11 @@
 //! with the same values, before the member, and none of the batch's
 //! relations is assumed for it [REL-3, REL-4, REL-6].
 //!
+//! In an iteration judged alone [PAR-1] the loop's own invariants are no
+//! facts, and one of a loop inside it is a fact only where it and its bounds
+//! are derived there as well at each input: the walk lists each it added and
+//! did not derive at a next-header input, and is made again without them.
+//!
 //! The base batch is judged as the walk enters the header, every entering
 //! arm's block walked before it. Once the last next input has been
 //! walked, judge those inputs in source order, before any shared update.
@@ -59,6 +64,8 @@ pub(crate) struct Batch<'c> {
     members: Vec<Member<'c>>,
     inputs: Vec<EdgeId>,
     binder: Option<BindingId>,
+    /// Whether the loop is inside an iteration judged alone.
+    alone: bool,
 }
 
 /// The header invariants the header `header` of the loop `id` owes, in
@@ -159,7 +166,8 @@ fn input_answer(walk: &mut Walk<'_>, record: u32, point: Point, answer: Answer) 
 
 /// Judges every member of `batch` on the input `edge`, in written order,
 /// each after the bounds of the subscripts it reads, and answers each
-/// record with the input's answer; whether every one is proved there.
+/// record with the input's answer; whether each member is proved there, its
+/// bounds included.
 fn judge_input(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -167,7 +175,7 @@ fn judge_input(
     members: &[Member<'_>],
     edge: EdgeId,
     counter: Option<BindingId>,
-) -> Result<bool, StateFailure> {
+) -> Result<Vec<bool>, StateFailure> {
     let point = state.end(edge.from);
     let mut assuming = state.edge_facts(edge)?;
     let binder = if let Some(id) = counter {
@@ -198,13 +206,14 @@ fn judge_input(
     } else {
         Binder::Body { at: point, results: None }
     };
-    let mut proved = true;
+    let mut proved = Vec::with_capacity(members.len());
     for member in members {
+        let mut bounded = true;
         for (record, subscript) in &member.bounds {
             let place = RelationPlace::LoopHeaderInvariant;
             let formed = relation_bounds(walk, state, &binder, place, member.contract, subscript, &assuming)?;
             let answer = walk.answered(state, derivation, point, *record, formed)?;
-            proved &= answer.as_ref().is_some_and(|answer| answer.outcome == Outcome::Proved);
+            bounded &= answer.as_ref().is_some_and(|answer| answer.outcome == Outcome::Proved);
             if let Some(answer) = answer {
                 input_answer(walk, *record, point, answer)?;
             }
@@ -216,7 +225,7 @@ fn judge_input(
                     Some(record) => walk.stop(record, unsupported),
                     None => walk.sources.unformed.push(unsupported),
                 }
-                proved = false;
+                proved.push(false);
                 continue;
             }
         };
@@ -234,11 +243,11 @@ fn judge_input(
         };
         let Some(record) = member.record else {
             let outcome = walk.draft(state, derivation, point, DraftKind::RangeHeaderInvariant, formed)?;
-            proved &= outcome == Some(Outcome::Proved);
+            proved.push(bounded && outcome == Some(Outcome::Proved));
             continue;
         };
         let answer = walk.answered(state, derivation, point, record, Ok(formed))?;
-        proved &= answer.as_ref().is_some_and(|answer| answer.outcome == Outcome::Proved);
+        proved.push(bounded && answer.as_ref().is_some_and(|answer| answer.outcome == Outcome::Proved));
         if let Some(answer) = answer {
             input_answer(walk, record, point, answer)?;
         }
@@ -248,7 +257,8 @@ fn judge_input(
 
 /// [STATE-5] the base batch of the header `header`, judged on each input
 /// that enters the loop; once every member is derived there, each is a
-/// fact of the header's values.
+/// fact of the header's values. Inside an iteration judged alone each member
+/// derived there is one by itself, and the others are left out.
 pub(crate) fn base(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -256,16 +266,31 @@ pub(crate) fn base(
     header: IrBlockId,
     plan: &LoopInputs,
 ) -> Result<(), StateFailure> {
-    let members = members(walk, state, header, plan.id);
+    let context = walk.context;
+    let alone = context.judged_alone(state, header);
+    if context.alone.as_ref().is_some_and(|judged| judged.header == header) {
+        return Ok(());
+    }
+    let mut members = members(walk, state, header, plan.id);
+    if let Some(judged) = &context.alone {
+        members.retain(|member| !judged.withheld.contains(member.site));
+    }
     if members.is_empty() {
         return Ok(());
     }
     let arms = state.arm_edges(header);
-    let mut derived = true;
+    let mut derived = vec![true; members.len()];
     for edge in arms {
-        derived &= judge_input(walk, state, derivation, &members, edge, None)?;
+        let proved = judge_input(walk, state, derivation, &members, edge, None)?;
+        for (derived, proved) in derived.iter_mut().zip(proved) {
+            *derived &= proved;
+        }
     }
-    if derived {
+    if alone {
+        let mut each = derived.iter();
+        members.retain(|_| each.next().copied().unwrap_or(false));
+    }
+    if alone || derived.iter().all(|derived| *derived) {
         let at = Point { block: header, index: 0 };
         let mut facts = Vec::new();
         for member in &members {
@@ -291,7 +316,7 @@ pub(crate) fn base(
         .map(|(from, _)| EdgeId { from: *from, slot: 0 })
         .collect::<Vec<_>>();
     if let Some(last) = inputs.iter().max_by_key(|edge| state.rank(edge.from)) {
-        walk.batches.entry(last.from.index()).or_default().push(Batch { members, inputs, binder: plan.binder });
+        walk.batches.entry(last.from.index()).or_default().push(Batch { members, inputs, binder: plan.binder, alone });
     }
     Ok(())
 }
@@ -306,7 +331,11 @@ pub(crate) fn next(
     if let Some(batches) = walk.batches.remove(&block.index()) {
         for batch in batches {
             for edge in batch.inputs {
-                judge_input(walk, state, derivation, &batch.members, edge, batch.binder)?;
+                let proved = judge_input(walk, state, derivation, &batch.members, edge, batch.binder)?;
+                if batch.alone {
+                    let failed = batch.members.iter().zip(proved).filter(|(_, proved)| !proved);
+                    walk.sources.underived.extend(failed.map(|(member, _)| member.site.clone()));
+                }
             }
         }
     }
