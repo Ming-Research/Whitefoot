@@ -472,12 +472,15 @@ fn restatement(
     };
     let mut taken = walk.context.function.parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
     taken.extend(declarations.iter().flat_map(|text| range_text::declared_values(text)));
-    taken.extend(walk.context.names.taken_values.iter().map(String::as_str));
+    taken.extend(walk.context.names.module_values.iter().map(String::as_str));
     if declarations.iter().any(|text| range_text::declared_invariants(text).contains(&name))
         || range_text::bound_names(clause).iter().any(|bound| taken.contains(bound))
     {
         return Ok(None);
     }
+    // [FN-9] what an `ensures` clause names is not live in the restated
+    // `requires`, so only the definitions may not take it.
+    taken.extend(walk.context.names.clause_values.iter().map(String::as_str));
     // An argument states the same in this contract where it is a literal, or
     // names a parameter whose value at the call is the one held at entry.
     let mut restating = Vec::new();

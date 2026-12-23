@@ -168,7 +168,8 @@ impl Checker<'_, '_> {
                 #[cfg(test)]
                 let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                 let declarations = |id: crate::semantic::model::FunctionId| names.declarations(id);
-                let taken_values = |id: crate::semantic::model::FunctionId| names.taken_values(id);
+                let module_values = |id: crate::semantic::model::FunctionId| names.module_values(id);
+                let clause_values = |id: crate::semantic::model::FunctionId| names.clause_values(id);
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
                 let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -190,7 +191,8 @@ impl Checker<'_, '_> {
                         #[cfg(test)]
                         location: &location,
                         declarations: &declarations,
-                        taken_values: &taken_values,
+                        module_values: &module_values,
+                        clause_values: &clause_values,
                         function: &function,
                         module: &module,
                         supplied: &supplied,
@@ -450,7 +452,8 @@ impl Checker<'_, '_> {
                     #[cfg(test)]
                     let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                     let declarations = |id: crate::semantic::model::FunctionId| names.declarations(id);
-                    let taken_values = |id: crate::semantic::model::FunctionId| names.taken_values(id);
+                    let module_values = |id: crate::semantic::model::FunctionId| names.module_values(id);
+                let clause_values = |id: crate::semantic::model::FunctionId| names.clause_values(id);
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -472,7 +475,8 @@ impl Checker<'_, '_> {
                             #[cfg(test)]
                             location: &location,
                             declarations: &declarations,
-                            taken_values: &taken_values,
+                            module_values: &module_values,
+                        clause_values: &clause_values,
                             function: &function,
                             module: &module,
                             supplied: &supplied,
@@ -802,18 +806,19 @@ impl<'t> CheckerNames<'t> {
         self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
     }
 
-    /// The names `function`'s contract sees as values beside its parameters
-    /// and what its declarations' texts declare.
-    fn taken_values(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
-        let clauses = self.clause_values.get(function.0 as usize).into_iter().flatten().cloned();
+    fn clause_values(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
+        self.clause_values.get(function.0 as usize).cloned().unwrap_or_default()
+    }
+
+    fn module_values(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
         let Some(module) = self.functions.get(function.0 as usize).map(|checked| checked.function.module) else {
-            return clauses.collect();
+            return Vec::new();
         };
         let own = self.declared.get(function.0 as usize).map_or(&[][..], Vec::as_slice);
         let seen = self.module_values.iter().filter(|(owner, file, _)| {
             *owner == module && file.is_none_or(|file| own.iter().any(|&(_, record)| record == file))
         });
-        clauses.chain(seen.map(|(_, _, name)| name.clone())).collect()
+        seen.map(|(_, _, name)| name.clone()).collect()
     }
 
     fn declarations(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
