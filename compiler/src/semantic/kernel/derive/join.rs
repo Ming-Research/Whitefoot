@@ -1,5 +1,5 @@
-//! The bounds a join records as facts with no condition, and the forms it
-//! carries to later joins [STATE-4].
+//! The bounds a join records as facts, and the forms it carries to later
+//! joins [STATE-4].
 //!
 //! An input is left out where the basis finds its facts contradictory
 //! [DER-3]. The bounded places are the bindings whose remaining inputs pass
@@ -50,7 +50,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
-use super::super::state::values::{Node, Step, ValueId};
+use super::super::state::values::{Condition, Node, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin, Literal};
 use super::super::number::Num;
@@ -497,26 +497,77 @@ pub(crate) fn bounded_places(state: &mut State<'_>, join: IrBlockId) -> Result<V
         .collect())
 }
 
+/// The values that exist where a join's inputs fork [STATE-4].
+pub(super) struct AtFork {
+    /// Its end block, `None` where the join has none.
+    fork: Option<IrBlockId>,
+    /// The values its facts name and its bindings and their measures hold.
+    named: HashSet<ValueId>,
+}
+
+impl AtFork {
+    /// Whether `value` exists at the fork: a value of every point, one named
+    /// there, one a definition on every path to the fork gives, or one made
+    /// of or read below such values.
+    fn has(&self, state: &State<'_>, value: ValueId) -> bool {
+        let mut seen = HashSet::new();
+        let mut pending = vec![value];
+        while let Some(value) = pending.pop() {
+            if self.named.contains(&value) || exists_everywhere(state, value) || !seen.insert(value) {
+                continue;
+            }
+            let (content, path) = match state.node(value) {
+                Node::Opaque(content) => (*content, &[][..]),
+                Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
+                    (*content, path.as_slice())
+                }
+                Node::Sub { value, path } => {
+                    pending.push(*value);
+                    pending.extend(path.iter().flat_map(Step::values));
+                    continue;
+                }
+                Node::Construct { fields, .. } => {
+                    pending.extend(fields);
+                    continue;
+                }
+                Node::Cond { conditions, then, otherwise } => {
+                    pending.extend([*then, *otherwise]);
+                    pending.extend(conditions.iter().flat_map(Condition::operands));
+                    continue;
+                }
+                _ => return false,
+            };
+            let defined = state.definition_block(content).zip(self.fork);
+            if !defined.is_some_and(|(block, fork)| state.dominates(block, fork)) {
+                return false;
+            }
+            pending.extend(path.iter().flat_map(Step::values));
+        }
+        true
+    }
+}
+
 /// The places a join bounds, with the facts at its fork and the values that
 /// exist there.
 struct Bounded {
     places: Vec<Place>,
     holders: Vec<Holder>,
     fork_facts: Vec<Fact>,
-    at_fork: HashSet<ValueId>,
+    at_fork: AtFork,
 }
 
 /// The join's bounded places over its remaining inputs [STATE-4].
 fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateFailure> {
     let Inputs { join, facts, remaining } = *inputs;
-    let fork_end = state.fork(join).map(|fork| state.end(fork));
+    let fork = state.fork(join);
+    let fork_end = fork.map(|fork| state.end(fork));
     let fork_facts = match fork_end {
         Some(end) => state.facts(end)?,
         None => Vec::new(),
     };
     let entry = Point { block: join, index: 0 };
     let mut places = Vec::new();
-    let mut at_fork: HashSet<ValueId> = fork_facts.iter().flat_map(Fact::values).collect();
+    let mut named: HashSet<ValueId> = fork_facts.iter().flat_map(Fact::values).collect();
     // Each binding's value at the join, with its value at the fork; each
     // measure of a binding that holds a container, with its value at the
     // fork; and each value the inputs pass along their edges.
@@ -527,7 +578,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             Some(end) => state.value_at(end, root, &[])?,
             None => None,
         };
-        at_fork.extend(x0);
+        named.extend(x0);
         let Some(value) = state.value_at(entry, root, &[])? else {
             continue;
         };
@@ -540,7 +591,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
                 None => None,
             };
             if let Some(measured) = state.value_at(entry, root, &path)? {
-                at_fork.extend(x0);
+                named.extend(x0);
                 joined.push((measured, x0, Some(value)));
             }
         }
@@ -595,6 +646,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             }),
         }
     }
+    let at_fork = AtFork { fork, named };
     let holders = parts::places(state, inputs, &wholes, &at_fork, &mut places)?;
     Ok(Bounded {
         places,
@@ -717,7 +769,7 @@ fn candidates(
             for (terms, _) in stated(fact) {
                 if terms
                     .iter()
-                    .all(|(value, _)| at_fork.contains(value) || exists_everywhere(state, *value))
+                    .all(|(value, _)| at_fork.has(state, *value))
                 {
                     push(terms, false, Kind::Arm, None);
                 }
@@ -752,7 +804,7 @@ fn candidates(
 /// the fork is itself,
 /// an offset is its value's, and an exact `+` or `-` row is the sum or
 /// difference of its operands'. `None` for any other value.
-fn affine(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> Option<Vec<(ValueId, Num)>> {
+fn affine(state: &State<'_>, value: ValueId, at_fork: &AtFork) -> Option<Vec<(ValueId, Num)>> {
     match state.node(value) {
         Node::Constant(_) => return Some(Vec::new()),
         Node::Operation { row, operands }
@@ -762,7 +814,7 @@ fn affine(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> Opti
         }
         _ => {}
     }
-    if at_fork.contains(&value) || exists_everywhere(state, value) {
+    if at_fork.has(state, value) {
         return Some(vec![(value, Num::ONE)]);
     }
     match state.node(value) {

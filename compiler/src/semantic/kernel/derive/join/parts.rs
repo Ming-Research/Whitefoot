@@ -20,7 +20,7 @@ use super::super::super::state::facts::{Fact, Selected};
 use super::super::super::state::values::{Node, Path, Step, ValueId};
 use super::super::super::state::{State, StateFailure};
 use super::super::problem::{integer_range, range_of};
-use super::{Inputs, Place, affine, exists_everywhere, stated};
+use super::{AtFork, Inputs, Place, affine, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::semantic::model::{CheckedNominalKind, CheckedType};
 
@@ -352,7 +352,7 @@ pub(super) fn places(
     state: &mut State<'_>,
     inputs: &Inputs<'_>,
     joined: &[(ValueId, Option<ValueId>)],
-    at_fork: &HashSet<ValueId>,
+    at_fork: &AtFork,
     places: &mut Vec<Place>,
 ) -> Result<Vec<Holder>, StateFailure> {
     let mut holders: Vec<Holder> = Vec::new();
@@ -405,10 +405,12 @@ pub(super) fn places(
             if places.iter().any(known) {
                 continue;
             }
-            let considered = holder.map_or(inputs.remaining, |holder| holders[holder].remaining.as_slice());
-            if holder.is_none() && considered.iter().all(|arm| passed[*arm] == passed[considered[0]]) {
+            // A part's remaining inputs pass different values of it, the
+            // inputs that its holder leaves out among them.
+            if inputs.remaining.iter().all(|arm| passed[*arm] == passed[inputs.remaining[0]]) {
                 continue;
             }
+            let considered = holder.map_or(inputs.remaining, |holder| holders[holder].remaining.as_slice());
             let x0 = match x0 {
                 Some(x0) if measure && holder.is_none() => Some(state.sub(*x0, path)?),
                 _ => None,
@@ -505,8 +507,8 @@ fn holder_at(
 type Terms = [(ValueId, Num)];
 
 /// Whether `value` exists at the fork and is no join's joined value.
-fn plain_at_fork(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> bool {
-    !matches!(state.node(value), Node::Select { .. }) && (at_fork.contains(&value) || exists_everywhere(state, value))
+fn plain_at_fork(state: &State<'_>, value: ValueId, at_fork: &AtFork) -> bool {
+    !matches!(state.node(value), Node::Select { .. }) && at_fork.has(state, value)
 }
 
 /// The form a comparison an input states gives a part where every other value
@@ -517,7 +519,7 @@ pub(super) fn fork_form(
     place: &Place,
     arm: usize,
     terms: &Terms,
-    at_fork: &HashSet<ValueId>,
+    at_fork: &AtFork,
 ) -> Option<Vec<(ValueId, Num)>> {
     let passed = own_value(place, arm, terms)?;
     let alone = terms.iter().all(|(value, _)| *value == passed);
@@ -542,7 +544,7 @@ pub(super) fn pair_form(
     place: &Place,
     arm: usize,
     terms: &Terms,
-    at_fork: &HashSet<ValueId>,
+    at_fork: &AtFork,
 ) -> Option<Vec<(ValueId, Num)>> {
     let passed = own_value(place, arm, terms)?;
     let mut others = 0;

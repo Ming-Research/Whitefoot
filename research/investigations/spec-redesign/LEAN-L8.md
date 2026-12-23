@@ -332,12 +332,16 @@ read premise of `DerivesSound`.
   payload's bound is a fact of the join's source with the holder and its
   variant as its route. A node for a payload would get type facts with no
   condition, which need a content the value lacks when it holds another
-  variant. The model records no more than STATE-4 does, and less in three
-  places. A selection has no range of its type among an input's relations,
+  variant. As for a binding, the
+  model does not ask whether the remaining inputs pass different values of a
+  part, and where they pass one value the bound it records is that value's.
+  It records less than STATE-4 in four places. A selection has no range of its type among an input's relations,
   since a value of its own need not be typed in its parts under every
   valuation. A construction's field is a read of its own, as everywhere in the
-  model, so a fact of the value it was built of names no part. And a value a
-  join made may hold every variant (`State.mayHold`).
+  model, so a fact of the value it was built of names no part. A value a
+  join made may hold every variant (`State.mayHold`). And a value exists at
+  the fork where the fork's state names it (`partForms`), so a field of a value
+  at the fork that is first read after it gives no relative form.
 - **A value read again.** STATE-2's type row enters a value's range wherever
   the value is read, and its row for an operation table row at each step
   that applies the row. The model names an older value again where a read or

@@ -26,7 +26,7 @@ use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as
 use crate::semantic::kernel::relation::{Atom, CompareOp, Formed, Linear, Read, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
-use crate::semantic::kernel::state::values::{Node, ValueId};
+use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, State};
 use crate::semantic::model::CheckedType;
 
@@ -637,6 +637,50 @@ fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
         checked_join = true;
     });
     assert!(checked_join);
+}
+
+/// [STATE-4] a payload's integer is a part only where the remaining inputs
+/// pass different values of it: each input bounds the payload it passes, so
+/// the join of both records the payload's bound, and with one input left out
+/// by the basis the one that remains passes one value and none is recorded.
+#[test]
+fn a_payload_one_remaining_input_passes_is_no_part() {
+    let items = "enum Slot {\n  Found(index: u64);\n  Absent();\n}\n\nfn choose(flag: Bool, first: Slot, second: Slot) -> r: Slot pure {\n  let selected = if flag {\n    give first;\n  } else {\n    give second;\n  }\n  return selected;\n}\n";
+    let (kept, _) = checked(items, "choose");
+    let mut state = kept.state().expect("the state forms");
+    let join = the_join(&kept.form, &state);
+    let passed = state
+        .parameter_values(join)
+        .expect("the values")
+        .into_iter()
+        .find_map(|value| match state.node(value) {
+            Node::Select { arms, .. } => Some(arms.clone()),
+            _ => None,
+        })
+        .expect("a joined value");
+    let mut inputs = Vec::new();
+    let mut payloads = Vec::new();
+    for value in passed {
+        let payload = state
+            .sub(value, vec![Step::Payload { variant: 0, field: 0 }])
+            .expect("the payload");
+        payloads.push(payload);
+        inputs.push(vec![Fact::When {
+            guard: Box::new(Fact::Selection {
+                value,
+                selected: Selected::Tag(0),
+            }),
+            fact: Box::new(Fact::Relation(at_most(&Sum::term(payload), &constant(7)))),
+        }]);
+    }
+    let recorded = |state: &mut State<'_>, inputs: &[Vec<Fact>]| {
+        let facts = bounds(state, join, inputs).expect("bounds").facts;
+        facts.iter().filter(|fact| matches!(fact, Fact::When { .. })).count()
+    };
+    assert_eq!(recorded(&mut state, &inputs), 1);
+    inputs[0].push(Fact::Relation(at_most(&Sum::term(payloads[1]), &constant(3))));
+    inputs[0].push(Fact::Relation(at_most(&constant(5), &Sum::term(payloads[1]))));
+    assert_eq!(recorded(&mut state, &inputs), 0);
 }
 
 /// [STATE-4] an arm form is taken from each comparison an input states that
