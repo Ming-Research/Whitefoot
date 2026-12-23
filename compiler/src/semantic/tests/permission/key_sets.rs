@@ -7,12 +7,10 @@
 //!
 //! The expected verdicts are the rules' own: PAR-1 says a statement that
 //! names a reference reads each key set it depends on, and SHARE-2 which sets
-//! those are. Each row is a program of its own, so a refused fixture shows as
-//! its row.
+//! those are.
 
-use super::super::super::permission::{Denial, PermissionVerdict};
-use crate::SemanticOutcome;
-use crate::semantic::tests::with_semantics;
+use super::super::super::permission::{Denial, PermissionMetadata, PermissionVerdict};
+use super::{function_table, permission_of};
 
 const ITEMS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
 
@@ -71,11 +69,10 @@ pub(in super::super) struct Row {
     function: &'static str,
 }
 
-impl Row {
-    /// The row's program without its entry.
-    pub(in super::super) fn items(&self) -> String {
-        format!("{ITEMS}{}\n", self.function)
-    }
+/// The program of every row and of [`CHANGED_INDEX`], without an entry.
+pub(in super::super) fn source() -> String {
+    let functions = ROWS.iter().chain([&CHANGED_INDEX]).map(|row| row.function);
+    format!("{ITEMS}{}\n", functions.collect::<Vec<_>>().join("\n\n"))
 }
 
 const fn row(
@@ -354,6 +351,20 @@ pub(in super::super) const ROWS: [Row; 25] = [
 }"),
 ];
 
+/// `index_changed_since` with a write of the element the index gives now,
+/// which only the new checker tells from the one it gave at the formation.
+pub(in super::super) const CHANGED_INDEX: Row = row("index_now", "total", TOTAL_FILL, true, "fn index_now(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) contract {
+  requires 2_u64 <= sets^.len;
+} {
+  let at = 0_u64;
+  let chosen = &sets^[at];
+  let entries = &m^[chosen^];
+  set at = 1_u64;
+  let count = total(entries: entries);
+  fill(keys: &sets^[at]);
+  return count;
+}");
+
 const ENTRY: &str = "
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
@@ -362,33 +373,25 @@ fn main() -> status: std::process::ExitStatus pure {
 
 /// The active checker's verdict on the last pair of the row whose first
 /// member is the row's, which is the one beside the write.
-fn active(row: &Row) -> String {
-    with_semantics(format!("{}{ENTRY}", row.items()).as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            return format!("not accepted: {:.900}", format!("{outcome:?}"));
-        };
-        let table = program
-            .data
-            .permission
-            .named(row.name)
-            .expect("the row's function has a permission table");
-        let pair = table.pairs.iter().rfind(|pair| {
-            pair.first.callee_name == row.first && pair.second.callee_name != "a return statement"
-        });
-        match pair.map(|pair| &pair.verdict) {
-            Some(PermissionVerdict::PermittedEligible) => "granted".to_owned(),
-            Some(PermissionVerdict::Denied(Denial::Footprint { .. })) => "overlaps".to_owned(),
-            Some(other) => format!("{other:?}"),
-            None => format!("no such pair in {:?}", table.pairs),
-        }
-    })
+fn active(table: &PermissionMetadata, row: &Row) -> String {
+    let pairs = &function_table(table, row.name).pairs;
+    let pair = pairs.iter().rfind(|pair| {
+        pair.first.callee_name == row.first && pair.second.callee_name != "a return statement"
+    });
+    match pair.map(|pair| &pair.verdict) {
+        Some(PermissionVerdict::PermittedEligible) => "granted".to_owned(),
+        Some(PermissionVerdict::Denied(Denial::Footprint { .. })) => "overlaps".to_owned(),
+        Some(other) => format!("{other:?}"),
+        None => format!("no such pair in {pairs:?}"),
+    }
 }
 
 #[test]
 fn every_way_to_a_maps_entries_reads_the_key_sets_they_depend_on() {
+    let table = permission_of(format!("{}{ENTRY}", source()).as_bytes());
     let wrong = ROWS
         .iter()
-        .map(|row| (row.name, active(row), if row.overlaps { "granted" } else { "overlaps" }))
+        .map(|row| (row.name, active(&table, row), if row.overlaps { "granted" } else { "overlaps" }))
         .filter(|(_, verdict, expected)| verdict != expected)
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "{wrong:#?}");
@@ -410,8 +413,8 @@ fn a_run_never_holds_a_use_of_entries_and_a_write_of_their_key_set() {
 }}
 {ENTRY}"
         );
-        let table = super::permission_of(source.as_bytes());
-        super::function_table(&table, "run").runs.iter().any(|run| {
+        let table = permission_of(source.as_bytes());
+        function_table(&table, "run").runs.iter().any(|run| {
             let holds = |name| run.sites.iter().any(|site| site.callee_name == name);
             holds("total") && holds("fill")
         })
