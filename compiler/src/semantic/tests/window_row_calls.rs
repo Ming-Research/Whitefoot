@@ -263,8 +263,7 @@ fn a_window_bound_proved_later_restores_no_reference() {
   requires window^.len >= 1_u64;
 }} {{
   let first = &window^[0_u64];
-{body}  return 0_u64;
-}}
+{body}}}
 "
         )
     };
@@ -273,21 +272,21 @@ fn a_window_bound_proved_later_restores_no_reference() {
             "a guard after the call",
             false,
             source(
-                "  replace_untold(window: window);\n  if 0_u64 < window^.len {\n    return first^;\n  }\n",
+                "  replace_untold(window: window);\n  if 0_u64 < window^.len {\n    return first^;\n  }\n  return 0_u64;\n",
             ),
         ),
         (
             "the control: formed again under the guard",
             true,
             source(
-                "  replace_untold(window: window);\n  if 0_u64 < window^.len {\n    set first = &window^[0_u64];\n    return first^;\n  }\n",
+                "  replace_untold(window: window);\n  if 0_u64 < window^.len {\n    set first = &window^[0_u64];\n    return first^;\n  }\n  return 0_u64;\n",
             ),
         ),
         (
             "a second call that states the length",
             false,
             source(
-                "  replace_untold(window: window);\n  if 0_u64 < window^.len {\n    replace_last(window: window);\n    return first^;\n  }\n",
+                "  replace_untold(window: window);\n  if 0_u64 < window^.len {\n    replace_last(window: window);\n    return first^;\n  }\n  return 0_u64;\n",
             ),
         ),
         (
@@ -301,7 +300,7 @@ fn a_window_bound_proved_later_restores_no_reference() {
             "one branch",
             false,
             source(
-                "  if go {\n    replace_untold(window: window);\n  }\n  if 0_u64 < window^.len {\n    return first^;\n  }\n",
+                "  if go {\n    replace_untold(window: window);\n  }\n  if 0_u64 < window^.len {\n    return first^;\n  }\n  return 0_u64;\n",
             ),
         ),
         (
