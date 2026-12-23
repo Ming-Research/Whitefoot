@@ -1106,9 +1106,10 @@ pub(crate) fn launch(
     }
     // A requirement is no fact. In an iteration judged alone one that cannot
     // be judged matters only to what the call ensures, which [`deliver`]
-    // decides [PAR-1].
+    // decides, and to the iteration's own obligations [PAR-1].
     if walk.context.alone.is_some() {
-        walk.sources.unformed.truncate(listed);
+        let unjudged = walk.sources.unformed.split_off(listed);
+        walk.sources.unjudged.extend(unjudged);
     }
     crate::semantic::kernel::invariant::boundary::launch(walk, state, derivation, point, call)
 }

@@ -882,6 +882,7 @@ fn verdict_name(verdict: &Verdict) -> &'static str {
             ..
         }) => "over a ceiling",
         Verdict::Excluded(_) => "excluded",
+        Verdict::Rests(_) => "resting on the members before",
     }
 }
 

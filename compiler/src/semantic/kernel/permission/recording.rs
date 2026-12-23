@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::sources::Names;
+use super::super::sources::obligations::{self, RecordKind};
 use super::super::state::{StateFailure, Types};
 use crate::semantic::analysis_form::AnalysisInputs;
 use super::accumulate::Summaries;
@@ -199,13 +200,21 @@ pub(crate) fn open_group(
 
 /// Keeps one built function's analysis phase in this thread's group, and
 /// what the fact sources read where a counted loop of it carries a
-/// separation certificate.
+/// separation certificate or a header invariant.
 pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) {
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };
-    let certified = function.range_facts.loops.values().any(|range| range.apart.is_some());
-    let sourced = certified.then(|| Sourced {
+    let judged_alone = function
+        .range_facts
+        .loops
+        .values()
+        .any(|range| range.apart.is_some() || !range.invariants.is_empty())
+        || function
+            .obligations
+            .iter()
+            .any(|record| obligations::kind(function, record) == RecordKind::HeaderInvariant);
+    let sourced = judged_alone.then(|| Sourced {
         contracts: inputs.contracts.clone(),
         names: Names::of(function, form, inputs),
     });

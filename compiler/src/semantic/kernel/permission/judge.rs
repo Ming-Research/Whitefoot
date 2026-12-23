@@ -3,6 +3,11 @@
 //! [PAR-2] of one function, and the obligation of a loop's separation
 //! certificate [PAR-3].
 //!
+//! The counted loops are judged from the outside in. One whose accesses are
+//! apart still has no permission where an obligation of its body, or the
+//! separation a permission around it rests on, is derived only with what the
+//! members before establish (`alone`).
+//!
 //! Each pair of accesses of the two members of which one writes takes one
 //! disposition. An access names one place or one of several, a node of the
 //! state's graph of places, and two accesses are compared by the one walk of
@@ -35,7 +40,7 @@ use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::Accessed;
 use super::super::state::facts::Fact;
 use super::accumulate::{Met, Summaries, Tags, accumulating};
-use super::apart::Loop;
+use super::alone::{self, Loop};
 use super::members::Tree;
 use super::{
     AccessSite, Apart, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
@@ -67,6 +72,7 @@ pub(crate) fn permissions(
             verdict,
         });
     }
+    let mut granted: Vec<Loop> = Vec::new();
     for (region, id) in tree.counted_loops() {
         let Some(node) = tree.node(region) else {
             return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
@@ -79,7 +85,7 @@ pub(crate) fn permissions(
         let own = iteration_roots(&state, &points);
         let tags = accumulating(&mut state, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
         let cells = cells(&tree, &member, &own, &tags);
-        let apart = super::apart::judge(program, body, &tree, Loop { id, region });
+        let apart = super::apart::judge(program, body, &tree, (region, id), (&[region], &[]));
         // A certificate that holds has established the disjointness [PAR-2]
         // asks for [PAR-3], so the loop's pairs are not judged again.
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
@@ -87,6 +93,14 @@ pub(crate) fn permissions(
             None if apart == Some(Apart::Holds) => Verdict::Granted,
             None => pairs(&mut state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
+        let candidate = Loop { id, region, certified: apart == Some(Apart::Holds) };
+        let verdict = match verdict {
+            Verdict::Granted => alone::resting(program, body, &tree, &granted, candidate).map_or(Verdict::Granted, Verdict::Rests),
+            refused => refused,
+        };
+        if verdict == Verdict::Granted {
+            granted.push(candidate);
+        }
         permissions.loops.push(LoopPermission {
             node,
             verdict,
@@ -462,6 +476,42 @@ impl Judge for Walked<'_, '_, '_, '_> {
             self.pairing.answer(condition, left_first, self.either_order)
         })
     }
+}
+
+/// Whether the accesses each call of `calls` makes through different arguments
+/// are apart where one of them writes, in the state before the call [EFF-5,
+/// OWN-7]. A call that makes none through two of them is not judged.
+pub(super) fn arguments_apart(state: &mut State<'_>, calls: &HashSet<Point>) -> Result<bool, StateFailure> {
+    let own = HashSet::new();
+    for call in calls {
+        let accesses = mets(state, &[*call])?;
+        let mut pairing = Pairing {
+            state: &mut *state,
+            at: *call,
+            members: Members::Statements(&[]),
+            own: &own,
+            decide: Decide::Standard,
+            seen: Seen::new(),
+            reached: Vec::new(),
+            answers: HashMap::new(),
+        };
+        let mut compared = false;
+        for (position, one) in accesses.iter().enumerate() {
+            for other in &accesses[position + 1..] {
+                if one.access.argument == other.access.argument || !(one.access.kind.writes() || other.access.kind.writes()) {
+                    continue;
+                }
+                compared = true;
+                if pairing.disposition(one, other)?.is_some() {
+                    return Ok(false);
+                }
+            }
+        }
+        if !compared {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The cells `member` accumulates, by the first write of each [PAR-4]; a

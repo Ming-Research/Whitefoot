@@ -250,6 +250,9 @@ pub(crate) struct Sources {
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
     pub(crate) unformed: Vec<Unsupported>,
+    /// Each requirement of a call that the walk of an iteration judged alone
+    /// could not form or judge, with why: it is no fact not formed.
+    pub(crate) unjudged: Vec<Unsupported>,
     /// Each local invariant's certificate the walk judged, in the order it
     /// judged them: a record answered as not proved whose certificate is
     /// rejected has its rejection here.
@@ -329,27 +332,33 @@ pub(crate) struct Context<'c> {
     pub(crate) contracts: &'c ContractTable,
     pub(crate) names: &'c Names,
     pub(crate) vacuity: Vacuity,
-    /// The loop two of whose iterations are judged alone [PAR-3].
+    /// The loops an iteration of each of which is judged alone [PAR-1].
     pub(crate) alone: Option<Alone>,
 }
 
-/// A counted loop whose iteration the walk judges by what it establishes
-/// itself [PAR-1]. A fact that rests on an obligation of the iteration holds
-/// only where the walk derives that obligation too, since one it does not
-/// derive may rest on the iterations before.
+/// Counted loops an iteration of each of which the walk judges by what it
+/// establishes itself [PAR-1]. A fact that rests on an obligation of the
+/// iteration holds only where the walk derives that obligation too, since one
+/// it does not derive may rest on the iterations before.
 pub(crate) struct Alone {
-    /// The loop's header, whose own invariants rest on the iterations before
-    /// [PAR-2] and are no facts.
-    pub(crate) header: IrBlockId,
-    /// The invariants of loops inside it that an earlier walk did not derive
-    /// at a next-header input, by the node each is written at: no facts.
+    /// The loops' headers, whose own invariants rest on the iterations before
+    /// [PAR-2] and are no facts of their bodies.
+    pub(crate) headers: Vec<IrBlockId>,
+    /// The invariants of other loops inside them that an earlier walk did not
+    /// derive at a next-header input, by the node each is written at: no
+    /// facts.
     pub(crate) withheld: Vec<NodePath>,
+    /// The headers' own invariants that hold once their loop has ended, when
+    /// every iteration of it has completed.
+    pub(crate) kept_after: Vec<NodePath>,
 }
 
 impl Context<'_> {
     /// Whether `block` belongs to an iteration judged alone.
     pub(crate) fn judged_alone(&self, state: &State<'_>, block: IrBlockId) -> bool {
-        self.alone.as_ref().is_some_and(|alone| state.dominates(alone.header, block))
+        self.alone
+            .as_ref()
+            .is_some_and(|alone| alone.headers.iter().any(|header| state.dominates(*header, block)))
     }
 }
 

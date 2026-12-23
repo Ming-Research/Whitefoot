@@ -98,6 +98,7 @@ fn kind(verdict: &Verdict) -> String {
         Verdict::Granted => "granted".to_owned(),
         Verdict::NotGranted(Overlapping { disposition, .. }) => format!("{disposition:?}"),
         Verdict::Excluded(exclusion) => format!("{exclusion:?}"),
+        Verdict::Rests(resting) => format!("{resting:?}"),
     }
 }
 
