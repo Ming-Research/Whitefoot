@@ -3,9 +3,9 @@ import Whitefoot.OpJudgments
 
 /-! Probe: exchanges run through the fixtures' ordinary lowering. -/
 
-namespace OwnFixture
+namespace ExchangeTargets
 
-open Kernel
+open Kernel OwnFixture OwnCounter OwnTargets
 
 private def leafNode : Owned := strct [storage 0 1 0 [none]]
 private def over (v : Owned) : Owned := strct [storage 1 1 0 [some v]]
@@ -108,4 +108,4 @@ private def row1 (name : String) (L : Lowered) : String :=
   row1 "field ending 0 1" (fieldEnding 0 1),
   row1 "field ending 1 1" (fieldEnding 1 1)]))
 
-end OwnFixture
+end ExchangeTargets
