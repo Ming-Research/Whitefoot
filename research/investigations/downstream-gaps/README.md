@@ -75,7 +75,7 @@ The three `Bounds` whose length had no value (`afe_attr_at`,
 ### Who has each remaining record
 
 "The follow-up" is the item that repeats this comparison once #1704, #1664, #1754
-and #1800 are merged ("合入后重做下游比对并补齐剩下的少证"). A row is *measured* where a run
+and #1800 are merged. A row is *measured* where a run
 over the program itself shows the record gone with that item's change, and
 *inferred* where only a minimal program, or the likeness of the code, says so.
 
