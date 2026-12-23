@@ -74,6 +74,16 @@ theorem SameParts.header {a b : Owned} (h : SameParts a b) : SameHeader a b := b
   | agg _ _ _ _ hn => exact ⟨rfl, hn⟩
   | keyed => exact ⟨rfl, rfl⟩
 
+theorem SameParts.trans {a b c : Owned} (h1 : SameParts a b) (h2 : SameParts b c) :
+    SameParts a c := by
+  cases h1 with
+  | agg hp t ps qs hn =>
+    cases h2 with
+    | agg _ _ _ rs hm => exact .agg hp t ps rs (hn.trans hm)
+  | keyed m n =>
+    cases h2 with
+    | keyed _ k => exact .keyed m k
+
 theorem Mix.header {o x z : Owned} (h : Mix o x z) : SameHeader o z ∨ SameHeader x z := by
   cases h with
   | left => exact .inl ⟨rfl, rfl⟩
@@ -186,21 +196,18 @@ theorem Mix.trans {y x z : Owned} (h1 : Mix y x z) : ∀ {o : Owned}, Mix o x y 
   induction h1 with
   | left => exact fun h => h
   | right => exact fun _ => .right _ _
-  | parts y x hp t ps head one both mixed ih =>
+  | parts y x z head one both mixed ih =>
     intro o h2
-    have hz : Mix y x (.agg hp t ps) := .parts y x hp t ps head one both mixed
+    have hz : Mix y x z := .parts y x z head one both mixed
     cases h2 with
     | left => exact hz
     | right =>
       rw [hz.self rfl]
       exact .right _ _
-    | parts _ _ hp2 t2 ps2 head2 one2 both2 mixed2 =>
-      refine .parts _ _ hp t ps ?_ ?_ ?_ ?_
-      · rcases head with ⟨qs, hq, hn⟩ | h
-        · cases hq
-          rcases head2 with ⟨q, hq, hn2⟩ | ⟨q, hq, hn2⟩
-          · exact .inl ⟨q, hq, hn2.trans hn⟩
-          · exact .inr ⟨q, hq, hn2.trans hn⟩
+    | parts _ _ _ head2 one2 both2 mixed2 =>
+      refine .parts _ _ _ ?_ ?_ ?_ ?_
+      · rcases head with h | h
+        · exact head2.imp (fun k => k.trans h) (fun k => k.trans h)
         · exact .inr h
       · intro i hi
         have hy := one2 i hi

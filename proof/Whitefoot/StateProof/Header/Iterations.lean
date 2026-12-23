@@ -660,8 +660,7 @@ theorem getD_inRange (o x : Owned) (i : Nat) (rest : Path) (y : Option Owned) (t
   cases hs : o.setAt (i :: rest) y with
   | none => exact hx
   | some b =>
-    obtain ⟨tg, h1, h2⟩ := setAt_tag hs
-    exact (inRange_tag t h2 h1).trans ho
+    exact (inRange_tag t (setAt_tag hs)).symm.trans ho
 
 theorem overlayWord_inRange (o x : Owned) (ty : σ.Ty) (m : String) (t : σ.Ty)
     (ho : inTypeRange σ (.owned o) t = true) (hx : inTypeRange σ (.owned x) t = true) :

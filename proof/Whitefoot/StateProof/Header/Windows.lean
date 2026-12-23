@@ -206,8 +206,8 @@ theorem machine_steps {ring : Bool} {w w' : Owned} {v : View}
 
 theorem at_other {w w' : Owned} {i j : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') (hj : j ≠ i) :
     w'.at? [j] = w.at? [j] := by
-  obtain ⟨hp, tg, ps, ps', rfl, hs, rfl⟩ := setAt_one h
-  rw [at_part, at_part, get?_set?_ne ps i x ps' j hs hj]
+  exact (setAt_reads [] i w w' x h).2 [j] (fun p => hj (List.cons_prefix_cons.1 p).1.symm)
+    fun p => hj (List.cons_prefix_cons.1 p).1
 
 theorem at_set {w w' : Owned} {i : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') : w'.at? [i] = x :=
   (setAt_reads [] i w w' x h).1
@@ -217,11 +217,13 @@ theorem set?_length {ps ps' : Parts} {i : Nat} {x : Option Owned} (h : ps.set? i
   (setAt_shape (a := .agg false 0 ps) (b := .agg false 0 ps') (i := i) (rest := []) (x := x)
     (by rw [setAt_single, h]; rfl)).2
 
-/-- Two parts can be set in either order. -/
-theorem setAt_comm {w w1 w2 : Owned} {i j : Nat} {x y : Option Owned} (hij : i ≠ j)
-    (h1 : w.setAt [i] x = some w1) (h2 : w1.setAt [j] y = some w2) :
-    ∃ u, w.setAt [j] y = some u ∧ u.setAt [i] x = some w2 := by
-  obtain ⟨hp, tg, ps, p1, rfl, s1, rfl⟩ := setAt_one h1
+/-- A descriptor word and another part can be set in either order. -/
+theorem setAt_comm {w w1 w2 : Owned} {i j n : Nat} {y : Option Owned} (hij : i ≠ j)
+    (h1 : w.setAt [i] (some (u64V n)) = some w1) (h2 : w1.setAt [j] y = some w2) :
+    ∃ u, w.setAt [j] y = some u ∧ u.setAt [i] (some (u64V n)) = some w2 := by
+  obtain ⟨hp, tg, ps, _, rfl, _, _⟩ := setAt_word h1
+  generalize some (u64V n) = x at h1 ⊢
+  obtain ⟨p1, s1, rfl⟩ := setAt_one_agg h1
   obtain ⟨p2, s2, rfl⟩ := setAt_one_agg h2
   have hj : j < p1.length := (set?_isSome p1 j y).1 (by rw [s2]; rfl)
   have hi : i < ps.length := (set?_isSome ps i x).1 (by rw [s1]; rfl)
