@@ -19,7 +19,7 @@ DIAG-1	259-268	merge	DIAG-4	S10	precedence at one node (see the row for line 37)
 DIAG-1	316-316	keep	DIAG-1	S10	an unavailable judgment or inconsistent derivation is a non-language failure
 DIAG-1	317-322	merge	DIAG-5	S10	the properties of a repair, unchanged
 DIAG-1	323-324	keep	DIAG-1	S10	the determinism of every rejection
-DIAG-2	1-21	keep	DIAG-2	S10	the checked program is the analysis phase of the one IR with its proof record; the terminal-root identity; no runtime check; what may reach the backend
+DIAG-2	1-21	keep	DIAG-2	S10	the checked program is the analysis phase of the one IR with its proof record; the terminal-root identity, a carried invariant's among them, and one obligation for each postcondition whatever exits it has; no runtime check; what may reach the backend
 DIAG-2	25-30	keep	DIAG-2	S10	one walk, no second route, no masked re-run
 DIAG-2	56-56	keep	DIAG-2	S10	each operation the checked program represents, a derived one included, is a checked operation with its facts, not a source desugaring or an optimizer reconstruction
 DIAG-2	59-64	keep	DIAG-2	S10	the checked program is private; no runtime proof-failure report
