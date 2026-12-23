@@ -345,50 +345,48 @@ fn equal_values_count_apart() {
     }
 }
 
-/// [DER-2] a value counts what it is formed of and nothing else a call
-/// reads or writes: after three writes through a reference that may name one
-/// place, and then an exchange of it or a call that renews it, the place holds
-/// a value within a ceiling of two; what the exchange moved elsewhere is over.
+/// [DER-2] a value counts all it is formed of and nothing else a call reads
+/// or writes: after three writes through a reference that may name one place,
+/// of the place whole or of its part, and then an exchange of the place or a
+/// call that renews it, its part holds a value within a ceiling of two, and
+/// the part of the place the exchange moved the old value to is over.
 #[test]
-fn a_value_counts_only_what_it_is_formed_of() {
+fn a_value_counts_all_and_only_what_it_is_formed_of() {
     let own = "nocopy struct Own {\n  f: u64;\n}\n\nstruct Quin {\n  a: Own;\n  b: Own;\n  c: Own;\n  d: Own;\n  e: Own;\n}\n\nfn renew(one: &Own, other: &Own) -> result: unit writes(one.f), writes(other.f) {\n  set one^.f = 8_u64;\n  set other^.f = 9_u64;\n  return unit;\n}\n\n";
-    let writes = "  if n > 10_u64 {\n    set q^.f = 3_u64;\n  }\n  if n > 11_u64 {\n    set q^.f = 4_u64;\n  }\n  if n > 12_u64 {\n    set q^.f = 6_u64;\n  }\n";
-    let fields = |rest: &str| {
-        format!(
-            "{own}fn probe(s: &Quin, n: u64) -> result: unit writes(s) {{\n  let q = &s^.a;\n  if n > 1_u64 {{\n    set q = &s^.c;\n  }}\n  let r = &s^.d;\n  if n > 2_u64 {{\n    set r = &s^.e;\n  }}\n{writes}{rest}  return unit;\n}}\n"
-        )
-    };
-    let elements = format!(
-        "{own}fn probe(t: &Array<Own, 4>, n: u64) -> result: unit writes(t) {{\n  let q = &t^[0_u64];\n  if n > 1_u64 {{\n    set q = &t^[2_u64];\n  }}\n{writes}  let before = t^[1_u64].f;\n  swap(first: &t^[0_u64], second: &t^[1_u64]);\n  let x = t^[0_u64].f;\n  let y = t^[1_u64].f;\n  invariant moved: x == 5_u64;\n  invariant old: before == 5_u64;\n  invariant other: y == 5_u64;\n  return unit;\n}}\n"
-    );
-    let after = "  let x = s^.a.f;\n  invariant moved: x == 5_u64;\n";
+    let exchange = "  swap(first: &s^.a, second: &s^.b);\n";
     let mut faults = Vec::new();
-    for (what, items, other) in [
-        (
-            "two fields of one root",
-            fields(&format!("  let before = s^.b.f;\n  swap(first: &s^.a, second: &s^.b);\n{after}  invariant old: before == 5_u64;\n  let y = s^.b.f;\n  invariant other: y == 5_u64;\n")),
-            true,
-        ),
-        ("two elements at constants", elements, true),
-        ("a field and one of two", fields(&format!("  swap(first: r, second: &s^.a);\n{after}")), false),
-        ("a call that renews it last", fields(&format!("  renew(one: r, other: &s^.a);\n{after}")), false),
-        ("a call that renews it first", fields(&format!("  renew(one: &s^.a, other: r);\n{after}")), false),
-    ] {
-        let posed = Posed::of(&items, "probe");
-        let mut state = posed.kept.state().expect("the state forms").tried(2, Trial::default());
-        let mut value = |name| only_value(&posed.goal(&mut state, name).1);
-        let moved = value("moved");
-        let others = other.then(|| (value("old"), value("other")));
-        if is_over(&state, moved) {
-            faults.push(format!("{what}: {:?}", state.node(moved)));
-        }
-        if let Some((old, other)) = others {
-            if moved != old {
-                faults.push(format!("{what}: {moved:?} is not the exchanged {old:?}"));
+    for (written, write) in [("whole", ["q^ = Own(f: 3_u64)", "q^ = Own(f: 4_u64)", "q^ = Own(f: 6_u64)"]), ("in part", ["q^.f = 3_u64", "q^.f = 4_u64", "q^.f = 6_u64"])] {
+        let [first, second, third] = write;
+        let writes = format!("  if n > 10_u64 {{\n    set {first};\n  }}\n  if n > 11_u64 {{\n    set {second};\n  }}\n  if n > 12_u64 {{\n    set {third};\n  }}\n");
+        let fields = |call: &str| {
+            format!(
+                "{own}fn probe(s: &Quin, n: u64) -> result: unit writes(s) {{\n  let q = &s^.a;\n  if n > 1_u64 {{\n    set q = &s^.c;\n  }}\n  let r = &s^.d;\n  if n > 2_u64 {{\n    set r = &s^.e;\n  }}\n{writes}  let before = s^.b.f;\n{call}  let x = s^.a.f;\n  let y = s^.b.f;\n  invariant moved: x == 5_u64;\n  invariant old: before == 5_u64;\n  invariant other: y == 5_u64;\n  return unit;\n}}\n"
+            )
+        };
+        let elements = format!(
+            "{own}fn probe(t: &Array<Own, 4>, n: u64) -> result: unit writes(t) {{\n  let q = &t^[0_u64];\n  if n > 1_u64 {{\n    set q = &t^[2_u64];\n  }}\n{writes}  let before = t^[1_u64].f;\n  swap(first: &t^[0_u64], second: &t^[1_u64]);\n  let x = t^[0_u64].f;\n  let y = t^[1_u64].f;\n  invariant moved: x == 5_u64;\n  invariant old: before == 5_u64;\n  invariant other: y == 5_u64;\n  return unit;\n}}\n"
+        );
+        for (call, items, exchanged) in [
+            ("an exchange of two fields", fields(exchange), true),
+            ("an exchange of two elements at constants", elements, true),
+            ("an exchange with one of two fields", fields("  swap(first: r, second: &s^.a);\n"), false),
+            ("a call that renews the field last", fields("  renew(one: r, other: &s^.a);\n"), false),
+            ("a call that renews the field first", fields("  renew(one: &s^.a, other: r);\n"), false),
+        ] {
+            let posed = Posed::of(&items, "probe");
+            let mut state = posed.kept.state().expect("the state forms").tried(2, Trial::default());
+            let [moved, old, other] = ["moved", "old", "other"].map(|name| only_value(&posed.goal(&mut state, name).1));
+            if is_over(&state, moved) {
+                faults.push(format!("{written}, {call}: the place is over"));
             }
-            assert!(is_over(&state, other), "{what}: {:?}", state.node(other));
+            if exchanged && moved != old {
+                faults.push(format!("{written}, {call}: {moved:?} is not the exchanged {old:?}"));
+            }
+            if is_over(&state, other) != exchanged {
+                faults.push(format!("{written}, {call}: the other place holds {:?}", state.node(other)));
+            }
+            assert_eq!(state.validate(), Ok(()), "{written}, {call}");
         }
-        assert_eq!(state.validate(), Ok(()), "{what}");
     }
     assert!(faults.is_empty(), "{faults:#?}");
 }
