@@ -9,7 +9,6 @@
 //! rejection instead of an acceptance.
 
 use super::super::entailment::ObligationFamily;
-use super::super::goal::CheckedCallRequirement;
 use super::super::model::{
     CheckedAffineExpressionKind, CheckedAffineRelation, CheckedContainerRoot,
     CheckedConversionMode, CheckedExpression, CheckedFunction, CheckedLoopId, CheckedLoopInvariant,
@@ -40,6 +39,7 @@ fn obligation_records(
         gives: 0,
         atomic: None,
         branches: Vec::new(),
+        exit: None,
         owed_in: OwedIn::Body,
     };
     // [ENT-2, FN-8] the places a requirement forms owe their subscripts'
@@ -104,7 +104,8 @@ fn obligation_records(
         // [ENT-2, FN-9] the places a postcondition forms owe their
         // subscripts' obligations at every return that selects it.
         for postcondition in &function.postconditions {
-            for _ in &postcondition.selected_returns {
+            for selected in &postcondition.selected_returns {
+                records.exit = Some(selected.statement.clone());
                 records.relation(RelationPlace::Postcondition, &postcondition.selector.block, |records| {
                     for place in &postcondition.places {
                         records.expression(&place.expression);
@@ -112,6 +113,7 @@ fn obligation_records(
                 });
             }
         }
+        records.exit = None;
         for (ordinal, postcondition) in function.postconditions.iter().enumerate() {
             records.push(
                 SemanticRule::Fn9,
@@ -151,12 +153,23 @@ struct Records<'rows> {
     loops: Vec<CheckedLoopId>,
     /// How many value initializers [GIVE-1] are around it.
     gives: usize,
-    /// [TYPE-11] the atomic block around it: its invariants, and the loop
-    /// and value-initializer depths where it began.
-    atomic: Option<(Vec<CheckedCallRequirement>, usize, usize)>,
+    /// [TYPE-11] the atomic block around it.
+    atomic: Option<AtomicBlock>,
     branches: Vec<String>,
+    /// The selected return a postcondition's reads are being walked for.
+    exit: Option<NodePath>,
     /// What the places being walked belong to.
     owed_in: OwedIn,
+}
+
+/// [TYPE-11] an atomic block being walked: its statement, its state's
+/// invariants, each with the place of its target among the statement's, and
+/// the loop and value-initializer depths where it began.
+struct AtomicBlock {
+    statement: NodePath,
+    invariants: Vec<(u32, NodePath)>,
+    loops: usize,
+    gives: usize,
 }
 
 impl Records<'_> {
@@ -172,6 +185,7 @@ impl Records<'_> {
             rule,
             site,
             subject,
+            exit: self.exit.clone(),
             owed_in: self.owed_in.clone(),
         });
     }
@@ -206,19 +220,21 @@ impl Records<'_> {
     /// [TYPE-11] the atomic block's invariants, owed at `site`, an edge
     /// that leaves the block.
     fn atomic_exit(&mut self, site: &NodePath) {
-        let Some((invariants, ..)) = &self.atomic else {
+        let Some(atomic) = &self.atomic else {
             return;
         };
-        let records = invariants
+        let records = atomic
+            .invariants
             .iter()
-            .map(|invariant| ObligationRecord {
+            .map(|(target, type_invariant)| ObligationRecord {
                 rule: SemanticRule::Type11,
                 site: site.clone(),
-                subject: ObligationSubject::CallRequirement {
-                    callee: self.function,
-                    requires_clause: invariant.requires_clause.clone(),
-                    subject: invariant.subject,
+                subject: ObligationSubject::AtomicExit {
+                    statement: atomic.statement.clone(),
+                    target: *target,
+                    type_invariant: type_invariant.clone(),
                 },
+                exit: None,
                 owed_in: OwedIn::Body,
             })
             .collect::<Vec<_>>();
@@ -250,7 +266,7 @@ impl Records<'_> {
                 if self
                     .atomic
                     .as_ref()
-                    .is_some_and(|(_, _, gives)| self.gives <= *gives)
+                    .is_some_and(|atomic| self.gives <= atomic.gives)
                 {
                     self.atomic_exit(node_path);
                 }
@@ -361,7 +377,7 @@ impl Records<'_> {
             | CheckedStatement::Continue {
                 node_path, target, ..
             } => {
-                if let Some((_, loops, _)) = &self.atomic
+                if let Some(AtomicBlock { loops, .. }) = &self.atomic
                     && self
                         .loops
                         .iter()
@@ -379,10 +395,6 @@ impl Records<'_> {
                 continues,
                 ..
             } => {
-                let invariants = targets
-                    .iter()
-                    .flat_map(|t| t.invariants.iter().cloned())
-                    .collect::<Vec<_>>();
                 for key in targets
                     .iter()
                     .flat_map(crate::semantic::CheckedTarget::expressions)
@@ -392,9 +404,20 @@ impl Records<'_> {
                 if let Some(guard) = guard {
                     self.expression(guard);
                 }
-                let enclosing =
-                    self.atomic
-                        .replace((invariants.clone(), self.loops.len(), self.gives));
+                let enclosing = self.atomic.replace(AtomicBlock {
+                    statement: node_path.clone(),
+                    invariants: (0..)
+                        .zip(targets)
+                        .flat_map(|(place, target)| {
+                            target
+                                .invariants
+                                .iter()
+                                .map(move |invariant| (place, invariant.requires_clause.clone()))
+                        })
+                        .collect(),
+                    loops: self.loops.len(),
+                    gives: self.gives,
+                });
                 self.statements(body);
                 if *continues {
                     self.atomic_exit(node_path);
@@ -473,6 +496,7 @@ impl Records<'_> {
                             callee: *function,
                             requires_clause: requirement.requires_clause.clone(),
                             subject: requirement.subject,
+                            route: None,
                         },
                     );
                 }
@@ -484,6 +508,7 @@ impl Records<'_> {
                             callee: *function,
                             requires_clause: requirement.clause.clone(),
                             subject: Some(requirement.subject),
+                            route: Some(requirement.route),
                         },
                     );
                 }
@@ -623,6 +648,7 @@ impl Records<'_> {
                             callee: self.function,
                             requires_clause: invariant.requires_clause.clone(),
                             subject: invariant.subject,
+                            route: None,
                         },
                     );
                 }

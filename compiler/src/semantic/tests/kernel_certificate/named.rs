@@ -14,7 +14,7 @@ use crate::semantic::kernel::certificate::recording::WrittenPremise;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
-use crate::semantic::kernel::invariant::{Subject, carried, lift, part};
+use crate::semantic::kernel::invariant::{Subject, lift, limit::carried, part};
 use crate::semantic::kernel::relation::{
     Arguments, Atom, DomainSide, Formed, FormationFailure, Linear, Operand, Read, ReadCheck, ReadCondition, Refusal, Relation, Root,
     Step as ReadStep, Version,
