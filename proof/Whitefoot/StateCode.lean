@@ -1493,8 +1493,10 @@ value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
 measure `len`, outside which a subscript selects no slot, a measure lies in a
 word inside its value, the parts of a value lie apart from one another and
-from the words that give its layout, a type with elements has neither fields
-nor payload fields, and a named const's bounds hold its folded value (L3);
+from the words that give its layout, each step names a part of its own, a
+value of a type holds a value at each part its steps name and has each
+measure of its type, a type with elements has neither fields nor payload
+fields, and a named const's bounds hold its folded value (L3);
 `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
@@ -1591,6 +1593,24 @@ structure StateLaws (σ : StateSetting) : Prop where
   slot_outside : ∀ (ty el : σ.Ty) (a : Owned) (z : Int), σ.element ty = some el →
     (∀ n, σ.measure ty "len" a = some n → ¬ (0 ≤ z ∧ z < n)) →
     σ.slot ty a z = none ∧ σ.layoutSupport ty a (.slot z) = σ.layoutSupport ty a (.measure "len")
+  /-- L3 gives each step into a value a part of its own, so two fields, two
+  payload fields of a variant or two offsets never name one part. A write at
+  one offset then leaves the element at every other as it was [STATE-3]. -/
+  parts_distinct : ∀ (ty : σ.Ty) (a : Owned) (s t : ObservationStep) (p : Path) (el el' : σ.Ty),
+    s.part σ a ty = some (p, el) → t.part σ a ty = some (p, el') → s = t
+  /-- A value of a type holds a value at each part a step reaches: its
+  declared fields, the fields of the variant it holds, and the element of
+  each slot an offset selects [TYPE-12] (L3). -/
+  part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
+    σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
+  /-- In a value of a type with elements each offset below the measure `len`
+  selects a slot [TYPE-12] (L3). -/
+  slot_inside : ∀ (ty el : σ.Ty) (a : Owned) (z n : Int), σ.typed a ty = true → σ.element ty = some el →
+    σ.measure ty "len" a = some n → 0 ≤ z → z < n → (σ.slot ty a z).isSome = true
+  /-- A value of a type has each measure of the type, a value of the
+  measure's type [MSR-1, TYPE-12] (L3). -/
+  measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
+    ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']

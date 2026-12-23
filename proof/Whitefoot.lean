@@ -237,6 +237,7 @@ import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
 import Whitefoot.IntervalTheory
 import Whitefoot.ObligationProblem.Theory
+import Whitefoot.ObligationProblem.Leaf
 import Whitefoot.ArrayRows
 import Whitefoot.SecondCase
 import Whitefoot.SecondCaseState
@@ -669,6 +670,7 @@ import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
 import Whitefoot.DerivationProof.Compose
 import Whitefoot.ObligationProblem.TheoryProof
+import Whitefoot.ObligationProblem.LeafProof
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Written
 import Whitefoot.Modules.Graph

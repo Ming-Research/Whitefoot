@@ -1,2 +1,2 @@
-new: Whitefoot.ObligationProblem.TheoryProof
+new: Whitefoot.ObligationProblem.TheoryProof Whitefoot.ObligationProblem.LeafProof
 state: Whitefoot.SafetyPremises Fixtures.StateCounterexamples Fixtures.CarriedOwed Fixtures.ObligationProblems Fixtures.SecondCaseAnswers
