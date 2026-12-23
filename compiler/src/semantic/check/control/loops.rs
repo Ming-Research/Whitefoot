@@ -190,7 +190,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 reference.paths.clone_from(&described);
                 reference.anchors = anchors;
-                self.body.record_reference_origins(token.owner, &described);
+                self.body.record_reference(token.owner, reference);
             }
         }
         // [REF-1] a write the backedge carries reaches this header again, so

@@ -135,7 +135,7 @@ pub(super) type Target = (IrRootId, RawPath);
 
 /// Where a named place begins.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-enum From {
+pub(super) enum From {
     Root(IrRootId),
     /// The place the reference of this value names.
     Reference(ValueId),
@@ -145,8 +145,8 @@ enum From {
 /// `below` where it begins.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) struct Naming {
-    from: From,
-    below: RawPath,
+    pub(super) from: From,
+    pub(super) below: RawPath,
 }
 
 /// What selects one of several places.
@@ -165,7 +165,7 @@ enum Head {
 }
 
 /// What a reference's own value says of the place it names, one step back.
-enum Origin {
+pub(super) enum Origin {
     Storage(IrRootId),
     /// The place it was formed from, or that of the variable it was read
     /// from.
@@ -378,7 +378,7 @@ impl State<'_> {
 
     /// Where the place the reference of value `value` names comes from;
     /// `None` where nothing says.
-    fn origin(&mut self, value: ValueId) -> Result<Option<Origin>, StateFailure> {
+    pub(super) fn origin(&mut self, value: ValueId) -> Result<Option<Origin>, StateFailure> {
         self.parts += 1;
         Ok(match self.values.node(value).clone() {
             // An incoming reference names the storage its parameter root

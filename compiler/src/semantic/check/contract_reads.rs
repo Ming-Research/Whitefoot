@@ -100,8 +100,7 @@ impl Checker<'_, '_> {
             );
             let local = Checker::parameter_local(parameter, binding)?;
             if let Some(reference) = &local.reference {
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
                 self.body.note_anchor(binding, parameter.declaration);
             }
             bindings.insert(parameter.declaration, local);

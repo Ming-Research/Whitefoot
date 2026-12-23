@@ -2204,3 +2204,21 @@ fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
         assert_eq!(kind(&pair.verdict) == "granted", granted, "{}", report(&functions, name));
     }
 }
+
+/// [PAR-2, SHARE-2] the key set of a reference formed before the loop is
+/// another element than each iteration writes, and one formed in an iteration
+/// is that iteration's own.
+#[test]
+fn a_loop_reads_the_key_sets_of_the_references_it_uses() {
+    let functions = concrete(super::loop_permission::key_sets::ENTRIES_LOOPS);
+    for name in ["outer_set", "own_set_formed"] {
+        let verdict = kind(&only_loop(&functions, name).verdict);
+        assert_eq!(verdict, "granted", "{}", report(&functions, name));
+    }
+    let certified = super::loop_permission::key_sets::ENTRIES_LOOPS.replace(
+        "for (at in 0_u64..last)",
+        "for (\n    at in 0_u64..last,\n    apart(i, j) {\n    }\n  )",
+    );
+    let (_, apart, shown) = certified_loop(&certified, "outer_set");
+    assert_eq!(apart, Apart::Holds, "{shown}");
+}

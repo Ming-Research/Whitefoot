@@ -1,6 +1,7 @@
 //! The accesses of each instruction, defined once [GRAM-13]: the reads,
 //! writes and consumptions its construct-table rows give, a call's being its
-//! callee's declared row with the actual paths substituted [EFF-5]. A loop's
+//! callee's declared row with the actual paths substituted [EFF-5]. Naming a
+//! reference also reads each key set it depends on [PAR-1, SHARE-2]. A loop's
 //! write set [STATE-5] and the overlap permission [PAR-1] read this one list.
 //! An access through a reference that may name several places is one access of
 //! all of them, a node of the state's graph of places.
@@ -100,13 +101,15 @@ impl State<'_> {
                 });
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
-            // Naming a referent reads and writes none of it [REF-1], a
-            // compiler-derived release is no access of the construct table
+            // Naming a referent reads and writes none of it [REF-1].
+            IrAnalysisInstruction::Borrow { place, .. } => {
+                self.dependency_accesses(*place, point, subscripts, &mut accesses)?;
+            }
+            // A compiler-derived release is no access of the construct table
             // [STOR-3, GRAM-13], and the other kinds compute from values the
             // function already holds.
             IrAnalysisInstruction::EntryContent { .. }
             | IrAnalysisInstruction::Release { .. }
-            | IrAnalysisInstruction::Borrow { .. }
             | IrAnalysisInstruction::Literal { .. }
             | IrAnalysisInstruction::Construct { .. }
             | IrAnalysisInstruction::Destructure { .. }
@@ -138,9 +141,9 @@ impl State<'_> {
         }
     }
 
-    /// The access of one kind of the places `place` may name at `point`; a
-    /// root of `reached` that no resolved place lies in is accessed
-    /// unresolved.
+    /// The access of one kind of the places `place` may name at `point`, after
+    /// the reads of the key sets its reference depends on; a root of
+    /// `reached` that no resolved place lies in is accessed unresolved.
     fn place_accesses(
         &mut self,
         kind: AccessKind,
@@ -150,6 +153,7 @@ impl State<'_> {
         reached: &[IrRootId],
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
+        self.dependency_accesses(place, point, subscripts, accesses)?;
         let Some(placed) = self.resolve_place(place, point, subscripts)? else {
             let ir_place = &self.form.analysis.places[place.index()];
             let mut within = vec![ir_place.base];
@@ -182,7 +186,7 @@ impl State<'_> {
     /// Adds the access of `kind` of the places `placed` holds, and the one of
     /// those with no path within their roots, of the call argument `argument`
     /// where it is one; the roots they lie in.
-    fn placed_accesses(
+    pub(super) fn placed_accesses(
         &self,
         kind: AccessKind,
         placed: &Placed,

@@ -1461,6 +1461,9 @@ pub(crate) struct BindingSummary {
     /// Every target established for this holder during the final structural
     /// walk. This function-wide inventory is not its target at a particular use.
     pub(crate) reference_paths: Vec<ResolvedPlace>,
+    /// The key sets this holder depends on [SHARE-2], gathered as its targets
+    /// are.
+    pub(crate) reference_key_sets: Vec<ResolvedPlace>,
     /// References have no storage of their own. Keep their kind even when an
     /// incomplete summary supplies no target, so resolution fails closed.
     pub(crate) reference: bool,
@@ -1644,6 +1647,11 @@ impl PlaceMap {
                 summary.reference_paths.clone_from(paths);
             }
         }
+        for (binding, key_sets) in function.reference_key_sets.iter().enumerate() {
+            if let Some(summary) = map.bindings.get_mut(binding) {
+                summary.reference_key_sets.clone_from(key_sets);
+            }
+        }
         map.collect_block_bindings(
             function.body.as_deref().unwrap_or_default(),
             None,
@@ -1702,6 +1710,15 @@ impl PlaceMap {
         let holder = ResolvedPlace::binding(binding);
         (summary.reference && summary.reference_paths.as_slice() != std::slice::from_ref(&holder))
             .then_some(holder)
+    }
+
+    /// The key sets the reference variable `binding` depends on [SHARE-2],
+    /// which every statement that names it reads [PAR-1]; none for a binding
+    /// that is no reference. An incoming reference has none this function can
+    /// name: its caller compares them with the call's effects [EFF-5].
+    pub(crate) fn reference_key_sets(&self, binding: BindingId) -> &[ResolvedPlace] {
+        self.summary(binding)
+            .map_or(&[], |summary| &summary.reference_key_sets)
     }
 
     /// Resolves a written holder and suffix through its complete origin inventory.

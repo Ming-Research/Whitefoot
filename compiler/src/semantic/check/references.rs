@@ -2683,6 +2683,23 @@ impl Exactness<'_> {
     }
 }
 
+/// Adds each of `places` that `inventory` lacks for `binding`.
+fn retain_places(
+    inventory: &mut Vec<Vec<ResolvedPlace>>,
+    binding: BindingId,
+    places: &[ResolvedPlace],
+) {
+    let index = binding.0 as usize;
+    if inventory.len() <= index {
+        inventory.resize_with(index + 1, Vec::new);
+    }
+    for place in places {
+        if !inventory[index].contains(place) {
+            inventory[index].push(place.clone());
+        }
+    }
+}
+
 impl BodyChecker {
     pub(super) const fn exactness(&self) -> Exactness<'_> {
         Exactness {
@@ -2744,18 +2761,17 @@ impl BodyChecker {
     /// interpreting their roots again. Recording at formation and rebinding
     /// sites also retains origins of invalidated and out-of-scope holders;
     /// validity and point-current targets remain the ordinary walk's facts.
-    pub(super) fn record_reference_origins(&mut self, binding: BindingId, paths: &[ResolvedPlace]) {
-        let origins = &mut self.reference_origins;
-        let index = binding.0 as usize;
-        if origins.len() <= index {
-            origins.resize_with(index + 1, Vec::new);
-        }
-        for path in paths {
-            if !origins[index].contains(path) {
-                origins[index].push(path.clone());
-            }
-        }
+    /// The key sets the holder depends on [SHARE-2] are retained beside them.
+    pub(super) fn record_reference(&mut self, binding: BindingId, reference: &ReferenceInfo) {
+        let key_sets = reference
+            .anchors
+            .iter()
+            .map(ReferenceInfo::key_set_of)
+            .collect::<Vec<_>>();
+        retain_places(&mut self.reference_origins, binding, &reference.paths);
+        retain_places(&mut self.reference_key_sets, binding, &key_sets);
     }
+
     /// [EFF-1] records a capture that reads a parameter while the parameter
     /// holds its call value on every path to the formation, which is exactly
     /// when the capture names the row's index parameter

@@ -28,6 +28,7 @@ use super::{with_semantics, with_semantics_dark};
 
 mod dispatch;
 mod fields;
+pub(super) mod key_sets;
 mod split_advice;
 mod split_advice_corners;
 

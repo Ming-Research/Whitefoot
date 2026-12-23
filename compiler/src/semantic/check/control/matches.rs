@@ -1090,8 +1090,7 @@ impl<'unit> Checker<'_, 'unit> {
                 None
             };
             if let Some(reference) = &reference {
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             if bindings
                 .insert(

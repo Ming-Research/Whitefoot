@@ -3278,6 +3278,9 @@ pub(crate) struct CheckedFunction {
     /// never mutable reference-holder links to expand again. This inventory is
     /// not authority for the holder's target at any particular program point.
     pub(crate) reference_origins: Vec<Vec<super::places::ResolvedPlace>>,
+    /// [SHARE-2] the key sets each reference holder depends on, gathered as
+    /// `reference_origins` is and indexed alike.
+    pub(crate) reference_key_sets: Vec<Vec<super::places::ResolvedPlace>>,
     /// Whether the independently established body-entry requirements close to
     /// a contradiction. The contradiction is retained proof metadata.
     pub(crate) body_disposition: CheckedBodyDisposition,

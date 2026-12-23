@@ -3554,16 +3554,99 @@ fn other_set(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result
   fill(keys: other);
   return count;
 }
+
+fn count_of(length: &u64) -> result: u64 reads(length) {
+  return length^;
+}
+
+fn first_byte(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  if 0_u64 < entries^.len {
+    return seen_byte(slot: &entries^[0_u64]);
+  }
+  return 0_u64;
+}
+
+fn callee_selects(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = first_byte(entries: entries);
+  fill(keys: keys);
+  return count;
+}
+
+fn one_entry(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  if 0_u64 < entries^.len {
+    let slot = &entries^[0_u64];
+    let count = seen_byte(slot: slot);
+    fill(keys: keys);
+    return count;
+  }
+  return 0_u64;
+}
+
+fn length_only(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = count_of(length: &entries^.len);
+  fill(keys: keys);
+  return count;
+}
+
+fn joined(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, pick: Bool) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  if pick {
+    set entries = &m^[other^];
+  }
+  let count = total(entries: entries);
+  fill(keys: other);
+  return count;
+}
+
+fn joined_third(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, third: &KeySet, pick: Bool) -> result: u64 reads(m), reads(keys), reads(other), writes(third) {
+  let entries = &m^[keys^];
+  if pick {
+    set entries = &m^[other^];
+  }
+  let count = total(entries: entries);
+  fill(keys: third);
+  return count;
+}
+
+fn rebound(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  for (i in 0_u64..2_u64) {
+    set entries = &m^[other^];
+  }
+  let count = total(entries: entries);
+  fill(keys: other);
+  return count;
+}
+
+fn atomic_target(store: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+  let keys = key_set_new(capacity: 2_u64);
+  let count = 0_u64;
+  atomic entries = &store[keys] {
+    set count = total(entries: entries);
+    fill(keys: &keys);
+  }
+  return count;
+}
 "#;
 
 /// Each function of [`KEY_SET_STATEMENTS`]: what its two calls spell, their
 /// callees, and whether the two may overlap.
-pub(super) const KEY_SET_PAIRS: [(&str, &str, &str, &str, &str, bool); 6] = [
+pub(super) const KEY_SET_PAIRS: [(&str, &str, &str, &str, &str, bool); 13] = [
     ("through_alias", "total(", "fill(", "total", "fill", false),
     ("read_then_write", "total(", "fill(", "total", "fill", false),
     ("write_then_form", "fill(", "total(", "fill", "total", false),
     ("key_bytes", "spell(", "seen_byte(", "spell", "seen_byte", false),
+    ("callee_selects", "first_byte(", "fill(", "first_byte", "fill", false),
+    ("one_entry", "seen_byte(", "fill(", "seen_byte", "fill", false),
+    ("length_only", "count_of(", "fill(", "count_of", "fill", false),
+    ("joined", "total(", "fill(", "total", "fill", false),
+    ("rebound", "total(", "fill(", "total", "fill", false),
+    ("atomic_target", "total(", "fill(", "total", "fill", false),
     ("both_read", "total(", "size(", "total", "size", true),
+    ("joined_third", "total(", "fill(", "total", "fill", true),
     ("other_set", "total(", "fill(", "total", "fill", true),
 ];
 

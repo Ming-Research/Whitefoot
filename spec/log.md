@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-22 a statement reads the key sets its references depend on
+
+Rules: changed PAR-1, SHARE-2
+
+Summary: An entries reference finds its entries through the key set it was formed under, but neither overlap judgment counted that read, so `--par` ran a statement that used the reference beside one that wrote the set, with wrong results and data races (#1755). PAR-1 now says that a statement that forms or names a reference reads each key set the reference depends on; PAR-2 takes its reads from PAR-1's, so it holds for iterations too. SHARE-2 says that evaluating a map subscript reads the key's bytes and forming an entries reference reads its key set, which offset evaluation already gave [EFF-2]. No source verdict changes; some statement pairs and loops lose a permission. Option 1 of the question `parallel-key-set-read`, which the overseer chose for the owner, takes the first wording over copying a set's keys into each reference, which would allocate in programs that run nothing in parallel; option 1 of `map-key-read`, which the overseer also chose for the owner, takes the second.
+
 ## 2026-12-22 a call compares the key sets its reference arguments depend on
 
 Rules: changed EFF-5, SHARE-2, FN-10

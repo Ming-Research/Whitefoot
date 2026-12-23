@@ -13,6 +13,10 @@ The draft judges two accesses disjoint under the facts before the first member a
 - replaced: judging both accesses only in the state before the first member, in the draft, was on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
 - rejected: an agent proposed using the branch conditions only for loops that carry `apart`; the overseer rejected it for the owner, because the same loop would be proved with `apart` and not run in parallel without it, two judgments of one thing.
 
+### decision statements-read-their-references-key-sets
+A statement that forms or names a reference reads each key set the reference depends on, in the overlap judgment of statements and of loop iterations.
+- rejected: an agent proposed copying a set's keys when a reference is formed, so that its uses never read the set; the overseer rejected it for the owner, because every such reference would allocate and copy all keys, in programs that run nothing in parallel too.
+
 ### decision spawn-starts-a-concurrent-context
 A `spawn` of a waiting call starts a context that runs concurrently with its starter, and a call that is not spawned runs in order in its caller's context.
 - replaced: A sequential meaning under which an implementation could run any permitted waiting call as a context was on main; the owner changed it, because concurrent I/O has programs with no sequential schedule, and which calls ran concurrently followed an analysis the writer could not see.
