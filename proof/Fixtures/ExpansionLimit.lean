@@ -195,7 +195,7 @@ def records : Program :=
 #guard (open_ records "g").length == 17
 #guard inModule records == none
 
-/-- `g<T>` calls `h` with `T` and with `u8`, and `h<T>` calls `leaf::<T>`. -/
+/-- `g<T>` calls `h::<u8>`, and `h<T>` calls `leaf::<T>`. -/
 def behindClosed : Program :=
   single [caller "g" oneType [(here "h", [tyP "u8"])] 0, caller "h" oneType [(here "leaf", [tyN "T"])] 100,
     caller "leaf" oneType [] 200]

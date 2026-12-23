@@ -8044,8 +8044,8 @@ It retains per-instance checking and direct calls. Each module's own check
 judges it, so the family above is refused at nine levels in one module. The
 same family with each level in the body of a different module is accepted
 and still doubles at every level, which the narrowed goal allows.
-The rule work must prove a separate bound on instance discovery and
-work repeated per instance for both accepted and rejected inputs.
-Obtaining the rejection witness must itself fit the bound. This result
-does not bound all compiler work. Neither a traversal budget nor an
-unselected structural limit may change a verdict.
+`ExpansionCoversInstances` bounds the instances one module's input
+generates once the limit passes. `ExpansionWalkBounded` bounds the search
+on acceptance and refusal, and the search returns the rejection witness.
+These results do not bound all compiler work. No traversal budget changes a
+verdict.
