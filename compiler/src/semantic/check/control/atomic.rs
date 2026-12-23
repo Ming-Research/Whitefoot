@@ -322,8 +322,7 @@ impl Checker<'_, '_> {
                 if let Some(selector) = selector {
                     reference.paths = reference.paths.below([selector]);
                 }
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             if let CheckedType::Nominal(nominal) = state
                 && let Some(clauses) = self.types.range_type_invariants.get(&nominal)
@@ -385,8 +384,7 @@ impl Checker<'_, '_> {
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             reference.paths = reference.paths.with_aliases(&aliases);
             self.body.reference_origins[target.binding.0 as usize] = Places::default();
-            self.body
-                .record_reference_origins(target.binding, &reference.paths);
+            self.body.record_reference(target.binding, reference);
         }
         // Each target's aliases as the header relates them: a body that
         // rebinds a target's reference leaves the writes it made through the
@@ -592,8 +590,7 @@ impl Checker<'_, '_> {
             self.types.places.one(&ResolvedPlace::binding(binding)),
             None,
         );
-        self.body
-            .record_reference_origins(binding, &reference.paths);
+        self.body.record_reference(binding, &reference);
         self.body.note_anchor(binding, declaration.id());
         bindings.insert(
             declaration.id(),

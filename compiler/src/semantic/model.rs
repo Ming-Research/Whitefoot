@@ -3217,6 +3217,9 @@ pub(crate) struct CheckedFunction {
     /// since that reference may name it. Empty under the active rules, whose
     /// maps keep every entry a hold's statement wrote until the hold ends.
     pub(crate) entry_reference_statements: Vec<NodePath>,
+    /// [SHARE-2] the key sets each reference holder depends on, gathered as
+    /// `reference_origins` is and indexed alike.
+    pub(crate) reference_key_sets: Vec<super::places::Places>,
     /// Whether the independently established body-entry requirements close to
     /// a contradiction. The contradiction is retained proof metadata.
     pub(crate) body_disposition: CheckedBodyDisposition,

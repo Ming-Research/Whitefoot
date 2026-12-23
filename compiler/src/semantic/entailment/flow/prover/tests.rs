@@ -80,6 +80,7 @@ fn with_render_context(
         body: None,
         reference_origins: Vec::new(),
         entry_reference_statements: Vec::new(),
+        reference_key_sets: Vec::new(),
         body_disposition: Default::default(),
         allocates: false,
         call_separations: Vec::new(),

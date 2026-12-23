@@ -13,6 +13,8 @@ mod corners;
 mod joined_references;
 mod lock_units;
 mod map_overlap;
+mod map_key_sets;
+mod nested_map_key_sets;
 mod range_clauses;
 mod refusals;
 mod relation_subscripts;

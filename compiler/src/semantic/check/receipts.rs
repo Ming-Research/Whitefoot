@@ -501,6 +501,7 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         reference_origins,
         // Empty under the active rules, the only ones a receipt is kept for.
         entry_reference_statements: _,
+        reference_key_sets,
         body_disposition,
         allocates: _,
         call_separations,
@@ -515,6 +516,7 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
          {result:?}\n{declared_state_writes:?}\n{declared_state_reads:?}\n{requirements:?}\n\
          {requirement_places:?}\n{held_parameters:?}\n{held_calls:?}\n{routed_requirements:?}\n\
          {postconditions:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
+         {reference_key_sets:?}\n\
          {body_disposition:?}\n{call_separations:?}\n{permission_separation_queries:?}\n\
          {waiting:?}"
     )

@@ -712,6 +712,9 @@ struct BodyChecker {
     /// [`CheckedFunction::entry_reference_statements`], from every visit of
     /// each statement in this attempt.
     entry_reference_statements: std::collections::BTreeSet<NodePath>,
+    /// [SHARE-2] the key sets each holder depends on, gathered with its
+    /// origins.
+    reference_key_sets: Vec<Places>,
     /// [SHARE-2] how many atomic statements enclose the construct being
     /// checked: inside one, a waiting call or another atomic statement is
     /// refused.
@@ -1997,8 +2000,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .ok_or(SemanticCompilerFailure::CounterOverflow)?;
             let local = self.types.parameter_local(parameter, binding)?;
             if let Some(reference) = &local.reference {
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             bindings.insert(parameter.declaration, local);
             parameters.push(CheckedParameter {
@@ -2441,6 +2443,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             entry_reference_statements: std::mem::take(&mut self.body.entry_reference_statements)
                 .into_iter()
                 .collect(),
+            reference_key_sets: std::mem::take(&mut self.body.reference_key_sets),
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
             call_separations: {
                 let open = std::mem::take(&mut self.body.open_pairs);
