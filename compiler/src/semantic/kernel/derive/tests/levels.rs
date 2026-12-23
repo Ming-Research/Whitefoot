@@ -172,13 +172,13 @@ fn literals_added_in_parts_are_decided_as_together() {
         while from < literals.len() {
             let upto = (from + 1 + stream.next(3) as usize).min(literals.len());
             let new = literals[from..upto].iter().map(|literal| (literal, &none));
-            let consistent = from > 0 && literals[..upto].iter().all(|literal| point.holds(literal) != Some(false)) && point.is_congruent(&atoms);
+            let consistent = from > 0 && literals[..upto].iter().all(|literal| point.holds(literal) != Some(false)) && point.clash(&atoms).is_none();
             spared += usize::from(consistent);
             let mut trail = Trail::default();
             let found = held.add(new, consistent, Some(&mut trail), &mut TheoryWork::default()).is_some();
-            if !found && !consistent && let Some(read) = held.point(&trail, &point) {
+            if !found && !consistent && let Some(read) = held.point(&trail, &mut point) {
                 let holds = literals[..upto].iter().all(|literal| read.holds(literal) != Some(false));
-                assert!(holds && read.is_congruent(&atoms), "{read:?} for {:?} over {atoms:?}", &literals[..upto]);
+                assert!(holds && read.clash(&atoms).is_none(), "{read:?} for {:?} over {atoms:?}", &literals[..upto]);
                 pointed += 1;
                 point = read;
             }

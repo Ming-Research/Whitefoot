@@ -8,10 +8,12 @@
 //! nothing else: a literal false at every one of them is asked of the step.
 //!
 //! A literal false at a point is first made true by a move of one atom. Where
-//! that serves at none, a point is read off an elimination that left a set consistent: each atom
-//! eliminated takes an integer between its bounds, the last one first, as
-//! near as they allow to its value at a point of the set before. Either way
-//! it is kept only where every literal is then true at it.
+//! that serves at none, a point is read off the elimination that left the set
+//! consistent: each atom eliminated takes an integer between its bounds, the
+//! last one first, as near as they allow to its value at a point of the set
+//! before. An elimination reads no value an expression is kept from and no
+//! two reads at one subscript, so such a literal is then made true by a move
+//! as well. Either way a point is kept only where every literal is true at it.
 
 use std::collections::BTreeMap;
 
@@ -111,16 +113,16 @@ impl Point {
         true
     }
 
-    /// Whether two reads of one version at equal subscripts have one value.
-    pub(super) fn is_congruent(&self, atoms: &[AtomKind]) -> bool {
-        let mut seen: BTreeMap<(u32, Vec<Num>), Num> = BTreeMap::new();
-        atoms.iter().enumerate().all(|(index, kind)| {
+    /// Two reads of one version at equal subscripts that differ in value.
+    pub(super) fn clash(&self, atoms: &[AtomKind]) -> Option<(AtomId, AtomId)> {
+        let mut seen: BTreeMap<(u32, Vec<Num>), AtomId> = BTreeMap::new();
+        (0..).zip(atoms).find_map(|(read, kind)| {
             let AtomKind::Read { base, subscripts } = kind else {
-                return true;
+                return None;
             };
             let at = subscripts.iter().map(|subscript| self.value(subscript)).collect();
-            let value = self.0.get(index).cloned().unwrap_or_default();
-            *seen.entry((*base, at)).or_insert_with(|| value.clone()) == value
+            let first = *seen.entry((*base, at)).or_insert(read);
+            (self.at(first) != self.at(read)).then_some((first, read))
         })
     }
 }

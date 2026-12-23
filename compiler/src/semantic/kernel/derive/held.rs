@@ -108,50 +108,75 @@ impl<'a> Held<'a> {
 
     /// An integer point at which every literal of the set is true, read off
     /// the `trail` of the elimination that left it consistent and, for the
-    /// atoms that names not, off `near`, a point of the set before; `None`
-    /// where the integers so chosen leave a literal false.
-    pub(super) fn point(&self, trail: &Trail, near: &Point) -> Option<Point> {
+    /// atoms that names not, off `near`, a point at which every inequality of
+    /// the set before was true. `near` becomes such a point of this set where
+    /// the integers so chosen make one; `None` where no point is found.
+    pub(super) fn point(&self, trail: &Trail, near: &mut Point) -> Option<Point> {
         let mut point = near.clone();
         if !point.follow(trail) {
             return None;
         }
         self.complete(&mut point);
-        // The elimination read no value an expression is kept from.
-        let excluded = self.exclusions.iter().map(|exclusion| &exclusion.literal).collect::<Vec<_>>();
-        self.moved(point, &excluded)
+        if !self.bounds_hold(&point) {
+            return None;
+        }
+        near.clone_from(&point);
+        self.moved(point, &[])
     }
 
-    /// `point`, near which every inequality of the set is true, moved so that
-    /// every literal of the set and of `more` is: one atom for each of `more`
-    /// that is false, as little as that one needs. `None` where no such move
-    /// serves. Domain atoms are not looked at.
+    /// `point`, at which every inequality of the set is true, moved so that
+    /// every literal of the set and of `more` is: for each that is false, one
+    /// atom as little as that one needs. `None` where no such moves serve.
+    /// Domain atoms are not looked at.
     pub(super) fn moved(&self, mut point: Point, more: &[&Literal]) -> Option<Point> {
         let holds = |point: &Point, literal: &Literal| point.holds(literal) != Some(false);
-        for (index, literal) in more.iter().enumerate() {
-            if holds(&point, literal) {
-                continue;
-            }
-            let (form, _) = self.solved.substituted(&literal.lin);
-            let value = point.value(&form);
+        // The literals made true, which stay so.
+        let mut made: Vec<Literal> = Vec::new();
+        while let Some(wanted) = self.wanted(&point, more) {
             let mut found = None;
-            'moves: for (atom, weight) in &form.terms {
-                for step in steps(&literal.rel, &value, weight) {
-                    let mut moved = point.clone();
-                    moved.set(*atom, moved.at(*atom).plus(&step));
-                    self.complete(&mut moved);
-                    if more[..=index].iter().all(|known| holds(&moved, known)) && self.bounds_hold(&moved) {
-                        found = Some(moved);
-                        break 'moves;
+            'moves: for literal in wanted {
+                let (form, _) = self.solved.substituted(&literal.lin);
+                let value = point.value(&form);
+                for (atom, weight) in &form.terms {
+                    for step in steps(&literal.rel, &value, weight) {
+                        let mut moved = point.clone();
+                        moved.set(*atom, moved.at(*atom).plus(&step));
+                        self.complete(&mut moved);
+                        if holds(&moved, &literal)
+                            && made.iter().all(|known| holds(&moved, known))
+                            && more.iter().all(|known| !holds(&point, known) || holds(&moved, known))
+                            && self.bounds_hold(&moved)
+                        {
+                            found = Some((moved, literal));
+                            break 'moves;
+                        }
                     }
                 }
             }
-            point = found?;
+            let (moved, literal) = found?;
+            point = moved;
+            made.push(literal);
         }
-        let kept = self.bounds_hold(&point)
-            && self.exclusions.iter().all(|exclusion| holds(&point, &exclusion.literal))
-            && self.included.iter().all(|included| holds(&point, &included.0))
-            && point.is_congruent(self.atoms);
-        kept.then_some(point)
+        self.bounds_hold(&point).then_some(point)
+    }
+
+    /// The first literal of `more` or of the set, its inequalities apart,
+    /// that is false at the point; for two reads that clash, what tells them
+    /// apart or makes them one, any of which serves. `None` where all is true.
+    fn wanted(&self, point: &Point, more: &[&Literal]) -> Option<Vec<Literal>> {
+        let kept = self.exclusions.iter().map(|exclusion| &exclusion.literal);
+        let kept = kept.chain(self.included.iter().map(|included| &included.0));
+        if let Some(literal) = more.iter().copied().chain(kept).find(|literal| point.holds(literal) == Some(false)) {
+            return Some(vec![literal.clone()]);
+        }
+        let (left, right) = point.clash(self.atoms)?;
+        let mut wanted = vec![Literal::equal(&Lin::atom(left), &Lin::atom(right))];
+        if let (Some(AtomKind::Read { subscripts: left, .. }), Some(AtomKind::Read { subscripts: right, .. })) =
+            (self.atoms.get(left as usize), self.atoms.get(right as usize))
+        {
+            wanted.extend(left.iter().zip(right).map(|(left, right)| Literal::unequal(left, right)));
+        }
+        Some(wanted)
     }
 
     /// Gives each solved atom its solution's value at the point.
@@ -327,7 +352,14 @@ fn steps(rel: &Rel, value: &Num, weight: &Num) -> Vec<Num> {
         Rel::Le if weight.is_positive() => value.neg().div_floor(weight).into_iter().collect(),
         Rel::Le => value.neg().div_ceil(weight).into_iter().collect(),
         Rel::Eq => to(&Num::ZERO).into_iter().collect(),
-        Rel::Ne | Rel::Excluded(_) => vec![Num::ONE, Num::ONE.neg()],
+        Rel::Ne => vec![Num::ONE, Num::ONE.neg()],
+        Rel::Excluded(set) => [Num::ONE, Num::ONE.neg()]
+            .iter()
+            .filter_map(|way| {
+                let ahead = std::iter::successors(Some(way.clone()), |step| Some(step.plus(way)));
+                ahead.take(set.len()).find(|step| set.binary_search(&value.plus(&weight.times(step))).is_err())
+            })
+            .collect(),
         Rel::Included(set) => set.iter().filter_map(to).collect(),
         Rel::Domain { .. } => Vec::new(),
     }

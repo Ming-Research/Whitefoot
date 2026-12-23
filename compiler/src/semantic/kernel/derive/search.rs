@@ -158,6 +158,9 @@ struct Branch<'p> {
     /// Integer points at which every literal is true; `None` where the theory
     /// step is asked everything.
     points: Option<Vec<Rc<Point>>>,
+    /// A point at which the inequalities are true, to read others off: the
+    /// newest of `points`, or the last there was.
+    near: Rc<Point>,
 }
 
 impl<'p> Branch<'p> {
@@ -207,7 +210,6 @@ impl<'p> Branch<'p> {
         if new.is_empty() {
             return Ok(());
         }
-        let near = self.near();
         if let Some(points) = &mut self.points {
             let literals = new.iter().map(|(literal, _)| *literal).collect::<Vec<_>>();
             *points = std::mem::take(points)
@@ -220,22 +222,21 @@ impl<'p> Branch<'p> {
                 })
                 .collect();
         }
-        let consistent = self.points.as_ref().is_some_and(|points| !points.is_empty());
+        let newest = self.points.as_ref().and_then(|points| points.last());
+        let consistent = newest.is_some();
+        if let Some(newest) = newest {
+            self.near = Rc::clone(newest);
+        }
         let mut trail = Trail::default();
         let wanted = (self.points.is_some() && !consistent).then_some(&mut trail);
         let asked = wanted.is_some();
         if let Some(core) = self.held.add(new, consistent, wanted, &mut work.theory) {
             return Err(core);
         }
-        if asked && let Some(point) = self.held.point(&trail, &near) {
+        if asked && let Some(point) = self.held.point(&trail, Rc::make_mut(&mut self.near)) {
             self.keep(Rc::new(point));
         }
         Ok(())
-    }
-
-    /// A point to read another off.
-    fn near(&self) -> Rc<Point> {
-        self.points.as_ref().and_then(|points| points.last().cloned()).unwrap_or_default()
     }
 
     /// Keeps a point of the literals, in place of the newest where there are
@@ -249,35 +250,40 @@ impl<'p> Branch<'p> {
             if points.len() == KEPT {
                 points.pop();
             }
+            self.near = Rc::clone(&point);
             points.push(point);
         }
     }
 
     /// The trials a contradiction of the literals with `more` rests on, or
     /// `None` where they are consistent, which a point at which `more` is
-    /// true, or the newest moved to where it is, shows without the theory step.
+    /// true, or one moved to where it is, shows without the theory step.
     fn refutes(&mut self, more: &[Literal], work: &mut Work) -> Option<Tags> {
         if self.points.iter().flatten().any(|point| point.holds_all(more)) {
             return None;
         }
-        let near = self.near();
-        if self.points.as_ref().is_some_and(|points| !points.is_empty())
-            && !more.iter().any(|literal| matches!(literal.rel, Rel::Domain { .. }))
-            && let Some(point) = self.held.moved(near.as_ref().clone(), &more.iter().collect::<Vec<_>>())
-        {
-            self.keep(Rc::new(point));
-            return None;
+        if !more.iter().any(|literal| matches!(literal.rel, Rel::Domain { .. })) {
+            let wanted = more.iter().collect::<Vec<_>>();
+            let mut points = self.points.iter().flatten().rev();
+            if let Some(point) = points.find_map(|point| self.held.moved(point.as_ref().clone(), &wanted)) {
+                self.keep(Rc::new(point));
+                return None;
+            }
         }
         let none = Tags::default();
         let mut trail = Trail::default();
         let mut held = self.held.clone();
         let wanted = self.points.is_some().then_some(&mut trail);
         let core = held.add(more.iter().map(|literal| (literal, &none)), false, wanted, &mut work.theory);
-        if core.is_none()
-            && self.points.is_some()
-            && let Some(point) = held.point(&trail, &near)
-        {
-            self.keep(Rc::new(point));
+        if core.is_none() && self.points.is_some() {
+            let mut near = Rc::clone(&self.near);
+            let point = held.point(&trail, Rc::make_mut(&mut near));
+            if self.points.as_ref().is_some_and(Vec::is_empty) {
+                self.near = near;
+            }
+            if let Some(point) = point {
+                self.keep(Rc::new(point));
+            }
         }
         core
     }
@@ -469,7 +475,9 @@ impl<'p> Run<'p> {
         if let Some(core) = held.add(literals, false, wanted, &mut self.work.theory) {
             return Err(core);
         }
-        let points = self.points.then(|| held.point(&trail, &Point::default()).map(Rc::new).into_iter().collect());
+        let mut near = Point::default();
+        let points = self.points.then(|| held.point(&trail, &mut near).map(Rc::new).into_iter().collect::<Vec<_>>());
+        let near = points.iter().flatten().next_back().cloned().unwrap_or_else(|| Rc::new(near));
         let mut root = Branch {
             held,
             known: Rc::new(Known {
@@ -485,6 +493,7 @@ impl<'p> Run<'p> {
                 .collect(),
             reached,
             points,
+            near,
         };
         self.reach_pairs(&mut root);
         Ok(root)
