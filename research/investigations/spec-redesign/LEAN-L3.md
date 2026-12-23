@@ -175,8 +175,10 @@ constructs an instance with an empty function list. Recording nested
 bindings only in the FN-6 graph would still miss the leaf in the closure.
 
 Before the [short-walk correction](#short-walks-1062), `check` consumed
-`entryConditions` even if `closureEnds` was false. The hypotheses of `ComposedClosureDefined` and
-`NoHeapClosureSound` in `Modules/Statements.lean` concern that same walk.
+`entryConditions` even if `closureEnds` was false. `ComposedClosureDefined` and
+`NoHeapClosureSound` in `Modules/Statements.lean` then took the walk's end as a
+premise. Acceptance now gives it (`composeEntries_accept`), and #515 proves both
+without that premise.
 Existence of some larger fuel in the two chapter 6 statements alone
 cannot justify using a prefix. Also, `check` can return acceptance when
 there are no named entries. There is then no selected entry to check.
@@ -594,8 +596,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   const argument slots an instance check reads, and no module judgment.
   #1043 derives the TYPE-12 parameters on each side in
   `EntryInputsIndependent` and supplies `Modules.EntryInputsAgree` through
-  `ActualEntryChecks`. #515 applies L13's `EntriesIndependent` to these
-  two operations to preserve `entryConditions` and `composes` for that entry.
+  `ActualEntryChecks`. L13's `EntriesIndependent`, which #515 proves in
+  `Modules/CompositionProof.lean`, turns these two operations into equal
+  `entryConditions` and `composes` for that entry.
 - `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`, which
   `Segments.lean` proves ([Segment readback](#segment-readback-1068)).
   #1069 takes any reader of the segment metadata for `rowCells`.
@@ -659,8 +662,11 @@ and #1271 relates them to the instances (`ViewOf`). For each such concrete
 type `t`, piece 14.3 shows that a decided heap test used by `usesHeapOnOwn`
 returns `some true` on its encoding exactly when there is a type `u` with
 `OwnedPart inv t u` and heap storage of its own according to `rowOf inv u`.
-#1043 instantiates both results at the actual operations. The L13 proofs
-in #515 consume them for composition and reporting.
+#1043 instantiates both results at the actual operations. L13's
+`NoHeapClosureSound` and `NoHeapReportUsesHeap`, which #515 proves, do not
+use them: they hold for any `Params` and take the answer of `usesHeapOnOwn`
+as given. A proof that applies them at the actual parameters must still join
+that answer to the types an instance owns, through these two results.
 
 For segments, #505 supplies the extent calculation on a length reader
 and the stored total. Before calling the reader, `checkedExtent` hides
@@ -3628,9 +3634,10 @@ Since #766 the prelude is PRE-1's 47 records, which no parameter can
 replace. `preludeScope` takes only the name and the signature, so typing,
 `resultTemplates`, FN-4 and the supplied call boundary read every PRE-1
 signature in one scope. `SignatureTypes` no longer takes the program's
-parameters. The prelude half of `RowsInDomain` is the open statement
-`PreludeSignatureTypes`, and `fixture_rows` proves the operation half from
-it. The six-entry provisional table that the earlier proof enumerated no
+parameters. The prelude half of `RowsInDomain` is the statement
+`PreludeSignatureTypes`, which #515 proves in
+`TypeProof/PreludeSignatures.lean`, and `fixture_rows` adds the operation
+half. The six-entry provisional table that the earlier proof enumerated no
 longer exists. The controls for an unknown or bare `Option` result now
 refute `SignatureTypes` directly, since no fixture can substitute a
 signature.
@@ -5125,20 +5132,24 @@ literal argument holds its value. In `NegativeConst`
 (`Fixtures/RootArgumentsProbe.lean`) the interface record writes `const base:
 i32 = -1_i32;` and `fn f<const n: i32, const q: Counter<n + least>>()`, the
 definition `Counter<n + low>`, and `least` and `low` are two aliases of
-`base`. MOD-15 finds one header and no judgment of the module reports
-anything, but the two types of `q` hold `.named "least"` and `.named "low"`.
-With `base` at 1 they are equal. The guards passed on `8d05ed8cf` ([run
+`base`. At `8d05ed8cf` MOD-15 found one header and no judgment of the module
+reported anything, but the two types of `q` held `.named "least"` and
+`.named "low"`. With `base` at 1 they were equal. The guards passed there
+([run
 51097503361](https://github.com/Ming-Research/Whitefoot/actions/runs/51097503361)).
-No instance of `f` is accepted: the const lies outside `u64` [CONST-1].
+
+**That counterexample is gone since #1738.** CONST-1 condition 4 now judges a
+term outside `u64` at the const argument that writes it, beside a const
+generic too. The module of `NegativeConst` is refused at both headers, so it
+no longer passes the modules premise, and the fixture's guards state those
+two reports.
 
 **The statement now speaks of integer types.** At each position one of the two
 has a const parameter of an integer type exactly when the other has one of the
 same type. Its one reader, `Facts.constInteger`, already holds that the
 receiver of a supplied argument is an integer type, so it loses nothing.
-Giving a const below zero its value or its identity in `CArg` would also
-remove the counterexample. It was not done: `CArg` is read by most of the
-merged const proofs, and the wider statement would need two related written
-types of any form to elaborate alike, for a fact nothing reads.
+The statement stays narrow after #1738: the wider one would need two related
+written types of any form to elaborate alike, for a fact nothing reads.
 
 **The proof.** An integer type elaborates only from one primitive token
 (`prim_of_int`), which MOD-15's normal form keeps and every scope reads alike.
@@ -6226,7 +6237,8 @@ rows that name each other and MOD-10 for a `std` graph that binds a package,
 and pass after it, with every conformance case's verdict unchanged
 ([run 49640290337](https://github.com/Ming-Research/Whitefoot/actions/runs/49640290337)).
 Part L13's `Modules.StdVerdictIndependentOfProgram` takes as a premise that
-the `std` graph binds no package; an accepted program now gives it.
+the `std` graph binds no package; an accepted program now gives it. #515
+proves the statement in `Modules/Locality.lean`.
 
 **Witnesses against `InstancesFinite` as #505 merged it.**
 
@@ -6445,6 +6457,11 @@ correct treatment of the forwarded name, respectively.
   `ConstSuccess` would demand an evaluation that cannot be supplied.
   A name that belongs to the input must never be resolved again using
   a file that happens to receive that input [MOD-4].
+
+Since #1738 CONST-1 also refuses `neg + n` in the module that writes it.
+The guards on `separate` state that report. `mixed` now passes `n - 2` at
+`n = 1`, whose terms lie in `u64`, so its module still passes and only the
+instance fails.
 
 **Scope.** The architect chose nine parts in answer to `split` on
 #1265. The first part owns the corrections, their regression cases,
@@ -7430,7 +7447,8 @@ in place of the removed `WrittenValues`.
 two programs, any module and fixed suppliers, equal `ScopeView.of
 closureScope` must give a permutation of each judgment's entire list
 of rejections, including repeated sites. This is the premise of
-`ModuleVerdictReadsOnlyInterfaces` in `Modules/Statements.lean`. For a
+`ModuleVerdictReadsOnlyInterfaces` in `Modules/Statements.lean`, which
+#515 proves in `Modules/Locality.lean`. For a
 change of the own graph's entries with both graphs formed, each list on
 the typed inputs must agree in order (`TypeProof/Sources.lean`,
 `EntryJudgmentsIndependent`). Neither comparison assumes acceptance.
@@ -7827,8 +7845,12 @@ a literal vector `ρ`, with `constQuestions` empty there.
   declaration itself, and for an introduced interface the forwarded
   binders (`constants_forwards`), as many as `introducedConstCount` says.
 - `ConstNameValues` gives each name of the argument a value. A name stays
-  `.named` only where its value is negative, and then evaluates to a fault.
-- So the substitution is a literal or a fault (`op_shape`). A symbolic
+  `.named` only where its value is negative, and the empty `WrittenReports`
+  excludes that, for a symbolic argument too (`written_noName`, #1738).
+- So each term's substitution is a literal (`term_shape`), and the
+  argument's is a literal or an operation that evaluates to a fault
+  (`op_shape`). The faults left are those of an operation and of a value
+  outside the receiver's range. A symbolic
   argument's fault would be a question of the empty `constQuestions`
   (`local_failure`), and a closed one's a report of the empty
   `WrittenReports`. `evaluates` then gives the literal in the
