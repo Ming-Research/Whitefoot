@@ -4,6 +4,7 @@ use std::process::Command;
 
 fn results(bundle: &str, step: usize, sanitize: bool, long: bool) -> Vec<String> {
     let mut lines = Vec::new();
+    let _ = long;
     for (index, program) in bundle.split("=== ").skip(1).enumerate() {
         let (name, source) = program.split_once('\n').expect("a name");
         let mut line = name.to_owned();
@@ -53,14 +54,17 @@ fn hand_a() {
 #[test]
 fn hand_sanitized() {
     let output = Command::new(std::env::current_exe().expect("this test program"))
-        .args(["--exact", "backend::tests::probe_1844::child", "--nocapture"])
+        .args(["--include-ignored", "--exact", "backend::tests::probe_1844::child", "--nocapture"])
         .env("CCC_OVERRIDE_OPTIONS", "# +-fsanitize=address")
         .bounded_output()
         .expect("run the child");
-    panic!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr).chars().take(1500).collect::<String>());
+    let text = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    let kept = text.lines().map(|line| format!("> {}", line.chars().take(260).collect::<String>())).collect::<Vec<_>>();
+    panic!("{}", kept.join("\n"));
 }
 
 #[test]
+#[ignore = "run by hand_sanitized"]
 fn child() {
     if std::env::var_os("CCC_OVERRIDE_OPTIONS").is_none() {
         return;
@@ -69,7 +73,9 @@ fn child() {
     std::thread::scope(|scope| {
         for program in bundle.split("=== ").skip(1) {
             scope.spawn(move || {
-                let line = results(&format!("=== {program}"), 1, true, false).join("");
+                let name = program.lines().next().unwrap_or("");
+                let line = std::panic::catch_unwind(|| results(&format!("=== {program}"), 1, true, false).join(""))
+                    .unwrap_or_else(|_| format!("{name} PANIC"));
                 if !line.contains("STOP") {
                     println!("{line}");
                 }
