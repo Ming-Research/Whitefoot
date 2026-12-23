@@ -5,11 +5,19 @@ struct Row {
 
 fn area(left: &Array<Row, 4>, right: &Array<Row, 4>, index: u64, flag: Bool) -> result: u32 reads(left), reads(right) contract {
   requires index < 4_u64;
-  requires left^[index].width <= 100_u32;
-  requires left^[index].height <= 100_u32;
-  requires right^[index].width <= 100_u32;
-  requires right^[index].height <= 100000000_u32;
 } {
+  if left^[index].width > 100_u32 {
+    return 0_u32;
+  }
+  if left^[index].height > 100_u32 {
+    return 0_u32;
+  }
+  if right^[index].width > 100_u32 {
+    return 0_u32;
+  }
+  if right^[index].height > 100000000_u32 {
+    return 0_u32;
+  }
   let selected = if flag {
     give left^[index];
   } else {

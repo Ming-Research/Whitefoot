@@ -108,6 +108,9 @@ enum Kind {
     Relative,
 }
 
+/// The terms of a form, each a value and its coefficient.
+type Form = Vec<(ValueId, Num)>;
+
 /// A candidate form `sum <= c`, over values or, for a truth value, its tag.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Candidate {
@@ -686,7 +689,7 @@ fn candidates(
     } = bounded;
     let remaining = inputs.remaining;
     let mut out: Vec<Candidate> = Vec::new();
-    let mut formed: HashMap<(Option<usize>, bool, Vec<(ValueId, Num)>), usize> = HashMap::new();
+    let mut formed: HashMap<(Option<usize>, bool, Form), usize> = HashMap::new();
     let mut push_held = |holder: Option<usize>, form: Vec<(ValueId, Num)>, tag: bool, kind: Kind, source: Option<Carried>| {
         let form = merged(form);
         if form.is_empty() {
@@ -798,7 +801,7 @@ fn candidates(
     }
     // The relative forms, last: a form that is another kind's too is of that
     // kind, a transition form among them, which a margin reads.
-    let mut related: HashMap<usize, Vec<Vec<(ValueId, Num)>>> = HashMap::new();
+    let mut related: HashMap<usize, Vec<Form>> = HashMap::new();
     for place in places.iter().filter(|place| place.root.is_some()) {
         for arm in place.holder.map_or(remaining, |holder| holders[holder].remaining.as_slice()) {
             let of_input = &*related.entry(*arm).or_insert_with(|| relating(&inputs.facts[*arm]));
@@ -819,7 +822,7 @@ fn candidates(
 
 /// The terms of each comparison `facts` state between two or more values: a
 /// comparison of one value with a constant gives no relative or pair form.
-fn relating(facts: &[Fact]) -> Vec<Vec<(ValueId, Num)>> {
+fn relating(facts: &[Fact]) -> Vec<Form> {
     let terms = facts.iter().flat_map(stated).map(|(terms, _)| terms);
     terms.filter(|terms| terms.len() > 1).collect()
 }
