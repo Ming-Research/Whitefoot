@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.EntryComposition
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.EntryRows
@@ -726,5 +727,83 @@ private def graph := moduleProgram [[]] [] (mainGraph "main" false) []
       decide (trace (inspectedNominals seen) = wanted) &&
       (inspectedNominals seen).all fun x => (namedEntries x.2.scope.p).length == 1
   | _, _ => false
+
+
+/-! ## The whole report list of an entry
+
+A report keeps the template's rule and place. A nominal's report adds
+the nominal, the requesting function and the request's place. Below the
+root each report then names the first caller and its call [MOD-8]. The
+expected lists are written from the programs. -/
+
+private def fnText (name : String) : String := (DeclRef.decl bundleModule name).text
+
+/-- The ordered reports once both walks have ended. -/
+private def entryReports (p : Program) : Option (List Rejection) :=
+  let typed := p.typed fixtureParams l3Fixture
+  let r := DeclRef.decl bundleModule "main"
+  let checks := entryChecks actualVisits fixtureParams l3Fixture p
+  if cleanModules p && (checks.schedule probeFuel typed (closure fixtureParams probeFuel typed r)).2 then
+    some (runEntry fixtureParams probeFuel checks typed r).reports
+  else none
+
+private def belowZero (term : String) (site : Site) (requested : List String) : Rejection :=
+  condRej "CONST-1" 4 site ([term, "-1", "u64"] ++ requested)
+
+private def calledFrom (name : String) (site : Site) : List String := [fnText name, reprStr site]
+
+private def holderFault (requested : List String) : Rejection :=
+  belowZero "n - 1" (cat 122 134) ([bundleModule.text, "Holder"] ++ requested)
+
+-- The root requests both failing nominals. Neither report has a caller.
+#guard entryReports both == some
+  [holderFault (calledFrom "main" (cat 800 805)), holderFault (calledFrom "main" (cat 820 825))]
+
+-- One function fails below the root.
+#guard entryReports ordered == some
+  [belowZero "n - 1" (cat 205 210) (calledFrom "main" (cat 810 815))]
+
+-- Two functions on one path fail, each requested by its own caller.
+#guard entryReports mixed == some
+  [belowZero "n - 2" (cat 305 310) (calledFrom "main" (cat 800 805)),
+   belowZero "k - 1" (cat 205 210) (calledFrom "f" (cat 305 310))]
+
+-- g::<0> is called by f and twice by main. The first caller in
+-- breadth-first order is main, and its first call of g is reported.
+private def shared : Program :=
+  constructed [unitGeneric "h" [intParam "z"] 100,
+    unitGeneric "g" [intParam "n"] 200 [callStmt "h" [cOp (.name "n") "-" (.num 1)] 205],
+    unitGeneric "f" [] 300 [callStmt "g" [cTerm (.num 0)] 305],
+    mainWith [callStmt "f" [] 800, callStmt "g" [cTerm (.num 0)] 820,
+      callStmt "g" [cTerm (.num 0)] 840]]
+
+#guard entryReports shared == some
+  [belowZero "n - 1" (cat 205 210) (calledFrom "main" (cat 820 825))]
+
+-- A nominal requested below the root names its request, then the call
+-- of the function that requested it.
+private def relayed : Program :=
+  constructed [.decl { kind := .struct, name := "Left", site := cat 4 8 },
+    .decl { kind := .struct, name := "Inner", site := cat 16 27,
+            header := { generics := [{ name := "job", kind := "fn", fnSig := some unitSig }] } },
+    .decl holder, unitGeneric "act" [{ name := "T" }] 200,
+    unitGeneric "take" [{ name := "U" }] 300,
+    unitGeneric "f" [] 400
+      [callStmt "take" [tyN "Holder" [[.fnArg (here "act") 1] ++ tyN "Left", cTerm (.num 0)]] 405],
+    mainWith [callStmt "f" [] 800]]
+
+#guard entryReports relayed == some
+  [holderFault (calledFrom "f" (cat 405 410) ++ calledFrom "main" (cat 800 805))]
+
+-- Entries whose functions and nominals all pass.
+#guard entryReports withHolder == some []
+#guard entryReports siblings == some []
+
+-- The headers of constructions are the one premise left.
+example : ConstructionHeaders → EntryChecksExact := entryChecksExact_of
+example : EntryReportsExact := entryReportsExact
+
+#print axioms Kernel.entryReportsExact
+#print axioms Kernel.entryChecksExact_of
 
 end Kernel.Modules.Fixtures.EntryChecks
