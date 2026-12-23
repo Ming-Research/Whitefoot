@@ -1083,7 +1083,8 @@ impl<'s, 'f> Former<'s, 'f> {
             return Ok(lin);
         };
         let key = AtomKey::Stored(value);
-        let known = self.keys.contains_key(&(self.copy_of(copy, key), key));
+        let keyed = (self.copy_of(copy, key), key);
+        let known = self.keys.contains_key(&keyed);
         let stored = Lin::atom(self.atom_at(copy, key)?);
         if !known {
             let (low, high) = (Lin::constant(low), Lin::constant(high));
