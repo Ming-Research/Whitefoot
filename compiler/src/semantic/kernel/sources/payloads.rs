@@ -371,10 +371,8 @@ fn range_routes(
     let mut named_at_entry = true;
     if called && written && entry_values {
         for name in range_text::free_names(obligation) {
-            let own = |parameter: &&crate::semantic::model::CheckedParameter| {
-                parameter.name == name && parameter.mode == CheckedMode::Own
-            };
-            if walk.context.function.parameters.iter().any(|parameter| own(&parameter)) {
+            let parameters = &walk.context.function.parameters;
+            if parameters.iter().any(|parameter| parameter.name == name && parameter.mode == CheckedMode::Own) {
                 named_at_entry &= holds_entry(walk, state, point, name)?;
             }
         }
