@@ -2152,16 +2152,16 @@ theorem ownersLive_mono {s : Store} {b : Body Ty} {act : ActId} {holes releasing
   | frozen _ => simp
   | word _ => simp
 
-/-- A frame keeps agreeing when the store is as it was, the trace gains events
-that end no reference, and more is owed. -/
-theorem frameAgrees_inert {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+/-- A frame reads the trace for the validity of its references alone: it keeps
+agreeing when the store is as it was, each of them stays valid, and more is
+owed. -/
+theorem frameAgrees_valid {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
     {a : AState Ty} {waiting : Option (String × Place)}
     (hsub : ∀ q ∈ releasing, q ∈ releasing')
-    (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    (valid : ∀ r, refValid trace r = true → refValid trace' r = true)
     (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
     frameAgrees tc val s trace' rt b act holes releasing' a waiting = true := by
-  obtain ⟨evs, rfl, hevs⟩ := hev
   unfold frameAgrees at hag ⊢
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag ⊢
   obtain ⟨⟨⟨hA, hB⟩, hX⟩, hF⟩ := hag
@@ -2177,9 +2177,25 @@ theorem frameAgrees_inert {tc : TypeCells Ty} {val : Valuation} {s : Store} {tra
       | some ts =>
         simp only [hr, ht, Bool.and_eq_true, List.all_eq_true] at hm ⊢
         obtain ⟨⟨⟨hl, hp⟩, hrv⟩, hfit⟩ := hm
-        refine ⟨⟨⟨hl, hp⟩, ?_⟩, hfit⟩
-        obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
-        exact refValid_extend_inert evs hevs trace i ts0 base0 hlb hrv
+        exact ⟨⟨⟨hl, hp⟩, valid _ hrv⟩, hfit⟩
+
+theorem valid_inert {trace trace' : History}
+    (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind) (r : Root)
+    (hrv : refValid trace r = true) : refValid trace' r = true := by
+  obtain ⟨evs, rfl, hevs⟩ := hev
+  obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
+  exact refValid_extend_inert evs hevs trace i ts0 base0 hlb hrv
+
+/-- A frame keeps agreeing when the store is as it was, the trace gains events
+that end no reference, and more is owed. -/
+theorem frameAgrees_inert {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
+    {a : AState Ty} {waiting : Option (String × Place)}
+    (hsub : ∀ q ∈ releasing, q ∈ releasing')
+    (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees tc val s trace' rt b act holes releasing' a waiting = true :=
+  frameAgrees_valid hsub (valid_inert hev) hag
 
 theorem frameAgreesAt_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
@@ -2193,26 +2209,36 @@ theorem frameAgreesAt_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.st
   rw [hrt, hs]
   exact frameAgrees_inert hsub hev hag
 
-theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
-    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
-    {frames : List (Frame P)} :
+/-- The frames that wait keep agreeing when the store is as it was and every
+valid reference stays valid. -/
+theorem suspendedAgree_valid {R : Realized C P Ty} {m x y : Machine P} (hs : y.store = x.store)
+    (valid : ∀ r, refValid x.trace r = true → refValid y.trace r = true) {frames : List (Frame P)} :
     ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P),
-      (R.valuedAt m).SuspendedAgree m frames holes above callers →
-      (R.valuedAt m).SuspendedAgree m' frames holes above callers := by
+      (R.valuedAt m).SuspendedAgree x frames holes above callers →
+      (R.valuedAt m).SuspendedAgree y frames holes above callers := by
   intro callers
   induction callers with
   | nil => intro _ _ _; simp [Realized.SuspendedAgree]
   | cons g rest ih =>
     intro holes above hsa
     simp only [Realized.SuspendedAgree] at hsa ⊢
-    obtain ⟨hf, hw, hp, hrest⟩ := hsa
-    refine ⟨frameAgreesAt_inert hs hev (fun q hq => hq) hf, ?_, ?_, ih (holes ++ above.dests) g hrest⟩
+    obtain ⟨⟨fn, j, b, a, hn, hb, ha, hf⟩, hw, hp, hrest⟩ := hsa
+    refine ⟨⟨fn, j, b, a, hn, hb, ha, ?_⟩, ?_, ?_, ih (holes ++ above.dests) g hrest⟩
+    · rw [hs]
+      exact frameAgrees_valid (fun _ hq => hq) valid hf
     · unfold Realized.WaitsHeldAt at hw ⊢
       rw [hs]
       exact hw
     · unfold Realized.PendingHeld at hp ⊢
       rw [hs]
       exact hp
+
+theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
+    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    {frames : List (Frame P)} (callers : List (Frame P)) (holes : List Place) (above : Frame P)
+    (hsa : (R.valuedAt m).SuspendedAgree m frames holes above callers) :
+    (R.valuedAt m).SuspendedAgree m' frames holes above callers :=
+  suspendedAgree_valid hs (valid_inert hev) callers holes above hsa
 
 theorem stackAgrees_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)

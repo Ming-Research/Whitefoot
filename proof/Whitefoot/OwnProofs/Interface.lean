@@ -3055,8 +3055,7 @@ produces the outcome of a strand's waiting host call, or terminates the
 execution [HOST-2]. A realized run makes no host call, so the host produces
 nothing in it, and once the host has terminated the execution the invariant
 asks only that the machine keep its trace. Part L6 (#494), which adds the
-host's steps, proves it beside `OtherStepsAgree` (`hostStepsAgree`,
-`OwnProofs/Calls.lean`). -/
+host's steps, proves it (`hostStepsAgree`, `OwnProofs/Calls.lean`). -/
 def HostStepsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
     (src : StepSource),

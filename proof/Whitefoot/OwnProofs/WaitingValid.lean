@@ -308,10 +308,10 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
     exact mem
   obtain ⟨⟨hd, seen, next, mode⟩, ⟨rest, frames⟩, begins⟩ := id waits
   -- a step that keeps the strand's mode and frames, and one that leaves it in another mode
-  have stayed : ∀ {X : Strand P}, n.strands = setL m.strands X → X.mode = st.mode → X.frames = st.frames →
-      ∃ z ∈ m.strands, Waits R z o g x := by
-    intro X strands sameMode sameFrames
-    rw [strands] at there
+  have stayed : ∀ {m₃ : Machine P} {X : Strand P}, n = m₃.setStrand X → m₃.strands = m.strands →
+      X.mode = st.mode → X.frames = st.frames → ∃ z ∈ m.strands, Waits R z o g x := by
+    intro m₃ X moved kept sameMode sameFrames
+    rw [moved, setStrand_strands, kept] at there
     rcases mem_setL there with ⟨rfl, _⟩ | ⟨old, _⟩
     · exact ⟨st, acts, ⟨hd, seen, next, sameMode.symm.trans mode⟩, ⟨rest, sameFrames.symm.trans frames⟩, begins⟩
     · exact ⟨y, old, waits⟩
@@ -334,7 +334,7 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, released] at taken
         cases taken
-        exact stayed (by rw [setStrand_strands, release_strands released]) rfl rfl
+        exact stayed rfl (release_strands released) rfl rfl
     | endOfLife o' recv =>
       cases ended : endOfLife m st.id o' recv with
       | error err => simp [pendingStep, ended] at taken
@@ -342,13 +342,13 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, ended] at taken
         cases taken
-        exact stayed (by rw [setStrand_strands, endOfLife_strands ended]) rfl rfl
+        exact stayed rfl (endOfLife_strands ended) rfl rfl
     | drop a =>
       simp only [pendingStep] at taken
       split at taken
       · cases taken
       · cases taken
-        exact stayed (by rw [setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands]) rfl rfl
+        exact stayed rfl (Machine.emit_strands m st.id (activationEnd m a)) rfl rfl
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
     rcases shape.mode with run | ⟨f, below, ids, nx, stack, join, _⟩ |
@@ -361,7 +361,9 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
       obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of reach (SharesKept.running_of h pending run stack) res
       have kind := controlMatches_realizable at'.control
       obtain ⟨n', _, control, eq'⟩ := rowStep_of_stepFrom h pending run stack res
-      have same : n'.strands = n.strands := congrArg Machine.strands (eq'.symm.trans eq)
+      have same : n'.strands = n.strands := by
+        have both := congrArg Machine.strands (eq'.symm.trans eq)
+        exact both
       have rows : (m.afterRow s store evs).strands = m.strands := Machine.afterRow_strands m s store evs
       cases ctl
       case goto =>
@@ -451,8 +453,7 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
 /-! ## The begin -/
 
 /-- The row of a begin leaves its statement's binding valid. -/
-private theorem row_valid (d : RowContext C P Ty) {hd : Atomic} {n : P} {place : RPlace Ty}
-    {guard : List (RPlace Ty)} (ctl : d.ctl = .atomicBegin o hd n)
+private theorem row_valid (d : RowContext C P Ty) {place : RPlace Ty} {guard : List (RPlace Ty)}
     (last : d.node.evs.getLast? = some (.atomicBegin x place guard)) :
     refValid (RowControl.rowMachine d).trace (.binding d.f.act x) = true := by
   have only := StateLanding.alone d.toRowRun (Ev.mem_of_getLast? last) rfl
@@ -489,7 +490,7 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
     rw [last] at same
     cases same
   have valid : refValid (m.afterRow s store evs).trace (.binding g.act x) = true :=
-    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2 running frames res at' ordinary) rfl last
+    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2 running frames res at' ordinary) last
   obtain ⟨_, _, control, eq⟩ := rowStep_of_stepFrom h pending mode frames res
   simp only [applyControl] at control
   split at control
@@ -542,8 +543,7 @@ private theorem run_valid {m₀ : Machine P} (reach : R.Reached m₀) (run : R.A
       have more := extend [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }] last
         (old y mem o g x waits) fun e he => by
           rw [List.mem_singleton.mp he]
-          exact ⟨⟨fun _ _ _ e => by cases e, fun _ e => by cases e, fun _ e => by cases e⟩, fun _ e => by cases e,
-            fun _ e => by cases e⟩
+          exact ⟨⟨nofun, nofun, nofun⟩, nofun, nofun⟩
       rw [grows run.agree.1]
       refine Eq.trans (congrArg (fun t => refValid t _) (Array.ext' ?_)) more
       simp

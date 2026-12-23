@@ -738,13 +738,14 @@ theorem resultTrace {ended : Machine P} {d : Place}
   simp
 
 omit [Code C P] in
-/-- An owned value written to a declared binding of the frame `above`
-discharges the pending place `d` under that binding for every older frame.
-None of them can refer into `above`, even through a range base or a key set, so the
-exemption at `d` covers nothing they read. A return to a local binding and
-the handle a creation writes both end this way. -/
+/-- An owned value written to a declared binding of the frame `above` leaves
+every older frame in agreement, and discharges the place `d` it is written to
+where the step left that pending (`extra`). None of them can refer into
+`above`, even through a range base or a key set, so an exemption at `d` covers
+nothing they read. A return to a local binding, the handle a creation writes
+and a joined strand's result all end this way. -/
 theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Frame P}
-    {name : String} {v : Owned} {d : Place} {a : StrandId}
+    {name : String} {v : Owned} {d : Place} {a : StrandId} {extra : List Place} (under : ∀ q ∈ extra, q = d)
     (root : d.root = .binding above.act name) (user : machineName name = false)
     (stored : y.store = x.store.setRoot (.binding above.act name) (some (.owned v)))
     (trace : y.trace = x.trace.push ⟨s, Creation.written d, a, false⟩)
@@ -754,7 +755,7 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     (ranges : rangesWellFormed x.store = true)
     (types : R.rootTy frames y.store = R.rootTy frames x.store)
     (older : ∀ z ∈ fs, z.act.2 < above.act.2)
-    (old : (R.valuedAt m).SuspendedAgree x frames [d] above fs) :
+    (old : (R.valuedAt m).SuspendedAgree x frames extra above fs) :
     (R.valuedAt m).SuspendedAgree y frames [] above fs := by
   have view : BelowView above.act.2 x.store y.store := by
     rw [stored]
@@ -764,9 +765,9 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     exact Nat.lt_irrefl _
   have valid : KeepsHeldValid above.act.2 x.store x.trace y.trace :=
     earlier.writeValid keys away view recorded s a trace
-  have outside : BelowView.Outside above.act.2 [d] := by
+  have outside : BelowView.Outside above.act.2 extra := by
     intro p mem
-    obtain rfl := List.mem_singleton.mp mem
+    obtain rfl := under p mem
     exact away
   have formed : rangesWellFormed y.store = true := by
     rw [stored]
@@ -775,8 +776,9 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     rcases List.mem_cons.mp hz with rfl | hz
     · rfl
     · exact List.all_eq_true.mp ranges z (List.mem_filter.mp hz).1
-  refine view.suspended (R := R) (above := above) (next := above) (extra := [d]) (holes := [])
-    earlier keys (fun r _ => congrFun types r) valid formed outside ?_ older rfl rfl rfl old
+  refine view.suspended (R := R) (above := above) (next := above) (extra := extra) (holes := [])
+    earlier keys (fun r _ => congrFun types r) valid formed outside ?_ older rfl rfl rfl
+    (by rw [List.append_nil]; exact old)
   rw [stored]
   exact localWrites _ _ _ _ user
 
@@ -819,7 +821,7 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
     simp [ended, Machine.emit, afterRow_record h.2.1.1]
   have stack := h.1.stack h.live h.2.2.1
   simp only [hs, StackBelow] at stack
-  exact localWriteBelow (R := R) (x := x) root user commit
+  exact localWriteBelow (R := R) (x := x) (fun _ h => List.mem_singleton.mp h) root user commit
     (resultTrace (ended := ended) (m' := m') (s := st.id) (d := d) recOn trace) earlier keys
     (fun _ _ _ hw ht => recordedHolder safe hw ht) ranges
     (Realized.rootTy_store (R := R) hseq (g :: fs) m'.store x.store)
@@ -913,15 +915,18 @@ theorem SelectsInside.selectsInside {act : ActId} {name : String} {x : Held}
     simp [Held.selectsInside, Place.covers, Place.binding]
 
 omit [Code C P] in
-private theorem wholeTargets_of_no_inner {a : AState Ty} {act : ActId} {name : String}
+/-- A write of a whole binding leaves selecting the binding, of the references
+the analysis holds valid, only those to the whole of it, where none of them
+selects inside it. -/
+theorem wholeTargets_of_clear {allow : SRoot → Prop} {a : AState Ty} {act : ActId} {name : String}
     {tc : TypeCells Ty} {val : Valuation} {u : Store}
-    (hg : Joins.Good Creation.OffState a)
-    (hn : ∀ z ∈ a.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
-      ¬ SelectsInside (.binding act name) x) :
+    (hg : Joins.Good allow a) (off : ∀ r, allow r → r ≠ .state name)
+    (clear : ∀ z ∈ a.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
+      x.selectsInside (Place.binding act name) = false) :
     Creation.WholeTargets tc val u act a name := by
   intro z hz hv l hl
   obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
-  refine ⟨nd, by rw [Joins.known_root]; exact root name, ?_⟩
+  refine ⟨nd, by rw [Joins.known_root]; exact off _ root, ?_⟩
   intro same x ts hx ht hit
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
   have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
@@ -929,7 +934,10 @@ private theorem wholeTargets_of_no_inner {a : AState Ty} {act : ActId} {name : S
   rw [same] at start
   have roots : Creation.RootsAt (· = Root.binding act name) (rootSel u act (.binding name)) :=
     Creation.RootsAt.one (p := Place.binding act name) rfl
-  have avoid := hn z hz hv x hx
+  have avoid : ¬ SelectsInside (.binding act name) x := fun sel => by
+    have hit := sel.selectsInside
+    rw [clear z hz hv x hx] at hit
+    cases hit
   cases x with
   | owned => cases ht
   | range q es => exact (avoid (roots q (start.2 q rfl))).elim
@@ -990,24 +998,23 @@ theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node Ty} {b : 
   rw [Place.binding, Store.put_root] at put
   have install : Creation.Installed o g.act name y.store m'.store y.trace v :=
     ⟨(Option.some.inj put).symm, track, outside, recv.user⟩
-  have inner : ¬ ∃ (z : Holder Ty) (x : Held), z ∈ a.holders ∧ z.invalid = none ∧
-      y.store.root? (.binding g.act z.name) = some x ∧ SelectsInside (.binding g.act name) x := by
-    rintro ⟨z, x, hz, valid, hx, sel⟩
+  have clear : ∀ z ∈ a.holders, z.invalid = none → ∀ x, y.store.root? (.binding g.act z.name) = some x →
+      x.selectsInside (Place.binding g.act name) = false := by
+    intro z hz valid x hx
     obtain ⟨⟨fi', k', b', a', hpoint', _, state', apart⟩, _⟩ := pending
     change R.nodeOf g.point = some (fi', k') at hpoint'
     obtain ⟨ef', ek'⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans hpoint'))
     subst fi' k'
     change R.stateAt fi k = some a' at state'
     obtain rfl := Option.some.inj (state.symm.trans state')
-    have c := apart z hz valid x hx
-    simp [sel.selectsInside] at c
+    simpa using apart z hz valid x hx
   have recOn : ended.record = true := by
     simp [ended, Machine.emit, afterRow_record h.2.1.1]
   have written := resultTrace (m' := m') (s := st.id) (d := Place.binding g.act name) recOn trace
   refine h.resumeVal hs hi ⟨fi, k, b, a, point, hb, state, ?_⟩
     (h.localReturnBelow hseq hw hp hm hs hr hd rfl recv.user)
   exact install.agrees recv fit
-    (wholeTargets_of_no_inner good (fun z hz valid x hx sel => inner ⟨z, x, hz, valid, hx, sel⟩))
+    (wholeTargets_of_clear good (fun _ away => away name) clear)
     before st.id (ended.originOf st.id) written
 
 /-- A call without a destination resumes immediately after the pop,

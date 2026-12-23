@@ -518,7 +518,7 @@ private theorem bind_self (s : AState Ty) (x : String) : x ∈ (s.bind x).live :
     exact List.contains_iff_mem.mp h
   · exact List.mem_append_right _ (List.mem_singleton_self x)
 
-private theorem mem_bind {s : AState Ty} {y : String} (x : String) (h : y ∈ s.live) :
+theorem mem_bind {s : AState Ty} {y : String} (x : String) (h : y ∈ s.live) :
     y ∈ (s.bind x).live := by
   simp only [AState.bind]
   split
@@ -534,7 +534,7 @@ theorem sub_bind {s : AState Ty} {x y : String} (h : y ∈ (s.bind x).live) :
     · exact .inl h
     · exact .inr (List.mem_singleton.mp h)
 
-private theorem live_write (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+theorem live_write (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     (writeEffect c a p).live = a.live := by
   unfold writeEffect
   split
@@ -2358,7 +2358,7 @@ private theorem refs_quiet {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram
 
 /-- A pending destination that was live before the node's last event, of a
 call, a creation, a further handle or a join, has a primitive declared type. -/
-private theorem land_live {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+theorem land_live {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     (hg : resultsLandDead tc pr prog = true) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))

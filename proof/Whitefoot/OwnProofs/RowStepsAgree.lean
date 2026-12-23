@@ -210,7 +210,8 @@ private theorem created_frame (d : RowContext C P Ty) {callers : List (Frame P)}
     (share_output last (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)) m'.store
   have middle := WaitingCreate.running_state d.reached d.running frames res fresh d.point d.body d.atNode d.ordinary
     last d.state d.out ((d.m.afterRow d.strand d.store d.events).originOf d.strand) after
-  have types := WaitingCreate.handle_types d.reached d.running frames target d.point d.body own written.stored
+  have types := WaitingCreate.landed_types d.reached (List.mem_of_find?_eq_some d.running.2.2.1) frames target
+    d.point d.body own written.stored
   obtain ⟨o', track⟩ := created_tracked d.reached d.running res o x
     ((d.m.afterRow d.strand d.store d.events).originOf d.strand)
   have outside : passedRefsOutside (d.store.setRoot (.state o) (some (.owned x))) d.f.act = true := by
