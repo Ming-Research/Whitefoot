@@ -40,7 +40,7 @@ theorem hostStepsAgree : HostStepsAgree := by
   | host s => sorry
   | terminate =>
     obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate hstep
-    exact ⟨hrec.trans (history reach.2.2.1 (.refl _)).1.1, fun h => by simp [hend] at h⟩
+    exact ⟨hrec.trans history.agree.1, fun h => by simp [hend] at h⟩
 
 theorem hostStepsShare : HostStepsShare := by
   intro C P Ty _ _ R m m' src reach history hsrc hstep
