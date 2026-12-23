@@ -307,18 +307,18 @@ of the seconds.
 
 Arm Own is built in the new checker, in `derive/join.rs` and
 `derive/join/parts.rs`. [Run
-51234182270](https://github.com/Ming-Research/Whitefoot/actions/runs/51234182270)
-is of a scratch commit, `f78f6a8ec`, over `482f1f978`, whose compiler and cases
-are the merged ones. The scratch commit alone has the switches named here.
+51269404211](https://github.com/Ming-Research/Whitefoot/actions/runs/51269404211)
+is of a scratch commit, `a92d9b657`, over `d7a9fe083`. The scratch commit alone
+has the switches named here.
 
 One process ran each program with no new bound, with the lengths STATE-4 already
 bounds alone, and with every layer:
 
 | | Literals: none, lengths, all | Seconds: none, lengths, all | All over none | All over lengths, seconds |
 | --- | --- | --- | --- | --- |
-| Firn | 2,044,678, 1,568,128, 1,591,495 | 13.18, 12.93, 13.15 | literals -22.2%, seconds -0.2% | +1.7% |
-| Halo | 943,602, 928,052, 944,477 | 13.40, 13.76, 14.07 | literals +0.1%, seconds +5.0% | +2.2% |
-| Snowghost | 7,743,108, 7,950,871, 8,010,528 | 15.94, 16.90, 17.08 | literals +3.5%, seconds +7.1% | +1.0% |
+| Firn | 2,044,678, 1,594,852, 1,619,456 | 12.97, 12.80, 12.99 | literals -20.8%, seconds +0.2% | +1.5% |
+| Halo | 943,602, 937,834, 954,782 | 13.39, 13.79, 14.09 | literals +1.2%, seconds +5.3% | +2.2% |
+| Snowghost | 7,743,108, 7,986,321, 8,047,432 | 9.34, 9.96, 10.06 | literals +3.9%, seconds +7.7% | +1.0% |
 
 No answer goes from proved to not proved, and as many conditions are decided as
 before. With the lengths alone each of Firn's nine obligations is proved already:
@@ -332,20 +332,29 @@ the ledger walk, of `kernel_corpus` and of the chains: no bound differs. In the
 first build one did, a length's bound in terms of its value at the fork; the skip
 now keeps a part that such a form can bound.
 
-Six defects put in the checker one at a time, over the 48 new cases:
+Seven defects put in the checker one at a time, over the 52 new cases:
 
 | Defect | Cases that catch it |
 | --- | --- |
-| the least of the inputs' suprema in place of the greatest | 9 reject cases |
+| the least of the inputs' suprema in place of the greatest | 11 reject cases |
 | a payload's bound recorded without its variant | 1 reject case, `state4-neg-a-payload-bound-says-nothing-without-its-variant` |
 | an input with no supremum skipped | 4 reject cases |
-| a relative form's other value taken from another comparison | 2 reject cases |
-| a container's own lengths without the relative forms | 7 accept cases |
+| a relative form's other value taken from another comparison | 4 reject cases |
+| a container's own lengths without the relative forms | 9 accept cases |
 | the lengths of a delivered container not formed | 2 accept cases |
+| a value at the fork counted only where a fact there names it or a binding holds it | 2 accept cases |
 
 Without a defect no case is caught. The whole ledger walk, `kernel_corpus`,
 `redundancy_corpus`, `relation_formation`, `driver::draft_rules` and
 `semantic::` pass in the same run.
+
+The first build counted a value as one of the fork only where a fact there named
+it or a binding held it, so `at < limits.max` was lost where `limits` is a local
+struct whose contract does not speak of `max`. It now counts every value defined
+on every path to the fork, and those read below them. In the same process that
+adds 1.8% of the literals on Firn, 1.1% on Halo and 0.5% on Snowghost, at most
+0.5% of the seconds, and changes no answer. A chain of payloads below such a
+field passes the five-fold test.
 
 ## What stays without a bound
 

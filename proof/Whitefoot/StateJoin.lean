@@ -6,17 +6,17 @@ import Whitefoot.StateSources
 A join leaves out each input at whose end the basis decides `1 <= 0`, keeps
 a root's version where every remaining input passes it, and gives every
 other root a joined version; each input's own facts stay under that input's
-literal. The join records bounds as facts with no condition, each the
-greatest of the remaining inputs' suprema of a candidate form, which the
-theory step gives (`StateSetting.theorySup`, part L9), where it is below
-what the type ranges of the form's values give the form. A state form whose
-margin is at most 0 it carries instead, and records at its constant plus
-its margin where the form names only joined values. A carried form is no
-fact: it stays with the state, and a later join whose fork the carrying join
-dominates reads it as a state form. A loop's header gives
-each root one header version for every iteration, adds the counted binder's
-facts and, once the base batch is derived, the loop's invariants; no fact of
-a next-header input enters it.
+literal. The join records bounds as facts, a payload's under its holder's
+variant and every other with no condition, each the greatest of the
+remaining inputs' suprema of a candidate form, which the theory step gives
+(`StateSetting.theorySup`, part L9), where it is below what the type ranges
+of the form's values give the form. A state form whose margin is at most 0
+it carries instead, and records at its constant plus its margin where the
+form names only joined values. A carried form is no fact: it stays with the
+state, and a later join whose fork the carrying join dominates reads it as a
+state form. A loop's header gives each root one header version for every
+iteration, adds the counted binder's facts and, once the base batch is
+derived, the loop's invariants; no fact of a next-header input enters it.
 -/
 
 namespace Kernel
