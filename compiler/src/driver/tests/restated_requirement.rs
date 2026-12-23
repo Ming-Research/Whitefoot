@@ -57,7 +57,7 @@ fn relay(signature: &str, contract: &[String], body: &str) -> String {
     } else {
         format!(" contract {{\n  {}\n}}", contract.join("\n  "))
     };
-    format!("fn relay({signature}){contract} {{\n{body}  return unit;\n}}\n\n")
+    format!("fn relay({signature}{contract} {{\n{body}  return unit;\n}}\n\n")
 }
 
 /// The rejection of a call of `callee` from `relay`, and, where it offers to
@@ -104,13 +104,6 @@ fn sum_callee() -> String {
 #[test]
 fn a_restated_sum_chain_is_accepted() {
     repaired(restate(&sum_callee(), SIGNATURE, &[], CALL));
-}
-
-/// A definition written with a wrapping row is restated as one of `+` is.
-#[test]
-fn a_chain_of_wrapping_sums_is_offered_restated() {
-    let callee = need("u64", &doubled(8, "n +wrap n", "+wrap"), "d7");
-    repaired(restate(&callee, SIGNATURE, &[], CALL));
 }
 
 /// The measure of a reference parameter, named by a definition.
@@ -205,7 +198,7 @@ fn a_requirement_over_an_unassigned_field_is_still_offered_and_accepted() {
         .and_then(|(_, rest)| rest.split_once("` to the function"))
         .unwrap_or_else(|| panic!("a requirement is offered: {rejection}"))
         .0;
-    assert_eq!(said(&source(&format!(" contract {{\n  requires {added};\n}}"))), "accepted", "{rejection}");
+    assert_eq!(said(&source(&format!(" contract {{\n  requires {added}\n}}"))), "accepted", "{rejection}");
 }
 
 /// The bytes of the rejection of a function whose postcondition names the
@@ -228,8 +221,9 @@ fn a_postcondition_over_a_chain_of_applications_is_rejected_in_bounded_text() {
     }
 }
 
-/// The work of a range clause and of a postcondition published at a call,
-/// over chains of applications, grows with the number of definitions.
+/// The work of a postcondition over a chain of applications, published at a
+/// call, and of a range clause over a chain of sums, a range term admitting
+/// no wrapping row [RANGE-1], grows with the number of definitions.
 #[test]
 fn a_range_clause_and_a_published_postcondition_grow_with_the_chain() {
     use crate::semantic::kernel::tallies::{Counting, Tally};
@@ -244,8 +238,9 @@ fn a_range_clause_and_a_published_postcondition_grow_with_the_chain() {
         let make = format!(
             "fn make(n: u64) -> out: u64 pure contract {{\n{defines}  ensures out == d{last};\n}} {{\n{body}  return a{last};\n}}\n\n"
         );
-        let callee = need("u64", &defines, &format!("d{last}"));
-        let contract = format!("{defines}  requires forall small(k in 0_u64..v^.len): v^[k] < d{last};\n");
+        let sums = doubled(size, "n + n", "+");
+        let callee = need("u64", &sums, &format!("d{last}"));
+        let contract = format!("{sums}  requires forall small(k in 0_u64..v^.len): v^[k] < d{last};\n");
         format!(
             "{make}{callee}fn relay(v: &[u64], n: u64) -> result: unit pure contract {{\n{contract}}} {{\n  let got = make(n: n);\n  need(v: v, n: n);\n  return unit;\n}}\n\n{MAIN}"
         )
