@@ -1,7 +1,10 @@
 //! The accesses of each instruction, defined once [GRAM-13]: the reads,
 //! writes and consumptions its construct-table rows give, a call's being its
-//! callee's declared row with the actual paths substituted [EFF-5]. A loop's
-//! write set [STATE-5] and the overlap permission [PAR-1] read this one list.
+//! callee's declared row with the actual paths substituted [EFF-5]. Reaching
+//! a place also reads what selects it: the reference variable it is reached
+//! through [REF-1], the length a page takes its extent from [REF-4] and what
+//! a shared map's key names [OP-4]. A loop's write set [STATE-5] and the
+//! overlap permission [PAR-1] read this one list.
 //! An access through a reference that may name several places is one access of
 //! all of them, a node of the state's graph of places.
 
@@ -9,8 +12,8 @@ use super::table::Subscripts;
 use super::targets::{Offset, Placed, Raw, RawPath, Target};
 use super::values::{Path, Step};
 use super::{Point, State, StateFailure};
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId};
-use crate::semantic::model::CheckedEffectStep;
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
+use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::place_graph::PlaceId;
 
 /// What an access does to its place [GRAM-13].
@@ -93,6 +96,11 @@ impl State<'_> {
                 self.place_accesses(AccessKind::Write, *place, point, subscripts, &written, &mut accesses)?;
             }
             IrAnalysisInstruction::Rebind { .. } | IrAnalysisInstruction::Hold { .. } => {
+                // An atomic statement on an entry of a shared map finds the
+                // entry by what its key names [SHARE-2].
+                if let IrAnalysisInstruction::Hold { key: Some(key), .. } = instruction {
+                    self.key_accesses(*key, subscripts, &mut accesses)?;
+                }
                 for written in instruction.new_contents() {
                     accesses.push(Access {
                         kind: AccessKind::Write,
@@ -102,13 +110,16 @@ impl State<'_> {
                 }
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
-            // Naming a referent reads and writes none of it [REF-1], a
-            // compiler-derived release is no access of the construct table
+            // Naming a referent reads and writes none of it [REF-1], only
+            // what selects it.
+            IrAnalysisInstruction::Borrow { place, .. } => {
+                self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
+            }
+            // A compiler-derived release is no access of the construct table
             // [STOR-3, GRAM-13], and the other kinds compute from values the
             // function already holds.
             IrAnalysisInstruction::EntryContent { .. }
             | IrAnalysisInstruction::Release { .. }
-            | IrAnalysisInstruction::Borrow { .. }
             | IrAnalysisInstruction::Literal { .. }
             | IrAnalysisInstruction::Construct { .. }
             | IrAnalysisInstruction::Destructure { .. }
@@ -132,6 +143,103 @@ impl State<'_> {
         Ok(accesses)
     }
 
+    /// The reads that select `place`, before anything is done to it: the
+    /// reference variable it is reached through, which holds the path that
+    /// names it and which a rebinding replaces [REF-1]; the length each page
+    /// step takes its extent from [REF-4]; and the bytes or the key set each
+    /// subscript of a shared map selects its entry by [OP-4].
+    fn selecting_accesses(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        subscripts: Subscripts,
+        accesses: &mut Vec<Access>,
+    ) -> Result<(), StateFailure> {
+        let form = self.form;
+        let ir_place = form
+            .analysis
+            .places
+            .get(place.index())
+            .ok_or_else(|| StateFailure(format!("place {} is not in the function", place.index())))?;
+        for (position, step) in ir_place.steps.iter().enumerate() {
+            match *step {
+                IrStep::Referent => accesses.push(Access {
+                    kind: AccessKind::Read,
+                    place: self.accessed(ir_place.base, &[]),
+                    argument: None,
+                }),
+                IrStep::Page(_) => {
+                    let paged = match self.place_naming(place, point, position)? {
+                        Some(naming) => self.named_node(&naming, subscripts)?,
+                        None => None,
+                    };
+                    let Some(paged) = paged else {
+                        accesses.push(Access {
+                            kind: AccessKind::Read,
+                            place: Accessed::Unresolved {
+                                within: Some(self.reachable_roots(place)),
+                            },
+                            argument: None,
+                        });
+                        continue;
+                    };
+                    let length = self.below_node(paged, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
+                    self.placed_accesses(AccessKind::Read, &length, None, accesses);
+                }
+                IrStep::Index { offset, .. } if self.is_key(offset) => {
+                    self.key_accesses(offset, subscripts, accesses)?;
+                }
+                IrStep::Index { .. }
+                | IrStep::Field(_)
+                | IrStep::Payload { .. }
+                | IrStep::Deref
+                | IrStep::Range { .. }
+                | IrStep::All
+                | IrStep::Measure(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the subscript `offset` is a key of a shared map or its key
+    /// set: every other subscript is a `u64` offset [OP-4]. A key's value
+    /// has the type of the bytes it names.
+    pub(super) fn is_key(&self, offset: IrValueId) -> bool {
+        self.value_type(offset) != Some(CheckedType::Integer(IntegerType::U64))
+    }
+
+    /// The read of what the key or the key set `key` names.
+    fn key_accesses(
+        &mut self,
+        key: IrValueId,
+        subscripts: Subscripts,
+        accesses: &mut Vec<Access>,
+    ) -> Result<(), StateFailure> {
+        let named = match self.naming_of(key)? {
+            Some(naming) => self.named_node(&naming, subscripts)?,
+            None => None,
+        };
+        match named {
+            Some(named) => {
+                self.placed_accesses(AccessKind::Read, &named, None, accesses);
+            }
+            None => accesses.push(Access {
+                kind: AccessKind::Read,
+                place: Accessed::Unresolved { within: None },
+                argument: None,
+            }),
+        }
+        Ok(())
+    }
+
+    /// Every root the place `place` may reach.
+    fn reachable_roots(&self, place: IrPlaceId) -> Vec<IrRootId> {
+        let place = &self.form.analysis.places[place.index()];
+        let mut roots = vec![place.base];
+        roots.extend(place.possible_roots.iter().copied());
+        roots
+    }
+
     /// The one place at `path` below `root`.
     pub(crate) fn accessed(&mut self, root: IrRootId, path: &[Step]) -> Accessed {
         Accessed::Places {
@@ -140,9 +248,9 @@ impl State<'_> {
         }
     }
 
-    /// The access of one kind of the places `place` may name at `point`; a
-    /// root of `reached` that no resolved place lies in is accessed
-    /// unresolved.
+    /// The access of one kind of the places `place` may name at `point`, with
+    /// the reads that select it; a root of `reached` that no resolved place
+    /// lies in is accessed unresolved.
     fn place_accesses(
         &mut self,
         kind: AccessKind,
@@ -152,10 +260,9 @@ impl State<'_> {
         reached: &[IrRootId],
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
+        self.selecting_accesses(place, point, subscripts, accesses)?;
         let Some(placed) = self.resolve_place(place, point, subscripts)? else {
-            let ir_place = &self.form.analysis.places[place.index()];
-            let mut within = vec![ir_place.base];
-            within.extend(ir_place.possible_roots.iter().copied());
+            let mut within = self.reachable_roots(place);
             within.extend(reached.iter().copied());
             within.sort_unstable_by_key(|root| root.0);
             within.dedup();

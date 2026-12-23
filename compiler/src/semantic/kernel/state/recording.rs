@@ -651,7 +651,8 @@ pub(crate) fn exercise(
 /// [GRAM-13] An instruction's accesses agree with what it does: every root a
 /// write, a call, a rebinding or a hold gives a new content has a write or a
 /// consumption that may lie in it, and a read's accesses are reads, at least
-/// one, of roots its place may reach.
+/// one, of roots its place may reach or, where it is an entry a key selects,
+/// of what the key names.
 fn check_accesses(
     state: &mut State<'_>,
     form: &IrFunction,
@@ -675,11 +676,17 @@ fn check_accesses(
     if let IrAnalysisInstruction::Read { place, .. } = instruction {
         let ir_place = &form.analysis.places[place.index()];
         let reaches = |root: IrRootId| root == ir_place.base || ir_place.possible_roots.contains(&root);
-        let reads = !accesses.is_empty()
-            && accesses.iter().all(|access| {
+        let keyed = ir_place
+            .steps
+            .iter()
+            .any(|step| matches!(step, IrStep::Index { offset, .. } if state.is_key(*offset)));
+        let reads = accesses.iter().any(|access| match &access.place {
+            Accessed::Places { roots, .. } => roots.iter().copied().any(reaches),
+            Accessed::Unresolved { .. } => true,
+        }) && accesses.iter().all(|access| {
                 access.kind == AccessKind::Read
                     && match &access.place {
-                        Accessed::Places { roots, .. } => roots.iter().copied().all(reaches),
+                        Accessed::Places { roots, .. } => keyed || roots.iter().copied().all(reaches),
                         Accessed::Unresolved { .. } => true,
                     }
             });
