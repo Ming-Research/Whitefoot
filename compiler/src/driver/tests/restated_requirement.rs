@@ -302,11 +302,11 @@ fn a_restatement_beside_an_alias_of_a_function_of_a_definitions_name_is_accepted
 /// body is `body`, and the verdict with the offered declarations in the
 /// contract of both of its records [MOD-7].
 #[track_caller]
-fn public_caller(header: &str, row: &str, body: &str) -> (String, Option<String>) {
+fn public_caller(row: &str, body: &str) -> (String, Option<String>) {
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
-            b"pkg::lib: [std::process];\npkg: [pkg::lib, std::process];\n\nentry app = pkg::main;\n",
+            b"pkg::lib: [];\npkg: [pkg::lib, std::process];\n\nentry app = pkg::main;\n",
         ),
         CompilerLimits::default(),
     )
@@ -322,7 +322,7 @@ fn public_caller(header: &str, row: &str, body: &str) -> (String, Option<String>
             format!(" contract {{\n  {}\n}}", contract.join("\n  "))
         };
         let head = format!("fn relay(v: &[u64], n: u64) -> result: unit {row}{block}");
-        let interface = format!("{header}{declared}\npublic {head} doc \"Forwards to need.\";\n");
+        let interface = format!("{declared}\npublic {head} doc \"Forwards to need.\";\n");
         let implementation = format!("{callee}{head} {{\n{body}  return unit;\n}}\n");
         let records: Vec<(&str, &[u8])> = vec![
             ("lib/module.wfm", interface.as_bytes()),
@@ -343,14 +343,14 @@ fn public_caller(header: &str, row: &str, body: &str) -> (String, Option<String>
 /// and it is accepted in both records.
 #[test]
 fn a_restatement_in_a_public_caller_is_accepted() {
-    repaired(public_caller("", "pure", CALL));
+    repaired(public_caller("pure", CALL));
 }
 
 /// [INV-1] the invariants of a public caller's body are declared in its
 /// implementation record, not in its interface record.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_a_loop_invariant() {
-    never_wrong(public_caller("", "reads(v)", &format!(
+    never_wrong(public_caller("reads(v)", &format!(
         "  for (\n    i in 0_u64..v^.len,\n    invariant forall small(k in 0_u64..i): v^[k] <= v^[k]\n  ) {{\n    let got = v^[i];\n  }}\n{CALL}"
     )));
 }
@@ -388,9 +388,59 @@ fn a_restatement_does_not_redeclare_a_result_binder_after_a_parameters_contract(
     ));
 }
 
-/// [MOD-4, TYPE-6] a public caller's contract stands in the interface record
+
+/// The call of another module's `need` from a public `relay` whose interface
+/// record begins with `header`, with the offered declarations in the contract
+/// of both of the caller's records [MOD-7].
+#[track_caller]
+fn public_caller_elsewhere(header: &str) -> (String, Option<String>) {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::lib: [];\npkg::mid: [pkg::lib, std::process];\npkg: [pkg::lib, pkg::mid, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .expect("the graph forms");
+    let callee = need("u64", &doubled(8, "n + n", "+"), "d7");
+    let declared = callee
+        .replace("fn need", "public fn need")
+        .replace("{\n  return unit;\n}\n\n", "doc \"Requires every element below a sum.\";\n");
+    let verdict = |contract: &[String]| {
+        let block = if contract.is_empty() {
+            String::new()
+        } else {
+            format!(" contract {{\n  {}\n}}", contract.join("\n  "))
+        };
+        let head = format!("fn relay(v: &[u64], n: u64) -> result: unit pure{block}");
+        let interface = format!("{header}public {head} doc \"Forwards to need.\";\n");
+        let implementation = format!("{head} {{\n  pkg::lib::need(v: v, n: n);\n  return unit;\n}}\n");
+        let records: Vec<(&str, &[u8])> = vec![
+            ("lib/module.wfm", declared.as_bytes()),
+            ("lib/need.wf", callee.trim_end().as_bytes()),
+            ("mid/module.wfm", interface.as_bytes()),
+            ("mid/relay.wf", implementation.as_bytes()),
+            ("module.wfm", super::ROOT_INTERFACE),
+            ("main.wf", MAIN.as_bytes()),
+        ];
+        let inputs = super::module_inputs(&graph, &records);
+        crate::driver::check_module_program_under(&graph, &inputs, CompilerLimits::default(), RuleSet::Draft)
+            .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
+    };
+    let rejection = verdict(&[]);
+    assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
+    (rejection.clone(), offered(&rejection).map(|declarations| verdict(&declarations)))
+}
+
+/// The control of the case below.
+#[test]
+fn a_restatement_in_a_public_caller_of_another_module_is_accepted() {
+    repaired(public_caller_elsewhere(""));
+}
+
+/// [MOD-4, TYPE-6] a public caller's contract stands in its interface record
 /// too, where that record's aliases are visible.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_an_alias_of_its_interface() {
-    never_wrong(public_caller("alias d3 = std::process;\n\n", "pure", CALL));
+    never_wrong(public_caller_elsewhere("alias d3 = std::process;\n\n"));
 }
