@@ -927,8 +927,9 @@ workflow. The engine's job records show no job on that host after 2026-12-12
 21:24 UTC. That limit is also shorter than the run: the first run took 34
 minutes with no quiet waits. The latency and fixed-cost parts of this rule,
 the scripts that applied them and `COMPARE_CLIENTS` are gone: `handoff-latency`
-below takes those measurements. `redis-bench.sh compare` keeps
-`COMPARE_QUIET` and `compare-load.csv`, which the Firn part needs.
+below takes those measurements. The waiting for a quiet host and the record of
+each pass's background that the Firn part added to `redis-bench.sh compare` are
+gone too: `compare-firn` below measures Firn on the NUC.
 
 ### NUC measurements (written before any result was read)
 

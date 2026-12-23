@@ -39,12 +39,7 @@
 #                                 COMPARE_PASSES passes (default 6); with PERF
 #                                 naming a perf executable it then records a
 #                                 flat profile of each image under
-#                                 COMPARE_PROFILE (default mset at depth 16).
-#                                 COMPARE_QUIET, a share such as 0.05, makes
-#                                 each image's pass first wait until all CPUs
-#                                 together were at most that busy over two
-#                                 seconds, up to COMPARE_QUIET_WAIT seconds
-#                                 (default 600)
+#                                 COMPARE_PROFILE (default mset at depth 16)
 #
 # firn is built with the options FIRN_LINK names, --full-lto when it is unset;
 # the records before the quick mode built it with none.
@@ -201,42 +196,6 @@ start() {
 stop() {
     kill "$server"
     wait "$server" 2>/dev/null || true
-}
-
-# The busy and total jiffies, summed, of the CPUs a comma list does not name
-# (every CPU for an empty list), from /proc/stat.
-others_times() {
-    awk -v mine="$1" '
-        BEGIN { n = split(mine, c, ","); for (i = 1; i <= n; i++) own["cpu" c[i]] = 1 }
-        /^cpu[0-9]/ && !($1 in own) { idle += $5 + $6; for (i = 2; i <= 9; i++) total += $i }
-        END { print total - idle, total }' /proc/stat
-}
-
-# The busy share of the CPUs a comma list does not name since an others_times
-# reading of the same list.
-background_since() {
-    set -- $1 $(others_times "$2")
-    awk -v bb="$1" -v tb="$2" -v ba="$3" -v ta="$4" \
-        'BEGIN { printf "%.4f", ta > tb ? (ba - bb) / (ta - tb) : 0 }'
-}
-
-# Waits until every CPU together was at most COMPARE_QUIET busy over two
-# seconds, or COMPARE_QUIET_WAIT seconds (default 600) have passed; waited and
-# quiet hold the seconds waited and the last share.
-quiet_wait() {
-    waited=0
-    while :; do
-        sample=$(others_times "")
-        sleep 2
-        quiet=$(background_since "$sample" "")
-        waited=$((waited + 2))
-        if awk -v s="$quiet" -v q="$COMPARE_QUIET" 'BEGIN { exit !(s <= q) }'; then
-            break
-        fi
-        if [ "$waited" -ge "${COMPARE_QUIET_WAIT:-600}" ]; then
-            break
-        fi
-    done
 }
 
 fail() {
@@ -594,10 +553,6 @@ compare_client() {
 # requests,rps,server_cpu_us_per_request,p50_ms,p99_ms, and each test's
 # request count is sized from the
 # fastest image's pilot so that every image runs the same count.
-# compare-load.csv keeps each pass's start and end in seconds since the epoch,
-# the seconds it waited for a quiet host, the last share that wait read, and
-# the busy share of the CPUs neither the server nor the client was placed on
-# over the pass.
 if [ "$MODE" = compare ]; then
     total=$(nproc)
     tests=${COMPARE_TESTS:-mset set get}
@@ -609,7 +564,6 @@ if [ "$MODE" = compare ]; then
     done
     reversed=$(echo $names | tr ' ' '\n' | awk '{ a[NR] = $0 } END { for (i = NR; i > 0; i--) printf "%s ", a[i] }')
     echo 'line,pass,cpus,test,depth,requests,rps,server_cpu_us_per_request,p50_ms,p99_ms' >"$OUT/compare.csv"
-    echo 'line,pass,cpus,began_s,ended_s,waited_s,quiet_share,background_share' >"$OUT/compare-load.csv"
     for n in ${COMPARE_CPUS:-1 2}; do
         if [ "$n" -ge "$total" ]; then
             echo "skip,$n server CPUs,only $total on this host"
@@ -647,22 +601,12 @@ if [ "$MODE" = compare ]; then
                 order=$reversed
             fi
             for name in $order; do
-                waited=0
-                quiet=
-                if [ -n "${COMPARE_QUIET:-}" ]; then
-                    quiet_wait
-                fi
-                used="$SERVER_CPUS,$CLIENT_CPUS"
-                before=$(others_times "$used")
-                began=$(date +%s)
                 start "image-$name"
                 while read -r test depth requests; do
                     echo "$name,$pass,$n,$test,$depth,$requests,$(compare_client "$test" "$depth" "$requests")" |
                         tee -a "$OUT/compare.csv"
                 done <"$sizes"
                 stop
-                echo "$name,$pass,$n,$began,$(date +%s),$waited,$quiet,$(background_since "$before" "$used")" |
-                    tee -a "$OUT/compare-load.csv"
             done
             pass=$((pass + 1))
         done
