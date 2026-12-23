@@ -1,5 +1,5 @@
 struct Outer {
-  held: Box<Node>;
+  kept: Box<Node>;
 }
 
 struct Node {
