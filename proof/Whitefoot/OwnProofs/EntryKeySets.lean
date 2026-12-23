@@ -61,12 +61,14 @@ private theorem selectors_targets {e : Held} {q : Place} (h : q ∈ e.selectors)
   | owned => simp [Held.selectors] at h
   | ref | range => exact ⟨_, rfl⟩
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Key.back {s t : Store} {g : Frame P} {q : Place} (came : EntriesFrom s t g.act) (h : Key R t g q) :
     Key R s g q := by
   obtain ⟨fn, j, b, point, body, p, hp, e, saved, he⟩ := h
   obtain ⟨ts, ht⟩ := selectors_targets he
   exact ⟨fn, j, b, point, body, p, hp, e, came p.1 e ts saved ht, he⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame moved within its function was passed the same arguments. -/
 theorem Key.moved {s : Store} {f f' : Frame P} {fn j k : Nat} {q : Place} {b : Body Ty} (act : f'.act = f.act)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
@@ -93,16 +95,20 @@ theorem Backed.present {s : Store} {q : Place} (h : Backed s q) : s.root? q.root
   have none : s.root? r = Option.none := none
   cases path <;> simp [Store.get?, none, selectorBacked] at h
 
+omit [Code C P] [DecidableEq Ty] in
 theorem StackKeys.none {s : Store} : StackKeys R s [] := ⟨fun _ h => (by cases h), List.Pairwise.nil⟩
 
 variable {s t : Store} {f f' c : Frame P} {gs : List (Frame P)}
 
+omit [Code C P] [DecidableEq Ty] in
 theorem StackKeys.tail (h : StackKeys R s (f :: gs)) : StackKeys R s gs :=
   ⟨fun g hg => h.live g (List.mem_cons_of_mem _ hg), (List.pairwise_cons.mp h.clear).2⟩
 
+omit [Code C P] [DecidableEq Ty] in
 theorem StackKeys.below (h : StackKeys R s (f :: gs)) :
     ∀ g ∈ gs, ∀ q, Key R s g q → ∀ d ∈ f.dests, d.covers q = false := (List.pairwise_cons.mp h.clear).1
 
+omit [Code C P] [DecidableEq Ty] in
 theorem StackKeys.push (h : StackKeys R s gs) (live : ∀ q, Key R s c q → Backed s q)
     (clear : ∀ g ∈ gs, ∀ q, Key R s g q → ∀ d ∈ c.dests, d.covers q = false) : StackKeys R s (c :: gs) where
   live g hg := by
@@ -327,7 +333,7 @@ theorem dest_quiet {dest : Place} (hd : dest ∈ d.ctl.pendingDest) :
   · cases w with
     | owned v =>
       have quiet : v.releaseWork = false :=
-        RowOwners.primitive_quiet (lawful d.toRowRun) primitive (fits v value)
+        RowOwners.primitive_quiet (RowEdits.lawful d.toRowRun) primitive (fits v value)
       have work : v.releaseWork = true := work
       rw [quiet] at work
       cases work
@@ -488,7 +494,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- No control installs a reference in an entry binding of a frame there
 was. -/
-theorem control_entries (reach : R.Reached m) (S : RowStep R m st f callers u ctl M1 fn j b node)
+theorem control_entries (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) :
     EntriesFrom u m₂.store g.act := by
@@ -521,7 +527,7 @@ theorem control_entries (reach : R.Reached m) (S : RowStep R m st f callers u ct
 /-- A control that returns nothing writes no root in which an argument's key
 set lies. -/
 theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none)
-    (S : RowStep R m st f callers u ctl M1 fn j b node)
+    (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e)
     (own : (∀ entry args dests n, ctl ≠ .call entry args dests n) →
@@ -589,7 +595,7 @@ private theorem pairs_backed {sid : StrandId} {holding : List ObjId} {q : Place}
 
 /-- The last return of a stack writes no root in which an argument's key set
 lies. -/
-theorem last_backed {r : List Owned} {q : Place} (S : RowStep R m st f [] u (.ret r) M1 fn j b node)
+theorem last_backed {r : List Owned} {q : Place} (S : Hold.RowStep R m st f [] u (.ret r) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r) accs eff = .next m₂ e)
     (away : ∀ x, q.root ≠ .binding f.act x) (back : Backed u q) : Backed m₂.store q := by
   have last : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } { f with dests := [] } [] (.ret r)
@@ -602,7 +608,7 @@ theorem last_backed {r : List Owned} {q : Place} (S : RowStep R m st f [] u (.re
 
 /-- A return keeps each key set none of its saved places covers. -/
 theorem ret_backed {r : List Owned} {q : Place} (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none)
-    (S : RowStep R m st f callers u (.ret r) M1 fn j b node)
+    (S : Hold.RowStep R m st f callers u (.ret r) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers (.ret r)
       accs eff = .next m₂ e) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames)
     (key : Key R m.store g q) (clear : ∀ d ∈ f.dests, (∀ c, d.root ≠ .constant c) → d.covers q = false)
@@ -638,6 +644,7 @@ private theorem bound_value {A : ActId} {args : List (String × Held)} {n : Stri
   · cases eq
     exact mem
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing a strand, and perhaps adding one, where the others keep their
 key sets. -/
 theorem set_keys {st' : Strand P} {extra : List (Strand P)} (hs : m₂.strands = setL (m.strands ++ extra) st')
@@ -660,7 +667,7 @@ theorem set_keys_one {st' : Strand P} (hs : m₂.strands = setL m.strands st') (
 /-- A row and its control keep the key sets of every frame's arguments. -/
 theorem control_keys (kept : RowSelectionKept) (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
-    (res : R.result m st f = .ok u evs ctl) (S : RowStep R m st f callers u ctl M1 fn j b node)
+    (res : R.result m st f = .ok u evs ctl) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) : KeysHeld R m₂ := by
   have live := running.2.1
@@ -902,7 +909,9 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       cases hss
       have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
       rw [release_strands hr] at h2
-      refine still_keys (st := st) old mem h2 rfl (StackOrder.Plain.release .refl hr) ?_ fun h => h
+      refine still_keys (st := st) old mem h2 rfl (by
+        rw [setStrand_store]
+        exact StackOrder.Plain.release .refl hr) ?_ fun h => h
       intro y hy g hg k key
       show RootKept.Same k.root m.store m₃.store
       refine StoreSame.release_same hr (.other fun root => ?_)
@@ -933,7 +942,9 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       cases hss
       have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
       rw [endOfLife_strands hr] at h2
-      refine still_keys (st := st) old mem h2 rfl (StackOrder.life_plain reach hr) ?_ fun h => h
+      refine still_keys (st := st) old mem h2 rfl (by
+        rw [setStrand_store]
+        exact StackOrder.life_plain reach hr) ?_ fun h => h
       intro _ _ _ _ k _
       show RootKept.Same k.root m.store m₃.store
       exact .of_eq (StoreSame.endOfLife_none_store hr)
@@ -1072,7 +1083,7 @@ theorem step_keys (kept : RowSelectionKept) (reach : R.Reached m) (run : R.Agree
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-          have S : RowStep R m st f callers store ctl M1 fn j b node :=
+          have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_keys kept reach run old running hfr res S hss
