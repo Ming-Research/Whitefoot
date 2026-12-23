@@ -516,12 +516,8 @@ theorem rowLog {q : Bool} {m : Machine P} {r : StrandReach} {row : Row P} {t : S
 theorem run_fine {x : Strand P} (h : x.mode = .run) : Fine x :=
   .of fun _ _ _ _ e => by rw [h] at e; cases e
 
-theorem goto_mode (x : Strand P) (p : P) : (x.goto p).mode = x.mode := by
-  unfold Strand.goto
-  split <;> rfl
-
 theorem goto_fine {x : Strand P} (p : P) (h : x.mode = .run) : Fine (x.goto p) :=
-  run_fine ((goto_mode x p).trans h)
+  run_fine ((FrameReach.goto_fields x p).2.2.2.trans h)
 
 section
 variable {env : Env} {m n : Machine P} {st : Strand P} {e : List Effect}

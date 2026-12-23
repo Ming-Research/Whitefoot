@@ -1508,7 +1508,7 @@ variable [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId} {x : St
 
 /-- What a step of a strand whose record is `x` does. -/
 def Steps (c : C) (env : Env) (m n : Machine P) (x : Strand P) : Prop :=
-  ∃ X new gone B, Moved m n.strands n.store x X new gone B ∧ 
+  ∃ X new gone B, Moved m n.strands n.store x X new gone B ∧
     (Sources c env m x → Feeds m n.store x ∧ HostValue X)
 
 /-- A step that keeps the frames and the owed drops. -/
@@ -2993,12 +2993,6 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
     · intro k d w nx v h
       rw [(born y hB).mode] at h
       cases h
-
-theorem Reaches.join {a b d : Machine P} (h : Reaches c env a b) (k : Reaches c env b d) :
-    Reaches c env a d := by
-  induction h with
-  | refl => exact k
-  | step _ _ _ _ st _ ih => exact .step _ _ _ _ st (ih k)
 
 /-- Where each step names only its frame's places, every machine on the way
 has its references in their frames' reach. -/
