@@ -22,26 +22,6 @@ struct S3<T: drop> {
 }
 
 struct S4<T: drop> {
-  left: Option<Box<S5<Option<T>>>>;
-  right: Option<Box<S5<Box<T>>>>;
-}
-
-struct S5<T: drop> {
-  left: Option<Box<S6<Option<T>>>>;
-  right: Option<Box<S6<Box<T>>>>;
-}
-
-struct S6<T: drop> {
-  left: Option<Box<S7<Option<T>>>>;
-  right: Option<Box<S7<Box<T>>>>;
-}
-
-struct S7<T: drop> {
-  left: Option<Box<S8<Option<T>>>>;
-  right: Option<Box<S8<Box<T>>>>;
-}
-
-struct S8<T: drop> {
   item: T;
 }
 

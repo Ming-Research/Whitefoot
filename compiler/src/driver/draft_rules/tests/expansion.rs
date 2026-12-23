@@ -89,7 +89,6 @@ fn beyond(failure: &CompilationFailure, declaration: &str, allowance: usize, app
 fn eight_levels_reach_the_limit_and_nine_pass_it() {
     assert_accepted(&program(&levels(8)), RuleSet::Draft);
     let nine = program(&levels(9));
-    assert_accepted(&nine, RuleSet::Active);
     let (failure, cited) = rejected(&nine, RuleSet::Draft);
     assert!(cited.starts_with("fn level0<"), "{cited}");
     beyond(&failure, "level9", 288, 18);
@@ -135,23 +134,25 @@ fn order_repeats_and_other_declarations_change_no_count() {
 
 #[test]
 fn constructions_and_group_members_are_applications_of_their_writer() {
-    for (source, writer) in [
+    for (source, writer, target) in [
         (
             include_str!(
-                "../../../../../tests/conformance/next/cases/fn12-neg-constructions-of-a-doubling-struct.wf"
+                "../../../../../tests/conformance/next/cases/fn12-neg-last-level-constructs-at-two-types.wf"
             ),
-            "fn build<T: drop>",
+            "fn level0<",
+            "Cell",
         ),
         (
             include_str!(
                 "../../../../../tests/conformance/next/cases/fn12-neg-group-member-signature-applies-a-doubling-struct.wf"
             ),
             "fn build<interface Reader<R>>",
+            "S8",
         ),
     ] {
         let (failure, cited) = rejected(source, RuleSet::Draft);
         assert!(cited.starts_with(writer), "{cited}");
-        beyond(&failure, "S8", 288, 18);
+        beyond(&failure, target, 288, 18);
     }
 }
 
@@ -329,7 +330,7 @@ fn an_interface_beyond_the_limit_is_one_verdict_for_every_reader() {
         assert_eq!(place(&alone), place(&owner));
         beyond(&reader, "pkg::data::S9", 288, 18);
     }
-    let within = structs(8).trim_end().to_owned() + "\n";
+    let within = structs(3).trim_end().to_owned() + "\n";
     let modules = Modules::new(
         GRAPH,
         &[("data/module.wfm", &within), ("main.wf", MAIN.trim_start())],
@@ -337,7 +338,7 @@ fn an_interface_beyond_the_limit_is_one_verdict_for_every_reader() {
     take_expansion_work();
     modules
         .module("pkg", false)
-        .expect("eight levels are within the limit");
+        .expect("three levels are within the limit");
     assert!(
         take_expansion_work().instances > 0,
         "a check forms instances"
@@ -370,9 +371,6 @@ fn library_bodies_in_the_unit_change_no_verdict() {
             ("main.wf", &main),
         ],
     );
-    modules
-        .module("pkg::data", false)
-        .expect("the library is within the limit");
     let restricted = modules
         .module("pkg", false)
         .expect_err("the reader is refused on the interface");
@@ -589,32 +587,28 @@ fn every_foreign_declaration_a_judgment_reaches_is_read() {
     });
 }
 
-/// The active rules set no limit: nine levels are accepted and lowered, with
-/// the same module text from a cold cache and from a warm one as from none.
+/// The active rules set no limit: a program beyond it is accepted and lowered,
+/// with the same module text from a cold cache and from a warm one as from none.
 #[test]
-fn the_active_rules_build_nine_levels_with_and_without_the_cache() {
-    let main = "
-fn main() -> status: std::process::ExitStatus pure {
-  let code = level5::<u8>();
-  return std::process::exit_status(code: code);
-}
-";
-    let source = format!("{}{main}", levels(9).join("\n"));
-    let inputs = [SourceInput::new("levels.wf", source.as_bytes())];
+fn the_active_rules_build_past_the_limit_with_and_without_the_cache() {
+    let source = include_str!(
+        "../../../../../tests/conformance/next/cases/fn12-neg-seven-reset-positions.wf"
+    )
+    .replace(
+        "return exit_status(code: 0_u8)",
+        "let code = reset::<u8, u8, u8, u8, u8, u8, Bool>();\n  return exit_status(code: code)",
+    );
+    let inputs = [SourceInput::new("reset.wf", source.as_bytes())];
     let limits = CompilerLimits::default();
     let off = crate::OverlapLowering::Off;
-    let directory = crate::driver::tests::CacheDirectory::new("nine-levels");
+    let directory = crate::driver::tests::CacheDirectory::new("past-the-limit");
     take_expansion_work();
     let built = [
         crate::driver::compile(&inputs, limits),
         crate::driver::compile_with_cache(&inputs, limits, off, &directory.open()),
         crate::driver::compile_with_cache(&inputs, limits, off, &directory.open()),
     ]
-    .map(|module| {
-        module
-            .expect("the active rules accept nine levels")
-            .into_string()
-    });
+    .map(|module| module.expect("the active rules set no limit").into_string());
     assert_eq!(take_expansion_work().judged, 0);
     assert_eq!(built[0], built[1]);
     assert_eq!(built[0], built[2]);

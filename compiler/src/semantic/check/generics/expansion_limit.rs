@@ -73,7 +73,8 @@ enum Term {
     Parameter(usize),
     /// A primitive type, by its spelling.
     Primitive(String),
-    Nominal(DeclarationId, Vec<Row>),
+    /// A source, PRE-1 or container nominal at its arguments.
+    Nominal(ResolvedTarget, Vec<Row>),
     Function(DeclarationId, Vec<Row>),
     Literal(u64),
     NamedConst(DeclarationId),
@@ -150,9 +151,9 @@ impl Table {
                 .get(position)
                 .copied()
                 .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into()),
-            Term::Nominal(declaration, parts) => {
+            Term::Nominal(nominal, parts) => {
                 let parts = self.substitute_all(&parts, arrived)?;
-                self.intern(Term::Nominal(declaration, parts))
+                self.intern(Term::Nominal(nominal, parts))
             }
             Term::Function(declaration, parts) => {
                 let parts = self.substitute_all(&parts, arrived)?;
@@ -649,12 +650,14 @@ impl<'unit> TypeContext<'unit> {
                 declaration,
                 class: DeclarationClass::GenericType,
             } => names.term(GenericParameterKey::Source(declaration), node),
-            ResolvedTarget::Source {
-                declaration,
+            nominal @ (ResolvedTarget::Source {
                 class: DeclarationClass::NominalType,
-            } => {
+                ..
+            }
+            | ResolvedTarget::Prelude(_)
+            | ResolvedTarget::Container(_)) => {
                 let parts = self.application_terms(check_context, table, names, node)?;
-                Term::Nominal(declaration, parts)
+                Term::Nominal(nominal, parts)
             }
             _ => Term::Refused(node),
         };
