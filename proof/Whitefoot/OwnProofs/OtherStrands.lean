@@ -22,14 +22,6 @@ formed from the store its row leaves.
 
 namespace Kernel
 
-/-- Block D (#1514): a step of one strand, of whatever kind, leaves every
-other strand of the machine as it was and its frames in agreement. -/
-def OtherStrandsAgree : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s t : StrandId)
-    (st other : Strand P),
-    R.StepFrom m s st m' → m'.ended = none → t ≠ s → m.strand? t = some other →
-    m'.strand? t = some other ∧ R.StackAgrees m' (pendingPlaces other.pending) other.frames
-
 namespace OtherStrands
 
 open StrandLocal

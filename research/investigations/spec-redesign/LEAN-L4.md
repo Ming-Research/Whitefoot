@@ -37,6 +37,7 @@ other.
 | D | [Block D's parts](#block-ds-parts), starting with 817 | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
 | E | 818 and 927 corrected the model, 926 proves the joins and start, 1070 and 1072 cover history and pending work, 1071 supplies the scope exit correction and three statements for four parallel proofs | `Joins.lean` and the parts in [Block E's proofs](#block-es-proofs) | `StartAgrees`, `EdgeKeepsAgreement` (926), the origins of recorded references and pending work (1070), `ScopeExitStepAgrees` (part 5 of [the scope exit work](#scope-exit-with-other-strands-1071)), `OwedStepAgrees` (1072) | B's and C's, the origins for the last two, and for `ScopeExitStepAgrees` also D's `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and agreement of the other strands |
 | F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
+| Steps of several strands | 1799 and 1811, described in [their section](#the-steps-of-several-strands-1799) | `RowControl.lean`, `RowStatements.lean`, `StartStep.lean`, `ShareStep.lean`; 1811's are its own | `StartStepAgrees`, `JoinStepAgrees`, `ShareStepAgrees`, `AtomicBeginStepAgrees`, `AtomicEndStepAgrees` (1799), the general case of F's `OtherStepsAgree` (1811) | D's `RowEventsAgreeShared` and `OtherStrandsAgree`, both proved by 1514 |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
 | H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` (C2 only at the root's return) and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and both invariants along the run to a reached machine (`Realized.AgreedRun`) for the count, and part L1's `ReachableWellFormed` (item 777) |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
@@ -15114,7 +15115,8 @@ program, the premise would hold of none that starts a strand, and nothing
 could apply them. `ReleaseWalkOrder` stays proved for every program:
 `WalkOrder.lean` splits on the stepping strand's mode, and a joining step
 creates no object. `StartStepAgrees` and `JoinStepAgrees` are new open rows,
-premises of `framesAgree_of_obligations`. Beyond the eight uses of
+premises of `framesAgree_of_obligations`
+([#1799](#the-steps-of-several-strands-1799) proves them from two premises). Beyond the eight uses of
 `reached_shape` the plan counted, `ReleaseOwners.lean`'s `route` needed the
 premise too (it ruled out every control but the five a one-strand step ends
 with), and `RowCreate.lean` names `Joins.Resolved` in full, since
@@ -15233,6 +15235,8 @@ every realized run. By the build and the axiom check.
 `AtomicEndStepAgrees` are new open rows, premises of
 `framesAgree_of_obligations`. `OtherStepsAgree` now also speaks of the steps of
 a strand whose statement has begun and not taken effect.
+[#1799](#the-steps-of-several-strands-1799) proves the three from two
+premises, and #1811 proves `OtherStepsAgree`.
 
 **A starting call's handles.** `RowsKeepHandles` compares the handles a
 row's store holds, with those its control carries, against the handles before
@@ -15243,8 +15247,9 @@ walk reported `RowsKeepHandles` at that start (`proof` check of `81880ee4a`);
 `carriedHandles` now counts a starting call's arguments as a call's, and the
 finding is gone (`proof` check of `6c277b281`). No proof read the start's
 case: the count's proofs rule out every control a sequential run does not
-take, until item 1798 takes them to every program. Item 1799 has the three
-statements above with those of starts and joins, and item 1811 the step of a
+take, until item 1798 takes them to every program.
+[#1799](#the-steps-of-several-strands-1799) proves the three statements above,
+with those of starts and joins, from two premises, and #1811 has the step of a
 strand that waits (`OtherStepsAgree`).
 
 **What the fixtures showed.** `Fixtures/OwnershipAtomic.lean`, with the
@@ -15320,6 +15325,89 @@ of chapter 7 writes an assignment; without it, `stepRealizes` refuses the
 node, since its control leaves the displaced value's release undone
 (`proof` check of `81880ee4a`). Confirmed by the `proof` check of
 `6c277b281`.
+
+## The steps of several strands (#1799)
+
+Six of the frame invariant's obligations speak of steps that only a program
+with several strands or an atomic statement takes. The architect split them in
+two for the owner (item 1799's question `split`, option 1): #1799 proves the
+five steps that end a row, and #1811 the general case of `OtherStepsAgree`,
+the steps of a strand that waits at a join or at an atomic statement's begin.
+
+**What is proved.** Each theorem holds of every realized program and uses only
+the three standard axioms. By the build and the axiom check.
+
+| Theorem | Module | Premises |
+| --- | --- | --- |
+| `startStepAgrees_of_obligations` | `StartStep.lean` | `RowEventsAgreeShared`, `OtherStrandsAgree` |
+| `joinStepAgrees_of_obligations` | `RowStatements.lean` | `OtherStrandsAgree` |
+| `shareStepAgrees_of_obligations` | `ShareStep.lean` | `RowEventsAgreeShared`, `OtherStrandsAgree` |
+| `atomicBeginStepAgrees_of_obligations` | `RowStatements.lean` | `RowEventsAgreeShared`, `OtherStrandsAgree` |
+| `atomicEndStepAgrees_of_obligations` | `RowStatements.lean` | `RowEventsAgreeShared`, `OtherStrandsAgree` |
+
+`OtherStrandsAgree` (`Interface.lean`) says that a step of one strand, of
+whatever kind, leaves every other strand as it was and its frames in
+agreement. [#1514](#the-frame-proofs-for-several-strands-1514) proves both
+premises, for every program. The five rows of `theorems.txt` stay open until
+#1811 closes them by applying the theorems to #1514's.
+
+**How.** `RowControl.lean` holds what the five share. `ofRow` gives the row's
+`RowContext` with the frames that wait below; `advance` carries the running
+frame along the edge its control takes; `stay` keeps it at its node, judged at
+the state on entry, while the strand waits; `allAgree_of_others` joins the
+stepping strand's stack, a started strand's and the other strands'. What each
+step adds:
+
+* A join's row accesses nothing, so store and trace are those before it.
+* An end changes no store, and its events end no reference (`InertKind`); the
+  state after the row already holds no valid reference rooted at the
+  statement's state.
+* A begin has bound its reference `v` in the row, and the frame is judged at
+  the state before it. No statement is open there, so that state holds no
+  valid reference named `v` (`StateHeld.tracked_in`), and every other one it
+  holds is held after the binding too (`frameAgrees_unbound`).
+* A share writes one handle to its event's binding after the row. The frame's
+  part is the creation's `Creation.Installed.agrees`; `handle_receiver` gives
+  its conditions on the binding in every program.
+* A start writes its arguments in an activation no frame of its strand reads
+  (`Reads`), and the started strand's one frame agrees with the state on entry
+  to its function as a callee's does (`EntryBindings.agree`).
+
+**No counterexample.** Three walks were added before the proofs, each of every
+interleaving with no finding: `updateWhileWaiting`
+(`Fixtures/OwnershipAtomicTesting.lean`), where one strand updates the whole
+state in place while another waits for it; F6, a join onto a live primitive
+binding a reference names; and F7, a started function whose entry node is a
+loop's head (`Fixtures/OwnershipStrands.lean`). By the `proof` check, run
+51259248074.
+
+**What #1514 shares.** A goto and a creation (`RowStepsAgree.lean`) use two
+lemmas here: `RowControl.allAgree_of_others`, the assembly of `AllAgree` after
+a step, and, for a creation, `RowControl.handle_receiver` with
+`Creation.Installed.agrees`, a handle written to the running frame's own
+binding.
+
+**For #1811.** Read or inferred, not proved:
+
+* It takes the same two premises and `allAgree_of_others`.
+* A joining strand: `joinResults` writes each result to a binding of the frame,
+  dead or primitive and of fitting type (`Joining`, `ResultFits`), and a live
+  reference to it stays valid, since the write is of the whole place (F6). The
+  joined activations are dropped. `resultRoot`, `resultTrace` and
+  `localWriteBelow` of `CallReturn.lean` serve where they take no `sequential`.
+* A strand waiting at a begin: its binding holds the state's reference by
+  `HoldInv.wr` (`ExitHoldBase.lean`), whose type and existence come from
+  `beginAtType` and `guardStateFit` (`Realizes.lean`).
+* A fact of the run is missing: `refValid m.trace` of the waiting statement's
+  binding. By reading, neither a write nor an update's marked consumption ends
+  a reference to exactly a state (`invEvOf`), `consumeRejection` refuses a
+  consumption through a reference, `Body.atomicsFormed` refuses a written place
+  rooted at a state, and `StatementObjectsLive` keeps the object live. What is
+  inferred is that the analysis's refusal reaches a realized row's accesses, by
+  an induction over the run like `HoldInv`'s.
+
+The second invariant's obligations for the same steps (`StartStepShares` and
+its siblings) stay with [block D's part 5c5](#block-ds-parts).
 
 ## Realization for several strands (#1224): the first case's instance theorem
 

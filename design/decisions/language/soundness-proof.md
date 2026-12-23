@@ -454,6 +454,10 @@ Part L4's realization for several strands is built in three items, each merged o
 - rejected: an agent proposed two items, the first adding atomic statements and the first case's check, the second the instance theorem; the architect rejected it for the owner, because the first change would about double, with more reviews, and merge the state root's fix with the strands' change.
 - rejected: an agent proposed one item for all three parts; the architect rejected it for the owner, because one large change would stall whole wherever a part stalls, the instance theorem's kernel check time being unmeasured, and the ownership proofs waiting for it would wait too.
 
+### decision l4-steps-of-several-strands-are-proved-in-two-items
+The six steps part L4 has for strands and shared objects are proved in two items: the five that end a row, then the steps of a strand that waits.
+- rejected: an agent proposed proving all six statements in one item; the architect rejected it for the owner, because one review would cover about 3,000 lines and the hardest step would hold back the other five.
+
 ### decision l4-first-concurrent-instance-is-a-hand-transcription
 Part L4's first concurrent case of realization is `tests/programs/bound_context_block_end.wf` transcribed by hand into chapter 7's bodies and run through the fixtures' lowering.
 - rejected: an agent proposed first making the construct table's code realize the relation and checking the case's own code; the architect rejected it for the owner, because the generalized relation would get its first concurrent case only once that gap, which concurrency does not cause, closes.

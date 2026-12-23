@@ -584,6 +584,10 @@ import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
+import Whitefoot.OwnProofs.RowControl
+import Whitefoot.OwnProofs.RowStatements
+import Whitefoot.OwnProofs.StartStep
+import Whitefoot.OwnProofs.ShareStep
 import Whitefoot.OwnProofs.OtherStrands
 import Whitefoot.OwnProofs.RowStepsAgree
 import Whitefoot.OwnProofs.UpdateTarget

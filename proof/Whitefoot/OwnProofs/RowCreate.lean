@@ -858,22 +858,16 @@ theorem formation_roots (hseq : prog.sequential = true) (ht : callsTyped tc prog
   formation_roots_of ht hb (fun _ h => h) fun _ hn _ _ _ he =>
     absurd (OwnProgram.sequential_mem hseq (List.mem_of_getElem? hb) hn he) (by simp [Ev.concurrent])
 
-/-- An atomic statement binds a reference, so no holder starts from the state
-of an owned binding. -/
-theorem formation_roots_apart {name : String} (ht : callsTyped tc prog = true)
-    (hb : prog[fn]? = some b) (own : b.isOwn name = true) :
-    ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot (fun r => r ≠ .state name) e := by
+/-- No reference of a body is formed at the state of an atomic statement named
+by an own-mode binding: a statement's binding is reference-mode [SHARE-2]. -/
+theorem formation_roots_own (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) {name : String} {ty : Ty}
+    (own : b.decl? name = some (ty, .own)) :
+    ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot (· ≠ .state name) e := by
   refine formation_roots_of ht hb (fun _ h => h name) ?_
-  intro nd hn x p g he eq
+  intro nd hn x p g he same
   have h := typed_event ht hb nd hn _ he
-  rw [← SRoot.state.inj eq] at own
-  cases hd : b.decl? x with
-  | none => simp [Body.isOwn, hd] at own
-  | some pair =>
-    obtain ⟨t, mode⟩ := pair
-    cases mode with
-    | own => simp [evTyped, hd] at h
-    | ref => simp [Body.isOwn, hd] at own
+  cases same
+  simp [evTyped, own] at h
 
 theorem typed_input (hseq : prog.sequential = true) (hc : accepted tc pr prog = true)
     (hf : programFormed tc pr prog = true) (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
@@ -1398,13 +1392,6 @@ structure Receiver (rootTy : Root → Option Ty) (b : Body Ty)
   user : machineName name = false
   live : name ∈ out.live
 
-structure Destination (tc : TypeCells Ty) (rootTy : Root → Option Ty) (b : Body Ty)
-    (out : AState Ty) (act : ActId) (name : String) (ty : Ty) : Prop
-    extends Receiver rootTy b out act name ty where
-  handle : tc.handle ty = true
-  paths : ∀ h ∈ out.holders, h.invalid = none → ∀ l ∈ h.targets,
-    Joins.Resolved l ∧ l.known.root ≠ .state name ∧ (l.known.root = .binding name → l = .path (wholeOf name))
-
 theorem share_output {src : Src Ty} {stateTy : Ty}
     (he : evs.getLast? = some (.share name src stateTy))
     (ho : out = (passEvents c input evs).1) :
@@ -1415,60 +1402,18 @@ theorem share_output {src : Src Ty} {stateTy : Ty}
   rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
   exact ⟨(useLeaves c (passEvents c input evs.dropLast).1 src.leaves).1, rfl⟩
 
-theorem destination {R : Realized C P Ty} {f : Frame P} {callers : List (Frame P)} {store : Store}
-    {src : Src Ty} {stateTy : Ty}
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (point : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) input node.evs = true)
-    (he : node.evs.getLast? = some (.share name src stateTy))
-    (hi : R.stateAt fn j = some input) (ho : R.outAt fn j = some out) :
-    ∃ ty, Destination R.tc (R.rootTy (f :: callers) store) b out f.act name ty := by
-  have ht := real.2.2.2.1
-  have hm : Ev.share name src stateTy ∈ node.evs := by rw [last_event he]; simp
-  have typed := typed_event ht hb node (List.mem_of_getElem? hn) _ hm
-  simp only [nodeFormed, Bool.and_eq_true] at hf
-  have own : b.isOwn name = true :=
-    List.all_eq_true.mp (List.all_eq_true.mp hf.1.1.1.2 _ hm) name List.mem_cons_self
-  obtain ⟨ty, hd, handle⟩ : ∃ ty, b.decl? name = some (ty, .own) ∧ R.tc.handle ty = true := by
-    cases eq : b.decl? name with
-    | none => simp [Body.isOwn, eq] at own
-    | some pair =>
-      obtain ⟨ty, mode⟩ := pair
-      simp [Body.isOwn, eq] at own
-      subst mode
-      exact ⟨ty, rfl, by simp only [evTyped, eq, Bool.and_eq_true] at typed; exact typed.1⟩
-  have lawful : LawfulCells R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
-    exact law
-  have np : R.tc.primitive ty = false := by
-    cases eq : R.tc.primitive ty with
-    | false => rfl
-    | true => exact Bool.noConfusion (handle.symm.trans (lawful.primitive_not_handle ty eq))
-  have hj := (List.getElem?_eq_some_iff.mp hn).1
-  have hinput := Realized.ins_of_stateAt hb hi
-  obtain ⟨ex, pass⟩ := final_pass_for real.1 real.2.1 hb (allow := fun r => r ≠ .state name)
-    (fun _ => by simp) (formation_roots_apart ht hb own)
-  have eqo := Option.some.inj (ho.symm.trans (Realized.outAt_of (R := R) hb (pass.atNode hj).after))
-  have good : Joins.Good (fun r => r ≠ .state name) out := by
-    rw [eqo]
-    exact (pass.goodAt hj).2
-  have eq : out = (passEvents (ctxAt R.tc (R.pr fn) b j) input node.evs).1 := by
-    have eqi := Option.some.inj (Option.some.inj ((pass.atNode hj).before.symm.trans hinput))
-    simpa only [output, eqi, hn, Option.getD_some] using eqo
-  obtain ⟨st, hw⟩ := share_output he eq
-  refine ⟨ty, ⟨hd, ?_, declared_name real.2.2.2.2.2.2.2.2.1 hb hd, ?_⟩, handle, ?_⟩
-  · simp [Realized.rootTy, stackRootTy, point, hb, hd]
-  · rw [hw]
-    simp only [AState.bind]
-    split
-    · rename_i yes
-      simpa using yes
-    · simp
-  · intro h hm hv l hl
-    have path := good.holders.paths h hm l hl
-    refine ⟨path.1, by rw [known_root]; exact path.2, fun hr => survives (c := ctxAt R.tc (R.pr fn) b j) path.1 hr ?_⟩
-    rw [hw] at hm
-    exact valid_after_write (c := ctxAt R.tc (R.pr fn) b j) (st := st) hd np hm hv hl
+/-- The binding a creation names is an own-mode one of a handle type. -/
+theorem created_handle {src : Src Ty} {stateTy : Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+    (hn : b.nodes[j]? = some node) (he : node.evs.getLast? = some (.share name src stateTy))
+    (own : b.isOwn name = true) : ∃ ty, b.decl? name = some (ty, .own) ∧ tc.handle ty = true := by
+  have typed := typed_event ht hb node (List.mem_of_getElem? hn) _ (Ev.mem_of_getLast? he)
+  cases eq : b.decl? name with
+  | none => simp [Body.isOwn, eq] at own
+  | some pair =>
+    obtain ⟨ty, mode⟩ := pair
+    simp [Body.isOwn, eq] at own
+    subst mode
+    exact ⟨ty, rfl, by simp only [evTyped, eq, Bool.and_eq_true] at typed; exact typed.1⟩
 
 /-! ## The three events appended by creation -/
 
@@ -1602,15 +1547,21 @@ theorem passed {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = tr
     have hh := hp.2 q (by simp [Held.support, RefSupport.places, hq])
     simp [outsideAct, e] at hh
 
+/-- The root of an atomic statement's state is read from the statement's
+binding, which is not the one written, and names an object some reference
+selects. -/
 theorem start {r : SRoot} (hs : r ≠ .state name) (hn : r ≠ .binding name) :
     rootSel v act r = rootSel u act r ∧ RootsAt (Untouched o act name) (rootSel u act r) := by
   cases r with
   | state x =>
-    have hx : x ≠ name := fun e => hs (congrArg SRoot.state e)
+    have hx : x ≠ name := by
+      intro e
+      exact hs (by rw [e])
     simp only [rootSel, h.binding hx, true_and]
     split
-    · rename_i z ks hp
-      exact RootsAt.one ⟨(h.tracked.refs _ _ [⟨.state z, []⟩] hp rfl).1.1 _ List.mem_cons_self, by simp⟩
+    · rename_i q ks hq
+      have away := (h.tracked.refs _ _ [⟨.state q, []⟩] hq rfl).1.1 _ List.mem_cons_self
+      exact RootsAt.one ⟨away, by intro e; cases e⟩
     · exact RootsAt.none
   | constant => exact ⟨rfl, RootsAt.one ⟨by simp, by simp⟩⟩
   | binding x =>
@@ -1945,10 +1896,13 @@ theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts ba
     Loc.known, boundedIn, shapedAlong] using sel
 
 omit [DecidableEq Ty] in
-theorem Destination.whole (dest : Destination tc rootTy b out act name ty) :
+/-- Where the one location of a valid holder rooted at the binding is the
+binding itself, a selection of it is the whole binding. -/
+theorem whole_of_paths (paths : ∀ h ∈ out.holders, h.invalid = none → ∀ l ∈ h.targets,
+    Joins.Resolved l ∧ l.known.root ≠ .state name ∧ (l.known.root = .binding name → l = .path (wholeOf name))) :
     WholeTargets tc val u act out name := by
   intro z hz hv l hl
-  obtain ⟨hr, hs, he⟩ := dest.paths z hz hv l hl
+  obtain ⟨hr, hs, he⟩ := paths z hz hv l hl
   refine ⟨hr, hs, ?_⟩
   intro hn x ts _ _ sel
   rw [he hn] at sel

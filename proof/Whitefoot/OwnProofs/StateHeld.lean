@@ -343,6 +343,7 @@ end Transfer
 variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
   {callers : List (Frame P)} {u : Store} {es : List RowEvent} {ctl : Control P}
 
+/-- Where the states the running frame uses come from, at the start of its row. -/
 theorem tracked_in (H : AtomicStackHolds) (reach : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers) :
     trackedFrame R m.store m.trace st.holding f := by

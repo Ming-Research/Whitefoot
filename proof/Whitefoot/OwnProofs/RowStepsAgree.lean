@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.OtherStrands
+import Whitefoot.OwnProofs.ShareStep
 
 /-!
 # The row steps that keep the invariant (#1514)
@@ -7,7 +8,8 @@ import Whitefoot.OwnProofs.OtherStrands
 The statements of `OwnProofs/Interface.lean` about one kind of row step each:
 a step to the next node, a self transfer, a creation and a step that leaves
 scopes. `otherStrandsAgree` gives the frames of every strand but the stepping
-one. The stepping strand's waiting frames keep their agreement over the row
+one, and `RowControl.allAgree_of_others` joins them with the stepping strand's.
+Its waiting frames keep their agreement over the row
 (`suspendedFramesAgree`), and `next_agrees` carries its running frame along the
 edge the step takes.
 
@@ -24,24 +26,6 @@ theorem scopeExitStepAgrees : ScopeExitStepAgrees :=
 
 namespace RowStepsAgree
 
-/-- A step that replaces its strand and leaves the machine's other strands. -/
-private theorem strand_after {P : Type} {m m' M : Machine P} {s : StrandId} {st z : Strand P} {e : List Effect}
-    (step : m' = commit (M.setStrand z) e) (found : m.strand? s = some st)
-    (strands : M.strands = m.strands) (id : z.id = st.id) :
-    m'.strand? s = some z ∧ ∀ t, t ≠ s → m'.strand? t = m.strand? t := by
-  have own : z.id = s := id.trans (strand?_id found)
-  have same : ∀ t, M.strand? t = m.strand? t := by
-    intro t
-    unfold Machine.strand?
-    rw [strands]
-  subst step
-  constructor
-  · rw [ScopeExit.strand?_commit_set, same, found]
-    simp [own]
-  · intro t other
-    rw [ScopeExit.strand?_commit_set, same]
-    simp [own, other]
-
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A step that goes on at a node of the same function keeps the invariant
@@ -49,10 +33,10 @@ where its running frame agrees at that node and its waiting frames agree. -/
 private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {n : P} {fn j k : Nat} {b : Body Ty}
     (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
-    (hfr : st.frames = f :: callers) (record : m'.record = m.record)
-    (here : m'.strand? s =
-      some { st with steps := st.steps + 1, frames := { f with point := n } :: callers })
-    (others : ∀ t, t ≠ s → m'.strand? t = m.strand? t)
+    (hfr : st.frames = f :: callers) {M : Machine P} {e : List Effect}
+    (left : m' = commit (M.setStrand
+      { st with steps := st.steps + 1, frames := { f with point := n } :: callers }) e)
+    (strands : M.strands = m.strands)
     (hj : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) (hk : R.nodeOf n = some (fn, k))
     (top : ∀ a, R.stateAt fn k = some a →
       CapturesCarried R.tc (reboundAt b k) a (R.val m f) (R.val m' { f with point := n }) m'.store f.act →
@@ -65,15 +49,9 @@ private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Strand
   have hst := hfrom.2.2.1
   have hp := run.2.2.2.1
   have hm := run.2.2.2.2.1
-  refine ⟨record.trans hfrom.2.1.1, ?_⟩
-  intro ended t y hy
-  by_cases other : t = s
-  case neg =>
-    exact (otherStrandsAgree C P Ty R m m' s t st y hfrom ended other ((others t other).symm.trans hy)).2
-  have found : m'.strand? s = some y := by
-    rw [← other]
-    exact hy
-  obtain rfl := Option.some.inj (here.symm.trans found)
+  have here := RowControl.acting_found hfrom left strands rfl
+  refine RowControl.allAgree_of_others otherStrandsAgree hfrom here (fun ended => ?_)
+    (fun _ t x old new => RowControl.none_started hfrom left strands rfl t x old new)
   let g := { f with point := n }
   let z := { st with steps := st.steps + 1, frames := g :: callers }
   have run' : RunningFrame R.code R.env m' s z g :=
@@ -152,16 +130,12 @@ a self transfer to its entry [FN-10], keeps the invariant in every program. -/
 theorem gotoStepAgrees : GotoStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs n hfrom hp hm hfr hres
   obtain ⟨e, left⟩ := goto_machine hfrom hp hm hfr hres
-  obtain ⟨here, others⟩ := strand_after left hfrom.2.2.1 (Machine.afterRow_strands m s store evs) rfl
   have hs : m'.store = store := by
     rw [left]
     exact Machine.afterRow_store m s store evs
   have ht : m'.trace = (m.afterRow s store evs).trace := by
     rw [left]
     rfl
-  have hr : m'.record = m.record := by
-    rw [left]
-    exact Machine.afterRow_record m s store evs
   have real := hfrom.1.1
   obtain ⟨run, frame, callersAgree⟩ := frames_before hfrom hp hm hfr
   have hw := suspendedFramesAgree C P Ty R m s st f callers store evs (.goto n) hfrom.1 run hfr frame
@@ -186,7 +160,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
   simp only [stepActs, Bool.and_eq_true] at acts
   obtain ⟨k, hk, kind⟩ := SelfTransfer.target (tc := R.tc) (pr := R.pr fn) hn acts.2 single
   have lt := (List.getElem?_eq_some_iff.mp hn).1
-  refine next_agrees hfrom run hfr hr here others hj hb hk ?_ ?_
+  refine next_agrees hfrom run hfr left (Machine.afterRow_strands m s store evs) hj hb hk ?_ ?_
   · intro a' ha' carried
     rw [hs] at carried ⊢
     rw [ht]
@@ -235,11 +209,6 @@ every program. -/
 theorem createStepAgrees : CreateStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store es w x d n hfrom hp hm hfr hres
   obtain ⟨mc, e, made, left⟩ := create_machine hfrom hp hm hfr hres
-  obtain ⟨here, others⟩ := strand_after left hfrom.2.2.1
-    ((create_strands made).trans (Machine.afterRow_strands m s store es)) rfl
-  have hr : m'.record = m.record := by
-    rw [left]
-    exact (create_ok_record made).trans (Machine.afterRow_record m s store es)
   have real := hfrom.1.1
   obtain ⟨run, frame, callersAgree⟩ := frames_before hfrom hp hm hfr
   have rest := createKeepsSuspended C P Ty R m m' s st f callers store es w x d n hfrom hp hm hfr hres
@@ -278,10 +247,16 @@ theorem createStepAgrees : CreateStepAgrees := by
   let t := (WaitingCreate.stateWritten (m.afterRow s store es) s a o x).trace
   have middle : frameAgrees R.tc (R.val m f) u t (R.rootTy st.frames u) b f.act [d] [] _ = true :=
     WaitingCreate.running_state hfrom.1 run hfr hres fresh point hb hn straight last state out a after
-  obtain ⟨ty, dest⟩ := destination (R := R) (callers := callers) (store := m'.store) real point hb hn form
-    last state out
-  rw [← hfr] at dest
-  have own : b.isOwn name = true := by simp [Body.isOwn, dest.decl]
+  have own : b.isOwn name = true :=
+    Guards.own_of_formed form _ (Ev.mem_of_getLast? last) name List.mem_cons_self
+  obtain ⟨ty, decl, handle⟩ := created_handle real.2.2.2.1 hb hn last own
+  let row : RowContext C P Ty :=
+    { R, m, strand := s, st, f, fn, j, b, node, input, output := _, store, events := es
+      ctl := .create .shared w x d n, reached := hfrom.1, running := run, point, body := hb, atNode := hn
+      ordinary := straight, state, out, result := hres, agrees := before
+      shared := Realized.shares_of_running hfrom.2.2.2.2.1 run point hb state, history := hfrom.2.2.2.2.2 }
+  obtain ⟨dest, whole⟩ := RowControl.handle_receiver row hfr decl handle
+    (share_output last (row.output_after.trans (Joins.passEvents_fst _ _ _).symm)) m'.store
   have types : R.rootTy st.frames m'.store = R.rootTy st.frames u :=
     WaitingCreate.handle_types hfrom.1 run hfr hd point hb own written.stored
   obtain ⟨o', track⟩ : ∃ o', Tracked o' u t := by
@@ -311,9 +286,10 @@ theorem createStepAgrees : CreateStepAgrees := by
     rw [← hd]
     exact written.trace.trans (WaitingCreate.append_one _ _ _ _)
   rw [hd, ← types] at middle
-  refine next_agrees hfrom run hfr hr here others point hb next ?_ rest
+  refine next_agrees hfrom run hfr left
+    ((create_strands made).trans (Machine.afterRow_strands m s store es)) point hb next ?_ rest
   intro a' ha' carried
   exact edgeKeepsAgreement C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn edge out ha' carried
-    (install.agrees dest.toReceiver (by simp [fitsTy, fitsF, dest.handle]) dest.whole middle s a trace)
+    (install.agrees dest (by simp [fitsTy, fitsF, handle]) (whole _ _) middle s a trace)
 
 end Kernel
