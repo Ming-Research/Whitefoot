@@ -620,6 +620,70 @@ fn take_leaf(leaf: Leaf) -> result: unit pure {
     assert_eq!(failure.kind(), CompilationFailureKind::Source, "{failure}");
 }
 
+/// [REL-3] A type invariant inactive at a concrete instance is owed nowhere:
+/// a function that keeps the active verdict and hands on such a value keeps
+/// it, and a constant of the instance is judged without it.
+#[test]
+fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
+    let pair = "struct Pair<T> {
+  first: T;
+  second: T;
+  invariant ordered(pair): pair.first <= pair.second;
+}
+
+";
+    let taken = "fn take(pair: Pair<Bool>) -> result: unit pure {
+  return unit;
+}
+
+";
+    let function = separated("pair: Pair<Bool>", "writes(out)", "  take(pair: pair);\n");
+    let (verdict, decisions) = decisions(|| judge(&format!("{pair}{taken}{function}{MAIN}"), RuleSet::Draft));
+    assert!(verdict.is_ok(), "{verdict:?}");
+    assert!(
+        matches!(of(&decisions, "separated")[..], [Decision::Kept { why: Kept::Apart, .. }]),
+        "{decisions:?}"
+    );
+    let constant = "const turned: Pair<Bool> = Pair<Bool>(first: True(), second: False());\n\n";
+    let verdict = judge(&format!("{pair}{constant}{MAIN}"), RuleSet::Draft);
+    assert!(verdict.is_ok(), "{verdict:?}");
+}
+
+/// [INV-2, CONST-2] The new checker judges no constant, so a constant whose
+/// type declares an invariant that only the new checker forms stops as
+/// unsupported, with that reason, whether or not its value breaks the
+/// invariant. One whose invariant the active checker forms is judged.
+#[test]
+fn a_constant_of_an_invariant_only_the_new_checker_judges_stops_as_unsupported() {
+    let below = |value: u64| {
+        format!(
+            "struct Below<T> {{
+  value: T;
+  v: u64;
+  invariant small(below): below.v <= 9_u64;
+}}
+
+const low: Below<u8> = Below<u8>(value: 1_u8, v: {value}_u64);
+
+{MAIN}"
+        )
+    };
+    for value in [3, 99] {
+        let failure = judge(&below(value), RuleSet::Draft).expect_err("no checker judges the constant");
+        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{value}: {failure}");
+        let text = failure.to_string();
+        assert!(text.contains("UnjudgedConstantInvariant"), "{value}: {text}");
+        assert!(
+            text.contains("a constant whose type declares an invariant that only the new checker judges"),
+            "{value}: {text}"
+        );
+    }
+    let plain = |value: u64| below(value).replace("Below<T>", "Below").replace("Below<u8>", "Below").replace("value: T;", "value: u8;");
+    assert_accepted(&plain(3), RuleSet::Draft);
+    let (failure, _) = rejected(&plain(99), RuleSet::Draft);
+    assert_eq!(failure.kind(), CompilationFailureKind::Source, "{failure}");
+}
+
 /// [REL-3, REL-6] A range clause of the function's own contract that the
 /// new formation cannot form, an equality of more parts than it lists,
 /// leaves the function the active verdict: a false postcondition is
