@@ -4,9 +4,11 @@
 //! `split_off` move, through references of one place and of several.
 
 use super::*;
+use crate::IrOperation;
+use crate::ir::IrIntegerOperation;
 
 /// The integer `value` is where each join of `arms` was reached by its arm and
-/// the test's own values are `env`.
+/// the test's own values are `env`, the exact `+`, `-` and `%` rows computed.
 fn number(state: &State<'_>, value: ValueId, arms: &[(IrBlockId, usize)], env: &[(ValueId, i128)]) -> i128 {
     let value = decided(state, value, arms, env);
     match state.node(value) {
@@ -16,6 +18,18 @@ fn number(state: &State<'_>, value: ValueId, arms: &[(IrBlockId, usize)], env: &
                 .map(|(term, coefficient)| number(state, *term, arms, env) * coefficient.small().expect("a small coefficient"))
                 .sum::<i128>()
                 + constant.small().expect("a small constant")
+        }
+        Node::Operation { operands, .. } if operands.len() == 2 && !env.iter().any(|(known, _)| *known == value) => {
+            let Some(IrOperation::Integer { operation, .. }) = state.row(value) else {
+                panic!("{:?} is no integer row", state.row(value));
+            };
+            let [left, right] = [operands[0], operands[1]].map(|operand| number(state, operand, arms, env));
+            match operation {
+                IrIntegerOperation::AddExact => left + right,
+                IrIntegerOperation::SubtractExact => left - right,
+                IrIntegerOperation::RemainderExact => left % right,
+                other => panic!("no row of the test: {other:?}"),
+            }
         }
         _ => evaluate(state, value, env),
     }
@@ -84,6 +98,45 @@ fn each_storage_row_leaves_the_measures_its_result_cells_give() {
             assert_eq!(number(state, lengths[1], &[], &env), kept(3, 0, 0), "{row}'s length");
             assert_eq!(state.validate(), Ok(()));
         });
+    }
+}
+
+/// [OP-10, OP-17] the head a front row turns a ring to is `%` at the operands
+/// its Result value cell names, whether the capacity is a constant, the
+/// ring's own at run time or a const generic; the turn the other way differs
+/// at each head tried.
+#[test]
+fn a_front_row_turns_the_head_as_its_result_cell_states() {
+    for (generic, ring, window, below, capacities) in [
+        ("", "Ring<u64, 4>", "x", &[][..], &[4][..]),
+        ("", "Box<Ring<u64>>", "&x^.inner", &[Step::Deref], &[3, 4, 7]),
+        ("<const n: u64>", "Ring<u64, n>", "x", &[], &[3, 4, 7]),
+    ] {
+        let place = window.trim_start_matches('&');
+        let place = if below.is_empty() { format!("{place}^") } else { place.to_owned() };
+        for (contract, call, step) in [
+            (format!("{place}.len < {place}.cap"), format!("place_front(window: {window}, value: 5_u64)"), -1),
+            (format!("{place}.len > 0_u64"), format!("let gone = take_front(window: {window})"), 1),
+        ] {
+            let items = format!("fn turn{generic}(x: &{ring}) -> result: unit writes(x) contract {{\n  requires {contract};\n}} {{\n  {call};\n  return unit;\n}}\n");
+            with_state_of(&items, "turn", |form, state| {
+                let x = root(&form.form, storage(parameter(&form.function, "x")));
+                let measured = |measure| [below, &[Step::Measure(measure)]].concat();
+                let (before, after) = (call_point(&form.form), after_call(&form.form));
+                let head = held(state, before, x, &measured(CheckedMeasure::Head));
+                let capacity = held(state, before, x, &measured(CheckedMeasure::Capacity));
+                let turned = held(state, after, x, &measured(CheckedMeasure::Head));
+                for size in capacities {
+                    for start in 0..*size {
+                        let env = [(head, start), (capacity, *size)];
+                        let found = number(state, turned, &[], &env);
+                        assert_eq!(found, (start + step + size) % size, "{call} on {ring}, head {start} of {size}: {:?}", state.node(turned));
+                        assert_ne!(found, (start - step + size) % size, "{call} on {ring}, head {start} of {size}");
+                    }
+                }
+                assert_eq!(state.validate(), Ok(()));
+            });
+        }
     }
 }
 
