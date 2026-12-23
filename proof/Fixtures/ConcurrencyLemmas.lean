@@ -722,7 +722,16 @@ def takesBothLevels (c : C) (env : Env) : Bool :=
 #guard levelMatched nestedAccumulation endsCovered 0
 #guard levelMatched nested endsCovered 1
 #guard levelMatched nested endsCovered 0
-#guard premisesHold pathJudges nestedSites nestedAccumulation (below endsCovered 1)
+#guard (machinesOf nestedAccumulation (below endsCovered 1)).all fun m =>
+  sitesAtChoice (below endsCovered 1) pathJudges nestedSites nestedAccumulation m
+#guard (machinesOf nestedAccumulation (below endsCovered 1)).all (rowsStayLocalAt nestedAccumulation (below endsCovered 1))
+#guard (machinesOf nestedAccumulation (below endsCovered 1)).all handlesCountedAt
+#guard (machinesOf nestedAccumulation (below endsCovered 1)).all (cellsHoldAt nestedAccumulation)
+#guard firstFramesHold nestedSites nestedAccumulation (below endsCovered 1)
+#guard (machinesOf nestedAccumulation (below endsCovered 1)).all fun m =>
+  m.members.all fun (y, k) => !k.taken || memberCoveredB nestedSites m y k
+#guard (machinesOf nestedAccumulation (below endsCovered 1)).any fun m =>
+  m.members.any fun (y, k) => !k.taken && !memberCoveredB nestedSites m y k
 #guard levelMatched stuckMember takeAll 0
 -- The form detects a level that does not match: the member that names its copy.
 #guard !levelMatched copyWrite endsCovered 0
