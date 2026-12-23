@@ -824,7 +824,8 @@ pub(crate) fn hold(walk: &mut Walk<'_>, state: &State<'_>, content: IrValueId) {
     }
 }
 
-#[cfg(test)]
+/// [STATE-2, INV-2] the invariants the type of a held state carries, each a
+/// fact about the state an atomic statement's hold gave the content `content`.
 pub(crate) fn held_entry_facts(walk: &Walk<'_>, state: &mut State<'_>, point: Point, content: IrValueId) -> Result<Vec<Fact>, StateFailure> {
     let Some(ty) = value_type(state, content) else { return Ok(Vec::new()) };
     let owed = owed_of(walk, state, ty, &Subject { root: Root::Result(0), version: Version::Exit, referent: false });

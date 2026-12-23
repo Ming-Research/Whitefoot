@@ -11,7 +11,7 @@ use super::Builder;
 use super::roots::Parts;
 use crate::ir::{
     IrAnalysisArgument, IrAnalysisCall, IrAnalysisInstruction, IrNewContent, IrNodeId,
-    IrReference, IrRootKey, IrStep, IrType, IrValueId,
+    IrReference, IrStep, IrType, IrValueId,
 };
 use crate::{IrConstant, IrOperation};
 
