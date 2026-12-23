@@ -25,7 +25,7 @@ were corrected). The verdicts below are those of the probes as committed.
 
 | Item | Probe | Active | Draft |
 | --- | --- | --- | --- |
-| 1 page count | `first-page-pos`, `second-page-pos` | OP-4, unproved | OP-4, unproved |
+| 1 page count | `first-page-pos`, `second-page-beyond-chosen-facts` | OP-4, unproved | OP-4, unproved |
 | | `empty-count-pos`, `count-at-most-length-pos` | FN-8, unproved | REL-6, unproved |
 | | `full-page-second-neg` | OP-4 | OP-4 |
 | 2 ring head | `head-at-most-cap-pos` | accepted | REL-6, unproved |
@@ -40,6 +40,10 @@ were corrected). The verdicts below are those of the probes as committed.
 | | `past-element-neg`; `take-back-prefix-element-neg` | REF-2 | REF-2 |
 | 13 OP-5 repair | `kept-branch-gives-below-an-if`, `kept-block-releases-later` | OP-5 | OP-5 |
 | | `kept-branch-rewritten-pos`, `kept-block-rewritten-pos` | accepted | accepted |
+
+Item 1: the facts chosen for the page count are that it is zero where the length
+is zero, above zero where the length is, and at most the length. They prove
+`first-page-pos`, not the second page of a storage longer than one page.
 
 Item 8 is no gap: `Frozen` is declared `opaque nocopy` in appendix A, and OP-16
 admits no declaration that removes a capability.
