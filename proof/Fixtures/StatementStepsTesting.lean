@@ -390,8 +390,9 @@ private def flowOpening (text : String) : List SourcePt :=
     let c := Kernel.srcCode params { sourceParams src (fnInfos tree src d) d with stateOf := some } src
     incompleteFlow params src c (Kernel.statesOf c srcDerives)
 
--- A propagation in an atomic block has no edge for its outcomes, as the row
--- of a failure ends outside the model there, and the check names the point.
+-- A propagation in an atomic block has no edge for its outcomes, and a return
+-- there none, as the rows do not leave the block by a return. The check names
+-- the point of each.
 #eval show IO Unit from do
   let only := fun (what : String) (body : List String) (p : SourcePt) =>
     let named := flowOpening (attempted "" 6 body)
@@ -399,7 +400,9 @@ private def flowOpening (text : String) : List SourcePt :=
   let bad := only "a propagated call" ["let c = n;", "atomic s = &c {", "  let v = propagate checked(n: n);", "  let w = v +wrap 1_u64;",
       "}", "return Ok(value: n);"] { fn := "attempt", pos := [1, 0, 0], phase := 1 } ++
     only "a propagated binding" ["let c = n;", "let r = checked(n: n);", "atomic s = &c {", "  let v = propagate r;",
-      "  let w = v +wrap 1_u64;", "}", "return Ok(value: n);"] { fn := "attempt", pos := [2, 0, 0] }
+      "  let w = v +wrap 1_u64;", "}", "return Ok(value: n);"] { fn := "attempt", pos := [2, 0, 0] } ++
+    only "a return" ["let c = n;", "atomic s = &c {", "  return Ok(value: n);", "}", "return Ok(value: n);"]
+      { fn := "attempt", pos := [1, 0, 0] }
   unless bad.isEmpty do throw (IO.userError (" | ".intercalate bad))
 
 private def pickedText := program (tokenDecl ++ fnText "picked(n: u64) -> made: u64 pure"
