@@ -1,0 +1,35 @@
+fn clear_at(xs: &[u64], at: u64) -> result: unit writes(xs[at]) contract {
+  requires at < xs^.len;
+} {
+  set xs^[at] = 0_u64;
+  return unit;
+}
+
+fn need(x: u64) -> result: unit pure contract {
+  requires x < 5_u64;
+} {
+  return unit;
+}
+
+fn apply<fn act(xs: &[u64], at: u64) -> result: unit writes(xs[at]) contract {
+  requires at < xs^.len;
+}>(xs: &[u64]) -> result: unit writes(xs) contract {
+  requires 2_u64 <= xs^.len;
+  requires forall small(k in 0_u64..xs^.len): xs^[k] < 5_u64;
+} {
+  act(xs: xs, at: 1_u64);
+  need(x: xs^[0_u64]);
+  return unit;
+}
+
+fn probe(xs: &[u64]) -> result: unit writes(xs) contract {
+  requires 2_u64 <= xs^.len;
+  requires forall small(k in 0_u64..xs^.len): xs^[k] < 5_u64;
+} {
+  apply::<fn clear_at>(xs: xs);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

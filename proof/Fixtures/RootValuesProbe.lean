@@ -286,6 +286,14 @@ private def disagrees (x y : Kernel.CArg) : Bool :=
         Kernel.elabTy! src none src.d.constTy == sumTy) &&
       roots.contains fourTy && !roots.contains sumTy
 
+-- The record keeps the same evaluated type. No request is made at the sum.
+#guard
+  let p := whole sumArg true
+  let held := typesOf (p.typed fixtureParams l3Fixture) key
+  hasValue l3Fixture p fourTy && !held.contains (sumTy.toTyRef 0) &&
+    (Discovery.direct FullArguments.read fixtureParams l3Fixture p (root key.fn)).any fun d =>
+      typePart d.term == some fourTy
+
 -- The declaration has no generic parameters. Its value is read at the
 -- empty substitution, including when no formal type constrains the read.
 #guard

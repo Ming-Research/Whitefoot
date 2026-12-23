@@ -28,6 +28,8 @@
 //   under [OP-13] over the one heap [STOR-8].
 mod aggregate_postconditions;
 mod analysis_form;
+mod apart_alone;
+mod apart_alone_sources;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
@@ -74,6 +76,7 @@ mod originating_acceptance;
 mod owned_places;
 mod permission;
 mod place_graph;
+mod place_sets;
 mod postcondition_places;
 mod postconditions;
 mod range_facts;
@@ -85,10 +88,13 @@ mod references;
 mod reinterpret;
 mod requires;
 mod returned_values;
+mod shared_references;
 mod source_proofs;
 mod struct_equality;
 mod value_equality;
+mod window_row_calls;
 mod windows;
+mod written_subscripts;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{

@@ -1822,31 +1822,37 @@ fn unresolved_formal_writes_keep_an_unrelated_range_failure() {
     }
 }
 
-/// The selected pure actual does not narrow the formal write row. A query
-/// reading that written run still needs the missing selector precision and
-/// remains an explicit compiler limitation for either selector kind.
+/// The formal write row names its selector by the formal's own parameter, so
+/// the call's argument for it says which elements the call may have written: a
+/// later fact over them is lost, and one over the others is kept.
 #[test]
-fn unresolved_formal_writes_keep_a_related_range_loss_explicit() {
+fn a_formal_write_row_loses_only_the_elements_its_argument_selects() {
     for source in [
-        include_bytes!(
+        include_str!(
             "../../../../tests/conformance/cases/range3-neg-unrelated-formal-index-write.wf"
-        )
-        .as_slice(),
-        include_bytes!(
+        ),
+        include_str!(
             "../../../../tests/conformance/cases/range3-neg-unrelated-formal-range-write.wf"
-        )
-        .as_slice(),
+        ),
     ] {
-        let source = std::str::from_utf8(source)
-            .expect("the complete fixture is UTF-8")
+        let read = source
             .replace(
-                "forall impossible(k in 0_u64..1_u64): 1_u64 <= 0_u64",
-                "forall impossible(k in 0_u64..rows^.len): rows^[k] <= 7_u64",
-            );
-        super::assert_unsupported(
-            source.as_bytes(),
-            crate::UnsupportedSemanticFeature::RangeCallFootprint,
-        );
+                "requires forall impossible(k in 0_u64..1_u64): 1_u64 <= 0_u64",
+                "requires 1_u64 <= rows^.len;\n  requires forall impossible(k in 0_u64..1_u64): rows^[k] <= 7_u64",
+            )
+            .replace("rows^.len == 1_u64", "rows^.len == 2_u64")
+            .replace("array_filled::<u64, 1>", "array_filled::<u64, 2>")
+            .replace("&rows[0_u64..1_u64]", "&rows[0_u64..2_u64]");
+        assert_rule_kind(read.as_bytes(), SemanticRule::Range3, |kind| {
+            matches!(
+                kind,
+                SemanticIssueKind::UndischargedRangeFact { fact, site, .. }
+                    if fact == "impossible" && *site == "a call"
+            )
+        });
+        let apart = read.replace("lo: 0_u64, hi: 1_u64", "lo: 1_u64, hi: 2_u64");
+        assert_ne!(read, apart);
+        super::assert_accepts(apart.as_bytes());
     }
 }
 
