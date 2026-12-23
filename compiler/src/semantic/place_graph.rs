@@ -485,15 +485,48 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
     /// walk of its steps that depends only on the node it is at, the whole
     /// set gives, and the first path to give it is one of these.
     pub(crate) fn covering(&self, node: PlaceId) -> Vec<OrderedSteps<R, S>> {
+        self.covering_within(node, &|_| true)
+    }
+
+    /// [`Self::covering`] of the node's paths below `root` alone: they pass
+    /// every step those paths pass, the steps shared with paths below other
+    /// roots included.
+    pub(crate) fn covering_below(&self, node: PlaceId, root: R) -> Vec<OrderedSteps<R, S>> {
+        let mut reached = Vec::new();
+        let mut below: HashMap<PlaceId, Vec<PlaceId>> = HashMap::new();
+        for one in self.along(node) {
+            match &self.nodes[one.index()] {
+                Node::Root(at) if *at == root => reached.push(one),
+                Node::Step { parent, .. } => {
+                    for above in self.arms(*parent) {
+                        below.entry(above).or_default().push(one);
+                    }
+                }
+                Node::Root(_) | Node::Join(_) => {}
+            }
+        }
+        let mut within = HashSet::new();
+        while let Some(one) = reached.pop() {
+            if within.insert(one) {
+                reached.extend(below.get(&one).into_iter().flatten());
+            }
+        }
+        self.covering_within(node, &|one| within.contains(&one))
+    }
+
+    /// [`Self::covering`] of the paths that pass only nodes `within` holds
+    /// of; each such node but a root has one above it.
+    fn covering_within(&self, node: PlaceId, within: &dyn Fn(PlaceId) -> bool) -> Vec<OrderedSteps<R, S>> {
         /// The paths with their steps from the root and their order from it.
         fn below<R: Copy + Eq + Hash, S: Copy + Eq + Hash>(
             graph: &PlaceGraph<R, S>,
             nodes: &[PlaceId],
             first: bool,
+            within: &dyn Fn(PlaceId) -> bool,
             seen: &mut HashSet<PlaceId>,
         ) -> Vec<OrderedSteps<R, S>> {
             let mut found = Vec::new();
-            for (at, node) in (0..).zip(nodes) {
+            for (at, node) in (0..).zip(nodes).filter(|(_, node)| within(**node)) {
                 let again = !seen.insert(*node);
                 let mut paths = match &graph.nodes[node.index()] {
                     Node::Root(root) => vec![OrderedSteps {
@@ -502,7 +535,7 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
                         order: Vec::new(),
                     }],
                     Node::Step { parent, step } => {
-                        let mut paths = below(graph, &graph.arms(*parent), again, seen);
+                        let mut paths = below(graph, &graph.arms(*parent), again, within, seen);
                         for path in &mut paths {
                             path.steps.push(*step);
                         }
@@ -521,7 +554,7 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
             }
             found
         }
-        let mut paths = below(self, &self.arms(node), false, &mut HashSet::new());
+        let mut paths = below(self, &self.arms(node), false, within, &mut HashSet::new());
         for path in &mut paths {
             path.order.reverse();
         }

@@ -3523,10 +3523,10 @@ mod tests {
             path
         };
         let mut positions = HeaderPositions::default();
-        let mut described = |places: &[ResolvedPlace], rule_set| {
+        let mut described = |places: &Places, rule_set| {
             counted::take();
             // Field 1 is the readonly one.
-            let Ok(locations) = loop_header_locations(&sets.all(places), rule_set, token, &mut positions, |path| {
+            let Ok(locations) = loop_header_locations(places, rule_set, token, &mut positions, |path| {
                 Ok(DescendantTarget {
                     readonly: path.path.last() == Some(&PlaceStep::Field(1)),
                     ..key_set_target(token)
@@ -3538,7 +3538,7 @@ mod tests {
             summary.anchors.enter(locations);
             (counted::take().header, summary.anchors.description)
         };
-        let one = [at(0, 0, 0), at(0, 1, 0), at(5, 0, 0)];
+        let one = sets.all(&[at(0, 0, 0), at(0, 1, 0), at(5, 0, 0)]);
         let (listed, shapes) = described(&one, crate::RuleSet::Draft);
         assert_eq!(listed, 2, "one for each root");
         assert_eq!(
@@ -3547,7 +3547,7 @@ mod tests {
         );
         assert!(shapes.iter().all(|location| !location.path.has_descendant()), "{shapes:?}");
 
-        let parted = [at(0, 0, 0), at(0, 1, 1), at(0, 2, 0)];
+        let parted = sets.all(&[at(0, 0, 0), at(0, 1, 1), at(0, 2, 0)]);
         let (listed, cover) = described(&parted, crate::RuleSet::Draft);
         assert_eq!(listed, 1);
         let [cover] = cover.as_slice() else {
@@ -3561,6 +3561,22 @@ mod tests {
             "{cover:?}"
         );
         assert_eq!(described(&parted, crate::RuleSet::Active).0, 3, "the count sees a list");
+
+        // A choice of two roots, and below it a choice of a readonly field:
+        // both roots' places cross it, through one step they share.
+        let roots = [0, 5].map(|root| sets.one(&ResolvedPlace::binding(BindingId(root))));
+        let above = Places::join(roots).below([PlaceStep::Field(2)]);
+        let chosen = Places::join([0, 1].map(|field| above.below([PlaceStep::Field(field)])));
+        let (listed, covers) = described(&chosen, crate::RuleSet::Draft);
+        assert_eq!(listed, 2);
+        assert_eq!(covers.len(), 2, "{covers:?}");
+        assert!(
+            covers.iter().all(|cover| matches!(
+                cover.path.path.as_slice(),
+                [PlaceStep::Field(2), PlaceStep::Descendant(target)] if target.readonly
+            )),
+            "each root keeps the restriction: {covers:?}"
+        );
     }
 
     /// [REF-1] a cover keeps every restriction one of its locations crossed,

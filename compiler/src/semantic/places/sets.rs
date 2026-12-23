@@ -227,7 +227,8 @@ pub(crate) struct Described {
     pub(crate) path: ResolvedPlace,
     /// Whether the path is each of the places whole.
     pub(crate) whole: bool,
-    /// Places that together pass each step any of them passes.
+    /// Places of the set below this root that together pass each step any of
+    /// its places below this root passes.
     pub(crate) crossed: Vec<ResolvedPlace>,
 }
 
@@ -607,26 +608,22 @@ impl Places {
                 .graph
                 .shared(id, kind)
                 .into_iter()
-                .map(|shared| (shared.root, (shared, Vec::new())))
+                .map(|shared| (shared.root, shared))
                 .collect::<HashMap<_, _>>();
-            let mut roots = Vec::with_capacity(shared.len());
-            for path in kept.graph.covering(id) {
-                if let Some((_, crossed)) = shared.get_mut(&path.root) {
-                    if crossed.is_empty() {
-                        roots.push(path.root);
-                    }
-                    crossed.push(kept.place(path.root, &path.steps).place);
-                }
-            }
-            roots
+            // The set's covering places pass a step that two roots share for
+            // the first of them alone, so each root is asked for its own.
+            kept.graph
+                .covering(id)
                 .into_iter()
-                .filter_map(|root| shared.remove(&root))
-                .map(|(shared, crossed)| {
+                .filter_map(|path| shared.remove(&path.root))
+                .map(|shared| {
                     let steps = shared
                         .steps
                         .iter()
                         .filter_map(|steps| steps.first().copied())
                         .collect::<Vec<_>>();
+                    let crossed = kept.graph.covering_below(id, shared.root).into_iter();
+                    let crossed = crossed.map(|path| kept.place(path.root, &path.steps).place).collect();
                     Described {
                         path: kept.place(shared.root, &steps).place,
                         whole: shared.whole,
