@@ -18,15 +18,15 @@ variable {sc : NameScope} {u : BoundUnit} {pt : Point} {s : Site}
 starts with exactly the same fuel and empty memo as the list projection. -/
 theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc pt s ws ts)
     (hit : lookup sc (typeNameUse q pt s) = .ok found) :
-    ∃ args, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok (namedTy found args sc) ∧
+    ∃ args, shapeTy sc pt s (.name q ws.length :: ws.flatten) = .ok (namedTy found args sc) ∧
       args.filterMap (fun | .ty t => some t | _ => none) = ts := by
   obtain ⟨args, read, types⟩ := inputs.columns
   refine ⟨args, ?_, types⟩
-  simp only [elabArgs] at read
-  simp only [elabTy, elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, hit,
+  simp only [shapeArgs] at read
+  simp only [shapeTy, shapeArgs, List.length_cons, shapeItems, Bool.false_eq_true, ↓reduceIte, hit,
     StateT.run_bind]
-  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
-  cases step : (elabItems binding sc pt s true (ws.flatten.length + 1) ws.length ws.flatten).run [] with
+  let binding := fun r b => bindingShapes (FullArguments.bound sc.p) sc r b
+  cases step : (shapeItems binding sc pt s true (ws.flatten.length + 1) ws.length ws.flatten).run [] with
   | error => rw [step] at read; cases read
   | ok pair =>
     obtain ⟨⟨as, rest⟩, memo⟩ := pair
@@ -36,13 +36,13 @@ theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc 
 
 private theorem Children.named (children : Children sc pt s ws) (encoding : ArgumentEncoding)
     (resolved : ∃ found, lookup sc (typeNameUse q pt s) = .ok found) :
-    ∃ t, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
-      ∀ d ts cs, t = .named d ts cs → ContainsTypes sc pt s ws ts := by
+    ∃ t, shapeTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
+      ∀ d ts cs fs, t = .named d ts cs fs → ContainsTypes sc pt s ws ts := by
   obtain ⟨found, hit⟩ := resolved
   obtain ⟨_, ts, _, inputs, contains, _⟩ := children.project encoding s
   obtain ⟨args, ok, rfl⟩ := inputs.named hit
   refine ⟨_, ok, ?_⟩
-  intro d us cs eq
+  intro d us cs fs eq
   unfold namedTy at eq
   split at eq <;> cases eq <;> exact contains
 
@@ -63,7 +63,7 @@ private theorem placed_child {inv : Inventory} {ts : List Ty} {t : Ty}
 private theorem primitive {kw : String} (known : (primTy kw).isSome = true) :
     ItemResult sc pt s [.prim kw] := by
   obtain ⟨t, hit⟩ := Option.isSome_iff_exists.mp known
-  have part : ∃ a, (∀ d ts cs, t ≠ .named d ts cs) ∧ typePart a = some t := by
+  have part : ∃ a, (∀ d ts cs fs, t ≠ .named d ts cs fs) ∧ typePart a = some t := by
     have table := hit
     unfold primTy at table
     obtain ⟨entry, _, eq⟩ := Option.bind_eq_some_iff.mp table
@@ -73,40 +73,40 @@ private theorem primitive {kw : String} (known : (primTy kw).isSome = true) :
     · exact ⟨.float _, by simp, rfl⟩
     · exact ⟨.unit, by simp, rfl⟩
   obtain ⟨a, atom, part⟩ := part
-  have ok : elabTy sc pt s [.prim kw] = .ok t := by
-    simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hit]
+  have ok : shapeTy sc pt s [.prim kw] = .ok t := by
+    simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hit]
     all_goals rfl
   exact .inl ⟨[a], .noCallbacks (.atom _ _ _ _ _ _ (by simp) ok atom part) (by simp)⟩
 
 private theorem type_cases (t : Ty) :
-    (∃ d ts cs, t = .named d ts cs) ∨ (∃ b e, t = .run b e) ∨
-      ∃ a, (∀ d ts cs, t ≠ .named d ts cs) ∧ typePart a = some t := by
+    (∃ d ts cs fs, t = .named d ts cs fs) ∨ (∃ b e, t = .run b e) ∨
+      ∃ a, (∀ d ts cs fs, t ≠ .named d ts cs fs) ∧ typePart a = some t := by
   cases t with
-  | named d ts cs => exact .inl ⟨d, ts, cs, rfl⟩
+  | named d ts cs fs => exact .inl ⟨d, ts, cs, fs, rfl⟩
   | run b e => exact .inr (.inl ⟨b, e, rfl⟩)
   | int b sign => exact .inr (.inr ⟨.int b sign, by simp, rfl⟩)
   | float b => exact .inr (.inr ⟨.float b, by simp, rfl⟩)
   | unit => exact .inr (.inr ⟨.unit, by simp, rfl⟩)
   | param j => exact .inr (.inr ⟨.typeParam j, by simp, rfl⟩)
 
-/-- At arity zero even an erased type position has a complete reading.
+/-- At arity zero every type position has a complete reading.
 In particular a bare Run would give FN-2 at this very token. -/
 private theorem nullary {found : Found} {site : Site}
     (plain : groupTarget sc pt s q = none)
     (hit : lookup sc (typeNameUse q pt s) = .ok found)
     (ok : typeApplicationFault sc pt site q [] = none) :
     ∃ xs, Tracked sc pt s [[.name q 0]] xs := by
-  have read : elabTy sc pt s [.name q 0] = .ok (namedTy found [] sc) := by
-    simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems,
+  have read : shapeTy sc pt s [.name q 0] = .ok (namedTy found [] sc) := by
+    simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems,
       Bool.false_eq_true, ↓reduceIte, hit]
     all_goals rfl
-  rcases type_cases (namedTy found [] sc) with ⟨d, ts, cs, eq⟩ | ⟨b, e, eq⟩ | ⟨a, atom, part⟩
+  rcases type_cases (namedTy found [] sc) with ⟨d, ts, cs, fs, eq⟩ | ⟨b, e, eq⟩ | ⟨a, atom, part⟩
   · rw [eq] at read
     exact ⟨[.nominal d []], .noCallbacks
-      (.nominal sc pt s q 0 [] [] d ts cs [] plain rfl read (.nil ..)) (by simp)⟩
+      (.nominal sc pt s q 0 [] [] d ts cs fs [] plain rfl read (.nil ..)) (by simp)⟩
   · have lookupOk : lookup sc (typeNameUse q pt site) = .ok found := hit
-    have empty : (expandArgs sc pt site []).1 = some [] :=
-      Scope.fromNil (sc := sc) (pt := pt) (s := site) []
+    have empty : argumentKinds sc pt site [] = some [] :=
+      Scope.kindsNil (sc := sc) (pt := pt) (s := site) []
     simp [typeApplicationFault, lookupOk, empty, eq] at ok
   · exact ⟨[a], .noCallbacks (.atom _ _ _ _ _ _
       (by intro p n more h; cases h; exact plain) read atom part) (by simp)⟩
@@ -139,17 +139,17 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding)
       obtain ⟨found, hit⟩ := resolved
       exact .inl (nullary group hit noFault)
     obtain ⟨ty, read, types⟩ := children.named encoding resolved
-    rcases type_cases ty with ⟨d, ts, cs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
+    rcases type_cases ty with ⟨d, ts, cs, fs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
     · rcases children.inspect with ⟨args, inner⟩ | ⟨p, k, more, t, mem, plain, okTy, path, bad⟩
       · have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
-          .nominal _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) read inner.read
+          .nominal _ _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) read inner.read
         exact .inl ⟨_, .typeName node inner (.inl ⟨d, rfl⟩)⟩
       · refine .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
           .child ok mem path, .inr ?_⟩
         intro empty
-        exact bad (placed_child empty (types d ts cs rfl p k more mem plain t okTy))
+        exact bad (placed_child empty (types d ts cs fs rfl p k more mem plain t okTy))
     · exact .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
-        .here (elabTy_at_site read), .inl ⟨b, e, rfl⟩⟩
+        .here (shapeTy_at_site read), .inl ⟨b, e, rfl⟩⟩
     · have inner := pos.atomic checks h.names encoding group cut children read atom part
       have node : Expands sc pt s [.name q ws.length :: ws.flatten] [a] :=
         .atom _ _ _ _ _ _ (by intro p n more eq; cases eq; exact group) read atom part
@@ -181,7 +181,7 @@ private theorem function (h : Checked u sc) (reports : ApplicationReportChecks)
   have sel := h.selected reports pass records members call
   have placed : PlacedItems sc pt s ws := by
     intro path k rest mem plain t read
-    exact placements pt site qs q qualifier ws raw path k rest mem plain t (elabTy_at_site read site)
+    exact placements pt site qs q qualifier ws raw path k rest mem plain t (shapeTy_at_site read site)
   obtain ⟨args, inner⟩ := children.placed placed
   obtain ⟨a, node⟩ := sel.expand members call ok (expansion_at inner.read site)
   have here : FunctionNode sc pt s q qualifier ws args a := ⟨expansion_at node.1 s, node.2⟩

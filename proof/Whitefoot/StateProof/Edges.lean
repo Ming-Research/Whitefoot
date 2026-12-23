@@ -34,8 +34,7 @@ proofs", says what each piece proves and what it may take.
 namespace Kernel
 namespace StateProof
 
-open Growing (has_of_mem val_content fresh_parts typeFacts_names wf_canon contentValue_some FactTrue
-  rootAgreement_grow coversUnder_grow)
+open Growing (val_content fresh_parts wf_canon canon_of_has contentValue_some FactTrue rootAgreement_grow coversUnder_grow)
 open ValueActs (fresh_ne_entry evalVal_termOf)
 open Extend (foldl_inv addNode_known addNode_names)
 
@@ -1213,12 +1212,6 @@ theorem arm_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {s : S
 
 /-! ## A branch's edge -/
 
-/-- A name a well-formed state has stands for itself. -/
-theorem canon_of_has {st : State σ} (hw : st.WellFormed = true) {x : String} (h : st.has x = true) :
-    st.canon x = x := by
-  obtain ⟨n, hn, rfl⟩ := node_of_has h
-  exact wf_canon hw n hn
-
 /-- The root of the frame of a state's values a value with a content gives. -/
 theorem value_entry {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
     (history : σ.History) {x : String} (hx : st.isVal x = true) {h : Held}
@@ -1961,7 +1954,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       apply AddsFacts.foldl
       intro s x hxm
       obtain ⟨t, i⟩ := x
-      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names _ _ _ (mem_of_mem_zipIdx hxm)
+      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names (mem_of_mem_zipIdx hxm)
     refine htypes.trans (AddsFacts.foldl _ _ ?_ _)
     intro s x _
     obtain ⟨c, i⟩ := x

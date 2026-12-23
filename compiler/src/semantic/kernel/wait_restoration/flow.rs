@@ -10,7 +10,7 @@ use super::prepared_state;
 use super::super::derive::{self, Outcome};
 use super::super::relation::{Sum, Written, compare as relation};
 use super::super::state::accesses::Accessed;
-use super::super::state::compare::{Overlap, compare};
+use super::super::state::compare::{Overlap, compare, may_overlap};
 use super::super::state::loops::Iterations;
 use super::super::state::recording::KeptForm;
 use super::super::state::values::{Node, Path, ValueId};
@@ -431,10 +431,13 @@ impl Flow<'_> {
         if !pending.owed.is_empty() {
             for access in self.state.accesses(point)?.into_iter().filter(|access| access.kind.writes()) {
                 match access.place {
-                    Accessed::Path { root, path } => {
-                        let written = Handle { root, path, holder: None };
+                    Accessed::Places { node, ref roots } => {
                         for owed in &pending.owed {
-                            if owed.handle.affected(&written) { self.debt(call.site, "call writes a handle while restoration is owed", owed); }
+                            let handle = &owed.handle;
+                            let handled = self.state.places_mut().path(handle.root, &handle.path);
+                            if handle.holder.is_some_and(|root| roots.contains(&root)) || may_overlap(self.state.places_mut(), handled, node) {
+                                self.debt(call.site, "call writes a handle while restoration is owed", owed);
+                            }
                         }
                     }
                     unresolved if pending.owed.iter().any(|owed| {

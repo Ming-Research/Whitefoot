@@ -1032,41 +1032,48 @@ theorem supply {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (hm : m �
       exact req_bundle hs hb (bundle_named hmain he hf (ref_module (covered_ref hu hr hq) hx) hmay hne)
         (deps_reach p (dep_of hmay hne)) (beq_eq_false_iff_ne.mp hne)
 
-/-! ## Where a covered lookup finds a declaration -/
+/-! ## Where a lookup of a listed path finds a declaration -/
 
-/-- In a record of the bundle's own module, a covered lookup finds a
-declaration of the bound unit: the record's alias or written path names
-its module. -/
-theorem bundle_found {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
+/-- A covered lookup that succeeds is of a path written alone or of one the
+record lists. -/
+theorem covered_listed {sc : NameScope} {f : FileId} {r : RecordView} {u : NameUse} {b : Found}
+    (hcov : SourceRecord.roleCovered f r u = true) (hl : lookup sc u = .ok b) :
+    u.path.root = .here ∨ u.path ∈ r.references := by
+  by_cases hroot : u.path.root = .here
+  · exact .inl hroot
+  · refine .inr (covered_ref hcov hroot fun hnil => ?_)
+    rw [vacuous _ u hroot hnil] at hl
+    cases hl
+
+/-- In a record of the bundle's own module, a lookup of a path that is written
+alone or that the record lists finds a declaration of the bound unit: the
+record's alias or written path names its module. -/
+theorem bundle_found_ref {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
     {v : BoundUnit} (hu : boundUnit p = .ok v) (hm : m ∈ v.modules) {f : FileId}
     (hf : f ∈ p.recordsOf m) {d : DeclView} {u : NameUse}
-    (hcov : SourceRecord.roleCovered f (p.view f) u = true) {k : ModId} {name : String}
+    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references) {k : ModId} {name : String}
     {d' : DeclView} {c : DeclClass}
     (hl : lookup (NameScope.of pr l3 p m f d) u = .ok (.target (.decl (.decl k name) d') c)) :
     k ∈ v.modules := by
   have hr := lookupExtendsResolve (NameScope.of pr l3 p m f d) u _ _ hl
   split at hr
   · obtain ⟨md, _, hp⟩ := hr
-    have hq : u.path.root = .here ∨ u.path ∈ (p.view f).references := by
-      by_cases hroot : u.path.root = .here
-      · exact .inl hroot
-      · refine .inr (covered_ref hcov hroot fun hnil => ?_)
-        rw [vacuous _ u hroot hnil] at hl
-        cases hl
     exact Modules.path_selected hu hm hf hq hp
   · rcases hr with ⟨md, _, hn⟩ | ⟨_, e⟩
     · exact Modules.name_selected hu hm hf hn
     · cases e
 
-/-- A covered lookup in a retained scope finds a declaration of the module
-or of a request. Its module is the scope's module or one the scope's
-module may name, so the closure facts above place it. -/
-theorem found_reached {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
-    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m) :
-    ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
-      ∀ k name d' c, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) →
-      k = m ∨ k ∈ (read p m).interfaces := by
-  intro n f d hret u hcov k name d' c hl
+/-- A lookup of such a path in a retained scope finds a declaration of the
+module or of a request, in whatever role it is made. Its module is the scope's
+module or one the scope's module may name, so the closure facts above place
+it. -/
+theorem found_reached_ref {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m)
+    {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {u : NameUse}
+    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references) {k : ModId} {name : String}
+    {d' : DeclView} {c : DeclClass}
+    (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c)) :
+    k = m ∨ k ∈ (read p m).interfaces := by
   have hmay : p.mayName n k = true := WrittenCycles.lookup_decl lookupExtendsResolve hl
   by_cases hk : k = n
   · rcases hret with ⟨he, _⟩ | ⟨hn, _⟩
@@ -1081,10 +1088,19 @@ theorem found_reached {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program
       · obtain ⟨v, hu, hv⟩ := unit_ok hm
         obtain ⟨_, _, _, hunit⟩ := bundle_of hm hb
         have hkv : k ∈ v.modules :=
-          bundle_found hu (by rw [← hv]; exact hm) (mem_moduleDecls hfd).1 hcov hl
+          bundle_found_ref hu (by rw [← hv]; exact hm) (mem_moduleDecls hfd).1 hq hl
         rw [← hv, hunit] at hkv
         exact req_bundle hs hb ((List.mem_cons.mp hkv).resolve_left hk) (deps_reach p hd) hk
     · exact sp.near n hn k hd
+
+/-- A covered lookup in a retained scope finds a declaration of the module
+or of a request. -/
+theorem found_reached {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m) :
+    ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+      ∀ k name d' c, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) →
+      k = m ∨ k ∈ (read p m).interfaces :=
+  fun _ _ _ hret _ hcov _ _ _ _ hl => found_reached_ref hs hm sp hret (covered_listed hcov hl) hl
 
 /-! ## The declarations a retained scope finds -/
 

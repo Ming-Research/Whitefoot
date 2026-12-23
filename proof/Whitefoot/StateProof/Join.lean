@@ -35,26 +35,12 @@ namespace StateProof
 namespace JoinCovered
 
 open Growing ValueActs JoinStages
-open Bounds (nodup_of_noRepeat wf_alias wf_kinds node_unique canonical_id measureAt_node measuresOf_of_at)
+open CallReads (Prefixed prefixed_more unused_prefixed prefixed_ne_entry)
+open Bounds (nodup_of_noRepeat wf_alias wf_kinds node_unique measureAt_node measuresOf_of_at)
 
 variable {σ : StateSetting}
 
 /-! ### A state within a well-formed one -/
-
-theorem noRepeat_suffix : ∀ (xs : List String) {ys : List String}, noRepeat (xs ++ ys) = true →
-    noRepeat ys = true
-  | [], _, h => h
-  | x :: xs, ys, h => by
-    rw [List.cons_append] at h
-    exact noRepeat_suffix xs (noRepeat_cons h).2
-
-theorem readsOlder_suffix : ∀ (xs : List (SNode σ)) {ys : List (SNode σ)}, readsOlder (xs ++ ys) = true →
-    readsOlder ys = true
-  | [], _, h => h
-  | x :: xs, ys, h => by
-    rw [List.cons_append] at h
-    simp only [readsOlder, Bool.and_eq_true] at h
-    exact readsOlder_suffix xs h.2
 
 theorem read_has {st : State σ} (hw : st.WellFormed = true) {n : SNode σ} (hn : n ∈ st.nodes) {y : String}
     (hy : y ∈ n.reads) : st.has y = true := by
@@ -66,13 +52,6 @@ theorem node_eq {m : SNode σ} {k : NodeKind} (h : m.kind = k) : m = ⟨m.name, 
   obtain ⟨_, _, _⟩ := m
   cases h
   rfl
-
-theorem has_of_isVer {st : State σ} {x : String} (h : st.isVer x = true) : st.has x = true := by
-  unfold State.isVer at h
-  unfold State.has
-  cases hn : st.node? x with
-  | none => rw [hn] at h; cases h
-  | some _ => rfl
 
 theorem isVer_of_node {st : State σ} (hw : st.WellFormed = true) {n : SNode σ} (hn : n ∈ st.nodes) {k : Ver}
     (hk : n.kind = .ver k) : st.isVer n.name = true := by
@@ -370,7 +349,7 @@ theorem read_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SVa
     dsimp only
     rw [hprojS]
   have hcan : p.canonical S.canon = p :=
-    canonical_id p fun x hx => canon_within hP.jwf hS (has_of_sub hP.sub (hi.subs x hx))
+    canonical_self p fun x hx => canon_within hP.jwf hS (has_of_sub hP.sub (hi.subs x hx))
   obtain ⟨m, hm, hmn, ins, hmk⟩ := hr.node
   have hmS : m ∈ S.nodes := hV.nodes.subset hm
   have hSt : S.tyOf (joinedVer j r) = st.tyOf e := by
@@ -525,7 +504,7 @@ theorem bindingPlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {
         cases h2
     have hu := unused_apart acc.1 (joinedVer j r ++ " value") []
     exact (read_placed hP hr hproj hV hin hu.2.1 hu.2.2
-      (fun y => named_ne_entry hP.made (named_unused _ (named_append (named_joinedVer j r) _)) y) hJ).2
+      (fun y => prefixed_ne_entry hP.made (unused_prefixed _ (prefixed_more (joinedVer_prefixed j r) _) []) y) hJ).2
 
 theorem measurePlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SValuation}
     (hP : Placing j st V J a v) {r e : String} (hr : RootJoined j st V J v r e) (fork : State σ)
@@ -548,12 +527,12 @@ theorem measurePlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {
       | none => rfl
       | some _ =>
         exact absurd (hr.projected (by rw [hpr]; exact fun h => by cases h)).2 (measuresOf_of_at hy')
-    have hnamed : Named j name := by
+    have hnamed : Prefixed j name := by
       rw [hname]
-      exact named_unused _ (named_append (named_append (named_joinedVer j r) _) _)
-    have hnamed' : Named j measured := by
+      exact unused_prefixed _ (prefixed_more (prefixed_more (joinedVer_prefixed j r) _) _) []
+    have hnamed' : Prefixed j measured := by
       rw [hmeasured]
-      exact named_unused _ (named_append (named_append hnamed _) _)
+      exact unused_prefixed _ (prefixed_more (prefixed_more hnamed _) _) []
     have hu : acc.1.has name = false ∧ acc.1.aliases.lookup name = none := by
       rw [hname]
       exact (unused_apart acc.1 _ []).2
@@ -561,10 +540,10 @@ theorem measurePlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {
       rw [hmeasured]
       exact (unused_apart _ _ []).2.1
     obtain ⟨⟨n, hn, hnn, hnty, ⟨sv, hk⟩, hc⟩, hfacts⟩ := read_placed hP hr hproj hV hin hu.1 hu.2
-      (fun y => named_ne_entry hP.made hnamed y) ((measureRead_grows _ _ _ _).trans hJ)
+      (fun y => prefixed_ne_entry hP.made hnamed y) ((measureRead_grows _ _ _ _).trans hJ)
     intro f hf
     rcases measure_placed hP hn hnn hk hc (by rw [hnty]; exact hz) hrange hu'
-        (fun y => named_ne_entry hP.made hnamed' y) hJ f hf with h | h
+        (fun y => prefixed_ne_entry hP.made hnamed' y) hJ f hf with h | h
     · exact hfacts f h
     · exact Or.inr h
 
@@ -686,18 +665,6 @@ theorem formal_same {st J : State σ} (hw : st.WellFormed = true) (hJ : J.WellFo
       rfl
   rw [h1 hJ, h1 hw, hk]
 
-theorem lookup_ne_none {β : Type} : ∀ {l : List (String × β)} {q : String × β}, q ∈ l → l.lookup q.1 ≠ none
-  | [], _, h => by cases h
-  | (k, b) :: l, q, h => by
-    rw [List.lookup_cons]
-    cases hb : q.1 == k with
-    | true => exact fun h' => by cases h'
-    | false =>
-      rcases List.mem_cons.1 h with he | h
-      · rw [he] at hb
-        simp at hb
-      · exact lookup_ne_none h
-
 /-- What an arrival that took the input `st` of a join knows of it, over
 `first`, the input the join takes its roots from. -/
 structure Take (j : String) (fork : State σ) (inputs : List (State σ)) (i k : Nat) (st first J : State σ)
@@ -745,7 +712,7 @@ the join makes, where the name is an entry version's. -/
 theorem entry (h : Take j fork inputs i k st first J v) (x : String) (hx : J.has (entryVerName x) = true) :
     st.has (entryVerName x) = true := by
   obtain ⟨n, hn, he⟩ := node_of_has hx
-  have hno : ¬ Named j n.name := fun hnm => named_ne_entry h.formed.made hnm x he
+  have hno : ¬ Prefixed j n.name := fun hnm => prefixed_ne_entry h.formed.made hnm x he
   rcases h.named n hn with hn | hn
   · rcases joinVersions_newNamed j inputs _ _ n hn with hn | hn
     · exact h.formed.entry st h.mem x ⟨n, mem_unionNodes hn, he⟩
@@ -779,9 +746,9 @@ theorem baseNew (h : Take j fork inputs i k st first J v) (r : String) :
   | false => rfl
   | true =>
     obtain ⟨n, hn, he⟩ := node_of_has hh
-    have hnm : Named j n.name := by
+    have hnm : Prefixed j n.name := by
       rw [he]
-      exact named_joinedVer j r
+      exact joinedVer_prefixed j r
     have hinput : ∀ s ∈ inputs, ∀ m ∈ s.nodes, m.name = n.name → False := by
       intro s hs m hm hmn
       refine h.formed.newNodes s hs m hm ?_
@@ -823,7 +790,8 @@ theorem rootJoined (h : Take j fork inputs i k st first J v) : ∀ q ∈ joinedR
     simp [he]
   refine ⟨e, he, hever, ?_, ⟨_, hnode, rfl, _, rfl⟩, ?_, ?_, formal_same hw h.jwf h.known q.1,
     fun hp => h.formed.projected st h.mem (q.1, e) hem hp⟩
-  · have hne : (baseOf j fork inputs first).rootVer q.1 ≠ none := lookup_ne_none hqc
+  · have hne : (baseOf j fork inputs first).rootVer q.1 ≠ none :=
+      lookup_ne_none (x := q.1) (b := q.2) _ hqc
     have hne' := joinVersions_keeps j inputs q.1 (joinedRoots (liveInputs σ inputs) first) _ hne
     cases hv : (versionsOf j fork inputs first).rootVer q.1 with
     | none => exact absurd hv hne'

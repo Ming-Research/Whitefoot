@@ -572,6 +572,17 @@ impl<'unit> TypeContext<'unit> {
         record: &ObligationRecord,
         answer: RecordAnswer,
     ) -> Result<SemanticIssue, CheckStop> {
+        let issue = self.answered_issue(function, record, answer)?;
+        self.cited(record, issue)
+    }
+
+    /// [`Self::undischarged_issue`] as the active rules cite it.
+    fn answered_issue(
+        &self,
+        function: &CheckedFunction,
+        record: &ObligationRecord,
+        answer: RecordAnswer,
+    ) -> Result<SemanticIssue, CheckStop> {
         match (record.rule, answer) {
             (SemanticRule::Op5, RecordAnswer::Condition(index)) => self
                 .declarations

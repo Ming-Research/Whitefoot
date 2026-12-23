@@ -137,7 +137,17 @@ theorem Readers.witnesses (r : Readers sc) : ExpansionWitnesses sc := by
   · intro pt s w source
     by_cases mem : (pt, w, s) ∈ expansionItems sc.d
     · obtain ⟨xs, tr, element⟩ := r.row mem
-      exact ⟨xs, tr.read, element, fun _ => tr.tracks⟩
+      refine ⟨xs, tr.read, ?_, fun _ => tr.tracks⟩
+      intro u ok
+      have shape := elab_strip ok
+      rw [strip_run] at shape
+      obtain ⟨a, t, rfl, part, _⟩ := element _ shape
+      obtain ⟨_, _, _, items, _, _, ys, _, _, _, _, body, _, inner, one⟩ := elab_paged ok
+      have same := expands_functional tr.read (body ▸ inner)
+      subst same
+      simp only [typeParts, part, Option.toList_some, List.append_nil, List.cons.injEq,
+        and_true] at one
+      exact ⟨a, rfl, one ▸ part⟩
     · obtain ⟨rfl, e, he, rfl, rfl⟩ := Or.resolve_left source mem
       obtain ⟨a, read, _⟩ := (r.entry e he).2
       -- A shaped record's entry is its raw stream, which has a

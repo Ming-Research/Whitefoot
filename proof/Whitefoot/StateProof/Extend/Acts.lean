@@ -219,15 +219,6 @@ theorem readPlace_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root 
       cases h'
     | some ty => exact addValue_reads w _ hn.value fun _ => hn.node (fun y hy => by cases hy) rfl
 
-/-- A computation that guards holds what it guards. -/
-theorem of_guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
-  by_cases hp : p
-  · exact hp
-  · unfold guard at h
-    rw [if_neg hp] at h
-    have h' : (none : Option Unit) = some u := h
-    cases h'
-
 /-- Each element a map gives comes from one of the list. -/
 theorem mapM_mem {α β : Type} {f : α → Option β} : ∀ (l : List α) {r : List β}, l.mapM f = some r →
     ∀ b ∈ r, ∃ a ∈ l, f a = some b
@@ -935,14 +926,14 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     exact declare_wf hl w (fresh_name hf.1.1) hf.1.2 hf.2
   | write root place wk ver =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, _⟩ := hf
+    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, _⟩, _⟩ := hf
     refine write_act_wf w (fresh_name h1) (capturePath_subscripts h2) h3 fun x hp hw => ?_
     subst hp
     subst hw
     exact h4
   | through ref place wk ver =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hf
+    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, _⟩ := hf
     have hsub : place.subscripts.all st.readsVal = true := by
       cases hts : st.targetsOf st.nodes.length ref with
       | nil =>

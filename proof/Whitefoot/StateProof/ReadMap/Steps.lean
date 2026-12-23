@@ -175,14 +175,6 @@ theorem deps_desc (path : Path) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) :
   obtain ⟨r, -, rfl⟩ := List.mem_map.1 hp
   rfl
 
-theorem map_ofNat_inj : ∀ {a b : Option Nat}, a.map Int.ofNat = b.map Int.ofNat → a = b
-  | none, none, _ => rfl
-  | some a, some b, h => by
-    have h' : Int.ofNat a = Int.ofNat b := Option.some.inj h
-    rw [Int.ofNat.inj h']
-  | none, some _, h => by simp at h
-  | some _, none, h => by simp at h
-
 theorem op_nil {path : Path} {ty : σ.Ty} {w w' : Option Owned}
     (h : OP σ [] path ty w = OP σ [] path ty w') : w = w' := by
   have := congrArg (fun l : List ObservedPart => l.head?.bind ObservedPart.value) h
@@ -254,7 +246,7 @@ theorem op_payload {v f : String} {rest : ObservationPath} {path : Path} {ty el 
     have hm := hh _ _ _ _ _ _ h
     have hn := congrArg ObservedPart.number hm
     simp only at hn
-    exact map_ofNat_inj hn
+    exact StateProof.map_ofNat_inj hn
   refine ⟨htag, fun hc => ?_⟩
   rw [← htag] at h
   simp only [hc, ↓reduceIte, List.cons.injEq] at h
@@ -300,7 +292,7 @@ theorem op_index {z : Int} {rest : ObservationPath} {path : Path} {ty el : σ.Ty
   have hs : w.bind (fun a => σ.slot ty a z) = w'.bind (fun a => σ.slot ty a z) := by
     have hn := congrArg ObservedPart.number hy
     rw [hn1, hn2] at hn
-    exact map_ofNat_inj hn
+    exact StateProof.map_ofNat_inj hn
   refine ⟨hs, fun k hk => ?_⟩
   have hk' : w'.bind (fun a => σ.slot ty a z) = some k := by rw [← hs]; exact hk
   rw [← hr1 k hk, ← hr2 k hk']
@@ -559,10 +551,6 @@ def RangeRel (L : ObservationPath) (ty : σ.Ty) (o1 o2 : Option (ReadSoFar σ.to
     observePath σ (fun _ => none) L [] ty (some (projectRange s es)) true =
       observePath σ (fun _ => none) L [] ty (some (.agg false 0 ps)) true
 
-theorem partCount_projectRange (s : Store) (es : List Place) :
-    (projectRange s es).partCount = es.length := by
-  simp only [projectRange, Owned.partCount, StateProof.projectSlots_length]
-
 /-- A subscript of a range's referent reads, at the source, the element the
 store holds at the range's place, and at the rewrite the same element of the
 private vector. -/
@@ -643,9 +631,9 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
   · rw [if_pos hz, if_pos hz]
     have hget : es[z.toNat]? = some es[z.toNat] := List.getElem?_eq_getElem hz.2
     have hcount : (projectRange s es).partCount = (Owned.agg false 0 ps).partCount := by
-      rw [partCount_projectRange]
+      rw [StateProof.projectRange_count]
       simp only [Owned.partCount, hlen]
-    have hobs' := op_index_proj he (by rw [partCount_projectRange]; exact hz) hcount hobs
+    have hobs' := op_index_proj he (by rw [StateProof.projectRange_count]; exact hz) hcount hobs
     have hpr : (projectRange s es).at? [z.toNat] = ownedAt s es[z.toNat] := by
       rw [StateProof.projectRange_at, hget]
       simp

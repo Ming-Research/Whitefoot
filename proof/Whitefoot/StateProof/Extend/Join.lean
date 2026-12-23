@@ -46,17 +46,6 @@ structure Inputs (j : String) (fork : State σ) (inputs : List (State σ)) : Pro
   fact : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ f ∈ s.facts, t.facts.any (·.id == f.id) = true → f ∈ t.facts
   join : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ e ∈ s.joins, t.joins.any (·.2.1 == e.2.1) = true → e ∈ t.joins
 
-theorem find_same {α : Type} {l : List α} {p q : α → Bool} {a : α} (hall : (l.find? p).all q = true)
-    (hany : l.any p = true) (hq : ∀ b, q b = true → b = a) : a ∈ l := by
-  cases hf : l.find? p with
-  | none =>
-    obtain ⟨b, hb, hp⟩ := List.any_eq_true.1 hany
-    exact absurd hp (List.find?_eq_none.1 hf b hb)
-  | some b =>
-    rw [hf] at hall
-    rw [← hq b hall]
-    exact List.mem_of_find?_eq_some hf
-
 theorem plain_of_made {x : String} (hs : ' ' ∈ x.toList) (h : State.madeByTransfer x = false) :
     Plain x.toList := by
   refine ⟨hs, fun hp => ?_⟩

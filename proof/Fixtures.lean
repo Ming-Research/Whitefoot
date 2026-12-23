@@ -73,6 +73,8 @@ import Fixtures.Chapter6
 import Fixtures.ConstSources
 import Fixtures.ConstNames
 import Fixtures.Chapter6Testing
+import Fixtures.NominalFunctions
+import Fixtures.NominalFunctionsTesting
 import Fixtures.LayoutCycles
 import Fixtures.RecursionInputs
 import Fixtures.ExtraGenericArguments
@@ -98,6 +100,7 @@ import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
+import Fixtures.WrittenValuesTesting
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
@@ -145,4 +148,6 @@ import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting
 import Fixtures.SuffixCounterexamples
 import Fixtures.ProgramNames
+import Fixtures.HeaderFunctionArguments
+import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces

@@ -19,13 +19,14 @@ use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
-use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
-use crate::semantic::kernel::state::compare::{Meet, Overlap, SidedOverlap, compare, compare_sides};
+use crate::semantic::kernel::state::accesses::{Access, AccessKind};
+use crate::semantic::kernel::state::compare::{Meet, Overlap, compare, position};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
+use crate::semantic::place_graph::{Position, counted};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
     SeparationOracle, WindowPart, places_overlap,
@@ -543,6 +544,48 @@ fn a_descent_through_joins_grows_with_its_places() {
     assert!(many.0 <= 10 * few.0, "values: {} at 6 levels, {} at 9", few.0, many.0);
 }
 
+/// A loop that writes through a reference that took one of two fields at each
+/// of `levels` levels before it.
+fn written_descent(levels: usize) -> String {
+    let (types, rest) = descents(levels)
+        .split_once("fn descents")
+        .map(|(types, rest)| (types.to_owned(), rest.to_owned()))
+        .expect("the types come first");
+    let body = rest
+        .split_once(&format!("let q{levels} = root;"))
+        .map(|(_, body)| body.replace("  set q0^ = 5_u64;\n", "  for (i in 0_u64..n) {\n    set q0^ = i;\n  }\n"))
+        .expect("the descent starts at the root");
+    format!("{types}struct Top {{\n  below: T{levels};\n  other: u64;\n}}\n\nfn written_descent(root: &Top, n: u64) -> result: unit writes(root.below) {{\n  let q{levels} = &root^.below;{body}")
+}
+
+/// [STATE-5] finding what a loop writes through a descent formed before it,
+/// and that it leaves a field beside the descent alone, grows with the
+/// descent's levels and not with its paths.
+#[test]
+fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
+    let mut before = None;
+    for levels in [4, 6, 8] {
+        let mut work = 0;
+        with_state_of(&written_descent(levels), "written_descent", |kept, state| {
+            let top = root(&kept.form, storage(parameter(&kept.function, "root")));
+            let at = return_point(&kept.form);
+            counted::take();
+            let resolved = state.parts_resolved();
+            let other = state.value_at(at, top, &[Step::Field(1)]).expect("a value");
+            work = state.parts_resolved() - resolved + counted::take().pairs;
+            assert_eq!(other, state.entry_value(top, &[Step::Field(1)]).expect("a value"), "the loop keeps it");
+            let below = state.value_at(at, top, &vec![Step::Field(0); levels + 1]).expect("a value").expect("held");
+            assert!(matches!(state.node(below), Node::Header { .. }), "the loop writes it: {:?}", state.node(below));
+        });
+        eprintln!("{levels} levels: {work}");
+        assert!(work > 0, "the loop's writes are found at {levels} levels");
+        if let Some(before) = before {
+            assert!(2 * work <= 5 * before, "{work} at {levels} levels, {before} at two fewer");
+        }
+        before = Some(work);
+    }
+}
+
 /// Loops nested deeper settle in rounds that grow with the depth, since an
 /// inner loop is not solved again from its start for each outer round.
 #[test]
@@ -575,8 +618,12 @@ fn unknown_steps_overlap_all_but_what_a_prefix_or_a_suffix_separates() {
     assert_eq!(compare(&[Step::Field(0)], &below(0, one, 0)), certain(Meet::Prefix));
     assert_eq!(compare(&below(0, one, 0), &[Step::Field(0)]), certain(Meet::Below(1)));
     assert_eq!(
-        compare_sides(&below(0, one, 0), &below(0, one, 1), &|_| false),
-        SidedOverlap::Possible,
+        position(Step::Tail(one), Step::Tail(one), &|_| false, |_, _| Err("no condition is asked")),
+        Ok(Position::Meet {
+            surely: false,
+            on: false,
+            over: false
+        }),
         "two iterations' unknown steps are not one place"
     );
 }
@@ -760,18 +807,12 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
             vec![
                 Access {
                     kind: AccessKind::Read,
-                    place: Accessed::Path {
-                        root: s,
-                        path: vec![Step::Field(1)],
-                    },
+                    place: state.accessed(s, &[Step::Field(1)]),
                     argument: Some(0),
                 },
                 Access {
                     kind: AccessKind::Write,
-                    place: Accessed::Path {
-                        root: t,
-                        path: vec![Step::Field(0)],
-                    },
+                    place: state.accessed(t, &[Step::Field(0)]),
                     argument: Some(1),
                 },
             ],

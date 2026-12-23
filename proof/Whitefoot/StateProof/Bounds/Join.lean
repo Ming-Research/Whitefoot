@@ -287,7 +287,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     have hjn := LT.nodes _ h4
     have hut := h2 i st hst u hu
     refine ⟨ty, hut, tyOf_of_mem (wf_parts hJ).1 hjn, ?_⟩
-    have hc := content_node v hJ hjn
+    have hc := Growing.node_content hJ v hjn
     rw [joined_content _ v _ _ _ htook (ver := u)] at hc
     · have hun : ∃ n ∈ st.nodes, n.name = u := by
         unfold State.tyOf at hut

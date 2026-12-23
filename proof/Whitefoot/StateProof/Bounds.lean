@@ -571,7 +571,7 @@ theorem Arrived.sup (h : Arrived st J v entry now history bs) (laws : StateLaws 
       split at hyp
       · exact absurd hyp (names_lit _ _ _ _)
       · left
-        rw [names_name.1 hyp, ← hne, canon_wf h.wf (has_of_mem hn)]
+        rw [names_name.1 hyp, ← hne, Growing.canon_of_has h.wf (has_of_mem hn)]
         exact isVal_of_node (wf_parts h.wf).1 hn hk
     · rw [hother hold] at hyp
       exact hold y hyp
