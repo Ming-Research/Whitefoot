@@ -1,5 +1,10 @@
 # Part L10 of the Lean model: the certificates of chapter 11
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L10/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 498 (L10) models the certificates of chapter 11 of
 `spec/next/kernel-spec.md`: PRF-1 and PRF-2, 17 counted lines, in four files
 of the library `Whitefoot` (`proof/Whitefoot/CertSetting.lean`,

@@ -1,5 +1,10 @@
 # Part L12's proofs: what the statements need before they can be proved
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 514 (P12) proves the statements part L12 wrote in
 `proof/Whitefoot/Concurrency.lean` (`LEAN-L12.md` describes the part). This
 note records what a reading of the model and fourteen machine-checked instances

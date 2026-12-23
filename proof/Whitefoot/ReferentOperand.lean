@@ -9,7 +9,9 @@ import Whitefoot.RootPlaces
 The expression statement of the model covers any continuation of the
 construct row. The two machine statements specialize it to an assignment
 and to strands that use the store directly. This makes the read the one
-that gives a state root its value [GRAM-13, TYPE-7, STATE-1].
+that gives a state root its value [GRAM-13, TYPE-7, STATE-1]; a
+Domain failure reads that root (`OpProof/DomainFailure.lean`), with the
+division examples in `FirstCaseProof/DivisorRead.lean`.
 -/
 
 namespace Kernel

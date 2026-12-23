@@ -7,8 +7,7 @@ import Whitefoot.OwnProofs.Store
 `OtherStepsAgree` of a sequential program
 (`otherStepsAgree_of_sequential`), and `HostStepsAgree` and `HostStepsShare`
 of every program (`hostStepsAgree`, `hostStepsShare`), each a theorem of
-namespace `Kernel` whose type is the statement, listed in
-`Whitefoot/theorems.txt` under this file. A realized run of a sequential
+namespace `Kernel` whose type is the statement. A realized run of a sequential
 program has one strand, in the mode that runs rows, each of its frames at a
 point of a node (`reached_shape`, `OwnProofs/Strands.lean`): at the nodes of
 such a program `controlMatches` admits only `goto`, `scopeExit`, `call`,

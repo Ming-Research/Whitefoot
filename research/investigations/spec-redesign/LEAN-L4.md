@@ -1,5 +1,10 @@
 # Part L4 of the Lean model: the blocks of its proofs and the frame invariant
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L4/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 492 (L4) models chapter 7 of `spec/next/kernel-spec.md`, places,
 ownership, release and references, and states its 21 statements in
 `proof/Whitefoot/OwnStatements.lean`. Item 506 split their proofs into nine
@@ -21,9 +26,8 @@ record of the day it names; it is deleted with `spec/next/` at the switch
 ## The blocks
 
 Each block writes its proofs in its own file under `proof/Whitefoot/OwnProofs/`,
-each a theorem of namespace `Kernel` whose type is the statement, and changes
-only its own group of `proof/Whitefoot/theorems.txt`, whose comment names the
-item and the file. A block takes another block's statement as a premise by
+each a theorem of namespace `Kernel` whose type is the statement, and removes
+only its own statements' files under `proof/Whitefoot/open/`. A block takes another block's statement as a premise by
 taking it as a hypothesis of its theorem (`theorem rowEventsAgree (hB :
 OverlapSound) : RowEventsAgree`), so the blocks are proved at once, each
 without waiting for another's merge; item 814 applies the theorems to each
@@ -12339,8 +12343,8 @@ alternative where the strand holds nothing.
 strand's holding, and no two strands hold one object. It is stated in
 `OwnProofs/ExitStacks.lean` and proved by #1584.
 
-**The proof is four further items**, joined by their statements
-(decision l4-state-origins-are-proved-in-four-parts), because the whole is
+**The proof is four further items**, joined by their statements,
+because the whole is
 estimated at 2000 to 3500 lines: #1070's history for local roots took the
 eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
 -l`).
@@ -12561,8 +12565,7 @@ at `eb010b748`).
 `ExitLanding.lean`, `ExitFrames.lean`, 1073 lines, `wc -l`) with labels, the
 statement's binding, entry records and the waiting readings added: an
 estimate of 1500 to 2000 lines, a guess from that comparison. The proof is
-three items, joined by their statements (decision
-l4-state-selection-origin-is-proved-in-three-parts); the next section holds
+three items, joined by their statements; the next section holds
 the statements and what this first item proves.
 
 ### Where a frame's state selections come from (#1628): the statements

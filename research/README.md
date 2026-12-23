@@ -4,7 +4,9 @@ This directory holds investigations and experiments that expose language or
 compiler needs and test possible solutions. Treat agent authorship as a
 changed design condition: identify what a candidate restriction or capability
 should buy, compare plausible alternatives, and retain the observed limits. An
-investigation exists to decide something. Attribute a performance loss with a
+investigation exists to decide something. A record that several works write
+gets one file for each work's part, so that concurrent works do not edit the
+same lines. Attribute a performance loss with a
 same-source comparison before and after the change and a falsifier; profile
 proof cost by formation, automatic derivation, certificate checking and fact
 propagation before attributing it to `use`. An agent writer trial keeps four

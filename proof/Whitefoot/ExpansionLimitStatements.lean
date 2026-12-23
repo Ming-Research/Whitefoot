@@ -182,7 +182,9 @@ starts at a kept declaration's own parameters or at a closed application and
 is carried from there by open ones. The starts number at most the records
 and the closed applications, and each leads to at most `factor` vectors for
 each open application at each target. So a list of the bound's length holds
-every such instance.
+every such instance. The kinds of FN-2 and FN-3 that `argumentsFit` asks
+of the applications are what `ArgumentKindsAndScope` states of a checked
+program.
 
 Every count is of `m`'s input. A program whose levels lie in the bodies of
 different modules has no such bound: each module is within the limit, and

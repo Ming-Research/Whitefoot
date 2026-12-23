@@ -234,7 +234,7 @@ Two parts need no definition that main lacks, and neither reads the other.
   `firstCaseItems` and `firstCaseTree`, `giveFailures`, `sourceRejections`
   with `firstCase_views_pass`, and the two general theorems
   `recognitionExact` and `grammarUnambiguous`, both proved in
-  [theorems.txt](../../../proof/Whitefoot/theorems.txt).
+  theorems.txt.
 - **Route.** `workedExampleCanonical_of` in
   [Worked.lean](../../../proof/Whitefoot/SyntaxProof/Worked.lean) proves the
   same claim of the specification's worked example: the kernel checks raw

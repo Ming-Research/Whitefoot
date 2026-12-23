@@ -15,7 +15,7 @@ fragment uses them. Keep explicit starts and use the draft's one-object
 atomic statements. Defer the alternative service model. This is a proposal
 for the order of work. The [coverage list](../../../proof/Whitefoot/coverage.txt)
 still puts SAFE-1 through SAFE-3 in L14 as pending. The
-[proof ledger](../../../proof/Whitefoot/theorems.txt) lists isolation of
+proof ledger lists isolation of
 started strands, atomic exclusion, race freedom and preservation of order
 under overlap as open.
 
@@ -154,7 +154,7 @@ containing the initial state and closed under every allowed step. Prove
 the checks on all its members and show that the set covers every reachable
 state. A final state can be a deadlock. Search exhaustion proves nothing.
 A finite search of successful steps alone cannot rule out infinite delay.
-Check the resulting theorem against the [allowed axioms](../../../proof/Whitefoot/theorems.txt).
+Check the resulting theorem against the allowed axioms.
 
 ### How a failed proof changes the draft
 
@@ -308,7 +308,7 @@ joins with values on both sides of `x < y`.
 
 ## What is proved and what is open
 
-At the inspected revision the [theorem table](../../../proof/Whitefoot/theorems.txt)
+At the inspected revision the theorem table
 lists `JoinKeepsCovered` and `JoinBoundsHold` as **open**. Their
 [statements](../../../proof/Whitefoot/StateStatements.lean) are definitions
 of propositions. In particular carried forms have their own truth condition.

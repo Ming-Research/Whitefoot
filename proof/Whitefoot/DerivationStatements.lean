@@ -17,7 +17,6 @@ theory step over sets of literals: its verdict depends on the set and grows
 with it (`DerTheorySetMonotone`), what its solutions fix is kept as literals
 are added (`DerSolvedSetMonotone`), and a literal its solutions already decide
 changes nothing (`DerInertLiterals`).
-`theorems.txt` lists each with whether it is proved, and
 `research/investigations/spec-redesign/LEAN-L9.md` which item proves it.
 -/
 

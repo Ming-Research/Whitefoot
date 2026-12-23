@@ -620,16 +620,16 @@ program's, with host effects ordered by HOST-1, which stands apart in L12.
   or `pending Lk` entry. Today's list names one family, OP, and the other
   rules pass unlisted; the new list does not allow that, or what remains to
   model would not show.
-- The theorem table `proof/Whitefoot/theorems.txt` has one line per
-  statement: `STATEMENT PART proved THEOREM` or `STATEMENT PART open`. Each
-  statement is a `Prop` definition; a `proved` theorem's type is exactly that
-  statement; every theorem uses only Lean's three standard axioms, so an open
-  statement has no `sorry` placeholder.
+- Each statement is a `Prop` definition. It is proved when a theorem's type is
+  exactly that statement, and open when it has its file under
+  `proof/Whitefoot/open/`; `lake exe theorems` fails on a statement with
+  neither or both. Every theorem uses only Lean's three standard axioms, so an
+  open statement has no `sorry` placeholder.
 
 **P14's check.** The top theorems instantiate this project's machine and
 acceptance judgment, and every hypothesis inside them is proved.
 
-L1 builds the table's check, its `lake exe` target, the `StandardAxioms`
+L1 builds the statements' check, its `lake exe` target, the `StandardAxioms`
 prefix for the new library and the `proof.yml` path change to `spec/next/**`,
 a protected workflow. L1 delivers runnable fragments first; the full matrix of
 run cases is checked once the L parts it needs exist.

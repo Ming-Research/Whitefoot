@@ -52,6 +52,9 @@ instance's own checks and adds that the premise is false of the run
 
 The valuation of a run is the one `checkRun` keeps: a captured symbol's value
 the step that read it gave, a literal its own number.
+
+A new group of instances goes in a new file under `Fixtures/`, imported by
+`Fixtures.lean`, not at the end of this one.
 -/
 
 namespace OwnCounter
@@ -11340,4 +11343,5 @@ private def throughRoot : Loc T := .path { root := .binding "x", steps := [.dere
   refTarget == false
 
 
+-- A new group of instances goes in a new file under `Fixtures/`, not here.
 end OwnCounter

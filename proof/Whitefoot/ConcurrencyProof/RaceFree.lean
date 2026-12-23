@@ -4,7 +4,7 @@ import Whitefoot.ConcurrencyLemmas
 # Block R2 of part L12's proofs (#831)
 
 Proves `ChapterTwelveRaceFree`, each as `x_of (h₁ : S₁) … : X` with `X` left
-open in `theorems.txt`. May take as premises: `StartedStrandIsolated`,
+open in `open/`. May take as premises: `StartedStrandIsolated`,
 `PermissionSeparates`, `AtomicExclusive`, the invariants,
 `ReachableWellFormed`; `HappensBeforeStrict` is proved, and so is
 `FrozenNeverChanges`, in `MemberObjectPlaces.lean`

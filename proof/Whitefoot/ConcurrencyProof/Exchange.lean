@@ -5,7 +5,7 @@ import Whitefoot.ConcurrencyLemmas
 
 Proves `StepsExchange`, `StepsExchangeDiamond`, `AlikeRespectsSteps` and
 `OrdersReadBack`, each as `x_of (h₁ : S₁) … : X` with `X` left open in
-`theorems.txt`. May take as premises: the frame statements, the invariants
+`open/`. May take as premises: the frame statements, the invariants
 (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7). Its
 proof takes the shared statements of `ConcurrencyLemmas.lean` as premises and
 splits no step function by cases; the host's two steps come to it

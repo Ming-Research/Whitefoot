@@ -6,8 +6,7 @@ import Whitefoot.OwnProofs.Store
 
 The proofs of `OverlapSound`, `SameOrDisjointSound`, `CoverSound`,
 `ContentWriteKeepsValidity` and `WindowPartsSound`, each a theorem of
-namespace `Kernel` whose type is the statement, listed in
-`Whitefoot/theorems.txt` under this file. They are facts of the judgment and
+namespace `Kernel` whose type is the statement. They are facts of the judgment and
 of concretization at one machine, and read no other block's statement.
 `OverlapSound` reads lawful subscript cells from `RealizesProgram`
 (`LawfulCells`), the state's answers from `ProvesHolds`, the references the

@@ -5,7 +5,7 @@ import Whitefoot.ConcurrencyLemmas
 
 Proves `TakenReordersToSerial` and `LateStepsLeave`, pieces 2 and 3, the first
 by `Confluence.Exchanges.rearrange` through `exchanges_of`, each as `x_of (h₁
-: S₁) … : X` with `X` left open in `theorems.txt`. May take as premises:
+: S₁) … : X` with `X` left open in `open/`. May take as premises:
 `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements,
 `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the
 invariants (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section
