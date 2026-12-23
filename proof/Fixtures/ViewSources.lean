@@ -33,14 +33,23 @@ theorem constructionKnown_of {sc : NameScope} (ok : constructionsHeaded sc = tru
     simp only [callee] at one
     exact one
 
-/-- Evaluate a closed check. `cbv` stops at a call of the mutually recursive
-argument readers whose list it has to evaluate first, so unfold those and
-continue. -/
-local macro "evaluate" : tactic => `(tactic| (
-  cbv
-  repeat (first
-    | (simp only [Kernel.resolveFnsAt] <;> cbv)
-    | (unfold Kernel.expandItemAt <;> cbv))))
+/-! `cbv` needs an equation of the argument readers without a side condition,
+and their last cases have one: that no earlier case applies. These are those
+equations at the two forms the program reaches. -/
+
+@[cbv_eval]
+theorem expandItemAt_prim (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (k : String)
+    (rest : TyW) : expandItemAt depth sc pt site (.prim k :: rest) =
+      pure ((elabTy sc pt site (.prim k :: rest)).map fun a => [XArg.ty a]) := by
+  simp only [expandItemAt]
+
+@[cbv_eval]
+theorem resolveFnsAt_ty (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (fuel : Nat) (t : Ty)
+    (rest : List XArg) : resolveFnsAt depth sc pt site fuel (.ty t :: rest) =
+      (do
+        let more ← resolveFnsAt depth sc pt site fuel rest
+        return more.map (.ty t :: ·)) := by
+  simp only [resolveFnsAt]
 
 private def items : List ItemView :=
   [unitGeneric "g" [{ name := "T" }] 60, unitGeneric "main" [] 150 [callStmt "g" [tyP "u8"] 152]]
@@ -50,17 +59,17 @@ private def source := program items
 set_option maxHeartbeats 1800000 in
 set_option maxRecDepth 4096 in
 private theorem passes : ∃ sel, ModulesPass fixtureParams l3Fixture sel source bound :=
-  (clean_iff (bundleFormat (items := items) rfl (by decide +kernel)) rfl).mp (by evaluate)
+  (clean_iff (bundleFormat (items := items) rfl (by decide +kernel)) rfl).mp (by cbv)
 
 set_option maxHeartbeats 1800000 in
 private theorem given : ExternalResults fixtureParams l3Fixture source := by
   unfold ExternalResults
-  evaluate
+  cbv
 
 private theorem known : ∀ m ∈ source.unitModules, ∀ f d, (f, d) ∈ moduleDecls source m →
     ConstructionKnown (NameScope.of fixtureParams l3Fixture source m f d) := by
   have all : (source.unitModules.all fun m => (moduleDecls source m).all fun (f, d) =>
-      constructionsHeaded (NameScope.of fixtureParams l3Fixture source m f d)) = true := by evaluate
+      constructionsHeaded (NameScope.of fixtureParams l3Fixture source m f d)) = true := by cbv
   intro m hm f d hd
   exact constructionKnown_of (List.all_eq_true.mp (List.all_eq_true.mp all m hm) (f, d) hd)
 
