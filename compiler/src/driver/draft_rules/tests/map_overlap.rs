@@ -75,3 +75,51 @@ fn writes_of_one_map_never_run_at_the_same_time() {
         "two calls that write entries of one map"
     );
 }
+
+/// [PAR-1] calls that only read entries may run at the same time. The runtime's
+/// write path makes an absent entry and may remove another or move the index,
+/// with no lock, so no reference such calls get may be formed by it.
+#[test]
+fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
+    let calls = "  let one = weigh(slot: &pair^.left[a]);\n  let two = weigh(slot: &pair^.left[b]);\n  set pair^.total = one +wrap two;\n";
+    let source = SOURCE
+        .replace("  right: ConcurrentHashMap<u64>;\n", "  right: ConcurrentHashMap<u64>;\n  total: u64;\n")
+        .replace("right: move right)", "right: move right, total: 0_u64)")
+        .replace(
+            "fn run(",
+            "fn weigh(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 1_u64;
+    }
+  }
+}
+
+fn run(",
+        )
+        .replace("CALLS", calls);
+    let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
+    let module = compile_with_overlap_under(
+        &inputs,
+        CompilerLimits::default(),
+        OverlapLowering::On,
+        RuleSet::Draft,
+    )
+    .unwrap_or_else(|failure| panic!("the draft's rules compile the program: {failure}"))
+    .into_string();
+    let unsafe_definitions = module
+        .split("\ndefine ")
+        .filter(|definition| {
+            definition.contains("call ptr @wf__par_acquire_lane(") && definition.contains("@wf__map_own_entry(")
+        })
+        .filter_map(|definition| definition.split_once('@')?.1.split_once('('))
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>();
+    assert!(
+        unsafe_definitions.is_empty(),
+        "these hand out a call that reads the map and select an entry by the write path: {unsafe_definitions:?}"
+    );
+}

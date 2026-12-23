@@ -175,3 +175,59 @@ fn statements_on_different_keys_compute_together_until_the_metadata_part() {
         &build("meta_commit_held.wf"),
     );
 }
+
+/// [REF-2] a reference to an absent entry stays valid while other entries of
+/// its map are written, also where the map lies in an entry that a parameter
+/// reaches through a key set's entries.
+#[test]
+fn a_reference_into_a_map_below_entries_stays_on_its_entry() {
+    runs("map_entries_inner_references.wf", &["1"], 1);
+}
+
+/// [REF-1, REF-2] a reference a loop rebinds to an entry names that entry in
+/// the next round, whatever it named when the loop began.
+#[test]
+fn a_reference_rebound_to_an_entry_stays_on_it_in_the_next_round() {
+    runs("map_references_rebound.wf", &["1"], 1);
+}
+
+/// [SHARE-2, SHARE-3] a named reference that only reads makes no entry where
+/// the map may not be written, and a write below a payload leaves a later
+/// write of the same absent entry its effect.
+#[test]
+fn absent_entries_are_read_without_a_write() {
+    runs("map_absent_reads.wf", &["1"], 1);
+}
+
+/// [OP-11, OP-12, SET-1] the maps of a struct inside a state follow the
+/// struct through an exchange, an in-place update and an assignment.
+#[test]
+fn maps_of_a_struct_inside_a_state_follow_its_value() {
+    runs("map_nested_fields.wf", &["1"], 1);
+}
+
+/// [PRE-1] a clear in no statement releases at once, after a statement that
+/// cleared left its block early and while others wait for a false guard.
+#[test]
+fn a_clear_after_a_statement_was_left_releases_at_once() {
+    runs("map_clears_leaving.wf", &["1"], 2);
+}
+
+/// [PAR-1, PAR-2] reads of an owned map's entries, which may run at the same
+/// time, see what the sequential program sees.
+#[test]
+fn reads_of_an_owned_map_agree_on_every_worker_count() {
+    for lowering in LOWERINGS {
+        let program = build_program(&compile_draft_program("map_owned_reads.wf", lowering));
+        for workers in ["1", "4"] {
+            for round in 0..3 {
+                let output = program.run_with_workers(Some(workers));
+                assert_eq!(
+                    output.status.code(),
+                    Some(0),
+                    "{lowering:?}, workers {workers}, round {round}: {output:?}"
+                );
+            }
+        }
+    }
+}
