@@ -1,0 +1,8 @@
+# Modules tmp-1271-lean.yml builds.
+Whitefoot.TypeProof.Views
+Whitefoot.TypeProof.RootValues
+Whitefoot.TypeProof.ModuleVerdicts
+Fixtures.Views
+Fixtures.ViewShared
+Fixtures.ViewArguments
+Fixtures.ViewMetadata

@@ -260,54 +260,6 @@ private theorem target (p : Modules.Program) (n : ModId) (f : FileId) (a : Alias
         simp only [Option.map_some, Option.map_none, DeclView.untyped] <;>
         repeat' first | rfl | split
 
-private theorem name (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
-    (dom : Domain) (s : String) :
-    Modules.resolveName pr p.untyped n f dom s =
-      (Modules.resolveName pr p n f dom s).map eraseTarget := by
-  have find :
-      (Modules.visibleDecls p.untyped n f).find? (fun d => d.name == s && d.kind.domain == dom) =
-        ((Modules.visibleDecls p n f).find? (fun d => d.name == s && d.kind.domain == dom)).map
-          DeclView.untyped := by
-    rw [visible, List.find?_map]
-    <;> rfl
-  simp only [Modules.resolveName, view, aliases, target, find]
-  split
-  · rename_i a _
-    cases Modules.aliasTarget p n f a with
-    | target t =>
-      simp only [eraseAlias, domains]
-      split <;> rfl
-    | fails | notNameable => rfl
-  · cases (Modules.visibleDecls p n f).find? (fun d => d.name == s && d.kind.domain == dom) with
-    | some => rfl
-    | none => simp only [Option.map_none]; split <;> rfl
-
-private theorem resolved (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
-    (dom : Domain) (a : Modules.Path) :
-    Modules.resolvePath pr p.untyped n f dom a =
-      (Modules.resolvePath pr p n f dom a).map eraseTarget := by
-  simp only [Modules.resolvePath, name, prefixEq, lookup,
-    show ∀ b, p.untyped.mayName n b = p.mayName n b from fun _ => rfl]
-  split
-  · rfl
-  split
-  · split
-    · simp only [Option.map_map]
-      <;> rfl
-    · rfl
-  · rfl
-
-/-- Resolving a direct call reads only written declarations and aliases.
-In particular a path never needs the callee's own typing results. -/
-theorem resolveFn (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
-    (a : Modules.Path) :
-    Modules.resolveFn pr p.untyped n f a = Modules.resolveFn pr p n f a := by
-  unfold Modules.resolveFn
-  rw [resolved]
-  cases Modules.resolvePath pr p n f .callable a with
-  | none => rfl
-  | some t => cases t <;> rfl
-
 private theorem collision (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
     (earlier : List AliasView) (a : AliasView) (t : Modules.Target) :
     Modules.aliasCollision pr p.untyped n f earlier a (eraseTarget t) =
@@ -512,6 +464,17 @@ private theorem resolvedPath (pr : Modules.Params) (p : Modules.Program) (n : Mo
     · cases Modules.lookupIn p n f dst (a.comps.getLast?.getD "") dom <;> rfl
     · rfl
   · rfl
+
+/-- Resolving a direct call reads only written declarations and aliases.
+In particular a path never needs the callee's own typing results. -/
+theorem resolveFn (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
+    (a : Modules.Path) :
+    Modules.resolveFn pr p.untyped n f a = Modules.resolveFn pr p n f a := by
+  unfold Modules.resolveFn
+  rw [resolvedPath]
+  cases Modules.resolvePath pr p n f .callable a with
+  | none => rfl
+  | some t => cases t <;> rfl
 
 private theorem eraseText (t : Modules.Target) : (eraseTarget t).text = t.text := by
   cases t <;> rfl

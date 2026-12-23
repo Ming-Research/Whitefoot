@@ -1,0 +1,62 @@
+# Temporary (#1271): build only the modules this work's proofs need, starting
+# from the build directory the previous run of this workflow kept. Deleted
+# before the full check.
+name: tmp-1271-lean
+on:
+  push:
+    branches: ['wf-try/work-1271-**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 1 }
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version > /dev/null
+      - name: Restore the previous run's build directory
+        id: own
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tmp-1271-lake&per_page=5" \
+            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          [ -n "$id" ] || exit 0
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n tmp-1271-lake -D "$RUNNER_TEMP/own" || exit 0
+          tar --zstd -xf "$RUNNER_TEMP/own/lake.tar.zst" && echo "found=yes" >> "$GITHUB_OUTPUT"
+          rm -rf "$RUNNER_TEMP/own"
+      - uses: actions/cache/restore@v4
+        if: steps.own.outputs.found != 'yes'
+        with:
+          path: proof/.lake
+          key: none-${{ github.sha }}
+          restore-keys: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build
+        working-directory: proof
+        run: |
+          set +e
+          timeout 2100 lake build $(grep -v '^#' "$GITHUB_WORKSPACE/.github/workflows/tmp-1271-targets.txt") > "$RUNNER_TEMP/build.txt" 2>&1
+          code=$?
+          grep -oE '✔ .*|✖ .*|⚠ .*' "$RUNNER_TEMP/build.txt" | grep -E 'Built' | grep -oE '[A-Za-z.0-9]+ \([0-9.]+s\)' | sort -t'(' -k2 -rn | head -12
+          awk '/^error:/{p=60} /^(✔|⚠|✖|ℹ)/{p=0} p>0{print; p--}' "$RUNNER_TEMP/build.txt" | cut -c1-900 | head -900
+          grep -A3 'unused\|linter' "$RUNNER_TEMP/build.txt" | grep -E '^warning: (Whitefoot/TypeProof/(View|Value|Root|ReportModules|ScopeTypes)|Fixtures/View)' | head -40
+          grep -E 'depends on axioms' "$RUNNER_TEMP/build.txt" | grep -i view | head
+          tail -20 "$RUNNER_TEMP/build.txt" | cut -c1-300
+          tar --zstd -cf "$RUNNER_TEMP/lake.tar.zst" -C "$GITHUB_WORKSPACE" proof/.lake
+          ls -lh "$RUNNER_TEMP/lake.tar.zst"
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-1271-lake
+          path: ${{ runner.temp }}/lake.tar.zst
+          retention-days: 1
+          compression-level: 0
