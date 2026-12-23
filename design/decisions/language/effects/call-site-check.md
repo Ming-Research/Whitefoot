@@ -21,3 +21,4 @@ Each place a callee's contract reads through a reference parameter joins the cal
 ### decision argument-key-sets-join-the-comparison
 Each key set a reference argument depends on joins the comparison of a call other than an exchange, as a read by that argument against every effect of the call, its own included.
 - rejected: an agent proposed leaving calls unchanged and ending every reference parameter once a callee writes a type holding a key set; the overseer rejected it for the owner, because it refuses many correct programs and judges by type, where the caller sees the path.
+- rejected: an agent proposed comparing key sets at an exchange too; the overseer rejected it for the owner, because an exchange has no body that uses the entries after its write, so a safe exchange would be refused and the draft would give another verdict.
