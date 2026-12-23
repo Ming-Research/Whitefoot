@@ -424,7 +424,7 @@ theorem starved_fair : Fair code env starved starvingTurns := by
 theorem starved_reachesWaits : ReachesWaits env starved := by
   intro n s _ _ _
   refine ⟨7 + 3 * n + 1, by omega, Or.inr (Or.inr fun st' hst' => ?_)⟩
-  rw [(starvedRounds n).2.1] at hst'
+  rw [(starvedRounds n).2.1] at hst' ⊢
   exact holds_of_strand (starvedWait1 _ _ _) hst'
 
 /-- Nor does either hold an object there. -/
@@ -491,7 +491,7 @@ theorem served_fair : Fair code env served servingTurns := by
 theorem served_reachesWaits : ReachesWaits env served := by
   intro n s _ _ _
   refine ⟨12 + 3 * n + 1, by omega, Or.inr (Or.inr fun st' hst' => ?_)⟩
-  rw [(servedRounds n).2.1] at hst'
+  rw [(servedRounds n).2.1] at hst' ⊢
   exact holds_of_strand (servedWait1 _ _ _) hst'
 
 /-- Nor does either hold an object there. -/

@@ -912,8 +912,10 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
 /// false guard wakes nobody, so the write wakes those two alone. A
 /// guarded read holds its entry alone, and its release once woke the map's
 /// guards as a write does (two wakes). One driver runs the woken context
-/// before the write, so an early wake is a wake of its own; the handoff
-/// monitor's clock stands still, so no run yields before its next wait.
+/// before the write, so an early wake is a wake of its own. The handoff
+/// monitor's clock stands still, so the waiter is not asked to yield and
+/// registers before the reads: a waiter that registered after them would miss
+/// a wake they make, and the counts would be the same.
 #[test]
 fn reads_of_a_map_wake_no_guard() {
     let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n\
