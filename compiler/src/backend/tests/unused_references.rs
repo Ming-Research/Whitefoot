@@ -546,10 +546,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 
 /// Under the draft's rules a map is an ordinary value, and a borrow that may
-/// write an entry makes it through the runtime's own-entry path. Each function
-/// but `bare` writes the map, so its borrows may write: `one`, `several` and
-/// `count` also form a reference nothing reads or writes through, `count`
-/// taking its length, and `fill` writes through one.
+/// write an entry makes it through the runtime's own-entry path. A named borrow
+/// may write where the row writes the map, as in each function but `bare`:
+/// `one`, `several` and `count` name one that nothing reads or writes through,
+/// `count` taking its length, and `fill` writes through one.
 const DRAFT_MAP: &str = r#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn touch_entry(e: &Option<u8>) -> result: unit pure {
@@ -567,13 +567,15 @@ fn bare(m: &ConcurrentHashMap<u8>, key: &[u8], keys: &KeySet) -> result: unit re
 }
 
 fn one(m: &ConcurrentHashMap<u8>, key: &[u8], other: &[u8]) -> result: unit reads(key), reads(other), writes(m) {
-  touch_entry(e: &m^[other]);
+  let unused = &m^[other];
+  touch_entry(e: unused);
   set m^[key] = Some<u8>(value: 9_u8);
   return unit;
 }
 
 fn several(m: &ConcurrentHashMap<u8>, key: &[u8], keys: &KeySet) -> result: unit reads(key), reads(keys), writes(m) {
-  touch_entries(es: &m^[keys^]);
+  let unused = &m^[keys^];
+  touch_entries(es: unused);
   set m^[key] = Some<u8>(value: 9_u8);
   return unit;
 }
@@ -663,12 +665,16 @@ fn an_unused_entry_of_a_map_the_row_leaves_out_reads_no_table_under_the_draft() 
 #[test]
 fn an_unused_entry_of_a_written_map_is_not_made_under_the_draft() {
     let module = draft_map();
-    for function in ["one", "several", "count"] {
-        let body = emitted_function(&module, function);
-        assert!(!body.contains("@wf__map_own_entries("), "{body}");
-        assert_eq!(body.matches("@wf__map_own_entry(").count(), 1, "{body}");
-        assert_eq!(body.matches("= load ptr, ").count(), 1, "{body}");
-    }
+    let wrong = ["one", "several", "count"]
+        .into_iter()
+        .map(|function| emitted_function(&module, function))
+        .filter(|body| {
+            body.contains("@wf__map_own_entries(")
+                || body.matches("@wf__map_own_entry(").count() != 1
+                || body.matches("= load ptr, ").count() != 1
+        })
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
