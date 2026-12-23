@@ -360,13 +360,15 @@ theorem no_take (d : RowContext C P Ty) {p : Place} {l : Path} (below : l ≠ []
 
 /-- A word of a storage that is not its slots is written by nothing but the
 length write of an end take whose window is the storage: every other access
-that is no read is at a typed address or a whole binding. -/
+that is no read is at a typed address or a whole binding. The access is one
+of that take's event. -/
 theorem word_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
     {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p = some T)
     (word : i ≠ Layout.slots) (place : x.access.place = p.below [i]) :
     ∃ pre op dest post s prior, d.node.evs = pre ++ .pop op dest :: post ∧ d.boundary pre s prior ∧
-      ∃ k : d.toRowRun.TakeAccesses pre op dest s prior, k.window = p := by
+      (∃ k : d.toRowRun.TakeAccesses pre op dest s prior, k.window = p) ∧
+      ∃ sa, x.atEvent pre (.pop op dest) sa ∧ sa.kind ≠ .read ∧ sa.place ≠ none := by
   have untyped : ∀ {t : Ty},
       RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t → False := by
     intro t typed
@@ -380,7 +382,7 @@ theorem word_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.ac
     simp [Place.below, Place.binding] at path
   · obtain ⟨s, prior, boundary⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
     obtain ⟨k⟩ := d.toRowRun.take_accesses pre op dest post events s prior boundary
-    refine ⟨pre, op, dest, post, s, prior, events, boundary, k, ?_⟩
+    refine ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, ?_⟩, sa, atEvent, nonread, written⟩
     rcases k.accesses x sa atEvent nonread written with take | shorten
     · obtain ⟨before, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
       obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (op.extend [.part k.windowTy .last]) rfl
@@ -437,7 +439,7 @@ private theorem window_step (d : RowContext C P Ty) {p : Place} {j : Nat}
       have nr : x.access.kind ≠ .read := by
         intro read
         simp [Access.writes, read] at wr
-      obtain ⟨pre, op, dest, post, s, prior, events, boundary, k, window⟩ :=
+      obtain ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, window⟩, _⟩ :=
         word_write d x nr (by rw [storageAt_root rootEq, storage]; exact hT) word place
       exact no_take d (by simp) he events boundary k window
     exact (word_head (edit.head notWord)).symm.trans (words T hT i word)
@@ -460,37 +462,38 @@ theorem occupancy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} 
 
 /-! ## Entry targets under a value that fits -/
 
+/-- A slot of a constant that holds a value is a filled slot when the row
+starts: a constant fits its type. -/
+theorem filled_constant (d : RowContext C P Ty) {q : Place} {c : String} (root : q.root = .constant c)
+    (occ : ∃ w, d.m.store.get? q = some (.owned w)) :
+    slotFilled d.R.tc d.m.store (RowKept.startTy d) q = true := by
+  rcases slot_cases (tc := d.R.tc) q with filled | ⟨p, j, rfl⟩
+  · exact filled _ _
+  have proot : p.root = .constant c := root
+  cases hu : RowKept.startTy d (.constant c) with
+  | none =>
+    apply slotFilled_none
+    simp [RowEdit.storageAt, RowEdit.addressTy, proot, hu]
+  | some u =>
+    refine filled_of_fit (z := ⟨.constant c, []⟩) (U := u) (L := []) ?_
+      (constantsHeld_fit (constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1) hu) (by simp)
+      (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩) ?_ occ
+    · simp [RowEdit.addressTy, hu, RowEdit.route]
+    · intro eq
+      have path := congrArg Place.path eq
+      simp [Place.below] at path
+
 /-- A reached entry target strictly under another is a filled slot when the
 row starts: the target above it fits its type with no exempt place. -/
 theorem inner_filled (d : RowContext C P Ty) {q z : Place} (hq : q ∈ rowHoles d.m.store d.b d.f.act [])
     (hz : z ∈ rowHoles d.m.store d.b d.f.act []) (cover : z.covers q = true) (ne : z ≠ q) :
     slotFilled d.R.tc d.m.store (RowKept.startTy d) q = true := by
-  have occ := entry_present d hq
   by_cases const : ∃ c, z.root = .constant c
   · obtain ⟨c, hc⟩ := const
-    have root : q.root = .constant c := (ov_covers_iff.mp cover).1.trans hc
-    cases hu : RowKept.startTy d (.constant c) with
-    | none =>
-      rcases slot_cases (tc := d.R.tc) q with filled | ⟨p, j, rfl⟩
-      · exact filled _ _
-      · apply slotFilled_none
-        have pr : p.root = .constant c := root
-        simp [RowEdit.storageAt, RowEdit.addressTy, pr, hu]
-    | some u =>
-      refine filled_of_fit (z := ⟨.constant c, []⟩) (U := u) (L := []) ?_
-        (constantsHeld_fit (constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1) hu) (by simp)
-        (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩) ?_ occ
-      · simp [RowEdit.addressTy, hu, RowEdit.route]
-      · intro eq
-        apply ne
-        have short := (ov_covers_iff.mp cover).2
-        rw [← eq] at short ⊢
-        obtain ⟨r, path⟩ := z
-        have empty : path = [] := List.prefix_nil.mp short
-        rw [empty]
-        exact congrArg (fun r => (⟨r, []⟩ : Place)) hc
+    exact filled_constant d ((ov_covers_iff.mp cover).1.trans hc) (entry_present d hq)
   · obtain ⟨U, typed, fit⟩ := entry_fit d hz
-    exact filled_of_fit (CallFill.address_of_typed (fun c h => const ⟨c, h⟩) typed) fit (by simp) cover ne occ
+    exact filled_of_fit (CallFill.address_of_typed (fun c h => const ⟨c, h⟩) typed) fit (by simp) cover ne
+      (entry_present d hq)
 
 end Run
 end EntryOccupancy
