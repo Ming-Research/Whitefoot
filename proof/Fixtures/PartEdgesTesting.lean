@@ -134,6 +134,11 @@ private def reboundInLoop : List Trial := ([true, false].flatMap fun call =>
       text := program decls ([pair, "  let x = &p.left;"] ++ twice [write, "  set x = &p.right;"] ++ reads) },
     { what := named "reference rebound to another field, used after the loop", holds := ends 1 9 4, stale := [([6], "o", 2)]
       text := program decls ([pair, "  let x = &p.left;"] ++ twice ["  set x = &p.right;"] ++ [write] ++ reads) },
+    { what := named "reference rebound before its use and back after it", holds := ends 1 9 3, stale := [([5], "o", 2)]
+      text := program decls ([pair, "  let x = &p.left;"] ++ twice ["  set x = &p.right;", write, "  set x = &p.left;"] ++ reads) },
+    { what := named "reference rebound on a branch before its use and back after it", holds := ends 9 9 3, stale := [([5], "o", 2)]
+      text := program decls ([pair, "  let x = &p.left;"] ++
+        twice ["  if i == 0_u64 {", "    set x = &p.right;", "  }", write, "  set x = &p.left;"] ++ reads) },
     { what := named "reference rebound to another root", holds := [("e", [4], 9), ("o", [5], 9), ("c", [6], 7)], stale := [([7], "o", 2)]
       text := program decls (["  let a = 1_u64;", "  let b = 2_u64;", "  let x = &a;"] ++ twice [write, "  set x = &b;"] ++
         ["  let e = a;", "  let o = b;", "  let c = 7_u64;", "  let g = o;"]) },
