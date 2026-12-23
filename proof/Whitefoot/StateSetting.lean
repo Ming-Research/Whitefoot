@@ -328,7 +328,7 @@ def TableCall.reads (c : TableCall) : List String :=
 is a node of the state. -/
 inductive SVal where
   /-- A value of its own, which only the facts of its source bound: a call's
-  result [CALL-6], a counted loop's binder at its header [STATE-5]. -/
+  result that no operation table row gives (`handed`) [CALL-6], a counted loop's binder at its header [STATE-5]. -/
   | own
   /-- A literal value. -/
   | lit (v : Owned)

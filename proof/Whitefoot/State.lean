@@ -866,7 +866,8 @@ def readContent (σ : StateSetting) (memo : List (String × Option Held))
 
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
-of its own the valuation's, a row's result its Result value at its operands,
+of its own the valuation's, a row's result its Result value at its operands, the result
+of a table row's call what the row gives, or its own value where it gives none,
 a construction the aggregate of its fields' values,
 a read the part of its version's content its path selects, the content
 itself along no path, a reference included, a measure the
@@ -1546,8 +1547,11 @@ they are one name, the results of one row at operands that are one, the
 reads of one version along one path whose subscripts are one, or the value
 of a join whose every remaining input passes that value. The state names
 such values once (`aliases`), so a transfer that makes a value one with an
-older one gives it the older one's name; a call's result and a value of its
-own are one with no other value. -/
+older one gives it the older one's name. A value of its own is one with
+another only through such a join. The comparison does not look into what a
+table row's call gives (`SVal.handed`): that the element `take_back` returns
+is the one `place_back` placed shows only in what the two evaluate to
+(`nodeContent`). -/
 def oneValue (st : State σ) : Nat → String → String → Bool
   | 0, a, b => st.canon a == st.canon b
   | n + 1, a, b =>

@@ -297,8 +297,9 @@ application or an operation row's call over its atoms by position; an
 exchange (`exchangeActs`); a construction over its atoms as written, each
 field then read at its own step of the type [GRAM-8]. A truth application's result is a truth value
 of type `truth`. A call of a function a declaration names is a call, whose
-result is a value of its own [CALL-6], and has no acts here, even where the
-rows carry it out where it stands (`declaredCall?`). An object a prelude
+result `callResult` gives, a table row's value or one of its own [STATE-3],
+and has no acts here, even where the rows carry it out where it stands
+(`declaredCall?`). An object a prelude
 function makes is no row's value either and has none. -/
 def exprActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (truth : σ.Ty) (fuel : Nat) (name : String) (e : Tree) : Option (List (Act σ) × String) :=
