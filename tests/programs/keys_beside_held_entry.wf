@@ -75,7 +75,7 @@ fn fill_and_record(map: Shared<ConcurrentHashMap<u64>>, clock: Clock, wake: Shar
   return unit;
 }
 
-fn pause_until(clock: &Clock, due: Instant) -> result: unit writes(clock) waits {
+fn pause_until(due: Instant) -> result: unit pure waits {
   let never = std::time::cancel_never();
   let slept = std::time::sleep_until(deadline: due, cancel: &never);
   std::time::close_cancel_watch(watch: move never);
@@ -95,7 +95,7 @@ fn run(beside_waiter: Bool, clock: &Clock, wake: &Shared<Wake>) -> result: u64 r
   let holder_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
   spawn hold_entry(map: move holder_map, clock: move holder_clock, begun: move holder_begun, stop: move holder_stop, limit: limit);
   let settled = instant_after(instant: origin, nanoseconds: 50000000_u64);
-  pause_until(clock: clock, due: settled);
+  pause_until(due: settled);
   let written = Written();
   let entered = decision_cell_read(cell: &begun);
   if entered != written {
@@ -108,7 +108,7 @@ fn run(beside_waiter: Bool, clock: &Clock, wake: &Shared<Wake>) -> result: u64 r
   }
   let entered_at = now(clock: clock);
   let started = instant_after(instant: entered_at, nanoseconds: 20000000_u64);
-  pause_until(clock: clock, due: started);
+  pause_until(due: started);
   let filler_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
   let filler_clock = std::time::clock_share(clock: clock);
   let filler_wake = shared_share::<Wake>(shared: wake);
