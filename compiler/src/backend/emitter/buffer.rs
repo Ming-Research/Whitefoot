@@ -242,12 +242,6 @@ writeln!(self.output, "  %{pointer} = getelementptr inbounds {}, ptr {address}, 
         length: IrValueId,
         stored: Option<IrValueId>,
     ) -> Result<(), BackendFailure> {
-        let element_type = self.output.type_name(
-            self.program,
-            self.program
-                .element(element)
-                .ok_or(BackendFailure::InvalidIr)?,
-        )?;
         let stride = self.buffer_element_stride(element)?;
         let header = self.buffer_header_size(block)?;
         let nonnull = self.next_temporary()?;

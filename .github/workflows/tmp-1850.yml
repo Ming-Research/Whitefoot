@@ -1,0 +1,34 @@
+name: tmp-1850
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  compiler:
+    strategy:
+      fail-fast: false
+      matrix:
+        threshold: [TRANSFER_MAX_BYTES, '40']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+      - name: Set the threshold
+        run: |
+          sed -i 's/> TRANSFER_MAX_BYTES)/> ${{ matrix.threshold }})/' compiler/src/backend/emitter/memory_only.rs
+          git diff --stat
+      - name: Test the compiler
+        run: |
+          WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot" WHITEFOOT_CHECK_TIMEOUT=3000 \
+            perl .github/run-check.pl tmp-compiler cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast

@@ -274,6 +274,9 @@ fn a_split_reduction_beside_a_large_array_costs_no_instruction_per_element() {
 
 #[test]
 fn a_handed_out_array_of_a_hundred_thousand_elements_runs() {
-    let output = compile_and_run_with(&emit(&at_length(HANDED_OUT, 100_000)), &[]);
+    let module = emit(&at_length(HANDED_OUT, 100_000));
+    // Compiling under the program deadline first: the link below has none.
+    instruction_count(&module);
+    let output = compile_and_run_with(&module, &[]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
