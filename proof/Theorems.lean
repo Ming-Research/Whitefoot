@@ -15,6 +15,8 @@ with the module and theorem that prove it, or `open`. So a work that adds an
 unproved statement adds its file, and one that proves it removes the file.
 The build of `StandardAxioms` checks that every theorem uses only Lean's three
 standard axioms, so an open statement has no `sorry` placeholder.
+It also fails while `Whitefoot/theorems.txt`, the table this replaced,
+exists.
 
 It also checks the model's data against the draft's text: each row of TYPE-1's table
 of primitive types against `Kernel.primitiveTable`, cell by cell; each row of the type property
@@ -337,6 +339,13 @@ def main : IO UInt32 := do
   for name in openNames do
     if !named.contains name then
       problems := problems.push s!"Whitefoot/open/{name}: the draft model has no statement {name}"
+  -- The table that listed every statement is gone. A branch that edited it
+  -- meets a conflict that can leave the file behind.
+  if ← System.FilePath.pathExists "Whitefoot/theorems.txt" then
+    problems := problems.push ("Whitefoot/theorems.txt was removed (#1802): delete it. For each " ++
+      "statement your work adds without a proof, add Whitefoot/open/NAME holding NAME on one " ++
+      "line; for each open statement your work proves, delete Whitefoot/open/NAME. NAME is the " ++
+      "statement without `Kernel.`")
   let tables := tableProblems (← IO.FS.readFile "../spec/next/kernel-spec.md")
     (← IO.FS.readFile "../spec/next/kernel-appendix.md")
   problems := problems ++ tables
