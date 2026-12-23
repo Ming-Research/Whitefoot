@@ -716,44 +716,17 @@ def CountHandles : Prop :=
   RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R → ∀ m, R.Reached m →
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀
 
-/-- The terminal part can use the row result before a return and the
-count throughout the run. The balance gives equality once no handle is
-outstanding, including for objects whose lifetime has ended. -/
+/-- The terminal part can use the row result before a return and the count
+throughout the run. The balance gives equality for an object no state holds a
+handle of, including one whose lifetime has ended. -/
 def TerminalHandles : Prop :=
-  R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
+  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+  programReleasesOwners R.tc R.pr R.prog = true →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
-    (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) → AllHandlesEnded m
+    (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) → HandlesEndedOrKept m
 
 end Realized
-
-/-- `ReleasedExactlyOnce` for one sequential program:
-the trace proof joined to the three remaining obligations. Block Z can
-supply the frame hypothesis, and `RowEventsAgree` by `rowEventsAgree_of_shared`,
-by applying `allAgree_of_reached` to the same step obligations used for
-`FramesAgree`. The trace proof and the three
-obligations read the run's one strand (`OwnProgram.sequential`), so of a
-program that is not sequential the statement stays open. -/
-theorem releasedExactlyOnce_of_obligations
-    (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
-    (hFrames : R.ReachableFrames) (hScope : R.ScopeAndReturn) (hCount : R.CountHandles)
-    (hEnd : R.TerminalHandles) (m : Machine P) :
-    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
-    (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
-    AllHandlesEnded m ∧
-    (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
-      ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
-        d.kind = .access a ∧ a.kind = .consume) ∧
-    R.OwnersReleasedAtRows m := by
-  intro hm hr he hg
-  have hp := Realized.reached_of_premises hm
-  have trace := ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1
-  have owners := hScope hWF hRow hEdge hFrames hr he hg
-  have counted : ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀ :=
-    hCount hseq hWF hRow hEdge hFrames hr he m hp
-  exact ⟨trace.ended_le, hEnd hseq hWF hRow hEdge hFrames hr he hg owners m hm trace counted,
-    trace.free, owners m hm⟩
 
 end Kernel

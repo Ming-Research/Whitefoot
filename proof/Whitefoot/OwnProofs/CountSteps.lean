@@ -579,12 +579,14 @@ theorem step (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts 
 theorem start : Count R (fun _ => 0) (Machine.start R.code : Machine P) := by
   have binding := Machine.start_root?_binding (P := P) R.code true
   have state := Machine.start_root?_state (P := P) R.code true
-  refine ⟨⟨fun o ob h => ?_, fun o v h => ?_, fun o w h => ?_⟩, fun a x h root => ?_, fun o => ?_, fun o w v _ _ h => ?_,
+  refine ⟨⟨fun o ob h => ?_, fun o v h => ?_, fun o w h => ?_, fun r v h => ?_⟩, fun a x h root => ?_, fun o => ?_, fun o w v _ _ h => ?_,
     fun y hy => ?_, fun o _ h => ?_, fun a ha => ?_, fun y hy i hi => ?_, fun o d h => ?_, rfl, fun h => ?_⟩
   · cases h
   · rw [state] at h
     cases h
   · cases h
+  · obtain ⟨x, w, mem, _, rfl⟩ := Machine.start_root?_some h
+    exact .inr (.inr (Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem mem)))
   · rw [binding] at root
     cases root
   · rw [storeHandles_start]
@@ -605,10 +607,12 @@ theorem start : Count R (fun _ => 0) (Machine.start R.code : Machine P) := by
   · cases h
 
 /-- Every machine of an agreed run keeps the count of its handles, but one
-whose execution the host has ended, which holds what the machine before held. -/
+whose execution the host has ended, which says so in its trace and holds what
+the machine before held. -/
 theorem counted {m₀ : Machine P} (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
     (starts : StartsWalkTheirType R) (reach : R.Reached m₀) (run : R.AgreedRun m) :
-    Count R (fun _ => 0) m ∨ (m.ended.isSome = true ∧ m.endedByHost = true ∧ HandlesCountedIn m) := by
+    Count R (fun _ => 0) m ∨ (m.ended.isSome = true ∧ m.endedByHost = true ∧ HandlesCountedIn m ∧
+      ∃ e ∈ m.trace.toList, ∃ status, e.kind = .hostTermination status) := by
   induction run with
   | start _ _ => exact .inl start
   | @step m m' src run taken _ _ old =>
@@ -626,7 +630,7 @@ theorem counted {m₀ : Machine P} (keeps : RowsKeepHandles R) (exits : ExitsWal
       rcases old with old | ⟨done, _⟩
       · have next := step keeps exits starts here run old hu
         rw [eq]
-        exact .inl ⟨⟨next.registry.shared, next.registry.state, next.registry.registered⟩, next.active, next.balance,
+        exact .inl ⟨⟨next.registry.shared, next.registry.state, next.registry.registered, next.registry.plain⟩, next.active, next.balance,
           next.visits, fun y hy => ⟨(next.queue y hy).ready, fun p hp =>
             ((next.queue y hy).items p hp).keep (fun _ h => h) fun _ _ h => h⟩, next.due, next.cover, next.wait,
           next.binders, next.program, next.final⟩
@@ -634,9 +638,11 @@ theorem counted {m₀ : Machine P} (keeps : RowsKeepHandles R) (exits : ExitsWal
         cases done
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) taken).elim
     | terminate =>
-      have counted : HandlesCountedIn m := old.elim Count.counted fun h => h.2.2
-      obtain ⟨_, ended, _⟩ := stepAt_terminate taken
-      refine .inr ⟨by rw [ended]; rfl, ?_, counted.terminate taken⟩
+      have counted : HandlesCountedIn m := old.elim Count.counted fun h => h.2.2.1
+      obtain ⟨status, ended, _, _, _, _, _, traced⟩ := stepAt_terminate taken
+      have recorded := (ReleaseTrace.of_reaches (R := R) reachableWellFormed here.1 here.2.2.1).1
+      refine .inr ⟨by rw [ended]; rfl, ?_, counted.terminate taken, _,
+        by rw [traced recorded, Array.toList_push]; exact List.mem_append_right _ List.mem_cons_self, status, rfl⟩
       simp only [stepAt] at taken
       split at taken
       · simp only [terminateStep] at taken
@@ -656,6 +662,6 @@ theorem countHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.CountHandles := by
   intro _ _ _ _ keeps exits starts m reach
   exact counted_of_reached (R := R) (fun m reach =>
-    (CountSteps.counted keeps exits starts reach (hRun m reach)).elim StrandCount.Count.counted fun h => h.2.2) reach
+    (CountSteps.counted keeps exits starts reach (hRun m reach)).elim StrandCount.Count.counted fun h => h.2.2.1) reach
 
 end Kernel

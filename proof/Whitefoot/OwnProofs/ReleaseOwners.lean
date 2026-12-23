@@ -2972,14 +2972,21 @@ end Kernel.ReleaseOwners
 namespace Kernel
 open ReleaseOwners
 
-/-- Clauses 4 and 5 of release exactly once. The successful row already
-accounts for every exiting owner, including at an entry return or when
-the input order does not let the control commit. -/
-theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
-    R.ScopeAndReturn := by
-  intro _ row _ frames _ _ graph m premises st f fn j runs store evs ctl result
-  have hr := Realized.reached_of_premises premises
-  obtain ⟨_, ⟨s, run⟩, hn⟩ := runs
+/-- Clauses 4 and 5 of release exactly once, of a row at a machine the run
+reaches. The successful row already accounts for every exiting owner,
+including at an entry return or when the input order does not let the control
+commit. -/
+theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    (row : RowEventsAgree) (frames : R.ReachableFrames)
+    (graph : programReleasesOwners R.tc R.pr R.prog = true) {m : Machine P} (hr : R.Reached m)
+    {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} (run : RunningFrame R.code R.env m s st f)
+    (hn : R.nodeOf f.point = some (fn, j)) {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (result : R.result m st f = .ok store evs ctl) :
+    (∀ (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (n : P),
+      ctl = .scopeExit ends rel n → ∀ r ∈ ends, ∀ v, store.root? r = some (.owned v) →
+        v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
+    (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
+      v.releaseWork = false) := by
   have hg := Bool.and_eq_true_iff.mp graph
   have tails := (Bool.and_eq_true_iff.mp hg.1).2
   have stack := (valid_reached row frames tails hr run.2.1 st (List.mem_of_find?_eq_some run.2.2.1)).stack
@@ -2996,5 +3003,11 @@ theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized
       result facts.control ?_
     intro i _
     exact Classical.byContradiction fun hi => ht (facts.bindings.arg i hi).2
+
+/-- The scope and return part of release exactly once. -/
+theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
+    R.ScopeAndReturn :=
+  fun _ row _ frames _ _ graph _ premises _ _ _ _ ⟨_, ⟨_, run⟩, hn⟩ _ _ _ result =>
+    rowReleases row frames graph (Realized.reached_of_premises premises) run hn result
 
 end Kernel

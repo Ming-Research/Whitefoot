@@ -379,10 +379,11 @@ end Owing
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P}
 
-/-- The entry has returned: its strand owes and joins nothing, and its one
-frame is where a return's row left it. -/
+/-- The entry has returned: its strand owes, joins and holds nothing, and
+its one frame is where a return's row left it. -/
 def Returned (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ y ∈ m.strands, y.id = [] → y.pending = [] ∧ kids y = [] ∧ ∃ f, y.frames = [f] ∧
+  ∀ y ∈ m.strands, y.id = [] → y.pending = [] ∧ kids y = [] ∧ y.mode = .run ∧ y.holding = [] ∧
+    ∃ f, y.frames = [f] ∧
     ∃ m₀ s st evs r, R.Reached m₀ ∧ RunningFrame R.code R.env m₀ s st f ∧
       R.result m₀ st f = .ok m.store evs (.ret r)
 

@@ -340,7 +340,7 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
   have base : Moves s st.holding [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
       ({ m with store := store } : Machine P) := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
-      (fun a x v ne _ root => ?_) (fun o v root => ?_) (count.out mem still)
+      (fun a x v ne _ root => ?_) (fun o v root => ?_) (fun r v root => ?_) (count.out mem still)
     · have eq := perm.count_eq o
       rw [List.count_append] at eq
       show (storeHandles m.store).count o + 0 = (storeHandles store).count o + ctl.carriedHandles.count o
@@ -365,6 +365,15 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
             simp only [Access.admitted, eq] at adm
             exact List.contains_iff_mem.mp adm))
         exact same.symm.trans root
+    · have untyped : (∀ s', R.rootTy st.frames s' r = none) → (∀ y, r ≠ .binding f.act y) →
+          store.root? r = some v → m.store.root? r = some v := fun none_ away root =>
+        (BinderSet.row_keeps reach running res rf.point rf.body rf.hn none_ (fun y eq => (away y eq).elim)
+          fun y eq => (away y eq).elim).symm.trans root
+      cases r with
+      | binding a x => exact .inr (.inl ⟨a, x, rfl⟩)
+      | state o => exact .inr (.inr ⟨o, rfl⟩)
+      | constant c => exact .inl ((ConstantsKept.execRow_consts _ _ exec c).symm.trans root)
+      | _ => exact .inl (untyped (fun _ => rfl) (fun _ eq => nomatch eq) root)
   exact ((base.trans (.emit _ _ _)).trans (.claims _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
 
 end CountRows

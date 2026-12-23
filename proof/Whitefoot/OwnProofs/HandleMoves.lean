@@ -19,11 +19,14 @@ open HandleCount
 variable {P : Type} {m m' m₂ : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjId}
 
 /-- What a store and an object table keep of each other: every object is
-shared, and a state and a recorded walk belong to an object. -/
+shared, a state and a recorded walk belong to an object, and no root but a
+binding or a state has a handle. -/
 structure Registry (m : Machine P) : Prop where
   shared : ∀ o ob, m.obj? o = some ob → ob.kind = .shared
   state : ∀ o v, m.store.root? (.state o) = some v → (m.obj? o).isSome = true
   registered : ∀ o w, (o, w) ∈ m.walks → (m.obj? o).isSome = true
+  plain : ∀ r v, m.store.root? r = some v →
+    (∃ a x, r = .binding a x) ∨ (∃ o, r = .state o) ∨ v.handleList = []
 
 /-- Every handle of the object has ended. -/
 def Spent (m : Machine P) (o : ObjId) : Prop := (m.obj? o).isSome = true ∧ m.outstanding o = 0
@@ -114,7 +117,8 @@ theorem Moves.objects {ps : List Pending} {a b : ObjId → Nat} (kinds : SameKin
     rw [store]
     omega
   · intro r
-    refine ⟨fun o ob ho => ?_, fun o v hv => ?_, fun o w hw => ?_⟩
+    refine ⟨fun o ob ho => ?_, fun o v hv => ?_, fun o w hw => ?_,
+      fun q v hv => r.plain q v (by rw [← store]; exact hv)⟩
     · have k := kinds o
       rw [ho] at k
       obtain ⟨x, hx, eq⟩ := Option.map_eq_some_iff.mp k.symm
@@ -227,7 +231,7 @@ theorem Moves.dead {ob : Obj} (ho : m.obj? o = some ob) :
     (fun q zero => (count q).trans zero) rfl rfl rfl rfl
 
 /-- A part that changes the store alone: a state either stays or is of an
-object the strand holds. -/
+object the strand holds, and a new value is a binding's or a state's. -/
 theorem Moves.store {new : List ActId} {a b : ObjId → Nat} (objects : m'.objects = m.objects)
     (walks : m'.walks = m.walks) (ended : m'.ended = m.ended) (source : m'.endedByHost = m.endedByHost)
     (count : ∀ o, (storeHandles m.store).count o + a o = (storeHandles m'.store).count o + b o)
@@ -236,6 +240,8 @@ theorem Moves.store {new : List ActId} {a b : ObjId → Nat} (objects : m'.objec
     (others : ∀ x n v, x.1 ≠ s → x ∉ new → m'.store.root? (.binding x n) = some v →
       m.store.root? (.binding x n) = some v)
     (state : ∀ o v, m'.store.root? (.state o) = some v → m.store.root? (.state o) = some v ∨ o ∈ hs)
+    (plain : ∀ r v, m'.store.root? r = some v →
+      m.store.root? r = some v ∨ (∃ a x, r = .binding a x) ∨ ∃ o, r = .state o)
     (out : ∀ o ∈ hs, m.outstanding o ≠ 0) : Moves s hs new [] a b m m' := by
   have same : ∀ o, m'.obj? o = m.obj? o := by simp [Machine.obj?, objects]
   have outs : ∀ o, m'.outstanding o = m.outstanding o := by simp [Machine.outstanding, same]
@@ -246,7 +252,8 @@ theorem Moves.store {new : List ActId} {a b : ObjId → Nat} (objects : m'.objec
     rw [outs]
     omega
   · intro r
-    refine ⟨fun o ob ho => r.shared o ob (by rw [← same]; exact ho), fun o v hv => ?_, fun o w hw => ?_⟩
+    refine ⟨fun o ob ho => r.shared o ob (by rw [← same]; exact ho), fun o v hv => ?_, fun o w hw => ?_,
+      fun q v hv => ?_⟩
     · rw [same]
       rcases state o v hv with old | held
       · exact r.state o v old
@@ -255,6 +262,10 @@ theorem Moves.store {new : List ActId} {a b : ObjId → Nat} (objects : m'.objec
         | none => exact absurd (by simp [Machine.outstanding, ho]) (out o held)
     · rw [same]
       exact r.registered o w (by rw [← walks]; exact hw)
+    · rcases plain q v hv with old | binding | state
+      · exact r.plain q v old
+      · exact .inl binding
+      · exact .inr (.inl state)
   · exact unique
   · exact active
   · intro o w hw
@@ -292,7 +303,7 @@ theorem Moves.put {p : Place} {w : Option Held} {t : Store} (unique : Unique m.s
   have other : ∀ r, r ≠ p.root → t.root? r = m.store.root? r := fun r ne => by
     rw [set]
     exact Store.root?_setRoot_other _ _ ne
-  refine .store rfl rfl rfl rfl (fun o => (count o).symm) ?_ ?_ ?_ ?_ ?_ out
+  refine .store rfl rfl rfl rfl (fun o => (count o).symm) ?_ ?_ ?_ ?_ ?_ ?_ out
   · intro u
     show Unique t
     rw [set]
@@ -330,6 +341,17 @@ theorem Moves.put {p : Place} {w : Option Held} {t : Store} (unique : Unique m.s
       · cases eq
         rw [Store.get?_root, root] at read
         cases read
+    · rw [other _ eq] at root
+      exact .inl root
+  · intro r v root
+    have root : t.root? r = some v := root
+    by_cases eq : r = p.root
+    · right
+      rw [eq]
+      rcases here with ⟨a, x, eq, _, _⟩ | ⟨o, _, eq⟩ | ⟨_, o, eq⟩
+      · exact .inl ⟨a, x, eq⟩
+      · exact .inr ⟨o, eq⟩
+      · exact .inr ⟨o, by rw [eq]⟩
     · rw [other _ eq] at root
       exact .inl root
 
@@ -407,7 +429,8 @@ theorem Moves.drops {as : List ActId} (unique : Unique m.store) (out : ∀ o ∈
     Moves s hs [] [] (fun _ => 0) (fun _ => 0) m (m.dropActivations as) := by
   obtain ⟨count, unique', active, acts, roots⟩ := drops_store as m.store unique h
   refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => unique') active (fun a ha => .inl (acts a ha))
-    (fun _ _ _ _ _ root => roots _ _ root) (fun _ _ root => .inl (roots _ _ root)) out
+    (fun _ _ _ _ _ root => roots _ _ root) (fun _ _ root => .inl (roots _ _ root))
+    (fun _ _ root => .inl (roots _ _ root)) out
   show (storeHandles m.store).count o + 0 = (storeHandles (as.foldl Store.dropActivation m.store)).count o + 0
   rw [count]
 
@@ -424,7 +447,8 @@ theorem Moves.args {a : ActId} {args : List (String × Held)} (unique : Unique m
   obtain ⟨installed, acts⟩ := bind_args (args := args) active unique fresh names
   have roots := (FrameStep.bindArgs_roots m.store a args).2
   refine .store rfl rfl rfl rfl (fun o => (installed.count o).symm) (fun _ => ?_) (fun _ => installed.active)
-    (fun b hb => ?_) (fun b n v _ fresh root => ?_) (fun o v root => ?_) out
+    (fun b hb => ?_) (fun b n v _ fresh root => ?_) (fun o v root => ?_)
+    (fun r v root => ?_) out
   · exact bind_unique unique _ _
   · have hb : b ∈ (bindArgs m.store a args).acts := hb
     rw [acts] at hb
@@ -433,6 +457,9 @@ theorem Moves.args {a : ActId} {args : List (String × Held)} (unique : Unique m
     · exact .inl hb
   · exact (roots _ fun x eq => fresh (by rw [(Root.binding.inj eq).1]; exact List.mem_cons_self)).symm.trans root
   · exact .inl ((roots (.state o) fun x eq => nomatch eq).symm.trans root)
+  · cases r with
+    | binding b n => exact .inr (.inl ⟨b, n, rfl⟩)
+    | _ => exact .inl ((roots _ fun x eq => nomatch eq).symm.trans root)
 
 /-- The machine with a new shared object, before its handle is written. -/
 def created (m : Machine P) (o : ObjId) (w : Owned → List ObjId) (v : Owned) : Machine P :=
@@ -495,7 +522,7 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
     rw [outs, count]
     omega
   · intro _
-    refine ⟨fun q ob hq => ?_, fun q x hx => ?_, fun q u hu => ?_⟩
+    refine ⟨fun q ob hq => ?_, fun q x hx => ?_, fun q u hu => ?_, fun r x hx => ?_⟩
     · rw [obj] at hq
       split at hq
       · cases hq
@@ -516,6 +543,9 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
         · exact registry.registered q u mem
         · cases List.mem_singleton.mp mem
           exact (ne rfl).elim
+    · by_cases eq : r = .state o
+      · exact .inr (.inl ⟨o, eq⟩)
+      · exact registry.plain r x ((Store.root?_setRoot_other _ _ eq).symm.trans hx)
   · exact fun _ => unique_set unique _ _
   · exact fun active => active.set _ fun a x eq => by cases eq
   · intro q u hu

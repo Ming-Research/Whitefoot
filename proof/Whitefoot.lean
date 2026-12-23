@@ -579,6 +579,7 @@ import Whitefoot.OwnProofs.CountReturns
 import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.Reachability
 import Whitefoot.OwnProofs.TerminalHandles
+import Whitefoot.OwnProofs.HandlesAtEnd
 import Whitefoot.OwnProofs.StateOrigins
 import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StateRuns

@@ -412,7 +412,7 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     intro a b k h eq
     omega
   exact {
-    registry := ⟨h.registry.shared, h.registry.state, h.registry.registered⟩
+    registry := ⟨h.registry.shared, h.registry.state, h.registry.registered, h.registry.plain⟩
     active := h.active
     balance := fun o => (h.balance o).trans (shift _ _ _ _ (sum o))
     visits := h.visits
@@ -424,6 +424,24 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     binders := h.binders
     program := h.program
     final := fun _ => final }
+
+/-- A strand whose last frame returns holds no object: no atomic statement is
+open at a return. -/
+theorem ret_holding (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) : st.holding = [] := by
+  obtain ⟨_, s0, r0, last⟩ := T.row.rf.edge
+  have sh := (hold_inv T.reach).sh st T.row.hmem
+  rw [T.row.hfr] at sh
+  simp only [ExitFacts.stackHolding] at sh
+  obtain ⟨fn', j', b', hn, hb, sh⟩ := sh
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans hn))
+  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans hb)
+  split at sh
+  · split at sh
+    · exact sh.elim
+    · exact sh
+    · rename_i x eq
+      exact ((T.row.rf.quiet x eq (Ev.ret s0 r0) (List.mem_of_getLast? last)).2.2 s0 r0 rfl).elim
+  · exact sh
 
 theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (outer : st.id = [])
     (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r)
@@ -454,7 +472,7 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (outer : st.i
   · rw [strands, T.row.hM1s] at hy
     have same : y = st := strand_eq_of_id T.reach hy T.row.hmem (id.trans outer.symm)
     rw [same]
-    refine ⟨T.row.hpend0, by rw [T.kids_eq, alone]; rfl, f, T.row.hfr, m, st.id, st, evs, r, T.reach, T.running, ?_⟩
+    refine ⟨T.row.hpend0, by rw [T.kids_eq, alone]; rfl, T.row.hmode, ret_holding T, f, T.row.hfr, m, st.id, st, evs, r, T.reach, T.running, ?_⟩
     rw [store, T.row.hM1]
     exact T.res
 
