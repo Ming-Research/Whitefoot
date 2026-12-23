@@ -169,8 +169,9 @@ fn a_call_writing_an_entry_of_a_selection_formed_in_the_body_is_a_shared_write()
 
 fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: unit reads(sets), writes(m) {
   for (at in 0_u64..sets^.len) {
-    let entries = &m^[sets^[at]];
-    if at < sets^[at].len {
+    let own = &sets^[at];
+    let entries = &m^[own^];
+    if at < own^.len {
       put(slot: &entries^[at]);
     }
   }

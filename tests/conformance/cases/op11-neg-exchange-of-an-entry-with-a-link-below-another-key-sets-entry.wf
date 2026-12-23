@@ -8,8 +8,8 @@ fn call(m: &ConcurrentHashMap<Box<Node>>, first: &KeySet, second: &KeySet) -> re
   if 0_u64 < left^.len {
     if 1_u64 < right^.len {
       match right^[1_u64] {
-        Some(value: held) => {
-          swap(first: &left^[0_u64], second: &held^.inner.next);
+        Some(value: kept) => {
+          swap(first: &left^[0_u64], second: &kept^.inner.next);
         }
         None() => {
         }
