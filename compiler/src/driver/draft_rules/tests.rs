@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+mod changed_places;
 mod constants;
 mod corners;
 mod joined_references;
