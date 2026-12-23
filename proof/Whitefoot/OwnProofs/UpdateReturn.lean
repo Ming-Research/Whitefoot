@@ -629,7 +629,7 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
       fun _ _ param row => entry_reference agree param row
   obtain ⟨⟨fr, r, bg, a', point, body, state', clear⟩, ready⟩ := pending
   obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point body state'
-  obtain ⟨fa', ja, ba, t, pointA, bodyA, result, position⟩ := ready q' List.mem_cons_self
+  obtain ⟨fa', ja, ba, t, pointA, bodyA, result, position⟩ := ready q' (by rw [hq]; exact List.mem_cons_self)
   have pointA : R.nodeOf f.point = some (fa', ja) := pointA
   rw [hfn] at pointA
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointA)
@@ -666,10 +666,10 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
       cases some
     | word o =>
       rw [root] at some
-      cases some
+      simp [Realized.rootTy, stackRootTy] at some
     | frozen o =>
       rw [root] at some
-      cases some
+      simp [Realized.rootTy, stackRootTy] at some
   have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
   have clean : Reachability.Clean store := by
     have exec := hr
