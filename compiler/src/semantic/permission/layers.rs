@@ -10,7 +10,8 @@
 //!
 //! The questions one certificate answers are bounded: [`JUDGMENTS`] judgments
 //! in all, whatever the nesting, so that a deeper or longer body adds no more
-//! walks of it. Past them a layer it might need yields.
+//! walks of it. Past them a layer it might need yields, and of the runs only
+//! what it has not answered for.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,10 +33,18 @@ pub(crate) type AskCertificates<'ask> =
 
 /// One run of overlapped statements, each member by its statement's node, or
 /// one pair no run holds.
+#[derive(Clone)]
 pub(super) struct OverlappedRun {
     pub(super) members: Vec<NodePath>,
     /// Whether a call of a member before the last tells what it ensures.
     pub(super) ensures: bool,
+    pub(super) pair: bool,
+}
+
+impl OverlappedRun {
+    fn holds<'node>(&self, mut members: impl Iterator<Item = &'node NodePath>) -> bool {
+        members.all(|member| self.members.contains(member))
+    }
 }
 
 /// A certificate that needs, or may need, what a layer inside establishes.
@@ -55,10 +64,11 @@ struct Certified {
     /// The loops inside whose iterations overlap beside it.
     held: Vec<WithheldLoop>,
     /// The runs it was last asked about.
-    asked: Vec<Vec<NodePath>>,
+    asked: Vec<OverlappedRun>,
     judgments: usize,
-    /// It is asked nothing more: inside it, no statement overlaps an earlier
-    /// one whose call tells what it ensures.
+    /// It is asked nothing more: inside it, a statement overlaps an earlier
+    /// one whose call tells what it ensures only where a run in `asked` holds
+    /// both.
     closed: bool,
 }
 
@@ -193,9 +203,8 @@ impl<'check> Layers<'check> {
             let inside = runs
                 .iter()
                 .filter(|run| run.ensures)
-                .map(|run| &run.members)
-                .filter(|members| {
-                    members
+                .filter(|run| {
+                    run.members
                         .first()
                         .is_some_and(|first| encloses(&outer.node, first))
                 })
@@ -205,7 +214,7 @@ impl<'check> Layers<'check> {
                 outer
                     .asked
                     .iter()
-                    .any(|asked| run.iter().all(|member| asked.contains(member)))
+                    .any(|asked| asked.holds(run.members.iter()))
             });
             if answered {
                 continue;
@@ -220,7 +229,7 @@ impl<'check> Layers<'check> {
                 certified: outer.id,
                 held: outer.held.clone(),
                 loops: Vec::new(),
-                runs: outer.asked.clone(),
+                runs: outer.asked.iter().map(|run| run.members.clone()).collect(),
                 most: outer.judgments,
             });
         }
@@ -238,6 +247,7 @@ impl<'check> Layers<'check> {
             .filter(|outer| asked.contains(&outer.id))
         {
             let Some(answer) = answers.get(&outer.id) else {
+                outer.asked.clear();
                 outer.closed = true;
                 changed = true;
                 continue;
@@ -254,11 +264,12 @@ impl<'check> Layers<'check> {
         changed
     }
 
-    /// The certificate for which `statement` may not overlap the statements
-    /// before it in a run, given whether a call of one of them `ensures`
-    /// something.
+    /// The certificate for which `statement` may not overlap `earlier`, the
+    /// statements before it in a run or the one before it, given whether a
+    /// call of one of them `ensures` something.
     pub(super) fn begins(
         &self,
+        earlier: &[CheckedStatement],
         statement: &NodePath,
         ensures: impl FnOnce() -> bool,
     ) -> Option<Needed> {
@@ -266,12 +277,44 @@ impl<'check> Layers<'check> {
             return Some(needed.clone());
         }
         let closed = self
-            .certified
-            .iter()
-            .find(|outer| outer.closed && encloses(&outer.node, statement))?;
+            .closed_around(statement)
+            .find(|outer| !outer.answered(earlier, statement))?;
         ensures().then(|| Needed {
             certificate: closed.certificate.clone(),
             judged: false,
+        })
+    }
+
+    /// Whether `statement` begins a run although it may overlap the statement
+    /// before it: a certificate that is asked nothing more answered for the run
+    /// it began, and not for that run with `earlier` before it.
+    pub(super) fn keeps_run(&self, earlier: &[CheckedStatement], statement: &NodePath) -> bool {
+        self.closed_around(statement).any(|outer| {
+            !outer.answered(earlier, statement)
+                && outer
+                    .asked
+                    .iter()
+                    .any(|run| !run.pair && run.members.first() == Some(statement))
+        })
+    }
+
+    fn closed_around(&self, statement: &NodePath) -> impl Iterator<Item = &Certified> {
+        self.certified
+            .iter()
+            .filter(move |outer| outer.closed && encloses(&outer.node, statement))
+    }
+}
+
+impl Certified {
+    /// Whether a run it was asked about holds `earlier` and `statement`.
+    fn answered(&self, earlier: &[CheckedStatement], statement: &NodePath) -> bool {
+        self.asked.iter().any(|run| {
+            run.holds(
+                earlier
+                    .iter()
+                    .map(CheckedStatement::statement_path)
+                    .chain([statement]),
+            )
         })
     }
 }

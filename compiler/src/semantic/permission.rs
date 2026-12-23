@@ -1032,6 +1032,7 @@ impl<'check> Program<'check> {
                         .map(|member| member.statement_path().clone())
                         .collect(),
                     ensures: self.ensures(&block[index]),
+                    pair: true,
                 });
             }
         }
@@ -1175,8 +1176,8 @@ impl<'check> Program<'check> {
                 fact: rests.fact.clone(),
             }),
             None => match reliance.block.get(index..=index + 1) {
-                Some([earlier, later]) => layers
-                    .begins(later.statement_path(), || self.ensures(earlier))
+                Some(both @ [earlier, later]) => layers
+                    .begins(&both[..1], later.statement_path(), || self.ensures(earlier))
                     .map_or(PermissionVerdict::PermittedEligible, |needed| {
                         PermissionVerdict::Denied(Denial::SeparatesOuterIterations {
                             certificate: needed.certificate,
@@ -1232,6 +1233,7 @@ impl<'check> Program<'check> {
                     ensures: statements[..statements.len() - 1]
                         .iter()
                         .any(|member| self.ensures(member)),
+                    pair: false,
                 });
                 permissions.runs.push(PermissionRun { sites });
             }
@@ -1255,10 +1257,12 @@ impl<'check> Program<'check> {
             }
             let start = run[0];
             let earlier = &reliance.block[start..index];
-            let begins = layers.begins(reliance.block[index].statement_path(), || {
+            let node = reliance.block[index].statement_path();
+            let begins = layers.begins(earlier, node, || {
                 earlier.iter().any(|member| self.ensures(member))
             });
             let conflicts = begins.is_some()
+                || layers.keeps_run(earlier, node)
                 || reliance.member(index, start).is_some()
                 || run.iter().any(|earlier| {
                     let first = &classified[*earlier];

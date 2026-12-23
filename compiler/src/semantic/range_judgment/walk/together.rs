@@ -156,33 +156,71 @@ fn levels(question: &Question) -> Vec<Layers> {
     levels.into_values().collect()
 }
 
+/// What yields in one level: a loop, or a member of a run, which then begins a
+/// run of its own.
+enum Yields {
+    Loop(CheckedLoopId),
+    Member(NodePath),
+}
+
+impl Yields {
+    fn put(&self, judged: bool, answer: &mut Answer) {
+        match self {
+            Self::Loop(id) => answer.loops.insert(*id, judged),
+            Self::Member(member) => answer.members.insert(member.clone(), judged),
+        };
+    }
+
+    fn take(&self, answer: &mut Answer) {
+        match self {
+            Self::Loop(id) => answer.loops.remove(id),
+            Self::Member(member) => answer.members.remove(member),
+        };
+    }
+}
+
 impl Layers {
-    /// Takes out what the pairs left `open` may need: the layers an access of
-    /// one lies in, or all where `open` is none. `judged` tells whether they
-    /// were left open with these layers withheld.
-    fn yielded(&mut self, open: Option<&[[NodePath; 2]]>, judged: bool, answer: &mut Answer) {
+    /// What the pairs left `open` may need to yield: whatever an access of one
+    /// lies in, or everything where `open` is none.
+    fn needed(&self, open: Option<&[[NodePath; 2]]>) -> Vec<Yields> {
         let needs = |layer: &NodePath| open.is_none_or(|open| touches(open, layer));
-        self.loops.retain(|layer| {
-            let yields = needs(&layer.node);
-            if yields {
-                answer.loops.insert(layer.id, judged);
-            }
-            !yields
-        });
+        let loops = self
+            .loops
+            .iter()
+            .filter(|layer| needs(&layer.node))
+            .map(|layer| Yields::Loop(layer.id));
+        let members = self
+            .runs
+            .iter()
+            .flat_map(|run| run.iter().skip(1))
+            .filter(|member| needs(member))
+            .map(|member| Yields::Member(member.clone()));
+        loops.chain(members).collect()
+    }
+
+    /// The layers that still overlap once what `answer` names has yielded.
+    fn beside(&self, answer: &Answer) -> Self {
         let mut runs = Vec::new();
-        for run in std::mem::take(&mut self.runs) {
+        for run in &self.runs {
             let mut left: Vec<NodePath> = Vec::new();
             for member in run {
-                if !left.is_empty() && needs(&member) {
-                    answer.members.insert(member.clone(), judged);
+                if answer.members.contains_key(member) {
                     runs.push(std::mem::take(&mut left));
                 }
-                left.push(member);
+                left.push(member.clone());
             }
             runs.push(left);
         }
         runs.retain(|run| run.len() >= 2);
-        self.runs = runs;
+        Self {
+            loops: self
+                .loops
+                .iter()
+                .filter(|layer| !answer.loops.contains_key(&layer.id))
+                .cloned()
+                .collect(),
+            runs,
+        }
     }
 }
 
@@ -204,9 +242,11 @@ impl Walker<'_> {
     /// then, a layer no open pair has an access in is not what it needs, and
     /// keeps its permission. The others are withheld level by level, outer
     /// ones first, so that where two cannot both overlap the outer keeps its
-    /// permission. A layer that yields gives its accesses back every fact it
-    /// withheld, and an access outside it loses none, so what held in a
-    /// judgment still holds after.
+    /// permission. What yields gives its accesses back every fact withheld
+    /// from them, and an access outside it loses none, so what held in a
+    /// judgment still holds after. Where more than one thing yields in a
+    /// level, each is tried again with the others still yielding, and keeps
+    /// its overlap where the certificate then holds.
     pub(super) fn answer(&mut self, certificate: &Certificate<'_>) {
         let Some(at) = self
             .together
@@ -248,52 +288,41 @@ impl Walker<'_> {
             }
             levels.retain(|level| *level != Layers::default());
         }
-        for mut level in levels {
+        for level in levels {
             let asked = held.with(&level);
             let judged = if asked.same(&all) {
                 together.clone()
             } else {
                 ask(self, &asked)
             };
-            let loops = level.loops.clone();
-            match judged {
-                Some(None) => {}
+            let (yields, shown) = match &judged {
+                Some(None) => (Vec::new(), true),
                 Some(Some(open)) => {
-                    let explained = level.explain(&open);
+                    let explained = level.explain(open);
                     let single = level.loops.len() + level.runs.len() == 1;
-                    level.yielded(
-                        explained.then_some(open.as_slice()),
+                    (
+                        level.needed(explained.then_some(open.as_slice())),
                         explained || single,
-                        &mut answer,
-                    );
+                    )
                 }
                 // No judgment is left. One before still tells which layers
                 // the certificate does without.
-                None => level.yielded(first, false, &mut answer),
+                None => (level.needed(first), false),
+            };
+            for layer in &yields {
+                layer.put(shown, &mut answer);
             }
-            held = held.with(&level);
-            // A pair in two of them may need only one to yield.
-            let yielded = loops
-                .into_iter()
-                .filter(|layer| answer.loops.contains_key(&layer.id))
-                .collect::<Vec<_>>();
-            if yielded.len() < 2 {
-                continue;
-            }
-            for layer in yielded {
-                let id = layer.id;
-                let again = held.with(&Layers {
-                    loops: vec![layer],
-                    runs: Vec::new(),
-                });
-                let judged = ask(self, &again);
-                if holds(&judged) {
-                    answer.loops.remove(&id);
-                    held = again;
-                } else {
-                    answer.loops.insert(id, judged.is_some());
+            // The certificate may need only some of them to yield.
+            if yields.len() >= 2 {
+                for layer in &yields {
+                    layer.take(&mut answer);
+                    let judged = ask(self, &held.with(&level.beside(&answer)));
+                    if !holds(&judged) {
+                        layer.put(judged.is_some(), &mut answer);
+                    }
                 }
             }
+            held = held.with(&level.beside(&answer));
         }
         answer.judged = question.most - left;
         self.together.questions[at].most = left;
