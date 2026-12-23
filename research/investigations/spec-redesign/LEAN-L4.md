@@ -12058,8 +12058,8 @@ counterexample to report.
 **Structure.** The second and third conjuncts are small. A strand waiting
 at a guard holds nothing (`atomicModeHoldsNothing`, from the strand shape
 `StrandShape.mode`) and the objects held by two strands are disjoint
-(`holdingsDisjoint`, from `Inv1`, which `reached_inv1` proves with the strand
-shape); both are in `OwnProofs/ExitExclusive.lean`. The first conjunct
+(`holdingsDisjoint`, from `heldApart` of `ConcurrencyProof/HeldApart.lean`,
+which holds of every execution); both are in `OwnProofs/ExitExclusive.lean`. The first conjunct
 is the invariant `HoldInv` of `OwnProofs/ExitHoldBase.lean`, proved of every
 reached machine by `reaches_invariant` (`hold_inv`). Its parts are
 

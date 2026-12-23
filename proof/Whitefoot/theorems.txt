@@ -1121,7 +1121,7 @@ GuardHoldsAtEffect L12 open
 GuardChangesOnlyByWrites L12 open
 
 # #829 ConcurrencyProof/Holding.lean
-ReadOnlyNeverWrites L12 open
+ReadOnlyNeverWrites L12 proved readOnlyNeverWrites
 AtomicExclusive L12 open
 
 # #830 ConcurrencyProof/Separation.lean

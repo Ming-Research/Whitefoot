@@ -161,6 +161,18 @@ theorem ofWriteChecks (a : Access) (p : Place) (v : Held) (fits : a.writes = tru
   · subst hk
     exact fits
 
+/-- A lifecycle write that is defined is admitted under the holdings it is
+given. -/
+theorem writeAdmitted {m n : Machine P} {s : StrandId} {hs : List ObjId} {p : Place} {v : Held}
+    (h : lifecycleWrite m s hs p v = .ok n) :
+    ({ kind := .write, place := p } : Access).admitted hs = true := by
+  unfold lifecycleWrite at h
+  dsimp only at h
+  split at h
+  · rename_i _ defined _
+    exact (Bool.and_eq_true_iff.mp defined).2
+  · cases h
+
 theorem writeLog {m n : Machine P} {s : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (h : lifecycleWrite m s hs p v = .ok n) (fits : W p) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
@@ -302,8 +314,12 @@ theorem lifeLog {m n : Machine P} {s : StrandId} {o : ObjId} {qs : List Pending}
         exact ⟨Log.emit (by rfl) _ _ (quiet (by simp)), Machine.emit_strands _ _ _, ob, walk, hob, rfl⟩
       · contradiction
 
+/-- A join writes a cell only where the cell's place admits the write; a
+marked cell no member marked it does not write. -/
 theorem reduceLog {m n : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
-    {cl : Cell} (h : reduceCell m s r acts i cl = .ok n) (fits : W (cl.cell.redirectBy r.redirect)) :
+    {cl : Cell} (h : reduceCell m s r acts i cl = .ok n)
+    (fits : ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access).admitted
+      r.writeHolding = true → W (cl.cell.redirectBy r.redirect)) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
   have reads : ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
       ∃ p, k = .access { kind := .read, place := p } := by
@@ -315,21 +331,22 @@ theorem reduceLog {m n : Machine P} {s : StrandId} {r : StrandReach} {acts : Lis
   split at h
   · split at h <;> try contradiction
     split at h <;> try contradiction
-    obtain ⟨l, st⟩ := writeLog h fits
+    obtain ⟨l, st⟩ := writeLog h (fits (writeAdmitted h))
     refine ⟨(Log.emit (by rfl) _ _ (readsChecks ?_)).trans l, st.trans (Machine.emit_strands _ _ _)⟩
     intro k hk
     rcases List.mem_cons.mp hk with rfl | hk
     · exact ⟨_, rfl⟩
     · exact reads k hk
   · split at h
-    · obtain ⟨l, st⟩ := writeLog h fits
+    · obtain ⟨l, st⟩ := writeLog h (fits (writeAdmitted h))
       exact ⟨(Log.emit (by rfl) _ _ (readsChecks reads)).trans l, st.trans (Machine.emit_strands _ _ _)⟩
     · cases h
       exact ⟨Log.emit (by rfl) _ _ (readsChecks reads), Machine.emit_strands _ _ _⟩
 
 theorem reducesLog {s : StrandId} {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
     {m n : Machine P} (h : reduceCells m s r acts i cells = .ok n)
-    (fits : ∀ cl ∈ cells, W (cl.cell.redirectBy r.redirect)) :
+    (fits : ∀ cl ∈ cells, ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access).admitted
+      r.writeHolding = true → W (cl.cell.redirectBy r.redirect)) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
   induction cells generalizing m i with
   | nil =>
@@ -344,6 +361,25 @@ theorem reducesLog {s : StrandId} {r : StrandReach} {acts : List ActId} {cells :
       obtain ⟨l2, s2⟩ := ih h (fun d hd => fits d (List.mem_cons_of_mem _ hd))
       exact ⟨l1.trans l2, s2.trans s1⟩
     · contradiction
+
+/-- The results a join writes, each at a place that admits the write. -/
+theorem resultsLog {s : StrandId} {r : StrandReach} {ids : List StrandId} {m n : Machine P}
+    (h : joinResults m s r ids = .ok n)
+    (fits : ∀ p, ({ kind := .write, place := p } : Access).admitted r.writeHolding = true → W p) :
+    Log W m.trace n.trace := by
+  induction ids generalizing m with
+  | nil =>
+    rw [joinResults] at h
+    cases h
+    exact Log.refl
+  | cons i ids ih =>
+    rw [joinResults] at h
+    repeat' split at h
+    all_goals first
+      | contradiction
+      | exact ih h
+      | (rename_i hw
+         exact (writeLog hw (fits _ (writeAdmitted hw))).1.trans (ih h))
 
 /-- A join whose strands deliver no result writes nothing. -/
 theorem resultsNone {s : StrandId} {r : StrandReach} {ids : List StrandId} {m n : Machine P}
@@ -982,7 +1018,7 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
               · next m₄ joined =>
                 cases raw
                 obtain ⟨l, same⟩ := reducesLog (W := Fits b z t.reach) reduced
-                  (fun cl hc => Or.inl ⟨cl.cell, cellsNamed cl hc, rfl⟩)
+                  (fun cl hc _ => Or.inl ⟨cl.cell, cellsNamed cl hc, rfl⟩)
                 have eq := resultsNone (fun i hi x hx => by
                   have e1 := OwnStep.reduceCells_strands cells reduced
                   rw [Machine.emit_strands] at e1
