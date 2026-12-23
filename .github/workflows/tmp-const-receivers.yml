@@ -39,7 +39,7 @@ jobs:
         working-directory: proof
         run: |
           targets=$(ls Whitefoot/TypeProof/ConstReceivers*.lean | sed 's/\.lean$//; s#/#.#g')
-          perl ../.github/run-check.pl tmp-receivers lake build $targets > "$RUNNER_TEMP/out" 2>&1 && code=0 || code=$?
-          awk '/^(error|warning|info): Whitefoot\/TypeProof\/ConstReceivers/ {on=1} /^. \[[0-9]+\/[0-9]+\]/ {on=/ConstReceivers/} on' "$RUNNER_TEMP/out"
+          perl ../.github/run-check.pl tmp-receivers lake build $targets Fixtures.ConstReceiversScratch > "$RUNNER_TEMP/out" 2>&1 && code=0 || code=$?
+          awk '/^(error|warning|info): (Whitefoot\/TypeProof|Fixtures)\/ConstReceivers/ {on=1} /^. \[[0-9]+\/[0-9]+\]/ {on=/ConstReceivers/} on' "$RUNNER_TEMP/out"
           tail -5 "$RUNNER_TEMP/out"
           exit $code
