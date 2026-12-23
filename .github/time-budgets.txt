@@ -126,6 +126,15 @@ compiler/test-corpus-rest       220        220        150        185         105
 # 2026-11-25 one gives 30 s.
 check/runtime                   35         40         30         35          40          30     -
 
+# io-hosts.yml, completion-linux: the corpus test executable's build and the
+# two programs it then runs, each a stage of its own so that neither is held to
+# the whole corpus's budget. Set once by the rule for a new row from the job's
+# readings (research/investigations/test-economy/time-budgets.md, "The
+# completion-linux corpus stages").
+compiler/test-build-driver-count190        155        180        190        155        -      -
+compiler/test-driver-count      10         10         10         10         10         -      -
+compiler/test-busy-ring         10         10         10         10         10         -      -
+
 # io-hosts.yml, completion-linux. linux-runtime-tsan was raised from the 10 s
 # floor to 15 s in every Linux column by the owner's decision of 2026-12-02: the
 # stage compiles the TSan runtime and runs three threaded harness passes, and

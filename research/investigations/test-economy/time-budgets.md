@@ -4139,3 +4139,14 @@ of `map-tsan` from 45 to 55 s (45.5 to 52.2 s on unrelated works).
 A stage CI runs with no budget row fails its job's verdict already, so no row
 was missing to add. The engine records each reading's CPU model, so the logs of
 `completion-linux` and `proof.yml` need not print it for a recompute.
+
+## The completion-linux corpus stages, 2026-12-23
+
+The job ran `driver_count` and the busy-ring receive under the whole corpus's
+two labels, so their budgets (135 s and more for the build, 205 s and more for
+the run) could not show this job slowing. Each now has its own label. The rows
+are set by the rule for a new row from the job's readings on the engine's
+records that passed, under the old labels: the build's 14, 11, 13, 3 and 13
+runs on EPYC 7763, 9V74, 9V45, Xeon 8573C and 6975P-C give 190, 155, 180, 190 and
+155 s. A run stage read 2.6 to 4.5 s on every model, so both runs take the 10 s
+floor.
