@@ -120,6 +120,10 @@ L8's piece 9 has three parts joined by statements: the call's writes (`CallWrite
 The Lean state reads a call's type invariants as postconditions over the result or referent, and takes no version's value for a returned read where that version may not hold it.
 - rejected: an agent proposed only adding premises that leave the failing cases out of the statement; the owner rejected it, because a call that writes a range whose element type has an invariant would stay unproved, and the later correction would redo every proof resting on it.
 
+### decision l8-header-and-call-inputs-equal-the-store
+After a loop's header and after a call, the Lean state's own inputs equal what the store holds of each root, the parts no observation reads included.
+- rejected: a reviewer agent proposed that a call's version take newly shown parts from the returned store, sparing the premise `shownAlike`; the architect rejected it for the owner, because STATE-3 reads the old version apart from the written place, and versions would need formals' observations.
+
 ### decision l8-entry-takes-its-reads-as-a-premise
 Part L8's entry arrival takes as a premise that the reads of the entry's clauses are available in the entry frame, as local invariants and call returns do.
 - rejected: an agent proposed bounding a passed range's element count in the shared definition of a typed capture; the architect rejected it for the owner, because every L8 piece reads it, so merged and running proofs could change, and the entry's other reads would still need a proof.
@@ -346,8 +350,8 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-forty-three-parts
-Part L4's block D has forty-three parts using merged lemmas directly and parallel results only as premises; in 4c, 4d and 6c2, shared checks reach main before independent proofs.
+### decision l4-block-d-is-proved-in-forty-four-parts
+Part L4's block D has forty-four parts using merged lemmas directly and parallel results only as premises; in 4c, 4d and 6c2, shared checks reach main before independent proofs.
 - replaced: part 4c's formed places and entry occupancy as one item was on main; the architect changed it for the owner, because the typing correction and statements reach the boundary proofs first and three proofs proceed at once, at the cost of three shared statements.
 - rejected: an agent proposed the typing correction with the entry-slot proof as one item, and the shape and existence proofs as another; the architect rejected it for the owner, because the correction would wait for the entry-slot proof, and the other two would be written one after the other.
 - rejected: an agent proposed the typing correction and all three proofs as one item; the architect rejected it for the owner, because the correction would reach main last while other parts prove against the old definitions, and the item, 3,000 to 5,000 lines, would be the chapter's longest.
@@ -500,8 +504,12 @@ Part L4's `RowHeldFit` proof takes `OpenStateRootTyped`, the stack's type of the
 - rejected: an agent proposed changing the checker so that a statement's binding stays valid under writes through other parameters, then proving the validity; the architect rejected it for the owner, because it changes REF-2's judgment, a specification change, and is no work of this proof.
 - rejected: an agent proposed proving the type in the same item by adding the statement bindings' types to the shared frame invariant; the architect rejected it for the owner, because it is large, changes several merged blocks, and was not researched.
 
-### decision l4-open-state-shape-on-entry-is-a-statement
-Part L4's proof that a row's first boundary is shaped takes `OpenStateShapedOnEntry`, that an open atomic statement's state fits its type on entry, as an open statement for a proof over the whole run.
+### decision l4-induction-carries-the-agreed-run
+L4's induction hands each step the agreement at every earlier machine, from which one separate induction proves an open state's shape on entry; result places of waiting frames stay in the invariant.
+- replaced: `OpenStateShapedOnEntry` as an open statement, a row knowing the agreement at its own machine alone, was on main; the architect changed it for the owner, because a callee may have written the state at an earlier step, whose agreement the proof needs.
+- rejected: an agent proposed the open state's shape as a third conclusion of the induction beside the two invariants; the architect rejected it for the owner, because the induction would prove one more fact, and each later fact of that kind would change the shared interface again.
+- rejected: an agent proposed putting the open state's shape into the definition of one of the two invariants; the architect rejected it for the owner, because every proof keeping that invariant would show one more part, merged ones that do not concern shared state included.
+- rejected: an agent proposed requiring that accepted programs keep a valid reference to an open state throughout its statement; the architect rejected it for the owner, because it changes which program forms the model admits, and a fixture shows accepted programs that do not meet it.
 - rejected: an agent proposed that realization also check that state's shape when each node starts, as it does when one ends; the architect rejected it for the owner, because it is one more trusted assumption about the implementation, to be proved of compiled code later.
 - rejected: an agent proposed the induction over the whole run in the same item; the architect rejected it for the owner, because it must cover calls, returns and waiting callers, about doubles the item by a guess, and delays the proof that waits for it.
 
@@ -682,6 +690,14 @@ The draft's coverage list counts the lines under a heading before its first rule
 ### decision machine-records-what-ownership-reads
 The draft's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
+
+### decision lean-map-entries-have-stable-sparse-places
+Each byte sequence has a stable place in the Lean machine's sparse map, read as `None` without a write until set, so growth keeps references and nested maps use ordinary release.
+- rejected: an agent proposed a separate layer translating logical places to dense slots; the architect rejected it for the owner, because lookup, growth, reference transfer and release would each require a proof that the two layers agree.
+
+### decision lean-references-carry-their-selecting-key-sets
+Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
+- rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
 ### decision update-target-is-marked-on-the-access
 The machine marks an in-place update's take and records the old value, realization matches its place and value to the destination and first argument, and reference validity treats the take as a write.
@@ -920,6 +936,11 @@ Part L4's model gives a storage's descriptor words no typed position, and its pr
 Each arrival of the Lean model's symbolic code lists the values of its own its edge makes, a loop header's included, each with the root the machine's store holds it at (`Arrive.owns`).
 - replaced: the run fixture reading a loop header's values of its own from the header itself was on main; the architect changed it for the owner, because the symbolic code then gives them in one place, which the fixtures and part 4's proof read alike.
 - rejected: an agent proposed leaving arrivals unchanged, the fixtures and part 4 each finding from the state the binding each such value is in; the architect rejected it for the owner, because the inference would be written twice and could disagree, and part 4 would compute it in the kernel too.
+
+### decision lean-constructions-name-their-fields-values
+The Lean state model records a construction with fields as a value of its own kind, naming its variant and the value written for each field.
+- rejected: an agent proposed giving the result as a value of unknown origin with its type alone; the architect rejected it for the owner, because the fields' values are lost and proofs about programs that read them would need the record later.
+- rejected: an agent proposed recording it as an operation over its fields; the architect rejected it for the owner, because the draft's operation table has no such row, so the model would invent one and still need a rule of its own to read a field.
 
 ### decision lean-state-monitor-totals-are-recorded
 `lake exe runs` requires the state monitor's totals over the fragment's cases to equal a recorded list, and the arrivals it decides to equal the machine's.

@@ -1,6 +1,8 @@
 import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.RowOwners
+import Whitefoot.OwnProofs.RowShares
+import Whitefoot.OwnProofs.RowTailSelections
 
 /-!
 # Part L4, block D, part 4d (#1574): reference parameters stay apart after a row
@@ -47,7 +49,7 @@ private theorem rowApartFrom_of_sel {a b : Option Held} (h : a.bind Held.sel? = 
     (w : Place) (path : RowPath) : rowApartFrom w a path = rowApartFrom w b path := by
   obtain ⟨name, steps⟩ := path
   rcases a with _ | (_ | qa | ⟨ba, ea⟩) <;> rcases b with _ | (_ | qb | ⟨bb, eb⟩) <;>
-    cases steps <;> simp_all [rowApartFrom, Held.sel?]
+    cases steps <;> simp_all [rowApartFrom, heldRowPlaces, Held.sel?]
 
 omit [DecidableEq Ty] in
 /-- With distinct parameter names, the first parameter of a name is the one. -/
@@ -238,8 +240,8 @@ private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBound
 /-- Part 4d, #1574. After a row, different reference parameters' entries
 stay apart where one writes, the entry copies as on entry and the
 temporaries a self-tail call prepares as the call compared them [EFF-5,
-FN-10]. The statement of #1572 and the boundary witnesses of the sharing
-induction remain premises. -/
+FN-10], from the statement of #1572 and the boundary witnesses of the
+sharing induction. -/
 theorem rowEntriesApart_of (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses) :
     RowEntriesApart := by
   intro C P Ty _ _ d
@@ -269,7 +271,8 @@ theorem rowEntriesApart_of (tails : RowTailSelections) (boundaries : RowBoundary
       exact temps_at_tail tails boundaries d events he hw he' hn hi hj
     · exact temps_unprepared d empty e.path e'.path i j
 
-example : RowTailSelections → RowBoundaryWitnesses → RowEntriesApart := rowEntriesApart_of
+/-- Part 4d (#1574): `RowEntriesApart`. -/
+theorem rowEntriesApart : RowEntriesApart := rowEntriesApart_of rowTailSelections RowShares.rowBoundaryWitnesses
 
 end
 

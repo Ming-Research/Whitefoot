@@ -270,9 +270,9 @@ theorem modeSubst {m : MT} {src : List Bound} {n : Nat} (h : Mode inv src n m)
   | ref k => cases k <;> exact sub _ h
   | unread _ => trivial
 
-theorem signatureMode {pr : Modules.Params} {l3 : L3Params} {n : String} {sig : Modules.Sig}
-    (h : SignatureTypes inv pr l3 n sig) (x : Param) (hx : x ∈ sig.params ++ sig.results) :
-    let sc := preludeScope pr l3 n sig
+theorem signatureMode {n : String} {sig : Modules.Sig}
+    (h : SignatureTypes inv n sig) (x : Param) (hx : x ∈ sig.params ++ sig.results) :
+    let sc := preludeScope n sig
     Mode inv (boundsOf sc sc.d) (constBinders sig.generics).length (paramMT sc x) := by
   obtain ⟨u, ok, _, _, hu⟩ := h.1 x hx
   apply paramMode
@@ -828,8 +828,22 @@ def Supplied (P : Ty → Prop) (sc : NameScope) (pt : Point) (c : CallW)
       ∀ φ, writtenFns sc pt c.site c.targs = some φ →
         Results P (rs.map fun x => (paramMT dst x).subst (XArg.types xs) (XArg.consts xs) φ)
 
+/-- The generic arguments the operands of a window or exchange call supply:
+types alone [OP-10, OP-11]. -/
+def OperandArgs (P : Ty → Prop) (n : String) (xs : List XArg) : Prop :=
+  ∃ (ms : List MT) (us : List Ty), (∀ m ∈ ms, Has P m) ∧
+    Prelude.operandTypes n (ms.map Prelude.actualType) = some us ∧ xs = us.map XArg.ty
+
+/-- A prelude call's generic list: the written one, or for a window or
+exchange function the types its operands supply. -/
+def PreludeArgs (P : Ty → Prop) (sc : NameScope) (pt : Point) (c : CallW) (n : String)
+    (xs : List XArg) (φ : List FnTy) : Prop :=
+  ((expandArgs sc pt c.site c.targs).1 = some xs ∧ writtenFns sc pt c.site c.targs = some φ) ∨
+    (OperandArgs P n xs ∧ φ = [])
+
 /-- Read the selected signature or construction at this occurrence.
-Only operations need the final table of local types. -/
+Only operations and inferred prelude arguments need the final table of
+local types. -/
 def CallFacts (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (last : TCtx)
     (pt : Point) (c : CallW) : Option CalleeIs → Prop
   | some (.op name) =>
@@ -838,8 +852,10 @@ def CallFacts (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (last : TCtx)
       (∀ u ∈ us, P u) → ∀ t, sc.l3.opResult name ts us = some t → P t
   | some (.construct id _) => Constructed P sc inv pt c id
   | some (.prelude n) =>
-    ∀ sig, sc.l3.prelSig n = some sig →
-      Supplied P sc pt c (preludeScope sc.pr sc.l3 n sig) sig.results
+    ∀ sig, sc.l3.prelSig n = some sig → ∀ xs φ, PreludeArgs P sc pt c n xs φ →
+      kindsAgree (expandParams (preludeScope n sig) (preludeScope n sig).d.header.generics) xs = true →
+        Results P (sig.results.map fun x =>
+          (paramMT (preludeScope n sig) x).subst (XArg.types xs) (XArg.consts xs) φ)
   | some (.source m f d) =>
     Supplied P sc pt c (NameScope.of sc.pr sc.l3 sc.p m f d) d.header.results
   | some (.formal g) =>
@@ -879,16 +895,176 @@ private theorem formal {g}
     exact source sig get x hx
   · exact fun _ h => nomatch h
 
+private theorem suppliedBy {dst : NameScope} {rs : List Param} {xs : List XArg} {φ : List FnTy}
+    (sig : ∀ x ∈ rs, modes dst inv (paramMT dst x)) (ok : ∀ x ∈ xs, Fits sc inv x)
+    (agree : kindsAgree (expandParams dst dst.d.header.generics) xs = true)
+    (fns : ∀ g ∈ φ, FnType inv (boundsOf sc sc.d) (ncOf sc) g) :
+    Results (domain sc inv) (rs.map fun x => (paramMT dst x).subst (XArg.types xs) (XArg.consts xs) φ) := by
+  intro m hm
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
+  exact instantiate (sig x hx) agree ok fns
+
 private theorem supplied {dst : NameScope} {rs : List Param}
     (sig : ∀ x ∈ rs, modes dst inv (paramMT dst x))
     (ok : arguments sc inv pt c.site c.targs) :
-    Supplied (domain sc inv) sc pt c dst rs := by
-  intro xs read agree φ fns m hm
-  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
-  exact instantiate (sig x hx) agree (fitsOf ok read) (fnsOf ok read fns).1
+    Supplied (domain sc inv) sc pt c dst rs :=
+  fun _ read agree _ fns => suppliedBy sig (fitsOf ok read) agree (fnsOf ok read fns).1
+
+/-- A direct window or exchange call takes its arguments from operand
+types: an operand's type, a window's element or a cell's window element. -/
+theorem headShape {w e : Ty} (h : winElem w = some e) : ∃ id rest cs fs, w = .named id (e :: rest) cs fs := by
+  unfold winElem at h
+  split at h
+  · cases h
+    first
+      | exact ⟨_, _, _, _, rfl⟩
+      | exact ⟨_, _, _, _, by assumption⟩
+  · cases h
+
+theorem contentShape {w e : Ty} (h : boxContent w = some e) : ∃ id rest cs fs, w = .named id (e :: rest) cs fs := by
+  unfold boxContent at h
+  split at h
+  · cases h
+    first
+      | exact ⟨_, _, _, _, rfl⟩
+      | exact ⟨_, _, _, _, by assumption⟩
+  · cases h
+
+private theorem firstArgument {w e : Ty} (h : ∃ id rest cs fs, w = .named id (e :: rest) cs fs)
+    (hw : domain sc inv w) : domain sc inv e := by
+  obtain ⟨id, rest, cs, fs, rfl⟩ := h
+  exact ⟨(applied_named.mp hw.1).2.1 _ List.mem_cons_self, (scoped_named.mp hw.2).1 _ List.mem_cons_self⟩
+
+set_option maxHeartbeats 800000 in
+private theorem operandTypesIn {name : String} {ts us : List Ty}
+    (h : Prelude.operandTypes name ts = some us) (valid : ∀ t ∈ ts, domain sc inv t) :
+    ∀ u ∈ us, domain sc inv u := by
+  unfold Prelude.operandTypes at h
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨w, hw, rest⟩ := h
+  have hwd : domain sc inv w := by
+    cases ts with
+    | nil => cases hw
+    | cons x tl =>
+      cases hw
+      exact valid _ List.mem_cons_self
+  have last {x : Ty} (hx : ts.getLast? = some x) : domain sc inv x := by
+    obtain ⟨ys, e⟩ := List.getLast?_eq_some_iff.mp hx
+    exact valid x (by rw [e]; exact List.mem_append_right _ (List.mem_singleton_self x))
+  intro u hu
+  revert rest
+  repeat' split
+  all_goals intro rest
+  all_goals try simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at rest
+  all_goals first
+    | (subst rest
+       obtain rfl := List.mem_singleton.mp hu
+       exact hwd)
+    | (obtain ⟨x, hx, rfl⟩ := rest
+       rcases List.mem_cons.mp hu with rfl | hu
+       · exact hwd
+       · obtain rfl := List.mem_singleton.mp hu
+         first
+           | exact firstArgument (headShape hx) hwd
+           | exact last hx)
+    | (obtain ⟨b, hb, x, hx, rfl⟩ := rest
+       obtain rfl := List.mem_singleton.mp hu
+       exact firstArgument (headShape hx) (firstArgument (contentShape hb) hwd))
+
+/-- Arguments the operands supply lie in the caller's domain, a run's
+included, as its operand's type does. -/
+private theorem inferredFits {n : String} {ms : List MT} {us : List Ty}
+    (has : ∀ m ∈ ms, Has (domain sc inv) m)
+    (ops : Prelude.operandTypes n (ms.map Prelude.actualType) = some us) :
+    ∀ x ∈ us.map XArg.ty, Fits sc inv x := by
+  have valid : ∀ t ∈ ms.map Prelude.actualType, domain sc inv t := by
+    intro t ht
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.mp ht
+    have h := has m hm
+    cases m with
+    | owned u => exact h
+    | ref k =>
+      cases k with
+      | one u => exact h
+      | run p u => exact ArgumentType.run.mpr h
+    | unread _ => exact ArgumentType.unit
+  intro x hx
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hx
+  exact operandTypesIn ops valid u hu
+
+set_option maxHeartbeats 800000 in
+/-- Each argument the operands supply is an operand's own type or an
+element of one. Only an exchange, the release of an empty window, an
+append and a split can take a run from an operand [OP-10, OP-11]. -/
+theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs) → P u)
+    {n : String} {ms : List MT} {us : List Ty} (has : ∀ m ∈ ms, Has P m)
+    (ops : Prelude.operandTypes n (ms.map Prelude.actualType) = some us) :
+    (n == "swap" || n == "free_empty" || n == "append" || n == "split_off") = true ∨
+      ∀ u ∈ us, P u := by
+  by_cases four : (n == "swap" || n == "free_empty" || n == "append" || n == "split_off") = true
+  · exact Or.inl four
+  refine Or.inr ?_
+  have own {w a : Ty} (hw : w ∈ ms.map Prelude.actualType)
+      (shape : ∃ id rest cs fs, w = .named id (a :: rest) cs fs) : P w ∧ P a := by
+    obtain ⟨id, rest, cs, fs, eq⟩ := shape
+    have pw : P w := by
+      obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hw
+      have h := has m hm
+      cases m with
+      | owned t => exact h
+      | ref k =>
+        cases k with
+        | one t => exact h
+        | run p t => simp [Prelude.actualType] at eq
+      | unread _ => simp [Prelude.actualType] at eq
+    refine ⟨pw, ?_⟩
+    rw [eq] at pw
+    exact first pw
+  unfold Prelude.operandTypes at ops
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at ops
+  obtain ⟨w, hw, rest⟩ := ops
+  have wmem : w ∈ ms.map Prelude.actualType := by
+    cases e : ms.map Prelude.actualType with
+    | nil => rw [e] at hw; cases hw
+    | cons x tl =>
+      rw [e] at hw
+      cases hw
+      exact List.mem_cons_self
+  revert rest
+  split
+  · rename_i c
+    intro _
+    simp only [Bool.or_eq_true, beq_iff_eq] at c
+    rcases c with rfl | rfl <;> exact (four (by decide)).elim
+  split
+  · rename_i c
+    intro _
+    simp only [Bool.or_eq_true, beq_iff_eq] at c
+    rcases c with rfl | rfl <;> exact (four (by decide)).elim
+  split
+  · intro rest
+    try simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at rest
+    obtain ⟨b, hb, e, he, rfl⟩ := rest
+    have pb := (own wmem (contentShape hb)).2
+    obtain ⟨id, rest, cs, fs, eq⟩ := headShape he
+    rw [eq] at pb
+    intro u hu
+    obtain rfl := List.mem_singleton.mp hu
+    exact first pb
+  · intro rest
+    try simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at rest
+    obtain ⟨x, hx, rfl⟩ := rest
+    have both := own wmem (headShape hx)
+    intro u hu
+    rcases List.mem_cons.mp hu with rfl | hu
+    · exact both.1
+    · obtain rfl := List.mem_singleton.mp hu
+      exact both.2
 
 private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarations inv)
-    (rows : RowsInDomain sc.pr sc.l3) :
+    (rows : RowsInDomain sc.l3) :
     CallFacts (domain sc inv) sc inv last pt c (resolved sc inv pt c) := by
   have sig := h.results
   cases get : resolved sc inv pt c with
@@ -910,10 +1086,13 @@ private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarati
       rw [faultFree fault, (actualCounts args).1, (actualCounts args).2, ← len] at counts
       exact ArgumentType.named ⟨d, found, counts.1, .inl counts.2.1, counts.2.2⟩ ok.types ok.consts fnsOk
     | prelude n =>
-      intro ps given
+      intro ps given xs φ args agree
       have types := (rows inv decls.1).2 n ps given
-      exact supplied (dst := preludeScope sc.pr sc.l3 n ps) (rs := ps.results)
-        (fun x hx => signatureMode types x (List.mem_append_right _ hx)) h.params
+      have results : ∀ x ∈ ps.results, modes (preludeScope n ps) inv (paramMT (preludeScope n ps) x) :=
+        fun x hx => signatureMode types x (List.mem_append_right _ hx)
+      rcases args with ⟨read, fns⟩ | ⟨⟨ms, us, has, ops, rfl⟩, rfl⟩
+      · exact supplied results h.params xs read agree φ fns
+      · exact suppliedBy results (inferredFits has ops) agree (by simp)
     | source m f d =>
       exact supplied (dst := NameScope.of sc.pr sc.l3 sc.p m f d) (rs := d.header.results) sig h.params
     | formal | member => exact sig
@@ -948,6 +1127,96 @@ private theorem operands (rules : Rules cx.inv P) (locals : Valid P cx.locals)
       exact h
     | ref k => simp [MT.ownedTy?] at get
     | unread _ => simp [MT.ownedTy?] at get
+
+set_option maxHeartbeats 1600000 in
+/-- The generic arguments a prelude call's operands supply come from the
+operands' types [OP-10, OP-11]. -/
+private theorem inferred {n : String} (rules : Rules cx.inv P) (locals : Valid P cx.locals)
+    (atoms : ∀ x ∈ c.args, AtomSource P cx.sc pt x.2) :
+    Returns (Prelude.inferredArgs cx pt c n) (WhenSome (OperandArgs P n)) := by
+  unfold Prelude.inferredArgs
+  try dsimp only
+  split
+  · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
+  try dsimp only
+  refine returnsBind (loop (P := fun (st : List Ty × Bool) =>
+    ∃ ms : List MT, (∀ m ∈ ms, Has P m) ∧ st.1 = ms.map Prelude.actualType) ?_ ?_) ?_
+  · exact ⟨[], by simp, rfl⟩
+  · rintro ⟨_, a⟩ ha ⟨ts, typed⟩ ⟨ms, has, eq⟩
+    try dsimp only
+    refine returnsBind (atom rules locals (atoms _ ha)) fun out h => ?_
+    cases out with
+    | none => exact returnsPure ⟨ms, has, eq⟩
+    | some m =>
+      have grown : ∃ ms' : List MT, (∀ m' ∈ ms', Has P m') ∧
+          ts ++ [Prelude.actualType m] = ms'.map Prelude.actualType := by
+        have eq' : ts = ms.map Prelude.actualType := eq
+        refine ⟨ms ++ [m], ?_, by rw [eq', List.map_append, List.map_singleton]⟩
+        intro m' hm'
+        rcases List.mem_append.mp hm' with old | new
+        · exact has m' old
+        · obtain rfl := List.mem_singleton.mp new
+          exact h
+      cases m with
+      | unread _ => exact returnsPure ⟨ms, has, eq⟩
+      | owned _ => exact returnsPure grown
+      | ref _ => exact returnsPure grown
+  · rintro ⟨ts, typed⟩ ⟨ms, has, eq⟩
+    have fit : WhenSome (OperandArgs P n)
+        ((Prelude.operandTypes n ts).map fun xs => xs.map XArg.ty) := by
+      cases h : Prelude.operandTypes n ts with
+      | none => exact True.intro
+      | some us =>
+        have eq' : ts = ms.map Prelude.actualType := eq
+        show OperandArgs P n (us.map XArg.ty)
+        refine ⟨ms, us, has, ?_, rfl⟩
+        rw [← eq']
+        exact h
+    repeat' first
+      | exact fit
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible refine returnsPure ?_
+      | exact True.intro
+      | dsimp only
+      | split
+
+/-- A prelude call's generic arguments are written, or supplied by its
+operands, and agree with the header [FN-2]. -/
+private theorem callArgs {n : String} {ps : List XParam} (rules : Rules cx.inv P)
+    (locals : Valid P cx.locals) (atoms : ∀ x ∈ c.args, AtomSource P cx.sc pt x.2) :
+    Returns (Prelude.callArgs cx pt c n ps)
+      (WhenSome fun r => PreludeArgs P cx.sc pt c n r.1 r.2 ∧ kindsAgree ps r.1 = true) := by
+  unfold Prelude.callArgs
+  split
+  · refine returnsBind (inferred rules locals atoms) fun out ha => ?_
+    cases out with
+    | none =>
+      try dsimp only
+      exact returnsPure True.intro
+    | some xs =>
+      try dsimp only
+      split
+      · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
+      · rename_i agree
+        exact returnsAfter fun _ => returnsPure ⟨Or.inr ⟨ha, rfl⟩, by simp at agree; exact agree⟩
+  · unfold Prelude.writtenArgs
+    split
+    · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
+    rename_i agree
+    refine returnsAfter fun _ => ?_
+    cases read : (expandArgs cx.sc pt c.site c.targs).1 with
+    | none =>
+      simp only
+      exact returnsAfter fun _ => returnsPure True.intro
+    | some xs =>
+      simp only
+      cases fns : writtenFns cx.sc pt c.site c.targs with
+      | none =>
+        simp only
+        exact returnsAfter fun _ => returnsPure True.intro
+      | some φ =>
+        simp only
+        exact returnsPure ⟨Or.inl ⟨read, fns⟩, kindsAgree_of read agree⟩
 
 set_option maxHeartbeats 1600000 in
 private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
@@ -1014,39 +1283,19 @@ private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
     | prelude n =>
       dsimp only
       split
-      · repeat' first
-          | with_reducible refine returnsAfter (fun _ => ?_)
-          | with_reducible refine returnsPure ?_
-          | exact True.intro
-      split
-      · rename_i ps get
+      · rename_i f get
+        have given : cx.sc.l3.prelSig n = some f.header := by
+          show Prelude.signature n = some f.header
+          simp [Prelude.signature, get]
         split
         · exact returnsAfter fun _ => returnsPure True.intro
-        split
-        · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
-        rename_i agree
-        refine returnsAfter fun _ => ?_
-        cases read : (expandArgs cx.sc pt c.site c.targs).1 with
-        | none =>
-          simp only
-          exact returnsAfter fun _ => returnsPure True.intro
-        | some xs =>
-          simp only
-          cases fns : writtenFns cx.sc pt c.site c.targs with
-          | none =>
-            simp only
-            exact returnsAfter fun _ => returnsPure True.intro
-          | some φ =>
-            simp only
-            exact returnsAfter fun _ => returnsPure
-              (sig ps get xs read (kindsAgree_of read agree) φ fns)
-      · repeat' first
-          | with_reducible refine returnsAfter (fun _ => ?_)
-          | with_reducible refine returnsPure ?_
-          | exact True.intro
-          | exact resultOne rules.unit
-          | dsimp only
-          | split
+        refine returnsBind (callArgs rules locals atoms) fun out ha => ?_
+        cases out with
+        | none => exact returnsPure True.intro
+        | some r =>
+          obtain ⟨xs, φ⟩ := r
+          exact returnsAfter fun _ => returnsPure (sig f.header given xs φ ha.1 ha.2)
+      · exact returnsAfter fun _ => returnsPure True.intro
     | source m f d =>
       dsimp only
       split
@@ -3082,7 +3331,7 @@ theorem inputsOf
   · intro i stmt mem q bare bs rest src moved eq
     exact roots i stmt mem src (.inr ⟨q, bare, bs, rest, moved, eq⟩)
 
-private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.l3)
+private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.l3)
     (reads : Readings sc inv) (groups : Introductions sc inv)
     (constants : ∀ s dst, (s, dst) ∈ constantSources sc → ∀ m n, constantScope sc m n = some dst →
       Readings dst inv ∧ dst.d.header.generics = [])
@@ -3277,7 +3526,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     (decides : PlacementDecides) (consts : ConstArgumentSources)
     (inventory : InventorySources) (reports : ModuleReportSources) (verdicts : ModuleVerdictSources)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
-    (rows : RowsInDomain pr l3)
+    (rows : RowsInDomain l3)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
     ScopeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p) := by
   let sc := NameScope.of pr l3 p m f d

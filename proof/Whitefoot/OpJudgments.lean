@@ -390,9 +390,6 @@ def boundsObligation (cells : List SubscriptCell) (s : SubscriptSite) : Rel :=
 /-- The run a byte-run reference `&[u8]` names. -/
 def byteRunTy : Ty := .run false Ty.u8
 
-/-- `KeySet`. -/
-def keySetTy : Ty := Ty.prelude "KeySet"
-
 /-- Whether a key subscript's offset is one its cell names [TYPE-12]: a
 byte-run reference, or a key-set place written as the complete place of a
 borrow [SHARE-2]. -/
@@ -506,7 +503,7 @@ place, so no target and no argument written through writes it, and a measure
 changes only through the rows that write its storage (the window rows'
 facts). -/
 def measureRead (lay : Layouts) (t : Ty) (w : Owned) (m : String) : Option Owned :=
-  ((lay t).bind fun L => L.measure w m).map fun z => .int 64 false z
+  (measureValue lay t m w).map fun z => .int 64 false z
 
 /-- Where a measure is read from: through a reference parameter or in a
 binding rooted in a local. -/
@@ -554,7 +551,7 @@ def judgeOp10 (row : WindowRow) (arg : Ty) : Verdict :=
       .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map WinShape.text)) (some .given)
   | none => .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map WinShape.text)) (some .given)
 
--- spec OP-14 328f28e234685d2f
+-- spec OP-14 d0c446307abb4359
 -- spec OP-14 2018d5a9fc31557f
 -- spec OP-14 3955f21841fe2e48
 -- spec OP-14 21ab60044be41602
@@ -562,8 +559,9 @@ def judgeOp10 (row : WindowRow) (arg : Ty) : Verdict :=
 /-- OP-14 at a call of `free_empty`, in the semantic stage: its compiler-owned
 shape parameter admits a window or a box holding a runtime-capacity window or
 paged storage, of an affine and of a linear element type alike, the element's
-class never entering: the obligation that the length is zero is the row's
-domain [OP-17], about the runtime length, a box's content's. Another shape is
+class never entering: that the length is zero is its record's requirement
+[PRE-1, REL-6], about the runtime length, a box's content's, and no condition
+of this judgment. Another shape is
 refused at the call with the admitted shapes, with a repair. -/
 def judgeOp14 (arg : Ty) : Verdict :=
   if freeEmptyAdmits arg then .accept
@@ -589,6 +587,26 @@ def exchange (s : Store) (p q : Place) : Option Store :=
     | some s1 => s1.put q (some a)
     | none => none
   | _, _ => none
+
+/-- The construct row performs exactly the store transition of OP-11,
+including when a member reaches redirected places. Both reads and both
+writes must be admitted by the ordinary access checks. -/
+theorem execExchange {P : Type} (r : StrandReach) (p q : Place) (s : Store)
+    (acc : List RowEvent) (next : Row P) (a b : Held) (mid after : Store)
+    (ha : s.get? (p.redirectBy r.redirect) = some a)
+    (hb : s.get? (q.redirectBy r.redirect) = some b)
+    (hp : s.put (p.redirectBy r.redirect) (some b) = some mid)
+    (hq : mid.put (q.redirectBy r.redirect) (some a) = some after)
+    (rp : Access.defined ⟨.read, p.redirectBy r.redirect, false, false⟩ s r.holding = true)
+    (rq : Access.defined ⟨.read, q.redirectBy r.redirect, false, false⟩ s r.holding = true)
+    (wp : Access.defined ⟨.write, p.redirectBy r.redirect, false, false⟩ s r.writeHolding = true)
+    (wq : Access.defined ⟨.write, q.redirectBy r.redirect, false, false⟩ mid r.writeHolding = true) :
+    exchange s (p.redirectBy r.redirect) (q.redirectBy r.redirect) = some after ∧
+    ∃ es, execRow r (.exchange p q next) s acc = execRow r next after es := by
+  constructor
+  · simp [exchange, ha, hb, hp, hq]
+  · simp only [Row.exchange, execRow, rp, rq, wp, wq, ha, hb, hp, hq]
+    exact ⟨_, rfl⟩
 
 /-- A step of a place's path as the equality allowance reads it: a field, or
 an index by a term. -/

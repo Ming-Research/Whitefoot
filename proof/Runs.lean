@@ -740,7 +740,8 @@ def sameRoots (store : Store) (place : String → Option Place) : List String �
 symbolic code numbers a point's edges (`SymEdge.k`): 0 where a conditional's
 condition is true and 1 where it is false, the arm's index for a `match`. It
 is read from the store its step reads: the condition's or the scrutinee's
-value, or at the point after a call the call's result. The state monitor reads
+value, at the second row of a statement that moves a part where it has one, or
+at the point after a call the call's result. The state monitor reads
 it only where several edges from the point reach one point. -/
 def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : ActId) (pt : SourcePt) (store : Store) :
     Option Nat :=
@@ -754,9 +755,9 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
     | .owned v => (selectArm c.code.params c.code.source (armsOf s) v).toOption
     | _ => none
   -- The value of the expression a conditional or a match tests at its point.
-  let tested : SourceFn → Tree → Tree → Option Held := fun f s e =>
+  let tested : List (String × String) → Tree → Tree → Option Held := fun scope s e =>
     let row : Row Held :=
-      withExpr c.code.params c.code.source act (scopeAt f pt.pos) (s.tokens.length * 4 + 8) e
+      withExpr c.code.params c.code.source act scope (s.tokens.length * 4 + 8) e
         fun h => .finish (.goto h)
     match execRow reach row store [] with
     | .ok _ _ (.goto h) => some h
@@ -764,19 +765,24 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
   match c.code.source.fn? pt.fn with
   | some f =>
     match stmtAt f.body pt.pos, pt.phase with
-    | some s0, 0 =>
-      let s := s0.stmt
-      match s.prod, s.kids.find? (·.prod == "expr") with
-      | "if_stmt", some cnd => (tested f s cnd).bind ofBool
-      | "match_stmt", some scrutinee => (tested f s scrutinee).bind (ofArm s)
-      | _, _ => none
     | some s0, 1 =>
       let s := s0.stmt
       let result := store.get? (Place.binding act "%result")
       if s.prod == "if_stmt" then result.bind ofBool
       else if s.prod == "match_stmt" then result.bind (ofArm s)
       else none
-    | _, _ => none
+    | some s0, phase =>
+      let scope := scopeAt f pt.pos
+      let (scope, s) := match partMove? scope s0.stmt with
+        | some m => (m.names pt.pos ++ scope, m.stmt)
+        | none => (scope, s0.stmt)
+      if phase != testPhase c.code.params c.code.source (scopeAt f pt.pos) s0.stmt then none
+      else
+        match s.prod, s.kids.find? (·.prod == "expr") with
+        | "if_stmt", some cnd => (tested scope s cnd).bind ofBool
+        | "match_stmt", some scrutinee => (tested scope s (dispatchedExpr scrutinee)).bind (ofArm s)
+        | _, _ => none
+    | none, _ => none
   | none => none
 
 /-- A failure of the state monitor, kept while fewer than 20 are. -/
@@ -948,8 +954,8 @@ def showHeld : Held → String
   | .owned (.int _ _ z) => toString z
   | .owned (.agg _ t ps) => s!"an aggregate with tag {t} and {ps.length} parts"
   | .owned _ => "a value"
-  | .ref _ => "a reference"
-  | .range _ _ => "a range reference"
+  | .ref .. => "a reference"
+  | .range .. => "a range reference"
 
 /-- The roots an activation's relation reads, each read named by a source
 name, a root and its type, with whether it is a parameter, in the store
@@ -1532,8 +1538,7 @@ def payloadValueProblems : List String :=
   | _ => ["the payload value probe: part L2's syntactic stages reject its source"]
 
 /-- A `match` on `scrutinee`, over a reference `r`, gives its point these
-many edges, its second arm written `arm`. The fragment's setting forms no
-reference, so the edges are read at the point itself. -/
+many edges, its second arm written `arm`. -/
 def referenceMatchEdges (scrutinee arm : String) : Option Nat :=
   let text := declaredProbeMain ["  let m = choose(count: 6_u64);", "  let r = &m;", s!"  match {scrutinee} \{",
     "    Missing() => {", "    }", s!"    {arm} => \{", "    }", "  }"]
@@ -1546,14 +1551,23 @@ def referenceMatchEdges (scrutinee arm : String) : Option Nat :=
         { fn := "main", pos := [2] }).length
   | _ => none
 
-/-- A `match` through a reference gives an edge for each arm where no arm
-binds a payload, and none where one does: its binders are references to the
-payloads [OWN-13]. By the own place it gives both. -/
+/-- A `match` of two empty arms on `scrutinee`, over a reference `r` to `m`,
+so that the arm the run took is the only thing that tells its edges apart. -/
+def referenceMatchEmptyProbe (scrutinee first : String) : String :=
+  declaredProbeMain [s!"  let m = choose(count: {first});", "  let r = &m;", s!"  match {scrutinee} \{",
+    "    Missing() => {", "    }", "    Taken(..) => {", "    }", "  }"]
+
+/-- A `match` gives an edge for each arm, through a reference as by the own
+place, whether or not an arm binds a payload [OWN-13], and a run takes the
+edge of the arm its scrutinee's value selects. -/
 def referenceMatchProblems : List String :=
   let got := [referenceMatchEdges "r^" "Taken(..)", referenceMatchEdges "r^" "Taken(amount: a, ..)",
     referenceMatchEdges "m" "Taken(amount: a, ..)"]
-  if got == [some 2, some 0, some 2] then []
-  else [s!"the reference match probe: the matches give {got} edges, expected 2, 0 and 2"]
+  (["0_u64", "6_u64"].flatMap fun first => ["r^", "&m", "&r^"].flatMap fun scrutinee =>
+    monitoredRunProblems s!"match of empty arms on {scrutinee} from {first}"
+      (referenceMatchEmptyProbe scrutinee first)) ++
+  (if got == [some 2, some 2, some 2] then []
+    else [s!"the reference match probe: the matches give {got} edges, expected 2 each"])
 
 /-- What the machine does with the payload binders `a` and `b`, written in
 that order, where the arm that binds them ends, `body` its statements: they

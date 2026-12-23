@@ -160,6 +160,21 @@ private theorem growsOperands {cx pt args} : Grows (checkOperands cx pt args) :=
   unfold checkOperands
   repeat' first | with_reducible exact growsAtom | grow_step
 
+set_option maxHeartbeats 1200000 in
+private theorem growsInferred {cx pt c n} : Grows (Prelude.inferredArgs cx pt c n) := by
+  unfold Prelude.inferredArgs
+  repeat' first
+    | with_reducible exact growsOperands
+    | with_reducible exact growsAtom
+    | grow_step
+
+private theorem growsCallArgs {cx pt c n ps} : Grows (Prelude.callArgs cx pt c n ps) := by
+  unfold Prelude.callArgs Prelude.writtenArgs
+  repeat' first
+    | with_reducible exact growsInferred
+    | with_reducible exact growsOperands
+    | grow_step
+
 private theorem growsConstruction {cx pt c id v} : Grows (constructionTy cx pt c id v) := by
   unfold constructionTy
   repeat' first
@@ -183,6 +198,7 @@ private theorem growsCall {cx pt c} : Grows (callTy cx pt c) := by
     | with_reducible exact growsAtom
     | with_reducible exact growsDiscard growsAtom
     | with_reducible exact growsMember
+    | with_reducible exact growsCallArgs
     | with_reducible exact growsOperands
     | with_reducible exact growsArgs
     | grow_step

@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ApplicationDirect
 import Whitefoot.TypeProof.ArgumentKinds
 
 /-! # Parameters in the arguments a declaration writes
@@ -547,8 +548,8 @@ theorem directKinds_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass 
   apply Classical.byContradiction
   intro wrong
   obtain ⟨i, c, written, _, target⟩ := call
-  obtain ⟨exchanges, extra, mismatch⟩ := direct i c written
-  rw [clean] at exchanges extra mismatch
+  obtain ⟨_, extra, mismatch⟩ := direct i c written
+  rw [clean] at extra mismatch
   have kept := target
   simp only [TargetOf] at target
   split at target
@@ -579,22 +580,33 @@ theorem directKinds_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass 
   next name found =>
     obtain ⟨_, args, read, eq⟩ := target
     cases eq
-    cases exchange : sc.l3.exchange name with
+    cases implicit : Prelude.implicitHeader name with
     | true =>
-      have empty : ks = [] := by
-        simpa only [directHeader, exchange, ↓reduceIte, Option.some.injEq] using
-          (show some ks = directHeader sc (.prel name) from expected.symm)
-      have supplied : c.targs ≠ [] := by
-        intro no
-        rw [no] at read
-        cases read
-        exact wrong empty.symm
-      exact List.not_mem_nil (exchanges name (by simp only [found]) exchange supplied)
+      obtain ⟨f, record, generic⟩ := ApplicationReports.implicitFunction implicit
+      have spec : sc.l3.prelSig name = some f.header := by
+        show (Prelude.function? name).map (·.header) = some f.header
+        rw [record]
+        rfl
+      have bad := mismatch _ _ _ kept expected wrong (by
+        simp only [found, spec, Option.map_some]
+        split
+        · simp
+        · simpa using generic)
+      simp only [implicit, ↓reduceIte] at bad
+      obtain ⟨_, mem, _⟩ := bad
+      exact List.not_mem_nil mem
     | false =>
+      have exchange : sc.l3.exchange name = false := by
+        cases e : sc.l3.exchange name with
+        | false => rfl
+        | true =>
+          have h := ApplicationReports.implicit_of_exchange e
+          rw [implicit] at h
+          contradiction
       by_cases open_ : (sc.l3.prelSig name).map (·.generics) = some []
       · obtain ⟨sig, spec, gen⟩ := Option.map_eq_some_iff.mp open_
         have hk : ks = [] := by
-          simp only [directHeader, functionHeader, exchange, Bool.false_eq_true, ↓reduceIte, spec,
+          simp only [directHeader, functionHeader, implicit, Bool.false_eq_true, ↓reduceIte, spec,
             Option.map_some, Option.some.injEq] at expected
           rw [← expected, gen]
           rfl
@@ -608,7 +620,7 @@ theorem directKinds_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass 
         exact wrong hk.symm
       · have bad := mismatch _ _ _ kept expected wrong
           (by simp only [found, exchange, Bool.false_eq_true, ↓reduceIte]; exact open_)
-        simp only [exchange, Bool.false_eq_true, ↓reduceIte] at bad
+        simp only [implicit, Bool.false_eq_true, ↓reduceIte] at bad
         exact not_cites bad
   · exact target.elim
 

@@ -185,12 +185,12 @@ end Node
 section Trace
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- Ending bindings that none of a reference's targets or base is rooted at
-leaves it valid. -/
-theorem scopeEnd_misses {ends : List Root} {ts : List Place} {base : Option Place}
+/-- Ending bindings that none of a reference's targets, base or selecting key
+sets is rooted at leaves it valid. -/
+theorem scopeEnd_misses {ends : List Root} {ts : List Place} {base : RefSupport}
     (h : ExitFacts.rootsOf ts base (· ∉ ends)) :
     ts.any (invalidates machineRel (.scopeEnd ends)) = false ∧
-      base.any (rangePathEnds (.scopeEnd ends)) = false := by
+      base.endedBy (.scopeEnd ends) = false := by
   refine ⟨List.any_eq_false.mpr ?_, ?_⟩
   · intro q hq
     have hq' : q.root ∉ ends := h.1 q hq
@@ -200,20 +200,15 @@ theorem scopeEnd_misses {ends : List Root} {ts : List Place} {base : Option Plac
          simp only [invalidates, machineRel, List.any_eq_true, beq_iff_eq] at hh
          obtain ⟨x, hx, hqx⟩ := hh
          exact hq' (by rw [hqx]; exact hx))
-  · cases base with
-    | none => rfl
-    | some q =>
-      have hq' : q.root ∉ ends := h.2 q rfl
-      show rangePathEnds (InvEv.scopeEnd ends) q = false
-      cases hh : rangePathEnds (InvEv.scopeEnd ends) q with
-      | false => rfl
-      | true =>
-        exfalso
-        simp [rangePathEnds, invalidates, rangePathRel] at hh
-        first
-          | exact hq' hh
-          | (obtain ⟨x, hx, hqx⟩ := hh
-             exact hq' (by rw [hqx]; exact hx))
+  · show base.places.any (rangePathEnds (InvEv.scopeEnd ends)) = false
+    apply List.any_eq_false.mpr
+    intro q hq hh
+    have hq' : q.root ∉ ends := h.2 q hq
+    simp [rangePathEnds, invalidates, rangePathRel] at hh
+    first
+      | exact hq' hh
+      | (obtain ⟨x, hx, hqx⟩ := hh
+         exact hq' (by rw [hqx]; exact hx))
 
 /-- A frame agrees with the state after an event that ends bindings none of
 the state's valid references names, which `records` says of the trace the
@@ -388,7 +383,7 @@ theorem scopeExitStepAgrees_of_obligations
     rw [hfr] at stack ⊢
     exact stack
   have hw : (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames [] f callers :=
-    waiting C P Ty R m s st f callers store evs (.scopeExit es rs n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2 hres
+    waiting C P Ty R m s st f callers store evs (.scopeExit es rs n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2.2 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := both.1
   obtain ⟨g, i, hg, hz⟩ := realizes_at real run
   rw [hj] at hg
@@ -427,7 +422,7 @@ theorem scopeExitStepAgrees_of_obligations
   have aft : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
       (R.rootTy st.frames store) b f.act [] (rs.map (·.1)) o = true :=
     row C P Ty R m s st f fn j b node a o store evs (.scopeExit es rs n) hfrom.1 run hj hb hn ordinary ha ho
-      before (Realized.shares_of_running hfrom.2.2.2.2 run hj hb ha) hres
+      before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2 hres
   obtain ⟨X, hXid, hXfr, hXpend, hnew, hstore, hrecord, hext⟩ :=
     ScopeExit.scopeExit_after hfrom hp hm hfr hres hred
   have agreeO : frameAgrees R.tc (R.val m f) store m'.trace (R.rootTy st.frames store) b f.act []

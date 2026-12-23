@@ -147,16 +147,16 @@ theorem scoped_of_checked {m : ReadMap} {s body : Stated} {avoid : List String}
 
 /-- Clauses added through one read map keep a state covering the arrival
 where each rewriting of each holds in the frame of the state's values: only
-the state's facts change. -/
-theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m : ReadMap}
-    (name : Nat → String) (l : List Stated)
+the state's facts change, by facts of no value's type. -/
+theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m : ReadMap} {src : FactSource}
+    (hsrc : src ≠ .type) (name : Nat → String) (l : List Stated)
     (hs : ∀ s ∈ l, ∀ body, s.checkedValues σ m [] = some body →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ v t) a.entry a.store a.history) body)
     (st : State σ) (h : st.nodes = t.nodes ∧ CoversUnder σ st a v) :
-    (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m .entry) st).nodes =
+    (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m src) st).nodes =
         t.nodes ∧
       CoversUnder σ
-        (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m .entry) st) a v := by
+        (l.zipIdx.foldl (fun (st : State σ) ((s, i) : Stated × Nat) => st.addMapped (name i) s m src) st) a v := by
   refine coversUnder_foldl t _ _ ?_ st h
   intro st x hx h
   obtain ⟨s, i⟩ := x
@@ -165,7 +165,7 @@ theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m 
   refine ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn, coversUnder_addMapped hc ?_⟩
   intro body hb _
   rw [frameOf_of_nodes v hn a.entry a.store a.history]
-  exact ⟨fun _ => hs s (mem_of_mem_zipIdx hx) body hb, fun h => by cases h⟩
+  exact ⟨fun _ => hs s (mem_of_mem_zipIdx hx) body hb, fun h => absurd h hsrc⟩
 
 /-! ## The clauses -/
 
@@ -271,7 +271,9 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
   obtain ⟨hc1, hown⟩ := prepare_inputs (st := entryRoots σ sig) m hc hfresh
   have hroots : ∀ u ∈ entryUses σ sig, u.root ∈ entryNames σ sig := fun u hu =>
     List.mem_eraseDups.2 (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩))
-  obtain ⟨hct, -, -, hagree⟩ := hVc _ hl hwf hap hev hroots hc1 hh (hsrc _ hc1) hown
+  obtain ⟨hct, -, -, hagree⟩ := hVc _ hl hwf hap
+    (fun r ver h => ⟨(hev r ver h).1, (hev r ver h).2, fun cur hr => by
+      rw [Option.some.inj (h.symm.trans hr)]⟩) hroots hc1 hh (hsrc _ hc1) hown
   have hstep : ∀ s ∈ entryClauses σ sig, ∀ body, s.checkedValues σ m [] = some body →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ (v.supply (m.batch σ
         (pointFrame σ (entryRoots σ sig) v a))) t) a.entry a.store a.history) body := by
@@ -280,9 +282,9 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
     have hsub : s.readUses ⊆ entryUses σ sig := fun u hu => List.mem_flatMap.2 ⟨s, hs, hu⟩
     exact (hR σ ctx .requirement m s body [] _ _ hl hms hb (hagree s body [] hsub hb)).1
       (holds_point_of_entry (hfr _ hc1) s (scoped_of_checked hb) hhold)
-  have hreq := addClauses_covers (fun i => s!"entry requirement {i}") sig.contract.requires
+  have hreq := addClauses_covers (src := .entry) (by decide) (fun i => s!"entry requirement {i}") sig.contract.requires
     (fun s hs => hstep s (List.mem_append_left _ hs)) t ⟨rfl, hct⟩
-  exact ⟨_, (addClauses_covers (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
+  exact ⟨_, (addClauses_covers (src := .entry) (by decide) (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
     (fun s hs => hstep s (List.mem_append_right _ hs)) _ hreq).2⟩
 
 /-! ## Names of the entry's nodes -/
@@ -777,14 +779,9 @@ theorem entryRoots_apart {sig : EntrySig σ} (hf : sig.formed = true) (xs : List
     rw [hl] at hx
     simp only at hx
     split at hx
-    · split at hx
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-        rcases hx with hx | hx <;> subst hx
-        · exact hc
-        · rfl
-      · simp only [List.mem_singleton] at hx
-        subst hx
-        exact hc
+    · simp only [List.mem_singleton] at hx
+      subst hx
+      exact hc
     · simp at hx
 
 theorem entryRoots_root_mem_ref {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
@@ -1324,7 +1321,7 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
     cases hm : sig.ranges.lookup x with
     | none =>
       cases h with
-      | ref q' =>
+      | ref q' ks =>
         simp only [captureTyped, hm, Option.isNone_none, Bool.true_and, Bool.and_eq_true, beq_iff_eq] at hct
         obtain ⟨hqq, hany⟩ := hct
         subst hqq
@@ -1337,7 +1334,8 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
             (entryVerName (referentName x)) = some w := by
           simp [contentValue, hc1]
         have hpq : (entryValuation σ sig a).place (referentName x) = some q := hq
-        simp [hpq, hv1, hty1, walkPath]
+        have own : (entryValuation σ sig a).own ("&" ++ x) = some (.ref q ks) := entryOwn_ref hf hp hpl hh
+        simp [hpq, hv1, hty1, walkPath, own, Held.selectors]
       | owned w => simp [captureTyped] at hct
       | range b es => simp [captureTyped, hm] at hct
     | some m =>
@@ -1588,8 +1586,21 @@ theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : Arri
     | range b es =>
       show ((projectRange a.entry es).partCount == es.length) = true
       simp [projectRange, Owned.partCount, projectSlots_length]
-    | ref q' => rfl
-    | owned w' => rfl
+    | ref q' ks =>
+      have hct' := hct
+      simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct'
+      obtain ⟨⟨_, hqq⟩, hany⟩ := hct'
+      subst hqq
+      have hin : (captureContents a.entry (.ref q ks)).all (fun w => inTypeRange σ (.owned w) rty) = true := by
+        show (ownedAt a.entry q).all (fun w => inTypeRange σ (.owned w) rty) = true
+        cases hq0 : ownedAt a.entry q with
+        | none => rfl
+        | some w0 =>
+          rw [hq0] at hany
+          have hany' : typedHeld σ (.owned w0) rty = true := hany
+          exact (Bool.and_eq_true_iff.1 hany').1
+      exact plainClause_iff.2 fun _ => ⟨rfl, hin, hin⟩
+    | owned w' => simp [captureTyped] at hct
   · first | trivial | rfl
 
 theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
@@ -1682,7 +1693,7 @@ theorem entryRoots_heldAt {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) (xs : List String) :
     HeldAt σ (entryRoots σ sig) a xs := by
   have hf := ha.1
-  obtain ⟨-, hes, -, hplaced, -, -, -⟩ := ha
+  obtain ⟨-, -, -, hplaced, -, -, -⟩ := ha
   unfold HeldAt heldAt
   rw [List.all_eq_true]
   intro x _
@@ -1692,27 +1703,8 @@ theorem entryRoots_heldAt {sig : EntrySig σ} {a : ArrivalAt σ}
     obtain ⟨hr, ty, b, hp⟩ := entryRoots_names_mem hf hlk
     subst hr
     have hrv := entryRoots_rootVer_param hf hp
-    obtain ⟨pl, h, hpl, hh, -, hown, href⟩ := hplaced _ _ _ hp
-    simp only [hrv, hpl, hh]
-    split
-    · cases b with
-      | false =>
-        obtain ⟨w, rfl⟩ := hown rfl
-        rfl
-      | true =>
-        obtain ⟨-, q, rty, -, -, hct⟩ := href rfl
-        cases h with
-        | ref q0 =>
-          simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
-          obtain ⟨⟨-, hqq⟩, hany⟩ := hct
-          subst hqq
-          rw [← hes]
-          cases hget : a.entry.get? q with
-          | none => simp [ownedAt, hget] at hany
-          | some hv => cases hv <;> simp [ownedAt, hget] at hany ⊢
-        | owned w => rfl
-        | range b es => rfl
-    · rfl
+    obtain ⟨pl, h, hpl, hh, -, -, -⟩ := hplaced _ _ _ hp
+    simp [hrv, hpl, hh]
 
 /-- Each name of a parameter of an entry arrival has its root in the entry
 frame, and the point frame of any valuation covering the entry's roots gives
@@ -1929,7 +1921,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     rw [hm] at hproj
     simp only [Option.bind_none] at hproj
     simp [hplace, hrv, hiv, htyq, hproj, hmd, pathTy, selectedPlace, hl.same_ty_refl]
-  | range b es =>
+  | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hct
     obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
     replace hnd := placesApart_nodup hnd
@@ -1945,7 +1937,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     | some el =>
       rw [he] at hel
       have hall : (es.all fun q' => q.covers q' &&
-          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some q) (some (.range q es)) q').isSome) =
+          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some q) (some (.range q es ks)) q').isSome) =
             true := by
         rw [List.all_eq_true]
         intro q' hq'
@@ -1968,7 +1960,9 @@ theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalA
   have hfr := entryRoots_frame ha w hw
   unfold ReadSources
   intro f u hu
-  refine ⟨available_roots (f := entryFrame σ sig a) (pointFrame σ (entryRoots σ sig) w a).roots hfr (hav u hu), ?_⟩
+  refine ⟨?_, available_roots (f := entryFrame σ sig a) (pointFrame σ (entryRoots σ sig) w a).roots hfr (hav u hu), ?_⟩
+  · intro x _ _ _
+    rw [ha.2.1]
   intro b _ r ver hr hver hrt
   obtain ⟨hrx, ty, c, hp⟩ := entryRoots_names_mem hf hr
   subst hrx

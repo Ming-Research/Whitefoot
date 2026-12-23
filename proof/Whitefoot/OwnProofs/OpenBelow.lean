@@ -158,5 +158,21 @@ theorem callers_closed (reach : R.Reached m) (run : RunningFrame R.code R.env m 
   exact StateHeld.closed_opened
     ((show Below R m.store f callers from all.1.2.2) fn j b point body y hy ⟨r, sel⟩ x hx)
 
+/-- No state a statement binding of the running frame selects is one the
+frame names: a frame below one that names a state has a statement open
+(`StateHeld.NamesHeld`). -/
+theorem binder_unnamed (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders)
+    {o : ObjId} (sel : RootPoints m.store f.act y (.state o)) : ¬ StateHeld.Names m.trace f o := by
+  intro named
+  obtain ⟨rest, stack⟩ := run.2.2.2.2.2
+  have ready := FrameSteps.ready (StateHeld.heldTracking atomicStackHolds R) reach run.2.1
+    (List.mem_of_find?_eq_some run.2.2.1)
+  have all := ready.running run.2.2.2.2.1
+  rw [stack] at all
+  simp only [FrameSteps.Stack] at all
+  obtain ⟨_, x, hx, opened⟩ := (show StateHeld.NamesHeld R m.trace st.holding f rest from all.1.2.2) o named
+  exact callers_closed reach run stack point body hy sel x hx opened
+
 end OpenBelow
 end Kernel
