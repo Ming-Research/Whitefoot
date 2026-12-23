@@ -48,6 +48,16 @@ def source(c):
     # Three equally likely cost tiers on a log scale. The seed and index are
     # runtime WF data; the outer recurrence prevents hot calls being hoisted.
     middle = 10 if c["spread"] == 100 else 100 if c["spread"] == 10000 else 1
+    # Some tier can round its quotient to zero only if the step count is below
+    # the spread; elsewhere the compiler rejects the test as redundant.
+    if c["steps"] < c["spread"]:
+        work = '''if quotient == 0_u64 {
+    give 1_u64;
+  } else {
+    give quotient;
+  }'''
+    else:
+        work = "quotient;"
     text = f'''alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
@@ -70,11 +80,7 @@ fn suite_task(data: &[u64], seed: u64, index: u64) -> result: u64 reads(data) {{
     give {c['spread']}_u64;
   }}
   let quotient = {c['steps']}_u64 / divisor;
-  let work = if quotient == 0_u64 {{
-    give 1_u64;
-  }} else {{
-    give quotient;
-  }}
+  let work = {work}
   let value = seed +wrap index;
 '''
     if c["bound"] == "arithmetic":
@@ -143,12 +149,14 @@ fn suite_task(data: &[u64], seed: u64, index: u64) -> result: u64 reads(data) {{
 '''
         divisor = {"balanced": 2, "skew90": 10, "skew99": 100}.get(shape)
         if divisor:
-            text += f'''  let fraction = count / {divisor}_u64;
-  let left_count = if fraction == 0_u64 {{
+            # At least two tasks remain here, so half of them is never zero.
+            left = "fraction;" if divisor == 2 else '''if fraction == 0_u64 {
     give 1_u64;
-  }} else {{
+  } else {
     give fraction;
-  }}
+  }'''
+            text += f'''  let fraction = count / {divisor}_u64;
+  let left_count = {left}
   let right_count = count - left_count;
   let second = first +wrap left_count;
   let left = suite_site(data: data, seed: seed, first: first, count: left_count);
