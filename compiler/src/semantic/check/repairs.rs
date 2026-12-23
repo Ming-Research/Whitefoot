@@ -2002,7 +2002,7 @@ pub(in crate::semantic) fn certificate_repair(
             "in place of `{multiplicity}`, name a live binding or a named const of an unsigned integer type, binding the value with a `let` of that type before the invariant where it is proved nonnegative"
         ),
         Alternative::NameFound { name } => format!(
-            "in place of `{name}`, name a range requirement of the function, a range invariant of a loop whose header encloses the step, or an invariant the first value's type declares"
+            "in place of `{name}`, name a range requirement of the function, a range invariant of a loop whose body encloses the step, or an invariant the first value's type declares"
         ),
         Alternative::NameOneFact { name } => format!(
             "rename the range fact or the type invariant named `{name}`, so that one lookup finds the name"

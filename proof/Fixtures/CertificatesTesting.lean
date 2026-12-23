@@ -266,7 +266,7 @@ def le2At (vals : List Term) : Bool :=
 #guard !le2At [v "y", v "x"]
 
 -- PRF-2: the lexical lookup reads "the range invariants of each loop whose
--- header encloses the step": a header's relation invariant is none.
+-- body encloses the step": a header's relation invariant is none.
 def scHeaderRel : Scope cs := { ctx, headers := [.rel "hrel" (.cmp .lt (v "i") (v "n"))] }
 #guard namedFails (lookupNamed toyC scHeaderRel "hrel" [v "i"]) [] none
 

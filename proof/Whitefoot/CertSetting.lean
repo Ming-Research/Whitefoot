@@ -70,7 +70,7 @@ structure CertSetting (σ : RelSetting) (D : Derivation σ) where
 /-- What a point gives a certificate written at it: the local invariant's
 place, with its live bindings and the consts in scope [REL-3]; the range
 requirements of the function, with its block's definitions substituted; and
-the header invariants of each loop whose header encloses the step, innermost
+the header invariants of each loop whose body encloses the step, innermost
 first. Parts L6 and L8 fill it. -/
 structure Scope (σ : RelSetting) where
   ctx : PlaceCtx σ

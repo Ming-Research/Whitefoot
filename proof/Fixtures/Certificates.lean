@@ -324,7 +324,7 @@ def arenaNoFirstValue : Case :=
 
 /-- `inv1-neg-loop-range-invariant-name-after-loop` and `-before-loop`, T3
 ready lines: reject PRF-2. PRF-2: the lexical lookup reads "the range
-invariants of each loop whose header encloses the step", which a step after
+invariants of each loop whose body encloses the step", which a step after
 or before the loop is not enclosed by; `i`'s type declares no invariant. -/
 def keptOutsideLoop : Case :=
   { scope := scOutsideLoop, state := termState, target := rel .lt (.index (v "values") (v "i")) (l64 10),

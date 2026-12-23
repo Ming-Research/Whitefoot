@@ -6,7 +6,7 @@ import Whitefoot.CertSetting
 A step written as a name applied to values states the instance of one range
 fact or type invariant at the written values. The name is looked up
 lexically, among the function's range requirements and the range invariants
-of the loops whose header encloses the step, and by type, among the
+of the loops whose body encloses the step, and by type, among the
 invariants the type of the first written value declares. Exactly one lookup
 must find it, and the instance must take as many values as are written.
 -/
