@@ -74,7 +74,7 @@ theorem dependency_missed {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (events : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) {p : RPlace Ty} (place : p ∈ e.places)
     {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) {y : Sel}
     (left : RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l y) {q : Place} (hq : q ∈ y.places)
-    {z : Place} {r : Loc Ty} (selects : Selects d G s z r)
+    {z : Place} {r : Loc Ty} (selects : RowKeySets.Selects d G s z r)
     (test : overlapsLoc d.R.tc d.context.proves l r = false) : q.covers z = false := by
   obtain ⟨_, w, vals, reads⟩ := selects
   obtain ⟨facts, roots⟩ := d.comparisonAt cut
@@ -231,7 +231,7 @@ theorem tail_keys_apart (d : RowContext C P Ty) (tail : d.node.evs.any Ev.isTail
   cases below : rowSels e.path.steps (some sel) with
   | none => simp [below] at hq
   | some end' =>
-    have left := base.extend (ss := e.path.steps.map RowStep.toStepR) (by
+    have left := base.extend (s := e.path.steps.map RowStep.toStepR) (by
       intro mem
       obtain ⟨step, _, eq⟩ := List.mem_map.mp mem
       cases step <;> cases eq) ((RowComparison.stepsFrom_row _ _ _ _ _).trans below)

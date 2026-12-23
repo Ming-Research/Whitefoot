@@ -853,7 +853,7 @@ theorem still_read {z : Holder Ty} (mem : z ∈ a.holders) {w : RowSelection Ty}
     (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d) b z) :
     ∀ n ∈ readThrough z.name w.loc.root, (limits d).still (.binding g.act n) :=
   WaitingKept.still_read (fun _ ref => h.still (h.ref_dead ref))
-    (fun _ q root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
+    (fun _ q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
     (h.paths mem known.2.2.1).1 known
 
 /-- No location of a reference of the frame reads through a reference. -/
