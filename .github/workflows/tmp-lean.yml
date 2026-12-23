@@ -35,7 +35,8 @@ jobs:
           cd proof
           status=0
           perl ../.github/run-check.pl tmp-lean lake build -v $(cat ../.github/tmp-lean-targets) > "$RUNNER_TEMP/lean.log" 2>&1 || status=1
-          grep -E -A40 '^(error|warning): .*\.lean' "$RUNNER_TEMP/lean.log" | head -c 60000 || true
+          awk '/^error: .*\.lean/ {p=1} /^(warning|trace|info|. \[|- |==)/ {p=0} p' "$RUNNER_TEMP/lean.log" > "$RUNNER_TEMP/errors.txt"
+          head -c 45000 "$RUNNER_TEMP/errors.txt"
           grep -E 'ConcurrencyLemmas|FrameReads|ExchangeCounter|OverlapCaseTrees|^Build|^- |^== ' "$RUNNER_TEMP/lean.log" | grep -E '\([0-9.]+(s|ms)\)$|^Build|^- |^== ' | tail -40 || true
           grep -A2 PROBE "$RUNNER_TEMP/lean.log" || true
           exit $status
