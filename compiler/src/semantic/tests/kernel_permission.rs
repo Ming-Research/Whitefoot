@@ -2052,19 +2052,21 @@ fn a_local_step_naming_a_withheld_inner_range_invariant_leaves_only_its_fact_out
 }
 
 /// [PAR-1, REL-4] an inner loop's invariant rests on the bound of each
-/// subscript it reads too, a read its sides cancel included. `k + k` lies
-/// below the length of `order` in order, where the header states `k == 0`, and
-/// not in an iteration judged alone, so there `placed` is no fact and nothing
-/// places the writes at `z`; `k` lies below it in every iteration.
+/// subscript it reads too, a read its sides cancel included. `twice` lies
+/// below the four rows in order, where the header states `k == 0`, and not in
+/// an iteration judged alone, so there `placed` is no fact and nothing places
+/// the writes at `z`; `k` lies below them in every iteration.
 #[test]
 fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_nothing() {
     let source = |index: &str| {
         first_alone(
             "",
-            &format!("    let seen = order^[k];\n    let z = k;\n    for (\n      r in 0_u64..2_u64,\n      invariant placed: z + order^[{index}] == k + order^[{index}]\n    ) {{\n      if z < out^.len {{\n        set out^[z] = seen;\n      }}\n      set z = k;\n    }}\n"),
+            &format!("    let seen = order^[k];\n    let twice = k + k;\n    let z = k;\n    for (\n      r in 0_u64..2_u64,\n      invariant placed: z + rows^[{index}].len == k + rows^[{index}].len\n    ) {{\n      if z < out^.len {{\n        set out^[z] = seen;\n      }}\n      set z = k;\n    }}\n"),
         )
+        .replace("stall(order: &[u64]", "stall(rows: &Array<Slots<u8, 8>, 4>, order: &[u64]")
+        .replace("order^.len <= 1000_u64", "order^.len <= 4_u64")
     };
-    for index in ["k", "k + k"] {
+    for index in ["k", "twice"] {
         let plain = source(index).replace("k == 0_u64,\n    apart(i, j) {\n    }\n", "k == 0_u64\n");
         assert_ne!(plain, source(index));
         let (outcome, _) = judged(&format!("{plain}{MAIN}"));
@@ -2072,5 +2074,5 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     }
     let (_, apart, shown) = certified_loop(&source("k"), "stall");
     assert_eq!(apart, Apart::Holds, "{shown}");
-    assert_overlaps(&source("k + k"), "stall");
+    assert_overlaps(&source("twice"), "stall");
 }
