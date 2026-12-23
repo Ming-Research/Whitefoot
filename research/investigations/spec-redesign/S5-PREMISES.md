@@ -33,7 +33,9 @@ condition of acceptance.
 | `realizes`, `entryTakesNothing` | the composition's entry takes nothing; an entry with parameters is #1824's | #1824 |
 | `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input` and `.endExecution` (below) | #1876 for `.host`, `.input` and `.endExecution`, #1889 for `.tail`, #1890 for `.overlap`; #1225 for the rows |
 | `realizes`, `joinsTakeUnboundStarts` | the rows of a join | #1225 |
-| `realizes`, `apartGround` | the comparisons EFF-5 made at the caller | #1877 |
+| `realizes`, `apartGround`, that a covering pair of entries was compared | EFF-5's judgment at the caller | #1877 up to its limit, #1891 beyond it |
+| `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
+| `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
 | `realizes`, `StatementObjectsLive` | `HeldObjectsLive` (L12, open), from the count of handles | #827; #1884 states it of machines already passed, so that it and the count are proved in one induction |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
@@ -47,8 +49,8 @@ condition of acceptance.
 | --- | --- | --- |
 | `realizes`, `NodeRealized` at each placed point | the construct table's rows | #1225 |
 | `realizes`, `DestinationsRealized` | the same rows, with the nodes' paths read from one program | #1225, with #762's view |
-| `structural` | the rows' continuations. `BodyView.numbered` is the structural graph's | #1225; `numbered` #1877 |
-| `members` | the rows' points inside a member and at its end. The witness reads both classes from a point of the source: `SourcePt.phase` is `memberReturnPhase` at a member's end, and the site a point lies in says whether it is in a member | #1225 for the rows, #762 for the classes |
+| `structural` | `ControlCellsStructural`: the rows' continuations. `BodyView.numbered` is the structural graph's | #1225; `numbered` #1877 |
+| `members` | `MembersRealized`: the rows' points inside a member and at its end. The witness reads both classes from a point of the source: `SourcePt.phase` is `memberReturnPhase` at a member's end, and a point where a member executes carries the caller its operands are read for (`SourcePt.caller`, set by `Site.entry`). The site alone does not tell: `SiteCode.siteAt` also gives it for the point that launches the run, which is no member's | #1225 for the rows, #762 for the classes |
 | `values`, `exact` | L3's typing of values; no statement of L3 speaks of a machine's values | #1879 |
 | `ReturnsLeaveNoReleaseWork`, `DestinationsExist` | the composition derives them from chapter 7's `stops` | none of their own |
 | `ChildrenJoinedBeforeLeave` | the composition derives it from chapter 12's `stops` | none of its own |
@@ -116,6 +118,7 @@ owners read their conclusions, and they take these.
 | `SafeRuns` | the composition itself (`NeverStuckAt`, `RaceFreeAt`) | #516 |
 | `LicensedCreatesNone`, `LicensedSharesNone`, `LicensedReadsNone`, `LicensedStartsNone` | conditions EFF-3 sets on a licensed call | none: hypotheses on the call, met where the statement is used |
 | `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state between the two calls of a deduplication (parts L4 and L8) | none: hypotheses on the two calls, met where the statement is used |
+| `CallTakesNothing` | that the deduplicated call's step only reads, reads no one-word cell's word and ends no argument whose release does work (parts L3 and L4) | none: a hypothesis on the second call, met where the statement is used |
 | `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | none: `ForwardedFailureReturned` takes it of the path it speaks of |
 | `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1877 |
 | `LocalDerivationSound` | `DerivesSound`, at the frames of the run | #1205 |
@@ -127,7 +130,7 @@ owners read their conclusions, and they take these.
 | Item | Owns | Leaves to |
 | --- | --- | --- |
 | #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1225: that the rows meet the relation |
-| #1877 | the map between the nodes of chapter 7's and chapter 9's views, and every premise the tables give it: the two views read one program | #762: the views themselves; #508: the reads; #1891: calls that chapter 7's coarser row does not separate |
+| #1877 | the map between the nodes of chapter 7's and chapter 9's views, and every premise the tables give it: the two views read one program | #762: the views themselves; #508: the reads; #1891: calls that chapter 7's coarser row does not separate, and that the paths `apartGround` compares select places and miss each other's range bases; #814: that those places do not overlap |
 | #1878 | the premise on stuck rows that `StopsExcluded .ownership` needs, and the three statements it follows from | #1893, #1894, #1895: the proofs of the three; #814: the statements of L4 they use; #1225: that the rows meet the premise |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites`, `component`, `Scope.requires`, `Member.accesses`, `Judges.next`) | #1205: the theory's laws; #893: what takes the setting as a parameter |

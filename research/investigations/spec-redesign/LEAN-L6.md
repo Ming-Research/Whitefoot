@@ -166,8 +166,8 @@ a function return without its results. Six statements take
 `MembersRealized` beside `ControlCellsStructural`: `CallStepsProgress`,
 `CompletesByReturn`, `RowApartSound`, `WaitingOnlyUnderWaiting`,
 `ForwardedFailureReturned` and `PureLicenceSound`. `Fixtures/MemberEnds.lean` proves the premises of two
-programs whose members complete, one overlapped run of calls and one of a
-step before each call. It also proves what they refuse: a member's end the
+programs whose members complete: one member that ends where it starts, and
+two members that write bindings first. No member there makes a call. It also proves what they refuse: a member's end the
 layout does not mark, one placed at a node, a return of nothing at a
 function's own node, a member that returns a value, and a function whose row
 goes on at a member's end. The

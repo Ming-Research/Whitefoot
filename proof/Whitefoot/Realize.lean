@@ -750,7 +750,8 @@ cover gave at a running frame at the body's entry node (`coversWithin`).
 members [WAIT-2], executed in order on the starter's strand or as strands of
 their own (`inOrderMembers`, `startMembers`), each a new activation whose
 reference arguments are the starter's and which runs at nodes of the
-starter's own function (`ControlCellsStructural`): at every later running
+starter's own function and at its member's end, which is at no node
+(`ControlCellsStructural`, `MembersRealized`): at every later running
 frame of the activation each place a cover gives is a place the same cover
 gave at the starter's frame at the step (`coversWithin`). A position name of
 a row or a requirement stands for the value parameter's value at the call,

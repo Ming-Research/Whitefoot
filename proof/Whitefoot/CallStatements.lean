@@ -127,8 +127,9 @@ apart, with both positions 0 at a later node, where `v[i]` selects a place it
 did not select at the entry node. Every other activation is begun by a
 step: at a call node by a call, a start or a self-tail transfer, as above;
 at another node by an overlapped run's start of its members [WAIT-2], each a
-new activation that runs at nodes of the starter's function
-(`ControlCellsStructural`) with the starter's reference arguments, whose
+new activation that runs at nodes of the starter's function and at its
+member's end, which is at no node (`ControlCellsStructural`,
+`MembersRealized`), with the starter's reference arguments, whose
 covers select within what the same covers selected at the starter's frame at
 that step (the third clause of `CoversSelectCallPlaces`), where this
 statement at the starter holds two covers apart, each covering itself. The
