@@ -295,6 +295,11 @@ struct Said {
     /// What was found so far below a value, and whether a payload was entered
     /// above it.
     known: HashMap<(ValueId, bool), Below>,
+    /// Whether the second value may be a part of the first, a payload entered
+    /// above it or not, and then whether it is a measure.
+    held: HashMap<(ValueId, ValueId, bool), Option<bool>>,
+    /// As `within`, for the search that `held` keeps.
+    above: Vec<(NominalId, bool)>,
     /// The types the search is below, and whether it had entered a payload
     /// there: a type inside itself with no payload between has no value.
     within: Vec<(NominalId, bool)>,
@@ -331,6 +336,8 @@ impl Said {
             written: Vec::new(),
             ends: None,
             known: HashMap::new(),
+            held: HashMap::new(),
+            above: Vec::new(),
             within: Vec::new(),
         };
         let mut ordered = values.iter().copied().collect::<Vec<_>>();
@@ -387,44 +394,161 @@ impl Said {
         unknown && !self.values.contains(&value) && range_of(state, value).is_none_or(|known| known == *range)
     }
 
-    /// The path below `whole` at which `part` is read, where the two are made
-    /// alike. `failed` holds the pairs that gave none.
-    fn path_to(state: &State<'_>, whole: ValueId, part: ValueId, failed: &mut HashSet<(ValueId, ValueId)>) -> Option<Path> {
+    /// Whether the joined or written value `part` may be a part of `whole`, and
+    /// whether it is a measure then: where `part`'s value in each input, or in
+    /// each case of a write, may be a part of the one `whole` has there. The
+    /// paths may differ, so this may say so of a value that is none.
+    fn holds(&mut self, state: &mut State<'_>, whole: ValueId, part: ValueId, entered: bool) -> Result<Option<bool>, StateFailure> {
         if whole == part {
-            return Some(Vec::new());
+            return Ok(Some(false));
         }
-        if !failed.insert((whole, part)) {
-            return None;
+        if let Some(known) = self.held.get(&(whole, part, entered)) {
+            return Ok(*known);
         }
-        match (state.node(whole), state.node(part)) {
-            (Node::Select { join, arms }, Node::Select { join: other, arms: parts }) if join == other => {
-                arms.iter().zip(parts).find_map(|(whole, part)| Self::path_to(state, *whole, *part, failed))
+        let node = state.node(whole).clone();
+        let part_node = state.node(part).clone();
+        // A constructed value has a base of its own where it is read as
+        // another variant.
+        let (base, prefix) = based(&node, whole).unwrap_or((Base::Value(whole), Vec::new()));
+        let mut found = based(&part_node, part)
+            .filter(|(other, path)| base == *other && path.starts_with(&prefix) && is_part(&path[prefix.len()..], entered))
+            .map(|(_, path)| matches!(path.last(), Some(Step::Measure(_))));
+        // A measure read alike in two ways, such as an empty container's, is
+        // one value whatever the two are below.
+        if let Some(measured) = state.type_of(whole).and_then(CheckedType::measured) {
+            for measure in MEASURES {
+                if found.is_none()
+                    && measure.cell(measured) != MeasureCell::Absent
+                    && state.sub(whole, vec![Step::Measure(measure)])? == part
+                {
+                    found = Some(true);
+                }
             }
-            (
-                Node::Cond { conditions, then, otherwise },
-                Node::Cond { conditions: others, then: held, otherwise: kept },
-            ) if conditions == others => Self::path_to(state, *then, *held, failed)
-                .or_else(|| Self::path_to(state, *otherwise, *kept, failed)),
-            (whole_node, part_node) => {
-                let (base, prefix) = based(whole_node, whole)?;
-                let (other, path) = based(part_node, part)?;
-                (base == other && path.starts_with(&prefix)).then(|| path[prefix.len()..].to_vec())
-            }
         }
+        if found.is_none() {
+            found = match (&node, &part_node) {
+                (Node::Select { join, arms }, Node::Select { join: other, arms: parts }) if join == other => {
+                    self.each_holds(state, arms, parts, entered)?
+                }
+                (
+                    Node::Cond { conditions, then, otherwise },
+                    Node::Cond { conditions: others, then: held, otherwise: kept },
+                ) if conditions == others => self.each_holds(state, &[*then, *otherwise], &[*held, *kept], entered)?,
+                (Node::Construct { variant, fields, .. }, _) if variant.is_none() || !entered => {
+                    self.one_holds(state, fields, part, entered || variant.is_some())?
+                }
+                (Node::Leaf { .. }, _) => self.computed_holds(state, whole, part, entered)?,
+                (Node::Header { content, path }, _) if state.loop_changes_below(*content, path)? => {
+                    self.computed_holds(state, whole, part, entered)?
+                }
+                (Node::OverCeiling(_), _) => {
+                    let below = self.within_ceiling(state, whole, entered)?;
+                    let mut found = Self::at_own_path(state, whole, &part_node, part, entered)?;
+                    for (value, entered) in below {
+                        found = found.or(self.holds(state, value, part, entered)?);
+                    }
+                    found
+                }
+                _ => None,
+            };
+        }
+        self.held.insert((whole, part, entered), found);
+        Ok(found)
     }
 
-    /// What is said of the named values among `parts` at or below `value`.
-    fn among(state: &State<'_>, value: ValueId, parts: &[(ValueId, Below)], entered: bool) -> Below {
-        let mut failed = HashSet::new();
-        let mut found = Below::default();
-        for (part, below) in parts {
-            if let Some(path) = Self::path_to(state, value, *part, &mut failed)
-                && is_part(&path, entered)
-            {
-                found = found.or(below.at(&path));
+    /// Whether `part` is what the value `whole` over the atoms' ceiling has at
+    /// an end of `part`'s own path.
+    fn at_own_path(
+        state: &mut State<'_>,
+        whole: ValueId,
+        node: &Node,
+        part: ValueId,
+        entered: bool,
+    ) -> Result<Option<bool>, StateFailure> {
+        let (Some(ty), Some((_, path))) = (state.type_of(whole), based(node, part)) else {
+            return Ok(None);
+        };
+        for from in 0..path.len() {
+            let end = &path[from..];
+            if is_part(end, entered) && has_path(state, ty, end, entered) && state.sub(whole, end.to_vec())? == part {
+                return Ok(Some(matches!(end.last(), Some(Step::Measure(_)))));
             }
         }
-        found
+        Ok(None)
+    }
+
+    /// Whether each of `parts` may be a part of the one of `wholes` in its
+    /// place.
+    fn each_holds(
+        &mut self,
+        state: &mut State<'_>,
+        wholes: &[ValueId],
+        parts: &[ValueId],
+        entered: bool,
+    ) -> Result<Option<bool>, StateFailure> {
+        let mut measure = false;
+        for (whole, part) in wholes.iter().zip(parts) {
+            match self.holds(state, *whole, *part, entered)? {
+                Some(held) => measure |= held,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(measure))
+    }
+
+    /// Whether `part` may be a part of one of `wholes`.
+    fn one_holds(
+        &mut self,
+        state: &mut State<'_>,
+        wholes: &[ValueId],
+        part: ValueId,
+        entered: bool,
+    ) -> Result<Option<bool>, StateFailure> {
+        for whole in wholes {
+            if let Some(measure) = self.holds(state, *whole, part, entered)? {
+                return Ok(Some(measure));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether `part` may be a part of `whole`, found one step down its type
+    /// at a time.
+    fn computed_holds(&mut self, state: &mut State<'_>, whole: ValueId, part: ValueId, entered: bool) -> Result<Option<bool>, StateFailure> {
+        let Some(CheckedType::Nominal(nominal)) = state.type_of(whole) else {
+            return Ok(None);
+        };
+        if self.above.contains(&(nominal, entered)) {
+            return Ok(None);
+        }
+        self.above.push((nominal, entered));
+        let mut found = None;
+        for step in steps_below(state, CheckedType::Nominal(nominal), entered) {
+            let below = state.sub(whole, vec![step])?;
+            found = self.holds(state, below, part, entered || matches!(step, Step::Payload { .. }))?;
+            if found.is_some() {
+                break;
+            }
+        }
+        self.above.pop();
+        Ok(found)
+    }
+
+    /// What is said of the named values among `parts` that may be at or below
+    /// `value`.
+    fn among(&mut self, state: &mut State<'_>, value: ValueId, parts: &[(ValueId, Below)], entered: bool) -> Result<Below, StateFailure> {
+        let mut found = Below::default();
+        for (part, below) in parts {
+            found = match self.holds(state, value, *part, entered)? {
+                Some(true) => found.or(Below {
+                    measures: true,
+                    ..Below::default()
+                }),
+                Some(false) => found.or(*below),
+                None => found,
+            };
+        }
+        Ok(found)
     }
 
     /// What the facts say at or below `value`, a payload `entered` above it or
@@ -464,12 +588,13 @@ impl Said {
                 for arm in arms {
                     cases = cases.both(self.below(state, *arm, entered)?);
                 }
-                let named = self.joined.get(join).map_or(&[][..], Vec::as_slice);
-                Self::among(state, value, named, entered).or(cases)
+                let named = self.joined.get(join).cloned().unwrap_or_default();
+                self.among(state, value, &named, entered)?.or(cases)
             }
             (Node::Cond { then, otherwise, .. }, _) => {
                 let cases = self.below(state, *then, entered)?.both(self.below(state, *otherwise, entered)?);
-                Self::among(state, value, &self.written, entered).or(cases)
+                let named = self.written.clone();
+                self.among(state, value, &named, entered)?.or(cases)
             }
             (Node::Construct { variant, fields, .. }, _) => {
                 let mut found = Below {
@@ -566,6 +691,40 @@ impl Said {
     /// within it: at each end of a path the facts name that its type has.
     fn over(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Below, StateFailure> {
         let mut found = Below::default();
+        for (part, end, entered) in self.at_ends(state, value, entered)? {
+            let node = state.node(part).clone();
+            found = found.or(match (end, &node) {
+                (Some(Step::Measure(_)), _) => Below {
+                    measures: reads_measure(state, &self.values, part),
+                    ..Below::default()
+                },
+                (_, Node::OverCeiling(_)) => self.named(&node, part, entered),
+                _ => self.below(state, part, entered)?,
+            });
+        }
+        Ok(found)
+    }
+
+    /// The parts of a value over the atoms' ceiling that are within it, at
+    /// the ends of the paths the facts name, and whether a payload is entered
+    /// above each.
+    fn within_ceiling(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Vec<(ValueId, bool)>, StateFailure> {
+        let parts = self.at_ends(state, value, entered)?;
+        let within = |(part, _, entered): (ValueId, _, bool)| {
+            (!matches!(state.node(part), Node::OverCeiling(_))).then_some((part, entered))
+        };
+        Ok(parts.into_iter().filter_map(within).collect())
+    }
+
+    /// The parts of `value` at each end of a path the facts name that its type
+    /// has, each with its last step and whether a payload is entered above it.
+    fn at_ends(
+        &mut self,
+        state: &mut State<'_>,
+        value: ValueId,
+        entered: bool,
+    ) -> Result<Vec<(ValueId, Option<Step>, bool)>, StateFailure> {
+        let mut found = Vec::new();
         let Some(ty) = state.type_of(value) else {
             return Ok(found);
         };
@@ -581,15 +740,7 @@ impl Said {
                 let part = state.sub(value, end.clone())?;
                 if part != value {
                     let entered = entered || end.iter().any(|step| matches!(step, Step::Payload { .. }));
-                    let node = state.node(part).clone();
-                    found = found.or(match (end.last(), &node) {
-                        (Some(Step::Measure(_)), _) => Below {
-                            measures: reads_measure(state, &self.values, part),
-                            ..Below::default()
-                        },
-                        (_, Node::OverCeiling(_)) => self.named(&node, part, entered),
-                        _ => self.below(state, part, entered)?,
-                    });
+                    found.push((part, end.last().copied(), entered));
                 }
             }
         }
