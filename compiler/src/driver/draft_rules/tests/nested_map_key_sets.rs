@@ -29,11 +29,14 @@ fn main() -> status: std::process::ExitStatus pure {
 /// A use of the entries of a map that is an entry of `outer`, beside a write
 /// of the set `written`; the others are only read.
 fn map_of_maps(written: &str) -> String {
-    let row = ["first", "second", "third"]
-        .map(|set| format!("{}({set})", if set == written { "writes" } else { "reads" }))
+    let read = ["first", "second", "third"]
+        .into_iter()
+        .filter(|set| *set != written)
+        .map(|set| format!("reads({set})"))
+        .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "fn probe(outer: &ConcurrentHashMap<ConcurrentHashMap<u64>>, first: &KeySet, second: &KeySet, third: &KeySet) -> result: u64 reads(outer), {row} {{
+        "fn probe(outer: &ConcurrentHashMap<ConcurrentHashMap<u64>>, first: &KeySet, second: &KeySet, third: &KeySet) -> result: u64 reads(outer), {read}, writes({written}) {{
   let maps = &outer^[first^];
   let spare = third^.len;
   if 0_u64 < maps^.len {{

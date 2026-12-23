@@ -207,9 +207,9 @@ pub(in super::super) const ROWS: [Row; 24] = [
   return count;
 }"),
     row("inherited_set", "total", TOTAL_FILL, false, "fn inherited_set(m: &ConcurrentHashMap<u8>, outer: &ConcurrentHashMap<KeySet>, keys: &KeySet) -> result: u64 reads(m), reads(outer), writes(keys) {
-  let held = &outer^[keys^];
-  if 0_u64 < held^.len {
-    match held^[0_u64] {
+  let parts = &outer^[keys^];
+  if 0_u64 < parts^.len {
+    match parts^[0_u64] {
       Some(value: inner) => {
         let entries = &m^[inner^];
         let count = total(entries: entries);
@@ -223,9 +223,9 @@ pub(in super::super) const ROWS: [Row; 24] = [
   return 0_u64;
 }"),
     row("inherited_other_set", "total", TOTAL_FILL, true, "fn inherited_other_set(m: &ConcurrentHashMap<u8>, outer: &ConcurrentHashMap<KeySet>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(outer), reads(keys), writes(other) {
-  let held = &outer^[keys^];
-  if 0_u64 < held^.len {
-    match held^[0_u64] {
+  let parts = &outer^[keys^];
+  if 0_u64 < parts^.len {
+    match parts^[0_u64] {
       Some(value: inner) => {
         let entries = &m^[inner^];
         let count = total(entries: entries);
@@ -239,9 +239,9 @@ pub(in super::super) const ROWS: [Row; 24] = [
   return 0_u64;
 }"),
     row("inherited_through_a_join", "total", TOTAL_FILL, false, "fn inherited_through_a_join(m: &ConcurrentHashMap<u8>, outer: &ConcurrentHashMap<KeySet>, keys: &KeySet, other: &KeySet, pick: Bool) -> result: u64 reads(m), reads(outer), reads(other), writes(keys) {
-  let held = &outer^[keys^];
-  if 0_u64 < held^.len {
-    match held^[0_u64] {
+  let parts = &outer^[keys^];
+  if 0_u64 < parts^.len {
+    match parts^[0_u64] {
       Some(value: inner) => {
         let chosen = other;
         if pick {
@@ -259,9 +259,9 @@ pub(in super::super) const ROWS: [Row; 24] = [
   return 0_u64;
 }"),
     row("inherited_through_a_loop", "total", TOTAL_FILL, false, "fn inherited_through_a_loop(m: &ConcurrentHashMap<u8>, outer: &ConcurrentHashMap<KeySet>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(outer), reads(other), writes(keys) {
-  let held = &outer^[keys^];
-  if 0_u64 < held^.len {
-    match held^[0_u64] {
+  let parts = &outer^[keys^];
+  if 0_u64 < parts^.len {
+    match parts^[0_u64] {
       Some(value: inner) => {
         let chosen = other;
         for (i in 0_u64..2_u64) {
@@ -346,7 +346,8 @@ pub(in super::super) const ROWS: [Row; 24] = [
 }"),
 ];
 
-const ENTRY: &str = "fn main() -> status: std::process::ExitStatus pure {
+const ENTRY: &str = "
+fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
@@ -390,26 +391,24 @@ fn every_way_to_a_maps_entries_reads_the_key_sets_they_depend_on() {
 /// ordered.
 #[test]
 fn a_run_never_holds_a_use_of_entries_and_a_write_of_their_key_set() {
-    let program = |written: &str| {
-        format!(
-            "{ITEMS}fn run(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, bag: &Bag) -> result: u64 reads(m), reads(keys), reads(other), writes({written}), writes(bag.tag) {{
+    let together = |rows: &str, written: &str| {
+        let source = format!(
+            "{ITEMS}fn run(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, bag: &Bag) -> result: u64 reads(m), {rows}, writes(bag.tag) {{
   let entries = &m^[keys^];
   let count = total(entries: entries);
   tag_bag(bag: bag);
   fill(keys: {written});
   return count;
 }}
-
 {ENTRY}"
-        )
-        .replace(&format!("reads({written}), "), "")
-    };
-    let together = |written: &str| {
-        let table = super::permission_of(program(written).as_bytes());
+        );
+        let table = super::permission_of(source.as_bytes());
         super::function_table(&table, "run").runs.iter().any(|run| {
             let holds = |name| run.sites.iter().any(|site| site.callee_name == name);
             holds("total") && holds("fill")
         })
     };
-    assert_eq!((together("keys"), together("other")), (false, true));
+    let own = together("writes(keys)", "keys");
+    let other = together("reads(keys), writes(other)", "other");
+    assert_eq!((own, other), (false, true));
 }

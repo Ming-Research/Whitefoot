@@ -21,7 +21,10 @@ fn verdict(items: &str, name: &str, spelled: (&str, &str)) -> String {
     });
     found.map_or_else(
         || format!("no such pair: {}", report(&functions, name)),
-        |pair| kind(&pair.verdict),
+        |pair| match kind(&pair.verdict).as_str() {
+            "granted" => "granted".to_owned(),
+            other => format!("{other}: {}", report(&functions, name)),
+        },
     )
 }
 
@@ -52,7 +55,7 @@ fn a_rebound_name_or_a_changed_index_does_not_move_the_dependency() {
         verdict(&rebound, "name_rebound_since", ("total(", "fill(")),
         verdict(&changed, "index_changed_since", ("total(", "fill(")),
     ];
-    assert_eq!(verdicts, ["granted", "granted"]);
+    assert_eq!(verdicts, ["granted", "granted"], "{}\n{}", verdicts[0], verdicts[1]);
 }
 
 #[test]
