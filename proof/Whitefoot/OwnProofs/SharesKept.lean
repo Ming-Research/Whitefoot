@@ -856,7 +856,7 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
       split
       · exact List.mem_eraseDups.mpr (by simp [targets, Loc.atHeader, RPlace.atHeader, headerSteps])
       · simp [targets]
-    obtain ⟨l, hl, _, hit⟩ := keeps (TargetIdentities.stable_known R.tc v u rt act ts held.base)
+    obtain ⟨l, hl, _, hit⟩ := keeps.1 (TargetIdentities.stable_known R.tc v u rt act ts held.base)
       ⟨_, mem, fun _ hs => by simp [Loc.known] at hs, Bool.and_eq_true_iff.mpr ⟨holds, plain _⟩⟩
     unfold holderLocated
     rw [← name, root]
@@ -866,7 +866,7 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
     (Joins.entry_good (allow := fun _ => True) b fun _ => trivial) (TargetIdentities.analysis_input ins).2
     ?_ wf ?_ ?_, ?_, apart⟩
   · intro x hx valid
-    refine ⟨fun _ _ => ?_, fun _ _ _ _ _ => rfl⟩
+    refine ⟨fun _ _ => ?_, fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
     have hit := located x hx valid
     unfold holderLocated at hit
     unfold holderSelected
