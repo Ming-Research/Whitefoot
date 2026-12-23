@@ -43,7 +43,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrTerminator,
     IrValueId,
 };
-use crate::semantic::analysis_form::{AnalysisInputs, Declared};
+use crate::semantic::analysis_form::{AnalysisInputs, Taken};
 use crate::semantic::RelationPlace;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;

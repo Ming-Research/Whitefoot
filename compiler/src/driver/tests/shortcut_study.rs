@@ -143,6 +143,7 @@ fn run(
         function,
         contracts: inputs.contracts,
         names,
+        taken: None,
         vacuity,
         alone: None,
     };
