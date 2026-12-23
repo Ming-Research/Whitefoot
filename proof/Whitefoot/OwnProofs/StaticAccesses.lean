@@ -57,7 +57,6 @@ theorem resolveAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (p
   obtain ⟨d, written⟩ := w
   dsimp only
   refine .append (.refl _) (.flatMap fun n => ?_)
-  dsimp only
   cases written[n]? with
   | none => exact .refl _
   | some s =>
