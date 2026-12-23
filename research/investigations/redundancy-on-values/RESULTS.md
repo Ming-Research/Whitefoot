@@ -301,66 +301,33 @@ What the pairs lose, for the families that own these cases:
     in a `use` step. If their certificates are redundant too, they have the
     same conflict between PRF-1 and SHARE-2, for t7's owner.
 
-## Value `if`s the draft's deletion does not settle
+## Decided tests no deletion alone repairs
 
-The deletion request met two shapes of a decided value `if` that the draft's
-OP-5 repair and DIAG-3 do not settle. In both, `requires x < 8_u64` lets the
-basis decide `x < 9_u64` true.
+OP-5 gives a condition its basis decides one of two dispositions. It is
+`redundant` where deleting the test and the dead branch leaves an admitted form
+that does what the program did, and `decided` otherwise. The deletion request
+[DIAG-3] carries out the first and lists the second, which a person rewrites
+by the rejection's repair. It never writes source. Three kinds are listed;
+in each, `requires x < 8_u64` lets the basis decide `x < 9_u64` true. The
+tests are in `compiler/src/driver/tests/redundant_deletion.rs`, and
+`the_decided_condition_repairs_are_pinned` checks the repair's words against
+the rewritten program.
 
-No deletion leaves a value form (test
-`a_kept_branch_with_no_value_form_is_listed_and_left`):
+| The kept branch | Test | Repair |
+| --- | --- | --- |
+| delivers inside an `if` with no `else` before its last `give`, so the `let` would need an added `else` | `a_kept_branch_that_delivers_before_its_give_is_listed_and_left` | end the branch in one statement that delivers on every path |
+| delivers two levels down, in a loop or in an atomic block, before its last `give`, so no form the `let` can take is left | `a_kept_branch_with_no_value_form_is_listed_and_left`, `a_kept_branch_that_delivers_in_a_loop_before_its_give_is_listed_and_left` | the same |
+| declares a binding whose release at the branch's end does work, such as a box or a shared handle | `a_kept_branch_whose_block_releases_a_cell_is_listed_and_left` | move the statements out and call `release` where the branch ended |
 
-```
-let selected = if x < 9_u64 {
-  if y < 4_u64 {
-    if y < 2_u64 {
-      give 1_u64;
-    }
-  }
-  give 2_u64;
-} else {
-  give 3_u64;
-}
-```
+The third kind changes what a program does, not only when memory is freed.
+In the conformance case `stor3-run-a-handle-is-released-where-its-block-ends`,
+`shared_close` receives the object's value when the other handle was held by an
+inner block that has ended, and `None` when the enclosing block still holds it.
 
-- The kept branch delivers on every path [GIVE-1]. A binding's initializer
-  is a value `if` or a value `match` [GRAM-7], and a value `if` has an `else`
-  [GRAM-4]. The kept statements start with an `if` with no `else` whose
-  branch can continue, so deleting the test and the dead branch leaves no
-  value form. A form that keeps the delivery, as OP-5's repair requires,
-  needs source the input does not hold: an `else` with a delivery of its own.
-- A delivery through a `loop` or an `atomic` block has the same problem.
-- The request leaves the test in place and lists it. It ends when only such
-  tests are left, so the OP-5 rejection remains. DIAG-3 says the request
-  repeats until no redundant rejection remains.
-- None of the forms the repair's words name fits this branch, so the
-  rejection does not lead the writer to an accepted form.
-
-A deletion that adds source (test
-`a_kept_branch_whose_if_delivers_before_its_give_takes_it_as_its_else`):
-
-```
-let selected = if x < 9_u64 {
-  if y < 4_u64 {
-    give 1_u64;
-  }
-  give 2_u64;
-} else {
-  give 3_u64;
-}
-```
-
-- The request writes `let selected = if y < 4_u64 { give 1_u64; } else {
-  give 2_u64; }`. That adds `else` and its braces. DIAG-3 says each round
-  deletes source and adds none.
-- The request still ends: each round that changes a source deletes a test, a
-  certificate or a row entry and adds none of these.
-
-Both are the request's provisional reading, in library code only the tests
-reach, and neither is settled language behaviour. The draft has to say which
-decided value `if`s a deletion alone repairs, what the rejection and its
-repair are for the others, and how DIAG-3's stop rule and "adds none" read
-for them.
+A kept branch stays deletable where its bindings are released with no work, are
+moved away or released in the branch, or where the branch returns; so does a
+later link of a chain, whose branch remains a block
+(`a_kept_branch_that_delays_no_working_release_loses_its_test`).
 
 ## Rerun
 

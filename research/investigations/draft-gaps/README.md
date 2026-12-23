@@ -6,7 +6,8 @@ rules answer today on a minimal program, and what should the draft say?
 `probes/NN-<what>.wf` is a program for item NN of #1800. Where the item already
 says what it should get, the name ends in `-pos` (accepted) or `-neg`
 (refused); for item 12 the question is the loop's parallel permission, and every
-program is accepted.
+program is accepted. Probes that became cases of the draft's ledger are named
+below by their case, whose file is `tests/conformance/next/cases/<id>.wf`.
 
 ## How it was measured
 
@@ -21,29 +22,30 @@ commits `.github/measure-programs.pin` names) and
 (items 09, 12 and 13 again, after probes that failed for an unrelated reason
 were corrected). The verdicts below are those of the probes as committed.
 
-## Results
+## Results before the draft changed
 
-| Item | Probe | Active | Draft |
+| Item | Probe or case | Active | Draft |
 | --- | --- | --- | --- |
-| 1 page count | `first-page-pos`, `second-page-beyond-chosen-facts` | OP-4, unproved | OP-4, unproved |
-| | `empty-count-pos`, `count-at-most-length-pos` | FN-8, unproved | REL-6, unproved |
-| | `full-page-second-neg` | OP-4 | OP-4 |
-| 2 ring head | `head-at-most-cap-pos` | accepted | REL-6, unproved |
-| | `head-below-cap-neg` | FN-8 | REL-6 |
-| 6 separation certificate | `refuted-neg`, `unproved-neg` | RANGE-5, one repair for both | the same text; the new checker's own report tells "meet" from "are not proved disjoint" |
-| 8 frozen equality | `equality-neg` | OP-1 | OP-1 |
-| | `contract-equality-neg` | OP-1 | REL-5 |
-| | `inner-equality-pos` | accepted | accepted |
-| 9 one key | `same-neg`, `constant-spelled-neg`, `defined-spelled-neg` | RANGE-1 | REL-5 |
-| | `other-pos` | accepted | accepted |
-| 10 split_off | `prefix-element`, `formed-again-pos` | accepted | accepted |
-| | `past-element-neg`; `take-back-prefix-element-neg` | REF-2 | REF-2 |
-| 13 OP-5 repair | `kept-branch-gives-below-an-if`, `kept-block-releases-later` | OP-5 | OP-5 |
-| | `kept-branch-rewritten-pos`, `kept-block-rewritten-pos` | accepted | accepted |
+| 1 page count | case `type12-pos-first-page-after-one-append`; probe `second-page-beyond-chosen-facts` | OP-4, unproved | OP-4, unproved |
+| | cases `type12-pos-empty-paged-has-no-page`, `type12-pos-page-count-at-most-length` | FN-8, unproved | REL-6, unproved |
+| | case `type12-neg-second-page-after-a-full-page` | OP-4 | OP-4 |
+| 2 ring head | case `type12-pos-ring-head-at-most-capacity` | accepted | REL-6, unproved |
+| | case `type12-neg-ring-head-below-capacity` | FN-8 | REL-6 |
+| 6 separation certificate | probes `refuted-neg`, `unproved-neg` | RANGE-5, one repair for both | the same text; the new checker's own report tells "meet" from "are not proved disjoint" |
+| 8 frozen equality | case `op16-neg-frozen-referents` | OP-1 | OP-1 |
+| | case `rel5-neg-frozen-equality-in-a-requirement` | OP-1 | REL-5 |
+| | case `op16-pos-frozen-inner-values` | accepted | accepted |
+| 9 one key | cases `rel5-neg-two-variants-at-a-key-spelled-by-a-constant`, `-by-a-definition`, `range1-neg-vacuous-two-variants` | RANGE-1 | REL-5 |
+| | case `rel5-pos-two-variants-at-two-keys` | accepted | accepted |
+| 10 split_off | cases `ref2-pos-split-keeps-an-element-before-the-split`, `ref2-pos-element-reference-formed-after-a-split` | accepted | accepted |
+| | cases `ref2-neg-split-ends-a-moved-element`, `ref2-neg-take-back-ends-a-prefix-element` | REF-2 | REF-2 |
+| 13 OP-5 repair | probes `kept-branch-gives-below-an-if`, `kept-block-releases-later` | OP-5 | OP-5 |
+| | probes `kept-branch-rewritten-pos`, `kept-block-rewritten-pos` | accepted | accepted |
 
 Item 1: the facts chosen for the page count are that it is zero where the length
 is zero, above zero where the length is, and at most the length. They prove
-`first-page-pos`, not the second page of a storage longer than one page.
+`type12-pos-first-page-after-one-append`, not the second page of a storage
+longer than one page.
 
 Item 8 is no gap: `Frozen` is declared `opaque nocopy` in appendix A, and OP-16
 admits no declaration that removes a capability.
@@ -89,3 +91,35 @@ Loop permissions over the downstream programs, counted per instance:
   copy a buffer. Only the first conflict is printed, so a loop may have others.
   Loops that test `len < cap` before the append are refused at that test and
   are not counted.
+
+## Results with the draft's rules as changed
+
+- Item 1: the three accept cases pass under the draft's rules and the second
+  page after one full page is still rejected at OP-4. Item 2: `head <= cap`
+  is derived and `head < cap` is not. Before the change, run
+  [51306369924](https://github.com/Ming-Research/Whitefoot/actions/runs/51306369924),
+  the accept cases of both failed; with it, run
+  [51306375704](https://github.com/Ming-Research/Whitefoot/actions/runs/51306375704),
+  every case above passes.
+- Item 6: the rejection names the pair and its disposition.
+- Item 12: a helper that reads the array's length accumulates for its caller, so
+  `helper-reads-length` and the four loops of `par2-pos-indexed-helper-call` are
+  granted. The other permissions of the table stay as they were.
+- Item 13: `kept-branch-gives-below-an-if` and `kept-block-releases-later` have
+  the disposition decided, and the deletion request lists them
+  (`research/investigations/redundancy-on-values/RESULTS.md`).
+
+Snowghost's loop permissions, listed again at the same pinned commit on
+2026-12-23, run
+[51312682534](https://github.com/Ming-Research/Whitefoot/actions/runs/51312682534)
+(the compiler of 3d99aeaf5):
+
+| Program | both yes | active only | draft only | neither |
+| --- | --- | --- | --- | --- |
+| Snowghost | 221 | 2 | 28 | 1239 |
+
+The three loops of `build_filters` and `collect_stage` are granted by both. The
+two "active only" loops left, in `match_all` and `store_transparency`, are
+refused because their places are not proved disjoint. One further loop that was
+"active only" is now granted by both, and which change to the compiler between
+the two listings did that was not traced.
