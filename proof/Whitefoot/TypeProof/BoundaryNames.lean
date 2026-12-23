@@ -632,12 +632,13 @@ theorem Side.tags (S : Side pr l3 p m f d) : ∀ e ∈ headerTags d.header.gener
 
 /-- Conditions 3 and 5 of TYPE-6 on a declaration's local name: no prelude
 name and no declaration of the module competes with it. -/
-theorem Side.free (S : Side pr l3 p m f d) {l : LocalDecl} (mem : l ∈ localsOf d) (sort : l.sort ≠ .result) :
+theorem local_free (inventory : type6Inventory pr l3 p m = []) (listed : (f, d) ∈ moduleDecls p m)
+    {l : LocalDecl} (mem : l ∈ localsOf d) (sort : l.sort ≠ .result) :
     preludeConflicts pr l3 l.name [l.cls] = [] ∧
       ∀ e ∈ (Modules.inventory p m).map (·.2), e.name = l.name →
         ∀ c ∈ kindClasses e.kind, competes c l.cls false = false := by
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp mem
-  have ok := local_faults_nil S.inventory S.listed
+  have ok := local_faults_nil inventory listed
   have cond : localCondition pr l3 d.stmts ((Modules.inventory p m).map (·.2)) (localsOf d) k l = none := by
     have := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).2 (k, l) (indexed_iff.mpr hk)
     simpa using this
@@ -687,7 +688,8 @@ theorem Side.binder_inventory (S : Side pr l3 p m f d) {n : String} (hn : n ∈ 
   intro dom
   obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape S.func).mp hn)
   obtain ⟨g, inv⟩ := visible_inventory S.record vis
-  have none := (S.free hl b.sort).2 e (List.mem_map.mpr ⟨_, inv, rfl⟩) (name.trans b.name.symm)
+  have none := (local_free S.inventory S.listed hl b.sort).2 e (List.mem_map.mpr ⟨_, inv, rfl⟩)
+    (name.trans b.name.symm)
   rw [b.cls] at none
   revert none dom
   cases e.kind <;> decide
@@ -697,7 +699,7 @@ theorem Side.binder_prelude (S : Side pr l3 p m f d) {n : String} (hn : n ∈ ty
     DeclClass.nominalType ∉ prelClasses pr l3 n := by
   intro mem
   obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape S.func).mp hn)
-  have none := preludeConflicts_nil (S.free hl b.sort).1 l.cls List.mem_cons_self .nominalType
+  have none := preludeConflicts_nil (local_free S.inventory S.listed hl b.sort).1 l.cls List.mem_cons_self .nominalType
     (by rw [b.name]; exact mem)
   rw [b.cls] at none
   exact absurd none (by decide)
