@@ -27,8 +27,8 @@
 # `fast-state.sh names` skips it before anything is built, and the results record
 # the name as a skipped test with the reason; the reason names the part to name
 # instead where the list gives one, and the full check runs the test whole. A
-# `ledger/<id>` is refused, as a failed test, for a commit whose ledger test does
-# not read the entries named.
+# `conformance/<id>` or `ledger/<id>` is refused, as a failed test, for a commit
+# whose corpus or ledger test does not read the names named.
 #
 # The tests run asking libtest for each test's seconds (`-Z unstable-options
 # --report-time`), which .github/junit.py writes as the testcase's time, so

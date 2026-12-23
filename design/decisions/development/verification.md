@@ -95,7 +95,7 @@ The fast workflow builds only the programs that hold the named tests, with the c
 - replaced: Building each work at its own path, the cache off under CI=true, the crate's ThinLTO on and every test program for any name was on main; the owner changed it, because one request of a changed line cost 410 processor seconds (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision fast-checks-never-run-a-whole-walk
-The fast workflow records a named whole-corpus or whole-ledger walk or test over 10 s as skipped, unbuilt, and runs a part named `conformance/<id>` or `ledger/<id>`; the full check runs them whole.
+The fast workflow records a name in `.github/fast-whole-walks.txt` (a whole walk, a test over 10 s, or the draft test) as skipped; `conformance/<id>` or `ledger/<id>` runs only where its test reads it.
 - replaced: Recording a refused whole walk or long test as a failed test was on main; the architect changed it for the owner, because the merge check re-runs each failed test commit by commit, so a refusal failed on every commit and blamed the first one.
 - rejected: an agent proposed leaving the draft test off the list; the architect rejected it for the owner, because an occasional timeout makes the merge check blame the wrong work, which costs more than one more full check (data: `research/investigations/test-economy/fast-check.md`).
 - rejected: an agent proposed only writing in the tests' naming text that the whole walks are not named; the owner rejected it, because they were still named 132 times in 1,712 requests though it said the corpus walk takes some minutes (data: `research/investigations/test-economy/fast-check.md`).

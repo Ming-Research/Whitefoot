@@ -381,9 +381,11 @@ test "$(cd "$work/select" && bash "$script" select names cases ledger 2> /dev/nu
 
 # `names` sorts what was named into tests, conformance cases and ledger
 # entries, skips a listed whole walk with the part to name instead, and refuses
-# an entry for a commit whose ledger test does not read the entries named. The list is given as a file of its own, as main's copy is, so a tree
-# that has no list is held to it too.
+# a case or an entry for a commit whose corpus or ledger test does not read the
+# names named. The list is given as a file of its own, as main's copy is, so a
+# tree that has no list is held to it too.
 mkdir -p "$work/names/compiler/tests/conformance/adapter" "$work/names/out"
+printf 'const CASES: &str = "WHITEFOOT_CONFORMANCE_CASES";\n' > "$work/names/compiler/tests/conformance/adapter.rs"
 printf 'const ENTRIES: &str = "WHITEFOOT_LEDGER_ENTRIES";\n' > "$work/names/compiler/tests/conformance/adapter/ledger.rs"
 printf '%s\n' \
     "# a comment names no test: backend::tests::commented	conformance/<id>	walks nothing" \
@@ -428,21 +430,25 @@ grep -q "No test is named driver::no_such_test!" "$work/names/said"
 grep -q "No test is named conformance/Not-Lowercase" "$work/names/said"
 test ! -e "$work/names/.github"
 
-# A commit older than the entries' naming has a ledger test that would walk the
-# whole ledger: its entry is refused, a case and a test are not.
+# A commit older than the names' naming has a corpus test and a ledger test that
+# would walk the whole corpus and the whole ledger: a case and an entry are
+# refused, a test is not.
 mkdir -p "$work/old/compiler/tests/conformance/adapter" "$work/old/out"
+printf 'fn the_corpus_test() {}\n' > "$work/old/compiler/tests/conformance/adapter.rs"
 printf 'fn the_ledger_test() {}\n' > "$work/old/compiler/tests/conformance/adapter/ledger.rs"
 printf '%s\n' "ledger/entry-one" "conformance/case-one" "backend::tests::one" > "$work/old/given"
 (cd "$work/old" && bash "$script" names given "$work/names/walks" out > said)
 test ! -s "$work/old/out/ledger"
 grep -q "^ledger/entry-one	this commit predates ledger/<id> naming" "$work/old/out/refused"
-test "$(cat "$work/old/out/cases")" = "case-one"
+test ! -s "$work/old/out/cases"
+grep -q "^conformance/case-one" "$work/old/out/refused"
+grep -qF "predates conformance/<id> naming" "$work/old/out/refused"
 test "$(cat "$work/old/out/names")" = "backend::tests::one"
 # A tree with no ledger test file at all is as old.
 rm "$work/old/compiler/tests/conformance/adapter/ledger.rs"
 (cd "$work/old" && bash "$script" names given "$work/names/walks" out > said)
 test ! -s "$work/old/out/ledger"
-test "$(wc -l < "$work/old/out/refused" | tr -d ' ')" = 1
+test "$(wc -l < "$work/old/out/refused" | tr -d ' ')" = 2
 
 # Every name on the list of whole walks is a test of this repository's own
 # sources, at the module its name says, and the list opens by naming its

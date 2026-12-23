@@ -215,14 +215,20 @@ names)
     # `fast-checks-never-run-a-whole-walk`; WALKS is main's copy, not the
     # commit's, so that a commit older than the list is held to it too); and
     # `refused`, a name this commit cannot read, with the reason, apart by a
-    # tab: a `ledger/<id>` for a commit whose ledger test does not read the
-    # entries named, which would walk the whole ledger. A name of the form of
-    # none of these is no test's name: it is said and taken for none.
+    # tab: a `conformance/<id>` for a commit whose corpus test does not read the
+    # cases named, and a `ledger/<id>` for a commit whose ledger test does not
+    # read the entries named; each would walk the whole corpus or ledger. A name
+    # of the form of none of these is no test's name: it is said and taken for
+    # none.
     [ $# -eq 4 ] || { echo "usage: fast-state.sh names GIVEN WALKS OUTDIR" >&2; exit 2; }
     given=$2 walks=$3 out=$4
     mkdir -p "$out"
     : > "$out/names"; : > "$out/cases"; : > "$out/ledger"; : > "$out/named"
     : > "$out/skipped"; : > "$out/refused"
+    cases_reads=
+    if grep -qF WHITEFOOT_CONFORMANCE_CASES compiler/tests/conformance/adapter.rs 2> /dev/null; then
+        cases_reads=1
+    fi
     ledger_reads=
     if grep -qF WHITEFOOT_LEDGER_ENTRIES compiler/tests/conformance/adapter/ledger.rs 2> /dev/null; then
         ledger_reads=1
@@ -251,16 +257,20 @@ names)
             printf '%s\n' "$n" >> "$out/names"
             printf '%s\n' "$n" >> "$out/named"
         elif [[ $n =~ ^conformance/[a-z0-9][a-z0-9-]*$ ]]; then
-            echo "Named the case: $n"
-            printf '%s\n' "${n#conformance/}" >> "$out/cases"
-            printf '%s\n' "$n" >> "$out/named"
+            if [ -n "$cases_reads" ]; then
+                echo "Named the case: $n"
+                printf '%s\n' "${n#conformance/}" >> "$out/cases"
+                printf '%s\n' "$n" >> "$out/named"
+            else
+                refuse "$n" "this commit predates conformance/<id> naming, so its corpus test would walk the whole corpus; merge main into the branch, or name a test instead"
+            fi
         elif [[ $n =~ ^ledger/[a-z0-9][a-z0-9-]*$ ]]; then
             if [ -n "$ledger_reads" ]; then
                 echo "Named the ledger entry: $n"
                 printf '%s\n' "${n#ledger/}" >> "$out/ledger"
                 printf '%s\n' "$n" >> "$out/named"
             else
-                refuse "$n" "this commit predates ledger/<id> naming, so its ledger test would walk the whole ledger; merge main into the branch, or name conformance/<id> for a case"
+                refuse "$n" "this commit predates ledger/<id> naming, so its ledger test would walk the whole ledger; merge main into the branch, or name a test instead"
             fi
         else
             echo "No test is named $n: a test's name is words of letters, digits and _ joined by ::, or conformance/ and a case's id, or ledger/ and a ledger entry's id"
