@@ -150,7 +150,7 @@ theorem outer (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc) :
     simp only [constructedTy, cx, inv, row]
     split
     · simp only [actual, header, Option.bind_eq_bind, Option.bind_some, bad]
-      exact afterStep fun _ => reportOnly
+      exact afterStep fun _ => afterStep fun _ => reportOnly
     · simp only [actual, header, Option.bind_some, bad]
       exact afterStep fun _ => reportChecked
   · exact (initializer_refusal sc encoding c init).2 id xs ks ⟨⟨v, found⟩, read⟩ expected wrong
@@ -188,7 +188,7 @@ theorem variant_declared (clean : argumentFaults sc = []) {pt : Point} {v : Opti
         refine mapResult (m := constructionTy cx (some i) c id v)
           (f := fun r => (r.map ([·]), true)) ?_
         simp only [constructionTy, cx, fault]
-        exact afterStep fun _ => afterStep fun _ => reportOnly
+        exact afterStep fun _ => reportOnly
       · refine initializer_variant init found fault ?_
         rw [variantFault_rule fault]
         decide

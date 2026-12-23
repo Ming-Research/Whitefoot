@@ -289,7 +289,7 @@ accumulator, and keeps it known. -/
 syntax "place_step " term:max : tactic
 macro_rules
   | `(tactic| place_step $A) => `(tactic| (
-    rintro st _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
+    rintro st _ ⟨⟨mt, root⟩, ok, k⟩ valid
     change KnownMT _ mt at valid
     refine ⟨?_, ?_⟩
     · dsimp only
@@ -331,7 +331,7 @@ theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.in
       exact constMode_known (R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2
     · cases initial
   refine returnsBind (Scope.loop (P := placeOK key) base ?_) ?_
-  · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
+  · rintro step _ ⟨⟨mt, root⟩, ok, k⟩ valid
     change KnownMT key mt at valid
     place_step_known A valid
   · rintro ⟨pl, ok, k⟩ h
@@ -1198,10 +1198,28 @@ theorem binderListKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key c
     | dsimp only
     | split
 
+theorem readOnlyRootEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (known : List LocalKey)
+    (pt : Point) (p : PlaceW) (borrowed : Bool) :
+    readOnlyRoot a known pt p borrowed = readOnlyRoot b known pt p borrowed := by
+  simp only [readOnlyRoot, placeBaseUse, R.singleMk]
+
+theorem givesReadOnlyEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (known : List LocalKey)
+    (pt : Point) (selected : Bool) (e : ExprW) :
+    givesReadOnly a known pt selected e = givesReadOnly b known pt selected e := by
+  rcases e with (_ | p | p | p) | _ | _ <;> simp only [givesReadOnly, readOnlyRootEq R]
+
+/-- The conditions of SET-1 on a target, read in the restricted scope. -/
+theorem setConditionsEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) (pt : Point)
+    (target : PlaceW) (pl : PlaceTy) (live : Bool) :
+    setConditions a pt target pl live = setConditions b pt target pl live := by
+  have refs : readOnlyReferences a = readOnlyReferences b := by
+    simp only [readOnlyReferences, R.d, givesReadOnlyEq R]
+  simp only [setConditions, writableRooted, readOnlyRootEq R, refs]
+
 theorem assignEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     {target : PlaceW} {e : ExprW} {live : Bool} (E : ExprSrc key a cx.sc pt e) :
     assignTy (lift a ia cx) pt target e live = assignTy cx pt target e live := by
-  simp only [assignTy, exprEq R L E, placeEq R L]
+  simp only [assignTy, exprEq R L E, placeEq R L, lift_sc, setConditionsEq R]
 
 theorem jumpEq (R : Reads key a cx.sc ia cx.inv) {i : Nat} {label : Option String} {site : Site} :
     jumpTy (lift a ia cx) i label site = jumpTy cx i label site := by
@@ -1255,11 +1273,6 @@ theorem selectionEq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : Opti
   | none => rfl
   | some m => exact selection_eq A h
 
-theorem rootWritableEq (R : Reads key a cx.sc ia cx.inv) (e : ExprW) :
-    rootWritable (lift a ia cx) pt e = rootWritable cx pt e := by
-  rcases e with (_ | p | p | p) | _ | _ <;>
-    simp only [rootWritable, placeBaseUse, lift_sc, lift_localTy, R.singleMk]
-
 set_option maxHeartbeats 2000000 in
 theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     {i : Nat} {scope : List Nat} {e : ExprW} {arms : List Modules.ArmW}
@@ -1269,7 +1282,7 @@ theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals
   unfold matchTy
   rw [exprEq R L E]
   refine bind_congr' (exprKnown R L E) fun st kst => ?_
-  simp only [lift_inv, selectionEq A kst, rootWritableEq R, armNameTy, lift_sc, R.singleMk]
+  simp only [lift_inv, selectionEq A kst, armNameTy, lift_sc, R.singleMk]
   cases sel : st.bind (selection cx.inv e) with
   | none => rfl
   | some x =>
@@ -1669,7 +1682,7 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
   case letE x e =>
     have Ee := E e List.mem_cons_self
     refine ⟨?_, ?_⟩
-    · simp only [exprEq R' hL Ee, rootWritableEq R']
+    · simp only [exprEq R' hL Ee]
       repeat' first | rfl | (apply sameBind; intro m) | split
     · refine returnsBind (exprKnown R' hL Ee) ?_
       rintro (_ | mt) valid
@@ -1731,7 +1744,7 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
   case give e =>
     have Ee := E e List.mem_cons_self
     refine ⟨?_, ?_⟩
-    · simp only [exprEq R' hL Ee, lift_locals, rootWritableEq R']
+    · simp only [exprEq R' hL Ee, lift_locals]
       apply sameBind
       intro m
       split

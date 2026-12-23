@@ -589,7 +589,7 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
       exact constPlace (roots.item _ _ _ get)
     · cases initial
   refine returnsBind (loop (P := placeOK P) base ?_) ?_
-  · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
+  · rintro step _ ⟨⟨mt, root⟩, ok, k⟩ valid
     change PlaceMode P mt at valid
     dsimp only
     split
@@ -759,10 +759,10 @@ private theorem construction {id : DeclId} {v : Option String}
       | dsimp only
   unfold constructedTy
   split
-  · exact returnsPure True.intro
+  · exact returnsAfter fun _ => returnsPure True.intro
   rename_i d found
   split
-  · refine returnsAfter fun _ => ?_
+  · refine returnsAfter fun _ => returnsAfter fun _ => ?_
     dsimp only
     split
     · exact returnsAfter fun _ => returnsPure True.intro

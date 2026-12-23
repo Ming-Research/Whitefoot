@@ -719,35 +719,13 @@ def rawArgsOf (sc : NameScope) (inv : Inventory) (d : DeclView) : List Staged :=
     nestedArgRefinement sc pt ordinal site q k a rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
 
-/-- A signature locates each rejected form in the written token
-stream. Raw function arguments have their own pass, so skip their items. -/
+/-- TYPE-8 at a nested signature's type, as at a header's
+(`headerType8Faults`). -/
 def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
     (position : Option String) (w : TyW) : List Rejection :=
   match formTy sc none parent w with
   | .error _ => []
-  | .ok t =>
-    let site := (sc.d.sitesAt root 0 parent).argument
-    let outer := (position.bind fun pos => type8Fault inv pos site t).toList
-    if (argumentForms inv t).isEmpty then outer
-    else outer ++ nested 1 w.tail w.tail.length
-where
-  nested (tok : Nat) (w : TyW) : Nat → List Rejection
-    | 0 => []
-    | n + 1 =>
-      match w with
-      | [] => []
-      | .fnArg _ k a :: rest =>
-        match takeItems (rest.length + 1) (a + k) rest with
-        | some (_, tail) => nested (tok + w.length - tail.length) tail n
-        | none => []
-      | _ :: rest =>
-        let fault := do
-          let (items, _) ← takeItems (w.length + 1) 1 w
-          let item ← items.head?
-          let site := (sc.d.sitesAt root tok parent).argument
-          let .ok t := formTy sc none site item | none
-          type8Fault inv "type argument" site t
-        fault.toList ++ nested (tok + 1) rest n
+  | .ok t => headerType8Faults sc inv position root parent w t
 
 /-- Each raw function has a list in rawTokens order, even when nested.
 Accumulate each list and the other const type reports in reverse. -/

@@ -806,13 +806,13 @@ theorem Good.deliver {g : StmtW} {e : ExprW} (h : Good cx0 k L p) (ls : cx0.sc.l
     (get : cx0.sc.d.stmts[k]? = some g) (kind : g.kind = .give e)
     {path : List Nat} {x : String} {xpt : Point} {xsc : List Nat}
     (sel : (p.filter fun a => a.1.isPrefixOf g.scope).getLast? = some (path, x, xpt, xsc))
-    {mt : MT} {writable : Bool} (hm : some mt = (Id.run ((exprTy (withLocals cx0 L) (some k) e).run {})).1) :
-    Good cx0 (k + 1) (L ++ [((x, xpt, .block xsc), ({ mt := mt, writable } : LocalTy))]) p := by
+    {mt : MT} (hm : some mt = (Id.run ((exprTy (withLocals cx0 L) (some k) e).run {})).1) :
+    Good cx0 (k + 1) (L ++ [((x, xpt, .block xsc), ({ mt := mt } : LocalTy))]) p := by
   obtain ⟨inP, pre⟩ := List.mem_filter.mp (lastMem sel)
   obtain ⟨i0, s0, x0, inner, lt0, get0, kind0, eq⟩ := h.waiting _ inP
   simp only [Prod.mk.injEq] at eq
   obtain ⟨rfl, rfl, rfl, rfl⟩ := eq
-  have late := lateKey (v := ({ mt := mt, writable } : LocalTy)) get0 kind0 get pre
+  have late := lateKey (v := ({ mt := mt } : LocalTy)) get0 kind0 get pre
   refine h.extend ls late ?_ ?_
   · intro y hy
     obtain rfl := List.mem_singleton.mp hy

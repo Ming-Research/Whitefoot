@@ -144,11 +144,9 @@ def Verdict.toRejection (site : Site) : Verdict → Option Rejection
 def note (cx : NameScope) (owner : DeclId) (k : DeclRef → Modules.UseKind) (site : Site) : TM Unit :=
   modify fun s => { s with uses := s.uses ++ [{ kind := k (owner.toRef cx.p.stdRoot), site }] }
 
-/-- A local's mode and type, and whether a place it roots is writable-rooted
-[SET-1]. -/
+/-- A local's mode and type. -/
 structure LocalTy where
   mt : MT
-  writable : Bool := true
 
 /-- What typing a declaration reads: its scope, the program's inventory, its
 type parameters' bounds and each local's mode and type so far, by its
@@ -283,12 +281,10 @@ def RootClass.text : RootClass → String
   | .constGeneric => "const generic"
   | .loopBinder => "counted-loop binder"
 
-/-- A typed place: its mode and type, its root's class and whether the root
-is writable-rooted. -/
+/-- A typed place: its mode and type and its root's class. -/
 structure PlaceTy where
   mt : MT
   root : RootClass
-  writable : Bool
 
 /-- The four window parts [WIN-2]. -/
 def windowParts : List String := ["next", "last", "filled", "free"]
@@ -382,17 +378,17 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
     let start : Option PlaceTy := match found with
       | .local l =>
         if l.cls == .constGeneric then
-          some { mt := .owned ((constParamTy cx.sc l.name).getD Ty.u64), root := .constGeneric, writable := false }
+          some { mt := .owned ((constParamTy cx.sc l.name).getD Ty.u64), root := .constGeneric }
         else
           match cx.localTy l with
           | some lt =>
-            some { mt := lt.mt, writable := lt.writable,
+            some { mt := lt.mt,
                    root := if l.sort == .loopBinder then .loopBinder
                      else if lt.mt.isRef then (if l.sort == .param then .refParam else .localRef)
                      else .ownedValue }
           | none => none
       | .target (.decl (.decl m n) _) .namedConst =>
-        some { mt := constMode (namedConstTy cx.sc m n), root := .constItem, writable := false }
+        some { mt := constMode (namedConstTy cx.sc m n), root := .constItem }
       | .target _ _ => none
     match start with
     | none => pure none
@@ -797,14 +793,19 @@ def variantFault (inv : Inventory) (c : CallW) (id : DeclId) : Option Rejection 
 nominal's name, matching its expanded parameters in count and kind, a
 prelude variant written alone; an opaque struct is never
 constructed by a program, a value of it being formed only by what the build
-supplies; and each field value of its field's declared type. -/
+supplies; and each field value of its field's declared type. Where no field
+gives an operand's type, an undeclared variant included (`variantFault`),
+each operand has its own lookups alone. Every operand is visited once. -/
 def constructedTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant : Option String) :
     TM (Option MT) := do
   match cx.inv.find? id with
-  | none => pure none
+  | none =>
+    checkOperands cx pt c.args
+    pure none
   | some decl =>
     if decl.isOpaque then
       emit .semantic (condRej "TYPE-2" 1 c.site [id.text])
+      checkOperands cx pt c.args
       -- Opacity prevents a value. The written list can still disagree
       -- with the constructor header at this same node.
       let fault := do
@@ -837,18 +838,16 @@ def constructedTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant : 
         | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
         | none => decl.fields
       let formals := fields.map fun (f : Field) => (f.name, f.mode ts cs fas)
-      checkArgs cx pt formals [] c.args
+      (if (variantFault cx.inv c id).isSome then checkOperands cx pt c.args
+        else checkArgs cx pt formals [] c.args : TM Unit)
       pure (some (.owned t))
 
 /-- A construction whose written variant, if it writes one, its source enum
-declares. Without that variant no field fixes an operand's type, so each
-operand has its own lookups alone. -/
+declares. -/
 def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant : Option String) :
     TM (Option MT) := do
   let result ← constructedTy cx pt c id variant
-  if let some r := variantFault cx.inv c id then
-    checkOperands cx pt c.args
-    emit .semantic r
+  if let some r := variantFault cx.inv c id then emit .semantic r
   pure result
 
 /-- An added list has an application root whose head spans the callee,
@@ -1260,13 +1259,67 @@ def binderListTy (cx : TCtx) (pt : Point) (xs : List String) (c : CallW) : TM (L
       else pure ms
     | none => pure []
 
-/-- A typed place's root is writable-rooted [SET-1]: rooted in an owned value
-binding, or the referent of a reference parameter whose row writes it or of
-a local reference variable whose named path is writable-rooted. -/
-def PlaceTy.writableRooted (pl : PlaceTy) : Bool :=
+/-- A local as typing's context names it: its spelling, the point that
+declares it and the scope it is declared in. -/
+abbrev LocalKey := String × Point × ScopeKey
+
+/-- Whether the place `p` is rooted at a reference that `known` lists as
+read-only, or, where the place is `borrowed`, at anything other than a local
+that a write may reach: a loop's binder, a const generic or a const item. -/
+def readOnlyRoot (sc : NameScope) (known : List LocalKey) (pt : Point) (p : PlaceW) (borrowed : Bool) : Bool :=
+  match lookup sc (placeBaseUse p pt) with
+  | .ok (.local l) =>
+    known.contains (l.name, l.point, l.scope) ||
+      (borrowed && (l.sort == .loopBinder || l.cls == .constGeneric))
+  | _ => borrowed
+
+/-- Whether an expression gives a read-only reference, or, for a match's
+scrutinee (`selected`), selects through one. No reference is stored, so a
+place with a step gives a value. -/
+def givesReadOnly (sc : NameScope) (known : List LocalKey) (pt : Point) (selected : Bool) : ExprW → Bool
+  | .atom (.borrow p) => readOnlyRoot sc known pt p true
+  | .atom (.read p) | .atom (.move p) => (selected || p.steps.isEmpty) && readOnlyRoot sc known pt p false
+  | _ => false
+
+/-- The binder that a delivery in the block `scope` delivers to: that of the
+innermost value initializer whose block holds it. -/
+def deliveredTo (stmts : List StmtW) (scope : List Nat) : Option LocalKey :=
+  ((indexed stmts).filterMap fun (i, s) =>
+    match s.kind with
+    | .letValue x inner =>
+      if (s.scope ++ [inner]).isPrefixOf scope then some (x, some i, ScopeKey.block s.scope) else none
+    | _ => none).getLast?
+
+/-- The reference bindings of a declaration through which no write is
+admitted [SET-1]: a reference parameter that the row does not write, and a
+local reference where one that its initializer or its match gives is
+read-only. The deliveries of one initializer give the binder every path they
+name [GIVE-2], and a check holds for each path [REF-1], so one read-only
+delivery is enough, in any order. -/
+def readOnlyReferences (sc : NameScope) : List LocalKey :=
+  (indexed sc.d.stmts).foldl (fun known (i, s) =>
+      match s.kind with
+      | .letE x e =>
+        if givesReadOnly sc known (some i) false e then known ++ [(x, some i, .block s.scope)] else known
+      | .give e =>
+        if givesReadOnly sc known (some i) false e then known ++ (deliveredTo sc.d.stmts s.scope).toList else known
+      | .matchS e arms =>
+        if givesReadOnly sc known (some i) true e then
+          known ++ arms.flatMap fun a =>
+            match a.head with
+            | .variant _ binds _ => binds.map fun b => (b.2, some i, .block (s.scope ++ [a.inner]))
+            | _ => []
+        else known
+      | _ => known)
+    ((sc.d.header.params.filter fun x => x.kind == "&" && !rowWrites sc.d.header.row x.name).map fun x =>
+      (x.name, none, .header))
+
+/-- A typed target's root is writable-rooted [SET-1]: an owned value binding,
+or the referent of a reference that is not read-only. -/
+def writableRooted (sc : NameScope) (pt : Point) (target : PlaceW) (pl : PlaceTy) : Bool :=
   match pl.root with
   | .ownedValue => true
-  | .refParam | .localRef => pl.writable
+  | .refParam | .localRef => !readOnlyRoot sc (readOnlyReferences sc) pt target false
   | _ => false
 
 -- spec SET-1 08deb6c17b274fdb
@@ -1281,12 +1334,13 @@ loop's binder; a target that is not writable-rooted; a writable-rooted
 target whose root is dead and that is not the complete owned binding,
 which the store reinitializes. A place rooted at a const item is CONST-2's,
 which forms the rejection, so this rule forms none. -/
-def setConditions (target : PlaceW) (pl : PlaceTy) (rootLive : Bool) : Option Rejection :=
+def setConditions (sc : NameScope) (pt : Point) (target : PlaceW) (pl : PlaceTy) (rootLive : Bool) :
+    Option Rejection :=
   let writable := ["owned value binding", "referent of a reference parameter whose row writes it",
     "referent of a local reference variable whose path is writable-rooted"]
   if pl.root == .loopBinder then some (condRej "SET-1" 1 target.site ([pl.root.text] ++ writable))
   else if pl.root == .constItem then none
-  else if !pl.writableRooted then some (condRej "SET-1" 2 target.site ([pl.root.text] ++ writable))
+  else if !writableRooted sc pt target pl then some (condRej "SET-1" 2 target.site ([pl.root.text] ++ writable))
   else if !rootLive && !target.steps.isEmpty then some (condRej "SET-1" 3 target.site ([pl.root.text] ++ writable))
   else none
 
@@ -1318,7 +1372,7 @@ def assignTy (cx : TCtx) (pt : Point) (target : PlaceW) (e : ExprW) (rootLive : 
       | _ => emit .semantic (condRej "TYPE-7" 4 target.site [pl.mt.text])
     | .unread true, [] => pure ()
     | mt, _ =>
-      match setConditions target pl rootLive with
+      match setConditions cx.sc pt target pl rootLive with
       | some r => emit .semantic r
       | none =>
         match rhs with
@@ -1401,16 +1455,6 @@ def armMode (through : Bool) : MT → MT
   | .unread _ => .unread through
   | m => m
 
-/-- Whether the place an expression names or borrows is rooted at a local
-through which a write is admitted, for a reference the expression gives
-[SET-1]. No other expression gives a reference. -/
-def rootWritable (cx : TCtx) (pt : Point) : ExprW → Bool
-  | .atom (.borrow p) | .atom (.read p) | .atom (.move p) =>
-    match lookup cx.sc (placeBaseUse p pt) with
-    | .ok (.local l) => ((cx.localTy l).map (·.writable)).getD false && l.sort != .loopBinder
-    | _ => false
-  | _ => true
-
 -- spec TYPE-6 062f021334b206ec
 -- spec TYPE-6 09b5f729e36b16dd
 -- spec TYPE-5 d1703ff197075d0e
@@ -1443,8 +1487,7 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
               match fieldOf cx.inv t fld (some vname) with
               | some (ft, _, _) =>
                 out := out ++ [((b, some i, .block (scope ++ [a.inner])),
-                  ({ mt := armMode through (fieldMode cx.inv t fld (some vname) ft),
-                     writable := !through || rootWritable cx (some i) e } : LocalTy))]
+                  ({ mt := armMode through (fieldMode cx.inv t fld (some vname) ft) } : LocalTy))]
               | none => emit .semantic (condRej "TYPE-5" 3 a.site [t.text, fld])
         | none => pure ()
       | .name s => armNameTy cx i a.site s
@@ -1633,9 +1676,7 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
     | .letE x e =>
       let m ← exprTy cx pt e
       match m with
-      | some mt =>
-        let writable := !mt.isRef || rootWritable cx pt e
-        cx := { cx with locals := cx.locals ++ [((x, pt, .block s.scope), { mt, writable })] }
+      | some mt => cx := { cx with locals := cx.locals ++ [((x, pt, .block s.scope), { mt })] }
       | none => pure ()
     | .letProp x e =>
       match ← exprTy cx pt e with
@@ -1661,9 +1702,7 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
       | some (_, x, xpt, xsc) =>
         if (cx.locals.lookup (x, xpt, .block xsc)).isNone then
           match m with
-          | some mt =>
-            let writable := !mt.isRef || rootWritable cx pt e
-            cx := { cx with locals := cx.locals ++ [((x, xpt, .block xsc), { mt, writable })] }
+          | some mt => cx := { cx with locals := cx.locals ++ [((x, xpt, .block xsc), { mt })] }
           | none => pure ()
       | none => pure ()
     | .loop _ _ => pure ()
@@ -1672,7 +1711,7 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
         match ← atomTy cx pt a with
         | some m => expect (.atom a) (.owned Ty.u64) m
         | none => pure ()
-      cx := { cx with locals := cx.locals ++ [((x, pt, .loopHeader i), { mt := .owned Ty.u64, writable := false })] }
+      cx := { cx with locals := cx.locals ++ [((x, pt, .loopHeader i), { mt := .owned Ty.u64 })] }
     | .brk l | .cont l => jumpTy cx i l s.site
     | .ifS e _ _ => discard <| exprTy cx pt e
     | .matchS e arms =>
@@ -1680,12 +1719,9 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
       cx := { cx with locals := cx.locals ++ ls }
   pure cx
 
-/-- The locals of a declaration's header: each parameter's mode and type, a
-reference parameter's root writable where its row writes it. -/
+/-- The locals of a declaration's header: each parameter's mode and type. -/
 def headerTy (sc : NameScope) : List ((String × Point × ScopeKey) × LocalTy) :=
-  sc.d.header.params.map fun x =>
-    let mt := paramMT sc x
-    ((x.name, none, .header), { mt, writable := !mt.isRef || rowWrites sc.d.header.row x.name })
+  sc.d.header.params.map fun x => ((x.name, none, .header), { mt := paramMT sc x })
 
 /-- The forms whose Placement cell is `none` that a type writes as type
 arguments, at any depth: a nominal's arguments and a run's element. -/

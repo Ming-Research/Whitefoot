@@ -709,7 +709,7 @@ private theorem constructedEq (pt : Point) (c : CallW) (id : DeclId) (v : Option
 
 private theorem constructEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
     constructionTy (inContext es cx) pt c id v = constructionTy cx pt c id v := by
-  simp only [constructionTy, constructedEq, cxInv, checkOperandsEq]
+  simp only [constructionTy, constructedEq, cxInv]
 
 theorem memberAppEq (r : DeclRef) (c : CallW) (pt : Point) :
     memberApp (inScope es sc) r c pt = memberApp sc r c pt := by
@@ -745,21 +745,31 @@ private theorem binderEq (pt : Point) (xs : List String) (c : CallW) :
     binderListTy (inContext es cx) pt xs c = binderListTy cx pt xs c := by
   simp only [binderListTy, callEq]
 
+private theorem readOnlyRootEq (known : List LocalKey) (pt : Point) (p : PlaceW) (borrowed : Bool) :
+    readOnlyRoot (inScope es sc) known pt p borrowed = readOnlyRoot sc known pt p borrowed := by
+  simp only [readOnlyRoot, lookupEq]
+
+private theorem givesReadOnlyEq (known : List LocalKey) (pt : Point) (selected : Bool) (e : ExprW) :
+    givesReadOnly (inScope es sc) known pt selected e = givesReadOnly sc known pt selected e := by
+  rcases e with (_ | p | p | p) | _ | _ <;> simp only [givesReadOnly, readOnlyRootEq]
+
+private theorem setConditionsEq (pt : Point) (target : PlaceW) (pl : PlaceTy) (live : Bool) :
+    setConditions (inScope es sc) pt target pl live = setConditions sc pt target pl live := by
+  have refs : readOnlyReferences (inScope es sc) = readOnlyReferences sc := by
+    simp only [readOnlyReferences, scDecl, givesReadOnlyEq]
+  simp only [setConditions, writableRooted, readOnlyRootEq, refs]
+
 private theorem assignEq (pt : Point) (pl : PlaceW) (e : ExprW) (live : Bool) :
     assignTy (inContext es cx) pt pl e live = assignTy cx pt pl e live := by
-  simp only [assignTy, exprEq, placeEq]
+  simp only [assignTy, exprEq, placeEq, cxScope, setConditionsEq]
 
 private theorem jumpEq (i : Nat) (label : Option String) (site : Site) :
     jumpTy (inContext es cx) i label site = jumpTy cx i label site := by
   simp only [jumpTy, cxScope, lookupEq, scDecl, ↓boolBranch]
 
-private theorem rootWritableEq (pt : Point) (e : ExprW) :
-    rootWritable (inContext es cx) pt e = rootWritable cx pt e := by
-  rcases e with (_ | p | p | p) | _ | _ <;> simp only [rootWritable, cxScope, lookupEq, localEq]
-
 private theorem matchEq (i : Nat) (block : List Nat) (e : ExprW) (arms : List ArmW) :
     matchTy (inContext es cx) i block e arms = matchTy cx i block e arms := by
-  simp only [matchTy, armNameTy, exprEq, cxInv, cxScope, lookupEq, rootWritableEq]
+  simp only [matchTy, armNameTy, exprEq, cxInv, cxScope, lookupEq]
 
 private theorem destrEq (i : Nat) (block : List Nat) (site : Site) (q : Modules.Path)
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
@@ -863,7 +873,7 @@ private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyT
   simp only [inLoop, referencesEq]
   refine sameBind fun _ => ?_
   cases kind <;>
-    simp only [exprEq, cxScope, lookupEq, localEq, cxLocals, rootWritableEq, binderEq, destrEq,
+    simp only [exprEq, cxScope, lookupEq, localEq, cxLocals, binderEq, destrEq,
       assignEq, callEq, atomEq, jumpEq, matchEq, ↓boolBranch]
   all_goals
     repeat' first | rfl | apply sameBind; intro a | split

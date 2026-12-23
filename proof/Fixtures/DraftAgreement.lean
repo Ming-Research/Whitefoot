@@ -215,6 +215,20 @@ private def inner : List (Nat × Site) := [(0, cat 48 57), (1, cat 50 56)]
     [(0, cat 41 57), (1, cat 43 49), (3, cat 50 56)])]), "TYPE-8 43..49 TYPE-8 50..56"),
   ("no recorded sites", typed8 (fieldRun sRunU8 false []), "TYPE-8 40..58")]
 
+-- `&M<B>`, where `B` supplies `Run<u8>`, is reported alike as a function's own
+-- parameter and as a parameter of its function parameter's signature.
+private def suppliedRun (nested : Bool) : String :=
+  let x : Param := { name := "x", kind := "&", ty := tyN "M" [tyN "B"] }
+  let sites (root : Nat) := spans root [(0, cat 304 320), (1, cat 311 319)]
+  let d := if nested
+    then { unitDecl "k" [{ name := "g", kind := "fn", fnSig := some { unitSig with params := [x] } }] 300 with
+      argumentSites := sites 1 }
+    else { unitDecl "k" [] 300 [] [x] with argumentSites := sites 0 }
+  " ".intercalate (((reports (constructed [ofT, .decl (bindingView "B" "I" [runU8] [] (cat 330 340)), grouped, .decl d,
+    mainWith []])).filter fun r => r.rule == "TYPE-8" && r.site.start < 330).map placed)
+#eval agree [("own parameter", suppliedRun false, "TYPE-8 311..319"),
+  ("signature", suppliedRun true, "TYPE-8 311..319")]
+
 /-! ## A selection through a reference [OWN-13]
 
 `let e = E::B(b: 1_u16); let r = &e; match <scrutinee> { A(a: v) => {} B(b: w) => { let y = <use>; } }` -/
@@ -287,6 +301,24 @@ private def copied : List StmtW := [stmt (.letE "s" (.atom (rd "r" (cat 126 127)
   ("binder, pure row", writing [.lit "pure"] (tyN "E") intoR, "SET-1 140..142"),
   ("copy, written row", writing (writes "r") (tyP "u8") copied, ""),
   ("copy, pure row", writing [.lit "pure"] (tyP "u8") copied, "SET-1 140..142")]
+
+-- `let a = 1_u8; let s = if c { give <first>; } else { give <second>; } set s^ = 2_u8;`
+-- in `fn f(r: &u8, c: Bool) <row>`: each delivery has to admit the write.
+private def delivering (row : List STok) (first second : AtomW) : String :=
+  let f := unitDecl "f" [] 100
+    [stmt (.letE "a" (.atom (lit "1" "u8" (cat 120 122)))) (cat 119 123), stmt (.letValue "s" 0) (cat 124 138),
+     stmt (.ifS (.atom (rd "c" (cat 125 126))) 1 2) (cat 125 137) [0],
+     stmt (.give (.atom first)) (cat 127 130) [0, 1], stmt (.give (.atom second)) (cat 131 134) [0, 2],
+     setTo "s" "u8" []]
+    [{ name := "r", kind := "&", ty := tyP "u8" }, { name := "c", ty := tyN "Bool" }]
+  sitesOf "SET-1" (constructed [.decl { f with header := { f.header with row } }, mainWith []])
+private def ownA : AtomW := .borrow (place "a" (cat 128 129))
+private def paramR : AtomW := rd "r" (cat 132 133)
+#eval agree [
+  ("own then read-only", delivering [.lit "pure"] ownA paramR, "SET-1 140..142"),
+  ("read-only then own", delivering [.lit "pure"] paramR ownA, "SET-1 140..142"),
+  ("both writable", delivering (writes "r") ownA paramR, ""),
+  ("both writable, swapped", delivering (writes "r") paramR ownA, "")]
 
 /-! ## A reference where a value is required [TYPE-5, TYPE-7]
 
@@ -451,6 +483,20 @@ private def one : List (String × AtomW) := [("value", lit "1" "u8" (cat 806 810
 #guard [("Run", "v", [], []), ("Pair", "v", [], []), ("Sign", "Pos", [], []), ("Option", "Some", [tyP "u8"], one)].all
   fun (head, variant, args, fields) =>
     ((reports (built head (some variant) args fields)).map (·.payload)) == [["condition 8", head, variant]]
+
+-- Each operand is checked once, whichever other condition the construction
+-- fails, and no field of an undeclared variant gives it a type.
+private def operandSites (head : String) (variant : Option String) (args : List TyW) (a : AtomW) : String :=
+  " ".intercalate ((((reports (built head variant args [("value", a)])).filter (·.site == cat 806 810))).map placed)
+private def unknown : AtomW := rd "missing" (cat 806 810)
+#eval agree [
+  ("Option<u8>::Some(value: missing)", operandSites "Option" (some "Some") [tyP "u8"] unknown, "TYPE-5 806..810"),
+  ("Sign<u8>::Pos(value: missing)", operandSites "Sign" (some "Pos") [tyP "u8"] unknown, "TYPE-5 806..810"),
+  ("Run::v(value: missing)", operandSites "Run" (some "v") [] unknown, "TYPE-5 806..810"),
+  ("Box<u8>::v(value: missing)", operandSites "Box" (some "v") [tyP "u8"] unknown, "TYPE-5 806..810"),
+  ("Some<u8>(value: missing)", operandSites "Some" none [tyP "u8"] unknown, "TYPE-5 806..810"),
+  ("Option<u8>::Some(value: 1_u16)", operandSites "Option" (some "Some") [tyP "u8"] (lit "1" "u16" (cat 806 810)), ""),
+  ("Some<u8>(value: 1_u16)", operandSites "Some" none [tyP "u8"] (lit "1" "u16" (cat 806 810)), "TYPE-5 806..810")]
 
 private def constSign (variant : String) : Program :=
   withMain (pairAndSign ++ [.decl (constItem "c" (tyN "Sign") [.construct (here "Sign") [] (some variant) []] (cat 40 60))])

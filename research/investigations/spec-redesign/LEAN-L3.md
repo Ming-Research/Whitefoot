@@ -8121,8 +8121,15 @@ and `match &r^`, where it also accepted an unknown variant, and accepted
 last, as the conformance cases `own13-pos-arm-scoped-payload-borrows-2`,
 `type7-neg-match-borrow-expression` and `type7-neg-match-reference-holder`
 state. `selection` gives the selected type and whether the match goes through
-a reference, and `armMode` the binder's mode. A binder or a copied reference
-is writable where its root is; `let s = r;` was writable whatever `r` was.
+a reference, and `armMode` the binder's mode.
+
+**Writing through a local reference.** `let s = r;` was writable whatever `r`
+was. `readOnlyReferences` now lists a declaration's reference bindings
+through which SET-1 admits no write: a reference parameter that the row does
+not write, and a binding that its initializer, one of its deliveries or its
+match roots at one. One read-only delivery is enough in either arm, by
+GIVE-2 and REF-1. The list does not follow an assignment that rebinds a
+reference variable.
 
 **Differences from the compiler.** They concern which rule is cited, never
 whether the program is rejected, and the draft decides each. They were read
