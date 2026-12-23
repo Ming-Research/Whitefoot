@@ -4,18 +4,15 @@ import Whitefoot.Reachability
 import Whitefoot.OwnProofs.RowTailSelections
 
 /-!
-# The other strands' stacks at a scope exit (#1586)
+# A stack no root of which a step changes (#1586)
 
-A step of strand `s` that leaves scope runs the running frame's row and emits
-the scope's end. The row writes under bindings of activations of `s`, constants
-and states `s` holds; another strand `t` reads bindings of its own
-activations, constants and the states it holds, and holds none of what `s`
-holds [SHARE-3]. So the store after the step agrees with the one before it at
-every root `t` reads (`ExitSeparate.exit_writes_apart`), the events the step
-adds name none of them, and `t`'s stack keeps the frame invariant
-(`StrandLocal.stackAgrees_local`). The one fact of the store as a whole the
-invariant reads, that every range reference holds distinct slots of its base,
-is kept by the step's own frame, from `RowEventsAgreeShared`.
+A strand `t` reads bindings of its own activations, constants and the states
+it holds. Where the store after a step agrees with the one before it at every
+root `t` reads, the events the step adds name none of them, and range
+references stay well formed, `t`'s stack keeps the frame invariant
+(`ExitOthers.stackAgrees_of_unread`, by `StrandLocal.stackAgrees_local`).
+`OwnProofs/OtherStrands.lean` gives those premises for every step of another
+strand.
 -/
 
 namespace Kernel
@@ -188,17 +185,6 @@ theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
   exact ⟨node, _, _, hnd, ordinary, Realized.stateAt_of (R := R) hb hi,
     Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
 
-/-- The node a scope exit's row runs is an ordinary one, and has an output state. -/
-theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
-    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent}
-    {ends : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty}
-    (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
-    ∃ node o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.outAt fn j = some o := by
-  obtain ⟨node, _, o, atNode, ordinary, _, out⟩ := row_node reach run res (fun _ h => by cases h) hn hb
-  exact ⟨node, o, atNode, ordinary, out⟩
-
 /-- Whether a waiting call can install its result at a place reads the store
 only under the place's root. -/
 theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s s') {tc : TypeCells Ty}
@@ -293,83 +279,5 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
       (readable_of_accessible (hids g hg)) hrange (origins g hg) (stateF g hg).2 hnew (hval g hg) ha
   · intro g hg above habove hw
     exact waitsHeldAt_local hSame wf0.2.1 wf1.2.1 (hframes g hg) (hframes above habove) hw
-
-/-- A scope exit's row and scope end keep every other strand's stack in
-agreement, where the strands hold distinct states, the states a frame
-names are the ones its strand holds, and the row keeps the range references of
-the store well formed. -/
-theorem otherExitStacksAgree_of_holding (hold : AtomicStackHolds) (states : StateRootsHeld)
-    (row : RowEventsAgreeShared) : OtherExitStacksAgree := by
-  intro C P Ty _ _ R m m' s st f callers store evs es rs n hstep hp hmode hfr res hend' t other hne hother'
-  obtain ⟨reach, agree, hs, step, share, history⟩ := hstep
-  have hend : m.ended = none := by
-    obtain ⟨u, e, hu⟩ := stepBy_next step
-    exact (stepStrand_next_shape hu).1
-  have run : RunningFrame R.code R.env m s st f := ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
-  have hrec : m.record = true := agree.1
-  have res' : execRow st.reach (Code.rowAt R.code f.point f.act) m.store []
-      = .ok store evs (.scopeExit es rs n) := res
-  obtain ⟨hstore, new1, htrace1, hnew1⟩ := ExitSeparate.exit_step hend hs hp hmode hfr hrec res' step
-  have hsameStrand := ExitOthers.exit_other hend hs hp hmode hfr res' step
-  have hother0 : m.strand? t = some other := by
-    rw [← hsameStrand t hne]
-    exact hother'
-  have memS : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have hids : st.id = s := ExitOthers.strand_id hs
-  have hfmem : f ∈ st.frames := by
-    rw [hfr]
-    exact List.mem_cons_self ..
-  have fid : f.act.1 = s := (ExitHistory.frame_ids reach hend memS f hfmem).trans hids
-  have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st memS).within
-  obtain ⟨_, _, hexcl⟩ := hold C P Ty R m s st reach hend hs
-  have hex : ∀ o ∈ st.holding, o ∉ other.holding := hexcl t other hne hother0
-  -- the running frame of the stepping strand
-  have sa : R.StackAgrees m [] (f :: callers) := by
-    have h0 := agree.2 hend s st hs
-    rw [hp, hfr] at h0
-    exact h0
-  obtain ⟨⟨fn, j, b, a, hn, hb, hst, hag⟩, _⟩ := sa
-  have hagS : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a
-      = true := by
-    rw [hfr]
-    exact hag
-  have hrangeOld : rangesWellFormed m.store = true := ExitOthers.rangesWellFormed_of_frameAgrees hagS
-  -- the row writes nothing the other strand reads
-  have agrees : ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
-      R.stateAt fn j = some a ∧
-      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true :=
-    ⟨fn, j, b, a, hn, hb, hst, hagS⟩
-  have hall := exit_writes_apart reach run res agrees fid within hne hex
-  obtain ⟨hsameRow, hevsApart⟩ := row_apart (Z := Readable t other.holding) res' hall
-  have hSame : SameOn (Readable t other.holding) m.store m'.store := by
-    rw [hstore]
-    exact hsameRow
-  -- the events the step adds
-  have hends : ∀ x ∈ es, ¬ Readable t other.holding x := by
-    intro x hx hz
-    obtain ⟨y, rfl⟩ := ExitHistory.endingNames reach run res x hx
-    have hz' : f.act.1 = t := hz
-    exact hne (fid.symm.trans hz').symm
-  obtain ⟨new0, htrace0, hnew0⟩ := ExitSeparate.afterRow_new m st.id store evs hrec
-  have hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
-      (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
-      ∀ e ∈ new1, EvApart (Readable t other.holding) e := by
-    refine ⟨new0, new1, ?_, ?_, ?_⟩
-    · rw [htrace1, htrace0]
-    · intro e he
-      obtain ⟨ev, hev, hk⟩ := hnew0 e he
-      exact ExitOthers.evApart_of_rowApart (hevsApart ev hev) hk
-    · intro e he
-      exact ExitOthers.evApart_scopeEnd (hnew1 e he) hends
-  -- the store as a whole
-  obtain ⟨node, o, hnode, ordinary, ho⟩ := ExitOthers.scopeExit_node reach run res hn hb
-  have shares := Realized.shares_of_running share run hn hb hst
-  have rowOut := row C P Ty R m s st f fn j b node a o store evs (.scopeExit es rs n) reach run hn hb
-    hnode ordinary hst ho hagS shares history res
-  have hrangeNew : rangesWellFormed store = true := ExitOthers.rangesWellFormed_of_frameAgrees rowOut
-  have hrange : rangesWellFormed m'.store = rangesWellFormed m.store := by
-    rw [hstore, hrangeNew, hrangeOld]
-  exact ExitOthers.stackAgrees_of_unread states reach hend step hother0 hother' rfl hSame hrangeOld hrange hnew
-    (agree.2 hend t other hother0)
 
 end Kernel
