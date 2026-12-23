@@ -929,10 +929,9 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
                             .entry(match apart {
                                 Apart::Holds => "holds",
                                 Apart::Rejects { .. } => "rejects",
-                                Apart::NotPosed => "not posed",
-                                Apart::Rejected(_) => "rejected, with steps",
-                                Apart::Unproved(_) => "not proved, with steps",
-                                Apart::Gap(_) => "not judged, with steps",
+                                Apart::Rejected(_) => "rejected at a step or as a whole",
+                                Apart::Unproved(_) => "not proved, a fact is not formed",
+                                Apart::Gap(_) => "not judged",
                             })
                             .or_default() += 1;
                     }
@@ -942,7 +941,7 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
     }
     failures.sort();
     eprintln!(
-        "permission over the corpus: {functions} functions, adjacent pairs {pairs:?}, counted loops {loops:?} with {cells} accumulated cells, separation certificates {certificates:?}\ncertificates with steps not held or rejected at their target:\n{}",
+        "permission over the corpus: {functions} functions, adjacent pairs {pairs:?}, counted loops {loops:?} with {cells} accumulated cells, separation certificates {certificates:?}\ncertificates not held or rejected at their target:\n{}",
         stepped.join("\n")
     );
     assert!(
@@ -1084,15 +1083,14 @@ fn decided(rejection: &crate::semantic::kernel::certificate::rejection::Rejectio
     }
 }
 
-/// [PAR-3] a posed separation certificate keeps its verdict: none holds under
+/// [PAR-3] a separation certificate keeps its verdict: none holds under
 /// the new checker where the active one rejects it, and none is refuted
 /// where the active one holds it, unless the ledger pairs its KEY. A
 /// certificate with steps is rejected where a step or the certificate fails
 /// [PRF-1, PRF-2], which counts as refuted. One the active checker holds and
 /// the new one leaves with a pair overlapping but not refuted is counted
-/// apart, as are certificates not posed, certificates whose facts are not all
-/// formed and certificates with a gap or a step left unproved; at least one
-/// certificate is posed.
+/// apart, as are certificates whose facts are not all formed and certificates
+/// with a gap or a step left unproved; at least one certificate is judged.
 #[test]
 fn apart_certificates_keep_their_verdict() {
     let ledger = ledger_pairs();
@@ -1118,16 +1116,12 @@ fn apart_certificates_keep_their_verdict() {
                     };
                     let key = function.key(&counted.node, "PAR-3");
                     let holds = match apart {
-                        Apart::NotPosed => {
-                            *counts.entry("not posed").or_default() += 1;
-                            continue;
-                        }
                         Apart::Unproved(_) => {
-                            *counts.entry("with steps, a fact is not formed: not proved").or_default() += 1;
+                            *counts.entry("a fact is not formed: not proved").or_default() += 1;
                             continue;
                         }
                         Apart::Gap(_) => {
-                            *counts.entry("with steps, a gap: not judged").or_default() += 1;
+                            *counts.entry("a gap: not judged").or_default() += 1;
                             continue;
                         }
                         Apart::Rejected(rejection) if !decided(rejection) => {
