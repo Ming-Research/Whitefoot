@@ -1481,8 +1481,10 @@ def Body.structuralRow (b : Body Ty) (tc : TypeCells Ty) : Body Ty :=
 
 /-- Whether each structural written path of a program lies under a structural
 `writes` entry of the row, wherever it resolves: the place of a write or a
-consumption a node makes, a callee's substituted `writes` entry and an atomic
-update's target. A primitive has no parts [TYPE-12], so an entry at one
+consumption a node makes, a callee's substituted `writes` entry, an atomic
+update's target and the window of an end take. The take consumes the window's
+last slot and writes its length, whose types can both be primitive, and it
+ends the references to the slot. A primitive has no parts [TYPE-12], so an entry at one
 covers no structural path of the source: the check excludes no accepted
 program. It rules out a table that types a resolved location otherwise than
 the path it resolves. -/
@@ -1497,7 +1499,7 @@ def structuralWritesCovered (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty �
      | some (sub, _) => sub.all fun (_, k, p) => k != .writes || under p (resolve st p)
      | none => true) &&
     (match e with
-     | .update p .. => under p (resolve st p)
+     | .update p .. | .pop p _ => under p (resolve st p)
      | _ => true)
 
 /-- Whether every function's effect row covers what its body reaches through
@@ -1506,7 +1508,8 @@ write or a consumption under a `writes` entry; every entry of a callee's row,
 substituted at the call, the callee's `writes` under a `writes` entry; and an
 atomic update's target, which its commit writes, under a `writes` entry; and
 whether a structural `writes` entry covers each of those writes at a
-structural path (`structuralWritesCovered`).
+structural path, and the window of an end take, whose own accesses are only
+at its slot and its length (`structuralWritesCovered`).
 Each path or cover anchor must be resolved in the state before its event
 [REF-1]. To derive this premise of `RealizesProgram`, #762 must relate those
 locations in chapter 7's view to the resolved accesses of the same program

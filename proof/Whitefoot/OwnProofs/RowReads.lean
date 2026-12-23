@@ -213,12 +213,13 @@ theorem word_fits (law : LawfulCells tc) {q : Place} {S : Ty} {i m : Nat} {v w :
       Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit
     obtain ⟨hp', tag', b1, s1, len, b2, s2, cap, b3, s3, head, sh, st', xs, rest, eq⟩ := window_form fit.2.1
     rw [eq] at hv
-    have hat := EntryOccupancy.at_of_get hv hw
+    have hat := hw
+    rw [ov_get_path hv] at hat
     have prim : tc.primitive tc.word = true := law.2.2.2.2.2.2.1
     have bound : i < 3 := hi
     refine ⟨1, ?_⟩
     rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl <;>
-      · simp only [Owned.at?, Parts.get?, Option.some.injEq] at hat
+      · simp only [Owned.at?, Parts.get?, Option.map_some, Option.some.injEq, Held.owned.injEq] at hat
         subst hat
         simp [fitsF, prim]
 
@@ -271,8 +272,9 @@ theorem Whole.address {u : Store} {T t : Ty} {Z q : Place} (h : Whole d u T Z) (
     exact typed_route (p := l) hU rfl under (by rw [← eq]; exact tq)
 
 theorem Whole.value {u : Store} {T : Ty} {Z : Place} (h : Whole d u T Z) :
-    ∃ v n, u.get? Z = some (.owned v) ∧ fitsF d.R.tc n T v [] = true :=
-  EntryOccupancy.fits_no_holes h.1
+    ∃ v n, u.get? Z = some (.owned v) ∧ fitsF d.R.tc n T v [] = true := by
+  obtain ⟨v, hv, hf⟩ := holdsFit_get h.1 (by simp [exemptUnder])
+  exact ⟨v, _, hv, hf⟩
 
 /-- The value found at a typed place under a whole one fits. -/
 theorem Whole.below {u : Store} {T t : Ty} {Z q : Place} {v : Held} (h : Whole d u T Z) (cov : Z.covers q = true)
@@ -282,11 +284,11 @@ theorem Whole.below {u : Store} {T t : Ty} {Z q : Place} {v : Held} (h : Whole d
   obtain ⟨hr, ⟨l, hl⟩⟩ := ov_covers_iff.mp cov
   have eq : q = Z.below l := EntryOccupancy.place_below hr hl.symm
   have owned : ∃ w, v = .owned w := by
-    rw [eq, EntryOccupancy.get_below ho] at hv
+    rw [eq, ov_get_path ho] at hv
     obtain ⟨w, _, hw⟩ := Option.map_eq_some_iff.mp hv
     exact ⟨w, hw.symm⟩
   obtain ⟨w, rfl⟩ := owned
-  obtain ⟨m, hm⟩ := FitEdit.fit_down h.1 (h.address cov tq) tq cov hv
+  obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d) h.1 (h.address cov tq) tq cov hv
   exact ⟨w, m, rfl, hm⟩
 
 /-- A whole place above a storage's word is above the storage: no word is a
@@ -297,13 +299,13 @@ theorem Whole.over_word {u : Store} {T S : Ty} {Z q : Place} {i : Nat} (h : Whol
   rcases EntryOccupancy.cover_one cov with c | rfl
   · exact c
   exfalso
-  obtain ⟨o, _, ho, _⟩ := h.value
-  rcases h.2 with ty | ⟨ty, nc⟩
-  · have apart := RowEditAccess.word_apart st (Nat.ne_of_lt hi) ty
-    rw [ov_covers_refl] at apart
-    cases apart
-  · obtain ⟨U, hU, walk⟩ := EntryOccupancy.typed_walk ty nc
-    exact EntryOccupancy.word_untyped st (EntriesTyped.get_owned_of_below (by simp) ho) hU walk
+  have ty : RowEdit.addressTy d.R.tc u (RowKept.startTy d) (q.below [i]) = some T := by
+    rcases h.2 with ty | ⟨ty, nc⟩
+    · exact ty
+    · exact CallFill.address_of_typed nc ty
+  have apart := RowEditAccess.word_apart st (Nat.ne_of_lt hi) ty
+  rw [ov_covers_refl] at apart
+  cases apart
 
 /-- A write of a fitting value over a value keeps a whole place that it is
 not strictly above. -/
@@ -659,12 +661,12 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     obtain ⟨o, _, ho, _⟩ := whole.value
     have owned : ∃ w, v = .owned w := by
       obtain ⟨hr, ⟨l, hl⟩⟩ := ov_covers_iff.mp cov
-      rw [EntryOccupancy.place_below hr hl.symm, EntryOccupancy.get_below ho] at hv
+      rw [EntryOccupancy.place_below hr hl.symm, ov_get_path ho] at hv
       obtain ⟨w, _, hw⟩ := Option.map_eq_some_iff.mp hv
       exact ⟨w, hw.symm⟩
     obtain ⟨w, rfl⟩ := owned
     obtain ⟨vq, hvq⟩ := EntriesTyped.get_owned_of_below (by simp) hv
-    obtain ⟨m, hm⟩ := FitEdit.fit_down whole.1 (whole.address cq tq) tq cq hvq
+    obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d) whole.1 (whole.address cq tq) tq cq hvq
     obtain ⟨k, hk⟩ := word_fits (RowEditAccess.lawful d) st hi hvq hm hv
     rw [measure_ty last ty]
     exact ⟨w, k, rfl, hk⟩
