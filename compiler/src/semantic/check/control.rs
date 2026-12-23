@@ -183,6 +183,12 @@ impl<'unit> Checker<'_, 'unit> {
         counters: &mut ControlCounters<'_>,
         scope: ControlScope<'_>,
     ) -> Result<StatementResult, CheckStop> {
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && self.types.names_map_entry(bindings)?
+        {
+            let path = self.types.declarations.tree.path(node)?.clone();
+            self.body.entry_reference_statements.insert(path);
+        }
         self.check_statement_body(context, node, bindings, counters, scope)
     }
 

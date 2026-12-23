@@ -2100,6 +2100,13 @@ uint64_t wf__body_release_map_reserve(void *const *map, wf_value *meter) {
     return wf__keyed_table_release_reserve(table);
 }
 
+/* The form over a map value, whose place stores the map pointer.  That
+ * pointer is constant while the place is live, so no hold is required. */
+uint64_t wf__body_release_reserve_of_map(void *const *map, wf_value *meter) {
+    wf_transition(meter);
+    return wf__keyed_table_release_reserve(*map);
+}
+
 void wf__body_resident_bytes(wf_optional_bytes *result, wf_value *meter) {
     wf_transition(meter);
     memset(result, 0, sizeof(*result));
