@@ -287,7 +287,7 @@ fn a_certified_loop_that_yields_takes_nothing_from_the_loop_inside_it() {
 "
         ))
     };
-    let judged = permissions(&source("0_u64 <= w"), "spread");
+    let judged = permissions(&source("k < 900_u64"), "spread");
     assert_eq!(loops(&judged), [true, false, true], "{judged:?}");
     // The condition separates the outer iterations, so the middle loop keeps
     // its permission and takes the innermost one's.
@@ -295,38 +295,39 @@ fn a_certified_loop_that_yields_takes_nothing_from_the_loop_inside_it() {
     assert_eq!(loops(&judged), [true, true, false], "{judged:?}");
 }
 
+const SPLIT: &str = "fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
+  let n = part^.len;
+  for (i in 0_u64..n) {
+    set part^[i] = value;
+  }
+  return unit;
+}
+
+fn ordered(low: u64, high: u64) -> result: u64 pure contract {
+  ensures result == low;
+  ensures result <= high;
+} {
+  if low <= high {
+    return low;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) contract {
+  requires end <= part^.len;
+  requires a <= end;
+  requires b <= end;
+";
+
 /// Two calls two arms deep, separated by what the call before the outer match
 /// ensures.
 #[test]
 fn a_pair_two_arms_deep_yields_to_the_run_around_both() {
-    let source = |before: &str| {
+    let source = |required: &str, before: &str| {
         format!(
-            "{CALLEES}fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {{
-  let n = part^.len;
-  for (i in 0_u64..n) {{
-    set part^[i] = value;
-  }}
-  return unit;
-}}
-
-fn ordered(low: u64, high: u64) -> result: u64 pure contract {{
-  ensures result == low;
-  ensures result <= high;
-}} {{
-  if low <= high {{
-    return low;
-  }}
-  loop @spin {{
-    let idle = 0_u64;
-  }}
-}}
-
-fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) contract {{
-  requires end <= part^.len;
-  requires a <= end;
-  requires b <= end;
-  requires a <= b;
-}} {{
+            "{CALLEES}{SPLIT}{required}}} {{
   let first = {before};
   match sort_n(n: a) {{
     Ok(value: good) => {{
@@ -349,15 +350,43 @@ fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) con
 "
         )
     };
-    let judged = permissions(
-        &source("ordered(low: a, high: b)").replace("  requires a <= b;\n", ""),
-        "split",
-    );
+    let judged = permissions(&source("", "ordered(low: a, high: b)"), "split");
     assert!(overlap(&judged, ["ordered", "sort_n"]), "{judged:?}");
     assert!(!overlap(&judged, ["stamp", "stamp"]), "{judged:?}");
     // The caller's requirement separates them, and the call says nothing of
-    // the two endpoints.
-    let judged = permissions(&source("settled(value: a)"), "split");
+    // either endpoint.
+    let judged = permissions(
+        &source("  requires a <= b;\n", "settled(value: 1_u64)"),
+        "split",
+    );
+    assert!(overlap(&judged, ["settled", "sort_n"]), "{judged:?}");
+    assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
+}
+
+/// `a <= b` is what the function requires, so the two ranges are apart with no
+/// fact of `settled`, which only says that its result is `a` and below 4.
+#[test]
+fn a_pair_in_an_arm_a_requirement_separates_keeps_its_overlap() {
+    let judged = permissions(
+        &format!(
+            "{CALLEES}{SPLIT}  requires a <= b;
+}} {{
+  let first = settled(value: a);
+  match sort_n(n: a) {{
+    Ok(value: good) => {{
+      stamp(part: &part^[0_u64..a], value: 1_u64);
+      stamp(part: &part^[b..end], value: 2_u64);
+    }}
+    Err(error: bad) => {{
+      let none = bad;
+    }}
+  }}
+  return first;
+}}
+"
+        ),
+        "split",
+    );
     assert!(overlap(&judged, ["settled", "sort_n"]), "{judged:?}");
     assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
 }
