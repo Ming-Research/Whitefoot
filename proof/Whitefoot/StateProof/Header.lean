@@ -12,8 +12,7 @@ the header extends the entering state (`HeaderExtends`), its versions agree
 with the arrival (`HeaderIterationsKept`), so do its summaries
 (`HeaderSummariesAgree`), and its counted binder and its invariants keep it
 covering (`HeaderBinderCovered`, proved in `Header/Binder.lean`, and
-`HeaderInvariantsCovered`).
-`HeaderCoversEveryIteration` stays open until each of them is proved;
+`HeaderInvariantsCovered`, proved in `Header/Invariants.lean`).
 `research/investigations/spec-redesign/LEAN-L8.md`, "Piece 8 split (item
 901)", gives each part its file and what it can read.
 -/
