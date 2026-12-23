@@ -1,0 +1,16 @@
+# Temporary (#159): the shared objects' GenMC clients on this branch.
+name: tmp-runtime-model
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [faults, shared-short, shared-guard, shared-guards, shared-unwritten]
+    uses: ./.github/workflows/runtime-model.yml
+    with:
+      part: ${{ matrix.part }}
