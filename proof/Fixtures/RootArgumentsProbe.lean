@@ -1383,17 +1383,18 @@ private def places : List (String × DeclView) :=
       templ [stmt (.letDestr (here "Counter") [bad] [("x", "y")] false (place "c" (mainAt 44 48)) true) (mainAt 38 51), zero]
         { i32Sig with params := [{ name := "c", ty := counterBad }] })]
 
+/-- Fail with every program whose reports differ from the expected ones. -/
+private def allRight (xs : List (String × List (String × List String) × List (String × List String))) : IO Unit := do
+  let wrong := xs.filter fun (_, got, want) => got != want
+  unless wrong.isEmpty do
+    throw (IO.userError ("\n".intercalate (wrong.map fun (name, got, _) => s!"{name}: got {reprStr got}")))
+
 /-- Each place once, and the destructured parameter's type besides. -/
-private def checkPlaces : IO Unit := do
-  for (name, d) in places do
-    let clean := reports (placing d 1)
-    unless clean == [] do
-      throw (IO.userError s!"{name}: at 1 got {reprStr clean}")
-  for (name, d) in places do
-    let got := reports (placing d (-1))
+private def checkPlaces : IO Unit :=
+  allRight <| places.flatMap fun (name, d) =>
     let once := outside "n + low" "-1"
-    unless got == (if name == "destructuring" then [once, once] else [once]) do
-      throw (IO.userError s!"{name}: at -1 got {reprStr got}")
+    [(s!"{name} at 1", reports (placing d 1), []),
+     (s!"{name} at -1", reports (placing d (-1)), if name == "destructuring" then [once, once] else [once])]
 
 #eval checkPlaces
 
@@ -1420,18 +1421,17 @@ private def depths : List (String × String × (TyW → TyW)) :=
    ("nested twice", "&", fun t => tyN "Holder" [tyN "Holder" [t]]),
    ("function argument", "", fun t => tyN "Tag" [.fnArg (here "leaf") 1 :: t.drop 1])]
 
-private def checkDepths : IO Unit := do
-  for (name, kind, w) in depths do
-    let expect (what : String) (p : Program) (rs : List (String × List String)) : IO Unit :=
-      let got := reports (deepen kind w p)
-      unless got == rs do throw (IO.userError s!"{name}, {what}: got {reprStr got}")
-    let one := reports (deepen kind w (calling 1 2 "least" "other"))
-    unless one.map (·.1) == ["TYPE-5"] do throw (IO.userError s!"{name}, two consts: got {reprStr one}")
-    expect "one const" (calling 1 2 "near" "base") []
-    expect "one negative const" (calling (-1) (-2) "near" "base")
-      [outside "n + least" "-1", outside "n + low" "-1", outside "n + near" "-1"]
-    expect "two negative consts" (calling (-1) (-2) "least" "other")
-      [outside "n + least" "-1", outside "n + low" "-1", outside "n + least" "-2"]
+private def checkDepths : IO Unit :=
+  allRight <| depths.flatMap fun (name, kind, w) =>
+    let at_ (base other : Int) (near target : String) := reports (deepen kind w (calling base other near target))
+    let two := at_ 1 2 "least" "other"
+    [(s!"{name}, one const", at_ 1 2 "near" "base", []),
+     -- TYPE-5's payload spells the types, so only its rule is compared.
+     (s!"{name}, two consts", two, if two.map (·.1) == ["TYPE-5"] then two else [("TYPE-5", [])]),
+     (s!"{name}, one negative const", at_ (-1) (-2) "near" "base",
+       [outside "n + least" "-1", outside "n + low" "-1", outside "n + near" "-1"]),
+     (s!"{name}, two negative consts", at_ (-1) (-2) "least" "other",
+       [outside "n + least" "-1", outside "n + low" "-1", outside "n + least" "-2"])]
 
 #eval checkDepths
 
