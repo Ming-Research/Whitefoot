@@ -5046,20 +5046,22 @@ def shadowedEntry : Lowered :=
 
 `f(&w.len)` passes a reference to the `len` word of a window of two, and `f`
 writes 1 through it: `main`'s `w` then has two full slots and `len` 1. The
-analysis judges a write of a word as a store to a primitive leaf, and `f`'s
-target is a `u64`; a descriptor word has no typed position (`typeAtPath`),
-so `f`'s frame does not agree on entry. In `headWrite`, one
+row says so. In `headWrite`, one
 frame forms `r = &w[0]` on a full ring and assigns its `head` word, and in
 `headSwap` exchanges it with a local: the ring still has [WIN-1]'s shape, and
-`r`'s location `w[0]` selects another slot than `r` holds. `RealizesProgram`
-now takes a program that writes no descriptor word by an assignment, an
-update or an exchange, and passes no reference to one (`measuresKept`)
-[TYPE-2], which none of the three does. Each meets every other program
-premise. Realization also checks the actual descriptor address at formation
-and at each ordinary write.
-`summarizedMeasure` writes a descriptor word through a reference variable
-the analysis summarizes, which that clause does not see, and the premise's
-clause on formations refuses it. -/
+`r`'s location `w[0]` selects another slot than `r` holds. In
+`summarizedMeasure` the write goes through a reference variable a loop's head
+summarizes. The analysis judges each a write of a word, or an argument at a
+parameter its callee writes, and rejects it [TYPE-2] (`writesMeasure`): the
+rejection is the only one, and each keeps the form and the consumed
+arguments' apartness. Realization also checks the actual descriptor address
+at formation and at each ordinary write. -/
+
+/-- Whether the analysis rejects program `L` by TYPE-2 at the nodes `at_`
+alone, where the program keeps the other two premises of the judgment. -/
+def writesWordAt (L : Lowered) (nodes : List Nat) : Bool :=
+  rejectionsOf L == nodes.map (fun n => s!"TYPE-2 at node {n}") &&
+    programFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog
 
 /-- `f(&w.len)` on a window of two; `f` assigns 1 through its parameter. -/
 def lenRef : Lowered :=
@@ -5075,7 +5077,7 @@ def lenRef : Lowered :=
         nd [.assign (via "p") (.leaf (lit (u 1))), .scopeExit []] [1],
         nd [retUnit] []] }] }
 
-#guard missesOnly lenRef ["measuresKept"]
+#guard writesWordAt lenRef [1]
 #eval expectEq "lenRef's argument and the write through the parameter"
   ((checkRun lenRef).of "realizes", leavesAt lenRef (1, 0))
   (["function 0 node 1: what it forms", "function 1 node 0"], some true)
@@ -5116,7 +5118,7 @@ def headWrite : Lowered :=
         nd [.scopeExit [["w", "r"]]] [4],
         nd [retStatus 0] []] }] }
 
-#guard missesOnly headWrite ["measuresKept"]
+#guard writesWordAt headWrite [2]
 #eval expectEq "headWrite's descriptor edit" ((checkRun headWrite).of "realizes", leavesAt headWrite (0, 2))
   (["function 0 node 2"], some true)
 #eval expectEq "headWrite's frames that do not agree" (((checkRun headWrite).of "FrameAgrees").take 1)
@@ -5134,7 +5136,7 @@ def headSwap : Lowered :=
         nd [.scopeExit [["w", "x", "r"]]] [4],
         nd [retStatus 0] []] }] }
 
-#guard missesOnly headSwap ["measuresKept"]
+#guard writesWordAt headSwap [2]
 #eval expectEq "headSwap's descriptor edit" ((checkRun headSwap).of "realizes", leavesAt headSwap (0, 2))
   (["function 0 node 2"], some true)
 #eval expectEq "headSwap's frames that do not agree" (((checkRun headSwap).of "FrameAgrees").take 1)
@@ -5176,20 +5178,17 @@ def headSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
 
 /- The ring declares no field, so a field step at it is of no layout its type
 has [TYPE-2]: the program's premises refuse the exchange (`layoutTyped`), as
-they refuse `headSwap`'s write of the word (`measuresKept`). -/
+the judgment refuses `headSwap`'s write of the word. -/
 #eval expectEq "a field step at a ring's head word against the program premises"
   (premisesHold headAsField, premisesMissed headAsField) (false, ["callsTyped"])
 
 /-- `s = &w[0]` on a full ring of two, then `r = &w.len` and a loop that
 binds `r = &w.head`, so that the loop head's description of `r` is a cover
 anchored at `w`, then `r^ = 1` after the loop: the write sets `w.head` to 1.
-Judged where it is made, the write's location is the cover, whose tail the
-analysis does not know, so it is not seen to pass through a measure, and
-`s`'s location `w[0]` then selects another slot than `s` holds. A summarized
-description keeps each readonly restriction crossed at formation [REF-1],
-which the cover does not. `measuresKept` now also takes no reference variable
-formed at a place through a measure, stricter than TYPE-2, which this program
-does. It meets every other program premise. -/
+`s`'s location `w[0]` then selects another slot than `s` holds. The cover
+does not give the tail the write reaches, and keeps that a location it stands
+for crossed a measure, as a summarized description keeps each readonly
+restriction crossed at formation [REF-1]; by it the write is rejected. -/
 def summarizedMeasure : Lowered :=
   { prog := [{
       locals := [("w", "Ring<u64>", .own), ("more", "bool", .own), ("s", "u64", .ref), ("r", "u64", .ref)],
@@ -5206,7 +5205,7 @@ def summarizedMeasure : Lowered :=
         nd [retStatus 0] []] }],
     facts := [(0, .ltLen 0 (B "w"))] }
 
-#guard missesOnly summarizedMeasure ["measuresKept"]
+#guard writesWordAt summarizedMeasure [7]
 #eval expectEq "summarizedMeasure's two descriptor bindings and the write through the cover"
   ((checkRun summarizedMeasure).of "realizes", leavesAt summarizedMeasure (0, 7))
   (["function 0 node 3: what it forms", "function 0 node 5: what it forms", "function 0 node 7"], some true)

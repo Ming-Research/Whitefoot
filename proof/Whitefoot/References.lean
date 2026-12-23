@@ -1407,13 +1407,62 @@ def analyzeBody (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body T
   let (po, _, conv) := settle tc pr b (summaryFuel b) []
   { pass := po, rejections := po.rejections ++ loopRejections tc pr b po, converged := conv }
 
+/-- Whether a body's effect row writes a path of parameter `x`. -/
+def Body.writesParam (b : Body Ty) (x : String) : Bool :=
+  b.row.any fun e => e.path.param == x && e.cat == .writes
+
+/-- Whether an event writes a place that may be a descriptor word or lie
+through one, in the state before it: the target of an assignment or an
+in-place update, either operand of an exchange, or a reference argument at a
+parameter for which the callee's row has a `writes` entry. Each member of the
+target's set is judged [REF-1]. A window operation writes its measures itself,
+and a row may name one among its writes [EFF-2], so neither is judged here;
+the storage passed to such a row is no measure. -/
+def writesMeasure (prog : OwnProgram Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
+  let through := fun (p : RPlace Ty) => (resolve st p).any Loc.throughMeasure
+  let passed := fun (f : Nat) (args : List (Arg Ty)) (off : Nat) =>
+    (List.range args.length).any fun i =>
+      match args[i]?, prog[f]? with
+      | some (.ref p), some cb =>
+        (match cb.params[i + off]? with
+         | some (x, _) => cb.writesParam x && through p
+         | none => false)
+      | _, _ => false
+  match e with
+  | .assign p _ => through p
+  | .swap p q => through p || through q
+  | .update p f args _ => through p || passed f args 1
+  | .call f args _ _ _ => passed f args 0
+  | _ => false
+
+-- spec TYPE-2 295ad915c2692abb
+-- spec TYPE-2 b8996b0a79ecfaca
+-- spec REF-1 21d4358c077a9688
+/-- The writes of descriptor words a body makes [TYPE-2, condition 3], each at
+the state its event is reached in, over the settled pass: a loop head's
+summary keeps whether a location crossed a measure (`Loc.cover`). A declared
+field's `readonly` has no mark in this view: no write to one can break
+storage, and chapter 6 judges it. -/
+def measureRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (prog : OwnProgram Ty) (b : Body Ty)
+    (po : PassOut Ty) : List OwnRejection :=
+  (List.range b.nodes.length).flatMap fun j =>
+    match (po.ins[j]?).bind id, b.nodes[j]? with
+    | some st, some node =>
+      let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
+      (node.evs.foldl (fun (acc : List OwnRejection × AState Ty) e =>
+        (acc.1 ++ (if writesMeasure prog acc.2 e then [c.reject "TYPE-2" "a write to or through a measure"] else []),
+          (evStep c acc.2 e).1)) ([], st)).1
+    | _, _ => []
+
 /-- The rejections of a program's bodies, each function's derivation given
 by `pr`. -/
 def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) :
     List OwnRejection :=
   (List.range prog.length).flatMap fun f =>
     match prog[f]? with
-    | some b => (analyzeBody tc (pr f) b).rejections
+    | some b =>
+      let an := analyzeBody tc (pr f) b
+      an.rejections ++ measureRejections tc (pr f) prog b an.pass
     | none => []
 
 -- spec OWN-8 84435b1d7435c227
