@@ -265,6 +265,12 @@ Three of the five places were changed. The same programs afterwards (run
   past that names each access by the common beginning of its paths. The check
   takes 0.03 s at 11 levels. The file name in the text is 5 characters shorter
   in the runs afterwards.
+- A recursion that passes on only the joined reference took 97 s and 6.2 GB to
+  reject at 7 levels, and takes 0.10 s and 100 MB. The rest of its check still
+  takes about four times the memory per level: 1.4 GB at 9 levels, both for the
+  rejection and for the same program with the suggested row declared, and more
+  than 9 GB at 11. At 7 levels the accepted program takes 98 MB before and
+  after the change (runs 51342050355 and 51343327611).
 - The split loop was left. Its written paths come from the active loop
   permission, which the switch to the new checker deletes, and the new
   permission keeps none, so what replaces the list is decided there.
