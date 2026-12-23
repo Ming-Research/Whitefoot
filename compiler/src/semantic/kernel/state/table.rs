@@ -460,6 +460,7 @@ impl State<'_> {
                             StateFailure(format!("a jump to block {block} lacks an argument"))
                         })?);
                     }
+                    self.set_aside(block, &mut contents)?;
                     // A reference variable's value says which places it
                     // names, and is no value a problem opens.
                     let holds_value = self.root_named(root)?.is_some();
@@ -1674,21 +1675,41 @@ impl State<'_> {
 
     /// The value of the arm the join at `block` was reached by: the one value
     /// where every arm the join does not leave out gives it [STATE-4].
-    pub(super) fn select(&mut self, block: usize, arms: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+    pub(super) fn select(&mut self, block: usize, mut arms: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        self.set_aside(block, &mut arms)?;
+        if let Some(first) = arms.first().copied()
+            && self.merges()
+            && arms.iter().all(|arm| *arm == first)
+        {
+            return Ok(first);
+        }
         let join = crate::ir::IrBlockId(
             u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
         );
-        if self.merges() {
-            let left_out = self.left_out(join);
-            let mut remaining = arms.iter().enumerate().filter(|(arm, _)| !left_out.contains(arm)).map(|(_, value)| *value);
-            if let Some(first) = remaining.next()
-                && remaining.all(|value| value == first)
-            {
-                return Ok(first);
-            }
-        }
         self.selected.insert(block);
         Ok(self.values.intern(Node::Select { join, arms }))
+    }
+
+    /// Gives each arm the join at `block` leaves out what the first remaining
+    /// one gives, so that nothing it holds decides what the join gives
+    /// [STATE-4], how many values that names or how it is named (`unread`).
+    pub(super) fn set_aside<T: Copy>(&self, block: usize, arms: &mut [T]) -> Result<(), StateFailure> {
+        if !self.merges() {
+            return Ok(());
+        }
+        let join = crate::ir::IrBlockId(
+            u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
+        );
+        let left_out = self.left_out(join);
+        let Some(first) = (0..arms.len()).find(|arm| !left_out.contains(arm)).map(|arm| arms[arm]) else {
+            return Ok(());
+        };
+        for arm in left_out {
+            if let Some(given) = arms.get_mut(*arm) {
+                *given = first;
+            }
+        }
+        Ok(())
     }
 
     /// The value a measure of a value of `ty` is, where the type's Measures
