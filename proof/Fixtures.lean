@@ -121,6 +121,8 @@ import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
+import Fixtures.OwnershipHandleCycle
+import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets
@@ -153,6 +155,8 @@ import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
+import Fixtures.FrameReads
+import Fixtures.ExchangeCounterexamples
 import Fixtures.OverlapCaseTrees
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
