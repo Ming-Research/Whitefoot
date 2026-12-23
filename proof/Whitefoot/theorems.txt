@@ -605,8 +605,6 @@ WindowPartsSound L4 proved windowPartsSound
 
 # #916 OwnProofs/Static.lean
 HeaderSummaryConverges L4 proved headerSummaryConverges
-# OwnProofs/Joins.lean
-HeaderOneDescription L4 proved Joins.headerOneDescription
 ReleaseTraversalTerminates L4 proved releaseTraversalTerminates
 NodropNeverReleased L4 proved nodropNeverReleased
 
@@ -826,6 +824,7 @@ CreateStepAgrees L4 proved createStepAgrees
 StartAgrees L4 proved startAgrees
 EdgeKeepsAgreement L4 proved edgeKeepsAgreement
 EdgeKeepsSelectors L4 proved edgeKeepsSelectors
+HeaderOneDescription L4 proved Joins.headerOneDescription
 
 # #1070 OwnProofs/ExitHistory.lean (statements in OwnProofs/ExitFacts.lean)
 ExitStackOrigins L4 proved exitStackOrigins
