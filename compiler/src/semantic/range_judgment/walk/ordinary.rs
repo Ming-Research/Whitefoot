@@ -28,7 +28,7 @@ impl GoalReads<'_> {
 }
 
 /// Forming a selected goal can fail before the solver sees it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum GoalFailure {
     Unrepresentable,
     Arithmetic,

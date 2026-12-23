@@ -55,6 +55,7 @@ pub(super) fn contradictory_successes_under(
 fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::REPAIRS
         .iter()
+        .chain(super::apart_facts::APART_FACTS)
         .chain(super::call_separations::CALL_SEPARATIONS)
         .chain(super::captured_indices::CAPTURED_INDICES)
         .chain(super::cell_consumption::CELL_CONSUMPTION)

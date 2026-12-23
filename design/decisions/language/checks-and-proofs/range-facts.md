@@ -42,7 +42,7 @@ A range guard tests a Bool datum only as `e is True` or `e is False`, and an `if
 - rejected: an agent proposed making payload-free variants named constants, or a Bool literal or integer tag; the owner rejected it, because constants serve no other need, and a literal or tag reverses the chosen data model.
 
 ### decision range-walk-operation-relations
-An operation-table row the range walk does not name exactly gives a fresh value with the relations its row states between result and operands, under the operand intervals that row reads.
+An operation row the range walk does not name exactly gives a fresh value with the relations the row states under the operand intervals decision range-walk-reads-recorded-operand-intervals gives.
 - rejected: an agent proposed adding only `imin` and `imax`; the owner rejected it, because the next masked or halved index would have the same gap.
 - rejected: an agent proposed handing the walk every ordinary fact at each point; the owner rejected it, because it couples the two judgments' fact sets and enlarges every range problem.
 
@@ -150,3 +150,7 @@ A conclusion whose instance needs two variants of one element, or a variant its 
 ### decision payload-binder-referent
 In a goal the range judgment reads, the referent of a payload binder that a `match` through a reference binds below an element is that element's payload projection.
 - rejected: an agent proposed requiring the payload to be copied into an own-mode binding first; the owner rejected it, because it refuses the natural form, which branches on the variant and uses the field, for a value the walk already reads.
+
+### decision certificate-proves-body-invariants-again
+A certificate of a loop with a header invariant uses an invariant its body states only where [RANGE-3]'s derivation proves it again in one execution's own state.
+- rejected: an agent proposed never using the body's invariants in such a certificate and taking operand ranges from the type; the overseer rejected it for the owner, because it refuses more loops whose writes are apart, such as one whose inner `y <= r` one iteration proves alone.

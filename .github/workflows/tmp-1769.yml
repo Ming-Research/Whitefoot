@@ -59,7 +59,56 @@ jobs:
               done
             done
           done
+  verdicts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh .github/host-toolchain.sh start
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: cargo build --manifest-path compiler/Cargo.toml --release --locked --offline
+      - run: sh .github/host-toolchain.sh wait
+      - name: Print the verdict and ledger of each test program
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+          text = open('compiler/src/semantic/tests/apart_alone.rs').read()
+          main = '\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n'
+          sources = dict(re.findall(r'const (\w+): &str = r#"(.*?)"#;', text, re.S))
+          def crowded(reads):
+              guards = ''.join('    if cells^[%d_u64] > 5_u64 {\n      return done;\n    }\n' % i for i in range(reads))
+              return 'fn trail(count: u64, cells: &[u64], out: &[u64]) -> result: u64 reads(cells), writes(out) contract {\n  requires cells^.len == 400_u64;\n  requires count <= out^.len;\n  requires forall known(x in 0_u64..cells^.len): cells^[x] == 0_u64;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    set out^[k] = 1_u64;\n' + guards + '    invariant follows: done <= k;\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n'
+          sources['CROWDED_200'] = crowded(200)
+          sources['CROWDED_300'] = crowded(300)
+          for name in ('k', '0_u64'):
+              sources['WIDE_' + name] = 'fn trail(count: u64, xs: &[i64], out: &[u64]) -> result: unit reads(xs), writes(out) contract {\n  requires 0_u64 < xs^.len;\n  requires 0_u64 < out^.len;\n  requires count <= out^.len;\n  requires forall zero(x in 0_u64..xs^.len): xs^[x] == 0_i64;\n} {\n  let x = xs^[0_u64];\n  let first = x * 9223372036854775807_i64;\n  let second = first * 9223372036854775807_i64;\n  let large = second + second;\n  let done = 0_i64;\n  for (\n    k in 0_u64..count,\n    invariant counted: 0_i64 <= done,\n    apart(i, j) {\n    }\n  ) {\n    invariant wide: large + large <= large + large + done;\n    set out^[' + name + '] = 1_u64;\n    set done = 1_i64;\n  }\n  return unit;\n}\n'
+          pair = sources['NESTED_PAIR']
+          pair = pair.replace('-> result: unit writes(part) {', '-> result: u64 writes(part) {').replace('  return unit;\n}\n\nfn nested', '  return value;\n}\n\nfn nested')
+          pair = pair.replace('      stamp(part: &own.inner[0_u64..a], value: 1_u64);\n      stamp(part: &own.inner[b..16_u64], value: 2_u64);', '      let one = stamp(part: &own.inner[0_u64..a], value: 1_u64);\n      let two = stamp(part: &own.inner[b..16_u64], value: one);')
+          sources['ORDERED_PAIR'] = pair
+          nested = sources['NESTED_CERTIFICATE']
+          fact = 'forall distinct(x in 0_u64..p, y in 0_u64..x): order^[x] != order^[y]'
+          nested = nested.replace('for (\n    p in 0_u64..count,\n    invariant ' + fact + '\n  ) {', 'for (p in 0_u64..count) {')
+          nested = nested.replace('  requires count <= order^.len;\n', '  requires count <= order^.len;\n  requires ' + fact.replace('..p', '..count') + ';\n')
+          sources['REQUIRED_CERTIFICATE'] = nested
+          scratch = os.environ['RUNNER_TEMP']
+          for name, source in sources.items():
+              if 'fn ' not in source or 'main' in source:
+                  continue
+              path = f'{scratch}/{name}.wf'
+              open(path, 'w').write(source + main)
+              done = subprocess.run(['compiler/target/release/whitefootc', '--par', '--par-ledger', path, '-o', f'{scratch}/{name}'], capture_output=True, text=True)
+              print(f'=== {name}: exit {done.returncode}')
+              print((done.stdout + done.stderr)[:2500])
+          PY
   downstream:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {program: firn-test, graph: firn/modules.wfg, entry: firn}
+          - {program: halo-e2e, graph: tests/halo-e2e/modules.wfg, entry: test}
+          - {program: snowghost, graph: renderer/modules.wfg, entry: layout_oracle}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -68,21 +117,22 @@ jobs:
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - run: cargo build --manifest-path compiler/Cargo.toml --release --locked --offline
       - run: sh .github/host-toolchain.sh wait
-      - name: Print the permission ledger of Snowghost's layout oracle
+      - name: Print the permission ledger's digests
         env:
           MEASURE_CANDIDATE: ${{ github.workspace }}
           MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
         run: |
           compiler=$PWD/compiler/target/release/whitefootc
-          root=$(python3 -B .github/measure-firn.py source snowghost)
+          grep '^${{ matrix.program }} ' .github/measure-programs.pin
+          root=$(python3 -B .github/measure-firn.py source ${{ matrix.program }})
           cd "$root"
-          "$compiler" --par --par-ledger --graph renderer/modules.wfg --entry layout_oracle -o "$RUNNER_TEMP/oracle" > "$RUNNER_TEMP/ledger" 2>&1 && status=0 || status=$?
-          tail -3 "$RUNNER_TEMP/ledger"
-          sha256sum "$RUNNER_TEMP/ledger"
-          wc -l "$RUNNER_TEMP/ledger"
-          grep '^PAR loop' "$RUNNER_TEMP/ledger" | grep -c ' permitted '
-          grep '^PAR loop' "$RUNNER_TEMP/ledger" | grep ' permitted ' | cut -c17-90 | sha256sum
-          grep '^PAR loop' "$RUNNER_TEMP/ledger" | grep 'condition 6\|another iteration' | cut -c1-300
+          "$compiler" --par --par-ledger --graph ${{ matrix.graph }} --entry ${{ matrix.entry }} -o "$RUNNER_TEMP/out" > "$RUNNER_TEMP/ledger" 2>&1 && status=0 || status=$?
+          tail -3 "$RUNNER_TEMP/ledger" | cut -c1-600
+          sha256sum < "$RUNNER_TEMP/ledger"
+          wc -l < "$RUNNER_TEMP/ledger"
+          echo "permitted loops: $(grep '^PAR loop' "$RUNNER_TEMP/ledger" | grep -c ' permitted ')"
+          grep '^PAR loop' "$RUNNER_TEMP/ledger" | grep ' permitted ' | sha256sum
+          grep '^PAR loop' "$RUNNER_TEMP/ledger" | grep 'another iteration\|iterations before' | cut -c1-300 || true
           exit $status
   wider:
     runs-on: ubuntu-24.04
@@ -92,13 +142,14 @@ jobs:
       - run: sh .github/host-toolchain.sh start
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - run: sh .github/host-toolchain.sh wait
-      - run: |
+      - run: make -C compiler lint
+      - name: Semantic tests
+        if: always()
+        run: |
           cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib semantic::
-      - run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus -- the_corpus_reaches_its_declared_verdict
-  judgments:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --nocapture scratch_probe
+      - name: Repair pairs
+        if: always()
+        run: |
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib driver::
+      - if: always()
+        run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus -- the_corpus_reaches_its_declared_verdict

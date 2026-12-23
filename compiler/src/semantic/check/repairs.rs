@@ -1185,6 +1185,14 @@ pub(super) const NO_SELECTED_EXIT: &str = "no `return` of this function delivers
 /// [RANGE-3] a range postcondition no exit the range walk reaches selects.
 pub(super) const NO_SELECTED_RANGE_EXIT: &str = "no `return` the range judgment reaches delivers a value this clause's route selects: return such a value on a path the walk reaches, or delete the clause";
 
+/// [RANGE-5] a certificate that lacks an invariant the body states, because
+/// one iteration by itself does not prove it.
+pub(super) const APART_UNPROVED_INVARIANT: &str = "state each invariant one iteration by itself does not prove so that it does, from the iteration's own values, or remove `apart` to leave the loop sequential";
+
+/// [RANGE-5] a fact of the body whose proof in one iteration by itself reached
+/// a structural ceiling [RANGE-3].
+pub(super) const APART_BODY_CAPACITY: &str = "remove `apart` to leave the loop sequential, or state the fact ahead of the reads it does not need";
+
 /// [OP-2] an exact integer operation's `.defined` domain.
 pub(super) fn integer_domain(case: &GoalCase<'_>, forms: Option<&str>) -> String {
     let total = forms.map_or_else(String::new, |forms| format!("; or write the {forms} form"));

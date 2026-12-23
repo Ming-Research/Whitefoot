@@ -1592,6 +1592,10 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
             }
         },
     );
+    // [TYPE-11] so are the type invariants a construction owes, in the same
+    // judgment. An edge leaving an atomic statement owes them too, but no
+    // loop or run holding an atomic statement overlaps.
+    let range_constructions = function.range_facts.constructions.keys().cloned().collect();
     AnalysisRun {
         diagnostic_contradiction: analyzer
             .input
@@ -1615,6 +1619,7 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
             invariant_events: analyzer.vocabulary.invariant_events,
             source_proof_derivations: analyzer.output.source_proof_derivations,
             range_calls,
+            range_constructions,
         },
         derivations: analyzer.vocabulary.derivations,
         inventory,

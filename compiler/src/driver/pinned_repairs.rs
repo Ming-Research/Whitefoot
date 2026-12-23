@@ -20,6 +20,7 @@
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
 
+mod apart_facts;
 mod call_separations;
 mod captured_indices;
 mod cell_consumption;
