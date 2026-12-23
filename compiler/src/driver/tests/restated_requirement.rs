@@ -14,7 +14,7 @@ const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-const RESTATE: &str = "restate the requirement of `need` in the function's `contract`, so that each caller establishes it: add ";
+const RESTATE: &str = "in the function's `contract`, so that each caller establishes it: add ";
 
 fn said(source: &str) -> String {
     check_under(
@@ -55,7 +55,10 @@ fn relay(signature: &str, contract: &[String], body: &str) -> String {
     } else {
         format!(" contract {{\n  {}\n}}", contract.join("\n  "))
     };
-    format!("fn relay({signature}{contract} {{\n{body}  return unit;\n}}\n\n")
+    // A signature that begins with generic parameters writes its own `(`.
+    let open = if signature.starts_with('<') { "" } else { "(" };
+    let result = if signature.contains("Option<u64>") { "None<u64>()" } else { "unit" };
+    format!("fn relay{open}{signature}{contract} {{\n{body}  return {result};\n}}\n\n")
 }
 
 /// The rejection of a call of `callee` from `relay`, and, where it offers to
@@ -196,4 +199,67 @@ fn a_restatement_beside_a_loop_invariant_of_the_clauses_name_is_accepted() {
         "  for (\n    i in 0_u64..v^.len,\n    invariant forall small(k in 0_u64..i): v^[k] <= v^[k]\n  ) {{\n    let got = v^[i];\n  }}\n{CALL}"
     );
     never_wrong(restate(&sum_callee(), "v: &[u64], n: u64) -> result: unit reads(v)", &[], &body));
+}
+
+/// [TYPE-6] a const generic is a value name, so a definition restated under it
+/// redeclares it.
+#[test]
+fn a_restatement_does_not_redeclare_a_const_generic() {
+    never_wrong(restate(&sum_callee(), "<const d3: u64>(v: &[u64], n: u64) -> result: unit pure", &[], CALL));
+}
+
+/// [FN-9] a route's binder differs from every definition.
+#[test]
+fn a_restatement_does_not_redeclare_a_route_binder() {
+    never_wrong(restate(
+        &sum_callee(),
+        "v: &[u64], n: u64) -> result: Option<u64> pure",
+        &["ensures when Some(value: d3): d3 < 4_u64;"],
+        &format!("{CALL}  if n < 1_u64 {{\n    return Some<u64>(value: 0_u64);\n  }}\n"),
+    ));
+}
+
+/// [TYPE-6] a function-kind parameter is a callable and a definition a value,
+/// so they do not compete and the restatement is offered.
+#[test]
+fn a_restatement_beside_a_function_parameter_of_a_definitions_name_is_accepted() {
+    let signature = "<fn d3() -> out: u64 pure>(v: &[u64], n: u64) -> result: unit pure";
+    repaired(restate(&sum_callee(), signature, &[], CALL));
+}
+
+/// [TYPE-6] a named constant of the caller's module is visible in the caller's
+/// contract and not in another module's, whose definition of its name cannot
+/// be restated beside it.
+#[test]
+fn a_restatement_does_not_redeclare_a_constant_of_the_callers_module() {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::lib: [];\npkg: [pkg::lib, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .expect("the graph forms");
+    let interface = need("u64", &doubled(8, "n + n", "+"), "d7")
+        .replace("fn need", "public fn need")
+        .replace("{\n  return unit;\n}\n\n", "doc \"Requires every element below a sum.\";\n");
+    let implementation = format!("{}\n", need("u64", &doubled(8, "n + n", "+"), "d7").trim_end());
+    let verdict = |contract: &[String]| {
+        let main = format!(
+            "const d3: u64 = 1_u64;\n\n{}{MAIN}",
+            relay(SIGNATURE, contract, "  pkg::lib::need(v: v, n: n);\n")
+        );
+        let records: [(&str, &[u8]); 4] = [
+            ("lib/module.wfm", interface.as_bytes()),
+            ("lib/need.wf", implementation.as_bytes()),
+            ("module.wfm", super::ROOT_INTERFACE),
+            ("main.wf", main.as_bytes()),
+        ];
+        let inputs = super::module_inputs(&graph, &records);
+        crate::driver::check_module_program_under(&graph, &inputs, CompilerLimits::default(), RuleSet::Draft)
+            .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
+    };
+    let rejection = verdict(&[]);
+    assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
+    never_wrong((rejection.clone(), offered(&rejection).map(|declarations| verdict(&declarations))));
 }
