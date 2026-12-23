@@ -67,6 +67,10 @@ theorem take_prefix {α : Type} {s t : List α} (h : s <+: t) {k : Nat} (len : k
   obtain ⟨r, rfl⟩ := h
   rw [List.take_append_of_le_length len]
 
+theorem take_static (steps : List RStep) {k : Nat} (len : k ≤ (staticSteps steps).length) :
+    steps.take k = (staticSteps steps).take k :=
+  (take_prefix (List.takeWhile_prefix _) len).symm
+
 variable [DecidableEq T] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
 
 /-! ## An entry over a location -/
@@ -359,7 +363,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
         -- CONST-2: the callee's row writes no parameter given a constant
         have write' : (k == RowCat.writes) = false := by
           rw [← write, ywrite]
-          cases writes : e₁.cat == RowCat.writes with
+          cases writes : e₁.cat == Cat.writes with
           | false => rfl
           | true =>
             exfalso
@@ -404,10 +408,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
           exact static_append callee site.args q.steps e₁.steps
         rw [cut] at len
         have take : z.access.path.steps.take m = y.access.path.steps.take m := by
-          have one := take_prefix (List.takeWhile_prefix _ : staticSteps y.access.path.steps <+: y.access.path.steps) len
-          have two := take_prefix (List.takeWhile_prefix _ : staticSteps z.access.path.steps <+: z.access.path.steps)
-            (by rw [cut]; exact len)
-          rw [← one, ← two, cut]
+          rw [take_static _ len, take_static _ (by rw [cut]; exact len), cut]
         have path : ({ z.access.path with steps := z.access.path.steps.take m } : CodePath) =
             { y.access.path with steps := y.access.path.steps.take m } := by
           rw [take, ypath]
