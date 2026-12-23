@@ -294,7 +294,7 @@ level of its problems. No level is unknown.
 | Target | Units at level 0, 1, 2, 3 |
 | --- | --- |
 | conformance | 1506, 49, 3, 0 |
-| draft cases and ledger | 1360, 51, 4, 1 |
+| draft cases and ledger | 1364, 51, 4, 1 |
 | `tests/programs` | 136, 2, 0, 0 |
 | Firn, Halo | every problem at 0 |
 | Snowghost | 17 problems at 1, the rest at 0 |
@@ -336,16 +336,18 @@ main did not finish the first in 3000 s.
 The built side's draft row also holds 791 decisions of cases this work added.
 
 Calls grow on the first two targets, by 8% each, and literals fall everywhere.
-The growth is one goal in each of three functions, which both suites hold: `cascade` of
+The growth is in three functions, which both suites hold: `cascade` of
 `range5-pos-level-cascade` (2043 calls on main, 6042 built),
 `range5-neg-parent-read-without-depth` (1987, 5958) and
-`range3-neg-grouping-not-fresh` (3127, 3381). Main splits such a goal in full
-along one path, which backjumps end early. The trials ask each of its 64 to 96
-open items at the root, and those of each trial again, before any case is left
-alone. Their literals fall by a third to four fifths. Snowghost's
-`level_index` has the same shape, about 2030 calls on main and 5800 built.
+`range3-neg-grouping-not-fresh` (3127, 3381); without them both targets make
+fewer calls than main. In the first and the last most of it is one goal (run
+51383599938): the trials ask each of its 96 or 64 open items at the root, and
+those of each trial again, before a case is left alone, where main followed one
+path of splits and jumped back. The literals of the three fall by a third to
+four fifths. Snowghost's `level_index`, two functions, has the same shape: about
+2030 calls each on main, 5262 and 5209 built.
 
-None of these takes longer. On one machine, alternating the two builds four
+The targets take no longer. On one machine, alternating the two builds four
 times (run 51388474564, commit 1e0efca53, before the last change of the
 settling), the medians were 38.7 s on main and 38.6 s built for conformance,
 31.9 s and 31.6 s for the draft's cases, 6.8 s and 6.7 s for the programs, the
