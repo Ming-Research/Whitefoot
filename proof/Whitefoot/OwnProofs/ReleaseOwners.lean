@@ -628,7 +628,7 @@ location may select in a store `w` that holds `store`'s entry binding for a
 reference parameter it is rooted at. -/
 private theorem selected_root {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {frames : List (Frame P)} (hn : namesFormed prog = true)
-    (hc : ∀ x t, nodeOf.caller x = some t → machineName x = false)
+    (hcaller : ∀ x t, nodeOf.caller x = some t → machineName x = false)
     (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {w : Store}
@@ -678,7 +678,7 @@ private theorem selected_root {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
       | none => rfl
       | some v => cases v <;> rfl
     rw [← heq] at hroot
-    exact .inl (entry_ordinary hn hc entries ht hx hroot)
+    exact .inl (entry_ordinary hn hcaller entries ht hx hroot)
 
 /-- A binding of the entry's caller has no name of the machine's. -/
 private theorem caller_names (hr : R.Reached m) :

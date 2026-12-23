@@ -2037,3 +2037,7 @@ pub(in crate::semantic) fn certificate_repair(
 }
 
 pub(super) const PENDING_SPAWN: &str = "a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there";
+
+/// [INV-1, PRF-1, ENT-2] a measure factor whose subscript is itself read
+/// below a subscript.
+pub(super) const NESTED_MEASURE_OFFSET: &str = "bind the subscript's value with one `let` before the invariant, and before the loop when the invariant is in a loop header, and write that local as the subscript";

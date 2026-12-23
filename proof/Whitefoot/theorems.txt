@@ -262,8 +262,8 @@ ModifierRemovesCapability L3 proved modifierRemovesCapability
 # only the two agreement clauses for #1558, which layoutSearchAgreement
 # and layoutReportsExact prove.
 # #1562 TypeProof/CycleFields.lean proves layoutFieldsRetained_of from
-# ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic. Only
-# ExpandedArguments is open.
+# ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic, all
+# proved; no theorem without premises applies them yet.
 LayoutFieldsRetained L3 open
 LayoutSearchExact L3 proved layoutSearchExact
 LayoutReportsExact L3 proved layoutReportsExact
@@ -351,8 +351,7 @@ ModuleRecursionSources L3 proved moduleRecursionSources
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
 # four checks and the five laws below, which TypeProof/Arguments.lean
-# proves. The conclusion remains conditional on
-# ArgumentKindsAndScope, the one open check.
+# proves.
 # #1416 TypeProof/BindingCycles.lean gives bindingCycleChecks_of from
 # LookupExtendsResolve, InventoryConditionsGiveOnce and
 # Modules.AcceptedGraphAcyclic, which are proved.
@@ -365,21 +364,17 @@ ApplicationReportChecks L3 proved applicationReportChecks
 # include both ordered lists at each written call. ApplicationChecks.lean
 # applies it.
 ArgumentExpansionExists L3 proved argumentExpansionExists
-# #1415 TypeProof/ArgumentComposition.lean gives argumentKindsAndScope_of
-# from ConstructionHeaders.
-ArgumentKindsAndScope L3 open
-# #1415 the draft states no rejection of a construction whose callee has no
-# inventory row: `let s = Run::v();` passes the argument checks with no
-# header for `Run` (Fixtures/ConstSources.lean, RunMember).
-ConstructionHeaders L3 open
+# TypeProof/ArgumentComposition.lean (#1415, #1307)
+ArgumentKindsAndScope L3 proved argumentKindsAndScope
+# TypeProof/ConstructionHeaders.lean (#1307), from TYPE-5's condition 8.
+ConstructionHeaders L3 proved constructionHeaders
 ArgumentNumbering L3 proved argumentNumbering
 ParameterOrigins L3 proved parameterOrigins
 ArgumentSubstitution L3 proved argumentSubstitution
 InstantiationArity L3 proved instantiationArity
 ArgumentEncoding L3 proved argumentEncoding
-# #1415 TypeProof/ArgumentComposition.lean gives expandedArguments_of_graph
-# from Modules.AcceptedGraphAcyclic, proved, and ConstructionHeaders.
-ExpandedArguments L3 open
+# TypeProof/ArgumentComposition.lean (#1415, #1307)
+ExpandedArguments L3 proved expandedArguments
 HeapProjection L3 proved heapProjection
 SummaryFixedPoint L3 proved summaryFixedPoint
 # TypeProof/Constants.lean proves interfaceConstantsTyped_of from expansion,
@@ -400,11 +395,10 @@ ParameterHeadExpansions L3 proved parameterHeadExpansions
 # #1384 TypeProof/ConstPositions.lean uses ConstArgumentSources and
 # ModuleReportSources. The proof needs no open chapter premise.
 ConstApplicationPositions L3 proved constApplicationPositions
-# #1385 TypeProof/ConstReceivers.lean gives constApplicationReceivers_of and
-# constApplicationSources_of_headers from ConstructionHeaders, the one open
-# premise of both.
-ConstApplicationReceivers L3 open
-ConstApplicationSources L3 open
+# TypeProof/ConstReceivers.lean (#1385), which reads ConstructionHeaders
+# (#1307).
+ConstApplicationReceivers L3 proved constApplicationReceivers
+ConstApplicationSources L3 proved constApplicationSources
 # #1318 TypeProof/Sources.lean states it and writtenConstsEvaluate_of reads
 # it; #1551 TypeProof/ConstNames.lean proves it.
 ConstNameValues L3 proved constNameValues
@@ -466,11 +460,10 @@ RawExchangeSources L3 open
 # #515 TypeProof/PreludeSignatures.lean proves it for the 47 records.
 PreludeSignatureTypes L3 proved preludeSignatureTypes
 
-# #1271, piece 11's part 6: ViewOf. TypeProof/ViewSources.lean gives
-# viewSources_of, whose one open premise is ExpandedArguments. For a single
-# program L3.ViewProof.viewOf_of_constructions gives the view from
-# ModulesPass, ExternalResults and ConstructionKnown at its declarations.
-ViewSources L3 open
+# #1271, piece 11's part 6: ViewOf. For a single program,
+# L3.ViewProof.viewOf_accepted in TypeProof/ViewSources.lean gives the view
+# from ModulesPass and ExternalResults.
+ViewSources L3 proved viewSources
 
 # #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
 # derives SuccessfulRootsHold from the following six open statements.
@@ -479,8 +472,7 @@ SuccessfulRootsHold L3 open
 # ModuleVerdictSources.
 RootInstanceChecks L3 open
 # #1318 TypeProof/WrittenConsts.lean: writtenConstsEvaluate_of derives it
-# from ConstApplicationSources and ConstNameValues; ConstApplicationSources
-# is the open one, through ConstructionHeaders (#1385).
+# from ConstApplicationSources and ConstNameValues, both proved.
 WrittenConstsEvaluate L3 open
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
@@ -501,7 +493,7 @@ RootFieldsConcrete L3 open
 RootCycleTransfer L3 open
 # The sources of the consts of written uses, TypeProof/Sources.lean (#1319).
 # #1553 TypeProof/ConstsTraced.lean proves constsTraced_of from
-# ConstApplicationSources, which #1385 derives from ConstructionHeaders.
+# ConstApplicationSources, which is proved.
 ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives it from the
@@ -560,9 +552,8 @@ RequestsCovered L3 open
 EntryVisitsScheduled L3 proved entryVisitsScheduled
 # Part 14.4.9 (#1341), TypeProof/EntryReports.lean.
 EntryReportsExact L3 proved entryReportsExact
-# TypeProof/EntryComposition.lean gives entryChecksExact_of from
-# ConstructionHeaders, its one open premise.
-EntryChecksExact L3 open
+# TypeProof/EntryComposition.lean (#1341, #1307)
+EntryChecksExact L3 proved entryChecksExact
 
 # #1266 TypeProof/EntryChecks.lean, piece 14's part 5
 AllEntryChecksIndependent L3 proved allEntryChecksIndependent
@@ -1169,8 +1160,8 @@ MemberObjectPlaces L12 proved memberObjectPlaces
 MemberPlacesStable L12 proved memberPlacesStable
 # ConcurrencyProof/MemberRows.lean
 MemberRowTransfers L12 open
-# ConcurrencyProof/MemberPending.lean
-MemberPendingTransfers L12 open
+# #1125 ConcurrencyProof/MemberPending.lean
+MemberPendingTransfers L12 proved memberPendingTransfers
 # #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
 MemberStepTransfers L12 open
 # #1127 ConcurrencyProof/JoinStart.lean
@@ -1353,7 +1344,7 @@ FirstCaseProgress L14 proved firstCaseProgress
 # in the first case and in the relay case (RelayCase.lean)
 FirstCaseWaitingChildKept L14 proved firstCaseWaitingChildKept
 FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
-RelayWaitingChildKept L14 open
+RelayWaitingChildKept L14 proved relayWaitingChildKept
 RelayWaitingChildMet L14 proved relayWaitingChildMet
 
 # #1257 ReferentOperand.lean, SyntaxProof/ReferentOperand.lean, OpProof/DomainFailure.lean
