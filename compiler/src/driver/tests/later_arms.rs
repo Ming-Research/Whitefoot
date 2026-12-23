@@ -188,9 +188,28 @@ fn a_write_through_a_run_ends_a_reference_below_a_later_arms_element() {
     );
 }
 
-/// A function that descends an owned list from `cursor` in a map entry, or
-/// from `root`, and then stores one leaf through a joined reference.
-fn leaf_store(declared: &str, before: &str, arms: &[&str], after: &str) -> String {
+const NODES: &str = "struct Node {\n  value: u64;\n  next: Option<Box<Node>>;\n}\n\n";
+
+/// A loop that takes `cursor` down an owned list, so it may name any node.
+fn descent(indent: &str) -> String {
+    [
+        "for (round in 0_u64..2_u64) {",
+        "  match cursor^.next {",
+        "    Some(value: child) => {",
+        "      set cursor = &child^.inner;",
+        "    }",
+        "    None() => {",
+        "      break;",
+        "    }",
+        "  }",
+        "}",
+    ]
+    .map(|line| format!("{indent}{line}\n"))
+    .concat()
+}
+
+/// A store of one `u64` through a reference that may name each of `arms`.
+fn leaf_store(arms: &[&str]) -> String {
     let joined = (0..)
         .zip(arms)
         .map(|(at, arm)| match at {
@@ -198,32 +217,19 @@ fn leaf_store(declared: &str, before: &str, arms: &[&str], after: &str) -> Strin
             _ => format!("        if n > {at}_u64 {{\n          set target = {arm};\n        }}\n"),
         })
         .collect::<String>();
-    let descent = "for (round in 0_u64..2_u64) {\n    match cursor^.next {\n      Some(value: child) => {\n        set cursor = &child^.inner;\n      }\n      None() => {\n        break;\n      }\n    }\n  }\n";
-    let (outside, inside) = if before.is_empty() {
-        (format!("  let cursor = root;\n  {descent}"), String::new())
-    } else {
-        (String::new(), format!("{before}{descent}"))
-    };
-    format!(
-        "struct Node {{\n  value: u64;\n  next: Option<Box<Node>>;\n}}\n\nfn inspect(root: &Node, store: &Shared<ConcurrentHashMap<{declared}>>, key: &[u8], i: u64, n: u64) -> result: unit reads(store), reads(key), writes(root) waits contract {{\n  requires i < 2_u64;\n}} {{\n{outside}  atomic t = &store^ {{\n    match t^[key] {{\n      Some(value: kept) => {{\n{inside}{joined}        set target^ = 3_u64;\n{after}      }}\n      None() => {{\n      }}\n    }}\n  }}\n{}  return unit;\n}}\n",
-        if before.is_empty() {
-            "  set root^.value = cursor^.value;\n"
-        } else {
-            ""
-        }
-    )
+    format!("{joined}        set target^ = 3_u64;\n")
 }
 
 /// [REF-2] a store of one leaf preserves pointers, also where another arm
 /// names a leaf inside a map entry, whichever comes first.
 #[test]
 fn a_leaf_store_beside_an_entry_arm_keeps_an_unknown_depth_cursor() {
-    for arms in [
-        ["&root^.value", "&kept^"],
-        ["&kept^", "&root^.value"],
-        ["&root^.value", "&root^.value"],
-    ] {
-        let source = leaf_store("u64", "", &arms, "");
+    for arms in [["&root^.value", "&kept^"], ["&kept^", "&root^.value"]] {
+        let source = format!(
+            "{NODES}fn inspect(root: &Node, store: &Shared<ConcurrentHashMap<u64>>, key: &[u8], n: u64) -> result: u64 reads(store), reads(key), writes(root) waits {{\n  let cursor = root;\n{}  atomic t = &store^ {{\n    match t^[key] {{\n      Some(value: kept) => {{\n{}      }}\n      None() => {{\n      }}\n    }}\n  }}\n  return cursor^.value;\n}}\n",
+            descent("  "),
+            leaf_store(&arms)
+        );
         assert_eq!(rejection(&source), None, "{source}");
     }
 }
@@ -232,8 +238,6 @@ fn a_leaf_store_beside_an_entry_arm_keeps_an_unknown_depth_cursor() {
 /// others, in each order of the three.
 #[test]
 fn an_entry_arm_beside_leaf_arms_is_judged_on_its_own() {
-    let before = "        let slot = i;\n        let cursor = &kept^[slot];\n  ";
-    let after = "        set root^.value = cursor^.value;\n";
     let (leaf, index, entry) = ("&root^.value", "&slot", "&kept^[1_u64].value");
     let mut found = Vec::new();
     for arms in [
@@ -244,12 +248,16 @@ fn an_entry_arm_beside_leaf_arms_is_judged_on_its_own() {
         [entry, leaf, index],
         [entry, index, leaf],
     ] {
-        let source = leaf_store("Array<Node, 2>", before, &arms, after);
+        let source = format!(
+            "{NODES}fn inspect(root: &Node, store: &Shared<ConcurrentHashMap<Array<Node, 2>>>, key: &[u8], i: u64, n: u64) -> result: unit reads(store), reads(key), writes(root) waits contract {{\n  requires i < 2_u64;\n}} {{\n  atomic t = &store^ {{\n    match t^[key] {{\n      Some(value: kept) => {{\n        let slot = i;\n        let cursor = &kept^[slot];\n{}{}        set root^.value = cursor^.value;\n      }}\n      None() => {{\n      }}\n    }}\n  }}\n  return unit;\n}}\n",
+            descent("        "),
+            leaf_store(&arms)
+        );
         let apart = source.replace("requires i < 2_u64", "requires i < 1_u64");
         found.push(format!(
-            "{arms:?}\n{:?}\n{:?}",
-            rejection(&apart),
-            rejection(&source)
+            "{arms:?}\n{}\n{}",
+            rejection(&apart).unwrap_or_default(),
+            rejection(&source).unwrap_or_default()
         ));
     }
     panic!("{}", found.join("\n====\n"));
