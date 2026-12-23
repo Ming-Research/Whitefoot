@@ -1,4 +1,4 @@
-fn grow(log: &Slots<u8, 16>, first: Bool, second: Bool) -> result: unit writes(log) contract {
+fn add_to(log: &Slots<u8, 16>, first: Bool, second: Bool) -> result: unit writes(log) contract {
   requires log^.len <= 8_u64;
   ensures log^.len >= entry(log)^.len;
 } {

@@ -288,6 +288,7 @@ impl Over<'_> {
             }
             let mut held: Vec<Option<Vec<Given>>> = vec![None; self.holders.len()];
             let mut lone = Lone::default();
+            let mut naming = Naming::default();
             for (index, candidate) in self.candidates.iter().enumerate() {
                 if !bounded[index] || candidate.holder.is_some_and(|holder| !self.holders[holder].remaining.contains(arm)) {
                     continue;
@@ -325,7 +326,7 @@ impl Over<'_> {
                     bounded[index] = false;
                     continue;
                 }
-                let units = connected(&former.problem.given, holding, own.as_ref(), &former.problem.atoms, &form);
+                let units = naming.connected(&former.problem.given, holding, own.as_ref(), &former.problem.atoms, &form);
                 let theory = Theory {
                     atoms: &former.problem.atoms,
                 };
@@ -519,6 +520,9 @@ impl AtFork {
     /// there, one a definition on every path to the fork gives, or one made
     /// of or read below such values.
     fn has(&self, state: &State<'_>, value: ValueId) -> bool {
+        if self.named.contains(&value) {
+            return true;
+        }
         let mut seen = HashSet::new();
         let mut pending = vec![value];
         while let Some(value) = pending.pop() {
@@ -682,12 +686,15 @@ fn candidates(
     } = bounded;
     let remaining = inputs.remaining;
     let mut out: Vec<Candidate> = Vec::new();
+    let mut formed: HashMap<(Option<usize>, bool, Vec<(ValueId, Num)>), usize> = HashMap::new();
     let mut push_held = |holder: Option<usize>, form: Vec<(ValueId, Num)>, tag: bool, kind: Kind, source: Option<Carried>| {
         let form = merged(form);
         if form.is_empty() {
             return;
         }
-        if let Some(known) = out.iter_mut().find(|known| known.form == form && known.tag == tag && known.holder == holder) {
+        let next = out.len();
+        let index = *formed.entry((holder, tag, form.clone())).or_insert(next);
+        if let Some(known) = out.get_mut(index) {
             if kind == Kind::State {
                 known.kind = Kind::State;
                 if let Some(source) = source
@@ -791,13 +798,15 @@ fn candidates(
     }
     // The relative forms, last: a form that is another kind's too is of that
     // kind, a transition form among them, which a margin reads.
+    let mut related: HashMap<usize, Vec<Vec<(ValueId, Num)>>> = HashMap::new();
     for place in places.iter().filter(|place| place.root.is_some()) {
         for arm in place.holder.map_or(remaining, |holder| holders[holder].remaining.as_slice()) {
-            let held = place.holder.map_or(&[][..], |holder| holding[holder][*arm].as_slice());
-            for (terms, _) in inputs.facts[*arm].iter().chain(held).flat_map(stated) {
+            let of_input = &*related.entry(*arm).or_insert_with(|| relating(&inputs.facts[*arm]));
+            let held = place.holder.map_or_else(Vec::new, |holder| relating(&holding[holder][*arm]));
+            for terms in of_input.iter().chain(&held) {
                 let forms = [
-                    parts::fork_form(state, place, *arm, &terms, at_fork),
-                    parts::pair_form(state, places, place, *arm, &terms, at_fork),
+                    parts::fork_form(state, place, *arm, terms, at_fork),
+                    parts::pair_form(state, places, place, *arm, terms, at_fork),
                 ];
                 for form in forms.into_iter().flatten() {
                     push_held(place.holder, form, false, Kind::Relative, None);
@@ -806,6 +815,13 @@ fn candidates(
         }
     }
     out
+}
+
+/// The terms of each comparison `facts` state between two or more values: a
+/// comparison of one value with a constant gives no relative or pair form.
+fn relating(facts: &[Fact]) -> Vec<Vec<(ValueId, Num)>> {
+    let terms = facts.iter().flat_map(stated).map(|(terms, _)| terms);
+    terms.filter(|terms| terms.len() > 1).collect()
 }
 
 /// The terms of `value` as an affine expression [REL-2] over values that
@@ -957,57 +973,65 @@ fn merged(form: Vec<(ValueId, Num)>) -> Vec<(ValueId, Num)> {
     out
 }
 
-/// The literals connected to the form, `holding` among the given ones, and
-/// `own` where there is one:
-/// each naming an atom of it, or an atom a connected literal names, a read's
-/// subscripts included. A literal that does not reach, a join's bound or a
-/// type range, is connected where it names a reached atom and reaches no
-/// further [STATE-4].
-fn connected(given: &[Given], holding: &[Given], own: Option<&Literal>, atoms: &[AtomKind], form: &Lin) -> Vec<Unit> {
-    let mut reached: BTreeSet<AtomId> = BTreeSet::new();
-    let reach = |atom: AtomId, reached: &mut BTreeSet<AtomId>| {
-        let mut pending = vec![atom];
-        while let Some(atom) = pending.pop() {
-            if reached.insert(atom)
-                && let Some(AtomKind::Read { subscripts, .. }) = atoms.get(atom as usize)
-            {
-                pending.extend(subscripts.iter().flat_map(Lin::atoms));
+/// Which of an input's literals name each atom, read as the input's literals
+/// grow.
+#[derive(Default)]
+struct Naming {
+    seen: usize,
+    literals: HashMap<AtomId, Vec<usize>>,
+}
+
+impl Naming {
+    /// The literals connected to the form, `holding` among the given ones, and
+    /// `own` where there is one: each naming an atom of it, or an atom a
+    /// connected literal names, a read's subscripts included. A literal that
+    /// does not reach, a join's bound or a type range, is connected where it
+    /// names a reached atom and reaches no further [STATE-4].
+    fn connected(&mut self, given: &[Given], holding: &[Given], own: Option<&Literal>, atoms: &[AtomKind], form: &Lin) -> Vec<Unit> {
+        for (index, given) in given.iter().enumerate().skip(self.seen) {
+            for atom in given.literal.atoms() {
+                self.literals.entry(atom).or_default().push(index);
             }
         }
-    };
-    for atom in form.atoms() {
-        reach(atom, &mut reached);
-    }
-    let literals = given
-        .iter()
-        .chain(holding)
-        .map(|given| (&given.literal, given.reaches))
-        .chain(own.map(|own| (own, true)))
-        .collect::<Vec<_>>();
-    let mut taken = vec![false; literals.len()];
-    loop {
-        let mut changed = false;
-        for (index, (literal, reaches)) in literals.iter().enumerate() {
-            if !taken[index] && literal.atoms().any(|atom| reached.contains(&atom)) {
-                taken[index] = true;
-                if *reaches {
-                    changed = true;
-                    for atom in literal.atoms() {
-                        reach(atom, &mut reached);
+        self.seen = given.len();
+        let beside = holding
+            .iter()
+            .map(|given| (&given.literal, given.reaches))
+            .chain(own.map(|own| (own, true)))
+            .collect::<Vec<_>>();
+        let mut reached: HashSet<AtomId> = HashSet::new();
+        let mut taken: BTreeSet<usize> = BTreeSet::new();
+        let mut taken_beside = vec![false; beside.len()];
+        let mut pending = form.atoms().collect::<Vec<_>>();
+        while let Some(atom) = pending.pop() {
+            if !reached.insert(atom) {
+                continue;
+            }
+            if let Some(AtomKind::Read { subscripts, .. }) = atoms.get(atom as usize) {
+                pending.extend(subscripts.iter().flat_map(Lin::atoms));
+            }
+            for index in self.literals.get(&atom).into_iter().flatten() {
+                if taken.insert(*index) && given[*index].reaches {
+                    pending.extend(given[*index].literal.atoms());
+                }
+            }
+            for ((literal, reaches), taken) in beside.iter().zip(&mut taken_beside) {
+                if !*taken && literal.atoms().any(|named| named == atom) {
+                    *taken = true;
+                    if *reaches {
+                        pending.extend(literal.atoms());
                     }
                 }
             }
         }
-        if !changed {
-            break;
-        }
+        let beside = beside.iter().zip(taken_beside).filter(|(_, taken)| *taken).map(|((literal, _), _)| *literal);
+        taken
+            .into_iter()
+            .map(|index| &given[index].literal)
+            .chain(beside)
+            .map(|literal| Unit::given(literal.clone()))
+            .collect()
     }
-    literals
-        .iter()
-        .zip(taken)
-        .filter(|(_, taken)| *taken)
-        .map(|((literal, _), _)| Unit::given((*literal).clone()))
-        .collect()
 }
 
 /// The fact a bound `form <= c` records: a relation where c is below what

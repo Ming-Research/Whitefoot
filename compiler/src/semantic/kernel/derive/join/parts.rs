@@ -91,6 +91,15 @@ fn may_be(state: &State<'_>, value: ValueId, variant: u32) -> bool {
     false
 }
 
+/// Whether the path below a value leads to a part [STATE-4], a payload
+/// `entered` above the value or not: through at most one payload, and below
+/// no subscript.
+fn is_part(path: &[Step], entered: bool) -> bool {
+    let below = |step: &Step| matches!(step, Step::Field(_) | Step::Deref | Step::Payload { .. } | Step::Measure(_));
+    let payloads = path.iter().filter(|step| matches!(step, Step::Payload { .. })).count();
+    path.iter().all(below) && payloads + usize::from(entered) <= 1
+}
+
 /// The order of the parts [STATE-4]: step by step, the fields as declared,
 /// then a `Box`'s content, then the measures.
 fn order(step: &Step) -> (u32, u32, u32) {
@@ -296,9 +305,6 @@ impl Search {
                 node => {
                     if let Some((base, path)) = based(node, value)
                         && !path.is_empty()
-                        && path
-                            .iter()
-                            .all(|step| matches!(step, Step::Field(_) | Step::Deref | Step::Payload { .. } | Step::Measure(_)))
                     {
                         below.entry(base).or_default().push(path);
                     }
@@ -429,7 +435,7 @@ impl Search {
                 }
             }
         }
-        out.retain(|path| path.iter().filter(|step| matches!(step, Step::Payload { .. })).count() + usize::from(entered) <= 1);
+        out.retain(|path| is_part(path, entered));
         self.known.insert((value, entered), out.clone());
         Ok(out)
     }

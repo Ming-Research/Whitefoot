@@ -2,7 +2,7 @@ struct Log {
   bytes: Slots<u8, 16>;
 }
 
-fn grow(log: &Log, first: Bool, second: Bool) -> result: unit writes(log) contract {
+fn add_to(log: &Log, first: Bool, second: Bool) -> result: unit writes(log) contract {
   requires log^.bytes.len <= 8_u64;
   ensures log^.bytes.len >= entry(log)^.bytes.len;
 } {
