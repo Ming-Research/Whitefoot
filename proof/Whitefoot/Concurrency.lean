@@ -209,6 +209,18 @@ def Control.waits {P : Type} : Control P → Bool
   | .joinOne _ _ => true
   | _ => false
 
+/-- Strand `s` is an overlapped member whose next step would be a waiting one:
+it runs, owes nothing first, and its running row ends, in the machine's store,
+in a waiting step (`Control.waits`). An execution stops such a member at a
+waiting host call (`whyMemberHost`). -/
+def MemberWaits {C P : Type} [Code C P] (c : C) (m : Machine P) (s : StrandId) : Prop :=
+  m.ended = none ∧
+    ∃ (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+      (ctl : Control P),
+      m.strand? s = some st ∧ st.member = true ∧ st.completed = false ∧ st.mode = .run ∧ st.pending = [] ∧
+        st.frames = f :: callers ∧
+        execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl ∧ ctl.waits = true
+
 /-- Whether a control is a self-tail transfer, a `return` statement's
 transfer to the function's entry [FN-10]. -/
 def Control.isTail {P : Type} : Control P → Bool
