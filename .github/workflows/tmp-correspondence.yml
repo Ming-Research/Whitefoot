@@ -31,3 +31,17 @@ jobs:
           check "another clause name" "$(range p k)" "$(range q k)"
           check "a definition of a place" $'  define v = n^.len;\n  requires v > m;' '  requires n^.len > m;'
           check "another definition name" $'  define v = m + 1_u64;\n  requires v > m;' $'  define w = m + 1_u64;\n  requires w > m;'
+      - name: Check member constructions
+        run: |
+          build() { # label, expression
+            d=$(mktemp -d)
+            printf 'struct Pair {\n  a: u8;\n}\n\nenum Sign {\n  Neg();\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let a = 1_u8;\n  let s = %s;\n  return std::process::exit_status(code: 0_u8);\n}\n' "$2" > "$d/main.wf"
+            echo "PROBE $1"; (cd "$d" && /tmp/whitefootc --check main.wf 2>&1 | head -12; echo "status ${PIPESTATUS[0]}")
+          }
+          build "a variant" "Sign::Neg()"
+          build "another variant" "Sign::Pos()"
+          build "a struct's member" "Pair::v()"
+          build "the run name" "Run::v()"
+          build "a prelude variant after its enum" "Option<u8>::Some(value: 1_u8)"
+          build "a borrowed operand" "imin(&a, 1_u8)"
+          build "a borrowed infix operand" "&a + 1_u8"
