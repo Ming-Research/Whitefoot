@@ -16,6 +16,14 @@ statements of the theory step it takes as premises (step 4 of the sketch
 below) are item 841's. It is a design record of a draft rule, and it is
 deleted with `spec/next/` at the switch (C13).
 
+Item 1749 replaced the step's splits by trials of a fixed depth. The near
+values, the pairs of reads fixed at the root and the five problems stay as
+this note gives them, and the five problems still have one outcome under
+every strategy tried. The splits of a branch, its leaves and the sketch of a
+proof that walks them ("What a proof of `DerChoiceFree` needs") are
+superseded: [LEAN-L9.md](LEAN-L9.md) gives the proof of the present rule,
+under which `DerInertLiterals` is no longer needed.
+
 ## The question, the comparison and what would reject it
 
 DER-1 step 4 ends: "A set stays contradictory when literals are added to it,

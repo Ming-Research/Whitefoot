@@ -456,12 +456,12 @@ theorem close_within (H : DerTheorySetMonotone) {c : Ctx} {s s' : Strategy} {t t
     · exact ⟨ls, e, hls⟩
     · obtain ⟨src, hs, h1, _⟩ := Decide.next_some hx
       have hs' : src ∈ (under c s').sources t' M := sources_mono (c := c) hls ht src hs
-      have hf := left_fewer (s := s) (s' := s') H hls hlow src
+      have hf := left_fewer (c := c) (s := s) (s' := s') H hls hlow src
       rw [h1] at hf
       exact absurd (List.eq_nil_of_length_eq_zero (Nat.le_zero.1 hf.len)) (hM.keeps hs').1
     · obtain ⟨src, hs, h1, hch⟩ := Decide.next_some hx
       have hs' : src ∈ (under c s').sources t' M := sources_mono (c := c) hls ht src hs
-      have hf := left_fewer (s := s) (s' := s') H hls hlow src
+      have hf := left_fewer (c := c) (s := s) (s' := s') H hls hlow src
       obtain ⟨hk1, hk2⟩ := hM.keeps hs'
       rcases Decide.changes_true hch with h2 | ⟨v, h2, hu, _⟩
       · cases h2
@@ -602,7 +602,8 @@ theorem derChoiceFree_of (H : DerTheorySetMonotone) (HS : DerSolvedSetMonotone) 
     Der.Order.bool_eq
       (derTrialMonotone_of H HS e s s' _ _ _ _ (Nat.le_refl _) (fun _ h => h))
       (derTrialMonotone_of H HS e s' s _ _ _ _ (Nat.le_refl _) (fun _ h => h))
+  have hU : ∀ e : Elab, e.undecided s = e.undecided s' := fun e => Der.Order.undecided_same H HS e s s'
   unfold derive
-  rw [hR, hR, Der.Order.undecided_same H HS _ s s']
+  simp only [hR, hU]
 
 end Kernel
