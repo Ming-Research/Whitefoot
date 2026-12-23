@@ -46,9 +46,10 @@ root that holds each, but for what the call writes. Production by production:
 
 A call of a declared function is a call [CALL-6] whichever way the rows
 carry it out: its arguments' acts, then the call's continuation, its result
-a value of its own. So is the exchange, which writes both of its places
-[OP-11], where the setting declares it. Every other form has no edge. After an
-edge's other acts, each root that leaves scope on it leaves the state [STATE-3].
+what a table row gives or a value of its own. An exchange is no call: it reads
+both of its places and writes each the other's value [OP-11]
+(`exchangeActs`). Every other form has no edge. After an edge's other acts,
+each root that leaves scope on it leaves the state [STATE-3].
 -/
 
 namespace Kernel
@@ -379,11 +380,11 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
       | _, _ => none
     if let some es := taken then es
     else if (formOf s).any (·.2 == "tuple") then
-      match (s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src rd.exprTy (.node "expr" [c]) with
+      match (s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src (.node "expr" [c]) with
       | some dc => if dc.enters then callEdge 0 again dc [] none else []
       | none => []
     else if let some e := propagated? s then
-      match declaredCall? prm sp src rd.exprTy e with
+      match declaredCall? prm sp src e with
       | some dc =>
         if dc.enters then callEdge 0 again dc [] none
         else propagates <|
@@ -398,7 +399,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
     | _ :: .leaf x :: _, some e =>
       let root := binderName x.text pt.pos
       let bind := fun (v : String) => [Act.declare x.text root v (nm "version")]
-      match declaredCall? prm sp src rd.exprTy e, spawnOf prm src e, objectOf prm src e with
+      match declaredCall? prm sp src e, spawnOf prm src e, objectOf prm src e with
       | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc
           (bind (nm0 "result")) (some root)
       -- A starting call's join binds its result.
@@ -428,7 +429,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
         let root := binderName x q
         let bind := fun (v : String) => [Act.declare (σ := σ) x root v (nm "version")]
         let resumed := target.map (stmtContinuation posInfo f pt.pos)
-        match declaredCall? prm sp src rd.exprTy e, objectOf prm src e with
+        match declaredCall? prm sp src e, objectOf prm src e with
         | some dc, _ => callEdge 0 (if dc.enters then resumed else target) dc (bind (nm0 "result")) (some root)
         | none, some _ => objectEdge resumed e (nm "object") root (bind (nm "object"))
         | none, none =>
@@ -440,7 +441,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
   | "set_stmt", 0 =>
     match s.kids.find? (·.prod == "place"), expr? s with
     | some p, some e =>
-      match declaredCall? prm sp src rd.exprTy e, updateOf prm src s with
+      match declaredCall? prm sp src e, updateOf prm src s with
       | some dc, some u =>
         match updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") with
         | some (acts, info, write) =>
@@ -476,7 +477,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
   | "expr_stmt", 0 =>
     match s.kids with
     | c :: _ =>
-      match declaredCall? prm sp src rd.exprTy (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
+      match declaredCall? prm sp src (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
       | some dc, _ => callEdge 0 (if dc.enters then resume else next) dc [] none
       | none, some _ => startEdge resume (.node "expr" [c])
       | none, none =>
@@ -488,7 +489,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
   | "return_stmt", 0 =>
     match s.kids.filter (·.prod == "expr") with
     | [e] =>
-      match declaredCall? prm sp src rd.exprTy e, objectOf prm src e with
+      match declaredCall? prm sp src e, objectOf prm src e with
       | some dc, _ =>
         if dc.enters then callEdge 0 again dc [] none
         else returned.flatMap fun (q, rest) => callEdge 0 (some q) dc rest none
@@ -507,7 +508,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
     let blocks := (blocksOf form).length
     match expr? form with
     | some c =>
-      match declaredCall? prm sp src rd.exprTy c with
+      match declaredCall? prm sp src c with
       | some dc =>
         if dc.enters then callEdge 0 again dc [] none
         else
@@ -523,7 +524,7 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
   | "match_stmt", 0 =>
     match expr? form with
     | some c =>
-      match declaredCall? prm sp src rd.exprTy c with
+      match declaredCall? prm sp src c with
       | some dc =>
         if dc.enters then callEdge 0 again dc [] none
         else

@@ -502,7 +502,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
           have hcontent : contentIn (evalAll σ u S') ver =
               match (contentValue (evalAll σ u S) old).bind
                 ((tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t) with
-              | some w => some (.owned w)
+              | some w => some (Held.owned w)
               | none => contentIn (evalAll σ u S) old := by
             rw [content_node I'.wf u hself rfl]
             have reads := tableCall_has w cf op
@@ -605,8 +605,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
               rcases h2 with ⟨h2, _⟩ | h2
               · obtain ⟨x, hx⟩ := hwritten
                 exact absurd hx (h2 x)
-              · dsimp only at h2
-                rw [hmv] at h2
+              · rw [hmv] at h2
                 exact h2
             refine ⟨?_, Or.inr ?_⟩
             · rw [C.types _ (hvers _ _ hm)]
