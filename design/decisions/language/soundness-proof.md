@@ -347,7 +347,7 @@ The Lean model's loop-header summary of part L4 holds only what the header's bac
 
 ### decision taken-member-steps-defined-is-open-beside-the-amended-permission
 `TakenMemberStepsDefined` takes `ObligationsSound` in `MemberFacts` and is open, while the compiler already refuses the overlaps the amended PAR-1 and PAR-2 refuse.
-- rejected: an agent proposed proving the frame statements in the change that amends the overlap permission, so that the row is proved there; the owner rejected it, because the frame blocks would join that change, one waiting for the model of calls and effects, and the compiler fix would wait too.
+- rejected: an agent proposed proving the frame statements in the change that amends the overlap permission, so that the statement is proved there; the owner rejected it, because the frame blocks would join that change, one waiting for the model of calls and effects, and the compiler fix would wait too.
 - rejected: an agent proposed holding the amendment until a block proves the statement; the owner rejected it, because the compiler fix would wait for a large new proof while builds with `--par` could still read out of bounds or race.
 
 ### decision nested-joins-require-the-returned-copies
