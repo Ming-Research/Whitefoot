@@ -48,6 +48,7 @@ state reads from other chapters beyond the relation language:
 | `constBounds` | the least and greatest integer a constant's read may select | CONST-2 | L3 |
 | `rowPaths` | the paths at or below a reference parameter's referent its effect row names | EFF-1 | L6 |
 | `rowWrites` | the entries a function's effect row writes | EFF-1 | L6 |
+| `rowOp` | the operation table row a function is the record of, which `rowChanges` reads | OP-17 | L5 |
 | `component` | the functions of a function's call-graph component | CALL-6 | L6 |
 | `carriedClause` | an invariant a type carries, as a clause over its binder | INV-2 | L11 |
 | `theoryContra` | DER-1's theory step over a list of relations | DER-1 | L9 |
@@ -2262,7 +2263,7 @@ differ only at or below a place written through another root.
 | --- | --- |
 | Entry | `formalAgreement` makes the version at entry equal to what the entry store holds at the capture. |
 | An act | A write puts the same content at the same place on both sides. A write through another root changes only the store, apart from what the formal observes (`PlaceApart`). |
-| A header | `FromHeader` gives the parts the loop writes what the store holds. The other parts are the entering version's. |
+| A header | `FromHeader` gives the parts the loop changes what the store holds. The other parts are the entering version's. |
 | A call | `CallInputs` gives the written parts what the store holds after the call. The other parts are those of the version before it. |
 | A join | It passes on the version of the input taken. |
 | Another source's step | `Untouched` keeps every place of the formal's capture. |
@@ -2431,6 +2432,45 @@ therefore owes neither comparison.
 **Affected blocks.** Only the composition (item 893) and the assemblies that
 prove `Describes` read `Untouched`. The statements of the other pieces are
 unchanged.
+
+### The places a loop's header takes as changed (item 1771)
+
+STATE-3 says which places a step changes: those it writes or, for a call of
+an operation table row, those of them whose value the row's cells do not give
+as before. STATE-5's header version keeps every place no iteration changes.
+`StateSetting.rowChanges` gives a call's changed places and `callChanges`
+substitutes them. `headerOf` lists them for the header, and `HeaderInfo.writes`
+names each as a `ChangedPlace`: a path, or the word that stores a measure of the
+window there. For a growth that is the capacity of the window in the cell, and
+for a ring's two front rows the length, the head and every element.
+`overlayWord` takes the word from the header's own value. It also takes the
+number of slots from there, which no read observes, and each slot keeps the
+entering content's value where both contents hold one.
+
+`StateProof/Header/Windows.lean` proves the list against part L5's rows: the
+window or cell each of the four rows stores is the one before it with the
+listed places taken from the new one (`grow_changes`, `growPaged_changes`,
+`placeFront_changes`, `takeFront_changes`). `Fixtures/HeaderChanges.lean` has
+a header over a growing cell. Its version has the entering length and
+elements whatever the header's own value is, and its capacity is the own
+value's. With the whole cell listed instead, it has neither. An
+iteration that changes an element fails the comparison of `UnwrittenKept`.
+
+Two readings are coarser than STATE-3's sentence, and item 1790 takes both up:
+
+- **A call in straight-line code.** `callWritten` gives every place the
+  callee's row writes a value of its own, changed or not. After a growth or a
+  front row the state holds of the window only what the call's postconditions
+  state, so the elements a growth keeps have no known value.
+- **The elements below an index.** `insert_at`, `remove_at` and `split_off`
+  keep the elements below theirs, and `changedPlaces` lists every filled slot
+  their rows write. A header's subscripts stand for any offset, so no header
+  can keep those elements. A call in straight-line code can.
+
+Both are sound. A place that takes a value of its own has no fact of the old
+content, and the valuation gives it what the store holds, so the state says
+less and what it says stays true. What they cost is completeness: the draft
+accepts programs whose relations this model does not derive.
 
 ### The header's corrections before its parts (item 1685)
 
@@ -3828,9 +3868,8 @@ makes its steps:
   creates or `shared_share` shares (a value of its own), and of a starting
   call, whose arguments the start evaluates and whose result its join point
   (phase 5) binds as a value of its own;
-- `set` of a binding, of an element and through a reference whose referent
-  root the code knows: a reference parameter's `x^`, or an atomic
-  statement's state;
+- `set` of a binding, of a part of one, and of a place reached through any
+  reference, whether or not the code knows the root it refers to;
 - an expression statement, a conditional, an ordinary loop, `break`,
   `continue` and an invariant statement;
 - a return of any expression whose activation goes on to phase 4, with the
@@ -3859,21 +3898,45 @@ A call of a declared function, a function of the source or one the rows
 carry out as an operation, such as `std::process::exit_status`, is a call
 [CALL-6]: its arguments' acts, then its continuation, its result a value of
 its own. `Act.row` is used only for the operation table's rows. A `match`
-with an arm that names a constant or that binds a payload through a
-reference, a value initializer, a delivery, a propagation, a result list, a
-destructuring, a construction with fields, a `move` out of a proper part of
-a binding, a whole-statement starting call, a
-return that joins started contexts (phase 9) and an atomic
-statement whose guard calls a declared function have no edge.
+with an arm that names a constant, a delivery that leaves an atomic block, a
+propagation, a result list, a whole-statement starting call, a return that
+joins started contexts (phase 9) and an atomic statement whose guard calls a
+declared function have no edge. Neither has a statement, a delivery among
+them, with one of these expressions:
+- a reference to a run of elements, such as `&v[1_u64..3_u64]`;
+- an object's creation or share, except as the right side of a `let`, such as
+  `give shared_share::<State>(shared: &g);`;
+- the exchange, `swap(first: &p, second: &q)`.
 
-A `move` out of a field, a payload field or an element, an in-place update's
-among them, has no edge because reading and consuming the part alone leave
-the root a value with a part missing at the next arrival, and `StoreTyped`
-asks for a value of its version's type. The two cases need different acts. In
+The rows themselves end outside the model where an edge leaves an atomic block
+before its end (`leavingAtomic`), at a reference to a run of elements, and at
+an object's creation or share outside a `let`, so a run gives nothing to
+compare such an edge with. They do carry out the exchange: only the symbolic
+code lacks its acts (`exprActs`).
+
+A place reached through a reference is written, read or referred to again by
+the reference's value (`Act.through`, `Act.readThrough`, `Act.refPart`),
+whether or not the code knows the root it refers to. A value `if` or `match`
+has the edges of its statement form, and a delivery binds the initializer's
+name on its edge to the point after the initializer [GIVE-1]. A destructuring
+reads each field it names and binds it.
+
+A loop that assigns another reference to a reference variable declared before
+it has its edges, but the state at its header gives that variable no path:
+`headerOf` leaves `HeaderInfo.summaries` empty. A write, read or call through
+the variable after the header is then not formed, whether it refers to a whole
+binding or to a part, so `StepStaysCovered` says nothing of such a program.
+REF-1 gives the variable a description at the header: the entering paths, or a
+known prefix with an unknown tail where the loop adds a path of the same root.
+`HeaderInfo.formedIn` admits such a tail only below a range.
+
+A `move` out of a field, a payload field or an element cannot read and
+consume the part alone: the root would hold a value with a part missing at
+the next arrival, and `StoreTyped` asks for a value of its version's type. In
 an in-place update, `set s.f = g(old: move s.f);`, the owner stays, nothing is
 released, and the call's result fills the part [OP-12]. Elsewhere a move out
 of a field ends the whole owner, whose other parts are released [WIN-3,
-OWN-17].
+OWN-17], on an edge to the statement's second row.
 
 After an edge's other acts, each root that leaves scope on it leaves the
 state (`Act.leave`), by STATE-3's line "A root that leaves scope [REF-2] has
@@ -3886,6 +3949,14 @@ with the content the statement wrote, which another strand may since have
 written (`Fixtures/FirstCaseStates.lean`, the first control).
 
 Each arrival (`Arrive`) records the join input and the returned result.
+`Arrive.writes` records each write of the edge's call by the reference value
+the callee writes through. Each version the write makes takes what the store
+holds of its whole root after the call (`CallInputs`), and the arrival finds
+those roots among the reference value's paths (`writtenRoots`) in the state
+just after the call (`Arrive.called`). The state of the point the edge
+reaches need not have the reference, as where a loop ends in the call and the
+edge passes the loop's header (`callAtLoopEndProblems` in `Runs.lean`). A call that writes a run of
+elements has no such record, and `unformedCalls` lists it.
 `Arrive.owns` pairs each other value the edge makes, including each
 version with no cases, with its root. These include an object's handle, a
 starting call's result, an atomic statement's state, a header's versions

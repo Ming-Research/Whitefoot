@@ -371,8 +371,8 @@ pub(crate) fn may_meet(
             self.graph
         }
 
-        fn shares(&self, _: IrRootId) -> bool {
-            true
+        fn shares(&self, left: IrRootId, right: IrRootId) -> bool {
+            left == right
         }
 
         fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {

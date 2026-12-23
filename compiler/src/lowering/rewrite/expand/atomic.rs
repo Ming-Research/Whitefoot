@@ -19,7 +19,7 @@ use crate::lowering::builder::{
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
     BindingId, CheckedExpression, CheckedFunction, CheckedMode, CheckedPlaceRoot,
-    CheckedResolvedPlace, CheckedStatement, CheckedTarget, CheckedTargetKind, CheckedType,
+    CheckedPlaces, CheckedStatement, CheckedTarget, CheckedTargetKind, CheckedType,
     CheckedValue,
 };
 use crate::{
@@ -82,7 +82,7 @@ pub(super) fn atomics(
 /// it.
 fn key_set_borrows(
     function: &IrFunction,
-    keep: impl Fn(&IrOrigin, &[CheckedResolvedPlace], Option<bool>) -> Option<bool>,
+    keep: impl Fn(&IrOrigin, &CheckedPlaces, Option<bool>) -> Option<bool>,
 ) -> Result<Vec<(IrValueId, HeldEntries)>, RewriteFailure> {
     let types = &function.analysis.types;
     let key_set = |value: IrValueId| {
@@ -855,7 +855,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             };
             Some(
                 writable == Some(true)
-                    && write_places.iter().all(|place| match place.root {
+                    && write_places.roots().into_iter().all(|root| match root {
                         CheckedPlaceRoot::Binding(root) => !read_only(root),
                         CheckedPlaceRoot::Constant(_) => true,
                     }),
@@ -1385,7 +1385,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 in_place: false,
                 mode: CheckedMode::Reference,
                 writable: Some(false),
-                write_places: Vec::new(),
+                write_places: CheckedPlaces::default(),
             }),
             origin,
         );

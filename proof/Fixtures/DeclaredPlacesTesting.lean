@@ -16,8 +16,9 @@ namespace DeclaredPlaces
 open Kernel Fixture
 
 /-- A program, whether each step of its run is compared with the symbolic
-code, which has no edge for the value forms, and what bindings of `main` hold:
-each by its name and its statement. -/
+code, and what bindings of `main` hold: each by its name and its statement. A
+result list and a propagation have no edge there, so their runs, and that of a
+starting call given a part, are the machine's alone. -/
 private structure Trial where
   what : String
   text : String
@@ -133,10 +134,10 @@ private def moves : List Trial := [
   { what := "payload moved beside its sibling", text := payloadBesidePayload, holds := [("y", [2], 9)] },
   { what := "part moved to a returned call", text := returnedCall, holds := [("n", [1], 7)] },
   { what := "part moved out of a parameter", text := movedParameter, holds := [("y", [2], 6)] },
-  { what := "part delivered", text := given "0_u64", compared := false, holds := [("n", [3], 6)] },
-  { what := "part delivered through a call", text := given "1_u64", compared := false, holds := [("n", [3], 7)] },
-  { what := "part moved to a value conditional", text := valueIf, compared := false, holds := [("y", [2], 1)] },
-  { what := "part moved to a value match", text := valueMatch, compared := false, holds := [("y", [2], 6)] },
+  { what := "part delivered", text := given "0_u64", holds := [("n", [3], 6)] },
+  { what := "part delivered through a call", text := given "1_u64", holds := [("n", [3], 7)] },
+  { what := "part moved to a value conditional", text := valueIf, holds := [("y", [2], 1)] },
+  { what := "part moved to a value match", text := valueMatch, holds := [("y", [2], 6)] },
   { what := "part moved in result lists", text := resultList, compared := false,
     holds := [("x", [2], 8), ("n", [3], 6), ("y", [6], 7), ("z", [7], 4)] },
   { what := "part moved to a propagation", text := propagated, compared := false, holds := [("x", [1], 6)] },
@@ -228,8 +229,6 @@ private def binderToCallInLoop := program (choiceDecl ++ bumpDecl) (["  let m = 
   "  for (i in 0_u64..2_u64) {"] ++ (takenArm "r^" ["      bump(slot: a);"]).map ("  " ++ ·) ++
   ["  }", "  let e = m.Taken.amount;", "  let g = e;"])
 
-/-- The last two run on the machine alone: an arrival records what a call wrote
-only at a whole root (`writesRecorded`), whatever reference it was passed. -/
 private def matches_ : List Trial := [
   { what := "match through a parameter", text := matchParameter, holds := [("y", [2], 2)] },
   { what := "match below a parameter", text := matchParameterField, holds := [("y", [2], 6)] },
@@ -237,8 +236,8 @@ private def matches_ : List Trial := [
   { what := "match through a rebound reference", text := matchRebound, holds := [("e", [6], 5)] },
   { what := "payload written after the match", text := matchThenWrite, holds := [("e", [4], 9)] },
   { what := "integer matched through a reference", text := matchInteger, holds := [("z", [4], 6)] },
-  { what := "binder passed to a call", text := binderToCall, compared := false, holds := [("e", [3], 9)] },
-  { what := "binder passed to a call in a loop", text := binderToCallInLoop, compared := false, holds := [("e", [3], 9)] }]
+  { what := "binder passed to a call", text := binderToCall, holds := [("e", [3], 9)] },
+  { what := "binder passed to a call in a loop", text := binderToCallInLoop, holds := [("e", [3], 9)] }]
 
 /-- The header lists the payload the callee writes [STATE-5, CALL-6], so that
 what the payload held before the loop is not read after it. -/
@@ -337,7 +336,7 @@ private def otherReferences : List String :=
   expect "the header lists a part of a parameter's referent"
     ((treeOf parameterLoop).any fun tree =>
       match SymCode.into (symOf tree) { fn := "settle", pos := [1], tag := "header" } with
-      | .header _ _ h => h.writes.map (fun (r, p) => (r, pathText p)) == [(referentName "slot", [".left"])]
+      | .header _ _ h => h.writes.map (fun (r, p) => (r, pathText p.path ++ p.word.toList)) == [(referentName "slot", [".left"])]
       | _ => false) ++
   expect "a call through a binder outside a loop replaces the payload's value"
     (derivedValues (program (choiceDecl ++ bumpDecl) ([taken, "  let r = &m;"] ++ takenArm "r^" ["      bump(slot: a);"] ++
