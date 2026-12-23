@@ -252,128 +252,6 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
-    // [REF-2] a write of an element that may be the one a joined reference
-    // names, whichever of its two elements was formed first.
-    RepairPair {
-        name: "joined-reference-with-its-first-element-apart.wf",
-        rejected: br#"struct Cell {
-  value: u64;
-}
-
-fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
-  requires i < 4_u64;
-  requires j < 4_u64;
-} {
-  if chosen^[0_u64] < 4_u64 {
-    if chosen^[0_u64] != j {
-      let kept = &cells^[chosen^[0_u64]].value;
-      if c {
-        set kept = &cells^[i].value;
-      }
-      set cells^[j] = Cell(value: 0_u64);
-      return kept^;
-    }
-  }
-  return 0_u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "REF-2",
-        sentences: &[
-            "]: InvalidReferenceUse\n",
-            "\n  binder: kept\n",
-            "\n  event: a proper prefix of the reference's path was written\n",
-            "\n  mechanical_fix: form the reference again after that event\n",
-        ],
-        repaired: &[br#"struct Cell {
-  value: u64;
-}
-
-fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
-  requires i < 4_u64;
-  requires j < 4_u64;
-} {
-  if chosen^[0_u64] < 4_u64 {
-    if chosen^[0_u64] != j {
-      set cells^[j] = Cell(value: 0_u64);
-      let kept = &cells^[chosen^[0_u64]].value;
-      if c {
-        set kept = &cells^[i].value;
-      }
-      return kept^;
-    }
-  }
-  return 0_u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
-        name: "joined-reference-with-its-second-element-apart.wf",
-        rejected: br#"struct Cell {
-  value: u64;
-}
-
-fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
-  requires i < 4_u64;
-  requires j < 4_u64;
-} {
-  if chosen^[0_u64] < 4_u64 {
-    if chosen^[0_u64] != j {
-      let kept = &cells^[i].value;
-      if c {
-        set kept = &cells^[chosen^[0_u64]].value;
-      }
-      set cells^[j] = Cell(value: 0_u64);
-      return kept^;
-    }
-  }
-  return 0_u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "REF-2",
-        sentences: &[
-            "]: InvalidReferenceUse\n",
-            "\n  binder: kept\n",
-            "\n  event: a proper prefix of the reference's path was written\n",
-            "\n  mechanical_fix: form the reference again after that event\n",
-        ],
-        repaired: &[br#"struct Cell {
-  value: u64;
-}
-
-fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
-  requires i < 4_u64;
-  requires j < 4_u64;
-} {
-  if chosen^[0_u64] < 4_u64 {
-    if chosen^[0_u64] != j {
-      set cells^[j] = Cell(value: 0_u64);
-      let kept = &cells^[i].value;
-      if c {
-        set kept = &cells^[chosen^[0_u64]].value;
-      }
-      return kept^;
-    }
-  }
-  return 0_u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
 ];
 
 /// The pairs that need places the active rules do not tell apart: those
@@ -687,6 +565,128 @@ fn exchange(rows: &Array<Node, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bo
     }
   }
   return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [REF-2] a write of an element that may be the one a joined reference
+    // names, whichever of its two elements was formed first.
+    RepairPair {
+        name: "draft-joined-reference-with-its-first-element-apart.wf",
+        rejected: br#"struct Cell {
+  value: u64;
+}
+
+fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      let kept = &cells^[chosen^[0_u64]].value;
+      if c {
+        set kept = &cells^[i].value;
+      }
+      set cells^[j] = Cell(value: 0_u64);
+      return kept^;
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REF-2",
+        sentences: &[
+            "]: InvalidReferenceUse\n",
+            "\n  binder: kept\n",
+            "\n  event: a proper prefix of the reference's path was written\n",
+            "\n  mechanical_fix: form the reference again after that event\n",
+        ],
+        repaired: &[br#"struct Cell {
+  value: u64;
+}
+
+fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      set cells^[j] = Cell(value: 0_u64);
+      let kept = &cells^[chosen^[0_u64]].value;
+      if c {
+        set kept = &cells^[i].value;
+      }
+      return kept^;
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-joined-reference-with-its-second-element-apart.wf",
+        rejected: br#"struct Cell {
+  value: u64;
+}
+
+fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      let kept = &cells^[i].value;
+      if c {
+        set kept = &cells^[chosen^[0_u64]].value;
+      }
+      set cells^[j] = Cell(value: 0_u64);
+      return kept^;
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REF-2",
+        sentences: &[
+            "]: InvalidReferenceUse\n",
+            "\n  binder: kept\n",
+            "\n  event: a proper prefix of the reference's path was written\n",
+            "\n  mechanical_fix: form the reference again after that event\n",
+        ],
+        repaired: &[br#"struct Cell {
+  value: u64;
+}
+
+fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] < 4_u64 {
+    if chosen^[0_u64] != j {
+      set cells^[j] = Cell(value: 0_u64);
+      let kept = &cells^[i].value;
+      if c {
+        set kept = &cells^[chosen^[0_u64]].value;
+      }
+      return kept^;
+    }
+  }
+  return 0_u64;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
