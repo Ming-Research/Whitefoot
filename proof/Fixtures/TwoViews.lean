@@ -101,6 +101,18 @@ def besideSuffix (target : String) (field : String) : Option Eff5Fail :=
 #guard (besideSuffix "p" "value").isSome
 #guard (besideSuffix "q" "count").isSome
 
+/-- Whether steps appended to a path are appended to its location, as
+`OverlapAt.Appends` asks of a resolver. -/
+def appended (steps more : List RStep) : Bool :=
+  let o := Probe.Calls.overlapAt []
+  o.resolve (Probe.Calls.loc "x" (steps ++ more)) ==
+    (o.resolve (Probe.Calls.loc "x" steps)).map (·.extend (more.map Probe.Calls.stepOf))
+
+#guard appended [.field "count"] [.field "value"]
+#guard appended [.below 0 "p", .field "count"] [.field "value"]
+-- An unknown descendant is no such step: it makes a path a summary.
+#guard !appended [.field "count"] [.below 0 "p"]
+
 /-! The machine's places of two projections of one target are the two fields
 of the target the frame holds, not fields of the known prefix. -/
 

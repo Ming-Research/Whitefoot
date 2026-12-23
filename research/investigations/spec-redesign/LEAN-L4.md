@@ -15828,6 +15828,7 @@ acceptance:
 | Premise | What it says | Owner |
 |---|---|---|
 | `ViewsAgree` | the two views describe one program | #762 |
+| `RunsAgree` | a point is one node in both views, and both give its captured symbols one value; taken by both halves of `RowCoverHyp` | the nodes, #762; one valuation that meets both chapters' statements, #1875 |
 | `coarseCallsOk`, `RowAloneSeparates` | the limit: EFF-5 accepts each call at two coarser rows, and a row holds apart alone what it holds apart with the requirements | #1891 removes it |
 | `CallsRead` | each call is a written one GRAM-8, TYPE-5, OP-12 and WAIT-3 accept | #762 |
 | `otherEventsTyped` | the events that are neither calls nor returns are typed; three conditions are on the places a formation or a selection through a reference selects | #762; the three, #508 |
@@ -15836,8 +15837,14 @@ acceptance:
 | `measuresKept` | no reference to a measure is taken | #1897 |
 | `CutEntriesApart` | the entries behind an answer that two places are apart select, and select nothing in common | #1891; that they do not overlap, #814 |
 | `FormedBefore` | a location selects in the store before a step what it selects where the row reads it; the write half of `RowCoverHyp` takes it of writes, the read half of reads | #508 |
+| `CoverTargetsHeld` | each loop-header summary a node names has its current target under its known prefix; `comparedTargetsHeld` carries it to the paths a call compares, which `ResolvedOverlapSound` and `ArgumentsDoNotInterfere` ask it of | #814 |
+| `OverlapAt.Appends`, `Boundary.NamesNoSummary` | place resolution takes a path step by step, and no row or contract names a summary; taken by `comparedTargetsHeld` | #762 |
 
-The last is taken because chapter 9 reads a path's places in the store before
+A program with a function of several results [FN-1] is outside the limit as
+well: chapter 7's body records at most one (`Body.result`), so
+`signaturesAgree` holds of no such program. No item removes this yet.
+
+`FormedBefore` is taken because chapter 9 reads a path's places in the store before
 the step, while the realization forms each location in the store its access
 finds: an earlier write of the same row may move a descriptor word that a
 ring's position reads.

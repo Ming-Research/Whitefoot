@@ -191,10 +191,5 @@ theorem resolvedOverlapAt {c : C} {env : Env} {r : Realization T P} {m : Machine
       exact locationsApart (cells fn i) (fun q hq => answers s st fr fn i q run site hq) (held s st fr run)
         hj ha.1 hb.1 ha.2 hb.2 hx hy p px q qy
 
-/-- Steps appended below a location keep its known prefix and target. -/
-theorem targetHeld_extend (l : Loc T) (ss : List (StepR T)) :
-    (l.extend ss).targetHeld tc val st act targets = l.targetHeld tc val st act targets := by
-  cases l <;> rfl
-
 end ViewsProof
 end Kernel

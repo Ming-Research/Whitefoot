@@ -936,6 +936,7 @@ import Whitefoot.SafetyMachine
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.ViewsProof.Overlap
+import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
 import Whitefoot.ViewsProof.Order
 import Whitefoot.ViewsProof.Program

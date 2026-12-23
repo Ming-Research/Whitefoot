@@ -62,7 +62,9 @@ def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (
 function `fn`, the conditions under which OWN-7's judgment speaks of its
 places: it resolves, its subscripts, ranges and shapes are within bounds in
 the machine's store (`Loc.heldAt`), and, where it names a loop-header summary,
-the summary's current target is one (`Loc.targetHeld`). -/
+the summary's current target is one (`Loc.targetHeld`). `comparedTargetsHeld`
+(`ViewsProof/Targets.lean`) gives the last of every path a call compares, from
+`CoverTargetsHeld`. -/
 def Realization.standsAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
     (i : Nat) (a : CodePath) : Bool :=
   ((r.states fn i).resolve a).any fun l =>
@@ -645,8 +647,9 @@ def ReferencesHeldAt [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
 /-- Owed by part L4's frame invariant (#814): each loop-header summary that a
 running frame's node names (`BodyView.pathsAt`) has its current target under
 its known prefix (`Loc.targetHeld`), as part L4's `targetsShared` says of the
-reference variable's own locations. Steps appended below a summary keep its
-target, so the paths a call's row substitutes have it too. -/
+reference variable's own locations. `comparedTargetsHeld`
+(`ViewsProof/Targets.lean`) carries it to the paths a call compares, its
+callee's row and contract substituted. -/
 def CoverTargetsHeld [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
