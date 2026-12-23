@@ -217,7 +217,7 @@ def AcceptedClosureEnds : Prop :=
     (∀ pr fuel l3 p, L3.EntryChecksIndependent visit pr fuel l3 p) ∧
     ∀ pr l3 sel supplied p,
       (∀ u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p →
-        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.RowsInDomain pr l3 →
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.RowsInDomain l3 →
           ∃ n, ∀ fuel, n ≤ fuel → ∀ e, L3.Selected pr l3 p e →
             Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true) ∧
         ∀ fuel, L3.EntryCoverage visit pr fuel l3 supplied p u) ∧
