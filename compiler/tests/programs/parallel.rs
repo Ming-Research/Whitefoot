@@ -803,6 +803,14 @@ fn meta_commit_output(output: &Output) -> (u64, u64) {
 fn statements_on_different_keys_compute_together_and_meet_only_at_the_meta_commit() {
     let overlap = build_program(&compile_program("meta_commit_overlap.wf"));
     let held = build_program(&compile_program("meta_commit_held.wf"));
+    assert_overlap_until_the_meta_commit(&overlap, &held);
+}
+
+/// The criterion above, over the two programs of one rule set.
+pub(super) fn assert_overlap_until_the_meta_commit(
+    overlap: &super::support::CompiledProgram,
+    held: &super::support::CompiledProgram,
+) {
     let mut overlap_best = u64::MAX;
     let mut held_best = u64::MAX;
     let mut rounds = Vec::new();
