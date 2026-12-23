@@ -27,7 +27,7 @@ fn a_kept_branch_whose_name_competes_is_listed_and_left() {
         ),
         (
             "arm-binder.wf",
-            "  if x < 9_u64 {\n    let v = 1_u64;\n  }\n  let held = Some<u64>(value: x);\n  match held {\n    Some(value: v) => {\n      let low = v;\n    }\n    None() => {\n    }\n  }\n",
+            "  if x < 9_u64 {\n    let v = 1_u64;\n  }\n  let maybe = Some<u64>(value: x);\n  match maybe {\n    Some(value: v) => {\n      let low = v;\n    }\n    None() => {\n    }\n  }\n",
         ),
         (
             "invariant.wf",
