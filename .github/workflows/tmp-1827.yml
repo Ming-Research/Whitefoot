@@ -26,7 +26,7 @@ jobs:
           compiler=$PWD/compiler/target/release/whitefootc
           nproc
           for source in research/investigations/apart-iteration-facts/probes/nested/*.wf; do
-            case "$source" in *item*|*inner-invariant*) continue ;; esac
+            case "$source" in *inner-local*|*earlier-call-stated*) ;; *) continue ;; esac
             name=$(basename "$source" .wf)
             echo "=== $name"
             "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | sed "s#$(dirname "$source")/##" | grep -v 'box_array_filled\|PAR denied' | cut -c1-330 | head -40
@@ -40,12 +40,12 @@ jobs:
               echo "$mode: exit $? (124 is stopped after 5 s)"
               "$compiler" $flag --sanitize thread -o "$plain.tsan" "$source" 2>&1 | head -20
               WF_WORKERS=4 "$plain" & pid=$!
-              sleep 8
+              sleep 4
               top -H -b -n1 -p "$pid" | tail -n +7 | head -8
               sudo gdb -p "$pid" -batch -ex 'thread apply all bt 6' 2>/dev/null | grep -E '^#|^Thread' | cut -c1-140
               kill "$pid"
               for try in 1 2; do
-                WF_WORKERS=4 timeout 40 "$plain.tsan" > "$plain.log" 2>&1
+                WF_WORKERS=4 timeout 150 "$plain.tsan" > "$plain.log" 2>&1
                 echo "$mode ThreadSanitizer run $try: exit $?, reports $(grep -c 'WARNING: ThreadSanitizer' "$plain.log")"
               done
               grep -m1 -A22 'WARNING: ThreadSanitizer' "$plain.log" | cut -c1-160

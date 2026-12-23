@@ -16,6 +16,12 @@ fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64], note: &[u64]) -> re
         set mixed = turned +wrap r;
       }
     }
+    if k == 999999_u64 {
+      for (r in 0_u64..8000000000_u64) {
+        let turned = mixed *wrap 31_u64;
+        set mixed = turned +wrap r;
+      }
+    }
     if base < out^.len {
       set out^[base] = mixed;
     }
