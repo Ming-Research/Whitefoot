@@ -2926,17 +2926,18 @@ def ReturnAgrees : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.ret r) → R.AllAgree m'
 
-/-- Block F, part 3 (#930): a realized row step that returns to a caller
-waiting at an update keeps the invariant: the caller resumes with the
-result written to the place its update's target resolved to at the call,
-which may lie inside a binding, a reference argument's target or a place a
-reference selects of any waiting frame. -/
+/-- Block F, part 3 (#930, #1674): a realized row step of a sequential
+program that returns to a caller waiting at an update keeps the invariant: the
+caller resumes with the result written to the place its update's target
+resolved to at the call, which may lie inside a binding, a reference
+argument's target or a place a reference selects of any waiting frame. -/
 def UpdateReturnAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f g : Frame P) (fs : List (Frame P)) (store : Store) (evs : List RowEvent) (v : Owned)
     (d : Place) (fn j fi k next : Nat) (t : Ty) (b : Body Ty) (node : Node Ty) (prev : Machine P)
     (sid : StrandId) (caller : Strand P) (site : Frame P) (post : Store) (events : List RowEvent) (entry : P)
     (args : List (String × Held)) (p : RPlace Ty) (as : List (Arg Ty)) (ws : List (RPlace Ty)),
+    R.prog.sequential = true →
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: g :: fs →
     R.result m st f = .ok store evs (.ret [v]) → f.dests = [d] → R.nodeOf f.point = some (fn, j) →
     fitsTy R.tc t v = true → R.nodeOf g.point = some (fi, next) → (next ∈ node.succ ∨ node.back = some next) →

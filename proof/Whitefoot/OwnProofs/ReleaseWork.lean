@@ -74,7 +74,8 @@ theorem empty_entry {s : Sparse} {i : Nat} {x : Owned} (he : EmptySparse s)
       subst hx
       exact empty_agg.mpr ⟨rfl, hp⟩
 
-private theorem empty_at {v w : Owned} {path : Path}
+/-- A part of a value with no release work holds none. -/
+theorem empty_at {v w : Owned} {path : Path}
     (empty : v.releaseWork = false) (get : v.at? path = some w) : w.releaseWork = false := by
   induction path generalizing v with
   | nil =>

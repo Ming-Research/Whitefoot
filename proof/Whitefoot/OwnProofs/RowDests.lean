@@ -189,7 +189,7 @@ theorem dest_origin (d : RowContext C P Ty) {q : Place} (hq : q ∈ d.ctl.pendin
     List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 l hl
   have refs := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1
   rcases WriteSource.location_source d.toRowRun under here (fun name _ => refs name) with
-    ⟨e, mem, hw, z, hz, cover⟩ | ⟨y, root⟩ | ⟨y, o, root, proot, bound⟩
+    ⟨e, mem, hw, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, root, proot, bound⟩
   · exact .entry e mem hw z hz cover
   · exact .own y root
   · have mem : Ev.update p f args ws ∈ d.node.evs := Ev.mem_of_getLast? last

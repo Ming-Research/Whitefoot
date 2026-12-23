@@ -276,7 +276,7 @@ theorem location_source (d : RowRun C P Ty) {row : List RowEntry} {st : Store} {
     (∃ e ∈ row, e.cat = .writes ∧
       ∃ q ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))),
         q.covers p = true) ∨
-    (∃ y, p.root = .binding d.f.act y) ∨
+    (∃ y, l.known.root = .binding y ∧ p.root = .binding d.f.act y) ∨
     ∃ y o, l.known.root = .state y ∧ p.root = .state o ∧
       ∃ ks, st.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) := by
   have nd : l.known.hasDeref = false := by
@@ -304,7 +304,7 @@ theorem location_source (d : RowRun C P Ty) {row : List RowEntry} {st : Store} {
   | binding y =>
     rw [root] at hr
     have eq : r = Place.binding d.f.act y := ov_mem_one.mp hr
-    exact .inr (.inl ⟨y, same.trans (congrArg Place.root eq)⟩)
+    exact .inr (.inl ⟨y, rfl, same.trans (congrArg Place.root eq)⟩)
   | constant c =>
     have h := (Bool.and_eq_true_iff.mp (show (!l.known.hasDeref && _) = true from under)).2
     rw [show l.root = .constant c by rw [← root]; cases l <;> rfl] at h
@@ -381,7 +381,7 @@ private theorem access_origin (d : RowContext C P Ty) {row : List RowEntry} (x :
     OriginIn d.toRowRun row x.access.place := by
   have static := x.static_at at'
   rcases location_source d.toRowRun under here (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _)
-      with ⟨e, mem, hw, q, hq, cover⟩ | ⟨y, root⟩ | ⟨y, o, root, proot, bound⟩
+      with ⟨e, mem, hw, q, hq, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, root, proot, bound⟩
   · exact .entry e mem hw q hq cover
   · exact .own y root
   · obtain ⟨post, left, right, events, inside, _⟩ := at'
@@ -444,7 +444,7 @@ private theorem window_origin (d : RowContext C P Ty) {row : List RowEntry} {pre
         evAccesses d.context (d.captures pre).input (d.captures pre).index (.pop op dest) := by
     simp [evAccesses, type]
   rcases location_source d.toRowRun (under loc member) here (fun name _ => roots name) with
-    ⟨e, mem, hw, q, hq, cover⟩ | ⟨y, root⟩ | ⟨y, o, root, proot, bound⟩
+    ⟨e, mem, hw, q, hq, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, root, proot, bound⟩
   · exact .entry e mem hw q hq cover
   · exact .own y root
   · have binder := written_state d events inside (fun h => by cases h) (List.mem_map.mpr ⟨loc, member, rfl⟩)

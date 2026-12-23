@@ -39,10 +39,9 @@ private theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFo
     simpa using hx
 
 /-- A holder of the state at an event boundary of the node is a reference
-variable the program declares, so its name is no machine name and no argument
-temporary. -/
-theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
-    {g : Holder Ty} (mem : g ∈ (d.captures pre).input.holders) : machineName g.name = false := by
+variable the program declares. -/
+theorem RowRun.prefix_ref (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
+    {g : Holder Ty} (mem : g ∈ (d.captures pre).input.holders) : d.b.isRef g.name = true := by
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := d.reached.1
   have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
   have declared : FirstEvent.Declared d.b (d.captures pre).input := by
@@ -52,7 +51,13 @@ theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+
     · intro z hz e he
       exact FirstEvent.Declared.event (c := d.context) hz e
         (callsTyped_at typed d.body (List.mem_of_getElem? d.atNode) (hp.subset he)).1
-  have ref : d.b.isRef g.name = true := declared g mem
+  exact declared g mem
+
+/-- So its name is no machine name and no argument temporary. -/
+theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
+    {g : Holder Ty} (mem : g ∈ (d.captures pre).input.holders) : machineName g.name = false := by
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
+  have ref := d.prefix_ref hp mem
   have decl : (d.b.decl? g.name).isSome = true := by
     cases he : d.b.decl? g.name <;> simp [Body.isRef, he] at ref ⊢
   exact declared_user names (List.mem_of_getElem? d.body) decl

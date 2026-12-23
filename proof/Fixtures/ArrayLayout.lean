@@ -305,7 +305,7 @@ def projection (a b : Owned) : Owned := .agg false 0 (.full a (.full b .nil))
   let old := projection (bytes 195 169) (bytes 11 12)
   let post := projection (bytes 50 51) (bytes 52 53)
   let result := src.applyRegion StateProbe.stSetting row [("i", some 0), ("j", some 1)]
-    (some base) (some capture) (some sub) (some (RelProbe.T.ref matrixTy)) (some old) (some (.owned post))
+    (some base) (some capture) (some sub) (some (RelProbe.T.ref matrixTy)) (some old) (some old) (some (.owned post))
   sameHeld result (some (.owned (projection (bytes 195 169) (bytes 11 53))))
 
 -- STATE-5 ranges over both indices. Only the outer selection uses the

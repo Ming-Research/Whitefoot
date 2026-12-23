@@ -914,10 +914,10 @@ theorem mapped_value (hw : t.WellFormed = true) {n : SNode σ} (hn : n ∈ t.nod
   · rw [hc, h2]
 
 /-- What the values made for a point's reads give, of the state and the map
-they end in. -/
+they end in. A use whose root is none of the names is mapped to no value. -/
 theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
-    (hroot : ∀ u ∈ us, u.root ∈ xs) (hc : CoversUnder σ st a v) (hheld : HeldAt σ st a xs)
-    (hsrc : ReadSources σ st v a us) (hr : st.valuesFor xs ev (some us) = (t, m))
+    (hc : CoversUnder σ st a v) (hheld : HeldAt σ st a xs) (hsrc : ReadSources σ st v a us)
+    (hr : st.valuesFor xs ev (some us) = (t, m))
     (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
     CoversUnder σ t a v ∧
     (∀ x y, m.name x = some y → NameValue st t v a x y) ∧
@@ -1020,7 +1020,24 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
     | some b =>
       obtain ⟨e, ty, W, he, hvalid, hty, hW, hmatch, hbind⟩ := available_selection hsel (hsrc u hu).2.1
       obtain ⟨_, r, ver, _, hx, hv, _, _, _, _⟩ := pointEntry_spec (pointFrame_lookup_some he)
-      obtain ⟨h, ty0, N, _, hM⟩ := j3 u.root (List.mem_eraseDups.2 (hroot u hu)) r ver hx hv
+      have hux : u.root ∈ xs.eraseDups := by
+        by_cases hux : u.root ∈ xs.eraseDups
+        · exact hux
+        · exfalso
+          obtain ⟨_, o1, o2, _⟩ := g.other _ hux
+          obtain ⟨y0, h0, _⟩ := mapped_selection hsel hy
+          cases b with
+          | false =>
+            have h1 : m.deref u.root = some y0 := h0
+            have h2 : m.deref u.root = none := o1
+            rw [h2] at h1
+            cases h1
+          | true =>
+            have h1 : m.entryDeref u.root = some y0 := h0
+            have h2 : m.entryDeref u.root = none := o2
+            rw [h2] at h1
+            cases h1
+      obtain ⟨h, ty0, N, _, hM⟩ := j3 u.root hux r ver hx hv
       obtain ⟨e0, he0, heh, het⟩ := N.entry
       rw [he] at he0
       cases he0
@@ -1085,12 +1102,12 @@ end StateProof
 /-- **Piece 4b.** The values made for the reads of a point keep a covered
 arrival covered, and the map they give agrees with the point's frame. -/
 theorem valuesForCovered : ValuesForCovered := by
-  intro σ st xs ev us a v hl hw _ hev hroot hc hheld hsrc
+  intro σ st xs ev us a v hl hw _ hev _ hc hheld hsrc
   generalize hr : st.valuesFor xs ev (some us) = r
   obtain ⟨t, m⟩ := r
   dsimp only
   intro hown
-  obtain ⟨h1, h2, h3, h4⟩ := StateProof.PointValues.covered_of hl hw hev hroot hc hheld hsrc hr hown
+  obtain ⟨h1, h2, h3, h4⟩ := StateProof.PointValues.covered_of hl hw hev hc hheld hsrc hr hown
   refine ⟨h1, fun x y hy => ?_, h3, h4⟩
   obtain ⟨r, ver, e, _, q1, q2, q3, q4, q5, q6, _, _, _, q7⟩ := (h2 x y hy).value
   exact ⟨r, ver, e, q1, q2, q3, q4, q5, q6, q7⟩
