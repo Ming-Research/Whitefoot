@@ -21,39 +21,13 @@ jobs:
         run: |
           set +e
           wf=compiler/target/gate/whitefootc; d=research/investigations/reference-formation-loads
-          for n in form_after_write form_unnamed_box handed_out_argument loop_iterations paged_element put_beside; do
+          for n in loop_iterations; do
             for keep in 1 0; do
               if [ $keep = 1 ]; then export WF_KEEP_LOADS=1; else unset WF_KEEP_LOADS; fi
               echo "=== $n, unused loads kept: $keep"
               "$wf" --par --emit-llvm -o "$RUNNER_TEMP/x.ll" "$d/$n.wf" > /dev/null 2>&1
-              awk '/^define/{f=$0; sub(/\(.*/,"",f); sub(/.*@/,"",f)} /= load ptr/{c[f]++} END{for(k in c) print c[k], k}' "$RUNNER_TEMP/x.ll" | sort -k2 | grep -v 'wf__' | head -20
+              awk '/^define/{on=($0 ~ /par_chunk/)} on&&(/^define/||/load ptr/||/inttoptr/||/call .*heavy/||/heap_give|drop/){print substr($0,1,200)}' "$RUNNER_TEMP/x.ll" | head -60
             done
-          done
-          true
-      - name: Used addresses against rows
-        env:
-          WF_FORMED: '1'
-          MEASURE_CANDIDATE: ${{ github.workspace }}
-          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
-        run: |
-          set +e
-          wf=$PWD/compiler/target/gate/whitefootc; t="$RUNNER_TEMP"
-          sum() {
-            echo "=== $1"
-            grep -h '^WFN param' "$2" | awk '{print $3,$4}' | sort | uniq -c
-            grep -h '^WFN load' "$2" | awk '{print "load",$3}' | sort | uniq -c
-            grep -h '^WFN param used=true row=false' "$2" | sort | uniq -c | sort -rn | cut -c1-200 | head -40
-          }
-          : > "$t/corpus"
-          for f in $(git ls-files 'tests/programs/*.wf' 'tests/programs/**/*.wf' 'tests/conformance/cases/*.wf' | sort -u); do
-            timeout 60 "$wf" --par --emit-llvm -o /dev/null "$f" > "$t/one" 2>&1 && grep '^WFN' "$t/one" >> "$t/corpus"
-          done
-          sum corpus "$t/corpus"
-          for p in 'firn-test firn/modules.wfg firn' 'halo-e2e tests/halo-e2e/modules.wfg test' 'snowghost renderer/modules.wfg layout_oracle'; do
-            set -- $p
-            src=$(python3 -B .github/measure-firn.py source "$1") || { echo "no source of $1"; continue; }
-            ( cd "$src" && "$wf" --par --graph "$2" --entry "$3" --emit-llvm -o /dev/null > "$t/$1-e" 2>&1; echo "$1 exit $?" )
-            sum "$1" "$t/$1-e"
           done
           true
   suite:
@@ -62,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['--test corpus', '--lib']
+        part: ['--test corpus -- programs::contexts::']
     env:
       WHITEFOOT_CHECK_TIMEOUT: '4800'
     steps:
@@ -73,7 +47,7 @@ jobs:
           sh .github/host-toolchain.sh start sanitizers
           cargo fetch --locked --manifest-path compiler/Cargo.toml
           sh .github/host-toolchain.sh wait sanitizers | tail -2
-          cd compiler
+          ulimit -c 0; cd compiler
           perl ../.github/run-check.pl tmp-suite cargo test --profile gate --locked --offline ${{ matrix.part }} > "$RUNNER_TEMP/o" 2>&1
           grep -E '^error|^test result|^test .*FAILED' "$RUNNER_TEMP/o" | head -80
           grep -A9 "panicked at" "$RUNNER_TEMP/o" | cut -c1-400 | head -150
