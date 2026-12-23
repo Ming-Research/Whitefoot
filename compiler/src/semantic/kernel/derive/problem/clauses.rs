@@ -34,6 +34,8 @@ use super::super::literal::{Lin, Literal, Rel};
 use super::super::super::number::Num;
 use super::{AtomKey, Former, Guards};
 use super::super::super::state::fixed_measure;
+#[cfg(test)]
+use super::super::super::tallies::{self, Tally};
 use crate::semantic::model::{CheckedMeasure, MeasureCell};
 
 /// The clauses step 1 instantiates, and the instances the facts state at
@@ -477,6 +479,8 @@ impl Former<'_, '_> {
     fn linear(&mut self, at: Point, roots: &ClauseRoots, linear: &Linear<Read>) -> Result<Option<Template>, StateFailure> {
         let mut template = Template::constant(linear.constant.clone());
         for (read, coefficient) in &linear.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
             let Some(term) = self.read(at, roots, read)? else {
                 return Ok(None);
             };
