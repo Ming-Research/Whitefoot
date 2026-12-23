@@ -2149,3 +2149,73 @@ fn main() -> status: std::process::ExitStatus pure {
         );
     });
 }
+
+/// A call whose `ensures` the certificate of a permitted loop needs is lowered
+/// into no group with the access it bounds [PAR-1]. Where a test bounds the
+/// access instead, the same two calls form a group.
+#[test]
+fn a_call_a_certificate_around_it_needs_is_not_handed_out_beside_the_access() {
+    let groups = |bound: &str, stated: &str| {
+        let source = format!(
+            r#"fn settled(value: u64) -> result: u64 pure contract {{
+  ensures result == value;
+  ensures result < 4_u64;
+}} {{
+  if value < 4_u64 {{
+    return value;
+  }}
+  loop @spin {{
+    let idle = 0_u64;
+  }}
+}}
+
+fn peek(cell: &u64) -> result: u64 reads(cell) {{
+  return cell^;
+}}
+
+fn cells(count: u64, at: u64, out: &[u64]) -> result: u64 writes(out) contract {{
+  requires count <= 1000_u64;
+}} {{
+  for (
+    k in 0_u64..count,
+    apart(a, b) {{
+    }}
+  ) {{
+    let base = k * 4_u64;
+    if at < {bound} {{
+      let p = base + at;
+      if p < out^.len {{
+        let one = settled(value: at);
+{stated}        let two = peek(cell: &out^[p]);
+        let sum = one +wrap two;
+        set out^[base] = sum;
+      }}
+    }}
+  }}
+  return 0_u64;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+        );
+        with_checked(source.as_bytes(), |checked| {
+            let judged = checked.data.permission.named("cells").unwrap();
+            assert!(judged.loops[0].verdict.is_permitted(), "{judged:?}");
+            let program = lower_checked(checked, OverlapLowering::On).expect("the loop lowers");
+            program
+                .functions()
+                .iter()
+                .flat_map(|function| function.overlaps())
+                .filter(|group| group.members.len() >= 2)
+                .count()
+        })
+    };
+    assert!(groups("4_u64", "") > 0, "a tested bound leaves the group");
+    assert_eq!(
+        groups("4000_u64", "        invariant small: at < 4_u64;\n"),
+        0,
+        "the certificate needs what `settled` ensures"
+    );
+}

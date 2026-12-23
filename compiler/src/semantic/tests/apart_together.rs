@@ -495,11 +495,11 @@ fn a_pair_in_an_arm_separated_by_the_call_before_the_match_yields_to_it() {
   }}
 }}
 
-fn split(a: u64, b: u64, part: &[u64]) -> result: u64 writes(part) contract {{
-  requires a <= part^.len;
-  requires b <= part^.len;
+fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) contract {{
+  requires end <= part^.len;
+  requires a <= end;
+  requires b <= end;
 }} {{
-  let end = part^.len;
   let first = ordered(low: a, high: b);
 {before}  match sort_n(n: a) {{
     Ok(value: good) => {{
@@ -539,22 +539,32 @@ fn split(a: u64, b: u64, part: &[u64]) -> result: u64 writes(part) contract {{
 /// two calls keep their overlap.
 #[test]
 fn a_pair_a_sequential_loops_invariant_separates_keeps_its_overlap() {
+    // Iteration `k` keeps to elements `4 * k + 1` to `4 * k + 4`: the read's
+    // upper bound is tested, and its lower one is the inner loop's invariant.
     let source = format!(
         "{STAMP}{}",
         spread(
-            "  requires steps <= 16_u64;\n",
+            "",
             "    for (
       j in 0_u64..steps,
-      invariant few: j <= 3_u64
+      invariant forall low(x in 0_u64..j): 1_u64 <= seen^[x]
     ) {
       let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
-      let p = base +wrap j;
-      if p < out^.len {
-        let v = out^[p];
+      if 0_u64 < j {
+        let before = j - 1_u64;
+        let at = seen^[before];
+        invariant small: 1_u64 <= at;
+        if at <= 4_u64 {
+          let p = base +wrap at;
+          if p < out^.len {
+            let v = out^[p];
+          }
+          stamp(part: &own.inner[0_u64..1_u64], value: 1_u64);
+          stamp(part: &own.inner[at..16_u64], value: 2_u64);
+        }
       }
-      stamp(part: &own.inner[0_u64..j], value: 1_u64);
-      stamp(part: &own.inner[3_u64..16_u64], value: 2_u64);
-      if 3_u64 <= j {
+      let near = seen^[j];
+      if near < 1_u64 {
         loop @spin {
           let idle = 0_u64;
         }
@@ -562,7 +572,17 @@ fn a_pair_a_sequential_loops_invariant_separates_keeps_its_overlap() {
     }
 "
         )
+        .replace(
+            "    if base < out^.len {
+      set out^[base] = k;
+",
+            "    let top = base + 4_u64;
+    if top < out^.len {
+      set out^[top] = k;
+"
+        )
     );
+    assert!(source.contains("set out^[top]"), "{source}");
     let judged = permissions(&source, "spread");
     assert_eq!(loops(&judged), [true, false], "{judged:?}");
     assert!(yields(&judged, 1), "{judged:?}");

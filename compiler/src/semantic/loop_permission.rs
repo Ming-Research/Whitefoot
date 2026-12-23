@@ -121,6 +121,13 @@
 //!   a later head or to the continuation, so a regrouped accumulator can
 //!   falsify no surviving proof.
 //!
+//! # Certificates around a loop
+//!
+//! A permitted loop may still yield to a permitted loop around it, whose
+//! certificate does not hold without this one's header invariant [PAR-1].
+//! The adjacency judgment's layers decide that once every loop has its own
+//! verdict, and write it here as [`LoopDenial::SeparatesOuterIterations`].
+//!
 //! **Invariant.** This judgment consults typing, declared effect rows,
 //! resolved places [REF-1, OWN-7], and the statement graph's exit edges. For
 //! affine elements and proved range references it also consumes the [OP-4] and

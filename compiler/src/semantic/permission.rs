@@ -97,8 +97,21 @@
 //! statement's proofs and each planned separation's proof rest on; this
 //! judgment reads only that record, through [`BlockReliance`].
 //!
+//! # Layers that lie in one another
+//!
+//! The same holds across layers: where a loop overlaps its iterations, or a
+//! run its members, what lies inside may run before an earlier iteration or
+//! member completes. So the loops are judged first, then the blocks from the
+//! outermost in. A pair inside a permitted loop or a member of a run is not
+//! separated by a proof that rests on another iteration of that loop or on an
+//! earlier member of that run. The other way round, a permitted loop's
+//! certificate may need what a layer inside it establishes: the certificate
+//! is judged again without those facts, and the layer inside that it needs
+//! keeps its source order ([`layers`]).
+//!
 //! **Invariant.** This judgment consults typing, declared effect rows,
-//! resolved places [REF-1, OWN-7], and statement-graph exit edges. It cannot
+//! resolved places [REF-1, OWN-7], statement-graph exit edges, and what the
+//! range judgment answers for a certificate. It cannot
 //! turn an accepted program into a rejected one or move a required check.
 
 use std::collections::{BTreeMap, HashMap};

@@ -461,7 +461,16 @@ fn main() -> status: std::process::ExitStatus pure {{
             "    for (\n      j1 in 0_u64..steps,\n    ) {",
             "    for (j1 in 0_u64..3_u64) {",
         );
-        assert!(bare.contains("for (j1 in"));
+        let bare = bare.replace(
+            "      if 3_u64 <= j1 {
+        loop @spin1 {
+          let idle1 = 0_u64;
+        }
+      }
+",
+            "",
+        );
+        assert!(bare.contains("for (j1 in") && !bare.contains("spin1"));
         assert_eq!(asked(&bare), Vec::<Vec<usize>>::new());
         assert_eq!(asked(&nest(2, false)), Vec::<Vec<usize>>::new());
     }

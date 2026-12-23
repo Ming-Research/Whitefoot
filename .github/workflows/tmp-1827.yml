@@ -28,7 +28,7 @@ jobs:
         run: |
           set +e +o pipefail
           ulimit -c 0
-          for source in research/investigations/apart-iteration-facts/probes/nested/*.wf; do
+          for source in $(git ls-files '*/probes/nested/*.wf'); do
             name=$(basename "$source" .wf)
             for side in base work; do
               compiler=$PWD/compiler/target/release/whitefootc
@@ -91,5 +91,6 @@ jobs:
       - run: sh .github/host-toolchain.sh start
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - run: sh .github/host-toolchain.sh wait
-      - run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib semantic:: 2>&1 | grep -v '\.\.\. ok$'
-        shell: bash
+      - shell: bash
+        run: |
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib semantic:: 2>&1 | grep -v '\.\.\. ok$'

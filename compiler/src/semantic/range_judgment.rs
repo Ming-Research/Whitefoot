@@ -9,7 +9,9 @@
 //! loop's entry, a back edge or an exit, and checks each counted loop's
 //! cross-iteration certificate. A
 //! certificate that holds is retained for the counted permission judgment
-//! [PAR-2]; it grants nothing by itself.
+//! [PAR-2]; it grants nothing by itself. That judgment asks a retained
+//! certificate again with the facts of layers inside withheld [PAR-1]; the
+//! answer takes permissions only and reports no issue.
 
 mod constants;
 mod facts;
