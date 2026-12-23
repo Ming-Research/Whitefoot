@@ -167,6 +167,7 @@ import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer
+import Fixtures.MemberRows
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions
 import Fixtures.JoinOrderParts
@@ -190,6 +191,10 @@ import Fixtures.DeclaredPlacesTesting
 import Fixtures.DraftAgreement
 import Fixtures.DraftAgreementTesting
 import Fixtures.HeaderChanges
+import Fixtures.CallValues
+import Fixtures.CallPremises
+import Fixtures.CallValuesTesting
+import Fixtures.CallPremisesTesting
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
 import Fixtures.RunReferencesTesting

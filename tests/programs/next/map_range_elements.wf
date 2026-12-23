@@ -1,0 +1,89 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 4> =[97_u8, 98_u8, 99_u8, 100_u8];
+
+fn fill(slot: &Option<u64>, value: u64) -> result: unit writes(slot) {
+  set slot^ = Some<u64>(value: value);
+  return unit;
+}
+
+fn read(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn write(maps: &[ConcurrentHashMap<u64>], at: u64) -> result: unit writes(maps) contract {
+  requires at < maps^.len;
+} {
+  doc "Makes four absent entries of the map at one position of a range: by an assignment, through a named reference, by a call and through a key set's entries.";
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let c = &names[2_u64..3_u64];
+  let d = &names[3_u64..4_u64];
+  set maps^[at][a] = Some<u64>(value: 1_u64);
+  let named = &maps^[at][b];
+  set named^ = Some<u64>(value: 2_u64);
+  fill(slot: &maps^[at][c], value: 3_u64);
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: d);
+  let entries = &maps^[at][keys];
+  if 0_u64 < entries^.len {
+    set entries^[0_u64] = Some<u64>(value: 4_u64);
+  }
+  return unit;
+}
+
+fn total(maps: &[ConcurrentHashMap<u64>], at: u64) -> sum: u64 reads(maps) contract {
+  requires at < maps^.len;
+} {
+  doc "Adds the four values as the digits of one number.";
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let c = &names[2_u64..3_u64];
+  let d = &names[3_u64..4_u64];
+  let one = read(slot: &maps^[at][a]);
+  let two = read(slot: &maps^[at][b]);
+  let three = read(slot: &maps^[at][c]);
+  let four = read(slot: &maps^[at][d]);
+  let sum = one *wrap 10_u64;
+  set sum = sum +wrap two;
+  set sum = sum *wrap 10_u64;
+  set sum = sum +wrap three;
+  set sum = sum *wrap 10_u64;
+  return sum +wrap four;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Maps that are elements of an array are written and read through a range of it. The status is 0, or the code of the first wrong observation.";
+  let slots = slots_new::<ConcurrentHashMap<u64>, 2>();
+  let first = map_new::<u64>(capacity: 1_u64);
+  place_back(window: &slots, value: move first);
+  let second = map_new::<u64>(capacity: 1_u64);
+  place_back(window: &slots, value: move second);
+  let maps = slots_into_array::<ConcurrentHashMap<u64>, 2>(values: move slots);
+  write(maps: &maps[0_u64..2_u64], at: 1_u64);
+  let written = total(maps: &maps[0_u64..2_u64], at: 1_u64);
+  if written != 1234_u64 {
+    return exit_status(code: 1_u8);
+  }
+  let untouched = total(maps: &maps[0_u64..2_u64], at: 0_u64);
+  if untouched != 0_u64 {
+    return exit_status(code: 2_u8);
+  }
+  let made = map_count::<u64>(map: &maps[1_u64]);
+  if made != 4_u64 {
+    return exit_status(code: 3_u8);
+  }
+  let absent = map_count::<u64>(map: &maps[0_u64]);
+  if absent != 0_u64 {
+    return exit_status(code: 4_u8);
+  }
+  return exit_status(code: 0_u8);
+}

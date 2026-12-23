@@ -710,6 +710,9 @@ struct BodyChecker {
     /// Resolved origins established by this structural function attempt.
     /// Every retry starts fresh; only its complete final walk is published.
     reference_origins: Vec<Places>,
+    /// [`CheckedFunction::entry_reference_statements`], from every visit of
+    /// each statement in this attempt.
+    entry_reference_statements: std::collections::BTreeSet<NodePath>,
     /// [SHARE-2] the key sets each holder depends on, gathered with its
     /// origins.
     reference_key_sets: Vec<Places>,
@@ -1623,6 +1626,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .wait_report_sources(&functions, &executable_functions);
 
         Ok(CheckedProgramData {
+            rule_set: self.types.declarations.rule_set(),
             nominals: self.types.nominals.clone(),
             nominal_confinement: self
                 .types
@@ -2462,6 +2466,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
+            entry_reference_statements: std::mem::take(&mut self.body.entry_reference_statements)
+                .into_iter()
+                .collect(),
             reference_key_sets: std::mem::take(&mut self.body.reference_key_sets),
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
             call_separations: {
