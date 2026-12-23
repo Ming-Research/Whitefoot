@@ -36,50 +36,13 @@ jobs:
               echo "$mode ACCEPTED, $fails of 10 runs failed ${last:-}"; last=
               [ -f "$o.bad" ] && grep -E 'ERROR|WARNING|SUMMARY|#[0-4] ' "$o.bad" | head -12
             done
-            "$wf" --par --par-ledger -o "$RUNNER_TEMP/l" "$f" 2>&1 | grep PAR | head -12
-          done
-          true
-  corpus:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build
-        run: |
-          sh .github/host-toolchain.sh start clang
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { tail -5 "$RUNNER_TEMP/b"; exit 1; }
-          sh .github/host-toolchain.sh wait clang | tail -2
-      - name: Counts
-        env:
-          WF_FORMED: '1'
-          MEASURE_CANDIDATE: ${{ github.workspace }}
-          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
-        run: |
-          set +e
-          wf=$PWD/compiler/target/gate/whitefootc; t="$RUNNER_TEMP"
-          count() {
-            echo "=== $1: functions $(grep -h '^WFF fn' "$2" | sort -u | wc -l), permitted pairs $(grep -c '^WFF pair$' "$2"), permitted loops $(grep -c '^WFF loop actualized' "$2") of them actualized $(grep -c '^WFF loop actualized=true' "$2")"
-            for k in eff-none eff-inside; do echo "$k: functions $(grep -h "^WFF $k" "$2" | awk '{print $3}' | sort -u | wc -l), entries $(grep -h "^WFF $k" "$2" | sort -u | wc -l)"; done
-            for k in pair-none pair-inside loop-none loop-inside; do echo "$k: $(grep -h "^WFF $k" "$2" | sort -u | wc -l)"; done
-            grep -hE '^WFF (eff-none|pair-none|loop-none)' "$2" | sort | uniq -c | cut -c1-700 | head -40
-            grep -hE '^WFF (loop-inside)' "$2" | sed 's/ slot=.*//' | sort | uniq -c | head -20
-          }
-          : > "$t/corpus"; ok=0; bad=0
-          for f in $(git ls-files 'tests/programs/*.wf' 'tests/programs/**/*.wf' 'tests/conformance/cases/*.wf' | sort -u); do
-            "$wf" --par --emit-llvm -o /dev/null "$f" > "$t/one" 2>&1
-            if [ $? = 0 ]; then ok=$((ok+1)); { echo "WFX $f"; grep '^WFF' "$t/one"; } >> "$t/corpus"; else bad=$((bad+1)); fi
-          done
-          echo "single files accepted $ok, others $bad"
-          count corpus "$t/corpus"
-          awk '/^WFX/{f=$2} /^WFF (eff|loop|pair)-none/{print f": "$2}' "$t/corpus" | sort | uniq -c | head -60
-          "$wf" --graph lib/std/modules.wfg --check-modules --cache "$t/c0" > "$t/std" 2>&1; echo "std exit $?"; grep -v '^WFF' "$t/std" | tail -3
-          count std "$t/std"
-          for p in 'firn-test firn/modules.wfg firn' 'halo-e2e tests/halo-e2e/modules.wfg test' 'snowghost renderer/modules.wfg layout_oracle'; do
-            set -- $p
-            src=$(python3 -B .github/measure-firn.py source "$1") || { echo "no source of $1"; continue; }
-            ( cd "$src" && "$wf" --graph "$2" --check-modules --cache "$t/c-$1" > "$t/$1-m" 2>&1; echo "$1 modules exit $?"; grep -v '^WFF' "$t/$1-m" | tail -3
-              "$wf" --par --graph "$2" --entry "$3" --emit-llvm -o /dev/null > "$t/$1-e" 2>&1; echo "$1 entry exit $?"; grep -v '^WFF' "$t/$1-e" | tail -3 )
-            count "$1 modules" "$t/$1-m"; count "$1 entry" "$t/$1-e"
+            "$wf" --par --par-ledger -o "$RUNNER_TEMP/l" "$f" 2>&1 | grep PAR | cut -c1-400 | head -20
+            ll="$RUNNER_TEMP/s.ll"
+            "$wf" --emit-llvm -o "$ll" "$f" > /dev/null 2>&1 || continue
+            sed -i 's/^attributes #\([0-9]*\) = {/attributes #\1 = { sanitize_address/' "$ll"
+            printf '#include <stdlib.h>\nvoid *wf__heap_take(long n){return malloc(n);}\nvoid wf__heap_give(void*p,long n){free(p);}\n' > "$RUNNER_TEMP/h.c"
+            /usr/bin/clang -fsanitize=address -O0 -c -o "$RUNNER_TEMP/s.o" -x ir "$ll" && /usr/bin/clang -fsanitize=address -O0 -no-pie -Wl,--unresolved-symbols=ignore-all -o "$RUNNER_TEMP/s" "$RUNNER_TEMP/s.o" "$RUNNER_TEMP/h.c" 2> /dev/null
+            timeout 60 "$RUNNER_TEMP/s" > "$RUNNER_TEMP/s.run" 2>&1; echo "O0-asan exit $?"
+            grep -E 'ERROR|SUMMARY|#[0-3] ' "$RUNNER_TEMP/s.run" | head -9
           done
           true

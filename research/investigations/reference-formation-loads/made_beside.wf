@@ -1,0 +1,28 @@
+fn make(seed: u64) -> result: Box<u64> pure {
+  let state = seed;
+  for (step in 0_u64..20000000_u64) {
+    let turned = irotl(state, 13_u32);
+    set state = ixor(turned, step);
+  }
+  return box_new::<u64>(value: state);
+}
+
+fn heavy(x: &u64, seed: u64) -> result: u64 pure {
+  let state = seed;
+  for (step in 0_u64..20000000_u64) {
+    let turned = irotl(state, 13_u32);
+    set state = ixor(turned, step);
+  }
+  return state;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let first = make(seed: 1_u64);
+  let inside = &first.inner;
+  let other = heavy(x: inside, seed: 2_u64);
+  let seen = inside^;
+  if seen == other {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

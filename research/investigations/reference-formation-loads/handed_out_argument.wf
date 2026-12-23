@@ -10,7 +10,7 @@ struct Holder {
 fn make(value: u64) -> result: Holder pure {
   let leaf = box_new::<u64>(value: value);
   let pad = array_filled::<u64, 100000>(value: value);
-  let inner = Inner(c: move leaf, pad: move pad);
+  let inner = Inner(c: move leaf, pad: pad);
   let boxed = box_new::<Inner>(value: move inner);
   return Holder(b: move boxed);
 }

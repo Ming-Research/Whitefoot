@@ -1,0 +1,41 @@
+struct Two {
+  a: u64;
+  b: Box<u64>;
+}
+
+fn heavy(x: &u64, seed: u64) -> result: u64 pure {
+  let state = seed;
+  for (step in 0_u64..20000000_u64) {
+    let turned = irotl(state, 13_u32);
+    set state = ixor(turned, step);
+  }
+  return state;
+}
+
+fn put(p: &Box<u64>, fresh: Box<u64>) -> result: u64 writes(p) {
+  let state = 1_u64;
+  for (step in 0_u64..20000000_u64) {
+    let turned = irotl(state, 13_u32);
+    set state = ixor(turned, step);
+  }
+  set p^ = move fresh;
+  return state;
+}
+
+fn form(r: &Two, seed: u64) -> result: u64 pure {
+  let one = heavy(x: &r^.b.inner, seed: seed);
+  let two = heavy(x: &r^.b.inner, seed: 9_u64);
+  return ixor(one, two);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let first = box_new::<u64>(value: 1_u64);
+  let second = box_new::<u64>(value: 2_u64);
+  let two = Two(a: 3_u64, b: move first);
+  let left = put(p: &two.b, fresh: move second);
+  let right = form(r: &two, seed: 5_u64);
+  if left == right {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
