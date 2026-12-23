@@ -71,6 +71,16 @@ fn programs() -> Vec<(&'static str, String)> {
                 "before + now >= 1_u64",
             ),
         ),
+        (
+            "both windows hold 2^63 elements: the call is skipped",
+            turn(
+                "(rows: &Array<Box<Slots<u64>>, 4>, source: &Box<Slots<u64>>, i: u64, r: u64) -> result: unit writes(rows), writes(source)",
+                same,
+                "  let before = rows^[r].inner.len;\n  let more = source^.inner.len;\n  let count = rows^[i].inner.len;\n  let room = rows^[i].inner.cap - count;\n  if more <= room {\n    append(destination: &rows^[i].inner, source: &source^.inner);\n  }\n  let now = rows^[r].inner.len;\n",
+                "now <= 18446744073709551615_u64",
+                "before + more <= 18446744073709551615_u64",
+            ),
+        ),
     ]
 }
 
@@ -87,6 +97,36 @@ fn a_length_with_cases_of_its_own_gives_no_bound_past_the_join() {
         }
     }
     assert!(leaked.is_empty(), "{} claims that do not hold are proved:\n{}", leaked.len(), leaked.join("\n"));
+}
+
+/// [STATE-3, OP-17] where the call ran, the length it leaves is known exactly
+/// through a value with cases of its own: at a subscript that is the call's,
+/// through the reference two arms bound, and in the windows it may name.
+#[test]
+fn a_length_with_cases_of_its_own_is_exact_where_the_call_ran() {
+    let pair = "(pair: &Pair, source: &Slots<u64, 8>, flag: Bool) -> result: unit writes(pair), writes(source)";
+    let small = "  requires pair^.low.len <= 2_u64;\n  requires pair^.high.len <= 2_u64;\n  requires source^.len == 3_u64;\n";
+    let picked = "  let low = pair^.low.len;\n  let high = pair^.high.len;\n  let picked = if flag {\n    give &pair^.low;\n  } else {\n    give &pair^.high;\n  }\n  let before = picked^.len;\n  append(destination: picked, source: source);\n";
+    for items in [
+        turn(
+            "(rows: &Array<Slots<u64, 8>, 4>, i: u64, r: u64) -> result: unit writes(rows)",
+            "  requires i < 4_u64;\n  requires r == i;\n  requires rows^[i].len >= 1_u64;\n",
+            "  let before = rows^[r].len;\n  let gone = take_back(window: &rows^[i]);\n  let now = rows^[r].len;\n",
+            "now + 1_u64 == before",
+            "now == before",
+        ),
+        turn(pair, small, &format!("{picked}  let now = picked^.len;\n"), "now == before + 3_u64", "now == before + 2_u64"),
+        turn(
+            pair,
+            small,
+            &format!("{picked}  let first = pair^.low.len;\n  let second = pair^.high.len;\n"),
+            "first + second == low + high + 3_u64",
+            "first == low + 3_u64",
+        ),
+    ] {
+        assert_eq!(outcome(&items, "kept"), Outcome::Proved, "{items}");
+        assert_ne!(outcome(&items, "leak"), Outcome::Proved, "{items}");
+    }
 }
 
 /// [STATE-3, OP-17] after a front row in one branch, the head is the one the

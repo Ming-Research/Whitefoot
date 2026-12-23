@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
-use super::rows::{StorageRow, Term};
+use super::rows::{MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
 use super::types::Named;
 use super::unread::Inputs;
@@ -1090,15 +1090,29 @@ impl State<'_> {
         let Some(after) = row.measures().iter().find(|after| after.window == position && after.measure == measure) else {
             return Ok(None);
         };
+        // The one place this argument names here, whichever places a
+        // selection leaves it to name.
+        let own = match self.content_at(root, point) {
+            Some(content) if after.terms.iter().any(|(term, _)| matches!(term, Term::Length(of) if *of == position)) => {
+                Some(self.length(content, window)?)
+            }
+            _ => None,
+        };
+        self.measure_sum(after, (point, call), Some((position, own)))
+    }
+
+    /// The sum `after` states over what `call` was given at `point`; the
+    /// length of the window at an argument `own` names is the one it gives.
+    fn measure_sum(
+        &mut self,
+        after: &MeasureAfter,
+        (point, call): (Point, &IrAnalysisCall),
+        own: Option<(usize, Option<ValueId>)>,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(after.terms.len());
         for (term, coefficient) in after.terms {
             let value = match *term {
-                // The one place this argument names here, whichever places a
-                // selection leaves it to name.
-                Term::Length(of) if of == position => match self.content_at(root, point) {
-                    Some(content) => Some(self.length(content, window)?),
-                    None => None,
-                },
+                Term::Length(of) if let Some((position, length)) = own && of == position => length,
                 Term::Length(of) => match self.argument_naming(call, of)? {
                     Some(naming) => self.held(naming, point, &[Step::Measure(CheckedMeasure::Length)])?,
                     None => None,
@@ -1114,6 +1128,32 @@ impl State<'_> {
             terms.push((value, Num::from(i128::from(*coefficient))));
         }
         self.sum(&terms, &Num::from(i128::from(after.constant))).map(Some)
+    }
+
+    /// Each measure the storage row of `call` changes, as the call's argument
+    /// reads it at `after`, with the sum its Result cell gives over what the
+    /// arguments read at `before`, where the two are not one value already.
+    pub(crate) fn measures_given(
+        &mut self,
+        call: &IrAnalysisCall,
+        (before, after): (Point, Point),
+    ) -> Result<Vec<(ValueId, ValueId)>, StateFailure> {
+        let Some(row) = self.storage_row(call)? else {
+            return Ok(Vec::new());
+        };
+        let mut given = Vec::new();
+        for changed in row.measures() {
+            let Some(naming) = self.argument_naming(call, changed.window)? else {
+                continue;
+            };
+            let path = [changed.below, &[Step::Measure(changed.measure)]].concat();
+            if let (Some(measure), Some(sum)) = (self.held(naming, after, &path)?, self.measure_sum(changed, (before, call), None)?)
+                && measure != sum
+            {
+                given.push((measure, sum));
+            }
+        }
+        Ok(given)
     }
 
     /// The length and the capacity at `after`, the point behind the call, of

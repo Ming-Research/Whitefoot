@@ -8,7 +8,9 @@ is a case per move and the state must not form more of them than the moves.
 - **A new value and an equality.** The call renews the length, and a fact
   published at the call says the new value equals the row's sum.
 - **The sum itself.** The length is the state's value of the row's sum over
-  the lengths before the call and the scalar arguments.
+  the lengths before the call and the scalar arguments. A sum lies in the
+  type of a length only where the call ran, so the derivation equates a place
+  of that type with it only where the sum is known to be within the range.
 
 Both give the four append, split and clear cases of the verdict ledger, and
 their rejected controls, the draft's verdict.
