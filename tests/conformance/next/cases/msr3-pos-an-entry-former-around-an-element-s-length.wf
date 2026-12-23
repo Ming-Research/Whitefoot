@@ -1,0 +1,13 @@
+fn grown(rows: &Slots<Slots<u8, 8>, 4>, at: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
+  requires at < rows^.len;
+  requires rows^.len < rows^.cap;
+  ensures r <= entry(rows^[at].len);
+} {
+  let fresh = slots_new::<u8, 8>();
+  place_back(window: rows, value: move fresh);
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

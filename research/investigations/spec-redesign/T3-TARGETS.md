@@ -55,8 +55,8 @@ The classes of the conclusion's section 6, over the ledger and the ready lines t
 
 | Section 6 kind | Class | Ledger | Ready lines | Cases |
 | --- | --- | --- | --- | --- |
-| reject to accept: a contract shape that could not be written | `relation-shape-widened` | 2 (they stay reject) | 12 | the five `fn9-neg-*` shape cases, `fn9-neg-aggregate-field-result-selector`, `fn9-neg-enum-field-without-data`, four `inv1-neg-*` factor cases and `fn8-neg-requires-noncopy-cvt-local` |
-| reject to accept: values keep their facts | `transfer-keeps-facts` | 0 | 4 | `fn9-neg-return-call-result`, `fn9-neg-return-subscript-element`, `fn9-neg-formal-subscript-offset-rebound`, `fn9-neg-range-formal-subscript-offset-rebound` |
+| reject to accept: a contract shape that could not be written | `relation-shape-widened` | 2 (they stay reject) | 14 | the five `fn9-neg-*` shape cases, `fn9-neg-aggregate-field-result-selector`, `fn9-neg-enum-field-without-data`, four `inv1-neg-*` factor cases, `inv1-neg-` and `prf1-neg-nested-subscript-offset`, and `fn8-neg-requires-noncopy-cvt-local` |
+| reject to accept: values keep their facts | `transfer-keeps-facts` | 4 | 0 | `fn9-neg-return-call-result`, `fn9-neg-return-subscript-element`, `fn9-neg-formal-subscript-offset-rebound`, `fn9-neg-range-formal-subscript-offset-rebound` |
 | reject to accept: the one derivation proves what the fast steps did not | `derivation-stronger` | 0 | 6 | `fn8-neg-guard-through-rebound-local-holder`, `fn8-neg-old-holder-guard-through-original-target`, `fn8-neg-disjunctive-guard-through-rebound-alias`, `inv1-neg-l0-join-missing`, `inv1-neg-l0-three-term`, `inv1-neg-l0-scaled` |
 | accept to reject, kind 1: a redundant test or certificate | `now-redundant` | 1 | 15 | `prf1-pos-explicit-affine-proof`, `-one-proof-many-consumers`, `-proof-to-postcondition`, `-measure-named-field-factor`, `-reprove-replacement-image`, `-full-use-capacity`, the reject `prf1-neg-fact-killed-by-write`, whose certificate is redundant before its later failure, and the eight removed weighted-premise accepts of section 9, whose certificates are redundant by the basis |
 | accept to reject, kind 2: over the ceiling | `over-ceiling` | 0 | 0 | none: DER-2's two ceilings are 4096 atoms and 256 instances, and no T3 case has a problem near them |
@@ -145,6 +145,20 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 `rel6-neg-a-derived-const-argument-*`), a header invariant's subscript (`rel4-pos-a-header-invariant-reads-a-fixed-row`)
 and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 
+#1774 lets the new checker judge the subscripts a postcondition reads, at each exit that selects the clause.
+`fn9-neg-formal-subscript-offset-rebound` and `fn9-neg-range-formal-subscript-offset-rebound` of section 4.1 then reach
+accept and are in `t3.jsonl`, with the new pair `fn9-*-routed-entry-subscript-saved-*-the-append`, and
+`rel4-pos-a-page-length-in-an-ensures` moved there from section 4.2. It adds
+`msr3-pos-an-entry-former-around-an-element-s-length`, which waits in section 4.2.
+
+A contract clause whose subscript is itself read through a subscript is one the active formation stops at as unsupported,
+and the new checker judges it alone: `rel4-pos-` and `rel4-neg-a-nested-subscript-in-a-requires*` and `-in-an-ensures*`
+are in `t3.jsonl`.
+
+An invariant's measure below such a subscript is invalid under the active rules [ENT-2, INV-1, PRF-1] and legal under the
+draft's [REL-2]. `inv1-neg-nested-subscript-offset` and `prf1-neg-nested-subscript-offset`, which #1774 adds to the
+manifest, wait in section 4.1.
+
 ### 4.1 Cases of the manifest (27)
 
 | Case | Class | Target | Reached by |
@@ -156,8 +170,6 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `fn9-neg-aggregate-field-result-selector` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-enum-field-without-data` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-enum-generic-nondata-instance` | `relation-shape-widened` | run 0 | the entry in `t3.jsonl` keeps the reached [REL-6] beside an obligation pair; the active formation refuses the routed postcondition at the Bool instance at [FN-9]; waits for the switch (item 480) [REL-3, OP-16] |
-| `fn9-neg-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
-| `fn9-neg-range-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
 | `fn9-neg-readonly-field-below-subscript-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-scaled-result-field-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-an-affine-factor-is-not-a-measure-former` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
@@ -166,8 +178,10 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `inv1-neg-head-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-len-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
+| `inv1-neg-nested-subscript-offset` | `relation-shape-widened` | accept | the front end stops at it as unsupported; waits for the new checker to judge a local invariant without the active formation's record |
 | `prf1-neg-explicit-factor-one` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-neg-literal-factor-zero` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
+| `prf1-neg-nested-subscript-offset` | `relation-shape-widened` | accept | the front end stops at it as unsupported; waits for the new checker to judge a local invariant without the active formation's record |
 | `prf1-pos-active-scaled-header-reference` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-in-header-body` | C8 redundancy (the basis of C3) |
 | `prf1-pos-chained-weighted-certificates` | `now-redundant` | removed, replaced by `prf1-pos-chained-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-explicit-factor` | `now-redundant` | removed, replaced by `prf1-pos-explicit-factor-without-certificate` | C8 redundancy (the basis of C3) |
@@ -232,6 +246,7 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `inv2-neg-clear-of-a-broken-element` | `new-case` | reject REL-6 | waits for #1103 |
 | `inv2-neg-one-of-two-fields-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
 | `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
+| `msr3-pos-an-entry-former-around-an-element-s-length` | `new-case` | accept | the active entry former takes a parameter alone and refuses the clause at [MSR-3]; waits for the switch (item 480) |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
@@ -242,12 +257,11 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-an-element-field-in-a-local-invariant` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
-| `rel2-pos-an-element-field-in-an-ensures` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480), and for the subscript of a postcondition, which the new checker does not answer yet |
+| `rel2-pos-an-element-field-in-an-ensures` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
 | `rel2-pos-ensures-sum-of-two-entry-lengths` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `rel3-neg-no-later-postcondition-after-a-generic-route` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the routed postcondition over a `copy` parameter; waits for the switch (item 480) |
 | `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
-| `rel4-pos-a-page-length-in-an-ensures` | `new-case` | accept | waits for the subscript of a postcondition, which the new checker does not answer yet; the active stop PageLengthPostcondition does not reach a function the new checker decides |
 | `type11-neg-atomic-recursive-value` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-construction-operand-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-container-element-broken-across-iterations` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |

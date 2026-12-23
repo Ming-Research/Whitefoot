@@ -145,6 +145,36 @@ fn a_cancelled_endpoint_of_an_empty_postcondition_still_owes_its_read() {
     }
 }
 
+/// [MSR-3, REL-4] A range end is read at the version it names: the
+/// length of an element of the window as it was at entry is defined where
+/// the entry length bounds the subscript, whatever the append adds.
+#[test]
+fn a_range_end_of_an_entry_element_owes_its_read_at_entry() {
+    let items = |bound: &str| {
+        format!(
+            "fn inner(rows: &Slots<Slots<u8, 8>, 4>, at: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {{
+  requires rows^.len < rows^.cap;
+  requires {bound};
+  ensures forall below(k in 0_u64..entry(rows)^[at].len): k == k;
+}} {{
+  let fresh = slots_new::<u8, 8>();
+  place_back(window: rows, value: move fresh);
+  return 0_u64;
+}}
+"
+        )
+    };
+    for (bound, proved) in [("at < rows^.len", true), ("at <= rows^.len", false)] {
+        with_sources_of(&items(bound), "inner", &mut one(), |_, _, sources| {
+            let goals = sources.draft_only.iter().filter(|goal| goal.kind == obligations::DraftKind::RangePostcondition).collect::<Vec<_>>();
+            let [goal] = goals.as_slice() else {
+                panic!("one exit: {goals:?} {:?}", sources.unformed);
+            };
+            assert_eq!(goal.answer.outcome == Outcome::Proved, proved, "{bound}: {:?}", goal.answer.outcome);
+        });
+    }
+}
+
 /// [REL-3, REL-4] Both roots occur only in a cancelled lower
 /// endpoint. It is owed when the first range has a tuple, even though
 /// the second range is empty. The caller's first parameter is unrelated.

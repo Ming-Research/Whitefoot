@@ -259,11 +259,18 @@ theorem indepOperands {cx pt args} : Indep (checkOperands cx pt args) := by
   unfold checkOperands
   repeat' first | with_reducible exact indepAtom | indep_step
 
-theorem indepConstruction {cx pt c id v} : Indep (constructionTy cx pt c id v) := by
-  unfold constructionTy
+private theorem indepConstructed {cx pt c id v} : Indep (constructedTy cx pt c id v) := by
+  unfold constructedTy
   repeat' first
     | with_reducible exact indepOperands
     | with_reducible exact indepArgs
+    | indep_step
+
+theorem indepConstruction {cx pt c id v} : Indep (constructionTy cx pt c id v) := by
+  unfold constructionTy
+  repeat' first
+    | with_reducible exact indepConstructed
+    | with_reducible exact indepOperands
     | indep_step
 
 theorem indepMember {cx pt c r iface name} : Indep (memberCall cx pt c r iface name) := by
@@ -391,7 +398,7 @@ theorem operandsEq (c : CallW) :
 
 theorem constructEq (c id v) :
     constructionTy (withLocals cx L) pt c id v = constructionTy (withLocals cx L') pt c id v := by
-  simp only [constructionTy, wInv, wSc, checkOperandsEq same, checkArgsEq same, ↓boolBranch]
+  simp only [constructionTy, constructedTy, wInv, wSc, checkOperandsEq same, checkArgsEq same, ↓boolBranch]
 
 theorem inferredEq (c : CallW) (n : String) :
     Prelude.inferredArgs (withLocals cx L) pt c n = Prelude.inferredArgs (withLocals cx L') pt c n := by
@@ -647,7 +654,7 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
   try simp only [bind_pure]
   refine returnsAfter fun out => ?_
   split
-  · rename_i t
+  · rename_i t through _
     try dsimp only
     refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
@@ -657,10 +664,7 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
       cases a.head with
       | variant name binds site =>
         try dsimp only
-        generalize (match t with
-          | .named d _ _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
-              if decl.kind == DeclKind.enum then some (d, decl) else none
-          | _ => none) = enumDecl
+        generalize enumOf cx.inv t = enumDecl
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
@@ -679,7 +683,6 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
           | dsimp only
           | split
   · exact returnsAfter fun _ => returnsPure Points.nil
-  · exact returnsPure Points.nil
 
 /-- What statement `i` records of the local it binds, read in the locals
 `ls` before statement `k`: a moved binding its move, a value initializer's
@@ -883,6 +886,7 @@ theorem body {sc : NameScope} {inv : Inventory} (ls : sc.locals = localsOf sc.d)
   · intro i s mem L p good
     have get : (TCtx.of sc inv).sc.d.stmts[i]? = some s := indexed_iff.mp mem
     try dsimp only
+    refine returnsAfter fun _ => ?_
     cases kind : s.kind
     case letE x e =>
       try dsimp only

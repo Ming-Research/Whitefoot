@@ -17,7 +17,7 @@
 # put it; where the real bwrap can make a box on this machine, the test runs
 # one real box as well. A stand-in for cp records how it was called and fails a
 # clone as CLONE_SAYS tells it, since the directory the test runs in may not
-# be on a file system that clones. The script runs on the 14900K, a Linux machine, with
+# be on a file system that clones. The script runs on hosted Linux runners, with
 # util-linux's flock; elsewhere, as on macOS, there is nothing to check.
 # The test never sleeps for a set time: it waits on the locks themselves,
 # with `flock -n` for a lock given back and /proc/locks for a run blocked on
