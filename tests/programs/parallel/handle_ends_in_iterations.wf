@@ -27,33 +27,33 @@ fn closed_last(found: Option<u8>) -> result: Bool pure {
 }
 
 fn watch(clock: Clock, first: Shared<u8>, second: Shared<u8>) -> result: u8 pure waits {
-  doc "Closes the first object's handle and then the second's, half a second after it starts: 1 for the first object's state plus 2 for the second's.";
+  doc "Closes the first object's handle and then the second's, a fifth of a second after it starts: 1 for the first object's state plus 2 for the second's.";
   let begun = std::time::now(clock: &clock);
-  let wake = std::time::instant_after(instant: begun, nanoseconds: 500000000_u64);
+  let wake = std::time::instant_after(instant: begun, nanoseconds: 200000000_u64);
   let never = std::time::cancel_never();
   let slept = std::time::sleep_until(deadline: wake, cancel: &never);
   std::time::close_cancel_watch(watch: move never);
   let one = shared_close::<u8>(shared: move first);
   let two = shared_close::<u8>(shared: move second);
   let seen = 0_u8;
-  if closed_last(found: move one) {
+  if closed_last(found: one) {
     set seen = 1_u8;
   }
-  if closed_last(found: move two) {
+  if closed_last(found: two) {
     set seen = seen +wrap 2_u8;
   }
   return seen;
 }
 
-fn replace_both(held: &Slots<Shared<u8>, 2>, sums: &Array<u64, 2>, rounds: &Array<u64, 2>, spare: &Shared<u8>) -> result: unit reads(rounds), reads(spare), writes(held), writes(sums) contract {
-  requires held^.len == 2_u64;
+fn replace_both(slots: &Slots<Shared<u8>, 2>, sums: &Array<u64, 2>, rounds: &Array<u64, 2>, spare: &Shared<u8>) -> result: unit reads(rounds), reads(spare), writes(slots), writes(sums) contract {
+  requires slots^.len == 2_u64;
 } {
   doc "Iteration i computes and then ends the handle in slot i by storing another there.";
   for (i in 0_u64..2_u64) {
     let fresh = shared_share::<u8>(shared: spare);
     let turns = rounds^[i];
     set sums^[i] = spin(rounds: turns);
-    set held^[i] = move fresh;
+    set slots^[i] = move fresh;
   }
   return unit;
 }
@@ -70,14 +70,14 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   let watched_second = shared_share::<u8>(shared: &second);
   let watch_clock = std::time::clock_share(clock: &clock);
   let spare = shared_new::<u8>(value: 3_u8);
-  let held = slots_new::<Shared<u8>, 2>();
-  place_back(window: &held, value: move second);
-  place_back(window: &held, value: move first);
+  let slots = slots_new::<Shared<u8>, 2>();
+  place_back(window: &slots, value: move second);
+  place_back(window: &slots, value: move first);
   let sums = array_filled::<u64, 2>(value: 0_u64);
   let rounds = array_filled::<u64, 2>(value: 10_u64);
-  set rounds[0_u64] = 3000_u64;
+  set rounds[0_u64] = 800_u64;
   let seen = spawn watch(clock: move watch_clock, first: move watched_first, second: move watched_second);
-  replace_both(held: &held, sums: &sums, rounds: &rounds, spare: &spare);
+  replace_both(slots: &slots, sums: &sums, rounds: &rounds, spare: &spare);
   if sums[0_u64] == sums[1_u64] {
     return exit_status(code: 9_u8);
   }
