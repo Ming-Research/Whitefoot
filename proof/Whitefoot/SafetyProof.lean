@@ -14,14 +14,23 @@ that takes nothing is stuck, every recorded fact holds and none has a race.
 
 It is the composition and not the safety statement, which is `NeverStuck`,
 `FactsHold` and `RaceFree` at the reader that reads every view from the
-records (#762). Five things stand between them. The construct table's rows do
-not meet `RealizesProgram` (#1225). `RealizesCalls` admits no overlapped
-member that completes. The rows give no step for the forms
-`StopOwner.unmodeled` lists. And the statements of the chapters start an
-execution at `Machine.start`, so an entry with parameters, which `startWith`
-begins, is outside the composition (#1824). Last, `Reader.Accepts` is false of
-a program that starts a call, whose requirements part L8's projection does
-not record yet, so the statements say nothing of it.
+records (#762). Five things stand between them.
+
+1. The construct table's rows do not meet `RealizesProgram` (#1225).
+2. `RealizesCalls` admits no overlapped member that completes (#1838).
+3. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
+   item that owes each where one does. No item owes two of them that whole
+   programs need. No row makes a tail transfer for `return musttail f(..)`.
+   None calls a function whose definition the build or the host supplies:
+   `Rows.lean` makes no host call, takes no host input, ends no execution and
+   links no definition of `Prelude/Supplied.lean`, so the trusted base's
+   conditions on both speak of no step of a program yet.
+4. The statements of the chapters start an execution at `Machine.start`, so an
+   entry with parameters, which `startWith` begins, is outside the
+   composition (#1824).
+5. `Reader.Accepts` is false of a program that starts a call, whose
+   requirements part L8's projection does not record yet (#1837), so the
+   statements say nothing of it.
 -/
 
 namespace Kernel
@@ -71,6 +80,13 @@ theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : 
     (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of
     covered h.laws h.sound accepts.headers h.formed (h.describes free)
 
+/-- The trusted base's condition on the supplied definitions, stated over the
+reader's layout, is chapter 9's over the witness's realization, which takes
+its points from that layout. -/
+theorem suppliedCodeConfined (w : Witness R)
+    (h : SuppliedConfined (R.code src) (R.functions src) (R.layout src)) :
+    SuppliedCodeConfined (R.code src) (R.functions src) (w.realization src) := h
+
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (progress : CallStepsProgress) (covered : StepStaysCovered) (accepts : R.Accepts src)
     (supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
@@ -102,7 +118,7 @@ theorem stuckExcluded (progress : CallStepsProgress) (covered : StepStaysCovered
         ⟨fun e => ctx m s _ reach e contexts_own.1, fun e => ctx m s _ reach e contexts_own.2⟩
       exact progress R.CallTy R.Clause SiteCode SourcePt (R.functions src) (R.code src) (w.realization src) env
         m s why accepts.calls (h.calls.realizes free) h.calls.structural
-        (supplied (w.realization src) rfl rfl rfl) (h.calls.values free) h.calls.exact
+        (suppliedCodeConfined w supplied) (h.calls.values free) h.calls.exact
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
@@ -113,17 +129,5 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro ms ex x hx
   exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ (runsCovered covered accepts h.states free) ms
     ((executionFrom_start ms).mp ex) x hx
-
-/-- The composition over every program a reader accepts: where each meets
-the chapters' premises, the three theorems hold of every execution whose
-entry takes nothing. -/
-theorem safety_of_premises (progress : CallStepsProgress) (covered : StepStaysCovered)
-    (races : ChapterTwelveRaceFree) (R : Reader)
-    (premises : ∀ src permits env, R.Accepts src → R.TrustedBase permits src env {} →
-      ∃ w : Witness R, ChapterPremises w src env) :
-    ∀ src permits env, R.Accepts src → R.TrustedBase permits src env {} →
-      R.NeverStuckAt src env {} ∧ R.FactsHoldAt src env {} ∧ R.RaceFreeAt src env {} :=
-  fun src permits env accepts base =>
-    chaptersGiveSafety progress covered races R src permits env accepts base (premises src permits env accepts base)
 
 end Kernel

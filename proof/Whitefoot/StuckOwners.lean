@@ -41,7 +41,9 @@ inductive StopOwner where
   | contexts
   /-- The rows of the model give no step here yet although the document
   defines one, so no chapter excludes the reason and accepted programs reach
-  it: the row is still to be written. -/
+  it: the row is still to be written. A reason that a tree no judgment
+  accepts and a form the document admits both give is here, since the text
+  does not tell them apart. `stopTable` names the item that owes each. -/
   | unmodeled
   deriving DecidableEq, Repr
 
@@ -117,7 +119,6 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a range reference's referent read by a step other than a subscript",
      .exact "a range reference's referent read whole",
      .exact "a subscript offset that is no u64",
-     .exact "an operation on a reference",
      .exact "a construction that does not write each declared field",
      .exact "the exchange takes two references",
      .exact "a guard that is no Bool",
@@ -127,12 +128,12 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "an object's creation or share with other than one argument",
      .exact "a result list of another length",
      .exact "a result list that is a reference",
+     .exact "a construction holding a reference waits for part L4",
+     .exact "a result list holding a reference waits for part L4",
      .exact "a destructuring whose type resolves to no struct",
      .exact "a counted loop endpoint that is no u64",
      .exact "a counted loop binder that is no u64",
      .exact "array_filled's value is not of its element type",
-     .exact "array_filled takes an element type and a count, and one value",
-     .around "a type argument of " " that is no numeric type",
      .around "no row of " " takes these operands"]),
    (.form,
     [.exact "an integer literal with no integer suffix",
@@ -141,10 +142,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "an atom of no form",
      .exact "a place nested deeper than its tokens",
      .exact "a place step of no form",
-     .exact "a function call outside a call position",
-     .exact "an object's creation or share outside a binding's right side",
      .exact "an expression of no form",
-     .exact "a result list bound from no function",
      .exact "a result list bound from no call",
      .exact "a destructuring of no place",
      .exact "a value form with no condition",
@@ -165,25 +163,44 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "an atomic statement whose block goes nowhere",
      .exact "an atomic statement naming other than one handle",
      .exact "no row at this point",
-     .around "the name " " is not in scope",
-     .around "no function " "",
-     .around "" " is called through its record",
-     .around "" " names no row of the operation table"]),
-   (.unmodeled,
-    [.exact leavingAtomic,
-     .exact "a generic identity waits for part L3",
-     .exact "an arm naming a const waits for part L3",
-     .exact "whether an atomic statement's handle is read-only waits for part L3",
+     .exact "a call with no callee",
      .exact "an entry place waits for part L4",
-     .exact "a field place waits for part L4",
-     .exact "a payload field place waits for part L4",
+     .around "no function " ""]),
+   (.unmodeled,
+    -- A run of elements, and leaving an atomic statement by a jump (#1834).
+    [.exact leavingAtomic,
      .exact "a run of elements waits for part L4",
+     -- `give` or `set` of a new or shared object, and an arm naming a const
+     -- (#1785).
+     .exact "an object's creation or share outside a binding's right side",
+     .exact "an arm naming a const waits for part L3",
+     -- A field place that is a measure, such as `len` (#1843); any other is
+     -- the reader's to give.
+     .exact "a field place waits for part L4",
+     -- What the reader gives (`Params`, and a source whose generic functions
+     -- are their instances), and the value of a named constant (#762).
+     .exact "a payload field place waits for part L4",
      .exact "a subscript waits for part L4",
-     .exact "a construction holding a reference waits for part L4",
-     .exact "a result list holding a reference waits for part L4",
      .exact "what is left of a binding a part moves out of waits for part L4",
-     .exact "a result list holding a call waits for part L13",
-     .exact "array_filled's type arguments are outside the provisional rows"])]
+     .exact "whether an atomic statement's handle is read-only waits for part L3",
+     .exact "a generic identity waits for part L3",
+     .around "a type argument of " " that is no numeric type",
+     .around "the name " " is not in scope",
+     .exact "array_filled's type arguments are outside the provisional rows",
+     .exact "array_filled takes an element type and a count, and one value",
+     -- `return musttail f(..)`, whose row no item owes; a call of a function
+     -- whose definition the build or the host supplies gives this reason too.
+     .exact "a function call outside a call position",
+     -- Such a call, by what its arguments, its results or its name are taken
+     -- for. No item owes its row.
+     .exact "an operation on a reference",
+     .around "" " is called through its record",
+     .around "" " names no row of the operation table",
+     -- Such a call, or a starting call, bound to a result list. No item owes
+     -- its row.
+     .exact "a result list bound from no function",
+     -- `return f(..), b`, whose row no item owes.
+     .exact "a result list holding a call waits for part L13"])]
 
 /-- The part whose judgments exclude a stuck reason, or none for a reason of
 no part. -/

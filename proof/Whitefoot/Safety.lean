@@ -180,8 +180,8 @@ that reads a view of the bodies rejects nothing. An obligation the
 derivation does not derive is among the rejections, so nothing is accepted
 unproved. A projection that leaves out a reachable point or a call gives no
 verdict, so it accepts nothing (`complete`): part L8's projection records no
-started call, so until it does no program that starts one is accepted. An obligation of an operation,
-a bound, a reference or a separation is one of these judgments' [ERR-4]; an
+started call, so until it does (#1837) no program that starts one is
+accepted. An obligation of an operation, a bound, a reference or a separation is one of these judgments' [ERR-4]; an
 expected failure is a value of its operation and enters none. A program is
 accepted only when every one succeeds, so nothing holds of a program part of
 which is judged [DIAG-4].
@@ -307,13 +307,22 @@ section Conditions
 variable {C P : Type} [Code C P]
 
 /-- The points of the definitions the build supplies are its own: each is at
-no node of a body, and its rows call, start and transfer nowhere and return
-one value for each declared result (`SuppliedCodeConfined`). The condition
-reads the layout alone, so it holds whatever a realization with this layout
-gives besides. -/
+no node of a body; the entry of a function whose definition the build
+supplies and no host module declares is one of its points; and each row at
+one of those ends in a control that no node kind owns, that is no overlapped
+run and whose continuations are its points, or returns one value for each
+declared result, and is not defined only for a reason chapter 9's judgments
+do not exclude. -/
 def SuppliedConfined {T K : Type} (c : C) (prog : Prog T K) (l : PointLayout P) : Prop :=
-  ∀ r : Realization T P, r.site = l.site → r.entry = l.entry → r.supplied = l.supplied →
-    SuppliedCodeConfined c prog r
+  (∀ pt : P, l.supplied pt ≠ none → l.site pt = none) ∧
+  ∀ (fn : String) (f : Fn T K), prog.fn? fn = some f → f.body = none → f.host = false →
+    (∀ e : P, l.entry fn = some e → l.supplied e = some fn) ∧
+    ∀ (pt : P) (act : ActId), l.supplied pt = some fn →
+      RowEnds (fun ctl =>
+          (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
+            ∀ n ∈ ctl.continuations, l.supplied n = some fn) ∨
+          ∃ rs : List Owned, ctl = .ret rs ∧ rs.length = f.boundary.results.length)
+        (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)
 
 -- spec SCOPE-3 23af8107e29430d1
 /-- A definition the build supplies does what its declaration says, as a body
@@ -412,9 +421,13 @@ one.
   declared types, their ownership and the entry's requirements, before the
   call [PROG-3].
 - `host`: the host's execution histories meet appendix B, and the outcomes it
-  produces its declarations [HOST-2, HOST-3].
+  produces its declarations [HOST-2, HOST-3]. The construct table's rows
+  make no host call, receive no host input and end no execution yet, so it
+  constrains no step of `Reader.code` beyond the history.
 - `supplied` and `definitions`: each definition the build supplies implements
-  its declaration [HOST-3, SCOPE-3].
+  its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
+  of `Prelude/Supplied.lean` yet: a call of one stops at a reason of
+  `StopOwner.unmodeled`.
 - `choice`: the compiler overlaps only what the judgment permits [PAR-1].
 
 What else the trusted base holds correct, the rest of the compiler and the

@@ -5,8 +5,9 @@ import Whitefoot.StuckOwners
 
 The reasons are read out of the source text of the files that give them, so
 a reason added there without an entry in `stopTable` fails here. A reason is
-the string literal after `.stuck`, `.outside` or `.error`, or the value of a
-`String` definition; of an interpolated one, the text with its names
+the string literal after `.stuck`, `.outside`, `.error` or `.unresolved`
+(a callee's, which the row then stops with), or the value of a `String`
+definition; of an interpolated one, the text with its names
 replaced by `x`.
 -/
 
@@ -43,7 +44,7 @@ def literal? (text : List Char) : Option String :=
 
 /-- The reasons a source text gives. -/
 def reasonsOf (text : String) : List String :=
-  [".stuck", ".outside", ".error", "String :="].flatMap fun mark =>
+  [".stuck", ".outside", ".error", ".unresolved", "String :="].flatMap fun mark =>
     ((text.splitOn mark).drop 1).filterMap fun rest => literal? (rest.toList.take 300)
 
 def reasons : List String := (sources.flatMap reasonsOf).eraseDups
@@ -58,10 +59,12 @@ def unowned (whys : List String) : List String := whys.filter fun why => (stuckO
 #guard reasons.contains "a second end of life of an object"
 #guard reasons.contains "no row of x takes these operands"
 #guard reasons.contains (domainFailureText "x")
+#guard reasons.contains "a call with no callee"
 
--- A reason with no entry is reported, in either form.
+-- A reason with no entry is reported, in each form.
 #guard unowned (reasonsOf "| none => .outside \"a step of no kind\"") == ["a step of no kind"]
 #guard unowned (reasonsOf "def whyNew : String :=\n  \"a new reason\"") == ["a new reason"]
+#guard unowned (reasonsOf "| none => .unresolved \"a callee of no kind\"") == ["a callee of no kind"]
 
 /-- The text of a table entry, its name replaced by `x`. -/
 def textOf : ReasonText → String
@@ -77,5 +80,12 @@ def textOf : ReasonText → String
 #guard stuckOwner (domainFailureText "/") == some .operations
 #guard stuckOwner "no function main" == some .form
 #guard stuckOwner "no function of the site" == some .contexts
+
+-- A form the document admits and no row runs is no chapter's to exclude: a
+-- tail transfer, an object made by `give` or `set`, a reference argument of
+-- a supplied function, and the name of a constant.
+#guard ["a function call outside a call position",
+    "an object's creation or share outside a binding's right side", "an operation on a reference",
+    "the name LIMIT is not in scope"].all (stuckOwner · == some .unmodeled)
 
 end Kernel.StuckOwnersTest

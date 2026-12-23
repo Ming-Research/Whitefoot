@@ -243,8 +243,7 @@ theorem trusted {c : SourceCodeK} (takes : entryTakesNothing c = true) :
       intro n h ends
       cases ends }
   supplied := by
-    intro r _ _ same
-    refine ⟨fun pt given => absurd (congrFun same pt) given, fun fn f found => ?_⟩
+    refine ⟨fun pt given => absurd rfl given, fun fn f found => ?_⟩
     have none_ : (none : Option (Fn String Unit)) = some f := found
     cases none_
   definitions := by
