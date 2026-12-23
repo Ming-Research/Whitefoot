@@ -5,8 +5,8 @@ struct Queue {
 fn probe(queue: &Shared<Queue>) -> r: u64 reads(queue) waits {
   atomic state = &queue^ {
     if state^.chunks.inner.len > 0_u64 {
-      let first = take_front(window: &state^.chunks.inner);
-      return first;
+      let last = take_back(window: &state^.chunks.inner);
+      return last;
     }
     return 0_u64;
   }
