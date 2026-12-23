@@ -129,12 +129,13 @@ theorem claims_trace (xs : List Access) (m : Machine P) : (m.noteClaims xs).trac
   obtain ⟨os, e⟩ := noteClaims_objects xs m
   rw [e]
 
-/-- A claim of a one-word cell's word changes no count of handles. -/
-theorem noteClaims_handles : ∀ (xs : List Access) (m : Machine P) (o : ObjId),
-    ((m.noteClaims xs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0)
+/-- A claim of a one-word cell's word changes nothing of a record but its
+count of claims. -/
+theorem noteClaims_keeps {β : Type} (f : Obj → β) (hf : ∀ (ob : Obj) (k : Nat), f { ob with claims := k } = f ob) :
+    ∀ (xs : List Access) (m : Machine P) (o : ObjId), ((m.noteClaims xs).obj? o).map f = (m.obj? o).map f
   | [], _, _ => rfl
   | x :: xs, m, o => by
-    rw [noteClaims_cons, noteClaims_handles xs]
+    rw [noteClaims_cons, noteClaims_keeps f hf xs]
     simp only [Machine.noteClaims, List.foldl]
     cases x.claim <;> cases x.place.root <;> dsimp only
     all_goals first
@@ -145,8 +146,13 @@ theorem noteClaims_handles : ∀ (xs : List Access) (m : Machine P) (o : ObjId),
          | some ob =>
            by_cases e : o = w
            · subst e
-             simp [ChildWalk.obj?_setObj_self, ho]
+             simp [ChildWalk.obj?_setObj_self, ho, hf]
            · simp only [obj?_setObj_other m _ e])
+
+/-- So it changes no count of handles. -/
+theorem noteClaims_handles (xs : List Access) (m : Machine P) (o : ObjId) :
+    ((m.noteClaims xs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0) :=
+  noteClaims_keeps _ (fun _ _ => rfl) xs m o
 
 theorem afterRow_handles (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (o : ObjId) :
     ((afterRow m y t evs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0) := by
@@ -355,11 +361,12 @@ theorem row (h : Pair Z A T o m n [] m n) (hy : T y) {r : StrandReach} {code : R
     (claims_trace _ _)⟩
 
 /-- The whole conclusion of the frame of reads, from two steps built side by
-side that create no object. -/
-theorem repeats [Code C P] {c : C} {env : Env} {m₁ n₁ : Machine P} {e : List Effect}
+side: each object they create has one record and one walk at both. -/
+theorem repeatsMade [Code C P] {c : C} {env : Env} {m₁ n₁ : Machine P} {e : List Effect}
     (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) (· = s) o m n ks m₁ n₁)
     (ho : m.originOf s = o) (step : stepAt c env.unordered n (.strand s) = some (commit n₁ e))
-    (ml : m₁.members = m.members) (mr : n₁.members = n.members) (made : ∀ x, EvKind.create x ∉ ks)
+    (ml : m₁.members = m.members) (mr : n₁.members = n.members)
+    (made : ∀ x, EvKind.create x ∈ ks → n₁.obj? x = m₁.obj? x ∧ n₁.walk? x = m₁.walk? x)
     (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t) :
     Repeats c env m (commit m₁ e) n (.strand s) := by
   have kind : ∀ ev ∈ stepEvents m (commit m₁ e), ev.kind ∈ ks := fun ev hv => by
@@ -381,11 +388,21 @@ theorem repeats [Code C P] {c : C} {env : Env} {m₁ n₁ : Machine P} {e : List
     have g := h.agree.acts act ha
     exact ⟨g.live.symm, fun name => ⟨(g.roots name).symm, (g.ended name).symm⟩⟩
   · intro ev hv x k
-    exact absurd (by rw [← k]; exact kind ev hv) (made x)
+    exact made x (by rw [← k]; exact kind ev hv)
   · intro y
     exact ⟨fun hy => .inl (by rw [← ml]; exact hy), fun hy => .inl (by rw [← mr]; exact hy)⟩
   · intro ev hv t k
     exact begun t (by rw [← k]; exact kind ev hv)
+
+/-- The whole conclusion of the frame of reads, from two steps built side by
+side that create no object. -/
+theorem repeats [Code C P] {c : C} {env : Env} {m₁ n₁ : Machine P} {e : List Effect}
+    (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) (· = s) o m n ks m₁ n₁)
+    (ho : m.originOf s = o) (step : stepAt c env.unordered n (.strand s) = some (commit n₁ e))
+    (ml : m₁.members = m.members) (mr : n₁.members = n.members) (made : ∀ x, EvKind.create x ∉ ks)
+    (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t) :
+    Repeats c env m (commit m₁ e) n (.strand s) :=
+  h.repeatsMade ho step ml mr (fun x hx => absurd hx (made x)) begun
 
 end Pair
 
