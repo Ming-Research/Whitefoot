@@ -797,21 +797,24 @@ def guardReadsAgain : Script := ⟨[
     fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (1, 2))),
     fun a => .read (v a "s") (handleOf fun o =>
       .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 3)))),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles), (v a "s", Owned.handles)] (1, 4)),
     fun _ => .finish (.ret []) ]
 ]⟩
 
-/-- The root's read of the word, `[0]`'s claim and statement, then two effects
-of the root. -/
+/-- The orders of the execution in which, after `[0]`'s claim, the root tests
+the guard, finds it false and goes back to the word, which it reads again
+after `[0]`'s statement. -/
 def guardOrder : Env :=
-  { inputs := { sharedOrder := [[], [0], [0], [], []], hostOrder := [[]], firstEnd := [[]] } }
+  ordersOf (((finishedAfter guardReadsAgain (Env.unordered {})
+    (List.replicate 7 [] ++ [[0], [], [0], [0], [0]]) 24).map (·.trace)).getD #[])
 
-#guard safe guardReadsAgain guardOrder.unordered 24
--- After `[0]`'s claim the root tests the guard before `[0]`'s statement, finds
--- it false and reads the word again; or it tests first after the statement,
--- finds it true, and takes effect without a second read.
+#guard guardOrder.inputs.sharedOrder == [[], [0], [0], [], []]
+#guard safe guardReadsAgain (Env.unordered {}) 24
+-- Under those orders the root may also test first after `[0]`'s statement: the
+-- test is true, and it takes effect without a second read.
 #guard part guardReadsAgain guardOrder
-  (finishedAfter guardReadsAgain guardOrder [[], [], [], [], [], [], [], [0], []] 24)
-  (finishedAfter guardReadsAgain guardOrder [[], [], [], [], [], [], [], [0], [0], [0], [0]] 24)
+  (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], []]) 24)
+  (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], [0], [0], [0]]) 24)
 -- The same comparison accepts the two executions of section 7, which differ
 -- in the order of the roots alone.
 #guard writtenBindings.any fun (m, m') =>
