@@ -1,0 +1,22 @@
+# Temporary (#1855): prints both rule sets' verdict on each reported form.
+name: tmp-1855-probe
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - name: Probe
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp-probe cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --nocapture probe_1855 2>&1 | grep -v '^ *Compiling' | cut -c1-900 | tail -200
