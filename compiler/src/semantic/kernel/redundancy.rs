@@ -1,16 +1,19 @@
 //! The redundancy judgments of the new checker [OP-5, PRF-1, EFF-1, EFF-2]:
-//! a branch condition is redundant when its basis [DER-3] decides it. A
-//! certificate's redundancy is the certificate check's judgment
+//! a branch condition is rejected when its basis [DER-3] decides it, as
+//! redundant where deleting its test alone does what the program did and as
+//! decided where it does not. A certificate's redundancy is the certificate check's judgment
 //! ([`super::certificate`]), made in PRF-1's order, and an effect-row
 //! entry's, covered by another entry or exhibited by no access, the
 //! structural checker's; this module only turns each into the same deletion.
 //!
-//! Each redundant form is one [`Redundant`] with the disposition redundant
-//! [DIAG-1] and a [`Repair`]: the one structured deletion the request that
-//! deletes redundant source carries out [DIAG-3], and the statements the
-//! deletion leaves unreachable [FN-11], which the repair's words direct
-//! deleting too and the request lists for a person. A condition's carries
-//! the facts that decide it, spelled as source.
+//! Each such form is one [`Redundant`] with a [`Repair`]: the one structured
+//! deletion the request that deletes redundant source carries out [DIAG-3],
+//! the statements the deletion leaves unreachable [FN-11], which the
+//! repair's words direct deleting too and the request lists for a person,
+//! and whether the deletion delays a release, which makes a condition
+//! decided. Whether the kept branch leaves a form its binding can take is
+//! read off the source where the deletion is carried out. A condition's
+//! carries the facts that decide it, spelled as source.
 //!
 //! The compiler's tests supply the relation each branch edge publishes
 //! [STATE-2] through the stand-in's implementation of [`EdgeRelations`].
@@ -113,7 +116,7 @@ pub(crate) enum Decided {
     Entry { covering: Option<String> },
 }
 
-/// One rejection whose disposition is redundant [DIAG-1].
+/// One rejection whose disposition is redundant or decided [DIAG-1].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Redundant<S> {
     pub(crate) rule: &'static str,
@@ -135,6 +138,11 @@ pub(crate) struct Repair<S> {
     /// order: the repair's words direct deleting them, and the request lists
     /// them and deletes none.
     pub(crate) then_unreachable: Vec<S>,
+    /// Whether the deletion delays, to the end of the enclosing block, a
+    /// release that does work and that the kept branch's block makes at its
+    /// end. The condition is then decided and not redundant [OP-5]: the
+    /// request carries nothing out and lists the test.
+    pub(crate) delays_release: bool,
 }
 
 /// The one deletion a redundant rejection's repair makes.
@@ -172,6 +180,7 @@ impl<S> Repair<S> {
                 Deletion::RemoveRowEntry { entry } => Deletion::RemoveRowEntry { entry: site(entry) },
             },
             then_unreachable: self.then_unreachable.into_iter().map(site).collect(),
+            delays_release: self.delays_release,
         }
     }
 }
@@ -273,6 +282,7 @@ pub(crate) fn condition(
                 repair: Repair {
                     deletion,
                     then_unreachable: then_unreachable(form, at, keep),
+                    delays_release: delays_release(state, form, at, keep)?,
                 },
             })));
         }
@@ -309,6 +319,7 @@ pub(crate) fn certificate(
                     invariant: invariant.clone(),
                 },
                 then_unreachable: Vec::new(),
+                delays_release: false,
             },
         })),
         Certificate::Rejected(Rejection::Prf1(Prf1 {
@@ -335,6 +346,7 @@ pub(crate) fn entry_deletion<S: Clone>(entry: S, covering: Option<String>) -> Re
         repair: Repair {
             deletion: Deletion::RemoveRowEntry { entry },
             then_unreachable: Vec::new(),
+            delays_release: false,
         },
     }
 }
@@ -372,23 +384,7 @@ pub(crate) fn then_unreachable(form: &IrFunction, at: &Condition, keep: bool) ->
         return Vec::new();
     }
     let mut statement = at.region;
-    while let Some(arm) = regions[statement].parent.map(|parent| parent.index())
-        && regions[arm].kind == IrRegionKind::Arm
-        && let Some(outer) = regions[arm].parent.map(|outer| outer.index())
-        && matches!(regions[outer].kind, IrRegionKind::Branch | IrRegionKind::Initializer(_))
-        && let Some(fork) = fork_of(form, regions[arm].entry)
-        && matches!(
-            &form.blocks[fork.index()].terminator,
-            IrTerminator::Match {
-                enum_type: IrEnumType::Bool,
-                ..
-            }
-        )
-        && arm_of(form, fork, 0) == Some(arm)
-        && regions
-            .iter()
-            .enumerate()
-            .all(|(index, region)| region.parent.map(|parent| parent.index()) != Some(arm) || index == statement)
+    while let Some((outer, fork)) = earlier_link(form, statement)
         && arm_of(form, fork, 1).is_some_and(|then| !completes(form, outer, then))
     {
         statement = outer;
@@ -409,6 +405,97 @@ pub(crate) fn then_unreachable(form: &IrFunction, at: &Condition, keep: bool) ->
         }
     }
     later
+}
+
+/// The link before `link` in its chain, with the block its condition ends,
+/// where `link` is a later link: the whole of an earlier link's else branch.
+fn earlier_link(form: &IrFunction, link: usize) -> Option<(usize, IrBlockId)> {
+    let regions = &form.analysis.regions;
+    let arm = regions[link].parent?.index();
+    if regions[arm].kind != IrRegionKind::Arm {
+        return None;
+    }
+    let outer = regions[arm].parent?.index();
+    let fork = fork_of(form, regions[arm].entry)?;
+    let bool_match = matches!(
+        &form.blocks[fork.index()].terminator,
+        IrTerminator::Match {
+            enum_type: IrEnumType::Bool,
+            ..
+        }
+    );
+    let alone = regions
+        .iter()
+        .enumerate()
+        .all(|(index, region)| region.parent.map(|parent| parent.index()) != Some(arm) || index == link);
+    (matches!(regions[outer].kind, IrRegionKind::Branch | IrRegionKind::Initializer(_))
+        && bool_match
+        && arm_of(form, fork, 0) == Some(arm)
+        && alone)
+        .then_some((outer, fork))
+}
+
+/// [OP-5, STOR-3, TYPE-12] whether deleting the test of the condition and
+/// keeping its `keep` branch delays a release that does work: the deletion
+/// leaves the branch's statements in the enclosing block, and an edge from
+/// the branch to what follows the whole statement releases a binding the
+/// branch's own block declares. A later link keeps its branch as a block of
+/// its chain, and a branch that returns, or leaves for a loop, releases where
+/// it does today.
+pub(crate) fn delays_release(
+    state: &mut State<'_>,
+    form: &IrFunction,
+    at: &Condition,
+    keep: bool,
+) -> Result<bool, StateFailure> {
+    let Some(kept) = arm_of(form, at.block, u32::from(keep)) else {
+        return Ok(false);
+    };
+    if earlier_link(form, at.region).is_some() {
+        return Ok(false);
+    }
+    // The bindings a statement of the kept block itself declares.
+    let mut declared = Vec::new();
+    for (instruction, origin) in form
+        .blocks
+        .iter()
+        .flat_map(|block| block.instructions.iter().zip(&block.origins))
+    {
+        let root = match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Rebind {
+                root, declares: true, ..
+            }) => *root,
+            IrInstruction::Analysis(IrAnalysisInstruction::Write {
+                place, declares: true, ..
+            }) => form.analysis.places[place.index()].base,
+            _ => continue,
+        };
+        if form.analysis.regions[origin.statement.index()].parent.map(|parent| parent.index()) == Some(kept) {
+            declared.push(root);
+        }
+    }
+    for block in continuing(form, at.region, kept) {
+        for (index, instruction) in form.blocks[block.index()].instructions.iter().enumerate() {
+            let IrInstruction::Analysis(IrAnalysisInstruction::Release { place }) = instruction else {
+                continue;
+            };
+            let released = &form.analysis.places[place.index()];
+            if !declared.contains(&released.base) {
+                continue;
+            }
+            let whole = released.steps.len();
+            // A type the state does not give is taken to do work: the test
+            // is then listed and nothing is deleted.
+            let works = match state.place_type(Point { block, index }, *place, whole)? {
+                Some(ty) => state.release_does_work(ty)?,
+                None => true,
+            };
+            if works {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// The arm region the edge of `block`'s match that selects `tag` enters.
@@ -433,6 +520,12 @@ fn fork_of(form: &IrFunction, entry: IrBlockId) -> Option<IrBlockId> {
 /// Whether the arm region `arm` of the link region `link` completes
 /// normally: one of its blocks jumps to the link's join.
 fn completes(form: &IrFunction, link: usize, arm: usize) -> bool {
+    !continuing(form, link, arm).is_empty()
+}
+
+/// The blocks of the arm region `arm` of the link region `link` that jump to
+/// the link's join.
+fn continuing(form: &IrFunction, link: usize, arm: usize) -> Vec<IrBlockId> {
     let regions = &form.analysis.regions;
     let blocks = |region: &IrRegion| {
         std::iter::once(region.entry.0)
@@ -449,12 +542,16 @@ fn completes(form: &IrFunction, link: usize, arm: usize) -> bool {
         .clone()
         .filter(|block| !in_arms.contains(block))
         .collect::<std::collections::BTreeSet<_>>();
-    blocks(&regions[arm]).iter().any(|block| {
-        matches!(
-            &form.blocks[*block as usize].terminator,
-            IrTerminator::Jump { target, .. } if joins.contains(&target.0)
-        )
-    })
+    blocks(&regions[arm])
+        .into_iter()
+        .filter(|block| {
+            matches!(
+                &form.blocks[*block as usize].terminator,
+                IrTerminator::Jump { target, .. } if joins.contains(&target.0)
+            )
+        })
+        .map(IrBlockId)
+        .collect()
 }
 
 /// One fact spelled as the writer would write it [DIAG-1]: a relation over

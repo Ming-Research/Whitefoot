@@ -5,9 +5,10 @@
 use super::super::relation::Parts;
 use super::{StateFailure, truth_tag};
 use super::values::{Step, ValueId};
+use crate::release::{ReleaseQuery, ReleaseShape, has_release};
 use crate::semantic::model::{
     CheckedConst, CheckedConstant, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, DerivedConst,
-    IntegerType, MeasureCell, MeasuredKind,
+    IntegerType, MeasureCell, MeasuredKind, WindowShape,
 };
 
 /// What a path names: a value of one checked type; the number of the variant
@@ -91,6 +92,58 @@ impl Types<'_> {
                 _ => Parts::Opaque,
             },
         }
+    }
+
+    /// Whether the release of a value of `ty`, a type with no copy
+    /// capability, does work [TYPE-12, STOR-3]: a type parameter's may, since
+    /// an instance's does.
+    pub(crate) fn release_does_work(&self, ty: CheckedType) -> Result<bool, StateFailure> {
+        let undeclared = || StateFailure(format!("a release of a type with no declaration: {ty:?}"));
+        has_release(ty, ReleaseQuery::Scope, |current| {
+            Ok(match current {
+                CheckedType::KeySet => ReleaseShape::KeySet,
+                CheckedType::Nominal(_) => match self.nominal(current).ok_or_else(undeclared)? {
+                    CheckedNominalKind::Box { .. } => ReleaseShape::Box,
+                    CheckedNominalKind::Shared { .. } => ReleaseShape::Shared,
+                    CheckedNominalKind::Struct { fields } => {
+                        ReleaseShape::Owned(fields.iter().map(|field| field.ty).collect())
+                    }
+                    CheckedNominalKind::Enum { variants } => ReleaseShape::Owned(
+                        variants.iter().flat_map(|variant| variant.fields.iter().map(|field| field.ty)).collect(),
+                    ),
+                    CheckedNominalKind::Opaque => ReleaseShape::Empty,
+                },
+                CheckedType::Window {
+                    shape: WindowShape::Paged,
+                    ..
+                } => ReleaseShape::Paged,
+                CheckedType::Array { element: held, length } => ReleaseShape::Repeated {
+                    element: self.element(held)?,
+                    statically_empty: length.value() == Some(0),
+                    runtime_backing: false,
+                },
+                CheckedType::Window {
+                    element: held, capacity, ..
+                } => ReleaseShape::Repeated {
+                    element: self.element(held)?,
+                    statically_empty: capacity.and_then(CheckedConst::value) == Some(0),
+                    runtime_backing: capacity.is_none(),
+                },
+                CheckedType::Buffer { element: held } | CheckedType::Segments { element: held } => ReleaseShape::Repeated {
+                    element: self.element(held)?,
+                    statically_empty: false,
+                    runtime_backing: true,
+                },
+                CheckedType::Entries { element: held } => ReleaseShape::Borrowed(self.element(held)?),
+                CheckedType::Generic(_) => ReleaseShape::Unknown { may_release: true },
+                CheckedType::Unit
+                | CheckedType::Bool
+                | CheckedType::Integer(_)
+                | CheckedType::Float(_)
+                | CheckedType::GenericInt(_)
+                | CheckedType::GenericFloat(_) => ReleaseShape::Empty,
+            })
+        })
     }
 
     /// Whether `ty` is a `Box` [TYPE-9], whose content a path reaches by

@@ -379,6 +379,12 @@ impl<'f> State<'f> {
         self.values.ty(value)
     }
 
+    /// Whether the release of a value of `ty`, a type with no copy
+    /// capability, does work [TYPE-12, STOR-3].
+    pub(crate) fn release_does_work(&self, ty: CheckedType) -> Result<bool, StateFailure> {
+        self.types.release_does_work(ty)
+    }
+
     /// A run has a length and subscriptable elements but no checked type
     /// of its own [MSR-1].
     pub(crate) fn is_run(&self, value: ValueId) -> bool {

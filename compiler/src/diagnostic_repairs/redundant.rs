@@ -1,7 +1,8 @@
-//! The words of the repairs of redundant rejections [DIAG-1, DIAG-5]: each
-//! names the one deletion the request that deletes redundant source makes
-//! [DIAG-3], and then the statements that deletion leaves unreachable
-//! [FN-11], which the writer deletes too. A redundant certificate's words
+//! The words of the repairs of redundant and decided rejections [DIAG-1,
+//! DIAG-5]: a redundant one's name the one deletion the request that deletes
+//! redundant source makes [DIAG-3], and then the statements that deletion
+//! leaves unreachable [FN-11], which the writer deletes too; a decided
+//! condition's name the rewrite no deletion alone makes [OP-5]. A redundant certificate's words
 //! are its rejection's, with every other certificate repair's
 //! (`semantic::kernel::certificate::rejection::Alternative::words`).
 #![cfg_attr(
@@ -21,6 +22,12 @@ pub(crate) enum RedundantWords<'a> {
     Test { condition: &'a str, keep: bool, later: bool },
     /// The test of a value `if` link decided `keep`.
     ValueIf { condition: &'a str, keep: bool },
+    /// The test of a decided value `if` link whose kept branch leaves the
+    /// `let` no form it can take.
+    SeveralDeliveries { condition: &'a str, keep: bool },
+    /// The test of a decided link whose kept branch's block releases, at its
+    /// end, a binding whose release does work; `value` for a value `if`.
+    WorkingRelease { condition: &'a str, keep: bool, value: bool },
     /// An effect-row entry, covered by `covering` or exhibited by no access.
     RowEntry { entry: &'a str, covering: Option<&'a str> },
 }
@@ -58,7 +65,29 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         RedundantWords::ValueIf { condition, keep } => {
             let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
             format!(
-                "`{condition}` {} here: delete the test and its {dead} branch, move the {kept} branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`, or written as its `else` where the chain has none",
+                "`{condition}` {} here: delete the test and its {dead} branch, move the {kept} branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form",
+                if keep { "always holds" } else { "never holds" }
+            )
+        }
+        RedundantWords::SeveralDeliveries { condition, keep } => {
+            let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
+            format!(
+                "`{condition}` {} here, and deleting the test alone leaves the `let` no form to take: end the {kept} branch in one statement that delivers on every path, such as a `give`, a `match`, or an `if` whose `else` holds the statements that now follow it; then delete the test and its {dead} branch, move the {kept} branch's other statements in front of the `let`, and bind the `let` to that statement",
+                if keep { "always holds" } else { "never holds" }
+            )
+        }
+        RedundantWords::WorkingRelease { condition, keep, value } => {
+            let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
+            let (moved, rest) = if value {
+                (
+                    "other statements in front of the `let`",
+                    ", with the delivered value bound first where it reads one of them, and bind the `let` to what the branch delivers",
+                )
+            } else {
+                ("statements in front of the `if`", "")
+            };
+            format!(
+                "`{condition}` {} here, and deleting the test alone would release later what the {kept} branch releases at its end: move the {kept} branch's {moved}, call `release` on each owned binding they declare and still hold where the branch ended{rest}; then delete the test and its {dead} branch",
                 if keep { "always holds" } else { "never holds" }
             )
         }
@@ -77,7 +106,9 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         RedundantWords::Test { .. } | RedundantWords::ValueIf { .. } => format!(
             "{deletion}; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`"
         ),
-        RedundantWords::RowEntry { .. } => deletion,
+        RedundantWords::SeveralDeliveries { .. } | RedundantWords::WorkingRelease { .. } | RedundantWords::RowEntry { .. } => {
+            deletion
+        }
     };
     if unreachable.is_empty() {
         deletion
