@@ -555,7 +555,7 @@ fn a_statement_holds_what_its_split_loop_reads_before_the_loop() {
 
 /// [SHARE-3, PAR-2] the lock report says of what only the rounds of a split
 /// loop use that it is first used at the loop, also behind a guard that takes
-/// another lock and where the rounds read entries locked alone.
+/// another lock and where the active rules take two maps as one group.
 #[test]
 fn the_lock_report_names_a_split_loop_as_the_first_use() {
     let reported = |source: &str, rules| {
@@ -593,12 +593,9 @@ fn the_lock_report_names_a_split_loop_as_the_first_use() {
     );
     let (maps, _) = locks_before_the_split(&guarded, RuleSet::Draft);
     assert_eq!(maps, 2, "the guard's map and the loop's");
-    let entries = active_reads(
-        "l = &left^[a], r = &right^",
-        &EITHER.replace("&s^.left[a]", "l").replace("s^.right", "r^"),
+    let maps = active_reads(
+        "l = &left^, r = &right^",
+        &EITHER.replace("s^.left", "l^").replace("s^.right", "r^"),
     );
-    assert_eq!(
-        reported(&entries, RuleSet::Active).last().map(String::as_str),
-        Some("r on every path, the loop")
-    );
+    assert_eq!(reported(&maps, RuleSet::Active), ["l, r on every path, the loop"]);
 }
