@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.ReleaseWork
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowSteps
@@ -494,19 +495,47 @@ theorem Safe.claims (h : Safe m) (as : List Access) : Safe (m.noteClaims as) ∧
     obtain ⟨h₁, h₂⟩ := ih (h.replace q v)
     exact ⟨h₁, fun o ho => absent_set (h₂ o ho)⟩
 
-theorem Safe.write (h : Safe m) {d : Place} {x : Owned}
-    (he : lifecycleWrite m s [] d (.owned x) = .ok m') : Safe m' := by
+theorem Safe.value (h : Safe m) {d : Place} {x : Held} (plain : x.targets = none)
+    (he : lifecycleWrite m s [] d x = .ok m') : Safe m' := by
   simp only [lifecycleWrite] at he
   split at he
   · rename_i u hd hp
     cases he
     have hs : Safe { m with store := u } :=
       ⟨h.record, h.strands, fun o ho =>
-        (h.tracked o ho).put (admitted_ne hd) (w := some (.owned x)) (by rintro _ ⟨⟩; rfl) hp⟩
+        (h.tracked o ho).put (admitted_ne hd) (w := some x) (by rintro _ ⟨⟩; exact plain) hp⟩
     apply hs.emit
     cases d with
-    | mk r path => cases path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, Held.targets, RowEvent.toEvKind]
+    | mk r path => cases path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, plain, RowEvent.toEvKind]
   · cases he
+
+theorem Safe.write (h : Safe m) {d : Place} {x : Owned}
+    (he : lifecycleWrite m s [] d (.owned x) = .ok m') : Safe m' := h.value rfl he
+
+/-- What the host supplies is written in order, each a value. -/
+theorem Safe.values {pairs : List (Place × Held)} (plain : ∀ q ∈ pairs, q.2.targets = none) :
+    ∀ {m : Machine P}, Safe m → writePairs m s [] pairs = .ok m' → Safe m' := by
+  induction pairs with
+  | nil =>
+    intro m h he
+    cases he
+    exact h
+  | cons q rest ih =>
+    intro m h he
+    obtain ⟨d, x⟩ := q
+    cases hw : lifecycleWrite m s [] d x with
+    | error _ => simp [writePairs, hw] at he
+    | ok z =>
+      simp only [writePairs, hw] at he
+      exact ih (fun q hq => plain q (List.mem_cons_of_mem _ hq)) (h.value (plain (d, x) List.mem_cons_self) hw) he
+
+/-- Marking what the host did changes no recorded binding. -/
+theorem Safe.mark (h : Safe m) (n : Nat) : Safe (m.markHost n) := by
+  refine ⟨h.record, h.strands, fun o ho => ?_⟩
+  have old := h.tracked o ho
+  refine ⟨old.empty, fun r x ts hr ht => ?_⟩
+  obtain ⟨away, i, last⟩ := old.refs r x ts hr ht
+  exact ⟨away, i, (HostCalls.lastBind_kinds (HostCalls.mark_kinds m n) r).trans last⟩
 
 /-- A return writes owned values in order. Each write preserves the
 tracking of references to objects that have yet to be created. -/
@@ -655,7 +684,7 @@ theorem Safe.call (h : Safe m) (s : StrandId) (act : ActId) (args : List (String
 theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (hw : st.writes = []) (hp : st.pending = []) (hr : ctl.realizable = true)
-    (ha : ∀ o, Absent o m → Passes o ctl)
+    (ha : ∀ o, Absent o m → Passes o ctl) (vals : HostCalls.supplied env m f.origin ctl)
     (he : applyControl env m st f fs ctl accs eff = .next m' e) : Safe m' := by
   have hj : Jobs st.pending := by simp [hp, Jobs]
   cases ctl
@@ -720,6 +749,40 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
         | (rename_i z hz
            cases he
            exact (hd.writeResults (f.dests.map st.reached) result hz).install hw hj)
+  case input dest n =>
+    simp only [applyControl, hw] at he
+    split at he
+    · rename_i z hz
+      cases he
+      exact ((h.value vals hz).counts _ _).install hw hj
+    · cases he
+  case host name args waits dest writes n =>
+    simp only [applyControl, hw] at he
+    cases waits with
+    | true =>
+      simp only [↓reduceIte] at he
+      split at he
+      · cases he
+      · cases he
+        exact ((h.counts _ _).emit _ _ (by simp)).install hw hj
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at he
+      split at he
+      · cases he
+      · rename_i z hz
+        split at he
+        · rename_i z' hz'
+          cases he
+          obtain ⟨outcome, writes⟩ := HostCalls.host_pairs vals
+          exact ((((h.counts _ _).emit _ _ (by simp)).values writes hz).value outcome hz').install hw hj
+        · cases he
+  case endExecution name args status =>
+    simp only [applyControl] at he
+    split at he
+    · cases he
+    · cases he
+      have ended : Safe ({ m with ended := some status } : Machine P) := ⟨h.record, h.strands, h.tracked⟩
+      exact (ended.emit _ _ (by simp)).counts _ _
   all_goals cases hr
 
 omit [DecidableEq Ty] in
@@ -759,8 +822,16 @@ theorem safe_reached {R : Realized C P Ty} (hseq : R.prog.sequential = true)
   intro x y src path h step
   cases src
   case host =>
-    obtain ⟨_, one, mode, _⟩ := reached_shape hseq real path
-    exact (RunShape.no_production one mode step).elim
+    obtain ⟨st, k, dest, writes, next, n, _, hst, _, hm, given, rfl⟩ := Strands.stepAt_host step
+    have mem : st ∈ x.strands := List.mem_of_find?_eq_some hst
+    obtain ⟨hw, hj⟩ := h.strands st mem
+    obtain ⟨u, written, rfl⟩ := HostCalls.produce_step given
+    rw [hw] at written
+    have vals := (HostCalls.supplied_waiting real path mem hm).1
+    have done : Safe _ := (((h.emit _ _ (by simp)).values (HostCalls.host_pairs vals).2 written).mark
+      x.trace.size).install (st := { st with
+        mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) }) hw hj
+    exact ⟨done.record, done.strands, done.tracked⟩
   case terminate =>
     simp only [stepAt] at step
     split at step
@@ -797,6 +868,23 @@ theorem safe_reached {R : Realized C P Ty} (hseq : R.prog.sequential = true)
     obtain ⟨st', one, mode, _⟩ := reached_shape hseq real path
     have eq := RunShape.strand_eq one hst
     subst st'
+    rcases mode with mode | ⟨k, dest, writes, next, produced, mode⟩
+    case inr =>
+      obtain ⟨v, z', given, written, rfl⟩ := HostCalls.resume_step hend hst comp exh hp mode hs
+      obtain ⟨vals, out⟩ := HostCalls.supplied_waiting real path (List.mem_of_find?_eq_some hst) mode
+      have plain : v.targets = none := by
+        rcases out with out | out
+        · rw [given] at out
+          cases out
+        · rw [given] at out
+          cases out
+          exact (HostCalls.host_pairs (at' := id) vals).1
+      rw [hw] at written
+      refine ((h.emit _ _ (by simp)).value plain written).install ?_ ?_
+      · unfold Strand.goto
+        split <;> exact hw
+      · unfold Strand.goto
+        split <;> exact hj
     rw [stepStrand_row hend hst comp exh hp mode] at hs
     have sr : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
     unfold rowStep at hs
@@ -813,7 +901,9 @@ theorem safe_reached {R : Realized C P Ty} (hseq : R.prog.sequential = true)
         simp only [hf, run] at hs
         obtain ⟨after, passed⟩ := h.row (R := R) (origins x h) hr hw run
         exact after.control (st := {st with steps := st.steps + 1, frames := f :: fs})
-          hw hp (stepRealizes_realizable hseq rz) passed hs
+          hw hp (stepRealizes_realizable hseq rz) passed
+          (HostCalls.supplied_counts (m' := x.afterRow st.id store es)
+            (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at real hr comp run)) hs
 
 /-! ## Roots of references formed or passed by a realized row -/
 

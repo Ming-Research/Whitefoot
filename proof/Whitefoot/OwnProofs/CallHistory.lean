@@ -1553,17 +1553,13 @@ theorem openBinder_of_label {b : Body Ty} {j : Nat} {x : String} (label : ExitFa
     rw [eq]
     rfl
 
-/-- An object whose state a call passes a reference into or saves its
-destination in is the one the statement open at the call holds, or one the
-frame names. -/
-theorem RowContext.callState (d : RowContext C P Ty) {entry resume : P} {args : List (String × Held)}
-    {dests : List Place} (ctl : d.ctl = .call entry args dests resume) {o : ObjId}
-    (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitFacts.UsesState ts v.support o) ∨
-      ∃ q ∈ dests, q.root = .state o) :
+/-- An object the strand holds where a statement is open is the one that
+statement holds. -/
+private theorem RowContext.openHeld (d : RowContext C P Ty) {o : ObjId}
+    (origin : (o ∈ d.st.holding ∧ StateHeld.Opened d.R d.f) ∨ StateHeld.Names d.m.trace d.f o) :
     d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨ StateHeld.Names d.m.trace d.f o := by
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
-  rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).uses entry args dests
-      resume ctl o used with ⟨held, fn, j, b, x, point, body, label⟩ | named
+  rcases origin with ⟨held, fn, j, b, x, point, body, label⟩ | named
   · left
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans d.point))
     obtain rfl := Option.some.inj (body.symm.trans d.body)
@@ -1582,6 +1578,28 @@ theorem RowContext.callState (d : RowContext C P Ty) {entry resume : P} {args : 
     unfold boundState
     rw [saved]
   · exact .inr named
+
+/-- An object whose state a call passes a reference into or saves its
+destination in is the one the statement open at the call holds, or one the
+frame names. -/
+theorem RowContext.callState (d : RowContext C P Ty) {entry resume : P} {args : List (String × Held)}
+    {dests : List Place} (ctl : d.ctl = .call entry args dests resume) {o : ObjId}
+    (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitFacts.UsesState ts v.support o) ∨
+      ∃ q ∈ dests, q.root = .state o) :
+    d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨ StateHeld.Names d.m.trace d.f o := by
+  obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
+  exact d.openHeld ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).uses entry args
+    dests resume ctl o used)
+
+/-- An object whose state a place a call to the host names is in is the one
+the statement open at the call holds, or one the frame names. -/
+theorem RowContext.hostState (d : RowContext C P Ty) {name : String} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {n : P} (ctl : d.ctl = .host name args waits dest writes n) {o : ObjId}
+    {q : Place} (mem : q ∈ dest :: writes) (root : q.root = .state o) :
+    d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨ StateHeld.Names d.m.trace d.f o := by
+  obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
+  exact d.openHeld ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).hosts name args
+    waits dest writes n ctl o ⟨q, mem, root⟩)
 
 /-- A slot outside the running frame's activation, under a place its row
 writes and holding a value where the row starts, is in its storage's window

@@ -267,7 +267,7 @@ private theorem host_step {env : Env} {st : Strand P} {f : Frame P} {callers : L
       split at hc
       · rename_i hw'
         cases hc
-        have given := StackOrder.host_pairs (at' := st.reached) vals
+        have given := HostCalls.host_pairs (at' := st.reached) vals
         have first := pairs_silent hw given.2
         have second := life_write hw' given.1
         refine ⟨?_, ?_⟩
@@ -507,7 +507,7 @@ private theorem resume_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {s
     cases out
     rw [installed_trace]
     exact Silent.trans (emit_silent (by rfl) _ _ (by simp))
-      (life_write hw (StackOrder.host_pairs (at' := id) vals).1)
+      (life_write hw (HostCalls.host_pairs (at' := id) vals).1)
 
 /-- The host's production of an outcome records no binding. -/
 private theorem production_silent [Code C P] {c : C} {env : Env} {sid : StrandId}
@@ -518,7 +518,7 @@ private theorem production_silent [Code C P] {c : C} {env : Env} {sid : StrandId
   obtain ⟨w, hw, rfl⟩ := HostCalls.produce_step hn
   show Silent m.trace (w.markHost m.trace.size).trace
   exact Silent.trans (Silent.trans (emit_silent (by rfl) _ _ (by simp))
-    (pairs_silent hw (StackOrder.host_pairs (vals st k dest writes next hs hm)).2)) (mark_silent w _)
+    (pairs_silent hw (HostCalls.host_pairs (vals st k dest writes next hs hm)).2)) (mark_silent w _)
 
 private theorem atomic_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {st : Strand P}
     {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}

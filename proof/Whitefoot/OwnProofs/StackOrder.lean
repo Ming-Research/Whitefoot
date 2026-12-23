@@ -1143,7 +1143,7 @@ private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : 
       rw [places] at hq
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
       refine written_of (fun v hv => ?_) hy
-      rcases passed v hv with ⟨w, rfl⟩ | ⟨_, _, vs, mem, matched⟩
+      rcases passed v hv with ⟨w, rfl⟩ | ⟨_, _, vs, mem, matched, _⟩
       · exact Bounded.owned _
       · exact args_of post keys (Le.refl act) matched v mem
   case call entry args dests resume =>
@@ -1460,19 +1460,6 @@ private theorem Plain.pairs {sid : StrandId} {holding : List ObjId} :
       exact ih (fun q hq => hv q (List.mem_cons_of_mem _ hq))
         (h.lifecycle h1 (hv (p, v) List.mem_cons_self)) hw
 
-/-- What the host supplies for a call goes in as values, wherever the strand
-that runs the call reaches its places. -/
-theorem host_pairs {env : Env} {o : StrandId} {k : Nat} {writes : List Place} {at' : Place → Place}
-    (h : env.inputs.hostValues o k writes = true) :
-    (env.inputs.hostOutcome o k).targets = none ∧
-      ∀ q ∈ (writes.map at').zip (env.inputs.hostWrites o k), q.2.targets = none := by
-  unfold Inputs.hostValues at h
-  simp only [Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at h
-  refine ⟨h.1, fun q hq => ?_⟩
-  rw [List.zip_map_left] at hq
-  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
-  exact h.2 y hy
-
 /-- The resume of a strand that waited on the host writes the outcome, which
 holds no reference. -/
 theorem Plain.resume [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId} {st : Strand P}
@@ -1490,7 +1477,7 @@ theorem Plain.resume [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : Str
   · rw [some'] at out
     cases out
     rw [setStrand_store]
-    exact Plain.lifecycle (by rw [Machine.emit_store]; exact h) hw (host_pairs (at' := id) vals).1
+    exact Plain.lifecycle (by rw [Machine.emit_store]; exact h) hw (HostCalls.host_pairs (at' := id) vals).1
 
 /-- The host's production of an outcome writes values only. -/
 theorem Plain.production [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
@@ -1500,7 +1487,7 @@ theorem Plain.production [Code C P] {c : C} {env : Env} {m u : Machine P} {sid :
   obtain ⟨st, k, dest, writes, next, n, _, hs, _, hm, hn, rfl⟩ := Strands.stepAt_host step
   obtain ⟨w, hw, rfl⟩ := HostCalls.produce_step hn
   show Plain initial w.store
-  exact Plain.pairs (host_pairs (vals st k dest writes next hs hm)).2 (by rw [Machine.emit_store]; exact h) hw
+  exact Plain.pairs (HostCalls.host_pairs (vals st k dest writes next hs hm)).2 (by rw [Machine.emit_store]; exact h) hw
 
 /-- The value of an input holds no reference. -/
 theorem Plain.input {env : Env} {m1 u : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
@@ -1541,8 +1528,8 @@ theorem Plain.host {env : Env} {m1 u : Machine P} {st : Strand P} {f : Frame P} 
       · rename_i m₄ hw'
         cases hc
         simp only [setStrand_store]
-        exact Plain.lifecycle (Plain.pairs (host_pairs vals).2
-          (by simp only [Machine.emit_store, setCounts_store]; exact h) hw) hw' (host_pairs (at' := id) vals).1
+        exact Plain.lifecycle (Plain.pairs (HostCalls.host_pairs vals).2
+          (by simp only [Machine.emit_store, setCounts_store]; exact h) hw) hw' (HostCalls.host_pairs (at' := id) vals).1
       · cases hc
 
 /-- The end of the execution writes no place. -/

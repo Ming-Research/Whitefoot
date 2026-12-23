@@ -1518,8 +1518,13 @@ theorem RowContext.updateSource (d : RowContext C P Ty) {p : RPlace Ty} {fa : Na
   | statement y binder o root bound =>
     have acts := d.stepChecks.1
     simp only [stepActs, Bool.and_eq_true] at acts
-    obtain ⟨entry, args, resume, ctl⟩ := RowEdits.update_call acts.2 pending last
-    rcases d.callState ctl (.inr ⟨dest, List.mem_singleton_self _, root⟩) with opened | named
+    have origin : d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨
+        StateHeld.Names d.m.trace d.f o := by
+      rcases RowEdits.update_call acts.2 pending last with ⟨entry, args, resume, ctl⟩ |
+          ⟨name, args, waits, writes, next, ctl⟩
+      · exact d.callState ctl (.inr ⟨dest, List.mem_singleton_self _, root⟩)
+      · exact d.hostState ctl List.mem_cons_self root
+    rcases origin with opened | named
     · right
       rw [root]
       exact opened

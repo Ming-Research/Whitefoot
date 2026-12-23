@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.ExitLanding
 import Whitefoot.OwnProofs.HoldingChanges
 import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.RowBinding
+import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # Part L4, block E: one row keeps where a frame's state selections come from
@@ -2206,6 +2207,44 @@ theorem call_args_origin (d : RowRun C P Ty) (tin : TrackedIn d) {entry : P}
           | ref _ => simp at cmu
           | range _ _ => simp at cmu
     all_goals simp [callArgsMatch, hl] at cm
+
+/-- The places a call to the host lets the host write are in states with
+origins: each is one a reference the call passes selects. -/
+theorem host_writes_origin (d : RowRun C P Ty) (tin : TrackedIn d) {name : String} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {n : P} (ctl : d.ctl = .host name args waits dest writes n) :
+    ∀ q ∈ writes, ∀ o, q.root = .state o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
+  intro q hq o root
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have control := acts.2
+  have cm := (stepLeaves_parts d.stepChecks.2).callArgsMatch
+  rw [ctl] at control cm
+  obtain ⟨e, _, cb, hs, hl, _, _, _, _, places, _, passed⟩ := HostCalls.host_event control cm
+  rw [places] at hq
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+  obtain ⟨v, hv, _, _, sel⟩ := StackOrder.host_write_target hy
+  obtain ⟨x, hx, eq⟩ := heldRowPlaces_target sel
+  have here : x.root = .state o := by
+    rw [eq] at root
+    exact root
+  rcases passed v hv with ⟨w, rfl⟩ | ⟨tys, eargs, vs, mem, am, last⟩
+  · simp [Held.targets] at hx
+  · cases ht : v.targets with
+    | none => simp [ht] at hx
+    | some ts =>
+      rw [ht] at hx
+      have uses : UsesState ts v.support o := .inl (.inl ⟨x, hx, here⟩)
+      obtain ⟨pre, split⟩ := last_split hl
+      have split' : d.node.evs = pre ++ e :: [] := split
+      rcases last with ⟨f, ws, dd, rfl⟩ | ⟨p, f, ws, rfl⟩
+      · have refs := last_refs d tin split rfl (call_clean d split')
+          (fun p mem => d.refArg_noDeref split' (.inl ⟨f, eargs, ws, dd, false, rfl, mem⟩))
+          (fun p mem => RowTail.ref_place mem)
+        exact taken_origin d refs.1 refs.2 am v mem ts o ht uses
+      · have refs := last_refs d tin split rfl (update_clean d split')
+          (fun p mem => d.refArg_noDeref split' (.inr ⟨_, f, eargs, ws, rfl, mem⟩))
+          (fun p mem => List.mem_cons_of_mem _ (List.mem_append_right ws (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)))
+        exact taken_origin d refs.1 refs.2 am v mem ts o ht uses
 
 /-- A start passes only owned values. -/
 theorem start_args_origin (d : RowRun C P Ty) {entry : P} {args : List (String × Held)}

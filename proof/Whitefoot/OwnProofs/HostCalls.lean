@@ -461,7 +461,7 @@ theorem ownedFits_owned {tc : TypeCells Ty} {t : Ty} {v : Held} (h : ownedFits t
 
 /-- The event a host call ends its node with: a call or an update of a host
 function `cb` of its name that waits or not as it does, the values `hs` it
-passes, each owned or one its argument forms, and the places it lets the host
+passes, each owned or one its own argument forms, and the places it lets the host
 write, those `cb`'s row selects of them, each holding a value of its type
 [HOST-2]. -/
 theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
@@ -476,7 +476,8 @@ theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
       (∀ y ∈ hostWriteTargets c.tc cb hs, ∃ t v,
         y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true) ∧
       ∀ v ∈ hs, (∃ w, v = .owned w) ∨ ∃ tys eargs vs, v ∈ vs ∧
-        argsMatch c val store act (stateBeforeLast c st0 evs) tys eargs vs = true := by
+        argsMatch c val store act (stateBeforeLast c st0 evs) tys eargs vs = true ∧
+        ((∃ f ws d, e = .call f eargs ws d false) ∨ ∃ p f ws, e = .update p f eargs ws) := by
   have written : ∀ {f cb hs}, prog[f]? = some cb → hostWritesMatch c.tc prog store f hs writes = true →
       writes = (hostWriteTargets c.tc cb hs).map (·.1) ∧ ∀ y ∈ hostWriteTargets c.tc cb hs, ∃ t v,
         y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true := fun hb h => by
@@ -498,7 +499,7 @@ theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
     obtain ⟨formed, places⟩ := Bool.and_eq_true_iff.mp both
     obtain ⟨places, fits⟩ := written hb places
     exact ⟨_, (f, ws), cb, hs, hl, rfl, hb, host, given, places, fits,
-      fun v hv => .inr ⟨_, _, _, hv, formed⟩⟩
+      fun v hv => .inr ⟨_, _, _, hv, formed, .inl ⟨_, _, _, rfl⟩⟩⟩
   · obtain ⟨cb, hb, host⟩ := callee hc
     simp only [callArgsMatch, hl, Bool.and_eq_true] at passed
     have inner := passed.1
@@ -516,7 +517,7 @@ theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
           by simp only [hostPassed, given, Option.map_some], places, fits, fun z hz => ?_⟩
         rcases List.mem_cons.mp hz with rfl | hz
         · exact .inl ⟨_, rfl⟩
-        · exact .inr ⟨_, _, _, hz, formed⟩
+        · exact .inr ⟨_, _, _, hz, formed, .inr ⟨_, _, _, rfl⟩⟩
 
 /-- What the environment gives the control a row ends with holds no reference
 [HOST-3, EXEC-7, REF-3]. -/
@@ -524,6 +525,20 @@ def supplied (env : Env) (m : Machine P) (o : StrandId) : Control P → Prop
   | .input _ _ => (env.inputs.inputValue o (m.counts o).inputs).targets = none
   | .host _ _ _ _ writes _ => env.inputs.hostValues o (m.counts o).hostCalls writes = true
   | _ => True
+
+omit [DecidableEq Ty] [Code C P] in
+/-- What the host supplies for a call goes in as values, wherever the strand
+that runs the call reaches its places. -/
+theorem host_pairs {env : Env} {o : StrandId} {k : Nat} {writes : List Place} {at' : Place → Place}
+    (h : env.inputs.hostValues o k writes = true) :
+    (env.inputs.hostOutcome o k).targets = none ∧
+      ∀ q ∈ (writes.map at').zip (env.inputs.hostWrites o k), q.2.targets = none := by
+  unfold Inputs.hostValues at h
+  simp only [Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at h
+  refine ⟨h.1, fun q hq => ?_⟩
+  rw [List.zip_map_left] at hq
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+  exact h.2 y hy
 
 omit [DecidableEq Ty] [Code C P] in
 /-- What the environment gives is read from the counts of the machine. -/
