@@ -976,11 +976,13 @@ def orNone {α : Type} : Tr σ (List α) → List α
   | .ok l => l
   | .error _ => []
 
+/-- Whether a read's path names only atoms below a number. -/
+def Key.below (i : Nat) : Key → Bool
+  | .read _ p => (Der.pathAtoms p).all (· < i)
+  | _ => true
+
 /-- Whether each read's path names only atoms before it. -/
-def keysOrdered (ks : List Key) : Bool :=
-  ks.zipIdx.all fun (k, i) => match k with
-    | .read _ p => (Der.pathAtoms p).all (· < i)
-    | _ => true
+def keysOrdered (ks : List Key) : Bool := ks.zipIdx.all fun e => e.1.below e.2
 
 /-- The facts of a problem, each with its condition. -/
 def Env.facts (E : Env σ) (facts : List Fact) (more : List Lit) : List (List Lit × Lit) :=

@@ -84,7 +84,9 @@ theorem stepsOf_congr {L : Labels} {g g' : String → Mem} {p : SPath} (h : ∀ 
   unfold stepsOf
   refine List.map_congr_left fun s hs => ?_
   cases s with
-  | index x => rw [h x (subscripts_mem hs)]
+  | index x =>
+    show PathVal.sub (g x []) = PathVal.sub (g' x [])
+    rw [h x (subscripts_mem hs)]
   | field f => rfl
   | payload w f => rfl
 
@@ -138,7 +140,7 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
         rw [stepsOf_congr h1, h old List.mem_cons_self]
         cases w with
         | value y =>
-          rw [h y (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton.2 rfl)))]
+          simp only [h y (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton.2 rfl)))]
         | _ => rfl
       · next j ins =>
         cases hy : (v.took j).bind (ins[·]?) with
@@ -274,9 +276,7 @@ theorem valList_prefix (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuati
 
 theorem keyVal_congr {E : Env σ} {f : RelFrame σ.toRelSetting} {v : SValuation} {M : List (String × Option Held)}
     {val val' : Der.Atom → Int} {k : Key} {i : Nat}
-    (hk : (match k with
-      | .read _ p => (Der.pathAtoms p).all (· < i)
-      | _ => true) = true) (h : ∀ a < i, val a = val' a) : keyVal E f v M val k = keyVal E f v M val' k := by
+    (hk : k.below i = true) (h : ∀ a < i, val a = val' a) : keyVal E f v M val k = keyVal E f v M val' k := by
   cases k with
   | read n p =>
     simp only [keyVal]
@@ -286,9 +286,7 @@ theorem keyVal_congr {E : Env σ} {f : RelFrame σ.toRelSetting} {v : SValuation
 /-- Each atom of an ordered list has its key's value. -/
 theorem valList_key (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held)) :
     ∀ (ks : List Key) (acc : List Int),
-      (∀ (i : Nat) (k : Key), ks[i]? = some k → (match k with
-        | .read _ p => (Der.pathAtoms p).all (· < acc.length + i)
-        | _ => true) = true) →
+      (∀ (i : Nat) (k : Key), ks[i]? = some k → k.below (acc.length + i) = true) →
       ∀ (i : Nat) (k : Key), ks[i]? = some k →
         (valList E f v M ks acc).getD (acc.length + i) 0 =
           keyVal E f v M (fun a => (valList E f v M ks acc).getD a 0) k
@@ -370,7 +368,8 @@ theorem Env.val_key {E : Env σ} (ho : keysOrdered E.keys = true) (f : RelFrame 
   have h1 := valList_key E f v M E.keys [] (fun i k hk => by
     have h2 := List.all_eq_true.1 ho (k, i) (List.mk_mem_zipIdx_iff_getElem?.2 hk)
     simpa using h2) a k h
-  simpa using h1
+  rw [List.length_nil, Nat.zero_add] at h1
+  exact h1
 
 theorem Env.val_ok {E : Env σ} (ho : keysOrdered E.keys = true) (f : RelFrame σ.toRelSetting) (v : SValuation)
     (M : List (String × Option Held)) {k : Key} {a : Der.Atom} (h : E.key k = .ok a) :

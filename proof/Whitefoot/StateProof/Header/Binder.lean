@@ -318,6 +318,16 @@ theorem orderedEnds_uses (b : Counted) : (orderedEnds b).readUses =
   rw [h, h]
   rfl
 
+/-- A root a name's value is read from holds an owned value. -/
+theorem owned_of_value {f : RelFrame σ.toRelSetting} {x : String} {e : RootEntry σ.toRelSetting} {u : Val}
+    (hb : List.lookup x f.bound = none) (he : f.lookup x = some e)
+    (hv : evalVal σ.toRelSetting f (.name x) = some u) : ∃ w, e.held = .owned w := by
+  simp only [evalVal, hb, he] at hv
+  cases hh : e.held with
+  | owned w => exact ⟨w, rfl⟩
+  | ref p ks => rw [hh] at hv; cases hv
+  | range b es ks => rw [hh] at hv; cases hv
+
 /-- Endpoints a sound derivation orders in a state are ordered at an arrival
 it covers. They are names read whole, whose sources are the reads held. -/
 theorem ends_ordered {derives : State σ → Obligation → Bool} (hd : DerivesSound σ derives) {st : State σ}
@@ -332,9 +342,10 @@ theorem ends_ordered {derives : State σ → Obligation → Bool} (hd : DerivesS
     ⟨(frameSources_of_covers hc (us := []) fun u hu => by cases hu).1, fun u hu => by
       rw [orderedEnds_uses] at hu
       rcases List.mem_cons.1 hu with rfl | hu
-      · exact ⟨hall _ List.mem_cons_self, fun _ he => by cases he⟩
+      · exact ⟨⟨hall _ List.mem_cons_self, fun e he _ => owned_of_value rfl he hlo⟩, fun _ he => by cases he⟩
       · rw [List.mem_singleton.1 hu]
-        exact ⟨hall _ (List.mem_cons_of_mem _ List.mem_cons_self), fun _ he => by cases he⟩⟩
+        exact ⟨⟨hall _ (List.mem_cons_of_mem _ List.mem_cons_self), fun e he _ => owned_of_value rfl he hhi⟩,
+          fun _ he => by cases he⟩⟩
     (constantsInStore_stores hfold rfl rfl)
   have h2 : evalRel σ.toRelSetting (pointFrame σ st v a) (.cmp .le (.name b.lower) (.name b.upper)) = some true := h1
   simpa [evalRel, hlo, hhi, Cmp.eval] using h2
