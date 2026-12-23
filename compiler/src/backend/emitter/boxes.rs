@@ -56,58 +56,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         self.store_value_at(value, &destination)
     }
 
-    /// [S39, PROV-6] the destructuring consume of one cell: the referent is
-    /// loaded out and the cell's own storage is released, which is a free on
-    /// a general store and nothing at all on a bump extent, whose region
-    /// reset reclaims the whole reservation.
-    pub(super) fn emit_box_take(
-        &mut self,
-        result: IrValueId,
-        ty: IrType,
-        nominal: IrNominalId,
-        value: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        let IrNominalKind::Box { referent, release } = self.nominal(nominal)?.kind() else {
-            return Err(BackendFailure::InvalidIr);
-        };
-        if ty != *referent || self.value_type(value) != Some(IrType::Nominal(nominal)) {
-            return Err(BackendFailure::InvalidIr);
-        }
-        if *release == crate::IrReleaseClass::Frozen {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let release = *release;
-        if self.is_memory_only(ty)? {
-            // A memory-only referent moves out through copy_storage before
-            // the cell is released (compiler/payload-enum-layout).
-            self.copy_into_result(result, ty, &self.value_name(value))?;
-        } else {
-            let emitted_type_1 = self.output.type_name(self.program, ty)?;
-            writeln!(
-                self.output,
-                "  {} = load {}, ptr {}{}",
-                self.value_name(result),
-                emitted_type_1,
-                self.value_name(value),
-                storage_alias::source_read(self.program, ty)
-            )
-            .map_err(|_| BackendFailure::TextEmission)?;
-        }
-        if release == crate::IrReleaseClass::General {
-            {
-                let referent_type = self.output.type_name(self.program, ty)?;
-                self.output.symbol("wf__heap_give");
-                writeln!(
-                    self.output,
-                    "  call void @wf__heap_give(ptr {}, i64 ptrtoint (ptr getelementptr ({referent_type}, ptr null, i64 1) to i64))",
-                    self.value_name(value)
-                )
-            }
-            .map_err(|_| BackendFailure::TextEmission)?;
-        }
-        Ok(())
-    }
-
     pub(super) fn emit_box_deref(
         &mut self,
         result: IrValueId,

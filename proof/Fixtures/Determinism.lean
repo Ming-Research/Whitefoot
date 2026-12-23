@@ -1,3 +1,4 @@
+import Whitefoot.Determinism
 import Fixtures.Orders
 
 /-!

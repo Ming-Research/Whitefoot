@@ -1,3 +1,4 @@
+import Whitefoot.PremiseForms
 import Fixtures.Examples
 
 /-!

@@ -38,7 +38,7 @@ theorem New.waiting (h : New b.starter.id b.cells b.starter.reach t)
   obtain ⟨entry, eq⟩ := h
   rw [eq]
   refine ⟨rfl, get, active, rfl, rfl, listed, all, rfl, rfl, rfl, rfl,
-    ⟨copies t.id b.cells, rfl⟩, ?_⟩
+    ⟨copies t.id b.cells, rfl⟩, ?_, rfl⟩
   intro i cl hi
   exact List.mem_append_left _ (copy_mem t.id hi)
 

@@ -253,12 +253,12 @@ theorem fnL_exit : progL.fn? "exit_now" = some exitFn := by
 theorem loopVal_lo (m : Machine Pt) (fr : Frame Pt) :
     loopVal m fr (symIx "lo") = natAt m.store (v fr.act "lo") := by
   unfold loopVal
-  exact if_pos rfl
+  exact ite_eq_left rfl
 
 theorem loopVal_hi (m : Machine Pt) (fr : Frame Pt) :
     loopVal m fr (symIx "hi") = natAt m.store (v fr.act "hi") := by
   unfold loopVal
-  rw [if_neg (show symIx "hi" ≠ symIx "lo" by decide), if_pos rfl]
+  rw [ite_eq_right (show symIx "hi" ≠ symIx "lo" by decide), ite_eq_left rfl]
 
 /-- The write entry `fill`'s row has at the call, its argument's path
 substituted. -/

@@ -45,19 +45,22 @@ private theorem operandSteps (ret : SourcePt) : OperandRelation (SameOperands re
 
 set_option maxHeartbeats 1000000 in
 /-- The source's expression statement uses the common call evaluator and
-resumes in the caller on the statement's normal edge. -/
+resumes in the caller on the statement's normal edge, where it moves no part
+of a binding. -/
 private theorem statementCall {prm : Params} {src : Source} {fn : String} {pos : SPos}
     {f g : SourceFn} {pi : PosInfo} {call : Tree} {rest : List Tree} {args : List (String × Tree)}
     (info : PosLookup) (caller : ActId)
     (hf : src.fn? fn = some f) (hi : info f pos = some pi)
     (kind : pi.stmt.prod = "expr_stmt") (kids : pi.stmt.kids = call :: rest)
+    (moves : partMove? pi.scope pi.stmt = none)
     (hc : callOf prm src (.node "expr" [call]) = some (g, args)) :
     sourceRowOf prm src info { fn, pos } caller =
       callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none
         (pi.next.map fun target =>
           let q := stmtContinuation info f pos target
           { fn, pos := q.1.1, phase := q.1.2 }) := by
-  simp only [sourceRowOf, sourceRowWith, hf, hi, kind, kids, hc] <;> rfl
+  simp only [sourceRowOf, sourceRowWith, hf, hi, moves]
+  simp only [stmtRow, kind, kids, hc] <;> rfl
 
 /-- The point the member's call resumes at returns from that member.
 Its entry row selects the caller's bindings even though the machine
@@ -96,6 +99,7 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     (hf : c.base.source.fn? s.fn = some f) {pi : PosInfo} (hi : posInfo f p = some pi)
     {call : Tree} {rest : List Tree} {g : SourceFn} {args : List (String × Tree)}
     (kind : pi.stmt.prod = "expr_stmt") (kids : pi.stmt.kids = call :: rest)
+    (moves : partMove? pi.scope pi.stmt = none)
     (hc : callOf c.base.params c.base.source (.node "expr" [call]) = some (g, args)) :
     MemberAgrees c s caller p := by
   have member : memberCallRow c.base.params c.base.source (s.entry caller p) caller =
@@ -108,7 +112,7 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
   refine ⟨returns, ?_⟩
   change SameOperands _ (sourceRowOf c.base.params c.base.source posInfo
     { fn := s.fn, pos := p } caller) (c.rowAt (s.entry caller p) act)
-  rw [entry, statementCall posInfo caller hf hi kind kids hc, member]
+  rw [entry, statementCall posInfo caller hf hi kind kids moves hc, member]
   simp only [callRow]
   apply (operandSteps _).args
   intro vs r store acc
@@ -132,6 +136,9 @@ private theorem oneMember (hs : s ∈ c.sites) (hp : p ∈ s.positions)
   · cases ok
   rename_i call rest kids
   split at ok
+  · cases ok
+  rename_i moves
+  split at ok
   · rename_i cond
     cases ok
     obtain ⟨kind, resolved⟩ := Bool.and_eq_true_iff.mp cond
@@ -145,7 +152,7 @@ private theorem oneMember (hs : s ∈ c.sites) (hp : p ∈ s.positions)
       | none => simp [hc] at resolved
       | some pair =>
         obtain ⟨g, args⟩ := pair
-        exact agrees hs hp hf hi (beq_iff_eq.mp kind) kids hc
+        exact agrees hs hp hf hi (beq_iff_eq.mp kind) kids moves hc
   · cases ok
 
 private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except String β} {b : β}

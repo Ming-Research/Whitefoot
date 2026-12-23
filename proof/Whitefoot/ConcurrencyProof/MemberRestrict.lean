@@ -726,6 +726,7 @@ private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c e
     fun n hp => h.sites.2.2 n (through path.2 hp)⟩
   stayLocal := localRows path.2 h.stayLocal
   counted := fun n hp => h.counted n (through path.2 hp)
+  firstFrame := fun n x f fs t evs ctl y k hp => h.firstFrame n x f fs t evs ctl y k (through path.2 hp)
 
 end MemberRestriction
 
@@ -759,7 +760,9 @@ theorem memberFactsRestrict : MemberFactsRestrict := by
       facts.lawful n x f fs t evs entries cells pt cl (through path.2 hp)
     names := fun n y step => facts.names n y (taken path.2 step)
     sites := ?_
-    resources := fun n hp => facts.resources n (through path.2 hp) }
+    resources := fun n hp => facts.resources n (through path.2 hp)
+    soloHandles := fun y k start ⟨before, s, reached, step, rest, born⟩ =>
+      facts.soloHandles y k start ⟨before, s, reached, step, appendPath rest path.2, born⟩ }
   · rintro y k start ⟨before, s, reached, step, rest, born⟩
     exact facts.obligations y k start ⟨before, s, reached, step, appendPath rest path.2, born⟩
   · rintro b ⟨reached, lookup, mode, pending, frames, row, choice, step, rest⟩

@@ -11,10 +11,11 @@ The program of `SecondCase.lean`, transcribed by hand into the bodies chapter
 (`Fixtures/OwnershipCases.lean`): every binding of the source, by the name
 the construct table and part L8 give it (`binderName`), each place it forms,
 each call with the paths its callee's row writes, and each scope its
-statements leave. Chapter 7's events have no operation: a node that computes
-a value from operands lists them as an aggregate's parts, which the
-judgment reads as the node's reads; the value written is the run's
-(`Fixtures/SecondCase.lean` gives it). A condition is the Bool binding its
+statements leave. Chapter 7 models no operation: a node that computes a
+value from operands writes an operation of its result type (`Src.op`), whose
+operands the judgment reads as the node's reads; the value written is the
+run's (`Fixtures/SecondCase.lean` gives it), and realization checks it is of
+the result type. A condition is the Bool binding its
 branch tests, a counted loop's test the Bool `%more` its header branches on,
 recomputed before each backedge, and `array_filled` the storage value it
 returns, in part L4's layout of a storage [WIN-1].
@@ -91,13 +92,13 @@ binds the loop's captures, its binder and its first test, node 2 computes
 `base +wrap i`, node 3 writes `values^[i]`, node 4 advances `i` and node 5
 tests again before the backedge; `total` is laid out alike, node 4 adding
 `v` to `sum`. -/
-def secondCaseProg : Program String := [
+def secondCaseProg : OwnProgram String := [
   { locals := [(valuesM, "Array<u64>", .own), (sumM, "u64", .own), (testM, "bool", .own)],
     nodes := [
       cNode [.init valuesM (.leaf (.lit cZeros))] [1],
       cNode [.call 1 [.ref (cWhole valuesM), .own (.lit (cU64 4)), .own (.lit (cU64 3))] [cWhole valuesM] none false] [2],
       cNode [.call 2 [.ref (cWhole valuesM)] [] (some sumM) false] [3],
-      cNode [.init testM (.agg false 0 [cUse sumM, .lit (cU64 18)])] [4],
+      cNode [.init testM (.op "bool" [cUse sumM, .lit (cU64 18)])] [4],
       cNode [.branch (cWhole testM)] [5, 7],
       cNode [.scopeExit [[valuesM, sumM, testM]]] [6],
       cNode [.ret (some (.leaf (.lit (exitStatusValue 0)))) none] [],
@@ -110,12 +111,12 @@ def secondCaseProg : Program String := [
     row := [⟨.writes, ⟨"values", []⟩⟩],
     nodes := [
       cNode [.init lowerF (.leaf (.lit (cU64 0))), .init upperF (.leaf (cUse "count")), .init iF (.leaf (cUse lowerF)),
-        .init moreF (.agg false 0 [cUse iF, cUse upperF])] [1],
+        .init moreF (.op "bool" [cUse iF, cUse upperF])] [1],
       cNode [.branch (cWhole moreF)] [2, 6] none (some iF),
-      cNode [.init vF (.agg false 0 [cUse "base", cUse iF])] [3],
+      cNode [.init vF (.op "u64" [cUse "base", cUse iF])] [3],
       cNode [.assign (cElem "values" iSymF) (.leaf (cUse vF)), .scopeExit []] [4],
-      cNode [.assign (cWhole iF) (.agg false 0 [cUse iF]), .scopeExit []] [5],
-      cNode [.assign (cWhole moreF) (.agg false 0 [cUse iF, cUse upperF]), .scopeExit [[vF]]] [] (some 1),
+      cNode [.assign (cWhole iF) (.op "u64" [cUse iF]), .scopeExit []] [5],
+      cNode [.assign (cWhole moreF) (.op "bool" [cUse iF, cUse upperF]), .scopeExit [[vF]]] [] (some 1),
       cNode [.scopeExit [[lowerF, upperF, iF, moreF, "count", "base"]]] [7],
       cNode [.ret (some (.leaf (.lit .unit))) none] []] },
   { params := [("values", "Array<u64>", .ref)],
@@ -127,12 +128,12 @@ def secondCaseProg : Program String := [
     nodes := [
       cNode [.init sumT (.leaf (.lit (cU64 0)))] [1],
       cNode [.init lowerT (.leaf (.lit (cU64 0))), .init upperT (.leaf (.lit (cU64 4))), .init iT (.leaf (cUse lowerT)),
-        .init moreT (.agg false 0 [cUse iT, cUse upperT])] [2],
+        .init moreT (.op "bool" [cUse iT, cUse upperT])] [2],
       cNode [.branch (cWhole moreT)] [3, 7] none (some iT),
       cNode [.init vT (.leaf (.use (cElem "values" iSymT) .bare))] [4],
-      cNode [.assign (cWhole sumT) (.agg false 0 [cUse sumT, cUse vT]), .scopeExit []] [5],
-      cNode [.assign (cWhole iT) (.agg false 0 [cUse iT]), .scopeExit []] [6],
-      cNode [.assign (cWhole moreT) (.agg false 0 [cUse iT, cUse upperT]), .scopeExit [[vT]]] [] (some 2),
+      cNode [.assign (cWhole sumT) (.op "u64" [cUse sumT, cUse vT]), .scopeExit []] [5],
+      cNode [.assign (cWhole iT) (.op "u64" [cUse iT]), .scopeExit []] [6],
+      cNode [.assign (cWhole moreT) (.op "bool" [cUse iT, cUse upperT]), .scopeExit [[vT]]] [] (some 2),
       cNode [.scopeExit [[lowerT, upperT, iT, moreT]]] [8],
       cNode [.ret (some (.leaf (cUse sumT))) none] []] }]
 

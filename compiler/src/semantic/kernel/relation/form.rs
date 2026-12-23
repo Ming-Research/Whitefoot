@@ -17,15 +17,13 @@ use crate::syntax::views::{PlaceSuffix, SyntaxView, SyntaxViewFailure};
 use crate::{DeclarationId, NodePath, Production};
 
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
+use super::super::number::Num;
+use super::super::state::truth_tag;
 use super::{
-    Application, Atom, DomainAtom, DomainSide, Exact, Formed, FormationFailure, Limit, Linear,
-    RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, WrittenComparison,
-    bound, compare,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear, Meaning,
+    NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
+    Written, WrittenComparison, bound, compare, equality_parts,
 };
-
-/// The most parts one value equality expands into; a larger equality is a
-/// compiler limit, as a final value outside `i128` is.
-const MAX_EQUALITY_PARTS: usize = 4096;
 
 /// What a site supplies to formation.
 pub(crate) trait Env {
@@ -56,9 +54,16 @@ pub(crate) trait Env {
         suffix: NodeId,
         next: Option<NodeId>,
     ) -> Result<StepForm, Unanswered>;
+    /// The integer the named const `declaration` holds at the end of the
+    /// field path `fields` [CONST-2]; `None` where it holds none there.
+    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num>;
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
+    /// Whether a truth value written alone states a relation, true where it
+    /// is `True`: the active rules admit one [FN-8], and the draft's name its
+    /// variant with `is` [REL-2].
+    fn admits_bare_truth(&self) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
     /// What a call in a relation denotes, over operands of the formed types
@@ -77,8 +82,6 @@ pub(crate) enum Unanswered {
     /// A rule the draft defines before REL-5 rejects the form at this node
     /// [DIAG-4].
     Preceded(&'static str),
-    /// A compiler limit, never a source verdict.
-    Unsupported(Limit),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
@@ -142,20 +145,6 @@ pub(crate) enum StepForm {
     Content(CheckedType),
 }
 
-/// The parts of a value value equality compares [RANGE-1].
-pub(crate) enum Parts {
-    Integer,
-    Struct(Vec<(u32, CheckedType)>),
-    /// Each variant's number and payload fields.
-    Enum(Vec<(u32, Vec<(u32, CheckedType)>)>),
-    Array(u64, CheckedType),
-    /// A value of an equality type whose parts no finite list gives, such as
-    /// an array whose length is a symbolic const: a compiler limit.
-    Unlisted,
-    /// A value of a type that is not an equality type [OP-16].
-    Opaque,
-}
-
 /// What a call or an infix operation denotes in a relation.
 pub(crate) enum CallForm {
     /// A conversion every value survives unchanged, which stands for its
@@ -178,10 +167,45 @@ pub(crate) enum Connective {
     Not,
 }
 
+/// What a formation keeps of a relation beside its normalized form.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WrittenText {
+    /// A type invariant's integer comparison as DER-1 writes it, before
+    /// normalization, for repetition against a comparison step [PRF-1].
+    pub(crate) type_bound: Option<Box<Bound<Read>>>,
+    /// Each value of the present state the relation reads through a name of
+    /// its scope, with its text as written, a name of its own `define`s
+    /// expanded.
+    pub(crate) reads: Vec<(Read, String)>,
+    /// Each name of the relation's scope that is no parameter's, result's or
+    /// binding's, and what it stands for.
+    pub(crate) names: Vec<(String, Meaning)>,
+    /// Each subscript the relation's reads form, its `define`s' included.
+    pub(crate) subscripts: Vec<Subscript>,
+}
+
+/// One subscript of a relation's read, which owes its bound [REL-4] even
+/// where the normalized relation no longer holds the read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Subscript {
+    /// The suffix that writes it.
+    pub(crate) node: NodePath,
+    /// The read it subscripts, and that read's text.
+    pub(crate) base: Read,
+    pub(crate) base_text: String,
+    pub(crate) offset: Linear<Read>,
+    pub(crate) offset_text: String,
+}
+
 /// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
 /// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
-/// certificate step's `use_premise` comparison [PRF-1].
-pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
+/// certificate step's `use_premise` comparison [PRF-1]; and keeps in `text`
+/// what a payload or a read's bound needs of it.
+pub(crate) fn form_with_text(
+    node: NodeId,
+    env: &dyn Env,
+    text: &mut WrittenText,
+) -> Result<Formed<Read>, FormationFailure> {
     let mut former = Former::new(env);
     let formed = former
         .formed(node)
@@ -191,30 +215,61 @@ pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, Formatio
     if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
+    *text = WrittenText {
+        type_bound: former.written_bound.map(Box::new),
+        reads: former.reads,
+        names: former.names,
+        subscripts: former.subscripts,
+    };
     Ok(formed)
 }
 
 /// One value a named certificate step writes [PRF-2]: an affine integer
 /// sum at its integer type, or a non-integer value read through its
-/// projections.
+/// projections, with the atom that writes it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Operand {
     Integer(Linear<Read>, CheckedType),
-    Place(Read, CheckedType),
+    Place(Read, CheckedType, NodePath),
+}
+
+/// A named step owes its arguments' reads at the step, even where the
+/// instance at their values is vacuous [REL-4, PRF-2].
+#[derive(Clone, Debug)]
+pub(crate) struct Arguments {
+    pub(crate) values: Vec<Operand>,
+    pub(crate) checks: Vec<ReadCheck<Read>>,
+}
+
+impl Arguments {
+    /// The atom of the first value from position `first` on that is no
+    /// integer, `first` being that of the value written for a range fact's
+    /// first bound variable, which is an integer [REL-3].
+    pub(crate) fn non_integer(&self, first: usize) -> Option<&NodePath> {
+        self.values.iter().skip(first).find_map(|value| match value {
+            Operand::Place(_, _, node) => Some(node),
+            Operand::Integer(..) => None,
+        })
+    }
 }
 
 /// Forms the values `atoms` of a named certificate step, in order, each as
 /// a relation's atom forms [REL-1].
-pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Vec<Operand>, FormationFailure> {
+pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, FormationFailure> {
     let mut former = Former::new(env);
-    atoms
+    former.read_checks = Some(Vec::new());
+    let values = atoms
         .iter()
         .map(|&node| {
             former
                 .written_value(node)
                 .map_err(|failure| failure.at(env.tree(), node))
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok(Arguments {
+        values,
+        checks: former.read_checks.expect("forming named arguments"),
+    })
 }
 
 /// The comparison a step writes at `node`, `affine_expr compare_op
@@ -273,7 +328,6 @@ impl Failure {
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
                 Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
-                Unanswered::Unsupported(limit) => FailureKind::Unsupported(limit),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
@@ -328,23 +382,6 @@ impl Value {
     }
 }
 
-/// A value equality's expansion so far: its parts, and the types of the
-/// values it is inside. A type met again inside itself holds itself through
-/// a `Box`, so expanding it has no end, with parts on the way or none.
-#[derive(Default)]
-struct Expansion {
-    parts: Vec<Part>,
-    within: Vec<CheckedType>,
-}
-
-/// One part of a value equality, and the variant a payload part needs.
-struct Part {
-    relation: Relation<Read>,
-    /// The tag comparisons a plain relation guards a payload part with; a
-    /// range conclusion's reads carry their payload steps instead.
-    guards: Vec<Relation<Read>>,
-}
-
 /// The variants a range relation requires and excludes [REL-5] condition 5,
 /// each keyed by its read up to the value with variants, so two keys are one
 /// exactly where they are written identically after formation.
@@ -394,6 +431,10 @@ struct Former<'env> {
     defines: Vec<NodeId>,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
+    range_reads: Vec<Read>,
+    /// Collect the obligations of a range endpoint or named arguments
+    /// while the selections and their source spellings are available.
+    read_checks: Option<Vec<ReadCheck<Read>>>,
     /// The variants the range relation being formed requires and excludes:
     /// each payload selection it writes, and a guard's variant atom.
     variants: Variants,
@@ -401,6 +442,13 @@ struct Former<'env> {
     /// begins at it [REL-5] condition 4.
     binder: Option<Root>,
     binder_read: bool,
+    /// The current integer comparison of a type invariant or a range
+    /// clause, before the common divisor is removed [PRF-1].
+    written_bound: Option<Bound<Read>>,
+    /// Each place the relation reads, with its text as written.
+    reads: Vec<(Read, String)>,
+    names: Vec<(String, Meaning)>,
+    subscripts: Vec<Subscript>,
 }
 
 impl<'env> Former<'env> {
@@ -411,17 +459,23 @@ impl<'env> Former<'env> {
             domain: env.domain_side(),
             defines: Vec::new(),
             in_range_relation: false,
+            range_reads: Vec::new(),
+            read_checks: None,
             variants: Variants::default(),
             binder: env.binder(),
             binder_read: false,
+            written_bound: None,
+            reads: Vec::new(),
+            names: Vec::new(),
+            subscripts: Vec::new(),
         }
     }
 
     /// One written value of a named step.
     fn written_value(&mut self, node: NodeId) -> Formation<Operand> {
         match self.atom(node)? {
-            Value::Integer(sum, ty) => Ok(Operand::Integer(self.linear(node, &sum)?, ty)),
-            Value::Place(read, ty) => Ok(Operand::Place(read, ty)),
+            Value::Integer(sum, ty) => Ok(Operand::Integer(sum.linear(), ty)),
+            Value::Place(read, ty) => Ok(Operand::Place(read, ty, self.tree().path(node)?.clone())),
             // A truth value is no value a step writes [REL-2].
             Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAValue)),
         }
@@ -498,6 +552,11 @@ impl Former<'_> {
         let written = self.written(operator)?;
         let left = self.expression(*left)?;
         let right = self.expression(*right)?;
+        if (self.binder.is_some() || self.in_range_relation)
+            && let (Value::Integer(a, _), Value::Integer(b, _)) = (&left, &right)
+        {
+            self.written_bound = Some(bound(a, written, b));
+        }
         self.compared(node, left, written, right)
     }
 
@@ -518,22 +577,7 @@ impl Former<'_> {
 
     /// A plain relation joins the parts of a value equality into one.
     fn joined(&self, parts: Vec<Part>) -> Relation<Read> {
-        let mut relations = parts
-            .into_iter()
-            .map(|part| {
-                if part.guards.is_empty() {
-                    part.relation
-                } else {
-                    let mut alternatives = part
-                        .guards
-                        .into_iter()
-                        .map(|guard| Relation::Not(Box::new(guard)))
-                        .collect::<Vec<_>>();
-                    alternatives.push(part.relation);
-                    Relation::Or(alternatives)
-                }
-            })
-            .collect::<Vec<_>>();
+        let mut relations = parts.into_iter().map(Part::whole).collect::<Vec<_>>();
         if relations.len() == 1 {
             relations.pop().expect("one relation")
         } else {
@@ -564,42 +608,38 @@ impl Former<'_> {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
             };
             let operands = vec![self.expression(*left)?, self.expression(*right)?];
-            let value = self.infix_applied(node, operator, operands)?;
-            return self.truth(node, value);
+            let value = self.infix_applied(node, operator, &expressions, operands)?;
+            return self.stated(node, value);
         }
         let [expression] = expressions.as_slice() else {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
         };
         let value = self.expression(*expression)?;
+        self.stated(*expression, value)
+    }
+
+    /// The relation the form at `node` states as a clause or as a truth
+    /// row's operand: a relation, a row's truth result or, where a bare truth
+    /// value is admitted, a read of a `Bool` value.
+    fn stated(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
+        let bare = matches!(&value, Value::Place(read, CheckedType::Bool) if !matches!(read.root, Root::Apply(_)));
+        if bare && !self.env.admits_bare_truth() {
+            return Err(Failure::refused(node, Refusal::BareTruth));
+        }
         self.truth(node, value)
     }
 
-    /// A Bool-valued clause: a domain query, or a Bool value, which holds
-    /// where it is `True`.
+    /// A Bool value as the relation that holds where it is `True`: one formed
+    /// as a relation, or a read of its tag.
     fn truth(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
         match value {
             Value::Relation(relation) => Ok(relation),
             Value::Place(read, CheckedType::Bool) => {
                 let tag = projected(read, Step::Tag);
-                self.compare(node, &Sum::term(tag), Written::Equal, &true_tag())
+                Ok(compare(&Sum::term(tag), Written::Equal, &true_tag()))
             }
             _ => Err(Failure::refused(node, Refusal::NotARelation)),
         }
-    }
-
-    fn linear(&self, node: NodeId, sum: &Sum<Read>) -> Formation<Linear<Read>> {
-        sum.linear()
-            .map_err(|_| Failure::unsupported(node, Limit::BeyondI128))
-    }
-
-    fn compare(
-        &self,
-        node: NodeId,
-        left: &Sum<Read>,
-        written: Written,
-        right: &Sum<Read>,
-    ) -> Formation<Relation<Read>> {
-        compare(left, written, right).map_err(|_| Failure::unsupported(node, Limit::BeyondI128))
     }
 
     /// `P unchanged`: the whole selection's read at the exit equals the one
@@ -626,7 +666,7 @@ impl Former<'_> {
         let exit = projected(exit, Step::WholeSelection);
         let mut entry = exit.clone();
         entry.version = version;
-        self.compare(node, &Sum::term(exit), Written::Equal, &Sum::term(entry))
+        Ok(compare(&Sum::term(exit), Written::Equal, &Sum::term(entry)))
     }
 
     /// The place an `affine_expr` is, where it is a single place.
@@ -660,15 +700,15 @@ impl Former<'_> {
 
     fn range_clause_body(&mut self, clause: NodeId) -> Formation<RangeClause<Read>> {
         let mut binders = Vec::new();
+        let mut endpoints = Vec::new();
         for binder in self.tree().children_with(clause, Production::RangeBinder)? {
-            let endpoints = self.tree().children_with(binder, Production::Atom)?;
-            let [start, end] = endpoints.as_slice() else {
+            let bounds = self.tree().children_with(binder, Production::Atom)?;
+            let [start, end] = bounds.as_slice() else {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
             };
             // A binder's endpoints see the binders before it, never itself.
-            let start_value = self.atom(*start)?;
-            let (start, ty) = self.integer_value(*start, start_value)?;
-            let end = self.integer_atom(*end)?;
+            let (start, ty) = self.endpoint(*start, binders.len(), &mut endpoints)?;
+            let (end, _) = self.endpoint(*end, binders.len(), &mut endpoints)?;
             let declaration = self
                 .env
                 .binder_declaration(binder)
@@ -676,7 +716,7 @@ impl Former<'_> {
             let position = u32::try_from(binders.len()).map_err(|_| Failure::malformed(binder))?;
             // The binder ranges over values of its endpoints' type.
             self.binders.insert(declaration, (position, ty));
-            binders.push((self.linear(binder, &start)?, self.linear(binder, &end)?));
+            binders.push((start.linear(), end.linear()));
         }
         // [REL-5] condition 5: one or two bound variables.
         if binders.len() > 2 {
@@ -690,15 +730,28 @@ impl Former<'_> {
             .map_err(|_| Failure::malformed(clause))?;
         let mut guards = Vec::new();
         let mut conclusions = Vec::new();
+        let mut guard_reads = Vec::new();
+        let mut conclusion_reads = Vec::new();
+        let mut written = BTreeMap::new();
         let mut guarded = Variants::default();
         let mut concluded = Vec::new();
         for relation in self.tree().children_with(clause, Production::RangeRelation)? {
             let is_guard = self.tree().byte_range(relation)?.0 < colon_start;
             let (formed, variants) = self.range_relation(relation, is_guard)?;
+            if let Some(bound) = self.written_bound.take() {
+                let part = if is_guard {
+                    RangePart::Guard(guards.len())
+                } else {
+                    RangePart::Conclusion(conclusions.len())
+                };
+                written.insert(part, bound);
+            }
             if is_guard {
+                guard_reads.append(&mut self.range_reads);
                 guards.extend(formed);
                 guarded.extend(variants);
             } else {
+                conclusion_reads.extend(std::iter::repeat_n(std::mem::take(&mut self.range_reads), formed.len()));
                 conclusions.extend(formed);
                 concluded.push((relation, variants));
             }
@@ -716,9 +769,32 @@ impl Former<'_> {
         }
         Ok(RangeClause {
             binders,
+            endpoints,
+            path_reads: Vec::new(),
             guards,
             conclusions,
+            written: written.into(),
+            guard_reads,
+            conclusion_reads,
         })
+    }
+
+    /// Keep each endpoint separate, even when both simplify to the
+    /// same constant. A definition expands inside this capture [REL-1].
+    fn endpoint(
+        &mut self,
+        node: NodeId,
+        scope: usize,
+        endpoints: &mut Vec<Endpoint<Read>>,
+    ) -> Formation<(Sum<Read>, CheckedType)> {
+        self.read_checks = Some(Vec::new());
+        let value = self.atom(node)?;
+        let checks = self.read_checks.take().expect("an endpoint cannot contain a range clause");
+        let reads = std::mem::take(&mut self.range_reads);
+        if !reads.is_empty() {
+            endpoints.push(Endpoint { scope, reads, checks });
+        }
+        self.integer_value(node, value)
     }
 
     /// One `range_relation`: a comparison, whose value equality yields one
@@ -793,16 +869,15 @@ impl Former<'_> {
             .variant(ty, variant)
             .map_err(|answer| Failure::unanswered(node, answer))?;
         let tag = projected(read.clone(), Step::Tag);
-        let relation = self.compare(
-            node,
+        let relation = compare(
             &Sum::term(tag),
             if negated {
                 Written::NotEqual
             } else {
                 Written::Equal
             },
-            &Sum::constant(Exact::from(i128::from(number))),
-        )?;
+            &Sum::constant(Num::from(i128::from(number))),
+        );
         Ok((relation, read, number))
     }
 
@@ -817,7 +892,7 @@ impl Former<'_> {
     ) -> Formation<Vec<Part>> {
         match (left, right) {
             (Value::Integer(left, _), Value::Integer(right, _)) => Ok(vec![Part {
-                relation: self.compare(node, &left, written, &right)?,
+                relation: compare(&left, written, &right),
                 guards: Vec::new(),
             }]),
             (left, right) => {
@@ -844,9 +919,7 @@ impl Former<'_> {
                     }
                     (Value::Place(_, ty), _) | (_, Value::Place(_, ty)) => {
                         let ty = *ty;
-                        let mut expansion = Expansion::default();
-                        self.equality(node, left, right, ty, &[], &mut expansion)?;
-                        expansion.parts
+                        self.equality(node, left, right, ty)?
                     }
                     // Two integers compared above.
                     _ => return Err(Failure::malformed(node)),
@@ -872,88 +945,19 @@ impl Former<'_> {
         }
     }
 
-    /// The parts of `left == right` at type `ty` [RANGE-1]: each integer
-    /// part, each pair of tags, and each payload part, which relates the two
-    /// sides where both hold its variant.
-    fn equality(
-        &mut self,
-        node: NodeId,
-        left: Value,
-        right: Value,
-        ty: CheckedType,
-        guards: &[Relation<Read>],
-        expansion: &mut Expansion,
-    ) -> Formation<()> {
-        if expansion.parts.len() >= MAX_EQUALITY_PARTS || expansion.within.contains(&ty) {
-            return Err(Failure::unsupported(node, Limit::EqualityParts));
+    /// The parts of `left == right` at type `ty`.
+    fn equality(&self, node: NodeId, left: Value, right: Value, ty: CheckedType) -> Formation<Vec<Part>> {
+        if matches!(self.env.parts(ty), Parts::Integer) {
+            return Ok(vec![Part {
+                relation: compare(&self.integer_of(node, left)?, Written::Equal, &self.integer_of(node, right)?),
+                guards: Vec::new(),
+            }]);
         }
-        let parts = self.env.parts(ty);
-        let aggregate = !matches!(parts, Parts::Integer);
-        if aggregate {
-            expansion.within.push(ty);
-        }
-        match parts {
-            Parts::Integer => {
-                let left = self.integer_of(node, left)?;
-                let right = self.integer_of(node, right)?;
-                expansion.parts.push(Part {
-                    relation: self.compare(node, &left, Written::Equal, &right)?,
-                    guards: guards.to_vec(),
-                });
-            }
-            Parts::Struct(fields) => {
-                for (field, field_type) in fields {
-                    let left = self.field_of(node, &left, field, field_type)?;
-                    let right = self.field_of(node, &right, field, field_type)?;
-                    self.equality(node, left, right, field_type, guards, expansion)?;
-                }
-            }
-            Parts::Array(length, element) => {
-                for index in 0..length {
-                    let before = expansion.parts.len();
-                    let offset = Linear::constant(i128::from(index));
-                    let left = self.element_of(node, &left, &offset, element)?;
-                    let right = self.element_of(node, &right, &offset, element)?;
-                    self.equality(node, left, right, element, guards, expansion)?;
-                    // Every element has the parts of the first, so an
-                    // element with none leaves the whole array with none.
-                    if expansion.parts.len() == before {
-                        break;
-                    }
-                }
-            }
-            Parts::Enum(variants) => {
-                let left_tag = self.tag_of(node, &left)?;
-                let right_tag = self.tag_of(node, &right)?;
-                expansion.parts.push(Part {
-                    relation: self.compare(node, &left_tag, Written::Equal, &right_tag)?,
-                    guards: guards.to_vec(),
-                });
-                for (variant, fields) in variants {
-                    if fields.is_empty() {
-                        continue;
-                    }
-                    let mut guarded = guards.to_vec();
-                    guarded.push(self.compare(
-                        node,
-                        &left_tag,
-                        Written::Equal,
-                        &Sum::constant(Exact::from(i128::from(variant))),
-                    )?);
-                    for (field, field_type) in fields {
-                        let left = self.payload_of(node, &left, variant, field, field_type)?;
-                        let right = self.payload_of(node, &right, variant, field, field_type)?;
-                        self.equality(node, left, right, field_type, &guarded, expansion)?;
-                    }
-                }
-            }
-            Parts::Unlisted => return Err(Failure::unsupported(node, Limit::EqualityParts)),
-            Parts::Opaque => return Err(Failure::refused(node, Refusal::NotAnEqualityType)),
-        }
-        if aggregate {
-            expansion.within.pop();
-        }
-        Ok(())
+        let (left, right) = (self.place_read(node, &left)?, self.place_read(node, &right)?);
+        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty)).map_err(|none| match none {
+            NoParts::Unlisted => Failure::unsupported(node, Limit::EqualityParts),
+            NoParts::Opaque => Failure::refused(node, Refusal::NotAnEqualityType),
+        })
     }
 
     /// An integer part of a value equality's side; a truth value there
@@ -964,53 +968,6 @@ impl Former<'_> {
             Value::Place(read, _) => Ok(Sum::term(read)),
             Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAnEqualityType)),
         }
-    }
-
-    fn tag_of(&self, node: NodeId, value: &Value) -> Formation<Sum<Read>> {
-        Ok(Sum::term(projected(self.place_read(node, value)?, Step::Tag)))
-    }
-
-    fn field_of(
-        &self,
-        node: NodeId,
-        value: &Value,
-        field: u32,
-        ty: CheckedType,
-    ) -> Formation<Value> {
-        Ok(Value::Place(
-            projected(self.place_read(node, value)?, Step::Field(field)),
-            ty,
-        ))
-    }
-
-    fn payload_of(
-        &self,
-        node: NodeId,
-        value: &Value,
-        variant: u32,
-        field: u32,
-        ty: CheckedType,
-    ) -> Formation<Value> {
-        Ok(Value::Place(
-            projected(
-                self.place_read(node, value)?,
-                Step::Payload { variant, field },
-            ),
-            ty,
-        ))
-    }
-
-    fn element_of(
-        &self,
-        node: NodeId,
-        value: &Value,
-        offset: &Linear<Read>,
-        ty: CheckedType,
-    ) -> Formation<Value> {
-        Ok(Value::Place(
-            projected(self.place_read(node, value)?, Step::Index(offset.clone())),
-            ty,
-        ))
     }
 
     /// The read of a non-integer side of a value equality; a side of
@@ -1041,8 +998,8 @@ impl Former<'_> {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
             };
             let sign = match self.tree().token_bytes(*token)? {
-                b"+" => Exact::one(),
-                b"-" => Exact::from(-1_i128),
+                b"+" => Num::ONE,
+                b"-" => Num::from(-1_i128),
                 _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
             };
             let term = self.term(pair[1])?;
@@ -1109,7 +1066,7 @@ impl Former<'_> {
                 .map_err(|answer| Failure::unanswered(node, answer))?
             {
                 Literal::Integer(value, ty) => {
-                    Ok(Value::Integer(Sum::constant(Exact::from(value)), ty))
+                    Ok(Value::Integer(Sum::constant(Num::from(value)), ty))
                 }
                 Literal::Float(ty, bits) => Ok(Value::Place(
                     computed(Root::Float { ty, bits }),
@@ -1134,22 +1091,24 @@ impl Former<'_> {
             None => Vec::new(),
         };
         let mut operands = Vec::with_capacity(atoms.len());
-        for atom in atoms {
-            operands.push(self.atom(atom)?);
+        for atom in &atoms {
+            operands.push(self.atom(*atom)?);
         }
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
         let form = self
             .env
             .call(node, &types)
             .map_err(|answer| Failure::unanswered(node, answer))?;
-        self.applied(node, form, operands)
+        self.applied(node, form, &atoms, operands)
     }
 
-    /// An infix operation's value over its formed operands.
+    /// An infix operation's value over its formed operands, written at
+    /// `written`.
     fn infix_applied(
         &mut self,
         node: NodeId,
         operator: NodeId,
+        written: &[NodeId],
         operands: Vec<Value>,
     ) -> Formation<Value> {
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
@@ -1157,11 +1116,17 @@ impl Former<'_> {
             .env
             .infix(operator, &types)
             .map_err(|answer| Failure::unanswered(node, answer))?;
-        self.applied(node, form, operands)
+        self.applied(node, form, written, operands)
     }
 
-    /// The value `form` denotes over `operands`.
-    fn applied(&mut self, node: NodeId, form: CallForm, operands: Vec<Value>) -> Formation<Value> {
+    /// The value `form` denotes over `operands`, written at `written`.
+    fn applied(
+        &mut self,
+        node: NodeId,
+        form: CallForm,
+        written: &[NodeId],
+        operands: Vec<Value>,
+    ) -> Formation<Value> {
         match form {
             CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
                 Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, ty)),
@@ -1185,8 +1150,8 @@ impl Former<'_> {
             }
             CallForm::Connective(connective) => {
                 let mut formed = Vec::with_capacity(operands.len());
-                for operand in operands {
-                    formed.push(self.truth(node, operand)?);
+                for (operand, at) in operands.into_iter().zip(written) {
+                    formed.push(self.stated(*at, operand)?);
                 }
                 let relation = match (connective, <[Relation<Read>; 2]>::try_from(formed)) {
                     (Connective::And, Ok(both)) => Relation::And(both.into()),
@@ -1216,11 +1181,8 @@ impl Former<'_> {
     /// value as the one term of its read.
     fn operand(&self, node: NodeId, value: Value) -> Formation<Linear<Read>> {
         match value {
-            Value::Integer(sum, _) => self.linear(node, &sum),
-            Value::Place(read, _) => Ok(Linear {
-                terms: vec![(read, 1)],
-                constant: 0,
-            }),
+            Value::Integer(sum, _) => Ok(sum.linear()),
+            Value::Place(read, _) => Ok(Linear::term(read)),
             // A truth value is no operand of a row [REL-2].
             Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAValue)),
         }
@@ -1290,9 +1252,20 @@ impl Former<'_> {
                     };
                     sum.add_term(read, coefficient);
                 }
-                Ok(Value::Integer(sum, CheckedType::Integer(ty)))
+                let value = Value::Integer(sum, CheckedType::Integer(ty));
+                if !entry {
+                    self.note_read(place, following, &value)?;
+                }
+                let text = match &value {
+                    Value::Integer(sum, _) => sum.as_constant().map(|constant| format!("{constant}_{}", ty.name())),
+                    _ => None,
+                };
+                self.note_name(pbase, Meaning::Constant(text))?;
+                Ok(value)
             }
             Name::Define(expression) => {
+                let text = self.tree().source_spelling(expression)?;
+                self.note_name(pbase, Meaning::Define(text))?;
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
@@ -1313,9 +1286,41 @@ impl Former<'_> {
                     version,
                     domain: self.domain,
                 };
-                self.suffixes(place, read, selected, &suffixes)
+                let value = self.suffixes(place, pbase, read, selected, &suffixes)?;
+                if !entry {
+                    self.note_read(place, following, &value)?;
+                }
+                Ok(value)
             }
         }
+    }
+
+    /// Keeps the text of the place `place` where it is written whole and
+    /// reads one value; the suffixes of a `define`'s use, `following`, are
+    /// written elsewhere.
+    fn note_read(&mut self, place: NodeId, following: &[NodeId], value: &Value) -> Formation<()> {
+        let read = match value {
+            Value::Integer(sum, _) => sum.as_single_term(),
+            Value::Place(read, _) => Some(read.clone()),
+            Value::Relation(_) => None,
+        };
+        if let Some(read) = read.filter(|_| following.is_empty())
+            && !self.reads.iter().any(|(noted, _)| *noted == read)
+        {
+            let text = self.tree().source_spelling(place)?;
+            self.reads.push((read, text));
+        }
+        Ok(())
+    }
+
+    /// Keeps what the name `pbase` stands for, where the name is one of the
+    /// relation's own scope and no parameter's or result's.
+    fn note_name(&mut self, pbase: NodeId, meaning: Meaning) -> Formation<()> {
+        let name = self.tree().source_spelling(pbase)?;
+        if !self.names.iter().any(|(noted, _)| *noted == name) {
+            self.names.push((name, meaning));
+        }
+        Ok(())
     }
 
     /// A `define`'s expression, substituted where it is named. Steps written
@@ -1371,11 +1376,12 @@ impl Former<'_> {
             .tree()
             .first_child_with(tail, Production::Atom)?
             .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+        let written = [left, right];
         let left = self.atom(left)?;
         let right = self.atom(right)?;
         if let Some(compare) = self.tree().first_child_with(tail, Production::CompareOp)? {
-            let written = self.written(compare)?;
-            let parts = self.compared(expression, left, written, right)?;
+            let operator = self.written(compare)?;
+            let parts = self.compared(expression, left, operator, right)?;
             return Ok(Value::Relation(self.joined(parts)));
         }
         let operator = self
@@ -1388,10 +1394,10 @@ impl Former<'_> {
         // Exact `+`, `-` and `*` read as the affine expression the same
         // operands written inline form [INV-1].
         let sign = match self.tree().token_bytes(*token)? {
-            b"+" => Some(Exact::one()),
-            b"-" => Some(Exact::from(-1_i128)),
+            b"+" => Some(Num::ONE),
+            b"-" => Some(Num::from(-1_i128)),
             b"*" => None,
-            _ => return self.infix_applied(expression, operator, vec![left, right]),
+            _ => return self.infix_applied(expression, operator, &written, vec![left, right]),
         };
         let (left, ty) = self.integer_value(expression, left)?;
         let (right, _) = self.integer_value(expression, right)?;
@@ -1410,6 +1416,7 @@ impl Former<'_> {
     fn suffixes(
         &mut self,
         place: NodeId,
+        pbase: NodeId,
         mut read: Read,
         mut selected: Selected,
         suffixes: &[NodeId],
@@ -1425,7 +1432,7 @@ impl Former<'_> {
                 }
                 PlaceSuffix::Index { offset } => {
                     let sum = self.integer_atom(offset)?;
-                    Some(self.linear(offset, &sum)?)
+                    Some(sum.linear())
                 }
                 PlaceSuffix::Dereference | PlaceSuffix::Member(_) => None,
             };
@@ -1441,6 +1448,7 @@ impl Former<'_> {
                     continue;
                 }
                 (StepForm::Element(element), Some(offset)) => {
+                    self.note_subscript(pbase, &suffixes[..position], suffix, &read, &offset)?;
                     read.steps.push(Step::Index(offset));
                     selected = element;
                 }
@@ -1479,6 +1487,7 @@ impl Former<'_> {
                         return Err(Failure::refused(suffix, Refusal::NoSuchStep));
                     }
                     read.steps.push(Step::Measure(measure));
+                    self.range_read(&read);
                     return Ok(Value::Integer(
                         Sum::term(read),
                         CheckedType::Integer(IntegerType::U64),
@@ -1486,17 +1495,121 @@ impl Former<'_> {
                 }
                 _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
             }
+            if self.read_checks.is_some() {
+                self.check_selection(pbase, &suffixes[..position], suffix, &read)?;
+            }
             position += 1;
         }
+        self.range_read(&read);
         match selected {
             Selected::Value(ty) => match self.env.parts(ty) {
-                Parts::Integer => Ok(Value::Integer(Sum::term(read), ty)),
+                Parts::Integer => {
+                    let held = self.const_field(&read);
+                    Ok(Value::Integer(held.unwrap_or_else(|| Sum::term(read)), ty))
+                }
                 _ => Ok(Value::Place(read, ty)),
             },
             // [TYPE-7] a reference not followed by `^`, or a run read whole.
             Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {
                 Err(Failure::preceded(place, "TYPE-7"))
             }
+        }
+    }
+
+    /// The integer a read of a named const's field is [CONST-2], as a read of
+    /// a named integer const is its value. A read below a subscript keeps
+    /// its root: which element it is depends on the state.
+    fn const_field(&self, read: &Read) -> Option<Sum<Read>> {
+        let Root::Const(declaration) = read.root else {
+            return None;
+        };
+        let fields = read
+            .steps
+            .iter()
+            .map(|step| match step {
+                Step::Field(field) => Some(*field),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        self.env.const_field(declaration, &fields).map(Sum::constant)
+    }
+
+    /// Keeps the subscript `suffix` of `base`, once for a `define` named
+    /// more than once.
+    fn note_subscript(
+        &mut self,
+        pbase: NodeId,
+        prefix: &[NodeId],
+        suffix: NodeId,
+        base: &Read,
+        offset: &Linear<Read>,
+    ) -> Formation<()> {
+        let tree = self.tree();
+        let PlaceSuffix::Index { offset: written } = tree.place_suffix(suffix)? else {
+            return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
+        };
+        let subscript = Subscript {
+            node: tree.path(suffix)?.clone(),
+            base: base.clone(),
+            base_text: self.selected_text(pbase, prefix)?,
+            offset: offset.clone(),
+            offset_text: tree.source_spelling(written)?,
+        };
+        if !self.subscripts.contains(&subscript) {
+            self.subscripts.push(subscript);
+        }
+        Ok(())
+    }
+
+    /// The text of the place `pbase` with the suffixes `prefix`.
+    fn selected_text(&self, pbase: NodeId, prefix: &[NodeId]) -> Formation<String> {
+        let mut text = self.tree().source_spelling(pbase)?;
+        for &part in prefix {
+            text.push_str(&self.tree().source_spelling(part)?);
+        }
+        Ok(text)
+    }
+
+    /// Record the domain atoms while their source names are available.
+    /// A definition can contribute the base and its use further suffixes.
+    fn check_selection(&mut self, pbase: NodeId, prefix: &[NodeId], suffix: NodeId, read: &Read) -> Formation<()> {
+        let Some(step) = read.steps.last().filter(|step| !step.conditions().is_empty()) else {
+            return Ok(());
+        };
+        let tree = self.tree();
+        let base = self.selected_text(pbase, prefix)?;
+        let name = match tree.place_suffix(suffix)? {
+            PlaceSuffix::Index { offset } => tree.source_spelling(offset)?,
+            PlaceSuffix::Member(member) => {
+                let token = member.variant.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+                std::str::from_utf8(tree.token_bytes(token)?)
+                    .map_err(|_| SyntaxViewFailure::InvalidCanonicalTree)?
+                    .to_owned()
+            }
+            _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
+        };
+        let checks = self.read_checks.as_mut().expect("collecting read obligations");
+        for &condition in step.conditions() {
+            let spelling = match condition {
+                ReadCondition::Nonnegative => format!("0_u64 <= {name}"),
+                ReadCondition::BelowLength => format!("{name} < {base}.len"),
+                ReadCondition::HasVariant => format!("{base} is {name}"),
+            };
+            if !checks.iter().any(|check| check.condition == condition && check.selection == *read) {
+                checks.push(ReadCheck { selection: read.clone(), condition, spelling });
+            }
+        }
+        Ok(())
+    }
+
+    /// Keep the whole path before arithmetic can cancel it. Prefixes
+    /// supply definedness, but only the complete read selects a tuple.
+    fn range_read(&mut self, read: &Read) {
+        if (self.in_range_relation || self.domain == DomainSide::HoldsWhereDefined && self.read_checks.is_some())
+            && read.steps.iter().any(|step| matches!(step, Step::Index(_) | Step::Payload { .. }))
+            && !self.range_reads.contains(read)
+        {
+            self.range_reads.push(read.clone());
         }
     }
 }
@@ -1520,17 +1633,17 @@ fn product(node: NodeId, left: &Sum<Read>, right: &Sum<Read>) -> Formation<Sum<R
 
 impl Sum<Read> {
     /// Whether every term of the sum is a const generic the instance does not
-    /// fix, so that the sum is a constant expression [REL-2].
+    /// fix or a const expression over such, so that the sum is a constant expression [REL-2].
     fn names_only_const_generics(&self) -> bool {
         self.terms
             .keys()
-            .all(|read| matches!(read.root, Root::ConstGeneric(_)) && read.steps.is_empty())
+            .all(|read| matches!(read.root, Root::ConstGeneric(..) | Root::DerivedConst(..)) && read.steps.is_empty())
     }
 }
 
-/// The number of Bool's `True`, its first variant [PRE-1].
+/// The number of Bool's `True` [PRE-1].
 fn true_tag() -> Sum<Read> {
-    Sum::constant(Exact::default())
+    Sum::constant(Num::from(i128::from(truth_tag(true))))
 }
 
 /// The read of a computed value: it names no state, so it is read at the
@@ -1553,9 +1666,9 @@ fn projected(mut read: Read, step: Step) -> Read {
 impl<K: Ord + Clone> Sum<K> {
     /// The one key of a sum that is exactly that key.
     fn as_single_term(&self) -> Option<K> {
-        let linear = self.linear().ok()?;
-        match linear.terms.as_slice() {
-            [(key, 1)] if linear.constant == 0 => Some(key.clone()),
+        let mut terms = self.terms.iter();
+        match (terms.next(), terms.next()) {
+            (Some((key, coefficient)), None) if *coefficient == Num::ONE && self.constant.is_zero() => Some(key.clone()),
             _ => None,
         }
     }

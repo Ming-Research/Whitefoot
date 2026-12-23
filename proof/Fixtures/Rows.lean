@@ -1,4 +1,5 @@
 import Fixtures.Provisional
+import Whitefoot.FirstCase
 
 /-!
 # Probes of the construct table's rows

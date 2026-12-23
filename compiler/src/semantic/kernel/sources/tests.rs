@@ -14,7 +14,7 @@ use super::super::derive::instances::Ceiling;
 use super::derivation::{Derivation, Judged, TypeRanges, type_interval};
 use super::obligations::{RecordKind, path_text};
 use super::operations::{
-    Family, INTEGER_OPERATIONS, IntegerStep, Mode, conjunction, domain_atom, float_constant_converts, integer_facts,
+    Family, INTEGER_OPERATIONS, IntegerStep, Mode, conjunction, domain_atom, integer_facts,
     integer_row, reinterpret_facts, relation, sum,
 };
 use super::payloads::Disposition;
@@ -26,20 +26,26 @@ use crate::ir::{
     IrRootKey, IrTerminator, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::relation::{Atom, DomainAtom, Linear, Relation, SelectedRow, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, integer_range};
-use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, FloatType, IntegerType};
+use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod clauses;
+mod constants;
+mod edges;
 mod invariants;
 mod one;
+mod reads;
 mod soundness;
 mod spawn;
+mod truths;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -163,6 +169,10 @@ impl Derivation for Scripted {
     ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         Ok(self.contradictory)
     }
+
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(false)
+    }
 }
 
 fn proved() -> TypeRanges {
@@ -220,6 +230,10 @@ impl Derivation for Narrowing {
     ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         Ok(false)
     }
+
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(false)
+    }
 }
 
 /// A derivation that reads the state's facts at each point it is asked
@@ -263,6 +277,11 @@ impl Derivation for Reading {
         state: &mut State<'_>,
         point: Point,
     ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        state.facts(point)?;
+        Ok(false)
+    }
+
+    fn basis(&mut self, state: &mut State<'_>, point: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         state.facts(point)?;
         Ok(false)
     }
@@ -351,11 +370,11 @@ fn entry_of(kept: &KeptForm, state: &mut State<'_>, name: &str) -> ValueId {
 
 /// `left written right + constant`, as a fact.
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Fact {
-    Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)).expect("the relation fits"))
+    Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
 }
 
 fn atom(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Relation<ValueId> {
-    relation(&sum(left, 0), written, &sum(right, constant)).expect("the relation fits")
+    relation(&sum(left, 0), written, &sum(right, constant))
 }
 
 fn when(guards: Vec<Relation<ValueId>>, conclusions: Vec<Relation<ValueId>>) -> Fact {
@@ -431,7 +450,7 @@ fn applied(
             arguments: vec![IrValueId(0); operands.len()],
         },
         operands.to_vec(),
-    );
+    ).expect("the row applies");
     let facts = integer_facts(
         state,
         &IntegerStep {
@@ -659,7 +678,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
                 arguments: vec![IrValueId(0); 2],
             },
             vec![a, four],
-        );
+        ).expect("the row applies");
         assert!(
             facts.contains(&holds(&[(r, 1)], Written::Equal, &[(a, 1), (quotient, -4)], 0)),
             "r == a - 4 * q: {facts:?}"
@@ -671,7 +690,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
                 value: IrValueId(0),
             },
             vec![c],
-        );
+        ).expect("the row applies");
         let facts = reinterpret_facts(IntegerType::I64, IntegerType::U64, c, r, Some((-3, -1)));
         let modulus = 1_i128 << 64;
         assert!(
@@ -789,25 +808,6 @@ fn when_g_is_a_when_fact_and_for_each_j_is_a_family() {
     });
 }
 
-/// [OP-17] `cvt` of a float constant into an integer type is defined
-/// exactly where the constant is finite, integral and in the type's range.
-#[test]
-fn float_constant_conversion_domain_is_decided_exactly() {
-    let f64_bits = |value: f64| value.to_bits();
-    assert!(float_constant_converts(FloatType::F64, f64_bits(255.0), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(256.0), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(3.5), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(-1.0), IntegerType::U8));
-    assert!(float_constant_converts(FloatType::F64, f64_bits(-128.0), IntegerType::I8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(-129.0), IntegerType::I8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(f64::NAN), IntegerType::I64));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(f64::INFINITY), IntegerType::U64));
-    assert!(float_constant_converts(FloatType::F64, f64_bits(9_007_199_254_740_992.0), IntegerType::U64));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(18_446_744_073_709_551_616.0), IntegerType::U64));
-    assert!(float_constant_converts(FloatType::F32, u64::from(2.0_f32.to_bits()), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F32, u64::from(0.5_f32.to_bits()), IntegerType::U8));
-}
-
 /// [OP-17] a partial row's domain record is answered before the step, with
 /// the positive domain atom over its operands' values.
 #[test]
@@ -857,13 +857,16 @@ fn a_constant_operand_is_one_valued_interval() {
     });
 }
 
-/// [MSR-1] a constant array's `len` is its length, a window's at most its
-/// capacity.
+/// [MSR-1] a constant array's `len` is its length where it is read. A
+/// window's length at most its capacity is no fact of the read: the
+/// derivation gives it at every read of a length, a contract's included
+/// (`a_length_has_a_capacity_beside_it_only_in_a_window`), so the source
+/// states it once.
 #[test]
 fn measure_reads_state_their_cells() {
     let items = "fn sized(a: Array<u64, 4>) -> r: u64 pure {\n  let n = a.len;\n  return n;\n}\n\nfn filled(row: &Slots<u64, 4>) -> r: u64 reads(row) {\n  let n = row^.len;\n  return n;\n}\n";
     let forms = forms_of(items, &["sized", "filled"]);
-    for (name, expect) in [("sized", 4), ("filled", -1)] {
+    for (name, expect) in [("sized", Some(4)), ("filled", None)] {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
         form.sources(&mut state, &mut proved()).expect("the sources form");
@@ -883,20 +886,15 @@ fn measure_reads_state_their_cells() {
             .expect("a measure read");
         let n = state.class(result).expect("a class");
         let facts = state.facts(next(at)).expect("facts");
-        if expect >= 0 {
-            assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], expect)), "{name}: {facts:?}");
-        } else {
-            // `n <= cap`, the capacity being the window's own measure value.
-            let bounded = facts.iter().any(|fact| match fact {
-                Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
-                    compare.op() == crate::semantic::kernel::relation::CompareOp::Le
-                        && compare.terms().len() == 2
-                        && compare.terms().contains(&(n, 1))
-                        && compare.constant() == 0
-                }
-                _ => false,
-            });
-            assert!(bounded, "{name}: len <= cap: {facts:?}");
+        let mentions = facts.iter().any(|fact| match fact {
+            Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
+                compare.terms().contains(&(n, Num::ONE))
+            }
+            _ => false,
+        });
+        match expect {
+            Some(length) => assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], length)), "{name}: {facts:?}"),
+            None => assert!(!mentions, "{name}: no fact of the read names its length: {facts:?}"),
         }
     }
 }
@@ -988,7 +986,18 @@ fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements()
         let before = state.value_at(call, root, &path).expect("a value").expect("a's length before the call");
         let after = state.value_at(length_at, root, &path).expect("a value").expect("a's length after the call");
         assert_eq!(after, before, "the call keeps the range's len");
-        assert_eq!(state.class(length).expect("a class"), before, "window^.len reads that value");
+        let formed = found
+            .iter()
+            .find_map(|(at, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { result, .. }) if *at == borrow => Some(*result),
+                _ => None,
+            })
+            .expect("the range borrow's result");
+        let own = state
+            .reference_measure(formed, CheckedMeasure::Length)
+            .expect("a value")
+            .expect("a range reference has its own len");
+        assert_eq!(state.class(length).expect("a class"), own, "window^.len reads the reference's own len");
 
         let (element_at, element, place) = read(&|step| matches!(step, crate::ir::IrStep::Index { .. }));
         let (root, path) = state
@@ -1584,7 +1593,7 @@ fn payloads_spell_values_as_written() {
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
                     assert!(payload.repairs.contains(&words::add_requirement("a +defined b")), "{:?}", payload.repairs);
-                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b")), "{:?}", payload.repairs);
+                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b", "a +defined b")), "{:?}", payload.repairs);
                 }
             }
             for text in std::iter::once(&payload.obligation).chain(&payload.repairs) {
@@ -1625,9 +1634,9 @@ fn payloads_spell_values_as_written() {
         let context = super::Context {
             function: &form.function,
             contracts: &form.contracts,
-            constants: &form.constants,
             names: &form.names,
             vacuity: super::Vacuity::Unasked,
+            alone: None,
         };
         let text = super::spelling(&mut state, &mut proved(), &context, at, value).expect("a spelling");
         assert_eq!(text, spelled, "{name}");
@@ -1677,22 +1686,19 @@ fn payloads_spell_values_as_written() {
         },
         operands: vec![
             Linear {
-                terms: vec![(s, -1)],
-                constant: 0,
+                terms: vec![(s, Num::from(-1_i128))],
+                constant: Num::ZERO,
             },
-            Linear {
-                terms: vec![(x, 1)],
-                constant: 0,
-            },
+            Linear::term(x),
         ],
         positive: true,
     }));
     let context = super::Context {
         function: &form.function,
         contracts: &form.contracts,
-        constants: &form.constants,
         names: &form.names,
         vacuity: super::Vacuity::Unasked,
+        alone: None,
     };
     for (relation, spelled) in [
         (atom(&[(s, 2)], Written::LessEqual, &[(x, 1)], 0), "2_u64 * (x + 1_u64) <= x"),
@@ -1750,7 +1756,7 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
             arguments: vec![IrValueId(0); 2],
         },
         vec![a, b],
-    );
+    ).expect("the row applies");
     let mut targets = Vec::new();
     for block in &form.form.blocks {
         if let IrTerminator::Match {
@@ -1902,12 +1908,21 @@ fn row_values_named_by_facts_are_the_programs_values() {
     });
 }
 
-/// [STATE-2] a record whose goal reads a value the state does not name, as
-/// a const generic the instance does not fix, is listed as an unsupported
-/// stop, never passed over: a postcondition owed at the exits, and a call
-/// requirement owed once.
+/// [STATE-2] a record the walk forms no goal of, as a subscript a
+/// postcondition reads, is listed as an unsupported stop, never passed
+/// over; and a const generic is a value [MSR-6], so a postcondition owed at
+/// the exits and a call requirement owed once that read one are answered.
 #[test]
-fn an_unmapped_read_lists_its_record_as_unsupported() {
+fn a_record_no_instruction_guards_is_listed_as_unsupported() {
+    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n  ensures r <= rows^[index].len;\n} {\n  return 0_u64;\n}\n";
+    with_sources_of(items, "probe", &mut proved(), |_, _, sources| {
+        assert_eq!(
+            sources.unanswered.iter().map(|(_, why)| why).collect::<Vec<_>>(),
+            [&Unsupported::NoInstruction],
+            "the postcondition's subscript: {:?}",
+            sources.unanswered
+        );
+    });
     let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n\nfn over<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  return i;\n}\n\nfn caller<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  let got = over::<n>(i: i);\n  return got;\n}\n";
     let forms = forms_of(items, &["under", "caller"]);
     for (name, kind) in [("under", RecordKind::Postcondition), ("caller", RecordKind::CallRequirement)] {
@@ -1920,13 +1935,15 @@ fn an_unmapped_read_lists_its_record_as_unsupported() {
             .iter()
             .position(|record| super::obligations::kind(&form.function, record) == kind)
             .unwrap_or_else(|| panic!("{name} has a {kind:?} record"));
-        let record = u32::try_from(record).expect("a record number");
-        assert!(
-            sources.unanswered.iter().any(|(listed, why)| *listed == record
-                && matches!(why, Unsupported::NoValue(_) | Unsupported::Unformed(_))),
-            "{name}: {:?}",
-            sources.unanswered
-        );
+        assert!(sources.unanswered.is_empty(), "{name}: {:?}", sources.unanswered);
+        let proved = match &sources.answers[record] {
+            Slot::One(answer) => answer.outcome == Outcome::Proved,
+            Slot::Exits(exits) => exits
+                .iter()
+                .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
+            Slot::Inputs(_) | Slot::Certified | Slot::Unanswered | Slot::Other => false,
+        };
+        assert!(proved, "{name}: {:?}", sources.answers[record]);
     }
 }
 

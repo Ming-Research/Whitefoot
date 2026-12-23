@@ -1,6 +1,5 @@
-/* The C reference for the fixed cost of an uncontended atomic statement
- * (research/investigations/driver-handoff/DESIGN.md, "Plan for the 14900K
- * measurements", item 3): one thread does the per-operation work of
+/* The C reference for the fixed cost of an uncontended atomic statement, for
+ * the measurement `handoff-latency` (item #159): one thread does the per-operation work of
  * shared-take-overhead's `own` program, a counter read into a local number,
  * the counter incremented and one step of the same linear congruential
  * sequence, in batches of 1024 until MILLIS have passed, either with the

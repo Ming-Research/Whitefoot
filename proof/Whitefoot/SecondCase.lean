@@ -1,3 +1,4 @@
+import Whitefoot.ArrayRows
 import Whitefoot.FirstCase
 
 /-!
@@ -106,26 +107,6 @@ def secondCaseOverItems : List CTree := lit% CTree.ofTreeList (judgedItems (line
 
 /-- The variant passing the count 5, as its readings read it. -/
 def secondCaseOverSource : Source := readSource (.node "program" (CTree.toTreeList secondCaseOverItems))
-
-/-- The prelude function `array_filled::<T, N>(value: v)`: an array of `N`
-elements of the integer type `T`, each `v` [OP-13]. It stands in for the
-prelude's row until the prelude is modeled (#766); the provisional rows of
-the fixtures read the same definition (`Fixtures/Provisional.lean`). -/
-def arrayFilledRow (targs : List String) (xs : List Owned) : Except String Owned :=
-  match targs, xs with
-  | [t, n], [.int bits signed v] =>
-    match (intSuffixes.find? (·.1 == t)).map (·.2), n.toNat? with
-    | some (b, s), some count =>
-      if b == bits && s == signed then
-        .ok (Owned.fullArray (List.replicate count (.int bits signed v)))
-      else .error "array_filled's value is not of its element type"
-    | _, _ => .error "array_filled's type arguments are outside the provisional rows"
-  | _, _ => .error "array_filled takes an element type and a count, and one value"
-
-/-- The direct subscript cell for the provisional rows and the second
-program's arrays [TYPE-12]. No descriptor reads precede selection. -/
-def directSubscript : Subscript :=
-  { injective := true, reads := false, slot := fun _ _ i => i }
 
 /-- The parameters the rows of the program run with, each standing in for
 the part that will give it. -/

@@ -25,11 +25,11 @@ theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
       by_cases h : d.1 = o
       · have miss : (d.1 == x) = false := by simp [h, Ne.symm eq]
         have drop : (d.1 != o) = false := by simp [h]
-        rw [List.filter_cons, if_neg (by simp [drop])]
+        rw [List.filter_cons, ite_eq_right (by simp [drop])]
         rw [List.find?_cons, miss]
         exact ih
       · have keep : (d.1 != o) = true := by simp [h]
-        rw [List.filter_cons, if_pos keep]
+        rw [List.filter_cons, ite_eq_left keep]
         simp only [List.find?_cons, ih]
   simp [Machine.setCounts, Machine.counts, eq, Ne.symm eq, filter]
 

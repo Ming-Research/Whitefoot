@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Statements
 
 /-!
 # Scripts that drive the machine's own transitions

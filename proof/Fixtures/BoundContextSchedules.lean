@@ -1,3 +1,4 @@
+import Lean
 import Fixtures.Concurrency
 import Fixtures.Determinism
 import Whitefoot.FairEnd
@@ -588,8 +589,8 @@ def starves (hostWait : Bool) : Bool :=
 
 /-! ## The theorems' axioms
 
-The axiom check of `StandardAxioms.lean` reads the two models' libraries, not
-this one, so the theorems above are checked here, by the same comparison. -/
+`StandardAxioms.lean` checks declarations under the two model roots. This
+fixture checks the theorems above using the same comparison. -/
 
 open Lean Elab Command in
 /-- The axioms `name` depends on beyond Lean's standard three; an error when

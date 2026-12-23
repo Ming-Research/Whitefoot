@@ -1,0 +1,51 @@
+ratios need.answers from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.enumerate_bytes from=1 2.6338 2.9592 2.6805 2.5136 2.4085 2.3381 2.2883 - - - - max=2.9592 offending_from=[1, 2, 3, 4, 5, 6, 7] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: need.enumerate_bytes
+ratios need.enumerate_req from=1 2.4146 2.1919 2.0691 2.0200 2.0011 1.9950 1.9942 - - - - max=2.4146 offending_from=[1] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: need.enumerate_req
+ratios need.facts from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.goals from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.items from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.lift_bytes from=1 2.3182 2.1176 2.4630 2.1805 2.1655 2.1529 2.1420 - - - - max=2.463 offending_from=[1, 3] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: need.lift_bytes
+ratios need.lift_req from=1 2.0098 1.9984 2.0122 1.9996 1.9998 1.9999 1.9999 - - - - max=2.0122 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.lifts from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.lifts.claim from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.lifts.fact from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.walk_bytes from=1 2.2681 2.3460 2.4511 2.2774 2.2428 2.2157 2.2243 - - - - max=2.4511 offending_from=[1, 2, 3, 4, 5, 6, 7] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: need.walk_bytes
+ratios need.walk_req from=1 1.9971 1.9949 2.0058 1.9951 1.9964 1.9975 2.0042 - - - - max=2.0058 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.work.calls from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.work.decided_by_probes from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.work.literals from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.work.probes_below from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.work.probes_root from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.work.shortcut from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios need.work.splits from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.answers from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.enumerate_bytes from=1 2.6338 2.9592 2.6805 2.5136 2.4085 2.3381 2.2883 - - - - max=2.9592 offending_from=[1, 2, 3, 4, 5, 6, 7] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: pass.enumerate_bytes
+ratios pass.enumerate_req from=1 2.4146 2.1919 2.0691 2.0200 2.0011 1.9950 1.9942 - - - - max=2.4146 offending_from=[1] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: pass.enumerate_req
+ratios pass.facts from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.goals from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.items from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.lift_bytes from=1 2.3294 2.2424 2.2162 2.1951 2.1778 2.1633 2.1509 - - - - max=2.3294 offending_from=[1, 2, 3] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: pass.lift_bytes
+ratios pass.lift_req from=1 2.0098 1.9984 1.9992 1.9996 1.9998 1.9999 1.9999 - - - - max=2.0098 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.lifts from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.lifts.claim from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.lifts.fact from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.walk_bytes from=1 2.8018 3.4757 4.0763 4.6465 5.7203 6.5686 7.1156 - - - - max=7.1156 offending_from=[1, 2, 3, 4, 5, 6, 7] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: pass.walk_bytes
+ratios pass.walk_req from=1 2.2294 2.4526 2.9154 3.7074 4.8886 6.0882 6.9381 - - - - max=6.9381 offending_from=[1, 2, 3, 4, 5, 6, 7] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: pass.walk_req
+ratios pass.work.calls from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.work.decided_by_probes from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.work.literals from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.work.probes_below from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.work.probes_root from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.work.shortcut from=1 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 2.0000 - - - - max=2.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+ratios pass.work.splits from=1 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 - - - - max=1.0 offending_from=[] unmeasured_from=[8, 9, 10, 11]
+CRITERION FAILS: joint linearity (observed breach)
+0 failures; criteria: 0 hold, 10 fail

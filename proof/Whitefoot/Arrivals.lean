@@ -4,9 +4,9 @@ import Whitefoot.State
 /-!
 # The arrivals of an execution
 
-STATE-1 is stated of each arrival at a point (`ArrivalAt`, `Describes`). This
-file says which steps of the machine are arrivals and what an arrival holds,
-from the machines an execution passes through, for any code: the step that
+STATE-1 is stated of each arrival at a point (`ArrivalAt`). This file says
+which steps of the machine are arrivals and what an arrival holds, from the
+machines an execution passes through, for any code: the step that
 brings a strand's running frame to a point with no release left to execute
 on the way, by a transfer of its activation, by a call or a strand's start,
 or by a return to the caller. `Execution` lists an execution's machines

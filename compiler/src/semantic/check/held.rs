@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use crate::{DeclarationId, DeferredUseRole, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 use crate::syntax::NodeId;
 use super::{CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature};
-use super::super::model::{CheckedCallSeparation, CheckedHeldProtectionUse, CheckedMode, CheckedNominalKind, CheckedReleaseClass, CheckedShared, CheckedType};
+use super::super::model::{CheckedCallSeparation, CheckedHeldProtectionUse, CheckedMode, CheckedNominalKind, CheckedShared, CheckedType};
 use super::generics::{GenericArgument, GenericSubstitution};
 use super::super::places::{CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, places_overlap};
 
@@ -106,7 +106,7 @@ impl Checker<'_, '_> {
                         for variant in variants { for field in &variant.fields { self.snapshot_graph(node, field.ty, format!("{path}.{}.{}", variant.name, field.name), seen)?; } }
                         Ok(())
                     }
-                    CheckedNominalKind::Box { referent, release: CheckedReleaseClass::General, .. } => self.snapshot_graph(node, *referent, format!("{path}.inner"), seen),
+                    CheckedNominalKind::Box { content, .. } if !content.is_frozen() => self.snapshot_graph(node, content.read(), format!("{path}.inner"), seen),
                     _ => self.snapshot_resource(node, format!("{path}: {}", nominal.name)),
                 }
             }
@@ -231,8 +231,8 @@ impl Checker<'_, '_> {
                     _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
                 },
                 (PlaceStep::Deref, CheckedType::Nominal(id)) => match &self.types.nominal(id)?.kind {
-                    CheckedNominalKind::Box { referent, release: CheckedReleaseClass::General, .. } => *referent,
-                    CheckedNominalKind::Box { release: CheckedReleaseClass::Frozen, .. } | CheckedNominalKind::Shared { .. } => return Ok(false),
+                    CheckedNominalKind::Box { content, .. } if !content.is_frozen() => content.read(),
+                    CheckedNominalKind::Box { .. } | CheckedNominalKind::Shared { .. } => return Ok(false),
                     _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
                 },
                 (PlaceStep::Index(_) | PlaceStep::Page(_), CheckedType::Segments { element }) => {

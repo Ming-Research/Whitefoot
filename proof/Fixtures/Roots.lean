@@ -41,7 +41,7 @@ private def slots (t : TyW) (bound : Bool := false) : Program :=
     argumentSites := [((1, 1), { argument := cat 812 827 }), ((1, 1 + t.length), { argument := cat 829 830 })] }]
 
 private def moduleErrors (p : Program) :=
-  moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule
+  moduleReports fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule
 
 private def instanceErrors (p : Program) := checkAt (p.typed fixtureParams l3Fixture) mainInst
 private def retained (p : Program) (t : Ty) :=
@@ -303,7 +303,7 @@ private def pairInspection (cell : Bool) (expected : List Rejection) : Bool :=
   let visit : NominalVisits := fun _ _ _ src _ => (#[[pairDemand src cell]], true)
   let checks := entryChecks visit fixtureParams l3Fixture p
   let run := runEntry fixtureParams probeFuel checks typed mainInst.fn
-  let key := Ty.named (.program bundleModule "Pair") [if cell then boxed else arrayU8] []
+  let key := Ty.named (.program bundleModule "Pair") [if cell then boxed else arrayU8] [] []
   match run.checked.head?, boundUnit typed, namedEntries typed with
   | some (fn, [(task, reports)]), .ok u, [e] =>
     retained p (Ty.prelude "Slots" [key] [.lit 4]) &&
@@ -378,7 +378,7 @@ private def memberNominal (xs : List Argument) :=
 #guard memberNominal (memberArgs arrArg boxArg boxArg) == []
 #guard
   let xs := memberArgs arrArg (.int 8 false) boxArg
-  let qs := nominalPlacementQuestions memberScope (typeParts xs) (constants xs)
+  let qs := nominalPlacementQuestions memberScope (typeParts xs) (constants xs) (fnParts xs)
   let ts := qs.filterMap fun (q, s) =>
     match q.placed with | .value t => some (t, s) | _ => none
   ts == [(Ty.u8, cat 117 145), (Ty.prelude "Slots" [Ty.u8] [.lit 4], cat 155 192),
@@ -420,8 +420,8 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
   let σ := [t, u, v]
   let ρ := [CArg.lit 2, .lit 4, .lit 6]
-  placementReports inv (if nominal then nominalPlacementQuestions sc σ ρ
-    else functionQuestions (typeDecl sc inv).2 (some (σ, ρ)))
+  placementReports inv (if nominal then nominalPlacementQuestions sc σ ρ []
+    else functionQuestions (typeDecl sc inv).2 (some (σ, ρ, [])))
 
 private def otherArray := Ty.prelude "Array" [.int 16 false]
 #guard memberOrder false boxed arrayU8 otherArray == [headerSwap]
@@ -500,7 +500,7 @@ private def hidden : ItemView :=
   .decl { kind := .struct, name := "Hidden", site := cat 10 20,
           fields := [{ name := "x", ty := tyP "u8", site := cat 21 25 }] }
 
-private def hiddenTy := Ty.named (.program bundleModule "Hidden") [] []
+private def hiddenTy := Ty.named (.program bundleModule "Hidden") [] [] []
 private def inputs := externalResults fixtureParams
 private def scalar (infixForm : Bool) : Program :=
   let a := lit "1" "u8" (cat 807 811)
@@ -546,13 +546,34 @@ private def badReceiver : L3Params :=
 #guard
   let p := slotsProgram (tyP "u8")
   let typed := p.typed fixtureParams badReceiver
-  moduleStaged fixtureParams badReceiver typed bundleModule == [] &&
+  moduleReports fixtureParams badReceiver typed bundleModule == [] &&
     (typesOf typed mainInst).contains ((Ty.prelude "Slots" [Ty.u8] [.lit 4]).toTyRef 0) &&
     (moduleDecls p bundleModule).any fun (f, d) =>
       let sc := NameScope.of fixtureParams badReceiver p bundleModule f d
       (d.constSlots sc).any fun a => a.receiver == some Ty.unit && a.value.spelling == "4"
 
 #guard !(inputs badReceiver (slotsProgram (tyP "u8")))
+
+-- PRE-1 reads a prelude signature in its own scope, as callTy does. The
+-- caller's struct T is not the signature's binder T, so the result of
+-- box_new::<u8> keeps its template Box<T> and its input check.
+private def boxCall : CallW :=
+  callW (here "box_new") (cat 810 830) [("value", lit "1" "u8" (cat 821 824))] [tyP "u8"]
+
+private def boxCaller (name : String) : Program :=
+  constructed [structOf name [("a", tyP "u8")] 10, mainWith [stmt (.letE "x" (.call boxCall)) (cat 802 831)]]
+
+private def templatesOf (p : Program) : List (List Ty) :=
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  (moduleDecls p bundleModule).filterMap fun (f, d) =>
+    if d.name != "main" then none else
+    let cx := (typeDecl (NameScope.of fixtureParams l3Fixture p bundleModule f d) inv).2
+    some (resultTemplates cx (some (.prelude "box_new")))
+
+#guard inputs l3Fixture (boxCaller "S")
+#guard inputs l3Fixture (boxCaller "T")
+#guard templatesOf (boxCaller "S") == [[Ty.prelude "Box" [.param 0]]]
+#guard templatesOf (boxCaller "T") == [[Ty.prelude "Box" [.param 0]]]
 
 example : resultTemplate (Inventory.of []) 1 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = true := by decide
 example : resultTemplate (Inventory.of []) 0 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = false := by decide

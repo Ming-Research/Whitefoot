@@ -109,7 +109,7 @@ theorem Executing.start {entry pt : P} {args : List (String × Held)} {dest : Op
   have stack := singleton entry (Nat.lt_of_lt_of_le (r.turn.state.positive x) (growth.numbers x))
     used (by rw [acts]; exact List.mem_cons_self)
   have childOk : Sound n child := by
-    refine ⟨used, result, ?_, fun _ => rfl, fun _ => rfl, stack, by simp [child],
+    refine ⟨used, result, ?_, fun _ => ⟨rfl, rfl⟩, fun _ => rfl, stack, by simp [child],
       ?_, ?_, ?_, ?_, ?_⟩
     all_goals simp [child, Redirects, Queue]
   have members : n.members = m.members := by
@@ -124,8 +124,7 @@ theorem Executing.start {entry pt : P} {args : List (String × Held)} {dest : Op
     exact edge
   · intro y k hy absent
     exact False.elim (absent (members ▸ hy))
-  · intro y live outside
-    have trace : Trace st.origin [] m n := by
+  · have trace : Trace st.origin [] m n := by
       rw [run]
       exact r.quiet.trace.trans ((Trace.same (m := u) (n := w) rfl).trans q.trace)
     have changed : Changes m n st.origin [] := by
@@ -135,8 +134,7 @@ theorem Executing.start {entry pt : P} {args : List (String × Held)} {dest : Op
       · subst a
         exact .inr (.inr (.inr ⟨1, fresh⟩))
       · exact .inl (by simp [acts, e])
-    exact protect trace changed (by simp) (by simp [Clear]) live
-      (r.turn.state.used live.present) outside
+    exact ⟨[], trace, changed, by simp, by simp [Clear]⟩
 
 theorem Executing.joinMode (r : Executing c env last m n u st f fs ctl)
     (pt : P) (js rest : List StrandId)

@@ -1,0 +1,92 @@
+struct Inner {
+  count: u8;
+}
+
+struct Outer {
+  inner: Inner;
+}
+
+fn bump(marks: &[u64], n: u8, x: u8) -> result: u8 pure contract {
+  requires forall small(k in 0_u64..marks^.len): marks^[k] < 8_u64;
+} {
+  doc "s.inner is replaced 65 times and stays one storage, so after its count is set to x the next read is x, which may be 9.";
+  let first = Inner(count: n);
+  let s = Outer(inner: first);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  set s.inner = Inner(count: n);
+  let seen = s.inner.count;
+  if seen <= 4_u8 {
+    set s.inner.count = x;
+    let last = s.inner.count;
+    let sum = 251_u8 + last;
+    return sum;
+  }
+  return 0_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

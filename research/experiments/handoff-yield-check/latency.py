@@ -1,177 +1,153 @@
-"""The latency runs of the 14900K measurements in
-research/investigations/driver-handoff/DESIGN.md ("Plan for the 14900K
-measurements", items 1 and 2, under the rule for a loaded host of "Second
-14900K run"), base against candidate, interleaved run by run.
+"""One piece of the measurement `handoff-latency` (measure/handoff-latency) in
+one side, for the pieces that time a witness program.
 
-    python3 latency.py OUT
+    python3 latency.py PIECE IMAGE ROWS DETAILS
 
-OUT/bin holds, for each side (base, candidate), the images ready_SIDE
-(tests/programs/ready_beside_computations.wf), poll_SIDE
-(tests/programs/lone_timer_writer.wf) and turn_SIDE
-(tests/programs/poll_contexts.wf). Each image runs on the CPUs LATENCY_CPUS
-lists (default 0,2,4,6, four physical P-cores of the 14900K) and this script
-on HARNESS_CPU (default 16, an E-core; empty for none). Writes
-OUT/latency.tsv, one row per attempt:
-
-    shape side route drivers attempt status qualified clean background
-    reassignments yield_requests stolen wall_us
-
-`background` is the busy share of every other CPU over the attempt, and an
-attempt is clean when it is at most QUIET (0.05); one that is not is kept but
-counts toward nothing, and the script waits for a quiet host (quiet.py)
-before the next attempt, as it does before each shape. `ready`: the exit
-status is the time in milliseconds from letting the guard go to the waiting
-context's first step, rounded down, so a status of 3 or less is a start
-within 4 ms. The status means the same on any placement, so every clean
-attempt counts against that bound. At two drivers an attempt qualifies when
-the scheduler report shows a reassignment, which only decides how many
-attempts are made: each side makes attempts until 64 clean ones qualify, at
-most 128 clean ones. `poll`: the exit status is the largest lateness in
-milliseconds of sixteen 1 ms sleeps and of a read whose byte is written 20 ms
-after the program's first output byte, beside a context polling an object; 64
-clean runs per side and configuration. `turn`: the wall time of a whole run of
-a context polling an object until a context it started on its one driver
-writes it, 64 clean runs per side. Each side stops after eight times its
-wanted count of attempts, clean or not. The script judges nothing; it prints
-the counts the plan's criteria read.
+PIECE is ready-1, ready-2, poll-ring-1, poll-noring-1, poll-ring-2, turn-1,
+own-c1, own-c2, take-c1 or take-c2 and IMAGE the program it runs. Every metric
+of the measurement is written to ROWS as `metric,value`, 0 where the piece has
+none, and each run to DETAILS, one line of tab-separated values.
 """
 
 import os
 import re
+import select
 import statistics
 import subprocess
 import sys
 import time
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import quiet  # noqa: E402
-
-OUT = Path(sys.argv[1])
-BIN = OUT / "bin"
-SIDES = ("base", "candidate")
+METRICS = ("attempts", "over3", "max_ms", "median_ms", "reassigned", "ns", "yields", "reassignments")
 WANTED = 64
-QUIET = 0.05
-LONGEST_WAIT = 600
-LATENCY_CPUS = os.environ.get("LATENCY_CPUS", "0,2,4,6")
-HARNESS_CPU = os.environ.get("HARNESS_CPU", "16")
-OWN = quiet.cpus(LATENCY_CPUS) + quiet.cpus(HARNESS_CPU)
-if HARNESS_CPU:
-    os.sched_setaffinity(0, {int(HARNESS_CPU)})
-table = open(OUT / "latency.tsv", "w", encoding="utf-8", buffering=1)
-print("shape\tside\troute\tdrivers\tattempt\tstatus\tqualified\tclean\tbackground\treassignments"
-      "\tyield_requests\tstolen\twall_us", file=table)
+# The status in milliseconds over which an attempt is late (a start within 4 ms
+# reads 3 or less), and how many late attempts end a ready piece: the row
+# already shows the failure, and each late attempt takes two seconds.
+LATE = 3
+ENOUGH_LATE = 8
+FIXED_MILLIS = 3000
+# How long one run may take, the wait for its first output byte included.
+RUN_SECONDS = 60
+
+
+def fail(message):
+    sys.exit(f"handoff-latency: {message}")
 
 
 def counter(stderr, name):
     return sum(int(value) for value in re.findall(rf"\b{name}=(\d+)", stderr))
 
 
-def environment(route, drivers):
+def run(image, cpus, drivers, args=(), no_ring=False, feed=None):
     env = dict(os.environ, WF_DRIVERS=str(drivers), WF_SCHED_REPORT="2")
     env.pop("WF_IO_NO_NATIVE_RING", None)
-    if route == "no-ring":
+    if no_ring:
         env["WF_IO_NO_NATIVE_RING"] = "1"
-    return env
-
-
-def settle():
-    waited, share = quiet.wait(QUIET, LONGEST_WAIT)
-    print(f"quiet: waited {waited:.0f} s, last share {share:.4f}", flush=True)
-
-
-def run(image, route, drivers, feed=None):
-    env = environment(route, drivers)
-    before = quiet.times(OWN)
     began = time.monotonic_ns()
-    process = subprocess.Popen(["taskset", "-c", LATENCY_CPUS, str(image)], env=env,
+    deadline = time.monotonic() + RUN_SECONDS
+    process = subprocess.Popen(["taskset", "-c", cpus, image, *args], env=env,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if feed is not None:
-        first = process.stdout.read(1)
-        if first:
-            time.sleep(feed)
-            process.stdin.write(b"z")
-            process.stdin.flush()
     try:
-        out, err = process.communicate(timeout=60)
+        # Read from the descriptor, so `communicate` below gets all that follows this byte.
+        if feed is not None:
+            if not select.select([process.stdout], [], [], RUN_SECONDS)[0]:
+                raise subprocess.TimeoutExpired(image, RUN_SECONDS)
+            if os.read(process.stdout.fileno(), 1):
+                time.sleep(feed)
+                try:
+                    process.stdin.write(b"z")
+                    process.stdin.flush()
+                except BrokenPipeError:
+                    pass
+        out, err = process.communicate(timeout=max(0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         process.kill()
-        out, err = process.communicate()
-    wall = (time.monotonic_ns() - began) // 1000
-    background = quiet.share(before, quiet.times(OWN))
-    return process.returncode, err.decode("utf-8", "replace"), wall, background
+        process.communicate()
+        fail(f"{image} did not end within {RUN_SECONDS} s")
+    wall_ms = (time.monotonic_ns() - began) / 1e6
+    return process.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), wall_ms
 
 
-def record(shape, side, route, drivers, index, status, qualified, background, stderr, wall):
-    clean = background <= QUIET
-    row = (shape, side, route, drivers, index, status, int(qualified), int(clean), f"{background:.4f}",
-           counter(stderr, "reassignments"), counter(stderr, "yield_requests"),
-           counter(stderr, "stolen_contexts"), wall)
-    print("\t".join(str(field) for field in row), file=table)
-    print(" ".join(str(field) for field in row), flush=True)
-    if not clean:
-        settle()
-    return clean
+def attempt_row(details, index, status, stderr, wall_ms):
+    print(index, status, counter(stderr, "reassignments"), counter(stderr, "yield_requests"),
+          f"{wall_ms:.3f}", sep="\t", file=details)
 
 
-def ready(drivers):
-    clean = {side: 0 for side in SIDES}
-    qualified = {side: 0 for side in SIDES}
-    attempts = {side: 0 for side in SIDES}
-
-    def going(side):
-        return qualified[side] < WANTED and clean[side] < 2 * WANTED and attempts[side] < 8 * WANTED
-
-    settle()
-    while any(going(side) for side in SIDES):
-        for side in SIDES:
-            if not going(side):
-                continue
-            attempts[side] += 1
-            status, stderr, wall, background = run(BIN / f"ready_{side}", "io_uring", drivers)
-            placed = drivers == 1 or counter(stderr, "reassignments") > 0
-            if record("ready", side, "io_uring", drivers, attempts[side], status, placed, background,
-                      stderr, wall):
-                clean[side] += 1
-                qualified[side] += placed
+def latency_row(values, statuses):
+    values["attempts"] = len(statuses)
+    values["over3"] = sum(status > LATE for status in statuses)
+    values["max_ms"] = max(statuses)
+    values["median_ms"] = statistics.median(statuses)
 
 
-def repeated(shape, image, route, drivers, feed=None):
-    clean = {side: 0 for side in SIDES}
-    attempts = {side: 0 for side in SIDES}
-
-    def going(side):
-        return clean[side] < WANTED and attempts[side] < 8 * WANTED
-
-    settle()
-    while any(going(side) for side in SIDES):
-        for side in SIDES:
-            if not going(side):
-                continue
-            attempts[side] += 1
-            status, stderr, wall, background = run(BIN / f"{image}_{side}", route, drivers, feed)
-            if record(shape, side, route, drivers, attempts[side], status, True, background, stderr, wall):
-                clean[side] += 1
+def ready(image, drivers, values, details):
+    statuses, qualified, late = [], 0, 0
+    while qualified < WANTED and len(statuses) < 2 * WANTED and late < ENOUGH_LATE:
+        status, _, stderr, wall_ms = run(image, "0-3", drivers)
+        if not 0 <= status <= 250:
+            fail(f"ready ended with {status}: {stderr}")
+        statuses.append(status)
+        moved = counter(stderr, "reassignments") > 0
+        values["reassigned"] += moved
+        qualified += drivers == 1 or moved
+        late += status > LATE
+        attempt_row(details, len(statuses), status, stderr, wall_ms)
+    latency_row(values, statuses)
 
 
-for drivers in (1, 2):
-    ready(drivers)
-for route, drivers in (("io_uring", 1), ("no-ring", 1), ("io_uring", 2)):
-    repeated("poll", "poll", route, drivers, feed=0.020)
-repeated("turn", "turn", "io_uring", 1)
-table.close()
+def poll(image, drivers, no_ring, values, details):
+    statuses = []
+    for index in range(1, WANTED + 1):
+        status, _, stderr, wall_ms = run(image, "0-3", drivers, no_ring=no_ring, feed=0.020)
+        if not 0 <= status <= 250:
+            fail(f"poll ended with {status}: {stderr}")
+        statuses.append(status)
+        attempt_row(details, index, status, stderr, wall_ms)
+    latency_row(values, statuses)
 
-rows = [line.rstrip("\n").split("\t") for line in open(OUT / "latency.tsv", encoding="utf-8")][1:]
-print("summary: shape side route drivers attempts clean clean-qualified clean-over-3ms clean-max-status "
-      "clean-median-wall-us voided voided-over-3ms")
-groups = {}
-for shape, side, route, drivers, _, status, qualified, clean, _, _, _, _, wall in rows:
-    groups.setdefault((shape, side, route, drivers), []).append(
-        (int(status), qualified == "1", clean == "1", int(wall)))
-for key, runs in sorted(groups.items()):
-    kept = [run for run in runs if run[2]]
-    voided = [run for run in runs if not run[2]]
-    print("summary:", *key, len(runs), len(kept), sum(run[1] for run in kept),
-          sum(run[0] > 3 for run in kept), max((run[0] for run in kept), default="-"),
-          statistics.median(run[3] for run in kept) if kept else "-",
-          len(voided), sum(run[0] > 3 for run in voided))
+
+def turn(image, values, details):
+    walls = []
+    for index in range(1, WANTED + 1):
+        status, _, stderr, wall_ms = run(image, "0-3", 1)
+        if status != 0:
+            fail(f"turn ended with {status}: {stderr}")
+        walls.append(wall_ms)
+        attempt_row(details, index, status, stderr, wall_ms)
+    values["attempts"] = len(walls)
+    values["max_ms"] = max(walls)
+    values["median_ms"] = statistics.median(walls)
+
+
+def fixed(image, contexts, values, details):
+    cpus = "2" if contexts == 1 else "2,3"
+    status, out, stderr, _ = run(image, cpus, contexts, args=(str(contexts), str(FIXED_MILLIS)))
+    fields = dict(word.split("=", 1) for word in out.split() if "=" in word)
+    if (status != 0 or fields.get("wrong") != "0" or fields.get("contexts") != str(contexts)
+            or fields.get("drivers") != str(contexts)):
+        fail(f"{image} ended with {status} and printed {out!r}: {stderr}")
+    print(out.strip(), file=details)
+    values["ns"] = int(fields["ns"]) * contexts / int(fields["ops"])
+
+
+def main(piece, image, rows, details_path):
+    values = dict.fromkeys(METRICS, 0)
+    with open(details_path, "w", encoding="utf-8") as details:
+        if piece in ("ready-1", "ready-2"):
+            ready(image, int(piece[-1]), values, details)
+        elif piece in ("poll-ring-1", "poll-noring-1", "poll-ring-2"):
+            poll(image, int(piece[-1]), "noring" in piece, values, details)
+        elif piece == "turn-1":
+            turn(image, values, details)
+        elif piece in ("own-c1", "own-c2", "take-c1", "take-c2"):
+            fixed(image, int(piece[-1]), values, details)
+        else:
+            fail(f"no piece {piece}")
+    with open(rows, "w", encoding="utf-8") as out:
+        for name in METRICS:
+            out.write(f"{name},{values[name]}\n")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 5:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])

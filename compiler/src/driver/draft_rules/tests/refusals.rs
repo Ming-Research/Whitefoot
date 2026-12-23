@@ -7,7 +7,7 @@
 //! lists each case accepted or not decided by the new checker.
 
 use super::{MAIN, judge, rejected};
-use crate::RuleSet;
+use crate::{CompilationFailure, CompilerLimits, RuleSet, SourceInput};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
 /// The callees whose requirements the cases owe at their calls.
@@ -37,27 +37,69 @@ fn at_least_u(value: u64, floor: u64) -> result: unit pure contract {
 }
 ";
 
-/// What went wrong with one case: accepted, or not decided by the new
-/// checker, with every decision made of `probe` and the verdict.
-fn wrong(name: &str, items: &str) -> Option<String> {
+/// Whether the new checker accepted `items` with `BOUNDS`, and what was
+/// said: the verdict and every decision made of `probe`.
+pub(super) fn verdict_of(items: &str) -> (bool, String) {
+    let (verdict, probe) = judged(items);
+    let accepted = verdict == "accepted" && probe == [Decision::Decided { accepted: true }];
+    (accepted, format!("{verdict}; probe: {probe:?}"))
+}
+
+/// The draft's verdict of `items` with `BOUNDS`, and every decision made of
+/// `probe`, whose name carries its const generics at the symbolic instance.
+fn judged(items: &str) -> (String, Vec<Decision>) {
     let source = format!("{items}{BOUNDS}{MAIN}");
-    let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
+    judged_as(|| judge(&source, RuleSet::Draft))
+}
+
+/// [`verdict_of`] in a module whose interface declares `types`, where a
+/// field may be `readonly` [MOD-6] and so read below a subscript [FN-8].
+pub(super) fn module_verdict_of(types: &str, items: &str) -> (bool, String) {
+    let limits = CompilerLimits::default();
+    let graph = crate::form_module_graph(
+        SourceInput::new("modules.wfg", b"pkg: [std::process];\n\nentry main = pkg::main;\n"),
+        limits,
+    )
+    .expect("one module's graph forms");
+    let interface = format!(
+        "{types}public fn main() -> status: std::process::ExitStatus pure doc \"Runs the case.\";\n"
+    );
+    let body = format!("{items}{BOUNDS}{MAIN}");
+    let records: [(&str, &[u8]); 2] = [("module.wfm", interface.as_bytes()), ("main.wf", body.as_bytes())];
+    let inputs = crate::driver::tests::module_inputs(&graph, &records);
+    let (verdict, probe) = judged_as(|| crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft));
+    let accepted = verdict == "accepted" && probe == [Decision::Decided { accepted: true }];
+    (accepted, format!("{verdict}; probe: {probe:?}"))
+}
+
+fn judged_as(judge: impl FnOnce() -> Result<(), CompilationFailure>) -> (String, Vec<Decision>) {
+    let (verdict, decisions) = decisions(judge);
     let probe = decisions
-        .iter()
-        .filter(|(function, _)| function == "probe")
+        .into_iter()
+        .filter(|(function, _)| {
+            let function = function.strip_prefix("pkg::").unwrap_or(function);
+            function.split(['<', ':']).next() == Some("probe")
+        })
         .map(|(_, decision)| decision)
-        .collect::<Vec<_>>();
+        .collect();
     let verdict = match verdict {
         Ok(()) => "accepted".to_owned(),
         Err(failure) => format!("rejected: {failure}"),
     };
+    (verdict, probe)
+}
+
+/// What went wrong with one case: accepted, or not decided by the new
+/// checker, with every decision made of `probe` and the verdict.
+fn wrong(name: &str, items: &str) -> Option<String> {
+    let (verdict, probe) = judged(items);
     println!("{name}: {verdict}; probe: {probe:?}");
     let refused = verdict.starts_with("rejected");
-    (!refused || probe != [&Decision::Decided { accepted: false }])
+    (!refused || probe != [Decision::Decided { accepted: false }])
         .then(|| format!("{name}: {verdict}; probe: {probe:?}"))
 }
 
-fn assert_refused(cases: &[(&str, String)]) {
+pub(super) fn assert_refused(cases: &[(&str, String)]) {
     let missed = cases
         .iter()
         .filter_map(|(name, items)| wrong(name, items))

@@ -1,0 +1,111 @@
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias MemoryMeter = std::process::MemoryMeter;
+alias exit_status = std::process::exit_status;
+
+struct Gate {
+  arrived: u64;
+  unwound: u64;
+  released: u64;
+  done: u64;
+  total: u64;
+  reading: u64;
+}
+
+fn dive(depth: u64, gate: Shared<Gate>) -> result: u64 pure waits {
+  doc "Recurses depth levels, then waits at the bottom until all sixteen workers are there, so every context holds its deepest frame arena at once and resumes on whichever driver wakes it.";
+  if depth == 0_u64 {
+    atomic state = &gate {
+      set state^.arrived = state^.arrived +wrap 1_u64;
+    }
+    atomic state = &gate when state^.arrived == 16_u64 {
+    }
+    return 0_u64;
+  }
+  let remaining = depth - 1_u64;
+  let child = shared_share::<Gate>(shared: &gate);
+  let below = dive(depth: remaining, gate: move child);
+  return below +wrap 1_u64;
+}
+
+fn worker(gate: Shared<Gate>, meter: MemoryMeter, depth: u64, monitor: u64, expected: u64) -> result: unit pure waits {
+  doc "Dives and unwinds, then parks. The monitor reads the heap once all sixteen have unwound and are parked in their outermost frame, then releases them.";
+  let below = shared_share::<Gate>(shared: &gate);
+  let levels = dive(depth: depth, gate: move below);
+  atomic state = &gate {
+    set state^.unwound = state^.unwound +wrap 1_u64;
+    set state^.total = state^.total +wrap levels;
+  }
+  if monitor != 0_u64 {
+    let sum = 0_u64;
+    atomic state = &gate when state^.unwound == 16_u64 {
+      set sum = state^.total;
+    }
+    let reading = std::process::heap_in_use(meter: &meter);
+    if sum != expected {
+      set reading = 0_u64;
+    }
+    atomic state = &gate {
+      set state^.reading = reading;
+      set state^.released = 1_u64;
+    }
+  } else {
+    atomic state = &gate when state^.released == 1_u64 {
+    }
+  }
+  atomic state = &gate {
+    set state^.done = state^.done +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn wave(depth: u64, expected: u64, meter: &MemoryMeter) -> result: u64 reads(meter) waits {
+  doc "One wave of sixteen contexts that each recurse to depth. Answers the heap reading taken while they are all parked again, or 0 when a level count was wrong.";
+  let initial = Gate(arrived: 0_u64, unwound: 0_u64, released: 0_u64, done: 0_u64, total: 0_u64, reading: 0_u64);
+  let gate = shared_new::<Gate>(value: initial);
+  for @start (index in 0_u64..16_u64) {
+    let handle = shared_share::<Gate>(shared: &gate);
+    let observed = std::process::meter_share(meter: meter);
+    let role = 0_u64;
+    if index == 0_u64 {
+      set role = 1_u64;
+    }
+    spawn worker(gate: move handle, meter: move observed, depth: depth, monitor: role, expected: expected);
+  }
+  let reading = 0_u64;
+  atomic state = &gate when state^.done == 16_u64 {
+    set reading = state^.reading;
+  }
+  return reading;
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Sixteen contexts recurse 256 levels twice over, parking mid-recursion, so frame blocks are taken on one driver and parked as spares on another. With every context parked in its outermost frame, the heap reading equals the reading of the same sixteen contexts that never recursed [PRE-2].";
+  let Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let warm = wave(depth: 256_u64, expected: 4096_u64, meter: &meter);
+  let shallow = wave(depth: 0_u64, expected: 0_u64, meter: &meter);
+  let deep = wave(depth: 256_u64, expected: 4096_u64, meter: &meter);
+  let again = wave(depth: 256_u64, expected: 4096_u64, meter: &meter);
+  if warm == 0_u64 {
+    return exit_status(code: 1_u8);
+  }
+  if shallow == 0_u64 {
+    return exit_status(code: 2_u8);
+  }
+  if deep == 0_u64 {
+    return exit_status(code: 3_u8);
+  }
+  if again == 0_u64 {
+    return exit_status(code: 4_u8);
+  }
+  if deep != shallow {
+    return exit_status(code: 5_u8);
+  }
+  if again != shallow {
+    return exit_status(code: 6_u8);
+  }
+  return exit_status(code: 0_u8);
+}

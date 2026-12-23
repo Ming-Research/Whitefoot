@@ -44,8 +44,9 @@ structure Impl where
   concl : Lit
   deriving DecidableEq
 
-/-- The read of a written version, opened by its cases [STATE-3]: each case
-is the literals that select it and give the read's value there. -/
+/-- The read of a written version, opened by its cases [STATE-3], or a
+computed truth value, opened by its two: each case is the literals that
+select it and give the value there. -/
 structure Def where
   atom : Atom
   cases : List (List Lit)
@@ -140,7 +141,7 @@ def atValue (st : St) (r : Read) (place : List Step) (w : WVal) : List Lit × St
       ([.eq (Affine.var r.atom - Affine.var b)], st')
     | .own => ([], st)
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- The choice of the join `jn` for the value or read `a`, with its cases.
 It names the values the join's inputs' facts name and the values all of its
 cases name, the selector and `a` apart, a condition being a fact of its
@@ -148,7 +149,7 @@ input: a case probing later drops still counts toward its nearness. -/
 def openChoice (jn : Join) (a : Atom) (cases : List (List Lit)) : Choice :=
   ⟨jn.id, jn.sel, a, jn.names ++ (casesAtoms cases).filter (fun x => x != jn.sel && x != a), cases⟩
 
--- spec DER-1 401e6c7cc1a4be07
+-- spec DER-1 0d84e0db94317d13
 /-- Opens one read the problem reaches by its version's definition: a
 written version by STATE-3's cases over where the read's path meets the
 written place, and a joined version as a choice among the version each case
@@ -191,7 +192,7 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
         | none => (acc.1 ++ [conds], acc.2)) ([], st)
       { st with choices := st.choices ++ [openChoice jn r.atom cases] }
 
--- spec DER-1 401e6c7cc1a4be07
+-- spec DER-1 0d84e0db94317d13
 /-- The choice a joined value opens: one case for each case of its join,
 its selector equality, conditions and the value it passes. -/
 def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
@@ -201,13 +202,24 @@ def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
       | some x => [.eq (Affine.var a - x)]
       | none => [])))
 
-/-- One pass of step 2: every read and joined value reached and not yet
-opened is opened. -/
+-- spec DER-1 0d84e0db94317d13
+/-- The definition a computed truth value opens: it holds `True` and the
+relation it states holds, or it holds `False` and that relation's negation
+does. -/
+def TruthDef.opened (t : TruthDef) : Def :=
+  ⟨t.tag, [[.eq (Affine.var t.tag - Affine.ofConst (t.yes : Int)), t.stated],
+    [.eq (Affine.var t.tag - Affine.ofConst (t.no : Int)), t.stated.neg]]⟩
+
+/-- One pass of step 2: every read, computed truth value and joined value
+reached and not yet opened is opened. -/
 def openPass (p : Problem) (st : St) : St :=
   let named := st.named
   let st := st.reads.foldl (fun st r =>
     if st.seen.contains r.atom || !named.contains r.atom then st
     else openRead p { st with seen := r.atom :: st.seen } r) st
+  let st := p.truths.foldl (fun st t =>
+    if st.seen.contains t.tag || !named.contains t.tag then st
+    else { st with seen := t.tag :: st.seen, defs := st.defs ++ [t.opened] }) st
   p.joins.foldl (fun st jn => jn.values.foldl (fun st v =>
     if st.seen.contains v.1 || !named.contains v.1 then st
     else { st with seen := v.1 :: st.seen, choices := st.choices ++ [openValue jn v.1 v.2] }) st) st
@@ -220,7 +232,7 @@ atoms, so while the problem holds at most 4096 atoms its progress is at most
 8192. -/
 def St.room (st : St) : Nat := 8193 - st.progress
 
--- spec DER-1 401e6c7cc1a4be07
+-- spec DER-1 0d84e0db94317d13
 -- spec DER-2 1764f4b4b716f848
 /-- Step 2: passes until one opens nothing, or until the problem holds more
 than 4096 atoms, which puts it over DER-2's atoms' ceiling; every pass that
@@ -439,7 +451,7 @@ def St.allLits (st : St) : List Lit :=
     implLits st.facts ++ implLits st.insts
 
 -- spec DER-1 8dcea450081a8a95
--- spec DER-1 401e6c7cc1a4be07
+-- spec DER-1 0d84e0db94317d13
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
 definitions, the second round at the reads of the first round's instances,
 and definitions. The second round forms the tuples every bound variable of
@@ -507,13 +519,13 @@ a join choice has no case left. -/
 def Ctx.closed (c : Ctx) (b : Branch) : Bool :=
   c.contra b.lits || b.choices.any (fun ch => ch.cases.isEmpty)
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- A premise is entailed when the literals with each of its negations, each
 way its negation holds, are contradictory. -/
 def Ctx.entails (c : Ctx) (ls : List Lit) (l : Lit) : Bool :=
   (Lit.ways l.neg).all (fun w => c.contra (ls ++ w))
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- Asserts the conclusion of each fact and instance whose premises the
 literals entail. -/
 def Ctx.assertPass (c : Ctx) (b : Branch) : Branch :=
@@ -540,7 +552,7 @@ solution. -/
 def pairDiffs (sol : Sol) (r r' : Read) : List Affine :=
   (subDiffs r r').filter (fun d => !(sol.apply d == 0))
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- Whether an item of the universe is open in a branch. -/
 def Ctx.isOpen (c : Ctx) (b : Branch) (sol : Sol) : Item → Bool
   | .comb l => b.lits.contains l
@@ -553,7 +565,7 @@ def Ctx.isOpen (c : Ctx) (b : Branch) (sol : Sol) : Item → Bool
     let ds := pairDiffs sol r r'
     !ds.isEmpty && !(ds.any (heldApart sol b.lits))
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- The reads, and the atoms of their subscripts, of each pair of reads open
 in the branch `b`; none where the branch's equalities have no solution. -/
 def Ctx.openPairAtoms (c : Ctx) (b : Branch) : List Atom :=
@@ -563,7 +575,7 @@ def Ctx.openPairAtoms (c : Ctx) (b : Branch) : List Atom :=
     ((readPairs c.reads).filter (fun pr => c.isOpen b sol (.pair pr.1 pr.2))).flatMap
       (fun pr => pr.1.atom :: pr.2.atom :: (pathAtoms pr.1.path ++ pathAtoms pr.2.path))
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- The atoms that make a join choice near: those named by a literal of the
 branch, which is no join bound and no type range, a case probing added being
 among them; by an instance; by a definition, open or not, its value and the
@@ -576,7 +588,7 @@ def Ctx.nearAtoms (c : Ctx) (b : Branch) : List Atom :=
   litAtoms b.lits ++ implAtoms c.insts ++ c.defs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
     c.rootPairs
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- Probes one join choice: when it is near, every case the theory step
 finds contradictory with the literals is dropped, and a choice left with one
 case adds it. A choice is near when the value it defines, or a value its
@@ -600,7 +612,7 @@ def Ctx.probeEach (c : Ctx) (near : Atom → Bool) (b : Branch) (todo : List Cho
   | some (ch, ⟨rest, _h⟩) => c.probeEach near (c.probeOne near b ch) rest
 termination_by todo.length
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- One round of probing: every join choice of the branch, in the order the
 strategy picks, against the atoms near at the round's start. -/
 def Ctx.probePass (c : Ctx) (b : Branch) : Branch :=
@@ -636,7 +648,7 @@ def gaps (e : Affine) (s : List Int) : List (List Lit) :=
         else none) ++
       [[Lit.le (Affine.ofConst sn - e + 1)]]
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- The cases an open item is split into: a combination's ways to hold, an
 exclusion's nonempty gaps, a disequality as `<` and as `>`, a definition's
 cases, and two reads at equal subscripts or apart at one position where they
@@ -679,7 +691,7 @@ def itemUniverse (st : St) : List Item :=
     st.defs.map (fun d => Item.defn d.atom) ++
     pairs.map (fun pr => Item.pair pr.1 pr.2))
 
--- spec DER-1 cd8afe9772bcbf1b
+-- spec DER-1 a128a940e814d4b5
 /-- Decides a branch: settled, it is closed when contradictory, open when it
 has no open item, and otherwise split on the open item the strategy picks,
 each case a branch decided in turn; an item once split is not split again

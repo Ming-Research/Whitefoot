@@ -184,9 +184,9 @@ relies on them.
 The rows' code cannot carry the ownership statements until #1225, so W has
 two codes. The rows and states read the same tree. The transcription is
 written by hand from it. The native runs compare the sum and exit status.
-Part 3 is to prove that the states cover the rows' arrivals. Coverage of
-the lowered transcription belongs to part 4. Both codes now use the array
-layout from #1358.
+Part 3 proves that the states cover the rows' arrivals. Part 4 proves
+coverage for the lowered transcription. Both codes use the array layout
+from #1358.
 
 **How the transcription gets its values.** Chapter 7 has no operation, so a
 transcribed `let v = base +wrap i` reads its operands and writes its result
@@ -215,8 +215,7 @@ Two other ways were weighed:
   that every block of part L4 matches on.
 
 Patched rows have one more cost. `lowering_creationsWalkTheirType` assumes
-no patch, so part 4 needs either its form for value-only patches or a
-direct proof, since W shares nothing.
+no patch. Part 4 checks directly that no running row creates a shared object.
 
 The lowering lays values out by its own `cells`. The library cannot import
 fixtures, so W's statements take a library table, `secondCaseCells`, for
@@ -254,8 +253,8 @@ with part L7's `firstUnderived`.
 - By composition: for any code that realizes W's transcription and whose
   arrivals the states cover, the named statements of part L4
   (`NoHoleObserved`, `ConsumedNotReused`, `ValidReferenceExists`) and the
-  bridge give W's ownership conclusions. The intended instance is the
-  lowered code. The gaps below prevent applying this statement today.
+  bridge give W's ownership conclusions. Part 4 supplies the lowered
+  code as the instance.
 
 **Stand-ins in part 1.** Source positions are in brackets. In a node
 pair the first number names the function, 0 for `main`, 1 for `fill`
@@ -395,8 +394,8 @@ subscript nodes exercise neither situation.
 ## Composition after the probes
 
 The observations above led to the following composition. The corrected
-statements are in `Whitefoot/SecondCaseStatements.lean`. The theorem table
-leaves them open along with `ProvesHoldsOfCover` in `StateAnswers.lean`.
+statements are in `Whitefoot/SecondCaseStatements.lean`. Part 1 left
+them open along with `ProvesHoldsOfCover` in `StateAnswers.lean`.
 
 ### What must be accepted
 
@@ -439,10 +438,11 @@ and referents at the targets of their references. `RunningCovered`,
 `LocalDerivationSound` and `QueryAgrees` use that same arrival. Coverage
 is owed even where the node asks no question. For every `RunningFrame`,
 `RunningCovered` requires an execution prefix reaching its machine.
-`Execution` in `StateCode.lean` uses `stepBy`, whereas `Reaches` in
-`Interpreter.lean` uses `stepAt`, which also admits host steps. For W the
-walk must establish that every prefix ending at a running frame can be
-recorded this way.
+`Execution` in `StateCode.lean` used `stepBy`, whereas `Reaches` in
+`Interpreter.lean` used `stepAt`, which also admits host steps, and W's
+walk established that every reachable running frame had such a prefix.
+Since item 1211 `Execution` chains `stepAt` too, so every machine `Reaches`
+reaches is the newest of an execution (`execution_of_reaches`).
 
 `ProvesHolds` in `Realizes.lean` quantifies over **every** yes answer.
 The eight visits only test a finite set. `secondCasePrIn` limits the
@@ -454,7 +454,7 @@ those facts.
 For a generated question, local soundness requires that the derived
 obligation hold in the named frame whenever the state models that frame.
 `ArrivalAt.models_of_covers` supplies the model. This is an instance of
-what `DerivationSound` would give. Part 4 can prove it on the walk by
+what `DerivationSound` would give. Part 4 proves it on the walk by
 evaluating the obligation in the named frame, independently of the
 machine's answer. Translation then gives the machine's answer.
 
@@ -520,8 +520,100 @@ succeeded.
 `missingCalls` compares each statement's calls with the continuations
 visited by `callRejections`, using the caller, source position and callee.
 It covers source functions and operations whose declarations require
-proofs. The rebinding guard requires an incomplete projection naming
-`fill` at `main [5]`. This gives no REL-6 verdict for that source.
+proofs. Before projection supported reads through rebound references, the
+rebinding guard required an incomplete projection naming `fill` at
+`main [5]`. That source received no REL-6 verdict.
+
+[Fast proof run 50556573325](https://github.com/Ming-Research/Whitefoot/actions/runs/50556573325/job/155997227557)
+on `50fd6cace` checked the rebound-count source through the fixture's
+ordinary symbolic projection. The regression expected a `fill`
+continuation at `main [5]` and a semantic rejection of requirement 0 at
+`[5].0 call`. It found no `fill` continuation and no rejection, and
+`missingCalls` identified both `fill` at `main [5]` and the following
+`total` at `main [6]`. The call edge requires the acts for every actual
+argument. For `p^`, `placeActs` asks `referentAt` for a root, and that
+lookup declines any holder assigned anywhere in the function. The
+argument therefore has no acts and the call edge is absent, which also
+cuts off the following statement. The check of the callee's requirement
+has no continuation to visit.
+
+The symbolic argument read now follows the reference value captured at the
+read, and uses the current version of its selected root. After a join, one
+symbolic value pairs each remaining target's condition with its read. The
+valuation supplies one selected read, and the fixture's interval theory
+uses the common bounds from the read alternatives for its REL-6 query.
+The function still has one call continuation at the source position.
+
+[Fast proof run 50560654352](https://github.com/Ming-Research/Whitefoot/actions/runs/50560654352/job/156010225752)
+on `dfd77d52b` passed the rebound-count checks. At `main [5]`, passing
+4→5 rejects requirement 0 and 5→4 proves it. Rebinding to a target
+holding 4 and storing 5 there before the call reads 5 at `main [6]` and
+rejects requirement 0. The call at `relay [5]` reads the selected value
+on each of its two live inputs and proves the bound for 2 or 4, while
+the variant that can read 5 rejects it. Each case checks that the caller
+state exists and that contract and flow diagnostics are empty before
+judging the requirement. Removing a continuation from the symbolic
+order separately checks the exact occurrence reported by `missingCalls`.
+
+[Fast proof run 50570454884](https://github.com/Ming-Research/Whitefoot/actions/runs/50570454884/job/156040946455)
+on `dc8c8e9ca` checked two joined-reference cases. Both had a complete
+call projection and rejected requirement 0. The guard `p^ <= 4_u64`
+bounded the first read, and the call used a fresh value for the same
+read. In the alias case the call already read 2 or 4 on its incoming
+edges, and the interval theory could not open the versions produced by
+`set q^ = 4_u64`.
+
+Repeated joined reads now share a value when their selectors, versions
+and paths agree. Each publishes the type facts at its own point, so a
+read after a join can reuse a value first read on one input. For each
+target, interval derivation follows a conditional
+version when the target determines its input and obtains a written value
+at the same path. The fixture checks both calls and the corresponding
+rejections after storing 5. Each rejection checks that a bound on
+earlier contents supplies no bound on the later read.
+
+[Fast proof run 50572634398](https://github.com/Ming-Research/Whitefoot/actions/runs/50572634398/job/156047863375)
+on `43e63eac6` confirmed the same gap for a single unconditional target.
+The fully projected call at `main [7]` read 4 after the alias write and
+rejected requirement 0. An ordinary read now uses the same version
+resolution as a joined read. The fixture checks that writing 4 proves
+the requirement and writing 5 loses it at the same call site.
+
+[Fast proof run 50586672629](https://github.com/Ming-Research/Whitefoot/actions/runs/50586672629/job/156091352181)
+on `84dc2db8b` found two more lost bounds with a single rebound target.
+The call at `relay [8]` read 4 on both incoming edges and rejected
+requirement 0. Its read reused the value from one branch, whose type
+facts were conditional. A reused read now publishes its type facts at
+the point of the later read [STATE-2].
+
+The call at `main [8]` read 4 after a write copied the result of an
+earlier read back to the target, and rejected the same requirement. The
+interval theory now visits reads in dependency order, so a read of the
+new version can use the bound it just derived for the copied value.
+Both guards check the full projection, actual argument and requirement.
+The controls that read 5 at the same call sites must still reject.
+
+[Fast proof run 50587220562](https://github.com/Ming-Research/Whitefoot/actions/runs/50587220562/job/156093050879)
+on `2fc8adbec` passed the fixture guards. Publishing type facts at
+ordinary reads that reuse a value raised the state monitor's type-fact
+total from 3,507 to 4,872 over its 91 cases. All other monitor totals
+agreed with the record. The runner records the new type-fact total and
+compares the full list on each run.
+
+[Fast proof run 50590886090](https://github.com/Ming-Research/Whitefoot/actions/runs/50590886090/job/156104362905)
+on `bdae1d819` started with the projected `relay` state where `p` can
+reach `n` or `m`. It then added symbolic joins that kept the reference
+on one edge and copied it on the other. At depths 0, 1 and 3, the old
+argument read produced 2, 4 and 16 alternatives for the same two
+origins. The extra joins were assembled in Lean since a bare reference
+on the right of a rebinding is excluded by TYPE-7.
+
+A by-value read now records each reachable join and its input edges
+once. At an arrival, those edges choose the reference's origin, and the
+read uses that target's current storage version. Bounds use the
+conditions common to all routes to an origin. The regression requires
+two alternatives through twelve copy joins, checks both original target
+values, and checks the REL-6 rejection when one target holds 5.
 
 ### Control flow and the targets of call writes
 
@@ -532,16 +624,15 @@ reference parameter's referent also passed.
 
 | Input | What the run showed | What the fixture checks |
 | --- | --- | --- |
-| A branch rebinds a reference and copies 5 through it into the count. The other branch keeps 4. | The call at `main [5]` was present and passed even though one incoming write was absent. | `incompleteFlow` names the write at `main [4, 0, 1]` while the list of missing calls stays empty. |
-| The parameter `p` with `p^ <= 4_u64` is rebound to a local holding 5. | The call at `relay [4]` passed with no rejection. | `referentAt` can use an initial target only when the binding is never reassigned. The projection reports the missing call. The unchanged parameter's bound still passes. |
+| A branch rebinds a reference and copies 5 through it into the count. The other branch keeps 4. | The call at `main [5]` was present and passed even though one incoming write was absent. | The complete projection rejects requirement 0. When the last write's outgoing edge is removed, `incompleteFlow` names `main [4, 0, 1]` and `missingCalls` stays empty. |
+| The parameter `p` with `p^ <= 4_u64` is rebound to a local holding 5. | The call at `relay [4]` passed with no rejection. | The call at `relay [4]` reads 5 and rejects requirement 0. The unchanged parameter's bound still passes. |
 | A call passes a bare reference `p` and writes an element. A second call uses the element as its count. | The first call listed no reference argument and failed `argumentsFormed`. The second call reused the earlier bound. | The formal type selects the argument mode. The first call writes the array's new version and its arrival names the root holding that version. Only the second call loses requirement 0. |
 | An owned array is passed to a reference parameter. | `argumentsFormed` failed but acceptance succeeded. | `unformedCalls` identifies `fill` at `main [1]` before requirement checking. |
 
 Every function entry and every destination recorded by the reachable
 edges needs a state. Each non-return point needs an outgoing edge and a
 test needs both outcomes. These checks cover an input lost before a join,
-even when another input still reaches the same call. Reassigned references
-still need a projection of their current targets.
+even when another input still reaches the same call.
 
 The [proof job on `df4b138b8`](https://github.com/Ming-Research/Whitefoot/actions/runs/49782460667/job/153368941393)
 passed these controls before integration with #1358.
@@ -582,7 +673,41 @@ how ordinary assignments were collected. The state monitor reported
 210 header comparisons against 232 recorded.
 [Run 49802767514](https://github.com/Ming-Research/Whitefoot/actions/runs/49802767514/job/153438950032)
 on `a88c88cb7` restored the recorded totals with the original assignment
-collection. Direct assignments still use `setsIn`.
+collection, which walked the whole body of the loop, so an assignment
+that returns or leaves the loop was still listed at the header.
+
+`setsIn` now lists a direct assignment only when an edge from its
+statement reaches the loop's next header, by the same backward walk
+(`headerReach`) that `continuingReferenceWrites` uses. The resolution of
+the assigned place (scope, subscript wildcards, references left to their
+edges) is the one it had. The symbolic code has no edge into a `match`
+arm, so an assignment in one has no path to follow and is listed at the
+header, as before. Probes in `Fixtures/SecondCase.lean` (with
+references) and `Runs.lean` (the fragment's setting, on the bytes of
+`ent5-pos-break-free-inner-return-kill`) pin the header's writes for an
+assignment followed by `return`, by `break` out of an inner loop that the
+outer loop survives, by the end of the body, by `continue`, in a counted
+loop, and in one arm of a conditional whose other arm leaves. On the
+previous collection, [run 50751354133](https://github.com/Ming-Research/Whitefoot/actions/runs/50751354133/job/156608812271)
+failed seven of them (the return, the inner `break`, the counted loop
+with `return`, the arm that leaves, the call and alias write followed by
+`return`, and the conditional with an alias write). The state monitor's totals with the
+change are 210 header comparisons against 232, 519 binding comparisons
+against 498, 9999993 repeated arrivals against 9999992, 4874 value-type
+facts against 4872 and 148 loop-header facts against 149. Counting per
+case on the previous collection and on the new one
+([run 50752099198](https://github.com/Ming-Research/Whitefoot/actions/runs/50752099198/job/156611137167),
+[run 50752095059](https://github.com/Ming-Research/Whitefoot/actions/runs/50752095059/job/156611121582))
+shows that three of the 91 cases differ, and no other count differs:
+
+| Case | Header writes before, after | Counts before, after |
+| --- | --- | --- |
+| `ent5-pos-break-free-inner-return-kill` | `x` at both headers, none | header 3, binding 4; header 0, binding 7: `x` is compared as the `let`'s version at the three arrivals that compared the header's |
+| `gram4-pos-nested-ordinary-label-break` | `total_skips` at all three headers, none: its only assignment is followed by `break @outer` | header 66, binding 51, value-type facts 651; header 48, binding 69, facts 657: 18 comparisons of `total_skips` move from header to binding; each of the points `[3]`, `[4]` and `[5]` after the loop holds two more facts (the entry value's two type facts, [run 50753306051](https://github.com/Ming-Research/Whitefoot/actions/runs/50753306051/job/156614971085) against [run 50753308091](https://github.com/Ming-Research/Whitefoot/actions/runs/50753308091/job/156614975114)), and the run visits all three |
+| `inv1-pos-break-free-inner-continue-outer` | `x` at the inner header, none: its assignment is followed by `continue @outer` | header 5, repeats 9999992, value-type facts 34, loop-header facts 7; header 4, repeats 9999993, facts 30 and 6: the inner header's state now has the outer header's version of `x`, so one more arrival repeats the roots' contents of the last one decided there, and its one root comparison and five facts are not decided again |
+
+The STATE-1 checks report no failure at any arrival, so the stored
+values still agree with the states the model derives.
 
 The rows' run uses the shared `FactsStep` checks and arrival records.
 `returnedWitness` supplies the result of the callee's returning row before
@@ -612,16 +737,7 @@ still has to match. On the edge to a return after a separate scope exit,
 by the predecessor. It retains facts about prior values. In particular
 `total` retains its result. Even a release with no handle work consumes
 the value (`edgeReleases` in `Release.lean`, `release` in `Objects.lean`).
-The fixture tests the phase, scalar values and surviving names. Part 4
-still has to establish coverage of all contents at every such position.
-
-Part 4 can use the walk infrastructure from #1224, merged in `652b0155b`.
-Its `realizes_of_walk` in `WalkRealizes.lean` fixes one valuation for the
-entire run, and `runPremises_of_walk` requires every answer false. W reads
-the binder anew on each visit. Use the per-machine step check with those
-values, prove `CapturesKept` for surviving targets and waiting frames,
-and supply `ProvesHolds` through the bridge. The walk also checks the
-machine's answers directly.
+The fixture tests the phase, scalar values and surviving names.
 
 ### Native checks of the corrected statements
 
@@ -656,8 +772,49 @@ through the terminal machine. It checks `noneStuck` under the unordered
 empty environment at each machine. Each machine records its trace and
 every event has the root strand ID `[]`. A conflict requires distinct
 strand IDs in `Execution.lean`, so this excludes a race on this execution.
-The status guard also requires the walk to reach its end. Part 3 still
-owes the proof over every reachable machine and environment.
+The status guard also requires the walk to reach its end. Part 3 proves
+the general statements for the rows in `Whitefoot/SecondCaseWalk.lean`.
+
+### Part 4. Ownership on the lowered execution
+
+`Fixtures/SecondCaseWalk.lean` checks the patched lowering from its start
+through a normal end with status 0. Only the root strand appears in the
+trace. Each running frame passes the step test from #1224 with the offset
+read from its own activation. The valuation can change between visits.
+No surviving reference target mentions a captured symbol, no valid
+holder is rebound at a loop header, and waiting callers have no captures.
+These checks give `RealizesProgram` in `Fixtures/SecondCaseRealizes.lean`.
+
+`SecondCasePrefixes.lean` follows the strand steps of each given execution
+in the walk. Opening its orders and using that the code reads no inputs
+keeps the same machines. A host termination precludes a running frame.
+At each index the accumulated records are precisely that execution's
+`arrivalRecords`. The witness keeps versions per activation, including the
+actual result supplied by a returning row even when the caller discards it.
+Every running frame must pass the cover check, including nodes that ask
+no questions. In [the phase and cleanup probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50556669512),
+using the preheader at (2, 5) lost the updated `sum` on all four visits.
+Before cleanup at (1, 7), the state still required `count` and `base`.
+
+`SecondCaseAnswers.lean` checks the machine answers directly and also
+derives them from the translated obligations. Each affirmative answer uses
+the named frame of that very prefix. The proof establishes `frameReads`
+and the truth of the obligation locally. It assumes no soundness result
+for the provisional interval theory. With the index missing at the first
+write, the [read check](https://github.com/Ming-Research/Whitefoot/actions/runs/50556311622)
+and the obligation both fail even though the state still derives the bound.
+At the second write, [substituting 0 for 1](https://github.com/Ming-Research/Whitefoot/actions/runs/50557229593)
+leaves both comparisons true. The operand check detects the change.
+For both the written and resolved bases the proof transports `i < 4`
+using equality to the captured index and the length in the store.
+
+`Whitefoot/SecondCaseOwnership.lean` combines coverage, local soundness
+and agreement for the same prefix. The fixture instance uses that bridge
+and `secondCaseAccepted` from `Whitefoot/SecondCaseProof/Acceptance.lean`.
+Only `NoHoleObserved`, `ConsumedNotReused` and `ValidReferenceExists`
+remain as chapter 7 premises. Coverage and status 0 on both executions
+do not establish realization of the construct rows. That connection
+remains with #1225.
 
 ## The split
 

@@ -330,7 +330,7 @@ impl<'unit> TypeContext<'unit> {
             return Ok(None);
         };
         Ok(match self.nominal(nominal)?.kind {
-            CheckedNominalKind::Box { referent, .. } => Some(referent),
+            CheckedNominalKind::Box { content, .. } => Some(content.read()),
             _ => None,
         })
     }

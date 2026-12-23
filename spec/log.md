@@ -3,10 +3,9 @@
 Newest first. One entry per change of the active specification,
 `kernel-spec.md`: a `## <date> <title>` heading, `Rules:` naming every rule
 added, changed or retired, and a concise `Summary:` of the change and its
-selection ground. The form is the design tree log's, with `Rules:` in place of
-`Nodes:`. The entry is committed with the change, and `make design-ready`
-requires a new entry whenever the active specification changes; it cannot tell
-whether `Rules:` names every changed rule. An entry is never edited and a new
+selection ground. The entry is committed with the change, and
+`make design-ready` requires a new entry whenever the active specification
+changes; it cannot tell whether `Rules:` names every changed rule. An entry is never edited and a new
 one goes first. Blank lines between entries do not matter, and the file merges
 with git's union driver, so two branches that each add an entry both keep it.
 Older entries also carry an `Owner-approved:` line, a field since retired.
@@ -27,6 +26,17 @@ outgoing version with every amendment; git holds the rest of the history.
 Rules: changed WAIT-2
 
 Summary: WAIT-2 promised that a ready context takes its next step, and that a begun atomic statement whose guard stays true takes effect, only while every context reaches its completion or a wait in finitely many steps, so a single context that computed without waiting withdrew the promise from every other context: the item that asked for this change reports that a script looping in Firn leaves `SCRIPT KILL`, `SHUTDOWN` and every client unserved on a one-driver deployment, which broke no promise of the language. The context half now holds while, at every point of the execution, the contexts that from that point never reach their completion or a wait are at most as many as the invocation's runtime driver count [PRE-2]. The atomic-statement half holds under the same bound and, in addition, while every evaluation of a statement's guard and every execution of its block ends in finitely many steps, since a context that never leaves a block holds that block's objects. No source program changes its acceptance and no conformance verdict changes; the runtime delivers the promise by asking a run that lasts 1 ms beside other contexts of its driver to yield at its next waiting boundary and, one monitor period later, handing that driver to a spare thread from a pool of one per driver, so that each context computing without end holds one thread. Selection ground: the item's requirement of a bounded progress promise that a long computation does not withdraw from the contexts beside it, and the recommended option of the design question progress_wording, which states the two halves with their own conditions, so that a computation outside any block keeps both promises for the others, and a loop inside a block keeps the promise that other contexts take their next steps, such as the one-shot verdict reads and claims a kill uses, instead of adding the bound to the context half alone, which leaves every atomic statement without its promise while one context computes.
+## 2026-12-22 a call compares the key sets its reference arguments depend on
+
+Rules: changed EFF-5, SHARE-2, FN-10
+
+Summary: A write to a key set already ended the entries reference formed over it, but a call that passed both was admitted, and the callee used entries its own body could not see end (#1690). EFF-5 now compares each key set a reference argument depends on, as a read by that argument, with every effect of a call other than the exchange. SHARE-2 states the dependency once: aliases, references formed through the entries and reference arguments keep it, and entries over a set reached through a dependent reference inherit that reference's sets. FN-10 roots those sets, like the argument's own paths, at reference parameters, since a self transfer releases the sets of the activation it replaces. Option 1 of the question `active-key-set-wording`, which the overseer chose for the owner, takes all three wordings, so that the active rules and the redesigned draft give one verdict; the exchange stays outside the comparison by option 1 of `key-set-wording-and-swap`, which the overseer also chose for the owner, because it has no callee body that could use the entries after its write.
+
+## 2026-12-19 an empty waiting-frame spare leaves the heap reading
+
+Rules: changed PRE-2
+
+Summary: PRE-2 counted live pool grants and excluded unused reserves without classifying the empty frame block a context retains. The runtime kept counting that grant until it returned the block to the pool. The owner chose option 2 of `spare-chunk-counting` (#1535): an empty frame spare is unused reserve, moving into it releases the grant for heap accounting, and reuse adds the grant back. Keeping it available avoids a pool lock on reuse and leaves server heap limits free of the idle capacity.
 
 ## 2026-12-19 a field move preserves the obligation of a nodrop declaration
 

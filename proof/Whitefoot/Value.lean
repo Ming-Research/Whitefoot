@@ -70,7 +70,7 @@ end
 mutual
 /-- Whether two values are the same tree, decided part by part. The deriving
 handler gives no `DecidableEq` for a mutual pair, so the decision is written
-out; the value-equality row of the operation table computes with it. -/
+out. The operation table uses `eqValue` on operands of an equality type. -/
 def Owned.decEq : (a b : Owned) → Decidable (a = b)
   | .int k s v, .int k' s' v' =>
     if h : k = k' ∧ s = s' ∧ v = v' then

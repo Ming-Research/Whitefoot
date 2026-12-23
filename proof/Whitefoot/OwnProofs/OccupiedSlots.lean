@@ -534,7 +534,7 @@ private def PrefixFits (tc : TypeCells Ty) (b : Body Ty) (val : Valuation)
     ∃ t, b.placeTy tc p = some t ∧ Selected tc st t p.steps.getLast? sel
 
 omit [DecidableEq Ty] in
-private theorem append_type {s : StepR Ty} (hp : b.placeTy tc p = some t)
+theorem append_type {s : StepR Ty} (hp : b.placeTy tc p = some t)
     (hs : stepTy tc t s = some e) : b.placeTy tc (p.extend [s]) = some e := by
   have aux (root : Option Ty) (xs : List (StepR Ty))
       (h : root.bind (fun a => stepsTy tc a xs) = some t) :
@@ -647,7 +647,7 @@ private theorem entry_start {x : String}
     simpa [row, hc] using he
 
 omit [DecidableEq Ty] in
-private theorem constant_start {x : String} {prog : Program Ty}
+private theorem constant_start {x : String} {prog : OwnProgram Ty}
     (fit : constantsHeld tc prog st = true) (hm : b ∈ prog)
     (decl : b.consts.any (·.1 == x) = true) :
     PrefixFits tc b val st act ⟨.constant x, []⟩ := by
@@ -667,7 +667,7 @@ private theorem constant_start {x : String} {prog : Program Ty}
     intro v hv
     exact ⟨v.size + 1, by simpa [hv, fitsTy] using he⟩
 
-private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Program Ty}
+private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : OwnProgram Ty}
     {a : AState Ty} {j : Nat} {queries : Nat → Query Ty → Bool}
     (frame : frameAgrees tc val st trace rootTy b act [] [] a = true)
     (constants : constantsHeld tc prog st = true) (hm : b ∈ prog)

@@ -1130,9 +1130,9 @@ private theorem waiting_hole {frames : List (Frame P)} {holes : List Place} {p :
       subst act
       obtain ⟨_, _, _, _, _, _, _, hg⟩ := hs.1
       exact hole_empty hg hp hx
-    · exact ih hs.2.2 (List.mem_append_left _ hp) hm
+    · exact ih hs.2.2.2 (List.mem_append_left _ hp) hm
 
-private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {entry resume : P} {args : List (String × Held)} {dest : List Place}
     (hn : namesFormed prog = true)
@@ -1161,7 +1161,7 @@ private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
 
 /-- Chapter 7's return event carries one optional source. Its realization
 checks the length of the machine's ordered result list against that source. -/
-private theorem return_count {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem return_count {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {r : List Owned}
     (hc : controlMatches c fn prog nodeOf val a evs store act (.ret r) = true) :
@@ -1186,7 +1186,7 @@ private theorem last_split {α : Type} {e : α} (xs : List α) (h : xs.getLast? 
     | nil => cases h; rfl
     | cons b l => exact congrArg (List.cons a) (ih h)
 
-private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
     (hf : nodeFormed c a node.evs = true)
@@ -1218,7 +1218,7 @@ private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
   · contradiction
 
 theorem allows_control (hseq : R.prog.sequential = true) (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
-    (hFrames : R.ReachableFrames) (hExit : ExitsWalkTheirType R)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hFrames : R.ReachableFrames) (hExit : ExitsWalkTheirType R)
     {s : StrandId} {store : Store} {es : List RowEvent} {ctl : Control P}
     (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
     (hex : R.result m st f = .ok store es ctl) (hst : (m.afterRow s store es).store = store) :
@@ -1247,7 +1247,7 @@ theorem allows_control (hseq : R.prog.sequential = true) (hRow : RowEventsAgree)
   case ret r =>
     refine ⟨return_count hc, ?_⟩
     intro p hd act x hx hm
-    have he := hWait C P Ty R m s st f callers store es (.ret r) hr run hfr hf hw hex
+    have he := hWait C P Ty R m s st f callers store es (.ret r) hr run hfr hf hw (hRun m hr) hex
     have hp : p ∈ (Control.ret (P := P) r).pendingDest ++ f.dests :=
       List.mem_append_right _ hd
     rw [← hst]
@@ -1728,7 +1728,7 @@ theorem start (c : C) : Invariant (Machine.start c : Machine P) := by
   all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
 
 theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
-    (hWait : SuspendedFramesAgree)
+    (hWait : SuspendedFramesAgree) (hRun : ∀ m, R.Reached m → R.AgreedRun m)
     (hFrames : R.ReachableFrames) (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R)
     (hr : R.Reached m) (h : Invariant m) {s : StrandId} (hstep : stepBy R.code R.env m s = some m') :
     Invariant m' := by
@@ -1776,7 +1776,7 @@ theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow
           · rename_i he; exact (beq_iff_eq.mp he).symm
           · cases hs
         subst s
-        have hal := allows_control hseq hRow hWait hFrames hExit hr run hfr hex hst
+        have hal := allows_control hseq hRow hWait hRun hFrames hExit hr run hfr hex hst
         have hacts : (m.afterRow st.id store evs).store.acts = m.store.acts :=
           (congrArg Store.acts hst).trans hstore.acts
         have hf' : ∀ a ∈ (m.afterRow st.id store evs).store.acts,
@@ -1795,7 +1795,7 @@ theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow
         exact control hcar hb' hf' hs' hn hc' hp hfr (by rw [hst]; exact hal) hss
 
 theorem invariant_of_reached (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
-    (hWait : SuspendedFramesAgree) (hFrames : R.ReachableFrames)
+    (hWait : SuspendedFramesAgree) (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hFrames : R.ReachableFrames)
     (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R) (hr : R.Reached m) :
     Invariant m ∨ (m.ended.isSome = true ∧ HandlesCountedIn m) := by
   -- A host termination preserves the count directly. No strand can step
@@ -1813,7 +1813,7 @@ theorem invariant_of_reached (hseq : R.prog.sequential = true) (hWF : ReachableW
   | strand s =>
     change stepBy R.code R.env m₁ s = some m₂ at hs
     rcases ih with h | ⟨hend, _⟩
-    · exact Or.inl (step hseq hWF hRow hWait hFrames hKeep hExit
+    · exact Or.inl (step hseq hWF hRow hWait hRun hFrames hKeep hExit
         ⟨hr.1, hr.2.1, hreach, hr.2.2.2⟩ h hs)
     · obtain ⟨_, _, hss⟩ := stepBy_next hs
       simp [(stepStrand_next_shape hss).1] at hend
@@ -1822,12 +1822,14 @@ end HandleCount
 
 /-- At a return, agreement of the suspended frames after the row gives
 the empty destination before the control writes the result. This uses
-block F's row statement, independently of any race-freedom premise. -/
+block F's row statement and both invariants along the run
+(`Realized.AgreedRun`), independently of any race-freedom premise. -/
 theorem countHandles_of_suspended (hWait : SuspendedFramesAgree)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : R.CountHandles := by
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.CountHandles := by
   intro hseq hWF hRow _ hFrames hKeep hExit m hr
   exact counted_of_reached (R := R)
-    (fun _ hp => (HandleCount.invariant_of_reached hseq hWF hRow hWait hFrames hKeep hExit hp).elim
+    (fun _ hp => (HandleCount.invariant_of_reached hseq hWF hRow hWait hRun hFrames hKeep hExit hp).elim
       HandleCount.counted fun h => h.2) hr
 
 end Kernel

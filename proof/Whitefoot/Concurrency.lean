@@ -93,7 +93,10 @@ rows of the program. -/
 abbrev Views (Q : Type) := StrandId → Nat → SiteView Q
 
 /-- Which concrete places a view's place stands for, at a site and for one
-of its members by its place among them. -/
+of its members by its place among them. `den o n k p x` holds of the places
+`x` that member `k` reaches at the view place `p` when it runs alone from its
+launch, which is what its own facts up to that access describe [PAR-1]; of a
+place on a path the member does not take it holds of none. -/
 abbrev Denotes (Q : Type) := StrandId → Nat → Nat → Q → Place → Prop
 
 /-- Machine `m₀` is one that an execution under `env` reaching `m` passes
@@ -116,8 +119,15 @@ whatever the judgment says. -/
 def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :=
   ∀ o n, env.overlap o n = true → (V o n).permits J = true
 
+-- spec PAR-1 22bad289df1a8404
 /-- The one derivation is sound: an obligation it proves holds of the places
-its places stand for, at any two distinct members of a site. Proved with the
+its places stand for, at any two distinct members of a site. Those are the
+places each of the two reaches when run alone from the launch (`Denotes`), so
+the facts a member itself establishes on the way to its access, and the
+conditions of its branches, hold of them [PAR-1]. A site inside a member
+executed overlapped is one of these sites, launched where the members before
+the enclosing one may not have run, so what is proved there rests on no fact
+one of them establishes [PAR-1]. Proved with the
 relations of a certificate's steps, it is taken only at the site of a loop
 that carries the certificate, and only for the relations that loop's own
 step judgment gives its steps [PRF-1]. A filling whose step judgment is part
@@ -199,6 +209,12 @@ def Control.waits {P : Type} : Control P → Bool
   | .joinOne _ _ => true
   | _ => false
 
+/-- Whether a control is a self-tail transfer, a `return` statement's
+transfer to the function's entry [FN-10]. -/
+def Control.isTail {P : Type} : Control P → Bool
+  | .tail _ _ _ => true
+  | _ => false
+
 /-- The entries and views use the same indices in statement order. Each
 taken statement needs another index against which it was judged [PAR-1].
 The loop judgment already compares the iteration with itself [PAR-2]. -/
@@ -234,12 +250,6 @@ theorem SiteView.unbarred {Q : Type} (v : SiteView Q) (J : Judges Q) {n i : Nat}
 def Held.handleList : Held → List ObjId
   | .owned v => v.handles
   | _ => []
-
-/-- Whether a strand's mode is an atomic statement on `o` that has begun and
-not yet taken effect. -/
-def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
-  | .atomic t _ _ _ => t == o
-  | _ => false
 
 /-- Follow handles back to the objects containing them. Each nonempty
 round adds at least one new object root, even when states form a cycle. -/
@@ -613,6 +623,87 @@ def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next walk) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
 
+-- spec PAR-1 5b667647bb999256
+/-- A member's first frame makes a self-tail transfer only where the member's
+view has a row that leaves it other than by its normal continuation [PAR-1].
+A `return` statement leaves the member, and a self-tail transfer is the sole
+expression of one [FN-10], so a member that PAR-1 lets overlap never makes it
+at its first frame, the frame of the activation `(y, 0)` it begins in: a call
+the member makes runs in a frame of its own, whose transfers end that
+frame's activation and not the member's first. The transfer from a first
+frame ends the activation with the member's copies of the cells it
+accumulates [WAIT-2], which the join reads, so the premise bars exactly the
+members whose copies the machine would lose. It reads each member of the
+machine, whether its site is taken or the member runs in order on its
+starter's stack. -/
+def FirstFrameTailsIn {C P Q : Type} [Code C P] (c : C) (V : Views Q) (env : Env) (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
+    (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
+    PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
+    st.frames = f :: callers →
+    execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.isTail = true →
+    (y, k) ∈ m₀.members → f.act = (y, 0) → ((V k.origin k.site).member k.index).leaves = true
+
+/-- A row that never ends with a self-tail transfer, whatever its reads give. -/
+def Row.NoTail {P : Type} : Row P → Prop
+  | .read _ k => ∀ h, Row.NoTail (k h)
+  | .consume _ k _ => ∀ h, Row.NoTail (k h)
+  | .write _ _ next => Row.NoTail next
+  | .claim _ _ k => ∀ h, Row.NoTail (k h)
+  | .outside _ => True
+  | .finish ctl => ctl.isTail = false
+
+theorem execRow_noTail {P : Type} {r : StrandReach} (row : Row P) :
+    ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent} {ctl : Control P},
+      row.NoTail → execRow r row s acc = .ok s' evs ctl → ctl.isTail = false := by
+  induction row with
+  | read p k ih =>
+    intro s acc s' evs ctl no
+    simp only [execRow]
+    split
+    · exact ih _ (no _)
+    · intro h; cases h
+  | consume p k mark ih =>
+    intro s acc s' evs ctl no
+    simp only [execRow]
+    split
+    · exact ih _ (no _)
+    · intro h; cases h
+  | write p v next ih =>
+    intro s acc s' evs ctl no
+    simp only [execRow]
+    split
+    · exact ih no
+    · intro h; cases h
+  | claim p update k ih =>
+    intro s acc s' evs ctl no
+    simp only [execRow]
+    split
+    · split
+      · exact ih _ (no _)
+      · split
+        · exact ih _ (no _)
+        · intro h; cases h
+    · intro h; cases h
+  | outside why =>
+    intro s acc s' evs ctl _ h
+    simp [execRow] at h
+  | finish c =>
+    intro s acc s' evs ctl no h
+    simp only [execRow, RowResult.ok.injEq] at h
+    obtain ⟨_, _, rfl⟩ := h
+    exact no
+
+/-- A code none of whose rows ends with a self-tail transfer meets the premise
+of members' first frames. -/
+theorem FirstFrameTailsIn.of_noTail {C P Q : Type} [Code C P] {c : C} {V : Views Q} {env : Env}
+    {m : Machine P} (h : ∀ (pt : P) (act : ActId), (Code.rowAt c pt act).NoTail) :
+    FirstFrameTailsIn c V env m := by
+  intro m₀ st f callers s' accs ctl y k _ _ _ _ _ hrow htail _ _
+  have no := execRow_noTail (r := st.reach) (Code.rowAt c f.point f.act) (h f.point f.act) hrow
+  rw [htail] at no
+  cases no
+
 /-- What the execution under `env` reaching `m` gives chapter 12's
 statements, each a fact of its own steps: the effect cover of its trace, the
 sites it passed, the places its steps named, and the count of handles at
@@ -623,6 +714,7 @@ structure StepsFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judge
   sites : SitesFaithfulIn c J V den env m
   stayLocal : RowsStayLocalIn c env m
   counted : ∀ m₀, PassesThrough c env m m₀ → HandlesCountedIn m₀
+  firstFrame : FirstFrameTailsIn c V env m
 
 /-- The values a member's copy of a cell may start from: for an operation, a
 value of the cell's type `T`, and for a mark, a value or none [WAIT-2]. -/
@@ -653,9 +745,12 @@ inductive StepsAlone {C P : Type} [Code C P] (c : C) (env : Env) (s : StrandId)
       inside m → stepBy c env m s = some m' → StepsAlone c env s inside m' m'' →
       StepsAlone c env s inside m m''
 
-/-- A member runs without waiting for effects of absent strands. The
-outcomes and values still come from the same origins [EXEC-7]. -/
-def Env.solo (env : Env) : Env := env.inOrder.unordered
+/-- A member runs without waiting for effects of absent strands. The host's
+termination does not stop it either: the count of host effects at which the
+host terminates [HOST-2] also counts the effects of strands that do not run
+here. The outcomes and values still come from the same origins [EXEC-7]. -/
+def Env.solo (env : Env) : Env :=
+  ({ env.inOrder with inputs := { env.inputs with termination := none } } : Env).unordered
 
 /-- The actual launch of this member, including the prefix before the site.
 The later member need not be reachable from the entry in sequential order. -/
@@ -728,7 +823,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     ∀ next, ctl ≠ .atomicEnd next
 
 -- spec PAR-1 7c89a09ef20c9fc2
--- spec PAR-2 3a4f062301d501c9
+-- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the
 execution under `env` reaching `m` passed: where it derives each obligation
 of a member with no fact a member before it establishes [PAR-1], or of an
@@ -957,11 +1052,17 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
             let p := copyPlace (y, 0) i
             cl.family.Leaves (T cl.cell) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p))
 
+/-- Every handle the store holds names a live object [EXEC-2]: no step
+installs a handle of an object whose life has ended. Counting live
+objects alone misses such a handle. -/
+def StoredHandlesLive (m : Machine P) : Prop :=
+  ∀ h ∈ m.store.roots, ∀ o ∈ h.2.handleList, ∃ ob, m.obj? o = some ob ∧ ob.live = true
+
 /-- Ownership of the handles a release will end and its type walk [EXEC-2,
 EXEC-6, STOR-3]. The last handle queues a separate object step. Its
 pending state may differ between an actual and an isolated execution. -/
 def MemberResources (m : Machine P) (st : Strand P) : Prop :=
-  (∀ h ∈ m.store.roots, ∀ o ∈ h.2.handleList, ∃ ob, m.obj? o = some ob ∧ ob.live = true) ∧
+  StoredHandlesLive m ∧
   match st.pending with
   | .release p walk :: _ =>
     (∀ v, m.store.get? p = some (.owned v) → (walk v).Perm v.handles) ∧
@@ -988,6 +1089,12 @@ structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : De
   sites : ∀ b : MemberSite P, b.Occurs c env m → b.Targets V den T ∧ b.Contributions c env T
   resources : ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true →
     MemberResources n st
+  /-- Run alone from its actual launch, a member keeps every stored handle
+  live and every live object's count at the handles held, at each machine
+  through its cleanup and its return [EXEC-2]. An isolated run from a
+  reinstalled copy owes neither. -/
+  soloHandles : ∀ y k start, MemberStart c env m y k start →
+    ∀ n, StepsAlone c env.solo y (fun _ => True) start n → StoredHandlesLive n ∧ HandlesCountedIn n
 
 end
 

@@ -1047,7 +1047,7 @@ implementing branch carries:
   node's refused "difference interval of every result against every operand":
   the `-` row reads one closed bound the state already holds and narrows the
   result's interval, where the refused alternative published a new relation
-  per operand. The ruling is logged in `design/log.md` only after owner approval.
+  per operand. The ruling is logged in `archive/design-log.md` only after owner approval.
 - **Specification.**
   - [INV-1], at "On success its normalized target and immutable value images
     become one published affine fact after the statement": a target that

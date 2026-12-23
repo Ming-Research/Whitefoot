@@ -1,26 +1,32 @@
 # Handoff and yield-check measurements
 
-Serves `research/investigations/driver-handoff/DESIGN.md`, section "Plan for
-the 14900K measurements": the question, the comparisons and the criteria are
-written there, before any run. `run.sh` takes two compilers, built from the
-base and the candidate revision, and runs items 1 to 3 on one Linux host:
+Serves item #159, which measures how long a context waits beside long
+computations and compares it with the current runtime. The measurement
+`handoff-latency` of `wf-agents.toml` (`measure/handoff-latency`) runs it on
+the NUC, with three sides (the base commit, a second checkout of it and the
+commit measured), each side building the witness programs of its own commit
+with its own compiler. Its results are reported, not judged.
 
-- the ready context of `tests/programs/ready_beside_computations.wf` at one
-  and two drivers and the polling shapes of `tests/programs/lone_timer_writer.wf`
-  and `tests/programs/poll_contexts.wf`, base and candidate interleaved run by
-  run (`latency.py`, which writes `latency.tsv` and prints a summary);
-- the fixed cost of an uncontended atomic statement, by
-  `research/experiments/shared-take-overhead/run.sh` on one and two P-cores,
-  against `c_reference.c`, the same per-operation work in C with a plain
-  counter and with a spin lock around it.
+Pieces and what each reports:
 
-Item 4, Firn's throughput, is `redis-bench.sh compare` of
-`research/experiments/io-completion-bench/`, which records the scheduler's
-counters of each measured pass in `compare-sched.txt` when `COMPARE_CLIENTS`
-lets each image stop by itself, and each pass's background load in
-`compare-load.csv`. `quiet.py` reads the host's load for `run.sh` and
-`latency.py`: it waits for a quiet host before a unit and gives the busy
-share of the CPUs a unit does not use, which the plan's rule for a loaded
-host reads. The record copies
-every number it relies on with its run id, since job logs and artifacts
-expire.
+- `ready-1`, `ready-2`: the time in milliseconds from letting a guard go to the
+  waiting context's first step
+  (`tests/programs/ready_beside_computations.wf`), at one and two drivers. A
+  call makes 64 attempts (`ready-2`: until 64 show a reassignment, at most
+  128) and stops early once 8 attempts took more than 3 ms.
+- `poll-ring-1`, `poll-noring-1`, `poll-ring-2`: the largest lateness in
+  milliseconds of sixteen 1 ms sleeps and a read, beside a context looping on
+  atomic statements (`tests/programs/lone_timer_writer.wf`), 64 runs.
+- `turn-1`: the wall time in milliseconds of a context polling an object until
+  a context it started writes it (`tests/programs/poll_contexts.wf`), 64 runs.
+- `own-c1`, `own-c2`, `take-c1`, `take-c2`: nanoseconds per uncontended atomic
+  statement (`research/experiments/shared-take-overhead/`), on one and two
+  CPUs, three seconds a run. The candidate side also records the C reference
+  `c_reference.c` (the same work with a plain counter and with a spin lock),
+  six runs each, in the published details.
+- `firn-counts`: the scheduler's yield requests and reassignments of the pinned
+  Firn server over one `SET` run at pipeline depth 16. A runtime whose report
+  has no `yield_requests` counter reads 0 yield requests.
+
+`latency.py` runs one piece of the first four groups in one side; the script
+runs `firn-counts` itself.

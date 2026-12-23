@@ -304,18 +304,27 @@ private theorem pop {g : Frame P} {gs : List (Frame P)}
     Move m u (v.setStrand { a with steps := a.steps + 1, frames := g :: gs }) a.id :=
   r.cur.finish stage (r.resume stage (r.stack stage).tail) (.none same)
 
-/-- The last return of a context with no caller completes its strand; a
-result it keeps is a value. -/
+/-- The last return of a context with no caller completes its strand,
+ending its activation where a self-tail transfer began it
+(`Machine.lastReturn`); a result it keeps is a value. -/
 theorem complete (r : RowStart m u a f []) (data : Built m u a v) (res : Option Held)
     (owned : ∀ val, res = some val → val.targets = none) :
-    Move m u (v.setStrand { a with
+    Move m u ((v.lastReturn a.id f.act).setStrand { a with
       steps := a.steps + 1
       completed := true
       frames := []
       result := res }) a.id := by
-  have stage := data.stage r.cur.state.index
+  have stage : Stage m u a (v.lastReturn a.id f.act) := by
+    rcases Machine.lastReturn_cases v a.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+    · exact data.stage r.cur.state.index
+    · have first : Built m u a (v.emit a.id (activationEnd v f.act)) :=
+        data.emit _ (scopeNoWrite _ _ _)
+      exact (first.stage r.cur.state.index).drop (by
+        intro act mem
+        cases List.mem_singleton.mp mem
+        exact .inl (by rw [r.origin, r.frame.act]))
   refine r.cur.finish stage (r.cur.running (by simp [Stack]) r.mode rfl rfl rfl rfl rfl owned
-    (by simp [r.pending]) ?_ ?_) (.none data.strands)
+    (by simp [r.pending]) ?_ ?_) (.none ((Machine.lastReturn_strands _ _ _).trans data.strands))
   · exact fun _ h => r.cur.holder stage r.cur.mem (.inl h)
   · exact fun d hd o ha hb => r.cur.state.exclusive _ r.cur.mem d hd o ha hb
 

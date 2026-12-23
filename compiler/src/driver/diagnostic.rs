@@ -1144,7 +1144,7 @@ macro_rules! variant_names {
 variant_names! {
     CallRequirementDisposition { Refuted, Unproved }
     ContractShapeIssue { MissingClause }
-    DerivedDisposition { Refuted, Unproved, OverAtoms, OverInstances }
+    DerivedDisposition { Refuted, Unproved, OverAtoms, OverInstances, Redundant }
     DeclarationClass {
         Function, FunctionParameter, NamedConst, ConstGeneric, Value, GenericType, NominalType,
         StructConstructor, EnumVariant, BuiltinBound, Interface, Binding, Label, Invariant,
@@ -1163,7 +1163,7 @@ variant_names! {
         Requirement, Postcondition, TypeInvariant, LoopHeaderInvariant, LocalInvariant,
     }
     RelationRefusal {
-        Product, NotAValue, NotAnInteger, NotARelation, NoSuchStep, UnboundRoot, PendingSpawnResult,
+        Product, NotAValue, NotAnInteger, NotARelation, BareTruth, NoSuchStep, UnboundRoot, PendingSpawnResult,
         NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
         ConflictingVariants,
     }

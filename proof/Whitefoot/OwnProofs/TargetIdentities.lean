@@ -40,8 +40,8 @@ theorem IdsBelow.exit (ha : IdsBelow n a) (ns : List String) : IdsBelow n (a.exi
   fun x hx => ha x (List.mem_filter.mp hx).1
 
 theorem IdsBelow.bindRef (ha : IdsBelow n a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, Below n l) (subjects : List (Loc Ty × RPlace Ty) := []) :
-    IdsBelow n (a.bindRef x ls subjects) := by
+    (hl : ∀ l ∈ ls, Below n l) (subjects : RefSubjects Ty := {}) {capturedRange : Bool} :
+    IdsBelow n (a.bindRef x ls subjects capturedRange) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact ha g (List.mem_filter.mp hm).1
@@ -91,7 +91,8 @@ theorem IdsBelow.consume (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) :
     IdsBelow n (consumeEffect c a p) := by
   unfold consumeEffect
   split
-  · exact (ha.invalidate _ _ _).kill _
+  · rename_i x _
+    exact (ha.invalidate _ _ _).kill x
   · exact fold_inv (IdsBelow n) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem IdsBelow.leaf (ha : IdsBelow n a) (c : Ctx Ty) (l : Leaf Ty) :
@@ -149,14 +150,15 @@ theorem IdsBelow.pop (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) (x : Strin
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · have noted : IdsBelow n (a.recordWrite (Kernel.resolve a p)) := ha
+      exact ((noted.invalidate _ _ _).write _ _).bind _
 
 theorem IdsBelow.form (ha : IdsBelow n a) (c : Ctx Ty) (x : String) (p : RPlace Ty) :
     IdsBelow n (formRef c a x p).1 := by
   unfold formRef
   split
   · exact ha
-  · exact ha.bindRef x (ha.resolve p) (lengthSubjects a p)
+  · exact ha.bindRef x (ha.resolve p) _
 
 theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     IdsBelow n (evStep c a e).1 := by
@@ -304,6 +306,14 @@ theorem TargetsAt.add {ls : List (Loc Ty)} (h : TargetsAt j rb name ls) (l : Loc
     · rw [List.mem_singleton.mp hm]
       exact ⟨Nat.le_refl _, fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
+theorem OnEntry.covers (h : OnEntry j rb xs) (names : List String) :
+    OnEntry j rb (xs.map (Holder.joinCovers j names)) := by
+  intro x hx
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+  rw [Holder.joinCovers_name]
+  exact joinCovers_inv (I := TargetsAt j rb y.name) j names y (h y hy)
+    (fun l hl => h y hy l (List.mem_filter.mp hl).1) (fun _ hs l _ => hs.add l)
+
 theorem enter (h : OnEntry j rb xs) (live : List String) (summary : List (Holder Ty)) :
     OnEntry j rb (enterHolders j live xs summary) := by
   intro x hx
@@ -324,18 +334,18 @@ theorem input_ids (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder T
   unfold passInput
   split
   · have seed : HoldersBelow c.node (entryState c.body).holders := entry c.body c.node
-    exact enter (seed.atHeader _) _ summary
+    exact enter ((seed.atHeader _).covers _) _ summary
   · have hj : HoldersBelow c.node (joinEdges (ps.map (·.holders))) := by
       apply joined
       intro hs hm
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hm
       exact h s hs
     split
-    · exact enter (hj.atHeader _) _ summary
+    · exact enter ((hj.atHeader _).covers _) _ summary
     · rename_i hh
       have hrb : reboundAt c.body c.node = [] := by
         unfold reboundAt
-        rw [if_neg hh]
+        rw [ite_eq_right hh]
       rw [hrb]
       exact fun x hx l hl => (hj x hx l hl).own (by simp)
 

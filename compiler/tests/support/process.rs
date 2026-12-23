@@ -42,15 +42,35 @@ impl Seen {
         self.changed.notify_all();
     }
 
+    /// Waits at most `within` until the output holds `length` bytes. An output
+    /// that ended or a wait that ran out before then gives what it held.
+    #[allow(dead_code)] // Only the unit tests wait for a count of bytes.
+    pub(crate) fn reaches(&self, length: usize, within: Duration) -> Result<(), Vec<u8>> {
+        self.wait_for(within, |output| (output.len() >= length).then_some(()))
+    }
+
     /// The first line of the output without its line feed, waiting at most
     /// `within` for it. An output that ended or a wait that ran out without a
     /// complete line gives what the output held, so the failure can say it.
     pub(crate) fn first_line(&self, within: Duration) -> Result<Vec<u8>, Vec<u8>> {
+        self.wait_for(within, |output| {
+            let end = output.iter().position(|byte| *byte == b'\n')?;
+            Some(output[..end].to_vec())
+        })
+    }
+
+    /// Waits at most `within` until `found` gives a value from the output. An
+    /// output that ended or a wait that ran out before then gives what it held.
+    fn wait_for<T>(
+        &self,
+        within: Duration,
+        found: impl Fn(&[u8]) -> Option<T>,
+    ) -> Result<T, Vec<u8>> {
         let deadline = Instant::now() + within;
         let mut state = self.state.lock().expect("the output record");
         loop {
-            if let Some(end) = state.0.iter().position(|byte| *byte == b'\n') {
-                return Ok(state.0[..end].to_vec());
+            if let Some(value) = found(&state.0) {
+                return Ok(value);
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if state.1 || remaining.is_zero() {
@@ -71,6 +91,13 @@ impl ProgramChild {
     /// the output held when no complete line came.
     pub(crate) fn first_stdout_line(&self, within: Duration) -> Result<Vec<u8>, Vec<u8>> {
         self.seen.first_line(within)
+    }
+
+    /// Waits at most `within`, while the child keeps running, until it has
+    /// written `length` bytes to its standard output.
+    #[allow(dead_code)] // Only the unit tests wait for a count of bytes.
+    pub(crate) fn stdout_reaches(&self, length: usize, within: Duration) -> Result<(), Vec<u8>> {
+        self.seen.reaches(length, within)
     }
 
     pub(crate) fn spawn(command: &mut Command) -> std::io::Result<Self> {

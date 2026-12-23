@@ -926,9 +926,12 @@ of the temporary workflow on 56fa861a0 never got a 14900K runner, and the
 engine cancelled it after 25 minutes, the limit it gives a requested
 workflow. The engine's job records show no job on that host after 2026-12-12
 21:24 UTC. That limit is also shorter than the run: the first run took 34
-minutes with no quiet waits.
+minutes with no quiet waits. The latency and fixed-cost parts of this rule,
+the scripts that applied them and `COMPARE_CLIENTS` are gone: `handoff-latency`
+below takes those measurements. `redis-bench.sh compare` keeps
+`COMPARE_QUIET` and `compare-load.csv`, which the Firn part needs.
 
-### NUC measurements (written before any request)
+### NUC measurements (written before any result was read)
 
 The owner chose, in the question `measurement_host` of item 159, to measure on
 the NUC instead of the 14900K. The NUC is the engine's own measurement machine,
@@ -936,37 +939,57 @@ and the engine empties it before each slice, so every attempt counts and no
 attempt is chosen by how busy the host was. A pass shows the bound and the
 throughput for the NUC, not for the 14900K. In each measurement, base is the
 commit the change began from, as the engine gives it, twin is a second
-checkout of that commit, and candidate is the change's head.
+checkout of that commit, and candidate is the change's head. The NUC has four
+physical cores, and its CPUs `n` and `n+4` are siblings
+(`research/experiments/compare-firn-nuc/README.md`).
 
 1. Firn (item 4 of the plan above) is the declared measurement `compare-firn`
-   with its defaults. It measures GET, SET and MSET at 1 and 2 server CPUs and
-   pipeline depths 16 and 1, on the pinned firn-test built by each side's
-   compiler. The harness decides each piece by its paired timing of `rps`,
-   whose resolution is 2 percent; `us_per_request` is reported.
+   with its defaults, on the pinned firn-test built by each side's compiler.
+   On the NUC the defaults are nine pieces: GET, SET and MSET at one server
+   CPU and pipeline depths 16 and 1, and at two server CPUs and depth 16. The
+   harness decides each piece by its paired timing of `rps`, whose resolution
+   is 2 percent; `us_per_request` and `client_busy` are reported.
    - A piece where the candidate is told apart as slower than the base
      rejects the claim that ordinary I/O pays nothing for the change.
    - A piece found within the resolution passes.
    - A piece that ends with neither, when the hour the declaration gives is
      used up, is undecided. It is reported to the owner with the candidate's
      and the twin's ratios to the base.
-2. The latencies and the fixed cost (items 1 to 3) are a measurement
-   `handoff-latency`. The engine reads a measurement's declaration and
-   scripts from main, so this measurement is declared by a work that merges
-   before this one requests it.
+   - GET and SET at depth 16 on two CPUs run with their clients 99 to 100
+     percent busy. A slowdown still shows there, but a speed-up may read
+     small.
+   - Two server CPUs at depth 1 are not measured on the NUC, because there
+     the clients bound the rate. That comparison takes the 14900K, by the
+     Firn part of the rule above, and only once the owner approves the use of
+     the machine.
+
+   The first request, run
+   [50514543431](https://github.com/Ming-Research/Whitefoot/actions/runs/50514543431)
+   on 1a23c3642, gave no result. The script of that time could not place two
+   server CPUs on the NUC and failed at the first such piece, and the run
+   uploaded no rows.
+2. The latencies and the fixed cost (items 1 to 3) are the declared
+   measurement `handoff-latency` (`measure/handoff-latency`,
+   `research/experiments/handoff-yield-check/`).
    - Its pieces are `ready-1`, `ready-2`, `poll-ring-1`, `poll-noring-1`,
      `poll-ring-2`, `turn-1`, `own-c1`, `own-c2`, `take-c1`, `take-c2` and
      `firn-counts`, each run once per side and round. Its metrics are
      `attempts`, `over3`, `max_ms`, `median_ms`, `reassigned`, `ns`, `yields`
      and `reassignments`.
+   - Each side builds the witness programs of its own commit with its own
+     compiler. The programs' sources are the same in base and candidate.
+   - The latency pieces run on CPUs 0 to 3, which are the four physical
+     cores. The fixed-cost pieces run on CPU 2, or on 2 and 3. Firn's server
+     runs on CPUs 0 and 1, with its client on 2 and 3.
    - The harness rotates which side runs first in each round. That replaces
-     latency.py's alternation of base and candidate attempt by attempt, which
-     this measurement gives up.
-   - Item 1 holds when, in every round, the candidate's `ready-1` row has at
-     least 64 attempts and none over 3 ms, and its `ready-2` row has at least
-     64 attempts with a reassignment and none over 3 ms.
-   - The CPUs each piece is pinned to are written here from the NUC's
-     topology, which that work's first request prints, before this change's
-     request is read.
+     the alternation of base and candidate attempt by attempt, which this
+     measurement gives up.
+   - One handoff cycle is 2 ms. Item 1 holds when, in every round, the
+     candidate's `ready-1` row has at least 64 attempts and none over 3 ms,
+     and its `ready-2` row has at least 64 attempts with a reassignment and
+     none over 3 ms. A ready piece stops once eight attempts were over 3 ms,
+     so a row with fewer attempts than 64 is a failed one; base, whose every
+     attempt reads 250, stops at eight.
 
 ### The runtime test fails on each removed condition
 

@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.TypeProof.Segments
 
 /-!
 # Segment readback as part L3 first wrote it, and the construction now

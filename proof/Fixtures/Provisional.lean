@@ -1,4 +1,6 @@
-import Whitefoot
+import Whitefoot.ArrayRows
+import Whitefoot.OpTable
+import Whitefoot.Rows
 
 /-!
 # Provisional parameters for the construct table's rows
@@ -10,11 +12,11 @@ stands in for them, so that the machine runs the conformance cases of the older
 model's fragment through the front end and the rows of part L2 (`Runs.lean`).
 It computes every operation of the table by part L5's rows, resolves a callee
 by the aliases and functions of the source, the prelude's `Bool` and the few
-host and prelude functions those cases call, releases nothing, gives no field
-a path step and reads a propagated `Result`'s variant `Ok` as its success
-[ERR-3]. None of this is
-a definition of the specification; it lives outside the library `Whitefoot`
-and goes when those parts give the parameters.
+host and prelude functions those cases call, releases only what is left of a
+binding a part moves out of, gives a field
+its declared index and reads a propagated `Result`'s variant `Ok` as its success
+[ERR-3]. These fixture parameters stand in until those parts give the model
+its own parameters.
 -/
 
 namespace Fixture
@@ -30,8 +32,8 @@ def statusOf : Held → Option Int
   | _ => none
 
 /-- The provisional operation rows: the host function `exit_status` and the
-prelude function `array_filled`, the library's stand-in
-(`arrayFilledRow`, `Whitefoot/SecondCase.lean`); every operation of the table is part L5's
+prelude function `array_filled`, the model's stand-in
+(`arrayFilledRow`, `Whitefoot/ArrayRows.lean`); every operation of the table is part L5's
 (`tableOperation`), its NaN bits the canonical rule's. -/
 def operation (row : String) (targs : List String) (xs : List Owned) : Except String Owned :=
   match row, targs, xs with
@@ -81,12 +83,26 @@ L13's record view, where parts L3 and L13 resolve the enum. -/
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
   forwardOutcome 0 1 v
 
+/-- The path step of a field or a payload field: its index among the declared
+fields. The rows give no type at a step, so a name declared at two indices
+has none. -/
+def declaredStep (src : Source) (s : FieldStep) : Option Nat :=
+  let found : List Nat := match s with
+    | .field f => src.structs.filterMap fun (_, fs) => fs.findIdx? (· == f)
+    | .payload v f => src.enums.flatMap fun (_, vs) =>
+        vs.filterMap fun (w, fs) => if w == v then fs.findIdx? (· == f) else none
+  match found.eraseDups with
+  | [i] => some i
+  | _ => none
+
 /-- The provisional parameters. -/
 def params : Params where
   operation := operation
   callee := callee
   release := fun _ _ _ => []
-  step := fun _ _ => none
+  -- No type of these cases holds a handle, so nothing in what is left ends one.
+  remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
+  step := declaredStep
   -- The fragment uses only direct offsets into array storage.
   subscript := fun _ _ => some directSubscript
   outcome := outcome

@@ -1,0 +1,57 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum List {
+  Nil();
+  Cons(value: u64, extra: Box<u64>, next: Box<List>);
+}
+
+fn build(count: u64) -> result: List pure {
+  let list = List::Nil();
+  for @steps (i in 0_u64..count) {
+    let extra = box_new::<u64>(value: i);
+    let next = box_new::<List>(value: move list);
+    set list = List::Cons(value: i, extra: move extra, next: move next);
+  }
+  return move list;
+}
+
+fn sum_loop(list: List) -> result: u64 pure {
+  let current = move list;
+  let total = 0_u64;
+  loop {
+    match &current {
+      Nil() => {
+        return total;
+      }
+      Cons(value: number, extra: spare, ..) => {
+        set total = total +wrap number^;
+        set total = total +wrap spare^.inner;
+        set current = move current.Cons.next.inner;
+      }
+    }
+  }
+}
+
+fn exercise() -> result: u8 pure {
+  let first = build(count: 5_u64);
+  let looped = sum_loop(list: move first);
+  if looped != 20_u64 {
+    return 1_u8;
+  }
+  return 42_u8;
+}
+
+fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let before = std::process::heap_in_use(meter: &meter);
+  let code = exercise();
+  let after = std::process::heap_in_use(meter: &meter);
+  if after != before {
+    return exit_status(code: 5_u8);
+  }
+  return exit_status(code: code);
+}

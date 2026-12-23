@@ -3,9 +3,8 @@
 //! only as the step says.
 
 use super::expand::Layout;
-use super::{RewriteFailure, Storages, attach, expand, rewrite_checked, validated};
-use crate::ir::compare::{IrFunctionComparison, compare_programs};
-use crate::lowering::tests::{NEUTRAL_MIDDLE, byte_walk_source, with_checked};
+use super::{RewriteFailure, RewriteStop, Storages, attach, expand, rewrite_checked, validated};
+use crate::lowering::tests::{NEUTRAL_MIDDLE, OVERLAP_MODES, byte_walk_source, with_checked};
 use crate::semantic::ProgramAnalysis;
 use crate::target::TargetLayout;
 use crate::{
@@ -101,10 +100,10 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
 
     assert_eq!(
         attach(&mut attached.clone()),
-        Err(RewriteFailure::Phase {
+        Err(RewriteFailure::Stop(RewriteStop::Phase {
             expected: IrPhase::Analysis,
             found: IrPhase::Attached,
-        })
+        }))
     );
 }
 
@@ -137,7 +136,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-/// A byte-walk loop today's lowering probes, with a literal and a binding
+/// A byte-walk loop the expanding step probes, with a literal and a binding
 /// for needles.
 fn byte_walk() -> Vec<u8> {
     byte_walk_source(NEUTRAL_MIDDLE, "1_u64")
@@ -222,11 +221,11 @@ fn a_byte_walk_header_probes_and_steps_past_the_iterations_it_skips() {
     assert!(matches!(scalar.terminator, IrTerminator::Match { .. }));
 }
 
-/// Today's lowering probes the first walk and leaves the others alone: one
-/// writes on the path no needle guards, one steps by two, and one compares
-/// with a needle declared inside the loop.
+/// The first walk is probed and the others are lowered as ordinary loops:
+/// one writes on the path no needle guards, one steps by two, and one
+/// compares with a needle declared inside the loop.
 #[test]
-fn byte_walks_compare_equal_with_todays_lowering_whether_or_not_they_probe() {
+fn byte_walks_are_rewritten_whether_or_not_they_probe() {
     let inner_needle = "    let inner_mark = 88_u8;\n    let lead = byte == inner_mark;\n    if lead {\n      set seen = seen +wrap 2_u64;\n    }\n";
     for (label, source) in [
         ("probed", byte_walk()),
@@ -238,7 +237,7 @@ fn byte_walks_compare_equal_with_todays_lowering_whether_or_not_they_probe() {
         ("a needle declared inside", byte_walk_source(inner_needle, "1_u64")),
     ] {
         println!("{label}");
-        assert_rewritten_equal(&source, OverlapLowering::Off, &["main"]);
+        assert_rewritten(&source, &["main"]);
     }
 }
 
@@ -377,28 +376,63 @@ fn fitting_reduction(count: usize) -> Vec<u8> {
     .into_bytes()
 }
 
-/// Loops today's lowering splits, compared end to end with their chunks and
-/// splitters: a map over two ranges whose frame fits with every capture, a
-/// reduction whose frame fits with every capture, and one with a capture
-/// more, whose frame fits only with the one capture its chunk uses.
+fn assert_split_helpers(program: &crate::IrProgram, name: &str) {
+    for helper in [format!("_par_split_{name}.0"), format!("_par_chunk_{name}.1")] {
+        assert!(
+            program.functions().iter().any(|function| function.name() == helper),
+            "{helper} is rewritten"
+        );
+    }
+}
+
+/// One reduction fits with every capture. The other fits only with the
+/// captures its chunk uses.
 #[test]
-fn kept_range_splits_compare_equal_with_todays_lowering() {
-    let helpers = |name: &str| [format!("_par_split_{name}.0"), format!("_par_chunk_{name}.1")];
-    for (label, source, name) in [
-        ("a map", CHUNKS.to_vec(), "write_work"),
-        ("a fitting reduction", fitting_reduction(27), "folded"),
-        ("a pruned reduction", fitting_reduction(28), "folded"),
-    ] {
-        println!("{label}");
-        let [splitter, chunk] = helpers(name);
-        assert_rewritten_equal(&source, OverlapLowering::On, &[name, &splitter, &chunk]);
+fn kept_range_splits_are_rewritten() {
+    for captures in [27, 28] {
+        let program = assert_rewritten(&fitting_reduction(captures), &["folded"]);
+        assert_split_helpers(&program, "folded");
+    }
+}
+
+/// Borrowing the box outside the loop puts it in a slot. The chunk
+/// reconstructs the slot at entry, then loses it when the frame is pruned.
+fn reduction_with_unused_slot(source: Vec<u8>) -> crate::IrProgram {
+    let folded = String::from_utf8(source).unwrap().replace(
+        "let total = 0_u64;",
+        "let cell = box_new::<u64>(value: 0_u64);\n  let total = peek_box(cell: &cell);",
+    );
+    let source = format!(
+        "fn peek_box(cell: &Box<u64>) -> result: u64 reads(cell) {{\n  return cell^.inner;\n}}\n\n{folded}"
+    );
+    rewritten(source.as_bytes(), OverlapLowering::On)
+}
+
+#[test]
+fn pruning_a_box_slot_keeps_the_chunk_sources_aligned() {
+    let program = reduction_with_unused_slot(fitting_reduction(28));
+    let chunk = program.functions().iter()
+        .find(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+        .expect("the pruned frame fits");
+    let entry = &chunk.blocks[0];
+    assert!(entry.instructions.is_empty(), "the unused address is gone");
+    assert_eq!(entry.sources.len(), entry.instructions.len());
+}
+
+#[test]
+fn a_refused_split_returns_the_pruned_sources_to_the_parent() {
+    let program = reduction_with_unused_slot(wide_reduction());
+    assert!(program.actualization.iter().any(|line| line.contains("folded") && line.contains("declined:")));
+    let parent = program.functions().iter().find(|function| function.name() == "folded").unwrap();
+    for block in &parent.blocks {
+        assert_eq!(block.sources.len(), block.instructions.len());
     }
 }
 
 /// Two reductions over a read-only range parameter: one split where the
 /// function begins, whose chunk takes the parameter as read-only, and one
-/// after an `if`, past whose join today's lowering holds the binding in a
-/// join parameter, so its chunk does not.
+/// after an `if`, past whose join the binding is held in a join parameter,
+/// so its chunk does not.
 const REFERENCE_SPLITS: &[u8] = br#"fn summed(values: &[u64]) -> result: u64 reads(values) {
   let total = 0_u64;
   let length = values^.len;
@@ -429,52 +463,39 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn a_split_captures_a_read_only_parameter_only_before_any_join() {
-    let mut names = Vec::new();
+    let program = assert_rewritten(REFERENCE_SPLITS, &["summed", "biased"]);
     for name in ["summed", "biased"] {
-        names.push(name.to_owned());
-        names.push(format!("_par_split_{name}.0"));
-        names.push(format!("_par_chunk_{name}.1"));
+        assert_split_helpers(&program, name);
     }
-    let names = names.iter().map(String::as_str).collect::<Vec<_>>();
-    assert_rewritten_equal(REFERENCE_SPLITS, OverlapLowering::On, &names);
-    with_checked(REFERENCE_SPLITS, |checked| {
-        let target = TargetLayout::host().expect("the host has a layout");
-        let rewritten = rewrite_checked(&checked, OverlapLowering::On, target, None).expect("rewrites");
-        let readonly = |name: &str| {
-            rewritten
-                .program
-                .functions
-                .iter()
-                .find(|function| function.name() == name)
-                .unwrap_or_else(|| panic!("{name} is rewritten"))
-                .readonly_reference_parameters
-                .len()
-        };
-        assert_eq!(readonly("_par_chunk_summed.1"), 1, "summed's chunk reads its range read-only");
-        assert_eq!(readonly("_par_chunk_biased.1"), 0, "biased's chunk takes a join parameter");
-    });
+    let readonly = |name: &str| {
+        program
+            .functions()
+            .iter()
+            .find(|function| function.name() == name)
+            .unwrap_or_else(|| panic!("{name} is rewritten"))
+            .readonly_reference_parameters
+            .len()
+    };
+    assert_eq!(readonly("_par_chunk_summed.1"), 1, "summed's chunk reads its range read-only");
+    assert_eq!(readonly("_par_chunk_biased.1"), 0, "biased's chunk takes a join parameter");
 }
 
 /// A reduction whose frame does not fit even with only the captures its
-/// chunk uses: today's lowering declines the split and puts the chunk's
-/// blocks back into the function, and the rewrite does the same.
+/// chunk uses: the split is declined and the chunk's blocks go back into
+/// the function.
 #[test]
-fn a_refused_range_split_compares_equal_with_todays_lowering() {
+fn a_refused_range_split_is_rewritten() {
     let source = wide_reduction();
-    assert_rewritten_equal(&source, OverlapLowering::On, &["folded"]);
-    with_checked(&source, |checked| {
-        let target = TargetLayout::host().expect("the host has a layout");
-        let rewritten = rewrite_checked(&checked, OverlapLowering::On, target, None).expect("rewrites");
-        let ledger = &rewritten.program.actualization;
-        assert!(
-            ledger.iter().any(|line| line.contains("folded") && line.contains("declined:")),
-            "the split is declined: {ledger:?}"
-        );
-        assert!(
-            rewritten.program.functions.iter().all(|function| function.synthesis.is_none()),
-            "no chunk or splitter is synthesized"
-        );
-    });
+    let program = assert_rewritten(&source, &["folded"]);
+    let ledger = &program.actualization;
+    assert!(
+        ledger.iter().any(|line| line.contains("folded") && line.contains("declined:")),
+        "the split is declined: {ledger:?}"
+    );
+    assert!(
+        program.functions().iter().all(|function| function.synthesis.is_none()),
+        "no chunk or splitter is synthesized"
+    );
 }
 
 /// Split loops whose leaves keep indexed families private [PAR-2]: a
@@ -483,15 +504,13 @@ fn a_refused_range_split_compares_equal_with_todays_lowering() {
 /// passes the chunk its run's range and a flag that the range is not a
 /// private one, and the splitter the run's length, once for each run.
 #[test]
-fn indexed_families_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(
+fn indexed_families_are_rewritten() {
+    assert_rewritten(
         include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-add-wrap.wf"),
-        OverlapLowering::On,
         &["reduce"],
     );
-    assert_rewritten_equal(
+    assert_rewritten(
         include_bytes!("../../../../tests/programs/parallel/indexed_marks_fields.wf"),
-        OverlapLowering::On,
         &["marks_one", "marks_zero", "marks_bool", "field_values"],
     );
 }
@@ -500,7 +519,7 @@ fn indexed_families_compare_equal_with_todays_lowering() {
 /// behind a reference parameter, two aliases of one local reference that
 /// update one family, and a `Box`'s run behind a reference parameter whose
 /// length the loop reads. Each cell is matched to its family by the storage
-/// its run resolves to, as today's lowering matches it.
+/// its run resolves to.
 const REFERENCED_FAMILIES: &[u8] = br#"fn mark(flags: &Box<Array<u8>>, size: u64, bits: u8) -> result: unit writes(flags) {
   for (step in 0_u64..size) {
     let index = step % 8_u64;
@@ -519,57 +538,48 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn indexed_families_behind_references_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(
+fn indexed_families_behind_references_are_rewritten() {
+    assert_rewritten(
         include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-shapes.wf"),
-        OverlapLowering::On,
         &["referenced", "slots", "several_roots"],
     );
-    assert_rewritten_equal(
+    assert_rewritten(
         include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf"),
-        OverlapLowering::On,
         &["direct"],
     );
-    with_checked(REFERENCED_FAMILIES, |checked| {
-        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
-        assert!(
-            program.functions().iter().any(|function| function.blocks.iter().any(|block| {
-                block.instructions.iter().any(|instruction| {
-                    matches!(
-                        instruction,
-                        crate::IrInstruction::Define {
-                            operation: crate::IrOperation::LoopSplit { indexed, .. },
-                            ..
-                        } if !indexed.is_empty()
-                    )
-                })
-            })),
-            "the fixture's loop splits with an indexed family"
-        );
-    });
-    assert_rewritten_equal(REFERENCED_FAMILIES, OverlapLowering::On, &["mark"]);
+    let program = assert_rewritten(REFERENCED_FAMILIES, &["mark"]);
+    assert!(
+        program.functions().iter().any(|function| function.blocks.iter().any(|block| {
+            block.instructions.iter().any(|instruction| {
+                matches!(
+                    instruction,
+                    crate::IrInstruction::Define {
+                        operation: crate::IrOperation::LoopSplit { indexed, .. },
+                        ..
+                    } if !indexed.is_empty()
+                )
+            })
+        })),
+        "the fixture's loop splits with an indexed family"
+    );
 }
 
 /// Indexed families that calls update [PAR-2]: each leaf is given a copy of
 /// the block that owns their runs, which the chunk takes at its entry and
 /// addresses every place the block holds in, and a call is passed the copy
-/// around its argument, or the place in the copy, as today's lowering
-/// passes it.
+/// around its argument, or the place in the copy.
 #[test]
-fn indexed_families_updated_through_calls_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(
+fn indexed_families_updated_through_calls_are_rewritten() {
+    assert_rewritten(
         include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf"),
-        OverlapLowering::On,
         &["reduce", "composed", "nested_owner", "two_roots"],
     );
-    assert_rewritten_equal(
+    assert_rewritten(
         include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf"),
-        OverlapLowering::On,
         &["calls", "fields", "fields_reversed", "mixed"],
     );
-    assert_rewritten_equal(
+    assert_rewritten(
         include_bytes!("../../../../tests/programs/parallel/indexed_calls.wf"),
-        OverlapLowering::On,
         &[
             "call_histogram",
             "slots_histogram",
@@ -585,17 +595,15 @@ fn indexed_families_updated_through_calls_compare_equal_with_todays_lowering() {
 /// Split loops inside split loops whose leaves keep indexed families
 /// private [PAR-2]: the inner split is given the ranges, the flags and the
 /// block copies the outer leaf has for the families it reaches, and reduces
-/// only its own, as today's lowering builds the inner chunk in the outer.
+/// only its own.
 #[test]
-fn splits_inside_splits_with_indexed_families_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(
+fn splits_inside_splits_with_indexed_families_are_rewritten() {
+    assert_rewritten(
         include_bytes!("../../../../tests/programs/parallel/indexed_marks_fields.wf"),
-        OverlapLowering::On,
         &["nested_families"],
     );
-    assert_rewritten_equal(
+    assert_rewritten(
         include_bytes!("../../../../tests/programs/parallel/indexed_calls.wf"),
-        OverlapLowering::On,
         &["nested_helper_fields", "nested_alias_dense"],
     );
 }
@@ -634,79 +642,101 @@ fn nested_in_a_wide_reduction() -> Vec<u8> {
 }
 
 #[test]
-fn splits_inside_splits_compare_equal_with_todays_lowering() {
-    let chunks = |source: &[u8]| {
-        with_checked(source, |checked| {
-            let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
-            program
-                .functions()
-                .iter()
-                .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
-                .count()
-        })
+fn splits_inside_splits_are_rewritten() {
+    let chunks = |program: &crate::IrProgram| {
+        program
+            .functions()
+            .iter()
+            .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+            .count()
     };
-    assert_eq!(chunks(NESTED_SPLITS), 2, "both loops are split");
-    assert_rewritten_equal(NESTED_SPLITS, OverlapLowering::On, &["nested"]);
-    let wide = nested_in_a_wide_reduction();
+    let nested = assert_rewritten(NESTED_SPLITS, &["nested"]);
+    assert_eq!(chunks(&nested), 2, "both loops are split");
+    let wide = assert_rewritten(&nested_in_a_wide_reduction(), &["folded"]);
     assert_eq!(chunks(&wide), 1, "only the inner loop is split");
-    assert_rewritten_equal(&wide, OverlapLowering::On, &["folded"]);
-    with_checked(&wide, |checked| {
-        let target = TargetLayout::host().expect("the host has a layout");
-        let rewritten = rewrite_checked(&checked, OverlapLowering::On, target, None).expect("rewrites");
-        let lowered = crate::lowering::lower_checked_with_layout(checked, OverlapLowering::On, target).expect("lowers");
-        assert_eq!(
-            rewritten.program.actualization, lowered.actualization,
-            "the outer loop's refusal is noted before the inner loop's split"
-        );
-    });
+    let ledger = wide.actualization;
+    let line = |wanted: &str| {
+        ledger
+            .iter()
+            .position(|line| line.contains(wanted))
+            .unwrap_or_else(|| panic!("a line says {wanted:?}: {ledger:?}"))
+    };
+    assert!(
+        line("  declined: ") < line("  split "),
+        "the outer loop's refusal is noted before the inner loop's split: {ledger:?}"
+    );
 }
 
-/// Without overlap the counted loop over two range references is an
-/// ordinary loop: it measures one range, reads its elements and writes the
-/// other's.
+/// The loop over two range references reads one and writes the other.
 #[test]
-fn range_references_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(CHUNKS, OverlapLowering::Off, &["write_work"]);
+fn range_references_are_rewritten() {
+    let program = assert_rewritten(CHUNKS, &["write_work"]);
+    assert_split_helpers(&program, "write_work");
 }
 
-/// Rewrites `source` under `overlap` and compares it with today's lowering:
-/// the program's own tables are equal, each function named is rewritten
-/// and equal, or equal under the normalizations it lists, and no function of
-/// the program compares failed, the helpers the named ones synthesize
-/// included.
-fn assert_rewritten_equal(source: &[u8], overlap: OverlapLowering, names: &[&str]) {
+/// Check the source once and run every rewrite mode on that checked program.
+/// Keep the version offering every permitted call for assertions about
+/// split helpers and overlap groups. Debug builds validate each step.
+fn assert_rewritten(source: &[u8], names: &[&str]) -> crate::IrProgram {
     with_checked(source, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
-        let rewritten = rewrite_checked(&checked, overlap, target, None).expect("rewrites");
-        let lowered = crate::lowering::lower_checked_with_layout(checked, overlap, target)
-            .expect("lowers");
-        let comparison = compare_programs(&lowered, &rewritten.program);
-        assert_eq!(comparison.program, None, "the program tables are equal");
-        for name in names {
-            if let Some((_, failure)) = rewritten.failures.iter().find(|(failed, _)| failed == name) {
-                panic!("{name} is not rewritten: {failure:?}");
+        let mut all_offers = None;
+        for overlap in OVERLAP_MODES {
+            let program = rewrite_checked(&checked, overlap, target, None)
+                .unwrap_or_else(|failure| panic!("{overlap:?}: the program is rewritten: {failure:?}"));
+            assert_eq!(
+                program.recursion_budget().is_some(),
+                overlap != OverlapLowering::Off,
+                "{overlap:?}: only an overlap lowering carries a recursion budget"
+            );
+            for name in names {
+                assert!(
+                    program.functions().iter().any(|function| function.name() == *name),
+                    "{overlap:?}: {name} is rewritten"
+                );
             }
-            let (_, result) = comparison
-                .functions
-                .iter()
-                .find(|(function, _)| function == name)
-                .unwrap_or_else(|| panic!("{name} is lowered"));
-            match result {
-                IrFunctionComparison::Equal | IrFunctionComparison::EqualUnder(_) => {}
-                IrFunctionComparison::Failed(difference) => panic!("{name}: {difference}"),
-            }
-        }
-        for (name, result) in &comparison.functions {
-            if let IrFunctionComparison::Failed(difference) = result {
-                panic!("{name}: {difference}");
+            if overlap == OverlapLowering::On {
+                all_offers = Some(program);
             }
         }
-    });
+        all_offers.expect("the overlap modes include all permitted calls")
+    })
 }
 
+/// The run phase of `source` under `overlap`.
+fn rewritten(source: &[u8], overlap: OverlapLowering) -> crate::IrProgram {
+    with_checked(source, |checked| {
+        let target = TargetLayout::host().expect("the host has a layout");
+        rewrite_checked(&checked, overlap, target, None)
+            .unwrap_or_else(|failure| panic!("{overlap:?}: the program is rewritten: {failure:?}"))
+    })
+}
+
+/// No access in `BASICS` reaches a root in place: every read, write and
+/// call argument takes a binding's value, so no root keeps a slot and no
+/// address is taken.
 #[test]
-fn ordinary_statements_and_loops_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(BASICS, OverlapLowering::Off, &["helper", "basics", "main"]);
+fn ordinary_statements_and_loops_keep_every_root_as_a_value() {
+    let program = rewritten(BASICS, OverlapLowering::Off);
+    for name in ["helper", "basics", "main"] {
+        let function = program
+            .functions()
+            .iter()
+            .find(|function| function.name() == name)
+            .unwrap_or_else(|| panic!("{name} is rewritten"));
+        let addressed = function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .filter(|instruction| {
+                matches!(
+                    instruction,
+                    IrInstruction::Define { operation: crate::IrOperation::AddressOf { .. }, .. }
+                )
+            })
+            .collect::<Vec<_>>();
+        assert!(addressed.is_empty(), "{name} takes no address: {addressed:?}");
+    }
 }
 
 /// Structs and enum variants built from field values, fields read from
@@ -902,7 +932,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
+fn writes_and_moves_below_a_root_are_rewritten() {
     // How many writes and moves below a root, and releases below one, a
     // function's analysis phase holds.
     let below = |name: &str| {
@@ -961,9 +991,8 @@ fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
             .count();
         assert_eq!(displacing, 1, "{name} displaces one live value");
     }
-    assert_rewritten_equal(
+    assert_rewritten(
         PLACES,
-        OverlapLowering::Off,
         &[
             "written",
             "peek",
@@ -985,11 +1014,10 @@ fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
     );
 }
 
-/// The roots kept in a slot are read from the attached phase's marks, not
-/// from the checked statements, so the comparison with today's lowering,
-/// which reads the statements, judges the choice: the root a function
-/// writes at an element, or borrows, keeps a slot, one written only at its
-/// fields does not, and with the marks cleared no root keeps one.
+/// The roots kept in a slot are read from the attached phase's marks: the
+/// root a function writes at an element, or borrows, keeps a slot, one
+/// written only at its fields does not, and with the marks cleared no root
+/// keeps one.
 #[test]
 fn a_root_keeps_a_slot_only_where_an_access_reaches_it_in_place() {
     with_checked(PLACES, |checked| {
@@ -1086,10 +1114,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn measures_references_and_constants_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(
+fn measures_references_and_constants_are_rewritten() {
+    assert_rewritten(
         STORAGE,
-        OverlapLowering::Off,
         &["measured", "whole", "constants", "given_range"],
     );
 }
@@ -1168,10 +1195,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn borrows_below_a_root_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(
+fn borrows_below_a_root_are_rewritten() {
+    assert_rewritten(
         BORROWS,
-        OverlapLowering::Off,
         &["fields", "through", "elements", "ranges", "indexed"],
     );
 }
@@ -1346,7 +1372,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn enum_matches_compare_equal_with_todays_lowering() {
+fn enum_matches_are_rewritten() {
     let covered = analysis_of(MATCHES, "counted")
         .blocks
         .iter()
@@ -1369,9 +1395,8 @@ fn enum_matches_compare_equal_with_todays_lowering() {
             _ => false,
         });
     assert!(payload, "inspect's arm borrows a payload below a field of its referent");
-    assert_rewritten_equal(
+    assert_rewritten(
         MATCHES,
-        OverlapLowering::Off,
         &[
             "chosen",
             "ordered",
@@ -1417,7 +1442,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn self_transfers_compare_equal_with_todays_lowering() {
+fn self_transfers_are_rewritten() {
     for name in ["summed", "counted"] {
         let transfers = analysis_of(TAILS, name)
             .blocks
@@ -1429,7 +1454,7 @@ fn self_transfers_compare_equal_with_todays_lowering() {
             });
         assert!(transfers, "{name} transfers to itself in tail position");
     }
-    assert_rewritten_equal(TAILS, OverlapLowering::Off, &["summed", "counted"]);
+    assert_rewritten(TAILS, &["summed", "counted"]);
 }
 
 /// Destructuring `let`s of a struct, one whose `..` covers a `Box` and one
@@ -1486,7 +1511,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn destructurings_and_propagations_compare_equal_with_todays_lowering() {
+fn destructurings_and_propagations_are_rewritten() {
     // Each function reaches the form it is here for: a struct destructuring
     // with a covered field, and propagations, one releasing on its `Err`
     // path.
@@ -1528,16 +1553,15 @@ fn destructurings_and_propagations_compare_equal_with_todays_lowering() {
     };
     assert_eq!(errors("doubled"), [0], "doubled propagates once, releasing nothing");
     assert_eq!(errors("guarded"), [1], "guarded's `Err` path releases its Box");
-    assert_rewritten_equal(
+    assert_rewritten(
         DESTRUCTURES,
-        OverlapLowering::Off,
         &["two", "halves", "halves_kept", "doubled", "guarded"],
     );
 }
 
 #[test]
-fn constructions_projections_and_discards_compare_equal_with_todays_lowering() {
-    // The fixture reaches the analysis kinds the comparison is meant for: a
+fn constructions_projections_and_discards_are_rewritten() {
+    // The fixture reaches the analysis kinds the test is meant for: a
     // struct and a variant construction, and a discard released by parts.
     let analysis = |name: &str| -> Vec<IrAnalysisInstruction> {
         analysis_of(VALUES, name)
@@ -1566,81 +1590,10 @@ fn constructions_projections_and_discards_compare_equal_with_todays_lowering() {
         )),
         "discards releases a part of a discarded value"
     );
-    assert_rewritten_equal(
+    assert_rewritten(
         VALUES,
-        OverlapLowering::Off,
         &["pair", "some", "fields", "boxed", "holder", "discards"],
     );
-}
-
-/// The report gives a function today's lowering stands in for as not
-/// rewritten, whatever it compares as, a differing function as failed at its
-/// first difference, and a differing program table on a line of its own,
-/// and its totals count the lines.
-#[test]
-fn the_comparison_report_gives_each_function_a_line_and_counts_them() {
-    with_checked(BASICS, |checked| {
-        let target = TargetLayout::host().expect("the host has a layout");
-        let mut rewritten =
-            rewrite_checked(&checked, OverlapLowering::Off, target, None).expect("rewrites");
-        let lowered =
-            crate::lowering::lower_checked_with_layout(checked, OverlapLowering::Off, target)
-                .expect("lowers");
-        let position = |name: &str| {
-            lowered
-                .functions()
-                .iter()
-                .position(|function| function.name() == name)
-                .unwrap_or_else(|| panic!("{name} is lowered"))
-        };
-        rewritten.inherited.push((position("basics"), rewritten.failures.len()));
-        rewritten
-            .failures
-            .push(("basics".to_owned(), RewriteFailure::Unsupported("a test")));
-        rewritten.program.functions[position("main")].result = crate::IrType::Unit;
-        rewritten.program.actualization.push("a test".to_owned());
-        let lines = super::LoweringComparison::of(Ok(rewritten), &lowered).lines;
-
-        assert!(
-            lines[0].starts_with("program: failed: program actualization: "),
-            "{lines:?}"
-        );
-        assert!(lines.contains(&"basics: not rewritten: unsupported: a test".to_owned()));
-        assert!(
-            lines.iter().any(|line| line.starts_with("main: failed: result: ")),
-            "{lines:?}"
-        );
-        assert!(
-            lines.iter().any(|line| line == "helper: equal"
-                || line.starts_with("helper: equal under ")),
-            "{lines:?}"
-        );
-        let functions = &lines[1..lines.len() - 1];
-        assert_eq!(functions.len(), lowered.functions().len());
-        let count = |kind: &str| {
-            functions
-                .iter()
-                .filter(|line| line.split_once(": ").is_some_and(|(_, rest)| rest.starts_with(kind)))
-                .count()
-        };
-        let (equal, under) = (count("equal"), count("equal under"));
-        assert!(
-            lines[lines.len() - 1].starts_with(&format!(
-                "totals: {} functions, {} equal, {under} equal under normalizations ",
-                functions.len(),
-                equal - under
-            )),
-            "{lines:?}"
-        );
-        assert!(
-            lines[lines.len() - 1].ends_with(&format!(
-                ", {} failed, {} not rewritten, program tables failed",
-                count("failed"),
-                count("not rewritten")
-            )),
-            "{lines:?}"
-        );
-    });
 }
 
 /// Bound spawns awaited at their binding's first use, at the end of a loop
@@ -1738,8 +1691,8 @@ fn a_spawn_starts_a_context_awaited_and_joined_where_the_plan_says() {
 }
 
 #[test]
-fn spawns_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(SPAWNS, OverlapLowering::Off, &["tick", "fire", "spawns", "main"]);
+fn spawns_are_rewritten() {
+    assert_rewritten(SPAWNS, &["tick", "fire", "spawns", "main"]);
 }
 
 /// A bound spawn nothing reads, before a loop that never ends: the plan
@@ -1761,8 +1714,31 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn a_spawn_whose_block_never_reaches_its_end_compares_equal_with_todays_lowering() {
-    assert_rewritten_equal(UNREACHED_AWAIT, OverlapLowering::Off, &["spin"]);
+fn a_spawn_whose_block_never_reaches_its_end_is_never_awaited() {
+    let program = rewritten(UNREACHED_AWAIT, OverlapLowering::Off);
+    let spin = program
+        .functions()
+        .iter()
+        .find(|function| function.name() == "spin")
+        .expect("spin is rewritten");
+    let operations = spin
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Define { operation, .. } => Some(operation),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let starts = operations
+        .iter()
+        .filter(|operation| matches!(operation, crate::IrOperation::ContextStartBound { .. }))
+        .count();
+    let awaits = operations
+        .iter()
+        .filter(|operation| matches!(operation, crate::IrOperation::ContextAwait { .. }))
+        .count();
+    assert_eq!((starts, awaits), (1, 0), "the bound spawn starts and is never awaited");
 }
 
 /// Sibling calls a permitted run hands out together [PAR-1]: two calls
@@ -1852,34 +1828,30 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#;
 
 #[test]
-fn overlap_groups_compare_equal_with_todays_lowering() {
-    with_checked(OVERLAPS, |checked| {
-        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
-        let groups = |name: &str| {
-            program
-                .functions()
-                .iter()
-                .find(|function| function.name() == name)
-                .map(|function| function.overlaps.iter().map(|group| group.members.len()).collect::<Vec<_>>())
-        };
-        // The fixture gives the cases the groups they are about.
-        assert_eq!(groups("pair"), Some(vec![2]));
-        assert_eq!(groups("kept_last"), Some(vec![2]));
-        assert_eq!(groups("awaited"), Some(vec![2, 2]));
-        assert_eq!(groups("guarded"), Some(vec![2]));
-        assert_eq!(groups("both"), Some(vec![2]));
-        let guards = program
-            .functions()
-            .iter()
-            .filter(|function| function.name().starts_with("_par_cond_"))
-            .count();
-        assert_eq!(guards, 2, "each conditional call is a guard function's");
-    });
-    assert_rewritten_equal(
+fn overlap_groups_are_rewritten() {
+    let program = assert_rewritten(
         OVERLAPS,
-        OverlapLowering::On,
         &["pair", "kept_last", "kept_first", "awaited", "guarded", "both", "main"],
     );
+    let groups = |name: &str| {
+        program
+            .functions()
+            .iter()
+            .find(|function| function.name() == name)
+            .map(|function| function.overlaps.iter().map(|group| group.members.len()).collect::<Vec<_>>())
+    };
+    // The fixture gives the cases the groups they are about.
+    assert_eq!(groups("pair"), Some(vec![2]));
+    assert_eq!(groups("kept_last"), Some(vec![2]));
+    assert_eq!(groups("awaited"), Some(vec![2, 2]));
+    assert_eq!(groups("guarded"), Some(vec![2]));
+    assert_eq!(groups("both"), Some(vec![2]));
+    let guards = program
+        .functions()
+        .iter()
+        .filter(|function| function.name().starts_with("_par_cond_"))
+        .count();
+    assert_eq!(guards, 2, "each conditional call is a guard function's");
 }
 
 /// An atomic statement with a guard over one object, and one whose object
@@ -1898,7 +1870,7 @@ fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunc
     with_checked(source, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
         let mut expanded = None;
-        let _ = crate::lowering::builder::lower_program_with(
+        let _unfinished = crate::lowering::builder::lower_program_with(
             &checked,
             overlap,
             target,
@@ -1926,12 +1898,11 @@ fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunc
                 )
                 .expect("expands");
                 expanded = Some((function, layout));
-                (0..setup.variants.len())
-                    .map(|index| setup.lower_function(index))
-                    .collect::<Result<Vec<_>, _>>()
+                // The test reads this one function, so the program stops
+                // here, unfinished.
+                Err(crate::lowering::LoweringFailure::InvalidCheckedProgram)
             },
-        )
-        .expect("lowers");
+        );
         expanded.expect("the function was expanded")
     })
 }
@@ -2054,8 +2025,8 @@ fn an_atomic_block_takes_its_object_at_first_use_behind_a_taken_word() {
 }
 
 #[test]
-fn atomic_statements_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(ATOMICS, OverlapLowering::Off, &["wait_until_set", "main"]);
+fn atomic_statements_are_rewritten() {
+    assert_rewritten(ATOMICS, &["wait_until_set", "main"]);
 }
 
 /// Atomic statements over two objects of one type, which form one lock
@@ -2120,7 +2091,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#;
 
 #[test]
-fn groups_of_objects_and_their_watches_compare_equal_with_todays_lowering() {
+fn groups_of_objects_and_their_watches_are_rewritten() {
     use crate::IrAtomicStep;
     let steps = atomic_steps(&expanded_of(GROUPS, "exchange"));
     let grouped = steps.iter().flatten().any(|step| {
@@ -2149,7 +2120,7 @@ fn groups_of_objects_and_their_watches_compare_equal_with_todays_lowering() {
             .count();
         assert_eq!((watched, released), (2, groups), "{name}: {steps:?}");
     }
-    assert_rewritten_equal(GROUPS, OverlapLowering::Off, &["exchange", "level", "either", "tried", "main"]);
+    assert_rewritten(GROUPS, &["exchange", "level", "either", "tried", "main"]);
 }
 
 const MAPS: &[u8] = br#"struct Meta {
@@ -2254,7 +2225,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#;
 
 #[test]
-fn map_targets_compare_equal_with_todays_lowering() {
+fn map_targets_are_rewritten() {
     use crate::{IrAtomicStep, IrTableTake};
     let forms = |name: &str| {
         let steps = atomic_steps(&expanded_of(MAPS, name));
@@ -2287,10 +2258,10 @@ fn map_targets_compare_equal_with_todays_lowering() {
     assert_eq!(forms("take"), (vec!["entry"], 2));
     assert_eq!(forms("both"), (vec!["key", "key"], 2));
     assert_eq!(forms("main"), (vec!["set", "whole"], 0));
-    assert_rewritten_equal(MAPS, OverlapLowering::Off, &["put", "count", "take", "both", "main"]);
-    // A key formed by an expression of several instructions, which today's
-    // lowering evaluates after it reads the map's table.
-    assert_rewritten_equal(MARKS, OverlapLowering::Off, &["mark", "unmark", "is_marked"]);
+    assert_rewritten(MAPS, &["put", "count", "take", "both", "main"]);
+    // A key formed by an expression of several instructions, evaluated
+    // after the map's table is read.
+    assert_rewritten(MARKS, &["mark", "unmark", "is_marked"]);
 }
 
 const MARKS: &[u8] = include_bytes!("../../../../tests/programs/unit_set.wf");
@@ -2303,13 +2274,12 @@ const TWO_OBJECT_GUARD: &[u8] =
     include_bytes!("../../../../tests/conformance/cases/share-pos-targets-guard-over-two-objects.wf");
 
 #[test]
-fn helper_guards_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(
+fn helper_guards_are_rewritten() {
+    assert_rewritten(
         HELPER_GUARDS,
-        OverlapLowering::Off,
         &["counted_waiter", "_wake_guard_counted_waiter.0"],
     );
-    assert_rewritten_equal(TWO_OBJECT_GUARD, OverlapLowering::Off, &["main", "_ctx_start_main.0"]);
+    assert_rewritten(TWO_OBJECT_GUARD, &["main", "_ctx_start_main.0"]);
 }
 
 /// A field of an element of one segment of a `Segments` run, read through a
@@ -2326,14 +2296,13 @@ const SEGMENT_MEASURES: &[u8] =
 const ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-entries-indexed-payload-row.wf");
 
 #[test]
-fn segment_and_entry_elements_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(SEGMENTS, OverlapLowering::Off, &["read_byte", "main"]);
-    assert_rewritten_equal(
+fn segment_and_entry_elements_are_rewritten() {
+    assert_rewritten(SEGMENTS, &["read_byte", "main"]);
+    assert_rewritten(
         SEGMENT_MEASURES,
-        OverlapLowering::Off,
         &["segment_length", "edit_segment", "array_element_length", "main"],
     );
-    assert_rewritten_equal(ENTRIES, OverlapLowering::Off, &["replace_held", "main"]);
+    assert_rewritten(ENTRIES, &["replace_held", "main"]);
 }
 
 /// Moves out of a `Box`'s content, of a whole cell's content and of one
@@ -2345,7 +2314,7 @@ const BOX_MOVES: &[u8] = include_bytes!("../../../../tests/programs/owned_link_c
 const BOX_DESTRUCTURES: &[u8] = include_bytes!("../../../../tests/conformance/cases/msr3-pos-owned-descendant-measures.wf");
 
 #[test]
-fn moves_out_of_a_box_compare_equal_with_todays_lowering() {
+fn moves_out_of_a_box_are_rewritten() {
     let cleaned = analysis_of(BOX_MOVES, "without_first")
         .blocks
         .iter()
@@ -2355,8 +2324,8 @@ fn moves_out_of_a_box_compare_equal_with_todays_lowering() {
                 if !cleanup.is_empty())
         });
     assert!(cleaned, "without_first's move leaves its cell to be freed");
-    assert_rewritten_equal(BOX_MOVES, OverlapLowering::Off, &["without_first", "list", "main"]);
-    assert_rewritten_equal(BOX_DESTRUCTURES, OverlapLowering::Off, &["main"]);
+    assert_rewritten(BOX_MOVES, &["without_first", "list", "main"]);
+    assert_rewritten(BOX_DESTRUCTURES, &["main"]);
 }
 
 /// Entries of a map a statement holds whole: matched, written and borrowed
@@ -2368,9 +2337,9 @@ const HELD_ENTRIES: [&[u8]; 3] = [
 ];
 
 #[test]
-fn entries_of_a_held_map_compare_equal_with_todays_lowering() {
+fn entries_of_a_held_map_are_rewritten() {
     for source in HELD_ENTRIES {
-        assert_rewritten_equal(source, OverlapLowering::Off, &["main"]);
+        assert_rewritten(source, &["main"]);
     }
 }
 
@@ -2379,8 +2348,8 @@ fn entries_of_a_held_map_compare_equal_with_todays_lowering() {
 const EXITS: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-exits-release-the-object.wf");
 
 #[test]
-fn exits_that_leave_an_atomic_statement_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(EXITS, OverlapLowering::Off, &["early", "looped", "given", "tried", "main"]);
+fn exits_that_leave_an_atomic_statement_are_rewritten() {
+    assert_rewritten(EXITS, &["early", "looped", "given", "tried", "main"]);
 }
 
 /// A guarded atomic statement every path of whose block returns, one with a
@@ -2428,17 +2397,46 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
+/// Each return releases the places it owns before it gives up the
+/// statement's groups, so a release that projects a field of a place does
+/// so while the statement still holds its objects.
 #[test]
-fn returns_from_an_atomic_block_over_two_objects_compare_equal_with_todays_lowering() {
+fn returns_from_an_atomic_block_over_two_objects_release_before_giving_them_up() {
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
-        assert_rewritten_equal(RETURNS_FROM_TWO_OBJECTS, overlap, &["input_take"]);
+        let (expanded, _) = expanded_with(RETURNS_FROM_TWO_OBJECTS, "input_take", overlap);
+        let mut released_first = 0;
+        for block in &expanded.blocks {
+            let mut given_up = false;
+            let mut released = false;
+            for instruction in &block.instructions {
+                match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(crate::IrAtomicStep::Release {
+                        ..
+                    })) => {
+                        released_first += usize::from(released && !given_up);
+                        given_up = true;
+                    }
+                    IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }) => {
+                        assert!(
+                            !given_up,
+                            "{overlap:?}: a release follows a group given up: {:?}",
+                            block.instructions
+                        );
+                        released = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(released_first > 0, "{overlap:?}: a return releases, then gives a group up");
     }
+    assert_rewritten(RETURNS_FROM_TWO_OBJECTS, &["input_take"]);
 }
 
 /// A return from an atomic statement one of whose groups its block takes in
-/// a branch, behind a taken word, while an owned box is live: today's
-/// lowering releases the box on the return's edge, after the test of the
-/// taken word that gives up the group.
+/// a branch, behind a taken word, while an owned box is live: the box is
+/// released on the return's own edge, after the test of the taken word that
+/// gives up the group.
 const LAZY_EXITS: &[u8] = br#"fn sink(value: Box<u64>) -> result: u64 pure {
   return 1_u64;
 }
@@ -2468,7 +2466,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#;
 
 #[test]
-fn an_exit_through_a_lazily_taken_group_releases_on_its_edge_as_todays_lowering() {
+fn an_exit_through_a_lazily_taken_group_releases_on_its_edge() {
     let expanded = expanded_of(LAZY_EXITS, "settle");
     assert!(
         atomic_steps(&expanded)
@@ -2489,29 +2487,27 @@ fn an_exit_through_a_lazily_taken_group_releases_on_its_edge_as_todays_lowering(
         }),
         "a return releases before a taken word's test"
     );
-    for overlap in [OverlapLowering::Off, OverlapLowering::On] {
-        assert_rewritten_equal(LAZY_EXITS, overlap, &["settle"]);
-    }
+    assert_rewritten(LAZY_EXITS, &["settle"]);
 }
 
-/// A `continue` that leaves an atomic statement: today's lowering allocates
-/// the loop's update block before the blocks that give up the statement's
-/// object.
+/// A `continue` that leaves an atomic statement: the loop's update block
+/// comes before the blocks that give up the statement's object.
 const CONTINUES: &[u8] = include_bytes!("../../../../tests/conformance/cases/continue-pos-atomic-exit.wf");
 
 #[test]
-fn a_continue_that_leaves_an_atomic_statement_compares_equal_with_todays_lowering() {
-    assert_rewritten_equal(CONTINUES, OverlapLowering::Off, &["main"]);
+fn a_continue_that_leaves_an_atomic_statement_is_rewritten() {
+    assert_rewritten(CONTINUES, &["main"]);
 }
 
 /// The entries a key set names, borrowed in a statement that holds the
-/// whole map [SHARE-2], with the records today's lowering numbers for them.
+/// whole map [SHARE-2], with the records numbered for them in statement
+/// order.
 const KEY_SET_ENTRIES: &[u8] =
     include_bytes!("../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set.wf");
 
 #[test]
-fn entries_of_a_key_set_in_a_held_map_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(KEY_SET_ENTRIES, OverlapLowering::Off, &["main"]);
+fn entries_of_a_key_set_in_a_held_map_are_rewritten() {
+    assert_rewritten(KEY_SET_ENTRIES, &["main"]);
 }
 
 /// A split loop that writes the elements of an inline array kept in a slot,
@@ -2520,18 +2516,15 @@ const SLOT_WRITES: &[u8] =
     include_bytes!("../../../../tests/conformance/cases/view2-pos-captured-relative-and-empty-ranges.wf");
 
 #[test]
-fn a_split_loop_that_writes_a_root_kept_in_a_slot_compares_equal_with_todays_lowering() {
-    with_checked(SLOT_WRITES, |checked| {
-        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
-        assert!(
-            program
-                .functions()
-                .iter()
-                .any(|function| function.synthesis == Some(crate::IrSynthesis::Chunk)),
-            "the fixture's loop is split"
-        );
-    });
-    assert_rewritten_equal(SLOT_WRITES, OverlapLowering::On, &["first", "main"]);
+fn a_split_loop_that_writes_a_root_kept_in_a_slot_is_rewritten() {
+    let program = assert_rewritten(SLOT_WRITES, &["first", "main"]);
+    assert!(
+        program
+            .functions()
+            .iter()
+            .any(|function| function.synthesis == Some(crate::IrSynthesis::Chunk)),
+        "the fixture's loop is split"
+    );
 }
 
 /// Two split loops one after the other: the second is entered where the
@@ -2540,17 +2533,14 @@ const CONSECUTIVE_SPLITS: &[u8] =
     include_bytes!("../../../../tests/conformance/cases/ent3-pos-s11-counted-range-run.wf");
 
 #[test]
-fn consecutive_split_loops_compare_equal_with_todays_lowering() {
-    with_checked(CONSECUTIVE_SPLITS, |checked| {
-        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
-        let chunks = program
-            .functions()
-            .iter()
-            .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
-            .count();
-        assert!(chunks >= 2, "two of the fixture's loops are split: {chunks}");
-    });
-    assert_rewritten_equal(CONSECUTIVE_SPLITS, OverlapLowering::On, &["main"]);
+fn consecutive_split_loops_are_rewritten() {
+    let program = assert_rewritten(CONSECUTIVE_SPLITS, &["main"]);
+    let chunks = program
+        .functions()
+        .iter()
+        .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+        .count();
+    assert!(chunks >= 2, "two of the fixture's loops are split: {chunks}");
 }
 
 /// Two split loops one after the other whose endpoints are bindings, so that
@@ -2580,17 +2570,14 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn adjacent_split_loops_compare_equal_with_todays_lowering() {
-    with_checked(ADJACENT_SPLITS, |checked| {
-        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
-        let chunks = program
-            .functions()
-            .iter()
-            .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
-            .count();
-        assert_eq!(chunks, 2, "both loops are split");
-    });
-    assert_rewritten_equal(ADJACENT_SPLITS, OverlapLowering::On, &["write_twice"]);
+fn adjacent_split_loops_are_rewritten() {
+    let program = assert_rewritten(ADJACENT_SPLITS, &["write_twice"]);
+    let chunks = program
+        .functions()
+        .iter()
+        .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+        .count();
+    assert_eq!(chunks, 2, "both loops are split");
 }
 
 /// References to measure cells [MSR-1, MSR-2]: a runtime array's length, a
@@ -2601,9 +2588,9 @@ const MEASURE_CELLS: [&[u8]; 2] = [
 ];
 
 #[test]
-fn references_to_measure_cells_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(MEASURE_CELLS[0], OverlapLowering::Off, &["array_length", "slot_capacity", "main"]);
-    assert_rewritten_equal(MEASURE_CELLS[1], OverlapLowering::Off, &["length_of", "main"]);
+fn references_to_measure_cells_are_rewritten() {
+    assert_rewritten(MEASURE_CELLS[0], &["array_length", "slot_capacity", "main"]);
+    assert_rewritten(MEASURE_CELLS[1], &["length_of", "main"]);
 }
 
 /// Elements of one page of a paged run, read, written and borrowed, and
@@ -2614,92 +2601,245 @@ const PAGES: [&[u8]; 2] = [
 ];
 
 #[test]
-fn places_through_a_page_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(PAGES[0], OverlapLowering::Off, &["edit_page", "main"]);
-    assert_rewritten_equal(PAGES[1], OverlapLowering::Off, &["read_selected", "main"]);
+fn places_through_a_page_are_rewritten() {
+    assert_rewritten(PAGES[0], &["edit_page", "main"]);
+    assert_rewritten(PAGES[1], &["read_selected", "main"]);
 }
 
 /// The entries of a key set borrowed through a map reference outside any
-/// atomic statement, with the records today's lowering numbers for them
+/// atomic statement, with the records numbered for them in statement order
 /// [SHARE-2].
 const CALLEE_ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-callee-key-and-set.wf");
 
 #[test]
-fn entries_of_a_key_set_through_a_map_reference_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(CALLEE_ENTRIES, OverlapLowering::Off, &["fill", "main"]);
+fn entries_of_a_key_set_through_a_map_reference_are_rewritten() {
+    assert_rewritten(CALLEE_ENTRIES, &["fill", "main"]);
 }
 
 /// A split loop inside an atomic statement's block, and atomic statements
-/// after it: today's lowering builds the chunk with a builder of its own,
-/// whose records start again from the first [PAR-2, SHARE-2].
+/// after it: the chunk is a function of its own, whose records start again
+/// from the first [PAR-2, SHARE-2].
 const SPLIT_IN_ATOMIC: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-key-set-entries.wf");
 
 #[test]
-fn a_split_loop_in_an_atomic_statement_compares_equal_with_todays_lowering() {
-    with_checked(SPLIT_IN_ATOMIC, |checked| {
-        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
-        assert!(
-            program
-                .functions()
-                .iter()
-                .any(|function| function.synthesis == Some(crate::IrSynthesis::Chunk)),
-            "the fixture's loop is split"
-        );
-    });
-    assert_rewritten_equal(SPLIT_IN_ATOMIC, OverlapLowering::On, &["main"]);
+fn a_split_loop_in_an_atomic_statement_is_rewritten() {
+    let program = assert_rewritten(SPLIT_IN_ATOMIC, &["main"]);
+    assert!(
+        program
+            .functions()
+            .iter()
+            .any(|function| function.synthesis == Some(crate::IrSynthesis::Chunk)),
+        "the fixture's loop is split"
+    );
     // The loop reads entries of the map the statement holds whole: the chunk
     // takes and enters nothing, and reads each entry through the state.
-    assert_rewritten_equal(
+    assert_rewritten(
         include_bytes!("../../../../tests/programs/parallel/map_read_fold.wf"),
-        OverlapLowering::On,
         &["main"],
     );
 }
 
-/// Guarded calls before and after split loops in one function: today's
-/// lowering synthesizes each guard function and each split's helpers where
-/// it meets their statements, so their ordinals and names follow statement
-/// order [PAR-1, PAR-2].
+/// Guarded calls before and after split loops in one function: each guard
+/// function and each split's helpers are numbered in the order of their
+/// statements [PAR-1, PAR-2].
 const GUARDS_AND_SPLITS: &[u8] = include_bytes!("../../../../tests/programs/containers/ordered-map-program.wf");
 
 #[test]
 fn guard_functions_and_split_helpers_are_synthesized_in_statement_order() {
-    with_checked(GUARDS_AND_SPLITS, |checked| {
-        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
-        let helpers = program
-            .functions()
-            .iter()
-            .map(crate::IrFunction::name)
-            .filter(|name| name.contains("ordered_test_owned_absent."))
-            .collect::<Vec<_>>();
-        assert!(
-            helpers.iter().any(|name| name.starts_with("_par_cond_"))
-                && helpers.iter().any(|name| name.starts_with("_par_split_")),
-            "the function has guard functions and split helpers: {helpers:?}"
-        );
-    });
-    assert_rewritten_equal(GUARDS_AND_SPLITS, OverlapLowering::On, &["ordered_test_owned_absent"]);
+    let program = assert_rewritten(GUARDS_AND_SPLITS, &["ordered_test_owned_absent"]);
+    let helpers = program
+        .functions()
+        .iter()
+        .map(crate::IrFunction::name)
+        .filter(|name| name.contains("ordered_test_owned_absent."))
+        .collect::<Vec<_>>();
+    assert!(
+        helpers.iter().any(|name| name.starts_with("_par_cond_"))
+            && helpers.iter().any(|name| name.starts_with("_par_split_")),
+        "the function has guard functions and split helpers: {helpers:?}"
+    );
 }
 
-/// A split loop in an atomic block past the block's take: today's lowering
-/// enters the blocks of a take with no parameter for each binding, so the
-/// chunk still gets the function's read-only reference parameters as such.
+/// Each helper a statement needs is numbered among its function's helpers
+/// in the order of the statements: in `split_then_watch` the split loop's
+/// splitter and chunk come before the wake callback of the atomic statement
+/// after the loop, and in `guard_then_spawn` the guard function of the
+/// conditional call comes before the context wrapper of the spawn after it.
+#[test]
+fn helpers_are_numbered_in_the_order_of_their_statements() {
+    let program = rewritten(
+        include_bytes!("../../driver/tests/lowering_corners/helpers_in_order.wf"),
+        OverlapLowering::On,
+    );
+    let helpers = |parent: &str| {
+        let mut numbered = program
+            .functions()
+            .iter()
+            .map(IrFunction::name)
+            .filter_map(|name| {
+                let (stem, number) = name.rsplit_once('.')?;
+                (name.starts_with('_') && stem.ends_with(parent))
+                    .then(|| (number.parse::<u32>().expect("a helper is numbered"), name.to_owned()))
+            })
+            .collect::<Vec<_>>();
+        numbered.sort();
+        numbered.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        helpers("split_then_watch"),
+        [
+            "_par_split_split_then_watch.0",
+            "_par_chunk_split_then_watch.1",
+            "_wake_guard_split_then_watch.2"
+        ]
+    );
+    assert_eq!(
+        helpers("guard_then_spawn"),
+        ["_par_cond_guard_then_spawn.0", "_ctx_start_guard_then_spawn.1"]
+    );
+}
+
+/// A split loop in an atomic block past the block's take: the blocks of a
+/// take are entered with no parameter for each binding, so the chunk still
+/// gets the function's read-only reference parameters as such.
 const READ_ONLY_PAST_A_TAKE: &[u8] =
     include_bytes!("../../../../tests/conformance/cases/share-pos-map-entries-through-a-set-reference.wf");
 
 #[test]
 fn a_split_loop_past_a_take_keeps_read_only_reference_parameters() {
-    with_checked(READ_ONLY_PAST_A_TAKE, |checked| {
-        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
-        let chunk = program
-            .functions()
+    let program = assert_rewritten(READ_ONLY_PAST_A_TAKE, &["fill"]);
+    let chunk = program
+        .functions()
+        .iter()
+        .find(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+        .expect("the fixture's loop is split");
+    assert!(
+        !chunk.readonly_reference_parameters.is_empty(),
+        "the chunk takes read-only reference parameters"
+    );
+}
+
+/// Replacing a live owner in a slot loads the old owner into a fresh value,
+/// stores the new one and releases the old one, all for the same write.
+#[test]
+fn the_load_store_and_release_of_a_replacement_name_the_write() {
+    let expanded = expanded_of(PLACES, "replaced_kept");
+    let write = expanded.blocks.iter()
+        .flat_map(|block| block.instructions.iter().zip(&block.origins))
+        .find_map(|(instruction, origin)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. }) =>
+                Some(&expanded.analysis.nodes[origin.node.index()]),
+            _ => None,
+        })
+        .expect("the assignment");
+    let program = rewritten(PLACES, OverlapLowering::Off);
+    let function = program.functions().iter().find(|function| function.name() == "replaced_kept").unwrap();
+    let (block, start) = function.blocks.iter().find_map(|block| {
+        block.instructions.windows(3).position(|window| matches!(window, [
+            IrInstruction::Define { operation: crate::IrOperation::Load { .. }, .. },
+            IrInstruction::Store { .. },
+            IrInstruction::Drops(_),
+        ])).map(|start| (block, start))
+    }).expect("the replacement loads, stores and releases");
+    let sites = block.sources[start..start + 3].iter()
+        .map(|node| node.map(|id| &function.analysis.nodes[id.index()]))
+        .collect::<Vec<_>>();
+    assert_eq!(sites, [Some(write); 3]);
+}
+
+/// Each map's unit seed and split are inserted together after representation.
+#[test]
+fn adjacent_splits_and_their_seeds_name_their_own_loops() {
+    let (expanded, _) = expanded_with(ADJACENT_SPLITS, "write_twice", OverlapLowering::On);
+    let loops = expanded.blocks.iter()
+        .flat_map(|block| block.instructions.iter().zip(&block.origins))
+        .filter_map(|(instruction, origin)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::LoopSplit { .. }) =>
+                Some(&expanded.analysis.nodes[origin.node.index()]),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(loops.len(), 2);
+    assert_ne!(loops[0], loops[1]);
+    let program = rewritten(ADJACENT_SPLITS, OverlapLowering::On);
+    let function = program.functions().iter().find(|function| function.name() == "write_twice").unwrap();
+    let mut sites = Vec::new();
+    for block in &function.blocks {
+        for (at, instruction) in block.instructions.iter().enumerate() {
+            if let IrInstruction::Define { operation: crate::IrOperation::LoopSplit { seed, .. }, .. } = instruction {
+                assert!(matches!(&block.instructions[at - 1], IrInstruction::Define { result, .. } if result == seed));
+                for node in &block.sources[at - 1..=at] {
+                    sites.push(node.map(|id| &function.analysis.nodes[id.index()]));
+                }
+            }
+        }
+    }
+    assert_eq!(sites, [Some(loops[0]), Some(loops[0]), Some(loops[1]), Some(loops[1])]);
+}
+
+/// Every call the run phase lists as a source call, and every call of a
+/// guard function in place of a conditional call, carries the node of the
+/// call occurrence it lowers: a call site of its function's analysis phase.
+#[test]
+fn every_source_call_of_the_run_phase_names_its_call_node() {
+    let sites = |source: &[u8], name: &str| -> Vec<crate::NodePath> {
+        let analysis = analysis_of(source, name);
+        analysis
+            .blocks
             .iter()
-            .find(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
-            .expect("the fixture's loop is split");
-        assert!(
-            !chunk.readonly_reference_parameters.is_empty(),
-            "today's chunk takes read-only reference parameters"
-        );
-    });
-    assert_rewritten_equal(READ_ONLY_PAST_A_TAKE, OverlapLowering::On, &["fill"]);
+            .flat_map(|block| &block.instructions)
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                    Some(analysis.analysis.nodes[call.site.index()].clone())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    for (source, overlap, names) in [
+        (OVERLAPS, OverlapLowering::On, &["guarded", "both", "pair", "kept_last", "kept_first"][..]),
+        (BASICS, OverlapLowering::Off, &["basics"][..]),
+    ] {
+        let sites = names
+            .iter()
+            .map(|name| (*name, sites(source, name)))
+            .collect::<std::collections::HashMap<_, _>>();
+        with_checked(source, |checked| {
+            let target = TargetLayout::host().expect("the host has a layout");
+            let program = rewrite_checked(&checked, overlap, target, None).expect("rewrites");
+            let (mut calls, mut guard_calls) = (0, 0);
+            for name in names {
+                let function = program
+                    .functions
+                    .iter()
+                    .find(|function| function.name() == *name)
+                    .unwrap_or_else(|| panic!("{name} is rewritten"));
+                let named = |result| {
+                    let path = function
+                        .call_source(result)
+                        .unwrap_or_else(|| panic!("{name}: the call defining {result:?} has no source"));
+                    assert!(sites[name].contains(path), "{name}: {path:?} is a call site of the analysis phase");
+                };
+                calls += function.source_calls.len();
+                for call in &function.source_calls {
+                    named(call.result);
+                }
+                for instruction in function.blocks.iter().flat_map(|block| &block.instructions) {
+                    if let IrInstruction::Define {
+                        result,
+                        operation: crate::IrOperation::Call { function: callee, .. },
+                        ..
+                    } = instruction
+                        && program.functions[*callee as usize].name().starts_with("_par_cond_")
+                    {
+                        named(*result);
+                        guard_calls += 1;
+                    }
+                }
+            }
+            assert!(calls > 0, "the fixture has source calls");
+            let guarded = if overlap == OverlapLowering::On { 2 } else { 0 };
+            assert_eq!(guard_calls, guarded, "guarded and both each call a guard function");
+        });
+    }
 }

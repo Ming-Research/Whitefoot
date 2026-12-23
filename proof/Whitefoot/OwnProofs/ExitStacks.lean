@@ -1,0 +1,110 @@
+import Whitefoot.OwnProofs.ExitFacts
+
+/-!
+# Part L4, block E: the stacks at a scope exit
+
+The row before a scope exit can write an object's state. To transport
+the other stacks across the row, the objects their frames need must be
+held by those strands, exclusively [SHARE-3].
+-/
+
+namespace Kernel
+
+/-- In a body with atomic events, a backedge from a labelled node carries
+its output to the head, including the case of a closed statement. -/
+theorem Body.openAfter_backedge {Ty : Type} {b : Body Ty} {j k : Nat} {node : Node Ty}
+    {o : Option String} (closed : b.atomicsClosed = true) (atomic : b.hasAtomic = true)
+    (atNode : b.nodes[j]? = some node) (label : (b.opensOnEntry[j]?).bind id = some o)
+    (back : node.back = some k) :
+    ∃ out, node.openAfter o = some out ∧ (b.opensOnEntry[k]?).bind id = some out := by
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
+  have check := List.all_eq_true.mp closed j (List.mem_range.mpr lt)
+  simp only [label, atNode, Option.bind_some, back] at check
+  cases ho : node.openAfter o with
+  | none => simp [ho] at check
+  | some out =>
+    refine ⟨out, rfl, ?_⟩
+    cases hk : (b.opensOnEntry[k]?).bind id with
+    | none => simp [ho, hk, atomic] at check
+    | some head =>
+      simp only [ho, hk, Bool.and_eq_true, beq_iff_eq] at check
+      rw [check.2]
+
+namespace ExitFacts
+
+/-- Read the label at each frame's current point, including a caller's
+resume point. A frame with an open statement accounts for the strand's
+one holding and leaves none for older frames. A closed frame or a body
+without atomic events passes the holding down to its callers. -/
+def stackHolding {C P Ty : Type} (R : Realized C P Ty) (store : Store) :
+    List (Frame P) → List ObjId → Prop
+  | [], objects => objects = []
+  | f :: rest, objects =>
+    ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+      if b.hasAtomic then
+        match (b.opensOnEntry[j]?).bind id with
+        | none => False
+        | some none => stackHolding R store rest objects
+        | some (some x) =>
+          ∃ o, objects = [o] ∧ store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩) ∧
+            stackHolding R store rest []
+      else stackHolding R store rest objects
+
+/-- The origin of a state selection is a held object. Binding origins
+and their activation order are separate facts in `ExitStackOrigins`. -/
+def stateHeld (objects : List ObjId) : Root → Prop
+  | .state o => o ∈ objects
+  | _ => True
+
+/-- Include the captured base of a range even when it has no elements. -/
+def selectionHeld (store : Store) (objects : List ObjId) (act : ActId) (x : String) : Prop :=
+  ∀ held ts, store.root? (.binding act x) = some held → held.targets = some ts →
+    rootsOf ts held.base (stateHeld objects)
+
+/-- The selections read by frame agreement at a node. Entry copies are
+read for parameters reached by the row. A prepared argument can be present
+between a self-tail call and the transfer [FN-10]. -/
+def frameStatesHeld {Ty : Type} (store : Store) (objects : List ObjId) (act : ActId)
+    (b : Body Ty) (a : AState Ty) : Prop :=
+  let held := selectionHeld store objects act
+  (∀ h ∈ a.holders, h.invalid = none → held h.name) ∧
+  ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
+    (b.inRow x = true → held (entryName x)) ∧ held (tempName "arg" i)
+
+end ExitFacts
+
+/-- A waiting guard is still at the begin node. Its binder already names
+the object, but the strand acquires it only on taking effect. After the
+end, the binding may remain in the store until its scope exits [SHARE-2].
+Only the open statement owns the holding, exclusive across strands. -/
+def AtomicStackHolds : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (m : Machine P) (s : StrandId) (st : Strand P),
+    R.Reached m → m.ended = none → m.strand? s = some st →
+    ExitFacts.stackHolding R m.store st.frames st.holding ∧
+    (∀ o h seen next, st.mode = .atomic o h seen next → st.holding = []) ∧
+    ∀ t other, t ≠ s → m.strand? t = some other → ∀ o ∈ st.holding, o ∉ other.holding
+
+/-- Each running or waiting frame uses only its strand's held states for
+its valid references, entry and argument selections and saved destinations
+(including the return of an in-place update). -/
+def StateRootsHeld : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (m : Machine P) (s : StrandId) (st : Strand P),
+    R.Reached m → m.ended = none → m.strand? s = some st →
+    ∀ f ∈ st.frames,
+      (∀ d ∈ f.dests, ExitFacts.stateHeld st.holding d.root) ∧
+      ExitFacts.atFrame R f (ExitFacts.frameStatesHeld m.store st.holding f.act)
+
+/-- The acting row and scope end preserve the running and waiting frames
+of every other strand, with the releases it actually owes. -/
+def OtherExitStacksAgree : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (es : List Root) (rs : List (Place × (Owned → List ObjId))) (n : P),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.scopeExit es rs n) →
+    m'.ended = none → ∀ t other, t ≠ s → m'.strand? t = some other →
+      R.StackAgrees m' (pendingPlaces other.pending) other.frames
+
+end Kernel

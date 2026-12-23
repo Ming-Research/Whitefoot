@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::literal::{AtomId, Lin, Literal, Rel};
-use super::number::Num;
+use super::super::number::Num;
 
 /// What an atom is, as far as read congruence is concerned.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

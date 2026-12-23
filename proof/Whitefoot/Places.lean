@@ -22,7 +22,7 @@ inductive WinPart where
   | free
   deriving DecidableEq, Repr
 
--- spec OWN-7 b6799f31406b5c15
+-- spec OWN-7 e489f4b2654d140f
 /-- The root of a place: a binding of the body, a reference parameter's
 target as the callee sees it, a named constant, or the state of the object an
 atomic statement holds, named by the statement's binding, whose path is that
@@ -56,9 +56,9 @@ inductive StepTag where
 /-- A captured value: an index offset, a range endpoint or a page index, fixed
 at the formation that captured it [REF-1]. `at n` is the value the source's
 occurrence `n` captured. `header` is the opaque identity a loop header gives a
-captured value of a reference variable its body may rebind, distinguished by
-the loop's head, the variable, the path of the step that holds the value (its
-root and the kinds of the steps down to that step) and the endpoint [REF-1]. -/
+captured value of a reference variable its body may rebind, one for each loop
+head, variable, root, endpoint and sequence of step kinds from the root down to
+the step that holds the value [REF-1]. -/
 inductive Sym where
   | at (n : Nat)
   | header (loop : Nat) (holder : String) (root : SRoot) (path : List StepTag) (endpoint : Nat)
@@ -132,7 +132,8 @@ disjoint storage, and neither covers the base of a range the other selects
 (`Query.holds`). The state and the one derivation answer the questions about values
 (parts L8 and L9); here the answer is a parameter, `pr`. At a node of a
 function the last, `apart`, is answered by that function's effect row and
-contract, part L6's `rowApart`: each place a reference parameter's referent
+contract, part L6's `rowApart`: a reference parameter's referent is not a
+state the function opens, and each place it
 holds is known only along the paths the row names [STATE-6], and every caller
 compared those paths across its arguments [EFF-5]. That is the node's answer
 for every judgment that asks OWN-7 there; chapter 9's judgments read it
@@ -356,7 +357,7 @@ def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a
   | a, .measure m => if a.isSlot && decide (m < Layout.slots) then .separates else .overlaps
   | _, _ => .overlaps
 
--- spec OWN-7 8a925236ab203f69
+-- spec OWN-7 f2510f5e31821558
 -- spec OWN-7 a2afbb6d5b1ce508
 /-- The two step lists compared position by position from `base`. A position
 is transparent when its steps are identical or `indexPair` says so; past a
@@ -381,11 +382,11 @@ def judgeSteps (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) :
 /-- Whether two distinct roots select disjoint storage: two bindings, two
 constants, a binding and any other root, and a constant and an object's state
 do. A reference parameter's target is storage of a caller, which a path
-rooted in a named constant or reached through an atomic statement's binding to
-an object's state may name [REF-1, SHARE-2], so it is separated from no root
-but the body's own bindings; and the states of two targets of one atomic
-statement are one root or two as [SHARE-2] states, so that pair is not
-separated either. -/
+rooted in a named constant or another parameter may name [REF-1], so this
+judgment, which reads no body, separates it from no root but the body's own
+bindings; beside the state a statement of the body opens, the state's
+answer separates it (`Query.apart`) [OWN-7]. The states of two statements
+may be one object's, so that pair is not separated either. -/
 def rootsApart : SRoot → SRoot → Bool
   | .refParam _, .binding _ | .binding _, .refParam _ => true
   | .refParam _, _ | _, .refParam _ => false
@@ -413,16 +414,18 @@ places of one length whose every position is transparent are equal or
 disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. Two places
 with different roots that `rootsApart` does not separate, such as the
 referents of two reference parameters, are disjoint where the state answers
-that they are apart (`Query.apart`): each reference parameter's referent is a
-root of its own, known only along the paths its function's row names
-[STATE-6], which is the ground "different roots" of [EFF-5]. Roots separate
+that they are apart (`Query.apart`): the referent of each reference parameter
+[STATE-6] and the state an atomic statement opens [STATE-3] are each a root of
+their own. Two referents are answered apart along the paths the function's row
+names, which every caller compared [EFF-5], and a referent and an opened state
+with no row entry [SHARE-2, WAIT-1]. Roots separate
 only places that hold no referent step (`rootsApartFor`). -/
 def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathVerdict :=
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
   else if rootsApartFor p q then .disjoint
   else if pr (.apart p q) then .disjoint else .overlap
 
--- spec OWN-7 4d1793a1f2b84dd6
+-- spec OWN-7 b21a9cd8a7e30d38
 /-- Two resolved places overlap exactly when the judgment does not separate
 them; every access, effect, validity, fact and permission judgment that asks
 whether two places overlap asks this. -/
@@ -529,7 +532,10 @@ at `w`'s logical depth (`levelsOf`, `takeLevels`). A machine slot descends
 through the slots field too. A syntactic extension on one root is always
 a content write, including when it still has a referent step. Below roots whose depths are
 unknown to each other (`depthsUnknown`) the judgment is conservative, as
-[REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint. -/
+[REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint.
+A cover's target is its anchor or below it, so where `t`'s steps start the
+anchor's the target is at or below a place `t` selects and is no proper prefix
+of one [REF-2]. -/
 def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path w, .path t =>
     if depthsUnknown w.root t.root then judge tc pr w t != .disjoint
@@ -542,10 +548,17 @@ def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       suffixMayReach (fun m n => decide (m < n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
+  | .cover a u s, .path t =>
+    !(a.root == t.root && t.steps.isPrefixOf a.steps) &&
+      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
   | w, t => judgeLoc tc pr w t != .disjoint
 
 /-- Whether `c` may be `t` or a prefix of it, a consumption's or a release's
-question [REF-2], depth compared as `mayProperPrefix` compares it. -/
+question [REF-2], depth compared as `mayProperPrefix` compares it. A cover's
+target is neither where its anchor is below what `t` selects: `t`'s steps
+start the anchor's and are fewer levels deep in storage. The steps alone do
+not say so, since `x[lo..hi]` starts `x[lo..hi][i]` at the same level and a
+reference parameter may start at elements its caller captured. -/
 def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path c, .path t =>
     if depthsUnknown c.root t.root then judge tc pr c t != .disjoint
@@ -558,6 +571,11 @@ def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       suffixMayReach (fun m n => decide (m ≤ n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
+  | .cover a u s, .path t =>
+    !(a.root == t.root && t.steps.isPrefixOf a.steps && !a.hasDeref &&
+        decide (levelsOf t.steps < levelsOf a.steps) &&
+        !pathDepthMayReach (fun m n => decide (m ≤ n)) a.root a.steps t.steps) &&
+      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
   | c, t => judgeLoc tc pr c t != .disjoint
 
 /-! ## Concretization -/
@@ -1091,8 +1109,11 @@ or nothing: a primitive holds a scalar, a type that names an object a handle,
 a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
 initialized slots fit its element type, an enum the payload fields of the
 variant its discriminant selects, and a struct its fields, each part present
-and fitting its type. The fuel is the value's size, which every step down
-consumes. -/
+and fitting its type. Within a storage only a slot's path, or a path under
+a slot, exempts: a path at the slots component or at a descriptor word
+exempts nothing, neither being a typed position (`typeAtPath`), while a
+place's fit (`exemptUnder`) exempts every place under a hole. The fuel is
+the value's size, which every step down consumes. -/
 def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
   | 0, _, _, _ => false
   | n + 1, t, v, ps =>
@@ -1152,20 +1173,43 @@ field's type, a payload field's of the variant `v` holds (`partTy`), and a
 storage's element type through its slots; none where `v` has no such part.
 A storage's descriptor words have none: a reference to one is outside the
 model (`measuresKept`), and a typed position must tell a part of a value from
-a word of the same type. -/
+a word of the same type. A primitive has no parts and a handle's are reached
+through its object, never by a place path [TYPE-12], so no step leaves a
+primitive or a handle type, as no physical route does (`RowEdit.route`). -/
 def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
   | t, _, [] => some t
   | t, v, [i] =>
+    if tc.primitive t || tc.handle t then none else
     match tc.elem t with
     | some _ => none
     | none => partTy tc t v i
   | t, v, i :: j :: rest =>
+    if tc.primitive t || tc.handle t then none else
     match tc.elem t with
     | some e =>
       if i == Layout.slots then
         if rest.isEmpty then some e else (v.at? [i, j]).bind fun w => typeAtPath tc e w rest
       else none
     | none => (partTy tc t v i).bind fun ft => (v.at? [i]).bind fun w => typeAtPath tc ft w (j :: rest)
+
+omit [DecidableEq Ty] in
+/-- A step of the walk leaves a type that is neither primitive nor a handle. -/
+theorem typeAtPath_steps {tc : TypeCells Ty} {t e : Ty} {v : Owned} {i : Nat} {l : Path}
+    (h : typeAtPath tc t v (i :: l) = some e) : (tc.primitive t || tc.handle t) = false := by
+  cases hb : (tc.primitive t || tc.handle t)
+  · rfl
+  · cases l <;> simp [typeAtPath, hb] at h
+
+omit [DecidableEq Ty] in
+/-- A value of an aggregate shape fits no primitive or handle type. -/
+theorem fitsTy_agg_steps {tc : TypeCells Ty} {t : Ty} {heap : Bool} {tag : Nat} {ps : Parts}
+    (h : fitsTy tc t (.agg heap tag ps) = true) : (tc.primitive t || tc.handle t) = false := by
+  simp only [fitsTy, fitsF, show ([] : List Path).contains [] = false from rfl,
+    Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at h
+  have hp := h.1.1
+  have hh := h.1.2
+  simp only [Bool.not_eq_true'] at hp hh
+  simp [hp, hh]
 
 /-- The type a step selects from a place of type `t`: a field's, a payload
 field's, an element's for an index or a part, the base's own for a range, a

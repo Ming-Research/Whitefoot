@@ -49,10 +49,12 @@ inductive DropStatus where
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
 `variants` an enum's payload field types for each variant; `elem` is a
-storage shape's element type or a map's owned entry type; `window` says whether the row gives both `len`
-and `cap` [WIN-1]; `handle` says whether a value of the type names an object,
-whose state is a root of its own [OWN-15]; `primitive` says whether a place of
-the type has no place under it [TYPE-1]; `releaseAction` says whether the
+storage shape's element type or a map's owned entry type. `canHoldElements`
+says whether a value can hold a part of the type given by `elem`. `window`
+says whether the row gives both `len` and `cap` [WIN-1]; `handle` says whether
+a value of the type names an object whose state is a root of its own [OWN-15];
+`primitive` says whether a place of the type has no place under it [TYPE-1];
+`releaseAction` says whether the
 type's own release action does work, apart from its owned parts: ending a
 handle or freeing an allocation [STOR-3]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
@@ -80,6 +82,7 @@ structure TypeCells (Ty : Type) where
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
+  canHoldElements : Ty → Bool := fun _ => true
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed

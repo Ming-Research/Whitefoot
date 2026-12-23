@@ -44,12 +44,7 @@
 #                                 each image's pass first wait until all CPUs
 #                                 together were at most that busy over two
 #                                 seconds, up to COMPARE_QUIET_WAIT seconds
-#                                 (default 600). COMPARE_CLIENTS, a count, starts
-#                                 each image with that client limit and stops
-#                                 it by connecting until it stops accepting,
-#                                 so that it exits by itself and prints its
-#                                 scheduler report; it must exceed the clients
-#                                 one start serves
+#                                 (default 600)
 #
 # firn is built with the options FIRN_LINK names, --full-lto when it is unset;
 # the records before the quick mode built it with none.
@@ -182,11 +177,9 @@ start() {
                 >"$OUT/server.log" 2>&1 &
             ;;
         image-*)
-            WF_SCHED_REPORT=2 WF_DRIVERS=$(cpu_count "$SERVER_CPUS") taskset -c "$SERVER_CPUS" \
+            WF_DRIVERS=$(cpu_count "$SERVER_CPUS") taskset -c "$SERVER_CPUS" \
                 "$(image_path "${1#image-}")" --port "$PORT" --timeout "${IDLE:-0}" \
-                ${COMPARE_CLIENTS:+--clients "$COMPARE_CLIENTS"} \
                 >"$OUT/server.log" 2>&1 &
-            limited=${COMPARE_CLIENTS:-}
             ;;
         baseline-*)
             WF_DRIVERS=${1#baseline-} taskset -c "$SERVER_CPUS" \
@@ -205,47 +198,9 @@ start() {
     done
 }
 
-# Whether the started server has not exited; one that exited and is not yet
-# waited for still answers kill -0.
-running() {
-    state=$(sed 's/^.*) //' "/proc/$server/stat" 2>/dev/null | cut -d' ' -f1)
-    [ -n "$state" ] && [ "$state" != Z ]
-}
-
-# A server started with a client limit (`limited`) is stopped by connecting
-# until it refuses, at most that many times; it then serves its last clients
-# and exits by itself, printing what it prints at exit. One still running 30
-# seconds later is killed. stopped says which, and server_status gives its
-# status.
 stop() {
-    if [ -n "${limited:-}" ]; then
-        python3 -I - "$PORT" "$limited" <<'FILL'
-import socket
-import sys
-
-port, limit = int(sys.argv[1]), int(sys.argv[2])
-for _ in range(limit):
-    try:
-        socket.create_connection(("127.0.0.1", port), timeout=2).close()
-    except ConnectionRefusedError:
-        break
-    except OSError:
-        continue
-FILL
-        tries=0
-        while running && [ "$tries" -lt 600 ]; do
-            sleep 0.05
-            tries=$((tries + 1))
-        done
-    fi
-    stopped=exited
-    if running; then
-        stopped=killed
-        kill "$server"
-    fi
-    server_status=0
-    wait "$server" 2>/dev/null || server_status=$?
-    limited=
+    kill "$server"
+    wait "$server" 2>/dev/null || true
 }
 
 # The busy and total jiffies, summed, of the CPUs a comma list does not name
@@ -638,15 +593,11 @@ compare_client() {
 # the run; every sample is kept as compare.csv's line,pass,cpus,test,depth,
 # requests,rps,server_cpu_us_per_request,p50_ms,p99_ms, and each test's
 # request count is sized from the
-# fastest image's pilot so that every image runs the same count. Each image
-# runs with WF_SCHED_REPORT=2, which only prints the scheduler's counters as
-# the server exits, so only with COMPARE_CLIENTS set; compare-sched.txt keeps
-# for each measured pass how the server stopped and its status, then its
-# driver lines, as name,pass,cpus,line. A report prints no driver line for a
-# one-driver server whose counters are all zero. compare-load.csv keeps each
-# pass's start and end in seconds since the epoch, the seconds it waited for
-# a quiet host, the last share that wait read, and the busy share of the CPUs
-# neither the server nor the client was placed on over the pass.
+# fastest image's pilot so that every image runs the same count.
+# compare-load.csv keeps each pass's start and end in seconds since the epoch,
+# the seconds it waited for a quiet host, the last share that wait read, and
+# the busy share of the CPUs neither the server nor the client was placed on
+# over the pass.
 if [ "$MODE" = compare ]; then
     total=$(nproc)
     tests=${COMPARE_TESTS:-mset set get}
@@ -712,8 +663,6 @@ if [ "$MODE" = compare ]; then
                 stop
                 echo "$name,$pass,$n,$began,$(date +%s),$waited,$quiet,$(background_since "$before" "$used")" |
                     tee -a "$OUT/compare-load.csv"
-                echo "$name,$pass,$n,stop=$stopped status=$server_status" >>"$OUT/compare-sched.txt"
-                grep '^driver: ' "$OUT/server.log" | sed "s/^/$name,$pass,$n,/" >>"$OUT/compare-sched.txt" || true
             done
             pass=$((pass + 1))
         done

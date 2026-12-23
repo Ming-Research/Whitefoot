@@ -160,7 +160,7 @@ theorem rangeLenIsDifference : RangeLenIsDifference := by
   rw [hn] at hn'
   cases Option.some.inj hn'
   subst c
-  have held := (stepLeaves_parts hl).2.1
+  have held := (stepLeaves_parts hl).boundRefsHeld
   constructor
   · intro r p lo hi hlast
     obtain ⟨h, base, now, sel, hout, hp, _, he, hs⟩ := last_reference held hlast (r := r) rfl
