@@ -4,8 +4,9 @@
 //! Where a test records, the concrete inventory's group takes the spelling
 //! of each node its functions' analysis phases name, each separation
 //! certificate's verdict [RANGE-5] and each adjacent pair's and counted
-//! loop's permission [PAR-1, PAR-2], each by the README's KEY. Nothing here
-//! runs otherwise, and nothing here changes a verdict.
+//! loop's permission [PAR-1, PAR-2], each by the README's KEY, and each
+//! statement's own footprint. Nothing here runs otherwise, and nothing here
+//! changes a verdict.
 
 use std::collections::HashMap;
 
@@ -13,7 +14,8 @@ use super::super::kernel::permission::recording::{
     self, Key, OldVerdict, Spelling, module_of, node_key,
 };
 use super::super::model::{CheckedFunction, CheckedLoopId, CheckedStatement};
-use super::super::permission::PermissionMetadata;
+use super::super::permission::own_footprints::own_footprints;
+use super::super::permission::{PermissionMetadata, PermissionSignature};
 use super::super::range_judgment::{RangeIssue, RangeJudgment};
 use super::Checker;
 use crate::NodePath;
@@ -49,8 +51,14 @@ impl Checker<'_, '_> {
         recording::record_old(verdicts);
     }
 
-    /// Records each adjacent pair's and counted loop's permission.
-    pub(super) fn record_permission_verdicts(&self, functions: &[CheckedFunction], permission: &PermissionMetadata) {
+    /// Records each adjacent pair's and counted loop's permission, and each
+    /// statement's own footprint.
+    pub(super) fn record_permission_verdicts(
+        &self,
+        functions: &[CheckedFunction],
+        signatures: &[PermissionSignature],
+        permission: &PermissionMetadata,
+    ) {
         if !recording::active() {
             return;
         }
@@ -70,6 +78,12 @@ impl Checker<'_, '_> {
             }
         }
         recording::record_old(verdicts);
+        recording::record_footprints(
+            functions
+                .iter()
+                .map(|function| (function.id.0, own_footprints(function, signatures)))
+                .collect(),
+        );
     }
 
     fn key(&self, function: &CheckedFunction, node: &NodePath, role: &'static str) -> Key {

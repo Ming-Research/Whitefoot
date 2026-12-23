@@ -280,6 +280,13 @@ impl ReferenceSelection {
     }
 
     pub(super) fn same_target(&self, other: &Self) -> bool {
+        self.same_target_while(other, false)
+    }
+
+    /// [`Self::same_target`], where `offsets_current` says that every index
+    /// of `self` still reads the value its source holds, as one of `other`,
+    /// formed at this point, does.
+    pub(super) fn same_target_while(&self, other: &Self, offsets_current: bool) -> bool {
         match (self, other) {
             (Self::Exact(_), Self::Exact(_)) => {}
             (Self::Choice { origin: left, .. }, Self::Choice { origin: right, .. })
@@ -288,7 +295,7 @@ impl ReferenceSelection {
         }
         let left = self.comparison_place();
         let right = other.comparison_place();
-        left.root == right.root && left.contains(&right) && right.contains(&left)
+        left.root == right.root && left.same_storage_while(&right, offsets_current)
     }
 }
 
@@ -1408,7 +1415,6 @@ impl<'unit> Checker<'_, 'unit> {
                         root_type,
                         bindings,
                         loop_depth,
-                        true,
                     )?;
                     Some(selected)
                 }
@@ -1539,8 +1545,7 @@ impl<'unit> Checker<'_, 'unit> {
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
             self.check_place_offset(offset_node, &offset)?;
             let captured = self.body.note_capture(
-                self.captured_of(offset_node, &offset.expression)
-                    .unwrap_or(CapturedValue::unknown()),
+                self.captured_of(offset_node, &offset.expression),
                 bindings,
             );
             for place in &mut places {
@@ -1778,7 +1783,6 @@ impl<'unit> Checker<'_, 'unit> {
             root_type,
             bindings,
             loop_depth,
-            true,
         )?;
         if page_prefix {
             if let (
@@ -1804,7 +1808,6 @@ impl<'unit> Checker<'_, 'unit> {
                 ty,
                 bindings,
                 loop_depth,
-                true,
             )?;
             path.extend(rest);
             carried.effects = carried.effects.union(more.effects);
@@ -1820,7 +1823,7 @@ impl<'unit> Checker<'_, 'unit> {
             (Some(last), ty) => {
                 let previous = self.body.table_set_borrow.replace(last);
                 let resolved =
-                    self.resolve_storage_path(context, &[last], ty, bindings, loop_depth, true);
+                    self.resolve_storage_path(context, &[last], ty, bindings, loop_depth);
                 self.body.table_set_borrow = previous;
                 let (rest, ty, more) = resolved?;
                 path.extend(rest);
@@ -1943,12 +1946,7 @@ impl<'unit> Checker<'_, 'unit> {
                 let mut probe = bindings.clone();
                 let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
                 self.check_place_offset(offset_node, &offset)?;
-                let Some(captured) = self.captured_of(offset_node, &offset.expression) else {
-                    return self
-                        .types
-                        .declarations
-                        .unsupported(UnsupportedSemanticFeature::CompositeValues, offset_node);
-                };
+                let captured = self.captured_of(offset_node, &offset.expression);
                 let captured = self.body.note_capture(captured, bindings);
                 carried.effects = carried.effects.union(offset.effects);
                 carried.accesses.extend(offset.accesses);
@@ -2157,8 +2155,7 @@ impl<'unit> Checker<'_, 'unit> {
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
             self.check_place_offset(offset_node, &offset)?;
             let captured = self.body.note_capture(
-                self.captured_of(offset_node, &offset.expression)
-                    .unwrap_or(CapturedValue::unknown()),
+                self.captured_of(offset_node, &offset.expression),
                 bindings,
             );
             let (path, ty, offsets) = self.resolve_storage_path(
@@ -2167,7 +2164,6 @@ impl<'unit> Checker<'_, 'unit> {
                 range.element_type,
                 bindings,
                 loop_depth,
-                true,
             )?;
             carried.effects = carried.effects.union(offset.effects).union(offsets.effects);
             carried.accesses.extend(offset.accesses);
@@ -2251,7 +2247,6 @@ impl<'unit> Checker<'_, 'unit> {
                 root_type,
                 bindings,
                 loop_depth,
-                true,
             )?;
             carried = offsets;
             // [REF-4] a range over a `Ring` is refused: a wrapped window is
@@ -3136,8 +3131,18 @@ impl<'unit> TypeContext<'unit> {
     ) {
         let superseded = bindings
             .values()
-            .flat_map(|local| local.reference.iter())
-            .flat_map(|reference| reference.paths.iter().chain(&reference.anchors))
+            .flat_map(|local| {
+                local
+                    .reference
+                    .iter()
+                    .flat_map(|reference| reference.paths.iter().chain(&reference.anchors))
+                    .chain(
+                        local
+                            .refinement_witnesses
+                            .iter()
+                            .map(|witness| &witness.place),
+                    )
+            })
             .flat_map(ResolvedPlace::spelled_indices)
             .filter_map(|(_, term)| {
                 let overwritten = self.captured_places.support(term).iter().any(|read| {
@@ -3175,6 +3180,18 @@ impl<'unit> TypeContext<'unit> {
                 overwritten.then_some(term)
             })
             .collect::<Vec<_>>();
+        for witness in bindings
+            .values_mut()
+            .flat_map(|local| &mut local.refinement_witnesses)
+        {
+            if witness
+                .place
+                .spelled_indices()
+                .any(|(_, term)| superseded.contains(&term))
+            {
+                witness.offsets_current = false;
+            }
+        }
         for reference in bindings
             .values_mut()
             .flat_map(|local| local.reference.iter_mut())
