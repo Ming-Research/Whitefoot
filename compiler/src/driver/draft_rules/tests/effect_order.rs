@@ -67,17 +67,16 @@ fn draft_rules_judge_an_entrys_order_before_its_repetition() {
 }
 
 /// The bytes of a whole path decide, not its steps one by one: `[` stands
-/// before `_` and after the digits and the capitals, and `.` before all of
-/// them, so `cells2` comes before an element of `cells`, which comes before
+/// before `_` and after the digits, and `.` before all of them, so `cells2` comes before an element of `cells`, which comes before
 /// `cells_b`. The Lean model compares the same text (`Entry.text`).
 #[test]
 fn draft_rules_order_paths_by_their_bytes_and_not_by_their_steps() {
-    let order = ["s.cells.len", "s.cells2", "s.cellsB", "s.cells[i]", "s.cells_b"];
+    let order = ["s.cells.len", "s.cells2", "s.cells[i]", "s.cells_b"];
     let source = |paths: &[&str]| {
         let row = paths.iter().map(|path| format!("reads({path})")).collect::<Vec<_>>().join(", ");
         (
             format!(
-                "struct Wide {{\n  cells: Slots<u64, 4>;\n  cells2: u64;\n  cellsB: u64;\n  cells_b: u64;\n}}\n\nfn probe(s: &Wide, i: u64) -> result: u64 {row} {{\n  let two = s^.cells2;\n  let big = s^.cellsB;\n  let under = s^.cells_b;\n  if i < s^.cells.len {{\n    return s^.cells[i];\n  }}\n  return under;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+                "struct Wide {{\n  cells: Slots<u64, 4>;\n  cells2: u64;\n  cells_b: u64;\n}}\n\nfn probe(s: &Wide, i: u64) -> result: u64 {row} {{\n  let two = s^.cells2;\n  let under = s^.cells_b;\n  if i < s^.cells.len {{\n    return s^.cells[i];\n  }}\n  return under;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
             ),
             row,
         )

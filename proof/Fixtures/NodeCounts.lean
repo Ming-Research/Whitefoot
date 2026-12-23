@@ -4,25 +4,9 @@ import Fixtures.RelRead
 # The expression nodes of each form (REL-2)
 
 A relation is formed over at most 4096 expression nodes once its definitions
-are substituted. Each line below names a form, the clause that may hold it
-and its number of nodes; the compiler's test `node_forms` reads the same
-lines and pads each form to 4096 and to 4097 nodes. The forms are read here
+are substituted. The compiler's test `node_forms` pads each form below to
+4096 and to 4097 nodes and expects the size guarded here. The forms are read
 from source text through part L2's front end.
-
--- form 1 requires i
--- form 1 requires 7_u64
--- form 2 requires p.low
--- form 3 requires r^.low
--- form 3 requires a^.len
--- form 4 requires a^[1_u64]
--- form 10 requires a^[d2]
--- form 3 requires wrapped
--- form 2 requires wide
--- form 9 requires 2_u64 * d2
--- form 3 requires (i + i)
--- form 1 ensures result
--- form 4 ensures entry(r)^.low
--- form 4 ensures entry(r^.low)
 -/
 
 namespace NodeCounts

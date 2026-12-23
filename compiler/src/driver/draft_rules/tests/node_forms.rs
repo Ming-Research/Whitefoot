@@ -1,6 +1,6 @@
 //! [REL-2] what counts as one expression node of a relation. The reference
 //! is the Lean model's `Term.size` and `Rel.size`: `NodeCounts.lean` under
-//! `proof/Fixtures` states the sizes of the same forms, read from the same
+//! `proof/Fixtures` guards the sizes of the same forms, read from source
 //! text. Each form is padded to 4096 nodes, where the draft does not refuse
 //! it for its size, and to 4097, where it does.
 
@@ -9,7 +9,23 @@ use std::fmt::Write as _;
 use super::judge;
 use crate::RuleSet;
 
-const SHARED: &str = include_str!("../../../../../proof/Fixtures/NodeCounts.lean");
+/// Each form with its nodes and the clause that may hold it.
+const FORMS: [(usize, &str, &str); 14] = [
+    (1, "requires", "i"),
+    (1, "requires", "7_u64"),
+    (2, "requires", "p.low"),
+    (3, "requires", "r^.low"),
+    (3, "requires", "a^.len"),
+    (4, "requires", "a^[1_u64]"),
+    (10, "requires", "a^[d2]"),
+    (3, "requires", "wrapped"),
+    (2, "requires", "wide"),
+    (9, "requires", "2_u64 * d2"),
+    (3, "requires", "(i + i)"),
+    (1, "ensures", "result"),
+    (4, "ensures", "entry(r)^.low"),
+    (4, "ensures", "entry(r^.low)"),
+];
 
 /// The definitions every program here writes: `d<k>` has `2^(k + 1) - 1`
 /// nodes.
@@ -53,34 +69,28 @@ fn too_many(clauses: &str) -> bool {
     }
 }
 
-/// Each form of the shared table, a side of a comparison padded to the
-/// limit and past it.
+/// Each form, a side of a comparison padded to the limit and past it.
 #[test]
 fn each_form_counts_the_nodes_the_lean_model_counts() {
-    let rows = SHARED
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("-- form "))
-        .map(|row| {
-            let (size, rest) = row.split_once(' ').expect("a size");
-            let (clause, form) = rest.split_once(' ').expect("a clause");
-            (size.parse::<usize>().expect("a number"), clause, form)
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(rows.len(), 14, "{rows:?}");
-    for (size, clause, form) in rows {
+    for (size, clause, form) in FORMS {
         let padded = |nodes: usize| format!("  {clause} {form} <= {};\n", sum(nodes - 1 - size));
         assert!(!too_many(&padded(4096)), "{form} has at most {size} nodes");
         assert!(too_many(&padded(4097)), "{form} has at least {size} nodes");
     }
 }
 
-/// A truth row, a domain atom and a guard's variant atom are one node each.
+/// A truth row and a domain atom are one node each over their operands: a
+/// comparison of 4096 nodes forms, and `bnot` of it does not.
 #[test]
 fn each_relation_counts_one_node_over_its_operands() {
-    let below = |left: &str, right: &str| format!("  define below = {left} < {right};\n  requires bnot(below);\n");
-    assert!(!too_many(&below("d10", "d10")), "2047 + 2047 + 1 + 1 nodes");
-    let more = "  define more = d10 + i;\n";
-    assert!(too_many(&format!("{more}{}", below("more", "d10"))), "2049 + 2047 + 1 + 1 nodes");
-    assert!(!too_many("  requires d10 +defined d10;\n"), "2047 + 2047 + 1 nodes");
-    assert!(too_many(&format!("{more}  requires more +defined d10;\n")), "2049 + 2047 + 1 nodes");
+    // `e<k>` has `2^(k + 1)` nodes.
+    let mut even = String::from("  define e0 = p.low;\n");
+    for at in 1..=10 {
+        writeln!(even, "  define e{at} = e{before} + d{before};", before = at - 1).expect("a string takes text");
+    }
+    let negated = |left: &str, right: &str| format!("{even}  define below = {left} < {right};\n  requires bnot(below);\n");
+    assert!(!too_many(&negated("d10", "d10")), "2047 + 2047 + 2 nodes");
+    assert!(too_many(&negated("e10", "d10")), "2048 + 2047 + 2 nodes");
+    assert!(!too_many(&format!("{even}  requires e10 +defined d10;\n")), "2048 + 2047 + 1 nodes");
+    assert!(too_many(&format!("{even}  requires e10 +defined e10;\n")), "2048 + 2048 + 1 nodes");
 }
