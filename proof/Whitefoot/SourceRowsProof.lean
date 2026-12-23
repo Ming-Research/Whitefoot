@@ -191,6 +191,19 @@ theorem of_propagateCont {outcome : Owned → Except String (Bool × Owned)} {on
   | ref _ => exact .outside _
   | range _ _ => exact .outside _
 
+theorem of_withPassed {ps : List (String × PassMode)} {hs : List Held} {k : List (String × Held) → Row P}
+    (hk : ∀ args, RowFinishes Q (k args)) : RowFinishes Q (withPassed ps hs k) := by
+  unfold withPassed
+  split
+  · exact hk _
+  · exact .outside _
+
+theorem of_tailRow {mk : SourcePt → List Passed → P} {info : PosLookup} {pt : SourcePt} {f : SourceFn}
+    {as : List Tree}
+    (tail : ∀ args gone, Q (.tail (mk (entryWith f).1 (entryWith f).2) args (prm.release pt act gone))) :
+    RowFinishes Q (tailRow mk prm src info pt act scope fuel f as) :=
+  of_withAtoms fun _ => of_withPassed fun _ => .finish _ (tail _ _)
+
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
     {pos : SPos} {ph : Nat} {established : List String} {target : Option Arrival}
     (go : ∀ n, Q (.goto n))
@@ -243,7 +256,9 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
 
 /-- Besides the start and overlap properties, record where each function
 carried by a control came from, before considering any particular program.
-A row that ends a binding a part moves out of releases what is left of it. -/
+A row that ends a binding a part moves out of releases what is left of it. A
+self-tail transfer goes to the entry of the function that holds it and owes
+the releases of a return there [FN-10]. -/
 def Control.FromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
   | .start entry args dest _ walk =>
@@ -253,13 +268,14 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : Params) (src
   | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => (∃ q gone, rel = prm.release q act gone) ∨ ∃ q ended, prm.remaining q act ended = some rel
-  | .tail _ _ _ => False
+  | .tail entry _ rel => ∃ f, src.fn? pt.fn = some f ∧ entry = mk (entryWith f).1 (entryWith f).2 ∧
+      ∃ q gone, rel = prm.release q act gone
   | ctl => ctl.Plain
 
 /-- The same of the row of one statement, whose atomic header is read from
 that statement. -/
 private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
-    (pt : SourcePt) (act : ActId) (pi : PosInfo) : Control P → Prop
+    (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Control P → Prop
   | .start entry args dest _ walk =>
     (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
       ∃ f, entry = mk (entryWith f).1 (entryWith f).2 ∧
@@ -268,7 +284,7 @@ private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : Params
       prm.readOnlyTarget src pt 0 = some ro ∧ h = atomicHeader prm src pt act pi x ro
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∃ q gone, rel = prm.release q act gone
-  | .tail _ _ _ => False
+  | .tail entry _ rel => entry = mk (entryWith f).1 (entryWith f).2 ∧ ∃ q gone, rel = prm.release q act gone
   | ctl => ctl.Plain
 
 /-- When the row of one statement can join. -/
@@ -280,26 +296,28 @@ private def Control.StmtJoins (mk : SourcePt → List Passed → P) (prm : Param
   | _ => True
 
 private theorem begins {mk : SourcePt → List Passed → P} {prm : Params} {src : Source} {pt : SourcePt}
-    {pi : PosInfo} {x : String} {target : Tree} {ro : Bool} {act : ActId} {o : ObjId} {next : P}
+    {f : SourceFn} {pi : PosInfo} {x : String} {target : Tree} {ro : Bool} {act : ActId} {o : ObjId} {next : P}
     (kind : pi.stmt.prod = "atomic_stmt") (targets : atomicTargets pi.stmt = [(x, target)])
     (access : prm.readOnlyTarget src pt 0 = some ro) :
-    Control.FromStmt mk prm src pt act pi (.atomicBegin o (atomicHeader prm src pt act pi x ro) next) :=
+    Control.FromStmt mk prm src pt act f pi (.atomicBegin o (atomicHeader prm src pt act pi x ro) next) :=
   ⟨x, target, ro, kind, targets, access, rfl⟩
 
 /-- A row's controls come from the source where its statement's do and its
 atomic header, if it begins an atomic statement, is the source's. -/
 private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P} {prm : Params} {src : Source}
-    {info : PosLookup} {pt at_ : SourcePt} {act : ActId} {pi : PosInfo} {c : Control P}
+    {info : PosLookup} {pt at_ : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo} {c : Control P}
+    (fn : src.fn? pt.fn = some f)
     (header : ∀ x target ro, pi.stmt.prod = "atomic_stmt" → atomicTargets pi.stmt = [(x, target)] →
       prm.readOnlyTarget src at_ 0 = some ro →
       atomicHeader prm src at_ act pi x ro = atomicHeaderBy info prm src pt act)
-    (h : Control.FromStmt mk prm src at_ act pi c) : Control.FromSource mk prm src info pt act c := by
+    (h : Control.FromStmt mk prm src at_ act f pi c) : Control.FromSource mk prm src info pt act c := by
   cases c
   case start => exact ⟨h.1, at_, h.2⟩
   case atomicBegin =>
     obtain ⟨x, target, ro, kind, targets, access, eq⟩ := h
     exact eq.trans (header x target ro kind targets access)
   case scopeExit => exact Or.inl h
+  case tail => exact ⟨f, fn, h⟩
   all_goals exact h
 
 /-- The statement a part move leaves for its second row is of the same form,
@@ -341,7 +359,7 @@ private theorem creation_source {prm : Params} {src : Source} {e : Tree} {k : Ob
 set_option maxHeartbeats 4000000 in
 private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
-    RowFinishes (fun c => Control.FromStmt mk prm src pt act pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
+    RowFinishes (fun c => Control.FromStmt mk prm src pt act f pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
       (stmtRow mk prm src info pt act f pi) := by
   simp only [stmtRow, callRow, updateRow, ObjectOp.apply]
   -- Follow the row constructors. At a start, splitting the ownedAll
@@ -357,7 +375,11 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
          | exact Exists.intro _ (Exists.intro _ rfl)
          | (apply begins <;> assumption)
          | (apply creation_source <;> assumption))
-    | (refine .finish _ ⟨True.intro, show startsWhole f.body = true from ?_⟩; assumption)
+    | (refine .finish _ ⟨True.intro, show startsWhole f.body = true from ?_⟩
+       first
+         | assumption
+         | exact (Bool.and_eq_true_iff.mp (by assumption)).2)
+    | exact RowFinishes.of_tailRow fun _ gone => ⟨⟨rfl, pt, gone, rfl⟩, True.intro⟩
     | exact RowFinishes.of_edge (fun _ => ⟨True.intro, True.intro⟩)
         (fun _ q gone _ => ⟨⟨q, gone, rfl⟩, True.intro⟩)
     | (apply RowFinishes.of_propagateCont <;> intro)
@@ -423,7 +445,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
         rw [row]
         apply (stmtRow_origin_and_joins mk prm src info pt act f pi).mono
         rintro c ⟨origin, joins⟩
-        refine ⟨origin.fromSource fun _ _ _ _ targets access => header_eq hf hi targets access, ?_⟩
+        refine ⟨origin.fromSource hf fun _ _ _ _ targets access => header_eq hf hi targets access, ?_⟩
         cases c
         case join => exact ⟨f, hf, joins⟩
         case joinOne =>
@@ -447,7 +469,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
           rw [row]
           apply (stmtRow_origin_and_joins mk prm src info _ act f _).mono
           rintro c ⟨origin, joins⟩
-          refine ⟨origin.fromSource fun _ _ _ kind _ _ => absurd kind (partMove_not_atomic moves), ?_⟩
+          refine ⟨origin.fromSource hf fun _ _ _ kind _ _ => absurd kind (partMove_not_atomic moves), ?_⟩
           cases c
           case join => exact ⟨f, hf, joins⟩
           case joinOne =>

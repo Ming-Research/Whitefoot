@@ -44,7 +44,9 @@ theorem sourceRowOf_fixed {prm : Params} {src : Source} {W : Owned → List ObjI
   intro ctl h
   cases ctl <;> try exact True.intro
   case atomicBegin => exact h
-  case tail => cases h
+  case tail =>
+    obtain ⟨_, _, _, q, gone, rfl⟩ := h
+    exact hw.release q act gone
   case create =>
     obtain ⟨path, eq⟩ := h
     exact hw.create path _ _ eq

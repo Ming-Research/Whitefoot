@@ -19,8 +19,9 @@ counted loop, 4 for a return whose releases have been made, 5 and 6 for the
 join point of a starting call a binding statement binds and the edge after
 its join site's joins [WAIT-3], 7 and 8 for an atomic statement's end and
 the edge after it, 9 for a return after the joins of the contexts its
-activation started, and `afterPartMove` for a statement that moves a part
-once the binding it ends is released [WIN-3].
+activation started, `afterPartMove` for a statement that moves a part
+once the binding it ends is released [WIN-3], and 16 for a self-tail
+transfer after the joins of the contexts its activation started [FN-10].
 
 What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
@@ -1438,6 +1439,32 @@ def updateRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (s
         | none => .outside whyNormalExit
     if u.moves then .consume q enter true else .read q enter
 
+/-- The arguments of the guaranteed self-tail transfer an expression is: a
+call marked `musttail` whose callee resolves to the function `f` that holds
+it [FN-10]. -/
+def tailArgs (prm : Params) (src : Source) (f : SourceFn) (e : Tree) : Option (List Tree) :=
+  match e.kids with
+  | [.node "call" ck] =>
+    if hasLeaf ck "musttail" then
+      match resolveCall prm src (.node "call" ck) with
+      | .function name => if name == f.name then some ((callArgs ck).map (·.2)) else none
+      | _ => none
+    else none
+  | _ => none
+
+-- spec FN-10 e67aa406138473d0
+/-- A self-tail transfer [FN-10]: the arguments' values in their declared
+order, passed as every call the table makes passes its own (`passArgs`); then
+the transfer to the function's own entry, which owes the releases of what is
+in scope at the return. -/
+def tailRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
+    (pt : SourcePt) (act : ActId) (scope : List (String × String)) (fuel : Nat) (f : SourceFn) (as : List Tree) :
+    Row Q :=
+  withAtoms prm src act scope fuel as fun hs =>
+    withPassed f.modes hs fun args =>
+      .finish (.tail (mk (entryWith f).1 (entryWith f).2) args
+        (prm.release pt act (pointScopeBy info f pt.pos pt.phase)))
+
 /-- Where to resume after a call, a run of calls, a whole-statement start or
 an object operation. When the edge ends bindings, phase 1 takes it after
 the operation has finished writing any result. -/
@@ -1609,7 +1636,11 @@ context it started before each return (phase 9) [WAIT-3]. A binding of
 object or a further handle [EXEC-2]. An atomic statement reads its handle,
 binds the reference to the object's state and begins; its block's end
 completes it (phase 7) and its edge follows (phase 8) [SHARE-2, SHARE-3]. A
-`musttail` call waits for the machine's tail transfer. -/
+`musttail` call evaluates its arguments and transfers to the function's own
+entry (`tailRow`); a function that starts a call as a whole statement first
+joins every context its activation started, and transfers at phase 16. The
+join before the arguments reads and writes nothing they reach: an argument is
+an atom, and a started context holds only values [FN-10, WAIT-3]. -/
 def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Row Q :=
   let s := pi.stmt
@@ -1838,9 +1869,15 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
     | [] => .outside "an expression statement with no call"
   | "return_stmt", ph =>
     let es := s.kids.filter (·.prod == "expr")
-    if ph == 0 then
+    if ph == 0 || ph == 16 then
       match es with
-      | [e] => evalThen e returnWith
+      | [e] =>
+        match tailArgs prm src f e with
+        | some as =>
+          if (atomicAround f.body pt.pos).isSome then .outside leavingAtomic
+          else if ph == 0 && startsWhole f.body then .finish (.join (mk { pt with phase := 16 } []))
+          else tailRow mk prm src info pt act scope fuel f as
+        | none => evalThen e returnWith
       | _ =>
         if es.any (fun e => (callOf prm src e).isSome) then
           .outside "a result list holding a call waits for part L13"
