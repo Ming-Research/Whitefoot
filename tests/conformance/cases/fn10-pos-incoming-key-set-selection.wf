@@ -1,0 +1,7 @@
+fn walk(m: &ConcurrentHashMap<u8>, keys: &KeySet, entries: &Entries<u8>) -> result: unit reads(m), reads(keys) {
+  return musttail walk(m: m, keys: keys, entries: &m^[keys^]);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

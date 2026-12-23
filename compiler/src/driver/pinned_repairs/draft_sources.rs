@@ -10,8 +10,9 @@
 use std::sync::OnceLock;
 
 use super::RepairPair;
-use super::harness::contradictory_successes_under;
-use crate::RuleSet;
+use super::super::check_under;
+use super::harness::{contradictory_successes_under, declared_functions};
+use crate::{CompilerLimits, RuleSet, SourceInput};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
 const MAIN: &str = "
@@ -131,6 +132,53 @@ fn main() -> status: std::process::ExitStatus pure {
             br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) {
   if at < values^.len {
     let got = values^[at];
+    return got;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        name: "draft-source-bounds-of-a-local-unproved.wf",
+        rejected: br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) {
+  let t = at;
+  let got = values^[t];
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-4",
+        sentences: &[
+            "]: UnprovedObligation\n",
+            "\n  obligation: t < values^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires at < values^.len;` to the function, so that each caller establishes it; or guard `values^[t]` with `if t < values^.len { ... }`, so that it is reached only where `t < values^.len` holds\n",
+        ],
+        repaired: &[
+            br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) contract {
+  requires at < values^.len;
+} {
+  let t = at;
+  let got = values^[t];
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) {
+  let t = at;
+  if t < values^.len {
+    let got = values^[t];
     return got;
   }
   return 0_u64;
@@ -450,6 +498,132 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    RepairPair {
+        name: "draft-source-truth-value-unproved.wf",
+        rejected: br#"fn need(b: Bool) -> result: unit pure contract {
+  requires bnot(b);
+} {
+  return unit;
+}
+
+fn probe(x: Bool) -> result: unit pure {
+  need(b: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: bnot(x)\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires bnot(x);` to the function, so that each caller establishes it; or guard `need(b: x)` with `if bnot(x) { ... }`, so that it is reached only where `bnot(x)` holds\n",
+        ],
+        repaired: &[
+            br#"fn need(b: Bool) -> result: unit pure contract {
+  requires bnot(b);
+} {
+  return unit;
+}
+
+fn probe(x: Bool) -> result: unit pure contract {
+  requires bnot(x);
+} {
+  need(b: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn need(b: Bool) -> result: unit pure contract {
+  requires bnot(b);
+} {
+  return unit;
+}
+
+fn probe(x: Bool) -> result: unit pure {
+  if bnot(x) {
+    need(b: x);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // The other route's `requires x is Red;` is no clause of the active
+    // grammar [GRAM-2], which the pinned programs are written in, so the
+    // pair carries out only the `match`.
+    RepairPair {
+        name: "draft-source-variant-unproved.wf",
+        rejected: br#"enum Color {
+  Red();
+  Green();
+}
+
+fn need(a: Color, b: Color) -> result: unit pure contract {
+  requires a == b;
+} {
+  return unit;
+}
+
+fn probe(x: Color) -> result: unit pure {
+  let red = Color::Red();
+  need(a: x, b: red);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: x is Red\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires x is Red;` to the function, so that each caller establishes it; or move `need(a: x, b: red)` into the arms of a `match` where `x is Red` holds, so that it is reached only there\n",
+        ],
+        repaired: &[
+            br#"enum Color {
+  Red();
+  Green();
+}
+
+fn need(a: Color, b: Color) -> result: unit pure contract {
+  requires a == b;
+} {
+  return unit;
+}
+
+fn probe(x: Color) -> result: unit pure {
+  let red = Color::Red();
+  match x {
+    Red() => {
+      need(a: x, b: red);
+    }
+    Green() => {
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
 ];
 
 /// How many guards the over-ceiling pair writes before its call: each fixes
@@ -541,4 +715,83 @@ fn main() -> status: std::process::ExitStatus pure {
             .any(|found| found.starts_with("a IntegerDomain goal") && found.ends_with("in `bump`, by the new checker")),
         "the operation inside the contradictory state is proved by contradiction: {contradictions:?}"
     );
+}
+
+/// Each pair's rejection says what the pair pins, and the new checker's own
+/// answers accept every repaired source: no function of one keeps the active
+/// verdict.
+#[test]
+fn the_new_checker_decides_each_repaired_source() {
+    let mut wrong = Vec::new();
+    for pair in DRAFT_SOURCES {
+        let check = |source: &[u8]| {
+            decisions(|| {
+                check_under(&[SourceInput::new(pair.name, source)], CompilerLimits::default(), RuleSet::Draft)
+            })
+        };
+        let said = check(pair.rejected).0.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
+        for sentence in pair.sentences {
+            if !format!("{said}\n").contains(sentence) {
+                wrong.push(format!("{}: `{}` is missing from:\n{said}", pair.name, sentence.trim()));
+            }
+        }
+        for (index, source) in pair.repaired.iter().enumerate() {
+            let (verdict, made) = check(source);
+            let declared = declared_functions(source);
+            let judged = made
+                .iter()
+                .filter(|(function, _)| declared.contains(function) && function != "main")
+                .collect::<Vec<_>>();
+            if verdict.is_err()
+                || judged.is_empty()
+                || judged.iter().any(|(_, decision)| *decision != Decision::Decided { accepted: true })
+            {
+                wrong.push(format!("{}, repair {index}: {verdict:?}; {judged:?}", pair.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [REL-6] a counted loop's header invariant that reads the element at the
+/// loop's own binder has the active checker's repair under the draft's rules
+/// too, whether the base input fails, as over a run that may be empty, or
+/// the next one does, as over a run whose length its type gives; and each
+/// form it offers is accepted. A function with a range clause keeps the
+/// active verdict under the draft's rules.
+#[test]
+fn a_header_subscript_at_the_loops_binder_is_repaired_with_a_range_clause() {
+    let pair = super::REPAIRS
+        .iter()
+        .find(|pair| pair.name == "loop-invariant-element-at-the-binder.wf")
+        .expect("the active pair is pinned");
+    let fix = pair.sentences.last().expect("the pair pins its repair");
+    // The bound fails where the loop is entered, and, over an array whose
+    // first element fits, only after an iteration.
+    let first_fits = " reads(table) contract {\n  requires rows^[0_u64].len <= 4_u64;\n} {\n  let n";
+    for array in [false, true] {
+        let check = |source: &[u8]| {
+            let mut source = String::from_utf8(source.to_vec()).expect("a source is text");
+            if array {
+                source = source
+                    .replace("rows: &Slots<Slots<u8, 8>, 8>", "rows: &Array<Slots<u8, 8>, 8>")
+                    .replace(" reads(table) {\n  let n", first_fits);
+            }
+            decisions(|| {
+                check_under(&[SourceInput::new(pair.name, source.as_bytes())], CompilerLimits::default(), RuleSet::Draft)
+            })
+        };
+        let (verdict, made) = check(pair.rejected);
+        let failure = verdict.expect_err("the element need not exist at every header");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        assert!(format!("{failure}\n").contains(fix), "{failure}");
+        assert!(
+            made.iter().any(|made| *made == ("total".to_owned(), Decision::Decided { accepted: false })),
+            "{made:?}"
+        );
+        for source in pair.repaired {
+            let (verdict, _) = check(source);
+            assert!(verdict.is_ok(), "{verdict:?}");
+        }
+    }
 }
