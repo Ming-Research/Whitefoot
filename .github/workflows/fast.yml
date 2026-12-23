@@ -123,7 +123,7 @@ on:
         required: false
         default: ''
       work:
-        description: Work number for reusing a broad Lean build across fast checks
+        description: Work number of the request
         required: false
         default: ''
       # The time limits, here and nowhere else. The engine does not send them,
@@ -608,6 +608,10 @@ jobs:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # Listing the cache's entries needs the read scope.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -619,39 +623,22 @@ jobs:
         if: ${{ inputs.batch_manifest != '' }}
         run: python3 -B .github/lot_manifest.py dispatch-base
 
-      - name: Name the Lake cache keys
-        id: lake-keys
-        env:
-          WORK: ${{ inputs.work }}
-          CONFIG: ${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
-          SOURCE: ${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-        run: |
-          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
-          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
-          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
-          if [[ -n $WORK ]]; then
-            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
-            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
-            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
-            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Scripts come from the checked commit when available. The fallback
-      # driver and its cache helpers come from this workflow's commit.
+      # The driver and its helpers come from the checked commit, or from this
+      # workflow's commit where the checked one is older than the driver. The
+      # script that chooses the kept build is this workflow's, so that an older
+      # commit's check starts by the same rule.
       - name: Take the check's scripts
+        id: scripts
         run: |
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
           mkdir "$RUNNER_TEMP/proof-check"
-          for script in proof-check.sh; do
-            if git cat-file -e "HEAD:.github/$script" 2>/dev/null; then
-              git show "HEAD:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
-            else
-              git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
-              git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
-              if [ "$script" = proof-check.sh ]; then
-                for helper in proof-cache.pl proof-cache-modules.lean; do
-                  git show "$GITHUB_SHA:.github/$helper" > "$RUNNER_TEMP/proof-check/$helper"
-                done
-              fi
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
+          from=HEAD
+          git cat-file -e HEAD:.github/proof-check.sh 2>/dev/null || from=$GITHUB_SHA
+          for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
+            if git cat-file -e "$from:.github/$script" 2>/dev/null; then
+              git show "$from:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
             fi
           done
           echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
@@ -665,34 +652,43 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      # The engine dispatches on main, where both sets of keys are visible.
-      # Try exact main, exact work, newest compatible work, then compatible main.
-      - name: Restore the kept Lake build directory
-        id: lake-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: proof/.lake
-          key: ${{ steps.lake-keys.outputs.main_key }}
-          restore-keys: |
-            ${{ steps.lake-keys.outputs.work_key }}
-            ${{ steps.lake-keys.outputs.work_prefix }}
-            ${{ steps.lake-keys.outputs.main_prefix }}
-
-      - name: Name the kept build directory
-        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
-        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
-
-      # With no Lake directory to restore, the module timings main's last
-      # passing build kept give the build from nothing its estimate
-      # (.github/proof-check.sh). Only proof.yml on main saves them.
+      # How long each module took in main's last passing build, a few tens of
+      # kilobytes that only proof.yml on main saves. The choice below, a build
+      # from nothing and one from a failed build's directory estimate from it.
       - name: Restore the kept module timings
-        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
         uses: actions/cache/restore@v4
         with:
           path: proof/whitefoot-times
-          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
           restore-keys: |
             proof-times-${{ runner.os }}-
+
+      # The kept build of these sources' history that leaves the least to
+      # rebuild, a passed or a failed one, with the next ones after it
+      # (.github/proof-sources.pl).
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
+
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        env:
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: |
+          echo "Restored $MATCHED"
+          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
@@ -708,30 +704,24 @@ jobs:
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
-          # The driver says in build-class whether the build was cold, wide or
-          # narrow. A commit with an older driver has no such file and is told
-          # by its build stage's label.
-          logs=$RUNNER_TEMP/proof-logs
-          if [ -f "$logs/build-class" ]; then
-            if [ "$(cat "$logs/build-class")" != narrow ] && grep -Eq '^proof-build(-cached|-unestimated)? 0$' "$logs/stages"; then
-              echo 'wide=true' >> "$GITHUB_OUTPUT"
-            fi
-          elif grep -Eq '^proof-build(-cached-wide|-unestimated)? 0$' "$logs/stages"; then
-            echo 'wide=true' >> "$GITHUB_OUTPUT"
-          fi
 
-      # Keep successful cold or broad builds by source, one per exact key.
-      - name: Save this work's Lake build
-        if: >-
-          steps.stage.outcome == 'success' &&
-          steps.stage.outputs.wide == 'true' &&
-          steps.lake-keys.outputs.work_key != '' &&
-          steps.lake-cache.outputs.cache-hit != 'true' &&
-          steps.lake-cache.outputs.cache-matched-key != steps.lake-keys.outputs.work_key
+      # A cold or broad build is kept by its sources, one per tree of `proof/`,
+      # and a failed one too, with the modules it finished.
+      - name: Name the build to keep
+        id: keep
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          KEPT: ${{ steps.start.outputs.kept }}
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
+
+      - name: Keep the Lake build directory
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
         uses: actions/cache/save@v4
         with:
           path: proof/.lake
-          key: ${{ steps.lake-keys.outputs.work_key }}
+          key: ${{ steps.keep.outputs.key }}
 
       # The commit may be older than this workflow: `--when-supported` writes
       # nothing for one whose run-check.pl records no stages.
