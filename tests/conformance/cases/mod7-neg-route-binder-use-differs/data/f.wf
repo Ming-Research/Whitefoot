@@ -1,0 +1,5 @@
+fn bounded(m: u64) -> r: Option<u64> pure contract {
+  ensures when Some(value: w): m <= m;
+} {
+  return Some<u64>(value: m);
+}
