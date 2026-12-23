@@ -180,8 +180,8 @@ theorem ret_inv {r : List Owned} (reach : R.Reached m) (hinv : HoldInv R m)
       rw [S.hM1]
       exact Eq.trans (show u.root? (.binding a x) = m.store.root? (.binding a x) from
         (S.roots a x hp).1) ho
-    have hc := ret_same hss hr S.hred (fun y heq => hne a x hp (Root.binding.inj heq).1)
-      (fun p hp' hpath => hinv.da st S.hmem f hfm p hp' hpath a x hp)
+    have hc := ret_same hss S.hred (fun y heq => hne a x hp (Root.binding.inj heq).1)
+      (fun p hp' => .under hr fun hpath => hinv.da st S.hmem f hfm p hp' hpath a x hp)
     rw [S.hM1] at hc
     exact (S.roots a x hp).1.trans hc
   have sh0 := hinv.sh st S.hmem
