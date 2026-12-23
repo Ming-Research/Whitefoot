@@ -1,0 +1,25 @@
+fn certify<T: copy>(value: T, scale: u64, low: u64, high: u64) -> result: u8 pure waits contract {
+  requires scale <= 1000_u64;
+  requires high <= 1000_u64;
+  requires low <= high;
+  requires forall reflexive(q in 0_u64..1_u64): value <= value;
+} {
+  doc "The atomic binding is named only as the argument of the step reflexive, whose requirement is inactive at Bool, where the step states nothing [PRF-1]. The multiplied step orders the two products, which the entering state alone does not.";
+  let bottom = scale * low;
+  let top = scale * high;
+  let keys = key_set_new(capacity: 1_u64);
+  let store = shared_new::<KeySet>(value: move keys);
+  atomic t = &store {
+    invariant ordered: bottom <= top {
+      use scale times (low <= high);
+      use reflexive(t^.len);
+    }
+  }
+  return 0_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let value = True();
+  let answer = certify::<Bool>(value: value, scale: 2_u64, low: 3_u64, high: 4_u64);
+  return std::process::exit_status(code: answer);
+}
