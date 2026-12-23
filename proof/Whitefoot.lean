@@ -925,6 +925,9 @@ import Whitefoot.SafetyMachine
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.ViewsProof.Overlap
+import Whitefoot.ViewsAgree
+import Whitefoot.ViewsProof.Order
+import Whitefoot.ViewsProof.Program
 import Whitefoot.ViewsProof.Pairs
 import Whitefoot.TypeProof.PreludeSignatures
 

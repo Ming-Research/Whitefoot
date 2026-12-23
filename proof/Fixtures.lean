@@ -185,3 +185,4 @@ import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
 import Fixtures.StartedCallsTesting
 import Fixtures.TwoViews
+import Fixtures.ViewsAgree
