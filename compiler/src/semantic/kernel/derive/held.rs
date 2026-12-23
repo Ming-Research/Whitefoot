@@ -11,12 +11,12 @@
 //! that is new or was rewritten are eliminated again. The answer is that of
 //! [`Theory::contradiction`] over all the literals.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use super::super::number::Num;
 use super::literal::{AtomId, Lin, Literal, Rel};
-use super::theory::{AtomKind, Exclusions, Solved, Tags, Theory, TheoryWork, ZERO, eliminate, tightened};
+use super::theory::{AtomKind, Exclusions, Parts, Solved, Tags, Theory, TheoryWork, ZERO, eliminate, tightened};
 
 #[derive(Clone)]
 pub(crate) struct Held<'a> {
@@ -174,7 +174,8 @@ impl<'a> Held<'a> {
                 continue;
             }
             excluded = true;
-            work.literals += 1;
+            // A literal counts once in a call, however often it is read.
+            work.literals += usize::from(index < first_exclusion);
             let (lin, used) = self.solved.substituted(&exclusion.literal.lin);
             let mut because = exclusion.tags.clone();
             because.union(&used);
@@ -203,7 +204,7 @@ impl<'a> Held<'a> {
         for (index, bound) in self.bounds.iter_mut().enumerate() {
             let new = index >= first_bound || (rewritten && self.solved.moves(&bound.tight.0));
             if new {
-                work.literals += 1;
+                work.literals += usize::from(index < first_bound);
                 let (lin, used) = self.solved.substituted(&bound.written);
                 let bound = Rc::make_mut(bound);
                 let mut because = bound.tags.clone();
@@ -213,6 +214,7 @@ impl<'a> Held<'a> {
                 changed.push(index);
             }
         }
+        let read = changed.len();
         if excluded || (!changed.is_empty() && !self.exclusions.is_empty()) {
             let mut by_direction = Exclusions::default();
             for exclusion in &self.exclusions {
@@ -235,43 +237,25 @@ impl<'a> Held<'a> {
             return None;
         }
         let part = self.connected(&changed);
-        work.literals += part.len();
+        work.literals += part.len().saturating_sub(read);
         eliminate(part, None).err()
     }
 
     /// The inequalities that share an atom with one of `changed`, directly
     /// or through others, those of `changed` among them.
     fn connected(&self, changed: &[usize]) -> Vec<(Lin, Tags)> {
-        fn root(parents: &mut [AtomId], mut atom: AtomId) -> AtomId {
-            while parents[atom as usize] != atom {
-                let above = parents[parents[atom as usize] as usize];
-                parents[atom as usize] = above;
-                atom = above;
-            }
-            atom
-        }
-        let mut parents = (0..self.solved.names()).collect::<Vec<AtomId>>();
-        for bound in &self.bounds {
-            let mut atoms = bound.strict.0.atoms();
-            if let Some(first) = atoms.next() {
-                let first = root(&mut parents, first);
-                for atom in atoms {
-                    let other = root(&mut parents, atom);
-                    parents[other as usize] = first;
-                }
-            }
-        }
-        let mut wanted = vec![false; parents.len()];
+        let mut parts = Parts::of(self.bounds.iter().map(|bound| &bound.strict.0));
+        let mut wanted = BTreeSet::new();
         for index in changed {
             if let Some(first) = self.bounds[*index].strict.0.atoms().next() {
-                wanted[root(&mut parents, first) as usize] = true;
+                wanted.insert(parts.of_atom(first));
             }
         }
         self.bounds
             .iter()
             .enumerate()
             .filter(|(index, bound)| match bound.strict.0.atoms().next() {
-                Some(first) => wanted[root(&mut parents, first) as usize],
+                Some(first) => wanted.contains(&parts.of_atom(first)),
                 None => changed.contains(index),
             })
             .map(|(_, bound)| bound.strict.clone())

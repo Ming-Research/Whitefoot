@@ -255,11 +255,6 @@ impl Solved {
         }
     }
 
-    /// One past the greatest atom a solution or a literal can name.
-    pub(super) const fn names(&self) -> AtomId {
-        self.fresh
-    }
-
     /// Whether `lin`, written over the atoms not solved when it was, names
     /// one solved since.
     pub(super) fn moves(&self, lin: &Lin) -> bool {
@@ -632,11 +627,66 @@ impl Inequalities {
 /// An atom's upper and lower bound.
 type Bounds = (Option<(Lin, Tags)>, Option<(Lin, Tags)>);
 
+/// The parts inequalities fall into, two that share an atom being in one:
+/// each atom's part, named by one of its atoms.
+#[derive(Default)]
+pub(super) struct Parts(Vec<AtomId>);
+
+impl Parts {
+    pub(super) fn of<'l>(inequalities: impl Iterator<Item = &'l Lin>) -> Self {
+        let mut parts = Self::default();
+        for inequality in inequalities {
+            let mut atoms = inequality.atoms();
+            if let Some(first) = atoms.next() {
+                let first = parts.of_atom(first);
+                for atom in atoms {
+                    let other = parts.of_atom(atom);
+                    parts.0[other as usize] = first;
+                }
+            }
+        }
+        parts
+    }
+
+    pub(super) fn of_atom(&mut self, mut atom: AtomId) -> AtomId {
+        let known = AtomId::try_from(self.0.len()).unwrap_or(AtomId::MAX);
+        self.0.extend(known..=atom);
+        while self.0[atom as usize] != atom {
+            let above = self.0[self.0[atom as usize] as usize];
+            self.0[atom as usize] = above;
+            atom = above;
+        }
+        atom
+    }
+}
+
 /// Fourier-Motzkin elimination of every atom but `keep`. A contradiction is
 /// `Err` with the splits it rests on; otherwise the integer range the
 /// inequalities leave `keep` (`ceil` of its least rational value and `floor`
-/// of its greatest), or two `None` where there is no `keep`.
+/// of its greatest), or two `None` where there is no `keep`. Inequalities
+/// that share no atom, directly or through others, are contradictory
+/// together only where one part is, and only the part that names `keep`
+/// bounds it, so each part is eliminated by itself.
 pub(super) fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Option<Num>, Option<Num>), Tags> {
+    let mut parts = Parts::of(inequalities.iter().map(|(inequality, _)| inequality));
+    let mut by_part: BTreeMap<Option<AtomId>, Vec<(Lin, Tags)>> = BTreeMap::new();
+    for (inequality, why) in inequalities {
+        let part = inequality.atoms().next().map(|atom| parts.of_atom(atom));
+        by_part.entry(part).or_default().push((inequality, why));
+    }
+    let kept = keep.map(|keep| parts.of_atom(keep));
+    let mut range = (None, None);
+    for (part, inequalities) in by_part {
+        let found = eliminate_part(inequalities, keep)?;
+        if part.is_some() && part == kept {
+            range = found;
+        }
+    }
+    Ok(range)
+}
+
+/// [`eliminate`] of inequalities that are one part.
+fn eliminate_part(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Option<Num>, Option<Num>), Tags> {
     let mut current = Inequalities::default();
     for (inequality, why) in inequalities {
         if inequality.is_constant() {
