@@ -234,10 +234,13 @@ def Description.judged (d : Description) (alter : Body Ty → Body Ty := id) : J
 private def expect (name : String) (got want : Judged) : IO Unit :=
   if got == want then pure () else throw (IO.userError s!"{name}: {reprStr got}, expected {reprStr want}")
 
-/-! ## The operands' types [TYPE-5] -/
+/-! ## The operands' types [TYPE-5]
+
+A report writes a declared type by its module and name (`DeclId.text`). `:..` is the
+bundle's own module, whose package and path are empty. -/
 
 #eval expect "operands of two types" typesDiffer.judged
-  { reports := [("TYPE-5", ["condition 4", "&A", "&B"])], typed := false, pairs := [.disjoint] }
+  { reports := [("TYPE-5", ["condition 4", "&:..A", "&:..B"])], typed := false, pairs := [.disjoint] }
 
 #eval expect "two written parameters" twoWritten.judged { pairs := [.disjoint] }
 
