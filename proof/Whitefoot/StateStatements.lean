@@ -514,11 +514,11 @@ def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
     (target : RootEntry σ.toRelSetting) : Prop :=
   match h with
   | .owned _ => False
-  | .ref p =>
+  | .ref p _ =>
     m.length u.root = none ∧ target.ty = ty ∧
     ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
       u.sameObservation σ ty f w w' false
-  | .range _ es =>
+  | .range _ es _ =>
     es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
     (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
     match u.term with
@@ -654,7 +654,7 @@ def ReadsKept {σ : StateSetting} (st : State σ) (memo : List (String × Option
     | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName r.1) = some ty →
         observedEach st d memo a.entry ty (captureContents a'.store h) =
           observedEach st d memo a.entry ty (captureContents a.store h) ∧
-        ((∀ b es, h ≠ .range b es) → observedEach st d memo a.entry ty (captureContents a.store h) ≠ [] →
+        ((∀ b es ks, h ≠ .range b es ks) → observedEach st d memo a.entry ty (captureContents a.store h) ≠ [] →
           (captureContents a'.store h).isSome = (captureContents a.store h).isSome ∧
           ∀ t : σ.Ty, (captureContents a'.store h).all (fun w => inTypeRange σ (.owned w) t) =
             (captureContents a.store h).all (fun w => inTypeRange σ (.owned w) t))

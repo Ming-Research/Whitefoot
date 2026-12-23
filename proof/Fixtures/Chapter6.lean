@@ -910,9 +910,8 @@ def const2Programs : List Probe :=
 
 /-! ## TYPE-9 and MSR-1
 
-The cases of TYPE-9 and MSR-1, transcribed as programs whose places their
-signatures and typed bodies give; an exchange's operand place is the one
-fact the fixture's parameters give (`l3Fixture.exchange`). -/
+The cases of TYPE-9 and MSR-1 are transcribed as programs. Their signatures
+and typed bodies give the places, including each exchange operand. -/
 
 def stdMain (body : List StmtW) (s ret : Site) : ItemView :=
   .decl (mainView (body ++ [stdExitWith "0" ret]) s stdMainSig)
@@ -1497,20 +1496,48 @@ def layoutCycle : Program :=
   | .reject r => r.rule == "TYPE-2" && r.site == cat 41 49
   | _ => false
 
-/-- `fn grow<T>() -> r: unit pure { return grow::<Option<T>>(); }`, which
-`main` calls at `u8`. -/
-def growing : Program :=
+/-- A recursive function called at `u8` whose recursive call wraps its
+type parameter in `Option`. -/
+def growingAs (name : String) : Program :=
   constructed
-    [.decl (fnView "grow"
+    [.decl (fnView name
       { generics := [{ name := "T" }], results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
-      [stmt (.ret [.call (callW (here "grow") (cat 20 40) [] [tyN "Option" [tyN "T"]])]) (cat 13 41)] (cat 10 12)),
+      [stmt (.ret [.call (callW (here name) (cat 20 40) [] [tyN "Option" [tyN "T"]])]) (cat 13 41)] (cat 10 12)),
      .decl (mainView
-      [stmt (.call (callW (here "grow") (cat 60 75) [] [tyP "u8"])) (cat 60 76), exitWith "0" (cat 80 110)]
+      [stmt (.call (callW (here name) (cat 60 75) [] [tyP "u8"])) (cat 60 76), exitWith "0" (cat 80 110)]
       (cat 50 59))]
 
--- FN-6 rejects a recursion whose type argument grows the caller's parameter.
-#guard match runProbe growing with
+-- The old probe's name competes with the PRE-1 window function. Keep that
+-- collision and reach FN-6 with the very same recursion under a fresh name.
+#guard match runProbe (growingAs "grow") with
+  | .reject r => r.rule == "TYPE-6" && r.site == cat 10 12 && r.payload.contains "prelude::grow"
+  | _ => false
+#guard match runProbe (growingAs "wrap_again") with
   | .reject r => r.rule == "FN-6" && r.site == cat 20 40
+  | _ => false
+
+-- A source struct also adds a constructor. A bare prelude variant of
+-- the same spelling competes with it in that domain.
+#guard match runProbe (constructed
+    [.decl { kind := .struct, name := "Open", site := cat 10 20 },
+     .decl (mainView [exitWith "0" (cat 30 60)] (cat 21 29))]) with
+  | .reject r => r.rule == "TYPE-6" && r.site == cat 10 20 && r.payload.contains "prelude::Open"
+  | _ => false
+
+-- The same constructor lookup must recover the generic payload's owner.
+-- Only the literal suffix changes in the second program.
+private def preludeVariants (suffix : String) : Program :=
+  constructed [.decl (mainView
+    [letCall "d" (callW (here "Open") (cat 30 36)) (cat 22 37),
+     letCall "yes" (callW (here "True") (cat 50 56)) (cat 40 57),
+     letCall "no" (callW (here "False") (cat 69 76)) (cat 60 77),
+     letCall "item" { callW (here "Some") (cat 90 112)
+       [("value", lit "1" suffix (cat 106 111))] with bare := [tyP "u8"] } (cat 80 113),
+     exitWith "0" (cat 120 150)] (cat 10 19))]
+
+#guard runProbe (preludeVariants "u8") == .accept
+#guard match runProbe (preludeVariants "u16") with
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 106 111
   | _ => false
 
 -- FN-6's table: at position 0, the caller's parameter 0 forwarded unchanged
@@ -1543,8 +1570,8 @@ def paramBesideGroup : Program :=
 -- A type parameter and a group's binder compete in one generic list [TYPE-6].
 #guard rejectsBy paramBesideGroup "TYPE-6"
 
-/-- The name Box is an alias for the interface G. Even a nominal entry
-in the extra constructor and bound data must not supply a second target
+/-- The name Box is an alias for the interface G. The constructor entry
+for Box must not supply a second nominal target
 for the field spelling Box<T> alongside the group forwarding T. -/
 private def groupFieldScope : NameScope :=
   let group := ifaceView "G" [] ⟨rootMain, 10, 20⟩ [{ name := "U" }]
@@ -1555,7 +1582,7 @@ private def groupFieldScope : NameScope :=
   let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootMain, { items := [pathAlias "Box" true ["G"] rootMain 0 9, .decl group, .decl holder] }),
      (rootIface, {})]
-  NameScope.of fixtureParams { l3Fixture with prelExtra := [("Box", .nominalType)] } p rootMod rootMain holder
+  NameScope.of fixtureParams l3Fixture p rootMod rootMain holder
 
 #guard match expandArgs groupFieldScope none default [tyN "Box" [tyN "T"]] with
   | (some [.ty (.param 0)], []) => true
@@ -2208,6 +2235,56 @@ def argumentFaultsOf (p : Program) (d : DeclView) : List Kernel.Staged :=
   let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
   let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture p
   Kernel.argumentReports sc inv (Kernel.typeDecl sc inv).1
+
+-- FN-4 applies equally to a selected PRE-1 entry and a raw function
+-- argument. The raw spelling has a smaller span than its enclosing call.
+private def suppliedArgument (binding : Bool) (name : String) (args : List TyW)
+    (formal : FnSigW) : List (String × Site) :=
+  let atFn := cat 62 64
+  let (header, use) := if binding then
+      (ifaceView "Service" [{ name := "run", sig := formal, site := cat 21 29 }] (cat 10 20),
+       bindingView "Client" "Service" [] [{ member := "run", fn := here name, targs := args, site := atFn }]
+         (cat 55 66))
+    else
+      (unitFnAt "apply" 10 [{ name := "work", kind := "fn", fnSig := some formal }],
+       { mainCalling [unitCallAt "apply" [.fnArg (here name) args.length :: args.flatten] 60] with
+           rawArgSites := [(0, atFn)] })
+  let p := constructed [.decl header, .decl use,
+    .decl { kind := .struct, name := "Token", modifier := .nodrop, site := cat 100 110 }]
+  (argumentFaultsOf p use).map fun (_, r) => (r.rule, r.site)
+
+private def closeFormal : FnSigW :=
+  { params := [{ name := "h", ty := tyN "Shared" [tyP "u8"] }],
+    results := [{ name := "state", ty := tyN "Option" [tyP "u8"] }], row := [.lit "pure"], waits := true }
+
+private def bytesFormal : FnSigW :=
+  { params := [{ name := "s", kind := "&", ty := tyN "KeySet" }],
+    results := [{ name := "size", ty := tyP "u64" }], row := [.lit "reads", .binder "s"] }
+
+#guard suppliedArgument true "shared_close" [tyP "u8"] closeFormal == []
+#guard suppliedArgument true "shared_close" [tyP "u8"] { closeFormal with waits := false } ==
+  [("FN-4", cat 62 64)]
+#guard suppliedArgument true "shared_close" [tyP "u16"] closeFormal == [("FN-4", cat 62 64)]
+#guard suppliedArgument false "key_set_bytes" [] bytesFormal == []
+#guard suppliedArgument false "key_set_bytes" [] { bytesFormal with row := [.lit "pure"] } ==
+  [("FN-4", cat 62 64)]
+#guard suppliedArgument false "release" [tyN "Token"]
+  { unitSigW with params := [{ name := "x", ty := tyN "Token" }] } == [("FN-2", cat 62 64)]
+#guard suppliedArgument true "release" [tyN "Token"]
+  { unitSigW with params := [{ name := "x", ty := tyN "Token" }] } == [("FN-2", cat 62 64)]
+
+-- The shape argument must denote a window. In clear the element
+-- parameter occurs only in the generic list, yet is fixed by W.
+private def fixedSlots := tyN "Slots" [tyP "u8", [.const { left := .num 2 }]]
+private def clearFormal : FnSigW :=
+  { unitSigW with
+    params := [{ name := "w", kind := "&", ty := fixedSlots }]
+    row := [.lit "writes", .binder "w", .lit ".filled", .lit "writes", .binder "w", .lit ".len"] }
+
+#guard suppliedArgument true "clear" [fixedSlots, tyP "u8"] clearFormal == []
+#guard suppliedArgument true "clear" [fixedSlots, tyP "u64"] clearFormal == [("OP-10", cat 62 64)]
+#guard suppliedArgument false "free_empty" [tyP "u8"]
+  { unitSigW with params := [{ name := "x", ty := tyP "u8" }] } == [("OP-14", cat 62 64)]
 
 /-- Whether those hold TYPE-8 at `s` for a form written as a type argument. -/
 def type8At (p : Program) (d : DeclView) (s : Site) : Bool :=

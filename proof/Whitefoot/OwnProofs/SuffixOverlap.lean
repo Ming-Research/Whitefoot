@@ -140,6 +140,13 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
     simp only [selStep, Option.some.injEq] at he
     subst x
     simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
+  | key i =>
+    rcases ov_sel_key (tc := tc) (val := val) (st := st) q i with e | e <;> rw [e] at he <;> cases he
+    simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
+  | keys i =>
+    rcases ov_sel_keys (tc := tc) (val := val) (st := st) q i with e | ⟨_, e, _, _⟩ <;>
+      rw [e] at he <;> cases he
+    exact ⟨rfl, rfl⟩
   | segment u i =>
     rcases ov_sel_segment (tc := tc) (val := val) (st := st) q u i with e | ⟨_, _, _, _, e⟩ <;>
       rw [e] at he <;> cases he
@@ -321,7 +328,7 @@ theorem suffixJudgmentAtAccess : SuffixJudgmentAtAccess := by
   have init : SibsO (some sel) ∧ NodupO (some sel) := by
     cases sel with
     | one => exact ⟨trivial, trivial⟩
-    | elems p es => exact ov_range_ok (r := p.root) start
+    | elems p es => exact ov_range_ok (r := p.root) (keys := []) start
   obtain ⟨ex, ox⟩ := ov_stepsFrom hx hs
   obtain ⟨ey, oy⟩ := ov_stepsFrom hy ht
   have pref := ov_prefixWalkFrom cells hf hwf (base := ⟨.binding "", []⟩) init.1

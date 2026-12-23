@@ -36,7 +36,7 @@ state reads from other chapters beyond the relation language:
 
 | Field | What it is | Rule | Part that fills it |
 | --- | --- | --- | --- |
-| `rangeBinding` | last range base and ordered elements for an unstored temporary, absent when the setting lacks this history | REF-2, REF-4 | L4 through `StateSetting.withOwnership` |
+| `rangeBinding` | last range base, ordered elements and selecting key sets for an unstored temporary, absent when the setting lacks this history | REF-2, REF-4 | L4 through `StateSetting.withOwnership` |
 | `truth` | the prelude's `Bool`, the type of a truth value | appendix A | L13 |
 | `typed` | whether a value is a value of a type | TYPE-12 | L3 |
 | `range` | an integer type's least and greatest value | TYPE-12 | L3 |
@@ -2174,6 +2174,15 @@ no other valuation covers it.
 | `Nested` | An element of a captured range lay within another, so a write of one changed both, and the version's slots only one. | `captureTyped` asks that no element overlaps another (`placesApart`), which gives the distinct elements it asked for before. L4 owes it. |
 | `Absent` | A write through a range put a value that has no content at the arrival. The store's place lost its content, and the version lost all of its own. | A `.slots` version takes the written value as a place's content, absent where the value has none, as a `.write` version does. |
 | `Vacant` | The version of a referent had fewer parts than the store's array, and a write of a whole element put it where the version has no part. | `RangeSource.address` gives a whole element a path only where the version has that part, as `walkPath` does for each other path. |
+
+A seventh correction came with the model's maps (item 766), from the proof
+and not from an instance. A map holds at an entry only an `Option` value
+(`Sparse.pack`), so a version could refuse a content that the store's part
+took. `placeAtPath` and `rangeAddress` therefore name no place directly at a
+map's entry (`Owned.partAt`). The section `Entry` checks that predicate
+against the map's own update. This part's paths have fields, payload fields
+and integer subscripts and no step by a key, so no path of the fragment is
+lost; a map's entries need a step of their own here.
 
 With the definitions unchanged, the guards that showed the first, second and
 fourth passed in

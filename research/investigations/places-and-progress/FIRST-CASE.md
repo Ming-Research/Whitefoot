@@ -224,19 +224,21 @@ has two choices where the worked example has eight.
 
 ### Values that stand in for later parts
 
-Each is a field of `firstCaseParams` or `firstCaseTyping`. Once its part
-exists, the value that part gives must be shown equal to this one at the
-points listed.
+For each remaining input, the part that supplies it must show agreement at
+the points listed. For `shared_new` and `shared_share`,
+`FirstCaseProof/Prelude.lean` compares the source walk after steps 1 and 4
+with the ordinary calls after steps 3 and 6. It checks the state, handle
+identity and count, destination values and ordered accesses at both points.
 
 | Value | Stand-in | Rule | Owner | Points used |
 | --- | --- | --- | --- | --- |
 | `operation` | part L5's `tableOperation` with the canonical NaN rule, plus the row of `std::process::exit_status` | OP-17, HOST-1 | L5; the host row with the appendices' declarations | guard `!=` at `wait_until_set [0]`; `main [2]` |
-| `callee` | functions of the source by name; `shared_new` creates a shared object; `shared_share` makes a further handle; `exit_status` is an operation | EXEC-2 | L13 (#762), the prelude (#766) | `main [0]`, `[1,0,0]`, `[1,0,1]`, `[2]` |
+| `callee` | functions of the source by name; PRE-1 resolves `shared_new` and `shared_share` to the same object operations used at supplied entries. The host operation is `exit_status` | PRE-1, EXEC-2 | L13 (#762) for the source view, L6 for the host | `main [0]`, `[1,0,0]`, `[1,0,1]`, `[2]` |
 | `release` | the return of `wait_until_set` releases `cell`, and the return of `main` releases `cell`, each with the handle walk | STOR-3 | L4 `releaseParam` over #762's body | `wait_until_set [1]`, `main [2]` |
 | `readOnlyTarget` | both handles are `Shared`, not read-only | SHARE-1, SHARE-2 | L3 | `main [1,0,2]`, `wait_until_set [0]` |
 | `step`, `outcome` | refuse | — | L4, L6 | none |
 | `firstCaseTyping` | the types `u64` and `Shared<u64>` with their property cells and owned parts; a `Shared` handle at both statements; a guard that reaches `u64`; a result with the drop property | TYPE-12, OWN-15 | L3, L4 (#762) | the views of both atomic statements and the starting call |
-| `stateParamsOf` | Reads parameter and result types from declarations, literal types from suffixes and binding types from initializers. An atomic binding refers to the state. Calls use source declarations and appendix B's `exit_status`, all with empty contracts in these programs. | chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | `firstCaseSym` and both division variants |
+| `stateParamsOf` | Reads parameter and result types from declarations, literal types from suffixes and binding types from initializers. An atomic binding refers to the state. Creation and sharing use the instantiated PRE-1 result. Other calls use source declarations and appendix B's `exit_status`, all with empty contracts in these programs. | PRE-1, chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | `firstCaseSym` and both division variants |
 | `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives only that a comparison of two integer constants holds where it is true of their values, a part of what DER-3's theory step derives, and the theory step finds nothing contradictory | OP-17, DER-1, DER-3 | L5, L9 | every state of `firstCaseSym` |
 
 ### Judgments the model does not yet run on a source
@@ -632,7 +634,7 @@ writes `cell`'s state from inside `run`.
 | Item | Uses | Dependency |
 | --- | --- | --- |
 | #1175 | the source judgments, schedules, machine results and coverage joined in `FirstCaseWhole` | yes |
-| #766 | replaces the stand-ins for `shared_new` and `shared_share` | yes |
+| #766 | supplies the resolved operations and instantiated result types for creation and sharing | yes |
 | #762 | moves the views and rows to the record view, and generalizes to every case the first case's symbolic code, facts and division judgment, which #1175 gives | inherits the views |
 | #494 | `ChildrenJoinedBeforeLeave` | none |
 | #824 to #834, #777 | nothing | none: their statements hold over any code, and this work adds no constructor of `Control`, `Mode` or `EvKind` |

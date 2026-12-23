@@ -172,12 +172,19 @@ theorem Cut.facts (h : Cut tc val now act p x) :
   exact enclose_prefix (tc := tc) (v := val) (st := now) ss (concretize tc val now act p)
     (fun a ha => hd a (List.mem_append.mpr (.inr ha))) hen
 
-/-- At a selected parameter, restoring its entry binding preserves every
-lookup. Equality of root selections alone would say less at a missing root. -/
+/-- Comparison observes owned values and the places a reference selects.
+The selecting key sets matter separately to validity. -/
+inductive SameLookup : Option Held → Option Held → Prop where
+  | same (h) : SameLookup h h
+  | ref (p xs ys) : SameLookup (some (.ref p xs)) (some (.ref p ys))
+  | range (b es xs ys) : SameLookup (some (.range b es xs)) (some (.range b es ys))
+
+/-- Restoring a selected parameter preserves the observations used by
+comparison. A missing parameter would give no such guarantee. -/
 theorem formation_lookups (roots : ∀ name, rootSel now act (.refParam name) =
     rootSel entry act (.refParam name)) (p : RPlace Ty)
     (hp : concretize tc val now act p = some x) :
-    (formationStore entry now act p.root).root? = now.root? := by
+    ∀ r, SameLookup ((formationStore entry now act p.root).root? r) (now.root? r) := by
   rw [ov_conc_fold] at hp
   cases hr : p.root with
   | refParam n =>
@@ -187,9 +194,9 @@ theorem formation_lookups (roots : ∀ name, rootSel now act (.refParam name) =
       rw [hr, hn, ov_none] at hp
       contradiction
     let k := Root.binding act (entryName n)
-    have same : entry.root? k = now.root? k := by
+    have same : SameLookup (entry.root? k) (now.root? k) := by
       simp only [rootSel] at h someRoot
-      change (entry.root? (.binding act (entryName n))) = now.root? (.binding act (entryName n))
+      dsimp only [k]
       cases he : entry.root? (.binding act (entryName n)) with
       | none =>
         rw [he] at h
@@ -198,35 +205,82 @@ theorem formation_lookups (roots : ∀ name, rootSel now act (.refParam name) =
         cases hn : now.root? (.binding act (entryName n)) with
         | none => simp [hn] at someRoot
         | some w =>
-          cases w <;> cases e <;> simp [he, hn] at h someRoot ⊢ <;> simp_all
-    funext r
-    change (now.setRoot k (entry.root? k)).root? r = now.root? r
+          cases w <;> cases e <;> simp [he, hn] at h someRoot
+          · cases h
+            exact .ref _ _ _
+          · obtain ⟨rfl, rfl⟩ := h
+            exact .range _ _ _ _
+    intro r
+    change SameLookup ((now.setRoot k (entry.root? k)).root? r) (now.root? r)
     by_cases he : r = k
     · subst r
-      rw [Store.root?_setRoot_self, same]
-    · exact Store.root?_setRoot_other _ _ he
-  | _ => rfl
+      rw [Store.root?_setRoot_self]
+      exact same
+    · rw [Store.root?_setRoot_other _ _ he]
+      exact .same _
+  | _ => exact fun _ => .same _
 
 omit [DecidableEq Ty] in
-theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
+theorem lookups_hold {a b : Store} (h : ∀ r, SameLookup (a.root? r) (b.root? r)) (l : Loc Ty) :
     locHolds tc val a act l x.places x.base? = locHolds tc val b act l x.places x.base? := by
+  have get (q : Place) : SameLookup (a.get? q) (b.get? q) := by
+    have hr := h q.root
+    unfold Store.get?
+    generalize a.root? q.root = av, b.root? q.root = bv at hr ⊢
+    cases q.path <;> cases hr <;> constructor
+  have word : wordAt a = wordAt b := by
+    funext q i
+    have hg := get (q.below [i])
+    unfold wordAt
+    generalize a.get? (q.below [i]) = av, b.get? (q.below [i]) = bv at hg ⊢
+    cases hg <;> rfl
+  have root : rootSel a act = rootSel b act := by
+    funext r
+    cases r with
+    | refParam n =>
+      have hr := h (.binding act (entryName n))
+      simp only [rootSel]
+      generalize a.root? (.binding act (entryName n)) = av,
+        b.root? (.binding act (entryName n)) = bv at hr ⊢
+      cases hr <;> rfl
+    | state n =>
+      have hr := h (.binding act n)
+      simp only [rootSel]
+      generalize a.root? (.binding act n) = av, b.root? (.binding act n) = bv at hr ⊢
+      cases hr with
+      | ref p _ _ => cases p with
+        | mk r s => cases r <;> cases s <;> rfl
+      | _ => rfl
+    | _ => rfl
   have step : selStep tc val a = selStep tc val b := by
     funext z s
-    cases z <;> cases s <;> simp only [selStep, descriptor, wordAt, Store.get?, h]
+    cases z with
+    | elems => cases s <;> rfl
+    | one q =>
+      have hg := get q
+      cases s <;> simp only [selStep, descriptor, word]
+      all_goals
+        generalize a.get? q = av, b.get? q = bv at hg ⊢
+        cases hg <;> rfl
   have conc : concretize tc val a act = concretize tc val b act := by
     funext p
-    simp only [concretize, step]
-    cases p.root <;> simp only [rootSel, h]
+    simp only [concretize, step, root]
   have shape : ∀ z s, Sel.stepShaped tc val a z s = Sel.stepShaped tc val b z s := by
     intro z s
-    cases s <;> cases z <;> simp only [Sel.stepShaped, Sel.lenShaped, descriptor, wordAt, Store.get?, h]
+    cases z with
+    | elems => cases s <;> rfl
+    | one q =>
+      have hg := get q
+      cases s <;> simp only [Sel.stepShaped, Sel.lenShaped, descriptor, word]
+      generalize a.get? q = av, b.get? q = bv at hg ⊢
+      cases hg <;> rfl
   have concrete : concretizesB tc val a act = concretizesB tc val b act := by
     funext k w
     cases k <;> simp only [concretizesB, conc]
   have page : ∀ t k, Sel.pageBound tc a t k = Sel.pageBound tc b t k := by
     intro t k
     funext z
-    cases z <;> simp only [Sel.pageBound, wordAt, Store.get?, h]
+    cases z <;> simp only [Sel.pageBound, word]
   have bound : ∀ p, boundedIn (fun q => q.holds tc val a act) p =
       boundedIn (fun q => q.holds tc val b act) p := by
     intro p
@@ -234,7 +288,7 @@ theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
     apply congrArg (List.all _)
     funext i
     split
-    all_goals simp only [Query.holds, lenOf, conc, wordAt, Store.get?, h, page]
+    all_goals simp only [Query.holds, lenOf, conc, word, page]
   simp only [locHolds, Loc.boundedAt, shapedAlong, bound, conc, shape]
   cases l <;> simp only [locSelects, concrete, conc]
 
@@ -291,11 +345,11 @@ theorem root_base (h : passedRefsOutside now act = true) (r : SRoot)
     | some w =>
       cases w with
       | owned | ref => simp [rootSel, hr] at he
-      | range a xs =>
+      | range a xs keys =>
         simp [rootSel, hr] at he
         obtain ⟨rfl, rfl⟩ := he
         have hp := List.all_eq_true.mp h _ (ov_root?_mem hr)
-        simp [passedOutside, ov_isEntryName, Held.base] at hp
+        simp [passedOutside, ov_isEntryName, Held.support, RefSupport.places, Held.base] at hp
         intro m eq
         simp [outsideAct, eq] at hp
 
@@ -754,7 +808,7 @@ theorem sameTarget (f : Facts tc pr val entry now act) {id : Nat × String}
   have start : SibsO (some z) ∧ NodupO (some z) := by
     cases z with
     | one => exact ⟨trivial, trivial⟩
-    | elems b es => exact ov_range_ok (r := b.root) wf
+    | elems b es => exact ov_range_ok (r := b.root) (keys := []) wf
   obtain ⟨ax, ox⟩ := ov_stepsFrom ex sx
   obtain ⟨ay, oy⟩ := ov_stepsFrom ey sy
   have both := ov_besideFrom f.cells f.answers f.ranges hj start.1 (fun _ => start.2) ox oy
@@ -929,7 +983,7 @@ theorem above (hwf : rangesWellFormed now = true)
       have sz : SibsO (some z) := by
         cases z with
         | one => trivial
-        | elems b es => exact (ov_range_ok (r := b.root) wf).1
+        | elems b es => exact (ov_range_ok (r := b.root) (keys := []) wf).1
       have fx := (ov_stepsFrom ex (shaped ex)).1
       have fy := (ov_stepsFrom ey (shaped ey)).1
       refine ⟨capture_sibs py (ov_suffixDepth hwf sz hd' fy).1, ?_⟩
@@ -992,8 +1046,8 @@ theorem holder {rt : Root → Option Ty} {b : Body Ty} (good : Joins.Good (fun _
       obtain ⟨y, hy, ht', he'⟩ : ∃ y, held.sel? = some y ∧ y.places = ts ∧ y.base? = held.base := by
         cases held with
         | owned => cases ht
-        | ref z => cases ht; exact ⟨.one z, rfl, rfl, rfl⟩
-        | range b es => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
+        | ref z _ => cases ht; exact ⟨.one z, rfl, rfl, rfl⟩
+        | range b es _ => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
       refine ⟨l, hl, y, hy, (good.holders.paths h hm l hl).1, ?_, ?_⟩
       · rw [ht', he']
         exact hh
