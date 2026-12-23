@@ -2583,9 +2583,12 @@ every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
 - the child's record keeps its reach and member flag, and owes releases `Good`
   admits as consumptions, ends of life that receive nothing and drops, but a
   cleanup release at the head (`Queue`);
-- each object the reach holds is alive (`liveAt` at the launch; `liveStep`:
-  `State.support` finds the statement that holds it, `State.positive` gives
-  it a handle, and `OtherStep.Life` keeps a live object with a handle alive).
+- each object the reach holds is alive (`liveAt` at the launch, `liveStep`
+  across a step). Both take the liveness of the objects statements hold
+  (`HeldLive.All`) as an argument, since `Ordinary.State` does not carry it.
+  `State.support` finds the statement that holds the object,
+  `HeldLive.heldCounted` gives the object a handle, and
+  `HeldLive.keepCounted` keeps an object with a handle alive across the step.
 
 The child's record at the launch comes from `Launch.childRecord`
 (`JoinLaunch.lean`, beside `Launch.childMode`): it runs, owes nothing, is a

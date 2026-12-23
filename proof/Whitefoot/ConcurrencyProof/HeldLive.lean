@@ -149,9 +149,6 @@ theorem launch_keeps {s : StrandId} {y : Strand P} (z o : StrandId) (site : Nat)
     rw [e]
     exact FrameStep.find?_append_some h
 
-theorem goto_id (t : Strand P) (n : P) : (t.goto n).id = t.id := by
-  unfold Strand.goto; split <;> rfl
-
 theorem Same.goto {x t : Strand P} (h : Same x t) (n : P) : Same x (t.goto n) := by
   unfold Strand.goto; split
   · exact ⟨h.id, h.member, h.starter, h.within, h.readOnly, h.redirect⟩
