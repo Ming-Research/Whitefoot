@@ -509,11 +509,6 @@ def releasedRoots (prm : Params) (pt : SourcePt) (gone : List String) : List Str
     | .binding _ r, [] => some r
     | _, _ => none
 
-/-- The expression whose outcome a `let` propagates, if it propagates one
-[ERR-3]. -/
-def propagated? (s : Tree) : Option Tree :=
-  (s.kids.find? (·.prod == "propagate_let_rhs")).bind fun rhs => rhs.kids.find? (·.prod == "expr")
-
 /-- The phase at which an activation goes on once the row at `pt`, a
 return's, a failed propagation's or the join of the calls the activation
 started (phase 9), has the value it returns: to that join where the function

@@ -1,5 +1,6 @@
 import Fixtures.DeclaredPlaces
 import Fixtures.FirstCaseCorners
+import Whitefoot.FirstCaseState
 
 /-!
 # Runs of result lists, propagations, starts, exchanges, const arms and made objects (#1785)

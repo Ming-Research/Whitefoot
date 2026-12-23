@@ -1287,6 +1287,11 @@ def testKind? (s : Tree) : Option String :=
   | "match_stmt" | "value_match" => some "match_stmt"
   | _ => none
 
+/-- The expression whose outcome a `let` propagates, if it propagates one
+[ERR-3]. -/
+def propagated? (s : Tree) : Option Tree :=
+  (s.kids.find? (·.prod == "propagate_let_rhs")).bind fun rhs => rhs.kids.find? (·.prod == "expr")
+
 /-- The phase at which the statement `s` has the value of its expression `e`:
 at 1, once a function the expression calls has returned; else at the second
 row, where the statement moves a part; else at 0. -/

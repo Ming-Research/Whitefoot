@@ -280,7 +280,8 @@ def stmtEdges {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
     | _ => []
   -- The arguments of a starting call, which its row evaluates.
   let startActs := fun (as : List (String × Tree)) =>
-    (as.mapM fun (n, a) => atomActs rd (nm s!"argument {n}") fuel a).map fun parts => parts.flatMap (·.1)
+    let parts : Option (List (List (Act σ) × String)) := as.mapM fun (n, a) => atomActs rd (nm s!"argument {n}") fuel a
+    parts.map fun ps => ps.flatMap (·.1)
   -- What a propagation does with the outcome `v` [ERR-3]: a success's
   -- payload, read while a root of its own holds the outcome, is bound; a
   -- failure is known to be one.
