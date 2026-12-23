@@ -174,14 +174,19 @@ theorem variant_declared (clean : argumentFaults sc = []) {pt : Point} {v : Opti
         refine reportsResolved (cx := cx) found ?_
         refine mapResult (m := constructionTy cx (some i) c id v)
           (f := fun r => (r.map ([·]), true)) ?_
-        simp only [constructionTy, cx, fault, bind_assoc]
+        simp only [constructionTy, cx, fault]
         exact afterStep fun _ => afterStep fun _ => reportOnly
       · refine initializer_variant init found fault ?_
         unfold variantFault at fault
         obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp fault
-        dsimp only at eq
-        split at eq <;> cases eq
-        exact (by decide : "TYPE-5" ≠ "CONST-1")
+        have rule : r.rule = "TYPE-5" := by
+          dsimp only at eq
+          repeat' split at eq
+          all_goals first
+            | contradiction
+            | (cases eq; rfl)
+        rw [rule]
+        decide
     rw [clean] at mem
     cases mem
 

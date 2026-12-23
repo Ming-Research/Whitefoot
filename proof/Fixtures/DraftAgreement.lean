@@ -2,6 +2,7 @@ import Fixtures.Chapter6Testing
 import Fixtures.RootValuesProbe
 import Fixtures.VerdictInputs
 import Whitefoot.Boundary
+import Whitefoot.OpTable
 import Whitefoot.TypeProof.Storage
 
 /-! # Agreement of the type model with the draft (#1307)
@@ -15,6 +16,7 @@ namespace Kernel.Modules.Fixtures.DraftAgreement
 open Kernel.Modules
 open Kernel.Modules.Fixtures
 open Kernel.Modules.Fixtures.Chapter6Testing
+open Kernel.Modules.Reader (stdDir)
 
 /-- Each case's name, the model's answer and the draft's. -/
 private def agree (cases : List (String × String × String)) : IO Unit := do
@@ -28,8 +30,16 @@ private def agree (cases : List (String × String × String)) : IO Unit := do
 
 private def placed (r : Rejection) : String := s!"{r.rule} {r.site.start}..{r.site.stop}"
 
+/-- The fixture's parameters with the operation table's own results. -/
+private def withTable : Kernel.L3Params :=
+  { l3Fixture with opResult := Kernel.opRowType (Kernel.Inventory.of []) [] }
+
+private def judge (p : Program) : Verdict :=
+  check fixtureParams probeFuel (selectFor p) (Kernel.chapter6Judgments fixtureParams withTable)
+    (perFunction (Kernel.chapter6InstanceCheck fixtureParams withTable)) fixtureSupplied (p.typed fixtureParams withTable)
+
 private def verdict (p : Program) : String :=
-  match runProbe p with
+  match judge p with
   | .accept => "accept"
   | .reject r => placed r
   | .input w => "input " ++ w
@@ -37,8 +47,8 @@ private def verdict (p : Program) : String :=
 
 /-- Every report of chapters 5 and 6 on a module. -/
 private def reports (p : Program) (m : ModId := bundleModule) : List Rejection :=
-  (tagged (chapter5Judgments fixtureParams ++ Kernel.chapter6Judgments fixtureParams l3Fixture)
-    (p.typed fixtureParams l3Fixture) m).map (·.2)
+  (tagged (chapter5Judgments fixtureParams ++ Kernel.chapter6Judgments fixtureParams withTable)
+    (p.typed fixtureParams withTable) m).map (·.2)
 
 /-- The sites one rule reports at, in the reports' order. -/
 private def sitesOf (rule : String) (p : Program) (m : ModId := bundleModule) : String :=
@@ -101,7 +111,7 @@ private def passing (cs : List Clause) : Sig :=
     (passing [above [.binder "n", .lit ".cap"]]), differs "generic 1")]
 
 -- An effect row names no definition.
-private def readsOf (x : String) : List STok := [.lit "reads", .lit "(", .binder x, .lit ")"]
+private def readsOf (x : String) : List STok := [.lit "reads", .binder x]
 private def rowed (v x : String) (e : List STok) : Sig := refs [.define v e] (readsOf x)
 #eval agree [
   ("v for n", pair (rowed "v" "v" [.binder "n"]) (rowed "v" "n" [.binder "n"]), differs "the effect row"),
@@ -267,7 +277,7 @@ private def nested (use : ExprW) : Program :=
 private def writing (row : List STok) (ty : TyW) (body : List StmtW) : String :=
   let f := unitDecl "f" [] 100 body [{ name := "r", kind := "&", ty }]
   sitesOf "SET-1" (constructed [enumE, .decl { f with header := { f.header with row } }, mainWith []])
-private def writes (x : String) : List STok := [.lit "writes", .lit "(", .binder x, .lit ")"]
+private def writes (x : String) : List STok := [.lit "writes", .binder x]
 private def setTo (x sfx : String) (scope : List Nat) : StmtW :=
   stmt (.assign (place x (cat 140 142) [.referent]) (.atom (lit "2" sfx (cat 143 145))) true) (cat 139 146) scope
 private def intoR : List StmtW := [intoE (rd "r" (cat 126 128) [.referent]) 124 0 [], setTo "w" "u16" [1]]
@@ -498,7 +508,7 @@ private def otherConstant (ty : String) : String :=
             results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }),
         .decl (mainView [exitWith "0" ⟨rootMain, 120, 150⟩] ⟨rootMain, 90, 100⟩)] }),
      (rootIface, rootInterface rootIface)]
-  match runProbe p with
+  match judge p with
   | .accept => "accept"
   | .reject r => r.rule
   | _ => "no verdict"
