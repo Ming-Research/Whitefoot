@@ -48,7 +48,6 @@ import Fixtures.Relations
 import Fixtures.States
 import Fixtures.SourceStates
 import Fixtures.ObligationProblems
-import Fixtures.KernelProbe
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
 import Fixtures.RelationCorners
