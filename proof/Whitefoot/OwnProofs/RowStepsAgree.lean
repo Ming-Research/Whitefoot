@@ -203,93 +203,103 @@ theorem gotoStepAgrees : GotoStepAgrees := by
       (x := m.afterRow s store evs) (y := m') (frames := st.frames)
       (hs.trans (Machine.afterRow_store m s store evs).symm) ht [] f callers (fun _ _ => rfl)).mp hw
 
-open RowStepsAgree Creation in
-/-- Block D (#1514): the creation of a shared object keeps the invariant in
-every program. -/
-theorem createStepAgrees : CreateStepAgrees := by
-  intro C P Ty _ _ R m m' s st f callers store es w x d n hfrom hp hm hfr hres
-  obtain ⟨mc, e, made, left⟩ := create_machine hfrom hp hm hfr hres
-  have real := hfrom.1.1
-  obtain ⟨run, frame, callersAgree⟩ := frames_before hfrom hp hm hfr
-  have rest := createKeepsSuspended C P Ty R m m' s st f callers store es w x d n hfrom hp hm hfr hres
-    (suspendedFramesAgree C P Ty R m s st f callers store es _ hfrom.1 run hfr frame callersAgree
-      hfrom.2.2.2.2.2 hres)
-  have written := WaitingCreate.step_of hfrom run hfr hres
-  have fresh := WaitingCreate.unheld hfrom.1 hfrom.2.2.1 f.origin
-  generalize (f.origin, (m.counts f.origin).creations) = o at written fresh
-  obtain ⟨fn, j, b, input, point, hb, state, before⟩ := frame
-  obtain ⟨g, i, hg, rz⟩ := realizes_at real run
-  rw [point] at hg
-  obtain ⟨eg, ei⟩ := Prod.mk.inj (Option.some.inj hg)
-  subst g i
-  have res := hres
-  unfold Realized.result at res
-  rw [res] at rz
-  obtain ⟨c, input', node, hnode, acts, _⟩ := stepRealizes_ok rz
-  obtain ⟨b', hb', hi, hn, rfl⟩ := nodeAt?_some hnode
-  rw [hb] at hb'
-  cases hb'
-  rw [Realized.ins_of_stateAt hb state] at hi
-  cases hi
-  have form := formed_at real.2.1 hb (Realized.ins_of_stateAt hb state) hn
-  simp only [stepActs, Bool.and_eq_true] at acts
-  obtain ⟨⟨name, src, stateTy, last, hd⟩, k, next, edge⟩ := next_of_create hn acts.2
-  obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
-  have out := Realized.outAt_of (R := R) hb (pass.atNode (List.getElem?_eq_some_iff.mp hn).1).after
-  have straight := ordinary form last
-  have after : frameAgrees R.tc (R.val m f) store (m.afterRow s store es).trace (R.rootTy st.frames store) b
-      f.act [d] [] _ = true :=
-    rowEventsAgreeShared C P Ty R m s st f fn j b node input _ store es _ hfrom.1 run point hb hn
-    straight state out before (Realized.shares_of_running hfrom.2.2.2.2.1 run point hb state)
-    hfrom.2.2.2.2.2 hres
-  let a := (m.afterRow s store es).originOf s
-  let u := store.setRoot (.state o) (some (.owned x))
-  let t := (WaitingCreate.stateWritten (m.afterRow s store es) s a o x).trace
-  have middle : frameAgrees R.tc (R.val m f) u t (R.rootTy st.frames u) b f.act [d] [] _ = true :=
-    WaitingCreate.running_state hfrom.1 run hfr hres fresh point hb hn straight last state out a after
-  have own : b.isOwn name = true :=
+namespace RowStepsAgree
+
+open Creation
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- After the first write of a creation, some object is named by no root of
+the store, and the trace still records what each binding selects. -/
+private theorem created_tracked {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {store : Store} {es : List RowEvent} {ctl : Control P} (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store es ctl) (o : ObjId) (x : Owned)
+    (a : StrandId) :
+    ∃ o', Tracked o' (store.setRoot (.state o) (some (.owned x)))
+      (WaitingCreate.stateWritten (m.afterRow s store es) s a o x).trace := by
+  apply tracked_unused
+  intro r y ts hy targets
+  by_cases eq : r = .state o
+  · subst eq
+    rw [Store.root?_setRoot_self] at hy
+    cases hy
+    cases targets
+  · rw [Store.root?_setRoot_other _ _ eq] at hy
+    obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAfter reach run res _ _ _ hy targets
+    refine ⟨i, ?_⟩
+    change lastBind (appendEvents (m.afterRow s store es).trace s a
+      [.create o, Creation.written ⟨.state o, []⟩]) r = _
+    simpa [append_cons, append_nil, last_push, Creation.written] using bound
+
+/-- The running frame agrees with the state after its node once both writes
+of a creation are made. -/
+private theorem created_frame (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P}
+    (frames : d.st.frames = d.f :: callers) {w : Owned → List ObjId} {x : Owned} {dest : Place} {n : P} {o : ObjId}
+    (res : d.R.result d.m d.st d.f = .ok d.store d.events (.create .shared w x dest n))
+    (written : WaitingCreate.Step d.R d.m m' d.strand d.st d.f callers d.store d.events x dest o n)
+    (fresh : o ∉ d.st.holding) {name : String} {src : Src Ty} {stateTy : Ty}
+    (last : d.node.evs.getLast? = some (.share name src stateTy)) (target : dest = Place.binding d.f.act name)
+    (after : frameAgrees d.R.tc (d.R.val d.m d.f) d.store (d.m.afterRow d.strand d.store d.events).trace
+      (d.R.rootTy d.st.frames d.store) d.b d.f.act [dest] [] d.output = true) :
+    frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act [] []
+      d.output = true := by
+  have real := d.reached.1
+  have form := formed_at real.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
+  have own : d.b.isOwn name = true :=
     Guards.own_of_formed form _ (Ev.mem_of_getLast? last) name List.mem_cons_self
-  obtain ⟨ty, decl, handle⟩ := created_handle real.2.2.2.1 hb hn last own
-  let row : RowContext C P Ty :=
-    { R, m, strand := s, st, f, fn, j, b, node, input, output := _, store, events := es
-      ctl := .create .shared w x d n, reached := hfrom.1, running := run, point, body := hb, atNode := hn
-      ordinary := straight, state, out, result := hres, agrees := before
-      shared := Realized.shares_of_running hfrom.2.2.2.2.1 run point hb state, history := hfrom.2.2.2.2.2 }
-  obtain ⟨dest, whole⟩ := RowControl.handle_receiver row hfr decl handle
-    (share_output last (row.output_after.trans (Joins.passEvents_fst _ _ _).symm)) m'.store
-  have types : R.rootTy st.frames m'.store = R.rootTy st.frames u :=
-    WaitingCreate.handle_types hfrom.1 run hfr hd point hb own written.stored
-  obtain ⟨o', track⟩ : ∃ o', Tracked o' u t := by
-    apply tracked_unused
-    intro r y ts hy targets
-    change (store.setRoot (.state o) (some (.owned x))).root? r = some y at hy
-    by_cases eq : r = .state o
-    · subst eq
-      rw [Store.root?_setRoot_self] at hy
-      cases hy
-      cases targets
-    · rw [Store.root?_setRoot_other _ _ eq] at hy
-      obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAfter hfrom.1 run hres _ _ _ hy targets
-      refine ⟨i, ?_⟩
-      change lastBind (appendEvents (m.afterRow s store es).trace s a
-        [.create o, Creation.written ⟨.state o, []⟩]) r = _
-      simpa [append_cons, append_nil, last_push, Creation.written] using bound
-  have outside : passedRefsOutside u f.act = true := by
+  obtain ⟨ty, decl, handle⟩ := created_handle real.2.2.2.1 d.body d.atNode last own
+  obtain ⟨receives, whole⟩ := RowControl.handle_receiver d frames decl handle
+    (share_output last (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)) m'.store
+  have middle := WaitingCreate.running_state d.reached d.running frames res fresh d.point d.body d.atNode d.ordinary
+    last d.state d.out ((d.m.afterRow d.strand d.store d.events).originOf d.strand) after
+  have types := WaitingCreate.handle_types d.reached d.running frames target d.point d.body own written.stored
+  obtain ⟨o', track⟩ := created_tracked d.reached d.running res o x
+    ((d.m.afterRow d.strand d.store d.events).originOf d.strand)
+  have outside : passedRefsOutside (d.store.setRoot (.state o) (some (.owned x))) d.f.act = true := by
     have facts := middle
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at facts
     exact facts.1.2.2.1
   have stored := written.stored
-  rw [hd, Place.binding, Store.put_root] at stored
-  have install : Installed o' f.act name u m'.store t (.handle o) :=
-    ⟨(Option.some.inj stored).symm, track, outside, dest.user⟩
-  have trace : m'.trace = t.push ⟨s, Creation.written (Place.binding f.act name), a, false⟩ := by
-    rw [← hd]
-    exact written.trace.trans (WaitingCreate.append_one _ _ _ _)
-  rw [hd, ← types] at middle
-  refine next_agrees hfrom run hfr left
-    ((create_strands made).trans (Machine.afterRow_strands m s store es)) point hb next ?_ rest
+  rw [target, Place.binding, Store.put_root] at stored
+  have install := Installed.mk (value := .handle o) (Option.some.inj stored).symm track outside receives.user
+  have trace := written.trace.trans (WaitingCreate.append_one _ _ _ _)
+  rw [target] at trace
+  rw [target, ← types] at middle
+  exact install.agrees receives (by simp [fitsTy, fitsF, handle]) (whole _ _) middle _ _ trace
+
+private theorem create_row (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P}
+    (hfrom : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
+    (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {w : Owned → List ObjId} {x : Owned} {dest : Place}
+    {n : P} (ctl : d.ctl = .create .shared w x dest n) : d.R.AllAgree m' := by
+  have real := d.reached.1
+  have hp := d.running.2.2.2.1
+  have hm := d.running.2.2.2.2.1
+  have res := d.result
+  have after := RowControl.after_row d rowEventsAgreeShared
+  have acts := d.toRowRun.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have control := acts.2
+  rw [ctl] at res after control
+  obtain ⟨⟨name, src, stateTy, last, target⟩, k, next, edge⟩ := next_of_create (c := d.context) d.atNode control
+  obtain ⟨mc, e, made, left⟩ := create_machine hfrom hp hm frames res
+  have rest := createKeepsSuspended C P Ty d.R d.m m' d.strand d.st d.f callers d.store d.events w x dest n hfrom hp
+    hm frames res (suspendedFramesAgree C P Ty d.R d.m d.strand d.st d.f callers d.store d.events _ d.reached
+      d.running frames ⟨d.fn, d.j, d.b, d.input, d.point, d.body, d.state, d.agrees⟩ below d.history res)
+  have top := created_frame d frames res (WaitingCreate.step_of hfrom d.running frames res)
+    (WaitingCreate.unheld d.reached d.running.2.2.1 d.f.origin) last target after
+  refine next_agrees hfrom d.running frames left
+    ((create_strands made).trans (Machine.afterRow_strands d.m d.strand d.store d.events)) d.point d.body next ?_ rest
   intro a' ha' carried
-  exact edgeKeepsAgreement C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn edge out ha' carried
-    (install.agrees dest (by simp [fitsTy, fitsF, handle]) (whole _ _) middle s a trace)
+  exact edgeKeepsAgreement C P Ty d.R d.fn d.j k d.b d.node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 d.body d.atNode
+    edge d.out ha' carried top
+
+end RowStepsAgree
+
+/-- Block D (#1514): the creation of a shared object keeps the invariant in
+every program. -/
+theorem createStepAgrees : CreateStepAgrees := by
+  intro C P Ty _ _ R m m' s st f callers store es w x d n hfrom hp hm hfr hres
+  exact RowControl.ofRow hfrom hp hm hfr hres (fun _ same => by cases same)
+    fun row step frames below ctl => RowStepsAgree.create_row row step frames below ctl
 
 end Kernel
