@@ -2,9 +2,8 @@
 
 Item 1781 closed seven places where the draft (`spec/next/`) cited the wrong
 rule, left a case without a rule, or stated what no program could do. This
-record keeps what was found and what each choice changes for a later reader of
-the draft; the rules themselves are in the draft. It is deleted with
-`spec/next/` at the switch.
+record keeps what was found and how each gap was closed; the rules themselves
+are in the draft. It is deleted with `spec/next/` at the switch.
 
 ## What was run
 
@@ -27,15 +26,5 @@ no rule.
 | Six citations | FN-1 states a function's boundary, and six sentences cited it for control flow: OWN-11, LIV-1 and OP-5 for the structural normal-control graph; LIV-1, STOR-3 and STATE-5 for the edges that leave a scope, the hidden counted update and the edges that continue a loop | the first three cite FN-11 and the last three GRAM-13 |
 | What a module's verdict reads | MOD-8 named only the interfaces a module may name | the interfaces its row reaches, directly or through other rows, as the compiler already read them |
 
-## For the manual's rewrite (item 742)
-
-- A boxed runtime-capacity array is copied element by element: build a new box
-  with `box_array_filled` and write each element into it. `let c = b.inner;`,
-  `let c = cell^;`, `set b.inner = c.inner;` and `set b^ = c^;` over
-  `Array<T>` are refused.
-- `Array<T>` does not satisfy a `copy` bound, even for a parameter reached only
-  through a reference, whatever its element. `Array<T, N>` does when its
-  element does.
-- A struct or an enum that holds itself other than through a `Box` is refused,
-  one whose only such field is an array of capacity zero included. The active
-  rules accept that one.
+What these choices change in the manual is in
+[MANUAL-AFTER-SWITCH.md](MANUAL-AFTER-SWITCH.md).
