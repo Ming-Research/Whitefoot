@@ -10,7 +10,9 @@
 # FAKE_LAKE_BUILD_STATUS ends `lake build` with that status. The build stage's
 # label and budget row follow how much of the model a restored directory
 # rebuilds. Small models with a budget table of their own check this with and
-# without prior module timings. The memory limit of each stage, which costs
+# without prior module timings. A small Git history and a stand-in for `gh` check
+# which kept build a check starts from and which it keeps. The memory limit of
+# each stage, which costs
 # five sudo calls a stage on a host that gives it, is checked in its own
 # section at the end; the cases before it run with no limit.
 set -euo pipefail
@@ -28,6 +30,14 @@ stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 stage=${stage#--no-build }
 if [ "$stage" = build ]; then
+    # Lake writes a module's setup file before it builds the module and its
+    # trace once the module has passed.
+    for stem in ${FAKE_LAKE_FINISHED:-} ${FAKE_LAKE_BEGUN:-}; do
+        : > ".lake/build/ir/$stem.setup.json"
+    done
+    for stem in ${FAKE_LAKE_FINISHED:-}; do
+        : > ".lake/build/lib/lean/$stem.trace"
+    done
     [ -z "${FAKE_LAKE_BUILD_STATUS:-}" ] || exit "$FAKE_LAKE_BUILD_STATUS"
     echo "✔ [1/3] Built WhitefootProof.Syntax (0.2s)"
 fi
@@ -588,17 +598,40 @@ grep -q '^proof-build-unestimated 0$' "$work/logs-norecord/stages" || fail "a re
 [ "$(cat "$work/logs-norecord/build-class")" = wide ] || fail "a restored directory with no record was not classed wide"
 expect_budget norecord proof-build-unestimated 300
 
-# The record stays only where the build passed: a failed build deletes it, so
-# the next restore of that directory has no record; the stages after it still run.
+# A failed build leaves in the record what it finished and what it did not have
+# to make, so that its directory can be kept. A change of B, F and I rebuilds
+# six modules. The build finishes F, G and I and begins B and H, and Sub.C, which
+# imports B, is never begun: the record leaves out those three, whose last times
+# are 3, 5 and 4 s. The stages after the failed build still run.
 keep_build
-echo "-- changed" >> "$tree/proof/Sub/C.lean"
-run_model failed build
-grep -q '^proof-build-cached 1$' "$work/logs-failed/stages" || fail "the failed narrow build was not in the stages file"
+time_pairs 3 B
+time_pairs 4 Sub/C
+time_pairs 5 H
+for changed in B F I; do echo "-- changed" >> "$tree/proof/$changed.lean"; done
+FAKE_LAKE_FINISHED="F G I" FAKE_LAKE_BEGUN="B H" run_model failed build
+grep -q '^proof-build-cached 1$' "$work/logs-failed/stages" || fail "the failed build was not in the stages file"
 grep -q '^proof-syntax 0$' "$work/logs-failed/stages" || fail "the stages after a failed build did not run"
-[ ! -e "$tree/proof/.lake/whitefoot-sources" ] || fail "a failed build left the record of its sources"
+[ "$(cut -d' ' -f2 "$record" | tr '\n' ' ')" = "A.lean E.lean F.lean G.lean I.lean Sub/D.lean " ] \
+    || fail "the record after a failed build does not name the finished and the untouched modules alone: $(cut -d' ' -f2 "$record" | tr '\n' ' ')"
+[ "$(grep ' F.lean$' "$record" | cut -d' ' -f1)" = "$(perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)' "$tree/proof/F.lean")" ] \
+    || fail "the record after a failed build does not hold the source F was built from"
+[ "$(cat "$work/logs-failed/unfinished")" = 12 ] || fail "the failed build's unfinished modules were counted as $(cat "$work/logs-failed/unfinished") s, not 12"
+[ ! -e "$tree/proof/whitefoot-times" ] || fail "a failed build left module timings"
+# The next restore rebuilds those three. Their stamps give no interval, so
+# their times come from the kept timings.
+printf '3000 B.lean\n4000 Sub/C.lean\n5000 H.lean\n' > "$tree/proof/whitefoot-times"
 run_model after-failed
-grep -q 'the kept directory has no record of its sources' "$work/after-failed.txt" || fail "the restore of a directory a build failed in had a record"
-[ -s "$tree/proof/.lake/whitefoot-sources" ] || fail "the passing build after it did not write the record again"
+expect_build after-failed proof-build-cached "3 of 9 modules to rebuild (3 changed since the kept directory was built)" wide
+grep -q '^proof-check: estimated rebuild 12.000 s of ' "$work/after-failed.txt" \
+    || fail "the restore of a failed build's directory did not estimate from the kept timings: $(grep '^proof-check: estimated' "$work/after-failed.txt")"
+[ "$(wc -l < "$record" | tr -d ' ')" -eq 9 ] || fail "the passing build after a failed one did not record every module"
+[ ! -e "$work/logs-after-failed/unfinished" ] || fail "a passing build left the seconds of unfinished modules"
+# A failed build of a directory with no record cannot tell what was up to date,
+# so only what it finished is recorded.
+keep_build
+rm -f "$record"
+FAKE_LAKE_FINISHED="F" run_model failed-unknown build
+[ "$(cut -d' ' -f2 "$record")" = F.lean ] || fail "a failed build of a directory with no record recorded more than it finished: $(cut -d' ' -f2 "$record" | tr '\n' ' ')"
 
 # The cases above run every stage through run-check.pl. The timing cases need
 # its real budget and exit handling for the build stage only.
@@ -914,6 +947,184 @@ FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=137 bash "$script" "$work/logs-stopped" 
 [ "$status" -eq 1 ] || fail "a check whose build was stopped exited $status, not 1"
 [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,exe theorems,exe conformance,exe runs,exe syntax," ] \
     || fail "the stages after a stopped build did not finish it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+
+# Which kept build a check starts from (.github/proof-sources.pl select), over a
+# small history. The numbers are the seconds of each module, and Left and Right
+# import Base:
+#
+#   Base 10   Left 20   Right 30   Solo 5   Far 40
+#
+#   old1 .. old9 -- root -- main1 (Right) ------------ main2 (Far)
+#                      \         \
+#                       work1 ---- merge -- head (Solo)
+#                       (Left)          \
+#                                        other (Solo, another work's)
+#
+# From main1 the checked commit `head` differs in Left and Solo, 25 s; from
+# work1 in Right and Solo, 35 s; from merge in Solo, 5 s, and from other in
+# Solo, 5 s, which no check may start from.
+starts=$work/starts
+cat > "$work/bin/gh" <<'STANDIN'
+#!/usr/bin/env bash
+[ -z "${FAKE_GH_STATUS:-}" ] || { echo 'HTTP 503' >&2; exit "$FAKE_GH_STATUS"; }
+query=${!#}
+prefix=${query##*&key=}
+jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]}]' "$FAKE_GH_ENTRIES"
+STANDIN
+chmod +x "$work/bin/gh"
+mkdir -p "$starts/proof"
+cd "$starts"
+export GIT_ALLOW_PROTOCOL=file
+git -c init.defaultBranch=main init -q
+git config user.name test
+git config user.email test@example.invalid
+git config commit.gpgsign false
+git config uploadpack.allowFilter true
+printf '/whitefoot-times\n' > proof/.gitignore
+for stem in Base Solo Far; do echo "def x$stem := 1" > "proof/$stem.lean"; done
+for stem in Left Right; do printf 'import Base\ndef x%s := 1\n' "$stem" > "proof/$stem.lean"; done
+: > "$work/tree-names"
+# commit_as NAME [MODULE]: commits a change of the module and names its tree.
+commit_as() {
+    [ -z "${2:-}" ] || echo "-- $1" >> "proof/$2.lean"
+    git add proof
+    git commit -q -m "$1"
+    echo "s/$(git rev-parse HEAD:proof)/$1/g" >> "$work/tree-names"
+}
+for index in 1 2 3 4 5 6 7 8 9; do commit_as "old$index" Base; done
+commit_as root Base
+git checkout -q -b work
+commit_as work1 Left
+git checkout -q main
+commit_as main1 Right
+git checkout -q work
+git merge -q --no-edit main
+echo "s/$(git rev-parse HEAD:proof)/merge/g" >> "$work/tree-names"
+git checkout -q -b other
+commit_as other Solo
+git checkout -q main
+commit_as main2 Far
+git checkout -q work
+commit_as head Solo
+git update-ref refs/remotes/origin/main main
+tree_of() { sed -n "s|^s/\(.*\)/$1/g\$|\1|p" "$work/tree-names"; }
+start_times() { printf '10000 Base.lean\n%s Left.lean\n30000 Right.lean\n5000 Solo.lean\n40000 Far.lean\n' "$1" > proof/whitefoot-times; }
+# entries [REF:]SPACE:NAME[:SECONDS] ...: what the cache holds; SPACE is formal
+# or fast, SECONDS makes a failed build's entry, and the ref is main's unless given.
+entries() {
+    local word ref space name seconds
+    for word in "$@"; do
+        case $word in
+        formal:* | fast:*) ref=refs/heads/main ;;
+        *) ref=refs/heads/${word%%:*} word=${word#*:} ;;
+        esac
+        IFS=: read -r space name seconds <<< "$word"
+        case $space in formal) space=proof-lake-v2 ;; *) space=fast-proof-v3 ;; esac
+        printf '%s %s-Linux-cfg-%s%s\n' "$ref" "$space" "$(tree_of "$name")" "${seconds:+-partial-$seconds}"
+    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}]' > "$work/entries"
+}
+# expect_start CASE USE "KEPT KEY ...": the choice, with each tree by its name.
+expect_start() {
+    local got
+    rm -f "$work/start-output"
+    GITHUB_OUTPUT=$work/start-output GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/try FAKE_GH_ENTRIES=$work/entries \
+        perl "$sources" select Linux-cfg "$2" > "$work/start.txt" 2>&1 || fail "$1: the choice failed: $(cat "$work/start.txt")"
+    got=$(perl -0777 -ne '
+        my %v = /^(\w+)<<END_OF_KEYS\n(.*?)\nEND_OF_KEYS$/gms;
+        print join(" ", $v{kept}, grep { $_ ne "" } $v{key}, split /\n/, $v{restore_keys});
+    ' "$work/start-output" | sed -f "$work/tree-names" | sed -e 's/proof-lake-v2-Linux-cfg-/formal:/g' -e 's/fast-proof-v3-Linux-cfg-/fast:/g')
+    [ "$got" = "$3" ] || fail "$1: chose '$got', not '$3': $(cat "$work/start.txt")"
+}
+sources=$(dirname "$script")/proof-sources.pl
+start_case() { ( "$@" ) || start_failures=$((start_failures + 1)); }
+start_failures=0
+start_times 20000
+entries fast:work1 formal:main1 formal:root
+start_case expect_start "main's ancestor is closer than the work's build" fast 'none formal:main1 fast:work1 formal:root'
+start_times 50000
+start_case expect_start "the work's build is closer than main's ancestor" fast 'none fast:work1 formal:main1 formal:root'
+start_case expect_start 'a formal check reads no build of the fast check' formal 'none formal:main1 formal:root'
+start_times 20000
+entries fast:other formal:other formal:main1
+start_case expect_start "another work's unmerged sources" fast 'none formal:main1'
+start_case expect_start "another work's unmerged sources, formal" formal 'none formal:main1'
+entries elsewhere:fast:merge formal:main1
+start_case expect_start 'an entry under another ref' fast 'none formal:main1'
+entries try:fast:merge formal:main1
+start_case expect_start "an entry under the run's ref" fast 'none fast:merge formal:main1'
+entries fast:merge:60 formal:main1
+start_case expect_start "a failed build with much unfinished" fast 'none formal:main1 fast:merge-partial-60'
+entries fast:merge:2 formal:main1
+start_case expect_start "a failed build with little unfinished" fast 'none fast:merge-partial-2 formal:main1'
+entries fast:head formal:main1
+start_case expect_start 'the same sources' fast 'full fast:head formal:main1'
+start_case expect_start 'the same sources built by the fast check, formal' formal 'none formal:main1'
+entries fast:head:9 formal:main1
+start_case expect_start 'a failed build of the same sources' fast 'partial fast:head-partial-9 formal:main1'
+entries fast:other fast:main2 formal:main2 formal:other
+start_case expect_start "no build of this history, one of main's" fast 'none formal:main2'
+entries fast:other fast:main2
+start_case expect_start 'no build a check may start from' fast none
+entries
+start_case expect_start 'an empty cache' fast none
+entries formal:old1 formal:old2 formal:old3 formal:old4 formal:old5 formal:old6 formal:old7 formal:old8 formal:old9 formal:root formal:main1 formal:merge
+start_case expect_start 'more builds than one request takes' fast \
+    'none formal:merge formal:main1 formal:root formal:old9 formal:old8 formal:old7 formal:old6 formal:old5 formal:old4 formal:old3'
+entries fast:other fast:head
+FAKE_GH_STATUS=1 start_case expect_start 'the list fails' fast \
+    'none formal:head fast:head formal:main2 formal:main1 formal:root formal:old9 formal:old8 formal:old7 formal:old6 formal:old5'
+FAKE_GH_STATUS=1 start_case expect_start 'the list fails, formal' formal \
+    'none formal:head formal:main2 formal:main1 formal:root formal:old9 formal:old8 formal:old7 formal:old6 formal:old5 formal:old4'
+# A checkout of one commit fetches the history it needs; where it cannot, only
+# a build of the same sources is a start.
+git clone -q --depth 1 --branch work "file://$starts" "$work/one-commit"
+cp -R "$work/one-commit" "$work/cut-off"
+git -C "$work/cut-off" remote set-url origin "file://$work/nowhere"
+for checkout in one-commit cut-off; do
+    cp proof/whitefoot-times "$work/$checkout/proof/whitefoot-times"
+done
+entries fast:work1 formal:main1 fast:other
+cd "$work/one-commit"
+start_case expect_start 'a checkout of one commit' fast 'none formal:main1 fast:work1'
+cd "$work/cut-off"
+start_case expect_start 'a history that cannot be fetched' fast none
+entries fast:head formal:main1
+start_case expect_start 'a history that cannot be fetched, the same sources' fast 'full fast:head'
+cd "$starts"
+
+# What the workflows keep: expect_keep CASE USE KEPT MATCHED STATUS CLASS UNFINISHED KEY
+# with `-` for a file the driver did not leave and for no key.
+expect_keep() {
+    local logs=$work/keep-logs matched='' got=''
+    rm -rf "$logs" "$work/keep-output"
+    mkdir "$logs"
+    [ "$5" = - ] || printf 'proof-coverage 0\nproof-build-cached %s\nproof-theorems 1\n' "$5" > "$logs/stages"
+    [ "$6" = - ] || echo "$6" > "$logs/build-class"
+    [ "$7" = - ] || echo "$7" > "$logs/unfinished"
+    [ "$4" = - ] || matched=${4/:/-Linux-cfg-}
+    matched=${matched/formal/proof-lake-v2} matched=${matched/fast/fast-proof-v3}
+    matched=${matched/head/$(tree_of head)} matched=${matched/main1/$(tree_of main1)}
+    GITHUB_OUTPUT=$work/keep-output perl "$sources" keep "$logs" Linux-cfg "$2" "$3" "$matched" > "$work/keep.txt" 2>&1 \
+        || fail "$1: $(cat "$work/keep.txt")"
+    got=$(sed -n '/^key<</{n;p;}' "$work/keep-output" | sed -f "$work/tree-names" \
+        | sed -e 's/proof-lake-v2-Linux-cfg-/formal:/' -e 's/fast-proof-v3-Linux-cfg-/fast:/')
+    [ "${got:--}" = "$8" ] || fail "$1: kept as '$got', not '$8': $(cat "$work/keep.txt")"
+}
+start_case expect_keep 'a passed formal build' formal none formal:main1 0 narrow - formal:head
+start_case expect_keep 'a failed formal build' formal none formal:main1 1 wide 9 -
+start_case expect_keep 'a formal build of kept sources' formal full - 0 narrow - -
+start_case expect_keep 'a build that never ran' formal none - - - - -
+start_case expect_keep 'a wide fast build' fast none formal:main1 0 wide - fast:head
+start_case expect_keep 'a fast build from nothing' fast none - 0 cold - fast:head
+start_case expect_keep 'a narrow fast build' fast none formal:main1 0 narrow - -
+start_case expect_keep 'a failed wide fast build' fast none formal:main1 1 wide 9 fast:head-partial-9
+start_case expect_keep 'a failed narrow fast build' fast none formal:main1 1 narrow 9 -
+start_case expect_keep "a failed build of a driver that leaves no record" fast none formal:main1 1 wide - -
+start_case expect_keep 'a second failed build of the same sources' fast partial fast:head-partial-9 1 wide 5 -
+start_case expect_keep 'a passed build over a failed one' fast partial fast:head-partial-9 0 wide - fast:head
+start_case expect_keep 'a restored build of the same sources that was not listed' fast none formal:head 0 wide - -
+[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice of a kept build failed"
+cd "$work/checkout"
 
 # The memory limit of each stage. Where the host can give it (Linux with
 # cgroup v2, the memory controller enabled for the root's children and sudo
