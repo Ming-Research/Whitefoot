@@ -672,7 +672,7 @@ impl State<'_> {
     /// The value where the conditions of the one that gives `value` hold, and
     /// the value elsewhere, also where a part of it stopped at the ceiling;
     /// `None` where no condition gives it.
-    pub(crate) fn conditional(&mut self, value: ValueId) -> Result<Option<(ValueId, ValueId)>, StateFailure> {
+    pub(crate) fn conditional_inputs(&mut self, value: ValueId) -> Result<Option<(ValueId, ValueId)>, StateFailure> {
         if let Node::Cond { then, otherwise, .. } = self.node(value) {
             return Ok(Some((*then, *otherwise)));
         }

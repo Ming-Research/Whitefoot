@@ -197,7 +197,7 @@ pub(super) fn reads_measure(
             pending.extend(terms.iter().map(|(value, _)| *value));
         } else if let Some((_, arms)) = state.joined_inputs(value)? {
             pending.extend(arms);
-        } else if let Some((then, otherwise)) = state.conditional(value)? {
+        } else if let Some((then, otherwise)) = state.conditional_inputs(value)? {
             pending.extend([then, otherwise]);
         }
     }
@@ -544,7 +544,7 @@ impl Said {
         // parts, stopped at the atoms' ceiling or not.
         let (inputs, cases) = match ty {
             Some(CheckedType::Integer(_) | CheckedType::Unit | CheckedType::Bool | CheckedType::Float(_)) => (None, None),
-            _ => (state.joined_inputs(value)?, state.conditional(value)?),
+            _ => (state.joined_inputs(value)?, state.conditional_inputs(value)?),
         };
         let found = match (&node, ty) {
             (_, Some(CheckedType::Integer(ty))) => Below {
