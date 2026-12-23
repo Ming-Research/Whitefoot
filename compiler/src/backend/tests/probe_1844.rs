@@ -4,7 +4,6 @@ use std::process::Command;
 
 fn results(bundle: &str, step: usize, sanitize: bool, long: bool) -> Vec<String> {
     let mut lines = Vec::new();
-    let _ = long;
     for (index, program) in bundle.split("=== ").skip(1).enumerate() {
         let (name, source) = program.split_once('\n').expect("a name");
         let mut line = name.to_owned();
@@ -18,7 +17,7 @@ fn results(bundle: &str, step: usize, sanitize: bool, long: bool) -> Vec<String>
                 Ok(module) => module,
                 Err(failure) => {
                     let text = format!("{failure}").replace('\n', " | ");
-                    line.push_str(&format!(" STOP {}", &text[..text.len().min(if long { 420 } else { 160 })]));
+                    line.push_str(&format!(" STOP {}", text.chars().take(if long { 420 } else { 260 }).collect::<String>()));
                     break;
                 }
             };
