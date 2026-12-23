@@ -14,7 +14,7 @@ public fn chained(s: Outer) -> r: unit pure contract {
 
 public fn indexed(a: Array<u64, 4>) -> r: unit pure contract {
   define t = a;
-  requires t[0_u64] < 10_u64;
+  requires forall low(k in 0_u64..4_u64): t[k] < 10_u64;
 } doc "Carries a contract.";
 
 public fn ordered(n: &[u8]) -> r: unit pure contract {
