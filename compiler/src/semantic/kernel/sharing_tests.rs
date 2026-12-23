@@ -8,8 +8,7 @@ use super::relation::recording::{FormationRecord, Recording};
 use super::tallies::{Counting, Tally};
 use crate::{CompilerLimits, RuleSet, SourceInput, check_under};
 
-const MAIN: &str = "
-fn main() -> status: std::process::ExitStatus pure {
+const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
