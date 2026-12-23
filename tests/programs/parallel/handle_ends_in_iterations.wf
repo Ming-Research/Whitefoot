@@ -75,7 +75,7 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   place_back(window: &slots, value: move first);
   let sums = array_filled::<u64, 2>(value: 0_u64);
   let rounds = array_filled::<u64, 2>(value: 10_u64);
-  set rounds[0_u64] = 800_u64;
+  set rounds[0_u64] = 6000_u64;
   let seen = spawn watch(clock: move watch_clock, first: move watched_first, second: move watched_second);
   replace_both(slots: &slots, sums: &sums, rounds: &rounds, spare: &spare);
   if sums[0_u64] == sums[1_u64] {
