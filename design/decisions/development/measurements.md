@@ -27,9 +27,6 @@ An opted-in slice can publish script-selected details as a separate artifact aft
 - rejected: an agent proposed keeping successful commands' standard output and error; the architect rejected it for the owner, because researchers would have to extract the relevant records from build and debug logs.
 - rejected: an agent proposed trying publication for every request; the architect rejected it for the owner, because publication time would reduce the budget for later slices of ordinary comparisons.
 
-### decision depth-one-key-value-pieces-use-a-cheaper-client
-`compare-firn` drives GET, SET and MSET at depth 1 with `redis-load`, a client cheaper than redis-benchmark, and compares the request rate the server then bounds.
-
 ### decision data-placement-is-not-controlled-in-a-measurement
 A measurement does not record where a kernel's data is mapped or set a kernel aside for it; the rotation of the sides and the twin's interval show what noise it adds.
 - replaced: A control that recorded both arms' mapping calls and set aside a kernel whose 32 positions ranked unlike in two rounds was on main; the owner changed it, because it is one more mechanism and adds two minutes a run, and the NUC is an Intel, not the AMD hosts that showed the effect.
