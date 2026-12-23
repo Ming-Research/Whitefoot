@@ -25,6 +25,9 @@ structure Registry (m : Machine P) : Prop where
   state : ∀ o v, m.store.root? (.state o) = some v → (m.obj? o).isSome = true
   registered : ∀ o w, (o, w) ∈ m.walks → (m.obj? o).isSome = true
 
+/-- Every handle of the object has ended. -/
+def Spent (m : Machine P) (o : ObjId) : Prop := (m.obj? o).isSome = true ∧ m.outstanding o = 0
+
 /-- A part of a step of strand `s`, which holds the objects `hs`. The strand
 carries the handles `before` into it and `after` out of it, the activations
 `new` begin, and the ends of life `ps` are owed after it. -/
@@ -43,6 +46,7 @@ structure Moves (s : StrandId) (hs : List ObjId) (new : List ActId) (ps : List P
   acts : ∀ a ∈ m'.store.acts, a ∈ m.store.acts ∨ a ∈ new
   due : ∀ o, m'.outstanding o = 0 → (m'.store.root? (.state o)).isSome = true →
     (m.outstanding o = 0 ∧ (m.store.root? (.state o)).isSome = true) ∨ Pending.endOfLife o none ∈ ps
+  spent : ∀ o, Spent m o → Spent m' o
   ended : m'.ended = m.ended
   source : m'.endedByHost = m.endedByHost
 
@@ -77,6 +81,7 @@ theorem Moves.trans {new new' : List ActId} {ps qs : List Pending} {a b c d : Ob
       · exact .inl done
       · exact .inr (List.mem_append_left _ mem)
     · exact .inr (List.mem_append_right _ mem)
+  spent o done := k.spent o (h.spent o done)
   ended := k.ended.trans h.ended
   source := k.source.trans h.source
 
@@ -96,6 +101,7 @@ theorem Moves.weaken {new new' : List ActId} {ps qs : List Pending} {a b c d : O
 theorem Moves.objects {ps : List Pending} {a b : ObjId → Nat} (kinds : SameKinds m m')
     (count : ∀ o, m'.outstanding o + a o = m.outstanding o + b o)
     (owed : ∀ o, m'.outstanding o = 0 → m.outstanding o ≠ 0 → Pending.endOfLife o none ∈ ps)
+    (spent : ∀ o, m.outstanding o = 0 → m'.outstanding o = 0)
     (store : m'.store = m.store) (walks : m'.walks = m.walks) (ended : m'.ended = m.ended)
     (source : m'.endedByHost = m.endedByHost) : Moves s hs [] ps a b m m' := by
   have here : ∀ o, (m'.obj? o).isSome = (m.obj? o).isSome := by
@@ -135,6 +141,8 @@ theorem Moves.objects {ps : List Pending} {a b : ObjId → Nat} (kinds : SameKin
     by_cases was : m.outstanding o = 0
     · exact .inl ⟨was, root⟩
     · exact .inr (owed o zero was)
+  · intro o done
+    exact ⟨(here o).trans done.1, spent o done.2⟩
   · exact ended
   · exact source
 
@@ -145,7 +153,7 @@ theorem Moves.still (objects : m'.objects = m.objects) (store : m'.store = m.sto
   have same : ∀ o, m'.obj? o = m.obj? o := by simp [Machine.obj?, objects]
   have count : ∀ o, m'.outstanding o = m.outstanding o := by simp [Machine.outstanding, same]
   exact .objects (fun o => by rw [same]) (fun o => by rw [count]) (fun o zero ne => absurd (count o ▸ zero) ne)
-    store walks ended source
+    (fun o zero => (count o).trans zero) store walks ended source
 
 theorem Moves.emit (m : Machine P) (y : StrandId) (ks : List EvKind) :
     Moves s hs [] [] (fun _ => 0) (fun _ => 0) m (m.emit y ks) := by
@@ -163,7 +171,7 @@ private theorem claims_facts : ∀ (as : List Access) (m : Machine P),
     split <;> (try split) <;> try exact ih m
     rename_i ob ho
     obtain ⟨kinds, count, ended, source⟩ := ih _
-    refine ⟨fun q => (kinds q).trans (kinds_set ho _ rfl q), fun q => (count q).trans ?_, ended, source⟩
+    refine ⟨fun q => (kinds q).trans (kinds_set ho { ob with claims := ob.claims + 1 } rfl q), fun q => (count q).trans ?_, ended, source⟩
     rw [ReleaseTrace.outstanding_set ho]
     split
     · subst q
@@ -174,15 +182,16 @@ theorem Moves.claims (m : Machine P) (as : List Access) :
     Moves s hs [] [] (fun _ => 0) (fun _ => 0) m (m.noteClaims as) := by
   obtain ⟨kinds, count, ended, source⟩ := claims_facts as m
   exact .objects kinds (fun o => by rw [count]) (fun o zero ne => absurd (count o ▸ zero) ne)
-    (Machine.noteClaims_store as m) (WalkOrder.claims_walks as m) ended source
+    (fun o zero => (count o).trans zero) (Machine.noteClaims_store as m) (WalkOrder.claims_walks as m) ended source
 
 /-- The strand uses up handles it carries. -/
 theorem Moves.ends {os : List ObjId} {ps : List Pending} (h : Ends m m' os ps) :
     Moves s hs [] ps (fun o => os.count o) (fun _ => 0) m m' :=
-  .objects h.kinds h.balance h.due h.store h.walks h.ended h.source
+  .objects h.kinds h.balance h.due
+    (fun o zero => Nat.eq_zero_of_add_eq_zero_right ((h.balance o).trans zero)) h.store h.walks h.ended h.source
 
-/-- The strand receives a further handle. -/
-theorem Moves.more {ob : Obj} (ho : m.obj? o = some ob) :
+/-- The strand receives a further handle of an object that has one. -/
+theorem Moves.more {ob : Obj} (ho : m.obj? o = some ob) (some_ : ob.handles ≠ 0) :
     Moves s hs [] [] (fun _ => 0) (fun q => [o].count q) m
       (m.setObj o { ob with handles := ob.handles + 1 }) := by
   have count : ∀ q, (m.setObj o { ob with handles := ob.handles + 1 }).outstanding q =
@@ -194,7 +203,15 @@ theorem Moves.more {ob : Obj} (ho : m.obj? o = some ob) :
       simp [Machine.outstanding, ho]
     · simp [eq, Ne.symm eq]
   exact .objects (kinds_set ho _ rfl) (fun q => by rw [count]; rfl)
-    (fun q zero ne => absurd (Nat.eq_zero_of_add_eq_zero_right ((count q).symm.trans zero)) ne) rfl rfl rfl rfl
+    (fun q zero ne => absurd (Nat.eq_zero_of_add_eq_zero_right ((count q).symm.trans zero)) ne)
+    (fun q zero => by
+      rw [count, zero]
+      have ne : o ≠ q := by
+        intro eq
+        subst eq
+        simp [Machine.outstanding, ho, some_] at zero
+      simp [ne])
+    rfl rfl rfl rfl
 
 /-- An object is live no longer. -/
 theorem Moves.dead {ob : Obj} (ho : m.obj? o = some ob) :
@@ -207,7 +224,7 @@ theorem Moves.dead {ob : Obj} (ho : m.obj? o = some ob) :
       simp [Machine.outstanding, ho]
     · rfl
   exact .objects (kinds_set ho _ rfl) (fun q => by rw [count]) (fun q zero ne => absurd (count q ▸ zero) ne)
-    rfl rfl rfl rfl
+    (fun q zero => (count q).trans zero) rfl rfl rfl rfl
 
 /-- A part that changes the store alone: a state either stays or is of an
 object the strand holds. -/
@@ -256,6 +273,8 @@ theorem Moves.store {new : List ActId} {a b : ObjId → Nat} (objects : m'.objec
     rcases state o v hv with old | held
     · exact .inl ⟨zero, by rw [old]; rfl⟩
     · exact absurd zero (out o held)
+  · intro o done
+    exact ⟨by rw [same]; exact done.1, (outs o).trans done.2⟩
   · exact ended
   · exact source
 
@@ -413,7 +432,7 @@ theorem Moves.args {a : ActId} {args : List (String × Held)} (unique : Unique m
     · exact .inr List.mem_cons_self
     · exact .inl hb
   · exact (roots _ fun x eq => fresh (by rw [(Root.binding.inj eq).1]; exact List.mem_cons_self)).symm.trans root
-  · exact .inl ((roots _ fun x eq => nomatch eq).symm.trans root)
+  · exact .inl ((roots (.state o) fun x eq => nomatch eq).symm.trans root)
 
 /-- The machine with a new shared object, before its handle is written. -/
 def created (m : Machine P) (o : ObjId) (w : Owned → List ObjId) (v : Owned) : Machine P :=
@@ -507,7 +526,10 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
       unfold Machine.walk? at hu
       obtain ⟨x, hx, eq⟩ := Option.map_eq_some_iff.mp hu
       have key : x.1 = o := by simpa using List.find?_some hx
-      exact absurd (List.mem_of_find?_eq_some hx) (by rw [← key]; exact unused x.2)
+      obtain ⟨q', y⟩ := x
+      have key : q' = o := key
+      subst key
+      exact absurd (List.mem_of_find?_eq_some hx) (unused y)
     · exact hu
   · intro q u x _ hu hx
     rw [walk] at hu
@@ -531,8 +553,20 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
       simp at zero
     · rw [ite_eq_right eq] at present
       exact .inl ⟨Nat.eq_zero_of_add_eq_zero_right zero, present⟩
+  · intro q ⟨here, zero⟩
+    have ne : q ≠ o := by
+      intro eq
+      rw [eq, ho] at here
+      cases here
+    exact ⟨by rw [obj, ite_eq_right ne]; exact here, by rw [outs, zero]; simp [Ne.symm ne]⟩
   · rfl
   · rfl
+
+theorem Moves.setStrand (m : Machine P) (y : Strand P) :
+    Moves s hs [] [] (fun _ => 0) (fun _ => 0) m (m.setStrand y) := .still rfl rfl rfl rfl rfl
+
+theorem Moves.setCounts (m : Machine P) (y : StrandId) (c : Counts) :
+    Moves s hs [] [] (fun _ => 0) (fun _ => 0) m (m.setCounts y c) := .still rfl rfl rfl rfl rfl
 
 end HandleMoves
 end Kernel

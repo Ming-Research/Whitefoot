@@ -1,0 +1,4 @@
+# Modules tmp-1798-lean.yml builds.
+Whitefoot.OwnProofs.StrandCount
+Whitefoot.OwnProofs.TerminalHandles
+Whitefoot.OwnProofs.EntryKeySets
