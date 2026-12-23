@@ -20,7 +20,7 @@ code may reach. Part L4 gives its facts of a step only where the trace before
 it has no race, so part L14 composes the parts by one induction on the
 execution: no race in the first n steps gives the facts of step n + 1, these
 give this part's premises of the first n + 1 steps, and those give no race in
-them. `CellsAccumulate` is the one fact of the code: it runs a member alone,
+them (`racesExcluded`, `SafetyProof.lean`). `CellsAccumulate` is the one fact of the code: it runs a member alone,
 apart from any execution. `ObligationsSound` also runs a member alone, but
 only from a site the execution at hand passed, so it too is a premise of the
 first n steps. `research/investigations/spec-redesign/LEAN-L12.md`

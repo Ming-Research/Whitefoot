@@ -87,6 +87,23 @@ def half : List Lit := [.le (sc 2 (v 0) - 1), .le (1 - sc 2 (v 0))]
 
 #guard theory TheoryChoice.first [] half
 
+-- `x <= 1` with `2x != 2` is `x <= 0`, against `x >= 1`; `2x != 3` holds of
+-- every integer and makes no bound strict. `2x <= 3` is `x <= 1` first, and
+-- an excluded set takes its bound past each member in turn.
+def strictSets : List (List Lit) :=
+  [[.le (v 0 - 1), .ne (sc 2 (v 0) - 2), .le (1 - v 0)],
+   [.le (sc 2 (v 0) - 3), .ne (1 - v 0), .le (1 - v 0)],
+   [.le (v 0 - 2), .excl (v 0) [1, 2], .le (1 - v 0)],
+   [.eq (v 0 - v 1 - v 2), .le (v 1 + v 2 - 1), .ne (v 0 - 1), .le (1 - v 0)]]
+
+def looseSets : List (List Lit) :=
+  [[.le (v 0 - 1), .ne (sc 2 (v 0) - 3), .le (1 - v 0)],
+   [.le (v 0 - 2), .excl (v 0) [2], .le (1 - v 0)],
+   [.le (v 0 - 2), .excl (v 0) [1], .le (1 - v 0)]]
+
+#guard strictSets.all (theory TheoryChoice.first []) && strictSets.all (theory TheoryChoice.last [])
+#guard !looseSets.any (theory TheoryChoice.first []) && !looseSets.any (theory TheoryChoice.last [])
+
 -- A domain atom in both polarities, with components that are one value.
 #guard theory TheoryChoice.first [] [.dom 3 [v 0, v 1] true, .dom 3 [v 0, v 1] false]
 #guard !theory TheoryChoice.first [] [.dom 3 [v 0, v 1] true, .dom 3 [v 0, v 2] false]

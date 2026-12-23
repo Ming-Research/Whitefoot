@@ -38,8 +38,9 @@ variable {σ : StateSetting}
 
 /-! ## The versions the header gives -/
 
-/-- The places of a root the loop may write. -/
-abbrev patterns (h : HeaderInfo) (r : String) : List SPath := (h.writes.filter (·.1 == r)).map (·.2)
+/-- The places of a root the loop may change. -/
+abbrev patterns (h : HeaderInfo) (r : String) : List ChangedPlace :=
+  (h.writes.filter (·.1 == r)).map (·.2)
 
 /-- `T` has the nodes of `st`, and the name `y` only if `st` has it. -/
 structure Grows (y : String) (st T : State σ) : Prop where
@@ -506,17 +507,17 @@ theorem ObservedKept.eq {see : Option Owned → List (List ObservedPart)} {over 
       rw [ho] at h2
       exact h2
 
-/-- The overlay of a root's written places. -/
+/-- The overlay of a root's changed places. -/
 def over (entering : State σ) (h : HeaderInfo) (r : String) (ty : σ.Ty) (o o' : Owned) : Owned :=
   headerOverlay σ (entering.projectionOf r).isSome o o' ty (patterns h r)
 
 theorem nil_mem_of_replaced {h : HeaderInfo} {r : String} (hs : h.summaries.any (·.1 == r) = false)
-    (hr : h.replacesBinding r = true) : [] ∈ patterns h r := by
+    (hr : h.replacesBinding r = true) : { path := [] } ∈ patterns h r := by
   unfold HeaderInfo.replacesBinding at hr
   rw [hs, Bool.or_false] at hr
   obtain ⟨x, hx, he⟩ := List.any_eq_true.1 hr
   rw [Bool.and_eq_true] at he
-  exact List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, he.1⟩, List.isEmpty_iff.1 he.2⟩
+  exact List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, he.1⟩, ChangedPlace.eq_of_whole he.2⟩
 
 theorem over_replaced (entering : State σ) {h : HeaderInfo} {r : String} (ty : σ.Ty)
     (hs : h.summaries.any (·.1 == r) = false) (hr : h.replacesBinding r = true) (o o' : Owned) :
@@ -589,10 +590,10 @@ theorem fromFirst {entering : State σ} {h : HeaderInfo} {nexts : List (State σ
 /-! ## The content of a header version -/
 
 theorem header_content {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {name ev : String}
-    {pats : List SPath} {pj : Bool} {ty : σ.Ty}
+    {pats : List ChangedPlace} {pj : Bool} {ty : σ.Ty}
     (hn : (⟨name, .ver (.header ev pats pj), ty⟩ : SNode σ) ∈ S.nodes) :
     contentIn (evalAll σ w S) name =
-      if pats.any (·.isEmpty) then w.own name
+      if pats.any (·.whole) then w.own name
       else match contentValue (evalAll σ w S) ev, S.tyOf ev, w.own name with
         | some o, some ty, some (.owned x) => some (.owned (headerOverlay σ pj o x ty pats))
         | _, _, own => own :=
@@ -601,12 +602,12 @@ theorem header_content {S : State σ} (hw : S.WellFormed = true) (w : SValuation
 /-- The version is the header's own value where a pattern names the whole
 root, or where the entering content or the own value is not an owned one. -/
 theorem header_own {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {name ev : String}
-    {pats : List SPath} {pj : Bool} {ty : σ.Ty}
+    {pats : List ChangedPlace} {pj : Bool} {ty : σ.Ty}
     (hn : (⟨name, .ver (.header ev pats pj), ty⟩ : SNode σ) ∈ S.nodes)
-    (h : pats.any (·.isEmpty) = true ∨ contentValue (evalAll σ w S) ev = none ∨ ∀ x, w.own name ≠ some (.owned x)) :
+    (h : pats.any (·.whole) = true ∨ contentValue (evalAll σ w S) ev = none ∨ ∀ x, w.own name ≠ some (.owned x)) :
     contentIn (evalAll σ w S) name = w.own name := by
   rw [header_content hw w hn]
-  by_cases hp : pats.any (·.isEmpty) = true
+  by_cases hp : pats.any (·.whole) = true
   · rw [if_pos hp]
   · rw [if_neg hp]
     have h' := h.resolve_left hp
@@ -623,8 +624,8 @@ theorem header_own {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {n
          · exact absurd rfl (h' _))
 
 theorem header_over {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {name ev : String}
-    {pats : List SPath} {pj : Bool} {ty t : σ.Ty} {o x : Owned}
-    (hn : (⟨name, .ver (.header ev pats pj), ty⟩ : SNode σ) ∈ S.nodes) (hp : ¬ pats.any (·.isEmpty) = true)
+    {pats : List ChangedPlace} {pj : Bool} {ty t : σ.Ty} {o x : Owned}
+    (hn : (⟨name, .ver (.header ev pats pj), ty⟩ : SNode σ) ∈ S.nodes) (hp : ¬ pats.any (·.whole) = true)
     (hc : contentValue (evalAll σ w S) ev = some o) (ht : S.tyOf ev = some t) (ho : w.own name = some (.owned x)) :
     contentIn (evalAll σ w S) name = some (.owned (headerOverlay σ pj o x t pats)) := by
   rw [header_content hw w hn, if_neg hp, hc, ht, ho]
@@ -632,10 +633,10 @@ theorem header_over {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {
 /-! ## The number of parts of an overlay -/
 
 theorem headerOverlay_count {n : Nat} (projected : Bool) (x : Owned) (ty : σ.Ty) (hx : x.partCount = n) :
-    ∀ (pats : List SPath) (o : Owned), o.partCount = n → (headerOverlay σ projected o x ty pats).partCount = n
+    ∀ (pats : List ChangedPlace) (o : Owned), o.partCount = n → (headerOverlay σ projected o x ty pats).partCount = n
   | [], _, ho => ho
-  | p :: ps, o, ho => headerOverlay_count projected x ty hx ps (overlayAt σ projected o x ty p) (by
-      rcases (overlayAt_mix (σ := σ) p projected o x ty).header with h | h
+  | p :: ps, o, ho => headerOverlay_count projected x ty hx ps (overlayAt σ p.word projected o x ty p.path) (by
+      rcases (overlayAt_mix (σ := σ) (word := p.word) p.path projected o x ty).header with h | h
       · exact h.2.symm.trans ho
       · exact h.2.symm.trans hx)
 
@@ -653,13 +654,45 @@ theorem overlayPart_inRange (o x : Owned) (i : Nat) (k : Owned → Owned → Own
   unfold overlayPart
   split <;> exact setAt_inRange o i [] _ t
 
-theorem overlayAt_inRange {t : σ.Ty} (projected : Bool) (o x : Owned) (ty : σ.Ty) (pat : SPath)
+theorem getD_inRange (o x : Owned) (i : Nat) (rest : Path) (y : Option Owned) (t : σ.Ty)
     (ho : inTypeRange σ (.owned o) t = true) (hx : inTypeRange σ (.owned x) t = true) :
-    inTypeRange σ (.owned (overlayAt σ projected o x ty pat)) t = true := by
+    inTypeRange σ (.owned ((o.setAt (i :: rest) y).getD x)) t = true := by
+  cases hs : o.setAt (i :: rest) y with
+  | none => exact hx
+  | some b =>
+    exact (inRange_tag t (setAt_tag hs)).symm.trans ho
+
+theorem overlayWord_inRange (o x : Owned) (ty : σ.Ty) (m : String) (t : σ.Ty)
+    (ho : inTypeRange σ (.owned o) t = true) (hx : inTypeRange σ (.owned x) t = true) :
+    inTypeRange σ (.owned (overlayWord σ o x ty m)) t = true := by
+  unfold overlayWord
+  split
+  · have hs : ∀ (i : Nat) (q : Path), inTypeRange σ (.owned (withSlotsOf o x (i :: q))) t = true := by
+      intro i q
+      unfold withSlotsOf
+      split
+      · split
+        · exact ho
+        · exact getD_inRange o x i q _ t ho hx
+      · exact hx
+    unfold withPartOf
+    split
+    · exact getD_inRange _ x _ _ _ t (hs _ _) hx
+    · exact hx
+  · exact hx
+
+theorem overlayAt_inRange {t : σ.Ty} {word : Option String} (projected : Bool) (o x : Owned) (ty : σ.Ty) (pat : SPath)
+    (ho : inTypeRange σ (.owned o) t = true) (hx : inTypeRange σ (.owned x) t = true) :
+    inTypeRange σ (.owned (overlayAt σ word projected o x ty pat)) t = true := by
   cases pat with
   | nil =>
-    rw [overlayAt]
-    exact hx
+    cases word with
+    | none =>
+      rw [overlayAt]
+      exact hx
+    | some m =>
+      rw [overlayAt]
+      exact overlayWord_inRange o x ty m t ho hx
   | cons s rest =>
     cases s with
     | field f =>
@@ -693,10 +726,10 @@ theorem overlayAt_inRange {t : σ.Ty} (projected : Bool) (o x : Owned) (ty : σ.
 range of. -/
 theorem headerOverlay_inRange {t : σ.Ty} (projected : Bool) (x : Owned) (ty : σ.Ty)
     (hx : inTypeRange σ (.owned x) t = true) :
-    ∀ (pats : List SPath) (o : Owned), inTypeRange σ (.owned o) t = true →
+    ∀ (pats : List ChangedPlace) (o : Owned), inTypeRange σ (.owned o) t = true →
       inTypeRange σ (.owned (headerOverlay σ projected o x ty pats)) t = true
   | [], _, ho => ho
-  | p :: ps, o, ho => headerOverlay_inRange projected x ty hx ps _ (overlayAt_inRange projected o x ty p ho hx)
+  | p :: ps, o, ho => headerOverlay_inRange projected x ty hx ps _ (overlayAt_inRange (word := p.word) projected o x ty p.path ho hx)
 
 /-! ## The formals of a state, and what their agreement holds -/
 
@@ -1001,11 +1034,11 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
       have h1 := nil_mem_of_replaced hs hb
       rw [he] at h1
       cases h1
-  have hplain : ¬ (patterns h r.1).any (·.isEmpty) = true → h.replacesBinding r.1 = false := by
+  have hplain : ¬ (patterns h r.1).any (·.whole) = true → h.replacesBinding r.1 = false := by
     intro he
     cases hb : h.replacesBinding r.1 with
     | false => rfl
-    | true => exact absurd (List.any_eq_true.2 ⟨[], nil_mem_of_replaced hs hb, rfl⟩) he
+    | true => exact absurd (List.any_eq_true.2 ⟨{ path := [] }, nil_mem_of_replaced hs hb, rfl⟩) he
   have hfst : patterns h r.1 = [] → ∀ o o', over entering h r.1 ty o o' = o := by
     intro he o o'
     unfold over
@@ -1028,7 +1061,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
           rw [own_value hin hover hrv, hfm]
           simp only [hpa, Option.bind_some]
         rw [he]
-        by_cases hany : (patterns h r.1).any (·.isEmpty) = true
+        by_cases hany : (patterns h r.1).any (·.whole) = true
         · rw [header_own hwS w hn (Or.inl hany), hown]
         · cases hc : contentValue (evalAll σ w (headerSummaries entering h)) ev with
           | none => rw [header_own hwS w hn (Or.inr (Or.inl hc)), hown]
@@ -1148,7 +1181,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
           rw [own_value hin hover hrv, hfm]
           simp only [hcapA, Option.bind_some]
         rw [he]
-        by_cases hany : (patterns h r.1).any (·.isEmpty) = true
+        by_cases hany : (patterns h r.1).any (·.whole) = true
         · rw [contentValue_map ((header_own hwS w hn (Or.inl hany)).trans hown)]
           exact ⟨rfl, hnowCount, fun hnr hne => ⟨rfl, hactual hnr hne, hactual hnr hne⟩⟩
         · cases hc : contentValue (evalAll σ w (headerSummaries entering h)) ev with

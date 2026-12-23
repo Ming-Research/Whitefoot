@@ -87,7 +87,7 @@ impl Reasoning<'_, '_, '_> {
         if !matches!(captured.capture, CaptureId::Source(_))
             || !matches!(
                 captured.term,
-                CapturedTerm::Binding(_) | CapturedTerm::Place(_)
+                CapturedTerm::Binding(_) | CapturedTerm::Place(_) | CapturedTerm::Opaque
             )
         {
             return;
@@ -99,7 +99,11 @@ impl Reasoning<'_, '_, '_> {
             return;
         }
         let image = self.affine_expression_form(expression, &mut state.affine);
-        let Some(source) = self.read_operand(expression) else {
+        // A payload read and a measure are terms by their Goal identity.
+        let Some(source) = self.read_operand(expression).or_else(|| {
+            let goal = self.input.admitted_value_goal_expression(expression)?;
+            self.goal_operand(&goal)
+        }) else {
             return;
         };
         let datum = self.vocabulary.terms.intern(kind);
@@ -1543,7 +1547,7 @@ impl Analyzer<'_, '_> {
                                 std::iter::once(&subscript.offset),
                                 states,
                             );
-                        base.path.push(PlaceStep::Index(subscript.captured));
+                        base.path.push(subscript.place_step());
                         continue;
                     }
                     let Some(measured) = measured_kind(subscript.base_type) else {
@@ -1572,7 +1576,7 @@ impl Analyzer<'_, '_> {
                         && self
                             .judging()
                             .obligations_since_discharged(obligation_start);
-                    base.path.push(PlaceStep::Index(subscript.captured));
+                    base.path.push(subscript.place_step());
                 }
             }
         }
@@ -1635,7 +1639,7 @@ impl Analyzer<'_, '_> {
                                 std::iter::once(&subscript.offset),
                                 states,
                             );
-                        base.path.push(PlaceStep::Index(subscript.captured));
+                        base.path.push(subscript.place_step());
                         continue;
                     }
                     let Some(measured) = measured_kind(subscript.base_type) else {
@@ -1667,7 +1671,7 @@ impl Analyzer<'_, '_> {
                     if !reached {
                         return false;
                     }
-                    base.path.push(PlaceStep::Index(subscript.captured));
+                    base.path.push(subscript.place_step());
                 }
             }
         }
@@ -2206,20 +2210,12 @@ pub(super) fn set_target_place(target: &CheckedSetTarget) -> Option<ResolvedPlac
             place.fields.clone(),
         )),
         CheckedSetTarget::Storage(target) => {
-            if target
-                .place_path()
-                .contains(&PlaceStep::Index(CapturedValue::unknown()))
-            {
-                return None;
-            }
-            Some(container_root_path(target))
+            target
+                .has_term_offsets()
+                .then(|| container_root_path(target))
         }
         CheckedSetTarget::RangeIndex(target) => {
-            let path = target.place_path();
-            if path.contains(&PlaceStep::Index(CapturedValue::unknown())) {
-                return None;
-            }
-            Some(target.proof_place())
+            target.has_term_offsets().then(|| target.proof_place())
         }
     }
 }
