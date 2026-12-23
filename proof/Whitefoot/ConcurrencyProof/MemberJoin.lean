@@ -24,7 +24,8 @@ private theorem joinedBirth {k : MemberKey} {b : MemberSite P} {start next : Mac
     (step : stepBy c env m y = some next) : MemberStart c env next y k start := by
   obtain ⟨before, s, pre, first, path, fresh, mem, taken⟩ := birth
   obtain ⟨_, _, _, _, _, _, _, launched, later⟩ := launch
-  exact ⟨before, s, pre, first, (appendPath (path.tail launched) later).tail step, fresh, mem, taken⟩
+  have toJoin := appendPath (path.tail (s := .strand b.starter.id) launched) later
+  exact ⟨before, s, pre, first, toJoin.tail (s := .strand y) step, fresh, mem, taken⟩
 
 private theorem appendSolo {a b d : Machine P} {inside : Machine P → Prop}
     (ab : StepsAlone c env y inside a b) (bd : StepsAlone c env y (fun _ => True) b d) :

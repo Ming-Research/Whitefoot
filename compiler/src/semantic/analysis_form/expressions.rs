@@ -20,7 +20,7 @@ type Built<T> = Result<T, SemanticCompilerFailure>;
 impl Builder<'_> {
     /// The node an expression's instructions come from: its carrier, or the
     /// enclosing node for an expression without one.
-    fn expression_node(&mut self, expression: &CheckedExpression, at: IrNodeId) -> Built<IrNodeId> {
+    pub(super) fn expression_node(&mut self, expression: &CheckedExpression, at: IrNodeId) -> Built<IrNodeId> {
         expression
             .carrier()
             .map_or(Ok(at), |carrier| self.node(carrier))
@@ -775,6 +775,15 @@ impl Builder<'_> {
     /// the call with a new content for every root a written reference actual
     /// may name [EFF-2, EFF-5].
     fn call(&mut self, expression: &CheckedExpression, node: IrNodeId) -> Built<IrValueId> {
+        let call = self.call_parts(expression, node)?;
+        let result = self.value(expression.ty())?;
+        self.emit(node, IrAnalysisInstruction::Call { result, call });
+        Ok(result)
+    }
+
+    /// Spawning a call evaluates the same arguments and owes the same
+    /// requirements. Only its normal continuation delivers a result.
+    pub(super) fn call_parts(&mut self, expression: &CheckedExpression, node: IrNodeId) -> Built<Box<IrAnalysisCall>> {
         let CheckedExpression::UserCall {
             function,
             tail_transfer,
@@ -782,7 +791,6 @@ impl Builder<'_> {
             formal_contract,
             call,
             arguments,
-            result,
             result_borrow,
             ..
         } = expression
@@ -838,28 +846,20 @@ impl Builder<'_> {
             let content = self.content_value(root)?;
             new_contents.push(IrNewContent { root, content });
         }
-        let result_value = self.value(*result)?;
         let site = self.node(call)?;
-        self.emit(
-            node,
-            IrAnalysisInstruction::Call {
-                result: result_value,
-                call: Box::new(IrAnalysisCall {
-                    callee: *function,
-                    site,
-                    arguments: actuals,
-                    new_contents: new_contents.clone(),
-                    tail_transfer: *tail_transfer,
-                    formal_effects: formal_effects.clone(),
-                    formal_contract: formal_contract.clone(),
-                    returned_borrow_argument: result_borrow.as_ref().map(|borrow| borrow.argument),
-                }),
-            },
-        );
-        for write in new_contents {
+        for write in &new_contents {
             self.set_content(write.root, write.content);
         }
-        Ok(result_value)
+        Ok(Box::new(IrAnalysisCall {
+            callee: *function,
+            site,
+            arguments: actuals,
+            new_contents,
+            tail_transfer: *tail_transfer,
+            formal_effects: formal_effects.clone(),
+            formal_contract: formal_contract.clone(),
+            returned_borrow_argument: result_borrow.as_ref().map(|borrow| borrow.argument),
+        }))
     }
 
     /// The root a binding's own storage is, for a holder its path.

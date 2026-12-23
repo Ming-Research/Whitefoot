@@ -57,20 +57,23 @@ INV-1	8-8	merge	REL-1	S7	disequality and every combination are admitted in an in
 INV-1	9-9	merge	PRF-1	S7	a certificate premise adds one inequality
 INV-1	10-10	merge	REL-2	S7	an affine expression denotes a mathematical integer expression
 INV-1	11-13	merge	REL-3	S7	the roots of the loop header and local invariant rows
-INV-1	14-18	merge	REL-2	S7	the admitted factors become REL-2's values and reads
-INV-1	20-22	merge	REL-4	S7	a subscript's bound is owed in the state the place table names
-INV-1	24-24	merge	REL-4	S7	a read whose subscripts are not defined states nothing
-INV-1	25-31	merge	REL-2	S7	constants fold exactly, mixed widths are mathematical values, * needs a constant factor
-INV-1	32-32	merge	REL-5	S7	formation over the structural ceiling rejects, REL-5 condition 1
-INV-1	33-34	merge	GRAM-4	S7	the loop header list is chapter 4's grammar
-INV-1	35-35	merge	PRF-1	S7	a header invariant has no certificate of its own
-INV-1	36-36	merge	TYPE-6	S3	invariant names in one header are distinct: the header's names are one scope of TYPE-6's redeclaration condition, since REL-5's text states distinct names only for a type's invariants
-INV-1	37-60	merge	STATE-5	S7	the header batch, its base and next-header induction are chapter 11's joins and loop headers
-INV-1	61-71	merge	REL-6	S7	an invariant not derived at an input or at its point rejects there
-INV-1	72-76	merge	STATE-2	S7	a proved invariant's conclusion is a fact source, and a join keeps it as it keeps every fact about values
-INV-1	77-82	merge	STATE-5	S7	the counted loop's exhaustion: the binder's facts at the header and on the edge that leaves it
-INV-1	83-84	merge	REL-2	S7	a relation is erased before lowering
-INV-1	85-85	merge	REL-6	S7	an unproved invariant rejects under REL-6; a malformed one under REL-5
+INV-1	14-14	merge	REL-5	S7	condition 1 requires the operand at the proof point REL-3 gives it, after the joins at that point
+INV-1	15-19	merge	REL-2	S7	the admitted factors become REL-2's values and reads
+INV-1	21-23	merge	REL-4	S7	a subscript's bound is owed in the state the place table names
+INV-1	25-25	merge	REL-4	S7	a read whose subscripts are not defined states nothing
+INV-1	26-32	merge	REL-2	S7	constants fold exactly, mixed widths are mathematical values, * needs a constant factor
+INV-1	33-33	merge	REL-5	S7	formation over the structural ceiling rejects, REL-5 condition 1
+INV-1	34-35	merge	GRAM-4	S7	the loop header list is chapter 4's grammar
+INV-1	36-36	merge	PRF-1	S7	a header invariant has no certificate of its own
+INV-1	37-37	merge	TYPE-6	S3	invariant names in one header are distinct: the header's names are one scope of TYPE-6's redeclaration condition, since REL-5's text states distinct names only for a type's invariants
+INV-1	38-61	merge	STATE-5	S7	the header batch, its base and next-header induction are chapter 11's joins and loop headers
+INV-1	62-68	merge	REL-6	S7	an invariant not derived at an input rejects there
+INV-1	69-69	merge	REL-3	S7	local proofs follow the joins at the next executable statement or block end in source order
+INV-1	70-72	merge	REL-6	S7	a local target is owed at its point
+INV-1	73-77	merge	STATE-2	S7	a proved invariant's conclusion is a fact source, and a join keeps it as it keeps every fact about values
+INV-1	78-83	merge	STATE-5	S7	the counted loop's exhaustion: the binder's facts at the header and on the edge that leaves it
+INV-1	84-85	merge	REL-2	S7	a relation is erased before lowering
+INV-1	86-86	merge	REL-6	S7	an unproved invariant rejects under REL-6; a malformed one under REL-5
 MSR-3	1-20	keep	MSR-3	S7	the denotation table becomes the two versions of a written referent and the entry former
 MSR-3	73-74	keep	MSR-3	S7	what the rule judges
 -	-	new	REL-1	S7	the relation definition and the grammar of relations

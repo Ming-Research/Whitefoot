@@ -5,9 +5,9 @@
 # keeps nothing from one slice to the next, and a cold build of the compiler is
 # the largest cost of a slice, so a script builds a compiler through
 # `measure_tree`, which keeps each build under the machine's own cache directory
-# and builds a commit once. The engine runs one slice at a time on a machine it
-# has emptied, so two slices never write the cache at once and the cache takes
-# no lock.
+# and builds a commit once. Callers that use the shared cache hold the host
+# reservation for the phase, before reading or writing entries. The workflow
+# acquires it outside this helper, also for measurements on older revisions.
 #
 #   . .github/measure-build-cache.sh
 #   tree=$(measure_tree COMMIT [OVERLAY_COMMIT OVERLAY_PATH])
@@ -37,6 +37,8 @@
 #                         $HOME/.cache/whitefoot-measure)
 #   MEASURE_CACHE_KEEP    how many entries stay after a build (default 6, the
 #                         newest by the time they were built)
+#   MEASURE_CLANG        the clang whose version is in the key (default
+#                         /usr/bin/clang)
 #   MEASURE_BUILD_COMMAND the command that builds the tree, run in its root
 #                         (default: fetch the locked crates, then `make -C
 #                         compiler build`); the tests of this file name another
@@ -64,10 +66,12 @@ measure_tree_key() {
     fi
     llvm=$(git -C "$repo" show "$full:.github/llvm-major" 2>/dev/null || echo none)
     toolchain=$(
-        git -C "$repo" show "$full:compiler/rust-toolchain.toml" 2>/dev/null
+        # Older revisions kept the toolchain file inside the crate.
+        git -C "$repo" show "$full:rust-toolchain.toml" 2>/dev/null ||
+            git -C "$repo" show "$full:compiler/rust-toolchain.toml" 2>/dev/null
         rustc -vV 2>/dev/null
     )
-    clang=$(/usr/bin/clang --version 2>/dev/null | head -n 1 || echo none)
+    clang=$("${MEASURE_CLANG:-/usr/bin/clang}" --version 2>/dev/null | head -n 1 || echo none)
     printf 'commit=%s\noverlay=%s:%s\nllvm=%s\ntoolchain=%s\nclang=%s\narch=%s\n' \
         "$full" "$overlay_path" "$overlay" "$llvm" "$toolchain" "$clang" "$(uname -m)" |
         measure_hash | awk -v commit="$full" '{print substr(commit, 1, 12) "-" substr($1, 1, 16)}'

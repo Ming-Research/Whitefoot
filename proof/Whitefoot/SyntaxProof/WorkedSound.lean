@@ -2,7 +2,7 @@ import Whitefoot.SyntaxProof.Shared
 import Whitefoot.SyntaxProof.WorkedFacts
 
 /-!
-# The checker of the worked example's derivation trees is sound
+# The checker of a literal record's derivation trees is sound
 
 A tail `rhsRests` gives follows a prefix of trees that the right-hand side
 derives, each tree a `Shapes` derivation (`WorkedChars.lean`).

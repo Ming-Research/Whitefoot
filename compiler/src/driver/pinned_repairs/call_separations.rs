@@ -1611,4 +1611,298 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         ],
     },
+    RepairPair {
+        // [EFF-5, SHARE-2] the callee writes the key set that selects the
+        // entries another argument names.
+        name: "eff5-neg-key-set-written-through-another-argument.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/eff5-neg-key-set-written-through-another-argument.wf"
+        ),
+        rule: "EFF-5",
+        sentences: &[
+            "\n  first: keys^\n  second: keys^\n",
+            "\n  mechanical_fix: pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(other), writes(keys) {
+  let entries = &m^[other^];
+  return fill(entries: entries, keys: keys);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn count(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  let entries = &m^[keys^];
+  return count(entries: entries);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-5, SHARE-2] the same for a holder a loop rebinds, whose key
+        // sets carry the header's identities: the set is still what is named.
+        name: "eff5-neg-key-set-written-beside-entries-a-loop-rebinds.wf",
+        rejected: br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, n: u64) -> result: u64 reads(m), reads(other), writes(keys) {
+  let entries = &m^[keys^];
+  for @each (i in 0_u64..n) {
+    if i == 1_u64 {
+      return fill(entries: entries, keys: keys);
+    }
+    set entries = &m^[other^];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &[
+            "\n  first: keys^\n  second: keys^\n",
+            "\n  mechanical_fix: pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, n: u64) -> result: u64 reads(m), reads(other), writes(keys) {
+  let entries = &m^[other^];
+  for @each (i in 0_u64..n) {
+    if i == 1_u64 {
+      return fill(entries: entries, keys: keys);
+    }
+    set entries = &m^[other^];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn count(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, n: u64) -> result: u64 reads(m), reads(other), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  let entries = &m^[keys^];
+  for @each (i in 0_u64..n) {
+    if i == 1_u64 {
+      return count(entries: entries);
+    }
+    set entries = &m^[other^];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-5, REF-1] the loop rewrites the index that selected the set,
+        // so the index's name no longer says which set it was.
+        name: "eff5-neg-key-set-selected-by-an-index-a-loop-rewrites.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/eff5-neg-key-set-selected-by-an-index-a-loop-rewrites.wf"
+        ),
+        rule: "EFF-5",
+        sentences: &[
+            "\n  residual: sets^[j] and sets^[‹the value of i before it was rewritten›] require their captured indices to be distinct\n",
+            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, j: u64, k: u64) -> result: u64 reads(m), writes(sets) contract {
+  requires 0_u64 < sets^.len;
+  requires j < sets^.len;
+} {
+  let i = 0_u64;
+  let i0 = i;
+  let chosen = &sets^[i0];
+  let entries = &m^[chosen^];
+  loop {
+    if i0 != j {
+      return fill(entries: entries, keys: &sets^[j]);
+    }
+    set i = k;
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, other: &KeySet, j: u64, k: u64) -> result: u64 reads(m), reads(sets), writes(other) contract {
+  requires 0_u64 < sets^.len;
+} {
+  let i = 0_u64;
+  let chosen = &sets^[i];
+  let entries = &m^[chosen^];
+  loop {
+    if i != j {
+      return fill(entries: entries, keys: other);
+    }
+    set i = k;
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-5, REF-1] one arm rewrites the index that selected the set;
+        // after the join its name no longer says which set it was.
+        name: "eff5-neg-key-set-selected-by-an-index-one-arm-rewrites.wf",
+        rejected: br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, pick: Bool, j: u64, k: u64) -> result: u64 reads(m), writes(sets) contract {
+  requires 0_u64 < sets^.len;
+  requires j < sets^.len;
+} {
+  let i = 0_u64;
+  let skipped = 0_u64;
+  let chosen = &sets^[i];
+  let entries = &m^[chosen^];
+  if pick {
+    set skipped = 1_u64;
+  } else {
+    set i = k;
+  }
+  if i != j {
+    return fill(entries: entries, keys: &sets^[j]);
+  }
+  return skipped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &[
+            "\n  residual: sets^[j] and sets^[‹the value of i before it was rewritten›] require their captured indices to be distinct\n",
+            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, pick: Bool, j: u64, k: u64) -> result: u64 reads(m), writes(sets) contract {
+  requires 0_u64 < sets^.len;
+  requires j < sets^.len;
+} {
+  let i = 0_u64;
+  let skipped = 0_u64;
+  let i0 = i;
+  let chosen = &sets^[i0];
+  let entries = &m^[chosen^];
+  if pick {
+    set skipped = 1_u64;
+  } else {
+    set i = k;
+  }
+  if i0 != j {
+    return fill(entries: entries, keys: &sets^[j]);
+  }
+  return skipped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, other: &KeySet, pick: Bool, j: u64, k: u64) -> result: u64 reads(m), reads(sets), writes(other) contract {
+  requires 0_u64 < sets^.len;
+} {
+  let i = 0_u64;
+  let skipped = 0_u64;
+  let chosen = &sets^[i];
+  let entries = &m^[chosen^];
+  if pick {
+    set skipped = 1_u64;
+  } else {
+    set i = k;
+  }
+  if i != j {
+    return fill(entries: entries, keys: other);
+  }
+  return skipped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
 ];

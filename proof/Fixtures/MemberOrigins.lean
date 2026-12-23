@@ -16,15 +16,17 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyC
 def outerC := v ([], 0) "C"
 
 inductive SourceRow where
-  | bind | input | immediate | waiting | claim
+  | bind | input | immediate | waiting | claim | immediateWrite | waitingWrite
 
 def introduce (how : SourceRow) (a : ActId) : Row Pt :=
   let r := v a "r"
   match how with
   | .bind => .write r (.ref outerC) (.finish (.goto (1, 1)))
   | .input => .finish (.input r (1, 1))
-  | .immediate => .finish (.hostNow r (1, 1))
-  | .waiting => .finish (.host r (1, 1))
+  | .immediate => .finish (.host "read" [] false r [] (1, 1))
+  | .waiting => .finish (.host "read" [] true r [] (1, 1))
+  | .immediateWrite => .finish (.host "read" [] false (v a "status") [r] (1, 1))
+  | .waitingWrite => .finish (.host "read" [] true (v a "status") [r] (1, 1))
   | .claim => .write r (.owned (u8 0))
       (.claim r (fun _ => some (.ref outerC)) fun _ => .finish (.goto (1, 1)))
 
@@ -32,15 +34,15 @@ def outsideWrite (how : SourceRow) : Script := ⟨[
   [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
     fun _ => .finish (.start (1, 0) [] none (0, 2)),
     fun a => .finish (.overlap [((2, 0), [("r", .ref (v a "C"))]), ((3, 0), [])] [] (0, 3)),
-    fun _ => .finish (.join (0, 4)), fun _ => .finish (.ret none) ],
-  [ introduce how, fun a => writeThrough a (.owned (u8 1)) (1, 2), fun _ => .finish (.ret none) ],
+    fun _ => .finish (.join (0, 4)), fun _ => .finish (.ret []) ],
+  [ introduce how, fun a => writeThrough a (.owned (u8 1)) (1, 2), fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun h =>
       match h with
-      | .ref p => .read p fun w =>
-        if heldSame (some w) (some (.owned (u8 0))) then .finish (.ret none)
+      | .ref p _ => .read p fun w =>
+        if heldSame (some w) (some (.owned (u8 0))) then .finish (.ret [])
         else .outside "outside write"
       | _ => .outside "missing reference" ],
-  [ fun _ => .finish (.ret none) ]
+  [ fun _ => .finish (.ret []) ]
 ]⟩
 
 def readerSites := oneSite [{ accesses := [rd ["C"]] }, { accesses := [] }]
@@ -48,26 +50,36 @@ def readerSites := oneSite [{ accesses := [rd ["C"]] }, { accesses := [] }]
 def supplied : Env := { takeAll with inputs :=
   { inputValue := fun _ _ => .ref outerC, hostOutcome := fun _ _ => .ref outerC } }
 
+/-- In the write cases only the value written through the argument is a
+reference. The result itself is an ordinary value. -/
+def sourceEnv : SourceRow → Env
+  | .immediateWrite | .waitingWrite =>
+    { takeAll with inputs := { hostWrites := fun _ _ => [.ref outerC] } }
+  | _ => supplied
+
+def waitsForSource : SourceRow → Bool
+  | .waiting | .waitingWrite => true
+  | _ => false
+
 def beforeSource (how : SourceRow) : List StrandId :=
-  [[], [], []] ++ match how with
-    | .waiting => [[0]]
-    | _ => []
+  [[], [], []] ++ if waitsForSource how then [[0]] else []
 
 def changedByContext (how : SourceRow) : Bool :=
   let c := outsideWrite how
-  let sched := beforeSource how
-  let stop := sched ++ [[0], [0]]
-  (afterSteps c supplied sched).any fun m =>
-    (stepBy c supplied.solo m [1]).isSome &&
-    (stepBy c supplied m [0]).any fun n =>
-      !referencesStayB n && rowsStayLocalAt c supplied n &&
-      (afterSteps c supplied stop).any fun last =>
-        coveredInB readerSites last && heldSame (last.store.get? outerC) (some (.owned (u8 1))) &&
-        failsAt c supplied stop [1] "outside write"
+  let env := sourceEnv how
+  (afterSteps c env (beforeSource how)).any fun before =>
+    let ready := if waitsForSource how then stepAt c env before (.host [0]) else some before
+    ready.any fun m =>
+      (stepBy c env.solo m [1]).isSome &&
+      (stepBy c env m [0]).any fun n =>
+        !referencesStayB n && rowsStayLocalAt c env n &&
+        (stepBy c env n [0]).any fun last =>
+          coveredInB readerSites last && heldSame (last.store.get? outerC) (some (.owned (u8 1))) &&
+          memberFails c env last [1] "outside write"
 
-def sourceAccepted (how : SourceRow) : Bool :=
-  (afterSteps (outsideWrite how) supplied (beforeSource how)).any
-    (rowsStayLocalAt (outsideWrite how) supplied)
+def sourceAccepted (how : SourceRow) (env : Env := sourceEnv how) : Bool :=
+  let c := outsideWrite how
+  (afterSteps c env (beforeSource how)).any (rowsStayLocalAt c env)
 
 #guard (readerSites.view [] 0).permits pathJudges
 #guard obligationsSoundB pathJudges readerSites (outsideWrite .bind) supplied 2
@@ -77,16 +89,66 @@ def sourceAccepted (how : SourceRow) : Bool :=
 #guard !sourceAccepted .immediate
 #guard !sourceAccepted .waiting
 #guard !sourceAccepted .claim
+#guard changedByContext .immediateWrite
+#guard changedByContext .waitingWrite
+#guard !sourceAccepted .immediateWrite
+#guard !sourceAccepted .waitingWrite
+
+def valueWrite : Env := { takeAll with inputs := { hostWrites := fun _ _ => [.owned (u8 1)] } }
+
+#guard sourceAccepted .immediateWrite valueWrite
+#guard sourceAccepted .waitingWrite valueWrite
+
+/-! ## Production outside a member's subtree [HOST-2, HOST-3]
+
+Context [0] submits a waiting call on its own p. The root then launches
+two independent members. Only the host steps between launch and comparison.
+Neither member has run, and the waiting context has yet to resume. -/
+
+def outsideProduction : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [("p", .owned (u8 0))] none (0, 1)),
+    fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.host "read" [] true (v a "status") [v a "p"] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def outsideP := v ([0], 0) "p"
+
+#guard (afterSteps outsideProduction valueWrite [[], [0], []]).any fun start =>
+  start.originOf [0] == [0] && rowsStayLocalAt outsideProduction valueWrite start &&
+  heldSame (start.store.get? outsideP) (some (.owned (u8 0))) &&
+  (stepAt outsideProduction valueWrite start (.host [0])).any fun m =>
+    heldSame (m.store.get? outsideP) (some (.owned (u8 1))) &&
+    [[1], [2]].all fun y =>
+      (m.strand? y).any fun st => st.member && st.steps == 0
+
+-- The production alone refutes the protection required for comparing p
+-- with member [1]'s isolated store, even though p is a binding.
+example (start m : Machine Pt)
+    (produced : stepAt outsideProduction valueWrite start (.host [0]) = some m)
+    (origin : start.originOf [0] = [0])
+    (changed : start.store.get? outsideP ≠ m.store.get? outsideP) :
+    ¬ OutsidePreserves outsideProduction valueWrite start m [1] outsideP := by
+  intro keep
+  have outside : ¬ [1] <+: start.originOf [0] := by
+    rw [origin]
+    rintro ⟨_, h⟩
+    cases h
+  have agree := keep start m (StepSource.host [0]) (.refl _) produced (.refl _) outside
+  exact changed (agree.2 outsideP (by decide))
 
 /-- A reference already received may be copied and used in the same row. -/
 def forwarded : Script := ⟨[
   [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
     fun a => .finish (.overlap [((1, 0), [("p", .ref (v a "C"))]), ((2, 0), [])] [] (0, 2)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "p") fun h =>
       .write (v a "r") h (writeThrough a (.owned (u8 1)) (1, 1)),
-    fun _ => .finish (.ret none) ],
-  [ fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
 ]⟩
 
 #guard (afterSteps forwarded takeAll [[], []]).any fun m =>
@@ -98,12 +160,12 @@ def forwarded : Script := ⟨[
 
 def useHandle (readHandle frozen : Bool) (a : ActId) : Row Pt :=
   let useIt := fun o => if frozen then
-      Row.read ⟨.frozen o, []⟩ fun _ => .finish (.ret none)
+      Row.read ⟨.frozen o, []⟩ fun _ => .finish (.ret [])
     else .finish (.share o (v a "h") (2, 1))
   if readHandle then
     .read (v a "r") fun h =>
       match h with
-      | .ref p => .read p (handleOf useIt)
+      | .ref p _ => .read p (handleOf useIt)
       | _ => .outside "missing handle reference"
   else useIt ([], 0)
 
@@ -111,15 +173,15 @@ def lastHandle (readHandle frozen : Bool) : Script := ⟨[
   [ fun a => .finish (.create (if frozen then .frozen else .shared) Owned.handles (u8 7) (v a "p") (0, 1)),
     fun a => .finish (.overlap [((1, 0), [("r", .ref (v a "p"))]),
       ((2, 0), [("r", .ref (v a "p"))])] [] (0, 2)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun h =>
       match h with
-      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (1, 1))
+      | .ref p _ => .finish (.scopeExit [] [(p, Owned.handles)] (1, 1))
       | _ => .outside "missing release reference",
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ useHandle readHandle frozen,
     fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (2, 2)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 def unlisted := oneSite [unresolvedWrite, { accesses := [] }]
@@ -153,14 +215,14 @@ def throughFrozen (viaField : Bool) : Script := ⟨[
       | .owned x => .finish (.create .frozen Owned.handles x (v a "outer") (0, 2))
       | _ => .outside "missing inner object",
     fun a => .finish (.overlap [((1, 0), [("r", .ref (v a "outer"))]), ((2, 0), [])] [] (0, 3)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun h =>
-      let finishRead := fun o => Row.read ⟨.frozen o, []⟩ fun _ => .finish (.ret none)
+      let finishRead := fun o => Row.read ⟨.frozen o, []⟩ fun _ => .finish (.ret [])
       match h with
-      | .ref p => .read p (handleOf fun o =>
+      | .ref p _ => .read p (handleOf fun o =>
         if viaField then .read ⟨.frozen o, []⟩ (handleOf finishRead) else finishRead ([], 0))
       | _ => .outside "missing outer reference" ],
-  [ fun _ => .finish (.ret none) ]
+  [ fun _ => .finish (.ret []) ]
 ]⟩
 
 def frozenReads := oneSite [{ accesses := [{ use := .read, place := none }] }, { accesses := [] }]
@@ -181,11 +243,11 @@ def frozenMembers (both : Bool) : Script := ⟨[
       if both then .consume (v a "b") fun k =>
         .finish (.overlap [((1, 0), [("h", h)]), ((1, 0), [("h", k)])] [] (0, 3))
       else .finish (.overlap [((1, 0), [("h", h)]), ((1, 2), [])] [] (0, 3)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [statusOwned 0]) ],
   [ fun a => .read (v a "h") (handleOf fun o =>
       .read ⟨.frozen o, []⟩ fun _ => .finish (.goto (1, 1))),
     fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
-    fun a => .write (v a "done") (.owned (u8 1)) (.finish (.ret none)) ]
+    fun a => .write (v a "done") (.owned (u8 1)) (.finish (.ret [])) ]
 ]⟩
 
 def readsObject : Member Path' := { accesses := [{ use := .read, place := none }] }
@@ -232,7 +294,7 @@ def afterRelease := beforeRelease.bind fun m => stepBy (frozenMembers true) take
   let t := m.trace
   let j := t.size - 1
   let death := t.toList.findIdx (·.kind == .endOfLife firstObject false)
-  t[j]? == some ⟨[1], .access consumedObject, [1]⟩ && (m.store.get? objectValue).isNone &&
+  t[j]? == some ⟨[1], .access consumedObject, [1], false⟩ && (m.store.get? objectValue).isNone &&
     apartB m [0] [1] && !races t && nextAt (frozenMembers true) takeAll m [1] true &&
     [[0], [1]].all fun y =>
       let i := t.toList.findIdx fun e =>
@@ -302,7 +364,7 @@ def frozenGuard (viaState : Bool) : Script := ⟨[[
   fun a => .read (v a "s") (handleOf fun o =>
     .finish (.atomicBegin o { test := fun _ => testFrozen viaState o } (0, 3))),
   fun _ => .finish (.atomicEnd (0, 4)),
-  fun _ => .finish (.ret (some (statusOwned 0)))
+  fun _ => .finish (.ret [statusOwned 0])
 ]]⟩
 
 def guardSource (viaState : Bool) : Bool :=
@@ -313,22 +375,119 @@ def guardSource (viaState : Bool) : Bool :=
 #guard guardSource true
 #guard guardSource false
 
+/-! ## A frozen object at the return from an inner site (#1131) -/
+
+namespace JoinHandle
+
+def other := v ([], 0) "b"
+
+/-- The starter keeps a reference to b without reading it. Its only child
+ends the handle it received by value. The outer sibling ends b. -/
+def script : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "h") (0, 1)),
+    fun a => .read (v a "h") (handleOf fun o => .finish (.share o other (0, 2))),
+    fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((1, 0), [("h", h), ("r", .ref other)]),
+                         ((2, 0), [("r", .ref other)])] [] (0, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((3, 0), [("h", h)])] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p _ => .finish (.scopeExit [] [(p, Owned.handles)] (2, 1))
+      | _ => .outside "missing reference to b",
+    fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (3, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+def sites : Sites :=
+  { view := fun o _ => if o.isEmpty then .run [{ accesses := [] }, { accesses := [wr ["b"]] }]
+                       else .loop { accesses := [] }
+    place := fun _ _ _ p => if p == ["b"] then some other else none }
+
+def outer : List StrandId := [[], [], []]
+def inner := outer ++ [[0]]
+def beforeJoin (ends : Bool) :=
+  inner ++ (if ends then [[1], [1]] else []) ++ List.replicate (if ends then 5 else 3) [0, 0]
+
+#guard (sites.view [] 0).permits pathJudges && (sites.view [0] 0).permits pathJudges
+#guard obligationsSoundB pathJudges sites script takeAll outer.length
+#guard [true, false].all fun ends =>
+  let path := beforeJoin ends ++ [[0]]
+  (List.range (path.length + 1)).all fun i =>
+    (afterSteps script takeAll (path.take i)).any fun m =>
+      sitesAtChoice takeAll pathJudges sites script m && coveredInB sites m &&
+        rowsStayLocalAt script takeAll m && handlesCountedAt m
+
+-- The child alone returns without releasing the object. In the actual
+-- execution with both ends, the child's cleanup consumes the frozen root.
+#guard (afterSteps script takeAll inner).any fun start =>
+  (alone script takeAll.solo [0, 0] 3 start).getLast?.any fun child =>
+    (child.strand? [0, 0]).any (·.completed) && child.liveRoot firstObject objectValue.root &&
+    (afterSteps script takeAll (beforeJoin true)).any fun m =>
+      (waitingAtJoin m [[0, 0]]).isNone && (m.store.get? other).isNone &&
+      (m.store.get? objectValue).isNone && m.trace.toList.zipIdx.any fun (e, i) =>
+        e.origin == [0, 0] && e.kind == .access consumedObject && m.objectReleaseAt i
+
+def inOrder : Option (Machine Pt) := do
+  let start ← afterSteps script takeAll outer
+  (alone script takeAll.solo [0] 4 start).getLast?
+
+def resumed (m : Machine Pt) : Bool :=
+  (m.strand? [0]).any fun t =>
+    !t.completed && t.pending.isEmpty && (t.mode matches .run) &&
+      t.frames.map (fun f => (f.point, f.act)) == [((1, 1), ([0], 0))] &&
+      !m.store.acts.contains ([0, 0], 0)
+
+#guard inOrder.any fun u =>
+  resumed u && u.liveRoot firstObject objectValue.root &&
+    heldSame (u.store.root? (.binding ([0], 0) "r")) (some (.ref other)) &&
+    heldSame (u.store.get? other) (some (.owned (.handle firstObject))) &&
+    heldSame (u.store.get? objectValue) (some (.owned (u8 3)))
+
+-- The isolated frame can select the object even if its next row is a return.
+example (u : Machine Pt) (s : Strand Pt) (f : Frame Pt) (frame : f ∈ s.frames)
+    (refers : u.store.root? (.binding f.act "r") = some (.ref other))
+    (has : u.store.get? other = some (.owned (.handle firstObject))) :
+    MemberStorage u s objectValue := by
+  refine ⟨f, frame, .selected (p := other) trivial ?_ has ?_ (.inl ⟨([], 0), "b", rfl⟩)⟩
+  · intro _ _ _
+    exact .inr (.inr ⟨u.store, by simp, "r", .ref other, refers, other, by decide, by decide⟩)
+  · simp [Held.handleList, Owned.handles]
+
+def agrees (ends : Bool) : Option Bool := do
+  let m ← afterSteps script takeAll (beforeJoin ends)
+  let next ← stepBy script takeAll m [0]
+  let u ← inOrder
+  if resumed next && resumed u then
+    some (heldSame (next.store.get? objectValue) (u.store.get? objectValue))
+  else none
+
+#guard agrees false == some true
+-- When the sibling has ended b, only the actual child ends the last
+-- handle [EXEC-2]. Both paths resume, with different frozen lookups.
+#guard agrees true == some false
+
+end JoinHandle
+
 /-! ## A word access between the end of life and the queued release -/
 
 def wordPlace : Place := ⟨.word firstObject, []⟩
 
 def wordAction (claims : Bool) : Row Pt :=
-  if claims then .claim wordPlace (claimWith 1) fun _ => .finish (.ret none)
-  else .read wordPlace fun _ => .finish (.ret none)
+  if claims then .claim wordPlace (claimWith 1) fun _ => .finish (.ret [])
+  else .read wordPlace fun _ => .finish (.ret [])
 
 def wordMembers (second : Row Pt) : Script := ⟨[
   [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "h") (0, 1)),
     fun a => .consume (v a "h") fun h =>
       .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [])] [] (0, 2)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [statusOwned 0]) ],
   [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
-    fun _ => .finish (.ret none) ],
-  [ fun _ => second, fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
+  [ fun _ => second, fun _ => .finish (.ret []) ],
   [ fun _ => wordAction false ]
 ]⟩
 
@@ -401,7 +560,7 @@ def nestedWordSite (outer inner : Bool) : Bool :=
 #guard nestedWordSite true true
 
 -- Neither initialization nor the final consumption is a read or claim.
-def wordCleanup := wordMembers (.finish (.ret none))
+def wordCleanup := wordMembers (.finish (.ret []))
 #guard (afterSteps wordCleanup takeAll wordRace).any fun m =>
   let s := oneSite two
   m.objectReleaseAt (m.trace.size - 1) && !races m.trace && coveredInB s m &&
@@ -413,7 +572,7 @@ def wordContext (claims : Bool) : Script := ⟨[
   [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "h") (0, 1)),
     fun _ => .finish (.start (1, 0) [] none (0, 2)),
     fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (0, 3)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [statusOwned 0]) ],
   [ fun _ => wordAction claims ]
 ]⟩
 
@@ -442,7 +601,7 @@ def wordGuard (viaHandle : Bool) : Script := ⟨[[
     let beginAt : ObjId → Row Pt := fun w => .finish (.atomicBegin o { words := [⟨.word w, []⟩] } (0, 3))
     if viaHandle then .read (v a "w") (handleOf beginAt) else beginAt firstObject),
   fun _ => .finish (.atomicEnd (0, 4)),
-  fun _ => .finish (.ret (some (statusOwned 0)))
+  fun _ => .finish (.ret [statusOwned 0])
 ]]⟩
 
 def checkWordGuard (viaHandle : Bool) : Bool :=
@@ -465,12 +624,12 @@ def verdictSites := oneSite [{ accesses := [], calls := [.callable 2] }, { acces
 
 def privateVerdict (escape : Bool) : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
-  [ fun a => .finish (.call (3, 0) [] (some (v a "answer")) (1, 1)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun a => .finish (.call (3, 0) [] [v a "answer"] (1, 1)),
     fun a => .read (v a "answer") fun h =>
-      if heldSame (some h) (some (.owned (u8 1))) then .finish (.ret none)
+      if heldSame (some h) (some (.owned (u8 1))) then .finish (.ret [])
       else .outside "wrong verdict" ],
-  [ fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret []) ],
   [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "cell") (3, 1)),
     fun a => .read (v a "cell") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ =>
@@ -480,7 +639,7 @@ def privateVerdict (escape : Bool) : Script := ⟨[
       else .finish (.scopeExit [] [(v a "cell", Owned.handles)] (3, 3)),
     fun a => .read (v a "verdict") fun h =>
       match h with
-      | .owned x => .finish (.ret (some x))
+      | .owned x => .finish (.ret [x])
       | _ => .outside "missing verdict" ]
 ]⟩
 
@@ -516,12 +675,12 @@ def encloseHandle (p dest : Place) (next : Pt) : Row Pt :=
 def indirectWord (nested : Bool) : Script := ⟨[
   [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
     fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (0, 2)),
-    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret none) ],
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
   [ fun a => if nested then .finish (.share ([1], 2) (v a "foreign") (1, 2))
       else .finish (.atomicBegin memberState {} (1, 1)),
     fun _ => .read ⟨.state memberState, []⟩ (handleOf fun w =>
       .claim ⟨.word w, []⟩ (claimWith 1) fun _ => .finish (.atomicEnd (1, 2))),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (2, 1)),
     fun a => .read (v a "w") (handleOf fun w => .finish (.share w (v a "copy") (2, 2))),
     fun a => encloseHandle (v a "copy") (v a "s") (2, if nested then 3 else 4),
@@ -531,8 +690,8 @@ def indirectWord (nested : Bool) : Script := ⟨[
         .finish (.scopeExit [] [(v a (if nested then "t" else "s"), Owned.handles),
           (v a "w", Owned.handles)] (2, 5))
       else .outside "outside claim"),
-    fun _ => .finish (.ret none) ],
-  [ fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
 ]⟩
 
 def beforeIndirect (nested : Bool) : List StrandId :=
@@ -586,7 +745,7 @@ def beginFrom (kind : ObjKind) (right : Bool) : Script := ⟨[[
   fun a => .finish (.create .shared Owned.handles (u8 1) (v a "other") (0, 2)),
   fun a => .read (v a (if right then "target" else "other")) fun _ =>
     .finish (.atomicBegin firstObject {} (0, 3)),
-  fun _ => .finish (.atomicEnd (0, 4)), fun _ => .finish (.ret none)
+  fun _ => .finish (.atomicEnd (0, 4)), fun _ => .finish (.ret [])
 ]]⟩
 
 def beginSource (kind : ObjKind) (right : Bool) : Bool :=
@@ -613,7 +772,7 @@ def guardTransfer (retry : Bool) : Script := ⟨[
       .read (v a "x") (handleOf fun x => .claim ⟨.word x, []⟩ (fun _ => some h) fun _ =>
         .read (v a "s") (handleOf fun s => .finish (.atomicBegin s
           { words := [⟨.word w, []⟩], test := fun _ => .result false } (0, 6))))),
-    fun _ => .finish (.atomicEnd (0, 7)), fun _ => .finish (.ret none) ],
+    fun _ => .finish (.atomicEnd (0, 7)), fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "x") (handleOf fun x =>
       .claim ⟨.word x, []⟩ (fun _ => some (.owned (u8 0))) fun h =>
         .write (v a "w") h (.finish (.goto (1, 1)))),
@@ -622,7 +781,7 @@ def guardTransfer (retry : Bool) : Script := ⟨[
       if retry then .read (v a "w") (handleOf fun w =>
         .claim ⟨.word w, []⟩ (claimWith 1) fun _ => release)
       else release,
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 def atGuardRead (retry : Bool) : List StrandId :=
@@ -680,16 +839,16 @@ def guardParameter : Script := ⟨[
   [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
     fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
     fun a => .consume (v a "s") fun h =>
-      .finish (.call (1, 0) [("s", h), ("r", .ref (v a "w"))] none (0, 3)),
-    fun _ => .finish (.ret none) ],
+      .finish (.call (1, 0) [("s", h), ("r", .ref (v a "w"))] [] (0, 3)),
+    fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "s") (handleOf fun s => .read (v a "r") fun r =>
       match r with
-      | .ref p => .read p (handleOf fun w =>
+      | .ref p _ => .read p (handleOf fun w =>
           .finish (.atomicBegin s { words := [⟨.word w, []⟩] } (1, 1)))
       | _ => .outside "missing word parameter"),
     fun _ => .finish (.atomicEnd (1, 2)),
     fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (1, 3)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 def guardParameterAt (keep : Bool) : Bool :=
@@ -708,7 +867,7 @@ def wordPayload : Script := ⟨[[
   fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
   fun a => .consume (v a "w") (handleOf fun w =>
     .finish (.create .word Owned.handles (.handle w) (v a "x") (0, 2))),
-  fun _ => .finish (.ret none)
+  fun _ => .finish (.ret [])
 ]]⟩
 
 #guard (afterSteps wordPayload {} [[]]).any fun m =>
@@ -719,7 +878,7 @@ def wordPayload : Script := ⟨[[
 -- Checking an ordinary operand preserves an in-place update's take
 -- and the old value it records for realization [OP-12].
 def checkedUpdate : Bool :=
-  let row : Row Pt := .consume outerC (fun _ => .finish (.ret none)) true
+  let row : Row Pt := .consume outerC (fun _ => .finish (.ret [])) true
   let s : Store := { roots := [(outerC.root, .owned (u8 7))], acts := [([], 0)] }
   match execRow {} row.checkCopyNames s [] with
   | .ok _ [.access a old] _ =>
@@ -741,19 +900,19 @@ def markSite (body : MarkBody) (a : ActId) : Row Pt :=
 
 def markCode (body : MarkBody) : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), [("C", .owned (u8 0))]), ((2, 0), [])] [] (0, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ markSite body, fun a => .read (v a "C") fun h =>
       let expected := match body with
         | .redirect => 1
         | _ => 0
-      if heldSame (some h) (some (.owned (u8 expected))) then .finish (.ret none)
+      if heldSame (some h) (some (.owned (u8 expected))) then .finish (.ret [])
       else .outside "unexpected mark" ],
-  [ fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret []) ],
   [ fun a => match body with
     | .direct => .write (copyPlace a 0) (.owned (u8 1)) (.finish (.goto (3, 1)))
     | .redirect => writeThrough a (.owned (u8 1)) (3, 1)
-    | _ => .finish (.ret none),
-    fun _ => .finish (.ret none) ]
+    | _ => .finish (.ret []),
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 def marks : Sites :=
@@ -801,5 +960,265 @@ def childWrite (body : MarkBody) (valid : Bool) : Bool :=
 
 #guard childWrite .direct false
 #guard childWrite .redirect true
+
+namespace Replay
+
+/-! ## The last handle on the starter's stack
+
+The starter makes a frozen box holding the only handle of another
+frozen object. Each child gets a handle of the box. The second child
+adds one to C after releasing its handle. -/
+
+def inner : ObjId := ([0], 0)
+def boxId : ObjId := ([0], 1)
+def target := v ([0], 0) "C"
+def root : Place := ⟨.frozen inner, []⟩
+
+/-- Addition saturated at two, represented by a handle at two.
+An abstract family for the quantifier in `CellsLawfulIn`. -/
+def plus : Owned → Owned → Owned
+  | .int _ _ 0, b => b
+  | a, .int _ _ 0 => a
+  | _, _ => .handle inner
+
+def cell : Cell := { cell := target, family := .op (u8 0) plus }
+
+theorem lawful : cell.family.Lawful (fun a => a = u8 0 ∨ a = u8 1 ∨ a = .handle inner) := by
+  refine ⟨Or.inl rfl, ?_, ?_, ?_, ?_⟩
+  · rintro a b (rfl | rfl | rfl) (rfl | rfl | rfl) <;> decide
+  · rintro a b c (rfl | rfl | rfl) (rfl | rfl | rfl) (rfl | rfl | rfl) <;> rfl
+  · rintro a b (rfl | rfl | rfl) (rfl | rfl | rfl) <;> rfl
+  · intro a _
+    rfl
+
+def dropHandle (next : Pt) (a : ActId) : Row Pt :=
+  .finish (.scopeExit [] [(v a "h", Owned.handles)] next)
+
+def script (initial : Int) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), [("C", .owned (u8 initial))])] [] (0, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "i") (1, 1)),
+    fun a => .consume (v a "i") fun h =>
+      match h with
+      | .owned x => .finish (.create .frozen Owned.handles x (v a "a") (1, 2))
+      | _ => .outside "missing inner handle",
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (1, 3))),
+    fun a => .consume (v a "a") fun h => .consume (v a "b") fun k =>
+      .finish (.overlap [((2, 0), [("h", h)]), ((3, 0), [("h", k), ("c", .ref target)])]
+        [cell] (1, 4)),
+    fun a => .consume (v a "C") fun _ => .finish (.ret []) ],
+  [ dropHandle (2, 1), fun _ => .finish (.ret []) ],
+  [ dropHandle (3, 1), fun a => .read (v a "c") fun h =>
+      match h with
+      | .ref p => .read p (writeCombined plus p (u8 1) (.ret []))
+      | _ => .outside "missing target" ]
+]⟩
+
+def judge := pathJudges (identities := ["plus"])
+def sites : Sites :=
+  { view := fun o n =>
+      if o == [] && n == 0 then .loop { accesses := [] }
+      else if o == [0] && n == 0 then .run [{ accesses := [] },
+        { accesses := [{ use := .cellRead 0 true, place := some ["C"] },
+                       { use := .opWrite 0 "plus" true true, place := some ["C"] }] }]
+      else .run [],
+    place := fun _ _ _ q => if q == ["C"] then some target else none }
+
+def before : List StrandId := [[], [0], [0], [0]]
+def launch := before ++ [[0]]
+def lastChild : StrandId := [0, 1]
+def ready := launch ++ List.replicate 3 [0, 0] ++ List.replicate 7 lastChild
+
+def storedLive (m : Machine Pt) : Bool :=
+  m.store.roots.all fun (_, h) => h.handleList.all fun o => (m.obj? o).any (·.live)
+
+#guard [0, 1].all fun i =>
+  let c := script i
+  (sites.view [] 0).permits judge && (sites.view [0] 0).permits judge &&
+    targetAt c sites before [0] target [.read, .write] &&
+    obligationsSoundB judge sites c takeAll before.length &&
+    (machinesOf c takeAll ready.length).all fun m =>
+      sitesFaithfulAt judge sites c m && rowsStayLocalAt c takeAll m && coveredInB sites m &&
+        cellsHoldAt c m && handlesCountedAt m && storedLive m
+
+/-- Compare the actual copy start with every legal reinstallation,
+including a reinstallation of the identity. -/
+def copies (c : Script) (y : StrandId) : Bool :=
+  (afterSteps c takeAll launch).any fun m =>
+    let p := copyPlace (y, 0) 0
+    let base := alone c takeAll.solo y 3 m
+    [u8 0, u8 1, Owned.handle inner].all fun w =>
+      let start := { m with store := m.store.setRoot p.root (some (.owned w)) }
+      let path := alone c takeAll.solo y 3 start
+      twoStarts c launch y cell.family (some (.owned w)) &&
+        Probe.Determinism.listSame (fun (a b : Machine Pt) =>
+          strandOptSame (a.strand? y) (b.strand? y) && a.trace == b.trace &&
+            NestedField.sameOrigins a b && a.objects == b.objects && a.store.acts == b.store.acts &&
+            sameStoreTest (a.store.setRoot p.root none) (b.store.setRoot p.root none) &&
+            (b.strand? y).any (soloLocations c takeAll.solo b)) base path
+
+#guard [0, 1].all fun i =>
+  let c := script i
+  copies c [0, 0] && copies c lastChild && NestedField.copyAccesses c launch cell &&
+    (afterSteps c takeAll ready).any fun m =>
+      (waitingAtJoin m [[0, 0], lastChild]).isNone && storedLive m &&
+        (m.store.get? root).isNone && heldSame (m.store.get? target) (some (.owned (u8 i)))
+
+/-- The two machines at the second child's turn, its isolated return
+from that copy start, and the unique return to the starter's frame. -/
+structure Segment where
+  q : Machine Pt
+  varied : Machine Pt
+  child : Machine Pt
+  out : Machine Pt
+
+def segment (i : Int) : Option Segment := do
+  let c := script i
+  let start ← afterSteps c takeAll launch
+  let solo := takeAll.solo
+  let n ← afterSteps c takeAll before
+  let after ← stepBy c solo n [0]
+  let q ← (alone c solo [0] 3 after).getLast?
+  let p := copyPlace (lastChild, 0) 0
+  let varied := { start with store := start.store.setRoot p.root (q.store.get? target) }
+  let child ← (alone c solo lastChild 3 varied).getLast?
+  let out ← (alone c solo [0] 7 q).getLast?
+  return ⟨q, varied, child, out⟩
+
+#guard [0, 1].all fun i =>
+  (segment i).any fun s =>
+    let p := copyPlace (lastChild, 0) 0
+    let entry := s.q.strand? [0]
+    let exit := s.out.strand? [0]
+    (entry.any fun st => st.origin == lastChild && st.frames.map (·.point) == [(3, 0), (1, 4)]) &&
+      (exit.any fun st => st.pending.isEmpty && st.frames.map (·.point) == [(1, 4)]) &&
+      (s.child.strand? lastChild).any (·.completed) &&
+      (s.child.obj? boxId).any (fun o => o.live && o.handles == 1) &&
+      (stepEvents s.varied s.child).all (fun e => match e.kind with
+        | .access a => !a.place.overlaps root
+        | _ => true) &&
+      heldSame (s.q.store.get? root) (some (.owned (u8 7))) &&
+      (s.out.store.get? root).isNone && (s.out.obj? inner).any (fun o => !o.live) &&
+      heldSame (s.out.store.get? target) (some (.owned (plus (u8 i) (u8 1)))) &&
+      heldSame (s.child.store.get? p) (s.out.store.get? target) &&
+      handlesCountedAt s.out && NestedField.sameOrigins s.child s.out
+
+/-- The remaining frame selects the inner object through C exactly
+when the result is its handle. -/
+def preserved (s : Segment) : Bool :=
+  !heldSame (s.out.store.get? target) (some (.owned (.handle inner))) ||
+    heldSame (s.q.store.get? root) (s.out.store.get? root)
+
+-- Counting live objects misses a handle written after the object died.
+-- Even the starter can complete, by consuming C in its continuation.
+#guard [0, 1].all fun i =>
+  let c := script i
+  (afterSteps c takeAll [[]]).any fun birth =>
+    let path := alone c takeAll.solo [0] 15 birth
+    path.all handlesCountedAt && (path.all storedLive == (i == 0)) &&
+      (path.getLast?.any fun u => (u.strand? [0]).any (·.completed))
+
+#guard (segment 0).any fun s => preserved s && storedLive s.out
+#guard (segment 1).any fun s => !preserved s && !storedLive s.out
+
+/-! ### The corrected premise
+
+`storedLive` decides `StoredHandlesLive`, which `MemberFacts.soloHandles`
+requires at every machine of a member's run alone from its actual launch,
+with `HandlesCountedIn`. By the guards above, the starter `[0]` run alone
+from its birth keeps both at input 0 and reaches a machine storing a handle
+of the dead inner object at input 1, while the live counts hold at both. So
+at input 1 no machine an execution reaches from that birth has
+`MemberFacts`, and the failed comparison is outside the premises; at input 0
+they hold. -/
+
+theorem storedLive_iff (m : Machine Pt) : storedLive m = true ↔ StoredHandlesLive m := by
+  constructor
+  · intro h x hx o ho
+    obtain ⟨r, w⟩ := x
+    have found : (m.obj? o).any (·.live) = true :=
+      List.all_eq_true.mp (List.all_eq_true.mp h (r, w) hx) o ho
+    cases e : m.obj? o with
+    | none => rw [e] at found; contradiction
+    | some ob =>
+      rw [e] at found
+      exact ⟨ob, rfl, found⟩
+  · intro h
+    refine List.all_eq_true.mpr fun x hx => ?_
+    obtain ⟨r, w⟩ := x
+    refine List.all_eq_true.mpr fun o ho => ?_
+    obtain ⟨ob, found, live⟩ := h (r, w) hx o ho
+    have selected : (m.obj? o).any (·.live) = true := by
+      rw [found]
+      exact live
+    exact selected
+
+/-- Both facts at an arbitrary isolated prefix of an actual member, through
+its cleanup and its return. -/
+example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
+    (path : StepsAlone c env.solo y (fun _ => True) start n) : StoredHandlesLive n :=
+  (facts.soloHandles y k start birth n path).1
+
+example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
+    (path : StepsAlone c env.solo y (fun _ => True) start n) : HandlesCountedIn n :=
+  (facts.soloHandles y k start birth n path).2
+
+/-- A prefix that stores a dead object's handle has no `MemberFacts` at any
+machine an execution passes on to from the member's birth. -/
+example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
+    {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
+    (path : StepsAlone c env.solo y (fun _ => True) start n) (dead : ¬ StoredHandlesLive n) :
+    ¬ MemberFacts c env J V den T m :=
+  fun facts => dead (facts.soloHandles y k start birth n path).1
+
+/-- The opposite order. The outer sibling releases its handle before
+the nested launch. Only the isolated child consumes the frozen value.
+Its consumption is in the footprint and is an object release. -/
+def earlierEnd : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "a") fun h => .consume (v a "b") fun k =>
+      .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [("h", k)])] [] (0, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((2, 0), [("h", h)]), ((2, 1), [])] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ dropHandle (2, 1), fun _ => .finish (.ret []) ]
+]⟩
+
+def noCells : Sites :=
+  { view := fun o n => if (o == [] || o == [0]) && n == 0 then .run two else .run [],
+    place := fun _ _ _ _ => none }
+
+def outerStart : List StrandId := [[], [], []]
+def innerStart := outerStart ++ [[1], [1], [1], [0]]
+
+#guard obligationsSoundB pathJudges noCells earlierEnd takeAll (innerStart.length - 1)
+#guard
+  let finish := innerStart ++ List.replicate 5 [0, 0] ++ [[0, 1]]
+  (afterSteps earlierEnd takeAll finish).any fun m =>
+    (waitingAtJoin m [[0, 0], [0, 1]]).isNone && coveredInB noCells m &&
+      handlesCountedAt m && storedLive m
+
+#guard (afterSteps earlierEnd takeAll innerStart).any fun a =>
+  (alone earlierEnd takeAll.solo [0, 0] 5 a).getLast?.any fun child =>
+    let i := child.trace.size - 1
+    (child.strand? [0, 0]).any (·.completed) &&
+      child.trace[i]? == some ⟨[0, 0], .access consumedObject, [0, 0], false⟩ &&
+      child.objectReleaseAt i && (child.store.get? objectValue).isNone
+
+-- The first return exposes the second child above the continuation.
+#guard (afterSteps earlierEnd takeAll outerStart).any fun b =>
+  (alone earlierEnd takeAll.solo [0] 4 b).getLast?.any fun out =>
+    (out.strand? [0]).any (fun st => st.frames.map (·.point) == [(2, 1), (1, 1)]) &&
+      heldSame (out.store.get? objectValue) (some (.owned (u8 7))) &&
+      handlesCountedAt out && storedLive out
+
+end Replay
 
 end Probe.MemberOrigins

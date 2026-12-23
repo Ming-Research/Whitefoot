@@ -1,0 +1,22 @@
+struct Leaf {
+  v: u64;
+}
+
+struct Fork<T: drop> {
+  left: Box<T>;
+  right: Box<T>;
+}
+
+fn need(x: &Leaf) -> r: unit pure {
+  return unit;
+}
+
+fn pass(x: Leaf) -> r: unit pure {
+  need(x: &x);
+  need(x: &x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

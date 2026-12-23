@@ -60,7 +60,7 @@ def releaseFn (t : T) : Body T :=
 def empty (c : Nat) : Owned := storage 0 c 0 (List.replicate c none)
 
 /-- A full storage of `vs`. -/
-def full (vs : List Owned) : Owned := storage vs.length vs.length 0 (vs.map some)
+def full (vs : List Owned) : Owned := .fullArray vs
 
 /-- An effect row's `reads` entry: reference parameter `x`'s target and the
 steps below it. -/
@@ -610,7 +610,7 @@ def ringRelease (shared : Bool) : Case where
   modelRule := none
   low := { prog := [{
     locals := [("x1", "Shared", .own), ("x2", "Shared", .own), ("slots", "RingSlots", .own),
-      ("r", "Ring<Shared>", .own), ("holder", "Shared", .own)],
+      ("r", "Ring<Shared>", .own), ("holder", "Shared<Ring<Shared>>", .own)],
     nodes := [
       nd [.share "x1" (.leaf (lit (u 0))) "u64"] [1],
       nd [.share "x2" (.leaf (lit (u 0))) "u64"] [2],
@@ -1010,6 +1010,37 @@ def heldAtWrite : Case where
         nd [.assign (via "p" [.field 0]) (.leaf (lit (u 5))), .scopeExit []] [1],
         nd [retUnit] []] }] }
 
+/-- `exchange(&r, 0, 1)` on a window of two boxes, whose body exchanges
+`window^[i]` and `window^[j]`, both through its reference parameter and
+neither proved apart from the other [OP-11]; the caller then reads
+`r[0].inner`. The callee's row is `writes(window^)`, which covers the case's
+two entries `writes(window[i])` and `writes(window[j])`, since a row entry
+names no index step; the two `place_back` calls are written as the window
+they leave, and the test of `front`, which passes, is left out. -/
+def swapSamePlace : Case where
+  id := some "op11-pos-swap-same-place-admission"
+  kind := "accept"
+  oldRules := ["OP-11", "EFF-5", "EFF-1"]
+  modelRule := none
+  low := {
+    prog := [{
+      locals := [("r", "Slots<Box<u64>>", .own), ("front", "u64", .own)],
+      nodes := [
+        nd [.init "r" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
+        nd [.call 1 [.ref (B "r"), .own (lit (u 0)), .own (lit (u 1))] [B "r"] none false] [2],
+        nd [.init "front" (.leaf (bare (at_ "r" [.index "Slots<Box<u64>>" 0, .field 0])))] [3],
+        nd [.scopeExit [["r", "front"]]] [4],
+        nd [retStatus 0] []] },
+      { params := [("window", "Slots<Box<u64>>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
+        row := [rowWrites "window"],
+        syms := [(100, "i"), (101, "j")],
+        nodes := [
+          nd [.swap (via "window" [.index "Slots<Box<u64>>" 100]) (via "window" [.index "Slots<Box<u64>>" 101]),
+            .scopeExit []] [1],
+          nd [retUnit] []] }],
+    facts := [(0, .ltLen 0 (B "r")), (1, .ltLen 100 ⟨.refParam "window", []⟩),
+      (1, .ltLen 101 ⟨.refParam "window", []⟩)] }
+
 /-- Every transcribed case and probe. -/
 def cases : List Case :=
   [viewMove, moveOfCopy, useAfterRelease, carriedOwner, branchesDisagree, releaseLinear, partiallyConsumed,
@@ -1019,7 +1050,7 @@ def cases : List Case :=
    prefixWrite, ringRelease false, ringRelease true, liveSlot, holeRead, duplicatedHandle,
    loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy, updateThroughParam,
    rebindParam, paramUnderParam, exchangeTransfer, delegatePair, writeThenRead, fieldBeside, narrowRowDelegate,
-   subRangeTransfer, heldAtWrite]
+   subRangeTransfer, heldAtWrite, swapSamePlace]
 
 /-! ## The form of the cases' nodes -/
 
@@ -1031,7 +1062,7 @@ def unformed : List String :=
 
 /-- A field consumed as a call's argument: the step that calls would owe the
 release of the owner it leaves [WIN-3], so that node is not formed. -/
-def fieldArgProg : Program T := [{
+def fieldArgProg : OwnProgram T := [{
     locals := [("value", "Box<u64>", .own), ("holder", "Holder", .own)],
     nodes := [
       nd [.init "value" (.leaf (lit (boxed (u 1))))] [1],
@@ -1043,7 +1074,7 @@ def fieldArgProg : Program T := [{
 
 /-- A scope exit before another event of its node, whose releases its step
 would not owe, so that node is not formed. -/
-def earlyExitProg : Program T := [{
+def earlyExitProg : OwnProgram T := [{
     locals := [("value", "Box<u64>", .own), ("n", "u64", .own)],
     nodes := [
       nd [.init "value" (.leaf (lit (boxed (u 1))))] [1],
@@ -1057,12 +1088,15 @@ def earlyExitProg : Program T := [{
 /-! ## Calls whose arguments are apart
 
 `RealizesProgram` requires every call and update to keep an argument that
-consumes its place apart from its other arguments (`programArgsApart`, the
-part of EFF-5's comparison a run needs). Chapter 7 alone accepts the two
-programs below, and EFF-5 refuses them; their runs read a place an argument
-consumed. -/
+consumes its place apart from its other arguments, and every exchange to keep
+valid the reference its second operand goes through (`programArgsApart`, the
+parts of EFF-5's comparison and of OP-11's exclusion a run needs). Chapter 7
+alone accepts the two programs below, and EFF-5 refuses them; their runs read
+a place an argument consumed. `probeAncestorExchange` (`OwnershipProbes.lean`)
+is an exchange chapter 7 alone accepts and OP-11 refuses. -/
 
-/-- The accepted cases whose calls do not keep a consumed argument apart. -/
+/-- The accepted cases whose calls do not keep a consumed argument apart, or
+whose exchanges end the reference of their second operand. -/
 def unapart : List String :=
   (cases.filter fun c => c.kind == "accept" && !programArgsApart cells c.low.pr c.low.prog).map
     fun c => c.id.getD "probe"
@@ -1096,6 +1130,12 @@ def refThenMove : Lowered := { prog := [{
   (checkRun updateReadsTarget).stuck updateReadsTarget
 #guard accepted cells refThenMove.pr refThenMove.prog &&
   !programArgsApart cells refThenMove.pr refThenMove.prog
+
+/- An accepted case exchanges a place it reaches through a reference as the
+exchange's second operand (`swapSamePlace`). -/
+#guard cases.any fun c => c.kind == "accept" && c.low.prog.any fun b => b.nodes.any fun n => n.evs.any fun
+  | .swap _ q => q.steps.contains .deref
+  | _ => false
 
 /-! ## The model's verdicts -/
 
@@ -1140,18 +1180,19 @@ def unsettled : List String :=
 
 #eval expectNone "cases whose nodes are not formed" unformed
 
-#eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
+#eval expectNone "accepted cases whose calls or exchanges do not keep their arguments apart" unapart
 
 /-- The premises of `RealizesProgram` and `RunPremises` beside the
-judgment, the nodes' form and the consumed arguments' apartness that part L6
-discharges, each with whether program `L` meets it: events and the steps of
+judgment, the nodes' form and the consumed arguments' apartness.
+These checks cover events and the steps of
 their places typed (`callsTyped`), self-tail calls that pass no storage
 of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
 `writes` entries (`writesFromRows`), written entries kept apart from another
 parameter's (`refArgsApart`), distinct call bindings and no machine name
 declared or named (`namesFormed`), no descriptor word written by an assignment, an
-update, an exchange or a call (`measuresKept`), and the named constants held
+update or an exchange, nor bound to a reference variable or passed as a reference
+argument (`measuresKept`), and the named constants held
 by the store the execution starts with (`constantsHeld`). -/
 def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) : List (String × Bool) :=
   [("callsTyped", callsTyped cells L.prog), ("tailArgsFromParams", tailArgsFromParams cells L.pr L.prog),
@@ -1164,14 +1205,13 @@ def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) :
 def premisesMissed (L : Lowered) : List String :=
   (dischargedPremises L).filterMap fun (p, ok) => if ok then none else some p
 
-/-- The accepted cases that miss a premise part L6 discharges, with the
-premises they miss (`premisesMissed`). -/
+/-- The accepted cases and the premises they miss (`premisesMissed`). -/
 def untyped : List String :=
   labeled.filterMap fun (n, c) =>
     let missed := premisesMissed c.low
     if c.kind == "accept" && !missed.isEmpty then some s!"{n}: {missed}" else none
 
-#eval expectNone "accepted cases that miss a premise part L6 discharges" untyped
+#eval expectNone "accepted cases that miss a realization or run premise" untyped
 
 /-! ## Runs of the accepted cases
 
@@ -1204,7 +1244,7 @@ def acceptedRuns : List (String × Case × Option Nat) :=
    ("exchangeTransfer", exchangeTransfer, some 0), ("delegatePair", delegatePair, some 0),
    ("writeThenRead", writeThenRead, some 0), ("fieldBeside", fieldBeside, some 0),
    ("narrowRowDelegate", narrowRowDelegate, some 0), ("subRangeTransfer", subRangeTransfer, some 0),
-   ("heldAtWrite", heldAtWrite, some 0)]
+   ("heldAtWrite", heldAtWrite, some 0), ("swapSamePlace", swapSamePlace, some 0)]
 
 /-- The accepted cases whose run is not clean, with what the run gave. -/
 def unclean : List String :=
@@ -1262,7 +1302,7 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
       f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act [] [] a
+        (stackRootTy c.low.prog (fun p => some p) st.frames (edit f.act m.store)) b f.act [] [] a
     | none => false
   | _, _ => false
 
@@ -1290,7 +1330,7 @@ def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
         execRow st.reach (c.low.rowAt pt f.act) m.store [] with
     | some o, .ok store evs ctl =>
       f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act ctl.pendingDest.toList ctl.releasedPlaces o
+        (stackRootTy c.low.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
     | _, _ => false
   | _, _ => false
 
@@ -1429,10 +1469,11 @@ not under entries of two different reference parameters of the function's
 row, one of them a `writes` entry: only such a pair has every caller compared
 [EFF-5]. -/
 def apartOffRowIn (L : Lowered) : Nat :=
-  (L.facts.filter fun (fn, q) =>
+  let answers := (L.facts.map fun (fn, q) => ((fn, 0), q)) ++ L.nodeFacts
+  (answers.filter fun ((fn, j), q) =>
     match q, L.prog[fn]? with
     | .apart p p', some b =>
-      let under := fun (w : Bool) (r : RPlace T) => underRow cells (L.pr fn 0) b.row w (.path r)
+      let under := fun (w : Bool) (r : RPlace T) => underRow cells (L.pr fn j) b.row w (.path r)
       let differ :=
         match p.root, p'.root with
         | .refParam x, .refParam y => x != y

@@ -1,0 +1,23 @@
+struct Cell {
+  value: u64;
+}
+
+fn need(a: u64, b: u64) -> result: unit pure contract {
+  requires a == b;
+} {
+  return unit;
+}
+
+fn probe(cells: &[Cell]) -> result: u64 writes(cells) contract {
+  requires 0_u64 < cells^.len;
+} {
+  let before = cells^[0_u64].value;
+  set cells^[0_u64].value = 7_u64;
+  let after = cells^[0_u64].value;
+  need(a: before, b: after);
+  return after;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

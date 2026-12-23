@@ -1,0 +1,32 @@
+struct Cell {
+  value: u8;
+}
+
+fn select(x: u8) -> out: Result<u8, u8> pure waits contract {
+  ensures when Ok(value: item): item == x;
+} {
+  return Ok<u8, u8>(value: x);
+}
+
+fn probe(cell: Cell, flag: Bool) -> out: u8 pure waits {
+  let saved = cell.value;
+  let pending = spawn select(x: cell.value);
+  if flag {
+    set cell.value = 0_u8;
+  } else {
+    set cell.value = 1_u8;
+  }
+  match pending {
+    Ok(value: payload) => {
+      invariant original: payload == saved;
+      return payload;
+    }
+    Err(error: problem) => {
+      return problem;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  return std::process::exit_status(code: 0_u8);
+}

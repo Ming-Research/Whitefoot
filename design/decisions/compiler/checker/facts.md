@@ -13,6 +13,10 @@ A captured offset pairs a term class with a stable occurrence identity: its offs
 - rejected: an agent proposed a new identity on every checker visit; the owner rejected it, because a repeated visit must recognize one position.
 - rejected: an agent proposed a separate solver for contract positions; the owner rejected it, because contract-read separation must reuse the ordinary proof families without evaluating proof syntax or publishing caller facts.
 
+### decision loop-header-identities-are-keyed-by-the-path-to-the-selector
+A loop header's identity of a rebound offset is keyed by loop, holder, root, the kinds of the steps down to the step that holds it, and endpoint, so a holder's alternatives share it.
+- replaced: a key of the candidate path's ordinal and a count of the captured values along it was on main; the owner changed it, because a program's verdict depended on the order of its candidate paths (data: `compiler/src/semantic/tests/references.rs`).
+
 ### decision projected-offsets-use-interned-place-ids
 Projected offsets use `CapturedPlaceId` for root-and-step proof paths and `FormalOffsetId` for parameter-relative suffixes, in one interned table of the compilation.
 - rejected: an agent proposed reducing a projected offset to its root binding; the owner rejected it, because that would conflate a field with its sibling and a captured value with a later read.

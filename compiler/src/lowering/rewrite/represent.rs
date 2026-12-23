@@ -7,21 +7,23 @@
 //! content, and a read of it is the content that reaches the read, so both
 //! leave no instruction. Storage the function does not own, such as what an
 //! incoming reference names, has no content as a value; its content
-//! parameters and their arguments are removed. The function then takes the
-//! signature, calls and block parameters today's lowering gives it: one
-//! parameter for each checked parameter, each call to its physical callee,
-//! and each join's parameters in the order of their bindings. A context
-//! start runs a wrapper synthesized as today's lowering synthesizes it.
+//! parameters and their arguments are removed. The function then takes its
+//! run-phase signature, calls and block parameters: one parameter for each
+//! checked parameter, each call to its physical callee, and each join's
+//! parameters in the order of their bindings. A context start runs a
+//! wrapper synthesized over a call of its callee.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 
 mod atomic;
 mod indexed;
+pub(super) mod sources;
 
 use self::atomic::{MapState, Table};
 use self::indexed::{Block, BlockCall, Family};
 pub(crate) use self::indexed::{Built, ChunkBlock, ChunkFamily, FamilyCaptures};
+use self::sources::{Deferred, Output};
 use super::super::builder::{
     LoweringContext, ParameterFacts, await_site, context_wrapper, guard_function, join_description,
     lower_borrow_mode_type, lower_measure, lower_parameter_type, lower_source_mode,
@@ -39,7 +41,6 @@ use crate::{
     IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
     IrRootKey, IrSourceCall, IrSourceSignature, IrStep, IrTerminator, IrType, IrValueId, IrWindowShape,
     NodePath,
-    OverlapLowering,
 };
 
 const U8: IrType = IrType::Integer {
@@ -61,7 +62,7 @@ enum MemoryBase {
 }
 
 /// Puts the pending releases of an atomic statement's block in one list.
-fn flush(out: &mut Vec<IrInstruction>, drops: &mut Vec<IrDrop>) {
+fn flush(out: &mut Output, drops: &mut Vec<IrDrop>) {
     if !drops.is_empty() {
         out.push(IrInstruction::Drops(std::mem::take(drops)));
     }
@@ -70,17 +71,12 @@ fn flush(out: &mut Vec<IrInstruction>, drops: &mut Vec<IrDrop>) {
 /// The content of each root at one point, by root id.
 type State = Vec<Option<IrValueId>>;
 
-/// The instructions evaluating a place's offsets, taken to be put back
-/// where each is used, with the value each group evaluates.
-type Deferred = Vec<(IrValueId, Vec<IrInstruction>)>;
-
 /// The range a place reaches through, the steps below it, and the offsets
 /// taken off the output to be put where each is projected, when forming the
 /// range took them.
 type RangeThrough<'p> = (IrValueId, &'p [IrStep], Option<Deferred>);
 
-/// How a function passes one capture to a chunk it splits a loop into, as
-/// today's lowering passes each binding in scope.
+/// How a function passes one capture to a chunk it splits a loop into.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CaptureSource {
     /// The content, or the slot of a root kept in one, passed as it is.
@@ -133,6 +129,7 @@ pub(crate) struct ChunkSignature {
 /// and what the completing step needs to put the split there.
 #[derive(Clone, Debug)]
 pub(crate) struct PendingSplit {
+    pub(crate) node: IrNodeId,
     pub(crate) block: usize,
     pub(crate) at: usize,
     pub(crate) chunk: u32,
@@ -153,8 +150,8 @@ pub(crate) struct PendingSplit {
 
 /// Represents `function`, the physical function `index` of `checked`, whose
 /// symbol is `symbol` and whose roots keep their contents as `storages`
-/// says, as today's lowering lowers it; or, with `chunk`, a chunk outlined
-/// from it. Gives the range splits whose placeholders it met,
+/// says; or, with `chunk`, a chunk outlined from it. Gives the range splits
+/// whose placeholders it met,
 /// and the other helpers its statements need (guard functions, context
 /// wrappers, wake callbacks), which the completing step files among the
 /// splits' helpers in statement order.
@@ -299,7 +296,6 @@ pub(crate) fn represent<'c>(
         splits: Vec::new(),
         rejoined,
         statement_start: 0,
-        at_node: None,
         scrutinees: HashMap::new(),
         scrutinee_addresses: HashMap::new(),
         held,
@@ -353,16 +349,14 @@ pub(crate) fn represent<'c>(
                 CaptureSource::Direct(_) | CaptureSource::Built(_) => 0,
             })
             .sum::<usize>();
-        let entry = &mut representation
+        let entry = representation
             .function
             .blocks
             .first_mut()
-            .ok_or(RewriteFailure::malformed())?
-            .instructions;
-        if rebuilt > entry.len() {
-            return Err(RewriteFailure::malformed());
-        }
-        entry.splice(rebuilt..rebuilt, entered);
+            .ok_or(RewriteFailure::malformed())?;
+        // Expansion gives every entry instruction the outlined loop's node.
+        let node = entry.origins.first().ok_or(RewriteFailure::malformed())?.node;
+        sources::insert(entry, rebuilt, node, entered)?;
     }
     in_statement_order(&mut representation.helpers);
     representation.remove_memory_parameters()?;
@@ -405,11 +399,6 @@ pub(crate) fn represent<'c>(
     for helper in &mut helpers {
         helper.result = resolve(helper.result);
     }
-    layout.guards = helpers
-        .iter()
-        .filter(|helper| matches!(helper.kind, HelperKind::Guard { .. }))
-        .map(|helper| (helper.site.clone(), helper.result))
-        .collect();
     let types = std::mem::take(&mut function.analysis.types);
     for ty in &mut function.values {
         *ty = lowered(*ty, &types, context)?;
@@ -430,7 +419,10 @@ pub(crate) fn represent<'c>(
         block.parameter_roles.clear();
     }
     function.parameters = parameters;
-    function.analysis = IrAnalysisTables::default();
+    function.analysis = IrAnalysisTables {
+        nodes: std::mem::take(&mut function.analysis.nodes),
+        ..IrAnalysisTables::default()
+    };
     function.phase = IrPhase::Run;
     if let Some(chunk) = chunk {
         // Named once the completing step gives it its ordinal.
@@ -508,9 +500,6 @@ struct Representation<'f, 'c> {
     /// Where the current statement's instructions begin in the block being
     /// rewritten.
     statement_start: usize,
-    /// The node of the instruction being represented, which a helper it
-    /// names is ordered by.
-    at_node: Option<IrNodeId>,
     /// Each match whose arms borrow payloads, by its region: the place its
     /// scrutinee was read from and that place's address.
     scrutinees: HashMap<IrRegionId, (IrPlace, IrValueId)>,
@@ -520,8 +509,9 @@ struct Representation<'f, 'c> {
     /// whose binder borrows the payload rather than owning it.
     held: std::collections::HashSet<IrValueId>,
     /// Each field a destructuring `let` binds, by its value: the struct it
-    /// is projected from where its binding is written, and its ordinal.
-    destructured: HashMap<IrValueId, (IrValueId, u32)>,
+    /// is projected from where its binding is written, its ordinal and the
+    /// node of the destructuring.
+    destructured: HashMap<IrValueId, (IrValueId, u32, IrNodeId)>,
     /// The tail entry of a function that transfers to itself, and its
     /// parameters, which stand for the function's in its body.
     tail_entry: Option<IrBlockId>,
@@ -534,8 +524,8 @@ struct Representation<'f, 'c> {
     callbacks: Vec<Option<Callback>>,
     /// Each helper met, until the completing step files it.
     helpers: Vec<PendingHelper>,
-    /// The records of each borrow of the entries a key set names in a held
-    /// map, by the key set's value.
+    /// Each borrow of the entries a key set names in a held map, by the key
+    /// set's value.
     held_entries: HashMap<IrValueId, HeldEntries>,
     /// The indexed families a chunk reaches through its captures.
     families: Vec<Family>,
@@ -554,11 +544,11 @@ struct Representation<'f, 'c> {
     carried: HashMap<IrBlockId, Vec<IrDrop>>,
 }
 
-/// A helper today's lowering synthesizes where it lowers the statement that
-/// needs it, not synthesized yet: the node it is met at, which orders it
-/// among the other helpers, the result of the instruction that names it,
-/// and what it is. The completing step files every helper of a function in
-/// statement order, as today's lowering reserves them.
+/// A helper a statement needs, not synthesized yet: the node it is met at,
+/// which orders it among the other helpers, the result of the instruction
+/// that names it, and what it is. The completing step files every helper of
+/// a function in statement order, the order their ordinals and names are
+/// reserved in.
 pub(crate) struct PendingHelper {
     pub(crate) site: NodePath,
     result: IrValueId,
@@ -595,32 +585,30 @@ pub(crate) fn in_statement_order(helpers: &mut [PendingHelper]) {
 }
 
 impl PendingHelper {
-    /// Synthesizes the helper of `function`, whose symbol is `symbol`, as
-    /// today's lowering does where it lowers the statement, and has the
-    /// instruction that names it name its ordinal.
+    /// Synthesizes the helper of `function`, whose symbol is `symbol`, filed
+    /// among the function's helpers, and has the instruction that names it
+    /// name its ordinal.
     pub(crate) fn file<'c>(
         self,
         function: &mut IrFunction,
         context: &LoweringContext<'c>,
         symbol: &'c str,
-        overlap: OverlapLowering,
     ) -> Result<(), RewriteFailure> {
         let ordinal = match self.kind {
             HelperKind::Guard { callee, types, tag } => {
-                guard_function(*context, symbol, overlap, callee, &types, tag).map_err(RewriteFailure::Lowering)?
+                guard_function(*context, symbol, callee, &types, tag).map_err(RewriteFailure::Lowering)?
             }
             HelperKind::Wrapper { callee, types, drops } => {
-                context_wrapper(*context, symbol, overlap, callee, &types, drops.as_deref())
+                context_wrapper(*context, symbol, callee, &types, drops.as_deref())
                     .map_err(RewriteFailure::Lowering)?
             }
             HelperKind::Callback {
                 function: mut callback,
                 mut helpers,
             } => {
-                // Today's lowering builds a callback with no overlap of its own.
                 in_statement_order(&mut helpers);
                 for helper in helpers {
-                    helper.file(&mut callback, context, symbol, OverlapLowering::Off)?;
+                    helper.file(&mut callback, context, symbol)?;
                 }
                 super::validated(&callback)?;
                 let mut synthesis = context.synthesis.borrow_mut();
@@ -746,8 +734,7 @@ fn reverse_postorder(blocks: &[crate::IrBlock]) -> Vec<usize> {
 }
 
 /// Whether each block, or a block that dominates it, is entered by a jump:
-/// a join or a loop header, which today's lowering enters with a parameter
-/// for every binding in scope, so that past one a binding no longer holds
+/// a join or a loop header, past which a binding is taken to no longer hold
 /// the function's own parameter. A block an expansion `added` is not one.
 fn rejoined(blocks: &[crate::IrBlock], added: &std::collections::HashSet<IrBlockId>) -> Vec<bool> {
     let count = blocks.len();
@@ -956,7 +943,7 @@ impl Representation<'_, '_> {
     /// Defines a new value of type `ty` by `operation` in `out`.
     fn define(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         ty: IrType,
         operation: IrOperation,
     ) -> Result<IrValueId, RewriteFailure> {
@@ -973,7 +960,7 @@ impl Representation<'_, '_> {
     /// `ty`.
     fn define_as(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         result: IrValueId,
         ty: IrType,
         operation: IrOperation,
@@ -1000,7 +987,8 @@ impl Representation<'_, '_> {
         }
     }
 
-    /// The address a holder's content is at `state`, and its referent.
+    /// The address or entries a holder's content is at `state`, and its
+    /// referent.
     fn held_address(
         &self,
         root: IrRootId,
@@ -1011,10 +999,8 @@ impl Representation<'_, '_> {
             .copied()
             .flatten()
             .ok_or(RewriteFailure::malformed())?;
-        match self.value_type(content)? {
-            IrType::Address(referent) => Ok((content, referent)),
-            _ => Err(RewriteFailure::Unsupported("a holder whose path is not an address")),
-        }
+        self.reference_base(content)?
+            .ok_or(RewriteFailure::unsupported("a holder whose path is not an address"))
     }
 
     /// The object and nominal of the atomic target held at `root`.
@@ -1022,13 +1008,12 @@ impl Representation<'_, '_> {
         self.objects.get(&root).copied().ok_or(RewriteFailure::malformed())
     }
 
-    /// The release of `place`, a binding's root or a field path below it,
-    /// that today's lowering performs: the field path's address projected
-    /// from the root's slot, or its value projected from the root's content,
-    /// in `out` [PROV-6].
+    /// The release of `place`, a binding's root or a field path below it:
+    /// the field path's address projected from the root's slot, or its value
+    /// projected from the root's content, in `out` [PROV-6].
     fn drop_of(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: crate::IrPlaceId,
         state: &State,
     ) -> Result<IrDrop, RewriteFailure> {
@@ -1060,23 +1045,22 @@ impl Representation<'_, '_> {
                     ty: self.value_type(value)?,
                 })
             }
-            Storage::Memory => Err(RewriteFailure::Unsupported("a release of storage")),
+            Storage::Memory => Err(RewriteFailure::unsupported("a release of storage")),
         }
     }
 
     /// The release of the part at struct field path `fields` of `root`, a
     /// value no place holds, whose checked type is `ty`: each field projected
-    /// in `out` in turn, as today's lowering releases a discarded value's
-    /// parts.
+    /// in `out` in turn, the outermost first.
     fn value_drop(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         root: IrValueId,
         fields: &[u32],
         ty: crate::semantic::CheckedType,
     ) -> Result<IrDrop, RewriteFailure> {
         if matches!(self.value_type(root)?, IrType::Address(_)) {
-            return Err(RewriteFailure::Unsupported("a release of a value's part through its address"));
+            return Err(RewriteFailure::unsupported("a release of a value's part through its address"));
         }
         let mut value = root;
         for field in fields {
@@ -1096,11 +1080,10 @@ impl Representation<'_, '_> {
     /// [WIN-3, STOR-3] the releases a commit owes the live value
     /// `previous` it displaces: each component of its type that derives a
     /// release, a struct's fields in declaration order and each projected
-    /// from `previous` in `out`, as today's lowering releases a displaced
-    /// value after the write.
+    /// from `previous` in `out`; they are released after the write.
     fn displaced_drops(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         previous: IrValueId,
     ) -> Result<Vec<IrDrop>, RewriteFailure> {
         let (nominals, elements) = (self.context.nominals, self.context.elements);
@@ -1144,7 +1127,7 @@ impl Representation<'_, '_> {
     /// live value it displaces, loaded in `out` before the write.
     fn displaced_at(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         address: IrValueId,
         referent: IrAddressed,
     ) -> Result<Vec<IrDrop>, RewriteFailure> {
@@ -1193,17 +1176,17 @@ impl Representation<'_, '_> {
             .iter()
             .map(|step| match step {
                 IrStep::Field(field) => Ok(*field),
-                _ => Err(RewriteFailure::Unsupported("a path below a root held as a value")),
+                _ => Err(RewriteFailure::unsupported("a path below a root held as a value")),
             })
             .collect()
     }
 
     /// Defines `result` as the field path `fields` of `root`, each field
-    /// projected in turn, as today's lowering projects a binding's struct
-    /// path, consuming the root when `consume_root` says so.
+    /// projected in turn, the outermost first, consuming the root when
+    /// `consume_root` says so.
     fn project_fields(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         result: IrValueId,
         root: IrValueId,
         fields: &[u32],
@@ -1225,19 +1208,19 @@ impl Representation<'_, '_> {
     }
 
     /// A move of the field path below `place`'s root: the root's content,
-    /// loaded from its slot when it is kept in one, the parts the move leaves
-    /// behind released, and the path projected consuming the root, as
-    /// today's lowering moves a binding's struct path.
+    /// loaded from its slot when it is kept in one; each part the move leaves
+    /// behind projected from it; the path projected consuming the root; then
+    /// the parts left behind released.
     fn take_fields(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         result: IrValueId,
         place: &IrPlace,
         residual_drops: &[crate::semantic::CheckedProjectedDrop],
         state: &State,
     ) -> Result<(), RewriteFailure> {
         if place.steps.first() == Some(&IrStep::Referent) {
-            return Err(RewriteFailure::Unsupported("a move below a reference"));
+            return Err(RewriteFailure::unsupported("a move below a reference"));
         }
         let fields = Self::field_path(place)?;
         let root = match self.storage(place.base)? {
@@ -1250,7 +1233,7 @@ impl Representation<'_, '_> {
                 let (address, referent) = self.address(place.base)?;
                 self.define(out, referent.ty(), IrOperation::Load { address, referent })?
             }
-            Storage::Memory => return Err(RewriteFailure::Unsupported("a move of storage")),
+            Storage::Memory => return Err(RewriteFailure::unsupported("a move of storage")),
         };
         let mut released = Vec::with_capacity(residual_drops.len());
         for drop in residual_drops {
@@ -1263,14 +1246,15 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// [TYPE-9] a move out of a `Box`'s content, as today's lowering moves
-    /// one: the selected value loaded from the address its path projects
-    /// from the binding's storage, then each cell and part the move leaves
-    /// released from the address its own path projects there, a part by its
-    /// release and a cell freed without its content.
+    /// [TYPE-9, WIN-3] a move out of a `Box`'s content or of an enum's
+    /// payload: the selected value loaded
+    /// from the address its path projects from the binding's storage, then
+    /// each cell and part the move leaves released from the address its own
+    /// path projects there, a part by its release and a cell freed without
+    /// its content.
     fn box_take(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         result: IrValueId,
         place: &IrPlace,
         cleanup: &[crate::semantic::CheckedOwnedTakeCleanup],
@@ -1307,8 +1291,9 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// The steps of a path a `Box` move's cleanup names, which selects
-    /// fields, payloads and `Box` contents only.
+    /// The steps of a path that the cleanup of a move out of `Box` content or
+    /// an enum payload names, which selects fields, payloads and `Box`
+    /// contents only.
     fn cleanup_steps(path: &[crate::semantic::CheckedPlaceStep]) -> Result<Vec<IrStep>, RewriteFailure> {
         path.iter()
             .map(|step| match step {
@@ -1319,18 +1304,19 @@ impl Representation<'_, '_> {
                 }),
                 crate::semantic::CheckedPlaceStep::BoxReferent(_) => Ok(IrStep::Deref),
                 crate::semantic::CheckedPlaceStep::Measure(_) | crate::semantic::CheckedPlaceStep::Subscript(_) => {
-                    Err(RewriteFailure::Unsupported("a Box move's cleanup below a measure or a subscript"))
+                    Err(RewriteFailure::unsupported("an owned take's cleanup below a measure or a subscript"))
                 }
             })
             .collect()
     }
 
-    /// `aggregate` with the field path `fields` replaced by `replacement`,
-    /// rebuilt from the innermost field out as today's lowering rebuilds a
-    /// binding it holds as a value; the outermost value is `into` when given.
+    /// `aggregate` with the field path `fields` replaced by `replacement`:
+    /// each struct the path passes through below `aggregate` projected, the
+    /// outermost first, then each rebuilt from the innermost field out; the
+    /// outermost value is `into` when given.
     fn replace_fields(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         aggregate: IrValueId,
         fields: &[u32],
         replacement: IrValueId,
@@ -1369,8 +1355,8 @@ impl Representation<'_, '_> {
     }
 
     /// The type of field `field` of variant `variant` of enum `nominal`, and
-    /// the projection that reads it from `value`, as today's lowering binds
-    /// a match arm's payload.
+    /// the projection that reads it from `value`, by which a match arm binds
+    /// its payload.
     fn variant_projection(
         &self,
         value: IrValueId,
@@ -1416,17 +1402,14 @@ impl Representation<'_, '_> {
 
     /// The match region whose scrutinee `result`, read from `place`, is when
     /// one of its arms borrows a payload below that place: a binder that is
-    /// not owned, which today's lowering binds at the scrutinee's address.
+    /// not owned, which is bound at the scrutinee's address.
     fn borrowing_match(
         &self,
         block: usize,
-        at: Option<IrRegionId>,
+        region: IrRegionId,
         result: IrValueId,
         place: crate::IrPlaceId,
     ) -> Result<Option<IrRegionId>, RewriteFailure> {
-        let Some(region) = at else {
-            return Ok(None);
-        };
         let matched = matches!(
             &self.function.blocks[block].terminator,
             IrTerminator::Match {
@@ -1516,7 +1499,7 @@ impl Representation<'_, '_> {
     fn block(&mut self, block: usize, mut state: State) -> Result<(), RewriteFailure> {
         let instructions = std::mem::take(&mut self.function.blocks[block].instructions);
         let origins = self.function.blocks[block].origins.clone();
-        let mut rewritten = Vec::with_capacity(instructions.len());
+        let mut rewritten = Output::with_capacity(instructions.len());
         // The releases the block's edge performs, and those an atomic
         // statement's block performs at its end, which form one list.
         let mut edge_drops = Vec::new();
@@ -1530,33 +1513,32 @@ impl Representation<'_, '_> {
         for (position, instruction) in instructions.into_iter().enumerate() {
             if let Some((results, from)) = evaluated.take() {
                 for result in results {
-                    spans.insert(result, (from, rewritten.len()));
+                    spans.insert(result, (from, rewritten.instructions.len()));
                 }
             }
-            self.at_node = origins.get(position).map(|origin| origin.node);
-            let at = origins.get(position).map(|origin| origin.statement);
-            if at != statement {
-                statement = at;
-                self.statement_start = rewritten.len();
+            let origin = origins.get(position).ok_or(RewriteFailure::malformed())?;
+            if Some(origin.statement) != statement {
+                statement = Some(origin.statement);
+                self.statement_start = rewritten.instructions.len();
             }
-            let analysis = match instruction {
-                IrInstruction::Analysis(analysis) => analysis,
-                other => {
-                    flush(&mut rewritten, &mut block_drops);
-                    rewritten.push(other);
-                    continue;
-                }
-            };
-            if !matches!(analysis, IrAnalysisInstruction::Release { .. }) {
+            // Finish the preceding releases while their node is current.
+            if !matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Release { .. })) {
                 flush(&mut rewritten, &mut block_drops);
             }
+            rewritten.node = Some(origin.node);
+            let IrInstruction::Analysis(analysis) = instruction else {
+                rewritten.push(instruction);
+                continue;
+            };
             let new_contents = analysis.new_contents();
             let borrowing = match &analysis {
-                IrAnalysisInstruction::Read { result, place, .. } => self.borrowing_match(block, at, *result, *place)?,
+                IrAnalysisInstruction::Read { result, place, .. } => {
+                    self.borrowing_match(block, origin.statement, *result, *place)?
+                }
                 _ => None,
             };
             if !self.block_calls.is_empty() {
-                evaluated = Some((analysis.results(), rewritten.len()));
+                evaluated = Some((analysis.results(), rewritten.instructions.len()));
             }
             match analysis {
                 IrAnalysisInstruction::EntryContent { result, root }
@@ -1643,12 +1625,14 @@ impl Representation<'_, '_> {
                     displaces_live_value,
                     ..
                 } => {
-                    if let Some((aggregate, field)) = self.destructured.remove(&value) {
+                    if let Some((aggregate, field, node)) = self.destructured.remove(&value) {
                         let (ty, projection) = self.field_projection(aggregate, field, true)?;
                         if self.value_type(value)? != ty {
                             return Err(RewriteFailure::malformed());
                         }
+                        rewritten.node = Some(node);
                         self.define_as(&mut rewritten, value, ty, projection)?;
+                        rewritten.node = Some(origin.node);
                     }
                     let written = self.place(place)?.clone();
                     // [WIN-3] a commit over a live value whose type derives a
@@ -1698,7 +1682,7 @@ impl Representation<'_, '_> {
                                     });
                                 }
                             }
-                            Storage::Memory => return Err(RewriteFailure::Unsupported("a write to storage")),
+                            Storage::Memory => return Err(RewriteFailure::unsupported("a write to storage")),
                         },
                         [crate::IrStep::Referent] => {
                             let (address, referent) = self.held_address(written.base, &state)?;
@@ -1830,8 +1814,7 @@ impl Representation<'_, '_> {
                 }
                 // [REF-1] a match whose arms borrow payloads reads its
                 // scrutinee from the address of its place, and its arms
-                // project each payload they borrow from that address, as
-                // today's lowering does.
+                // project each payload they borrow from that address.
                 IrAnalysisInstruction::Read { result, place, .. } if borrowing.is_some() => {
                     let region = borrowing.ok_or(RewriteFailure::malformed())?;
                     let read = self.place(place)?.clone();
@@ -1873,7 +1856,7 @@ impl Representation<'_, '_> {
                             // The whole referent a reference parameter came
                             // in with, loaded; a named constant, given inline
                             // when it is a scalar and loaded from its storage
-                            // otherwise, as today's lowering reads each.
+                            // otherwise.
                             Storage::Memory => match self.memory_base(read.base)? {
                                 MemoryBase::Incoming(address, referent) => self.define_as(
                                     &mut rewritten,
@@ -1933,7 +1916,13 @@ impl Representation<'_, '_> {
                     ..
                 } => {
                     let taken = self.place(place)?.clone();
-                    if !cleanup.is_empty() {
+                    // A payload with nothing beside it leaves no cleanup, and
+                    // its path is still read from storage.
+                    let below_field = taken
+                        .steps
+                        .iter()
+                        .any(|step| matches!(step, IrStep::Payload { .. } | IrStep::Deref));
+                    if !cleanup.is_empty() || below_field {
                         if !residual_drops.is_empty() {
                             return Err(RewriteFailure::malformed());
                         }
@@ -1961,7 +1950,7 @@ impl Representation<'_, '_> {
                                     IrOperation::Load { address, referent },
                                 )?;
                             }
-                            Storage::Memory => return Err(RewriteFailure::Unsupported("a move of storage")),
+                            Storage::Memory => return Err(RewriteFailure::unsupported("a move of storage")),
                         }
                     }
                 }
@@ -1974,7 +1963,7 @@ impl Representation<'_, '_> {
                     let borrowed = self.place(place)?.clone();
                     // An arm's payload binder borrows below its match's
                     // scrutinee, from the address that scrutinee was read at.
-                    let arm = at.ok_or(RewriteFailure::malformed())?;
+                    let arm = origin.statement;
                     let matched = self.function.analysis.regions[arm.index()]
                         .parent
                         .filter(|_| {
@@ -2006,8 +1995,7 @@ impl Representation<'_, '_> {
                             // &r^`, whose arms bind payloads reads the enum
                             // at the address it borrows, and those arms
                             // project their payloads from that address; one
-                            // that binds none matches the address itself, as
-                            // today's lowering does.
+                            // that binds none matches the address itself.
                             let terminator = &self.function.blocks[block].terminator;
                             if let IrTerminator::Match {
                                 scrutinee,
@@ -2046,10 +2034,7 @@ impl Representation<'_, '_> {
                 }
                 IrAnalysisInstruction::Release { place } => {
                     let drop = self.drop_of(&mut rewritten, place, &state)?;
-                    let region = origins
-                        .get(position)
-                        .map(|origin| origin.statement)
-                        .ok_or(RewriteFailure::malformed())?;
+                    let region = origin.statement;
                     if matches!(
                         self.function.analysis.regions[region.index()].kind,
                         IrRegionKind::Atomic
@@ -2076,13 +2061,14 @@ impl Representation<'_, '_> {
                     self.tail_calls.insert(result, arguments);
                 }
                 IrAnalysisInstruction::Call { result, call } => {
+                    rewritten.node = Some(call.site);
                     // A call writes through the addresses its reference
                     // arguments pass, so a root kept in a slot, or storage
                     // the function reaches through a reference, takes its
                     // new contents with no instruction of its own.
                     for write in &call.new_contents {
                         if self.storage(write.root)? == Storage::Value {
-                            return Err(RewriteFailure::Unsupported("a call that writes a root held as a value"));
+                            return Err(RewriteFailure::unsupported("a call that writes a root held as a value"));
                         }
                     }
                     let site = self.node(call.site)?.clone();
@@ -2104,7 +2090,6 @@ impl Representation<'_, '_> {
                         },
                     });
                     self.source_calls.push(IrSourceCall {
-                        origin: site,
                         result,
                         arguments: call
                             .arguments
@@ -2122,9 +2107,10 @@ impl Representation<'_, '_> {
                     tag,
                     call,
                 } => {
+                    rewritten.node = Some(call.site);
                     for write in &call.new_contents {
                         if self.storage(write.root)? == Storage::Value {
-                            return Err(RewriteFailure::Unsupported("a call that writes a root held as a value"));
+                            return Err(RewriteFailure::unsupported("a call that writes a root held as a value"));
                         }
                     }
                     let site = self.node(call.site)?.clone();
@@ -2151,8 +2137,8 @@ impl Representation<'_, '_> {
                         kind: HelperKind::Guard { callee, types, tag },
                     });
                 }
-                // Today's lowering refuses a constant it cannot give as a
-                // scalar, so no such literal reaches it.
+                // A literal that is not a scalar constant has no run-phase
+                // form, so a checked program that holds one is invalid.
                 IrAnalysisInstruction::Literal { .. } => {
                     return Err(RewriteFailure::Lowering(crate::LoweringFailure::InvalidCheckedProgram));
                 }
@@ -2175,7 +2161,7 @@ impl Representation<'_, '_> {
                     self.define_as(&mut rewritten, result, IrType::Nominal(nominal), operation)?;
                 }
                 // A match arm's payload binder: the field projected from the
-                // scrutinee, typed as the binder, as today's lowering binds it.
+                // scrutinee, typed as the binder.
                 IrAnalysisInstruction::Destructure {
                     value,
                     nominal,
@@ -2213,8 +2199,8 @@ impl Representation<'_, '_> {
                 // [GRAM-4, CALL-4] a destructuring `let` of a struct, which
                 // [TYPE-2] keeps from a `Box`: the fields a final `..` covers
                 // released first [WIN-3], then each field it binds projected,
-                // consuming the value, where its binding is written, as
-                // today's lowering projects and binds one field at a time.
+                // consuming the value, one field at a time where its binding
+                // is written.
                 IrAnalysisInstruction::Destructure {
                     value,
                     nominal,
@@ -2235,7 +2221,7 @@ impl Representation<'_, '_> {
                         rewritten.push(IrInstruction::Drops(released));
                     }
                     for (field, result) in fields {
-                        self.destructured.insert(result, (value, field));
+                        self.destructured.insert(result, (value, field, origin.node));
                     }
                 }
                 IrAnalysisInstruction::Destructure { .. } => {
@@ -2270,15 +2256,12 @@ impl Representation<'_, '_> {
                                 IrOperation::BoxDeref { nominal, value },
                             )?;
                         }
-                        _ => return Err(RewriteFailure::Unsupported("a projection of a value by a payload, index or measure")),
+                        _ => return Err(RewriteFailure::unsupported("a projection of a value by a payload, index or measure")),
                     }
                 }
                 IrAnalysisInstruction::Await { .. } => return Err(RewriteFailure::malformed()),
                 IrAnalysisInstruction::Discard { value, drops } => {
-                    let region = origins
-                        .get(position)
-                        .map(|origin| origin.statement)
-                        .ok_or(RewriteFailure::malformed())?;
+                    let region = origin.statement;
                     let (kind, entry) = self
                         .function
                         .analysis
@@ -2479,13 +2462,14 @@ impl Representation<'_, '_> {
                         if Some(write.root) == accumulator {
                             self.substitute.insert(write.content, result);
                         } else if self.storage(write.root)? == Storage::Value {
-                            return Err(RewriteFailure::Unsupported("a split loop that carries a value"));
+                            return Err(RewriteFailure::unsupported("a split loop that carries a value"));
                         }
                     }
                     let ty = self.value_type(result)?;
                     self.splits.push(PendingSplit {
+                        node: origin.node,
                         block,
-                        at: rewritten.len(),
+                        at: rewritten.instructions.len(),
                         chunk,
                         result,
                         lower,
@@ -2515,7 +2499,8 @@ impl Representation<'_, '_> {
         if !self.destructured.is_empty() {
             return Err(RewriteFailure::malformed());
         }
-        self.function.blocks[block].instructions = rewritten;
+        self.function.blocks[block].instructions = rewritten.instructions;
+        self.function.blocks[block].sources = rewritten.sources;
         let id = IrBlockId::from_index(block).ok_or(RewriteFailure::malformed())?;
         if let Some(mut carried) = self.carried.remove(&id) {
             carried.append(&mut edge_drops);
@@ -2591,17 +2576,16 @@ impl Representation<'_, '_> {
     /// A read of what `place`, which has steps below its root, names: the
     /// measure its last step names of the run before it, a range element or
     /// a path below one, the value a path of a root held as a value
-    /// projects, or the value at the address its steps project, as today's
-    /// lowering reads each.
+    /// projects, or the value at the address its steps project.
     fn read_below(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         result: IrValueId,
         place: &IrPlace,
         state: &State,
     ) -> Result<(), RewriteFailure> {
         // [MSR-1] a measure an element's type fixes, of an element of a
-        // segment: today's lowering forms no segment for it.
+        // segment: the constant, with no segment formed for it.
         if let Some((IrStep::Measure(measure), _)) = place.steps.split_last()
             && let Some(referent) = self.segment_element_measured(place, state)?
             && let Some(bits) = Self::fixed_measure(*measure, referent)?
@@ -2653,8 +2637,8 @@ impl Representation<'_, '_> {
                         None => self.take_offsets(out, place),
                     };
                     if let Some(bits) = Self::fixed_measure(*measure, referent)? {
-                        // Today's lowering evaluates no offset of a measure
-                        // the element's type fixes.
+                        // A measure the element's type fixes evaluates none
+                        // of the place's offsets: they stay taken off.
                         return self.define_as(
                             out,
                             result,
@@ -2689,11 +2673,11 @@ impl Representation<'_, '_> {
             };
             return self.read_measure(out, result, *measure, &run, state);
         }
-        // [TYPE-9] a `Box`'s content reached through fields alone is an
-        // expression chain in today's lowering: the value below the first
-        // content step is read whole, loaded from its address when the root
-        // is kept in a slot or reached through a reference, and each step
-        // from there on projects that value.
+        // [TYPE-9] a `Box`'s content reached through fields alone is read as
+        // a chain of values: the value below the first content step is read
+        // whole, loaded from its address when the root is kept in a slot or
+        // reached through a reference, and each step from there on projects
+        // that value.
         let through = usize::from(place.steps.first() == Some(&IrStep::Referent));
         let below = &place.steps[through..];
         if let Some(first) = below.iter().position(|step| *step == IrStep::Deref)
@@ -2736,19 +2720,19 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// A borrow of what `place` names, as today's lowering forms each: the
-    /// address of the storage, the range a range formation's last step
-    /// takes of the run before it, or a segment of a `Segments` block.
+    /// A borrow of what `place` names: the address of the storage, the range
+    /// a range formation's last step takes of the run before it, or a
+    /// segment of a `Segments` block.
     fn borrow(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         result: IrValueId,
         place: &IrPlace,
         state: &State,
         write: bool,
     ) -> Result<(), RewriteFailure> {
         if place.steps.is_empty() && self.storage(place.base)? == Storage::Value {
-            return Err(RewriteFailure::Unsupported("a borrow of a value"));
+            return Err(RewriteFailure::unsupported("a borrow of a value"));
         }
         let mut deferred = self.take_offsets(out, place);
         let Some((last, prefix)) = place.steps.split_last() else {
@@ -2857,7 +2841,7 @@ impl Representation<'_, '_> {
     /// and its type: a run of a paged window, a range of anything else.
     fn run_slice(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         address: IrValueId,
         referent: IrAddressed,
     ) -> Result<(IrValueId, IrType), RewriteFailure> {
@@ -2888,11 +2872,10 @@ impl Representation<'_, '_> {
 
     /// [MSR-1] a read of `measure` of the run `run` names: the constant the
     /// measure table fixes for its shape, with no read of the run, or the
-    /// word read from the run's value or address, as today's lowering reads
-    /// a container's measure.
+    /// word read from the run's value or address.
     fn read_measure(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         result: IrValueId,
         measure: crate::semantic::CheckedMeasure,
         run: &IrPlace,
@@ -2910,7 +2893,7 @@ impl Representation<'_, '_> {
             self.place_referent(run, state)?
         };
         if let Some(bits) = Self::fixed_measure(measure, referent)? {
-            // Today's lowering evaluates no offset of a run it does not read.
+            // A run that is not read has none of its offsets evaluated.
             self.take_offsets(out, run);
             return self.define_as(
                 out,
@@ -2991,20 +2974,21 @@ impl Representation<'_, '_> {
     }
 
     /// The run-time read of `measure` of the run `container` gives, which
-    /// holds `referent`: a `Segments` count heads its block, and every other
+    /// holds `referent`: a `Segments` count heads its block, an entries
+    /// reference carries its own, the one measure they have, and every other
     /// shape keeps it in its descriptor.
     fn runtime_measure(
         measure: crate::semantic::CheckedMeasure,
         referent: IrAddressed,
         container: IrValueId,
     ) -> IrOperation {
-        if matches!(referent, IrAddressed::Segments { .. }) {
-            IrOperation::SegmentsMeasure { segments: container }
-        } else {
-            IrOperation::ContainerMeasure {
+        match referent {
+            IrAddressed::Segments { .. } => IrOperation::SegmentsMeasure { segments: container },
+            IrAddressed::Entries { .. } => IrOperation::EntriesCount { entries: container },
+            _ => IrOperation::ContainerMeasure {
                 measure: lower_measure(measure),
                 container,
-            }
+            },
         }
     }
 
@@ -3021,20 +3005,19 @@ impl Representation<'_, '_> {
                     IrStep::Index { .. },
                     IrAddressed::Array { .. } | IrAddressed::Window { .. },
                 ) => self.projection(referent, *step)?.1.ty(),
-                _ => return Err(RewriteFailure::Unsupported("a path below a root held as a value")),
+                _ => return Err(RewriteFailure::unsupported("a path below a root held as a value")),
             };
         }
         Ok(ty)
     }
 
     /// Projects the value path `steps` from `root`, a value no slot holds,
-    /// one step at a time, as today's lowering reads a place of a binding it
-    /// holds as a value: a field, a payload field, or an element of an
+    /// one step at a time: a field, a payload field, or an element of an
     /// inline array or window, each subscript's offset put back where it is
     /// read. The last value is `result` when given.
     fn value_path(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         root: IrValueId,
         steps: &[IrStep],
         deferred: &mut Deferred,
@@ -3081,7 +3064,7 @@ impl Representation<'_, '_> {
                         IrType::Array { element: inner, .. } => (
                             element(inner)?,
                             IrOperation::ArrayIndex {
-                                root: crate::IrArrayRoot::Value(value),
+                                root: value,
                                 offset: *offset,
                                 target_domain: (*domain).into(),
                             },
@@ -3097,7 +3080,7 @@ impl Representation<'_, '_> {
                         _ => return Err(RewriteFailure::malformed()),
                     }
                 }
-                _ => return Err(RewriteFailure::Unsupported("a path below a root held as a value")),
+                _ => return Err(RewriteFailure::unsupported("a path below a root held as a value")),
             };
             value = match result {
                 Some(result) if position + 1 == steps.len() => {
@@ -3138,7 +3121,7 @@ impl Representation<'_, '_> {
     /// `out`, given back to be put where each is projected.
     fn range_through<'p>(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &'p IrPlace,
         state: &State,
     ) -> Result<Option<RangeThrough<'p>>, RewriteFailure> {
@@ -3220,12 +3203,12 @@ impl Representation<'_, '_> {
     }
 
     /// [REF-4, TYPE-9] the segment or page `place` selects before its last
-    /// step, as today's lowering forms it where the place is used: the run's
-    /// address, the segment's or page's index, then its descriptor; and the
-    /// steps below it.
+    /// step, formed where the place is used: the run's address, the
+    /// segment's or page's index, then its descriptor; and the steps below
+    /// it.
     fn formed_below<'p>(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &'p IrPlace,
         state: &State,
         deferred: &mut Deferred,
@@ -3261,7 +3244,7 @@ impl Representation<'_, '_> {
     /// holds `referent`: one segment, every segment, or one page.
     fn select(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         step: IrStep,
         segments: IrValueId,
         referent: IrAddressed,
@@ -3288,11 +3271,10 @@ impl Representation<'_, '_> {
     /// The address `place`'s steps start from, what it holds, and the steps
     /// below it: the slot of an addressed root, the storage a holder's path
     /// names, a reference parameter's incoming address, or a constant's
-    /// address, defined in `out` where it is used as today's lowering
-    /// defines it.
+    /// address, defined in `out` where it is used.
     fn place_base<'p>(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &'p IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrAddressed, Cow<'p, [IrStep]>), RewriteFailure> {
@@ -3320,7 +3302,7 @@ impl Representation<'_, '_> {
                     Ok((address, referent, steps))
                 }
             },
-            Storage::Value => Err(RewriteFailure::Unsupported("a place below a root not kept in a slot")),
+            Storage::Value => Err(RewriteFailure::unsupported("a place below a root not kept in a slot")),
         }
     }
 
@@ -3345,7 +3327,7 @@ impl Representation<'_, '_> {
                     Ok((referent, steps))
                 }
             },
-            Storage::Value => Err(RewriteFailure::Unsupported("a place below a root not kept in a slot")),
+            Storage::Value => Err(RewriteFailure::unsupported("a place below a root not kept in a slot")),
         }
     }
 
@@ -3358,11 +3340,10 @@ impl Representation<'_, '_> {
                 let value = *self
                     .entry_values
                     .get(&IrRootKey::Holder(binding))
-                    .ok_or(RewriteFailure::Unsupported("storage a local reference names"))?;
-                match self.value_type(value)? {
-                    IrType::Address(referent) => Ok(MemoryBase::Incoming(value, referent)),
-                    _ => Err(RewriteFailure::Unsupported("a reference parameter not passed as an address")),
-                }
+                    .ok_or(RewriteFailure::unsupported("storage a local reference names"))?;
+                self.reference_base(value)?
+                    .map(|(value, referent)| MemoryBase::Incoming(value, referent))
+                    .ok_or(RewriteFailure::unsupported("a reference parameter not passed as an address"))
             }
             IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) => {
                 let constant = self
@@ -3469,10 +3450,6 @@ impl Representation<'_, '_> {
                 },
                 element(inner)?,
             ),
-            // [SHARE-2] one entry of the entries a key-set binding names.
-            (IrStep::Index { offset, .. }, IrAddressed::Entries { element: inner }) => {
-                (IrPlaceStep::EntriesElement { offset }, element(inner)?)
-            }
             // [MSR-1, MSR-2] a measure's cell: its descriptor word, or the
             // immutable storage of a constant the type fixes.
             (IrStep::Measure(measure), referent) => {
@@ -3482,11 +3459,11 @@ impl Representation<'_, '_> {
                 }
                 (IrPlaceStep::Measure { measure }, U64)
             }
-            (IrStep::Page(_), _) => return Err(RewriteFailure::Unsupported("a page place step")),
-            (IrStep::Range { .. }, _) => return Err(RewriteFailure::Unsupported("a range place step")),
-            (IrStep::All, _) => return Err(RewriteFailure::Unsupported("an all-segments place step")),
-            (IrStep::Index { .. }, _) => return Err(RewriteFailure::Unsupported("an index place step")),
-            _ => return Err(RewriteFailure::Unsupported("a place step")),
+            (IrStep::Page(_), _) => return Err(RewriteFailure::unsupported("a page place step")),
+            (IrStep::Range { .. }, _) => return Err(RewriteFailure::unsupported("a range place step")),
+            (IrStep::All, _) => return Err(RewriteFailure::unsupported("an all-segments place step")),
+            (IrStep::Index { .. }, _) => return Err(RewriteFailure::unsupported("an index place step")),
+            _ => return Err(RewriteFailure::unsupported("a place step")),
         };
         Ok((projection, IrAddressed::of(ty).ok_or(RewriteFailure::malformed())?))
     }
@@ -3507,7 +3484,7 @@ impl Representation<'_, '_> {
                     IrAddressed::Segments { element },
                 ) => {
                     let Some(IrStep::Index { target_domain: Some(_), .. }) = steps.next() else {
-                        return Err(RewriteFailure::Unsupported("what a selection names"));
+                        return Err(RewriteFailure::unsupported("what a selection names"));
                     };
                     let ty = self
                         .context
@@ -3521,26 +3498,22 @@ impl Representation<'_, '_> {
                     if self.map_entry(map).is_some() && self.held_entries.contains_key(offset) =>
                 {
                     let held = *self.held_entries.get(offset).ok_or(RewriteFailure::malformed())?;
-                    self.entries_referent(held)?.0
+                    IrAddressed::Entries {
+                        element: self.entries_element(held)?,
+                    }
                 }
                 (IrStep::Index { .. }, IrAddressed::Nominal(map)) if self.map_entry(map).is_some() => {
                     self.map_entry(map).and_then(IrAddressed::of).ok_or(RewriteFailure::malformed())?
+                }
+                // [SHARE-2] an entry, and the count of the entries.
+                (IrStep::Index { .. }, IrAddressed::Entries { element }) => self.entry_referent(element)?,
+                (IrStep::Measure(measure), IrAddressed::Entries { .. }) => {
+                    self.projection(IrAddressed::KeySet, IrStep::Measure(*measure))?.1
                 }
                 _ => self.projection(referent, *step)?.1,
             };
         }
         Ok(referent)
-    }
-
-    /// What a borrow of held entries addresses, and their element.
-    fn entries_referent(&self, held: HeldEntries) -> Result<(IrAddressed, crate::IrElement), RewriteFailure> {
-        match lowered(held.ty, &self.function.analysis.types, self.context)? {
-            IrType::Entries { element } => Ok((
-                IrAddressed::of(IrType::Entries { element }).ok_or(RewriteFailure::malformed())?,
-                element,
-            )),
-            _ => Err(RewriteFailure::Unsupported("the entries of a key set a map holds")),
-        }
     }
 
     /// The instructions that evaluate `place`'s subscript offsets and range
@@ -3551,7 +3524,7 @@ impl Representation<'_, '_> {
     /// offset before the access, so each group is put back where its step is
     /// projected ([`Self::put_offset`]). An atom that reads a place takes
     /// several instructions, each needed by a later one of its group.
-    fn take_offsets(&self, out: &mut Vec<IrInstruction>, place: &IrPlace) -> Deferred {
+    fn take_offsets(&self, out: &mut Output, place: &IrPlace) -> Deferred {
         let values: Vec<IrValueId> = place
             .steps
             .iter()
@@ -3567,28 +3540,28 @@ impl Representation<'_, '_> {
     /// The instructions that evaluate `values`, taken off the end of `out`
     /// as [`Self::take_offsets`] takes a place's offsets, each group with
     /// the value it evaluates.
-    fn take_values(&self, out: &mut Vec<IrInstruction>, values: Vec<IrValueId>) -> Deferred {
+    fn take_values(&self, out: &mut Output, values: Vec<IrValueId>) -> Deferred {
         let mut owner: HashMap<IrValueId, usize> = HashMap::new();
         for (group, value) in values.iter().enumerate() {
             owner.entry(*value).or_insert(group);
             owner.entry(self.resolve(*value)).or_insert(group);
         }
         let mut groups = vec![Vec::new(); values.len()];
-        while out.len() > self.statement_start {
-            let Some(IrInstruction::Define { result, .. }) = out.last() else {
+        while out.instructions.len() > self.statement_start {
+            let Some(IrInstruction::Define { result, .. }) = out.instructions.last() else {
                 break;
             };
             let Some(&group) = owner.get(result) else {
                 break;
             };
-            let Some(instruction) = out.pop() else {
+            let Some((instruction, node)) = out.pop() else {
                 break;
             };
             for operand in instruction.operands() {
                 owner.entry(operand).or_insert(group);
                 owner.entry(self.resolve(operand)).or_insert(group);
             }
-            groups[group].push(instruction);
+            groups[group].push((instruction, node));
         }
         values
             .into_iter()
@@ -3601,7 +3574,7 @@ impl Representation<'_, '_> {
     }
 
     /// Puts the taken instructions that evaluate `value`, if any, in `out`.
-    fn put_offset(out: &mut Vec<IrInstruction>, deferred: &mut Deferred, value: IrValueId) {
+    fn put_offset(out: &mut Output, deferred: &mut Deferred, value: IrValueId) {
         if let Some((_, group)) = deferred.iter_mut().find(|(evaluated, _)| *evaluated == value) {
             out.append(group);
         }
@@ -3616,7 +3589,7 @@ impl Representation<'_, '_> {
     /// time, each subscript's offset put back where it is projected, to read.
     fn project_steps(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         address: IrValueId,
         referent: IrAddressed,
         steps: &[IrStep],
@@ -3627,9 +3600,11 @@ impl Representation<'_, '_> {
 
     /// Projects `steps` as [`Self::project_steps`] does, for an access that
     /// writes when `write`: a map's entry is reached for writing or reading.
+    /// An `address` that names entries [`Self::reference_base`] gave is their
+    /// reference, and so is the result of a path that ends at entries.
     fn project_access(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         mut address: IrValueId,
         mut referent: IrAddressed,
         steps: &[IrStep],
@@ -3647,25 +3622,12 @@ impl Representation<'_, '_> {
                 && let Some(entry) = self.map_entry(map)
             {
                 if let Some(held) = self.held_entries.get(offset).copied() {
-                    let (entries, element) = self.entries_referent(held)?;
-                    let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
-                    address = self.define(
-                        out,
-                        IrType::Address(entries),
-                        IrOperation::TableHeldEntries {
-                            table,
-                            set: *offset,
-                            record: held.record,
-                            read_record: held.read_record,
-                            element,
-                        },
-                    )?;
-                    referent = entries;
+                    (address, referent) = self.hold_entries(out, map, address, *offset, held)?;
                     continue;
                 }
                 let entry = IrAddressed::of(entry).ok_or(RewriteFailure::malformed())?;
                 if matches!(entry, IrAddressed::Entries { .. }) {
-                    return Err(RewriteFailure::Unsupported("the entries of a key set a map holds"));
+                    return Err(RewriteFailure::unsupported("the entries of a key set a map holds"));
                 }
                 let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
                 address = self.define(
@@ -3680,6 +3642,12 @@ impl Representation<'_, '_> {
                 )?;
                 referent = entry;
                 continue;
+            }
+            if let IrAddressed::Entries { element } = referent {
+                (address, referent) = self.below_entries(out, address, element, *step)?;
+                if matches!(step, IrStep::Index { .. }) {
+                    continue;
+                }
             }
             let (projection, next) = self.projection(referent, *step)?;
             address = self.define(
@@ -3699,7 +3667,7 @@ impl Representation<'_, '_> {
     /// one step at a time, and what it holds, to read.
     fn place_address(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
@@ -3710,7 +3678,7 @@ impl Representation<'_, '_> {
     /// when `write`.
     fn place_access(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         place: &IrPlace,
         state: &State,
         write: bool,
@@ -3730,11 +3698,12 @@ impl Representation<'_, '_> {
     }
 
     /// The address of one element of the run `slice` describes and of the
-    /// path below it, `steps` beginning at the element's subscript, as
-    /// today's lowering addresses a range element [REF-4].
+    /// path below it, `steps` beginning at the element's subscript: the
+    /// element's address in the range, then each step below it projected
+    /// from there [REF-4].
     fn range_address(
         &mut self,
-        out: &mut Vec<IrInstruction>,
+        out: &mut Output,
         slice: IrValueId,
         steps: &[IrStep],
         deferred: &mut Deferred,
@@ -3747,7 +3716,7 @@ impl Representation<'_, '_> {
             path @ ..,
         ] = steps
         else {
-            return Err(RewriteFailure::Unsupported("a path below a range element"));
+            return Err(RewriteFailure::unsupported("a path below a range element"));
         };
         let referent = self.range_element(slice)?;
         Self::put_offset(out, deferred, *offset);
@@ -3777,8 +3746,10 @@ impl Representation<'_, '_> {
         IrAddressed::of(ty).ok_or(RewriteFailure::malformed())
     }
 
-    /// How root `root`, whose content at a split is in `state`, is captured,
-    /// as today's lowering captures a binding in scope.
+    /// How root `root`, whose content at a split is in `state`, is captured:
+    /// a root held as a value by its content, a `Box` owner kept in a slot by
+    /// the owner, a `Box` of a runtime array by its element base, and any
+    /// other root kept in a slot by the slot's address.
     fn capture(&self, root: IrRootId, state: &State, block: usize) -> Result<Capture, RewriteFailure> {
         let (source, ty, readonly) = match self.storage(root)? {
             Storage::Value => {
@@ -3859,7 +3830,7 @@ impl Representation<'_, '_> {
         })
     }
 
-    /// Puts each block's parameters in today's order: a value initializer's
+    /// Puts each block's parameters in order: a value initializer's
     /// delivered value first, then one for each binding by binding id.
     fn order_parameters(&mut self) -> Result<(), RewriteFailure> {
         let roots = &self.function.analysis.roots;

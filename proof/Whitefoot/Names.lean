@@ -14,15 +14,15 @@ goes through, whose failure the rule that states the use's lookup reports.
 The lookup has one path: a name written alone is looked up first among the
 declarations of its function's scopes, and then by part L13's `resolveName`
 among the record's aliases, the module's inventory and the prelude; a
-qualified path goes to L13's `resolvePath` unchanged, and a qualified path
-that names nothing is MOD-5's (part L13). The key that orders events is
+qualified path goes to L13's `resolvePath`. A missing or inaccessible
+target is L13's, an accessible target of the wrong class the role's.
+The key that orders events is
 DIAG-4's (part L14), for which `Select` stands.
 
-What other parts give and the view does not hold enters as `L3Params`: the
-operation table's names (OP-17, part L5), the prelude's declarations beyond
-the names part L13 holds (PRE-1), the prelude's function signatures, the
-operation rows' results (OP-7, part L5) and the effect-row subset judgment
-(EFF-2, part L6).
+The PRE-1 records supply the constructors, built-in bounds and callable
+signatures for every module. `L3Params` supplies the operation names,
+results and heap classifications (part L5) and the effect-row subset
+judgment (EFF-2, part L6).
 -/
 
 namespace Kernel
@@ -187,11 +187,6 @@ structure L3Params where
   /-- The distinct dotless identifier spellings of the operation table's
   families, in the order of their first occurrence (OP-17, part L5). -/
   opNames : List String
-  /-- The prelude's declarations beyond those part L13's `Params.prel`
-  names: its constructors and built-in bounds, each with its class (PRE-1). -/
-  prelExtra : List (String × DeclClass) := []
-  /-- A prelude function's signature (PRE-1). -/
-  prelSig : String → Option Sig := fun _ => none
   /-- The result type of the operation row that an operation's spelling, its
   written type arguments and its operands' types select (OP-7, OP-17, part
   L5). -/
@@ -200,13 +195,22 @@ structure L3Params where
   is a construction record [OP-13] or a row that grows a window [OP-10]
   (part L5): its calls are operations to part L13's heap judgment. -/
   opKind : String → Option Modules.OpKind := fun _ => none
-  /-- Whether a prelude callable's spelling names the exchange, whose type
-  parameter is compiler-owned: its reference operands supply it and no call
-  writes it (OP-10, OP-11, part L5). -/
-  exchange : String → Bool := fun _ => false
   /-- Whether an actual's declared effect row is a subset of a formal's,
   after normalization (EFF-1, EFF-2, part L6). -/
   rowSubset : List STok → List STok → Bool := fun a b => a.all b.contains
+
+-- spec PRE-1 731706c22876c655
+-- spec PRE-1 12ac40598d6944af
+/-- Prelude entries whose class is finer than a module path's domain. -/
+def L3Params.prelExtra (_ : L3Params) : List (String × DeclClass) :=
+  (Prelude.nominals.flatMap fun (n, d) =>
+    if d.isOpaque then [(n, DeclClass.structCtor)]
+    else d.variants.map fun v => (v.name, DeclClass.enumVariant)) ++
+  Prelude.bounds.map fun n => (n, .builtinBound)
+
+def L3Params.prelSig (_ : L3Params) := Prelude.signature
+
+def L3Params.exchange (_ : L3Params) (n : String) := n == "swap"
 
 -- spec TYPE-6 63628149027eac10
 /-- A reserved spelling's class and ordinal [OP-7]: an operation name's
@@ -259,10 +263,12 @@ inductive Region where
   | postconditions
   /-- Through the later definitions and clauses of its contract. -/
   | contract
-  /-- After statement `i`, through the end of block `b`. -/
+  /-- After the complete statement `i`, through the end of block `b`: a
+  block that statement opens is still part of it. -/
   | afterStmt (i : Nat) (b : List Nat)
-  /-- In block `b`, a loop's or an arm's body. -/
-  | inBlock (b : List Nat)
+  /-- In block `b`, a loop's or an arm's body, after statement `i` that
+  opens it. -/
+  | inBlock (i : Nat) (b : List Nat)
   /-- Nowhere by an unqualified name. -/
   | nowhere
   deriving DecidableEq, Repr, Inhabited
@@ -307,15 +313,32 @@ def DeclSort.region (s : DeclSort) (i : Nat) (b : List Nat) (inner : Nat) : Regi
   | .result => .postconditions
   | .contractDef => .contract
   | .localBinding | .localInvariant => .afterStmt i b
-  | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock (b ++ [inner])
+  | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock i (b ++ [inner])
 
-/-- Whether a region covers statement `j` of a body. -/
+/-- The block a value initializer at statement `i` opens. Its statement
+is complete only after every statement of that block. -/
+def Region.initializerBlock (stmts : List StmtW) (i : Nat) : Option (List Nat) :=
+  match stmts[i]? with
+  | some s =>
+    match s.kind with
+    | .letValue _ inner => some (s.scope ++ [inner])
+    | _ => none
+  | none => none
+
+/-- Whether a region covers statement `j` of a body. A region that starts
+at a statement covers only later statements. A local binding is visible
+after the complete statement that declares it, so a value initializer's
+binder covers none of the block it opens, wherever the record places that
+block's statements (TYPE-6, the visibility table's row for a local
+binding). -/
 def Region.coversStmt (stmts : List StmtW) (r : Region) (j : Nat) : Bool :=
   let sc := (stmts[j]?.map (·.scope)).getD []
   match r with
   | .module | .record | .generic | .body => true
-  | .afterStmt i b => decide (i < j) && b.isPrefixOf sc
-  | .inBlock b => b.isPrefixOf sc
+  | .afterStmt i b =>
+    decide (i < j) && b.isPrefixOf sc &&
+      (Region.initializerBlock stmts i).all fun blk => (stmts.drop j).all fun s => !blk.isPrefixOf s.scope
+  | .inBlock i b => decide (i < j) && b.isPrefixOf sc
   | _ => false
 
 /-- Whether a region covers the header: a type or const parameter's
@@ -323,10 +346,6 @@ generic list and the signature after it. -/
 def Region.coversHeader : Region → Bool
   | .module | .record | .generic => true
   | _ => false
-
-/-- A point where a name is written: the declaration's header (`none`) or
-statement `j` of its body. -/
-abbrev Point := Option Nat
 
 def Region.covers (stmts : List StmtW) (r : Region) : Point → Bool
   | none => r.coversHeader
@@ -410,15 +429,30 @@ def Modules.LocalName.decl (l : Modules.LocalName) : LocalDecl :=
 
 /-! ## The program's declarations at module level -/
 
-/-- The classes a prelude name has: those part L13's names give by domain,
-and the constructors and built-in bounds `L3Params.prelExtra` gives. -/
+/-- An unqualified prelude variant needs its declaring enum to form
+the constructor identity. Lookup and callee resolution use the same row. -/
+def Prelude.variantOwner (n : String) : Option (DeclId × Decl) :=
+  (Prelude.constructor? n).map fun c => (.prelude c.owner, c.decl)
+
+def DeclClass.hasVariantOwner (c : DeclClass) (n : String) : Bool :=
+  match c with
+  | .enumVariant => (Prelude.variantOwner n).isSome
+  | _ => true
+
+/-- PRE-1 fixes the nominal declarations. The reference-kind name Run
+has no inventory row. PRE-1 declares no named const, so an advertised value
+name has no class. Extra classes supply constructors and bounds only,
+including when the same name already has a target. -/
 def prelClasses (pr : Modules.Params) (l3 : L3Params) (s : String) : List DeclClass :=
-  (pr.prel.filter (·.1 == s)).map (fun x =>
+  (pr.prel.filter (·.1 == s)).filterMap (fun x =>
     match x.2 with
-    | .typeName => DeclClass.nominalType
-    | .callable => .function
-    | .value => .namedConst) ++
-  (l3.prelExtra.filter (·.1 == s)).map (·.2)
+    | .typeName =>
+      if s == "Run" || Prelude.decls.any (·.1 == .prelude s) then some DeclClass.nominalType else none
+    | .callable => some .function
+    | .value => none) ++
+  (l3.prelExtra.filter fun x => x.1 == s &&
+    (x.2.domain == .constructor || x.2.domain == .builtinBound) &&
+    x.2.hasVariantOwner x.1).map (·.2)
 
 /-- The classes a module-level target of a lookup has. -/
 def targetClasses (pr : Modules.Params) (l3 : L3Params) : Target → List DeclClass
@@ -610,6 +644,13 @@ def topCondition (pr : Modules.Params) (l3 : L3Params) (earlier : List DeclView)
       | some x => some (type6Rej 4 d.site ([d.name] ++ conflictText ((kindClasses x.kind).headD .function) x.name))
       | none => none
 
+/-- Local conditions belong to the record containing the binders. A
+function signature and its definition have different lists of locals. -/
+def recordLocalFaults (pr : Modules.Params) (l3 : L3Params) (decls : List DeclView)
+    (d : DeclView) : List Rejection :=
+  let ls := localsOf d
+  ownerConditions l3 d ++ (indexed ls).filterMap fun (k, l) => localCondition pr l3 d.stmts decls ls k l
+
 -- spec TYPE-6 22c69af72deda699
 /-- TYPE-6's inventory stage over a module: each declaration event's first
 condition among 1 to 5, top-level declarations in inventory order, then
@@ -618,9 +659,7 @@ def type6Inventory (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
   let inv := Modules.inventory p m
   let decls := inv.map (·.2)
   let tops := (indexed decls).filterMap fun (k, d) => topCondition pr l3 (decls.take k) d
-  let owned := inv.flatMap fun (_, d) =>
-    let ls := localsOf d
-    ownerConditions l3 d ++ (indexed ls).filterMap fun (k, l) => localCondition pr l3 d.stmts decls ls k l
+  let owned := (moduleDecls p m).flatMap fun x => recordLocalFaults pr l3 decls x.2
   tops ++ owned
 
 /-! ## Roles and events -/
@@ -726,6 +765,24 @@ def NameDomain.moduleDomains : NameDomain → List Domain
   | .nominal | .constructor => [.typeName]
   | _ => []
 
+/-- A qualified lexical use selects only the callable or value class its
+role admits. Types and constructors use the same module domain. -/
+def NameDomain.qualifiedDomains (dom : NameDomain) (admits : List DeclClass) : List Domain :=
+  dom.moduleDomains.filter fun
+    | .typeName => true
+    | .callable => admits.any fun c => c.useClass == .callable
+    | .value => admits.any fun c => c.useClass == .value
+
+/-- The class error can cite only targets accessible at this occurrence. -/
+def qualifiedMiss (sc : NameScope) (u : NameUse) : Miss :=
+  if u.path.root == .std && sc.m.pkg == sc.p.stdRoot then .qualified else
+  let accessible := (u.domain.qualifiedDomains u.admits).filterMap fun md =>
+    if (Modules.mod5Path sc.p sc.m sc.f md u.path default).isSome then none
+    else Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path
+  if accessible.isEmpty then .qualified else
+    let cs := (accessible.flatMap (targetClasses sc.pr sc.l3)).filter (·.domain == u.domain)
+    .absent (cs.mergeSort fun a b => decide (a.rank ≤ b.rank))
+
 -- spec TYPE-6 15d0e04d52391c1f
 /-- The module-level candidates of a name written alone in a domain: what
 part L13's `resolveName` finds in each of the domain's L13 domains, with
@@ -734,8 +791,14 @@ bounds of that spelling. -/
 def moduleCandidates (sc : NameScope) (dom : NameDomain) (name : String) : List Found :=
   let ts := (dom.moduleDomains.filterMap fun md => Modules.resolveName sc.pr sc.p sc.m sc.f md name).flatMap
     fun t => ((targetClasses sc.pr sc.l3 t).filter (·.domain == dom)).map fun c => Found.target t c
-  let extras := (sc.l3.prelExtra.filter fun x => x.1 == name && x.2.domain == dom).map fun x =>
-    Found.target (.prelude x.1 .typeName) x.2
+  -- Only constructors and built-in bounds have an independent prelude
+  -- source. In particular, a nominal must follow the record's resolution.
+  let extras := match dom with
+    | .constructor | .builtinBound =>
+      (sc.l3.prelExtra.filter fun x =>
+        x.1 == name && x.2.domain == dom && x.2.hasVariantOwner x.1).map fun x =>
+        Found.target (.prelude x.1 .typeName) x.2
+    | _ => []
   (ts ++ extras).foldl (fun (acc : List Found) (x : Found) => if acc.any (·.key == x.key) then acc else acc ++ [x])
     []
 
@@ -762,17 +825,19 @@ every scope included, and at module level; it succeeds with exactly one
 visible candidate of an admitted class. A label's candidates are the
 labels of its function, and it succeeds with the one on the nearest
 enclosing loop, past inner loops. A qualified path is part L13's
-`resolvePath`, MOD-5 judging its failure. The lookup fixes only the
+`resolvePath`. Only an accessible spelling can give a class error.
+The lookup fixes only the
 declaration the use names; the type and bound of what it names are judged
 later. -/
 def lookup (sc : NameScope) (u : NameUse) : Except Miss Found :=
   match u.path.single? with
   | none =>
-    let ts := (u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path).flatMap
+    let targets := u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path
+    let ts := targets.flatMap
       fun t => ((targetClasses sc.pr sc.l3 t).filter u.admits.contains).map fun c => Found.target t c
     match ts with
     | [x] => .ok x
-    | _ => .error .qualified
+    | _ => .error (qualifiedMiss sc u)
   | some name =>
     let mine := sc.locals.filter fun l => l.name == name && l.cls.domain == u.domain
     let visible := mine.filter fun l => l.region.covers sc.d.stmts u.point
@@ -797,7 +862,7 @@ def lookup (sc : NameScope) (u : NameUse) : Except Miss Found :=
 -- spec TYPE-6 cdaff2b132ef82d2
 /-- A failed lookup's rejection: the rule whose text states the role's
 lookup as its own condition, at that condition, or for every other role
-TYPE-6's condition 6, 7 or 8. A qualified path's failure is MOD-5's. -/
+TYPE-6's condition 6, 7 or 8. L13 reports missing or inaccessible paths. -/
 def missRejection (u : NameUse) (miss : Miss) : Option Rejection :=
   let spelling := u.path.text
   let classes := u.admits.map (·.text)

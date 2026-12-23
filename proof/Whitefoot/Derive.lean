@@ -47,6 +47,21 @@ inductive Tree where
   deriving Repr, Inhabited
 
 mutual
+/-- Whether two derivation trees are one: the same productions, and tokens
+of the same shape, bytes and span. -/
+def Tree.same : Tree → Tree → Bool
+  | .leaf a, .leaf b => a.shape == b.shape && a.text == b.text && a.start == b.start && a.stop == b.stop
+  | .node p ks, .node q ls => p == q && Tree.sameList ks ls
+  | _, _ => false
+
+/-- `Tree.same` of two lists of trees, tree by tree. -/
+def Tree.sameList : List Tree → List Tree → Bool
+  | [], [] => true
+  | a :: as, b :: bs => Tree.same a b && Tree.sameList as bs
+  | _, _ => false
+end
+
+mutual
 /-- The tokens of a node, in order. -/
 def Tree.tokens : Tree → List Tok
   | .leaf t => [t]
@@ -96,18 +111,24 @@ def laAt (sats : Array (List Nat)) (p : Nat) : List Nat := sats.getD p [eofIndex
 /-- The mask of a list of indices. -/
 def maskOf (xs : List Nat) : Nat := xs.foldl (fun m i => m ||| bit i) 0
 
--- spec GRAM-1 b3d1d3a822dc937b
--- spec GRAM-1 ec2d66ccfd8190e3
-/-- The arm a nonterminal takes at a position: its one rule when it is a
-production, and at a decision the first arm one of whose `SELECT_2` rows
-both lookahead positions match [GRAM-1]. -/
-def chooseArm (sats : Array (List Nat)) (a p : Nat) : Option (List ISym) :=
-  match arms.getD a [] with
+/-- Select an arm using a supplied grammar table. Proofs can reason about
+this operation with the table as a variable. -/
+def chooseArmWith (table : Array (List (List ISym × Array Nat)))
+    (sats : Array (List Nat)) (a p : Nat) : Option (List ISym) :=
+  match table.getD a [] with
   | [(rhs, _)] => some rhs
   | xs =>
     let first := laAt sats p
     let second := maskOf (laAt sats (p + 1))
     (xs.find? fun (_, sel) => first.any fun i => (sel.getD i 0 &&& second) != 0).map (·.1)
+
+-- spec GRAM-1 b3d1d3a822dc937b
+-- spec GRAM-1 ec2d66ccfd8190e3
+/-- The arm a nonterminal takes at a position: its one rule when it is a
+production, and at a decision the first arm one of whose `SELECT_2` rows
+both lookahead positions match [GRAM-1]. -/
+def chooseArm : (sats : Array (List Nat)) → (a p : Nat) → Option (List ISym) :=
+  chooseArmWith arms
 
 /-- An entry of the recognizer's stack: a symbol to recognize, or the close
 of a production's node with the children of its parent so far. -/

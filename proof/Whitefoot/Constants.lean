@@ -27,6 +27,9 @@ inductive CValue where
   | str (text : String)
   | ident (name : String)
   | list (items : List CValue)
+  /-- A complete prefix whose head or arguments failed to resolve. Its
+  fields still contribute dependencies and it defines no value. -/
+  | unresolved (names : List String) (values : List CValue)
   | construct (ty : Ty) (variant : Option String) (names : List String) (values : List CValue)
   deriving Repr
 
@@ -55,7 +58,7 @@ def variantIndex (vs : List Variant) (name : String) : Option Nat :=
 
 /-- The constant capacity of a nominal type that writes one. -/
 def constCapacityOf : Ty → Option Nat
-  | .named _ _ cs => constCapacity cs
+  | .named _ _ cs _ => constCapacity cs
   | _ => none
 
 /-- The value of a STRING: one `u8` element per byte of its UTF-8 encoding. -/
@@ -98,30 +101,30 @@ def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault 
     match (rowOf inv t).measures, elementType inv t, constCapacityOf t with
     | [.lenConstant], some e, some n =>
       if items.length == n then
-        (evalList inv env items e).map fun vs => Owned.agg false 0 (Parts.ofList (vs.map some))
+        (evalList inv env items e).map Owned.fullArray
       else .error (.noValue (.list items) t)
     | _, _, _ => .error (.noValue (.list items) t)
   | .str text, t =>
     match (rowOf inv t).measures, elementType inv t, constCapacityOf t with
     | [.lenConstant], some (.int 8 false), some n =>
       let bs := stringBytes text
-      if bs.length == n then .ok (.agg false 0 (Parts.ofList (bs.map some)))
+      if bs.length == n then .ok (.fullArray bs)
       else .error (.noValue (.str text) t)
     | _, _, _ => .error (.noValue (.str text) t)
   | .construct ty variant names values, t =>
     let fault := CFault.noValue (.construct ty variant names values) t
     if ty != t then .error fault else
     match (rowOf inv t).parts, inv.declOf t, t, variant with
-    | .fieldsOwned, some decl, .named _ ts cs, none =>
+    | .fieldsOwned, some decl, .named _ ts cs fs, none =>
       if names == decl.fields.map (·.name) then
-        (evalFields inv env values (decl.fields.map fun f => f.ty.subst ts cs) fault).map
+        (evalFields inv env values (decl.fields.map fun f => f.ty.subst ts cs fs) fault).map
           fun vs => Owned.agg false 0 (Parts.ofList (vs.map some))
       else .error fault
-    | .payloadFieldsOwned, some decl, .named _ ts cs, some vn =>
-      match variantIndex decl.variants vn, decl.variants.find? (·.name == vn) with
+    | .payloadFieldsOwned, some decl, .named id ts cs fs, some vn =>
+      match variantIndex (decl.variantsByTag id) vn, (decl.variantsByTag id).find? (·.name == vn) with
       | some tag, some v =>
         if names == v.fields.map (·.name) then
-          (evalFields inv env values (v.fields.map fun f => f.ty.subst ts cs) fault).map
+          (evalFields inv env values (v.fields.map fun f => f.ty.subst ts cs fs) fault).map
             fun vs => Owned.agg false tag (Parts.ofList (vs.map some))
         else .error fault
       | _, _ => .error fault
@@ -153,7 +156,7 @@ mutual
 def CValue.idents : CValue → List String
   | .ident x => [x]
   | .list items => CValue.identsList items
-  | .construct _ _ _ values => CValue.identsList values
+  | .construct _ _ _ values | .unresolved _ values => CValue.identsList values
   | _ => []
 
 def CValue.identsList : List CValue → List String

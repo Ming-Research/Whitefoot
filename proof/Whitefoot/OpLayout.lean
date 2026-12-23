@@ -10,7 +10,7 @@ form of constant capacity, its capacity is the form's const argument.
 `WindowLayout` says where they sit, one for each window type (`Layouts`), and
 `View` is a window as the window rows see it: its elements in logical order,
 its capacity and its head. The rows and the statements about them take any
-layout; the machine's is part L4's (`Layout` in `TypeCells.lean`), which
+layout; the machine's is part L4's (`Layout` in `Value.lean`), which
 `WindowLayout.machine` gives: `len`, `cap` and `head` as the content's parts
 0, 1 and 2, and the slots as its part 3. A paged window's slots are its
 pages' slots in page order, the page-and-offset map being WIN-1's.
@@ -75,9 +75,6 @@ def natAt? (w : Owned) (p : Path) : Option Nat :=
   match w.at? p with
   | some (.int _ _ z) => if 0 ≤ z then some z.toNat else none
   | _ => none
-
-/-- A `u64` holding n. -/
-def u64V (n : Nat) : Owned := .int 64 false n
 
 namespace WindowLayout
 

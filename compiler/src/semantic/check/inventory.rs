@@ -153,7 +153,7 @@ impl TypeContext<'_> {
                 .flat_map(|variant| &variant.fields)
                 .map(|field| field.ty)
                 .collect(),
-            CheckedNominalKind::Box { referent, .. } => vec![*referent],
+            CheckedNominalKind::Box { content, .. } => vec![content.read()],
             // The state is released through the handle's last release, so its
             // type is live wherever a handle's is, and a map's entries are
             // released as their `Option<V>` [SHARE-1].

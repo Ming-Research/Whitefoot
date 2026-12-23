@@ -195,9 +195,10 @@ theorem get?_set?_ne : ∀ (ps : Parts) (i : Nat) (x : Option Owned) (ps' : Part
 theorem setAt_single (hp : Bool) (tg : Nat) (ps : Parts) (i : Nat) (x : Option Owned) :
     (Owned.agg hp tg ps).setAt [i] x = (ps.set? i x).map (Owned.agg hp tg) := by
   first
-  | simp only [Owned.setAt]
-  | rw [Owned.setAt]
   | rfl
+  | (simp only [Owned.setAt, List.isEmpty_nil, ↓reduceIte]; done)
+  | (simp only [Owned.setAt]; done)
+  | (rw [Owned.setAt]; done)
 
 theorem setAt_one_agg {hp : Bool} {tg : Nat} {ps : Parts} {i : Nat} {x : Option Owned} {w' : Owned}
     (h : (Owned.agg hp tg ps).setAt [i] x = some w') :
@@ -206,12 +207,16 @@ theorem setAt_one_agg {hp : Bool} {tg : Nat} {ps : Parts} {i : Nat} {x : Option 
   obtain ⟨ps', hs, he⟩ := map_some h
   exact ⟨ps', hs, he.symm⟩
 
-theorem setAt_one {w w' : Owned} {i : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') :
-    ∃ hp tg ps ps', w = .agg hp tg ps ∧ ps.set? i x = some ps' ∧ w' = .agg hp tg ps' := by
+/-- A descriptor word can only be installed in an ordinary aggregate.
+A sparse slot accepts exactly an entry or a vacancy. -/
+theorem setAt_word {w w' : Owned} {i : Nat} {n : Int} (h : w.setAt [i] (some (.int 64 false n)) = some w') :
+    ∃ hp tg ps ps', w = .agg hp tg ps ∧ ps.set? i (some (.int 64 false n)) = some ps' ∧
+      w' = .agg hp tg ps' := by
   cases w
   case agg hp tg ps =>
     obtain ⟨ps', hs, he⟩ := setAt_one_agg h
     exact ⟨hp, tg, ps, ps', rfl, hs, he⟩
+  case keyed s => cases h
   all_goals
     first
     | (simp [Owned.setAt] at h; done)
@@ -496,7 +501,7 @@ theorem machine_store {ring : Bool} {w w' : Owned} {v : View}
         | exact ⟨heap, tag, ps, rfl, h4''⟩
         | exact ⟨heap, tag, ps, hs, h4''⟩
       all_goals simp [hs] at h4''
-  obtain ⟨hp, tg, ps0, ps1, rfl, hs1, rfl⟩ := setAt_one h1'
+  obtain ⟨hp, tg, ps0, ps1, rfl, hs1, rfl⟩ := setAt_word h1'
   obtain ⟨ps2, hs2, rfl⟩ := setAt_one_agg h2'
   cases ring with
   | true =>
@@ -599,8 +604,8 @@ theorem evalVal_tM {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L : Wind
   have hr := readAt_name_of (inv := inv) (ctx := ctx) (n := n) (lay := lay) hx false
   have hc : Cursor.measure (factSetting inv ctx n lay) (.held (.binding ([], 0) x) (.owned w)) t m =
       some z := by
-    show (lay t).bind (fun L => L.measure w m) = some z
-    rw [hL]
+    show measureValue lay t m w = some z
+    rw [measureValue, hL]
     exact hm
   simp only [tM, evalVal, hr, hc]
   all_goals rfl
@@ -612,8 +617,8 @@ theorem evalVal_tM_none {env : FactEnv} {x m : String} {w : Owned} {t : Ty} {L :
   have hr := readAt_name_of (inv := inv) (ctx := ctx) (n := n) (lay := lay) hx false
   have hc : Cursor.measure (factSetting inv ctx n lay) (.held (.binding ([], 0) x) (.owned w)) t m =
       none := by
-    show (lay t).bind (fun L => L.measure w m) = none
-    rw [hL]
+    show measureValue lay t m w = none
+    rw [measureValue, hL]
     exact hm
   simp only [tM, evalVal, hr, hc]
   all_goals rfl

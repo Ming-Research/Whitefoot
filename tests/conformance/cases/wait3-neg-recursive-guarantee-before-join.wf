@@ -1,0 +1,12 @@
+fn gate(x: u8) -> out: u8 pure waits contract {
+  ensures out <= x;
+  ensures out >= 5_u8;
+} {
+  let pending = spawn gate(x: x);
+  let quotient = 100_u8 / x;
+  return pending;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  return std::process::exit_status(code: 0_u8);
+}

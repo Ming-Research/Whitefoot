@@ -174,13 +174,13 @@ theorem rem_spec {a b : Int} (hb : b ≠ 0) :
     have eb := natAbs_of_nonneg' (show 0 ≤ b by omega)
     rw [ea, eb] at e1
     rw [p3 (by omega) (by omega)]
-    simp only [Int.neg_mul, Int.mul_neg] at e1 ⊢
+    simp only [Int.mul_neg] at e1 ⊢
     refine ⟨fun h => absurd h (by omega), fun _ => by omega⟩
   · have ea := natAbs_of_neg' (show a < 0 by omega)
     have eb := natAbs_of_neg' (show b < 0 by omega)
     rw [ea, eb] at e1
     rw [p4 (by omega) (by omega)]
-    simp only [Int.neg_mul, Int.mul_neg] at e1 ⊢
+    simp only [Int.neg_mul] at e1 ⊢
     refine ⟨fun h => absurd h (by omega), fun _ => by omega⟩
 
 /-- The quotient of `/` lies in T where `/`'s Domain holds. -/
@@ -879,6 +879,9 @@ theorem rel_subst_nil : ∀ r : Rel, r.substMany [] = r
       Rel.defined q (a.substMany []) (b.substMany []) = Rel.defined q a b)
   | .isV a neg v => congrArg (fun u => Rel.isV u neg v) (term_subst_nil a)
   | .unchanged a => congrArg Rel.unchanged (term_subst_nil a)
+  | .paired a b =>
+    (congr (congrArg Rel.paired (term_subst_nil a)) (term_subst_nil b) :
+      Rel.paired (a.substMany []) (b.substMany []) = Rel.paired a b)
   | .bare a => congrArg Rel.bare (term_subst_nil a)
 
 theorem fact_subst_nil : ∀ f : ResultFact, f.substMany [] = f

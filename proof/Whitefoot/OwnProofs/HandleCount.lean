@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Handles
+import Whitefoot.Sparse
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Consequences
 
@@ -11,6 +12,16 @@ can be used to prove race freedom.
 -/
 
 namespace Kernel
+
+/-- The host's termination step preserves the live objects' counts for
+every termination status, whether or not the machine records events. -/
+theorem HandlesCountedIn.terminate {C P : Type} [Code C P] {c : C} {env : Env}
+    {m m' : Machine P} (hc : HandlesCountedIn m)
+    (hstep : stepAt c env m .terminate = some m') : HandlesCountedIn m' := by
+  obtain ⟨_, _, _, _, hobjs, hheld, _⟩ := stepAt_terminate hstep
+  intro o ob ho hl
+  rw [hheld o]
+  exact hc o ob (by simpa only [Machine.obj?, hobjs] using ho) hl
 
 /-- A pointwise proof at reached machines supplies the count throughout
 the execution. Only reachability changes when taking a prefix. -/
@@ -101,6 +112,53 @@ private theorem walk_slots (ih : ∀ t v, fitsF tc n t v [] = true → Visits (w
     simp only [he, hv]
     exact (ih e v (slot_fit h hv) o).mpr hm
 
+/-- Words hold no handle. -/
+private theorem words_handles : ∀ ps : Parts, ps.wordsOnly = true → ps.handles = []
+  | .nil, _ => rfl
+  | .full (.int ..) rest, h => by
+    simp only [Parts.wordsOnly] at h
+    simp [Parts.handles, Owned.handles, words_handles rest h] <;> rfl
+  | .vacant _, h => by simp [Parts.wordsOnly] at h
+  | .full (.float ..) _, h => by simp [Parts.wordsOnly] at h
+  | .full .unit _, h => by simp [Parts.wordsOnly] at h
+  | .full (.keyed _) _, h => by simp [Parts.wordsOnly] at h
+  | .full (.handle _) _, h => by simp [Parts.wordsOnly] at h
+  | .full (.agg ..) _, h => by simp [Parts.wordsOnly] at h
+
+/-- What follows a shaped storage's slots holds no handle: nothing, or a run
+of segments' boundaries. -/
+private theorem after_handles {t : Ty} {len cap : Int} :
+    ∀ rest : Parts, afterSlots tc t len cap rest = true → rest.handles = []
+  | .nil, _ => rfl
+  | .full (.agg _ _ bounds) .nil, h => by
+    simp only [afterSlots, Bool.and_eq_true] at h
+    simp [Parts.handles, Owned.handles, words_handles bounds h.2] <;> rfl
+  | .vacant _, h => by simp [afterSlots] at h
+  | .full (.int ..) _, h => by simp [afterSlots] at h
+  | .full (.float ..) _, h => by simp [afterSlots] at h
+  | .full .unit _, h => by simp [afterSlots] at h
+  | .full (.keyed _) _, h => by simp [afterSlots] at h
+  | .full (.handle _) _, h => by simp [afterSlots] at h
+  | .full (.agg ..) (.vacant _), h => by simp [afterSlots] at h
+  | .full (.agg ..) (.full ..), h => by simp [afterSlots] at h
+
+private theorem walk_keyed (ih : ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v)
+    (e : Ty) (o : ObjId) : ∀ (s : Sparse) (start : Nat),
+    Sparse.fits (fitsF tc n e) [] s start = true →
+      (o ∈ Sparse.walk (walkF tc n e) s ↔ o ∈ s.handles)
+  | .nil, _, _ => Iff.rfl
+  | .cell k ps tail, start, h => by
+    simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
+      show ([] : List Path).contains [] = false from rfl, Bool.false_or,
+      Bool.and_eq_true] at h
+    have ht := walk_keyed ih e o tail (start + k + 1) h.2
+    cases ps with
+    | nil => cases h.1
+    | full v rest | vacant rest =>
+      have hp := ih e _ h.1 o
+      simp only [Sparse.walk, Sparse.handles, List.mem_append, ht]
+      exact or_congr hp Iff.rfl
+
 private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
     ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v := by
   induction n with
@@ -119,7 +177,14 @@ private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
         cases hv : tc.variants t with
         | nil =>
           simp only [hv] at shape
-          exact walk_fields ih shape o
+          split at shape
+          · rename_i hk
+            have empty := hk.2
+            have noHandles := words_handles ps (Bool.and_eq_true_iff.mp shape).1
+            cases eq : tc.fields t with
+            | nil => simp [walkParts, noHandles]
+            | cons => simp [eq] at empty
+          · exact walk_fields ih shape o
         | cons a ts =>
           simp only [hv] at shape
           cases ht : (a :: ts)[tag]? with
@@ -129,19 +194,30 @@ private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
             simp only [ht, Option.getD_some]
             exact walk_fields ih shape o
       | some e =>
-        simp only [he, pathsUnder, List.filterMap_nil, Bool.and_eq_true] at shape
-        obtain ⟨hw, hs⟩ := shape
-        unfold windowShapedExcept at hw
-        split at hw
-        · rename_i heq
-          cases heq
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
-          simp only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
-          apply walk_slots ih hs
-          intro i v hi hg
-          have hm := List.all_eq_true.mp hw.2 i (List.mem_range.mpr (hw.1.1.1 ▸ hi))
-          simpa [pathsUnder, hg, List.contains_iff_mem] using hm
-        · cases hw
+        simp only [he, pathsUnder, List.filterMap_nil] at shape
+        cases hk : tc.keyed t with
+        | true =>
+          simp only [hk, ↓reduceIte] at shape
+          split at shape <;> try contradiction
+          have hf := (Bool.and_eq_true_iff.mp shape).2
+          simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
+            using walk_keyed ih e o _ 0 hf
+        | false =>
+          simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
+          obtain ⟨hw, hs⟩ := shape
+          unfold windowShapedExcept at hw
+          split at hw
+          · rename_i heq
+            cases heq
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
+            have hrest := after_handles _ hw.1.2
+            simp only [Parts.handles, Owned.handles, hrest, List.nil_append, List.append_nil]
+            apply walk_slots ih hs
+            intro i v hi hg
+            have hm := List.all_eq_true.mp hw.2 i (List.mem_range.mpr (hw.1.1.1 ▸ hi))
+            simpa [pathsUnder, hg, List.contains_iff_mem] using hm
+          · cases hw
+    | keyed => simp [fitsF] at hf
     | _ => simp [walkF, Owned.handles]
 
 theorem release_visits {t : Ty} {v : Owned} (h : fitsTy tc t v = true) :
@@ -185,6 +261,20 @@ private theorem part_set {ps qs : Parts} {i : Nat} {w : Option Owned}
       simp only [Parts.get?, Parts.handles, List.count_append]
       omega
 
+private theorem sparse_count (o : ObjId) (x : Option Parts) :
+    valueCount o (Sparse.unpack x) = Sparse.count o x := by
+  cases x with
+  | none => rfl
+  | some ps => cases ps <;> rfl
+
+private theorem keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned}
+    (h : s.set? i w = some v) (o : ObjId) :
+    v.handles.count o + valueCount o (s.get i) =
+      s.handles.count o + valueCount o w := by
+  obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp h
+  rw [Sparse.get, ← Sparse.unpack_pack hu, sparse_count, sparse_count]
+  exact Sparse.put_count o s i u
+
 private theorem value_set {v v' : Owned} {w : Option Owned} {path : Path}
     (h : v.setAt path w = some v') (o : ObjId) :
     v'.handles.count o + valueCount o (v.at? path) =
@@ -225,6 +315,29 @@ private theorem value_set {v v' : Owned} {w : Option Owned} {path : Path}
               change qs.handles.count o + a.handles.count o =
                 ps.handles.count o + b.handles.count o at hp
               omega
+    case keyed s =>
+      cases path with
+      | nil =>
+        have he := keyed_set (s := s) (i := i) (w := w) (v := v') h o
+        rw [Owned.at?]
+        cases hg : s.get i <;> rw [hg] at he <;> exact he
+      | cons j rest =>
+        cases hg : s.get i with
+        | none => simp [Owned.setAt, hg] at h
+        | some a =>
+          cases ha : a.setAt (j :: rest) w with
+          | none => simp [Owned.setAt, hg, ha] at h
+          | some b =>
+            have hs : s.set? i (some b) = some v' := by simpa [Owned.setAt, hg, ha] using h
+            have hp := keyed_set hs o
+            have hc := ih ha
+            rw [hg] at hp
+            rw [Owned.at?, hg]
+            change v'.handles.count o + valueCount o (a.at? (j :: rest)) =
+              s.handles.count o + valueCount o w
+            change v'.handles.count o + a.handles.count o =
+              s.handles.count o + b.handles.count o at hp
+            omega
     all_goals cases path <;> simp [Owned.setAt] at h
 
 def Unique (s : Store) : Prop := (s.roots.map Prod.fst).Nodup
@@ -357,6 +470,8 @@ def ReleasePlace (p : Place) : Prop :=
 
 def Ready : Store → List Pending → Prop
   | _, [] => True
+  -- Only a tail transfer queues a drop. Control.realizable excludes it.
+  | _, .drop _ :: _ => False
   | s, .endOfLife _ r :: rest => r = none ∧ Ready s rest
   | s, .release p w :: rest =>
     ReleasePlace p ∧
@@ -381,6 +496,7 @@ private theorem ready_restrict {s t : Store} {ps : List Pending} (h : Ready s ps
   | nil => trivial
   | cons a ps ih =>
     cases a with
+    | drop _ => cases h
     | endOfLife o r => exact ⟨h.1, ih h.2 ht⟩
     | release p w =>
       refine ⟨h.1, fun v hg => h.2.1 v (same_root ht hg).2, ?_⟩
@@ -462,10 +578,11 @@ structure Ends (m m' : Machine P) (os : List ObjId) (ps : List Pending) : Prop w
   walks : m'.walks = m.walks
   strands : m'.strands = m.strands
   ended : m'.ended = m.ended
+  source : m'.endedByHost = m.endedByHost
   insert : ∀ {s rest}, Ready s rest → Ready s (ps ++ rest)
 
 theorem Ends.empty (m : Machine P) : Ends m m [] [] :=
-  ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun h => h⟩
+  ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun h => h⟩
 
 private theorem one_balance {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
     (hn : ob.handles ≠ 0) (s : StrandId) (q : ObjId) :
@@ -495,7 +612,7 @@ theorem one_end {s : StrandId} {o : ObjId} {p : List Pending}
       have base : ∀ ps, (∀ {t rest}, Ready t rest → Ready t (ps ++ rest)) →
           Ends m ((m.setObj o v).emit s [.handleEnd o]) [o] ps := by
         intro ps ins
-        refine ⟨one_balance ho (by simpa using hn) s, ?_, ?_, ?_, ?_, ?_, ins⟩
+        refine ⟨one_balance ho (by simpa using hn) s, ?_, ?_, ?_, ?_, ?_, ?_, ins⟩
         · have hk := kinds_set ho v rfl
           unfold Machine.emit
           split <;> exact hk
@@ -524,7 +641,8 @@ theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
         have a := one_end h1
         have b := ih h2
         refine ⟨?_, fun q => (b.kinds q).trans (a.kinds q), b.store.trans a.store,
-          b.walks.trans a.walks, b.strands.trans a.strands, b.ended.trans a.ended, ?_⟩
+          b.walks.trans a.walks, b.strands.trans a.strands, b.ended.trans a.ended,
+          b.source.trans a.source, ?_⟩
         · intro q
           rw [← a.balance q, ← b.balance q]
           change m'.outstanding q + ([o] ++ os).count q = _
@@ -598,6 +716,7 @@ structure Account (m : Machine P) : Prop where
   active : Active m.store
   bound : ∀ o, m.outstanding o ≤ 1
   balance : ∀ o, m.outstanding o = (storeHandles m.store).count o + heldCount o m.ended
+  program : m.endedByHost = false
 
 /-- Everything needed to resume the same strand after pending work. -/
 structure Resumes (m m' : Machine P) (ps : List Pending) : Prop where
@@ -632,9 +751,7 @@ private theorem emitted_ends {m₁ : Machine P} {s : StrandId} {es : List EvKind
     {os : List ObjId} {ps : List Pending} (h : Ends (m₁.emit s es) m' os ps) :
     Ends m₁ m' os ps := by
   unfold Machine.emit at h
-  split at h
-  · exact ⟨h.balance, h.kinds, h.store, h.walks, h.strands, h.ended, h.insert⟩
-  · exact h
+  split at h <;> exact ⟨h.balance, h.kinds, h.store, h.walks, h.strands, h.ended, h.source, h.insert⟩
 
 private def walked (w : Owned → List ObjId) : Held → List ObjId
   | .owned x => w x
@@ -669,7 +786,7 @@ theorem release_account {s : StrandId} {p : Place} {w : Owned → List ObjId} {p
       have he : Ends {m with store := t} m' os ps := release_ends hg hp h
       have hs : m'.store = t := he.store
       obtain ⟨hat, ht⟩ := active_clear ha.active hg hp
-      refine ⟨⟨?_, hs.symm ▸ hat, ?_, ?_⟩, he.strands, by rw [hs, ht], ?_⟩
+      refine ⟨⟨?_, hs.symm ▸ hat, ?_, ?_, he.source.trans ha.program⟩, he.strands, by rw [hs, ht], ?_⟩
       · apply ha.table.keep he.kinds he.walks
         rw [hs]
         exact cleared_state hr.1 hp
@@ -715,9 +832,10 @@ theorem life_account {s : StrandId} {o : ObjId} {r : Option Place} {ps rest : Li
           · rfl
         have hk := kinds_set ho {ob with live := false} rfl
         unfold u Machine.emit
-        split <;> exact ⟨hb, hk, rfl, rfl, rfl, rfl, fun hq => hq⟩
+        split <;> exact ⟨hb, hk, rfl, rfl, rfl, rfl, rfl, fun hq => hq⟩
       have hu : Account u := by
-        refine ⟨ha.table.keep he.kinds he.walks (by rw [he.store]; simp), ?_, ?_, ?_⟩
+        refine ⟨ha.table.keep he.kinds he.walks (by rw [he.store]; simp), ?_, ?_, ?_,
+          he.source.trans ha.program⟩
         · rw [he.store]; exact ha.active
         · intro q
           have eq : u.outstanding q = m.outstanding q := he.balance q
@@ -805,9 +923,10 @@ structure Carried (m : Machine P) (os : List ObjId) : Prop where
   balance : ∀ o, m.outstanding o = (storeHandles m.store).count o + os.count o
   openRun : m.ended = none
   record : m.record = true
+  program : m.endedByHost = false
 
 theorem Carried.done {os : List ObjId} (h : Carried m os) (hn : os = []) : Account m := by
-  refine ⟨h.table, h.active, h.bound, ?_⟩
+  refine ⟨h.table, h.active, h.bound, ?_, h.program⟩
   intro o
   rw [h.balance, hn, h.openRun]
   rfl
@@ -823,7 +942,7 @@ theorem Carried.claim {os : List ObjId} (h : Carried m os) {o : ObjId} {ob : Obj
     · rfl
   refine ⟨h.table.keep (kinds_set ho v rfl) rfl (fun _ _ hv => hv), h.active, h.unique,
     fun q => Nat.le_trans (Nat.le_of_eq (he q)) (h.bound q),
-    fun q => (he q).trans (h.balance q), h.openRun, h.record⟩
+    fun q => (he q).trans (h.balance q), h.openRun, h.record, h.program⟩
 
 theorem claims {os : List ObjId} (h : Carried m os) (hb : ReleaseTrace.bounded m) (as : List Access) :
     Carried (m.noteClaims as) os ∧ ReleaseTrace.bounded (m.noteClaims as) ∧
@@ -844,7 +963,7 @@ theorem after_row {s : StrandId} {store : Store} {evs : List RowEvent} {os : Lis
     Carried u os ∧ ReleaseTrace.bounded u ∧ u.store = store ∧ u.origins = m.origins := by
   let t := {m with store := store}
   have ht : Carried t os := by
-    refine ⟨h.table.keep (fun _ => rfl) rfl ?_, hs.active, hs.unique, h.bound, ?_, hend, hr⟩
+    refine ⟨h.table.keep (fun _ => rfl) rfl ?_, hs.active, hs.unique, h.bound, ?_, hend, hr, h.program⟩
     · intro o v hv
       rw [← hs.state o]
       exact hv
@@ -859,7 +978,7 @@ theorem after_row {s : StrandId} {store : Store} {evs : List RowEvent} {os : Lis
       Carried (t.emit s ks) os ∧ ReleaseTrace.bounded (t.emit s ks) := by
     unfold Machine.emit
     split <;> exact ⟨rfl, rfl, ⟨ht.table.keep (fun _ => rfl) rfl (fun _ _ hv => hv),
-      ht.active, ht.unique, ht.bound, ht.balance, ht.openRun, ht.record⟩, hb⟩
+      ht.active, ht.unique, ht.bound, ht.balance, ht.openRun, ht.record, ht.program⟩, hb⟩
   obtain ⟨hu, hb', hst, hor⟩ := claims he.2.2.1 he.2.2.2 (RowEvent.accesses evs)
   exact ⟨hu, hb', hst.trans he.1, hor.trans he.2.1⟩
 
@@ -872,7 +991,7 @@ structure Installed (s t : Store) (os : List ObjId) : Prop where
 
 theorem Carried.install {os : List ObjId} {t : Store} (h : Carried m os)
     (hi : Installed m.store t os) : Account {m with store := t} := by
-  refine ⟨h.table.keep (fun _ => rfl) rfl ?_, hi.active, h.bound, ?_⟩
+  refine ⟨h.table.keep (fun _ => rfl) rfl ?_, hi.active, h.bound, ?_, h.program⟩
   · intro o v hv
     rw [← hi.state o]
     exact hv
@@ -1047,7 +1166,7 @@ events and before it installs any carried handles. -/
 def Allows (s : Store) (f : Frame P) (callers : List (Frame P)) : Control P → Prop
   | .goto _ => True
   | .call _ args _ _ => (args.map Prod.fst).Nodup
-  | .ret _ => ∀ p, f.dest = some p → ∀ a x, p.root = .binding a x →
+  | .ret r => r.length ≤ 1 ∧ ∀ p ∈ f.dests, ∀ a x, p.root = .binding a x →
       a ∈ callers.map Frame.act → EmptyAt s p
   | .create .shared w v d _ =>
     (∃ x, d = Place.binding f.act x) ∧ EmptyAt s d ∧ Visits (w v) v
@@ -1075,7 +1194,7 @@ private theorem hole_empty {tc : TypeCells Ty} {val : Valuation} {store : Store}
 omit [Code C P] in
 private theorem waiting_hole {frames : List (Frame P)} {holes : List Place} {p : Place}
     {act : ActId} {x : String} (hx : p.root = .binding act x)
-    (hs : R.SuspendedAgree m frames holes f callers) (hp : p ∈ holes ++ f.dest.toList)
+    (hs : R.SuspendedAgree m frames holes f callers) (hp : p ∈ holes ++ f.dests)
     (ha : act ∈ callers.map Frame.act) : EmptyAt m.store p := by
   induction callers generalizing holes f with
   | nil => simp at ha
@@ -1085,11 +1204,11 @@ private theorem waiting_hole {frames : List (Frame P)} {holes : List Place} {p :
       subst act
       obtain ⟨_, _, _, _, _, _, _, hg⟩ := hs.1
       exact hole_empty hg hp hx
-    · exact ih hs.2.2 (List.mem_append_left _ hp) hm
+    · exact ih hs.2.2.2 (List.mem_append_left _ hp) hm
 
-private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
-    {store : Store} {act : ActId} {entry resume : P} {args : List (String × Held)} {dest : Option Place}
+    {store : Store} {act : ActId} {entry resume : P} {args : List (String × Held)} {dest : List Place}
     (hn : namesFormed prog = true)
     (hc : controlMatches c fn prog nodeOf val a evs store act (.call entry args dest resume) = true) :
     (args.map Prod.fst).Nodup := by
@@ -1114,6 +1233,24 @@ private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     exact hp _
   · contradiction
 
+/-- Chapter 7's return event carries one optional source. Its realization
+checks the length of the machine's ordered result list against that source. -/
+private theorem return_count {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {r : List Owned}
+    (hc : controlMatches c fn prog nodeOf val a evs store act (.ret r) = true) :
+    r.length ≤ 1 := by
+  unfold controlMatches at hc
+  generalize nodeReleases c a evs = pair at hc
+  obtain ⟨rels, ends⟩ := pair
+  have hk := (Bool.and_eq_true_iff.mp hc).2
+  split at hk
+  · rw [beq_iff_eq.mp hk]
+    exact (show ∀ {α : Type} (src : Option α), src.toList.length ≤ 1 by
+      intro α src
+      cases src <;> simp) _
+  · contradiction
+
 private theorem last_split {α : Type} {e : α} (xs : List α) (h : xs.getLast? = some e) :
     xs = xs.dropLast ++ [e] := by
   induction xs with
@@ -1123,7 +1260,7 @@ private theorem last_split {α : Type} {e : α} (xs : List α) (h : xs.getLast? 
     | nil => cases h; rfl
     | cons b l => exact congrArg (List.cons a) (ih h)
 
-private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
     (hf : nodeFormed c a node.evs = true)
@@ -1154,8 +1291,8 @@ private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
       exact release_visits hk.1.1.2
   · contradiction
 
-theorem allows_control (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
-    (hFrames : R.ReachableFrames) (hExit : ExitsWalkTheirType R)
+theorem allows_control (hseq : R.prog.sequential = true) (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hFrames : R.ReachableFrames) (hExit : ExitsWalkTheirType R)
     {s : StrandId} {store : Store} {es : List RowEvent} {ctl : Control P}
     (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
     (hex : R.result m st f = .ok store es ctl) (hst : (m.afterRow s store es).store = store) :
@@ -1173,7 +1310,7 @@ theorem allows_control (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
   rw [run.2.2.2.1, hfr] at hs
   have hf : R.FrameAgreesAt m st.frames f [] [] := by rw [hfr]; exact hs.1
   have hw : R.SuspendedAgree m st.frames [] f callers := by rw [hfr]; exact hs.2
-  have hkind := stepRealizes_realizable hz
+  have hkind := stepRealizes_realizable hseq hz
   cases ctl
   case goto => trivial
   case call =>
@@ -1182,10 +1319,11 @@ theorem allows_control (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
     intro k q w hk
     exact (hExit m s st f fn j b node a store es ends rel n run hn hb hj ha hex k q w hk).2
   case ret r =>
+    refine ⟨return_count hc, ?_⟩
     intro p hd act x hx hm
-    have he := hWait C P Ty R m s st f callers store es (.ret r) hr run hfr hf hw hex
-    have hp : p ∈ (Control.ret (P := P) r).pendingDest.toList ++ f.dest.toList := by
-      simp [hd]
+    have he := hWait C P Ty R m s st f callers store es (.ret r) hr run hfr hf hw (hRun m hr) hex
+    have hp : p ∈ (Control.ret (P := P) r).pendingDest ++ f.dests :=
+      List.mem_append_right _ hd
     rw [← hst]
     exact waiting_hole (R := R.valuedAt m) hx he hp hm
   case create k w v d n =>
@@ -1215,9 +1353,11 @@ end
 /-! ## Creation and result writes -/
 
 theorem Account.copy (h : Account m) (hs : m'.store = m.store) (ho : m'.objects = m.objects)
-    (hw : m'.walks = m.walks) (he : m'.ended = m.ended) : Account m' := by
+    (hw : m'.walks = m.walks) (he : m'.ended = m.ended)
+    (hsrc : m'.endedByHost = m.endedByHost) : Account m' := by
   have hk : ∀ o, m'.obj? o = m.obj? o := by simp [Machine.obj?, ho]
-  refine ⟨h.table.keep (fun o => by rw [hk]) hw (by rw [hs]; simp), ?_, ?_, ?_⟩
+  refine ⟨h.table.keep (fun o => by rw [hk]) hw (by rw [hs]; simp), ?_, ?_, ?_,
+    hsrc.trans h.program⟩
   · rw [hs]; exact h.active
   · intro o
     simpa only [Machine.outstanding, hk] using h.bound o
@@ -1228,7 +1368,7 @@ theorem Carried.emit {os : List ObjId} (h : Carried m os) (s : StrandId) (es : L
     Carried (m.emit s es) os := by
   simp only [Machine.emit, h.record, ite_true]
   exact ⟨h.table.keep (fun _ => rfl) rfl (fun _ _ hv => hv), h.active, h.unique,
-    h.bound, h.balance, h.openRun, rfl⟩
+    h.bound, h.balance, h.openRun, rfl, h.program⟩
 
 def created (m : Machine P) (o : ObjId) (w : Owned → List ObjId) (v : Owned) : Machine P :=
   { m with store := m.store.setRoot (.state o) (some (.owned v)),
@@ -1272,7 +1412,7 @@ theorem create_state {o : ObjId} {w : Owned → List ObjId} {v : Owned}
     · rw [ite_eq_right he]
       exact Store.root?_setRoot_other _ _ (by simp [he])
   change Carried t [o]
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, h.active.set _ ?_, unique_set h.unique _ _, ?_, ?_, h.openRun, h.record⟩
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, h.active.set _ ?_, unique_set h.unique _ _, ?_, ?_, h.openRun, h.record, h.program⟩
   · intro q ob hb
     rw [obj] at hb
     split at hb
@@ -1333,7 +1473,7 @@ theorem write_result {v : Owned} {s : StrandId} {d : Place}
     have ha := h.install hi
     cases hw
     simp only [Machine.emit, h.record, ite_true]
-    exact ⟨ha.copy rfl rfl rfl rfl, rfl, ht⟩
+    exact ⟨ha.copy rfl rfl rfl rfl rfl, rfl, ht⟩
   · cases hw
 
 theorem create_result {o : ObjId} {w : Owned → List ObjId} {v : Owned} {d : Place} {s : StrandId}
@@ -1359,9 +1499,9 @@ theorem create_result {o : ObjId} {w : Owned → List ObjId} {v : Owned} {d : Pl
 
 theorem drop_carried {os : List ObjId} (h : Carried m os) (a : ActId)
     (hn : (m.store.held a []).any Held.releaseWork = false) :
-    Carried {m with store := m.store.dropActivation a} os := by
+    Carried (m.dropActivation a) os := by
   refine ⟨h.table.keep (fun _ => rfl) rfl ?_, drop_active h.active a,
-    drop_unique h.unique a, h.bound, ?_, h.openRun, h.record⟩
+    drop_unique h.unique a, h.bound, ?_, h.openRun, h.record, h.program⟩
   · intro o v hv
     change (m.store.dropActivation a).root? (.state o) = some v at hv
     simpa [dropped_root, keep] using hv
@@ -1394,14 +1534,14 @@ theorem counted (h : Invariant m) : HandlesCountedIn m := by
   simp only [Machine.outstanding, ho, Option.map_some, Option.getD_some] at he
   rw [he]
   unfold handlesHeld storeHandles
-  rw [hs]
+  rw [hs, ha.program]
   cases hjoin : m.joinsLater st.id <;> cases hend : m.ended <;>
     simp [hjoin, hm, hh, hr, heldCount, Mode.begun]
 
 theorem resumed {st next : Strand P} (ha : Account m) (hs : m.strands = [st])
     (hid : st.id = next.id) (hn : Plain next) (hc : Covered m.store next.frames)
     (hr : Ready m.store next.pending) : Invariant (m.setStrand next) := by
-  refine ⟨ha.copy rfl rfl rfl rfl, next, ?_, hn, hc, hr⟩
+  refine ⟨ha.copy rfl rfl rfl rfl rfl, next, ?_, hn, hc, hr⟩
   simp [Machine.setStrand, hs, hid]
 
 theorem pending {st : Strand P} {p : Pending} {rest : List Pending} {e : List Effect}
@@ -1416,6 +1556,7 @@ theorem pending {st : Strand P} {p : Pending} {rest : List Pending} {e : List Ef
     intro a hx
     exact hc a (hres.acts ▸ hx)
   cases p with
+  | drop _ => cases hr
   | release q w =>
     cases hx : release w m st.id q with
     | error _ => simp [pendingStep, hx] at h
@@ -1446,15 +1587,14 @@ private theorem return_write {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     (h : Carried m v.handles) (hs : m.strands = [st]) (hc : Covered m.store (f :: fs))
     (hn : (m.store.held f.act []).any Held.releaseWork = false)
     (he : ∀ a x, p.root = .binding a x → a ∈ fs.map Frame.act → EmptyAt m.store p)
-    (hw : lifecycleWrite
-      {m.emit s (activationEnd m.store f.act) with store := m.store.dropActivation f.act}
+    (hw : lifecycleWrite ((m.emit s (activationEnd m f.act)).dropActivation f.act)
       s [] p (.owned v) = .ok m') :
     Account m' ∧ m'.strands = [st] ∧ Covered m'.store fs := by
-  let t := m.emit s (activationEnd m.store f.act)
+  let t := m.emit s (activationEnd m f.act)
   have ht : t.store = m.store := by simp [t, Machine.emit, h.record]
-  have hdrop := drop_carried (h.emit s (activationEnd m.store f.act)) f.act (by rw [ht]; exact hn)
-  change Carried {t with store := t.store.dropActivation f.act} v.handles at hdrop
-  rw [ht] at hdrop
+  have hd : ((m.emit s (activationEnd m f.act)).dropActivation f.act).store =
+      m.store.dropActivation f.act := congrArg (·.dropActivation f.act) ht
+  have hdrop := drop_carried (h.emit s (activationEnd m f.act)) f.act (by rw [ht]; exact hn)
   have hcov := covered_drop hc
   have hempty : ∀ a x, p.root = .binding a x → a ∈ (m.store.dropActivation f.act).acts →
       EmptyAt (m.store.dropActivation f.act) p := by
@@ -1463,15 +1603,20 @@ private theorem return_write {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     have hk : keep f.act p.root = true := by rw [hx]; exact hn'
     rw [drop_get _ _ _ hk] at hy
     exact he a x hx (hcov a ha) y hy
-  have hr := write_result hdrop hempty hw
+  have hr := write_result hdrop (by rw [hd]; exact hempty) hw
   refine ⟨hr.account, ?_, ?_⟩
   · exact hr.strands.trans ((Machine.emit_strands _ _ _).trans hs)
   · intro a ha
-    rw [hr.acts] at ha
+    rw [hr.acts, hd] at ha
     exact hcov a ha
 
+private theorem write_one (m : Machine P) (s : StrandId) (d : Place) (v : Held) :
+    writePairs m s [] [(d, v)] = lifecycleWrite m s [] d v := by
+  rw [writePairs]
+  cases lifecycleWrite m s [] d v <;> rfl
+
 private theorem return_ok {st : Strand P} {f : Frame P} {fs : List (Frame P)}
-    {env : Env} {as : List Access} {eff e : List Effect} {r : Option Owned}
+    {env : Env} {as : List Access} {eff e : List Effect} {r : List Owned}
     (h : Carried m (Control.ret (P := P) r).carriedHandles)
     (hs : m.strands = [st]) (hn : Plain st) (hc : Covered m.store (f :: fs)) (hp : st.pending = [])
     (hfr : st.frames = f :: fs) (hal : Allows m.store f fs (.ret r))
@@ -1479,6 +1624,7 @@ private theorem return_ok {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     Invariant m' := by
   have hw := writes_nil hn
   have hd := reached_id hn
+  obtain ⟨hlen, hempty⟩ := hal
   cases fs with
   | nil =>
     simp only [applyControl, hn.1, List.isEmpty_nil, Bool.true_and, ↓reduceIte] at hx
@@ -1486,26 +1632,36 @@ private theorem return_ok {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     · cases hx
     · cases hx
       simp only [Machine.emit, h.record, ite_true]
-      refine ⟨⟨h.table.keep (fun _ => rfl) rfl (fun _ _ hv => hv), h.active, h.bound, ?_⟩,
+      refine ⟨⟨h.table.keep (fun _ => rfl) rfl (fun _ _ hv => hv), h.active, h.bound, ?_, h.program⟩,
         st, hs, hn, ?_, ?_⟩
       · intro o
         have he := h.balance o
-        cases r <;> exact he
+        cases r with
+        | nil => exact he
+        | cons v vs =>
+          cases vs with
+          | nil =>
+            change m.outstanding o = (storeHandles m.store).count o + v.handles.count o
+            simpa [Control.carriedHandles] using he
+          | cons _ _ => simp at hlen
       · change Covered m.store st.frames
         rw [hfr]; exact hc
       · change Ready m.store st.pending
         rw [hp]; trivial
   | cons g rest =>
-    let t := m.emit st.id (activationEnd m.store f.act)
+    let t := m.emit st.id (activationEnd m f.act)
     have ht : t.store = m.store := by simp [t, Machine.emit, h.record]
     have hs' : t.strands = [st] := (Machine.emit_strands _ _ _).trans hs
     have hr : ({st with steps := st.steps + 1} : Strand P).writes = [] := hw
     have hr' : ∀ p, ({st with steps := st.steps + 1} : Strand P).reached p = p := hd
     have hcopies : st.redirect.map (·.2) = [] := by simp [hn.2.2.1]
     simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-      hcopies, hr, hr'] at hx
+      hcopies, hr] at hx
     split at hx
     · cases hx
+    split at hx
+    · cases hx
+    rename_i hcount
     split at hx
     · cases hx
     rename_i hkeep
@@ -1515,7 +1671,7 @@ private theorem return_ok {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     rename_i hrecv
     have hcov := covered_drop hc
     have hzero : (Control.ret (P := P) r).carriedHandles = [] →
-        Account {t with store := t.store.dropActivation f.act} := by
+        Account (t.dropActivation f.act) := by
       intro hz
       exact (drop_carried (h.emit _ _) _ (by rw [ht]; exact hk)).done hz
     have finish : ∀ u : Machine P, Account u → u.strands = [st] → Covered u.store (g :: rest) →
@@ -1524,31 +1680,43 @@ private theorem return_ok {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       refine resumed hu hus rfl hn huc ?_
       change Ready u.store st.pending
       rw [hp]; trivial
-    cases hdest : f.dest with
-    | none =>
+    cases hdest : f.dests with
+    | nil =>
       have hz : (Control.ret (P := P) r).carriedHandles = [] := by
         cases r with
-        | none => rfl
-        | some v => exact no_handles (by simpa [hdest] using hrecv)
-      simp only [hdest] at hx
+        | nil => rfl
+        | cons v vs =>
+          cases vs with
+          | nil =>
+            have hn' : v.releaseWork = false := by simpa [hdest] using hrecv
+            simp [Control.carriedHandles, no_handles hn']
+          | cons _ _ => simp at hlen
+      simp only [hdest, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true,
+        ↓reduceIte, writePairs] at hx
       cases hx
       exact finish _ (hzero hz) hs' (by change Covered (t.store.dropActivation f.act) _; rw [ht]; exact hcov)
-    | some d =>
+    | cons d ds =>
       cases r with
-      | none =>
-        simp only [hdest] at hx
-        cases hx
-        exact finish _ (hzero rfl) hs' (by change Covered (t.store.dropActivation f.act) _; rw [ht]; exact hcov)
-      | some v =>
-        simp only [hdest] at hx
-        split at hx
-        · rename_i u hl
-          have hl' : lifecycleWrite {t with store := m.store.dropActivation f.act}
-              st.id [] d (.owned v) = .ok u := by rw [← ht]; exact hl
-          obtain ⟨hu, hus, huc⟩ := return_write (v := v) h hs hc hk (hal d hdest) hl'
-          cases hx
-          exact finish _ hu hus huc
-        · cases hx
+      | nil => simp [hdest] at hcount
+      | cons v vs =>
+        cases vs with
+        | cons _ _ => simp at hlen
+        | nil =>
+          have hds : ds = [] := by
+            cases ds with
+            | nil => rfl
+            | cons _ _ => simp [hdest] at hcount
+          subst ds
+          have hv : Carried m v.handles := by simpa [Control.carriedHandles] using h
+          simp only [hdest, List.isEmpty_cons, Bool.not_false, ↓reduceIte,
+            List.map_cons, List.map_nil, hr',
+            show [d].zip [Held.owned v] = [(d, Held.owned v)] from rfl, write_one] at hx
+          split at hx
+          · rename_i u hl
+            obtain ⟨hu, hus, huc⟩ := return_write (v := v) hv hs hc hk (hempty d (by simp [hdest])) hl
+            cases hx
+            exact finish _ hu hus huc
+          · cases hx
 
 theorem control {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     {ctl : Control P} {as : List Access} {eff e : List Effect}
@@ -1582,7 +1750,7 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       · cases hx; exact resumed ha hs rfl hn hc hr
       · cases hx
         simp only [Machine.emit, h.record, ite_true]
-        exact resumed (ha.copy rfl rfl rfl rfl) hs rfl hn hc hr
+        exact resumed (ha.copy rfl rfl rfl rfl rfl) hs rfl hn hc hr
     · cases hx
   case call entry args dest resume =>
     let act := (f.origin, (m.counts f.origin).acts)
@@ -1591,7 +1759,7 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     have ha := h.install hi
     simp only [applyControl, Machine.emit, h.record, ite_true] at hx
     cases hx
-    refine resumed (ha.copy rfl rfl rfl rfl) hs rfl hn ?_ ?_
+    refine resumed (ha.copy rfl rfl rfl rfl rfl) hs rfl hn ?_ ?_
     · intro a hm
       change a ∈ (bindArgs m.store act args).acts at hm
       rw [ht] at hm
@@ -1612,7 +1780,7 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       · rename_i u hu
         have hi := create_result (v := v) h fresh he hempty hv hu
         cases hx
-        refine resumed (hi.account.copy rfl rfl rfl rfl) (hi.strands.trans hs) rfl hn ?_ ?_
+        refine resumed (hi.account.copy rfl rfl rfl rfl rfl) (hi.strands.trans hs) rfl hn ?_ ?_
         · intro a hm
           exact hc a (hi.acts ▸ hm)
         · change Ready u.store st.pending
@@ -1626,12 +1794,15 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
 variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 theorem start (c : C) : Invariant (Machine.start c : Machine P) := by
-  refine ⟨⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩, {id := [], frames :=
+  have binding := Machine.start_root?_binding (P := P) c true
+  have state := Machine.start_root?_state (P := P) c true
+  refine ⟨⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, rfl⟩, {id := [], frames :=
     [{point := Code.entry c, act := ([], 0), origin := []}]}, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_⟩
-  all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, Active,
-    Store.root?, storeHandles, heldCount, Covered, Ready]
+  all_goals try simp only [Active, binding, state, storeHandles_start]
+  all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
 
-theorem step (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
+theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
+    (hWait : SuspendedFramesAgree) (hRun : ∀ m, R.Reached m → R.AgreedRun m)
     (hFrames : R.ReachableFrames) (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R)
     (hr : R.Reached m) (h : Invariant m) {s : StrandId} (hstep : stepBy R.code R.env m s = some m') :
     Invariant m' := by
@@ -1644,7 +1815,7 @@ theorem step (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hWait : Suspen
     · cases hstep
   suffices hu : Invariant u by
     subst m'
-    exact ⟨hu.1.copy rfl rfl rfl rfl, hu.2⟩
+    exact ⟨hu.1.copy rfl rfl rfl rfl rfl, hu.2⟩
   obtain ⟨ha, x, hxs, hn, hcov, hready⟩ := h
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have he := RunShape.strand_eq hxs hs
@@ -1679,7 +1850,7 @@ theorem step (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hWait : Suspen
           · rename_i he; exact (beq_iff_eq.mp he).symm
           · cases hs
         subst s
-        have hal := allows_control hRow hWait hFrames hExit hr run hfr hex hst
+        have hal := allows_control hseq hRow hWait hRun hFrames hExit hr run hfr hex hst
         have hacts : (m.afterRow st.id store evs).store.acts = m.store.acts :=
           (congrArg Store.acts hst).trans hstore.acts
         have hf' : ∀ a ∈ (m.afterRow st.id store evs).store.acts,
@@ -1697,24 +1868,42 @@ theorem step (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hWait : Suspen
         rw [← hfr] at hss
         exact control hcar hb' hf' hs' hn hc' hp hfr (by rw [hst]; exact hal) hss
 
-theorem invariant_of_reached (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
-    (hWait : SuspendedFramesAgree) (hFrames : R.ReachableFrames)
+theorem invariant_of_reached (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
+    (hWait : SuspendedFramesAgree) (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hFrames : R.ReachableFrames)
     (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R) (hr : R.Reached m) :
-    Invariant m := by
-  refine reaches_invariant Invariant (start R.code) ?_ hr.2.2.1
-  intro m₁ m₂ s hreach ih hs
-  exact step hWF hRow hWait hFrames hKeep hExit ⟨hr.1, hr.2.1, hreach, hr.2.2.2⟩ ih hs
+    Invariant m ∨ (m.ended.isSome = true ∧ HandlesCountedIn m) := by
+  -- A host termination preserves the count directly. No strand can step
+  -- again, so we no longer need the account for a program return.
+  refine reaches_invariant (fun x => Invariant x ∨ (x.ended.isSome = true ∧ HandlesCountedIn x))
+    (Or.inl (start R.code)) ?_ hr.2.2.1
+  intro m₁ m₂ src hreach ih hs
+  cases src with
+  | host _ =>
+    obtain ⟨t, ht, mode, _⟩ := reached_shape hseq hr.1 hreach
+    exact (RunShape.no_production ht mode hs).elim
+  | terminate =>
+    obtain ⟨_, he, _⟩ := stepAt_terminate hs
+    exact Or.inr ⟨by simp [he], HandlesCountedIn.terminate (ih.elim counted fun h => h.2) hs⟩
+  | strand s =>
+    change stepBy R.code R.env m₁ s = some m₂ at hs
+    rcases ih with h | ⟨hend, _⟩
+    · exact Or.inl (step hseq hWF hRow hWait hRun hFrames hKeep hExit
+        ⟨hr.1, hr.2.1, hreach, hr.2.2.2⟩ h hs)
+    · obtain ⟨_, _, hss⟩ := stepBy_next hs
+      simp [(stepStrand_next_shape hss).1] at hend
 
 end HandleCount
 
 /-- At a return, agreement of the suspended frames after the row gives
 the empty destination before the control writes the result. This uses
-block F's row statement, independently of any race-freedom premise. -/
+block F's row statement and both invariants along the run
+(`Realized.AgreedRun`), independently of any race-freedom premise. -/
 theorem countHandles_of_suspended (hWait : SuspendedFramesAgree)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : R.CountHandles := by
-  intro hWF hRow _ hFrames hKeep hExit m hr
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.CountHandles := by
+  intro hseq hWF hRow _ hFrames hKeep hExit m hr
   exact counted_of_reached (R := R)
-    (fun _ hp => HandleCount.counted
-      (HandleCount.invariant_of_reached hWF hRow hWait hFrames hKeep hExit hp)) hr
+    (fun _ hp => (HandleCount.invariant_of_reached hseq hWF hRow hWait hRun hFrames hKeep hExit hp).elim
+      HandleCount.counted fun h => h.2) hr
 
 end Kernel

@@ -82,8 +82,14 @@ inputs)
 
 perf-setup)
     # A hosted runner has no perf for its kernel and keeps profiling closed.
-    sudo apt-get update -qq
-    sudo apt-get install -y -qq "linux-tools-$(uname -r)" || sudo apt-get install -y -qq linux-tools-generic
+    test -s /etc/apt/sources.list.d/ubuntu.sources
+    sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                 -o Dir::Etc::sourceparts=- \
+                 -o APT::Update::Error-Mode=any --no-list-cleanup update -qq
+    sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                 -o Dir::Etc::sourceparts=- install -y -qq "linux-tools-$(uname -r)" ||
+        sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                     -o Dir::Etc::sourceparts=- install -y -qq linux-tools-generic
     sudo sysctl -w kernel.perf_event_paranoid=1
     perf --version
     ;;

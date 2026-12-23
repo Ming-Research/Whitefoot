@@ -46,7 +46,7 @@ def capturedStore : Store :=
               (.binding ([], 0) "r", .ref (slotOf 1))] }
 
 /-- The values of the symbols now: `i`'s symbol is 0. -/
-def nowVal : Valuation := fun s => if s == 7 then 0 else s
+def nowVal : Valuation := fun s => if s == 7 then 0 else s.own
 
 #guard ((resolvePlace cells capturedBody nowVal capturedStore ([], 0) (via "r")).map Sel.places) ==
   some [slotOf 1]
@@ -63,7 +63,7 @@ def throughStore : Store :=
               (.binding ([], 0) "run", .range aPlace [slotOf 0, slotOf 1])] }
 
 /-- The identity valuation: symbol `n` is `n`. -/
-def idVal : Valuation := fun s => s
+def idVal : Valuation := Sym.own
 
 -- A question about a written place through a reference variable asks about
 -- the storage the reference selects [REF-1], as the summarized formations ask.
@@ -130,7 +130,7 @@ def relSetting : RelSetting := RelProbe.setting.withOwnership
 
 def relRoot (x : String) : Root := .binding ([], 0) x
 
-def elemOf (k : Nat) : Place := ⟨relRoot "a", [k]⟩
+def elemOf (k : Nat) : Place := ⟨relRoot "a", [Layout.slots, k]⟩
 
 /-- The whole of `a`, the base of the ranges `r` and `e`. -/
 def relA : Place := ⟨relRoot "a", []⟩
@@ -139,8 +139,8 @@ def relStore : Store := { roots := [(relRoot "a", .owned (RelProbe.arrV [10, 20,
 
 def relFrame (after : List EvKind) : RelFrame relSetting :=
   { entry := relStore, now := relStore,
-    history := (([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1] (some relA),
-      .refBind (relRoot "p") [elemOf 2] none, .refBind (relRoot "e") [] (some relA)] ++ after).map
+    history := (([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1] ⟨some relA, []⟩,
+      .refBind (relRoot "p") [elemOf 2] ⟨none, []⟩, .refBind (relRoot "e") [] ⟨some relA, []⟩] ++ after).map
         fun k => ({ strand := [], kind := k, origin := [] } : Event)).toArray,
     roots := [
       { name := "r", root := relRoot "r", held := .range relA [elemOf 0, elemOf 1],

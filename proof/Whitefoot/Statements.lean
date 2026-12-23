@@ -16,9 +16,12 @@ way it ends [EXEC-7]. -/
 def observable {P : Type} (m : Machine P) : List Event × Option Held :=
   (history m.trace, m.ended)
 
-/-- The events of one strand, in order. -/
+/-- The events of one strand's own steps, in order: every event with its
+identity but those a step of the host made for it, the production of a
+call's outcome and the writes the production makes through the call's
+arguments, which are the host's [HOST-2, HOST-3] (`Event.source`). -/
 def strandEvents (t : Array Event) (s : StrandId) : List Event :=
-  t.toList.filter (·.strand == s)
+  t.toList.filter (·.source == .strand s)
 
 /-- EXEC-8, line 1: a strand that has not completed and takes no further step
 is in exactly one of the four stops. The stops are the constructors of
@@ -56,10 +59,20 @@ def OrdersCover {P : Type} (env : Env) (m : Machine P) : Prop :=
     m.ends ≤ env.inputs.firstEnd.length ∧
     ∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → ob.ended ≤ (env.inputs.handleEndOrder o).length
 
+-- spec EXEC-7 557087f5cf53010c
 /-- The environment with every order of the inputs left open and a trusted
 base that reports no exhaustion: an execution under it may take any step a
-strand has. The outcomes the host produces, the input values and the walk of
-a release stay. -/
+strand or the host has. The outcomes and writes the host produces, where it
+terminates, the input values, the choices at overlap sites and the walk of a
+release stay.
+
+The orders of an execution are read from it: under this environment no
+strand waits for its place in a list, and the order of each kind of effect
+is the order in which its trace takes them. A run under a prescribed list
+that stops with the list not used up, as `blockedByOrder` in
+`Fixtures/Determinism.lean` does, is a device of the model and no execution;
+prescribed orders serve only to compare two executions that received the
+same inputs (`InputsDetermineContexts`). -/
 def Env.unordered (env : Env) : Env :=
   { env with
     inputs := { env.inputs with hostOrder := [], sharedOrder := [],
@@ -73,9 +86,12 @@ def SafeRuns {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
     (∀ s why, stepStrand c env.unordered m s ≠ StrandStep.stop (Stop.stuck why)) ∧
       ¬ Race m.trace
 
-/-- Some strand of the machine has met resource exhaustion [EXEC-8]. -/
-def MeetsExhaustion {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
-  ∃ s, stepStrand c env m s = StrandStep.stop Stop.exhausted
+/-- Some strand of the machine has met resource exhaustion [EXEC-8]: the
+execution has not ended, and the trusted base says that the next step of some
+strand that has not completed meets it (`Machine.exhausted`), so every strand
+that has not completed is in that stop. -/
+def MeetsExhaustion {P : Type} (env : Env) (m : Machine P) : Prop :=
+  m.ended = none ∧ m.exhausted env = true
 
 -- spec EXEC-7 be201504eebf0fb7
 /-- EXEC-7, line 4: of code no execution of which, in any order of its inputs,
@@ -100,7 +116,7 @@ def InputsDetermineContexts : Prop :=
     Reaches c env (Machine.start c) m₁ → Reaches c env (Machine.start c) m₂ →
     Final c env m₁ → Final c env m₂ →
     OrdersCover env m₁ → OrdersCover env m₂ →
-    ¬ MeetsExhaustion c env m₁ → ¬ MeetsExhaustion c env m₂ →
+    ¬ MeetsExhaustion env m₁ → ¬ MeetsExhaustion env m₂ →
     (∀ s, IsContext m₁ s ∨ IsContext m₂ s →
       (strandEvents m₁.trace s <+: strandEvents m₂.trace s ∨
         strandEvents m₂.trace s <+: strandEvents m₁.trace s) ∧
@@ -124,10 +140,11 @@ def EndOfLifeOnce : Prop :=
         | .endOfLife o' _ => o' == o
         | _ => false).length ≤ 1
 
-/-- EXEC-8, line 2: once the execution has ended no strand takes a step. -/
+/-- EXEC-8, line 2: once the execution has ended no strand takes a step,
+and neither does the host. -/
 def EndedTakesNoStep : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId),
-    m.ended.isSome = true → stepBy c env m s = none
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (src : StepSource),
+    m.ended.isSome = true → stepAt c env m src = none
 
 -- spec STOR-8 f44375a8a146a933
 /-- STOR-8, lines 2 and 3: allocation fails in no step, and a strand stops
@@ -141,9 +158,13 @@ def AllocationTotal : Prop :=
       ∃ x ∈ m.strands, x.completed = false ∧ env.exhaust x.id x.steps = true)
 
 theorem endedTakesNoStep : EndedTakesNoStep := by
-  intro C P _ c env m s h
+  intro C P _ c env m src h
   cases hm : m.ended with
   | none => simp [hm] at h
-  | some v => simp [stepBy, stepStrand, hm]
+  | some v =>
+    cases src with
+    | strand s => simp [stepAt, stepBy, stepStrand, hm]
+    | host s => simp [stepAt, Machine.hostMay, hm]
+    | terminate => simp [stepAt, Machine.hostMay, hm]
 
 end Kernel

@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Carried
 
 /-!
 # Probes of part L11's carried set
@@ -66,12 +66,14 @@ def tElement : T → Option T
 
 /-- An array's slot map: a subscript below its length selects that part. -/
 def tSlot : T → Owned → Int → Option Nat
-  | .arr _, .agg _ _ ps, z =>
-    if decide (0 ≤ z) && decide (z < (ps.length : Int)) then some z.toNat else none
+  | .arr _, w, z => do
+    let ps ← w.arraySlots
+    guard (0 ≤ z ∧ z.toNat < ps.length)
+    return z.toNat
   | _, _, _ => none
 
 def tMeasure : T → String → Owned → Option Int
-  | .arr _, "len", .agg _ _ ps => some (ps.length : Int)
+  | .arr _, "len", w => w.arraySlots.map fun ps => (ps.length : Int)
   | _, _, _ => none
 
 /-- The base setting, whose `Carried` and `carries` the inputs replace. -/
@@ -145,7 +147,8 @@ def tDeclares : T → List TypeInvariant
 
 /-- The subscripts an array holds a part at. -/
 def tPresent : T → Owned → List Int
-  | .arr _, .agg _ _ ps =>
+  | .arr _, w =>
+    let ps := w.arraySlots.getD .nil
     ((List.range ps.length).filter fun k => ((ps.get? k).bind id).isSome).map Int.ofNat
   | _, _ => []
 
@@ -198,7 +201,7 @@ def act0 : ActId := ([], 0)
 
 def u (z : Int) : Owned := .int 64 false z
 
-def arrOf (vs : List Owned) : Owned := .agg false 0 (Parts.ofList (vs.map some))
+def arrOf (vs : List Owned) : Owned := .fullArray vs
 
 def arrV (xs : List Int) : Owned := arrOf (xs.map u)
 
@@ -280,7 +283,7 @@ def grid : Owned := arrOf [arrOf [good], arrOf [bad, good]]
 def l3inv : Inventory :=
   Inventory.of [("Pair", { fields := [{ name := "lo", ty := Ty.u64 }, { name := "hi", ty := Ty.u8 }] })]
 
-def pairTy : Kernel.Ty := .named (.program Kernel.bundleModule "Pair") [] []
+def pairTy : Kernel.Ty := .named (.program Kernel.bundleModule "Pair") [] [] []
 
 /-- Each step's kind and name, and its type. -/
 def stepText : PartStep Kernel.Ty → String
@@ -295,6 +298,15 @@ def agrees (t : Kernel.Ty) : Bool := (stepsOf l3inv t).map PartStep.ty == ownedS
 #guard l3Steps (Ty.option Ty.u64) == ["payload Some.value"]
 #guard l3Steps (Ty.prelude "Box" [Ty.u64]) == ["field inner"]
 #guard l3Steps (Ty.prelude "Array" [Ty.u64]) == ["index"]
+-- A segment is one step and its element the next.
+#guard l3Steps (Ty.prelude "Segments" [pairTy]) == ["index"]
+#guard (stepsOf l3inv (Ty.prelude "Segments" [pairTy])).map PartStep.ty == [Ty.run false pairTy]
+#guard (stepsOf l3inv (Ty.run false pairTy)).map PartStep.ty == [pairTy]
+-- The run a `&Run<T>` names is no segment, and has no step.
+#guard l3Steps (Ty.run true pairTy) == []
+-- A map's entry is no step: its subscript takes a key.
+#guard l3Steps (Ty.prelude "ConcurrentHashMap" [pairTy]) == []
+#guard !(ownedStepTys l3inv (Ty.prelude "ConcurrentHashMap" [pairTy])).isEmpty
 #guard l3Steps pairTy == ["field lo", "field hi"]
 #guard l3Steps Ty.u64 == []
 #guard agrees (Ty.option Ty.u64)

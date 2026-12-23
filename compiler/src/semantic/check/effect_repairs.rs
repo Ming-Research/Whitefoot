@@ -315,7 +315,7 @@ impl Checker<'_, '_> {
                 for path in paths {
                     for projected in call.project(path)? {
                         if write {
-                            exhibited.add_write(projected);
+                            exhibited.add_declared_write(projected);
                         } else {
                             exhibited.add_read(projected);
                         }
@@ -423,7 +423,7 @@ impl Checker<'_, '_> {
                                 .iter()
                                 .any(|p| p.root == argument.declaration)
                             {
-                                exhibited.add_write(base.path.clone());
+                                exhibited.add_declared_write(base.path.clone());
                             }
                             if callee_row
                                 .reads

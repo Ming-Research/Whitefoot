@@ -10,7 +10,14 @@
 //! empty cache, and then again under other display paths against a cache
 //! that holds only the proof receipts the first check recorded, so that no
 //! module or composition verdict lets the second check skip its analyses.
-//! The second check must run no analysis afresh.
+//! The second check must run no analysis afresh, and in both checks every
+//! entry the case's module graph names must be accepted: a composition the
+//! front end rejects comes back from `entry_verdict` as a verdict, not as an
+//! error, so each verdict's outcome is read.
+//!
+//! With `WHITEFOOT_CONFORMANCE_SHARD=INDEX/COUNT` the test takes every
+//! COUNT-th accepted case from the INDEX-th, so that the three walk parts of
+//! the gate run each accepted case once between them; unset it takes them all.
 //!
 //! What it cannot see is a key that changes only when the unit's dense
 //! numbering changes, since both checks read the same bytes; the compiler's
@@ -21,8 +28,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use whitefoot::{
-    BuildCache, CompilerLimits, ModuleEntry, SourceInput, check_module_program_with_cache,
-    check_with_cache, discover_module_sources, entry_verdict, form_module_program_graph,
+    BuildCache, CheckOutcome, CompilerLimits, ModuleEntry, SourceInput,
+    check_module_program_with_cache, check_with_cache, discover_module_sources, entry_verdict,
+    form_module_program_graph,
 };
 
 use crate::conformance::corpus::{self, Case, Expectation};
@@ -71,10 +79,17 @@ fn check(case: &Case, cache: &BuildCache, spelling: Spelling) {
             root.join("..").join(name)
         }
     };
+    check_module_case(&case.id, &root, cache, limits);
+}
+
+/// Checks the module program at `root` and then every entry its graph names,
+/// panicking, with `id`, the entry's name and the rendered diagnostic, on a
+/// check that fails or on an entry that is rejected.
+fn check_module_case(id: &str, root: &Path, cache: &BuildCache, limits: CompilerLimits) {
     let graph = form_module_program_graph(&root.join("modules.wfg"), limits)
-        .unwrap_or_else(|failure| panic!("{}: {failure:?}", case.id));
-    let sources = discover_module_sources(&root, &graph)
-        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
+        .unwrap_or_else(|failure| panic!("{id}: {failure:?}"));
+    let sources = discover_module_sources(root, &graph)
+        .unwrap_or_else(|failure| panic!("{id}: {failure}"));
     let inputs = sources
         .iter()
         .map(|source| {
@@ -83,18 +98,25 @@ fn check(case: &Case, cache: &BuildCache, spelling: Spelling) {
         })
         .collect::<Vec<_>>();
     if let Err(failure) = check_module_program_with_cache(&graph, &inputs, limits, cache) {
-        panic!("{}: {failure}", case.id);
+        panic!("{id}: {failure}");
     }
     for entry in graph.entries() {
-        entry_verdict(
+        let name = entry.name();
+        let verdict = entry_verdict(
             &graph,
             &inputs,
-            ModuleEntry::Named(entry.name()),
+            ModuleEntry::Named(name),
             limits,
             Some(cache),
             &[],
         )
-        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
+        .unwrap_or_else(|failure| panic!("{id}: entry {name} check failed: {failure}"));
+        match verdict.outcome() {
+            CheckOutcome::Accepted { .. } => {}
+            CheckOutcome::Rejected { failure, .. } => {
+                panic!("{id}: entry {name} rejected\n{failure}");
+            }
+        }
     }
 }
 
@@ -141,15 +163,54 @@ fn coverage(case: &Case, directory: &Path) -> Coverage {
     }
 }
 
+/// A rejected entry fails the coverage check, even after an accepted one.
+///
+/// No accepted case in the corpus names a rejected entry, so the full walk
+/// below cannot show that its entry loop reads each verdict. This builds the
+/// one module program that can: the rejected `STOR-8` case's records under a
+/// graph whose first entry accepts the function that the second, `no_heap`,
+/// entry rejects. It runs one small program through `check_module_case`, the
+/// helper both passes of the walk use, and costs one module check and two
+/// entry compositions.
+#[test]
+#[should_panic(expected = "stor8-neg-entry-closure-allocates: entry small rejected")]
+fn fails_when_a_named_entry_is_rejected() {
+    let case = corpus::load()
+        .into_iter()
+        .find(|case| case.id == "stor8-neg-entry-closure-allocates")
+        .expect("the composition rejection case is in the manifest");
+    let source = case.module_root().expect("the case has a module graph");
+    let directory = crate::programs::support::fixture_directory();
+    let root = directory.path().join("program");
+    std::fs::create_dir(&root).expect("create the module program directory");
+    for record in ["module.wfm", "main.wf"] {
+        std::fs::copy(source.join(record), root.join(record)).expect("copy the module record");
+    }
+    // The first entry accepts the same function that the second rejects.
+    std::fs::write(
+        root.join("modules.wfg"),
+        "pkg: [std::process];\n\n\
+         entry ordinary = pkg::main;\n\n\
+         entry small = pkg::main {\n  no_heap;\n}\n",
+    )
+    .expect("write the two-entry module graph");
+    let cache = BuildCache::open(&directory.path().join("cache"), [0x5b; 32])
+        .expect("the receipt cache opens");
+    check_module_case(&case.id, &root, &cache, CompilerLimits::default());
+}
+
 /// [MOD-8] every analysis of every accepted case builds a key that ignores
 /// the display path, so a check under other paths takes each analysis from
 /// the receipt an earlier check recorded.
 #[test]
 fn every_accepted_analysis_is_taken_from_its_receipt_under_other_paths() {
-    let cases = corpus::load()
-        .into_iter()
-        .filter(|case| matches!(case.expect, Expectation::Accept | Expectation::Run(_)))
-        .collect::<Vec<_>>();
+    // Every accepted case, or the part of them `WHITEFOOT_CONFORMANCE_SHARD`
+    // names (`corpus::shard`), as the conformance walk's part of the cases.
+    let cases = corpus::shard(
+        corpus::load()
+            .into_iter()
+            .filter(|case| matches!(case.expect, Expectation::Accept | Expectation::Run(_))),
+    );
     let directory =
         std::env::temp_dir().join(format!("whitefoot-receipt-coverage-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);

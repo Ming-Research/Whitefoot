@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Contract
 
 /-!
 # Probes of part L7's relation language
@@ -31,6 +31,10 @@ inductive T where
   | insn
   | arr (e : T)
   | ref (t : T)
+  /-- A private vector in capture order, without a machine descriptor. -/
+  | projection (e : T)
+  /-- Backing storage for the range formation probes. -/
+  | wordStorage
   deriving DecidableEq, Repr
 
 def u64 : T := .int 64 false
@@ -53,7 +57,7 @@ def tNamed : String → Option T
   | _ => none
 
 def tEquality : T → Bool
-  | .arr _ | .ref _ => false
+  | .arr _ | .projection _ | .ref _ | .wordStorage => false
   | _ => true
 
 def tVariants : T → Option (List String)
@@ -82,21 +86,29 @@ def tReferent : T → Option T
   | _ => none
 
 def tElement : T → Option T
-  | .arr e => some e
+  | .arr e | .projection e => some e
+  | .wordStorage => some u64
   | _ => none
 
-def tSlot : T → Owned → Int → Option Nat
-  | .arr _, .agg _ _ ps, z =>
-    if decide (0 ≤ z) && decide (z < (ps.length : Int)) then some z.toNat else none
-  | _, _, _ => none
-
-def tHasMeasure : T → String → Bool
-  | .arr _, "len" => true
-  | _, _ => false
+def tSlotsPath : T → Path
+  | .projection _ => []
+  | _ => [Layout.slots]
 
 def tMeasure : T → String → Owned → Option Int
-  | .arr _, "len", .agg _ _ ps => some (ps.length : Int)
+  | .arr _, "len", w | .wordStorage, "len", w => do
+    let some (.int 64 false n) := w.at? [Layout.len] | none
+    return n
+  | .projection _, "len", .agg _ _ ps => some (ps.length : Int)
   | _, _, _ => none
+
+def tSlot (t : T) (w : Owned) (z : Int) : Option Nat := do
+  let n ← tMeasure t "len" w
+  guard (0 ≤ z ∧ z < n)
+  return z.toNat
+
+def tHasMeasure : T → String → Bool
+  | .arr _, "len" | .projection _, "len" | .wordStorage, "len" => true
+  | _, _ => false
 
 /-- Two domain query rows, `+defined` and `/defined`, which are total, and
 two value rows: `/`, whose domain is a nonzero divisor, and `widen` to an
@@ -157,6 +169,7 @@ def setting : RelSetting where
   accessible := tAccessible
   referent := tReferent
   element := tElement
+  slotsPath := tSlotsPath
   slot := tSlot
   hasMeasure := tHasMeasure
   measure := tMeasure
@@ -178,7 +191,9 @@ def rootOf (x : String) : Root := .binding act0 x
 
 def u (z : Int) : Owned := .int 64 false z
 
-def arrV (xs : List Int) : Owned := .agg false 0 (Parts.ofList (xs.map fun x => some (u x)))
+def arrV (xs : List Int) : Owned := .fullArray (xs.map u)
+
+def projV (xs : List Int) : Owned := .agg false 0 (Parts.ofList (xs.map fun x => some (u x)))
 
 def pairV (lo hi s : Int) : Owned := .agg false 0 (Parts.ofList [some (u lo), some (u hi), some (u s)])
 
@@ -224,7 +239,7 @@ def fr : RelFrame setting :=
       entryOf "same" .insn (.owned (jump 7)),
       entryOf "other" .insn (.owned (branch 7 9)),
       entryOf "flag" .bool (.owned (Owned.bool true)),
-      entryOf "code" (.arr .insn) (.owned (.agg false 0 (Parts.ofList [some (jump 1), some (branch 2 3)])))] }
+      entryOf "code" (.arr .insn) (.owned (.fullArray [jump 1, branch 2 3]))] }
 
 def n (x : String) : Term := .name x
 def lit (z : Int) : Term := .lit 64 false z
@@ -568,7 +583,7 @@ def bigBound : Term :=
 /-! ## What is owed, and in which order [REL-4, REL-6] -/
 
 def tag : Obligation → String
-  | .defined _ i _ => s!"defined {i}"
+  | .defined _ i _ | .scopedDefined _ i _ _ => s!"defined {i}"
   | .holds _ i _ _ => s!"holds {i}"
   | .routed i v _ => s!"routed {i} {v}"
   | .entails _ _ => "entails"
@@ -602,8 +617,8 @@ def tableClauses : List Stated :=
 #guard tableClauses.all fun s => formed .requirement s
 #guard (owedAtEntry { boundsContract with requires := tableClauses }).map
   (fun (fs, o) => (fs.length, tag o)) == [(0, "defined 0"), (1, "defined 1")]
--- A postcondition's reads at the entry version are owed at the body's entry,
--- after every requirement, and its reads at the exit version at the exit:
+-- Every read of a postcondition is owed at the exit, before the instance, a
+-- read at the entry version included, and none at the body's entry:
 -- `values^[i] <= entry(values^[i])`.
 def grownPost : Contract :=
   { boundsContract with
@@ -611,18 +626,13 @@ def grownPost : Contract :=
                   body := .rel (.cmp .le (.index (deref "values") (n "i"))
                     (.entry (.index (deref "values") (n "i")))) }] }
 #guard (owedAtEntry grownPost).map (fun (fs, o) => (fs.length, tag o)) ==
-  [(0, "defined 0"), (0, "defined 0"), (1, "defined 1"), (1, "defined 1"), (2, "defined 0"),
-   (2, "defined 0")]
-#guard (owedAtEntry grownPost).drop 4 |>.all fun (_, o) =>
-  match o with
-  | .defined .postcondition 0 t => t.hasEntry
-  | _ => false
+  [(0, "defined 0"), (0, "defined 0"), (1, "defined 1"), (1, "defined 1")]
 #guard (owedAtExit grownPost { mayHold := none } false (fun _ => none)).map tag ==
-  ["defined 0", "defined 0", "holds 0"]
-#guard (owedAtExit grownPost { mayHold := none } false (fun _ => none)).all fun o =>
+  ["defined 0", "defined 0", "defined 0", "defined 0", "holds 0"]
+#guard (owedAtExit grownPost { mayHold := none } false (fun _ => none)).filterMap (fun o =>
   match o with
-  | .defined _ _ t => !t.hasEntry
-  | _ => true
+  | .defined .postcondition 0 t => some t.hasEntry
+  | _ => none) == [false, false, true, true]
 -- At a call the arguments' values replace the parameters.
 def callee : Contract :=
   { params := ["x"], result := "res", requires := [.rel (.cmp .lt (n "x") (lit 5))], ensures := [] }

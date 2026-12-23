@@ -203,6 +203,12 @@ mod tests {
             }),
             Some(false)
         );
+        assert_eq!(
+            release(IrType::EntriesReference {
+                element: IrElement(0)
+            }),
+            Some(false)
+        );
         assert_eq!(release(IrType::Nominal(IrNominalId(99))), None);
         assert_eq!(
             release(IrType::Array {

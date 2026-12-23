@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use crate::{BuiltinPreludeId, SemanticCompilerFailure, UnsupportedSemanticFeature};
 
 use super::super::model::{
-    CheckedConst, CheckedConstructor, CheckedField, CheckedNominal, CheckedNominalKind,
-    CheckedType, CheckedVariant, IntegerType, NominalId,
+    CellContent, CheckedConst, CheckedConstructor, CheckedField, CheckedNominal,
+    CheckedNominalKind, CheckedType, CheckedVariant, IntegerType, NominalId,
 };
 use super::{CheckStop, Checker, PreludeType};
 
@@ -218,14 +218,14 @@ impl<'unit> TypeContext<'unit> {
             id,
             name,
             kind: CheckedNominalKind::Box {
-                referent,
+                content: CellContent::owned(referent),
                 region: None,
-                release: super::super::model::CheckedReleaseClass::General,
             },
             linear: false,
             // [PRE-1] `opaque nocopy struct Box<T>`.
             nocopy: true,
             type_invariant: false,
+            result_list: false,
         });
         self.nominal_nodes.push(None);
         self.nominal_states.push(2);
@@ -265,6 +265,7 @@ impl<'unit> TypeContext<'unit> {
             linear: false,
             nocopy: false,
             type_invariant: false,
+            result_list: true,
         });
         self.nominal_nodes.push(None);
         self.nominal_states.push(2);
@@ -434,6 +435,7 @@ impl<'unit> TypeContext<'unit> {
             linear: false,
             nocopy: false,
             type_invariant: false,
+            result_list: false,
         });
         self.nominal_nodes.push(None);
         self.nominal_states.push(2);

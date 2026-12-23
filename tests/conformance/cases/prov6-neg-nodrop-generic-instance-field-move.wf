@@ -1,0 +1,11 @@
+nodrop struct Held<T> {
+  value: T;
+}
+
+fn take(stored: Held<Box<u64>>) -> value: Box<u64> pure {
+  return move stored.value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
