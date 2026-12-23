@@ -683,7 +683,6 @@ structure DeclView where
   body : Bool := false
   /-- A function declaration ends in its `doc` entry. -/
   doc : Bool := false
-  generic : Bool := false
   variants : List String := []
   fields : List FieldView := []
   header : Sig := {}
@@ -722,6 +721,9 @@ structure DeclView where
   stmts : List StmtW := []
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Whether the declaration writes a generic list. -/
+def DeclView.generic (d : DeclView) : Bool := !d.header.generics.isEmpty
 
 /-- No results are available for a module that has not typed this declaration. -/
 def DeclView.typingIn (d : DeclView) (m : ModId) : DeclTyping :=

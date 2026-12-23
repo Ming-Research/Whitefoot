@@ -14,7 +14,7 @@ that takes nothing is stuck, every recorded fact holds and none has a race.
 
 It is the composition and not the safety statement, which is `NeverStuck`,
 `FactsHold` and `RaceFree` at the reader that reads every view from the
-records (#762). Five things stand between them.
+records (#762). Four things stand between them.
 
 1. The construct table's rows do not meet `RealizesProgram` (#1225).
 2. `RealizesCalls` admits no overlapped member that completes (#1838).
@@ -28,9 +28,6 @@ records (#762). Five things stand between them.
 4. The statements of the chapters start an execution at `Machine.start`, so an
    entry with parameters, which `startWith` begins, is outside the
    composition (#1824).
-5. `Reader.Accepts` is false of a program that starts a call, whose
-   requirements part L8's projection does not record yet (#1837), so the
-   statements say nothing of it.
 -/
 
 namespace Kernel

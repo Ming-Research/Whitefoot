@@ -179,9 +179,9 @@ judgments of chapters 3 to 6 and 10 on the records, accepts; and each judgment
 that reads a view of the bodies rejects nothing. An obligation the
 derivation does not derive is among the rejections, so nothing is accepted
 unproved. A projection that leaves out a reachable point or a call gives no
-verdict, so it accepts nothing (`complete`): part L8's projection records no
-started call, so until it does (#1837) no program that starts one is
-accepted. An obligation of a function, an operation, a bound, a reference or
+verdict, so it accepts nothing (`complete`). A call that `spawn` starts owes
+its callee's requirements at its start, as every other call does where it is
+made (`requirements`). An obligation of a function, an operation, a bound, a reference or
 a separation is one of these judgments' [ERR-4]; an expected failure is a
 value of its operation and enters none. A program is accepted only when every
 one succeeds, so nothing holds of a program part of which is judged [DIAG-4].

@@ -170,20 +170,17 @@ def stopTable : List (StopOwner × List ReasonText) :=
     -- A run of elements, and leaving an atomic statement by a jump (#1834).
     [.exact leavingAtomic,
      .exact "a run of elements waits for part L4",
-     -- `give` or `set` of a new or shared object, and an arm naming a const
-     -- (#1785).
-     .exact "an object's creation or share outside a binding's right side",
-     .exact "an arm naming a const waits for part L3",
      -- A field place that is a measure, such as `len` (#1843); any other is
      -- the reader's to give.
      .exact "a field place waits for part L4",
      -- What the reader gives (`Params`, and a source whose generic functions
-     -- are their instances), and the value of a named constant (#762).
+     -- are their instances), and the place of a named constant (#762).
      .exact "a payload field place waits for part L4",
      .exact "a subscript waits for part L4",
      .exact "what is left of a binding a part moves out of waits for part L4",
      .exact "whether an atomic statement's handle is read-only waits for part L3",
      .exact "a generic identity waits for part L3",
+     .exact "an arm naming a const waits for part L3",
      .around "a type argument of " " that is no numeric type",
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",
@@ -199,8 +196,10 @@ def stopTable : List (StopOwner × List ReasonText) :=
      -- Such a call, or a starting call, bound to a result list. No item owes
      -- its row.
      .exact "a result list bound from no function",
-     -- `return f(..), b`, whose row no item owes.
-     .exact "a result list holding a call waits for part L13"])]
+     -- `return f(..), b`, and an object made as a whole statement or in such
+     -- a list. No item owes their rows.
+     .exact "a result list holding a call waits for part L13",
+     .exact "an object's creation or share whose handle no binding, assignment, delivery or return takes"])]
 
 /-- The part whose judgments exclude a stuck reason, or none for a reason of
 no part. -/
