@@ -1,6 +1,7 @@
-//! The context runtime's part of [WAIT-2]'s progress promise: while every
-//! context keeps reaching a wait, a context whose wait has ended proceeds, and
-//! a program that can take no further step is stopped with a report. Cases
+//! The context runtime's part of [WAIT-2]'s progress promise: while at most as
+//! many contexts as drivers compute without reaching a wait, a context whose
+//! wait has ended proceeds, and a program that can take no further step is
+//! stopped with a report. Cases
 //! identify the prior failure they distinguish or the additional coverage
 //! they provide; the original progress witnesses are recorded in
 //! `research/investigations/io-model/CONCURRENCY-MODEL.md`, section 10.4.

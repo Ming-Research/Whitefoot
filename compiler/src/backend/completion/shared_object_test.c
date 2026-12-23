@@ -48,7 +48,10 @@
  * object for another statement and for the reserved context's exit.
  * A supplied clock also checks young and exactly-at-threshold wakes,
  * age retained over retries, and age reset for the next statement. No wall
- * clock selects any of these interleavings.
+ * clock selects any of these interleavings: the handoff monitor's clock is
+ * supplied too and moves only while a context passes its driver to another
+ * (pass_driver), so a run the host holds up is not asked to yield, and an
+ * acquire that suspends elsewhere has parked behind the object.
  *
  * Then three watchers register wake tests over a two-word state: the
  * oldest that the first word is 2, the other two equal copies of a test that
@@ -134,6 +137,21 @@ enum { TURN_AGE_NS = 1000000 };
 static _Atomic uint64_t guard_now = 1;
 uint64_t wf__guard_clock_ns(void) { return atomic_load(&guard_now); }
 
+/* The clock the runtime's monitor measures runs by. One pass moves it by a
+ * hundredth of the monitor's millisecond, so a run is asked to yield only
+ * after about a hundred passes, and is never handed to a spare: it suspends
+ * at the first pass after the request. */
+enum { PASS_NS = 10000 };
+static _Atomic uint64_t monitor_now = 1;
+uint64_t wf__monitor_clock_ns(void) { return atomic_load(&monitor_now); }
+
+/* Passes the driver to another of its contexts: answers 1 once the monitor
+ * has asked this run to yield and the frame must suspend. */
+static int pass_driver(test_frame *f) {
+    atomic_fetch_add(&monitor_now, PASS_NS);
+    return wf__context_pass(f);
+}
+
 static void fail(const char *what, unsigned long long a, unsigned long long b) {
     printf("shared-object-test: %s (%llu, %llu)\n", what, a, b);
     exit(1);
@@ -181,10 +199,10 @@ static void relax(unsigned *spins) {
 }
 
 /* A context that waits for another context of its own driver passes until
- * the runtime's monitor asks its run to yield, which it does once the run
- * has lasted about a millisecond while another context is ready or parked
- * there. Such a wait fails the test once STALL_SECONDS have passed since its
- * phase began. */
+ * the runtime's monitor asks its run to yield, which it does once the passes
+ * have moved its clock a millisecond (pass_driver) while another context is
+ * ready there or waits for the host. Such a wait fails the test once
+ * STALL_SECONDS have passed since its phase began. */
 static struct timespec phase_started;
 static void phase_clock_begin(void) { clock_gettime(CLOCK_MONOTONIC, &phase_started); }
 static void pass_bound(const char *what, unsigned long long a, unsigned long long b) {
@@ -209,7 +227,7 @@ static void p_step(test_frame *f) {
             }
             if (atomic_load(&phase) != CYCLE_HOLD || !atomic_load(&h_holds)) {
                 relax(&spins);
-                if (wf__context_pass(f))
+                if (pass_driver(f))
                     return;
                 continue;
             }
@@ -271,7 +289,7 @@ static void t_step(test_frame *f) {
             atomic_store(&phase, CYCLE_B_BORROWS);
         } else if (now == CYCLE_B_BORROWS || (now == CYCLE_HOLD && !atomic_load(&h_holds))) {
             relax(&spins);
-        } else if (wf__context_pass(f)) {
+        } else if (pass_driver(f)) {
             return;
         }
     }
@@ -517,7 +535,7 @@ static void x_step(test_frame *frame) {
                 fail("a guard's context never parked again after a write (parks, writes)", w_parks,
                      (unsigned long long)frame->begun);
             relax(&spins);
-            if (wf__context_pass(frame))
+            if (pass_driver(frame))
                 return;
             continue;
         }
@@ -718,8 +736,8 @@ static void turn_r_step(test_frame *f) {
         }
 
         f->begun = 1;
-        /* Less than 64 immediate waits since resume: a return of 1 here
-         * is an object-queue park, not the periodic cooperative yield. */
+        /* The monitor's clock stands still here, so no yield is asked for: a
+         * return of 1 is an object-queue park. */
         if (!wf__shared_acquire(turn_object, 1, f))
             fail("R overtook a woken guard instead of parking (attempts, watchers)", turn_attempts, turn_waiters);
         turn_r_parked = 1;
@@ -842,7 +860,7 @@ static void age_r_step(test_frame *f) {
         return;
     }
     /* Only now let the queued W retry; no host time selects this order. */
-    while (!wf__context_pass(f)) {
+    while (!pass_driver(f)) {
     }
 }
 
@@ -1177,7 +1195,7 @@ static void wake_r_step(test_frame *f) {
         } else {
             while (wake_done != 1u || wake_parks != WAKE_WATCHERS + 1u) {
                 pass_bound("the young notification stalled (done, parks)", wake_done, wake_parks);
-                if (wf__context_pass(f))
+                if (pass_driver(f))
                     return;
             }
             if (wf__shared_acquire(wake_object, 1u, f))
@@ -1300,7 +1318,7 @@ static void callback_r_step(test_frame *f) {
     }
     while (callback_done != 1u) {
         pass_bound("true callback waiter did not finish (done, parks)", callback_done, callback_parks);
-        if (wf__context_pass(f)) return;
+        if (pass_driver(f)) return;
     }
     if (callback_order[0] != 2u || callback_evaluations[1] != 1u || callback_parks != 2u)
         fail("false callback waiter resumed or reparks after unrelated readiness (first, older evaluations)",
@@ -1377,7 +1395,7 @@ static void rescan_w_step(test_frame *f) {
     while (rescan_late && id == 2u && !rescan_first_written) {
         pass_bound("the late watcher never saw the first write (parks, late)", rescan_parks[1],
                    (unsigned long long)rescan_late);
-        if (wf__context_pass(f))
+        if (pass_driver(f))
             return;
     }
     if (wf__shared_acquire(rescan_object, 1u, f))
@@ -1405,7 +1423,7 @@ static void rescan_z_step(test_frame *f) {
     while (rescan_parks[2] == 0u) {
         pass_bound("the late watcher never registered (parks, evaluations)", rescan_parks[2],
                    rescan_evaluations[2]);
-        if (wf__context_pass(f))
+        if (pass_driver(f))
             return;
     }
     if (rescan_evaluations[1] != 1u)
@@ -1449,7 +1467,7 @@ static void rescan_r_step(test_frame *f) {
         while (rescan_parks[1] != 2u) {
             pass_bound("the oldest watch's false retry did not re-register (parks, evaluations)",
                        rescan_parks[1], rescan_evaluations[1]);
-            if (wf__context_pass(f))
+            if (pass_driver(f))
                 return;
         }
         if (rescan_evaluations[2] != 1u || atomic_load(&watch_ready) - rescan_ready != 2u)
@@ -1470,7 +1488,7 @@ static void rescan_r_step(test_frame *f) {
                        ? "a watch registered past the write's cutoff, whose test a later write made true, was never woken (done, its evaluations)"
                        : "an older watch behind the sweep cursor, whose test a later write made true, was never woken (done, its evaluations)",
                    rescan_done, rescan_evaluations[rescan_late ? 2 : 1]);
-        if (wf__context_pass(f))
+        if (pass_driver(f))
             return;
     }
     f->done = 1;
@@ -1664,7 +1682,7 @@ static void release_r_step(test_frame *f) {
     while (!release_w_done) {
         pass_bound("the release case's watch never completed (evaluations, done)", release_w_evaluations,
                    release_w_done);
-        if (wf__context_pass(f))
+        if (pass_driver(f))
             return;
     }
     f->done = 1;
@@ -1734,7 +1752,7 @@ static int borrowed_pass(test_frame *f) {
         atomic_store(&borrowed_gate_seen, 0);
         return 0;
     }
-    return wf__context_pass(f);
+    return pass_driver(f);
 }
 
 static void *borrowed_h_thread(void *arg) {
@@ -1841,7 +1859,8 @@ static void borrowed_o_step(test_frame *f) {
 }
 
 /* P asks for X once H holds it; each park it reports is a real one, made
- * on a fresh resumption, before its pass count can hand the driver on. */
+ * with too few passes in its run to move the monitor's clock a
+ * millisecond, so none is a yield the monitor asked for. */
 static void borrowed_p_step(test_frame *f) {
     unsigned looks = 0u;
     if (!f->begun) {

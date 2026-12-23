@@ -693,6 +693,8 @@ void wf__guard_measure_next_acquire(void);
 /* Tests may replace the guard-age clock; production reads the platform's
  * monotonic clock only for registration and object notification sweeps. */
 uint64_t wf__guard_clock_ns(void);
+/* The handoff monitor's clock, which a test may replace. */
+uint64_t wf__monitor_clock_ns(void);
 
 /* Emitted heap storage uses the optional heap.c unit; accounting and reads
  * are always available without allocator references. Resident observation

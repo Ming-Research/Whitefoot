@@ -3293,6 +3293,13 @@ __attribute__((weak)) uint64_t wf__guard_clock_ns(void) {
     return wf_file_monotonic_ns();
 }
 
+/* The handoff monitor's clock, a seam of the same kind: a test that holds it
+ * still is never asked to yield, however long the host keeps a run. Only the
+ * monitor thread calls it, once a scan. */
+__attribute__((weak)) uint64_t wf__monitor_clock_ns(void) {
+    return wf_file_monotonic_ns();
+}
+
 static uint64_t wf_guard_now(void) {
     WF_GUARD_COUNT(WF_GUARD_COUNT_CLOCK);
     return wf__guard_clock_ns();
@@ -5382,7 +5389,7 @@ static void wf_monitor_main(void *unused) {
     (void)unused;
     while (!atomic_load_explicit(&wf_monitor_stopping, memory_order_acquire)) {
         uint64_t epoch = wf_completion_wake_epoch(&wf_monitor_wake);
-        uint32_t wait = wf_monitor_scan(wf_file_monotonic_ns());
+        uint32_t wait = wf_monitor_scan(wf__monitor_clock_ns());
         if (!atomic_load_explicit(&wf_monitor_stopping, memory_order_acquire))
             (void)wf_completion_park_if_unchanged(&wf_monitor_wake, epoch, wait);
     }

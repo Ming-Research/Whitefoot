@@ -279,13 +279,15 @@ take the same `leavesBlock` and `returnWith` as a return does.
   fair execution.
   - Since #1180, `Fair` stays as it was, as weak fairness. The model states
     the rest of WAIT-2's promise for a begun statement as `StarvationFree`
-    (`Interpreter.lean`), conditional on WAIT-2's premise (`ReachesWaits`).
+    (`Interpreter.lean`), conditional on WAIT-2's premises: at most as many
+    contexts as drivers compute for ever (`BoundedComputing`), and every
+    statement's block ends (`BlocksEnd`).
     The promise is the two together, and a progress statement that needs it,
     such as one under contention or a join that waits on a contended
     statement, takes both as premises.
     [`Fixtures/Starvation.lean`](../../../proof/Fixtures/Starvation.lean)
     proves, on the contention script whose rounds are atomic statements
-    alone, an execution that is `Fair`, meets the premise and is not
+    alone, an execution that is `Fair`, meets the premises and is not
     `StarvationFree` (`contention_fair_not_starvationFree`), and another that
     is all three (`contention_served_fair_starvationFree`; commit
     `362ef8710`, `proof` check of fast workflow run 49538933791).
@@ -298,12 +300,14 @@ take the same `leavesBlock` and `returnWith` as a return does.
     `firstCase_fair_exists` (`FirstCaseProgress.lean`) and `fair_of_final`
     (`Fixtures/BoundContextSchedules.lean`).
   - The runtime is trusted, without proof, to keep WAIT-2's progress line,
-    which promises progress only while every strand keeps reaching its
-    completion or a legal wait. `Fair` is required of every execution, so a
+    which promises progress only while at most as many contexts as drivers
+    compute without reaching their completion or a legal wait. `Fair` is required of every execution, so a
     statement under `Fair` is backed by the runtime's promise only on
     executions where that premise holds. It holds of every fair execution of
-    the first case (`firstCase_reachesWaits` in
-    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean)):
+    the first case at every driver count, since no context computes for ever
+    in one (`firstCase_reachesWaits` in
+    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean),
+    with `boundedComputing_of_reachesWaits`):
     each ends (`firstCaseProgress`), and `ReachesWaits` counts an execution's
     end as reached, since no strand steps after it
     (`reachesWaits_of_ended`, `FairEnd.lean`). The end must count, as the
