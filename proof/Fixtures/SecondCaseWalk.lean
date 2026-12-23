@@ -96,7 +96,7 @@ def resultAt (m : M) (id : StrandId) : Option Owned := do
 /-- The source edge supplies fresh versions once, even where successive
 lowered nodes share a header or split cleanup from a return. A returning
 row supplies the value even when the caller discards it. -/
-private def loweredWitness (st : S) (a : A) (act : ActId)
+private def loweredWitness (st : S) (a : A)
     (pt : SourcePt) (prev : Option Wit) (result : Option Owned) : Option Wit := do
   let some w := prev | return { last := pt }
   if w.last == pt then return w
@@ -114,7 +114,7 @@ def updateWits (prev m : M) (records : ArrivalState Pt) (old : Wits) : Wits :=
       let a ← reading.readAt records id f m
       let st ← secondCaseStateAt f.point.1 f.point.2
       let pt ← secondCasePointOf f.point
-      loweredWitness st a f.act (sourcePoint pt) (old.lookup f.act) (resultAt prev id)
+      loweredWitness st a (sourcePoint pt) (old.lookup f.act) (resultAt prev id)
     (w.toList.map fun x => (f.act, x)) ++ wits.filter (·.1 != f.act)) old
 
 def checkFrame (m : M) (records : ArrivalState Pt) (wits : Wits) (s : Strand Pt) (f : F) : Bool :=
