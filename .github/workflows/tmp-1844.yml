@@ -22,9 +22,9 @@ jobs:
           set +e
           wf=compiler/target/gate/whitefootc; d=research/investigations/reference-formation-loads
           for f in "$d"/*.wf; do
-            n=$(basename "$f" .wf); case $n in form_*|made*|put*|paged*) continue ;; esac
+            n=$(basename "$f" .wf); case $n in form_u*|made*|put*|paged*) continue ;; esac
             echo "=== $n"
-            for mode in plain par asan par-asan par-tsan grain-asan grain-tsan; do
+            for elide in 0 1; do if [ $elide = 1 ]; then export WF_ELIDE=1; else unset WF_ELIDE; fi; echo "--- unused loads left out: $elide"; for mode in plain par asan par-asan par-tsan grain-asan grain-tsan; do
               case $mode in
                 plain) flags= ;; par) flags='--par' ;; asan) flags='--sanitize address' ;;
                 par-asan) flags='--par --sanitize address' ;;
@@ -32,12 +32,13 @@ jobs:
               esac
               o="$RUNNER_TEMP/$n-$mode"
               if ! timeout 120 "$wf" $flags -o "$o" "$f" > "$o.log" 2>&1; then echo "$mode REFUSED"; head -c 1500 "$o.log"; break; fi
-              fails=0
+              fails=0; rm -f "$o.bad"
               for k in $(seq 1 5); do WF_WORKERS=4 timeout 60 "$o" > "$o.run" 2>&1; s=$?; [ $s = 0 ] || { fails=$((fails+1)); last=$s; cp "$o.run" "$o.bad"; }; done
               echo "$mode ACCEPTED, $fails of 5 runs failed ${last:-}"; last=
               [ -f "$o.bad" ] && grep -E 'ERROR|WARNING|SUMMARY|#[0-4] ' "$o.bad" | head -12
-            done
+            done; done; unset WF_ELIDE
             timeout 120 "$wf" --par --par-ledger -o "$RUNNER_TEMP/l" "$f" 2>&1 | grep PAR | grep -v denied | cut -c1-400 | head -20
+            for elide in 0 1; do if [ $elide = 1 ]; then export WF_ELIDE=1; else unset WF_ELIDE; fi; echo "--- unused loads left out: $elide"
             ll="$RUNNER_TEMP/s.ll"
             timeout 120 "$wf" --emit-llvm -o "$ll" "$f" > /dev/null 2>&1 || continue
             sed -i 's/^attributes #\([0-9]*\) = {/attributes #\1 = { sanitize_address/' "$ll"
@@ -45,5 +46,32 @@ jobs:
             /usr/bin/clang -fsanitize=address -O0 -c -o "$RUNNER_TEMP/s.o" -x ir "$ll" && /usr/bin/clang -fsanitize=address -O0 -no-pie -Wl,--unresolved-symbols=ignore-all -o "$RUNNER_TEMP/s" "$RUNNER_TEMP/s.o" "$RUNNER_TEMP/h.c" 2> /dev/null
             timeout 60 "$RUNNER_TEMP/s" > "$RUNNER_TEMP/s.run" 2>&1; echo "O0-asan exit $?"
             grep -E 'ERROR|SUMMARY|#[0-3] ' "$RUNNER_TEMP/s.run" | head -9
+            done; unset WF_ELIDE
+          done
+          true
+      - name: Used addresses against rows
+        env:
+          WF_FORMED: '1'
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
+        run: |
+          set +e
+          wf=$PWD/compiler/target/gate/whitefootc; t="$RUNNER_TEMP"
+          sum() {
+            echo "=== $1"
+            grep -h '^WFN param' "$2" | awk '{print $3,$4}' | sort | uniq -c
+            grep -h '^WFN load' "$2" | awk '{print "load",$3}' | sort | uniq -c
+            grep -h '^WFN param used=true row=false' "$2" | sort | uniq -c | sort -rn | cut -c1-200 | head -40
+          }
+          : > "$t/corpus"
+          for f in $(git ls-files 'tests/programs/*.wf' 'tests/programs/**/*.wf' 'tests/conformance/cases/*.wf' | sort -u); do
+            timeout 60 "$wf" --par --emit-llvm -o /dev/null "$f" > "$t/one" 2>&1 && grep '^WFN' "$t/one" >> "$t/corpus"
+          done
+          sum corpus "$t/corpus"
+          for p in 'firn-test firn/modules.wfg firn' 'halo-e2e tests/halo-e2e/modules.wfg test' 'snowghost renderer/modules.wfg layout_oracle'; do
+            set -- $p
+            src=$(python3 -B .github/measure-firn.py source "$1") || { echo "no source of $1"; continue; }
+            ( cd "$src" && "$wf" --par --graph "$2" --entry "$3" --emit-llvm -o /dev/null > "$t/$1-e" 2>&1; echo "$1 exit $?" )
+            sum "$1" "$t/$1-e"
           done
           true

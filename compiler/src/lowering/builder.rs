@@ -408,6 +408,7 @@ pub(super) fn lower_program_with(
     for function in &mut functions {
         function.number_values();
     }
+    super::formed::judge(&functions);
     let nominal_ceilings = nominals
         .iter()
         .map(|nominal| {

@@ -12,6 +12,7 @@ use crate::semantic::{
     CheckedIntegerOperation, CheckedTargetDomainObligation, CheckedType,
 };
 
+pub(crate) mod formed;
 mod operands;
 mod physical_types;
 mod specialize;

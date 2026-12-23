@@ -238,6 +238,11 @@ pub(crate) fn represent<'c>(
         let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
         function.values.push(ty);
         parameters.push((value, ty));
+        if checked.declared_state_reads.iter().chain(&checked.declared_state_writes).any(|path| path.root == parameter.declaration) {
+            crate::lowering::formed::ROWS.lock().expect("rows").entry(symbol.to_owned()).or_default().insert(parameters.len() - 1);
+        } else {
+            crate::lowering::formed::ROWS.lock().expect("rows").entry(symbol.to_owned()).or_default();
+        }
         let facts = ParameterFacts::of(checked, parameter);
         for (holds, list) in [
             (facts.readonly, &mut function.readonly_reference_parameters),
