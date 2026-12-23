@@ -48,7 +48,7 @@ All are accepted.
 | `range_below_box.wf` | `form`, which is `pure`, loads the `Box` pointer for a range that its callee ignores. |
 | `map_entry.wf`, `map_entries.wf` | The row is `reads(key)` or `reads(keys)`; adding `reads(m)` is rejected at [EFF-2] as extra. `form` loads the table of `m`, and for one entry calls the lookup. |
 
-The last four were read in the emitted text on 2026-12-24 (runs 51391553008 and
+The last four rows were read in the emitted text on 2026-12-23 (runs 51391553008 and
 51392185473); each runs and ends with 0.
 
 The runs used seeds 30 and 31 in `handed_out_argument.wf`; the smaller seeds
