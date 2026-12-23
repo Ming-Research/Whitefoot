@@ -2447,6 +2447,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                         references::ReferenceKind::Single
                     },
                     ResolvedPlace::binding(binding),
+                    None,
                 )
             }),
             refinement_witnesses: Vec::new(),

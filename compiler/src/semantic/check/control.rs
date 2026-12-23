@@ -22,9 +22,8 @@ use super::super::model::{
     BindingId, CheckedDrop, CheckedLoopId, CheckedMode, CheckedProjectedDrop, CheckedStatement,
     CheckedType, ValueInitializerKind,
 };
-use super::references::{InvalidationEvent, REF3_RETURN_AN_INDEX, ReferenceInfo};
+use super::references::{REF3_RETURN_AN_INDEX, ReferenceInfo};
 use super::{CheckStop, Checker, EffectSet, LocalBinding};
-use crate::semantic::places::PlaceRoot;
 pub(super) use atomic::{SHARE2_PROVE_THE_HANDLE_PLACES_APART, SHARE2_WAIT_OUTSIDE_THE_BLOCK};
 pub(super) use commit::CommitReadOut;
 use loops::{LoopContext, LoopTransferState};
@@ -102,12 +101,7 @@ impl GiveContext {
         let Some(reference) = delivered.as_mut() else {
             return;
         };
-        if reference.paths.iter().any(|path| match path.root {
-            PlaceRoot::Binding(binding) => leaving.contains(&binding),
-            PlaceRoot::Constant(_) => false,
-        }) {
-            reference.invalidate(InvalidationEvent::RootScopeEnded);
-        }
+        reference.end_with_scopes(leaving);
     }
 }
 
