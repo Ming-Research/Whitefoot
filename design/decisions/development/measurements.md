@@ -29,7 +29,6 @@ An opted-in slice can publish script-selected details as a separate artifact aft
 
 ### decision depth-one-key-value-pieces-use-a-cheaper-client
 `compare-firn` drives GET, SET and MSET at depth 1 with `redis-load`, a client cheaper than redis-benchmark, and compares the request rate the server then bounds.
-- rejected: an agent proposed judging the two-server-CPU pieces by the server's CPU time per request under redis-benchmark; the owner rejected it, because it showed 0.39 to 0.64 us of an added 1 us (data: `research/experiments/compare-firn-nuc/README.md`).
 
 ### decision data-placement-is-not-controlled-in-a-measurement
 A measurement does not record where a kernel's data is mapped or set a kernel aside for it; the rotation of the sides and the twin's interval show what noise it adds.
