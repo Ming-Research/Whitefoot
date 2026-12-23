@@ -23,9 +23,10 @@ entries (`putDefined`, `putPacks`). Two stores that agree at a place need not
 agree on whether the place is a map's entry, since a vacant slot and a
 consumed entry read the same; `Agrees` adds that, and then a write that
 succeeds in one store succeeds in the other (`Agrees.putDefined`). The join's
-reductions (`JoinReduce.lean`) and a release a member owes
-(`MemberPending.lean`) write by these. A place that holds a value exists
-(`existsOfGet`), which a release reads of the place it consumes.
+reductions (`JoinReduce.lean`), a member's own rows (`MemberRowRun.lean`,
+`MemberRowControl.lean`) and a release a member owes (`MemberPending.lean`)
+write by these. A place that holds a value exists (`existsOfGet`), which a
+release reads of the place it consumes.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's store.
