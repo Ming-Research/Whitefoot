@@ -741,9 +741,9 @@ theorem RowContext.output_after (d : RowContext C P Ty) :
   d.toRowRun.output_after
 
 /-- The end of the row is the boundary after the node's last event. -/
-theorem RowContext.finalBoundary (d : RowContext C P Ty) :
+theorem RowRun.finalBoundary (d : RowRun C P Ty) :
     d.boundary d.node.evs d.store d.events := by
-  refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
+  refine ⟨List.prefix_refl _, d.access_count, ?_⟩
   refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
     d.store d.events d.ctl d.result
     (fun u prior => ∃ row,
@@ -752,6 +752,10 @@ theorem RowContext.finalBoundary (d : RowContext C P Ty) :
     ⟨_, .entry, d.result⟩ ?_
   intro row u prior a added next t path move rest _
   exact ⟨next, .step path move, rest⟩
+
+theorem RowContext.finalBoundary (d : RowContext C P Ty) :
+    d.boundary d.node.evs d.store d.events :=
+  d.toRowRun.finalBoundary
 
 /-- The static access at this point is determined by the row's complete
 realization and the number of preceding accesses. -/
