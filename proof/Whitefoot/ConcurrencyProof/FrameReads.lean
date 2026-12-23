@@ -1273,7 +1273,8 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
   drop := fun h d => ⟨h.1.drop _, h.2.drop d⟩
   write := fun h ok => ⟨h.1.write ok, h.2.write ok⟩
-  counts := fun h ho ha hs hc => ⟨h.1.setCounts ho _ ha hs, h.2.setCounts hc⟩
+  counts := fun h ho ha hs hc =>
+    ⟨h.1.setCounts ho _ (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm), h.2.setCounts hc⟩
   call := fun {_ m _ o args} h ho hx => ⟨h.1.call ho hx _ _,
     (h.2.begins (m₀ := { m with store := bindArgs m.store (o, (m.counts o).acts) args }) _ (h.1.allocCall o)
       (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl rfl (StepWalk.fixedArgs _ _)).setCounts
