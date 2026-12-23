@@ -3,6 +3,7 @@ import Whitefoot.SafetyMachine
 import Whitefoot.StateProof.Described
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.ViewsProof.Realized
 
 /-!
 # The chapters give the safety statement (part L14)
@@ -16,7 +17,8 @@ It is the composition and not the safety statement, which is `NeverStuck`,
 `FactsHold` and `RaceFree` at the reader that reads every view from the
 records (#762). Four things stand between them.
 
-1. The construct table's rows do not meet `RealizesProgram` (#1225).
+1. The construct table's rows do not meet `RealizesProgram` (#1225), and the
+   witness takes only a program within the limit of `ViewPremises` (#1891).
 2. `RealizesCalls` admits no overlapped member that completes (#1838).
 3. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
    item that owes each where one does. No item owes two of them that whole
@@ -84,6 +86,15 @@ theorem suppliedCodeConfined (w : Witness R)
     (h : SuppliedConfined (R.code src) (R.functions src) (R.layout src)) :
     SuppliedCodeConfined (R.code src) (R.functions src) (w.realization src) := h
 
+/-- The code realizes chapter 7's bodies: the conjuncts other chapters judge,
+from the two views' agreement. -/
+theorem codeRealizes (accepts : R.Accepts src) (h : OwnershipPremises w src env)
+    (free : RaceFreeRuns (R.code src) env) :
+    RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal :=
+  viewsRealize SiteCode SourcePt R.BodyTy R.Clause (R.code src) env (R.cells src) (R.answers src) (R.bodies src)
+    (R.functions src) (R.nodeStates src) w.views w.nodeOf w.ownVal accepts.ownership accepts.calls h.views
+    (h.realizes free)
+
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (progress : CallStepsProgress) (covered : StepStaysCovered) (accepts : R.Accepts src)
     (supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
@@ -91,7 +102,7 @@ theorem stuckExcluded (progress : CallStepsProgress) (covered : StepStaysCovered
     ∀ m : Machine SourcePt, Reaches (R.code src) env (Machine.start (R.code src)) m →
       ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why) := by
   have own : StopsExcluded (R.code src) env .ownership :=
-    h.ownership.stops free (h.ownership.realizes free accepts.ownership) (h.ownership.holds free) h.ownership.constants
+    h.ownership.stops free (codeRealizes accepts h.ownership free) (h.ownership.holds free) h.ownership.constants
   have ctx : StopsExcluded (R.code src) env .contexts := h.contexts.stops free
   intro m reach s why stuck
   cases owner : stuckOwner why with

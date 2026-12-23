@@ -948,6 +948,8 @@ import Whitefoot.ViewsTyped
 import Whitefoot.ViewsProof.Typed
 import Whitefoot.ViewsProof.Written
 import Whitefoot.ViewsProof.Grounds
+import Whitefoot.ViewsStatements
+import Whitefoot.ViewsProof.Realized
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!

@@ -95,6 +95,14 @@ EndKeepsProducedEffects L6 open
 HostCallWithinRow L6 open
 PureLicenceSound L6 open
 
+# #1877 ViewsStatements.lean: what chapter 7 takes of the other chapters, from
+# the agreement of its view of a program with chapter 9's. ViewsCoverWrites and
+# ViewsCoverReads are the halves of RowCoverHyp; #508 owes the reads.
+ViewsRealize L6 proved viewsRealize
+ViewsOverlapSound L6 proved viewsOverlapSound
+ViewsCoverWrites L6 proved viewsCoverWrites
+ViewsCoverReads L6 open
+
 ReadsDetermineMeaning L7 proved readsDetermineMeaning
 DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
 InstanceIsSubstitution L7 proved instanceIsSubstitution

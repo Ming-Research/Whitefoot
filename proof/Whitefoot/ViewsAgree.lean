@@ -497,19 +497,19 @@ def CutEntriesApart {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
     ∀ p q, pr fn j (.apart p q) = true → EntriesApartAt tc (pr fn j) b (val m f) m.store f.act p q ∧
       ((∃ k, p.root = .constant k) → EntriesApartAt tc (pr fn j) b (val m f) m.store f.act q p)
 
-/-- A location a node writes selects, in the store the step forms it in, a
-place under what each of its prefixes selects in the store before the step: no
+/-- A location a node writes, or where `write` is false reads, selects, in the
+store the step forms it in, a place under what each of its prefixes selects in the store before the step: no
 earlier write of the same row moves a descriptor word one of its positions
 reads [OP-4, WIN-1]. #508 owes it with the read half of `RowCoverHyp`, whose
 places are those of the store before the step. -/
-def WritesFormedBefore {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells T)
+def FormedBefore {C P : Type} [Code C P] (write : Bool) (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (x : Ctx T) (st0 : AState T)
     (node : Node T) (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame c env m s st f → nodeOf f.point = some (fn, j) → nodeAt? tc bodies pr fn j = some (x, st0, node) →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
-    ∀ a ∈ RowEvent.accesses evs, a.writes = true → ∀ w ∈ nodeAccesses x st0 node.evs, a.kind = w.kind → ∀ l ∈ w.locs,
+    ∀ a ∈ RowEvent.accesses evs, a.writes = write → ∀ w ∈ nodeAccesses x st0 node.evs, a.kind = w.kind → ∀ l ∈ w.locs,
       ∀ now, concretizesB tc (val m f) (formationStore m.store now f.act l.known.root) f.act l a.place = true →
       ∀ k, ∃ q ∈ selPlaces tc (val m f) m.store f.act (l.known.take k), q.covers a.place = true
 

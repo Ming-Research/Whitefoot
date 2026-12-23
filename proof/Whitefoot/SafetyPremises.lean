@@ -3,6 +3,7 @@ import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.OwnStatements
 import Whitefoot.StateStatements
+import Whitefoot.ViewsStatements
 
 /-!
 # What the safety statement still takes (part L14)
@@ -37,12 +38,14 @@ namespace Kernel
 
 /-- What a proof about one program under one environment chooses: where the
 points of the code stand in chapter 7's bodies, whose nodes are numbered
-apart from chapter 9's (`PointLayout`); the values of the symbols each of the
+apart from chapter 9's (`PointLayout`); which of chapter 9's functions and
+nodes each of chapter 7's is (`ViewMap`); the values of the symbols each of the
 two judgments captured, at each frame; what the target of each
 loop-header summary is at each frame, in both views (`Loc.cover`); how a value
 of a type shows its variant; and the places each view of an overlap site stands for. -/
 structure Witness (R : Reader) where
   nodeOf : SourcePt → Option (Nat × Nat)
+  views : ViewMap
   ownVal : Machine SourcePt → Frame SourcePt → Valuation
   callVal : Machine SourcePt → Frame SourcePt → Valuation
   targets : Machine SourcePt → Frame SourcePt → Nat × String → Option Sel
@@ -85,17 +88,15 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 
 /-- What chapter 7's statements take (part L4).
 
-- `realizes`: the code realizes the accepted bodies, `RealizesProgram`. The
-  construct table's rows owe it (part L2, #1225): they do not meet it yet,
-  as `Fixtures/RowsAgainstRealization.lean` shows on the first case. Its
-  conjuncts on the bodies alone follow from other judgments once both views
-  are read from one program (#762): `programArgsApart` and `refArgsApart`
-  from EFF-5, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1,
-  `writesFromRows` from EFF-2 (part L6), and `callsTyped` from FN-1 (parts L3
-  and L6) and GRAM-8 (part L2). `accepted` is acceptance's, so the field
-  takes it. `StatementObjectsLive` is part L12's `HeldObjectsLive` where the
-  handles are counted. #1838 owes the conjuncts from the other judgments and
-  the map between the two views' nodes.
+- `views`: chapter 7's bodies and chapter 9's functions describe one program,
+  read as typing judged it, within the limit of what is proved
+  (`ViewPremises`, whose fields name the items that owe them).
+- `realizes`: the code realizes what no judgment of the two views gives,
+  `RealizesRest`. The construct table's rows owe its steps (part L2, #1225):
+  they do not meet them yet, as `Fixtures/RowsAgainstRealization.lean` shows
+  on the first case. `StatementObjectsLive` is part L12's `HeldObjectsLive`
+  where the handles are counted. `RealizesProgram` follows from the two
+  fields and acceptance (`viewsRealize`).
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads and #1838 connects).
@@ -105,8 +106,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   chapter 7's. No statement of part L4 says it: `stepRealizes` is true of a
   row that is not defined, so it does not follow from `realizes` (#1838). -/
 structure OwnershipPremises : Prop where
-  realizes : RaceFreeRuns (R.code src) env → accepted (R.cells src) (R.answers src) (R.bodies src) = true →
-    RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
+  views : ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  realizes : RaceFreeRuns (R.code src) env →
+    RealizesRest (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.code src) env →
     ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
   constants : constantsHeld (R.cells src) (R.bodies src)

@@ -10,3 +10,6 @@ Fixtures.TwoViews
 Fixtures.ViewsAgree
 Fixtures.ViewsCases
 Fixtures.ViewsRefused
+Whitefoot.ViewsProof.Realized
+Whitefoot.SafetyProof
+Fixtures.SafetyControls

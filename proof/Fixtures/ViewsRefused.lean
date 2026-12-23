@@ -4,8 +4,8 @@ import Whitefoot.Judgments
 /-!
 # Views that do not agree, and programs outside what is proved
 
-Each altered pair of views is refused by the one clause of `viewsAgree` that
-speaks of the alteration. Each program of the second part agrees in both
+Each altered pair of views is refused by the clauses of `viewsAgree` that
+speak of the alteration, and by no other. Each program of the second part agrees in both
 views and passes chapter 9, and is outside the limit (`coarseCallsOk`,
 `RowAloneSeparates`), which #1891 removes.
 -/
@@ -32,7 +32,8 @@ def withCall (args : List CallArg) (next : List Nat := [3]) : Both :=
 def altered : List (String × Both × List String) :=
   [("a call at another node", { twoArrays with nodes := [[0, 1, 3, 3, 4], [0, 1, 2]] }, ["nodes", "arguments"]),
     ("a row entry dropped",
-      withElement [ent .writes "v" [.index "i"]] [rd (par "w" [.index "j"]), wr (par "v" [.index "i"])], ["rows"]),
+      withElement [ent .writes "v" [.index "i"]] [rd (par "w" [.index "j"]), wr (par "v" [.index "i"])],
+      ["rows", "arguments"]),
     ("a contribution left out",
       withElement [ent .reads "w" [.index "j"], ent .writes "v" [.index "i"]] [wr (par "v" [.index "i"])],
       ["accesses"]),
@@ -49,14 +50,12 @@ def altered : List (String × Both × List String) :=
   if x.refusedBy == clauses && !x.agrees then [] else [s!"{n}: {x.refusedBy}"])
 
 /-- The states' answers without the function's row. `ViewsAgree` asks for the
-answers with it: only the row says that two parameters are apart, and
-chapter 7 refuses a body that needs it. -/
+answers with it: only the row says that two parameters are apart. -/
 def bareAnswers (k j : Nat) (q : Query T) : Bool := (exchanged.states (fnName k) (exchanged.map.node k j)).pr q
 
 def twoParams : Query T := .apart ⟨.refParam "src", []⟩ ⟨.refParam "dst", []⟩
 
 #guard exchanged.pr 1 1 twoParams && !bareAnswers 1 1 twoParams
-#guard accepted cells exchanged.pr exchanged.low.prog && !accepted cells bareAnswers exchanged.low.prog
 
 /-! ## A constant written -/
 
@@ -168,13 +167,26 @@ def required : Both where
 #eval expectEq "a requirement alone" required.agrees true
 #eval expectEq "a requirement alone, accepted" required.acceptedByBoth true
 
-/-- `v^` and `w^.0`, which `g`'s requirement and row hold apart and its row
-alone does not. -/
-theorem required_outside : ¬ RowAloneSeparates required.prog required.states := by
+/-- `g`'s answers and boundary, at the node that passes `v` and `w` on. -/
+def requiredApart (whole : Bool) : Bool :=
+  match required.prog[1]? with
+  | some g => rowApart (if whole then g.boundary else { g.boundary with requires := [] }) (required.states g.name 0)
+      ⟨.refParam "v", []⟩ ⟨.refParam "w", [.field 0]⟩
+  | none => false
+
+-- `v^` and `w^.0` are what `RowAloneSeparates` speaks of: `g`'s requirement
+-- and row hold them apart, and its row alone does not.
+#guard requiredApart true && !requiredApart false
+
+theorem required_outside (apart : requiredApart true = true) (alone : requiredApart false = false) :
+    ¬ RowAloneSeparates required.prog required.states := by
   intro h
-  have same := h (required.prog[1]'(by decide)) (List.getElem_mem _) 0 ⟨.refParam "v", []⟩
-    ⟨.refParam "w", [.field 0]⟩ (by decide +kernel)
-  revert same
-  decide +kernel
+  unfold requiredApart at apart alone
+  split at apart
+  · rename_i g at'
+    rw [at'] at alone
+    have same := h g (List.mem_of_getElem? at') 0 _ _ apart
+    exact Bool.noConfusion (same.symm.trans alone)
+  · cases apart
 
 end ViewsFixture

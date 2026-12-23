@@ -44,7 +44,7 @@ and on the run. -/
 theorem rowWrites_of_views {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (formed : WritesFormedBefore R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
+    (formed : FormedBefore true R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     RowWritesCovered R.code R.env prog r := by
   intro m s st fr fn i f v store evs ctl run site hf hv result a ha write outside
   have cl := clauses va.program
@@ -104,7 +104,9 @@ theorem rowWrites_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizati
     obtain ⟨e, es, evs'⟩ := some'
     have fold := evsAll_iff.mp cl.accesses k b j node st0 hb hn (by rw [state]; rfl)
     rw [evs', List.foldl_cons] at fold
-    have first := (Bool.and_eq_true_iff.mp (fold_first es _ _ fold)).2
+    have first := (Bool.and_eq_true_iff.mp (fold_first
+      (ok := accessesAt prog r.states vm k (ctxAt R.tc (R.pr k) b j))
+      (next := fun st e => (evStep (ctxAt R.tc (R.pr k) b j) st e).1) es _ _ fold)).2
     unfold accessesAt at first
     have number' : (ctxAt R.tc (R.pr k) b j).node = j := rfl
     rw [number', view] at first
@@ -120,7 +122,9 @@ theorem rowWrites_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizati
   have res := prefixes _ (static_known f.boundary.valueParams y.path.steps)
   have path : (⟨.refParam x, staticPrefix f.boundary.valueParams y.path.steps⟩ : CodePath) =
       { y.path with steps := y.path.steps.take (staticPrefix f.boundary.valueParams y.path.steps).length } := by
-    rw [← List.prefix_iff_eq_take.mp cut, yroot]
+    rw [← List.prefix_iff_eq_take.mp cut]
+    show _ = CodePath.mk y.path.root _
+    rw [yroot]
   unfold Realization.placesAt OverlapAt.places
   dsimp only
   rw [path, res, va.cells k j, runs.2.2 m fr]

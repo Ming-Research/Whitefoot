@@ -19,8 +19,8 @@ program, `Prog`, `Boundary` and `BodyView` are read from part L13's record
 view (a function's `DeclView.header` and `stmts`), with part L3's typing over
 the same view, not off L2's derivation tree a second time, so the tree is
 projected once and no written fact is held in two places; #762 writes that
-reading and gives both views from one body, with the map between their
-nodes. What L6 reads of the relation language, part L7, is in
+reading and gives both views, with the map between their nodes, and proves
+that they describe one program (`ViewsAgree`, `ViewsAgree.lean`). What L6 reads of the relation language, part L7, is in
 `RelLink.lean`.
 -/
 
