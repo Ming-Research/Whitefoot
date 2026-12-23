@@ -80,21 +80,8 @@ variable {W : Place → Prop} {m n : Machine P} {s : StrandId} {hs : List ObjId}
 theorem rowWrites {r : StrandReach} {row : Row P} {a b : Store} {evs : List RowEvent}
     {ctl : Control P} (h : execRow r row a [] = .ok b evs ctl) :
     ∀ x ∈ RowEvent.accesses evs, x.writes = true → Allowed r.writeHolding x.place := by
-  refine execRow_induction _ _ _ _ _ _ h (fun _ acc =>
-    ∀ x ∈ RowEvent.accesses acc, x.writes = true → Allowed r.writeHolding x.place)
-    (by simp [RowEvent.accesses]) ?_
-  intro row s acc x added next t _ advance _ prior y hy w
-  have append : RowEvent.accesses (acc ++ added) = RowEvent.accesses acc ++ [x] := by
-    rw [← advance.one_access]
-    simp only [RowEvent.accesses, List.filterMap_append]
-  rw [append, List.mem_append, List.mem_singleton] at hy
-  rcases hy with old | rfl
-  · exact prior _ old w
-  cases advance with
-  | read ha _ _ => simp [ha, Access.writes] at w
-  | consume _ hd _ _ => exact .of_admitted (Bool.and_eq_true_iff.mp hd).2
-  | write _ hd _ => exact .of_admitted (Bool.and_eq_true_iff.mp hd).2
-  | claim _ hd _ _ _ => exact .of_admitted (Bool.and_eq_true_iff.mp hd).2
+  intro x hx w
+  exact .of_admitted (row_admitted h x hx fun read => by simp [Access.writes, read] at w)
 
 theorem rowChecks {r : StrandReach} {row : Row P} {a b : Store} {evs : List RowEvent}
     {ctl : Control P} (h : execRow r row a [] = .ok b evs ctl)
