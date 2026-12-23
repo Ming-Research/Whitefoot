@@ -372,7 +372,7 @@ theorem likeCongr (s : StrandId) :
   ends h := h.ends
   withStore h hT := { h with store := hT }
   finish h v := { h with ended := rfl }
-  setObj h {o _} _ v _ := { h with objects := fun i => by rw [obj?_set, obj?_set, h.objects] }
+  setObj {_ _} h {o _} _ v _ := { h with objects := fun i => by rw [obj?_set, obj?_set, h.objects] }
   newObj h o v w :=
     { h with
       objects := fun i => lookup_append [(o, v)] i (h.objects i)
@@ -395,7 +395,7 @@ theorem likeCongr (s : StrandId) :
       members := fun y => by
         show y ∈ _ ++ [x] ↔ y ∈ _ ++ [x]
         rw [List.mem_append, List.mem_append, h.members] }
-  set h {x y} hs _ := by
+  set {_ _} h {x y} hs _ := by
     obtain ⟨k, rfl, rfl⟩ := hs
     exact h.set y
   emit h ks := h.emits s (.refl ks)
@@ -450,7 +450,7 @@ theorem Like.terminate (h : Like ta tb a b) (env : Env) :
           refine ⟨ea ++ [e], eb ++ [e], ?_, ?_, by rw [List.map_append, List.map_append, he]⟩
           · rw [ite_eq_left rfl, Array.toList_push, ht, List.append_assoc]
           · rw [ite_eq_left rfl, Array.toList_push, hu, List.append_assoc]
-      exact { h with ended := rfl, trace := trace }
+      exact { h with ended := rfl, hostDone := rfl, trace := trace }
     · exact .inl ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩
 

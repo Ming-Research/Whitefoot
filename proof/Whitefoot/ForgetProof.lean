@@ -114,13 +114,13 @@ private theorem forgetCongr (s : StrandId) : Congr (P := P) s Agree (fun s t => 
   ends h := h.view Machine.ends
   withStore {_ _ s _} h e := by subst e; exact h.view (fun m => ({ m with store := s } : Machine P))
   finish h v := h.view (fun m => ({ m with ended := some v } : Machine P))
-  setObj h {o _} _ v _ := h.view (fun m : Machine P => m.setObj o v)
+  setObj {_ _} h {o _} _ v _ := h.view (fun m : Machine P => m.setObj o v)
   newObj h o v w := h.view (fun m => ({ m with objects := m.objects ++ [(o, v)],
                                                walks := m.walks ++ [(o, w)] } : Machine P))
   setCounts h x c := h.view (fun m : Machine P => m.setCounts x c)
   push h := h.push
   key h x := h.view (fun m => ({ m with members := m.members ++ [x] } : Machine P))
-  set h _ _ hs _ := h.set (by obtain ⟨_, rfl, _⟩ := hs; rfl)
+  set {_ _} h {_ _} hs _ := h.set (by obtain ⟨_, rfl, _⟩ := hs; rfl)
   emit h := h.emit s
   emitEnds h := h.emitEnds s
   drops h acts := h.view (·.dropActivations acts)
