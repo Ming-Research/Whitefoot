@@ -149,12 +149,14 @@ fn suite_task(data: &[u64], seed: u64, index: u64) -> result: u64 reads(data) {{
 '''
         divisor = {"balanced": 2, "skew90": 10, "skew99": 100}.get(shape)
         if divisor:
-            text += f'''  let fraction = count / {divisor}_u64;
-  let left_count = if fraction == 0_u64 {{
+            # At least two tasks remain here, so half of them is never zero.
+            left = "fraction;" if divisor == 2 else '''if fraction == 0_u64 {
     give 1_u64;
-  }} else {{
+  } else {
     give fraction;
-  }}
+  }'''
+            text += f'''  let fraction = count / {divisor}_u64;
+  let left_count = {left}
   let right_count = count - left_count;
   let second = first +wrap left_count;
   let left = suite_site(data: data, seed: seed, first: first, count: left_count);
