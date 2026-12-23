@@ -57,7 +57,8 @@ private theorem lookup_append {extra : List (Strand P)} (found : m.strand? y = s
 
 private def Initial (m : Machine P) (y : StrandId) : Prop :=
   ∃ st, m.strand? y = some st ∧ st.id = y ∧ st.completed = false ∧
-    st.pending = [] ∧ st.mode = .run ∧ st.member = true ∧ st.resultTo = none ∧ st.holding = []
+    st.pending = [] ∧ st.mode = .run ∧ st.member = true ∧ st.resultTo = none ∧ st.holding = [] ∧
+    ∃ g : Frame P, st.frames = [g] ∧ g.origin = y ∧ g.act.1 = y
 
 /-- From the machine `a` a step starts at to a machine `m` the step has
 built so far: the identities and keys of `a` stay, and each new taken key
@@ -226,7 +227,8 @@ its initial record, and its key. -/
 private theorem Kept.member (h : Kept a m) (o : StrandId) (t : Strand P) (key : MemberKey)
     (store : Store) (id : t.id = o ++ [(m.counts o).started])
     (running : t.completed = false ∧ t.pending = [] ∧ t.mode = .run ∧
-      t.member = true ∧ t.resultTo = none ∧ t.holding = []) :
+      t.member = true ∧ t.resultTo = none ∧ t.holding = [] ∧
+      ∃ g : Frame P, t.frames = [g] ∧ g.origin = t.id ∧ g.act.1 = t.id) :
     Kept a (({ m with store, strands := m.strands ++ [t],
                       members := m.members ++ [(t.id, key)] } : Machine P).setCounts o
       { m.counts o with started := (m.counts o).started + 1 }) := by
@@ -260,7 +262,7 @@ private theorem Kept.taken (h : Kept a m) (s o : StrandId) (site : Nat) (cells :
   apply Kept.emit
   refine h.member o _ _ _ ?_ ?_
   · rfl
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, _, rfl, rfl, rfl⟩
 
 private theorem Kept.ordered (h : Kept a m) (o : StrandId) (site i : Nat)
     (args : List (String × Held)) : Kept a (inOrderNext m o site i args) := by
@@ -483,7 +485,7 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept
   set := fun h hs hid _ _ _ _ _ => h.set (by rw [hid]; exact present hs)
   emit := fun h _ => h.emit _ _
   ended := fun h => h.same (by rfl)
-  drop := fun h => h.same (by rfl)
+  drop := fun h _ => h.same (by rfl)
   write := fun h ok => h.same (write_index ok)
   counts := fun h _ _ le _ => h.counts _ _ le
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
@@ -702,7 +704,7 @@ theorem Birth.bornFree {C P : Type} [Code C P] {c : C} {env : Env} {m next : Mac
     intro w hw
     obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
     exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
-  obtain ⟨_, st, lookup, _, running, pending, mode, _, _, holding⟩ :=
+  obtain ⟨_, st, lookup, _, running, pending, mode, _, _, holding, _⟩ :=
     (source bound e).added y k mem new taken
   exact ⟨st, lookup, running, pending, mode, holding⟩
 
@@ -731,5 +733,21 @@ theorem Birth.listed {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
         exact (List.find?_eq_none.mp found x inside (beq_iff_eq.mpr id)).elim
     · obtain ⟨_, st, look, _⟩ := result.added y k mem old taken
       exact ⟨st, look⟩
+
+/-- A taken member that a step of a reachable machine adds begins in one
+frame, the first activation of its own origin, owing no step. -/
+theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    ∃ st : Strand P, next.strand? y = some st ∧ st.member = true ∧ st.pending = [] ∧
+      ∃ g, st.frames = [g] ∧ g.origin = y ∧ g.act.1 = y := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  obtain ⟨_, st, lookup, _, _, pending, _, member, _, _, frame⟩ :=
+    (source bound e).added y k mem new taken
+  exact ⟨st, lookup, member, pending, frame⟩
 
 end Kernel
