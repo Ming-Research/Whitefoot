@@ -179,10 +179,10 @@ jobs:
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
-      # `completion-test` writes its harness under this root, and the step below
-      # runs that harness by path. Naming the root here keeps the two agreed; it
-      # is set from a step because the `runner` context is not available to a
-      # job-level `env:` block.
+      # `completion-test`, which a step below runs through make, writes its
+      # harness under this root and runs it from there. The root is set from a
+      # step because the `runner` context is not available to a job-level
+      # `env:` block.
       - name: Set the scratch root
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"

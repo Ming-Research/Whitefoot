@@ -349,7 +349,9 @@ jobs:
           echo "REVIEW_BASE=$REVIEW_BASE" >> "$GITHUB_ENV"
 
       # Batch and engine dispatches review the pinned base. For other events
-      # design/skill/review-base.sh selects the design review base.
+      # design/skill/review-base.sh selects the design review base. A push to
+      # main is compared with its previous tip by every check, since the merge
+      # base of origin/main and HEAD would be the pushed commit itself.
       - name: Select the design review base
         if: matrix.group == 'static'
         env:
@@ -360,6 +362,9 @@ jobs:
             design_review_base=$REVIEW_BASE
           else
             design_review_base=$(sh design/skill/review-base.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUSH_BEFORE")
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+              echo "REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
+            fi
           fi
           echo "DESIGN_REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
           git log --oneline -1 "$design_review_base"
@@ -411,7 +416,8 @@ jobs:
 
       - name: Record the host
         run: |
-          uname -a
+          # No host name: the log is public.
+          uname -srm
           if [ "$RUNNER_OS" = Linux ]; then
             nproc
             grep -m 1 'model name' /proc/cpuinfo

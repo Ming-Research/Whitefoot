@@ -139,7 +139,7 @@ jobs:
             echo "lot=$lot" >> "$GITHUB_OUTPUT"
             base=$(python3 -B .github/lot_manifest.py base)
           else
-            base=$(git merge-base refs/remotes/origin/main HEAD)
+            base=$(sh .github/merge-base.sh)
           fi
           if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
               tests/programs/bound_context_block_end.wf \

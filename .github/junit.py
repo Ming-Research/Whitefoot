@@ -976,6 +976,31 @@ class Tests(unittest.TestCase):
             suites = job_results("job", [self.log(lean)], False, [(outcome, "Build")], None)
             self.assertNotIn("recurs", suites[0], outcome)
 
+    def test_a_push_to_main_is_compared_with_its_previous_tip_by_every_check(self):
+        with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
+            lines = handle.read().split("\n")
+        start = lines.index("      - name: Select the design review base")
+        end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("      - "))
+        script = step_run(lines[start:end])
+        for event, ref, commit, lot, moved in (
+                ("push", "refs/heads/main", "", "", True),
+                ("push", "refs/heads/work", "", "", False),
+                ("pull_request", "refs/pull/1/merge", "", "", False),
+                ("push", "refs/heads/main", "a" * 40, "", False),
+        ):
+            with tempfile.TemporaryDirectory() as temp:
+                os.makedirs(os.path.join(temp, "design", "skill"))
+                with open(os.path.join(temp, "design", "skill", "review-base.sh"), "w") as handle:
+                    handle.write("echo previous\n")
+                env_file = os.path.join(temp, "env")
+                subprocess.run(["bash", "-e", "-c", "git() { :; }\n" + script], check=True, cwd=temp,
+                               env={**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref,
+                                    "ENGINE_COMMIT": commit, "WHITEFOOT_LOT_MANIFEST": lot, "PUSH_BEFORE": "b",
+                                    "REVIEW_BASE": "pinned", "GITHUB_ENV": env_file})
+                with open(env_file, encoding="utf-8") as handle:
+                    written = handle.read().splitlines()
+                self.assertEqual("REVIEW_BASE=previous" in written, moved, (event, ref, commit, written))
+
     def test_stamped_lines_lose_their_time(self):
         log = self.log("1.000      Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
                        "1.100 test a::b ... ok\n2.000 test result: ok. 1 passed\n")
