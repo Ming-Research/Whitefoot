@@ -296,9 +296,11 @@ structure Ends (m m' : Machine P) (os : List ObjId) (ps : List Pending) : Prop w
   source : m'.endedByHost = m.endedByHost
   due : ∀ o, m'.outstanding o = 0 → m.outstanding o ≠ 0 → Pending.endOfLife o none ∈ ps
   only : ∀ p ∈ ps, ∃ o, p = Pending.endOfLife o none
+  done : ∀ o r, Pending.endOfLife o r ∈ ps → (m'.obj? o).isSome = true ∧ m'.outstanding o = 0
 
 theorem Ends.empty (m : Machine P) : Ends m m [] [] :=
-  ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne, fun _ h => by cases h⟩
+  ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne, fun _ h => (nomatch h),
+    fun _ _ h => (nomatch h)⟩
 
 private theorem one_balance {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
     (hn : ob.handles ≠ 0) (s : StrandId) (q : ObjId) :
@@ -334,12 +336,14 @@ theorem one_end {s : StrandId} {o : ObjId} {p : List Pending}
         exact Nat.eq_sub_of_add_eq sum
       have base : ∀ ps, (ob.handles - 1 = 0 → Pending.endOfLife o none ∈ ps) →
           (∀ p ∈ ps, ∃ o, p = Pending.endOfLife o none) →
+          (∀ q r, Pending.endOfLife q r ∈ ps → q = o ∧ ob.handles - 1 = 0) →
           Ends m ((m.setObj o v).emit s [.handleEnd o]) [o] ps := by
-        intro ps due only
-        refine ⟨one_balance ho some_ s, ?_, ?_, ?_, ?_, ?_, ?_, fun q zero ne => ?_, only⟩
-        · have hk := kinds_set ho v rfl
+        intro ps due only done
+        have kinds : SameKinds m ((m.setObj o v).emit s [.handleEnd o]) := by
+          have hk := kinds_set ho v rfl
           unfold Machine.emit
           split <;> exact hk
+        refine ⟨one_balance ho some_ s, kinds, ?_, ?_, ?_, ?_, ?_, fun q zero ne => ?_, only, fun q r hp => ?_⟩
         · unfold Machine.emit; split <;> rfl
         · unfold Machine.emit; split <;> rfl
         · unfold Machine.emit; split <;> rfl
@@ -352,12 +356,19 @@ theorem one_end {s : StrandId} {o : ObjId} {p : List Pending}
             have none_ : [o].count q = 0 := by simp [Ne.symm eq]
             rw [none_] at sum
             exact absurd (sum.symm.trans zero) ne
+        · obtain ⟨rfl, zero⟩ := done q r hp
+          have here := congrArg Option.isSome (kinds q)
+          rw [Option.isSome_map, Option.isSome_map, ho] at here
+          exact ⟨here, left.trans zero⟩
       split at h
-      · cases h
+      · rename_i zero
+        cases h
         exact base _ (fun _ => by simp) (fun p hp => ⟨o, by simpa using hp⟩)
+          (fun q r hp => ⟨(Pending.endOfLife.inj (List.mem_singleton.mp hp)).1, by simpa using zero⟩)
       · rename_i more
         cases h
         exact base _ (fun zero => absurd zero (by simpa using more)) (fun p hp => by cases hp)
+          (fun q r hp => by cases hp)
 
 theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
     (h : endHandles m s os = .ok (m', p)) : Ends m m' os p := by
@@ -378,7 +389,7 @@ theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
         have b := ih h2
         refine ⟨?_, fun q => (b.kinds q).trans (a.kinds q), b.store.trans a.store,
           b.walks.trans a.walks, b.strands.trans a.strands, b.ended.trans a.ended,
-          b.source.trans a.source, ?_, ?_⟩
+          b.source.trans a.source, ?_, ?_, ?_⟩
         · intro q
           rw [← a.balance q, ← b.balance q]
           change m'.outstanding q + ([o] ++ os).count q = _
@@ -392,6 +403,15 @@ theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
           rcases List.mem_append.mp hx with hx | hx
           · exact a.only x hx
           · exact b.only x hx
+        · intro q r hq
+          rcases List.mem_append.mp hq with hq | hq
+          · obtain ⟨here, zero⟩ := a.done q r hq
+            have same := congrArg Option.isSome (b.kinds q)
+            rw [Option.isSome_map, Option.isSome_map] at same
+            have sum := b.balance q
+            rw [zero] at sum
+            exact ⟨same.trans here, Nat.eq_zero_of_add_eq_zero_right sum⟩
+          · exact b.done q r hq
 
 /-! ## The activations a store holds bindings of -/
 

@@ -74,6 +74,13 @@ private theorem sum_congr {f g : Strand P → Nat} :
     have ih := sum_congr fun y hy => h y (List.mem_cons_of_mem x hy)
     simp only [List.map_cons, List.sum_cons, ih, h x List.mem_cons_self]
 
+private theorem sum_zero {f : Strand P → Nat} :
+    ∀ {xs : List (Strand P)}, (∀ y ∈ xs, f y = 0) → (xs.map f).sum = 0
+  | [], _ => rfl
+  | x :: xs, h => by
+    have ih := sum_zero fun y hy => h y (List.mem_cons_of_mem x hy)
+    simp only [List.map_cons, List.sum_cons, ih, h x List.mem_cons_self]
+
 /-- The machine's count of the handles held, by where they are. -/
 theorem held_eq (m : Machine P) (program : m.endedByHost = false) (o : ObjId) :
     handlesHeld m o = (storeHandles m.store).count o + hands m.strands o + heldCount o m.ended := by
@@ -87,8 +94,8 @@ theorem held_eq (m : Machine P) (program : m.endedByHost = false) (o : ObjId) :
       cases y.result <;> simp [heldCount]
     rw [same]
     by_cases h : m.joinsLater y.id = true
-    · rw [if_pos h, if_pos ((joinsLater_iff m y.id).mp h)]
-    · rw [if_neg h, if_neg fun mem => h ((joinsLater_iff m y.id).mpr mem)]
+    · rw [ite_eq_left h, ite_eq_left ((joinsLater_iff m y.id).mp h)]
+    · rw [ite_eq_right h, ite_eq_right fun mem => h ((joinsLater_iff m y.id).mpr mem)]
   have status : (if m.endedByHost = true then 0 else (m.ended.toList.flatMap Held.handleList).count o) =
       heldCount o m.ended := by
     rw [program]
@@ -141,9 +148,7 @@ theorem hands_join {xs extra : List (Strand P)} {st st' : Strand P} {gone : List
     · show (if S.id ∈ gone then heldCount o S.result else 0) = 0
       simp [h1, heldCount]
   have none_sum : ∀ H : Strand P → Nat, (∀ S ∈ extra, H S = 0) → (extra.map H).sum = 0 := by
-    intro H h
-    rw [sum_congr (g := fun _ => 0) h]
-    simp
+    exact fun _ h => sum_zero h
   have away : ∀ y, y ∈ l ∨ y ∈ r → y.id ≠ st.id := by
     intro y hy eq
     rw [split, List.map_append, List.map_cons] at nd
@@ -164,12 +169,12 @@ theorem hands_join {xs extra : List (Strand P)} {st st' : Strand P} {gone : List
       unfold part
       by_cases h1 : y.id ∈ c'
       · have h2 : y.id ∉ gone := fun h => apart ⟨h1, h⟩
-        rw [if_pos (iff.mpr (.inl h1)), if_pos h1, if_neg h2]
+        rw [ite_eq_left (iff.mpr (.inl h1)), ite_eq_left h1, ite_eq_right h2]
         omega
       · by_cases h2 : y.id ∈ gone
-        · rw [if_pos (iff.mpr (.inr h2)), if_neg h1, if_pos h2]
+        · rw [ite_eq_left (iff.mpr (.inr h2)), ite_eq_right h1, ite_eq_left h2]
           omega
-        · rw [if_neg fun h => (iff.mp h).elim h1 h2, if_neg h1, if_neg h2]
+        · rw [ite_eq_right fun h => (iff.mp h).elim h1 h2, ite_eq_right h1, ite_eq_right h2]
           omega
     · obtain ⟨h1, h2, h3⟩ := zero y hx
       omega
@@ -183,7 +188,7 @@ theorem hands_join {xs extra : List (Strand P)} {st st' : Strand P} {gone : List
   have lost : owed xs gone o = (l.map G).sum + G st + (r.map G).sum := by
     rw [← sum_middle G l r st, ← split, List.map_append, List.sum_append, none_sum G fun S hS => (zero S hS).2.2]
     rfl
-  have mine : G st = 0 := if_neg own
+  have mine : G st = 0 := ite_eq_right own
   have left : (l.map F).sum = (l.map F').sum + (l.map G).sum := by
     rw [← sum_add]
     exact sum_congr fun y hy => each y (.inl hy)
@@ -195,21 +200,17 @@ theorem hands_join {xs extra : List (Strand P)} {st st' : Strand P} {gone : List
   omega
 
 theorem owed_nil (xs : List (Strand P)) (o : ObjId) : owed xs [] o = 0 := by
-  unfold owed
-  rw [sum_congr (g := fun _ => 0) fun y _ => if_neg List.not_mem_nil]
-  simp
+  exact sum_zero fun y _ => ite_eq_right List.not_mem_nil
 
 /-- Strands without a result owe no handle. -/
 theorem owed_none {xs : List (Strand P)} {ids : List StrandId} (h : ∀ y ∈ xs, y.id ∈ ids → y.result = none)
     (o : ObjId) : owed xs ids o = 0 := by
-  unfold owed
-  rw [sum_congr (g := fun _ => 0) fun y hy => ?_]
-  · simp
-  · split
-    · rename_i mem
-      rw [h y hy mem]
-      rfl
-    · rfl
+  refine sum_zero fun y hy => ?_
+  split
+  · rename_i mem
+    rw [h y hy mem]
+    rfl
+  · rfl
 
 /-- The one strand of an identity has all its handles. -/
 theorem owed_one {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) {y : Strand P} (mem : y ∈ xs) (o : ObjId) :
@@ -219,18 +220,16 @@ theorem owed_one {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) {y : Str
   obtain ⟨_, right, cross⟩ := List.nodup_append.mp nd
   have zero : ∀ x, x ∈ l ∨ x ∈ r → (if x.id ∈ [y.id] then heldCount o x.result else 0) = 0 := by
     intro x hx
-    refine if_neg fun h => ?_
+    refine ite_eq_right fun h => ?_
     have eq := List.mem_singleton.mp h
     rcases hx with hx | hx
     · exact cross x.id (List.mem_map_of_mem hx) y.id List.mem_cons_self eq
     · exact (List.nodup_cons.mp right).1 (eq ▸ List.mem_map_of_mem hx)
   have none_sum : ∀ ys : List (Strand P), (∀ x ∈ ys, x ∈ l ∨ x ∈ r) →
       (ys.map fun x => if x.id ∈ [y.id] then heldCount o x.result else 0).sum = 0 := by
-    intro ys h
-    rw [sum_congr (g := fun _ => 0) fun x hx => zero x (h x hx)]
-    simp
+    exact fun ys h => sum_zero fun x hx => zero x (h x hx)
   unfold owed
-  rw [split, sum_middle, none_sum l fun _ => .inl, none_sum r fun _ => .inr, if_pos List.mem_cons_self]
+  rw [split, sum_middle, none_sum l fun _ => .inl, none_sum r fun _ => .inr, ite_eq_left List.mem_cons_self]
   omega
 
 /-- What the strands hold after a step that joins none. -/
@@ -267,8 +266,8 @@ theorem hands_keep {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) {st st
       (if st.id ∈ claimed xs then heldCount o st.result else 0) := by
     rw [id, result]
     by_cases h : st.id ∈ claimed xs
-    · rw [if_pos h, if_pos ((keep _).mpr h)]
-    · rw [if_neg h, if_neg fun g => h ((keep _).mp g)]
+    · rw [ite_eq_left h, ite_eq_left ((keep _).mpr h)]
+    · rw [ite_eq_right h, ite_eq_right fun g => h ((keep _).mp g)]
   unfold part at all
   omega
 
