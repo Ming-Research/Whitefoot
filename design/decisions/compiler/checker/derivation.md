@@ -35,7 +35,6 @@ A join bounds the integers and lengths in a value, its fields, `Box` contents an
 - rejected: an agent proposed bounding payload and field integers by constants alone; the owner rejected it, because `at < count` after two joins would be refused after the switch.
 - rejected: an agent proposed leaving out relations between two parts of one value; the overseer rejected it for the owner, because a type's invariant such as `low <= high` would be lost over two joins, for under 0.02% more work (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
 - rejected: an agent proposed bounding no payload length, `Box` integer or length by another value; the overseer rejected it for the owner, because programs accepted today would be refused, for at most 0.9% more time (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
-- rejected: an agent proposed bounding a value's own integer by other values too; the owner rejected it, because work grew 13.4 times per doubling, past the 5 allowed (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
 - rejected: an agent proposed bounds by values that earlier joins made; the owner rejected it, because work grew 6.04 times per doubling, past the 5 allowed (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
 
 ### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
