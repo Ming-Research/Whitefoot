@@ -2,7 +2,8 @@
 //! are contradictory while the requirements alone are not rejects at its
 //! declaration. Under the draft's rules the new checker judges each contract
 //! once ([`judge_contract`]): a function's with or without a body, and an
-//! interface member's where the member is formed. A contract it cannot judge
+//! interface member's, which is formed before any type's invariants and
+//! waits for them. A contract it cannot judge
 //! is read by the active rules' judgment, which leaves out the requirements
 //! and the types' invariants, so what that one finds contradictory stops as
 //! unsupported.
@@ -21,7 +22,7 @@ use crate::semantic::model::{
 };
 use crate::semantic::postcondition::{CheckedPostconditionSelector, RelationTemplate};
 use crate::semantic::{SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature};
-use crate::{NodePath, RuleSet};
+use crate::RuleSet;
 
 /// The repair of a contract the new checker finds contradictory [DIAG-5].
 const REPAIR: &str = "weaken or remove a postcondition, so that the listed ones can hold together where every requirement does; a type's invariant holds of every value of the type";
@@ -29,6 +30,17 @@ const REPAIR: &str = "weaken or remove a postcondition, so that the listed ones 
 /// The id an interface member has in the table and the callee rows of its
 /// own judgment, which hold nothing else.
 const MEMBER: FunctionId = FunctionId(0);
+
+/// The contract of an interface member, until every type's invariants are
+/// formed.
+pub(super) struct MemberContract {
+    signature: FunctionSignature,
+    requirements: Vec<CheckedRequirement>,
+    /// The postconditions the active formation formed.
+    written: Vec<(CheckedPostconditionSelector, RelationTemplate)>,
+    /// The new formation's clauses, under the id [`MEMBER`].
+    contracts: ContractTable,
+}
 
 impl TypeContext<'_> {
     /// Judges the contract of each of `functions` that `judged` marks, under
@@ -92,18 +104,44 @@ impl TypeContext<'_> {
         self.verdict_of(signature, run, written)
     }
 
-    /// Judges the contract of the interface member `signature`, which the
-    /// formation kept under the member's id, and takes it out of the unit's
-    /// table. `written` is each postcondition the active formation formed.
-    pub(super) fn judge_member_contract<'c>(
-        &self,
+    /// Takes the contract of the interface member `signature`, which the
+    /// formation kept under the member's id, out of the unit's table, for
+    /// [`Self::judge_member_contracts`]. `written` is each postcondition the
+    /// active formation formed.
+    pub(super) fn keep_member_contract(
+        &mut self,
         signature: &FunctionSignature,
         requirements: Vec<CheckedRequirement>,
-        written: impl Iterator<Item = (&'c CheckedPostconditionSelector, &'c RelationTemplate)>,
-    ) -> Result<(), CheckStop> {
-        let Some(contracts) = self.take_member_contract(signature) else {
-            return Ok(());
-        };
+        written: Vec<(CheckedPostconditionSelector, RelationTemplate)>,
+    ) {
+        if let Some(contracts) = self.take_member_contract(signature) {
+            self.member_contracts.push(MemberContract {
+                signature: signature.clone(),
+                requirements,
+                written,
+                contracts,
+            });
+        }
+    }
+
+    /// Judges the contract of each interface member, once every type's
+    /// invariants are formed.
+    pub(super) fn judge_member_contracts(&mut self) -> Result<(), CheckStop> {
+        for member in std::mem::take(&mut self.member_contracts) {
+            self.judge_member_contract(member)?;
+        }
+        Ok(())
+    }
+
+    fn judge_member_contract(&self, member: MemberContract) -> Result<(), CheckStop> {
+        let MemberContract {
+            signature,
+            requirements,
+            written,
+            contracts,
+        } = member;
+        let signature = &signature;
+        let contracts = contracts.beside_invariants_of(&self.contracts.lock().unwrap_or_else(PoisonError::into_inner));
         let parameters = signature
             .parameters
             .iter()
@@ -149,7 +187,7 @@ impl TypeContext<'_> {
         )?;
         #[cfg(test)]
         questions::note(&signature.name, &run);
-        self.verdict_of(signature, &run, written)
+        self.verdict_of(signature, &run, written.iter().map(|(selector, relation)| (selector, relation)))
     }
 
     /// Takes the contract kept under the interface member `signature`'s id out

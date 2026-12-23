@@ -657,6 +657,9 @@ struct TypeContext<'unit> {
     /// Under the draft's rules, what the new checker's judgment of each
     /// contract with a postcondition gave [CALL-6].
     contract_runs: HashMap<FunctionId, super::analysis_form::self_call::ContractRun>,
+    /// Under the draft's rules, the interface members' contracts not judged
+    /// yet [CALL-6].
+    member_contracts: Vec<contradictory_contracts::MemberContract>,
     /// Under the draft's rules, each goal the new checker proved only because
     /// the state at its point is contradictory [STATE-1], described, in the
     /// functions it decided, for a test that shows a repair is not dead code.
@@ -1356,6 +1359,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
         self.collect_type_invariants(check_context)?;
+        self.types.judge_member_contracts()?;
         self.judge_constant_invariants(&items)?;
         self.admit_postcondition_selectors(check_context)?;
         self.collect_contract_reads(check_context)?;
@@ -3695,6 +3699,7 @@ impl<'unit> TypeContext<'unit> {
             contracts: Default::default(),
             draft_runs: Default::default(),
             contract_runs: Default::default(),
+            member_contracts: Vec::new(),
             #[cfg(test)]
             draft_contradictions: Default::default(),
             functions_by_declaration: Default::default(),

@@ -89,8 +89,12 @@ impl<'unit> Checker<'_, 'unit> {
                 subject: requirement.subject,
             })
             .collect();
-        let written = contracts.ensures.iter().map(|ensures| (&ensures.selector, &ensures.relation));
-        self.types.judge_member_contract(signature, requirements, written)?;
+        let written = contracts
+            .ensures
+            .iter()
+            .map(|ensures| (ensures.selector.clone(), ensures.relation.clone()))
+            .collect();
+        self.types.keep_member_contract(signature, requirements, written);
         self.types
             .judge_formal_requirement_places(signature, &contracts.requires)
     }

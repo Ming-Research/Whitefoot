@@ -627,8 +627,7 @@ impl State<'_> {
     }
 
     /// The value of `terms + constant`: the term itself where it is the whole
-    /// sum, which needs no row and so no type of the analysis phase, and any
-    /// other through the exact `+`, `-` and `*` rows at its terms' integer
+    /// sum, which needs no row, and any other through the exact `+`, `-` and `*` rows at its terms' integer
     /// type, one value for one sum, as the program's own application of those
     /// rows to those operands is [OP-17]. The sum starts from a term whose
     /// coefficient is 1, else from one it adds, else from the constant, and

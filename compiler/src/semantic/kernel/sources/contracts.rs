@@ -134,20 +134,27 @@ impl ContractTable {
     }
 
     /// The contract of the declaration `from`, taken out of the table into
-    /// one of its own as `to`'s, beside every type's invariants: for a
-    /// declaration whose id is no function's of the unit. `None` where it has
-    /// no postcondition.
+    /// one of its own as `to`'s, for a declaration whose id is no function's
+    /// of the unit. `None` where it has no postcondition.
     pub(crate) fn take_declaration(&mut self, from: FunctionId, to: FunctionId) -> Option<Self> {
         let requires = self.requires.remove(&from).unwrap_or_default();
         let ensures = self.ensures.remove(&from)?;
         Some(Self {
             requires: HashMap::from([(to, requires)]),
             ensures: HashMap::from([(to, ensures)]),
-            invariants: self.invariants.clone(),
-            declaring: self.declaring.clone(),
-            invariant_names: self.invariant_names.clone(),
             ..Self::default()
         })
+    }
+
+    /// The clauses of this table beside the invariants the types of `unit`
+    /// declare.
+    pub(crate) fn beside_invariants_of(self, unit: &Self) -> Self {
+        Self {
+            invariants: unit.invariants.clone(),
+            declaring: unit.declaring.clone(),
+            invariant_names: unit.invariant_names.clone(),
+            ..self
+        }
     }
 
     /// The name and the declaring struct of the type invariant whose relation

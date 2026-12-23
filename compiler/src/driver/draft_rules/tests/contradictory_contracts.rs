@@ -81,14 +81,15 @@ fn postconditions_contradictory_with_a_requirement_reject_at_the_declaration() {
 /// A module's interface declares the contract and its body the definition.
 #[test]
 fn a_module_interface_function_is_judged_at_its_declaration() {
-    let declared = |clauses: &[&str]| {
+    let judged = |clauses: &[&str]| {
         let clauses = clauses.iter().map(|clause| format!("  {clause}\n")).collect::<String>();
-        format!("public fn apply(x: u64) -> r: u64 pure contract {{\n{clauses}}} doc \"Gives a bound.\";\n\n")
+        let head = format!("fn apply(x: u64) -> r: u64 pure contract {{\n{clauses}}}");
+        let interface = format!("public {head} doc \"Gives a bound.\";\n\n");
+        module_judge(&interface, &format!("{head} {{\n  return x;\n}}\n\n"), RuleSet::Draft)
     };
-    let body = "fn apply(x: u64) -> r: u64 pure {\n  return x;\n}\n";
-    let failure = module_judge(&declared(&[LEAST, MOST, ABOVE]), body, RuleSet::Draft).expect_err("contradictory");
+    let failure = judged(&[LEAST, MOST, ABOVE]).expect_err("contradictory");
     assert_eq!(failure.rule_id(), Some("CALL-6"), "{failure}");
-    let verdict = module_judge(&declared(&[LEAST, ABOVE]), body, RuleSet::Draft);
+    let verdict = judged(&[LEAST, ABOVE]);
     assert!(verdict.is_ok(), "{verdict:?}");
 }
 
@@ -107,31 +108,32 @@ fn requirements_contradictory_alone_reject_no_contract() {
     ]);
 }
 
+/// A range clause holds at each index another clause reads.
 #[test]
 fn range_clauses_count() {
-    let head = "v: &[u8]";
+    let head = "v: &[Slots<u8, 8>]";
     let clauses = [
         "requires 0_u64 < v^.len;",
-        "requires v^[0_u64] <= 9_u8;",
-        "ensures forall zero(k in 0_u64..v^.len): v^[k] == 0_u8;",
-        "ensures forall one(k in 0_u64..v^.len): v^[k] == 1_u8;",
+        "requires v^[0_u64].len <= 7_u64;",
+        "ensures forall high(k in 0_u64..v^.len): 5_u64 <= v^[k].len;",
+        "ensures forall low(k in 0_u64..v^.len): v^[k].len <= 3_u64;",
     ];
     let required = [
         "requires 0_u64 < v^.len;",
-        "requires forall high(k in 0_u64..v^.len): 5_u8 <= v^[k];",
-        "ensures v^[0_u64] <= r;",
-        "ensures r <= 3_u8;",
+        "requires forall high(k in 0_u64..v^.len): 5_u64 <= v^[k].len;",
+        "ensures v^[0_u64].len <= r;",
+        "ensures r <= 3_u64;",
     ];
     assert_verdicts(&[
         ("two postconditions", function(head, "r: u64", "pure", &clauses, "return 0_u64;"), Contradictory),
         (
             "a requirement and two bounds",
-            function(head, "r: u8", "reads(v)", &required, "return v^[0_u64];"),
+            function(head, "r: u64", "reads(v)", &required, "return v^[0_u64].len;"),
             Contradictory,
         ),
         (
             "with the upper bound left out",
-            function(head, "r: u8", "reads(v)", &required[..3], "return v^[0_u64];"),
+            function(head, "r: u64", "reads(v)", &required[..3], "return v^[0_u64].len;"),
             Accepted,
         ),
     ]);
