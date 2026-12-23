@@ -47,7 +47,7 @@ jobs:
       - name: Search
         run: |
           for r in Halo-wf Firn-wf Snowghost-wf; do
-            git clone -q --depth 1 https://github.com/mbbill/$r "$RUNNER_TEMP/$r" || { echo "$r: not cloned"; continue; }
+            git clone -q --depth 1 https://github.com/Ming-Research/$r.git "$RUNNER_TEMP/$r" || { echo "$r: not cloned"; continue; }
             echo "=== $r $(git -C "$RUNNER_TEMP/$r" rev-parse HEAD)"
             git -C "$RUNNER_TEMP/$r" grep -nE 'fcopysign|reinterpret::<f(32|64)|reinterpret::<[A-Z]|snapshot' -- '*.wf' || true
           done
