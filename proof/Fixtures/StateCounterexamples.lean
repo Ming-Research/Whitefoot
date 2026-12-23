@@ -2380,9 +2380,10 @@ reads the name is derived with the version it has there. The setting below
 gives a 64-bit integer value both types of that width, and a measure `len`
 of 3 at `i64` and of 9 at `u64`. So `j.len <= 4` holds on entering, where
 `j` is an `i64`, and not in the header's state, where the binder's version
-has made `j` a `u64`. The derivation derives that one clause, only in states
-where `j` is an `i64`, so it is sound. `HeaderInfo.formedIn` now asks that a
-version the entering state gives the binder's root has the endpoints' type. -/
+has made `j` a `u64`. The derivation derives that clause and its measure's
+definedness alone, and only in states where `j` is an `i64`, so it is sound.
+`HeaderInfo.formedIn` now asks that a version the entering state gives the
+binder's root has the endpoints' type. -/
 
 namespace BinderRootType
 
@@ -2412,6 +2413,8 @@ def h : HeaderInfo :=
                       lower := "lo", upper := "hi", next := "i next" },
     invariants := [.rel "short" (.cmp .le (.measure (n "j") "len") (lit 4))] }
 def deriveLen (st : State two) : Obligation → Bool
+  | .defined .headerInvariant _ (.measure (.name "j") "len") =>
+    ((st.names.lookup "j").bind (st.versionType · [])).any isI64
   | .holds .headerInvariant _ (.rel (.cmp .le (.measure (.name "j") "len") (.lit _ _ 4))) _ =>
     ((st.names.lookup "j").bind (st.versionType · [])).any isI64
   | _ => false
