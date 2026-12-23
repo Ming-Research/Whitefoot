@@ -260,6 +260,7 @@ import Whitefoot.FirstCaseProof.Mutant
 import Whitefoot.FirstCaseProof.Division
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
+import Whitefoot.ConcurrencyProof.FrameReads
 import Whitefoot.ConcurrencyProof.FrameRows
 import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.FrameSites
@@ -583,9 +584,19 @@ import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.ReleaseOwners
+import Whitefoot.OwnProofs.ReleaseWalks
 import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.OwnProofs.StrandJoins
+import Whitefoot.OwnProofs.ReturnPlaces
+import Whitefoot.OwnProofs.HandleMoves
+import Whitefoot.OwnProofs.StrandCount
+import Whitefoot.OwnProofs.CountRows
+import Whitefoot.OwnProofs.CountControls
+import Whitefoot.OwnProofs.CountReturns
+import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.Reachability
 import Whitefoot.OwnProofs.TerminalHandles
+import Whitefoot.OwnProofs.HandlesAtEnd
 import Whitefoot.OwnProofs.StateOrigins
 import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StateRuns

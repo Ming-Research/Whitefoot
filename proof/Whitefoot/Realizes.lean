@@ -3622,8 +3622,12 @@ def OrderedExtents (extent : Owned → Nat → Option (Nat × Nat)) : Prop :=
   ∀ v i j a b a' b', i < j → extent v i = some (a, b) → extent v j = some (a', b') → b ≤ a'
 
 /-- The cells of the type property table chapter 7 reads are lawful
-[TYPE-12]: every offset within capacity maps inside it, even for a cell
-that promises no injectivity (`LawfulSubscripts` governs injectivity).
+[TYPE-12]. In a type with an element type, every offset below the capacity
+selects a slot below it, and two such offsets select one slot only when they
+are equal, so a release walks each element once [STOR-3]. This is said of the
+slot map itself, whatever the row's `injective` promises a judgment
+(`LawfulSubscripts`). A view of a map's entries has no slots of its own: its
+offsets reach the map's keyed slots, which the walk takes in key order.
 A type whose row gives a range kind, is paged or is a run of segments
 has an injective slot map, so that the elements a range, a page, a
 segment or `all` selects are distinct slots. A segment's extent in a
@@ -3642,7 +3646,8 @@ type. A window's slot map is injective and a window is no run of segments
 `len` gives up. Part L3, which models the table, discharges these facts. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
   LawfulSubscripts tc ∧
-  (∀ t, (tc.elem t).isSome = true → ∀ h c i, i < c → (tc.subscript t).slot h c i < c) ∧
+  (∀ t, (tc.elem t).isSome = true → ∀ h c, (∀ i, i < c → (tc.subscript t).slot h c i < c) ∧
+    ∀ i k, i < c → k < c → (tc.subscript t).slot h c i = (tc.subscript t).slot h c k → i = k) ∧
   (∀ t, tc.rangeKind t ≠ none → (tc.subscript t).injective = true) ∧
   (∀ t, 0 < tc.pageSize t → (tc.subscript t).injective = true) ∧
   (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
@@ -3688,7 +3693,15 @@ omit [DecidableEq Ty] in
 /-- The capacity bound supplied by the type table, independent of injectivity. -/
 theorem LawfulCells.slot_lt {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
     (he : (tc.elem t).isSome = true) (head cap i : Nat) (hi : i < cap) :
-    (tc.subscript t).slot head cap i < cap := h.2.1 t he head cap i hi
+    (tc.subscript t).slot head cap i < cap := (h.2.1 t he head cap).1 i hi
+
+omit [DecidableEq Ty] in
+/-- Distinct offsets below the capacity select distinct slots, whether or not
+the row promises it to a judgment. -/
+theorem LawfulCells.slot_inj {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
+    (he : (tc.elem t).isSome = true) (head cap i k : Nat) (hi : i < cap) (hk : k < cap)
+    (eq : (tc.subscript t).slot head cap i = (tc.subscript t).slot head cap k) : i = k :=
+  (h.2.1 t he head cap).2 i k hi hk eq
 
 omit [DecidableEq Ty] in
 /-- A primitive type cannot be a handle type [TYPE-1]. -/
@@ -3856,6 +3869,7 @@ def constantsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (st : Store) : Bool
     | some (.owned v) => fitsTy tc t v
     | _ => false
 
+omit [DecidableEq Ty] in
 /-- The store an execution starts with holds the program's named constants
 exactly when the code gives each constant a body declares a value of its
 declared type's shape. -/

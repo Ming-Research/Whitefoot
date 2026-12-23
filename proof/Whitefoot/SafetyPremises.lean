@@ -224,7 +224,7 @@ structure ContextPremises : Prop where
   row.
 - `named`: no other reason is reached. The rows' own reasons are all in the
   table (`Fixtures/StuckOwners.lean`); an operation or a forwarding outcome
-  the reader supplies may give a text of its own (`Params`, #762). -/
+  the reader supplies may give a text of its own (`RowParams`, #762). -/
 structure RowPremises : Prop where
   form : StopsExcluded (R.code src) env .form
   typing : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .typing

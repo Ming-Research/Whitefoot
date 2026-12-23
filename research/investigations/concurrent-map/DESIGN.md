@@ -1137,8 +1137,8 @@ before this implementation's first measurement. A cell is one size (2^10,
 2^20, 2^24), one key choice and mix (uniform `read`, `mostly-read`,
 `balanced`, `update`, `churn` and `grow`; Zipf `read`, `mostly-read`,
 `balanced` and `update`; one key `update`) and one thread count (one, two
-and four on this host): 99 cells. The 14900K judges them again with its own
-thread counts.
+and four on this host): 99 cells. The 14900K was to judge them again with its
+own thread counts; the 14900K times nothing now, and the NUC has four cores.
 
 - **It leads.** In every cell its median reaches at least the median of the
   fastest comparator, native or managed, flagged or not, with the flags
@@ -1308,8 +1308,8 @@ measurement of `churn` at one thread completed no operation in its window:
 its writer spent 0.8 s clearing a fresh 128 MiB table, and at four threads
 every writer that crossed the threshold allocated and cleared its own, 1.4
 to 2.3 s each. One writer now makes the table, and reuse
-leaves the cold cost to the first moves of each size. The 14900K, a host
-without page reporting, measures the same cells without it.
+leaves the cold cost to the first moves of each size. A host without page
+reporting would measure the same cells without it.
 
 ### Measured
 
@@ -1327,5 +1327,5 @@ cell can tie but not lead.
 What would refute it: a lead lost at one thread to the single-thread floors
 would show the lock bit costing more than it saves; a lead lost on `update` with one key at four threads once waits
 are bounded would show the batching depended on unbounded overtaking; a lead lost
-in `grow` on the 14900K would show the cooperative move slower than the
+in `grow` on a host with more threads would show the cooperative move slower than the
 comparators' rebuilds.
