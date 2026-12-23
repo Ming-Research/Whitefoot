@@ -101,6 +101,28 @@ restores against 25, by over 20%), so replacing one fixed order with another
 does not help. Not propagating changes that touch only proof bodies, as
 Lean's module system could, would save at most 10% (569,855 s).
 
+## The choice against real entries
+
+[Run 51325491280](https://github.com/Ming-Research/Whitefoot/actions/runs/51325491280)
+built main's `6788aed46` and saved it under its `proof/` tree. Its other jobs
+then chose their start from the repository's real list of entries.
+
+| Commit | CPU | Predicted | Built | Build stage (s) |
+| --- | --- | ---: | ---: | ---: |
+| `68e389425`, the commit of run 51265921858, with its own older driver | EPYC 9V74 | 2 | 1 failed | 2.78 |
+| `6788aed46` again | Xeon 6975P-C | 0 | 0 | 0.79 |
+| with one definition added to `BoundaryRoots` | Xeon 6975P-C | 8 | 11 | 18.91 |
+| then one to `OwnershipStrands`, and a wrong proof | Xeon 6975P-C | 30 | 27 | 117.35 |
+
+The first row failed in the same module at the same lines as run 51265921858,
+which took 1,798.84 s on an EPYC 7763. On EPYC 9V74 eight builds of the table
+that rebuilt nearly everything (costs of 3,459 to 3,466 s) took 1,206 to
+1,359 s. The three modules built beyond the prediction in the third row are
+`Conformance`, `Runs` and `Syntax`, after Lake relinked `Whitefoot:shared`. In the last row the wrong proof and its two
+importers are the three not built, and the record of the failed build left
+exactly three out. Choosing the start took 7.5 and 10.5 s, of which fetching
+the history was 6.1 and 7.6 s.
+
 ## Room for the entries
 
 An entry is 815 MB. GitHub keeps 10 GB for the repository and evicts the
