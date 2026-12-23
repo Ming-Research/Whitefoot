@@ -200,13 +200,13 @@ fn a_call_that_writes_a_key_never_runs_beside_the_entries_it_selects() {
     let source = READS
         .replace(
             "fn owned(",
-            "fn grow(keys: &KeySet, key: &[u8]) -> result: unit reads(key), writes(keys) {\n  key_set_insert(keys: keys, key: key);\n  return unit;\n}\n\nfn stamp(name: &Array<u8, 2>) -> result: unit writes(name) {\n  set name^[0_u64] = 98_u8;\n  return unit;\n}\n\nfn owned(",
+            "fn add_name(keys: &KeySet, key: &[u8]) -> result: unit reads(key), writes(keys) {\n  key_set_insert(keys: keys, key: key);\n  return unit;\n}\n\nfn stamp(name: &Array<u8, 2>) -> result: unit writes(name) {\n  set name^[0_u64] = 98_u8;\n  return unit;\n}\n\nfn owned(",
         )
         .replace("HELD", "    set s^.total = 1_u64;\n");
     let given = "  let keys = key_set_new(capacity: 2_u64);\n  let other = key_set_new(capacity: 2_u64);\n  let name = array_filled::<u8, 2>(value: 97_u8);\n  let spare = array_filled::<u8, 2>(value: 97_u8);\n";
     for (first, second, permitted) in [
-        ("grow(keys: &keys, key: a);", "tally(entries: &state^.left[keys]);", false),
-        ("grow(keys: &other, key: a);", "tally(entries: &state^.left[keys]);", true),
+        ("add_name(keys: &keys, key: a);", "tally(entries: &state^.left[keys]);", false),
+        ("add_name(keys: &other, key: a);", "tally(entries: &state^.left[keys]);", true),
         ("stamp(name: &name);", "weigh(slot: &state^.left[&name[0_u64..1_u64]]);", false),
         ("stamp(name: &spare);", "weigh(slot: &state^.left[&name[0_u64..1_u64]]);", true),
     ] {
