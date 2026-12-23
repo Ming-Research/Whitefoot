@@ -471,3 +471,242 @@ fn a_callee_s_range_postcondition_over_slices_reads_both_versions() {
         ("copied from elements beside the small ones", copied(&format!("{both}  requires forall low(k in 1_u64..3_u64): w^[k] < 4_u64;")), false),
     ]);
 }
+
+/// [REL-1, REL-4, REF-4] A guard on an element's variant, a subscript the
+/// clause moves by a constant, and a subscript another store holds, each read
+/// through a slice whose start the subscripts take in.
+#[test]
+fn a_range_requirement_s_guards_and_inner_subscripts_go_through_slices() {
+    let guarded = |body: &str| {
+        format!(
+            "enum Slot {{
+  Empty();
+  Full(n: u64);
+}}
+
+fn need_full(v: &[Slot]) -> result: unit pure contract {{
+  requires forall small(k in 0_u64..v^.len) when v^[k] is Full: v^[k].Full.n < 4_u64;
+}} {{
+  return unit;
+}}
+
+{}",
+            probe("v: &[Slot]", "writes(v)", "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len) when v^[k] is Full: v^[k].Full.n < 4_u64;", body)
+        )
+    };
+    let stepped = |from: &str| {
+        format!(
+            "fn need_steps(v: &[u64]) -> result: unit pure contract {{
+  requires forall up(k in 1_u64..v^.len): v^[k - 1_u64] <= v^[k];
+}} {{
+  return unit;
+}}
+
+{}",
+            probe("v: &[u64]", "pure", &format!("  requires v^.len == 5_u64;\n  requires forall up(k in {from}..v^.len): v^[k - 1_u64] <= v^[k];"), "  need_steps(v: &v^[1_u64..4_u64]);")
+        )
+    };
+    let inverse = |row: &str, body: &str| {
+        format!(
+            "fn need_inverse(at: &[u64], order: &[u64], first: u64) -> result: unit pure contract {{
+  requires forall inverse(k in 0_u64..order^.len): at^[order^[k]] == k + first;
+}} {{
+  return unit;
+}}
+
+{}",
+            probe(
+                "at: &[u64], order: &[u64]",
+                row,
+                "  requires at^.len == 4_u64;\n  requires order^.len == 4_u64;\n  requires forall within(k in 0_u64..order^.len): order^[k] < 4_u64;\n  requires forall inverse(k in 0_u64..order^.len): at^[order^[k]] == k;",
+                body
+            )
+        )
+    };
+    assert_verdicts(&[
+        ("a full slot of a small value written", guarded("  set v^[0_u64] = Full(n: 1_u64);\n  need_full(v: v);"), true),
+        ("a full slot of a large value written", guarded("  set v^[0_u64] = Full(n: 9_u64);\n  need_full(v: v);"), false),
+        ("a full slot of a large value written before the slice", guarded("  set v^[0_u64] = Full(n: 9_u64);\n  need_full(v: &v^[1_u64..3_u64]);"), true),
+        ("a slot emptied", guarded("  set v^[2_u64] = Empty();\n  need_full(v: &v^[1_u64..3_u64]);"), true),
+        ("steps of a slice", stepped("2_u64"), true),
+        ("steps of a slice, the first not covered", stepped("3_u64"), false),
+        ("an inverse of a slice from its start", inverse("pure", "  need_inverse(at: at, order: &order^[1_u64..3_u64], first: 1_u64);"), true),
+        ("an inverse of a slice from 0", inverse("pure", "  need_inverse(at: at, order: &order^[1_u64..3_u64], first: 0_u64);"), false),
+        ("an inverse after a write of the outer store", inverse("writes(at)", "  set at^[0_u64] = 9_u64;\n  need_inverse(at: at, order: &order^[1_u64..3_u64], first: 1_u64);"), false),
+    ]);
+}
+
+/// [MSR-3, CALL-6, REF-4] `P unchanged` as a function's own claim under a
+/// guard, and as what a callee leaves its caller, over a slice's elements.
+#[test]
+fn an_unchanged_claim_holds_of_the_elements_no_write_reaches() {
+    let own = |guard: &str, body: &str| {
+        probe("v: &[Cell], i: u64", "writes(v)", &format!("  requires i < v^.len;\n  ensures forall kept(k in 0_u64..v^.len){guard}: v^[k] unchanged;"), body)
+    };
+    let write = "  set v^[i] = Cell(first: 1_u64, second: 9_u64);";
+    let called = |ensures: &str, body: &str| {
+        format!(
+            "fn put(part: &[Cell], i: u64) -> result: unit writes(part) contract {{
+  requires i < part^.len;
+  ensures forall kept(k in 0_u64..part^.len) when k != i: part^[k] unchanged;
+}} {{
+  set part^[i] = Cell(first: 9_u64, second: 9_u64);
+  return unit;
+}}
+
+{}",
+            probe("v: &[Cell]", "writes(v)", &format!("  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k].first < 4_u64;{ensures}"), body)
+        )
+    };
+    let but = |index: &str| format!("\n  ensures forall kept(k in 0_u64..v^.len) when k != {index}: v^[k] unchanged;");
+    let through = "  put(part: &v^[1_u64..3_u64], i: 0_u64);";
+    let window = |body: &str| probe("s: &Slots<u64, 8>", "writes(s)", "  requires s^.len == 3_u64;\n  ensures forall kept(k in 0_u64..s^.len): s^[k] unchanged;", body);
+    assert_verdicts(&[
+        ("every element but the written one", own(" when k != i", write), true),
+        ("every element", own("", write), false),
+        ("every element but the one whose field is written", own(" when k != i", "  set v^[i].second = 9_u64;"), true),
+        ("every element past the written one", own(" when i < k", write), true),
+        ("every element from the written one on", own(" when i <= k", write), false),
+        ("the slice's written element is the base's second", called(&but("1_u64"), through), true),
+        ("the slice's written element is not the base's first", called(&but("0_u64"), through), false),
+        ("the elements beside the callee's", called("", &format!("{through}\n  need_first(v: &v^[2_u64..4_u64]);")), true),
+        ("the callee's element among them", called("", &format!("{through}\n  need_first(v: &v^[1_u64..4_u64]);")), false),
+        ("a window that lost its last element", window("  let gone = take_back(window: s);"), true),
+        ("a window whose last element was replaced", window("  let gone = take_back(window: s);\n  place_back(window: s, value: 9_u64);"), false),
+    ]);
+}
+
+/// [STATE-5, REL-6] A search whose exits each owe the claim, and a loop that
+/// uses up its invariant's range from the front.
+#[test]
+fn a_loop_s_range_invariant_reaches_its_exits_and_its_calls() {
+    let search = |found: &str, zero: &str| {
+        format!(
+            "fn probe(v: &[u64]) -> result: u64 reads(v) contract {{
+  ensures forall before(k in 0_u64..result): v^[k] != 0_u64;
+}} {{
+  let n = v^.len;
+  for (
+    i in 0_u64..n,
+    invariant forall seen(q in 0_u64..i): v^[q] != 0_u64
+  ) {{
+    let value = v^[i];
+    if value == {zero} {{
+      return {found};
+    }}
+  }}
+  return n;
+}}
+"
+        )
+    };
+    let front = |at: &str| {
+        probe(
+            "v: &[u64]",
+            "writes(v)",
+            "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;",
+            &format!("  for (\n    i in 0_u64..3_u64,\n    invariant forall rest(q in i..4_u64): v^[q] < 4_u64\n  ) {{\n    need(v: &v^[i..4_u64]);\n    let next = i + 1_u64;\n    set v^[{at}] = 9_u64;\n  }}\n  need(v: &v^[3_u64..4_u64]);"),
+        )
+    };
+    assert_verdicts(&[
+        ("the first zero's index", search("i", "0_u64"), true),
+        ("the first zero's index and one", search("i + 1_u64", "0_u64"), false),
+        ("the first one's index", search("i", "1_u64"), false),
+        ("each element spoiled after its last use", front("i"), true),
+        ("each element spoiled before its use", front("next"), false),
+    ]);
+}
+
+/// [FN-2, REL-3] A callee's range requirement and a loop's range invariant at
+/// a generic function's symbolic instance, and a clause that states nothing
+/// at one concrete instance and something at another.
+#[test]
+fn a_generic_function_s_range_clauses_are_judged_at_each_instance() {
+    let same = |from: &str, row: &str, body: &str| {
+        format!(
+            "fn need_same<T: copy>(v: &[T], value: T) -> result: unit pure contract {{
+  requires forall same(k in 0_u64..v^.len): v^[k] == value;
+}} {{
+  return unit;
+}}
+
+fn probe<T: copy>(v: &[T], value: T, other: T) -> result: unit {row} contract {{
+  requires v^.len == 4_u64;
+  requires forall same(k in {from}..v^.len): v^[k] == value;
+}} {{
+{body}
+  return unit;
+}}
+"
+        )
+    };
+    let filled = |value: &str| {
+        format!(
+            "fn probe<T: copy>(v: &[T], value: T, other: T) -> result: unit writes(v) contract {{
+  ensures forall same(k in 0_u64..v^.len): v^[k] == value;
+}} {{
+  let n = v^.len;
+  for (
+    i in 0_u64..n,
+    invariant forall done(q in 0_u64..i): v^[q] == value
+  ) {{
+    set v^[i] = {value};
+  }}
+  return unit;
+}}
+"
+        )
+    };
+    let ordered = |element: &str, head: &str, limit: &str| {
+        format!(
+            "fn need_below<T: copy>(v: &[T], limit: T) -> result: unit pure contract {{
+  requires forall below(k in 0_u64..v^.len): v^[k] < limit;
+}} {{
+  return unit;
+}}
+
+{}",
+            probe(&format!("v: &[{element}], limit: {element}"), "pure", head, &format!("  need_below::<{element}>(v: v, limit: {limit});"))
+        )
+    };
+    let below = "  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;";
+    let call = "  need_same::<T>(v: v, value: value);";
+    assert_verdicts(&[
+        ("a symbolic requirement passed on", same("0_u64", "pure", call), true),
+        ("a symbolic requirement, the first element not covered", same("1_u64", "pure", call), false),
+        ("a symbolic requirement of the slice covered", same("1_u64", "pure", "  need_same::<T>(v: &v^[1_u64..4_u64], value: value);"), true),
+        ("a symbolic requirement after a write", same("0_u64", "writes(v)", &format!("  set v^[2_u64] = other;\n{call}")), false),
+        ("a symbolic invariant", filled("value"), true),
+        ("a symbolic invariant of another value", filled("other"), false),
+        ("an order at an integer, derived", ordered("u64", below, "5_u64"), true),
+        ("an order at an integer, not derived", ordered("u64", below, "3_u64"), false),
+        ("an order at a struct states nothing", ordered("Cell", "", "limit"), true),
+    ]);
+}
+
+/// [REF-1, REL-6, STATE-2] A write through a slice two arms bind apart may be
+/// either's, a slice reads the elements its own arm gives, and a range's end
+/// is the parameter's value at entry, whatever is assigned to it later.
+#[test]
+fn a_range_requirement_reads_joined_slices_and_changed_ends() {
+    let joined = |low: &str, body: &str| {
+        probe(
+            "v: &[u64], given: Bool",
+            "writes(v)",
+            &format!("  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..{low}): v^[k] < 4_u64;"),
+            &format!("  let part = &v^[0_u64..2_u64];\n  if given {{\n    set part = &v^[2_u64..4_u64];\n  }}\n{body}"),
+        )
+    };
+    let ended = |body: &str| probe("v: &[u64], n: u64", "pure", "  requires n <= v^.len;\n  requires forall low(k in 0_u64..n): v^[k] < 4_u64;", body);
+    let excluded = |most: &str| probe("x: u64", "pure", &format!("  requires 4_u64 <= x;\n  requires x <= {most};"), "  if x != 4_u64 {\n    if x != 5_u64 {\n      at_least(n: 0_u64, least: 1_u64);\n    }\n  }");
+    assert_verdicts(&[
+        ("either slice, both small", joined("4_u64", "  need(v: part);"), true),
+        ("either slice, one not known small", joined("2_u64", "  need(v: part);"), false),
+        ("a write through either, the first read", joined("4_u64", "  set part^[0_u64] = 9_u64;\n  need(v: &v^[0_u64..1_u64]);"), false),
+        ("a write through either, the second read", joined("4_u64", "  set part^[0_u64] = 9_u64;\n  need(v: &v^[2_u64..3_u64]);"), false),
+        ("the end as passed", ended("  need(v: &v^[0_u64..n]);"), true),
+        ("the end as changed", ended("  set n = v^.len;\n  need(v: &v^[0_u64..n]);"), false),
+        ("no value is left", excluded("5_u64"), true),
+        ("one value is left", excluded("6_u64"), false),
+    ]);
+}
