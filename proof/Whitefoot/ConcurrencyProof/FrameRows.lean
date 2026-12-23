@@ -183,13 +183,6 @@ theorem here_of (e : m'.strands = m.strands) (here : (m.strand? y).isSome = true
 
 /-! ## What a return leaves in its activation -/
 
-theorem mem_of_root {t : Store} {r : Root} {v : Held} (h : t.root? r = some v) : (r, v) ∈ t.roots := by
-  unfold Store.root? at h
-  obtain ⟨z, hz, e⟩ := Option.map_eq_some_iff.mp h
-  have k : z.1 = r := by simpa using List.find?_some hz
-  rw [← k, ← e]
-  exact List.mem_of_find?_eq_some hz
-
 /-- Two machines that agree on an activation find the same of the values its
 bindings hold. -/
 theorem heldAlike {act : ActId} (h : SameAct m n act) (um : (m.store.roots.map (·.1)).Nodup)
@@ -212,7 +205,7 @@ theorem heldAlike {act : ActId} (h : SameAct m n act) (um : (m.store.roots.map (
           exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp c).1
         · cases eq
       subst hz
-      exact mem_of_root ((h.roots name).symm.trans (Store.root?_of_mem um mem))
+      exact StrandLocal.mem_of_root? ((h.roots name).symm.trans (Store.root?_of_mem um mem))
     | _ => simp at eq
   exact Bool.eq_iff_iff.mpr ⟨one h um,
     one ⟨h.live.symm, fun x => (h.roots x).symm, fun x => (h.ended x).symm⟩ un⟩

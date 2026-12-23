@@ -3,24 +3,24 @@ import Whitefoot.ConcurrencyProof.JoinChildWalk
 import Whitefoot.OpenOrders
 
 /-!
-# The whole frame of reads at three kinds of step (#1873)
+# Two steps built side by side, and the frame of reads at two kinds of step (#1873)
 
 `FrameRepeatsFor` (`ConcurrencyLemmas.lean`) says that a step is taken alike
-from every machine that agrees on what it reads. Its three classes are proved
-in `FrameRows.lean`, `FrameObjects.lean` and `FrameSites.lean`. This file
-proves its whole conclusion (`Repeats`) for one kind of step of each class, a
-call (`repeats_call`), a share (`repeats_share`) and a start
-(`repeats_start`), of a strand that owes nothing and runs: a trial of the
-statement, conjunct by conjunct, on the lemmas of `FrameReads.lean`, before the
-classes are proved whole.
+from every machine that agrees on what it reads. `FrameRows.lean`,
+`FrameObjects.lean` and `FrameSites.lean` each have one class of step.
 
 `Pair` holds two steps built side by side: what `Agree` compares, and the
 events each has made so far. A step's own kinds of events come from the same
 derivation with the machine beside itself (`Pair.self`), so that no step's
-events are computed twice.
+events are computed twice. `Pair.repeats` gives the whole conclusion
+(`Repeats`) of a step of any source. `FrameRows.lean` builds the steps of the
+class of rows on `Pair` and on the operations here, a call's (`Pair.called`)
+among them.
 
-`FrameRows.lean` builds the steps of the class of rows on `Pair`, whose
-conclusion (`Pair.repeats`) holds of a step of any source.
+Two trials prove the whole conclusion for one kind of step of a class not yet
+proved whole, of a strand that owes nothing and runs: a share
+(`repeats_share`) and a start (`repeats_start`). Each is deleted when its
+class is proved, the share by #1859 and the start by #826.
 -/
 
 namespace Kernel
@@ -469,64 +469,6 @@ theorem Pair.called {Z : Place → Prop} {A : ActId → Prop} {ks : List EvKind}
     (bindEvents (f.origin, k.acts) args)).strands.find? (·.id == st.id)).isSome = true
   rw [Machine.emit_strands]
   exact here
-
-/-- A call is taken alike, with the whole conclusion of the frame of reads. -/
-theorem repeats_call [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowEvent}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
-    (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
-    (top : st.frames = f :: callers)
-    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.call entry args dests resume))
-    (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
-    Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
-  obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
-  obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
-  obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
-  obtain rfl : st.id = s := StepWalk.found_id hs
-  have ho := originOf_top hs top
-  rw [stepRow going hs active owes mode top row] at hn
-  have hn : StrandStep.next (FrameSample.called (afterRow m st.id t evs) { st with steps := st.steps + 1 } f callers
-      ((afterRow m st.id t evs).counts f.origin) entry args dests resume)
-      (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next m₁ e := hn
-  obtain ⟨rfl, rfl⟩ := StrandStep.next.inj hn
-  have here : ((afterRow m st.id t evs).strand? st.id).isSome = true := by
-    rw [afterRow_strand, hs]
-    rfl
-  obtain ⟨t', run, left⟩ := (Pair.self im.record (· = st.id) f.origin).row (y := st.id) rfl row
-    fun _ _ => trivial
-  obtain rfl : t = t' := (RowResult.ok.inj (row.symm.trans run)).1
-  have kinds := (left.called (st := { st with steps := st.steps + 1 }) (callers := callers)
-    (k := (afterRow m st.id t evs).counts f.origin) (entry := entry) (args := args) (dests := dests)
-    (resume := resume) here trivial).kinds
-  have p := Pair.start im inn ag
-  rw [ho] at p
-  obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun x hx =>
-    named_of kinds (List.mem_append_left _ (access_kind hx))
-  have same := p.agree.counts
-  have q := p.called (st := { st with steps := st.steps + 1 }) (callers := callers)
-    (k := (afterRow m st.id t evs).counts f.origin) (entry := entry) (args := args) (dests := dests)
-    (resume := resume) here (born
-      (by rw [afterRow_counts]; exact (FrameStep.Rel.refl (s := st.id) im).freshCall f.origin)
-      (called_mem (m := afterRow m st.id t evs) (st := { st with steps := st.steps + 1 }) (callers := callers)
-        (entry := entry) (args := args) (dests := dests) (resume := resume)))
-  refine q.repeats ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
-  · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
-    show StrandStep.next (FrameSample.called (afterRow n st.id u evs) { st with steps := st.steps + 1 } f callers
-      ((afterRow n st.id u evs).counts f.origin) entry args dests resume) _ = _
-    rw [← same]
-  · rw [noHost] at hi
-    exact absurd hi (Nat.not_lt_zero _)
-  · exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
-  · exact (emit_members _ _ _).trans (afterRow_members _ _ _ _)
-  · intro x hx
-    rcases List.mem_append.mp hx with h | h
-    · exact (row_plain h).1 x rfl
-    · exact (bind_plain h).1 x rfl
-  · intro x hx
-    rcases List.mem_append.mp hx with h | h
-    · exact absurd rfl ((row_plain h).2 x)
-    · exact absurd rfl ((bind_plain h).2 x)
 
 end Call
 

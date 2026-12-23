@@ -2113,7 +2113,7 @@ names and leaves `X` open (section 8).
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` and `FrozenNeverChanges` are proved | no (inferred) |
-| E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), whose `Pair` F1 builds on | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
+| E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, in `FrameSample.lean`, two steps built side by side (`Pair`), on which F1 builds, and, as a trial of `FrameRepeatsFor`, its whole conclusion for a share and a start, each deleted when F2 (the share) or F3 (the start) is proved | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
 | X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `OrdersReadBack` | the frame statements, `FrameFromEvents` among them, `EventsStayWithTheirStrand`; the theorems of E | no (inferred) |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
 | M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame statements, the invariants, `ReachableWellFormed` | yes |
@@ -3944,8 +3944,8 @@ The decidable forms hold at every machine the scripts' executions pass
 through, the creations and ends of life of `consumer`, `closeInStatement`
 and `lateRelease` among them. Item #1197 proved `FrameWrites` and
 `FrameRecords` by the walk over every kind of step, and #825
-`FrameFromEvents`; F1 to F3 prove `FrameRepeats` by cases over the controls, of which F1's part
-(`FrameRepeatsRows`) is proved.
+`FrameFromEvents`; F1 to F3 prove `FrameRepeats` by cases over the controls, of
+which F1's part (`FrameRepeatsRows`) is proved.
 
 **Shared with part L1.** Items 777, 778 and 779 have had no run on
 2026-12-07 and each splits the step function by cases. The frame lemmas are
