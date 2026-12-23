@@ -2577,7 +2577,7 @@ pub(crate) enum CheckedExpression {
         /// Resolved places at formation, including every alternative
         /// of a reference. Split lowering refines captured places from the
         /// body's completed write footprint without resolving aliases again.
-        write_places: Vec<super::places::ResolvedPlace>,
+        write_places: super::places::Places,
     },
     /// The referent value read through such a holder [TYPE-7]. The holder
     /// itself stays a distinct expression, so lowering never has to guess
@@ -3131,7 +3131,6 @@ pub(crate) struct CheckedHeldCall {
     pub(crate) requirement: NodePath,
     /// None denotes the enclosing callable's symbolic caller statement.
     pub(crate) atomic: Option<NodePath>,
-    pub(crate) protected: Vec<super::places::ResolvedPlace>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3201,7 +3200,7 @@ pub(crate) struct CheckedFunction {
     /// owned bindings, constants or immutable incoming-reference anchors,
     /// never mutable reference-holder links to expand again. This inventory is
     /// not authority for the holder's target at any particular program point.
-    pub(crate) reference_origins: Vec<Vec<super::places::ResolvedPlace>>,
+    pub(crate) reference_origins: Vec<super::places::Places>,
     /// Whether the independently established body-entry requirements close to
     /// a contradiction. The contradiction is retained proof metadata.
     pub(crate) body_disposition: CheckedBodyDisposition,

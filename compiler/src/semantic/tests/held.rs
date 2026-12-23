@@ -20,7 +20,6 @@ fn forwarded_observations_retain_symbolic_and_concrete_origins() {
         assert!(sample.held_parameters.is_empty());
         assert_eq!(sample.held_calls.len(), 1);
         assert!(sample.held_calls[0].atomic.is_some());
-        assert_eq!(sample.held_calls[0].protected.len(), 1);
     });
 }
 

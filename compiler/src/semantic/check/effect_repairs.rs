@@ -5,10 +5,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{CheckStop, Checker, EffectSet, FunctionId, FunctionSignature, LocalBinding};
+use super::{CheckStop, Checker, EffectRow, FunctionId, FunctionSignature, LocalBinding};
 use crate::semantic::model::{CheckedEffectStep, CheckedStatePath};
-use crate::semantic::places::{CapturedValue, PlaceStep, ResolvedPlace, WindowPart};
-use crate::syntax::NodeId;
+use crate::semantic::places::{CapturedValue, Listing, Places, WindowPart};
 use crate::{DeclarationId, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
 /// Private inputs to the same checker, never enabled for accepted programs.
@@ -17,7 +16,7 @@ pub(super) enum RepairMode {
     #[default]
     Ordinary,
     Capture(HashMap<FunctionId, RepairBody>),
-    Validate(HashMap<DeclarationId, EffectSet>),
+    Validate(HashMap<DeclarationId, EffectRow>),
 }
 
 impl RepairMode {
@@ -40,7 +39,7 @@ impl RepairMode {
 
 #[derive(Clone)]
 pub(super) struct RepairBody {
-    pub(super) direct: EffectSet,
+    pub(super) direct: EffectRow,
     pub(super) calls: Vec<EffectCall>,
 }
 
@@ -144,41 +143,33 @@ impl Checker<'_, '_> {
 
     pub(super) fn effect_repair_call(
         &self,
-        node: NodeId,
         caller: &FunctionSignature,
         callee: &FunctionSignature,
-        actuals: &[Vec<ResolvedPlace>],
+        actuals: &[Places],
         captures: &[CapturedValue],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<EffectCall, CheckStop> {
         let mut parameters = Vec::with_capacity(callee.parameters.len());
         for (index, parameter) in callee.parameters.iter().enumerate() {
             let mut bases = Vec::new();
-            for place in actuals.get(index).into_iter().flatten() {
-                let complete = place.path.iter().all(|step| match step {
-                    PlaceStep::Descendant(_) | PlaceStep::Entries(_) => false,
-                    PlaceStep::Index(value) | PlaceStep::Page(value) => {
-                        self.captured_parameter(*value, bindings).is_some()
-                    }
-                    PlaceStep::Range(range) => {
-                        self.captured_parameter(range.start, bindings).is_some()
-                            && self.captured_parameter(range.end, bindings).is_some()
-                    }
-                    _ => true,
-                });
-                for path in self.effect_paths_for_place(node, place, bindings)? {
-                    // Atomic and local roots are framed out of the enclosing
-                    // row. Direct atomic accesses retain their usual checks.
-                    if caller
-                        .parameters
-                        .iter()
-                        .any(|p| p.declaration == path.path.root)
-                    {
-                        bases.push(EffectBase {
-                            path: path.path,
-                            complete,
-                        });
-                    }
+            for paths in actuals
+                .get(index)
+                .map(|places| self.growing_effect_paths(places, bindings))
+                .unwrap_or_default()
+            {
+                // Atomic and local roots are framed out of the enclosing
+                // row. Direct atomic accesses retain their usual checks.
+                if caller
+                    .parameters
+                    .iter()
+                    .any(|p| p.declaration == paths.root())
+                {
+                    let named = self.types.effect_graph.named(&paths, Listing::Rejection);
+                    bases.extend(
+                        named
+                            .into_iter()
+                            .map(|(path, complete)| EffectBase { path, complete }),
+                    );
                 }
             }
             parameters.push(EffectArgument {
@@ -208,7 +199,7 @@ impl Checker<'_, '_> {
                 continue;
             }
             let exhibited = self.repair_exhibition(*id, &bodies, &HashMap::new())?;
-            if Checker::effect_row_matches(&signature.declared_effects, &exhibited) {
+            if self.repaired_row_matches(&signature.declared_effects, &exhibited) {
                 continue;
             }
             let component = recursive_component(*id, &bodies, &self.types.signatures);
@@ -221,7 +212,7 @@ impl Checker<'_, '_> {
                 validated = component.iter().all(|id| {
                     self.repair_exhibition(*id, &bodies, &rows)
                         .is_ok_and(|body| {
-                            Checker::effect_row_matches(
+                            self.repaired_row_matches(
                                 &rows[&self.types.signatures[id.0 as usize].declaration],
                                 &body,
                             )
@@ -296,12 +287,18 @@ impl Checker<'_, '_> {
         Ok(())
     }
 
+    /// [EFF-2]'s judgment of `row` against the listed effects of a body.
+    fn repaired_row_matches(&self, row: &EffectRow, exhibited: &EffectRow) -> bool {
+        let graph = &self.types.effect_graph;
+        graph.matches(row, &graph.of_row(exhibited))
+    }
+
     fn repair_exhibition(
         &self,
         id: FunctionId,
         bodies: &HashMap<FunctionId, RepairBody>,
-        rows: &HashMap<DeclarationId, EffectSet>,
-    ) -> Result<EffectSet, CheckStop> {
+        rows: &HashMap<DeclarationId, EffectRow>,
+    ) -> Result<EffectRow, CheckStop> {
         let body = bodies
             .get(&id)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
@@ -315,7 +312,7 @@ impl Checker<'_, '_> {
                 for path in paths {
                     for projected in call.project(path)? {
                         if write {
-                            exhibited.add_declared_write(projected);
+                            exhibited.add_write(projected);
                         } else {
                             exhibited.add_read(projected);
                         }
@@ -330,7 +327,7 @@ impl Checker<'_, '_> {
         &self,
         component: &[FunctionId],
         bodies: &HashMap<FunctionId, RepairBody>,
-    ) -> Result<HashMap<DeclarationId, EffectSet>, CheckStop> {
+    ) -> Result<HashMap<DeclarationId, EffectRow>, CheckStop> {
         // Parameter edges run from a callee formal to the caller formal that
         // supplies it. A growing edge participates in recursion exactly when
         // its caller root can reach its callee root again. Function SCCs alone
@@ -423,7 +420,7 @@ impl Checker<'_, '_> {
                                 .iter()
                                 .any(|p| p.root == argument.declaration)
                             {
-                                exhibited.add_declared_write(base.path.clone());
+                                exhibited.add_write(base.path.clone());
                             }
                             if callee_row
                                 .reads
