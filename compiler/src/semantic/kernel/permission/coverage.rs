@@ -9,10 +9,10 @@
 //! a write. Roots and fields compare as written; a subscript, page, range,
 //! window part or unknown step may be any other, and a path covers a path
 //! above or below it. An access the state does not resolve covers the roots
-//! it may reach. The entry an atomic target selects by a key is storage of
-//! its own in the list and an element below the target's binding in the
-//! active checker's paths, so there the first subscript of such a path names
-//! the storage itself.
+//! it may reach. What an atomic target selects by a key or a key set is
+//! storage of its own in the list and an element, or the set's entries, below
+//! the target's binding in the active checker's paths, so there the first step
+//! of such a path that selects elements names the storage itself.
 //!
 //! A reference variable of several places is the one form compared by its
 //! variable and not by each place. The active checker gives every statement
@@ -195,7 +195,7 @@ fn matched(
         let Some((parent, step)) = places.last(one) else {
             for root in places.roots(one).into_iter().filter(|root| names(form, *root, own)) {
                 found.insert(Follows::Steps(0));
-                if keyed.contains(&root) && matches!(own.path.first(), Some(PlaceStep::Index(_))) {
+                if keyed.contains(&root) && matches!(own.path.first(), Some(PlaceStep::Index(_) | PlaceStep::Entries(_))) {
                     found.insert(Follows::Steps(1));
                 }
             }
