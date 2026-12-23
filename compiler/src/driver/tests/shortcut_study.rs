@@ -1032,6 +1032,56 @@ fn the_old_new_comparison_pairs_a_postcondition_s_subscript_exit_by_exit() {
     assert_eq!(compared(false, Second::Open), (2, 0, 1));
 }
 
+/// The exits of one record are compared each by itself, so a proved one asks
+/// whether its state is contradictory though another exit is open, and an
+/// open one asks nothing. A proof in a contradictory state is none of the new
+/// checker's alone.
+#[test]
+fn a_proved_exit_beside_an_open_one_is_asked_whether_its_state_is_contradictory() {
+    let source = format!(
+        "fn probe(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n  ensures r <= rows^[i].len;\n}} {{\n  if i > 0_u64 {{\n    return 0_u64;\n  }}\n  return 0_u64;\n}}\n\n{BUMP}"
+    );
+    let records = recorded(|| check_source(&source)).expect("the program is accepted");
+    let record = records.into_iter().find(|record| record.function == "probe").expect("probe is judged");
+    // Whether the function is asked, and the proofs of the new checker's
+    // alone, where the proved exit's answer to the question is `contradictory`.
+    let compared = |contradictory: Option<bool>| {
+        let mut record = record.clone();
+        let Some(Ok(judged)) = &mut record.judged else {
+            panic!("probe's sources are judged");
+        };
+        let read = judged
+            .kinds
+            .iter()
+            .position(|kind| *kind == obligations::RecordKind::RelationBounds(RelationPlace::Postcondition))
+            .expect("the postcondition reads a subscript");
+        let Slot::Exits(exits) = &mut judged.sources.answers[read] else {
+            panic!("the read is answered at its exit");
+        };
+        let mut open = exits[0].clone();
+        for (exit, outcome, contradictory) in [
+            (&mut exits[0], Outcome::Proved, contradictory),
+            (&mut open, Outcome::Open { undecided: Vec::new() }, None),
+        ] {
+            let ExitAnswer::Judged { answer, .. } = exit else {
+                panic!("the exit owes the read");
+            };
+            answer.outcome = outcome;
+            answer.contradictory = contradictory;
+        }
+        exits.push(open);
+        let active = record.active.as_mut().expect("the active checker answered probe");
+        active.discharged.fill(Some(true));
+        active.discharged[read] = Some(false);
+        let records = [record];
+        let only_new = compare_old_new("run", &records).only_new.values().map(Vec::len).sum::<usize>();
+        (contradiction_unasked(&records).contains("probe"), only_new)
+    };
+    assert_eq!(compared(None), (true, 1), "not asked yet");
+    assert_eq!(compared(Some(false)), (false, 1), "a proof of the new checker's alone");
+    assert_eq!(compared(Some(true)), (false, 0), "a proof in a contradictory state");
+}
+
 /// The comparison runs over a real check: the records the active checker
 /// answered pair with the new checker's, and the exact addition's pair is one
 /// both prove.
