@@ -383,7 +383,7 @@ private theorem reached_scope (passed : ModulesPass pr l3 sel p u)
   exact mem
 
 private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr l3 sel p u)
-    (inputs : ExternalResults pr l3 p) (interfaces : RowsInDomain pr l3)
+    (inputs : ExternalResults pr l3 p) (interfaces : RowsInDomain l3)
     (finite : FiniteInstances pr l3 p) (view : ViewOf enc pr l3 p)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
     {t : Ty} (ht : TypeRoot pr l3 p i t) :
@@ -401,7 +401,8 @@ private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr
   have domain : Scoped (typeParts i.args).length (constants i.args).length w := by
     rw [nt, nc]
     exact inScope
-  exact ⟨applied.subst args _, domain.subst (types_scoped i.args closed) (constants_scoped closed)⟩
+  exact ⟨applied.subst (fun t ht => args t (key_mem ht)) _ (functions_applied i.args args),
+    domain.subst (types_scoped i.args closed) (constants_scoped closed) (functions_scoped i.args closed)⟩
 
 end PartsWalk
 

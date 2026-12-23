@@ -182,7 +182,7 @@ theorem base_place {g : RelFrame τ} {bs : List Bounded} (hp : bs.Pairwise fun a
   cases hf : bs.find? fun b' => (Term.name b.v).beq (.name b'.v) with
   | none =>
     have := List.find?_eq_none.1 hf b hb
-    simp [term_beq_self] at this
+    simp [term_beq_refl] at this
   | some b' =>
     have hk := List.find?_some hf
     have e : Term.name b.v = Term.name b'.v := term_beq_iff.1 hk
@@ -313,7 +313,7 @@ def setInt (r : Term → Int) (x : String) (z : Int) (t : Term) : Int := if t.be
 
 theorem setInt_self (r : Term → Int) (x : String) (z : Int) : setInt r x z (.name x) = z := by
   unfold setInt
-  rw [term_beq_self]
+  rw [term_beq_refl]
   rfl
 
 theorem setInt_ne (r : Term → Int) {x : String} (z : Int) {t : Term} (h : t ≠ .name x) :

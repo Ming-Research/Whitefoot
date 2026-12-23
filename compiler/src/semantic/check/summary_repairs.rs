@@ -242,6 +242,7 @@ impl TypeContext<'_> {
                     required_relation, ..
                 } => required_relation.clone(),
                 SemanticIssueKind::UndischargedPostcondition(detail) => detail.relation.clone(),
+                SemanticIssueKind::UndischargedRelation { instance, .. } => instance.clone(),
                 SemanticIssueKind::UndischargedCallRequirement(detail) => {
                     detail.instantiated_goal.clone()
                 }
@@ -277,6 +278,7 @@ fn proof_repair(kind: &mut SemanticIssueKind) -> Option<&mut String> {
         }
         SemanticIssueKind::UndischargedPostcondition(detail) => Some(&mut detail.mechanical_fix),
         SemanticIssueKind::UndischargedBoundsObligation { mechanical_fix, .. }
+        | SemanticIssueKind::UndischargedRelation { mechanical_fix, .. }
         | SemanticIssueKind::UndischargedIntegerDomainObligation { mechanical_fix, .. }
         | SemanticIssueKind::UndischargedConversionDomainObligation { mechanical_fix, .. }
         | SemanticIssueKind::UndischargedRangeFormationObligation { mechanical_fix, .. }

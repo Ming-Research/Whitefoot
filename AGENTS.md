@@ -311,10 +311,16 @@ program execution.
   each on the same revisions as the gate where the change touches a path its
   jobs read (`.github/change-scope.sh`), and whole on each push to `main`
   that is not an engine merge and in `weekly.yml`, which calls `gate.yml`
-  (all groups, on Linux), `io-hosts.yml` and `sanitizers.yml` on `main`'s head
+  (all groups, on Linux), `io-hosts.yml`, `sanitizers.yml` and
+  `runtime-model.yml` on `main`'s head
   and which the engine starts once a week (`start_every` of `ci.nightly` in
   `wf-agents.toml`); the engine reads its runs and says `main` is red while
   the latest fails,
+  `runtime-model.yml` in `weekly.yml` and on request, never a check of a merge
+  (GenMC, a model checker, over every execution of small clients of the
+  concurrent map and the shared objects; its header says what a failure means,
+  and a branch that changes those protocols runs it from a `tmp-` workflow whose
+  job `uses: ./.github/workflows/runtime-model.yml`),
   `map-sanitizers.yml` on every push to a PR that changes the concurrent map's
   runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
   the PR's head),
@@ -332,7 +338,8 @@ program execution.
   the measurements `[ci.measure.<name>]` of `wf-agents.toml`
   (`compiler-compare`, `compare-firn`, `compute-placement`,
   `compute-regression`, `fast-check`, `firn-build`, `firn-bytes`,
-  `firn-check-time`, `hash-map-bench` and `interpreter-compare`: paired
+  `firn-check-time`, `handoff-latency`, `hash-map-bench` and
+  `interpreter-compare`: paired
   timing, run by `measure.yml` on the engine-only NUC when an agent or the
   owner names one, never on a push or a pull request; each is the file
   `measure/<name>`, and a compiler it builds is kept by
@@ -407,7 +414,9 @@ leaves Cargo and the test harness at every available processor unless
 `CARGO_BUILD_JOBS` or `RUST_TEST_THREADS` names fewer, prints the wall time
 every 30 seconds and when the command ends, with the command's user and system
 time on Linux and macOS, and stops a command after 30 minutes unless
-`WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds. It compares each
+`WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds, and where
+`WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET` is set, as for the Lean build, no
+earlier than that many seconds past the stage's budget. It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
 the command's status. For each Linux stage and CPU model, count only runs of
 that stage on that model that ended with `exit 0`. Once at least 20 such runs

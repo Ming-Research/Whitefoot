@@ -93,7 +93,10 @@ rows of the program. -/
 abbrev Views (Q : Type) := StrandId → Nat → SiteView Q
 
 /-- Which concrete places a view's place stands for, at a site and for one
-of its members by its place among them. -/
+of its members by its place among them. `den o n k p x` holds of the places
+`x` that member `k` reaches at the view place `p` when it runs alone from its
+launch, which is what its own facts up to that access describe [PAR-1]; of a
+place on a path the member does not take it holds of none. -/
 abbrev Denotes (Q : Type) := StrandId → Nat → Nat → Q → Place → Prop
 
 /-- Machine `m₀` is one that an execution under `env` reaching `m` passes
@@ -116,8 +119,15 @@ whatever the judgment says. -/
 def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :=
   ∀ o n, env.overlap o n = true → (V o n).permits J = true
 
+-- spec PAR-1 22bad289df1a8404
 /-- The one derivation is sound: an obligation it proves holds of the places
-its places stand for, at any two distinct members of a site. Proved with the
+its places stand for, at any two distinct members of a site. Those are the
+places each of the two reaches when run alone from the launch (`Denotes`), so
+the facts a member itself establishes on the way to its access, and the
+conditions of its branches, hold of them [PAR-1]. A site inside a member
+executed overlapped is one of these sites, launched where the members before
+the enclosing one may not have run, so what is proved there rests on no fact
+one of them establishes [PAR-1]. Proved with the
 relations of a certificate's steps, it is taken only at the site of a loop
 that carries the certificate, and only for the relations that loop's own
 step judgment gives its steps [PRF-1]. A filling whose step judgment is part
@@ -356,11 +366,11 @@ theorem SitesFaithfulIn.wordPrivate {C P Q : Type} [Code C P] {c : C} {J : Judge
   simpa [pref, noBoundary] using List.all_eq_true.mp atEvent (y, k) mem
 
 /-- The places a row's records name: each access's, and the places a
-reference written to a whole root selects, with a range's base. -/
+reference written to a whole root selects, including bases and selector dependencies. -/
 def RowEvent.places (es : List RowEvent) : List Place :=
   es.flatMap fun
     | .access a _ => [a.place]
-    | .refBind _ ts b => ts ++ b.toList
+    | .refBind _ ts b => ts ++ b.places
 
 /-- The places a control names, as its row names them. -/
 def Control.places {P : Type} : Control P → List Place
@@ -393,10 +403,10 @@ def Control.passes {P : Type} : Control P → List Held
   | .overlap members _ _ => members.flatMap fun x => x.2.map (·.2)
   | _ => []
 
-/-- The places a held value selects: a reference's targets and a range's
-base; none for an owned value. -/
+/-- The places a reference names include its targets, the range base and
+the selecting key sets. An owned value names no place. -/
 def Held.places (h : Held) : List Place :=
-  h.targets.getD [] ++ h.base.toList
+  h.targets.getD [] ++ h.support.places
 
 /-- Place `p` is one a frame of activation `act` may name: a place whose root
 is no binding; a binding of `act`; a place under a member's copy of a cell,
@@ -813,7 +823,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     ∀ next, ctl ≠ .atomicEnd next
 
 -- spec PAR-1 7c89a09ef20c9fc2
--- spec PAR-2 3a4f062301d501c9
+-- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the
 execution under `env` reaching `m` passed: where it derives each obligation
 of a member with no fact a member before it establishes [PAR-1], or of an
@@ -908,6 +918,27 @@ def Family.Holds (T : Owned → Prop) : Family → Option Held → Prop
   | .op _ _, _ => False
   | .mark _, _ => True
 
+/-- Whether a read gives a keyed component. -/
+def keyedRead : Option Held → Bool
+  | some (.owned (.keyed _)) => true
+  | _ => false
+
+/-- Whether the last step of a place selects into a keyed component. Such
+an entry holds only `Option` values [PRE-1]. -/
+def Store.selectsEntry (s : Store) (p : Place) : Bool :=
+  !p.path.isEmpty && keyedRead (s.get? ⟨p.root, p.path.dropLast⟩)
+
+/-- The type of a pending reduction target at its reached address.
+A map entry has type Option<V> [PRE-1, OP-4]. This constrains the values
+of the cell type at a join even for a mark into a vacant place [PAR-4].
+The family laws alone say nothing about the shape of those values. -/
+def Cell.EntryTypeAtJoin {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P)
+    (starter : Strand P) (cells : List Cell) (next : P) (cl : Cell) (T : Owned → Prop) : Prop :=
+  ∀ (u : Machine P) (st : Strand P) (ids : List StrandId),
+    PassesThrough c env m u → u.strand? starter.id = some st →
+    st.frames = starter.frames → st.reach = starter.reach → st.mode = .joining ids cells next →
+    u.store.selectsEntry (st.reached cl.cell) = true → ∀ v, T v → ∃ e, Sparse.pack (some v) = some e
+
 /-- Every cell a site lists, at each site the execution reaching `m` passes,
 is of a lawful family at its type's values `T cl.cell` and holds, as the
 strand that reaches the site reaches it, a value of that type (part L3).
@@ -921,7 +952,8 @@ def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop)
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs (.overlap members cells next) →
-    cl ∈ cells → cl.family.Lawful (T cl.cell) ∧ cl.family.Holds (T cl.cell) (s'.get? (st.reached cl.cell))
+    cl ∈ cells → cl.family.Lawful (T cl.cell) ∧ cl.family.Holds (T cl.cell) (s'.get? (st.reached cl.cell)) ∧
+      cl.EntryTypeAtJoin c env m st cells next (T cl.cell)
 
 /-! ## The cells of an actual launch -/
 
@@ -1157,13 +1189,14 @@ def HostOrderAdmits {P : Type} (m : Machine P) (h₀ h : List Event) : Prop :=
 /-- An environment `env'` that differs from `env` only in the relative
 places, in its orders, of an origin of a member of a site `m` took and an
 origin outside that member: the same host outcomes and writes, the same
-termination, input values and trusted base; the order of a release is the
+termination, input values, map positions, storage costs and trusted base.
+The order of a release is the
 code's, which the step that owes it carries [STOR-3]. -/
 def MemberReordering {P : Type} (m : Machine P) (env env' : Env) : Prop :=
   let swapped := Swaps (Exchangeable m)
   env'.inputs.hostOutcome = env.inputs.hostOutcome ∧ env'.inputs.hostWrites = env.inputs.hostWrites ∧
     env'.inputs.termination = env.inputs.termination ∧ env'.inputs.inputValue = env.inputs.inputValue ∧
-    env'.exhaust = env.exhaust ∧
+    env'.inputs.maps = env.inputs.maps ∧ env'.exhaust = env.exhaust ∧
     swapped env.inputs.hostOrder env'.inputs.hostOrder ∧
     swapped env.inputs.sharedOrder env'.inputs.sharedOrder ∧
     swapped env.inputs.firstEnd env'.inputs.firstEnd ∧

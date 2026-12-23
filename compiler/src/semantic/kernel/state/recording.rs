@@ -104,9 +104,9 @@ impl KeptForm {
         Context {
             function: &self.function,
             contracts: &self.contracts,
-            constants: &self.constants,
             names: &self.names,
             vacuity: Vacuity::Unasked,
+            alone: None,
         }
     }
 
@@ -137,6 +137,7 @@ impl KeptForm {
             nominals: &self.nominals,
             elements: &self.elements,
             derived_consts: &self.derived_consts,
+            constants: &self.constants,
         }
     }
 }
@@ -364,6 +365,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     if waits {
         if census {
@@ -578,14 +580,15 @@ fn audit_sources(
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
         contracts: inputs.contracts,
-        constants: inputs.constants,
         names,
         vacuity: Vacuity::Unasked,
+        alone: None,
     };
     let formed = sources::form(&mut state, &mut TypeRanges { outcome }, &context)?;
     sources::audit::audit(&mut state, function, &formed)
@@ -688,7 +691,7 @@ fn check_accesses(
             && accesses.iter().all(|access| {
                 access.kind == AccessKind::Read
                     && match &access.place {
-                        Accessed::Path { root, .. } => reaches(*root),
+                        Accessed::Places { roots, .. } => roots.iter().copied().all(reaches),
                         Accessed::Unresolved { .. } => true,
                     }
             });
@@ -777,10 +780,7 @@ fn check_read(
                 if state.value_of(point, &index)? != Some(state.class(offset)?) {
                     return Ok(());
                 }
-                ReadStep::Index(Linear {
-                    terms: vec![(index, 1)],
-                    constant: 0,
-                })
+                ReadStep::Index(Linear::term(index))
             }
             IrStep::Page(_) | IrStep::Range { .. } | IrStep::All => return Ok(()),
         });

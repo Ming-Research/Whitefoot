@@ -86,7 +86,7 @@ private def parameter (sc : NameScope) (args : List TyW) : Bool :=
   let sc := scope (tyN "T" args) [(0, site)]
   parameter sc args && (expandArgs sc none sc.d.site args).1.isNone &&
     (FullArguments.read sc none sc.d.site args).isNone &&
-    rawArgsOf sc sc.d == [(.semantic, condRej "FN-3" 9 site ["p", "u8"])]
+    rawArgsOf sc (Inventory.ofProgram sc.pr sc.l3 sc.p) sc.d == [(.semantic, condRej "FN-3" 9 site ["p", "u8"])]
 
 -- The fallback unit branch of namedTy needs a module or an enum
 -- variant. Neither has a class admitted by a type-name lookup.

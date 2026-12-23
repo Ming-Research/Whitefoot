@@ -153,7 +153,7 @@ def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
       xs.map Argument.kind ≠ ks → generics ≠ some [] →
         match r with
         | .prel n =>
-          if sc.l3.exchange n then
+          if Prelude.implicitHeader n then
             ∃ bad, (Modules.Stage.semantic, bad) ∈ errors ∧ bad.rule = "OP-10" ∧ bad.site = c.site
           else Cites errors c.site "FN-2" 1
         | _ => Cites errors c.site "FN-2" 1
@@ -778,12 +778,13 @@ def ParameterOrigins : Prop :=
 def ArgumentSubstitution : Prop :=
   (∀ xs a b, L3.substitute xs a = some b →
     b.kind = a.kind ∧
-    (L3.typePart b = (L3.typePart a).map (Ty.subst (L3.typeParts xs) (L3.constants xs))))
+    (L3.typePart b = (L3.typePart a).map (Ty.subst (L3.typeParts xs) (L3.constants xs) (L3.fnParts xs))))
 
 def InstantiationArity : Prop :=
-  (∀ inv ctx site d ts cs decl, Inventory.find? inv d = some decl →
-    instantiationFaults inv ctx site (.named d ts cs) = [] →
-    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ L3.RuntimeForm d)))
+  (∀ inv ctx site d ts cs fs decl, Inventory.find? inv d = some decl →
+    instantiationFaults inv ctx site (.named d ts cs fs) = [] →
+    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ L3.RuntimeForm d)) ∧
+      fs.length = decl.fparams)
 
 def ArgumentEncoding : Prop :=
   ∃ enc, L3.EncodingFaithful enc

@@ -105,6 +105,7 @@ impl Walker<'_> {
                 callee: function,
                 requires_clause: requirement.clause.clone(),
                 subject: requirement.subject,
+                route: None,
             };
             if self.has_ordinary(call, &subject) {
                 let goal = self.goal_comparisons_with(

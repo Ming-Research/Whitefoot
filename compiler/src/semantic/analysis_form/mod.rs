@@ -76,9 +76,18 @@ pub(crate) struct SourceNames<'a> {
 }
 
 /// What the new checker gave of one function under the draft's rules: its
-/// fact sources judged by the one derivation, or the state failure that
-/// stopped them.
-pub(crate) type DraftRun = Result<super::kernel::sources::Sources, super::kernel::state::StateFailure>;
+/// fact sources judged by the one derivation, or what stopped them.
+pub(crate) type DraftRun = Result<super::kernel::sources::Sources, DraftStop>;
+
+/// Why the new checker formed no fact sources of a function.
+#[derive(Clone, Debug)]
+pub(crate) enum DraftStop {
+    /// Its state did not form.
+    State,
+    /// A type at one of its positions carries an invariant on more paths than
+    /// the limit allows, which rejects the function [INV-2].
+    OverLimit(Box<super::kernel::invariant::positions::OverLimit>),
+}
 
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
 /// checks it against the phase's invariants; under the draft's rules the new
@@ -106,8 +115,12 @@ pub(crate) fn check_form(
     #[cfg(test)]
     super::kernel::permission::recording::observe(function, &form, inputs);
     Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
+        if let Some(over) = super::kernel::invariant::positions::over_limit(function, &form, inputs) {
+            return Err(DraftStop::OverLimit(Box::new(over)));
+        }
         super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY)
             .map(|(sources, _)| sources)
+            .map_err(|_| DraftStop::State)
     }))
 }
 
@@ -431,7 +444,7 @@ impl<'a> Builder<'a> {
     }
 
     /// The entry block: every incoming root's content, the requirements
-    /// holding at entry, and the point where records with no body site go.
+    /// holding at entry, each after the records of its own reads, and the point where records with no body site go.
     fn entry(&mut self) -> Result<(), SemanticCompilerFailure> {
         let entry = self.new_block()?;
         self.current = Some(entry);
@@ -455,6 +468,7 @@ impl<'a> Builder<'a> {
             }
         }
         for (ordinal, requirement) in function.requirements.iter().enumerate() {
+            self.requirement_records(&requirement.clause)?;
             let node = self.node(&requirement.clause)?;
             let ordinal = u32::try_from(ordinal).map_err(|_| self.failure)?;
             self.emit(

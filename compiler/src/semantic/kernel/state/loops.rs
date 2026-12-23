@@ -248,6 +248,11 @@ impl State<'_> {
         Ok(Some(Test { header, upper, binder }))
     }
 
+    /// The header of `region`'s counted loop, where a path reaches it.
+    pub(crate) fn counted_header(&self, region: IrRegionId) -> Result<Option<IrBlockId>, StateFailure> {
+        Ok(self.test(region)?.and_then(|test| u32::try_from(test.header).ok()).map(IrBlockId))
+    }
+
     /// The value the entry binds a freed binder's content to: the value its
     /// declaring write writes.
     fn bound(&mut self, content: IrValueId) -> Result<ValueId, StateFailure> {
@@ -330,7 +335,11 @@ impl State<'_> {
             Node::Offset { value, .. } => self.varies_within(inside, *value, seen),
             // The binder of one iteration is another value in the other.
             Node::Iteration(_) => true,
-            Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Unspecified => false,
+            Node::Constant(_)
+            | Node::ConstGeneric(_)
+            | Node::DerivedConst(_)
+            | Node::NamedConst(_)
+            | Node::Unspecified => false,
             #[cfg(test)]
             Node::WaitParameter(_) => false,
         };

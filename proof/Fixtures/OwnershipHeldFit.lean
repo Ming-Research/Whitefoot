@@ -289,6 +289,7 @@ private def isolate : Option (List Bool) := do
   let u := m.store.setRoot here (some (.ref other))
   let v := m.store.setRoot (.binding (f.act.1, f.act.2 + 1) "w") (some (.ref q))
   let noRow := { c with body := { c.body with row := [] } }
+  let noParams := { c with body := { c.body with params := [], row := [] } }
   let noHolders := { a with holders := [] }
   return [
     both s m.store, both m.store s, both s s, both e (s.setRoot incoming none),
@@ -298,11 +299,13 @@ private def isolate : Option (List Bool) := do
     atomicSources noRow m.store s f.act a node true,
     atomicSources c m.store m.store f.act noHolders node true,
     atomicSources noRow m.store s f.act noHolders node true,
-    both (m.store.setRoot incoming none) s]
+    both (m.store.setRoot incoming none) s,
+    atomicSources noParams s s f.act a read true,
+    atomicSources noParams m.store s f.act noHolders node true]
 
 #eval expectEq "independent clauses, input selection, object and activation"
-  isolate (some [false, false, false, false, true, true, true, true,
-    false, false, false, true, true])
+  isolate (some [false, false, false, false, true, true, true, false,
+    false, false, false, false, true, true, true])
 
 /-- Unit inputs for the quantifiers in the state-origin rule. The two
 parameters and the two statement bindings are independent lists. A mixed
@@ -343,7 +346,9 @@ private def rangeOrigins : List Bool :=
 /-- At a begin with no row entries, only valid holders matter. Keep an
 invalid holder first and vary the validity of a second, empty range.
 The first two take the frames below to hold no state. The whole relation
-reads them, and the caller's open statement refuses this begin. -/
+reads them, and the caller's open statement refuses this begin. The first two
+also drop what the parameter was passed, which names the state and refuses
+the begin by itself. -/
 private def holderOrigins : Option (List Bool) := do
   let l := stateOverField 0 true
   let (m, f, res) ← stepAt l (1, 0)
@@ -352,11 +357,12 @@ private def holderOrigins : Option (List Bool) := do
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let ctx := { c with body := { c.body with row := [] } }
   let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
+  let unpassed := entry.setRoot (.binding f.act (entryName "p")) none
   let input := fun (invalid : Option String) =>
     { a with holders := [{ name := "p", targets := [], invalid := some "ended" },
       { name := "r", targets := [], invalid := invalid }] }
   let check := fun (invalid : Option String) =>
-    atomicSources ctx entry s f.act (input invalid) node true
+    atomicSources ctx unpassed s f.act (input invalid) node true
   return [check (some "ended"), check none,
     stepRealizesAt (some (ctx, input (some "ended"), node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act)
       l.prog some 1 entry f.act (rowStoreBefore l m st f) st.frames res]
@@ -506,10 +512,11 @@ def statementsInTurn : Lowered :=
 `RowFormedPlacesPresent` asks, of each access that writes the record of a
 reference variable its node binds, that the places the record selects exist
 in the store before the access and, outside the activation, fit the
-variable's declared shape. These runs are the one access: a local window `v`
-of which `r` takes the second slot, with its slots whole and with an earlier
-write having left it one; and a reference `r` to an object's state, which
-holds a number or an empty record. The place a window's slot names is not
+variable's declared shape, and that the key sets the reference depends on
+lie outside `r`'s own binding. These runs are the one access: a local window
+`v` of which `r` takes the second slot, with its slots whole, with an earlier
+write having left it one, and with a key set named at `r`'s binding; and a
+reference `r` to an object's state, which holds a number or an empty record. The place a window's slot names is not
 read from its descriptor, so only the count of the slots' parts says whether
 it exists (`Sel.lenShaped` checks `len ≤ cap`, `Store.placeExists` the
 parts). -/
@@ -524,20 +531,23 @@ private def cutWindow (slots : List (Option Owned)) : Store :=
   ({ acts := [formedAct] } : Store).setRoot (.binding formedAct "v")
     (some (.owned (storage 2 4 0 slots)))
 
-/-- The findings at the access that writes `r`'s record, selecting `target`,
-in the store `before`, where the node binds the variables `bound`. -/
-private def formedFound (before : Store) (target : Place) (bound : List String := ["r"]) : List Finding :=
+/-- The findings at the access that writes `r`'s record, selecting `target`
+with the key sets `keys`, in the store `before`, where the node binds the
+variables `bound`. -/
+private def formedFound (before : Store) (target : Place) (bound : List String := ["r"])
+    (keys : List Place := []) : List Finding :=
   formedPlacesFindings cells formedBody formedAct bound (fun _ => []) "run"
     [{ before, prior := [], access := ⟨.write, Place.binding formedAct "r", false, false⟩,
-       added := [.refBind (.binding formedAct "r") [target] none], after := before }]
+       added := [.refBind (.binding formedAct "r") [target] ⟨none, keys⟩], after := before }]
 
 private def secondSlot : Place := ⟨.binding formedAct "v", [Layout.slots, 1]⟩
 
 #eval expectEq "a selection formed over a window cut short" (
   [formedFound (cutWindow [some (u 1), some (u 2)]) secondSlot,
    formedFound (cutWindow [some (u 1)]) secondSlot,
-   formedFound (cutWindow [some (u 1)]) secondSlot []])
-  [[], [("RowFormedPlacesPresent", "run: r")], []]
+   formedFound (cutWindow [some (u 1)]) secondSlot [],
+   formedFound (cutWindow [some (u 1), some (u 2)]) secondSlot (keys := [Place.binding formedAct "r"])])
+  [[], [("RowFormedPlacesPresent", "run: r")], [], [("RowFormedPlacesPresent", "run: r")]]
 
 /-- The window's store and an object's state holding `v`. -/
 private def withState (v : Owned) : Store :=
@@ -1084,5 +1094,261 @@ private def liveOnEntry (L : Lowered) (pt : Pt) : Option (Bool × Bool) := do
   (some [("BoundaryShaped", "function 0 node 1: boundary 0"), ("BoundaryShaped", "function 0 node 1: boundary 1")],
     some (false, true),
     some ([("r", false, true)], [("RowFormedPlacesPresent", "function 0 node 1: r")]))
+
+/-! ### What an exchange, an end take and a destructuring write (#1637)
+
+`writesMatchSources` compares every value a step writes with what its event
+gives it (`evWrites`). An exchange, an end take and a destructuring write
+values they read. In each program below the typed node is patched so that its
+code writes a value of another shape, which a later assignment of the node
+replaces: no check of what the step leaves reads it, and the boundary between
+the two events is not shaped (`BoundaryShaped`). The unpatched twins realize
+their nodes. -/
+
+/-- `x` and `y` exchanged, `r = &x.0`, then `x = Outer(Inner(5), 6)`; the
+code writes `x` a record of no parts at the exchange. -/
+def exchangeByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Outer", .own), ("y", "Outer", .own), ("r", "Inner", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [strct [u 1], u 2]))),
+            .init "y" (.leaf (lit (strct [strct [u 3], u 4])))] [1],
+        nd [.swap (B "x") (B "y"), .formRef "r" (at_ "x" [.field 0]),
+            .assign (B "x") (.leaf (lit (strct [strct [u 5], u 6]))), .scopeExit []] [2],
+        nd [.scopeExit [["x", "y", "r"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "x", [], .owned w => if w == strct [strct [u 3], u 4] then .owned (strct []) else h
+      | _, _, _ => h) id)] else [] }
+
+/-- `y` takes `v`'s last element, then `y = 5`; the code writes `y` a record
+of no parts at the take. -/
+def takeByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("v", "Slots<u64>", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.pop (B "v") "y", .assign (B "y") (.leaf (lit (u 5))), .scopeExit []] [2],
+        nd [.scopeExit [["v", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "y", [], .owned w => if w == u 2 then .owned (strct []) else h
+      | _, _, _ => h) id)] else [] }
+
+/-- `t` destructured into `a` and `b`, then `a = Inner(5)`; the code writes `a` a
+record of no parts at the destructuring. -/
+def destructureByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("t", "Outer", .own), ("a", "Inner", .own), ("b", "u64", .own)],
+      nodes := [
+        nd [.init "t" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.destructure (mv (B "t")) [("a", 0), ("b", 1)] [], .assign (B "a") (.leaf (lit (strct [u 5]))), .scopeExit []] [2],
+        nd [.scopeExit [["t", "a", "b"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "a", [], .owned w => if w == strct [u 1] then .owned (strct []) else h
+      | _, _, _ => h) id)] else [] }
+
+#eval expectEq "values an exchange, a take and a destructuring write: premises, first unrealized step, exit, findings"
+  ([exchangeByCode, takeByCode, destructureByCode].flatMap fun L => [false, true].map fun k =>
+    let r := checkRun (L k)
+    (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
+  ((List.replicate 3 [(true, none, some 0, []),
+    (true, some "function 0 node 1: what it writes", some 0, [])]).flatten)
+
+/-- `takeByCode`'s program with the take's code leaving the length `2`. -/
+def takeKeepsLength : Lowered :=
+  { takeByCode false with
+    patch := [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "v", [0], .owned w => if w == u 1 then .owned (u 2) else h
+      | _, _, _ => h) id)] }
+
+#eval expectEq "a take whose code leaves the length as it was: premises, first unrealized step"
+  (premisesHold takeKeepsLength, firstUnrealized takeKeepsLength)
+  (true, some "function 0 node 1: what it writes")
+
+/-! ### What a node writes into its temporaries (#1637)
+
+An assignment keeps the value it displaces in a temporary, a consuming arm or
+destructuring each field `..` covers, a self-tail call each argument, and the
+self transfer moves each argument from its temporary into the parameter. The
+control releases the first two, and the next activation owns the last. Each
+program below is patched so that its code writes another value of the same
+type there. -/
+
+/-- The box `v` replaced by the box of 9 where the code writes it at `name`. -/
+private def otherBoxAt (name : String) (v : Owned) : Row Pt → Row Pt :=
+  patchRow (fun p h =>
+    match p.root, p.path, h with
+    | .binding _ x, [], .owned w => if x == name && w == v then .owned (boxed (u 9)) else h
+    | _, _, _ => h) id
+
+/-- `x = box(2)` over the live box of 1. -/
+def displacedByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.assign (B "x") (.leaf (lit (boxed (u 2)))), .scopeExit []] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), otherBoxAt (tempName "old" 0) (boxed (u 1)))] else [] }
+
+/-- `let Holder { .. } = move h`, whose one field is a box. -/
+def coveredByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("h", "Holder", .own)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.destructure (mv (B "h")) [] [0], .scopeExit []] [2],
+        nd [.scopeExit [["h"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), otherBoxAt (coverName 0 0) (boxed (u 1)))] else [] }
+
+/-- `releasingTransfer`, whose self-tail call passes the box of 3. -/
+def preparedByCode (patched : Bool) : Lowered :=
+  { releasingTransfer with
+    patch := if patched then [((1, 2), otherBoxAt (tempName "arg" 1) (boxed (u 3)))] else [] }
+
+/-- `releasingTransfer`, whose transfer moves the box of 3 into `left`. -/
+def transferredByCode (patched : Bool) : Lowered :=
+  { releasingTransfer with
+    patch := if patched then [((1, 3), otherBoxAt "left" (boxed (u 3)))] else [] }
+
+/-- An owned selection of variant `variant` of an `Either` that holds `v`,
+its arm covering the field with `..`, or binding it as `w` where `bound`. -/
+def selectedByCode (variant : Nat) (v : Owned) (bound : Bool := false) : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own), ("w", if variant == 0 then "Slots<u8>" else "u64", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit v))] [1],
+        nd [.select (mv (B "e")) variant (if bound then [("w", 0)] else []) (if bound then [] else [0]),
+            .scopeExit []] [2],
+        nd [.scopeExit [if bound then ["e", "w"] else ["e"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- The arm that binds the word 7, its code writing 8 into the binder. -/
+def binderByCode : Lowered :=
+  { selectedByCode 1 eitherWord true with
+    patch := [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "w", [], .owned w => if w == u 7 then .owned (u 8) else h
+      | _, _, _ => h) id)] }
+
+#eval expectEq "values a node writes into its temporaries: premises, first unrealized step, exit, findings"
+  ([displacedByCode, coveredByCode, preparedByCode, transferredByCode].flatMap fun L => [false, true].map fun k =>
+    let r := checkRun (L k)
+    (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
+  [(true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
+   (true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
+   (true, none, some 0, []), (true, some "function 1 node 2: what it writes", some 0, []),
+   (true, none, some 0, []), (true, some "function 1 node 3: what it writes", some 0, [])]
+
+-- An arm that binds nothing writes the part it covers, which no check of
+-- what the step leaves reads, so only the operand's tag tells the variant.
+#eval expectEq "an owned selection of the variant the value holds, and of another: premises, first unrealized step"
+  ([(0, eitherWindow), (1, eitherWord), (0, eitherWord), (1, eitherWindow)].flatMap fun (k, v) =>
+    [false, true].map fun bound => (premisesHold (selectedByCode k v bound), firstUnrealized (selectedByCode k v bound)))
+  (List.replicate 4 (true, none) ++ List.replicate 4 (true, some "function 0 node 1: what it writes"))
+
+#eval expectEq "an arm whose code writes another word into its binder: premises, first unrealized step"
+  (premisesHold binderByCode, firstUnrealized binderByCode) (true, some "function 0 node 1: what it writes")
+
+/-! ### The type of what a read finds (#1637)
+
+A place that names a range is typed at the range's own type, and the elements
+it selects are not of that type. A step that read one of them for the range
+would give its destination a value of another shape. Here the destination
+leaves scope in the same step, so no check of what the step leaves reads it,
+and only the type of the address read refuses the step (`RowEdit.editTyped`). -/
+
+/-- `r = &w[0..1]`, then `x` takes a bare use of what `r` names, or of its
+first element, and leaves scope in the same node. -/
+def rangeRead (element : Bool) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("r", "Range<u64>", .ref),
+        ("x", if element then "u64" else "Range<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.formRange "r" (B "w") 0 1] [2],
+        nd [.init "x" (.leaf (bare (via "r" (if element then [.index "Range<u64>" 0] else [])))),
+            .scopeExit [["x"]]] [3],
+        nd [.scopeExit [["w", "r"]]] [4],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 1), (0, .leLen 1 (B "w")), (0, .ltLen 0 (via "r"))]
+    -- The lowering has no code for one value read from a whole range.
+    patch := if element then [] else [((0, 2), fun _ =>
+      .read (Place.binding oneAct "r") fun h =>
+        match h with
+        | .range _ (q :: _) => .read q fun v =>
+          .write (Place.binding oneAct "x") v (.finish (.scopeExit [Root.binding oneAct "x"]
+            [(Place.binding oneAct "x", releaseWalk cells "Range<u64>")] (0, 3)))
+        | _ => .outside "an empty range")] }
+
+/-- Whether that step's accesses are at the written places' addresses and
+types (`accessesHeld`), are its node's (`accessesMatch`), and its control is
+its node's (`controlMatches`). -/
+def rangeReadActs (element : Bool) : Option (Bool × Bool × Bool) := do
+  let l := rangeRead element
+  let (m, f, res) ← stepAt l (0, 2)
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 2
+  let .ok s rows ctl := res | none
+  let val := valOf [] f.act
+  let before := stepStoreBefore l m
+  let ss := nodeAccesses c a node.evs
+  return (accessesHeld c val m.store before (stackRootTy l.prog some st.frames) f.act rows ss,
+    accessesMatch cells val m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss,
+    controlMatches c 0 l.prog some val a node.evs s f.act ctl)
+
+#eval expectEq "a bare use of a range's element, and of the range: addresses, accesses, control"
+  ([true, false].map rangeReadActs) [some (true, true, true), some (false, true, true)]
+
+-- The event types a use of the whole range; its step does not realize it.
+#eval expectEq "a bare use of a range's element, and of the range: premises, first unrealized step, exit, findings"
+  ([true, false].map fun k =>
+    let r := checkRun (rangeRead k)
+    (premisesHold (rangeRead k), firstUnrealized (rangeRead k), r.exit, r.rowStatements))
+  [(true, none, some 0, []), (true, some "function 0 node 2", some 0, [])]
+
+/-- `v = [1, 2]`, then an assignment to its last element, as the slot at
+offset 1 or as the window's part. -/
+def assignLast (part : Bool) : Lowered :=
+  { prog := [{
+      locals := [("v", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.assign (at_ "v" [if part then .part "Slots<u64>" .last else .index "Slots<u64>" 1]) (.leaf (lit (u 5)))] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(1, .ltLen 1 (B "v"))] }
+
+-- A window's part is no program's to write [TYPE-10].
+#eval expectEq "an assignment to an element, and to the window part that is the same slot: events not typed"
+  ([false, true].map fun k => untypedEvents (assignLast k)) [[], [(0, 1, 0)]]
+
+/-- The fixtures' cells with a descriptor word whose type is not primitive. -/
+def recordWordCells : TypeCells T := { cells with word := "Outer" }
+
+-- The integer a read of `len` finds would not be of the read's type.
+example : ¬ LawfulCells recordWordCells := fun h => absurd h.word_primitive (by decide)
+
+/-- The fixtures' cells with every offset of a window at its first slot, and
+with a window whose `cap` slots all hold an element whatever its `len`. -/
+def oneSlotCells : TypeCells T := { cells with subscript := fun _ => ⟨false, false, fun _ _ _ => 0⟩ }
+
+def fullWindowCells : TypeCells T := { cells with segmented := fun t => t == "Slots<u64>" }
+
+-- Taking the last element would leave an offset below `len` without a value,
+-- or a slot past `len` that must hold one.
+example : ¬ LawfulCells oneSlotCells := fun h =>
+  absurd (h.window_slots "Slots<u64>" (by decide)).1 (by decide)
+
+example : ¬ LawfulCells fullWindowCells := fun h =>
+  absurd (h.window_slots "Slots<u64>" (by decide)).2 (by decide)
 
 end OwnCounter

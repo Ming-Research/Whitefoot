@@ -2,13 +2,14 @@ import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.StackOrder
 
 /-!
-# What the control a row ends with leaves of a reference-valued root (#1584)
+# What the control a row ends with leaves of a root (#1584)
 
 Each control writes the places it names and begins or ends the activations it
 names: a call or a start begins a fresh activation, a return ends the
 running one and writes the saved destinations, a creation or a further handle
-writes its binding, and the other controls write no store. A root that holds a
-reference and is none of these keeps what it holds.
+writes its binding, and the other controls write no store. A root that is none of
+these activations' keeps what it holds if each written place spares it
+(`Spares`).
 -/
 
 namespace Kernel
@@ -100,35 +101,34 @@ theorem start_same {entry n : P} {args : List (String × Held)} {dest : Option P
   exact bindArgs_same _ _ _ hr
 
 theorem create_ctl_same {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place}
-    {n : P} {r : Root} {q : Place}
+    {n : P} {r : Root}
     (h : applyControl env m1 st f callers (.create kind walk value dest n) accs eff = .next m₂ e)
-    (hr : m1.store.root? r = some (.ref q)) (hb : ∃ a x, r = Root.binding a x)
-    (hred : st.redirect = []) (hne : dest.path = [] → dest.root ≠ r) : Same r m1.store m₂.store := by
+    (new : r ≠ kind.root (f.origin, (m1.counts f.origin).creations))
+    (hred : st.redirect = []) (hp : Spares m1.store r dest) : Same r m1.store m₂.store := by
   simp only [applyControl] at h
   split at h
   · rename_i m' hc
     cases h
     simp only [setStrand_store, setCounts_store]
-    exact create_same hc hr hb (by rw [Strand.reached_nil hred]; exact hne)
+    exact create_same hc new (by rw [Strand.reached_nil hred]; exact hp)
   · cases h
 
-theorem share_ctl_same {o : ObjId} {dest : Place} {n : P} {r : Root} {q : Place}
+theorem share_ctl_same {o : ObjId} {dest : Place} {n : P} {r : Root}
     (h : applyControl env m1 st f callers (.share o dest n) accs eff = .next m₂ e)
-    (hr : m1.store.root? r = some (.ref q)) (hred : st.redirect = [])
-    (hne : dest.path = [] → dest.root ≠ r) : Same r m1.store m₂.store := by
+    (hred : st.redirect = []) (hp : Spares m1.store r dest) : Same r m1.store m₂.store := by
   simp only [applyControl] at h
   split at h
   · rename_i m' hc
     cases h
     simp only [setStrand_store]
-    exact share_same hc hr (by rw [Strand.reached_nil hred]; exact hne)
+    exact share_same hc (by rw [Strand.reached_nil hred]; exact hp)
   · cases h
 
 /-- The pairs a return writes are at the destinations. -/
 theorem pairs_ok {dests : List Place} {rs : List Owned} {received : Bool} {st : Strand P} {r : Root}
-    (hred : st.redirect = []) (hd : ∀ p ∈ dests, p.path = [] → p.root ≠ r) :
+    {s : Store} (hred : st.redirect = []) (hd : ∀ p ∈ dests, Spares s r p) :
     ∀ pv ∈ (if received = true then (dests.map st.reached).zip (rs.map Held.owned) else []),
-      pv.1.path = [] → pv.1.root ≠ r := by
+      Spares s r pv.1 := by
   intro pv hpv
   split at hpv
   · obtain ⟨h1, _⟩ := List.of_mem_zip hpv
@@ -138,23 +138,19 @@ theorem pairs_ok {dests : List Place} {rs : List Owned} {received : Bool} {st : 
   · simp at hpv
 
 theorem drop_pairs_same {m u : Machine P} {act : ActId} {s : StrandId} {holding : List ObjId}
-    {ks : List EvKind} {pairs : List (Place × Held)} {r : Root} {q : Place}
+    {ks : List EvKind} {pairs : List (Place × Held)} {r : Root}
     (hw : writePairs ((m.emit s ks).dropActivation act) s holding pairs = .ok u)
-    (hr : m.store.root? r = some (.ref q)) (hact : ∀ y, r ≠ Root.binding act y)
-    (hp : ∀ pv ∈ pairs, pv.1.path = [] → pv.1.root ≠ r) : Same r m.store u.store := by
+    (hact : ∀ y, r ≠ Root.binding act y) (hp : ∀ pv ∈ pairs, Spares m.store r pv.1) : Same r m.store u.store := by
   have s0 : Same r m.store ((m.emit s ks).dropActivation act).store := by
     rw [Machine.dropActivation_store, Machine.emit_store]
     exact dropActivation_same _ _ hact
-  have hr0 : ((m.emit s ks).dropActivation act).store.root? r = some (.ref q) :=
-    Eq.trans (show ((m.emit s ks).dropActivation act).store.root? r = m.store.root? r from s0) hr
-  exact s0.trans (writePairs_same pairs _ u hw hr0 hp)
+  exact s0.trans (writePairs_same pairs _ u hw fun pv hpv => (hp pv hpv).keep s0)
 
 /-- A return ends its activation and writes the saved destinations. -/
-theorem ret_same {rs : List Owned} {r : Root} {q : Place}
+theorem ret_same {rs : List Owned} {r : Root}
     (h : applyControl env m1 st f callers (.ret rs) accs eff = .next m₂ e)
-    (hr : m1.store.root? r = some (.ref q)) (hred : st.redirect = [])
-    (hact : ∀ y, r ≠ Root.binding f.act y)
-    (hd : ∀ p ∈ f.dests, p.path = [] → p.root ≠ r) : Same r m1.store m₂.store := by
+    (hred : st.redirect = []) (hact : ∀ y, r ≠ Root.binding f.act y)
+    (hd : ∀ p ∈ f.dests, Spares m1.store r p) : Same r m1.store m₂.store := by
   simp only [applyControl] at h
   repeat' split at h
   all_goals first
@@ -165,10 +161,10 @@ theorem ret_same {rs : List Owned} {r : Root} {q : Place}
     | (rename_i hw
        cases h
        simp only [setStrand_store]
-       exact lifecycleWrite_same hw hr (fun _ eq => hact _ eq.symm))
+       exact lifecycleWrite_same hw (.other fun eq => hact _ eq.symm))
     | (cases h
        simp only [setStrand_store]
-       exact drop_pairs_same ‹writePairs _ _ _ _ = .ok _› hr hact (pairs_ok hred hd))
+       exact drop_pairs_same ‹writePairs _ _ _ _ = .ok _› hact (pairs_ok hred hd))
     | (cases h
        simp only [setStrand_store, Machine.lastReturn_store]
        split

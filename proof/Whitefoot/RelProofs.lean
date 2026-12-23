@@ -523,6 +523,11 @@ theorem rel_at?_append : ∀ (v : Owned) (l₁ l₂ : Path),
         cases o with
         | none => simp
         | some w => exact rel_at?_append w l₁ l₂
+    | keyed s =>
+      simp only [List.cons_append, Owned.at?]
+      cases h : s.get i with
+      | none => rfl
+      | some w => exact rel_at?_append w l₁ l₂
     | int b s z => simp [Owned.at?]
     | float w x => simp [Owned.at?]
     | unit => simp [Owned.at?]
@@ -536,7 +541,7 @@ theorem rel_get?_part (s : Store) (p : Place) (w : Owned) (i : Nat) (pre : Path)
     simp [Store.get?] at h
     cases pre <;> simp [Store.get?, h]
   | cons j rest =>
-    rcases hr : s.root? r with _ | (v | q | ⟨b, es⟩)
+    rcases hr : s.root? r with _ | (v | ⟨q, _⟩ | ⟨b, es, _⟩)
     · simp [Store.get?, hr] at h
     · simp [Store.get?, hr] at h ⊢
       have := rel_at?_append v (j :: rest) (pre ++ [i])
@@ -671,6 +676,10 @@ theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
           have hlt := rel_parts_get?_lt ps i o hg
           rw [(rel_snoc_last q i).1, (rel_snoc_last q i).2]
           simp [hw', hlt]
+      | keyed s =>
+        have hw' := rel_get?_of_root h0 hw
+        rw [(rel_snoc_last q i).1, (rel_snoc_last q i).2]
+        simp [hw']
       | int b s z => simp [Owned.at?] at hv2
       | float w x => simp [Owned.at?] at hv2
       | unit => simp [Owned.at?] at hv2

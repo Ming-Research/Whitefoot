@@ -24,16 +24,21 @@ theorem act_ne_called (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands
   rw [hact] at hc
   exact Nat.lt_irrefl _ hc
 
+/-- No strand has the identity of the strand an origin starts next. -/
+theorem id_ne_started (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
+    y.id ≠ o ++ [(m.counts o).started] := by
+  intro hid
+  have r := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).ids y hy
+  rw [hid] at r
+  exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
+
 /-- No frame has the first activation of the strand an origin starts next. -/
 theorem act_ne_started (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o ++ [(m.counts o).started], 0) := by
   intro hact
   have e1 : g.act.1 = y.id := ((reached_inv1 reach.1 reach.2.2.1).2.2 y hy g hg).1
   rw [hact] at e1
-  have hid : y.id = o ++ [(m.counts o).started] := e1.symm
-  have r := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).ids y hy
-  rw [hid] at r
-  exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
+  exact id_ne_started reach hy o e1.symm
 
 /-- A frame open at a statement whose head frame was moved along an edge with the label
 it had was open before the move. -/
@@ -180,8 +185,8 @@ theorem ret_inv {r : List Owned} (reach : R.Reached m) (hinv : HoldInv R m)
       rw [S.hM1]
       exact Eq.trans (show u.root? (.binding a x) = m.store.root? (.binding a x) from
         (S.roots a x hp).1) ho
-    have hc := ret_same hss hr S.hred (fun y heq => hne a x hp (Root.binding.inj heq).1)
-      (fun p hp' hpath => hinv.da st S.hmem f hfm p hp' hpath a x hp)
+    have hc := ret_same hss S.hred (fun y heq => hne a x hp (Root.binding.inj heq).1)
+      (fun p hp' => .under hr fun hpath => hinv.da st S.hmem f hfm p hp' hpath a x hp)
     rw [S.hM1] at hc
     exact (S.roots a x hp).1.trans hc
   have sh0 := hinv.sh st S.hmem

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Handles
+import Whitefoot.Sparse
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Consequences
 
@@ -120,6 +121,7 @@ private theorem words_handles : ∀ ps : Parts, ps.wordsOnly = true → ps.handl
   | .vacant _, h => by simp [Parts.wordsOnly] at h
   | .full (.float ..) _, h => by simp [Parts.wordsOnly] at h
   | .full .unit _, h => by simp [Parts.wordsOnly] at h
+  | .full (.keyed _) _, h => by simp [Parts.wordsOnly] at h
   | .full (.handle _) _, h => by simp [Parts.wordsOnly] at h
   | .full (.agg ..) _, h => by simp [Parts.wordsOnly] at h
 
@@ -135,9 +137,27 @@ private theorem after_handles {t : Ty} {len cap : Int} :
   | .full (.int ..) _, h => by simp [afterSlots] at h
   | .full (.float ..) _, h => by simp [afterSlots] at h
   | .full .unit _, h => by simp [afterSlots] at h
+  | .full (.keyed _) _, h => by simp [afterSlots] at h
   | .full (.handle _) _, h => by simp [afterSlots] at h
   | .full (.agg ..) (.vacant _), h => by simp [afterSlots] at h
   | .full (.agg ..) (.full ..), h => by simp [afterSlots] at h
+
+private theorem walk_keyed (ih : ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v)
+    (e : Ty) (o : ObjId) : ∀ (s : Sparse) (start : Nat),
+    Sparse.fits (fitsF tc n e) [] s start = true →
+      (o ∈ Sparse.walk (walkF tc n e) s ↔ o ∈ s.handles)
+  | .nil, _, _ => Iff.rfl
+  | .cell k ps tail, start, h => by
+    simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
+      show ([] : List Path).contains [] = false from rfl, Bool.false_or,
+      Bool.and_eq_true] at h
+    have ht := walk_keyed ih e o tail (start + k + 1) h.2
+    cases ps with
+    | nil => cases h.1
+    | full v rest | vacant rest =>
+      have hp := ih e _ h.1 o
+      simp only [Sparse.walk, Sparse.handles, List.mem_append, ht]
+      exact or_congr hp Iff.rfl
 
 private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
     ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v := by
@@ -157,7 +177,14 @@ private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
         cases hv : tc.variants t with
         | nil =>
           simp only [hv] at shape
-          exact walk_fields ih shape o
+          split at shape
+          · rename_i hk
+            have empty := hk.2
+            have noHandles := words_handles ps (Bool.and_eq_true_iff.mp shape).1
+            cases eq : tc.fields t with
+            | nil => simp [walkParts, noHandles]
+            | cons => simp [eq] at empty
+          · exact walk_fields ih shape o
         | cons a ts =>
           simp only [hv] at shape
           cases ht : (a :: ts)[tag]? with
@@ -167,20 +194,30 @@ private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
             simp only [ht, Option.getD_some]
             exact walk_fields ih shape o
       | some e =>
-        simp only [he, pathsUnder, List.filterMap_nil, Bool.and_eq_true] at shape
-        obtain ⟨hw, hs⟩ := shape
-        unfold windowShapedExcept at hw
-        split at hw
-        · rename_i heq
-          cases heq
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
-          have hrest := after_handles _ hw.1.2
-          simp only [Parts.handles, Owned.handles, hrest, List.nil_append, List.append_nil]
-          apply walk_slots ih hs
-          intro i v hi hg
-          have hm := List.all_eq_true.mp hw.2 i (List.mem_range.mpr (hw.1.1.1 ▸ hi))
-          simpa [pathsUnder, hg, List.contains_iff_mem] using hm
-        · cases hw
+        simp only [he, pathsUnder, List.filterMap_nil] at shape
+        cases hk : tc.keyed t with
+        | true =>
+          simp only [hk, ↓reduceIte] at shape
+          split at shape <;> try contradiction
+          have hf := (Bool.and_eq_true_iff.mp shape).2
+          simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
+            using walk_keyed ih e o _ 0 hf
+        | false =>
+          simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
+          obtain ⟨hw, hs⟩ := shape
+          unfold windowShapedExcept at hw
+          split at hw
+          · rename_i heq
+            cases heq
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
+            have hrest := after_handles _ hw.1.2
+            simp only [Parts.handles, Owned.handles, hrest, List.nil_append, List.append_nil]
+            apply walk_slots ih hs
+            intro i v hi hg
+            have hm := List.all_eq_true.mp hw.2 i (List.mem_range.mpr (hw.1.1.1 ▸ hi))
+            simpa [pathsUnder, hg, List.contains_iff_mem] using hm
+          · cases hw
+    | keyed => simp [fitsF] at hf
     | _ => simp [walkF, Owned.handles]
 
 theorem release_visits {t : Ty} {v : Owned} (h : fitsTy tc t v = true) :
@@ -224,6 +261,20 @@ private theorem part_set {ps qs : Parts} {i : Nat} {w : Option Owned}
       simp only [Parts.get?, Parts.handles, List.count_append]
       omega
 
+private theorem sparse_count (o : ObjId) (x : Option Parts) :
+    valueCount o (Sparse.unpack x) = Sparse.count o x := by
+  cases x with
+  | none => rfl
+  | some ps => cases ps <;> rfl
+
+private theorem keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned}
+    (h : s.set? i w = some v) (o : ObjId) :
+    v.handles.count o + valueCount o (s.get i) =
+      s.handles.count o + valueCount o w := by
+  obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp h
+  rw [Sparse.get, ← Sparse.unpack_pack hu, sparse_count, sparse_count]
+  exact Sparse.put_count o s i u
+
 private theorem value_set {v v' : Owned} {w : Option Owned} {path : Path}
     (h : v.setAt path w = some v') (o : ObjId) :
     v'.handles.count o + valueCount o (v.at? path) =
@@ -264,6 +315,29 @@ private theorem value_set {v v' : Owned} {w : Option Owned} {path : Path}
               change qs.handles.count o + a.handles.count o =
                 ps.handles.count o + b.handles.count o at hp
               omega
+    case keyed s =>
+      cases path with
+      | nil =>
+        have he := keyed_set (s := s) (i := i) (w := w) (v := v') h o
+        rw [Owned.at?]
+        cases hg : s.get i <;> rw [hg] at he <;> exact he
+      | cons j rest =>
+        cases hg : s.get i with
+        | none => simp [Owned.setAt, hg] at h
+        | some a =>
+          cases ha : a.setAt (j :: rest) w with
+          | none => simp [Owned.setAt, hg, ha] at h
+          | some b =>
+            have hs : s.set? i (some b) = some v' := by simpa [Owned.setAt, hg, ha] using h
+            have hp := keyed_set hs o
+            have hc := ih ha
+            rw [hg] at hp
+            rw [Owned.at?, hg]
+            change v'.handles.count o + valueCount o (a.at? (j :: rest)) =
+              s.handles.count o + valueCount o w
+            change v'.handles.count o + a.handles.count o =
+              s.handles.count o + b.handles.count o at hp
+            omega
     all_goals cases path <;> simp [Owned.setAt] at h
 
 def Unique (s : Store) : Prop := (s.roots.map Prod.fst).Nodup
@@ -1218,7 +1292,7 @@ private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
   · contradiction
 
 theorem allows_control (hseq : R.prog.sequential = true) (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
-    (hFrames : R.ReachableFrames) (hExit : ExitsWalkTheirType R)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hFrames : R.ReachableFrames) (hExit : ExitsWalkTheirType R)
     {s : StrandId} {store : Store} {es : List RowEvent} {ctl : Control P}
     (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
     (hex : R.result m st f = .ok store es ctl) (hst : (m.afterRow s store es).store = store) :
@@ -1247,7 +1321,7 @@ theorem allows_control (hseq : R.prog.sequential = true) (hRow : RowEventsAgree)
   case ret r =>
     refine ⟨return_count hc, ?_⟩
     intro p hd act x hx hm
-    have he := hWait C P Ty R m s st f callers store es (.ret r) hr run hfr hf hw hex
+    have he := hWait C P Ty R m s st f callers store es (.ret r) hr run hfr hf hw (hRun m hr) hex
     have hp : p ∈ (Control.ret (P := P) r).pendingDest ++ f.dests :=
       List.mem_append_right _ hd
     rw [← hst]
@@ -1728,7 +1802,7 @@ theorem start (c : C) : Invariant (Machine.start c : Machine P) := by
   all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
 
 theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
-    (hWait : SuspendedFramesAgree)
+    (hWait : SuspendedFramesAgree) (hRun : ∀ m, R.Reached m → R.AgreedRun m)
     (hFrames : R.ReachableFrames) (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R)
     (hr : R.Reached m) (h : Invariant m) {s : StrandId} (hstep : stepBy R.code R.env m s = some m') :
     Invariant m' := by
@@ -1776,7 +1850,7 @@ theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow
           · rename_i he; exact (beq_iff_eq.mp he).symm
           · cases hs
         subst s
-        have hal := allows_control hseq hRow hWait hFrames hExit hr run hfr hex hst
+        have hal := allows_control hseq hRow hWait hRun hFrames hExit hr run hfr hex hst
         have hacts : (m.afterRow st.id store evs).store.acts = m.store.acts :=
           (congrArg Store.acts hst).trans hstore.acts
         have hf' : ∀ a ∈ (m.afterRow st.id store evs).store.acts,
@@ -1795,7 +1869,7 @@ theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow
         exact control hcar hb' hf' hs' hn hc' hp hfr (by rw [hst]; exact hal) hss
 
 theorem invariant_of_reached (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
-    (hWait : SuspendedFramesAgree) (hFrames : R.ReachableFrames)
+    (hWait : SuspendedFramesAgree) (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hFrames : R.ReachableFrames)
     (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R) (hr : R.Reached m) :
     Invariant m ∨ (m.ended.isSome = true ∧ HandlesCountedIn m) := by
   -- A host termination preserves the count directly. No strand can step
@@ -1813,7 +1887,7 @@ theorem invariant_of_reached (hseq : R.prog.sequential = true) (hWF : ReachableW
   | strand s =>
     change stepBy R.code R.env m₁ s = some m₂ at hs
     rcases ih with h | ⟨hend, _⟩
-    · exact Or.inl (step hseq hWF hRow hWait hFrames hKeep hExit
+    · exact Or.inl (step hseq hWF hRow hWait hRun hFrames hKeep hExit
         ⟨hr.1, hr.2.1, hreach, hr.2.2.2⟩ h hs)
     · obtain ⟨_, _, hss⟩ := stepBy_next hs
       simp [(stepStrand_next_shape hss).1] at hend
@@ -1822,12 +1896,14 @@ end HandleCount
 
 /-- At a return, agreement of the suspended frames after the row gives
 the empty destination before the control writes the result. This uses
-block F's row statement, independently of any race-freedom premise. -/
+block F's row statement and both invariants along the run
+(`Realized.AgreedRun`), independently of any race-freedom premise. -/
 theorem countHandles_of_suspended (hWait : SuspendedFramesAgree)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : R.CountHandles := by
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.CountHandles := by
   intro hseq hWF hRow _ hFrames hKeep hExit m hr
   exact counted_of_reached (R := R)
-    (fun _ hp => (HandleCount.invariant_of_reached hseq hWF hRow hWait hFrames hKeep hExit hp).elim
+    (fun _ hp => (HandleCount.invariant_of_reached hseq hWF hRow hWait hRun hFrames hKeep hExit hp).elim
       HandleCount.counted fun h => h.2) hr
 
 end Kernel

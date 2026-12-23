@@ -6,8 +6,7 @@ where `compiler/src/semantic/check/draft_acceptance.rs` selects it. This record 
 widens, stage by stage, on the ledger test. It also gives a verdict on each older report the item names.
 
 Measured 2026-12-21 on trial commits that are not merged, and on the commits of item 842, which carries out stage I.
-The record serves the works that carry out the other stages. It is deleted at the switch (item 480), as
-`NEW-CHECKER-PENDING.md` is.
+The record serves the works that carry out the other stages. It is deleted at the switch (item 480).
 
 ## What decided before stage I
 
@@ -33,7 +32,7 @@ before, "decided"/"kept" after, the first failure) and appends lines to the ledg
 
 - every ready line of the family's records (`T3-READY-LINES.jsonl`, `T4-READY-LINES.jsonl`, the ready lines in
   `T1-TARGETS.md`);
-- the pending lines of `NEW-CHECKER-PENDING.md`;
+- the pending lines, entries then out of the ledger because the new checker did not reach them;
 - one line for each implicit manifest case of the family's rules, at its manifest verdict;
 - first drafts of the witness programs below, as `t842-*.wf` cases of the trial commits.
 
@@ -65,9 +64,9 @@ end-to-end test. The first failure is the failing answer of least walk order, he
 
 A certificate's rejection names the disposition of its derivation, a redundant certificate's being redundant [DIAG-1].
 Whether a certificate is redundant and whether a step repeats another are judged of the written body [FN-2, PRF-1]: once
-at a generic body's symbolic instance, and not again at a concrete one, where an argument may decide a target or make two
-steps one that the generic body needs. FN-2 names OWN-16 and OP-5 as examples of such a judgment, and PRF-1 is read as
-another.
+at a generic body's symbolic instance, and not again at a concrete one, where an argument may decide a target or make two steps
+one that the generic body needs. FN-2 names these judgments beside OWN-16's and OP-5's. A step that is an inactive
+instance [REL-3] states nothing there: the certificate is judged by the steps that remain [PRF-1].
 
 Two fact sources were added on the way. A const generic is one symbolic constant at the symbolic instance, also where a
 type fixes a measure at it or at a const expression over it, such as `Slots<T, n * 2>` [MSR-6, MSR-1, CONST-1]. A named
@@ -135,7 +134,7 @@ fixes, `call4-neg-result-field-stored-in-array-element`, `rel2-pos-cancelling-pr
 
 `const2-neg-enum-const-with-a-window-payload` (T4) passes but stays a ready line: it reaches its target only because
 the draft front end refuses every enum const (`T4-TARGETS.md`). The five passing pending type11 lines are left to item
-891. `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` is still not reached.
+891. `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` was not reached then and is in `t1.jsonl` since #1656.
 
 ## Stage II: type invariants
 
@@ -186,7 +185,8 @@ Stage III breaks 36 more green entries.
 - `range2-pos-bool-guard-binding`, `-payload` and `-then`;
 - `range2-pos-helper-append-affine-frame`, `-boundary` and `-frame`.
 
-**3 others:** `range2-neg-free-empty-requirement` (wants OP-14, reaches REL-6),
+**3 others:** `range2-neg-free-empty-requirement` (its ledger entry has OP-14, which the draft front end reaches; REL-6, which
+this stage reaches, is the ready line in `T2-TARGETS.md`, group G),
 `share2-pos-binding-named-only-in-inactive-range-use-one-object` (reaches PRF-1) and `type11-neg-range-construction`.
 
 It reaches 1 line, `inv1-neg-false-target-with-range-fact`.
@@ -204,7 +204,7 @@ case.
 
 | Report | Cases | Verdict on the head | Reading |
 | --- | --- | --- | --- |
-| O373 | `msr6-pos-a-const-generic-in-a-local-invariant` (index within) and `msr6-neg-a-const-generic-local-invariant-past-the-end` (index 4) | accept; the index-4 case is a ready line: the invariant's two subscript records are unanswered (`NoInstruction`), so the active OP-4 stands (run 50807669810) | no "unsupported" stop; a const generic is a value (kernel tests, run 50809124227 red before); the definedness of a read inside an invariant [REL-4] is the gap that remains, which item 1669 takes. `msr6-pos-a-const-generic-is-an-affine-atom` and `msr6-neg-a-const-generic-affine-atom-is-unproved` already show a proved and a refused invariant naming a const generic |
+| O373 | `msr6-pos-a-const-generic-in-a-local-invariant` (index within) and `msr6-neg-a-const-generic-local-invariant-past-the-end` (index 4) | accept; the index-4 case rejects at REL-6, since #1669 by the new checker's own decision | no "unsupported" stop; a const generic is a value (kernel tests, run 50809124227 red before); the definedness of a read inside an invariant [REL-4] is owed at the invariant's point, before the invariant (#1669). `msr6-pos-a-const-generic-is-an-affine-atom` and `msr6-neg-a-const-generic-affine-atom-is-unproved` already show a proved and a refused invariant naming a const generic |
 | O402 (1) | the ready line `rel2-pos-ensures-sum-of-two-entry-lengths` | waits for the switch | REL-2 admits the sum; the active formation refuses FN-9 |
 | O402 (2) | `rel1-pos-a-variant-requirement`, `rel1-neg-a-variant-requirement-unproved` | ready lines: GRAM-2 | REL-1 admits `p is Some` |
 | O402 (3) | `rel2-pos-a-routed-postcondition-reads-one-element`, `-unguarded` | ready lines: GRAM-5 | a one-element range `forall at(k in index..index + 1)` states the element's fact; the draft's `range_binder` takes affine bounds, the active one atoms |
@@ -224,14 +224,14 @@ case.
 | Report | Verdict | Ground |
 | --- | --- | --- |
 | #474 stand-ins, #484 counterexamples | stage I checks invariants and certificates on the real derivation. Of #484's type-invariant counterexamples, those stage II reaches are rejected; the C7 container ones are not reached | stages I and II above |
-| O373 | the "unsupported" stop is gone, and a const generic is a value, also where a type fixes a measure at it. The definedness of a read inside an invariant is not answered yet, so O373's index-4 case keeps the active OP-4 and waits as a ready line for item 1669 | witness table |
+| O373 | the "unsupported" stop is gone, and a const generic is a value, also where a type fixes a measure at it. The definedness of a read inside an invariant is answered at the invariant's point (#1669), and O373's index-4 case is in the ledger at REL-6 | witness table |
 | O375 | reproduces on the active checker. The new checker's verdict waits for stage III (item 1664) | witness table |
 | O387 | 44 clauses counted. Precise effects could remove 7 (4 class A, 3 B-n); 37 need EFF-2 row truncation or the prelude's front rows. The class A clauses are redundant under both rule sets (trial below) | O387 table below |
 | O402 | (1) sums of entry lengths in postconditions: REL-2 admits them, the active formation refuses FN-9. (2) `requires p is Some`: REL-1 admits it, the active grammar refuses GRAM-2. (3) an element's field at a returned index: a one-element range states it, REL-2 admits its affine bound, the active grammar refuses GRAM-5. All three wait for the switch | witness table |
 | O403 | gone in the new checker | witness table |
 | O406 | the call site's per-element facts are callee range requirements, so this is stage III, item 1664 (`eff5-pos-contract-definition-measure-beside-element` fails there). Defines are substituted before formation [REL-1] | stage III |
 | O5143 | the three certificates and `share2-pos-binding-named-only-in-use-step-one-object` are redundant; their targets change | stage I |
-| O5144 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` reaches PRF-1 at stage III. Whether the certificate is redundant at its one active instance is judged by item 1664 | stage III |
+| O5144 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` is judged at its written body, where the step is active and the basis decides the target: redundant, PRF-1. The target is a ready line of `T7-TARGETS.md`, since the draft front end still accepts the case, and `share2-pos-binding-named-only-in-needed-inactive-range-use-one-object` is the accepted form | stage III |
 | O415 | REL-1 admits a value equality between two values of one non-integer type that has `==`: structs, enums and arrays of equality types [OP-16], and a type parameter at each concrete instance that has `==`, the symbolic instance taking it as an integer [REL-3]. The theory step reads such an equality as its parts' comparisons [DER-1]: a struct's field equalities, an enum's variant and its payload's, an array's elements'. A loop invariant compares with a copy taken before the loop, since `entry(...)` is only in postconditions [MSR-3]. No rule needs adding. The active formation refuses the form under Draft (FN-9), so its witnesses wait for the switch | witness table |
 | O420 | a requirement whose constants' partial sums reach 2^127 is judged exactly at a call, both ways. A merged coefficient beyond i128 makes the relation unformed (`relation/form.rs`, `Limit::BeyondI128`), and the function keeps the active verdict. REL-2 bounds no constant, so this is a remaining deviation, which item 1653 takes (O5505) | witness table, code reading |
 | O434 | REL-6 binds a function formal's contract [FN-4]. The active front end refuses the formal's range clause at RANGE-1, and the new checker stops at `Unsupported::FormalContract`. The three bindings wait for the switch | witness table |
