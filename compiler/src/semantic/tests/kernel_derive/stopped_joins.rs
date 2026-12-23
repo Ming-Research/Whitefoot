@@ -31,6 +31,11 @@ enum Taking {
     Given,
     /// Through a reference a branch chose.
     Reference,
+    /// In a branch, what it took then built again with its parts crossed.
+    Crossed,
+    /// In a branch, one part of what it took copied into the other in a
+    /// second branch.
+    Copied,
 }
 
 /// A function that takes one integer out of its parameter's structure of
@@ -59,6 +64,15 @@ fn chain(levels: usize, taking: Taking, rest: &str) -> String {
                 let mut taken = format!("  let v{to} = v{level}.a;\n  if n > {to}_u64 {{\n    set v{to} = v{level}.b;\n  }}\n");
                 if to >= 4 {
                     let _ = write!(taken, "  set v{to}.a.b.a.pad = k;\n  set v{to}.b.a.b.pad = n;\n");
+                }
+                taken
+            }
+            Taking::Crossed | Taking::Copied => {
+                let mut taken = format!("  let v{to} = v{level}.a;\n  if n > {to}_u64 {{\n    set v{to} = v{level}.b;\n  }}\n");
+                if to >= 1 && matches!(taking, Taking::Crossed) {
+                    let _ = write!(taken, "  let from{to} = v{to};\n  set v{to} = T{to}(a: from{to}.b, b: from{to}.a, pad: k);\n");
+                } else if to >= 1 {
+                    let _ = write!(taken, "  if k > {to}_u64 {{\n    set v{to}.a = v{to}.b;\n  }}\n");
                 }
                 taken
             }
@@ -103,10 +117,18 @@ fn a_chain_of_parts_written_after_each_choice_stops_at_the_ceiling() {
     stops(Taking::WrittenBelow);
 }
 
-/// The other ways a level can take its value stop as well.
+/// The other ways a level can take its value stop as well, and so does one
+/// whose parts were moved about after it.
 #[test]
 fn every_way_of_choosing_a_part_stops_at_the_ceiling() {
-    for taking in [Taking::Branch, Taking::WrittenInArm, Taking::Given, Taking::Reference] {
+    for taking in [
+        Taking::Branch,
+        Taking::WrittenInArm,
+        Taking::Given,
+        Taking::Reference,
+        Taking::Crossed,
+        Taking::Copied,
+    ] {
         stops(taking);
     }
 }

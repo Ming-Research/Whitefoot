@@ -140,8 +140,9 @@ impl Maker {
             }
         }
     }
-    /// A step on the window `cells`, which has at least four elements to
-    /// begin with and room for eight more.
+
+    /// A step on the window `cells`, which has at least five elements to
+    /// begin with and room for seven more.
     fn window(&mut self, out: &mut String) {
         let (condition, cell) = (self.condition(), self.place(1));
         match self.random.below(6) {
@@ -228,137 +229,81 @@ impl Maker {
             );
         }
         format!(
-            "{TYPES}fn probe(cells: &Slots<Cell, 16>, quad: Quad, more: Quad, every: Array<Cell, 2>, p0: u64, p1: u64, p2: u64, p3: u64, x: u64, y: u64) -> result: unit writes(cells) contract {{\n  requires cells^.len >= 4_u64;\n  requires cells^.len <= 8_u64;\n  requires x < 2_u64;\n  requires y < 2_u64;\n}} {{\n  let v = quad;\n  let w = more;\n  let all = every;\n{out}  return unit;\n}}\n"
+            "{TYPES}fn probe(cells: &Slots<Cell, 16>, quad: Quad, more: Quad, every: Array<Cell, 2>, p0: u64, p1: u64, p2: u64, p3: u64, x: u64, y: u64) -> result: unit writes(cells) contract {{\n  requires cells^.len >= 4_u64;\n  requires cells^.len <= 8_u64;\n  requires x < 2_u64;\n  requires y < 2_u64;\n}} {{\n  let v = quad;\n  let w = more;\n  let all = every;\n  place_back(window: cells, value: v.b.a);\n{out}  return unit;\n}}\n"
         )
     }
 }
 
+/// [DER-2, OP-18, DER-3] over random programs and ceilings, with and without
+/// the facts of the walk, a goal over one value has the outcome, the interval
+/// and the basis it has where every input is formed, and two reads that name
+/// one value name one there. An equality of two reads may be over the ceiling
+/// where it is proved there, since the two may ask a join in two ways, and
+/// differs in no other way.
 #[test]
-fn explore_random() {
-    let (mut programs, mut stopped, mut lost, mut wrong, mut ranges, mut wrong_ids) = (0, 0, 0, 0, 0, 0);
-    for seed in 1000..1300_u64 {
+fn stopping_changes_no_outcome_over_random_programs() {
+    let mut stopped = 0;
+    for seed in 0..30_u64 {
         let mut maker = Maker {
             random: Stream(seed.wrapping_mul(7919) + 1),
             vars: vec![("v".to_owned(), 3), ("w".to_owned(), 3)],
             fresh: 0,
-            left: [3, 8],
+            left: [3, 7],
         };
-        for _ in 0..5 { maker.random.below(2); }
+        for _ in 0..5 {
+            maker.random.below(2);
+        }
         let items = maker.program();
-        let Ok(posed) = std::panic::catch_unwind(|| Posed::of(&items, "probe")) else { eprintln!("R seed {seed} no form"); continue; };
-        programs += 1;
-        for (ceiling, walked) in [1, 2, 3, 4, 6, 8, 11, 15, 20, 30, 45].into_iter().flat_map(|ceiling| [(ceiling, false), (ceiling, true)]) {
-            let run = |forms_all| {
-                let trial = Trial { forms_all, ..Trial::default() };
+        let posed = Posed::of(&items, "probe");
+        for (ceiling, walked) in [1, 2, 3, 4, 6, 8, 11, 15, 20, 30, 45]
+            .into_iter()
+            .flat_map(|ceiling| [(ceiling, false), (ceiling, true)])
+        {
+            let at = |name: &str| format!("seed {seed}, {name} under a ceiling of {ceiling}, walked {walked}\n{items}");
+            // Each goal's outcome, and of a goal over one value that value,
+            // its interval and whether the basis proves the goal.
+            let mut run = |forms_all| {
+                let trial = Trial {
+                    forms_all,
+                    ..Trial::default()
+                };
                 let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
-                if walked { walk(&posed.kept, &mut state, Shortcuts::On); }
+                if walked {
+                    walk(&posed.kept, &mut state, Shortcuts::On);
+                }
                 let found = posed.goals.iter().map(|(name, _, _)| {
                     let (point, goal) = posed.goal(&mut state, name);
                     let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
-                    if !name.starts_with("one") { return (name.clone(), outcome, None, false, None); }
-                    let value = only_value(&goal);
-                    let range = interval(&mut state, point, value).expect("interval");
-                    let basis = basis(&mut state, point, Some(&goal)).expect("basis");
-                    (name.clone(), outcome, Some(value), is_over(&state, value), Some((range, basis)))
-                }).collect::<Vec<_>>();
-                assert_eq!(state.validate(), Ok(()));
+                    let read = name.starts_with("one").then(|| {
+                        let value = only_value(&goal);
+                        stopped += usize::from(!forms_all && is_over(&state, value));
+                        let range = interval(&mut state, point, value).expect("an interval");
+                        (value, range, basis(&mut state, point, Some(&goal)).expect("the basis"))
+                    });
+                    (outcome, read)
+                });
+                let found = found.collect::<Vec<_>>();
+                assert_eq!(state.validate(), Ok(()), "{}", at("the state"));
                 found
             };
-            let caught = |forms_all| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(forms_all)));
-            let (Ok(on), Ok(all)) = (caught(false), caught(true)) else {
-                wrong += 1;
-                eprintln!("R seed {seed} ceiling {ceiling} walked {walked} FAILED\n{}", if wrong < 4 { &items } else { "" });
-                continue;
-            };
-            for (left, right) in on.iter().zip(&all) {
-                stopped += usize::from(left.3);
-                if left.4 != right.4 { ranges += 1; if ranges < 4 { eprintln!("R RANGE seed {seed} ceiling {ceiling} walked {walked} {}: {:?} all {:?}\n{items}", left.0, left.4, right.4); } }
-                if left.1 == right.1 { continue; }
-                if left.0.starts_with("two") && left.1 == OVER && right.1 == Outcome::Proved { lost += 1; if lost < 3 { eprintln!("R LOST seed {seed} ceiling {ceiling} {}\n{items}", left.0); } continue; }
-                wrong += 1;
-                if wrong < 5 { eprintln!("R WRONG seed {seed} ceiling {ceiling} walked {walked} {}: {:?} all {:?}\n{items}", left.0, left.1, right.1); }
-            }
-            for i in 0..on.len() { for j in 0..i {
-                if let (Some(a), Some(b), Some(c), Some(d)) = (on[i].2, on[j].2, all[i].2, all[j].2) && a == b && c != d {
-                    wrong_ids += 1;
-                    if wrong_ids < 4 { eprintln!("R IDS seed {seed} ceiling {ceiling} walked {walked} {} {}\n{items}", on[i].0, on[j].0); }
+            let (stops, forms) = (run(false), run(true));
+            let mut reads = Vec::new();
+            for (((name, _, _), (stops, stopping)), (forms, forming)) in posed.goals.iter().zip(stops).zip(forms) {
+                assert!(
+                    stops == forms || name.starts_with("two") && stops == OVER && forms == Outcome::Proved,
+                    "{stops:?}, and {forms:?} where all is formed: {}",
+                    at(name)
+                );
+                let (Some(stopping), Some(forming)) = (stopping, forming) else {
+                    continue;
+                };
+                assert_eq!((stopping.1, stopping.2), (forming.1, forming.2), "{}", at(name));
+                for (stops, forms) in &reads {
+                    assert!(*stops != stopping.0 || *forms == forming.0, "one name for two values: {}", at(name));
                 }
-            } }
-        }
-    }
-    panic!("R {programs} programs, {stopped} stopped, {lost} lost, {wrong} wrong, {ranges} ranges, {wrong_ids} ids");
-}
-
-fn shape(which: usize, levels: usize) -> String {
-    let mut types = String::new();
-    for level in 1..=levels {
-        let below = if level == 1 { "u64".to_owned() } else { format!("T{}", level - 1) };
-        let _ = write!(types, "struct T{level} {{\n  a: {below};\n  b: {below};\n  pad: u64;\n}}\n\n");
-    }
-    let mut body = String::new();
-    let mut parameters = format!("s: T{levels}");
-    let mut from = "s".to_owned();
-    let mut random = Stream(77);
-    if which == 2 || which == 3 {
-        let wide = if which == 2 { 3 } else { 5 };
-        parameters = (0..wide).map(|at| format!("n0_{at}: u64")).collect::<Vec<_>>().join(", ");
-        for level in 1..=levels {
-            for at in 0..wide {
-                let (one, other) = (random.below(wide), random.below(wide));
-                let below = level - 1;
-                let _ = writeln!(body, "  let n{level}_{at} = T{level}(a: n{below}_{one}, b: n{below}_{other}, pad: k);");
+                reads.push((stopping.0, forming.0));
             }
         }
-        from = format!("n{levels}_0");
     }
-    let _ = writeln!(body, "  let v{levels} = {from};");
-    for level in (1..=levels).rev() {
-        let to = level - 1;
-        let _ = write!(body, "  let v{to} = v{level}.a;\n  if n > {to}_u64 {{\n    set v{to} = v{level}.b;\n  }}\n");
-        match which {
-            // Pads written at every depth along one side.
-            0 => for depth in 0..to { let _ = writeln!(body, "  set v{to}{}.pad = k;", ".a".repeat(depth)); },
-            // Pads written at one random place of each depth.
-            1 => for depth in 0..to {
-                let path = (0..depth).map(|_| [".a", ".b"][random.below(2)]).collect::<String>();
-                let _ = writeln!(body, "  set v{to}{path}.pad = n;");
-            },
-            // The structure built again with its parts crossed.
-            4 if to >= 1 => { let _ = write!(body, "  let u{to} = v{to};\n  set v{to} = T{to}(a: u{to}.b, b: u{to}.a, pad: k);\n"); }
-            // A part copied into the other beside it in a branch.
-            5 if to >= 1 => { let _ = write!(body, "  if k > {to}_u64 {{\n    set v{to}.a = v{to}.b;\n  }}\n"); }
-            _ => {}
-        }
-    }
-    format!("{types}fn probe({parameters}, n: u64, k: u64) -> result: unit pure {{\n{body}  let x = v0;\n  invariant same: x <= 1_u64;\n  return unit;\n}}\n")
+    assert!(stopped >= 50, "{stopped} goals are over a value past the ceiling");
 }
-
-fn explore_shape(which: usize, most: usize) {
-    let mut line = format!("SHAPE {which}:");
-    for levels in 4..=most {
-        let start = std::time::Instant::now();
-        let posed = Posed::of(&shape(which, levels), "probe");
-        let compiled = start.elapsed();
-        let work = |forms_all, ceiling| {
-            let mut state = posed.kept.state().expect("state").tried(ceiling, Trial { forms_all, ..Trial::default() });
-            let (work, _, goal) = super::reads::formed_with_work(&posed, &mut state, "same");
-            (work, is_over(&state, only_value(&goal)))
-        };
-        let _ = write!(line, " {levels}={:?}/{:?}/{:?}", work(false, 8), work(false, 32), work(true, 32));
-        let _ = write!(line, "({compiled:.1?}, {:.1?})", start.elapsed());
-        eprintln!("{line}");
-    }
-    panic!("{line}");
-}
-#[test]
-fn explore_shape_0() { explore_shape(0, 11); }
-#[test]
-fn explore_shape_1() { explore_shape(1, 11); }
-#[test]
-fn explore_shape_2() { explore_shape(2, 6); }
-#[test]
-fn explore_shape_3() { explore_shape(3, 6); }
-#[test]
-fn explore_shape_4() { explore_shape(4, 10); }
-#[test]
-fn explore_shape_5() { explore_shape(5, 10); }
