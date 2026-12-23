@@ -356,6 +356,19 @@ def moveDestination : StmtKind → ValuePlace
     | _ => .binding
   | _ => .binding
 
+/-- The type an exchange's first reference operand supplies. -/
+def exchangeOperand (cx : TCtx) (i : Nat) (c : CallW) : Option Ty :=
+  c.args.findSome? fun (_, a) => match (Id.run ((atomTy cx (some i) a).run {})).1 with
+    | some (.ref (.one t)) => some t
+    | _ => none
+
+/-- Whether the type an exchange's operands have is a copy type at its
+written bound [OP-11]: a parameter's bound admits copy or it does not, and no
+instance of the declaration is asked again. It is the `copy` of part L5's
+`judgeOp11` (`programOp11`). -/
+def exchangeCopy (cx : TCtx) (i : Nat) (c : CallW) : Bool :=
+  (exchangeOperand cx i c).any (decideCopy cx.inv cx.bounds)
+
 /-- A move asks about the transferred value itself at its destination.
 A reference supplies no owned value. Other intermediates contribute the
 places their Parts cell assigns. -/
@@ -388,9 +401,7 @@ def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty)
         match callee with
         | some (.prelude n) =>
           if !cx.sc.l3.exchange n then [] else
-          (c.args.findSome? fun (_, a) => match atom a with
-            | some (.ref (.one t)) => some t
-            | _ => none).toList.map fun t => (⟨.value (sub t), .exchangeOperand, .call⟩, c.site)
+          (exchangeOperand cx i c).toList.map fun t => (⟨.value (sub t), .exchangeOperand, .call⟩, c.site)
         | _ => []
       let ts := ownedResultTypes (Id.run ((callTy cx (some i) c).run {})).1.1
       let templates := resultTemplates cx callee
