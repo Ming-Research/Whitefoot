@@ -3374,9 +3374,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 };
                 let tag_only = data.is_tag_only_enum();
                 let tag_ty = enum_tag_type(data)?;
-                let enum_llvm = self
-                    .output
-                    .type_name(self.program, IrType::Nominal(nominal))?;
                 if !addressed {
                     if tag_only {
                         return Ok((self.value_name(scrutinee), tag_ty));
@@ -3393,6 +3390,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                             .map_err(|_| BackendFailure::TextEmission)?;
                         return Ok((format!("%{temporary}"), tag_ty));
                     }
+                    let enum_llvm = self.first_class_type_name(IrType::Nominal(nominal))?;
                     let temporary = self.next_temporary()?;
                     writeln!(
                         self.output,
@@ -3488,7 +3486,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrDropSubject::Place(address) => {
                 let snapshot = format!("%{}", self.next_temporary()?);
                 {
-                    let emitted_type_0 = self.output.type_name(self.program, drop.ty())?;
+                    let emitted_type_0 = self.first_class_type_name(drop.ty())?;
                     writeln!(
                         self.output,
                         "  {snapshot} = load {}, ptr {}",

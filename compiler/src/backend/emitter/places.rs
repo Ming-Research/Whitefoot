@@ -365,7 +365,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 let field_address =
                     self.aggregate_field_pointer(ty, &destination, *field as usize)?;
                 {
-                    let emitted_type_0 = self.output.type_name(self.program, field_type)?;
+                    let emitted_type_0 = self.first_class_type_name(field_type)?;
                     writeln!(
                         self.output,
                         "  store {} {replacement}, ptr {field_address}",
@@ -771,7 +771,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         for (parameter, ty, operand) in transfers {
             let destination = self.value_place(parameter)?;
             {
-                let emitted_type_0 = self.output.type_name(self.program, ty)?;
+                let emitted_type_0 = self.first_class_type_name(ty)?;
                 writeln!(
                     self.output,
                     "  store {} {operand}, ptr {destination}",
@@ -1037,13 +1037,11 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return Ok(self.value_name(value));
         }
         let ty = self.value_type(value).ok_or(BackendFailure::InvalidIr)?;
-        if self.is_memory_only(ty)? {
-            return Err(BackendFailure::InvalidIr);
-        }
+        // Refuses a memory-only value before anything is written for it.
+        let emitted_type_0 = self.first_class_type_name(ty)?;
         let temporary = self.next_temporary()?;
         let address = self.value_place(value)?;
         {
-            let emitted_type_0 = self.output.type_name(self.program, ty)?;
             writeln!(
                 self.output,
                 "  %{temporary} = load {}, ptr {address}{}",
@@ -1203,7 +1201,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return self.copy_storage(ty, &source, destination);
         }
         {
-            let emitted_type_0 = self.output.type_name(self.program, ty)?;
+            let emitted_type_0 = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  store {} {}, ptr {destination}",
@@ -1226,7 +1224,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         if alias.is_empty() {
             return self.store_value_at(value, destination);
         }
-        let llvm = self.output.type_name(self.program, ty)?;
+        let llvm = self.first_class_type_name(ty)?;
         writeln!(
             self.output,
             "  store {llvm} {}, ptr {destination}{alias}",
@@ -1248,7 +1246,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         }
         let destination = self.value_place(result)?;
         {
-            let emitted_type_0 = self.output.type_name(self.program, ty)?;
+            let emitted_type_0 = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  store {} {}, ptr {destination}",

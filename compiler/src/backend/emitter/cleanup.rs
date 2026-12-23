@@ -461,7 +461,7 @@ fn emit_run_drop_helper(
         IrType::Array { element, length } => {
             writeln!(
                 output,
-                "  %storage = alloca {run_llvm}\n  store {run_llvm} %value, ptr %storage\n  %pointer = getelementptr inbounds {run_llvm}, ptr %storage, i64 0, i64 0\n  %capacity = add i64 {length}, 0\n  %length = add i64 {length}, 0\n  %origin = add i64 0, 0"
+                "  %storage = alloca {run_llvm}\n  store {parameter} %value, ptr %storage\n  %pointer = getelementptr inbounds {run_llvm}, ptr %storage, i64 0, i64 0\n  %capacity = add i64 {length}, 0\n  %length = add i64 {length}, 0\n  %origin = add i64 0, 0"
             )
             .map_err(|_| BackendFailure::TextEmission)?;
             element
@@ -498,13 +498,13 @@ fn emit_run_drop_helper(
         } => {
             let slots = if shape == IrWindowShape::Ring { 2 } else { 1 };
             let origin = if shape == IrWindowShape::Ring {
-                format!("extractvalue {run_llvm} %value, 1")
+                format!("extractvalue {parameter} %value, 1")
             } else {
                 "add i64 0, 0".to_owned()
             };
             writeln!(
                 output,
-                "  %storage = alloca {run_llvm}\n  store {run_llvm} %value, ptr %storage\n  %pointer = getelementptr inbounds {run_llvm}, ptr %storage, i64 0, i32 {slots}, i64 0\n  %capacity = add i64 {length}, 0\n  %length = extractvalue {run_llvm} %value, 0\n  %origin = {origin}"
+                "  %storage = alloca {run_llvm}\n  store {parameter} %value, ptr %storage\n  %pointer = getelementptr inbounds {run_llvm}, ptr %storage, i64 0, i32 {slots}, i64 0\n  %capacity = add i64 {length}, 0\n  %length = extractvalue {parameter} %value, 0\n  %origin = {origin}"
             )
             .map_err(|_| BackendFailure::TextEmission)?;
             element

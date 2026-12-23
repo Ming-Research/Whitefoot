@@ -2,9 +2,11 @@
 //!
 //! Such a memory-only value always lives in a slot: its parts are read and
 //! written through addresses, a whole value moves through bounded transfers or
-//! memmove and is cleared by memset, calls pass its address and return it
-//! through a destination, and its release helper takes its address. Two kinds
-//! of value are memory-only: one that holds a union-laid-out enum inline
+//! memmove, calls pass its address and return it through a destination, and
+//! its release helper takes its address. It is cleared by memset when it is
+//! larger than the bound below, and otherwise, which only a value holding a
+//! union can be, by one zero-initializer store. Two kinds of value are
+//! memory-only: one that holds a union-laid-out enum inline
 //! (`union_enums`), which LLVM has no type to carry, and a stored aggregate
 //! larger than the bound small values move under, because clang expands a
 //! first-class load, store or zero initializer element by element, so its
@@ -19,7 +21,7 @@ pub(super) fn is_memory_only(
     program: &IrProgram,
     ty: IrType,
 ) -> Result<bool, BackendFailure> {
-    let holds_union = crate::target::is_memory_only(program.nominals(), program.elements(), ty)
+    let holds_union = crate::target::holds_union_inline(program.nominals(), program.elements(), ty)
         .map_err(|_| BackendFailure::InvalidIr)?;
     Ok(holds_union
         || (is_stored_aggregate(program, ty)?
