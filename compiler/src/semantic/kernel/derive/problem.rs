@@ -687,7 +687,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// [`Former::fact`] adds one: some premise fails, or some alternative of
     /// the conclusion holds.
     fn when(&mut self, guards: &[(IrBlockId, Vec<usize>)], guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
-        let (Some((premises, _)), Some((conclusions, _))) = (self.plain(guard)?, self.plain(fact)?) else {
+        let (Some((premises, _)), Some((conclusions, reaching))) = (self.plain(guard)?, self.plain(fact)?) else {
             return Ok(());
         };
         let joined = self.join_premises(guards)?;
@@ -705,7 +705,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.problem.rules.push(Rule {
                     guards: all,
                     conclusions: conclusion.clone(),
-                    reaches: guards.is_empty(),
+                    reaches: guards.is_empty() && reaching,
                 });
             } else {
                 let mut cases = all
@@ -714,7 +714,7 @@ impl<'s, 'f> Former<'s, 'f> {
                     .map(|negated| vec![negated])
                     .collect::<Vec<_>>();
                 cases.extend(conclusions.iter().cloned());
-                self.hold(cases, guards.is_empty());
+                self.hold(cases, guards.is_empty() && reaching);
             }
         }
         Ok(())

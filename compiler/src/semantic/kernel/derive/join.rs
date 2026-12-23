@@ -5,8 +5,10 @@
 //! [DER-3]. The bounded places are the bindings whose remaining inputs pass
 //! different integer or truth values, each measure some input reads of a
 //! container binding whose inputs pass different values of it, the values the
-//! inputs pass along their edges, and the measures reached from these joined
-//! values ([`parts`]).
+//! inputs pass along their edges, and the integers and measures these joined
+//! values have as parts ([`parts`]). A part in an enum's payload is bounded
+//! over the inputs whose value may be of its variant, and its bound holds
+//! where the joined value is.
 //!
 //! The candidate forms:
 //! - A state form is a comparison that a fact at the fork other than a
@@ -51,6 +53,7 @@ use super::super::number::Num;
 use super::problem::{AtomKey, Former, integer_range, range_of};
 use super::search::{Given, Work};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
+use self::parts::Holder;
 use crate::IrOperation;
 use crate::ir::IrBlockId;
 use crate::ir::IrIntegerOperation;
@@ -82,6 +85,9 @@ struct Place {
     x0: Option<ValueId>,
     truth: bool,
     range: Option<(Num, Num)>,
+    /// The enum value whose payload has the place, by its place among the
+    /// join's holders.
+    holder: Option<usize>,
 }
 
 /// What a candidate form is [STATE-4]; a form that is a state form and also
@@ -100,6 +106,9 @@ struct Candidate {
     form: Vec<(ValueId, Num)>,
     tag: bool,
     kind: Kind,
+    /// The holder of the part whose form it is: the bound is over the
+    /// holder's inputs and holds where the joined holder is of its variant.
+    holder: Option<usize>,
     /// A state form's source over the values at the fork, `form <= bound`:
     /// of the facts and carried forms it comes from, the one with the least
     /// constant.
@@ -155,19 +164,25 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
         remaining: &remaining,
     };
     let bounded = bounded(state, &inputs)?;
-    let places = &bounded.places;
+    let mut holding = Vec::with_capacity(bounded.holders.len());
+    for holder in &bounded.holders {
+        holding.push(holder.stated(state, inputs.facts)?);
+    }
+    let Bounded { places, holders, .. } = &bounded;
     joined.read_for = places
         .iter()
         .filter(|place| !place.truth)
         .filter_map(|place| place.x0)
         .collect();
     joined.read = state.carried_at(&joined.read_for, state.fork(join));
-    let candidates = candidates(state, &bounded, &joined.read, &inputs);
+    let candidates = candidates(state, &bounded, &joined.read, &inputs, &holding);
     let mut theory_work = TheoryWork::default();
     let over = Over {
         sources: &sources,
         inputs: &inputs,
         places,
+        holders,
+        holding: &holding,
         candidates: &candidates,
     };
     // The transition forms first, which the state forms' margins read.
@@ -241,12 +256,16 @@ struct Over<'a> {
     sources: &'a [IrBlockId],
     inputs: &'a Inputs<'a>,
     places: &'a [Place],
+    holders: &'a [Holder],
+    /// What each input states of each holder where it is of the variant.
+    holding: &'a [Vec<Vec<Fact>>],
     candidates: &'a [Candidate],
 }
 
 impl Over<'_> {
-    /// The greatest of the remaining inputs' suprema of each wanted form,
-    /// `None` where some remaining input has none or the form is not wanted.
+    /// The greatest of the suprema of each wanted form in the inputs it is
+    /// bounded over, the remaining ones or its holder's, `None` where one of
+    /// them has none or the form is not wanted.
     fn suprema(&self, state: &mut State<'_>, wanted: &[bool], work: &mut TheoryWork) -> Result<Vec<Option<Num>>, StateFailure> {
         let mut greatest: Vec<Option<Num>> = vec![None; self.candidates.len()];
         let mut bounded = wanted.to_vec();
@@ -259,9 +278,10 @@ impl Over<'_> {
             for fact in &self.inputs.facts[*arm] {
                 former.fact(fact)?;
             }
+            let mut held: Vec<Option<Vec<Given>>> = vec![None; self.holders.len()];
             let mut lone = Lone::default();
             for (index, candidate) in self.candidates.iter().enumerate() {
-                if !bounded[index] {
+                if !bounded[index] || candidate.holder.is_some_and(|holder| !self.holders[holder].remaining.contains(arm)) {
                     continue;
                 }
                 let mut form = Lin::default();
@@ -286,17 +306,23 @@ impl Over<'_> {
                     }
                     None => None,
                 };
+                if let Some(holder) = candidate.holder
+                    && held[holder].is_none()
+                {
+                    held[holder] = Some(given(&mut former, &self.holding[holder][*arm])?);
+                }
+                let holding = candidate.holder.and_then(|holder| held[holder].as_deref()).unwrap_or_default();
                 former.ranges_and_equalities()?;
                 if own.is_none()
                     && !candidate.tag
                     && let [(value, _)] = candidate.form.as_slice()
                     && let Some(range) = self.places.iter().find(|place| place.value == *value).and_then(|place| place.range.as_ref())
-                    && lone.is_free(&former.problem.given, &form, range)
+                    && lone.is_free(&former.problem.given, holding, &form, range)
                 {
                     bounded[index] = false;
                     continue;
                 }
-                let units = connected(&former.problem.given, own.as_ref(), &former.problem.atoms, &form);
+                let units = connected(&former.problem.given, holding, own.as_ref(), &former.problem.atoms, &form);
                 let theory = Theory {
                     atoms: &former.problem.atoms,
                 };
@@ -323,6 +349,27 @@ impl Over<'_> {
     }
 }
 
+/// The literals `facts` give, which an input's holder holds where it is of
+/// its variant.
+fn given(former: &mut Former<'_, '_>, facts: &[Fact]) -> Result<Vec<Given>, StateFailure> {
+    let mut out = Vec::new();
+    for fact in facts {
+        let (relation, reaches) = match fact {
+            Fact::Relation(relation) => (relation, true),
+            Fact::Bound { relation } => (relation, false),
+            _ => continue,
+        };
+        // A disjunction gives none: a supremum splits no case.
+        if let [literals] = former.alternatives(relation, true)?.as_slice() {
+            out.extend(literals.iter().map(|literal| Given {
+                literal: literal.clone(),
+                reaches,
+            }));
+        }
+    }
+    Ok(out)
+}
+
 /// Which atoms an input's literals name beside the range of their type, read
 /// as the input's literals grow.
 #[derive(Default)]
@@ -337,7 +384,7 @@ impl Lone {
     /// range `range`. Its supremum is then the range's end, below which no
     /// other input can bring the greatest supremum, so the join records no
     /// bound of the form and the theory step is spared.
-    fn is_free(&mut self, given: &[Given], form: &Lin, range: &(Num, Num)) -> bool {
+    fn is_free(&mut self, given: &[Given], holding: &[Given], form: &Lin, range: &(Num, Num)) -> bool {
         for given in &given[self.seen..] {
             let mut atoms = given.literal.atoms();
             match (atoms.next(), atoms.next()) {
@@ -360,6 +407,7 @@ impl Lone {
         ];
         !self.named.contains(&atom)
             && self.ends.get(&atom).is_none_or(|ends| ends.iter().all(|end| sides.contains(end)))
+            && !holding.iter().any(|given| given.literal.atoms().any(|other| other == atom))
     }
 }
 
@@ -445,6 +493,7 @@ pub(crate) fn bounded_places(state: &mut State<'_>, join: IrBlockId) -> Result<V
 /// exist there.
 struct Bounded {
     places: Vec<Place>,
+    holders: Vec<Holder>,
     fork_facts: Vec<Fact>,
     at_fork: HashSet<ValueId>,
 }
@@ -533,12 +582,14 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
                 x0,
                 truth,
                 range,
+                holder: None,
             }),
         }
     }
-    parts::places(state, inputs, &wholes, &mut places)?;
+    let holders = parts::places(state, inputs, &wholes, &mut places)?;
     Ok(Bounded {
         places,
+        holders,
         fork_facts,
         at_fork,
     })
@@ -551,20 +602,22 @@ fn candidates(
     bounded: &Bounded,
     read: &[Carried],
     inputs: &Inputs<'_>,
+    holding: &[Vec<Vec<Fact>>],
 ) -> Vec<Candidate> {
     let Bounded {
         places,
+        holders,
         fork_facts,
         at_fork,
     } = bounded;
     let remaining = inputs.remaining;
     let mut out: Vec<Candidate> = Vec::new();
-    let mut push = |form: Vec<(ValueId, Num)>, tag: bool, kind: Kind, source: Option<Carried>| {
+    let mut push_held = |holder: Option<usize>, form: Vec<(ValueId, Num)>, tag: bool, kind: Kind, source: Option<Carried>| {
         let form = merged(form);
         if form.is_empty() {
             return;
         }
-        if let Some(known) = out.iter_mut().find(|known| known.form == form && known.tag == tag) {
+        if let Some(known) = out.iter_mut().find(|known| known.form == form && known.tag == tag && known.holder == holder) {
             if kind == Kind::State {
                 known.kind = Kind::State;
                 if let Some(source) = source
@@ -579,10 +632,12 @@ fn candidates(
             form,
             tag,
             kind,
+            holder,
             source,
         });
     };
-    let integers = places.iter().filter(|place| !place.truth).collect::<Vec<_>>();
+    let mut push = |form: Vec<(ValueId, Num)>, tag: bool, kind: Kind, source: Option<Carried>| push_held(None, form, tag, kind, source);
+    let integers = places.iter().filter(|place| !place.truth && place.holder.is_none()).collect::<Vec<_>>();
     // State forms: a comparison that a fact at the fork other than a join's
     // bound states under no condition (`stated`), or a form a join that
     // dominates the fork carries, naming a bounded place's x0 with the
@@ -659,6 +714,10 @@ fn candidates(
                 }
             }
         }
+    }
+    for place in places.iter().filter(|place| place.holder.is_some()) {
+        push_held(place.holder, vec![(place.value, Num::ONE)], false, Kind::Interval, None);
+        push_held(place.holder, vec![(place.value, Num::from(-1))], false, Kind::Interval, None);
     }
     out
 }
@@ -812,12 +871,13 @@ fn merged(form: Vec<(ValueId, Num)>) -> Vec<(ValueId, Num)> {
     out
 }
 
-/// The literals connected to the form, `own` among them where there is one:
+/// The literals connected to the form, `holding` among the given ones, and
+/// `own` where there is one:
 /// each naming an atom of it, or an atom a connected literal names, a read's
 /// subscripts included. A literal that does not reach, a join's bound or a
 /// type range, is connected where it names a reached atom and reaches no
 /// further [STATE-4].
-fn connected(given: &[Given], own: Option<&Literal>, atoms: &[AtomKind], form: &Lin) -> Vec<Unit> {
+fn connected(given: &[Given], holding: &[Given], own: Option<&Literal>, atoms: &[AtomKind], form: &Lin) -> Vec<Unit> {
     let mut reached: BTreeSet<AtomId> = BTreeSet::new();
     let reach = |atom: AtomId, reached: &mut BTreeSet<AtomId>| {
         let mut pending = vec![atom];
@@ -834,6 +894,7 @@ fn connected(given: &[Given], own: Option<&Literal>, atoms: &[AtomKind], form: &
     }
     let literals = given
         .iter()
+        .chain(holding)
         .map(|given| (&given.literal, given.reaches))
         .chain(own.map(|own| (own, true)))
         .collect::<Vec<_>>();
@@ -865,7 +926,8 @@ fn connected(given: &[Given], own: Option<&Literal>, atoms: &[AtomKind], form: &
 
 /// The fact a bound `form <= c` records: a relation where c is below what
 /// the type ranges of the form's values give it; a truth value's, the
-/// selection of the variant it pins, where it pins one.
+/// selection of the variant it pins, where it pins one. A bound of a part in
+/// a payload is under its holder's variant.
 fn record(state: &State<'_>, bounded: &Bounded, candidate: &Candidate, c: &Num) -> Option<Fact> {
     if candidate.tag {
         let [(value, coefficient)] = candidate.form.as_slice() else {
@@ -889,5 +951,9 @@ fn record(state: &State<'_>, bounded: &Bounded, candidate: &Candidate, c: &Num) 
         sum.add_term(*value, coefficient);
     }
     let relation = relation::compare(&sum, Written::LessEqual, &Sum::constant(c.clone()));
-    Some(Fact::Bound { relation })
+    let bound = Fact::Bound { relation };
+    Some(match candidate.holder {
+        Some(holder) => bounded.holders[holder].guard(bound),
+        None => bound,
+    })
 }

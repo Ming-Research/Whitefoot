@@ -131,7 +131,7 @@ fn routed_at(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> R
         .facts(point)?
         .into_iter()
         .filter_map(|fact| match fact {
-            Fact::When { guard, fact } if *guard == selection && matches!(*fact, Fact::Relation(_)) => Some(*fact),
+            Fact::When { guard, fact } if *guard == selection && matches!(*fact, Fact::Relation(_) | Fact::Bound { .. }) => Some(*fact),
             _ => None,
         })
         .collect())
@@ -141,7 +141,7 @@ fn routed_at(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> R
 /// the intervals `walk` read before the steps that give it, where one of them
 /// ran, and with no walk at every step of the row at these operands, where an
 /// operand has an interval only if it is a constant.
-fn row_ok(
+pub(crate) fn row_ok(
     walk: Option<&Walk<'_>>,
     state: &mut State<'_>,
     value: ValueId,

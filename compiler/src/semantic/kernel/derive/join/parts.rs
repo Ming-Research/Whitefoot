@@ -1,25 +1,102 @@
-//! The parts of a joined value a join bounds [STATE-4]: the measures reached
-//! from it outside a payload, a container's own among them where no binding
-//! holds the container.
+//! The parts of a joined value a join bounds [STATE-4].
 //!
-//! They are found from the inputs: the paths some input's facts name below the
-//! value it passes. A measure none of these reach has only its type's range in
-//! every input, which records nothing.
+//! A part is an integer in the payload of an enum a joined value is or holds,
+//! or a measure outside a payload. A payload's
+//! part has a holder, the enum value and the variant that has it: its bounds
+//! are over the inputs whose holder may be of that variant, and hold where the
+//! joined holder is.
+//!
+//! The parts of a joined value are found from the inputs: the paths some
+//! input's facts name and the paths its constructions, checked rows and named
+//! constants give values to. A part none of these reach has only its type's
+//! range in every input, which records nothing.
 
 use std::collections::{HashMap, HashSet};
 
 use super::super::super::number::Num;
-use super::super::super::state::facts::Fact;
+use super::super::super::sources::branches;
+use super::super::super::state::facts::{Fact, Selected};
 use super::super::super::state::values::{Node, Path, Step, ValueId};
 use super::super::super::state::{State, StateFailure};
 use super::super::problem::{integer_range, range_of};
 use super::{Inputs, Place, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
-use crate::semantic::model::CheckedType;
+use crate::semantic::model::{CheckedNominalKind, CheckedType};
 
-/// Whether the path leads to a measure outside a payload.
+/// A joined enum value and one variant of it: the value each input passes,
+/// and the remaining inputs whose value may be of the variant.
+pub(super) struct Holder {
+    whole: ValueId,
+    variant: u32,
+    arms: Vec<ValueId>,
+    pub(super) remaining: Vec<usize>,
+}
+
+impl Holder {
+    /// `fact` under the condition that the joined value is of the variant.
+    pub(super) fn guard(&self, fact: Fact) -> Fact {
+        Fact::When {
+            guard: Box::new(self.selection(self.whole)),
+            fact: Box::new(fact),
+        }
+    }
+
+    fn selection(&self, value: ValueId) -> Fact {
+        Fact::Selection {
+            value,
+            selected: Selected::Tag(self.variant),
+        }
+    }
+
+    /// What each input states of the value it passes where that value is of
+    /// the variant: a routed postcondition [CALL-6], a bound an earlier join
+    /// recorded, and a checked row's `Ok` result [OP-17]. An input whose value
+    /// cannot be of the variant states nothing.
+    pub(super) fn stated(&self, state: &mut State<'_>, inputs: &[Vec<Fact>]) -> Result<Vec<Vec<Fact>>, StateFailure> {
+        let mut out = Vec::with_capacity(self.arms.len());
+        for (arm, passed) in self.arms.iter().enumerate() {
+            let mut facts = Vec::new();
+            if self.remaining.contains(&arm) {
+                let selection = self.selection(*passed);
+                facts.extend(inputs[arm].iter().filter_map(|fact| match fact {
+                    Fact::When { guard, fact } if **guard == selection => Some((**fact).clone()),
+                    _ => None,
+                }));
+                facts.extend(branches::row_ok(None, state, *passed, self.variant)?);
+            }
+            out.push(facts);
+        }
+        Ok(out)
+    }
+}
+
+/// Whether a value may be of `variant` by how it was made: not one built as
+/// another variant, nor a join's value made only of such.
+fn may_be(state: &State<'_>, value: ValueId, variant: u32) -> bool {
+    let mut seen = HashSet::new();
+    let mut below = vec![value];
+    while let Some(value) = below.pop() {
+        match state.node(value) {
+            Node::Construct { variant: Some(built), .. } if *built != variant => {}
+            Node::Select { arms, .. } => {
+                if seen.insert(value) {
+                    below.extend(arms.iter().copied());
+                }
+            }
+            _ => return true,
+        }
+    }
+    false
+}
+
+/// Whether the path leads to a part [STATE-4]: an integer in one enum's
+/// payload, or a measure outside a payload.
 fn is_part(path: &[Step]) -> bool {
-    matches!(path.last(), Some(Step::Measure(_))) && !path.iter().any(|step| matches!(step, Step::Payload { .. }))
+    let payloads = path.iter().filter(|step| matches!(step, Step::Payload { .. })).count();
+    match path.last() {
+        Some(Step::Measure(_)) => payloads == 0,
+        _ => payloads == 1 && !path.contains(&Step::Deref),
+    }
 }
 
 /// The order of the parts [STATE-4]: step by step, the fields as declared,
@@ -57,6 +134,25 @@ fn based(node: &Node, value: ValueId) -> Option<(Base, Path)> {
         Node::Opaque(_) | Node::Operation { .. } | Node::NamedConst(_) => (Base::Value(value), Vec::new()),
         _ => return None,
     })
+}
+
+/// The path of each integer below a value of `ty`, through struct fields.
+fn integers_in(state: &State<'_>, ty: CheckedType, path: &[Step], out: &mut Vec<Path>) {
+    match ty {
+        CheckedType::Integer(_) => out.push(path.to_vec()),
+        CheckedType::Nominal(nominal) => {
+            if let Some(CheckedNominalKind::Struct { fields }) =
+                state.types().nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind)
+            {
+                for (ordinal, field) in (0_u32..).zip(fields) {
+                    let mut below = path.to_vec();
+                    below.push(Step::Field(ordinal));
+                    integers_in(state, field.ty, &below, out);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// What one input's facts name, arranged to find the parts of a value it
@@ -184,6 +280,9 @@ impl Read {
                         Some(variant) => Step::Payload { variant, field: ordinal },
                         None => Step::Field(ordinal),
                     };
+                    if matches!(state.type_of(field), None | Some(CheckedType::Integer(_))) {
+                        add(vec![step]);
+                    }
                     for below in self.parts(state, field) {
                         let mut path = vec![step];
                         path.extend(below);
@@ -192,6 +291,33 @@ impl Read {
                 }
             }
             node => {
+                // A checked row's payload has the bounds of its `Ok` result,
+                // which no fact names.
+                if let Node::Operation { .. } = &node
+                    && let Some(CheckedType::Nominal(nominal)) = state.type_of(value)
+                    && let Some(CheckedNominalKind::Enum { variants }) =
+                        state.types().nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind)
+                {
+                    for variant in variants {
+                        let mut leaves = Vec::new();
+                        for (field, declared) in (0_u32..).zip(&variant.fields) {
+                            integers_in(state, declared.ty, &[Step::Payload { variant: variant.tag, field }], &mut leaves);
+                        }
+                        leaves.into_iter().for_each(&mut add);
+                    }
+                }
+                // A named constant's parts have its declaration's bounds,
+                // which no fact names.
+                let constant = match &node {
+                    Node::NamedConst(_) => true,
+                    Node::Sub { value, .. } => matches!(state.node(*value), Node::NamedConst(_)),
+                    _ => false,
+                };
+                if constant && let Some(ty) = state.type_of(value) {
+                    let mut leaves = Vec::new();
+                    integers_in(state, ty, &[], &mut leaves);
+                    leaves.into_iter().filter(|path| !path.is_empty()).for_each(&mut add);
+                }
                 if let Some((base, prefix)) = based(&node, value) {
                     for path in self.below.get(&base).into_iter().flatten() {
                         if path.len() > prefix.len() && path.starts_with(&prefix) {
@@ -217,13 +343,14 @@ impl Read {
 }
 
 /// Adds the parts of each value of `joined`, given with its value at the fork
-/// where it has one, to `places`.
+/// where it has one, to `places`, and gives their holders.
 pub(super) fn places(
     state: &mut State<'_>,
     inputs: &Inputs<'_>,
     joined: &[(ValueId, Option<ValueId>)],
     places: &mut Vec<Place>,
-) -> Result<(), StateFailure> {
+) -> Result<Vec<Holder>, StateFailure> {
+    let mut holders: Vec<Holder> = Vec::new();
     let mut reads: Vec<Read> = Vec::new();
     let mut seen = HashSet::new();
     for (root, x0) in joined {
@@ -261,11 +388,19 @@ pub(super) fn places(
             if selected != inputs.join {
                 continue;
             }
-            if places.iter().any(|place| place.value == value) {
+            let holder = match path.iter().position(|step| matches!(step, Step::Payload { .. })) {
+                Some(at) => match holder_at(state, inputs, *root, &path, at, &mut holders)? {
+                    Some(holder) => Some(holder),
+                    None => continue,
+                },
+                None => None,
+            };
+            let measure = matches!(path.last(), Some(Step::Measure(_)));
+            if places.iter().any(|place| place.value == value && place.holder == holder) {
                 continue;
             }
-            let considered = inputs.remaining;
-            if considered.iter().all(|arm| passed[*arm] == passed[considered[0]]) {
+            let considered = holder.map_or(inputs.remaining, |holder| holders[holder].remaining.as_slice());
+            if holder.is_none() && considered.iter().all(|arm| passed[*arm] == passed[considered[0]]) {
                 continue;
             }
             // An input in which only its type bounds the part has the ends of
@@ -279,8 +414,8 @@ pub(super) fn places(
                 continue;
             }
             let x0 = match x0 {
-                Some(x0) => Some(state.sub(*x0, path)?),
-                None => None,
+                Some(x0) if measure && holder.is_none() => Some(state.sub(*x0, path)?),
+                _ => None,
             };
             places.push(Place {
                 value,
@@ -288,8 +423,56 @@ pub(super) fn places(
                 x0,
                 truth: false,
                 range: Some(range),
+                holder,
             });
         }
     }
-    Ok(())
+    Ok(holders)
+}
+
+/// The holder of the part at `path` below `root`, whose step `at` enters a
+/// payload, by its place in `holders`; `None` where no remaining input's value
+/// may be of the variant.
+fn holder_at(
+    state: &mut State<'_>,
+    inputs: &Inputs<'_>,
+    root: ValueId,
+    path: &[Step],
+    at: usize,
+    holders: &mut Vec<Holder>,
+) -> Result<Option<usize>, StateFailure> {
+    let Step::Payload { variant, .. } = path[at] else {
+        return Ok(None);
+    };
+    let whole = state.sub(root, path[..at].to_vec())?;
+    if let Some(known) = holders.iter().position(|holder| holder.whole == whole && holder.variant == variant) {
+        return Ok(Some(known));
+    }
+    let Node::Select { join: selected, arms } = state.node(whole).clone() else {
+        return Ok(None);
+    };
+    if selected != inputs.join {
+        return Ok(None);
+    }
+    let remaining = inputs
+        .remaining
+        .iter()
+        .copied()
+        .filter(|arm| {
+            may_be(state, arms[*arm], variant)
+                && !inputs.facts[*arm].iter().any(|fact| {
+                    matches!(fact, Fact::Selection { value, selected: Selected::Tag(tag) } if *value == arms[*arm] && *tag != variant)
+                })
+        })
+        .collect::<Vec<_>>();
+    if remaining.is_empty() {
+        return Ok(None);
+    }
+    holders.push(Holder {
+        whole,
+        variant,
+        arms,
+        remaining,
+    });
+    Ok(Some(holders.len() - 1))
 }
