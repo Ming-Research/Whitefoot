@@ -768,8 +768,8 @@ variable {ok : String → Prop} {xs ys : List (SAccess Ty)} {kind : AccessKind}
 
 private theorem targets_nil : Targets (Ty := Ty) ok [] kind := by simp [Targets]
 
-private theorem targets_cons {k : AccessKind} {ls : List (Loc Ty)} {mark : Bool} {pl : Option (RPlace Ty)} :
-    Targets ok (⟨k, ls, mark, pl⟩ :: xs) kind ↔
+private theorem targets_cons {k : AccessKind} {ls : List (Loc Ty)} {mark : Bool} {pl : Option (RPlace Ty)}
+    {key : Option KeyRead} : Targets ok (⟨k, ls, mark, pl, key⟩ :: xs) kind ↔
     (k = kind → ∀ l ∈ ls, Joins.Allowed ok l.root) ∧ Targets ok xs kind := by
   simp [Targets]
 
@@ -1005,7 +1005,7 @@ private theorem recorded_write {dest : List Place} {before : Nat → Option Stor
   obtain ⟨pre, e, post, k, hevs, hacc⟩ := access_event c hz
   have hg := good_before hr hb hj ha hevs
   have mem : e ∈ node.evs := by simp [hevs]
-  have dest := event_targets (c := c) names typed hb hj hg k e mem
+  have dest := event_targets (kw := kw) (c := c) names typed hb hj hg k e mem
   exact .inr ⟨x, e, he, mem, dest z hacc (hk.symm.trans hw) l hl x hx⟩
 
 /-! ## Distinguishing the machine's names -/
@@ -1109,7 +1109,7 @@ theorem ordinary_write_names {C P : Type} [Code C P] (d : RowContext C P Ty)
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := d.reached.1
   have mem : e ∈ d.node.evs := by simp [events]
   have good := good_before d.reached d.body d.atNode d.state events
-  have targets := event_targets (c := d.context) names typed d.body d.atNode good pre.length e mem
+  have targets := event_targets (kw := d.widths) (c := d.context) names typed d.body d.atNode good pre.length e mem
   have allowed := targets sa access write l loc
   refine ⟨fun x hx => ?_, fun i hi => tail_event ((allowed _ hi).arg_only rfl).1⟩
   exact List.any_eq_false.mp d.ordinary e mem ((allowed _ hx).entry_only rfl).1
@@ -1240,7 +1240,7 @@ theorem ordinary_consume_names {C P : Type} [Code C P] (d : RowContext C P Ty)
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
   have mem : e ∈ d.node.evs := by simp [events]
   have good := good_before d.reached d.body d.atNode d.state events
-  have allowed := event_consumes (c := d.context) good pre.length e
+  have allowed := event_consumes (kw := d.widths) (c := d.context) good pre.length e
     (event_names names (List.mem_of_getElem? d.body) d.node (List.mem_of_getElem? d.atNode) e mem)
     (Bool.eq_false_iff.mpr (List.any_eq_false.mp d.ordinary e mem))
   exact fun x hx => entry_reserved x (allowed sa access consume l loc _ hx)
