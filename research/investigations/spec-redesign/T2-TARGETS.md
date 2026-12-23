@@ -36,8 +36,9 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-The 227 cases divide into four sets, which total 228: one id,
-`range5-neg-nested-access-outer-element`, is in two. Its ledger entry holds the
+The 227 cases divide into four sets, which total 229: two ids,
+`range5-neg-nested-access-outer-element` and
+`range5-neg-order-changed-old-inverse`, are in two. The ledger entry of each holds the
 rejection the draft compiler reaches, since the draft front end still judges
 `apart` by the active rules, and its ready line (section 5, group F) holds the
 acceptance the redesigned rules give; the ledger holds only targets the draft
@@ -48,13 +49,13 @@ and then replaces the entry. Every other id is in exactly one set:
 | Set | Cases | Where |
 | --- | --- | --- |
 | entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 128 | the ledger |
-| ready line in section 5, a target the draft compiler does not reach | 75 | this record |
+| ready line in section 5, a target the draft compiler does not reach | 76 | this record |
 | pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 24 | neither |
 
-`t2.jsonl` also holds 8 new cases whose verdict the draft compiler
+`t2.jsonl` also holds 9 new cases whose verdict the draft compiler
 reaches, and section 5 holds 8 new cases whose verdict it does not:
-136 entries in the file and 83 ready lines in all. A
+137 entries in the file and 84 ready lines in all. A
 one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
 the partition before group F was added: an id was in at most one of the three
 places, and the 227 family ids were all in exactly one set.
@@ -399,14 +400,15 @@ changed. Ground of every line: the line's `why`.
 {"id": "rel6-pos-guard-reads-a-struct-field", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3", "REL-6"], "class": "new-case", "why": "Item 148: a guard reads the struct's integer field count through the written reference, a read like any other [REL-2], so the postcondition `forall leading(k in 0..1) when 0 < decimal^.count: 1 <= decimal^.digits[k]` is formed and derived at the exit, where the body stores the digit 1 [REL-6]. The active rule refuses the guard at decimal^.count."}
 ```
 
-### Group F: a certificate the new rules hold (1)
+### Group F: certificates the new rules hold (2)
 
-The case's ledger entry stays until the wiring, with the reached rejection and a
+Each case's ledger entry stays until the wiring, with the reached rejection and a
 [PAR-3] obligation pair that records the two checkers' verdicts; this line then
 replaces it.
 
 ```jsonl
 {"id": "range5-neg-nested-access-outer-element", "target": {"kind": "accept"}, "rules": ["PAR-3", "OWN-7", "REL-1", "REL-3", "REL-2"], "class": "derivation-stronger", "why": "Two iterations write rows^[0].entries[i] and rows^[0].entries[j]: complete paths that differ in their last subscript [OWN-7], so the places are disjoint wherever i != j, and the one derivation proves PAR-3's obligation with no step, so the certificate holds. The active rule records only the outermost element, rows^[0], which both iterations reach, and rejects. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
+{"id": "range5-neg-order-changed-old-inverse", "target": {"kind": "accept"}, "rules": ["PAR-3", "PAR-4"], "class": "derivation-stronger", "why": "Every iteration writes the one constant 0 to `normal_y`, a mark [PAR-4], so two iterations that name one target are a pair of accumulating accesses of one cell, which PAR-3 admits beside disjoint ones; the inverse the changed `order` no longer has is not needed. par3-neg-order-changed-distinct-values, whose iterations write their own numbers, keeps the case's point. Conclusion section 6: a reject-to-accept change; accumulation by values is the redesign's own rule."}
 ```
 
 ## 6. Pending lines (no target yet)
