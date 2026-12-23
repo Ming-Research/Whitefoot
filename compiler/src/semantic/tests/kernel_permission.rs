@@ -2033,3 +2033,20 @@ fn a_local_step_naming_the_loops_own_range_invariant_leaves_only_its_fact_out() 
     let shown = verdicts.iter().map(|(_, shown)| shown.as_str()).collect::<Vec<_>>().join("\n\n");
     assert_eq!(verdicts.map(|(holds, _)| holds), [Some(true), Some(false), Some(true), Some(false)], "{shown}");
 }
+
+/// [PAR-1, PRF-1, PRF-2] the same for a step that names an inner loop's range
+/// invariant. `near` needs `k <= done` at the inner loop's next round, which
+/// only the judged loop's `counted` gives, so it is no fact of an iteration
+/// judged alone, and `low`, derived from it in order, is not derived there.
+#[test]
+fn a_local_step_naming_a_withheld_inner_range_invariant_leaves_only_its_fact_out() {
+    let source = |index: &str| {
+        format!("fn trail(order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {{\n  requires forall valid(q in 0_u64..order^.len): order^[q] < 9_u64;\n}} {{\n  let count = order^.len;\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {{\n    }}\n  ) {{\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant forall near(q in 0_u64..order^.len): order^[q] + y <= 9_u64 + done\n    ) {{\n      let at = order^[k];\n      invariant low: at + y <= 9_u64 + done {{\n        use near(k);\n      }}\n      if {index} < out^.len {{\n        set out^[{index}] = k;\n      }}\n      set y = k;\n    }}\n    set done = done +wrap 1_u64;\n  }}\n  return done;\n}}\n")
+    };
+    let plain = source("k").replace("done == k,\n    apart(i, j) {\n    }\n", "done == k\n");
+    assert_ne!(plain, source("k"));
+    let (outcome, _) = judged(&format!("{plain}{MAIN}"));
+    assert_eq!(outcome, "accepted", "the step is derived in order");
+    assert_holds(&source("k"), "trail");
+    assert_overlaps(&source("at"), "trail");
+}
