@@ -798,7 +798,7 @@ private theorem clean_argument {c : Ctx Ty} {a : AState Ty} {args : List (Arg Ty
           (countedRejection c c.counted ((writes.flatMap (resolve st)).map Loc.root)).toList;
         let out := writes.foldl (writeEffect c) st;
         let out := (windowChanges c writes).foldl (fun s (x, w, k) => endWindowRefs c s x w fun xl t =>
-          callKeeps c k xl t) out;
+          callKeeps c s k xl t) out;
         match dest with | some x => ((writeEffect c out (wholeOf x)).bind x, errors) | none => (out, errors)).2 = _
       cases pair <;> cases dest <;> rfl
     rw [counted] at clean
