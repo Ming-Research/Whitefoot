@@ -611,56 +611,36 @@ itself or a place above it, which names the window and stays valid [OP-10]. -/
 def intoWindow (c : Ctx Ty) (w : Ty) (x t : Loc Ty) : Bool :=
   overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && !atOrAbove t x
 
-/-- Whether two captured values are the same value: one symbol, or two the
-state proves equal. A program that writes an index twice captures it twice. -/
-def provedEq (pr : Query Ty → Bool) (a b : Sym) : Bool := a == b || (pr (.le a b) && pr (.le b a))
-
-/-- Whether two steps are identical: of one kind and selecting by the same
-field, variant and field, or captured values that are the same [OWN-7]. -/
-def sameStep (pr : Query Ty → Bool) : StepR Ty → StepR Ty → Bool
-  | .index t i, .index u j | .segment t i, .segment u j | .page t i, .page u j => t == u && provedEq pr i j
-  | .range t lo hi, .range u lo' hi' => t == u && provedEq pr lo lo' && provedEq pr hi hi'
-  | a, b => a == b
-
-/-- The steps of the second list below the first, where it starts with steps
-identical to the first's. -/
-def stepsBelow (pr : Query Ty → Bool) : List (StepR Ty) → List (StepR Ty) → Option (List (StepR Ty))
-  | [], ps => some ps
-  | q :: qs, p :: ps => if sameStep pr q p then stepsBelow pr qs ps else none
-  | _ :: _, [] => none
-
-/-- Whether `t` names the window at `x` or a place above it, as `atOrAbove`
-says for one symbol, its captured values proved equal. -/
-def namesWindow (pr : Query Ty → Bool) (x t : Loc Ty) : Bool :=
-  match x, t with
-  | .path q, .path p => p.root == q.root && (stepsBelow pr p.steps q.steps).isSome
-  | _, _ => false
-
 -- spec OP-10 a7dbd24cf201b6ba
-/-- The bounds a reference into the window at `x` was formed under, where its
-location continues `x` by identical steps (`stepsBelow`) and then an element, a
-range or a page step: `i < x.len`, `hi <= x.len` [REF-4], or that the part of
-the page it selects is filled. A page reference selects the extent its
-formation captured, the one each valid variable at the location holds in state
-`st`. An element or a range below a page is formed under its own offsets in the
-page. Any other reference into the window has no bound here.
+/-- The bounds a reference into the window at `x` was formed under. Its
+location starts with steps of the kinds `x` has, which select the window it was
+formed into: the window at `x`, or one the call does not reach [OWN-7]. An
+element, a range or a page step follows: `i < len`, `hi <= len` [REF-4], or
+that the part of the page it selects is filled, each asked of the reference's
+own window. A page reference selects the extent its formation captured, the
+one each valid variable at the location holds in state `st`. An element or a
+range below a page is formed under its own offsets in the page. Any other
+reference has no bound here: steps of other kinds, as `x[lo..hi][i]` beside
+`x[j]`, do not show which of its steps is the window.
 
 A location stands here for one formation, whose extent every variable at that
 location holds: each formation captures its own symbols, and a loop head gives
 each variable its own identities (`Sym`). A lowering that gave two equal
 literals one symbol would put two formations of one page at one location, and
 the larger extent would end both references, which is more than [OP-10] ends. -/
-def windowBounds (pr : Query Ty → Bool) (st : AState Ty) (x t : Loc Ty) : List (Query Ty) :=
+def windowBounds (st : AState Ty) (x t : Loc Ty) : List (Query Ty) :=
   match x, t with
   | .path q, .path p =>
-    if p.root == q.root then
-      match (stepsBelow pr q.steps p.steps).getD [] with
-      | .index _ i :: _ => [.ltLen i q]
-      | .range _ _ hi :: _ => [.leLen hi q]
+    let n := q.steps.length
+    let own := p.take n
+    if p.root == q.root && own.steps.map StepR.tag == q.steps.map StepR.tag then
+      match p.steps.drop n with
+      | .index _ i :: _ => [.ltLen i own]
+      | .range _ _ hi :: _ => [.leLen hi own]
       | [.page u k] => (st.holders.filter fun h => h.invalid.isNone && h.targets.contains t).map fun h =>
-          .pageFilled u k (.whole ⟨.binding h.name, [.deref]⟩) q
-      | .page u k :: .index _ i :: _ => [.pageFilled u k (.index i) q]
-      | .page u k :: .range _ _ hi :: _ => [.pageFilled u k (.upto hi) q]
+          .pageFilled u k (.whole ⟨.binding h.name, [.deref]⟩) own
+      | .page u k :: .index _ i :: _ => [.pageFilled u k (.index i) own]
+      | .page u k :: .range _ _ hi :: _ => [.pageFilled u k (.upto hi) own]
       | _ => []
     else []
   | _, _ => []
@@ -688,12 +668,11 @@ applied itself (`Body.rowCalls`), ends every reference, whatever bound still
 holds after it; the call of a function whose row may remove them keeps the
 references whose bound the state after the call proves, as `insert_at`'s and
 a function's insertion do. A reference with no bound here (`windowBounds`)
-ends. A reference to the window itself, or to a place above it, stays. Captured
-values never change, so two the state after the call proves equal were equal
-when the references were formed. -/
+ends. One that the window at `x` cannot be a proper prefix of stays: it names a
+window itself, a place above one, or a place the call does not reach. -/
 def callKeeps (c : Ctx Ty) (st : AState Ty) (k : WindowChange) (x t : Loc Ty) : Bool :=
-  let bounds := windowBounds c.after st x t
-  namesWindow c.after x t ||
+  let bounds := windowBounds st x t
+  !mayProperPrefix c.tc c.proves x t ||
     ((k != .removes || !c.body.rowCalls.contains c.node) && !bounds.isEmpty && bounds.all c.after)
 
 /-- The windows whose filled slots a call's substituted row may change, with

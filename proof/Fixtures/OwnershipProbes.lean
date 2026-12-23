@@ -323,24 +323,24 @@ def symbolicPage : Lowered :=
 def boxedPage : Lowered :=
   probeWindowCall [("p", "Box<Paged<u64>>", .ref)] []
     (fun _ s => via "p" ([.field 0] ++ s)) [.page "Paged<u64>" 3] "Range<u64>" [.index "Range<u64>" 4]
-/-- The rules the model rejects by, where the derivation proves every bound and
-every page filled, no two values distinct or ordered, and the pairs `eqs`
-equal. -/
-def rulesWhereEqual (eqs : List (Sym × Sym)) (L : Lowered) : List String :=
-  (checkOwnership pcells (fun _ _ q => match q with
+/-- The rules the model rejects by, where the derivation proves every bound up
+to the call, and after it only those of the window at index `own`. No two
+values are distinct or ordered. -/
+def rulesWhereAfter (own : Sym) (L : Lowered) : List String :=
+  (checkOwnership pcells (fun _ j q => match q with
     | .ne .. | .lt .. | .apart .. => false
-    | .le a b => a == b || eqs.contains (a, b) || eqs.contains (b, a)
+    | .le a b => a == b
+    | .pageFilled _ _ _ b | .ltLen _ b | .leLen _ b =>
+      decide (j < 2) || b.steps.all fun | .index _ i => i == own | _ => true
     | _ => true) L.prog).map (·.rule)
 def expectRules (name : String) (got want : List String) : IO Unit := do
   if got != want then throw (IO.userError s!"probe fails: {name}, want {want}, got {got}")
 def rewrittenPage := probeRewrittenIndex [.page "Paged<u64>" 3] "Range<u64>" [.index "Range<u64>" 4]
 def rewrittenElement := probeRewrittenIndex [.index "Paged<u64>" 3] "u64" []
-def rewrittenWindow := probeRewrittenIndex [] "Paged<u64>" [.measure Layout.len]
-#eval expectRules "a page below an index written again and proved equal" (rulesWhereEqual [(1, 2)] rewrittenPage) []
-#eval expectRules "an element below an index written again and proved equal" (rulesWhereEqual [(1, 2)] rewrittenElement) []
-#eval expectRules "the window itself at an index written again and proved equal" (rulesWhereEqual [(1, 2)] rewrittenWindow) []
-#eval expectRules "a page below an index not proved equal" (rulesWhereEqual [] rewrittenPage) ["REF-2"]
-#eval expectRules "an element below an index not proved equal" (rulesWhereEqual [] rewrittenElement) ["REF-2"]
+-- The bound is asked of the window the reference was formed into, at index 1.
+#eval expectRules "a page filled in its own window, the index written again" (rulesWhereAfter 1 rewrittenPage) []
+#eval expectRules "a page not proved filled in its own window" (rulesWhereAfter 2 rewrittenPage) ["REF-2"]
+#eval expectRules "an element not proved filled in its own window" (rulesWhereAfter 2 rewrittenElement) ["REF-2"]
 
 /-- The rules the model rejects by, where of the questions about a page the
 derivation proves those `filled` accepts, and also every bound and `4 <= 5`. -/

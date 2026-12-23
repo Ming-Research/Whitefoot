@@ -247,7 +247,11 @@ def besideElement := nested rows (row 1 ++ [.index "Paged<u64>" 3]) (row 2) "Pag
   (rules besidePage (fun b _ _ => notOfCalled b) (bound := notOfCalled)) []
 #eval expect "an element proved filled in its own window, the changed window's index not proved equal" besideElement
   (rules besideElement (bound := notOfCalled)) []
--- Its control: only the bound in the window the call names is proved.
+-- A range of the elements that hold the windows is above them, whatever bound is proved.
+def besideRange := nested rows [.range rows 1 3] (row 2) "Paged<u64>" rows [.index rows 9, .field 0, .measure Layout.len]
+#eval expect "a range of the elements that hold the changed window" besideRange
+  (rules besideRange (les := [(1, 3)])) []
+-- The control of the page: only the bound in the window the call names is proved.
 #eval expect "a page proved filled only in the window the call names" besidePage
   (rules besidePage fun b _ _ => !notOfCalled b) ["REF-2"]
 
