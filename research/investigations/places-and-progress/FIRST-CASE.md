@@ -708,6 +708,20 @@ only where these numbers are equal, a comparison of two numerals. Leaving a
 pair uncompared is sound: a state may then be kept twice, never lost. The
 native file reports how many are. The criterion stays.
 
+**Fourth run** (commit `c71b7dd6d`, fast workflow run 51389167894, Xeon
+6975P-C). No state is kept twice: 828 again. The kernel takes 19.0 s and the
+process peaks at 4 955 196 KiB (4.73 GiB) from 1 812 620 KiB after its
+imports. The first 20 levels of the second comparison took 7.4 s on this CPU
+against 8.3 s on the second run's, so the comparisons at different numbers
+cost about a fifth. The memory still misses.
+
+**Fifth comparison, written before its run.** Two changes at once: a state
+also carries a number read off the order of its store's roots, since states
+reached by the same numbers of steps differ mostly there, and only states with
+both numbers equal are compared; and the module imports only the code, the
+walk's test and the comparison, 116 of the library's modules instead of 149. The native file
+reports the comparisons left. The criterion stays.
+
 ## What other items use of this work
 
 | Item | Uses | Dependency |
