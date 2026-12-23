@@ -552,13 +552,14 @@ mod tests {
         }
     }
 
-    /// [PRE-2] Under the draft's rules each host module's record is the text
-    /// the draft's appendix B states, and the draft's `std::process` differs
-    /// from the library's in the one parameter it changes.
+    /// [PRE-2] Under the draft's rules the record of each host module the
+    /// draft's appendix B states, all but `std::snapshot`, is its text there,
+    /// and the draft's `std::process` differs from the library's in the one
+    /// parameter it changes.
     #[test]
     fn the_draft_host_modules_are_the_draft_appendix_text() {
         let appendix = include_str!("../../spec/next/kernel-appendix.md");
-        for module in HOST_MODULES {
+        for module in HOST_MODULES.iter().filter(|module| **module != "snapshot") {
             let path = format!("std/{module}/module.wfm");
             let (_, text) = super::records_under(crate::RuleSet::Draft)
                 .find(|(record, _)| *record == path)

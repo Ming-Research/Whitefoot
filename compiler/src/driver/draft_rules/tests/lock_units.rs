@@ -17,8 +17,8 @@ INVARIANT}
 
 fn filled(slot: &Option<u64>, count: u64) -> result: Bool reads(slot) {
   match slot^ {
-    Some(value: held) => {
-      return held^ == count;
+    Some(value: found) => {
+      return found^ == count;
     }
     None() => {
       return False();
@@ -103,7 +103,7 @@ fn locks(statement: &Statement<'_>) -> Vec<String> {
     let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
     let module = match compile_under(&inputs, CompilerLimits::default(), RuleSet::Draft) {
         Ok(module) => module.into_string(),
-        Err(failure) => panic!("the draft's rules compile the program: {failure}\n{source}"),
+        Err(failure) => panic!("the draft's rules compile the program: {failure}"),
     };
     module
         .lines()
@@ -236,8 +236,8 @@ fn a_part_that_is_only_read_is_taken_to_read() {
     assert_eq!(
         body(
             "    match s^.left[a] {
-      Some(value: held) => {
-        set seen = held^;
+      Some(value: found) => {
+        set seen = found^;
       }
       None() => {
         set seen = 7_u64;
@@ -266,8 +266,8 @@ fn a_write_below_a_payload_adds_no_key() {
     assert_eq!(
         body(
             "    match s^.left[a] {
-      Some(value: held) => {
-        set held^ = 2_u64;
+      Some(value: found) => {
+        set found^ = 2_u64;
       }
       None() => {
         set seen = 7_u64;
@@ -328,7 +328,7 @@ fn a_statement_that_uses_an_invariant_holds_every_part_whole() {
     };
     assert_eq!(
         locks(&Statement {
-            invariant: "  invariant small(held): held.count < 5_u64;\n",
+            invariant: "  invariant small(state): state.count < 5_u64;\n",
             body: "    set s^.left[a] = None<u64>();\n",
             ..PLAIN
         }),
