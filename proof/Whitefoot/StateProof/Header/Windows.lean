@@ -261,7 +261,7 @@ theorem withSlotsOf_same {o h : Owned} {pre : Path} {a c : Bool} {b d : Nat} {ps
     withSlotsOf o h pre = o := by
   unfold withSlotsOf
   rw [ho, hh]
-  exact if_pos hl
+  exact ite_eq_left hl
 
 theorem overlayWord_at {o h : Owned} {t : σ.Ty} {m : String} {s i : Nat} (hs : σ.slotsPath t = [s])
     (hm : σ.measurePath t h m = some [i]) : overlayWord σ o h t m = withPartOf (withSlotsOf o h [s]) h [i] := by
@@ -496,7 +496,7 @@ theorem placeFront_changes {tw : σ.Ty} (hσ : MachineWindow σ tw)
   rw [hr] at eL
   subst eL
   rw [argumentChanges_placeFront]
-  exact ⟨w, w', rfl, hres, front_overlay hσ hhead hview (hw w rfl) rfl hst⟩
+  exact ⟨w, w', rfl, hres, front_overlay hσ hhead hview (hw w rfl) (by rfl) hst⟩
 
 /-- `take_front` changes what `place_front` changes. -/
 theorem takeFront_changes {tw : σ.Ty} (hσ : MachineWindow σ tw)
@@ -513,7 +513,7 @@ theorem takeFront_changes {tw : σ.Ty} (hσ : MachineWindow σ tw)
   rw [hr] at eL
   subst eL
   rw [argumentChanges_takeFront]
-  exact ⟨w, w', rfl, hres, front_overlay hσ hhead hview (hw w rfl) rfl hst⟩
+  exact ⟨w, w', rfl, hres, front_overlay hσ hhead hview (hw w rfl) (by rfl) hst⟩
 
 end WindowChanges
 end StateProof
