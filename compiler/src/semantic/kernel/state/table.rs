@@ -17,8 +17,10 @@
 //! elements, so at a header, as after the row, it writes the capacity alone
 //! (decision growth-keeps-filled-facts).
 
+use std::collections::HashMap;
+
 use super::accesses::{AccessKind, Accessed};
-use super::compare::{Meet, Overlap, compare, may_overlap};
+use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
 use super::rows::StorageRow;
 use super::targets::{Folded, Naming, Offset, Placed, Raw, Target};
@@ -1054,6 +1056,7 @@ impl State<'_> {
     fn find_loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         let form = self.form;
         let mut writes = Vec::new();
+        let mut named = HashMap::new();
         for block in self.graph.bodies[header].clone() {
             for (index, instruction) in form.blocks[block].instructions.iter().enumerate() {
                 let IrInstruction::Analysis(instruction) = instruction else {
@@ -1085,7 +1088,8 @@ impl State<'_> {
                         continue;
                     }
                     match access.place {
-                        Accessed::Places { mut node, .. } => {
+                        Accessed::Places { node, .. } => {
+                            let mut node = in_bases(&mut self.places, node, &mut named);
                             if grows {
                                 node = renewed_by_growth()
                                     .into_iter()

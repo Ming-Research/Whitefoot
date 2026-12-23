@@ -21,6 +21,7 @@
 //! places (`semantic::place_graph`), each position judged on its own by the
 //! same table of steps ([`position`]) [OWN-7].
 
+use std::collections::HashMap;
 use std::convert::Infallible;
 
 use super::values::{Condition, Step, ValueId};
@@ -339,6 +340,44 @@ pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> O
         }
     }
     graph.join(kept)
+}
+
+/// The places of `node`, whose subscripts all have one unknown value, with
+/// each element of a slice named as an element of the slice's base, which it
+/// is at some subscript [REF-4]. So a write through a slice is compared with
+/// a read of the base's elements below the subscript too. `named` keeps the
+/// answer of each node met, as arms share what is above them.
+pub(super) fn in_bases(
+    graph: &mut PlaceGraph<IrRootId, Step>,
+    node: PlaceId,
+    named: &mut HashMap<PlaceId, PlaceId>,
+) -> PlaceId {
+    if let Some(known) = named.get(&node) {
+        return *known;
+    }
+    let mut arms = Vec::new();
+    for arm in graph.arms(node) {
+        let Some((parent, step)) = graph.last(arm) else {
+            arms.push(arm);
+            continue;
+        };
+        let mut above = in_bases(graph, parent, named);
+        if matches!(step, Step::Index(_)) {
+            let mut bases = Vec::new();
+            let mut pending = graph.arms(above);
+            while let Some(one) = pending.pop() {
+                match graph.last(one) {
+                    Some((base, Step::Range { .. })) => pending.extend(graph.arms(base)),
+                    _ => bases.push(one),
+                }
+            }
+            above = graph.join(bases).unwrap_or(above);
+        }
+        arms.push(graph.step(above, step));
+    }
+    let answer = graph.join(arms).unwrap_or(node);
+    named.insert(node, answer);
+    answer
 }
 
 /// Whether some place of `left` may overlap one of `right`, whatever the
