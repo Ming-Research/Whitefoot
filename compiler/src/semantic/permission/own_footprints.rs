@@ -6,6 +6,11 @@
 //! before it forms a footprint. Here every statement has one, formed by the
 //! same collectors, so that a place an access list leaves out shows at the
 //! statement that touches it whatever the permission says of its form.
+//!
+//! Two kinds of access the active collectors form are left out, since the
+//! draft counts neither: the read of a referent an operand only names
+//! (`leave_out_named`), and the write of the referents a rebound reference
+//! variable names (`leave_out_rebound`).
 
 use super::{
     Access, CheckedFunction, CheckedStatement, Footprint, PermissionSignature, PlaceMap, PlaceRoot, PlaceStep,
@@ -90,13 +95,7 @@ fn own_footprint(program: &Program<'_>, places: &PlaceMap, statement: &CheckedSt
             value(&mut footprint, written);
             let before = footprint.writes.len();
             set_target_place(places, target, node, &mut footprint);
-            if let CheckedSetTarget::Place(target) = target
-                && target.fields.is_empty()
-                && places.reference_holder(target.binding).is_some()
-            {
-                // The variable's own write is the first.
-                footprint.writes.truncate(before + 1);
-            }
+            leave_out_rebound(places, target, before, &mut footprint);
         }
         CheckedStatement::Evaluate { value: written, .. }
         | CheckedStatement::DropExpression { value: written, .. }
@@ -137,9 +136,8 @@ fn own_footprint(program: &Program<'_>, places: &PlaceMap, statement: &CheckedSt
 }
 
 /// Takes out of `footprint` one read of each place a reference `expression`
-/// names whole has, the one kind of access no list entry is asked for: the
-/// active collectors add it for the operand, and naming a referent reads none
-/// of it [REF-1]. `key` says that `expression` is a subscript, which only
+/// names whole has: the active collectors add it for the operand, and naming
+/// a referent reads none of it [REF-1]. `key` says that `expression` is a subscript, which only
 /// a shared map takes a reference for.
 fn leave_out_named(places: &PlaceMap, expression: &CheckedExpression, key: bool, footprint: &mut Footprint) {
     if let CheckedExpression::Binding { binding, .. } = expression
@@ -160,6 +158,19 @@ fn leave_out_named(places: &PlaceMap, expression: &CheckedExpression, key: bool,
     );
     for child in expression_children(expression) {
         leave_out_named(places, child, selects, footprint);
+    }
+}
+
+/// Takes out of `footprint`, whose writes from `first` on are those of
+/// `target`, the writes of a rebound reference variable's referents. The
+/// active collectors form them beside the variable's own write, which is the
+/// first and stays; rebinding a name writes no storage [REF-1].
+fn leave_out_rebound(places: &PlaceMap, target: &CheckedSetTarget, first: usize, footprint: &mut Footprint) {
+    if let CheckedSetTarget::Place(target) = target
+        && target.fields.is_empty()
+        && places.reference_holder(target.binding).is_some()
+    {
+        footprint.writes.truncate(first + 1);
     }
 }
 

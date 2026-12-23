@@ -107,8 +107,8 @@ use super::entailment::Reliance;
 use super::loop_permission::LoopPermission;
 use super::model::{
     BindingId, CheckedArrayRoot, CheckedEffects, CheckedExpression, CheckedFunction,
-    CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedSegmentSource, CheckedSetTarget,
-    CheckedStatePath, CheckedStatement, FunctionId, expression_children,
+    CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedRangeSource, CheckedSegmentSource,
+    CheckedSetTarget, CheckedStatePath, CheckedStatement, FunctionId, expression_children,
 };
 use super::places::{
     CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
@@ -2204,7 +2204,6 @@ pub(super) fn set_target_place(
             for step in &target.path {
                 if let CheckedPlaceStep::Subscript(index) = step {
                     collect_operand_reads(places, &index.offset, node, footprint);
-                    collect_key_reads(places, &index.offset, node, footprint);
                 }
             }
             places.resolve(
@@ -2215,11 +2214,13 @@ pub(super) fn set_target_place(
         CheckedSetTarget::Storage(target) => {
             for offset in target.offsets() {
                 collect_operand_reads(places, offset, node, footprint);
-                collect_key_reads(places, offset, node, footprint);
             }
             places.resolve(target.root, &container_steps(target))
         }
     };
+    for offset in target_offsets(target) {
+        collect_key_reads(places, offset, node, footprint);
+    }
     if resolved.is_empty() {
         footprint.unresolved.get_or_insert(node.clone());
     }
@@ -2555,47 +2556,108 @@ pub(super) fn collect_operand_reads(
     }
 }
 
-/// The subscripts of the place `expression` forms or reads.
-fn place_offsets(expression: &CheckedExpression) -> Vec<&CheckedExpression> {
+/// The subscripts of the path `expression` forms or reads: every one a shared
+/// map's key can stand at. The match is exhaustive, because a form left out
+/// would leave a key's read out and widen permission.
+pub(super) fn place_offsets(expression: &CheckedExpression) -> Vec<&CheckedExpression> {
     match expression {
         CheckedExpression::BorrowAddressed { root, .. }
         | CheckedExpression::ContainerMeasure { root, .. }
-        | CheckedExpression::ReadStorage { root, .. } => root.offsets().collect(),
-        CheckedExpression::BorrowSegment {
+        | CheckedExpression::ReadStorage { root, .. }
+        | CheckedExpression::BorrowSegment {
             root: CheckedSegmentSource::Storage(root),
             ..
-        } => root.offsets().collect(),
-        CheckedExpression::RangeElementMeasure { place, .. }
-        | CheckedExpression::RangeIndex { place, .. }
-        | CheckedExpression::BorrowRangeIndex { place, .. }
-        | CheckedExpression::BorrowSegment {
+        }
+        | CheckedExpression::RangeOf {
+            source: CheckedRangeSource::Storage(root),
+            ..
+        } => path_offsets(&root.path),
+        CheckedExpression::BorrowSegment {
             root: CheckedSegmentSource::Element(place),
             ..
-        } => place
-            .path
-            .iter()
-            .filter_map(|step| match step {
-                CheckedPlaceStep::Subscript(index) => Some(&index.offset),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
+        }
+        | CheckedExpression::RangeOf {
+            source: CheckedRangeSource::Element(place),
+            ..
+        } => path_offsets(&place.path),
+        CheckedExpression::RangeElementMeasure { place, .. }
+        | CheckedExpression::RangeIndex { place, .. }
+        | CheckedExpression::BorrowRangeIndex { place, .. } => path_offsets(&place.path),
+        // A range's own path is formed where the range is, and these select
+        // an element of an array or a run by an integer.
+        CheckedExpression::RangeOf {
+            source: CheckedRangeSource::Range(_),
+            ..
+        }
+        | CheckedExpression::RangeMeasure { .. }
+        | CheckedExpression::ArrayIndex { .. }
+        | CheckedExpression::BufferIndex { .. } => Vec::new(),
+        // These write no subscript of their own.
+        CheckedExpression::Constant(_)
+        | CheckedExpression::NamedConstant { .. }
+        | CheckedExpression::Binding { .. }
+        | CheckedExpression::DerefAddressed { .. }
+        | CheckedExpression::Project { .. }
+        | CheckedExpression::ProjectValue { .. }
+        | CheckedExpression::ArrayMeasure { .. }
+        | CheckedExpression::BufferMeasure { .. }
+        | CheckedExpression::BoxDeref { .. }
+        | CheckedExpression::BoxTake { .. }
+        | CheckedExpression::UserCall { .. }
+        | CheckedExpression::IntegerOperation { .. }
+        | CheckedExpression::FloatOperation { .. }
+        | CheckedExpression::NumericConversion { .. }
+        | CheckedExpression::Reinterpret { .. }
+        | CheckedExpression::BooleanOperation { .. }
+        | CheckedExpression::ValueEquality { .. }
+        | CheckedExpression::ConstructStruct { .. }
+        | CheckedExpression::ConstructEnum { .. } => Vec::new(),
     }
 }
 
-/// The bytes or the key set a subscript written as a borrow names. Only a
-/// shared map takes one, and it finds its entries by reading them [OP-4],
-/// where forming a reference anywhere else reads no content [REF-1].
+/// The subscripts of the place `target` writes, as [`place_offsets`] gives
+/// those of an expression.
+pub(super) fn target_offsets(target: &CheckedSetTarget) -> Vec<&CheckedExpression> {
+    match target {
+        CheckedSetTarget::Place(_) => Vec::new(),
+        CheckedSetTarget::RangeIndex(target) => path_offsets(&target.path),
+        CheckedSetTarget::Storage(target) => path_offsets(&target.path),
+    }
+}
+
+fn path_offsets(path: &[CheckedPlaceStep]) -> Vec<&CheckedExpression> {
+    path.iter()
+        .filter_map(|step| match step {
+            CheckedPlaceStep::Subscript(index) => Some(&index.offset),
+            CheckedPlaceStep::Field(_)
+            | CheckedPlaceStep::Payload { .. }
+            | CheckedPlaceStep::BoxReferent(_)
+            | CheckedPlaceStep::Measure(_) => None,
+        })
+        .collect()
+}
+
+/// The bytes or the key set the subscript `offset` names, where it is a
+/// reference; `None` for an integer. Only a shared map takes a reference, and
+/// it finds its entries by reading what the reference names [OP-4], where
+/// forming or naming a reference anywhere else reads no content [REF-1].
+pub(super) fn key_places(places: &PlaceMap, offset: &CheckedExpression) -> Option<Vec<ResolvedPlace>> {
+    let named = named_place(offset)?;
+    match named.form {
+        NamingForm::Borrow | NamingForm::Range => Some(named.resolve(places, false)),
+        NamingForm::Binding(binding) if places.is_reference(binding) => Some(named.resolve(places, false)),
+        _ => None,
+    }
+}
+
 fn collect_key_reads(places: &PlaceMap, offset: &CheckedExpression, node: &NodePath, footprint: &mut Footprint) {
-    let Some(named) = named_place(offset).filter(|named| matches!(named.form, NamingForm::Borrow | NamingForm::Range))
-    else {
+    let Some(named) = key_places(places, offset) else {
         return;
     };
-    let resolved = named.resolve(places, false);
-    if resolved.is_empty() {
+    if named.is_empty() {
         footprint.unresolved.get_or_insert(node.clone());
     }
-    footprint.operand_reads.extend(resolved.into_iter().map(|place| Access {
+    footprint.operand_reads.extend(named.into_iter().map(|place| Access {
         place,
         argument: node.clone(),
     }));

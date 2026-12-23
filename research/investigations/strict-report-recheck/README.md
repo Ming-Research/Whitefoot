@@ -129,10 +129,15 @@ These verdicts are from runs 51158254795, 51160781930, 51162749251 and
    printed only in tests, so no built program was affected.
 2. **A comparison of the two checkers' accesses.** For every statement of the
    conformance corpus, a test requires each read and write of the active
-   checker to have a counterpart in the new checker's list. One kind is left
-   out (`leave_out_named` in `permission/own_footprints.rs`): the read of a
-   place that an operand only names, as REF-1 says that forming or passing a
-   reference reads nothing of its referent. The test
+   checker to have a counterpart in the new checker's list. Two kinds are left
+   out (`permission/own_footprints.rs`), both by REF-1: the read of a place
+   that an operand only names (`leave_out_named`), as forming or passing a
+   reference reads nothing of its referent, and the write of the places a
+   rebound reference variable names (`leave_out_rebound`), as a rebinding
+   writes no storage. Where a variable names several places in the function,
+   one covered place answers for the others, and the test counts these. It also
+   counts the statements it does not compare: those with an access the active
+   checker does not resolve, and those with no reached instruction. The test
    found the accesses of repair 1, of the item 16 section below, and two more:
    the length a page reference's extent is taken from, and the key bytes that
    select a map's entry (runs 51167637250, 51167635320, 51169645741;
@@ -166,7 +171,13 @@ of the key's bytes or of the key set, so it could overlap with a statement that
 writes them. With the key bytes rewritten just before the entry is formed, 143
 of 200 runs under `--par` gave a wrong result and ThreadSanitizer reported a
 race in all 40 (run 51151225449, #1755). `permission.rs` now records both
-reads. A use of the reference after its formation is #1755's.
+reads. The loop permission collects its reads apart, in `loop_permission.rs`,
+and missed the same two, so iterations could overlap although one wrote the key
+every iteration reads. It now takes them from the same function (`key_places`).
+A loop whose iterations each write and read their own key keeps its permission
+where the key is a borrow written in the subscript, and loses it in the active
+checker where a `let` names the key or the set first, as other reads through
+such a reference do. A use of the reference after its formation is #1755's.
 
 ### The page length in a postcondition (item 15)
 

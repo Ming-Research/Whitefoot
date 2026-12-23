@@ -1076,10 +1076,12 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
 /// covered by an access of the same statement, a write by a write. A place
 /// the list leaves out would let the statement move past a write of it, and
 /// a comparison of verdicts shows that only where another access does not
-/// refuse the pair already.
+/// refuse the pair already. What the comparison does not judge is counted and
+/// printed.
 #[test]
 fn the_access_list_covers_the_old_checkers_footprints() {
     let mut covered = 0_usize;
+    let (mut other_places, mut unresolved, mut unreached) = (0_usize, Vec::new(), 0_usize);
     let mut failures = Vec::new();
     for case in corpus() {
         for function in case.permissions.iter().flat_map(|group| &group.functions) {
@@ -1088,6 +1090,11 @@ fn the_access_list_covers_the_old_checkers_footprints() {
                 Some(Err(failure)) => failures.push(format!("{}\t{}\t{}", case_name(case), function.function, failure.0)),
                 Some(Ok(coverage)) => {
                     covered += coverage.covered;
+                    other_places += coverage.other_places;
+                    unreached += coverage.unreached;
+                    if coverage.unresolved > 0 {
+                        unresolved.push(format!("{}\t{}\t{}", case_name(case), function.function, coverage.unresolved));
+                    }
                     failures.extend(coverage.missing.iter().map(|missing| {
                         format!(
                             "{}\t{}\t{}\t{}",
@@ -1101,7 +1108,10 @@ fn the_access_list_covers_the_old_checkers_footprints() {
             }
         }
     }
-    eprintln!("the old checker's accesses covered: {covered}");
+    eprintln!(
+        "the old checker's accesses covered: {covered}, and {other_places} of a variable of several places by another of them; statements no reached instruction belongs to: {unreached}; statements with an access the old checker does not resolve, by function:\n{}",
+        unresolved.join("\n")
+    );
     assert!(
         failures.is_empty(),
         "{} accesses of the active checker's footprints are not in the new checker's access list:\n{}",

@@ -1432,6 +1432,19 @@ fn a_call_that_selects_entries_reads_their_keys() {
     }
 }
 
+/// [PAR-2, OP-4] the same reads in a counted loop, where another iteration
+/// may write the key.
+#[test]
+fn a_loop_reads_the_keys_that_select_its_entries() {
+    use super::loop_permission::keys::{KEYED_LOOP_VERDICTS, KEYED_LOOPS};
+    let functions = concrete(KEYED_LOOPS);
+    for (name, granted) in KEYED_LOOP_VERDICTS {
+        let verdict = kind(&only_loop(&functions, name).verdict);
+        assert_eq!(verdict == "granted", granted, "{}", report(&functions, name));
+        assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
+    }
+}
+
 /// [PAR-2, TYPE-9] a counted loop whose iterations each write their own
 /// element of a `Paged` is apart under a length read before it, and not where
 /// an iteration also reads the next one's element.

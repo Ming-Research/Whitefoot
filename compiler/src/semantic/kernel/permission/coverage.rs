@@ -10,6 +10,14 @@
 //! window part or unknown step may be any other, and a path covers a path
 //! above or below it. An access the state does not resolve covers the roots
 //! it may reach.
+//!
+//! A reference variable of several places is the one form compared by its
+//! variable and not by each place. The active checker gives every statement
+//! all the places the variable names anywhere in the function, and the state
+//! those it names there, which may be fewer [REF-1]. One covered place
+//! therefore answers for the others, which are counted. That the state keeps
+//! every place a join leaves is held by the tests of joined references in
+//! `tests/kernel_state.rs` and `tests/kernel_permission.rs`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -29,6 +37,14 @@ use crate::semantic::places::PlaceStep;
 pub(crate) struct Coverage {
     /// How many of the active checker's accesses it covers.
     pub(crate) covered: usize,
+    /// How many it does not, of a variable of several places, where it covers
+    /// another of them.
+    pub(crate) other_places: usize,
+    /// How many statements are not compared because the active checker does
+    /// not resolve one of their accesses.
+    pub(crate) unresolved: usize,
+    /// How many are not because no reached instruction belongs to them.
+    pub(crate) unreached: usize,
     pub(crate) missing: Vec<Missing>,
 }
 
@@ -40,7 +56,8 @@ pub(crate) struct Missing {
 }
 
 /// How `body`'s access list covers `footprints`, those of its statements.
-/// A statement no reached instruction belongs to is left out.
+/// A statement no reached instruction belongs to, or whose accesses the
+/// active checker does not resolve, is only counted.
 pub(crate) fn coverage(
     program: &Program<'_>,
     body: &Body,
@@ -81,7 +98,12 @@ pub(crate) fn coverage(
     }
     let mut coverage = Coverage::default();
     for (index, footprint) in footprints.iter().enumerate() {
-        let Some(owned) = footprint.accesses.as_ref().filter(|_| reached.contains(&index)) else {
+        if !reached.contains(&index) {
+            coverage.unreached += 1;
+            continue;
+        }
+        let Some(owned) = &footprint.accesses else {
+            coverage.unresolved += 1;
             continue;
         };
         let covered = owned
@@ -89,14 +111,16 @@ pub(crate) fn coverage(
             .map(|own| accesses[index].iter().any(|access| covers(&state, access, own)))
             .collect::<Vec<_>>();
         for (own, by_itself) in owned.iter().zip(&covered) {
-            // A reference names one of its places at a statement.
-            let elsewhere = own.through.is_some()
-                && owned
-                    .iter()
-                    .zip(&covered)
-                    .any(|(other, covered)| *covered && other.written == own.written && other.through == own.through);
-            if *by_itself || elsewhere {
+            let another = || {
+                own.through.is_some()
+                    && owned.iter().zip(&covered).any(|(other, covered)| {
+                        *covered && other.written == own.written && other.through == own.through
+                    })
+            };
+            if *by_itself {
                 coverage.covered += 1;
+            } else if another() {
+                coverage.other_places += 1;
             } else {
                 coverage.missing.push(Missing {
                     statement: footprint.nodes[0].clone(),

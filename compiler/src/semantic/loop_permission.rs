@@ -142,8 +142,8 @@ use super::model::{
 };
 use super::permission::{
     CallProjection, Footprint, Program, argument_places, binding_read_projection, call_projection,
-    collect_consumed_places, collect_operand_reads, container_steps, field_steps, match_referents,
-    set_target_place, visit_read_bindings,
+    collect_consumed_places, collect_operand_reads, container_steps, field_steps, key_places,
+    match_referents, place_offsets, set_target_place, target_offsets, visit_read_bindings,
 };
 use super::places::{PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, UnprovedSeparations};
 use super::range_facts::CheckedCertifiedLoop;
@@ -1353,6 +1353,9 @@ impl<'check, 'run> Survey<'check, 'run> {
             }
             CheckedSetTarget::Place(_) => {}
         }
+        for offset in target_offsets(target) {
+            self.record_key_reads(offset);
+        }
         true
     }
 
@@ -1882,6 +1885,9 @@ impl<'check, 'run> Survey<'check, 'run> {
                     self.expression(offset);
                 }
             }
+        }
+        for offset in target_offsets(target) {
+            self.record_key_reads(offset);
         }
     }
 
@@ -2429,18 +2435,35 @@ impl<'check, 'run> Survey<'check, 'run> {
         for child in expression_children(expression) {
             self.record_reads(child);
         }
+        for offset in place_offsets(expression) {
+            self.record_key_reads(offset);
+        }
+    }
+
+    /// A shared map finds its entries by reading the bytes or the key set its
+    /// subscript names [OP-4], though the subscript is written as a borrow or
+    /// a reference variable, which itself reads no content.
+    fn record_key_reads(&mut self, offset: &CheckedExpression) {
+        if let Some(places) = key_places(self.places, offset) {
+            self.record_referent_reads(offset, places);
+        }
     }
 
     /// Dispatch reads every resolved referent's tag, including its element
     /// map when the borrowed selection carries one [EFF-2, OWN-13, PAR-2].
     fn record_match_dispatch_reads(&mut self, scrutinee: &CheckedExpression) {
-        let Some(referents) = match_referents(self.places, scrutinee) else {
-            return;
-        };
+        if let Some(referents) = match_referents(self.places, scrutinee) {
+            self.record_referent_reads(scrutinee, referents);
+        }
+    }
+
+    /// One read of each place `named` names, with its element map where the
+    /// borrow is of a mapped element.
+    fn record_referent_reads(&mut self, named: &CheckedExpression, referents: Vec<ResolvedPlace>) {
         if referents.is_empty() {
             self.unresolved.get_or_insert(self.cite.clone());
         }
-        for element in self.element_arguments(std::slice::from_ref(scrutinee)) {
+        for element in self.element_arguments(std::slice::from_ref(named)) {
             self.element_reads.push(ProvenElementRead {
                 root: element.root,
                 map: element.map,
@@ -2454,7 +2477,7 @@ impl<'check, 'run> Survey<'check, 'run> {
             self.reads.push(ReadOccurrence {
                 binding,
                 places: vec![place],
-                carrier: scrutinee.carrier().cloned(),
+                carrier: named.carrier().cloned(),
                 measure: false,
                 page_descriptor: false,
                 element_measure: false,
