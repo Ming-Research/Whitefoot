@@ -102,9 +102,8 @@ lines of section 4.2, which moved into `t3.jsonl`: `ent2-pos-indexed-writable-go
 `ent2-pos-placement-indexed-writable-field`, `-placement-moved-owned-integer-field`, `-placement-range-writable-field`,
 `ent5-pos-element-reference-selector-alias` and `ent5-pos-element-set-rhs-selector-write`. For every other line that
 named C2, C3 and C4, the last column now gives the verdict the draft's rules give on that commit and what the line
-waits for. Twelve entries of `t3.jsonl` that the new checker did not reach moved out of the ledger, with every
-other family's, to `NEW-CHECKER-PENDING.md`, and none is there now: item 1653 moved three back and item 1654
-six, and `type11-neg-received-value-keeps-debt` and
+waits for. Twelve entries of `t3.jsonl` that the new checker did not reach moved out of the ledger, and all are
+back: item 1653 moved three back and item 1654 six, and `type11-neg-received-value-keeps-debt` and
 `type11-pos-call-result-sealed-at-receiver` reached their targets in #796's fourth judgment of them (fast run
 48118630365) and are back in `t3.jsonl`. The line of section 4.1 `fn8-neg-disjunctive-guard-through-rebound-alias`
 moved into `t3.jsonl` once a computed truth value was what it states.
@@ -128,6 +127,12 @@ change (run 51150178596) reached eight more of section 4.2. `ent2-pos-placement-
 it, and `ent2-pos-indexed-aggregate-goal-datum` and `rel1-pos-requirement-bool-` and `-enum-disequality` by earlier works.
 All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-postcondition` and
 `rel3-neg-no-later-postcondition-after-a-generic-route`, reach REL-6 only by the active refusal of their form and wait.
+
+#1669 gives a read below a page selector its value, and `ent2-pos-placement-page-writable-field` moved into `t3.jsonl`
+(run 51178228769). It adds seven cases to `t3.jsonl` for what the new checker now answers: a constant's element
+(`state2-pos-` and `state2-neg-a-constant-subscript-*`), a derived const argument (`rel6-pos-` and
+`rel6-neg-a-derived-const-argument-*`), a header invariant's subscript (`rel4-pos-a-header-invariant-reads-a-fixed-row`)
+and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 
 ### 4.1 Cases of the manifest (30)
 
@@ -164,7 +169,7 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (93)
+### 4.2 New cases (92)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -174,7 +179,6 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 | `eff5-pos-ordinary-element-selector-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `ent2-pos-counted-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
 | `ent2-pos-placement-entries-writable-payload-field` | `new-case` | accept | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write, so `cell^.value +defined 254_u8` is not derived; waits for C4 |
-| `ent2-pos-placement-page-writable-field` | `new-case` | accept | rejected at [OP-2] as the active checker rejects it: `probe` keeps the active verdict because the state forms no value of a read below a page selector, so its requirement over `cells^.pages[0_u64].len` is no fact; waits for that read's value (C4) |
 | `ent2-pos-writable-field-below-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
 | `ent5-neg-element-array-replacement-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-element-consumed-owner-reset` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |

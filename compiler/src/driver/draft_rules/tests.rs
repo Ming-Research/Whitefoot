@@ -6,8 +6,11 @@
 use std::ops::Range;
 
 mod carried_limit;
+mod constants;
+mod corners;
 mod joined_references;
 mod refusals;
+mod relation_subscripts;
 mod requirement_subscripts;
 mod sources;
 mod variants;
@@ -955,6 +958,94 @@ fn draft_rules_reject_a_relation_not_formed_with_its_condition() {
             assert!(text.contains(&field), "{field:?} in {text}");
         }
         assert!(!cited.is_empty(), "{text}");
+    }
+}
+
+/// [REL-2, REL-5] under the draft's rules a truth value written alone is no
+/// relation, as a clause, as a truth row's operand or through a definition's
+/// name, and is refused where it is written with no repair; a definition that
+/// names a comparison stays a relation, and two truth values compare. The
+/// active rules admit each form [FN-8].
+#[test]
+fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
+    let source = |contract: &str| {
+        format!(
+            "fn guarded(flag: Bool, other: Bool, low: u64, high: u64) -> result: u64 pure contract {{\n{contract}}} {{\n  return 0_u64;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        )
+    };
+    for (contract, form) in [
+        ("  requires flag;\n", "flag"),
+        ("  define both = bor(flag, other);\n  requires both;\n", "flag"),
+        ("  define below = low < high;\n  define both = band(below, other);\n  requires both;\n", "other"),
+        ("  define off = bnot(other);\n  requires off;\n", "other"),
+        ("  define named = flag;\n  requires named;\n", "named"),
+        ("  ensures flag;\n", "flag"),
+    ] {
+        let source = source(contract);
+        if !contract.contains("ensures") {
+            assert_accepted(&source, RuleSet::Active);
+        }
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains("\n  condition: 1\n  reason: BareTruth\n"), "{text}");
+        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert_eq!(cited, form, "{contract}{text}");
+    }
+    for contract in [
+        "  define below = low < high;\n  requires below;\n",
+        "  define below = low < high;\n  define off = bnot(below);\n  requires off;\n",
+        "  requires flag == other;\n",
+    ] {
+        assert_accepted(&source(contract), RuleSet::Draft);
+    }
+}
+
+/// [REL-1, REL-2, REL-5] a truth value a clause reads is no relation however
+/// its read is written: behind a reference, a field or an element, or in a
+/// type invariant.
+#[test]
+fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
+    for (items, form) in [
+        ("fn probe(flag: &Bool) -> result: unit reads(flag) contract {\n  requires flag^;\n} {\n  let seen = flag^;\n  return unit;\n}\n", "flag^"),
+        ("struct Pair {\n  low: u64;\n  on: Bool;\n}\n\nfn probe(pair: Pair) -> result: unit pure contract {\n  requires pair.on;\n} {\n  return unit;\n}\n", "pair.on"),
+        ("fn probe(flags: &Array<Bool, 4>) -> result: unit reads(flags) contract {\n  requires bnot(flags^[1_u64]);\n} {\n  let seen = flags^[1_u64];\n  return unit;\n}\n", "flags^[1_u64]"),
+        ("struct Switch {\n  serial: u64;\n  on: Bool;\n  invariant lit(switch): switch.on;\n}\n", "switch.on"),
+    ] {
+        let source = format!("{items}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{items}{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains("\n  reason: BareTruth\n"), "{text}");
+        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert_eq!(cited, form, "{text}");
+    }
+}
+
+/// [REL-3, REL-4, MSR-3, REL-6] the subscript of an entry read is proved at
+/// each exit that selects the clause, against the entry length: a guard
+/// tested after the append bounds the subscript by the longer length alone,
+/// and a guard before one of two selected returns proves nothing at the
+/// other.
+#[test]
+fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
+    let source = |body: &str| {
+        format!(
+            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        )
+    };
+    let append = "    let fresh = slots_new::<u8, 8>();\n    place_back(window: rows, value: move fresh);\n";
+    let some = "return Some<u64>(value: 0_u64);\n";
+    let none = "return None<u64>();\n";
+    let before = format!("  if i < rows^.len {{\n{append}    {some}  }}\n  {none}");
+    assert_accepted(&source(&before), RuleSet::Draft);
+    let after = format!("{}  if i < rows^.len {{\n    {some}  }}\n  {none}", append.replace("    ", "  "));
+    let two = format!("  if i < rows^.len {{\n{append}    {some}  }}\n  {some}");
+    for body in [after, two] {
+        let source = source(&body);
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{body}{failure}");
+        assert!(cited.contains('i'), "{cited}: {failure}");
     }
 }
 

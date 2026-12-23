@@ -60,7 +60,7 @@ The 43 cases with no recorded certificate fall into four groups.
 
 | Why | Cases |
 | --- | --- |
-| a separation certificate, which the overlap permission (#476) judges, and leaves unjudged where it has steps: 15 the active checker accepts and 16 it refuses first, one of them, `opaque-instant-neg-destructuring-let`, at its target's TYPE-2 | 31 |
+| a separation certificate, which the overlap permission (#476) judges: 15 the active checker accepts and 16 it refuses first, one of them, `opaque-instant-neg-destructuring-let`, at its target's TYPE-2 | 31 |
 | a case #483 wrote in the draft's spelling, which the active front end refuses at the step's name [INV-1] before it records a certificate; the new checker judges it once it reads the draft's source (#523): 3 targets reject PRF-2 and 2 accept | 5 |
 | a step in a retired spelling the active front end refuses at its name [INV-1]: 2 removed by their ready lines, which agree, and 2 whose target is no grammar rejection | 4 |
 | a step both grammars refuse [GRAM-4], with no target | 3 |
@@ -88,8 +88,9 @@ targets. The reasons below follow from the draft rules and the case sources.
   [OP-18]. The multiplication row gives `scaled_x = 3 * x` and `scaled_y = 3 * y` [OP-17].
   The requirement `x <= y` suffices without a fold.
 - Both one-object cases that name a binding only in a step have a `combined` target equal to the sum of
-  three requirements. The inactive-range case also has a separate row where the formation of
-  `reflexive` fails. That row gives no judgment on redundancy.
+  three requirements. The inactive-range case also has a separate row for the instance where
+  `reflexive` does not form. The step states nothing there [REL-3, PRF-1], and whether the certificate is redundant is
+  judged of the written body alone [FN-2].
 
 `share2-pos-binding-named-only-in-use-step-one-object` (ledger `t7.jsonl`) had the target `run`. Its three
 requirements are facts at the function's entry [STATE-2], and their sum denies the negation of `combined` in the basis
@@ -100,12 +101,11 @@ with `-without-certificate` beside it; the three other redundant certificates ab
 
 ## What waits for other works
 
-- Separation certificates are the overlap permission's (`compiler/src/semantic/kernel/permission/apart.rs`, merged
-  with #476). It judges a certificate without steps by the one derivation alone, and reports one with steps as "not
-  judged: the certificate has proof steps": it does not yet hand PAR-3's pair obligation and the steps to
-  `certificate::form` and `certificate::judge`, which the owner's answer to `apart-scope` gave to #476 and which #476
-  merged without. That hand-off waits for an item of its own. The 31 cases that write one are the rows whose cause
-  names #476.
+- Separation certificates are the overlap permission's (`compiler/src/semantic/kernel/permission/apart.rs`). It
+  judges each one, with or without steps, in a state that has run the fact sources: `certificate::form` and
+  `certificate::judge` judge its steps, and PAR-3's obligation is posed for each pair of accesses of two iterations
+  with the facts each iteration establishes up to its access [PAR-1, PAR-2]. The 31 cases that write one are the rows
+  whose cause names #476; this comparison, which reads the certificates of local invariants, does not count them.
 - The five cases #483 wrote in the draft's spelling that the active front end refuses at a step's name
   (`inv1-neg-arena-invariant-step-names-no-first-value`, `inv1-neg-loop-range-invariant-name-after-loop`,
   `inv1-neg-loop-range-invariant-name-before-loop`, `inv1-pos-concrete-arena-invariant-written-instance`,
@@ -243,10 +243,10 @@ with `-without-certificate` beside it; the three other redundant certificates ab
 | `range5-pos-unaccessed-reference-argument` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
 | `share2-pos-binding-named-only-in-inactive-apart-use` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
 | `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
-| `share2-pos-binding-named-only-in-inactive-range-use` | `certify` | `combined` | accepts | none | not judged: reflexive: the new formation formed no range fact for the name | not judged, as its one-object form |
+| `share2-pos-binding-named-only-in-inactive-range-use` | `certify` | `combined` | accepts | none | not judged: reflexive: the new formation formed no range fact for the name | the step is an inactive instance and states nothing there [REL-3, PRF-1]; redundancy is judged of the written body [FN-2] |
 | `share2-pos-binding-named-only-in-inactive-range-use` | `certify` | `combined` | accepts | none | rejects PRF-1: the certificate is redundant | no target yet |
-| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | run | not judged: reflexive: the new formation formed no range fact for the name | not judged: the new formation forms no relation for the range requirement `value <= value` over `T: copy`; OP-17 orders integers only, so the draft may refuse the requirement itself, which is the relation formation's question |
-| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | run | rejects PRF-1: the certificate is redundant | the basis proves the sum without steps [STATE-2, DER-3] |
+| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | reject PRF-1 (T7-TARGETS.md) | not judged: reflexive: the new formation formed no range fact for the name | the step is an inactive instance and states nothing there [REL-3, PRF-1]; redundancy is judged of the written body [FN-2] |
+| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | reject PRF-1 (T7-TARGETS.md) | rejects PRF-1: the certificate is redundant | agrees |
 | `share2-pos-binding-named-only-in-use-step` | `certify` | `combined` | accepts | none | rejects PRF-1: the certificate is redundant | no target yet |
 | `share2-pos-binding-named-only-in-use-step-one-object` | `certify` | `combined` | accepts | run | rejects PRF-1: the certificate is redundant | target shown wrong by PRF-1, DER-3 and STATE-2; the corrected line is above |
 | `wait3-neg-joined-target-before-step` | - | `ready` | rejects PRF-1 | none | not posed: the draft grammar refuses a DecimalMultiplicity step | no target yet, the draft grammar refuses the step [GRAM-4] |

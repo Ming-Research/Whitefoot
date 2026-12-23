@@ -59,6 +59,7 @@ pub(crate) fn over_limit(
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     let judge = |carrying: CheckedType, site: LimitSite| -> Option<OverLimit> {
         let set = inputs.contracts.carried(carrying, types);

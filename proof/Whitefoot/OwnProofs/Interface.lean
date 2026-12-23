@@ -915,10 +915,28 @@ its target identities stand for (`SharesAt`). -/
 def AllShare (R : Realized C P Ty) (m : Machine P) : Prop :=
   m.ended = none → ∀ s st, m.strand? s = some st → ∀ f ∈ st.frames, R.SharesAt m st.frames f
 
+/-- Both invariants hold of `m` and of every machine a run from the start
+passed on its way to `m`. A fact of the run whose proof needs agreement at
+an earlier machine is proved by induction on it (`OpenStateShapedOnEntry`).
+The step obligations only pass it on: a frame that waits keeps what its
+return needs in `AllAgree` itself (`PendingHeld`). -/
+inductive AgreedRun (R : Realized C P Ty) : Machine P → Prop
+  | start : R.AllAgree (Machine.start R.code) → R.AllShare (Machine.start R.code) →
+      AgreedRun R (Machine.start R.code)
+  | step {m m' : Machine P} (src : StepSource) : AgreedRun R m → stepAt R.code R.env m src = some m' →
+      R.AllAgree m' → R.AllShare m' → AgreedRun R m'
+
+theorem AgreedRun.agree {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.AllAgree m := by
+  cases h <;> assumption
+
+theorem AgreedRun.share {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m) : R.AllShare m := by
+  cases h <;> assumption
+
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
-invariants hold, to `m'`. -/
+invariants hold, as at every machine before it (`AgreedRun`), to `m'`. -/
 def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
-  R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m
+  R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m ∧
+    R.AgreedRun m
 
 /-- The running frame of a machine at which `AllShare` holds has a map under
 which the state on entry to its node reads below its target identities. -/
@@ -1121,11 +1139,13 @@ def RowEventsAgree : Prop :=
 
 /-- Block D: `RowEventsAgree` with the running frame's map of what its target
 identities stand for on entry to the row (`targetsShared`), which a reached
-machine's second invariant gives (`Realized.AllShare`). Block D's parts prove
+machine's second invariant gives (`Realized.AllShare`), and with both
+invariants at every machine before the row (`Realized.AgreedRun`), from which
+the shape of a state open on the row's entry follows. Block D's parts prove
 this form (`rowEventsAgree_of_obligations`), and the derivations of the step
-obligations take it with the hypothesis from `Realized.StepFrom`;
+obligations take it with the hypotheses from `Realized.StepFrom`;
 `rowEventsAgree_of_shared` gives `RowEventsAgree` back once every reached
-machine has the second invariant. -/
+machine has such a run. -/
 def RowEventsAgreeShared : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (a o : AState Ty) (store : Store)
@@ -1135,21 +1155,22 @@ def RowEventsAgreeShared : Prop :=
     R.stateAt fn j = some a → R.outAt fn j = some o →
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
     (∃ G, targetsShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a = true) →
+    R.AgreedRun m →
     R.result m st f = .ok store evs ctl →
     frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames store) b f.act
       ctl.pendingDest ctl.releasedPlaces o (ctl.waitingBinder node) = true
 
-/-- `RowEventsAgree` from its form with the map of target identities, at
-reached machines that all have the second invariant: the running frame's map
-is `AllShare`'s. The release block reads `RowEventsAgree` at reached machines
+/-- `RowEventsAgree` from its form with the map of target identities and the
+run before the row, where both invariants hold along the run to every reached
+machine: the running frame's map is `AllShare`'s. The release block reads `RowEventsAgree` at reached machines
 (`Realized.ReachableFrames`), and the final composition gives it so. -/
 theorem rowEventsAgree_of_shared (row : RowEventsAgreeShared)
-    (shares : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
-      R.Reached m → R.AllShare m) :
+    (history : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
+      R.Reached m → R.AgreedRun m) :
     RowEventsAgree := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl hr hrun hp hb hn ht ha ho hag hok
   exact row C P Ty R m s st f fn j b node a o store evs ctl hr hrun hp hb hn ht ha ho hag
-    (Realized.shares_of_running (shares C P Ty R m hr) hrun hp hb ha) hok
+    (Realized.shares_of_running (history C P Ty R m hr).share hrun hp hb ha) (history C P Ty R m hr) hok
 
 /-! ## Block D, the row and its obligations
 
@@ -1232,6 +1253,7 @@ conclusion. -/
 structure RowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun C P Ty where
   agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shares : ∃ G, targetsShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input = true
+  history : R.AgreedRun m
 
 instance {C P Ty : Type} [Code C P] [DecidableEq Ty] : Coe (RowContext C P Ty) (RowRun C P Ty) :=
   ⟨RowContext.toRowRun⟩
@@ -2414,9 +2436,8 @@ storage's filled slots. So is each place of `rowEntryTargets` strictly inside
 a place it selects outside the activation, which its shape there exempts
 [REF-1, REF-2, REF-4, WIN-1, OP-4]. A holder the node's last event
 invalidates is included at the boundary before that event, where a call still
-passes the reference it holds. Item 1575 proves it, carrying part 4c's
-selection and occupancy at the last binding through each later access by
-parts 5b and 6; the row's end is its last boundary. -/
+passes the reference it holds. `rowBoundarySelected_of` proves it from
+`RowSelectionKept`; the row's end is its last boundary. -/
 def RowBoundarySelected : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ pre s prior, d.boundary pre s prior →
@@ -2592,15 +2613,15 @@ the references because no typed place lies below the one written. And the
 written place is a part of the writer's parameter's type in every value that
 contains it (`refsTyped`). A descriptor word on the way to a held target is
 told apart from such a write by the storage types the second invariant gives
-(`Realized.AllShare`). The
-frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
+(`Realized.AllShare`), which holds at the last machine of the run before the
+row (`Realized.AgreedRun`). The frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
 waits keeps every symbol's value across the step (`CapturesKept`). -/
 def SuspendedFramesAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
-    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers → R.AllShare m →
+    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers → R.AgreedRun m →
     R.result m st f = .ok store evs ctl →
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest f callers
 
@@ -2956,10 +2977,11 @@ def AtomicEndStepShares : Prop :=
 
 /-! ## The induction -/
 
-/-- Both invariants hold of every machine of a realized run, by induction on
-the run from its start: each step is of one kind, and that kind's two
+/-- Both invariants hold of every machine of a realized run and of every
+machine before it (`Realized.AgreedRun`), by induction on the run from its
+start: each step is of one kind, and that kind's two
 obligations keep them, each strand step's given both at the step's machine
-(`Realized.StepFrom`). A step of the host is `HostStepsAgree`'s and
+(`Realized.StepFrom`), with the run so far. A step of the host is `HostStepsAgree`'s and
 `HostStepsShare`'s. A row step's control is one a realized step ends with,
 or one that starts or joins a strand, shares a handle, or begins or completes
 an atomic statement (`stepRealizes_controls`). -/
@@ -2974,11 +2996,13 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sBeginStep : AtomicBeginStepShares)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
-    (hp : R.Reached m) : R.AllAgree m ∧ R.AllShare m := by
+    (hp : R.Reached m) : R.AgreedRun m := by
   obtain ⟨hreal, hproves, hreach, hconst⟩ := hp
-  refine reaches_invariant (fun m => R.AllAgree m ∧ R.AllShare m)
-    ⟨hStart C P Ty R hreal, sStart C P Ty R hreal⟩ ?_ hreach
-  intro m₁ m₂ src hr hq hstep
+  refine reaches_invariant (fun m => R.AgreedRun m)
+    (.start (hStart C P Ty R hreal) (sStart C P Ty R hreal)) ?_ hreach
+  intro m₁ m₂ src hr history hstep
+  have hq : R.AllAgree m₁ ∧ R.AllShare m₁ := ⟨history.agree, history.share⟩
+  suffices both : R.AllAgree m₂ ∧ R.AllShare m₂ from .step src history hstep both.1 both.2
   have hreached : R.Reached m₁ := by
     unfold Realized.Reached
     exact ⟨hreal, hproves, hr, hconst⟩
@@ -2995,7 +3019,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
     have hfrom : R.StepFrom m₁ s st m₂ := by
       unfold Realized.StepFrom
-      exact ⟨hreached, hq.1, hs, hstep, hq.2⟩
+      exact ⟨hreached, hq.1, hs, hstep, hq.2, history⟩
     by_cases hpend : st.pending = []
     · by_cases hrow : st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
           R.result m₁ st f = .ok store evs ctl
@@ -3066,6 +3090,6 @@ theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgree
   intro C P Ty _ _ R m hp
   exact (allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hRet hOther hStartStep hJoinStep
     hShareStep hBeginStep hEndStep hHost sStart sOwed sGoto sExit sCreate sCall sRet sOther sStartStep
-    sJoinStep sShareStep sBeginStep sEndStep sHost R m (Realized.reached_of_premises hp)).1
+    sJoinStep sShareStep sBeginStep sEndStep sHost R m (Realized.reached_of_premises hp)).agree
 
 end Kernel

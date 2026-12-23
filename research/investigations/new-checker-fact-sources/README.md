@@ -1,7 +1,7 @@
 # The new checker's missing fact sources (item 891)
 
-Which facts the new checker does not derive for the 79 lines of
-[`NEW-CHECKER-PENDING.md`](../spec-redesign/NEW-CHECKER-PENDING.md), which draft
+Which facts the new checker does not derive for the 79 ledger lines that were
+out of the ledger because it did not reach their targets, which draft
 rule gives each, and whether ten reports written against the active checker
 (O367, O370, O371, O381, O385, O412, O422, O423, O427, O428) still hold under
 the draft's rules. The verdicts below are measurements of 2026-12-21; the
@@ -52,13 +52,11 @@ target. The misses have eight causes.
 | H. Variants across joins and routed results: a constructed variant's tag is no fact, a join whose remaining inputs each hold another variant still selects an exit (`sources/contracts.rs` `may_hold` reads only a construction), a checked integer conversion's `Ok` edge does not publish `z == a`, and a payload bound a routed postcondition gives does not reach an operation's interval (confirmed by item 1654, section "Cause H", and `z == a` by item 1652, the last section; item 1653 made a constructed variant's tag a constant) | STATE-3, STATE-4, REL-5, OP-17's `cvt.checked` row | payloads of the record | `ent5-pos-enum-copy-value-delivery`, `ent5-pos-enum-move-value-delivery`, `fn9-neg-result-empty-forward`, `fn9-pos-result-conditional-joins`, `fn9-pos-result-value-transport`, `fn9-pos-routed-ok-struct-payload-match`, `fn9-pos-routed-ok-struct-payload-propagate`, `op6-pos-checked-integer-evidence` (8) |
 
 The two lines `op14-neg-free-empty-nonempty-window` and
-`prov6-neg-an-empty-run-release-needs-a-proof` are rejections at the right
-site: the new checker cites REL-6, the target OP-14. The draft states the
-domain twice: the appendix's `free_empty` record requires `window.len ==
-0_u64`, owed at a call by REL-6, which is the rule
-`op10-neg-place-back-full-window`'s target cites for `place_back`; and OP-14's
-own text says "that its length is zero is the row's domain [OP-17]". Which
-rule cites it is the draft's choice.
+`prov6-neg-an-empty-run-release-needs-a-proof` were rejections at the right
+site under another rule than their target's: the new checker cites REL-6, and
+the target cited OP-14, since the draft stated the domain twice. Item 1715
+states it once, as the requirement of `free_empty`'s record [OP-17, PRE-1],
+so the targets are REL-6 and both lines are in `t5.jsonl`.
 
 ## The reports
 
@@ -105,11 +103,24 @@ another constant subscript, as STATE-5 states and decision
 The new checker now answers the subscripts a function's own requirements read,
 each in the entry state after the earlier requirements, and that line is in the
 ledger with those whose target is REL-6 at a relation's subscript (item 1656).
-A function whose postcondition, loop header invariant, local invariant or
-certificate step reads a subscript still keeps the active verdict, since the
-walk forms no goal for that bound; item 1669 is to answer them.
-So does one whose requirement reads through a page selector, of which the
-state forms no value (`ReadStep::Pages` in `state/point.rs`).
+It also answers those a loop header invariant reads, at each input of the
+header before the invariant, those a local invariant reads, at its point, and
+those a certificate's comparison step reads, with the certificate, and a read
+through a page selector has a value (item 1669). A function whose
+postcondition reads a subscript still keeps the active verdict, since the walk
+forms no goal for that bound.
+
+Answering an invariant's subscript made the new checker decide
+`ent5-pos-grow-loop-filled-measure`, a counted loop that grows a cell each
+iteration, and reject it (run 51180242529): the growth row writes the whole
+cell, so by the text of STATE-5 the header knew neither the cell's length nor
+its elements. The owner's decision `growth-keeps-filled-facts` keeps both, and
+refused proving them again in the loop. The checker's header therefore treats
+a growth as writing the capacity alone, as the state after the row does, while
+any other write of the loop renews what it writes; the row's effects, which
+decide reference validity and parallel permission, stay the whole cell. The
+draft's STATE-5 and its Lean model do not say so yet; a separate item states it
+there.
 
 ## Cause H: variants and routed bounds through joins (item 1654)
 
@@ -129,12 +140,17 @@ an input holds that input's facts. The new checker on main reads it so. With
 the prototype the seven lines of this cause reach their targets, and the whole
 ledger walk passes (run 51057051259).
 
-A type invariant owed at an exit gets no such relations. The draft front end
-takes these verdicts from the active checker, so no ledger case can tell the
-two apart: a joined enum whose payload carries an invariant, with and without
-a written `ensures` of it, is accepted with the relations given there (run
-51058719667) and without them (run 51058716245), and one with a broken payload
-is rejected as FN-9 in both.
+A type invariant one variant's payload carries is published in the same
+form, its relation under that variant, and an exit's goal of it assumes what
+holds of the value under the variant, so each input of a joined value gives it
+(#1669). An invariant through two payload steps, a subscript or a range of its
+own stays a clause and gets no such relations. The draft front end takes these
+verdicts from the active checker, so no ledger case can tell the two apart: a
+joined enum whose payload carries an invariant, with and without a written
+`ensures` of it, is accepted with the relations given there (run 51058719667)
+and without them (run 51058716245), and one with a broken payload is rejected
+as FN-9 in both. The kernel test
+`a_joined_values_payload_keeps_its_types_invariant` shows the difference.
 
 Through two joins there are two situations:
 

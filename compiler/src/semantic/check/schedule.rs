@@ -30,8 +30,6 @@ impl Checker<'_, '_> {
             .iter()
             .map(|checked| Boundary {
                 one_word: self.types.one_word_boundary(checked.function.id).unwrap_or(true),
-                postconditions: !checked.function.postconditions.is_empty()
-                    || !checked.function.range_facts.postconditions.is_empty(),
             })
             .collect();
         recording::open_group(
@@ -40,8 +38,8 @@ impl Checker<'_, '_> {
                 nominals: &self.types.nominals,
                 elements: &self.types.elements,
                 derived_consts: &self.types.derived_consts,
+                constants: &self.types.checked_constants,
             },
-            &self.types.checked_constants,
             boundaries,
         );
     }
