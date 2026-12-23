@@ -19,11 +19,19 @@ replaces the `Box` overlaps that path [OWN-7]. A formation with no such access
 leaves the load unnamed. In the loop judgment [PAR-2] the formation adds
 nothing to an iteration's footprint in the same way.
 
-Three other loads have the same cause: the page directory of a `Paged`
-element, the head of a `Ring` element, and the length of a window when a range
-with written endpoints is formed. A page reference and a segment reference are
-no gap: the rules already count the length or bounds they read (a segment
-probe with its length used was rejected at [EFF-2] for the missing read).
+The same happens without a `Box`, each time with a row that names nothing of
+the storage read:
+
+- the page directory of a `Paged` element and the head of a `Ring` element (the
+  `Ring` was read in the compiler, not run);
+- the length of a window when a range with written endpoints is formed;
+- the count and bounds of a `Segments` when one segment or `.all` is formed;
+- the table of a map when `&m^[key]` or `&m^[keys^]` is formed. One entry is
+  looked up in the table at the formation.
+
+A page reference is no gap: [REF-4] counts the length it reads. A map entry is
+formed only while an atomic statement holds the map, and the lookup still
+reads the table, which no row names.
 
 ## Programs
 
@@ -36,6 +44,12 @@ All are accepted.
 | `loop_iterations.wf` | The loop is permitted and split. Its chunk loads `cells[other].b` and the pointer below it while another iteration may replace `cells[other]`. No sanitizer run reported it. |
 | `form_unnamed_box.wf` | The ledger permits `pair(put, form)`. A later stage kept the two in order (`release/borrow conflict`). `form`, which is `pure`, loads the pointer. |
 | `paged_element.wf` | `form`, which is `pure`, loads the page directory. |
+| `segment_element.wf` | `form`, which is `pure`, loads the segment count and bounds, for one segment and for `.all`. |
+| `range_below_box.wf` | `form`, which is `pure`, loads the `Box` pointer for a range that its callee ignores. |
+| `map_entry.wf`, `map_entries.wf` | The row is `reads(key)` or `reads(keys)`; adding `reads(m)` is rejected at [EFF-2] as extra. `form` loads the table of `m`, and for one entry calls the lookup. |
+
+The last four were read in the emitted text on 2026-12-24 (runs 51391553008 and
+51392185473); each runs and ends with 0.
 
 The runs used seeds 30 and 31 in `handed_out_argument.wf`; the smaller seeds
 now in the file have not been run.
@@ -85,6 +99,9 @@ apart from its address.
   project's fast check (run 51341728892).
 
 No generated program was timed.
+
+The trial treated map entry lookups as uses. No program in these sets forms
+an entry that nothing uses, so the counts say nothing about that form.
 
 ## Approaches compared
 
