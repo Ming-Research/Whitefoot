@@ -2730,7 +2730,7 @@ pub(super) const KEYED_STATEMENT_VERDICTS: [(&str, &str, &str, bool); 5] = [
 #[test]
 fn a_statement_reads_the_key_of_its_entry_through_every_name() {
     let table = permission_of(KEYED_STATEMENTS.as_bytes());
-    let label = |text: &str| match text {
+    let label = |text: &'static str| match text {
         "set m^" => "a set statement",
         "let found" => "a let statement",
         call => call.trim_end_matches('('),
