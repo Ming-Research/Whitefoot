@@ -4,9 +4,10 @@
 //! bound is over, the fields of a reference parameter's referent, and an
 //! equality with a value at the fork. The verdicts are those of STATE-4's
 //! text. Each product has a domain that reads its factors' intervals and that no
-//! case split gives, so only the join's bounds prove it [OP-17]; a refused
+//! case split gives, so only the join's bounds prove it [OP-17]. A refused
 //! program overflows, or returns a value outside its postcondition, at the input
-//! its test names.
+//! its test names, except where the test says that the interval rule leaves the
+//! bound out.
 
 use super::{MAIN, assert_accepted, rejected};
 use crate::RuleSet;
@@ -92,25 +93,9 @@ fn tagged(tag: u64, other: u64) -> result: Tagged pure contract {
 
 ";
 
-/// [STATE-4, STATE-3, CALL-6] `back` is the value `read` gave, whose fields are at most 100 where it
-/// holds `Header`, so the product is at most 10,000.
-#[test]
-fn a_payload_read_back_keeps_the_bounds_of_the_written_value() {
-    accepts(&[READS, "fn probe(left: Bool, flag: Bool) -> result: u32 pure {
-  let a = Read::Nothing();
-  let b = Read::Nothing();
-  let q = &a;
-  if left {
-    set q = &b;
-  }
-  let selected = if flag {
-    give read(width: 1_u32, height: 2_u32);
-  } else {
-    set q^ = read(width: 3_u32, height: 4_u32);
-    let back = q^;
-    give back;
-  }
-  match selected {
+/// What `probe` does with the `Read` it holds as `selected`: the product of the
+/// header's sides.
+const AREA: &str = "  match selected {
     Header(value: h) => {
       let area = h.width * h.height;
       return area;
@@ -120,7 +105,39 @@ fn a_payload_read_back_keeps_the_bounds_of_the_written_value() {
     }
   }
 }
-"]);
+";
+
+/// [STATE-4, OP-17, OP-18] a rule that reads the interval of a value opens no
+/// definition, so a value read back through a reference that may name two
+/// places has there the bounds stated of itself, and none of the written
+/// value's: the product is refused where the value is read back and matched
+/// with no join, and so where a join passes it. The control matches the
+/// call's own result, whose fields are at most 100.
+#[test]
+fn a_payload_read_back_has_no_interval_of_the_written_value() {
+    const PLACES: &str = "fn probe(left: Bool, flag: Bool) -> result: u32 pure {
+  let a = Read::Nothing();
+  let b = Read::Nothing();
+  let q = &a;
+  if left {
+    set q = &b;
+  }
+";
+    accepts(&[READS, PLACES, "  set q^ = read(width: 3_u32, height: 4_u32);
+  let selected = read(width: 3_u32, height: 4_u32);
+", AREA]);
+    let refused = |taken: &str| refuses(&[READS, PLACES, taken, AREA], "OP-17", "h.width * h.height");
+    refused("  set q^ = read(width: 3_u32, height: 4_u32);
+  let selected = q^;
+");
+    refused("  let selected = if flag {
+    give read(width: 1_u32, height: 2_u32);
+  } else {
+    set q^ = read(width: 3_u32, height: 4_u32);
+    let back = q^;
+    give back;
+  }
+");
 }
 
 /// [STATE-4, OP-17] what a checked row states of its `Ok` bounds the payload by 101 and
@@ -174,10 +191,12 @@ fn a_wider_checked_sum_s_square_may_overflow() {
 "], "OP-17", "sum * sum");
 }
 
-/// [STATE-4, STATE-3, OP-17] `back` is the checked sum just written, whose `Ok` holds at most 200.
+/// [STATE-4, OP-17, OP-18] as above for what a checked row states of its `Ok`:
+/// the sum is at most 200, and its square is refused where the sum is read
+/// back, with no join and with one. The control squares the sum itself.
 #[test]
-fn a_checked_sum_read_back_is_bounded_after_a_join() {
-    accepts(&["fn probe(left: Bool, flag: Bool, x: u32, y: u32) -> result: u32 pure contract {
+fn a_checked_sum_read_back_has_no_interval_of_the_written_value() {
+    const PLACES: &str = "fn probe(left: Bool, flag: Bool, x: u32, y: u32) -> result: u32 pure contract {
   requires x <= 100_u32;
   requires y <= 100_u32;
 } {
@@ -187,14 +206,8 @@ fn a_checked_sum_read_back_is_bounded_after_a_join() {
   if left {
     set q = &b;
   }
-  let selected = if flag {
-    give x +checked 1_u32;
-  } else {
-    set q^ = x +checked y;
-    let back = q^;
-    give back;
-  }
-  match selected {
+";
+    const SQUARE: &str = "  match selected {
     Ok(value: sum) => {
       let square = sum * sum;
       return square;
@@ -204,40 +217,22 @@ fn a_checked_sum_read_back_is_bounded_after_a_join() {
     }
   }
 }
-"]);
-}
-
-/// [STATE-4, STATE-3, OP-17] with `y` 100,000 the square of the sum read back passes `u32`.
-#[test]
-fn a_wider_checked_sum_read_back_may_overflow() {
-    refuses(&["fn probe(left: Bool, flag: Bool, x: u32, y: u32) -> result: u32 pure contract {
-  requires x <= 100_u32;
-  requires y <= 100000_u32;
-} {
-  let a = 1_u32 +checked 1_u32;
-  let b = 2_u32 +checked 1_u32;
-  let q = &a;
-  if left {
-    set q = &b;
-  }
-  let selected = if flag {
+";
+    accepts(&[PLACES, "  set q^ = x +checked y;
+  let selected = x +checked y;
+", SQUARE]);
+    let refused = |taken: &str| refuses(&[PLACES, taken, SQUARE], "OP-17", "sum * sum");
+    refused("  set q^ = x +checked y;
+  let selected = q^;
+");
+    refused("  let selected = if flag {
     give x +checked 1_u32;
   } else {
     set q^ = x +checked y;
     let back = q^;
     give back;
   }
-  match selected {
-    Ok(value: sum) => {
-      let square = sum * sum;
-      return square;
-    }
-    Err(error: failure) => {
-      return 0_u32;
-    }
-  }
-}
-"], "OP-17", "sum * sum");
+");
 }
 
 /// [STATE-4, STATE-2] the second input has tested the payload it passes, at most 7, and the
