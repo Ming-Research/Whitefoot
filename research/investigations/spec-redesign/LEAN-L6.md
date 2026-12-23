@@ -310,8 +310,8 @@ start and makes no shared access gives no step taken there one.
   any source, and `framesAgree_of_obligations` gives the host's steps to
   an obligation of block F, `HostStepsAgree`, and those of the second
   invariant L4 merged later to `HostStepsShare`, which this work proves
-  (`hostStepsAgree`, `hostStepsShare`, `OwnProofs/Calls.lean`, beside L4's
-  `otherStepsAgree_of_sequential`) from the shape of the strands of every
+  (`hostStepsAgree`, `hostStepsShare`, `OwnProofs/Calls.lean`) from the shape of
+  the strands of every
   machine a realized run reaches (`reached_strands`,
   `OwnProofs/Strands.lean`), extended to the host's steps: every strand
   runs rows or waits at a join, so the host produces nothing
@@ -434,9 +434,9 @@ against the host's production of an outcome:
     owner for that statement, for instance that what the execution observed
     before the termination is a prefix of what some execution in order
     observes, with `terminatedLocal` and `terminatedHosts` as its witnesses.
-- L4's `ReleasedExactlyOnce` requires all handles to have ended only when
-  the root returns a status holding no handle. Its end clause
-  (`AllHandlesEnded`) and `Report.releasedOnce` both exclude traces with a
+- L4's `ReleasedExactlyOnce` requires each handle to have ended, or to be in
+  the state of an object with a handle left, only when the root returns a
+  status holding no handle. Its end clause (`HandlesEndedOrKept`) and `Report.releasedOnce` both exclude traces with a
   `hostTermination` event. In `Fixtures/OwnershipCounterexamples.lean`,
   `terminatedAfterShare` shows why. The host ends the execution just after
   creation with one handle given and none ended. `ReleaseTrace.of_reaches`

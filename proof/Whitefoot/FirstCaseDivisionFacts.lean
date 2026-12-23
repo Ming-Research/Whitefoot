@@ -563,17 +563,15 @@ theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : Sourc
     rw [hst] at hguard
     simpa using hguard
   obtain ⟨p, bits, sg, z, hp, hget, hz0, hzn⟩ := guarded_divisor hg hcov
-  have hheld : rootHeld m.store f.act (referentName r) = some (.owned (.int bits sg z)) := by
-    unfold rootHeld
-    have hp' : placesAt m.store f.act referentBinding (referentName r) = some p := hp
-    rw [hp']
-    exact hget
   obtain ⟨_, st', hs, _⟩ := id ready
   have hsite' : referentOperandSite? c.params c.source posInfo f.point = some ("/", r) := by
     rw [hpt]
     exact hsite
   obtain ⟨t, a, b, hb, hdom, _⟩ :=
     divisionStuckOnlyAtZero c r env m s f st' hop ready hs (hred st' (mem_of_strand? hs)) hsite' stuck
+  have hp' : placesAt m.store f.act referentBinding (referentName r) = some p := hp
+  have hheld : rootHeld m.store f.act (referentName r) = some (.owned (.int bits sg z)) :=
+    (rootHeld_place hb hp').trans hget
   rw [hheld] at hb
   simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq] at hb
   obtain ⟨_, _, hzb⟩ := hb
