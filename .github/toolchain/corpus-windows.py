@@ -71,10 +71,15 @@ def windows_filters(workflow):
     return filters
 
 
-def check_coverage(listing, log):
+def check_coverage(filters, listing, log):
     expected = {line.removesuffix(": test") for line in listing.splitlines() if line.endswith(": test")}
     if not expected:
         raise ValueError("the candidate lists no selected Windows corpus tests")
+    # The listing comes from the selectors the runner passed; hold it against
+    # the workflow's own, so that a damaged or stale selector cannot hide.
+    unmatched = [prefix for prefix in filters if not any(prefix in name for name in expected)]
+    if unmatched:
+        raise ValueError("the listing has no test for:\n  " + "\n  ".join(unmatched))
     passed = set(re.findall(r"^test (\S+) \.\.\. ok$", "\n".join(log.splitlines()), re.MULTILINE))
     missing = sorted(expected - passed)
     if missing:
@@ -156,9 +161,12 @@ def self_test(workflow):
 def main(arguments):
     match arguments:
         case ["filters"]:
+            # Bash reads these lines; Windows Python would end them with CRLF.
+            sys.stdout.reconfigure(newline="\n")
             print(*windows_filters(IO_WORKFLOW.read_text(encoding="utf-8")), sep="\n")
         case ["check", listing, log]:
-            check_coverage(Path(listing).read_text(encoding="utf-8"), Path(log).read_text(encoding="utf-8"))
+            filters = windows_filters(IO_WORKFLOW.read_text(encoding="utf-8"))
+            check_coverage(filters, Path(listing).read_text(encoding="utf-8"), Path(log).read_text(encoding="utf-8"))
         case ["--self-test"]:
             self_test(IO_WORKFLOW.read_text(encoding="utf-8"))
         case _:

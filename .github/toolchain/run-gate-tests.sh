@@ -62,7 +62,6 @@ if [ "$mode" = windows ]; then
   selectors=(--test corpus)
   filter_lines=$("$py" -I "$helpers/corpus-windows.py" filters)
   mapfile -t filters <<< "$filter_lines"
-  filters=("${filters[@]%$'\r'}")
 fi
 cargo test --manifest-path "$checkout/compiler/Cargo.toml" --profile gate --locked --no-run \
   --message-format=json "${selectors[@]}" > "$logs/test-build.json"
