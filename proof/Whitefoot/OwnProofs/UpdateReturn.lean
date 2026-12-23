@@ -790,7 +790,7 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
       rw [hs, StackBelow] at stack
       have old := before.2
       rw [Realized.SuspendedAgree] at old
-      exact writesNotConstant reach fs _ g _ old.2.2.2 stack.2.2.2 _ _ _ hpt hb z
+      exact writesNotConstant fs _ g _ old.2.2.2 stack.2.2.2 _ _ _ hpt hb z
         (WriteSource.entry_place he writes hz) c ((ov_covers_iff.mp cover).1.symm.trans root)
     · intro c eq
       rw [root] at eq

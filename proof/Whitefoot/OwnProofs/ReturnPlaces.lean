@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.OpenStateShaped
+import Whitefoot.OwnProofs.CallerShaped
 import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
@@ -8,7 +8,8 @@ A call of an atomic update may leave a hole in the state of the object its
 strand holds: the update consumes its target, or reads it where its type has
 copy, and the return of the frame it called writes the result there [OP-12].
 A reference parameter of the entry likewise gives such a call a place in the
-storage of the entry's caller, which no frame runs either (`Outer`).
+storage of the entry's caller, which no frame runs either (`Outer`,
+`CallerShaped.lean`).
 At every machine of an agreed run each such place holds nothing whose release
 does work, and lies apart from the places the frames above it write on their
 own returns (`Vacant`, `returnPlaces`). So a return to such a place
@@ -33,19 +34,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 /-- The place holds nothing whose release does work. -/
 def Quiet (s : Store) (p : Place) : Prop :=
   ∀ h, s.get? p = some h → h.releaseWork = false
-
-/-- A root in no frame's binding: an object's state, or a binding of the
-entry's caller. -/
-def Outer (R : Realized C P Ty) (r : Root) : Prop :=
-  (∃ o, r = .state o) ∨ ∃ a x, r = .binding a x ∧ CallerAct R a
-
-theorem outer_binding (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
-    (hg : g ∈ y.frames) {r : Root} (out : Outer R r) (x : String) : r ≠ .binding g.act x := by
-  rintro rfl
-  rcases out with ⟨_, eq⟩ | ⟨_, _, eq, outer⟩
-  · cases eq
-  · obtain ⟨rfl, _⟩ := Root.binding.inj eq
-    exact StackOrder.callerAct_apart reach hy hg outer
 
 /-- What a stack keeps of the places its frames write on their return: a place
 outside every frame is quiet and apart from the places of the frames above it, and the
@@ -311,53 +299,6 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {evs : List RowEvent} {ctl : Control P} {M1 m₂ : Machine P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
   {env : Env} {accs : List Access} {eff e : List Effect}
 
-/-- The control of a row writes a binding of the entry's caller only as a
-return to a place in it. -/
-theorem control_caller (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
-      accs eff = .next m₂ e)
-    (own : (∀ entry args dests n, ctl ≠ .call entry args dests n) →
-      ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y)
-    {a : ActId} {x : String} (outer : CallerAct R a)
-    (ret : ∀ r, ctl = .ret r → ∀ d ∈ f.dests, d.root ≠ .binding a x) :
-    RootKept.Same (.binding a x) u m₂.store := by
-  have away : ∀ y, Root.binding a x ≠ .binding f.act y :=
-    outer_binding reach S.hmem (by rw [S.hfr]; exact List.mem_cons_self) (.inr ⟨a, x, rfl, outer⟩)
-  have off : ∀ q ∈ ctl.pendingDest, (∀ entry args dests n, ctl ≠ .call entry args dests n) →
-      q.root ≠ .binding a x := by
-    intro q hq other root
-    obtain ⟨y, rfl⟩ := own other q hq
-    exact away y root.symm
-  have first := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).first
-  rw [← S.hM1]
-  cases ctl with
-  | goto n => exact .of_eq (goto_store hss)
-  | scopeExit es rs n => exact .of_eq (scopeExit_store hss)
-  | join n => exact .of_eq (join_store hss)
-  | joinOne dest n => exact .of_eq (joinOne_store hss)
-  | atomicBegin o' hd n => exact .of_eq (atomicBegin_store hss)
-  | atomicEnd n => exact .of_eq (atomicEnd_store hss)
-  | call entry args dests resume =>
-    refine call_same hss fun y eq => ?_
-    have number := congrArg Prod.snd ((Root.binding.inj eq).1.symm.trans outer.1)
-    have pos := first f.origin
-    rw [← S.hM1c] at pos
-    exact Nat.ne_of_gt pos number
-  | start entry args dest n walk =>
-    refine start_same hss fun y eq => ?_
-    have id := congrArg Prod.fst ((Root.binding.inj eq).1.symm.trans outer.1)
-    exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _) id
-  | ret r => exact ret_same hss S.hred away fun d hd => .other (ret r rfl d hd)
-  | share o' dest n =>
-    exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self fun _ _ _ _ h => nomatch h))
-  | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      exact create_ctl_same hss (fun same => nomatch same) S.hred
-        (.other (off dest List.mem_cons_self fun _ _ _ _ h => nomatch h))
-    | _ => exact False.elim S.rf.edge
-  | _ => exact False.elim S.rf.edge
-
 /-- The control of a row writes a root outside every frame that some strand
 reads only as a return to a place in it. -/
 theorem control_outer (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
@@ -553,102 +494,6 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
 end Controls
 
 /-! ## Every machine of an agreed run -/
-
-/-- A step a strand owes writes no binding of the entry's caller while the
-strand has a frame, and none ever where the strand is a started one. -/
-theorem pending_caller (reach : R.Reached m) (live : m.ended = none) {s : StrandId} {st : Strand P}
-    {m₂ : Machine P} {e : List Effect} {p : Pending} {rest : List Pending} (hs : m.strand? s = some st)
-    (hp : st.pending = p :: rest)
-    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e)
-    {a : ActId} {x : String} (outer : CallerAct R a) (here : st.frames ≠ [] ∨ s ≠ []) :
-    RootKept.Same (.binding a x) m.store m₂.store := by
-  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have origin := pendingHeadOrigin C P Ty R m s st p rest reach live hs hp
-  have apart : ∀ a' : ActId, st.frames = [] → a'.1 = s → ∀ y, Root.binding a x ≠ .binding a' y := by
-    intro a' none_ id y eq
-    rcases here with here | here
-    · exact here none_
-    · rw [← (Root.binding.inj eq).1, outer.1] at id
-      exact here id.symm
-  cases p with
-  | release q walk =>
-    cases hr : release walk m st.id q with
-    | error err => simp [pendingStep, hr] at hss
-    | ok res =>
-      obtain ⟨m₃, pend⟩ := res
-      simp only [pendingStep, hr] at hss
-      cases hss
-      show RootKept.Same (.binding a x) m.store m₃.store
-      refine StoreSame.release_same hr (.other fun root => ?_)
-      rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, frames, y, bound, _⟩ | ⟨a', none_, id, rfl, _⟩
-      · cases k <;> cases root
-      · exact outer_binding reach mem (by rw [frames]; exact List.mem_cons_self) (.inr ⟨a, x, rfl, outer⟩) y
-          (root.symm.trans bound)
-      · exact apart a' none_ id _ root.symm
-  | endOfLife o recv =>
-    obtain rfl : recv = none := origin
-    cases hr : endOfLife m st.id o none with
-    | error err => simp [pendingStep, hr] at hss
-    | ok res =>
-      obtain ⟨m₃, pend⟩ := res
-      simp only [pendingStep, hr] at hss
-      cases hss
-      show RootKept.Same (.binding a x) m.store m₃.store
-      exact .of_eq (StoreSame.endOfLife_none_store hr)
-  | drop act =>
-    simp only [pendingStep] at hss
-    split at hss
-    · cases hss
-    · cases hss
-      show RootKept.Same (.binding a x) m.store
-        ((m.emit st.id (activationEnd m act)).dropActivation act).store
-      rw [Machine.dropActivation_store, Machine.emit_store]
-      exact RootKept.dropActivation_same _ _ (apart act origin.1 origin.2.1)
-
-/-- A join writes the joined strands' results to bindings of the waiting frame,
-so to no root outside every frame, and a strand it ends has no frame left. -/
-theorem joining_outer (reach : R.Reached m) {s : StrandId} {st : Strand P} {m₂ : Machine P} {e : List Effect}
-    {ids : List StrandId} {next : P} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
-    (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
-    (hm : st.mode = .joining ids [] next) (hfr : st.frames = g :: rest)
-    (hj : Joining R.tc R.prog R.nodeOf m.strands g ids next)
-    (h : stepStrand R.code R.env m s = .next m₂ e) {r : Root} (out : Outer R r) {y : Strand P}
-    (hy : y ∈ m.strands) (here : y.frames ≠ []) (read : StrandLocal.Readable y.id y.holding r) :
-    RootKept.Same r m.store m₂.store := by
-  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have away := outer_binding reach mem (by rw [hfr]; exact List.mem_cons_self) out
-  have shape := (reached_inv1 reach.1 reach.2.2.1).1
-  have red : st.redirect = [] := (shape.2.2 st mem).redirect
-  obtain ⟨fn, j, b, node, hn1, hb, hnode, _, results, joined⟩ := hj
-  refine joining_same hend hs hc hx hp hm red ?_ ?_ h
-  · intro i hi x hx' hxi d hd
-    refine .other fun root => ?_
-    have hsa : strandAt m.strands i = some x := by
-      rw [← hxi]
-      exact strand?_of_nodup shape.1 hx'
-    rcases results with ⟨_, none_⟩ | ⟨name, i0, z, _, hids, hz, hres⟩
-    · have hn := none_ i hi
-      rw [hsa] at hn
-      simp [hd] at hn
-    · obtain rfl : i = i0 := by
-        rw [hids] at hi
-        exact List.mem_singleton.mp hi
-      obtain rfl := Option.some.inj (hsa.symm.trans hz)
-      rw [hres] at hd
-      rw [← Option.some.inj hd] at root
-      exact away _ root.symm
-  · rintro i hi n rfl
-    have id : i = y.id := read
-    have waited : ids.find? (fun i => match m.strand? i with | some x => !x.completed | none => false) = none :=
-      joining_done hend hs hc hx hp hm h
-    have one := List.find?_eq_none.mp waited i hi
-    have found : m.strand? i = some y := by
-      rw [id]
-      exact strand?_of_nodup shape.1 hy
-    simp only [found] at one
-    cases done : y.completed
-    · simp [done] at one
-    · exact here ((shape.2.2 y hy).done done)
 
 /-- A step of a strand keeps the places the frames of each strand return to. -/
 theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m) {s : StrandId}

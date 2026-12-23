@@ -431,8 +431,8 @@ activation or is covered by its own writes. In the state of a shared object
 the waiting frame can also have a statement open (`opened`), which holds the
 object: no frame below then reads a state, so nothing further down needs the
 cover. A write rooted at a named constant is covered only by a write of the
-frame below, and the root frame writes nothing, so no frame writes a
-constant [CONST-2]. A root of another kind holds no place a frame names. -/
+frame below, and a strand's first frame writes at most the storage of the
+entry's caller, so no frame writes a constant [CONST-2]. A root of another kind holds no place a frame names. -/
 def coverHeld (act : ActId) (opened : Bool) (writes : List Place) (q : Place) : Bool :=
   (match q.root with
    | .binding a _ => a == act
