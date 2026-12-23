@@ -1,12 +1,18 @@
 # Paths entering a loop header
 
-[REF-1] of the draft keeps, for each reference a loop may rebind and each root,
+[REF-1] of the draft kept, for each reference a loop may rebind and each root,
 the set of path shapes that enter the header. The set doubles with each two-way
 choice before the loop. The question: how many shapes do existing programs
 bring there, and which programs change when more than a fixed number K becomes
 one cover, `R.**` below the longest common prefix R?
 
 A K is rejected if an existing program brings more than K shapes of one root.
+
+The rule chosen has no number. The draft keeps one shape for each root, and a
+second shape turns the description into the cover at the longest common prefix
+by step kinds. It is the case K = 1, and existing programs are held to it by
+the same test. The active rules keep the entering set until the draft becomes
+active.
 
 ## Existing programs (preliminary count)
 
@@ -24,7 +30,8 @@ not on main.
 
 The corpus target ran without its three deadlock-report tests, which passed
 their time limit on the runner. Paths at joins without a loop were not counted.
-#1751 counts again with its own instrument, and its result decides K.
+#1751 counts again with its own instrument; a header there with more than one
+shape of one root would reject the rule.
 
 ## The counter counts, and the program that changes
 
@@ -76,7 +83,7 @@ fn probe(root: &Root, n: u64) -> result: u64 writes(root) {
 }
 ```
 
-Without a limit it is accepted at every n tried. Above the limit `q0` is
+Under the active rules it is accepted at every n tried. Under the chosen rule `q0` is
 `root^.top.**` at the header, the write may replace `root^.top.c`, and the read
 of `kept^` is refused at [REF-2]. Forming `kept` again after the loop is the
 way out; the section below shows it on a smaller program. With `kept` below `root^.top.d`, one of the
@@ -86,8 +93,8 @@ places `q0` may name, the program is refused today, as it should be.
 
 Run 51283304894, commit `a124075c83f423eacba7542929c709b67e4a90e6`. The
 function below holds `kept` across the loop. The rows vary the choice before
-the loop and the place the loop sets `q` to. No row rests on a limit; this is
-the rule of today.
+the loop and the place the loop sets `q` to. "Entering set" is the active rule,
+which the draft also had when this was run.
 
 ```wf
 struct Three {
@@ -110,7 +117,7 @@ fn probe(s: &Three, pick: u64) -> result: u64 writes(s) {
 }
 ```
 
-| Choice before the loop | The loop sets `q` to | Today | One shape for each root |
+| Choice before the loop | The loop sets `q` to | Entering set | One shape for each root |
 | --- | --- | --- | --- |
 | `a` or `b`, as above | `s^.a` | accepted | refused |
 | none, `q` is `s^.a` | `s^.a` | accepted | accepted |
@@ -119,4 +126,7 @@ fn probe(s: &Three, pick: u64) -> result: u64 writes(s) {
 
 The first and third rows name the same two places in the loop, and only the
 first is accepted, because its choice also stands before the loop. The last
-column is read from the rule, not run.
+column is read from the rule. The draft's verdict ledger holds its first row
+as `ref2-neg-loop-entered-on-two-fields-covers-a-third`, and that program with
+`kept` formed again after the loop, accepted, as
+`ref2-pos-loop-entered-on-two-fields-reference-formed-again`.
