@@ -260,6 +260,24 @@ fn a_value_read_back_states_what_the_written_value_does_but_has_no_interval() {
     }
 }
 
+/// [DER-2] a value read back is one atom of a problem beside the written one.
+/// Listing, which merges equal values, forms the written one alone here, so
+/// its problem stays within a ceiling one lower.
+#[test]
+fn a_value_read_back_is_one_more_atom() {
+    let body = "  let a = k;\n  let b = k;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = k;\n  let x = q^;\n  invariant same: x == 5_u64;\n";
+    let posed = Posed::of(&function("n: u64, k: u64", "pure ", body), "probe");
+    let least = |trial| {
+        (1..32)
+            .find(|ceiling| {
+                let mut state = posed.kept.state().expect("the state forms").tried(*ceiling, trial);
+                judged(&posed, &mut state, "same").1 != OVER
+            })
+            .expect("a ceiling the problem is within")
+    };
+    assert_eq!(least(Trial::default()), least(LISTS) + 1);
+}
+
 /// [STATE-3] a field read through a choice made after the structure was
 /// written is read back in each arm.
 #[test]

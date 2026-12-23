@@ -69,8 +69,10 @@ pub(crate) fn terminator(
 /// interval of a step.
 ///
 /// A value read back is defined as the written one, so it gives what that one
-/// gives, under the condition that the written value holds the variant: a
-/// judgment that opens no definition so takes nothing from it.
+/// gives. A judgment that opens no definition takes nothing from it: what a
+/// joined value's input gives is under the join's condition already, which such
+/// a judgment does not decide, and what any other written value gives is under
+/// the condition that it holds the variant.
 pub(crate) fn where_variant(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -90,20 +92,14 @@ pub(crate) fn where_variant(
     for (arm, (input, source)) in arms.iter().zip(sources).enumerate() {
         let end = state.end(source);
         let mut holds = routed_at(state, end, *input, tag)?;
-        if given != value {
-            holds = where_held(*input, tag, holds);
-        }
         let wrote = written(state, *input);
-        let direct = given == value && wrote == *input;
         if wrote != *input {
-            let routed = routed_at(state, end, wrote, tag)?;
-            holds.extend(where_held(wrote, tag, routed));
+            holds.extend(routed_at(state, end, wrote, tag)?);
         }
         if let Node::Select { arms, .. } = state.node(wrote) {
             below.extend(arms.iter().copied());
         } else {
-            let row = row_ok(Some(walk), state, wrote, tag)?;
-            holds.extend(if direct { row } else { where_held(wrote, tag, row) });
+            holds.extend(row_ok(Some(walk), state, wrote, tag)?);
         }
         let excluded = (0..arms.len()).filter(|other| *other != arm).collect::<Vec<_>>();
         facts.extend(holds.into_iter().map(|fact| Fact::Guarded {

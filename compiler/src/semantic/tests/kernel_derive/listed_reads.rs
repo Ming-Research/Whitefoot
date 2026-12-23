@@ -4,14 +4,12 @@
 //! choices of the joins' arms and of the subscripts, and what the derivation,
 //! the basis and the intervals say of goals over them.
 //!
-//! Three differences are of the rules, and each is checked for its cause where
+//! Two differences are of the rules, and each is checked for its cause where
 //! it appears. A value read back is defined as the written one, so a judgment
 //! that opens no definition may miss an equality that listing finds by
 //! merging equal values; the full derivation then proves it. And a value may
 //! be over the ceiling where listing, which counts after merging, is not;
-//! listing without merging then reaches more values than the ceiling. And the
-//! value read back is one more atom beside the written one, so a problem may
-//! pass the ceiling by the values read back alone.
+//! listing without merging then reaches more values than the ceiling.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -329,9 +327,6 @@ pub(super) fn judgments_compared(posed: &Posed, ceiling: usize, found: &mut Comp
     // The values of the goals so far, which hold as facts at the later ones,
     // each formed with none merged.
     let mut apart = HashSet::new();
-    // The values read back among those of the goals so far, each an atom that
-    // listing does not form.
-    let mut back = HashSet::new();
     for (name, point, relation) in &posed.goals {
         let (_, one) = posed.goal(&mut listed, name);
         let (_, other) = posed.goal(&mut read, name);
@@ -346,19 +341,12 @@ pub(super) fn judgments_compared(posed: &Posed, ceiling: usize, found: &mut Comp
         for value in values_read(&mut unmerged, *point, relation) {
             apart.extend(reached(&unmerged, value));
         }
-        for value in &values {
-            back.extend(
-                reached(&read, *value)
-                    .into_iter()
-                    .filter(|value| matches!(read.node(*value), Node::ReadBack { .. })),
-            );
-        }
         let answer = judge(&mut listed, *point, &one).expect("judged").outcome;
         let given = judge(&mut read, *point, &other).expect("judged").outcome;
         found.outcomes.insert(kind(&given));
         let expected = kind(&answer) == kind(&given)
             || (matches!(answer, Outcome::OverCeiling(_)) && reads_back(&read, &values))
-            || (matches!(given, Outcome::OverCeiling(_)) && apart.len() + back.len() > ceiling);
+            || (matches!(given, Outcome::OverCeiling(_)) && apart.len() > ceiling);
         if !expected {
             failed(found, format!("{name} is {answer:?} listed and {given:?} read"));
         }
