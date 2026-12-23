@@ -364,7 +364,7 @@ fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
     let value = Read {
         root: Root::Parameter(u32::from(indexed)),
         steps: if indexed {
-            vec![crate::semantic::kernel::relation::Step::Index(Linear::constant(0))]
+            vec![crate::semantic::kernel::relation::Step::Index(crate::semantic::kernel::relation::Shared::new(Linear::constant(0)))]
         } else {
             Vec::new()
         },

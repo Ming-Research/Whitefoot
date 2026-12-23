@@ -251,7 +251,7 @@ impl State<'_> {
         if let Some(value) = evaluated.get(&(offset.address(), below)) {
             return Ok(*value);
         }
-        let value = self.clause_linear_in(at, roots, bound, offset, Some(IntegerType::U64), evaluated)?;
+        let value = self.clause_linear(at, roots, bound, offset, Some(IntegerType::U64), evaluated)?;
         evaluated.insert((offset.address(), below), value);
         Ok(value)
     }
@@ -605,7 +605,7 @@ impl State<'_> {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
                             let ty = operations::operand_type(&application.row, position);
-                            let Some(value) = self.clause_linear_in(at, roots, &[], operand, ty, evaluated)? else {
+                            let Some(value) = self.clause_linear(at, roots, &[], operand, ty, evaluated)? else {
                                 return Ok(None);
                             };
                             operands.push(value);
@@ -667,20 +667,9 @@ impl State<'_> {
 
     /// The value of an affine sum of a range clause's reads at the values
     /// `bound` of its bound variables, where the sum is of type `ty`, as
-    /// [`Self::typed_sum`] gives one.
+    /// [`Self::typed_sum`] gives one. Each shared value below it is evaluated once within
+    /// `evaluated`.
     pub(crate) fn clause_linear(
-        &mut self,
-        at: Point,
-        roots: &ClauseRoots,
-        bound: &[ValueId],
-        linear: &Linear<Read>,
-        ty: Option<IntegerType>,
-    ) -> Result<Option<ValueId>, StateFailure> {
-        self.clause_linear_in(at, roots, bound, linear, ty, &mut Evaluated::new())
-    }
-
-    /// [`Self::clause_linear`], within the resolution that has `evaluated`.
-    fn clause_linear_in(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
