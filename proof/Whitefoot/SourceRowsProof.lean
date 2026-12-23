@@ -164,7 +164,7 @@ theorem of_withExpr {e : Tree} {k : Held → Row P} (hk : ∀ h, RowFinishes Q (
     | exact hk _
     | exact of_withAtom hk
     | exact of_fromResult hk
-    | exact .consume _ _ fun _ => .consume _ _ fun _ => .write _ _ _ (.write _ _ _ (hk _))
+    | exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (hk _))
     | (apply of_withAtoms; intro)
     | split
 
@@ -192,10 +192,10 @@ theorem of_propagateCont {outcome : Owned → Except String (Bool × Owned)} {on
   | range _ _ => exact .outside _
 
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
-    {pos : SPos} {ph : Nat} {target : Option Arrival}
+    {pos : SPos} {ph : Nat} {established : List String} {target : Option Arrival}
     (go : ∀ n, Q (.goto n))
     (leave : ∀ ends pt gone n, Q (.scopeExit ends (prm.release pt act gone) n)) :
-    RowFinishes Q (edge mk prm info f act pos ph target) := by
+    RowFinishes Q (edge mk prm info f act pos ph established target) := by
   unfold edge
   repeat' first
     | exact .outside _
@@ -210,7 +210,7 @@ end RowFinishes
 
 /-- What a source row guarantees at a start and at an overlap site. -/
 def Control.Plain : Control P → Prop
-  | .start _ args _ _ => ∀ a ∈ args, ∃ v, a.2 = .owned v
+  | .start _ args _ _ _ => ∀ a ∈ args, ∃ v, a.2 = .owned v
   | .overlap _ cells _ => cells = []
   | _ => True
 
@@ -242,14 +242,80 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
         | some vs' => exact ih ht a ha
 
 /-- Besides the start and overlap properties, record where each function
-carried by a control came from, before considering any particular program. -/
-def Control.FromSource (prm : Params) (src : Source) (info : PosLookup)
+carried by a control came from, before considering any particular program.
+A row that ends a binding a part moves out of releases what is left of it. -/
+def Control.FromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
+  | .start entry args dest _ walk =>
+    (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
+      ∃ q f, entry = mk (entryWith f).1 (entryWith f).2 ∧
+        walk = if dest.isNone then prm.resultRelease q f else none
   | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
+  | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
+  | .scopeExit _ rel _ => (∃ q gone, rel = prm.release q act gone) ∨ ∃ q ended, prm.remaining q act ended = some rel
+  | .tail _ _ _ => False
+  | ctl => ctl.Plain
+
+/-- The same of the row of one statement, whose atomic header is read from
+that statement. -/
+private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
+    (pt : SourcePt) (act : ActId) (pi : PosInfo) : Control P → Prop
+  | .start entry args dest _ walk =>
+    (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
+      ∃ f, entry = mk (entryWith f).1 (entryWith f).2 ∧
+        walk = if dest.isNone then prm.resultRelease pt f else none
+  | .atomicBegin _ h _ => ∃ x target ro, pi.stmt.prod = "atomic_stmt" ∧ atomicTargets pi.stmt = [(x, target)] ∧
+      prm.readOnlyTarget src pt 0 = some ro ∧ h = atomicHeader prm src pt act pi x ro
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∃ q gone, rel = prm.release q act gone
   | .tail _ _ _ => False
   | ctl => ctl.Plain
+
+/-- When the row of one statement can join. -/
+private def Control.StmtJoins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source) (info : PosLookup)
+    (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Control P → Prop
+  | .join _ => startsWhole f.body = true
+  | .joinOne _ _ => pt.phase = 5 ∧
+      ∀ act, ∃ dest next, stmtRow mk prm src info pt act f pi = .finish (.joinOne dest next)
+  | _ => True
+
+private theorem begins {mk : SourcePt → List Passed → P} {prm : Params} {src : Source} {pt : SourcePt}
+    {pi : PosInfo} {x : String} {target : Tree} {ro : Bool} {act : ActId} {o : ObjId} {next : P}
+    (kind : pi.stmt.prod = "atomic_stmt") (targets : atomicTargets pi.stmt = [(x, target)])
+    (access : prm.readOnlyTarget src pt 0 = some ro) :
+    Control.FromStmt mk prm src pt act pi (.atomicBegin o (atomicHeader prm src pt act pi x ro) next) :=
+  ⟨x, target, ro, kind, targets, access, rfl⟩
+
+/-- A row's controls come from the source where its statement's do and its
+atomic header, if it begins an atomic statement, is the source's. -/
+private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P} {prm : Params} {src : Source}
+    {info : PosLookup} {pt at_ : SourcePt} {act : ActId} {pi : PosInfo} {c : Control P}
+    (header : ∀ x target ro, pi.stmt.prod = "atomic_stmt" → atomicTargets pi.stmt = [(x, target)] →
+      prm.readOnlyTarget src at_ 0 = some ro →
+      atomicHeader prm src at_ act pi x ro = atomicHeaderBy info prm src pt act)
+    (h : Control.FromStmt mk prm src at_ act pi c) : Control.FromSource mk prm src info pt act c := by
+  cases c
+  case start => exact ⟨h.1, at_, h.2⟩
+  case atomicBegin =>
+    obtain ⟨x, target, ro, kind, targets, access, eq⟩ := h
+    exact eq.trans (header x target ro kind targets access)
+  case scopeExit => exact Or.inl h
+  all_goals exact h
+
+/-- The statement a part move leaves for its second row is of the same form,
+and an atomic statement moves no part. -/
+private theorem partMove_not_atomic {scope : List (String × String)} {s : Tree} {m : PartMove}
+    (h : partMove? scope s = some m) : m.stmt.prod ≠ "atomic_stmt" := by
+  by_cases atomic : s.prod = "atomic_stmt"
+  · have none_ended : endedOwners scope s = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
+    simp only [partMove?, none_ended] at h
+    cases h
+  · unfold partMove? at h
+    split at h
+    · cases h
+    · simp only [Option.some.injEq] at h
+      subst h
+      exact atomic
 
 private theorem header_eq {info : PosLookup} {prm : Params} {src : Source} {pt : SourcePt}
     {f : SourceFn} {pi : PosInfo} {x : String} {target : Tree} {ro : Bool} {act : ActId}
@@ -273,9 +339,67 @@ private theorem creation_source {prm : Params} {src : Source} {e : Tree} {k : Ob
        · cases he)
 
 set_option maxHeartbeats 4000000 in
+private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
+    (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
+    RowFinishes (fun c => Control.FromStmt mk prm src pt act pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
+      (stmtRow mk prm src info pt act f pi) := by
+  simp only [stmtRow, callRow, updateRow, ObjectOp.apply]
+  -- Follow the row constructors. At a start, splitting the ownedAll
+  -- test gives its success equation. Reduce a value initializer's
+  -- selected continuation at the value read before splitting its match.
+  repeat' first
+    | exact .outside _
+    | exact .finish _ ⟨True.intro, True.intro⟩
+    | (apply RowFinishes.finish
+       refine ⟨?_, True.intro⟩
+       first
+         | exact ⟨ownedAll_some (by assumption), ⟨_, rfl, rfl⟩⟩
+         | exact Exists.intro _ (Exists.intro _ rfl)
+         | (apply begins <;> assumption)
+         | (apply creation_source <;> assumption))
+    | (refine .finish _ ⟨True.intro, show startsWhole f.body = true from ?_⟩; assumption)
+    | exact RowFinishes.of_edge (fun _ => ⟨True.intro, True.intro⟩)
+        (fun _ q gone _ => ⟨⟨q, gone, rfl⟩, True.intro⟩)
+    | (apply RowFinishes.of_propagateCont <;> intro)
+    | apply RowFinishes.of_writeAll
+    | apply RowFinishes.write
+    | (apply RowFinishes.consume; intro)
+    | (apply RowFinishes.read; intro)
+    | (apply RowFinishes.of_withArgs; intro)
+    | (apply RowFinishes.of_withPlace; intro)
+    | (apply RowFinishes.of_withAtom; intro)
+    | (apply RowFinishes.of_withExpr; intro)
+    | (apply RowFinishes.of_withExprs; intro)
+    | dsimp only
+    | split
+  all_goals
+    have phase : pt.phase = 5 := by assumption
+    refine .finish _ ⟨True.intro, phase, ?_⟩
+    intro other
+    simp_all only [stmtRow]
+    exact ⟨_, _, rfl⟩
+
+private theorem holdRow_origin_and_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
+    (info : PosLookup) (pt : SourcePt) (act : ActId) (pi : PosInfo) (m : PartMove) :
+    RowFinishes (fun c => Control.FromSource mk prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
+      (holdRow mk prm src pt act pi m) := by
+  unfold holdRow
+  split
+  · exact .outside _
+  · rename_i rest left
+    generalize m.held = held
+    induction held with
+    | nil =>
+      simp only [holdAll]
+      exact .finish _ ⟨Or.inr ⟨pt, m.ended, left⟩, True.intro⟩
+    | cons entry _ ih =>
+      obtain ⟨x, a⟩ := entry
+      simp only [holdAll]
+      exact RowFinishes.of_withAtom fun v => .write _ v _ ih
+
 private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes (fun c => Control.FromSource prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
+    RowFinishes (fun c => Control.FromSource mk prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
       (sourceRowWith mk prm src info pt act) := by
   cases ordinary : pt.caller
   case some =>
@@ -291,45 +415,56 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
       simp only [sourceRowWith, ordinary, hf, hi]
       exact .outside _
     | some pi =>
-      simp only [sourceRowWith, ordinary, hf, hi, callRow]
-      -- Follow the row constructors. At a start, splitting the ownedAll
-      -- test gives its success equation. Reduce a value initializer's
-      -- selected continuation at the value read before splitting its match.
-      repeat' first
-        | exact .outside _
-        | exact .finish _ ⟨True.intro, True.intro⟩
-        | (apply RowFinishes.finish
-           refine ⟨?_, True.intro⟩
-           first
-             | (apply ownedAll_some; assumption)
-             | exact Exists.intro _ (Exists.intro _ rfl)
-             | (apply header_eq <;> assumption)
-             | (apply creation_source <;> assumption))
-        | (refine .finish _ ⟨True.intro, f, hf, ?_⟩; assumption)
-        | exact RowFinishes.of_edge (fun _ => ⟨True.intro, True.intro⟩)
-            (fun _ q gone _ => ⟨⟨q, gone, rfl⟩, True.intro⟩)
-        | (apply RowFinishes.of_propagateCont <;> intro)
-        | apply RowFinishes.of_writeAll
-        | apply RowFinishes.write
-        | (apply RowFinishes.consume; intro)
-        | (apply RowFinishes.read; intro)
-        | (apply RowFinishes.of_withArgs; intro)
-        | (apply RowFinishes.of_withPlace; intro)
-        | (apply RowFinishes.of_withAtom; intro)
-        | (apply RowFinishes.of_withExpr; intro)
-        | (apply RowFinishes.of_withExprs; intro)
-        | dsimp only
-        | split
-      all_goals
-        have phase : pt.phase = 5 := by assumption
-        refine .finish _ ⟨True.intro, f, pi, hf, hi, phase, ordinary, ?_⟩
-        intro other
-        simp_all only [sourceRowWith]
-        exact ⟨_, _, rfl⟩
+      cases moves : partMove? pi.scope pi.stmt with
+      | none =>
+        have row : ∀ act, sourceRowWith mk prm src info pt act = stmtRow mk prm src info pt act f pi := by
+          intro act
+          simp only [sourceRowWith, ordinary, hf, hi, moves]
+        rw [row]
+        apply (stmtRow_origin_and_joins mk prm src info pt act f pi).mono
+        rintro c ⟨origin, joins⟩
+        refine ⟨origin.fromSource fun _ _ _ _ targets access => header_eq hf hi targets access, ?_⟩
+        cases c
+        case join => exact ⟨f, hf, joins⟩
+        case joinOne =>
+          obtain ⟨phase, same⟩ := joins
+          refine ⟨f, pi, hf, hi, phase, ordinary, ?_⟩
+          intro act
+          rw [row]
+          exact same act
+        all_goals exact True.intro
+      | some m =>
+        by_cases start : pt.phase = 0
+        · have row : sourceRowWith mk prm src info pt act = holdRow mk prm src pt act pi m := by
+            simp only [sourceRowWith, ordinary, hf, hi, moves, if_pos start]
+          rw [row]
+          exact holdRow_origin_and_joins mk prm src info pt act pi m
+        · have row : ∀ act, sourceRowWith mk prm src info pt act =
+              stmtRow mk prm src info { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase } act f
+                { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope } := by
+            intro act
+            simp only [sourceRowWith, ordinary, hf, hi, moves, if_neg start]
+          rw [row]
+          apply (stmtRow_origin_and_joins mk prm src info _ act f _).mono
+          rintro c ⟨origin, joins⟩
+          refine ⟨origin.fromSource fun _ _ _ kind _ _ => absurd kind (partMove_not_atomic moves), ?_⟩
+          cases c
+          case join => exact ⟨f, hf, joins⟩
+          case joinOne =>
+            obtain ⟨phase, same⟩ := joins
+            have phase : pt.phase = 5 := by
+              by_cases second : pt.phase = afterPartMove
+              · simp [second] at phase
+              · simpa [second] using phase
+            refine ⟨f, pi, hf, hi, phase, ordinary, ?_⟩
+            intro act
+            rw [row]
+            exact same act
+          all_goals exact True.intro
 
 theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes (Control.FromSource prm src info pt act) (sourceRowWith mk prm src info pt act) :=
+    RowFinishes (Control.FromSource mk prm src info pt act) (sourceRowWith mk prm src info pt act) :=
   (sourceRowWith_origin_and_joins mk prm src info pt act).mono fun _ h => h.1
 
 /-- The construct rows can start a call only through the check in
@@ -340,7 +475,7 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Para
     RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) := by
   apply (sourceRowWith_fromSource mk prm src info pt act).mono
   intro ctl h
-  cases ctl <;> first | exact h | exact True.intro
+  cases ctl <;> first | exact h | exact h.1 | exact True.intro
 
 /-- The join controls of a construct row, including those in its read and
 consumption continuations, satisfy the source's join conditions. -/
@@ -380,7 +515,7 @@ theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
 /-! ## Part L12's premises -/
 
 theorem siteCode_startArgsAreValues (c : SiteCode) : StartArgsAreValues c := by
-  intro pt act r s s' accs entry args dest next h
+  intro pt act r s s' accs entry args dest next walk h
   exact own_execRow_finishes r (c.rowAt_finishes pt act) h
 
 theorem siteCode_cellsAccumulate (c : SiteCode) (T : Place → Owned → Prop) : CellsAccumulate c T := by

@@ -48,7 +48,11 @@ def tyText (t : TyRef) : String :=
   " ".intercalate (t.map fun
     | .param k => s!"T{k}"
     | .head n _ => n
-    | .const n => toString n)
+    | .const n => toString n
+    | .constTerm n _ => n
+    | .fnParam k => s!"F{k}"
+    | .fn (.decl _ n) _ _ => n
+    | .fn (.prel n) _ _ => n)
 
 -- spec PROG-5 25dd7a40886c1091
 /-- A heap-allocating operation: a construction record whose declared
@@ -236,26 +240,36 @@ instance : DecidableEq Inst := fun a b =>
       let pair := ShareCommon.shareCommon' (a, b)
       Inst.decEq pair.1 pair.2
 
-/-- The binary heads of CONST-1 in the prefix representation. -/
-def constOperator (h : String) : Option String :=
-  ["+", "-", "*", "/", "%"].find? fun op => "const " ++ op == h
+mutual
+/-- An instance as the tokens of a function argument inside a type. -/
+def Inst.toTyRef : Inst → TyRef
+  | ⟨r, tys, fns⟩ => .fn r tys.length fns.length :: (tys.flatten ++ Inst.toTyRefList fns)
 
+def Inst.toTyRefList : List Inst → TyRef
+  | [] => []
+  | i :: is => i.toTyRef ++ Inst.toTyRefList is
+end
+
+/-- The value of an operation over the two literals that follow its token. -/
 def foldOperands (op : String) : TyRef → Option TyRef
   | .const a :: .const b :: rest => (CArg.foldOp op a b).map fun n => .const n :: rest
   | _ => none
 
-/-- Read one original token with its operands already substituted. A
-failed operation retains its head and both operands for the const check. -/
-def substTok (actuals : List TyRef) (tok : TyTok) (rest : TyRef) : TyRef :=
+/-- Read one original token with what follows it already substituted. An
+operation CONST-1 rejects keeps its token and both operands. -/
+def substTok (i : Inst) (tok : TyTok) (rest : TyRef) : TyRef :=
   match tok with
-  | .param k => actuals[k]?.getD [.param k] ++ rest
-  | .head h 2 => ((constOperator h).bind fun op => foldOperands op rest).getD (tok :: rest)
+  | .param k => i.tys[k]?.getD [.param k] ++ rest
+  | .fnParam k => (i.fns[k]?.map Inst.toTyRef).getD [.fnParam k] ++ rest
+  | .constTerm op 2 => (foldOperands op rest).getD (tok :: rest)
   | _ => tok :: rest
 
-/-- Substitute type and const actuals and evaluate symbolic capacities.
-Only the original stream is traversed, so inserted actuals are final. -/
-def substTy (actuals : List TyRef) (t : TyRef) : TyRef :=
-  t.foldr (substTok actuals) []
+/-- A type with the instance's type actuals put for its type and const
+parameters and its function actuals for the function parameters a nominal's
+list holds, and with each operation whose operands become literals evaluated
+[CONST-1]. The fold reads the tokens of `t` alone, never those of an actual. -/
+def substTy (i : Inst) (t : TyRef) : TyRef :=
+  t.foldr (substTok i) []
 
 /-- The definition of a function: the declaration that writes its body, in
 its module's implementation records or a source bundle's. A pending
@@ -291,7 +305,7 @@ substituted into its type arguments and its own function-kind arguments, at
 every depth; or the function-kind actual the instance names for a formal. -/
 def fnActual (i : Inst) : FnArg → StateM ActualMemo (Option Inst)
   | .formal k => pure i.fns[k]?
-  | .ref r tys fns => do return some ⟨r, tys.map (substTy i.tys), (← fnActualsWith i fns)⟩
+  | .ref r tys fns => do return some ⟨r, tys.map (substTy i), (← fnActualsWith i fns)⟩
 
 def fnActualsWith (i : Inst) : List FnArg → StateM ActualMemo (List Inst)
   | [] => pure []
@@ -314,7 +328,7 @@ def stepOf (pr : Params) (p : Program) (m : ModId) (f : FileId) (i : Inst) (c : 
   | .formal k => (i.fns[k]?).map fun a => .inst a c.site
   | .func q tys fns =>
     (resolveFn pr p m f q).map fun r =>
-      .inst ⟨r, tys.map (substTy i.tys), fnActuals i fns⟩ c.site
+      .inst ⟨r, tys.map (substTy i), fnActuals i fns⟩ c.site
   | .op k t => some (.op k t c.site)
 
 -- spec MOD-17 2665853b0618d6fb
@@ -334,7 +348,7 @@ its body evaluates, binds or releases. -/
 def typesOf (p : Program) (i : Inst) : List TyRef :=
   match definitionOf p i.fn with
   | none => []
-  | some (n, _, d) => (d.typingIn n).types.map (substTy i.tys)
+  | some (n, _, d) => (d.typingIn n).types.map (substTy i)
 
 -- spec MOD-17 c7f3b04a8b413f4c
 /-- An instance uses the heap on its own when its body calls a

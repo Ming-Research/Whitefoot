@@ -18,15 +18,15 @@ open Modules (Site TyW ConstW)
 
 -- A const produces a constant item. A function token can only be
 -- consumed inside an argument list. Neither elaborates as a type.
-theorem elabTy_const_ne_ok (sc : NameScope) (pt : Point) (s : Site) (c : ConstW) (t : Ty) :
-    elabTy sc pt s [.const c] ≠ .ok t := by
-  simp only [elabTy, elabArgs, elabItems]
+theorem shapeTy_const_ne_ok (sc : NameScope) (pt : Point) (s : Site) (c : ConstW) (t : Ty) :
+    shapeTy sc pt s [.const c] ≠ .ok t := by
+  simp only [shapeTy, shapeArgs, shapeItems]
   cases elabConst sc pt s c <;> intro h <;> cases h
 
-theorem elabTy_fnArg_ne_ok (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
-    (n : Nat) (rest : TyW) (t : Ty) : elabTy sc pt s (.fnArg q n :: rest) ≠ .ok t := by
-  simp only [elabTy, elabArgs, elabItems, List.length_cons]
-  cases takeItems (rest.length + 1 + 1) n rest with
+theorem shapeTy_fnArg_ne_ok (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
+    (n a : Nat) (rest : TyW) (t : Ty) : shapeTy sc pt s (.fnArg q n a :: rest) ≠ .ok t := by
+  simp only [shapeTy, shapeArgs, shapeItems, List.length_cons]
+  cases takeItems (rest.length + 1 + 1) (a + n) rest with
   | none => intro h; cases h
   | some pair => cases pair; intro h; cases h
 
@@ -46,21 +46,27 @@ private inductive Head (sc : NameScope) (pt : Point) (s : Site) : TyW → List A
   | const (c a) : elabConst sc pt s c = .ok a → Head sc pt s [.const c] [.constant a]
   | atom (w t a) :
       (∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none) →
-      elabTy sc pt s w = .ok t → (∀ d ts cs, t ≠ .named d ts cs) → typePart a = some t →
+      shapeTy sc pt s w = .ok t → (∀ d ts cs fs, t ≠ .named d ts cs fs) → typePart a = some t →
       Head sc pt s w [a]
-  | nominal (q n) (rest : TyW) (items d ts cs args) :
+  | nominal (q n) (rest : TyW) (items d ts cs fs args) :
       groupTarget sc pt s q = none →
       takeItems (rest.length + 1) n rest = some (items, []) →
-      elabTy sc pt s (.name q n :: rest) = .ok (.named d ts cs) →
+      shapeTy sc pt s (.name q n :: rest) = .ok (.named d ts cs fs) →
       Expands sc pt s items args → Head sc pt s (.name q n :: rest) [.nominal d args]
-  | formal (q : Modules.Path) (j) :
-      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = some j →
-      Head sc pt s [.fnArg q 0] [.fnParam j]
-  | function (q : Modules.Path) (n) (rest : TyW) (items r args) :
-      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = none →
-      fnTarget sc q pt s = some r →
+  | formal (q : Modules.Path) (a : Nat) (rest : TyW) (qualifier) (j : Nat) :
+      takeItems (rest.length + 1) a rest = some (qualifier, []) →
+      fnArgTarget sc q pt s qualifier = .ok (.formal j) →
+      Head sc pt s (.fnArg q 0 a :: rest) [.fnParam j]
+  | function (q : Modules.Path) (n) (rest : TyW) (items target r args) :
+      fnArgTarget sc q pt s = .ok target →
+      target.ordinaryRef = some r →
       takeItems (rest.length + 1) n rest = some (items, []) →
       Expands sc pt s items args → Head sc pt s (.fnArg q n :: rest) [.function r args]
+  | boundMember (q r b j args selected) :
+      fnArgTarget sc q pt s = .ok (.member r b j) →
+      Expands sc pt s [[.name { q with comps := q.comps.dropLast } 0]] args →
+      bindingMemberArg b j args = some selected →
+      selected.kind = .fn → Head sc pt s [.fnArg q 0] [selected]
   | binding (q r b bsc target items args entries) :
       groupTarget sc pt s q = some (.binding r b) →
       scopeOf sc r b = some bsc → b.bindsTo = some (target, items) →
@@ -85,13 +91,16 @@ private theorem headExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     exact ih rfl
   | const _ _ _ _ _ hc => cases he; exact .const _ _ hc
   | atom _ _ _ _ _ _ hn ht ha hp => cases he; exact .atom _ _ _ hn ht ha hp
-  | nominal _ _ _ _ _ _ _ _ _ _ _ hn hw ht hx =>
+  | nominal _ _ _ _ _ _ _ _ _ _ _ _ hn hw ht hx =>
     cases he
-    exact .nominal _ _ _ _ _ _ _ _ hn hw ht hx
-  | formal _ _ _ _ _ hj => cases he; exact .formal _ _ hj
-  | function _ _ _ _ _ _ _ _ _ hn hr hw hx =>
+    exact .nominal _ _ _ _ _ _ _ _ _ hn hw ht hx
+  | formal _ _ _ _ _ _ _ _ hq hj => cases he; exact .formal _ _ _ _ _ hq hj
+  | function _ _ _ _ _ _ _ _ _ _ hn hr _ hw hx =>
     cases he
-    exact .function _ _ _ _ _ _ hn hr hw hx
+    exact .function _ _ _ _ _ _ _ hn hr hw hx
+  | boundMember _ _ _ _ _ _ _ _ _ _ ht _ hx hp fn =>
+    cases he
+    exact .boundMember _ _ _ _ _ _ ht hx hp fn
   | binding _ _ _ _ _ _ _ _ _ _ _ _ hr hb hw _ hx _ _ he' =>
     cases he
     exact .binding _ _ _ _ _ _ _ _ hr hb hw hx he'
@@ -99,19 +108,71 @@ private theorem headExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     cases he
     exact .group _ _ _ _ _ _ _ _ hr hw hi
 
--- At a named type the type projection would forget function arguments.
-def atomOf : Ty → Option Argument
-  | .param j => some (.typeParam j)
-  | .int n signed => some (.int n signed)
-  | .float n => some (.float n)
-  | .unit => some .unit
-  | _ => none
-
-theorem atom_readback {a : Argument} {t : Ty} (ht : ∀ d ts cs, t ≠ .named d ts cs)
+theorem atom_readback {a : Argument} {t : Ty} (ht : ∀ d ts cs fs, t ≠ .named d ts cs fs)
     (ha : typePart a = some t) : atomOf t = some a := by
   cases a <;> simp [typePart] at ha
   all_goals subst t
-  all_goals first | rfl | exact (ht _ _ _ rfl).elim
+  all_goals first | rfl | exact (ht _ _ _ _ rfl).elim
+
+/-- A name outside an argument group gives one argument: an atom, or a
+nominal over the name's written items. -/
+theorem Expands.name_inv {sc : NameScope} {pt : Point} {s : Site}
+    {q : Modules.Path} {k : Nat} {rest : TyW} {xs : List Argument}
+    (ex : Expands sc pt s [.name q k :: rest] xs) (plain : groupTarget sc pt s q = none) :
+    (∃ t a, shapeTy sc pt s (.name q k :: rest) = .ok t ∧
+      (∀ d ts cs fs, t ≠ .named d ts cs fs) ∧ typePart a = some t ∧ xs = [a]) ∨
+    ∃ items d ts cs fs args, takeItems (rest.length + 1) k rest = some (items, []) ∧
+      shapeTy sc pt s (.name q k :: rest) = .ok (.named d ts cs fs) ∧
+      Expands sc pt s items args ∧ xs = [.nominal d args] := by
+  cases headExpansion ex with
+  | atom _ t a _ read atom part => exact .inl ⟨t, a, read, atom, part, rfl⟩
+  | nominal _ _ _ items d ts cs fs args _ take read inner =>
+    exact .inr ⟨items, d, ts, cs, fs, args, take, read, inner, rfl⟩
+  | binding _ _ _ _ _ _ _ _ group _ _ _ _ => rw [plain] at group; contradiction
+  | group _ _ _ _ _ _ _ _ group _ _ => rw [plain] at group; contradiction
+
+/-- An item that gives one type argument is an atom or a nominal. -/
+theorem Expands.typed_inv {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {a : Argument} {t : Ty}
+    (ex : Expands sc pt s [w] [a]) (part : typePart a = some t)
+    (plain : ∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none) :
+    (shapeTy sc pt s w = .ok t ∧ ∀ d ts cs fs, t ≠ .named d ts cs fs) ∨
+    ∃ q n rest items d us ds gs args, w = Modules.WTok.name q n :: rest ∧
+      takeItems (rest.length + 1) n rest = some (items, []) ∧
+      shapeTy sc pt s w = .ok (.named d us ds gs) ∧ Expands sc pt s items args ∧
+      a = .nominal d args := by
+  generalize eq : [a] = xs at ex
+  cases headExpansion ex with
+  | const => cases eq; cases part
+  | atom _ u b _ read atom part' =>
+    cases eq
+    cases part.symm.trans part'
+    exact .inl ⟨read, atom⟩
+  | nominal q n rest items d us ds gs args _ take read inner =>
+    cases eq
+    exact .inr ⟨q, n, rest, items, d, us, ds, gs, args, rfl, take, read, inner, rfl⟩
+  | formal => cases eq; cases part
+  | function => cases eq; cases part
+  | boundMember _ _ _ _ _ _ _ _ _ fn =>
+    cases eq
+    cases a <;> first | (cases fn; done) | cases part
+  | binding _ _ _ _ _ _ _ _ group _ _ _ _ => rw [plain _ _ _ rfl] at group; contradiction
+  | group _ _ _ _ _ _ _ _ group _ _ => rw [plain _ _ _ rfl] at group; contradiction
+
+/-- A complete argument that starts with a name either selects a
+group or has an elaborated type other than a reference wrapper. -/
+theorem Expands.name_type {sc : NameScope} {pt : Point} {s : Site}
+    {q : Modules.Path} {k : Nat} {rest : TyW} {xs : List Argument}
+    (ex : Expands sc pt s [.name q k :: rest] xs) (plain : groupTarget sc pt s q = none) :
+    ∃ t, shapeTy sc pt s (.name q k :: rest) = .ok t ∧ ∀ b u, t ≠ .run b u := by
+  cases headExpansion ex with
+  | atom _ t a _ read atom part =>
+    refine ⟨t, read, ?_⟩
+    have value := atom_readback atom part
+    rintro b u rfl
+    cases value
+  | nominal _ _ _ _ _ _ _ _ _ _ _ read _ => exact ⟨_, read, by simp⟩
+  | binding _ _ _ _ _ _ _ _ group _ _ _ _ => rw [plain] at group; contradiction
+  | group _ _ _ _ _ _ _ _ group _ _ => rw [plain] at group; contradiction
 
 /-- Each written list has at most one expansion, even before inventory
 and binding-cycle checks. -/
@@ -128,25 +189,25 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
     | const _ _ hc' =>
       cases hc.symm.trans hc'; rfl
     | atom _ _ _ _ ht _ _ =>
-      exact (elabTy_const_ne_ok _ _ _ _ _ ht).elim
+      exact (shapeTy_const_ne_ok _ _ _ _ _ ht).elim
   | atom _ _ _ _ _ _ hn ht ha hp =>
     cases headExpansion other with
-    | const => exact (elabTy_const_ne_ok _ _ _ _ _ ht).elim
+    | const => exact (shapeTy_const_ne_ok _ _ _ _ _ ht).elim
     | atom _ _ _ _ ht' _ hp' =>
       cases ht.symm.trans ht'
       rw [Option.some.inj ((atom_readback ha hp).symm.trans (atom_readback ha hp'))]
-    | nominal _ _ _ _ _ _ _ _ _ _ ht' _ =>
-      exact (ha _ _ _ (Except.ok.inj (ht.symm.trans ht'))).elim
-    | formal | function => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
+    | nominal _ _ _ _ _ _ _ _ _ _ _ ht' _ =>
+      exact (ha _ _ _ _ (Except.ok.inj (ht.symm.trans ht'))).elim
+    | formal | function | boundMember => exact (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
     | binding _ _ _ _ _ _ _ _ hg _ _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
     | group _ _ _ _ _ _ _ _ hg _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-  | nominal _ _ _ _ _ _ _ _ _ _ _ hn hw ht _ ih =>
+  | nominal _ _ _ _ _ _ _ _ _ _ _ _ hn hw ht _ ih =>
     cases headExpansion other with
     | atom _ _ _ _ ht' ha _ =>
-      exact (ha _ _ _ (Except.ok.inj (ht'.symm.trans ht))).elim
-    | nominal _ _ _ _ _ _ _ _ _ hw' ht' hx =>
+      exact (ha _ _ _ _ (Except.ok.inj (ht'.symm.trans ht))).elim
+    | nominal _ _ _ _ _ _ _ _ _ _ hw' ht' hx =>
       cases hw.symm.trans hw'
       cases ht.symm.trans ht'
       rw [ih hx]
@@ -154,29 +215,60 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
       cases hn.symm.trans hg
     | group _ _ _ _ _ _ _ _ hg _ _ =>
       cases hn.symm.trans hg
-  | formal _ _ _ _ _ hj =>
+  | formal _ _ _ _ _ _ _ _ hq hj =>
     cases headExpansion other with
     | atom _ _ _ _ ht _ _ =>
-      exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
-    | formal _ _ hj' =>
+      exact (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
+    | formal _ _ _ _ _ hq' hj' =>
+      cases hq.symm.trans hq'
       cases hj.symm.trans hj'; rfl
-    | function _ _ _ _ _ _ hn _ _ _ =>
-      cases hj.symm.trans hn
-  | function _ _ _ _ _ _ _ _ _ hn hr hw _ ih =>
+    | function _ _ _ _ _ _ _ ht hr _ _ =>
+      simp [takeItems] at hq
+      obtain ⟨rfl, _⟩ := hq
+      cases hj.symm.trans ht
+      cases hr
+    | boundMember _ _ _ _ _ _ ht _ _ _ =>
+      simp [takeItems] at hq
+      obtain ⟨rfl, _⟩ := hq
+      cases hj.symm.trans ht
+  | function _ _ _ _ _ _ _ _ _ _ ht hr _ hw _ ih =>
     cases headExpansion other with
     | atom _ _ _ _ ht _ _ =>
-      exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
-    | formal _ _ hj =>
-      cases hn.symm.trans hj
-    | function _ _ _ _ _ _ _ hr' hw' hx =>
+      exact (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
+    | formal _ _ _ _ _ hq hj =>
+      simp [takeItems] at hq
+      obtain ⟨rfl, _⟩ := hq
+      cases ht.symm.trans hj
+      cases hr
+    | function _ _ _ _ _ _ _ ht' hr' hw' hx =>
+      cases ht.symm.trans ht'
       cases hr.symm.trans hr'
       cases hw.symm.trans hw'
       rw [ih hx]
+    | boundMember _ _ _ _ _ _ ht' _ _ _ =>
+      cases ht.symm.trans ht'
+      cases hr
+  | boundMember _ _ _ _ _ _ _ _ _ _ ht _ _ hp _ ih =>
+    cases headExpansion other with
+    | atom _ _ _ _ ht _ _ =>
+      exact (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
+    | formal _ _ _ _ _ hq hj =>
+      simp [takeItems] at hq
+      obtain ⟨rfl, _⟩ := hq
+      cases ht.symm.trans hj
+    | function _ _ _ _ _ _ _ ht' hr _ _ =>
+      cases ht.symm.trans ht'
+      cases hr
+    | boundMember _ _ _ _ _ _ ht' hx hp' _ =>
+      cases ht.symm.trans ht'
+      rw [ih hx] at hp
+      cases hp.symm.trans hp'
+      rfl
   | binding _ _ _ _ _ _ _ _ _ _ _ _ hg hb hw _ _ _ _ _ ih₁ ih₂ =>
     cases headExpansion other with
     | atom _ _ _ hn _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-    | nominal _ _ _ _ _ _ _ _ hn _ _ _ =>
+    | nominal _ _ _ _ _ _ _ _ _ hn _ _ _ =>
       cases hn.symm.trans hg
     | binding _ _ _ _ _ _ _ _ hg' hb' hw' hx he =>
       cases hg.symm.trans hg'
@@ -189,7 +281,7 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
     cases headExpansion other with
     | atom _ _ _ hn _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-    | nominal _ _ _ _ _ _ _ _ hn _ _ _ =>
+    | nominal _ _ _ _ _ _ _ _ _ hn _ _ _ =>
       cases hn.symm.trans hg
     | binding _ _ _ _ _ _ _ _ hg' _ _ _ _ =>
       cases hg.symm.trans hg'
@@ -223,7 +315,7 @@ private theorem Cover.atSite {P : Argument → Prop} (h : Cover P) (site : Site)
 
 private theorem itemsCovered (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
     Cover (ItemAt sc pt s w) := by
-  by_cases h : ∃ xs, Expands sc pt s [referentBody sc pt s w] xs
+  by_cases h : ∃ xs, Expands sc pt s (referentItems sc pt s w) xs
   · obtain ⟨xs, hx⟩ := h
     refine ⟨xs, ?_⟩
     rintro a ⟨ys, hy, ha⟩
@@ -272,7 +364,7 @@ private theorem callsCovered (sc : NameScope) :
 private theorem writtenCovered (sc : NameScope) :
     Cover (fun x : Site × Argument => ∃ pt w, WrittenItem sc pt x.1 w ∧ ItemAt sc pt x.1 w x.2) := by
   let entries := sc.d.entries.map fun e => ((none : Point), entryItem e, e.site)
-  refine collect (rawItems sc.d ++ entries) (fun t x => x.1 = t.2.2 ∧ ItemAt sc t.1 t.2.2 t.2.1 x.2)
+  refine collect (expansionItems sc.d ++ entries) (fun t x => x.1 = t.2.2 ∧ ItemAt sc t.1 t.2.2 t.2.1 x.2)
     (fun t => (itemsCovered sc t.1 t.2.2 t.2.1).atSite _) ?_
   rintro x ⟨pt, w, hw, ha⟩
   refine ⟨(pt, w, x.1), List.mem_append.mpr ?_, rfl, ha⟩
@@ -344,7 +436,7 @@ theorem signatureArgument {sc : NameScope} {a : Argument} (h : SignatureItem sc 
   rcases h with hm | ⟨w, hw, ha⟩
   · exact .inl hm
   refine .inr (.inl ⟨none, w, .inl ?_, ha⟩)
-  simp only [rawItems, List.mem_append]
+  simp only [expansionItems, nonInitializerItems, List.mem_append]
   -- The first two lists are the written types and the formal types.
   apply Or.inl
   apply Or.inl

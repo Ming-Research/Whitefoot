@@ -40,6 +40,7 @@ private def arithmeticItems : List ItemView :=
 private def arithmetic := program arithmeticItems
 
 #guard clean l3Fixture arithmetic bound
+#guard externalResults fixtureParams l3Fixture arithmetic
 example : clean l3Fixture arithmetic bound = true ↔
     ∃ sel, ModulesPass fixtureParams l3Fixture sel arithmetic bound :=
   clean_iff (bundleFormat (items := arithmeticItems) rfl (by decide +kernel)) rfl
@@ -82,16 +83,21 @@ example : ∃ a, Needed fixtureParams l3Fixture arithmetic entry a ∧ typePart 
 
 -- Prefix arithmetic composes at any depth. The earlier type slot,
 -- the sibling argument and the parameter in an inserted stream survive.
-#guard substTy [[.param 1], [.const 5]]
-  [.head "Outer" 3, .param 0, .head "const *" 2, .head "const +" 2, .param 1,
+private def actuals (tys : List TyRef) (fns : List Inst := []) : Inst := { fn := entry, tys, fns }
+
+#guard substTy (actuals [[.param 1], [.const 5]])
+  [.head "Outer" 3, .param 0, .constTerm "*" 2, .constTerm "+" 2, .param 1,
    .const 1, .const 2, .const 9] == [.head "Outer" 3, .param 1, .const 12, .const 9]
-#guard substTy [[.const 7]] [.head "Pair" 2, .param 0, .const 3] ==
+#guard substTy (actuals [[.const 7]]) [.head "Pair" 2, .param 0, .const 3] ==
   [.head "Pair" 2, .const 7, .const 3]
-#guard substTy [[.head "const +" 2, .const 1, .const 2]] [.param 0, .param 1] ==
-  [.head "const +" 2, .const 1, .const 2, .param 1]
-#guard [("const /", 7, 0), ("const %", 7, 0), ("const -", 1, 2),
-        ("const +", 2 ^ 64 - 1, 1), ("const *", 2 ^ 64, 0), ("const +.wrap", 5, 1)].all
-  (fun (op, a, b) => substTy [[.const a]] [.head op 2, .param 0, .const b, .const 8] ==
-    [.head op 2, .const a, .const b, .const 8])
+-- Only the original tokens are folded, never those of an actual.
+#guard substTy (actuals [[.constTerm "+" 2, .const 1, .const 2]]) [.param 0, .param 1] ==
+  [.constTerm "+" 2, .const 1, .const 2, .param 1]
+#guard substTy (actuals [] [g6]) [.head "Holder" 1, .fnParam 0, .const 3] ==
+  [.head "Holder" 1, .fn (.decl bundleModule "g") 1 0, .const 6, .const 3]
+#guard [("/", 7, 0), ("%", 7, 0), ("-", 1, 2),
+        ("+", 2 ^ 64 - 1, 1), ("*", 2 ^ 64, 0), ("+.wrap", 5, 1)].all
+  (fun (op, a, b) => substTy (actuals [[.const a]]) [.constTerm op 2, .param 0, .const b, .const 8] ==
+    [.constTerm op 2, .const a, .const b, .const 8])
 
 end Kernel.Modules.Fixtures.Views

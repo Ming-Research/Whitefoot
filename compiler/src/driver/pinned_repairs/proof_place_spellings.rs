@@ -2,8 +2,7 @@
 
 use super::RepairPair;
 
-pub(super) const PROOF_PLACE_SPELLINGS: &[RepairPair] = &[
-    RepairPair {
+pub(super) const PENDING: RepairPair = RepairPair {
         name: "pending-spawn-result.wf",
         rejected: br#"fn worker() -> out: u8 pure waits {
   return 3_u8;
@@ -33,7 +32,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: seen);
 }
 "#],
-    },
+    };
+
+pub(super) const PROOF_PLACE_SPELLINGS: &[RepairPair] = &[
+    PENDING,
     RepairPair {
         name: "proof-range-literal-repair-source-spellings.wf",
         rejected: br#"fn need(out: &[u8], src: &[u8]) -> result: unit pure contract {

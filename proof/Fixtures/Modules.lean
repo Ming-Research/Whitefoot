@@ -1,6 +1,6 @@
 import Fixtures.Select
 import Fixtures.GraphReader
-import Whitefoot.Chapter6
+import Whitefoot.ModuleInputs
 
 /-!
 # Probes of chapter 5's judgments on conformance cases
@@ -47,6 +47,15 @@ def takeTypes : Nat → Nat → List TyTok → List TyTok × List TyTok
     | .const c =>
       let r := takeTypes fuel n ts
       (.const c :: r.1, r.2)
+    | .constTerm s a =>
+      let r := takeTypes fuel (a + n) ts
+      (.constTerm s a :: r.1, r.2)
+    | .fnParam k =>
+      let r := takeTypes fuel n ts
+      (.fnParam k :: r.1, r.2)
+    | .fn d tys fns =>
+      let r := takeTypes fuel (tys + fns + n) ts
+      (.fn d tys fns :: r.1, r.2)
 
 def splitTypes : Nat → Nat → List TyTok → List TyRef
   | 0, _, _ => []
@@ -62,19 +71,11 @@ def typeArgs (t : TyRef) : List TyRef :=
   | .head _ a :: rest => splitTypes (a + 1) a rest
   | _ => []
 
-/-- The probes' parameters: the prelude names they use, `Box` and `BoxSlots`
-as the types whose own storage is on the heap, and a type's arguments as
-its parts. -/
+/-- The probes use Box as the heap cell and a type's arguments as its parts. -/
 def fixtureParams : Params :=
-  { prel := [("Box", .typeName), ("Option", .typeName), ("BoxSlots", .typeName), ("Slots", .typeName),
-      ("Bool", .typeName), ("Array", .typeName), ("Run", .typeName), ("Frozen", .typeName), ("Result", .typeName),
-      ("Segments", .typeName), ("Paged", .typeName), ("Ring", .typeName),
-      ("frozen_new", .callable), ("box_paged_new", .callable), ("ring_new", .callable),
-      ("box_new", .callable), ("box_slots_new", .callable), ("slots_new", .callable), ("place_back", .callable),
-      ("swap", .callable)],
-    ownStorageOnHeap := fun t =>
+  { ownStorageOnHeap := fun t =>
       (match t.head? with
-       | some (.head n _) => n == "Box" || n == "BoxSlots"
+       | some (.head n _) => n == "Box"
        | _ => false),
     partStep := typeArgs }
 
@@ -154,51 +155,30 @@ def ordinalsOf (p : Program) : FileId → Nat :=
 
 def selectFor (p : Program) : Select := fixtureSelect (ordinalsOf p)
 
-/-- The prelude's function signatures the probes call [PRE-1]. -/
-def prelSigs : List (String × Sig) :=
-  let t : TyW := [.name ⟨.here, ["T"]⟩ 0]
-  let boxNewSig : Sig :=
-    { generics := [{ name := "T" }], params := [{ name := "value", ty := t }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Box"]⟩ 1 :: t }], row := [.lit "pure"] }
-  let slotsNewSig : Sig :=
-    { generics := [{ name := "T" }, { name := "N", kind := "const", ty := [.prim "u64"] }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Slots"]⟩ 2 :: t ++ [.const { left := .name "N" }] }],
-      row := [.lit "pure"] }
-  let frozenNewSig : Sig :=
-    { generics := [{ name := "T", bound := some "drop" }], params := [{ name := "value", ty := t }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Frozen"]⟩ 1 :: t }], row := [.lit "pure"] }
-  let boxedSig (form : String) : Sig :=
-    { generics := [{ name := "T" }], params := [{ name := "capacity", ty := [.prim "u64"] }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Box"]⟩ 1 :: .name ⟨.here, [form]⟩ 1 :: t }],
-      row := [.lit "pure"] }
-  let ringNewSig : Sig :=
-    { generics := [{ name := "T" }, { name := "N", kind := "const", ty := [.prim "u64"] }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Ring"]⟩ 2 :: t ++ [.const { left := .name "N" }] }],
-      row := [.lit "pure"] }
-  [("box_new", boxNewSig), ("slots_new", slotsNewSig), ("frozen_new", frozenNewSig),
-   ("box_slots_new", boxedSig "Slots"), ("box_paged_new", boxedSig "Paged"), ("ring_new", ringNewSig)]
-
 /-- What chapter 6 reads from other parts, as the probes need it: the
-operation table's dotless names they meet, the prelude's constructors and
-built-in bounds, its function signatures, the exchange `swap`, and the result
+operation table's dotless names they meet and the result
 of an operation row: a comparison gives `Bool`, a conversion its last type
 argument, and every other row its first operand's type. -/
 def l3Fixture : Kernel.L3Params :=
   { opNames := ["iadd", "isub", "imul", "idiv", "irem", "ineg", "iand", "ior", "ixor", "ishl", "ishr", "imin",
       "imax", "cvt", "reinterpret"],
-    prelExtra := [("Box", .structCtor), ("Slots", .structCtor), ("BoxSlots", .structCtor), ("Frozen", .structCtor),
-      ("Array", .structCtor), ("Some", .enumVariant), ("Ok", .enumVariant), ("Err", .enumVariant),
-      ("None", .enumVariant), ("True", .enumVariant), ("False", .enumVariant), ("Int", .builtinBound),
-      ("Float", .builtinBound), ("Eq", .builtinBound)],
-    prelSig := fun n => prelSigs.lookup n,
     opKind := fun n =>
       if ["box_new", "slots_new", "box_slots_new", "box_paged_new", "ring_new"].contains n then some .construction
       else if n == "place_back" then some .other else none,
-    exchange := (· == "swap"),
     rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains,
     opResult := fun op targs tys =>
       if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool
       else if op.startsWith "cvt" then targs.getLast? else tys.head? }
+
+/-- What chapter 6's judgments report of a module, each report with its
+stage: the inventory stage's first, then resolution's, then the semantic
+stage's. -/
+def moduleReports (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : List (Stage × Rejection) :=
+  tagged (Kernel.chapter6Judgments pr l3) p m
+
+/-- Those of FN-3 condition 7, a binding on a cycle. -/
+def bindingCycleReports (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : List (Stage × Rejection) :=
+  (moduleReports pr l3 p m).filter fun (_, r) => r.rule == "FN-3" && r.payload.head? == some "condition 7"
 
 /-- A program's verdict: part L13's check with chapter 6's judgments and
 instance check, on the program whose typing-given view fields chapter 6
@@ -739,6 +719,29 @@ def callsRowProbe : Probe :=
 
 #guard callsRowProbe.agrees
 
+-- PRE-1 supplies the declared value parameter even before PROG-5 checks
+-- whether the entry may allocate.
+#guard match resolveCallee fixtureParams callsRow rootMod callsRowFile
+    ⟨callsRowFile, 338, 375⟩ (here "box_slots_new") with
+  | .ok (some (.prelude "box_slots_new", ps)) => ps == [("capacity", "")]
+  | _ => false
+
+-- Read the full PRE-1 inventory through the chapter 5 and 6 interfaces.
+#guard match resolveCallee fixtureParams callsRow rootMod callsRowFile
+    ⟨callsRowFile, 338, 375⟩ (here "key_set_read_key") with
+  | .ok (some (.prelude "key_set_read_key", ps)) =>
+    ps == [("keys", "&"), ("index", ""), ("out", "&")]
+  | _ => false
+#guard (l3Fixture.prelSig "shared_close").any fun s => s.waits && s.results.length == 1
+#guard (l3Fixture.prelSig "map_new").any fun s =>
+  s.results.map (·.ty) == [[.name (here "ConcurrentHashMap") 1, .name (here "V") 0]]
+#guard (l3Fixture.prelSig "shared_map_new").isNone
+#guard (l3Fixture.prelSig "box_segments_filled").any fun s => s.clauses.length == 3
+#guard (l3Fixture.prelSig "clear").any fun s =>
+  s.generics.map (·.bound) == [none, some "drop"] && s.clauses.length == 2
+#guard ["Open", "Written", "Killed", "True", "False", "Some", "Next", "Needs"].all fun n =>
+  Kernel.prelClasses fixtureParams l3Fixture n == [.enumVariant]
+
 -- tests/conformance/cases/stor8-neg-entry-closure-allocates
 def closureAllocates : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
@@ -1129,8 +1132,8 @@ def exitStatusRef : TyRef := prim "std::process::ExitStatus"
 
 #guard (derivedWritten namesBox bundleModule namesBoxFile "Cell").contains (boxOf (prim "u64"))
 #guard derivedCalls noHeapProgram bundleModule noHeapFile "main" ==
-  [.op .construction [.head "Slots" 2, .param 0, .param 1], .op .other [], .func (here "exit_status") [] [],
-   .func (here "exit_status") [] []]
+  [.op .construction [.head "Slots" 2, .param 0, .param 1], .op .other [.head "unit" 0],
+   .func (here "exit_status") [] [], .func (here "exit_status") [] []]
 #guard [exitStatusRef, prim "u8"].all (derivedTypes noHeapProgram bundleModule noHeapFile "main").contains
 #guard (derivedWritten noHeapProgram bundleModule noHeapFile "main").contains (prim "u64")
 #guard derivedCalls forwardVisibility rootMod aFile "main" == [.func (here "narrow") [] [], .func (here "exit_status") [] []]
@@ -1201,6 +1204,24 @@ def ownFirst : Program :=
 
 -- The program's own graph is judged before the standard library's.
 #guard unitRule (boundUnit ownFirst) == some "MOD-9"
+
+-- The root lists the library, which illegally binds its parent back to
+-- the root. Checking the root's graph alone leaves both edges in deps.
+private def libraryBackEdge : Program :=
+  { main := .graph [], stdRoot := ["lib"], records := [], host := {},
+    graphs := [([], { rows := [row [] [stdP []]] }),
+      (["lib"], { bindings := [{ name := "app", location := "..", site := default }],
+                  rows := [row [] [⟨.ident "app", []⟩]] })] }
+
+#guard match graphFormation libraryBackEdge [] with
+  | .ok w => w.order == [[]] && registeredIn (libraryBackEdge.graphAt []) == [[]]
+  | _ => false
+
+#guard
+  let lib : ModId := ⟨["lib"], []⟩
+  libraryBackEdge.deps rootMod == [lib] && libraryBackEdge.deps lib == [rootMod]
+
+#guard unitRule (boundUnit libraryBackEdge) == some "MOD-10"
 
 /-! ## MOD-10 selection from written declarations
 

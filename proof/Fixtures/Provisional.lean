@@ -1,4 +1,6 @@
-import Whitefoot
+import Whitefoot.ArrayRows
+import Whitefoot.OpTable
+import Whitefoot.Rows
 
 /-!
 # Provisional parameters for the construct table's rows
@@ -9,12 +11,12 @@ L6 and L13 give as parameters (`Kernel.Params`). Part L5 gives its operations
 stands in for them, so that the machine runs the conformance cases of the older
 model's fragment through the front end and the rows of part L2 (`Runs.lean`).
 It computes every operation of the table by part L5's rows, resolves a callee
-by the aliases and functions of the source, the prelude's `Bool` and the few
-host and prelude functions those cases call, releases nothing, gives no field
-a path step and reads a propagated `Result`'s variant `Ok` as its success
-[ERR-3]. None of this is
-a definition of the specification; it lives outside the library `Whitefoot`
-and goes when those parts give the parameters.
+by the aliases and functions of the source, the prelude's variants and the few
+host and prelude functions those cases call, releases only what is left of a
+binding a part moves out of, gives a field
+its declared index and reads a propagated `Result`'s variant `Ok` as its success
+[ERR-3]. These fixture parameters stand in until those parts give the model
+its own parameters.
 -/
 
 namespace Fixture
@@ -29,23 +31,14 @@ def statusOf : Held → Option Int
   | .owned (.agg _ _ (.full (.int _ _ c) .nil)) => some c
   | _ => none
 
-/-- The width and signedness an integer type's name spells. -/
-def intWidth? (name : String) : Option (Nat × Bool) :=
-  (intSuffixes.find? (·.1 == name)).map (·.2)
-
 /-- The provisional operation rows: the host function `exit_status` and the
-prelude function `array_filled`; every operation of the table is part L5's
+prelude function `array_filled`, the model's stand-in
+(`arrayFilledRow`, `Whitefoot/ArrayRows.lean`); every operation of the table is part L5's
 (`tableOperation`), its NaN bits the canonical rule's. -/
 def operation (row : String) (targs : List String) (xs : List Owned) : Except String Owned :=
   match row, targs, xs with
   | "std::process::exit_status", [], [.int 8 false c] => .ok (statusV c)
-  | "array_filled", [t, n], [.int bits signed v] =>
-    match intWidth? t, n.toNat? with
-    | some (b, s), some count =>
-      if b == bits && s == signed then
-        .ok (Owned.fullArray (List.replicate count (.int bits signed v)))
-      else .error "array_filled's value is not of its element type"
-    | _, _ => .error "array_filled's type arguments are outside the provisional rows"
+  | "array_filled", [t, n], [.int bits signed v] => arrayFilledRow [t, n] [.int bits signed v]
   | _, _, _ => tableOperation NanRule.canonical row targs xs
 
 /-- Whether a name spells a value row of the operation table. -/
@@ -56,7 +49,7 @@ def isTableRow (n : String) : Bool :=
 
 /-- The provisional resolution of a callee: a struct of the source, or a
 variant of an enum of the source, named alone or after its enum; a function
-of the source, after its aliases; the prelude's `Bool` variants; the host function `exit_status`;
+of the source, after its aliases; the prelude's enum variants; the host function `exit_status`;
 the prelude functions `array_filled` and `swap`; and any other name that
 spells a value row of the operation table. -/
 def callee (src : Source) (path : List String) : Callee :=
@@ -64,10 +57,10 @@ def callee (src : Source) (path : List String) : Callee :=
     ((List.range vs.length).zip vs).find? (·.2.1 == v) |>.map fun (i, _, fs) => Callee.construction i fs
   let named : String → Callee := fun n =>
     if (src.fn? n).isSome then Callee.function n
-    else if n == "False" then .construction 0 []
-    else if n == "True" then .construction 1 []
+    else if let some c := Prelude.constructor? n then
+      .construction c.tag (c.variant.fields.map (·.name))
     else if n == "array_filled" then .operation "array_filled"
-    else if n == "swap" then .exchange
+    else if n == "swap" && (Prelude.signature n).isSome then .exchange
     else if isTableRow n then .operation n
     else .unresolved s!"the callee {n} is outside the provisional resolution"
   match src.expand path with
@@ -83,21 +76,32 @@ def callee (src : Source) (path : List String) : Callee :=
   | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
   | p => .unresolved s!"the callee {"::".intercalate p} is outside the provisional resolution"
 
-/-- The outcome of a propagated value, part L6's reading (`forwardOutcome`)
-with provisional tags: the prelude's `Result` declares `Ok` first and `Err`
-second (appendix A), tags 0 and 1, until #762 reads the program through part
-L13's record view, where parts L3 and L13 resolve the enum. -/
+/-- Part L6 reads the prelude's `Result` tags on a propagation [ERR-3]. -/
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
-  forwardOutcome 0 1 v
+  forwardOutcome Prelude.okTag Prelude.errTag v
+
+/-- The path step of a field or a payload field: its index among the declared
+fields. The rows give no type at a step, so a name declared at two indices
+has none. -/
+def declaredStep (src : Source) (s : FieldStep) : Option Nat :=
+  let found : List Nat := match s with
+    | .field f => src.structs.filterMap fun (_, fs) => fs.findIdx? (· == f)
+    | .payload v f => src.enums.flatMap fun (_, vs) =>
+        vs.filterMap fun (w, fs) => if w == v then fs.findIdx? (· == f) else none
+  match found.eraseDups with
+  | [i] => some i
+  | _ => none
 
 /-- The provisional parameters. -/
 def params : Params where
   operation := operation
   callee := callee
   release := fun _ _ _ => []
-  step := fun _ _ => none
+  -- No type of these cases holds a handle, so nothing in what is left ends one.
+  remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
+  step := declaredStep
   -- The fragment uses only direct offsets into array storage.
-  subscript := fun _ _ => some { reads := false, injective := true, slot := fun _ _ i => i }
+  subscript := fun _ _ => some directSubscript
   outcome := outcome
 
 /-- The code of a source under the provisional parameters. -/

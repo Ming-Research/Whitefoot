@@ -233,17 +233,6 @@ inductive SpellingKind where
   | callee
   deriving DecidableEq, Repr
 
-/-- The number of operands a family's rows take, and the number of type
-arguments they write. -/
-def Op.arity : Op → Nat × Nat
-  | .ineg | .iabs | .inegWrap | .iabsWrap | .inegDefined | .iabsDefined | .inegChecked | .iabsChecked
-  | .inot | .ipopcount | .iclz | .ictz | .ibswap | .fsqrt | .fneg | .fabs
-  | .ffloor | .fceil | .ftrunc | .froundeven | .bnot => (1, 0)
-  | .ffma => (3, 0)
-  | .finf | .fnan => (0, 1)
-  | .reinterpret | .cvt | .cvtChecked | .cvtDefined | .cvtWrap | .cvtNearest => (1, 2)
-  | _ => (2, 0)
-
 /-- What a resolved spelling is: a value row's family or a window row with the
 selected row's Result type, or a function, which a callee name that spells no
 family admits. -/
@@ -356,10 +345,12 @@ inductive RunUse where
 /-- A subscript: the base place's type, the offset's type and whether its value
 mode is exact, whether the offset is a place written as the complete place of
 a borrow, whether it selects a run, how a run selector is used, the offset's
-and the base length's terms for the bounds obligation, and whether it is an
+and the base's terms for the bounds obligation, the term its type fixes for the
+base's length where its state setting gives one, and whether it is an
 assignment target, whose place it forms without reading its value. A
 reference offset has its referent's type, so a byte-run reference `&[u8]` has
-the run's (`byteRunTy`). -/
+the run's (`byteRunTy`). Which measure of the base the bound compares with
+is the judgment's choice, by the base's cell, and never the caller's. -/
 structure SubscriptSite where
   base : Ty
   offset : Ty
@@ -368,33 +359,36 @@ structure SubscriptSite where
   run : Bool := false
   use : RunUse := .other
   offsetTerm : Term
-  lenTerm : Term
+  baseTerm : Term
+  /-- The length a type fixes for every value of it (part L8's `fixedLen`),
+  where the base's type fixes one; otherwise the length is the base's measure
+  `len`. -/
+  lenTerm : Option Term := none
   inTarget : Bool := false
 
 /-- The base a subscript selects in: a cell's content, which the field step
 selecting it names, subscripted as every base is. -/
 def subscriptBase (inv : Inventory) (t : Ty) : Ty :=
   match isCell inv t, t with
-  | true, .named _ (c :: _) _ => c
+  | true, .named _ (c :: _) _ _ => c
   | _, _ => t
 
 -- spec OP-4 1c0cac0e07344a56
 -- spec OP-4 98885602a15b9de6
 -- spec OP-4 f370190adba446e8
 /-- The bounds obligation of a subscript whose cell bounds it by the base's
-length: its logical offset is below the length, the runtime length for a
-runtime-capacity or paged base, and never the capacity. The slot map's
+length: its logical offset is below the base's element or segment length, or
+below the initialized page count for a page selector. The slot map's
 injectivity carries it to storage (`SubscriptInBoundsSelectsFilled`), so
 there is no other, and a chain owes one per subscript. A derived bound is a
 fact about the offset's value and changes neither its type, `u64`, nor any
 offset derived from it; how an address is formed is STOR-6's (part L14). -/
-def boundsObligation (s : SubscriptSite) : Rel := rLt s.offsetTerm s.lenTerm
+def boundsObligation (cells : List SubscriptCell) (s : SubscriptSite) : Rel :=
+  if s.run && cells.contains .page then rLt s.offsetTerm (.measure s.baseTerm MeasureCell.pageCount.name)
+  else rLt s.offsetTerm (s.lenTerm.getD (.measure s.baseTerm "len"))
 
 /-- The run a byte-run reference `&[u8]` names. -/
 def byteRunTy : Ty := .run false Ty.u8
-
-/-- `KeySet`. -/
-def keySetTy : Ty := Ty.prelude "KeySet"
 
 /-- Whether a key subscript's offset is one its cell names [TYPE-12]: a
 byte-run reference, or a key-set place written as the complete place of a
@@ -438,7 +432,7 @@ def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : SubscriptSite) 
     if keyOffsetAdmitted s then .accept else reject "offset" (.offset [byteRunTy, keySetTy])
   else if !(s.offset == Ty.u64) || !s.exact then reject "offset" (.offset [Ty.u64])
   else
-    match derive (boundsObligation s) with
+    match derive (boundsObligation cells s) with
     | .derived => .accept
     | .refuted => reject "offset" (.bounds .refuted)
     | .unproved => reject "offset" (.bounds .unproved)
@@ -509,7 +503,7 @@ place, so no target and no argument written through writes it, and a measure
 changes only through the rows that write its storage (the window rows'
 facts). -/
 def measureRead (lay : Layouts) (t : Ty) (w : Owned) (m : String) : Option Owned :=
-  ((lay t).bind fun L => L.measure w m).map fun z => .int 64 false z
+  (measureValue lay t m w).map fun z => .int 64 false z
 
 /-- Where a measure is read from: through a reference parameter or in a
 binding rooted in a local. -/
@@ -557,7 +551,7 @@ def judgeOp10 (row : WindowRow) (arg : Ty) : Verdict :=
       .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map WinShape.text)) (some .given)
   | none => .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map WinShape.text)) (some .given)
 
--- spec OP-14 328f28e234685d2f
+-- spec OP-14 d0c446307abb4359
 -- spec OP-14 2018d5a9fc31557f
 -- spec OP-14 3955f21841fe2e48
 -- spec OP-14 21ab60044be41602
@@ -565,8 +559,9 @@ def judgeOp10 (row : WindowRow) (arg : Ty) : Verdict :=
 /-- OP-14 at a call of `free_empty`, in the semantic stage: its compiler-owned
 shape parameter admits a window or a box holding a runtime-capacity window or
 paged storage, of an affine and of a linear element type alike, the element's
-class never entering: the obligation that the length is zero is the row's
-domain [OP-17], about the runtime length, a box's content's. Another shape is
+class never entering: that the length is zero is its record's requirement
+[PRE-1, REL-6], about the runtime length, a box's content's, and no condition
+of this judgment. Another shape is
 refused at the call with the admitted shapes, with a repair. -/
 def judgeOp14 (arg : Ty) : Verdict :=
   if freeEmptyAdmits arg then .accept
@@ -592,6 +587,26 @@ def exchange (s : Store) (p q : Place) : Option Store :=
     | some s1 => s1.put q (some a)
     | none => none
   | _, _ => none
+
+/-- The construct row performs exactly the store transition of OP-11,
+including when a member reaches redirected places. Both reads and both
+writes must be admitted by the ordinary access checks. -/
+theorem execExchange {P : Type} (r : StrandReach) (p q : Place) (s : Store)
+    (acc : List RowEvent) (next : Row P) (a b : Held) (mid after : Store)
+    (ha : s.get? (p.redirectBy r.redirect) = some a)
+    (hb : s.get? (q.redirectBy r.redirect) = some b)
+    (hp : s.put (p.redirectBy r.redirect) (some b) = some mid)
+    (hq : mid.put (q.redirectBy r.redirect) (some a) = some after)
+    (rp : Access.defined ⟨.read, p.redirectBy r.redirect, false, false⟩ s r.holding = true)
+    (rq : Access.defined ⟨.read, q.redirectBy r.redirect, false, false⟩ s r.holding = true)
+    (wp : Access.defined ⟨.write, p.redirectBy r.redirect, false, false⟩ s r.writeHolding = true)
+    (wq : Access.defined ⟨.write, q.redirectBy r.redirect, false, false⟩ mid r.writeHolding = true) :
+    exchange s (p.redirectBy r.redirect) (q.redirectBy r.redirect) = some after ∧
+    ∃ es, execRow r (.exchange p q next) s acc = execRow r next after es := by
+  constructor
+  · simp [exchange, ha, hb, hp, hq]
+  · simp only [Row.exchange, execRow, rp, rq, wp, wq, ha, hb, hp, hq]
+    exact ⟨_, rfl⟩
 
 /-- A step of a place's path as the equality allowance reads it: a field, or
 an index by a term. -/

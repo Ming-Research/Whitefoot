@@ -1,0 +1,21 @@
+struct Cell {
+  value: u64;
+}
+
+fn probe(items: &[Cell], steps: u64) -> result: u64 reads(items) {
+  let cursor = &items^[0_u64..items^.len];
+  for (i in 0_u64..steps) {
+    if cursor^.len != 0_u64 {
+      let length = cursor^.len;
+      set cursor = &cursor^[1_u64..length];
+    }
+  }
+  if cursor^.len != 0_u64 {
+    return cursor^[0_u64].value;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

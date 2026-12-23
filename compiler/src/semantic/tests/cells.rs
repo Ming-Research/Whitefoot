@@ -50,11 +50,8 @@ fn cell_creation_content_read_and_cleanup_are_explicit() {
         // nominal's region is `None` for every cell a v0.60 program forms.
         assert!(matches!(
             checked.data.nominals[nominal.0 as usize].kind,
-            CheckedNominalKind::Box {
-                referent: CheckedType::Integer(_),
-                region: None,
-                ..
-            }
+            CheckedNominalKind::Box { content, region: None }
+                if matches!(content.read(), CheckedType::Integer(_))
         ));
         let CheckedStatement::Return { drops, .. } = &body[3] else {
             panic!("main must end in return");
@@ -426,10 +423,8 @@ fn main() -> status: std::process::ExitStatus pure {
                 .filter(|nominal| {
                     matches!(
                         nominal.kind,
-                        CheckedNominalKind::Box {
-                            referent: CheckedType::Integer(_),
-                            ..
-                        }
+                        CheckedNominalKind::Box { content, .. }
+                            if matches!(content.read(), CheckedType::Integer(_))
                     )
                 })
                 .count();

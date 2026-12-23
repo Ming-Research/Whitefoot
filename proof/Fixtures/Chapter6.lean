@@ -910,9 +910,8 @@ def const2Programs : List Probe :=
 
 /-! ## TYPE-9 and MSR-1
 
-The cases of TYPE-9 and MSR-1, transcribed as programs whose places their
-signatures and typed bodies give; an exchange's operand place is the one
-fact the fixture's parameters give (`l3Fixture.exchange`). -/
+The cases of TYPE-9 and MSR-1 are transcribed as programs. Their signatures
+and typed bodies give the places, including each exchange operand. -/
 
 def stdMain (body : List StmtW) (s ret : Site) : ItemView :=
   .decl (mainView (body ++ [stdExitWith "0" ret]) s stdMainSig)
@@ -966,7 +965,7 @@ def typeArgumentValue : Probe :=
       [boxSlotsNew "cell" "u8" "4" ⟨f, 133, 169⟩ ⟨f, 122, 170⟩
          ⟨f, 163, 168⟩,
        stmt (.call (callW (here "consume") ⟨f, 173, 213⟩
-         [("x", mv "cell" ⟨f, 197, 212⟩ [.field "inner"])] [tyN "Slots" [tyP "u8"]]))
+         [("x", mv "cell" ⟨f, 202, 212⟩ [.field "inner"])] [tyN "Slots" [tyP "u8"]]))
          ⟨f, 173, 214⟩]
       ⟨f, 67, 117⟩ ⟨f, 217, 262⟩]
 
@@ -993,7 +992,7 @@ def moveCellContent : Probe :=
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ []
     [boxSlotsNew "b" "u64" "4" ⟨f, 399, 436⟩ ⟨f, 391, 437⟩
        ⟨f, 430, 435⟩,
-     stmt (.letE "n" (.atom (mv "b" ⟨f, 448, 460⟩ [.field "inner"]))) ⟨f, 440, 461⟩]
+     stmt (.letE "n" (.atom (mv "b" ⟨f, 453, 460⟩ [.field "inner"]))) ⟨f, 440, 461⟩]
     ⟨f, 93, 129⟩ ⟨f, 464, 495⟩
 
 -- tests/conformance/cases/type9-pos-constant-and-runtime-capacity-placement.wf
@@ -1242,10 +1241,24 @@ def rejectionOf (pr : Probe) : Option Rejection :=
 #guard (rejectionOf zeroExtentArray).any fun r => r.rule == "TYPE-9" &&
   r.payload == ["type", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 8 false]) .element
     [.cellContent])] && r.repair == some (reprStr Kernel.Repair.given)
--- A written type argument refused where its parameter takes a value parameter.
-#guard (rejectionOf typeArgumentValue).any fun r => r.rule == "TYPE-9" &&
-  r.payload == ["targ", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 8 false]) .valueParam
-    [.cellContent])]
+-- TYPE-9 rejects the caller's move at the consumed place before entry
+-- checks. The callee's own inspection still refuses T at a value parameter.
+#guard
+  let t := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8]
+  let payload := reprStr (Kernel.Payload.placement t .valueParam [.cellContent])
+  let site : Site := ⟨caseFile typeArgumentValue.id, 202, 212⟩
+  let caller : Rejection :=
+    { rule := "TYPE-9", site, payload := ["place", payload], repair := some (reprStr Kernel.Repair.given) }
+  rejectionOf typeArgumentValue == some caller &&
+    typeArgumentValue.program.any fun p =>
+      let key : Inst := ⟨.decl Kernel.bundleModule "consume", [t.toTyRef 0], []⟩
+      match Kernel.chapter6InstanceCheck fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) key with
+      | [r] => r.rule == "TYPE-9" && r.payload == ["targ", payload] && r.repair == some (reprStr Kernel.Repair.given)
+      | _ => false
+#guard (rejectionOf moveCellContent).any fun r =>
+  r.rule == "TYPE-9" && r.site == ⟨caseFile moveCellContent.id, 453, 460⟩ &&
+  r.payload == ["place", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [Kernel.Ty.u64])
+    .binding [.cellContent])]
 -- MSR-1 names the measure.
 #guard (rejectionOf runLengthBorrow).any fun r =>
   r.rule == "MSR-1" && r.payload == ["place", reprStr (Kernel.Payload.measure "len")]
@@ -1265,7 +1278,7 @@ def rejectionOf (pr : Probe) : Option Rejection :=
 #guard (rejectionOf eqFloatField).any fun r => r.rule == "OP-7" &&
   r.repair == some (reprStr (Kernel.Repair.eqPart (.float 64)))
 #guard (rejectionOf eqNocopyStruct).any fun r => r.rule == "OP-7" &&
-  r.repair == some (reprStr (Kernel.Repair.eqPart (.named (.program Kernel.bundleModule "EqOwned") [] [])))
+  r.repair == some (reprStr (Kernel.Repair.eqPart (.named (.program Kernel.bundleModule "EqOwned") [] [] [])))
 -- CONST-2: a STRING of another byte length is repaired with its byte length,
 -- five for `café`; a STRING for `u32` elements has no byte length to state.
 #guard (rejectionOf constUtf8Length).any fun r =>
@@ -1283,6 +1296,11 @@ Selected whole rejections: the rule, site and payload. -/
 def type2Whole : Rejection :=
   let f := caseFile "type2-neg-box-constructor-call"
   { rule := "TYPE-2", site := ⟨f, 526, 550⟩, payload := ["condition 1", "Box"] }
+
+-- TYPE-2 condition 2 points at the statement, including the binding.
+def type2DestructuringWhole : Rejection :=
+  let f := caseFile "type2-neg-box-destructuring-let"
+  { rule := "TYPE-2", site := ⟨f, 634, 661⟩, payload := ["condition 2", "Box"] }
 
 -- tests/conformance/cases/type5-neg-constructor-call-boundary-1.wf
 def type5Whole : Rejection :=
@@ -1354,11 +1372,14 @@ def fn5Whole : Rejection :=
 -- tests/conformance/cases/fn6-neg-growing-function-argument.wf
 def fn6Whole : Rejection :=
   let f := caseFile "fn6-neg-growing-function-argument"
-  let nested := (DeclRef.decl Kernel.bundleModule "nested").text
-  { rule := "FN-6", site := ⟨f, 169, 201⟩, payload := [nested, nested, "fn nested"] }
+  let nested := DeclRef.decl Kernel.bundleModule "nested"
+  { rule := "FN-6", site := ⟨f, 169, 201⟩
+    payload := [nested.text, nested.text, L3.ArgumentTable.render (.function nested [.fnParam 0])]
+    repair := some "At this use, replace expanded argument 1 with a closed argument of the required kind satisfying the callee's bounds." }
 
 def wholeRejections : List (Probe × Rejection) :=
-  [(boxConstructorCall, type2Whole), (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
+  [(boxConstructorCall, type2Whole), (boxDestructuring, type2DestructuringWhole),
+   (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
    (derefNonReference, type7Whole), (pagedRunField, type8Whole), (windowPartWrite, type10Whole),
    (countedBinderWrite, set1Whole), (constEvalOverflow, const1Whole), (trailingTypeArgument, fn2Whole),
    (missingBinding, fn3Whole), (formalInHeader, fn3HeaderFormalWhole), (signatureMismatch, fn4Whole),
@@ -1475,28 +1496,59 @@ def layoutCycle : Program :=
   | .reject r => r.rule == "TYPE-2" && r.site == cat 41 49
   | _ => false
 
-/-- `fn grow<T>() -> r: unit pure { return grow::<Option<T>>(); }`, which
-`main` calls at `u8`. -/
-def growing : Program :=
+/-- A recursive function called at `u8` whose recursive call wraps its
+type parameter in `Option`. -/
+def growingAs (name : String) : Program :=
   constructed
-    [.decl (fnView "grow"
+    [.decl (fnView name
       { generics := [{ name := "T" }], results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
-      [stmt (.ret [.call (callW (here "grow") (cat 20 40) [] [tyN "Option" [tyN "T"]])]) (cat 13 41)] (cat 10 12)),
+      [stmt (.ret [.call (callW (here name) (cat 20 40) [] [tyN "Option" [tyN "T"]])]) (cat 13 41)] (cat 10 12)),
      .decl (mainView
-      [stmt (.call (callW (here "grow") (cat 60 75) [] [tyP "u8"])) (cat 60 76), exitWith "0" (cat 80 110)]
+      [stmt (.call (callW (here name) (cat 60 75) [] [tyP "u8"])) (cat 60 76), exitWith "0" (cat 80 110)]
       (cat 50 59))]
 
--- FN-6 rejects a recursion whose type argument grows the caller's parameter.
-#guard match runProbe growing with
+-- The old probe's name competes with the PRE-1 window function. Keep that
+-- collision and reach FN-6 with the very same recursion under a fresh name.
+#guard match runProbe (growingAs "grow") with
+  | .reject r => r.rule == "TYPE-6" && r.site == cat 10 12 && r.payload.contains "prelude::grow"
+  | _ => false
+#guard match runProbe (growingAs "wrap_again") with
   | .reject r => r.rule == "FN-6" && r.site == cat 20 40
+  | _ => false
+
+-- A source struct also adds a constructor. A bare prelude variant of
+-- the same spelling competes with it in that domain.
+#guard match runProbe (constructed
+    [.decl { kind := .struct, name := "Open", site := cat 10 20 },
+     .decl (mainView [exitWith "0" (cat 30 60)] (cat 21 29))]) with
+  | .reject r => r.rule == "TYPE-6" && r.site == cat 10 20 && r.payload.contains "prelude::Open"
+  | _ => false
+
+-- The same constructor lookup must recover the generic payload's owner.
+-- Only the literal suffix changes in the second program.
+private def preludeVariants (suffix : String) : Program :=
+  constructed [.decl (mainView
+    [letCall "d" (callW (here "Open") (cat 30 36)) (cat 22 37),
+     letCall "yes" (callW (here "True") (cat 50 56)) (cat 40 57),
+     letCall "no" (callW (here "False") (cat 69 76)) (cat 60 77),
+     letCall "item" { callW (here "Some") (cat 90 112)
+       [("value", lit "1" suffix (cat 106 111))] with bare := [tyP "u8"] } (cat 80 113),
+     exitWith "0" (cat 120 150)] (cat 10 19))]
+
+#guard runProbe (preludeVariants "u8") == .accept
+#guard match runProbe (preludeVariants "u16") with
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 106 111
   | _ => false
 
 -- FN-6's table: at position 0, the caller's parameter 0 forwarded unchanged
 -- and a closed term are admitted; another parameter, or a term over one, is not.
-#guard [Kernel.EdgeArg.ty (.param 0), .ty Kernel.Ty.u64, .ty (Kernel.Ty.option Kernel.Ty.u64), .c (.lit 3),
-    .c (.param 0)].all (·.admitted 0)
-#guard ![Kernel.EdgeArg.ty (.param 1), .ty (Kernel.Ty.option (.param 0)), .c (.param 1),
-    .c (.op "*" (.param 0) (.lit 2))].any (·.admitted 0)
+private def slotZero (a : L3.Argument) : Bool :=
+  L3.admitted [a.kind, a.kind] [a.kind] 0 a
+
+#guard [L3.Argument.typeParam 0, .int 64 false, .nominal (.prelude "Option") [.int 64 false],
+    .constant (.lit 3), .constant (.param 0)].all slotZero
+#guard ![L3.Argument.typeParam 1, .nominal (.prelude "Option") [.typeParam 0], .constant (.param 1),
+    .constant (.op "*" (.param 0) (.lit 2))].any slotZero
 
 -- CONST-1: a symbolic argument is identified by its operation and ordered
 -- terms, so `n * 2` and `2 * n` are two arguments and two instances.
@@ -1518,8 +1570,8 @@ def paramBesideGroup : Program :=
 -- A type parameter and a group's binder compete in one generic list [TYPE-6].
 #guard rejectsBy paramBesideGroup "TYPE-6"
 
-/-- The name Box is an alias for the interface G. Even a nominal entry
-in the extra constructor and bound data must not supply a second target
+/-- The name Box is an alias for the interface G. The constructor entry
+for Box must not supply a second nominal target
 for the field spelling Box<T> alongside the group forwarding T. -/
 private def groupFieldScope : NameScope :=
   let group := ifaceView "G" [] ⟨rootMain, 10, 20⟩ [{ name := "U" }]
@@ -1530,7 +1582,7 @@ private def groupFieldScope : NameScope :=
   let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootMain, { items := [pathAlias "Box" true ["G"] rootMain 0 9, .decl group, .decl holder] }),
      (rootIface, {})]
-  NameScope.of fixtureParams { l3Fixture with prelExtra := [("Box", .nominalType)] } p rootMod rootMain holder
+  NameScope.of fixtureParams l3Fixture p rootMod rootMain holder
 
 #guard match expandArgs groupFieldScope none default [tyN "Box" [tyN "T"]] with
   | (some [.ty (.param 0)], []) => true
@@ -1795,9 +1847,9 @@ def sigParamDecl : DeclView :=
 -- arguments included.
 #guard
   let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture twoPoints
-  [Kernel.Ty.u64, Kernel.Ty.option (.param 0), .named (.prelude "Box") [Kernel.Ty.option Kernel.Ty.u64] [],
-   .named (.prelude "Slots") [Kernel.Ty.u64] [.lit 4], .named (.program rootMod "Point") [] [],
-   .named (.program dataMod "Point") [] []].all fun t =>
+  [Kernel.Ty.u64, Kernel.Ty.option (.param 0), .named (.prelude "Box") [Kernel.Ty.option Kernel.Ty.u64] [] [],
+   .named (.prelude "Slots") [Kernel.Ty.u64] [.lit 4] [], .named (.program rootMod "Point") [] [] [],
+   .named (.program dataMod "Point") [] [] []].all fun t =>
     ((Kernel.Ty.ofTyRef inv 1 64 (t.toTyRef 1)).map (·.1)) == some t
 
 -- A type's symbolic const argument, an operation over a const parameter or a
@@ -1937,6 +1989,23 @@ def fnArgCycle (arg : TyW) : Program :=
   | .reject r => r.rule == "FN-6" && r.site == cat 21 29
   | _ => false
 #guard runProbe (fnArgCycle (tyN "T")) == .accept
+
+-- MOD-8 on raw records. Only the body in data/sign.wf varies. Even a
+-- stale call span naming main.wf cannot move the rejection to that module.
+private def foreignBody (bad : Bool) : Program :=
+  let s : Site := ⟨rootMain, 20, 40⟩
+  let arg := if bad then tyN "Option" [tyN "T"] else tyN "T"
+  let d := fnView "grow" { generics := [{ name := "T" }] }
+    [stmt (.call (callW (here "grow") s [] [arg])) ⟨dataSign, 16, 45⟩] ⟨dataSign, 10, 50⟩
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [])
+    [(rootMain, {}), (rootIface, {}), (dataIface, {}), (dataSign, { items := [.decl d] })]
+
+private def foreignFault (m : ModId) (bad : Bool) : Bool :=
+  (moduleReports fixtureParams l3Fixture (foreignBody bad) m).any (·.2.rule == "FN-6")
+
+#guard ScopeView.of closureScope (foreignBody false) rootMod == ScopeView.of closureScope (foreignBody true) rootMod
+#guard !foreignFault rootMod false && !foreignFault rootMod true
+#guard !foreignFault dataMod false && foreignFault dataMod true
 
 /-- `give<T: drop>(x: &T)`, which returns `x^` of type `T` when `ret` holds
 and `unit` otherwise, and `main`, which calls it at a runtime-capacity
@@ -2167,6 +2236,56 @@ def argumentFaultsOf (p : Program) (d : DeclView) : List Kernel.Staged :=
   let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture p
   Kernel.argumentReports sc inv (Kernel.typeDecl sc inv).1
 
+-- FN-4 applies equally to a selected PRE-1 entry and a raw function
+-- argument. The raw spelling has a smaller span than its enclosing call.
+private def suppliedArgument (binding : Bool) (name : String) (args : List TyW)
+    (formal : FnSigW) : List (String × Site) :=
+  let atFn := cat 62 64
+  let (header, use) := if binding then
+      (ifaceView "Service" [{ name := "run", sig := formal, site := cat 21 29 }] (cat 10 20),
+       bindingView "Client" "Service" [] [{ member := "run", fn := here name, targs := args, site := atFn }]
+         (cat 55 66))
+    else
+      (unitFnAt "apply" 10 [{ name := "work", kind := "fn", fnSig := some formal }],
+       { mainCalling [unitCallAt "apply" [.fnArg (here name) args.length :: args.flatten] 60] with
+           rawArgSites := [(0, atFn)] })
+  let p := constructed [.decl header, .decl use,
+    .decl { kind := .struct, name := "Token", modifier := .nodrop, site := cat 100 110 }]
+  (argumentFaultsOf p use).map fun (_, r) => (r.rule, r.site)
+
+private def closeFormal : FnSigW :=
+  { params := [{ name := "h", ty := tyN "Shared" [tyP "u8"] }],
+    results := [{ name := "state", ty := tyN "Option" [tyP "u8"] }], row := [.lit "pure"], waits := true }
+
+private def bytesFormal : FnSigW :=
+  { params := [{ name := "s", kind := "&", ty := tyN "KeySet" }],
+    results := [{ name := "size", ty := tyP "u64" }], row := [.lit "reads", .binder "s"] }
+
+#guard suppliedArgument true "shared_close" [tyP "u8"] closeFormal == []
+#guard suppliedArgument true "shared_close" [tyP "u8"] { closeFormal with waits := false } ==
+  [("FN-4", cat 62 64)]
+#guard suppliedArgument true "shared_close" [tyP "u16"] closeFormal == [("FN-4", cat 62 64)]
+#guard suppliedArgument false "key_set_bytes" [] bytesFormal == []
+#guard suppliedArgument false "key_set_bytes" [] { bytesFormal with row := [.lit "pure"] } ==
+  [("FN-4", cat 62 64)]
+#guard suppliedArgument false "release" [tyN "Token"]
+  { unitSigW with params := [{ name := "x", ty := tyN "Token" }] } == [("FN-2", cat 62 64)]
+#guard suppliedArgument true "release" [tyN "Token"]
+  { unitSigW with params := [{ name := "x", ty := tyN "Token" }] } == [("FN-2", cat 62 64)]
+
+-- The shape argument must denote a window. In clear the element
+-- parameter occurs only in the generic list, yet is fixed by W.
+private def fixedSlots := tyN "Slots" [tyP "u8", [.const { left := .num 2 }]]
+private def clearFormal : FnSigW :=
+  { unitSigW with
+    params := [{ name := "w", kind := "&", ty := fixedSlots }]
+    row := [.lit "writes", .binder "w", .lit ".filled", .lit "writes", .binder "w", .lit ".len"] }
+
+#guard suppliedArgument true "clear" [fixedSlots, tyP "u8"] clearFormal == []
+#guard suppliedArgument true "clear" [fixedSlots, tyP "u64"] clearFormal == [("OP-10", cat 62 64)]
+#guard suppliedArgument false "free_empty" [tyP "u8"]
+  { unitSigW with params := [{ name := "x", ty := tyP "u8" }] } == [("OP-14", cat 62 64)]
+
 /-- Whether those hold TYPE-8 at `s` for a form written as a type argument. -/
 def type8At (p : Program) (d : DeclView) (s : Site) : Bool :=
   (argumentFaultsOf p d).any fun (st, r) =>
@@ -2185,7 +2304,7 @@ def groupInHeader (site : Option Site) : Program :=
 
 -- FN-3 condition 8 points to `interface J` in the header. Before the
 -- condition, `B` published no list and its use was accepted.
-#guard (Kernel.moduleStaged fixtureParams l3Fixture (groupInHeader (some (cat 17 28))) Kernel.bundleModule).contains
+#guard (moduleReports fixtureParams l3Fixture (groupInHeader (some (cat 17 28))) Kernel.bundleModule).contains
   (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 17 28) ["I", "J"])
 
 -- A record without the parameter's span still rejects at the interface.
@@ -2205,10 +2324,10 @@ def entryCycle (arg : String) : Program :=
 -- `B` names itself in its entry's arguments, so its expansion has no end:
 -- FN-3 condition 7 at `B`. An entry that names `A`, which names nothing back,
 -- is accepted.
-#guard (Kernel.moduleStaged fixtureParams l3Fixture (entryCycle "B") Kernel.bundleModule).contains
+#guard (moduleReports fixtureParams l3Fixture (entryCycle "B") Kernel.bundleModule).contains
   (Stage.semantic, Kernel.condRej "FN-3" 7 (cat 20 32) ["B"])
 #guard runProbe (entryCycle "A") == .accept &&
-  !(Kernel.moduleStaged fixtureParams l3Fixture (entryCycle "A") Kernel.bundleModule).any (·.2.rule == "FN-3")
+  !(moduleReports fixtureParams l3Fixture (entryCycle "A") Kernel.bundleModule).any (·.2.rule == "FN-3")
 
 /-- `struct S<T> {}`. -/
 def sStruct : ItemView :=

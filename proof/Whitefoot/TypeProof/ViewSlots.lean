@@ -1,4 +1,6 @@
 import Whitefoot.SyntaxProof.Lowering
+import Whitefoot.TypeProof.ArgumentScopes
+import Whitefoot.TypeProof.BoundaryScopes
 import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.TypingState
@@ -122,7 +124,8 @@ private theorem separated {g : Generic} (valid : SourceRecord.genericParam g = t
     unfold SourceRecord.genericParam at valid
     rw [eq_of_beq fn] at valid
     split at valid <;> try contradiction
-    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1
+    simp only [Bool.and_eq_true, and_assoc] at valid
+    exact valid.1
   intro eq
   rw [eq] at token
   change SourceRecord.token [.ident] ("#" ++ i.repr ++ "." ++ j.repr ++ " " ++ name) = true at token
@@ -167,34 +170,29 @@ private theorem group_unique (i : Nat) (ms : List MemberView) :
     obtain ⟨⟨k, other⟩, el, eq⟩ := List.mem_map.mp h
     exact fresh (List.mem_map.mpr ⟨(k, other), el, (indices eq).2⟩)
 
-/-- The ordered contribution of one generic parameter. -/
-private def block (sc : NameScope) (x : Nat × Generic) : List String :=
-  if x.2.kind == "interface" then
-    match groupScope sc x.2 with
-    | some (_, dst) => groupNames x.1 dst.d.members
-    | none => []
-  else written x.2
-
 private theorem block_unique (sc : NameScope) (x : Nat × Generic) :
-    (block sc x).Nodup := by
-  unfold block written
+    (generatedNames sc x).Nodup := by
+  unfold generatedNames
   repeat' split
   all_goals first | exact group_unique _ _ | simp
 
 private theorem block_mem {sc : NameScope} {x : Nat × Generic} {s : String}
-    (h : s ∈ block sc x) : s ∈ written x.2 ∨ ∃ j n, s = memberName x.1 j n := by
-  unfold block at h
+    (h : s ∈ generatedNames sc x) : s ∈ written x.2 ∨ ∃ j n, s = memberName x.1 j n := by
+  unfold generatedNames at h
   split at h
   · split at h <;> try contradiction
     obtain ⟨⟨j, m⟩, _, rfl⟩ := List.mem_map.mp h
     exact .inr ⟨j, m.name, rfl⟩
-  · exact .inl h
+  · split at h <;> try contradiction
+    split at h <;> try contradiction
+    rename_i fn
+    exact .inl (by rw [written, ite_eq_left fn]; exact h)
 
 private theorem blocks_unique (sc : NameScope) (xs : List (Nat × Generic))
     (valid : ∀ x ∈ xs, SourceRecord.genericParam x.2 = true)
     (ordinals : (xs.map Prod.fst).Nodup)
     (names : (xs.flatMap fun x => written x.2).Nodup) :
-    (xs.flatMap (block sc)).Nodup := by
+    (xs.flatMap (generatedNames sc)).Nodup := by
   induction xs with
   | nil => exact .nil
   | cons x xs ih =>
@@ -213,44 +211,6 @@ private theorem blocks_unique (sc : NameScope) (xs : List (Nat × Generic))
     · exact separated (later y hy) other _ _ _ eq.symm
     · exact fresh (List.mem_map.mpr ⟨y, hy, (indices eq).1.symm⟩)
 
-private theorem project_blocks (sc : NameScope) :
-    fnBinders sc = (indexed sc.d.header.generics).flatMap (block sc) := by
-  unfold fnBinders expandParams
-  apply filter_blocks
-  rintro ⟨i, g⟩
-  dsimp only [block]
-  cases group : g.kind == "interface" with
-  | true =>
-    simp only [↓reduceIte]
-    cases here : groupScope sc g with
-    | none =>
-      apply List.filterMap_eq_nil_iff.mpr
-      intro x hx
-      obtain ⟨b, _, rfl⟩ := List.mem_map.mp hx
-      cases ty : Modules.isTypeId b <;> rfl
-    | some pair =>
-      obtain ⟨ref, dst⟩ := pair
-      rw [List.filterMap_append]
-      refine (congr (congrArg List.append ?_) ?_).trans (List.nil_append (groupNames i dst.d.members))
-      · apply List.filterMap_eq_nil_iff.mpr
-        intro x hx
-        obtain ⟨⟨j, b⟩, _, rfl⟩ := List.mem_map.mp hx
-        dsimp only
-        cases dst.d.header.generics[j]? <;> cases Modules.isTypeId b <;> rfl
-      · unfold groupNames
-        generalize indexed dst.d.members = ms
-        induction ms with
-        | nil => rfl
-        | cons h ms ih =>
-          obtain ⟨j, m⟩ := h
-          simp only [List.map_cons, List.filterMap_cons, ih] <;> rfl
-  | false =>
-    cases const : g.kind == "const" with
-    | true => simp only [written, eq_of_beq const] <;> rfl
-    | false =>
-      cases fn : g.kind == "fn" <;> simp only [written, fn, Bool.false_eq_true,
-        ↓reduceIte] <;> rfl
-
 /-- The first lookup and the declarative choice of an ordinal agree
 even when several introductions expand the same interface. -/
 theorem slot_at {sc : NameScope} {inv : Inventory} (checked : CheckedScope sc inv)
@@ -263,10 +223,10 @@ theorem slot_at {sc : NameScope} {inv : Inventory} (checked : CheckedScope sc in
   have shape := source.shape _ _ mem
   simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
   have nd : (fnBinders sc).Nodup := by
-    rw [project_blocks]
+    rw [fnBinders_eq]
     refine blocks_unique sc _ ?_ (indices_unique _) ?_
     · rintro ⟨i, g⟩ hg
-      exact Resolution.generic_ok shape.1 (List.mem_of_getElem? (indexed_iff.mp hg))
+      exact SourceRecord.generic_ok shape.1 (List.mem_of_getElem? (indexed_iff.mp hg))
     · have clean := written_unique checked
       rw [← PartTypes.indexed_snd sc.d.header.generics, List.flatMap_map] at clean
       exact clean

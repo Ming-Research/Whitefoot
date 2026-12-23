@@ -15,7 +15,10 @@
 //! divergent implementation of the language.
 //!
 //! A source `accept` or `reject` reaches the complete semantic-publication
-//! boundary of the ordinary compiler path. A `run` or `unsupported` case
+//! boundary of the ordinary compiler path. An `accept` case is also generated,
+//! with overlap off and with every permitted call offered, and LLVM's verifier
+//! reads each module; what stops there is reported beside the verdict and
+//! never changes it. A `run` or `unsupported` case
 //! continues through ordinary lowering and target compilation, and a `run`
 //! then reaches a real invocation: the emitted module is linked with the same
 //! host arguments every Whitefoot executable uses, the manifest's `arrange`
@@ -28,10 +31,11 @@
 //! executable. It obtains every case's verdict and executes each run case.
 //! `make conformance-run` selects it for focused use; the full gate reaches
 //! it once through the normal corpus tests, with no ignored opt-in. The
-//! adapter excludes no case, weakens no expectation, and skips nothing;
-//! running it prints the complete tally. Only a caller that asks walks fewer
-//! cases: a shard of them (`WHITEFOOT_CONFORMANCE_SHARD`) or the cases it
-//! names by id (`WHITEFOOT_CONFORMANCE_CASES`), and the gate sets neither.
+//! adapter prints the complete tally of its selection. The Linux gate
+//! partitions the ordinary walk with `WHITEFOOT_CONFORMANCE_SHARD`, which
+//! also selects the cases of the receipt path coverage test. A focused
+//! caller can name cases by id with `WHITEFOOT_CONFORMANCE_CASES`. The shared
+//! proof-receipt test walks its whole selection in one test process.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -44,10 +48,11 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use whitefoot::{
     BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
-    DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, ModuleEntry,
-    ModuleProgramFailure, OverlapLowering, SourceInput, check, check_module_program_with_cache,
-    check_receipt_batch, check_with_cache, compile, compile_with_overlap, discover_module_sources,
-    entry_verdict, form_module_program_graph, rejection_kinds,
+    DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule,
+    ModuleEntry, ModuleProgramFailure, OverlapLowering, SourceInput, check,
+    check_module_program_with_cache, check_ordered_receipt_batch, check_receipt_batch, compile,
+    compile_with_overlap, discover_module_sources, entry_verdict, form_module_program_graph,
+    rejection_kinds, verify_llvm,
 };
 
 use crate::support::{
@@ -77,6 +82,9 @@ struct Reached {
     /// What the rejection's words show, for a case that stopped as a source
     /// rejection.
     text: RejectionText,
+    /// What generating an `accept` case's program found wrong, each with the
+    /// entry and the overlap mode; empty for every other case.
+    generation: Vec<String>,
 }
 
 /// The words of a source rejection as the compiler printed them: the defects
@@ -93,6 +101,15 @@ impl Reached {
             verdict,
             note,
             text: RejectionText::default(),
+            generation: Vec::new(),
+        }
+    }
+
+    /// The verdict of a compilation that stopped.
+    fn stopped(failure: &CompilationFailure) -> Self {
+        Self {
+            text: rejection_text(failure),
+            ..Self::of(failure_verdict(failure), Some(failure.to_string()))
         }
     }
 }
@@ -160,8 +177,148 @@ fn build(
     }
 }
 
+/// The overlap modes an `accept` case is generated in: no overlap, and every
+/// permitted call offered. The `--par` default lowers as the second does and
+/// then withdraws offers, so it would generate less.
+const GENERATED_MODES: [(&str, OverlapLowering); 2] =
+    [("off", OverlapLowering::Off), ("on", OverlapLowering::On)];
+
+/// The `accept` cases with no program to build. A module program builds from
+/// an entry [MOD-9], and this one has none: its subject is a function that is
+/// declared and not implemented yet. The decision
+/// `accept-cases-are-generated-in-the-walk` puts such a case outside the
+/// generation check.
+const NOTHING_TO_BUILD: &[&str] = &["mod8-pos-pending-declaration-checks"];
+
+/// What generating one `accept` case gave.
+struct Generation {
+    directory: PathBuf,
+    built: usize,
+    failures: Vec<String>,
+}
+
+impl Generation {
+    /// Counts the module `compiled` holds and has LLVM verify it, or records
+    /// why there is none.
+    fn record(&mut self, what: &str, compiled: Result<LlvmModule, CompilationFailure>) {
+        let module = match compiled {
+            Ok(module) => module,
+            Err(failure) => {
+                self.failures.push(format!("{what}: {failure}"));
+                return;
+            }
+        };
+        self.built += 1;
+        let output = verify_llvm(&self.directory, "case", &module)
+            .unwrap_or_else(|error| panic!("cannot verify {what}: {error}"));
+        if !output.status.success() {
+            self.failures.push(format!(
+                "{what}: LLVM refuses the module: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+    }
+}
+
+/// The source verdict of an `accept` case, generating its program on the way.
+fn generate(case: &Case, generation: &mut Generation) -> Result<(), CompilationFailure> {
+    let limits = CompilerLimits::default();
+    if let Some(root) = case.module_root() {
+        let program = match load_module_program(&root, limits) {
+            Ok(program) => program,
+            Err(LoadFailure::Source(failure)) => return Err(failure),
+            Err(LoadFailure::Input(failure)) => panic!("{}: {failure}", case.id),
+        };
+        // An entry's build reads only the modules it composes.
+        program.check(limits)?;
+        for entry in program.entries() {
+            for (mode, overlap) in GENERATED_MODES {
+                generation.record(
+                    &format!("entry {entry}, overlap {mode}"),
+                    program.compile(entry, limits, overlap),
+                );
+            }
+        }
+        return Ok(());
+    }
+    let source = case.source();
+    let path = case.logical_path();
+    let inputs = [SourceInput::new(&path, &source)];
+    for (mode, overlap) in GENERATED_MODES {
+        let compiled = compile_with_overlap(&inputs, limits, overlap);
+        // A compilation checks the source before it lowers anything, so its
+        // source rejection is the verdict. A later stop is none, and then the
+        // check alone gives it.
+        let stop = compiled.as_ref().err().map(CompilationFailure::kind);
+        if stop == Some(CompilationFailureKind::Source) {
+            return compiled.map(|_| ());
+        }
+        if stop.is_some() {
+            check(&inputs, limits)?;
+        }
+        generation.record(&format!("overlap {mode}"), compiled);
+    }
+    Ok(())
+}
+
+/// The stack an `accept` case is compiled on, as large as the compiler
+/// driver's own.
+const CASE_STACK_BYTES: usize = 8 * 1024 * 1024;
+
+/// Reaches an `accept` case's verdict and generates its program, on a thread
+/// named by the case: a compiler panic is that case's failure, and a stack
+/// overflow, which ends the process, is reported with the thread's name.
+fn reach_generated(case: &Case) -> Reached {
+    let directory = invocation_directory();
+    let reached = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name(case.id.clone())
+            .stack_size(CASE_STACK_BYTES)
+            .spawn_scoped(scope, || {
+                let mut generation = Generation {
+                    directory: directory.clone(),
+                    built: 0,
+                    failures: Vec::new(),
+                };
+                if let Err(failure) = generate(case, &mut generation) {
+                    return Reached::stopped(&failure);
+                }
+                let outside = NOTHING_TO_BUILD.contains(&case.id.as_str());
+                if generation.built == 0 && generation.failures.is_empty() && !outside {
+                    generation
+                        .failures
+                        .push("no module: the program has no entry to build".to_owned());
+                } else if generation.built > 0 && outside {
+                    generation
+                        .failures
+                        .push("a module, and the case is listed as having none".to_owned());
+                }
+                Reached {
+                    generation: generation.failures,
+                    ..Reached::of(Verdict::Accept, None)
+                }
+            })
+            .expect("start the case's thread")
+            .join()
+    });
+    std::fs::remove_dir_all(&directory).expect("remove conformance invocation directory");
+    reached.unwrap_or_else(|panic| {
+        let said = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or("no message");
+        Reached::of(Verdict::Stopped(format!("the compiler panicked: {said}")), None)
+    })
+}
+
 /// Drives one case to its corpus verdict through the ordinary compiler path.
 fn reach(case: &Case) -> Reached {
+    // A sanitized walk builds what it runs; the ordinary walk of the same
+    // corpus generates the rest.
+    if case.expect == Expectation::Accept && sanitizer().is_none() {
+        return reach_generated(case);
+    }
     // `accept` and `reject` are source-language verdicts. [STOR-6] begins only
     // after their complete semantic boundary, so target qualification cannot
     // change either one. A runtime or unsupported expectation still needs the
@@ -169,16 +326,7 @@ fn reach(case: &Case) -> Reached {
     // name a capability first encountered during lowering.
     let module = match build(case, OverlapLowering::Off) {
         Ok(module) => module,
-        Err(failure) => {
-            let note = Some(failure.to_string());
-            let verdict = failure_verdict(&failure);
-            let text = rejection_text(&failure);
-            return Reached {
-                verdict,
-                note,
-                text,
-            };
-        }
+        Err(failure) => return Reached::stopped(&failure),
     };
     if !case.expect.needs_execution() {
         return Reached::of(Verdict::Accept, None);
@@ -314,25 +462,6 @@ fn execute(module: &str, arrange: Option<&Arrangement>) -> Verdict {
         || Verdict::Stopped("program terminated without an exit status".to_owned()),
         Verdict::Run,
     )
-}
-
-/// The part of the manifest this process walks: every case by default, or
-/// with `WHITEFOOT_CONFORMANCE_SHARD=INDEX/COUNT` every COUNT-th case from
-/// the INDEX-th, counting from 1, so that COUNT processes together walk each
-/// case once. The sanitizer workflow splits its slow walk this way
-/// (compiler/sanitized-builds).
-fn shard() -> (usize, usize) {
-    let Ok(selection) = std::env::var("WHITEFOOT_CONFORMANCE_SHARD") else {
-        return (0, 1);
-    };
-    let parsed = selection
-        .split_once('/')
-        .and_then(|(index, count)| Some((index.parse().ok()?, count.parse().ok()?)))
-        .filter(|&(index, count): &(usize, usize)| (1..=count).contains(&index));
-    let (index, count) = parsed.unwrap_or_else(|| {
-        panic!("WHITEFOOT_CONFORMANCE_SHARD names INDEX/COUNT with 1 <= INDEX <= COUNT, not {selection:?}")
-    });
-    (index - 1, count)
 }
 
 /// The cases this process walks when a caller names them:
@@ -518,6 +647,14 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
         !cases.is_empty(),
         "the conformance manifest declared no case"
     );
+    for id in NOTHING_TO_BUILD {
+        assert!(
+            cases
+                .iter()
+                .any(|case| case.id == *id && case.expect == Expectation::Accept),
+            "{id} is listed as having nothing to build and is no accept case"
+        );
+    }
     let mut tally: BTreeMap<Outcome, usize> = BTreeMap::new();
     let mut reports = Vec::new();
     // The words of every source rejection the corpus reaches, read from the
@@ -538,13 +675,12 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
             }
         }
     }
-    let (shard, shards) = shard();
-    let walked: Vec<_> = cases
-        .iter()
-        .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id)))
-        .skip(shard)
-        .step_by(shards)
-        .collect();
+    // The part of the manifest this process walks (`corpus::shard`).
+    let walked: Vec<_> = corpus::shard(
+        cases
+            .iter()
+            .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id))),
+    );
     let mut checked = (named.is_none() && sanitizer().is_some()).then(|| {
         // The cases can also use threads inside their --par executables.
         let workers = std::thread::available_parallelism()
@@ -556,6 +692,8 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
         if named.is_some() {
             println!("case conformance/{} started", case.id);
         }
+        // The work asked for by name, from its start to its verdict.
+        let started = std::time::Instant::now();
         let reached = match &mut checked {
             Some(checked) => checked.next().expect("one result per selected case"),
             None => reach(case),
@@ -575,17 +713,25 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
                 .filter(|kind| !listed.contains(&kind.as_str()))
                 .cloned(),
         );
-        let outcome = outcome(case, &reached.verdict);
+        let outcome = match outcome(case, &reached.verdict) {
+            Outcome::Pass if !reached.generation.is_empty() => Outcome::Fail,
+            outcome => outcome,
+        };
+        let took = started.elapsed();
         *tally.entry(outcome).or_default() += 1;
         if outcome == Outcome::Fail {
             let note = reached
                 .note
                 .or_else(|| case.reason.clone())
                 .unwrap_or_default();
-            let report = format!(
+            let mut report = format!(
                 "  {outcome:?} {} want {:?} reached {:?}  {note}",
                 case.id, case.expect, reached.verdict
             );
+            for failure in &reached.generation {
+                report.push_str("\n    generation: ");
+                report.push_str(failure);
+            }
             if named.is_some() {
                 for line in report.lines() {
                     println!("case conformance/{} said {line}", case.id);
@@ -599,7 +745,10 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
             } else {
                 "FAILED"
             };
-            println!("test conformance/{} ... {word}", case.id);
+            println!(
+                "{}",
+                corpus::result_line(&format!("conformance/{}", case.id), word, Some(took))
+            );
         }
     }
     let summary = tally
@@ -674,21 +823,11 @@ fn rejected_diagnostic(failure: &CompilationFailure) -> RejectedDiagnostic {
     }
 }
 
-/// [MOD-8] one case's source verdict reached with proof receipts from
-/// `cache`: a one-record case through the cached check, a module-form case
-/// through the cached program check, which admits syntax across every module
-/// before judging module verdicts, and then each named entry's composition.
-fn reach_with_receipts(case: &Case, root: Option<&Path>, cache: &BuildCache) -> Verdict {
+/// [MOD-8] a module program's source verdict reached with proof receipts.
+/// The cached check admits syntax across every module, then judges module
+/// verdicts and each named entry's composition.
+fn reach_module_with_receipts(case: &Case, root: &Path, cache: &BuildCache) -> Verdict {
     let limits = CompilerLimits::default();
-    let Some(root) = root else {
-        let source = case.source();
-        let path = case.logical_path();
-        return receipt_verdict(check_with_cache(
-            &[SourceInput::new(&path, &source)],
-            limits,
-            cache,
-        ));
-    };
     let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
         Ok(graph) => graph,
         Err(ModuleProgramFailure::Compilation(failure)) => return failure_verdict(&failure),
@@ -751,11 +890,50 @@ fn receipt_verdict(result: Result<(), CompilationFailure>) -> Verdict {
     }
 }
 
+/// Keeps module programs in place, passing each intervening run of
+/// single-source cases to the walk's batch check in traversal order.
+fn walk_with_receipts<'a>(
+    cases: impl Iterator<Item = &'a (Case, Option<PathBuf>)>,
+    cache: &BuildCache,
+    check_batch: impl Fn(
+        &[SourceInput<'_>],
+        CompilerLimits,
+        &BuildCache,
+    ) -> Vec<Result<(), CompilationFailure>>,
+    report: &mut impl FnMut(&Case, Verdict),
+) {
+    let mut cases = cases.peekable();
+    while let Some((case, root)) = cases.next() {
+        if let Some(root) = root {
+            report(case, reach_module_with_receipts(case, root, cache));
+            continue;
+        }
+        let mut batch = vec![case];
+        while let Some((case, _)) = cases.next_if(|(_, root)| root.is_none()) {
+            batch.push(case);
+        }
+        let sources: Vec<_> = batch
+            .iter()
+            .map(|case| (case.logical_path(), case.source()))
+            .collect();
+        let inputs: Vec<_> = sources
+            .iter()
+            .map(|(path, bytes)| SourceInput::new(path, bytes))
+            .collect();
+        let results = check_batch(&inputs, CompilerLimits::default(), cache);
+        assert_eq!(batch.len(), results.len(), "one verdict per receipt input");
+        for (case, result) in batch.into_iter().zip(results) {
+            report(case, receipt_verdict(result));
+        }
+    }
+}
+
 /// [MOD-8] proof receipts change the work a check does and never its
 /// verdict. The whole corpus is checked through one receipt cache, in
-/// reverse manifest order and then in manifest order. Single-source cases
-/// on the forward walk can share a read-only batch when none publishes a
-/// receipt. Every case is checked before and after its neighbours: a key
+/// reverse manifest order and then in manifest order. The reverse walk
+/// overlaps preparation for single-source cases and orders their receipt
+/// access. The forward walk can share a read-only batch when none publishes
+/// a receipt. Every case is checked before and after its neighbours: a key
 /// that missed an input a case's analysis reads would carry a neighbour's
 /// acceptance into it. Every source verdict must be the declared one; a run
 /// case must be accepted, since executing it reads no receipt, and an
@@ -793,35 +971,13 @@ fn a_shared_proof_receipt_cache_reaches_every_declared_source_verdict() {
             ));
         }
     };
-    for (case, root) in cases.iter().rev() {
-        report(case, reach_with_receipts(case, root.as_deref(), &cache));
-    }
-    let mut remaining = cases.as_slice();
-    while let Some((case, root)) = remaining.first() {
-        if let Some(root) = root {
-            report(case, reach_with_receipts(case, Some(root), &cache));
-            remaining = &remaining[1..];
-            continue;
-        }
-        let count = remaining
-            .iter()
-            .take_while(|(_, root)| root.is_none())
-            .count();
-        let (batch, tail) = remaining.split_at(count);
-        remaining = tail;
-        let sources: Vec<_> = batch
-            .iter()
-            .map(|(case, _)| (case.logical_path(), case.source()))
-            .collect();
-        let inputs: Vec<_> = sources
-            .iter()
-            .map(|(path, bytes)| SourceInput::new(path, bytes))
-            .collect();
-        let results = check_receipt_batch(&inputs, CompilerLimits::default(), &cache);
-        for ((case, _), result) in batch.iter().zip(results) {
-            report(case, receipt_verdict(result));
-        }
-    }
+    walk_with_receipts(
+        cases.iter().rev(),
+        &cache,
+        check_ordered_receipt_batch,
+        &mut report,
+    );
+    walk_with_receipts(cases.iter(), &cache, check_receipt_batch, &mut report);
     let _ = std::fs::remove_dir_all(&directory);
     let (reused, recorded) = cache.receipt_counts();
     for report in &reports {

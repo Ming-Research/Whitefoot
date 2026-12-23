@@ -192,7 +192,7 @@ theorem FreshSteps.launch {a : Machine P} (y o : StrandId) (site : Nat) (cells :
 theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (FreshSteps (P := P)) where
   pending := by
-    intro a n x st p es _ hs ok hid _ _ _ _
+    intro a n x st p es _ hs ok hid _ _ _ _ _
     cases p with
     | release q w =>
       cases hr : Kernel.release w a st.id q with
@@ -225,20 +225,20 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
-    intro a m y o entry args dest h _ _
+    intro a m y o entry args dest walk h _ _ _
     refine h.append
       (z := { id := o ++ [(m.counts o).started],
               frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
                            origin := o ++ [(m.counts o).started] }],
-              resultTo := dest }) ?_ rfl
+              resultTo := dest, resultRelease := walk }) ?_ rfl
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h _ _ => FreshSteps.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := fun h _ ok _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
   share := fun h ok => h.keep (OwnStep.share_strands ok)
-  close := fun h ok hs hid _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
+  close := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
   begin := fun h ok => h.keep (OwnStep.begin_strands ok)
-  complete := fun h ok hs hid _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
+  complete := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
   reduce := fun h ok => h.keep (OwnStep.reduceCells_strands _ ok)
   results := fun h ok => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
@@ -557,16 +557,18 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
       exact arrivalRecords_zero h0
   | i + 1, m', hm', hend' => by
     obtain ⟨m, hm⟩ := prev_some hm'
-    obtain ⟨s, hs⟩ := (execution_steps ex).2 i m m' hm hm'
-    obtain ⟨e, he, hfix, hr⟩ := closedFacts_members hS hnode h1 h2 h3 ex i m hm (running_of_step hs)
+    obtain ⟨src, hsrc⟩ := (execution_steps ex).2 i m m' hm hm'
+    have hlive := running_of_stepAt hsrc
+    obtain ⟨e, he, hfix, hr⟩ := closedFacts_members hS hnode h1 h2 h3 ex i m hm hlive
     have reach := execution_reaches ex i m hm
     have reach' := execution_reaches ex (i + 1) m' hm'
     have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
     have nd := strandIds_nodup reach
     obtain ⟨hnode', -, hedges⟩ := keyChecks_parts (keyChecks_of hS he)
     rw [hfix] at hnode' hedges
-    have hread : readsEnv c m s = false :=
-      readsEnv_free (m := m) (hnode m.dropTrace hnode' : envFree c m.dropTrace = true) s
+    have free : envFree c m = true := (hnode m.dropTrace hnode' : envFree c m.dropTrace = true)
+    obtain ⟨s, hs⟩ := stepAt_strand_of hsrc hend' fun t => produceStep_none (readsEnv_free free t) hlive
+    have hread : readsEnv c m s = false := readsEnv_free free s
     have hs0 := stepBy_empty hread hs
     obtain ⟨x, hx, hf⟩ := stepBy_dropTrace_some (fun _ _ => rfl) hs0
     obtain ⟨hvis, hmem⟩ := hedges (s, x) (mem_strandSteps hx)

@@ -1,16 +1,15 @@
 //! Completing: the range splits of a function, once it and its chunks are
-//! represented. Today's lowering builds a candidate's chunk, keeps only the
-//! captures the chunk uses when its frame is estimated too wide, and splits
-//! the loop when the frame then fits the lane; otherwise it puts the chunk's
-//! blocks back into the function where the loop was. This step does the same
-//! with each chunk the expanding step outlined: it puts the split, with the
-//! captures it passes, where the placeholder stood, or the chunk's blocks.
+//! represented. Of each chunk the expanding step outlined, only the captures
+//! the chunk uses are kept when its frame is estimated too wide, and the loop
+//! is split when the frame then fits the lane: the split, with the captures
+//! it passes, goes where the placeholder stood. Otherwise the chunk's blocks
+//! go back into the function where the loop was.
 
 use std::cmp::Reverse;
 
 use super::expand::{CountedLoop, Layout, Outlined, OutlinedFamily, retarget};
 use super::represent::{
-    Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingHelper, PendingSplit, represent,
+    Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingHelper, PendingSplit, represent, sources,
 };
 use super::storage::Storages;
 use super::{Groups, RewriteFailure, order, validated};
@@ -24,7 +23,7 @@ use crate::semantic::{CheckedFunction, IndexedFamilyKind, LoopActualization};
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
     IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrStep, IrTerminator, IrType,
-    IrValueId, NodePath, OverlapLowering,
+    IrNodeId, IrValueId,
 };
 
 const U64: IrType = IrType::Integer {
@@ -37,6 +36,20 @@ fn fresh(function: &mut IrFunction, ty: IrType) -> Result<IrValueId, RewriteFail
     let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
     function.values.push(ty);
     Ok(value)
+}
+
+/// The node of source path `path` in `function`'s node table, which gains
+/// it if it lacks it.
+fn node_of(function: &mut IrFunction, path: &crate::NodePath) -> Result<IrNodeId, RewriteFailure> {
+    let nodes = &mut function.analysis.nodes;
+    let index = match nodes.iter().position(|known| known == path) {
+        Some(index) => index,
+        None => {
+            nodes.push(path.clone());
+            nodes.len() - 1
+        }
+    };
+    IrNodeId::from_index(index).ok_or(RewriteFailure::malformed())
 }
 
 /// Defines a new value of `ty` in `function` by `operation`, in `out`.
@@ -64,15 +77,13 @@ enum Completion {
     Refused(Box<Refused>),
 }
 
-/// A refused split's chunk, represented, in today's block order and with
-/// only the captures it uses, and where its loop stood in the function.
+/// A refused split's chunk, represented, its blocks ordered and with only
+/// the captures it uses, and where its loop stood in the function.
 struct Refused {
     chunk: IrFunction,
     captures: Vec<Capture>,
     position: usize,
     counted_at: usize,
-    /// The chunk's guarded calls, by their occurrences.
-    guards: Vec<(NodePath, IrValueId)>,
 }
 
 /// A refused split's blocks in the function, which its layout does not
@@ -84,8 +95,6 @@ struct Placed {
     blocks: Vec<IrBlockId>,
     /// The chunk's counted loops, their ranges from the first of `blocks`.
     counted: Vec<CountedLoop>,
-    /// The chunk's guarded calls, with the function's values for them.
-    guards: Vec<(NodePath, IrValueId)>,
 }
 
 /// Completes every range split of `function`, the physical function `index`
@@ -94,9 +103,9 @@ struct Placed {
 /// groups `groups` selects:
 /// `splits` are the placeholders the representing step met and `chunks` the
 /// chunks the expanding step outlined, by the chunk numbers the placeholders
-/// name. Each of `helpers`, in statement order, is filed where today's
-/// lowering meets it among the splits, and each loop `layout` says today's
-/// lowering declines to split is noted in the ledger there too.
+/// name. Each of `helpers` is filed, and each loop whose split `layout` says
+/// is declined is noted in the ledger, in statement order among the splits:
+/// before the split of every loop whose statement comes after it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn complete<'c>(
     function: &mut IrFunction,
@@ -107,7 +116,6 @@ pub(crate) fn complete<'c>(
     checked: &CheckedFunction,
     storages: &Storages,
     context: &LoweringContext<'c>,
-    overlap: OverlapLowering,
     groups: &Groups<'_>,
     index: usize,
     symbol: &'c str,
@@ -119,14 +127,14 @@ pub(crate) fn complete<'c>(
     let mut completions = Vec::with_capacity(chunks.len());
     let mut helpers = helpers.into_iter().peekable();
     let mut declined = std::mem::take(&mut layout.declined).into_iter().peekable();
-    // In statement order, as today's lowering reserves the helpers and notes
-    // the loops it declines.
+    // In statement order: the declined loops and the helpers' sites that
+    // come before a split's loop are noted and filed before the split is.
     for (number, outlined) in chunks.into_iter().enumerate() {
         while let Some((statement, detail)) = declined.next_if(|(statement, _)| *statement < outlined.statement) {
             context.synthesis.borrow_mut().note(split_line(symbol, &statement, &detail));
         }
         while let Some(helper) = helpers.next_if(|helper| helper.site < outlined.statement) {
-            helper.file(function, context, symbol, overlap)?;
+            helper.file(function, context, symbol)?;
         }
         let mut split = splits
             .iter_mut()
@@ -150,7 +158,7 @@ pub(crate) fn complete<'c>(
         if let LoopActualization::Reduction { combine, .. } = actualization
             && identity(combine, result_type).is_none()
         {
-            return Err(RewriteFailure::Unsupported("a reduction with no identity"));
+            return Err(RewriteFailure::unsupported("a reduction with no identity"));
         }
         let estimate = |types: &mut dyn Iterator<Item = IrType>| {
             frame_estimate(result_type, types).map_err(RewriteFailure::Lowering)
@@ -180,8 +188,8 @@ pub(crate) fn complete<'c>(
             symbol,
             Some(signature),
         )?;
-        // The loops split in the chunk, as today's lowering splits them while
-        // it builds the chunk.
+        // The loops split in the chunk, completed as part of the chunk before
+        // this split is decided.
         let inner = std::mem::take(&mut chunk_layout.chunks);
         complete(
             &mut chunk,
@@ -192,21 +200,19 @@ pub(crate) fn complete<'c>(
             checked,
             storages,
             context,
-            overlap,
             groups,
             index,
             symbol,
         )?;
         validated(&chunk)?;
-        // Today's lowering builds the chunk under the name of the function
-        // it is outlined from, which its lock ledger's lines carry.
+        // The chunk's lock ledger's lines carry the name of the function it
+        // is outlined from, so the chunk is ordered under that name.
         symbol.clone_into(&mut chunk.name);
         order(&mut chunk, &chunk_layout)?;
         // A pair inside the loop body is permitted as it was before the
         // split, so the chunk's groups are selected as the body's, before its
         // captures are pruned.
-        chunk.overlaps = groups.select(&chunk, &chunk_layout.guards, context, symbol);
-        validated(&chunk)?;
+        chunk.overlaps = groups.select(&chunk, context, symbol);
         let reconstructions = signature
             .captures
             .iter()
@@ -229,6 +235,7 @@ pub(crate) fn complete<'c>(
         } else {
             vec![true; signature.captures.len()]
         };
+        validated(&chunk)?;
         for reduction in &mut reductions {
             for at in [&mut reduction.capture, &mut reduction.private, &mut reduction.count] {
                 *at = needed.get(..*at).ok_or(RewriteFailure::malformed())?.iter().filter(|needed| **needed).count();
@@ -268,7 +275,6 @@ pub(crate) fn complete<'c>(
                     captures,
                     position,
                     counted_at,
-                    guards: std::mem::take(&mut chunk_layout.guards),
                 })),
             ));
             continue;
@@ -353,8 +359,6 @@ pub(crate) fn complete<'c>(
         });
         let splitter_function = splitter(
             *context,
-            overlap,
-            symbol,
             (splitter_ordinal, &splitter_name),
             chunk_ordinal,
             actualization,
@@ -381,7 +385,7 @@ pub(crate) fn complete<'c>(
         context.synthesis.borrow_mut().note(split_line(symbol, &statement, &detail));
     }
     for helper in helpers {
-        helper.file(function, context, symbol, overlap)?;
+        helper.file(function, context, symbol)?;
     }
     // From the last place in each block first, so the others' places hold,
     // and of two at one place the later loop first, so that the earlier
@@ -391,15 +395,8 @@ pub(crate) fn complete<'c>(
     for (split, completion) in completions {
         match completion {
             Completion::Kept(out) => {
-                let instructions = &mut function
-                    .blocks
-                    .get_mut(split.block)
-                    .ok_or(RewriteFailure::malformed())?
-                    .instructions;
-                if split.at > instructions.len() {
-                    return Err(RewriteFailure::malformed());
-                }
-                instructions.splice(split.at..split.at, out);
+                let block = function.blocks.get_mut(split.block).ok_or(RewriteFailure::malformed())?;
+                sources::insert(block, split.at, split.node, out)?;
             }
             Completion::Refused(refused) => placed.push(splice(function, &split, *refused)?),
         }
@@ -520,11 +517,11 @@ fn families(
 }
 
 /// Puts a refused split's chunk into `function` where its placeholder
-/// stood, as today's lowering reuses a refused candidate: the placeholder's
-/// block enters the chunk's blocks, which take the function's values for
-/// its seed, endpoints and captures, each of the chunk's returns goes to a
-/// new block that takes the split's result, and what followed the
-/// placeholder goes on there.
+/// stood, so the loop runs in the function: the placeholder's block enters
+/// the chunk's blocks, which take the function's values for its seed,
+/// endpoints and captures, each of the chunk's returns goes to a new block
+/// that takes the split's result, and what followed the placeholder goes on
+/// there.
 fn splice(
     function: &mut IrFunction,
     split: &PendingSplit,
@@ -535,7 +532,6 @@ fn splice(
         captures,
         position,
         counted_at,
-        guards,
     } = refused;
     let mut out = Vec::new();
     let seed = match split.seed {
@@ -574,8 +570,7 @@ fn splice(
                 values[parameter.index()] = value;
                 continue;
             }
-            // Defined after the seed, in the order of the captures, as
-            // today's lowering defines them for a refused candidate.
+            // Defined after the seed, in the order of the captures.
             CaptureSource::Built(at) => {
                 let (instructions, value) = split.built.get(at).ok_or(RewriteFailure::malformed())?;
                 out.extend(instructions.iter().cloned());
@@ -591,11 +586,17 @@ fn splice(
         values[result.index()] = address;
     }
     entry.instructions.drain(..rebuilt);
+    if !entry.sources.is_empty() {
+        entry.sources.drain(..rebuilt);
+    }
     chunk.remap_values(|value| values[value.index()]);
-    let guards = guards
-        .into_iter()
-        .map(|(site, result)| (site, values[result.index()]))
-        .collect();
+    // The chunk's sources, in the function's node table.
+    let nodes = chunk
+        .analysis
+        .nodes
+        .iter()
+        .map(|path| node_of(function, path))
+        .collect::<Result<Vec<_>, _>>()?;
 
     let continuation = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
     let first = continuation.index() + 1;
@@ -611,10 +612,12 @@ fn splice(
         .blocks
         .get_mut(split.block)
         .ok_or(RewriteFailure::malformed())?;
-    if split.at > entered.instructions.len() {
+    if split.at > entered.instructions.len() || entered.sources.len() != entered.instructions.len() {
         return Err(RewriteFailure::malformed());
     }
     let after = entered.instructions.split_off(split.at);
+    let after_sources = entered.sources.split_off(split.at);
+    entered.sources.extend(std::iter::repeat_n(Some(split.node), out.len()));
     entered.instructions.extend(out);
     let terminator = std::mem::replace(
         &mut entered.terminator,
@@ -625,6 +628,7 @@ fn splice(
         },
     );
     function.blocks.push(IrBlock {
+        sources: after_sources,
         parameters: vec![(split.result, result_type)],
         instructions: after,
         terminator,
@@ -644,6 +648,9 @@ fn splice(
                 terminator
             }
         };
+        for source in original.sources.iter_mut().flatten() {
+            *source = *nodes.get(source.index()).ok_or(RewriteFailure::malformed())?;
+        }
         function.blocks.push(original);
     }
     if split.calls > function.source_calls.len() {
@@ -676,7 +683,6 @@ fn splice(
         counted_at,
         blocks,
         counted,
-        guards,
     })
 }
 
@@ -690,10 +696,8 @@ fn place(layout: &mut Layout, placed: Placed) -> Result<(), RewriteFailure> {
         counted_at,
         blocks,
         counted,
-        guards,
         ..
     } = placed;
-    layout.guards.extend(guards);
     if position > layout.order.len() || counted_at > layout.counted.len() {
         return Err(RewriteFailure::malformed());
     }

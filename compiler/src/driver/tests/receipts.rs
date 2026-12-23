@@ -5,6 +5,48 @@ use super::CacheDirectory;
 use crate::{CompilerLimits, OverlapLowering, SourceInput, driver};
 
 #[test]
+fn ordered_receipt_batch_matches_a_serial_writable_walk() {
+    let source = b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    let inputs = [
+        SourceInput::new("incomplete.wf", b"fn"),
+        SourceInput::from_host_path("main.wf", "old/main.wf", source),
+        SourceInput::from_host_path("main.wf", "new/main.wf", source),
+    ];
+    let limits = CompilerLimits::default();
+    let control_directory = CacheDirectory::new("ordered-receipt-control");
+    let control = control_directory.open();
+    let expected: Vec<_> = inputs
+        .iter()
+        .map(|input| {
+            driver::check_with_cache(std::slice::from_ref(input), limits, &control)
+                .map_err(|failure| failure.to_string())
+        })
+        .collect();
+    assert!(expected[0].is_err());
+    assert_eq!(expected[1..], [Ok(()), Ok(())]);
+
+    let directory = CacheDirectory::new("ordered-receipt-batch");
+    let cache = directory.open();
+    assert!(driver::check_ordered_receipt_batch(&[], limits, &cache).is_empty());
+    assert!(driver::check_ordered_receipt_batch(&inputs[..1], limits, &cache)[0].is_err());
+    assert_eq!(
+        cache.receipt_counts(),
+        (0, 0),
+        "syntax rejection uses no receipts"
+    );
+    assert_eq!(cache.receipt_misses(), (0, 0));
+    let actual: Vec<_> = driver::check_ordered_receipt_batch(&inputs, limits, &cache)
+        .into_iter()
+        .map(|result| result.map_err(|failure| failure.to_string()))
+        .collect();
+    assert_eq!(actual, expected);
+    let (reused, published) = cache.receipt_counts();
+    assert!(reused > 0 && published > 0);
+    assert_eq!((reused, published), control.receipt_counts());
+    assert_eq!(cache.receipt_misses(), control.receipt_misses());
+}
+
+#[test]
 fn receipt_batch_retries_in_order_when_a_case_needs_to_publish() {
     let source = b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
     let inputs = [

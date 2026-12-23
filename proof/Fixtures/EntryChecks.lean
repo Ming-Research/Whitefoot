@@ -1,5 +1,9 @@
+import Whitefoot.TypeProof.EntryConsts
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.EntryVisits
+import Whitefoot.TypeProof.FullArguments
 import Fixtures.Chapter6Testing
-import Whitefoot
 
 /-! Independent CONST-1 checks, closure rows and nominal instance keys. -/
 
@@ -65,6 +69,80 @@ private def gActual : Kernel.L3.Instance := ⟨g, [.constant bad, .constant (.li
       questionsAt sc inv gActual == [condRej "CONST-1" 4 (cat 205 210) ["k - 1", "-1", "u64"]]
   | none => false
 #guard agrees mixed gActual gKey
+
+-- FN-2 keeps type arguments in order even when a const separates them.
+-- The callee reads n from the const suffix and reports its own subtraction.
+private def ordered : Program :=
+  constructed [unitGeneric "h" [intParam "z"] 100,
+    unitGeneric "g" [{ name := "T" }, intParam "n", { name := "U" }] 200
+      [callStmt "h" [cOp (.name "n") "-" (.num 1)] 205],
+    unitGeneric "f" [{ name := "T" }] 300,
+    mainWith [callStmt "f" [tyP "u8"] 800,
+      callStmt "g" [tyP "u8", cTerm (.num 0), tyP "u64"] 810]]
+
+#guard cleanModules ordered
+#guard
+  let k : Inst := ⟨.decl bundleModule "f", [[.head "u8" 0]], []⟩
+  let inv := Inventory.ofProgram fixtureParams l3Fixture ordered
+  reached ordered (.decl bundleModule "main") k &&
+    instanceArgs inv 1 k.tys == some ([Ty.u8], []) &&
+    agrees ordered ⟨k.fn, [.int 8 false]⟩ k
+
+#guard
+  let k : Inst := ⟨g, [[.head "u8" 0], [.head "u64" 0], [.const 0]], []⟩
+  let inv := Inventory.ofProgram fixtureParams l3Fixture ordered
+  reached ordered (.decl bundleModule "main") k &&
+    instanceArgs inv 2 k.tys == some ([Ty.u8, Ty.u64], [.lit 0]) &&
+    agrees ordered ⟨g, [.int 8 false, .constant (.lit 0), .int 64 false]⟩ k &&
+    chapter6InstanceCheck fixtureParams l3Fixture (ordered.typed fixtureParams l3Fixture) k ==
+      [condRej "CONST-1" 4 (cat 205 210) ["n - 1", "-1", "u64"]]
+
+-- TYPE-8, TYPE-9 and FN-2. The references take no place. Only the
+-- swap in the body puts the substituted type in an exchange operand.
+private def exchangeProgram (withSwap : Bool) (concrete : Option TyW := none) : Program :=
+  let t := concrete.getD (tyN "T")
+  let gs : List Generic := if concrete.isSome then [] else [{ name := "T", bound := some "drop" }]
+  let refs : List Param := ["target", "incoming"].map fun x => { name := x, kind := "&", ty := t }
+  let call := callW (here "swap") (cat 102 118)
+    [("first", rd "target" (cat 105 109)), ("second", rd "incoming" (cat 112 117))]
+  let body := if withSwap then [stmt (.call call) (cat 102 119)] else []
+  constructed [unitGeneric "exchange" gs 100 body refs
+    [.lit "writes", .binder "target", .lit "writes", .binder "incoming"], mainWith []]
+
+private def exchangeReports (withSwap : Bool) (t : Ty) : Option (List Rejection) := do
+  let p := exchangeProgram withSwap
+  let k : Inst := ⟨.decl bundleModule "exchange", [t.toTyRef 0], []⟩
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  guard (definitionOf p k.fn).isSome
+  guard (instanceArgs inv 1 k.tys == some ([t], []))
+  return chapter6InstanceCheck fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) k
+
+private def slotsU64 := Ty.prelude "Slots" [Ty.u64]
+
+private def swapFault : Rejection :=
+  { rule := "TYPE-9", site := cat 102 118,
+    payload := ["call", reprStr (Kernel.Payload.placement slotsU64 .exchangeOperand [.cellContent])],
+    repair := some (reprStr Kernel.Repair.given) }
+
+-- With a concrete signature, typing the very same body identifies the
+-- operand and its site independently of either instance reader.
+#guard
+  let p := exchangeProgram true (some (tyN "Slots" [tyP "u64"]))
+  moduleReports fixtureParams l3Fixture p bundleModule == [(.semantic, swapFault)]
+
+#guard cleanModules (exchangeProgram true)
+#guard (exchangeReports true slotsU64).isSome
+#guard exchangeReports false slotsU64 == some []
+#guard exchangeReports true (Ty.prelude "ConcurrentHashMap" [Ty.u8]) == some []
+
+-- Both readers can miss the same operand. Check the instance against
+-- the concrete swap diagnostic independently of their agreement.
+#guard exchangeReports true slotsU64 != some []
+#guard exchangeReports true slotsU64 == some [swapFault]
+
+#guard
+  let k : Inst := ⟨.decl bundleModule "exchange", [slotsU64.toTyRef 0], []⟩
+  agrees (exchangeProgram true) ⟨k.fn, [.nominal (.prelude "Slots") [.int 64 false]]⟩ k
 
 private def originalFault (typed : Program) : Bool :=
   chapter6InstanceCheck fixtureParams l3Fixture typed ⟨.decl bundleModule "f", [[.const 1]], []⟩ ==
@@ -180,20 +258,21 @@ example (sc : NameScope) (gi : Nat) (ρ : List CArg) :
 
 -- Part 9 can apply the statement proved by #1379 directly.
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources)
-    (once : InventoryConditionsGiveOnce) (written : ∀ e : EntryCase, WrittenValues e.pr e.l3 e.p) :
+    (once : InventoryConditionsGiveOnce) (written : WrittenConstsEvaluate) :
     EntryConstChecks :=
   entryConstChecks_of sources verdicts once written
 
 -- A call can reach a signature without a body. Only this entry's
 -- program supplies declaration and evaluation evidence for that last call.
 example (verdicts : ModuleVerdictSources)
-    (once : InventoryConditionsGiveOnce) (e : EntryCase) (written : WrittenValues e.pr e.l3 e.p)
+    (once : InventoryConditionsGiveOnce) (e : EntryCase) (written : WrittenEvaluation e.pr e.l3 e.p)
     (applications : ConstApplications e.pr e.l3 e.p)
     (i : Kernel.L3.Instance) (reach : e.reaches i) (sc : NameScope)
     (pending : definitionOf e.p i.fn = none)
     (signature : boundaryScope e.pr e.l3 e.p i.fn = some sc) :
     CheckedConsts sc (constants i.args) :=
-  (entryConstChecksAt verdicts once e applications written i reach).1 sc (.inr ⟨pending, signature⟩)
+  (entryConstChecksAt verdicts once e applications written i reach).1 sc
+    (by simpa only [instanceScope, pending] using signature)
 
 -- Two invocations at one site with different callbacks. The callbacks
 -- have identical signatures and neither is invoked by g.
@@ -211,13 +290,13 @@ private def callbackKey (name : String) : Inst :=
 private def callback (name : String) : Kernel.L3.Instance :=
   ⟨g, [.function (.decl bundleModule name) []]⟩
 
--- A callback keeps its own actuals during substitution, even when the
--- key forgets the function inside its nominal argument.
+-- A callback keeps its own actuals during substitution, and the key
+-- holds the function inside its nominal argument [FN-2].
 private def wrapped (name : String) : Kernel.L3.Instance :=
   ⟨g, [.function (.decl bundleModule "inner")
     [.nominal (.program bundleModule "Tag") [.function (.decl bundleModule name) []]]]⟩
 
-example : (wrapped "a").erase = (wrapped "b").erase := rfl
+#guard encoding.pack (wrapped "a") != encoding.pack (wrapped "b")
 
 example (name : String) :
     substitute (wrapped name).args (.fnParam 0) =
@@ -246,7 +325,7 @@ private def repeated : Program :=
     closure fixtureParams probeFuel p entry.fn ==
       [(entry, none), (callbackKey "a", some 0), (status, some 0), (leaf, some 1)]
 
-private def sameObservations (src : Program) : Bool :=
+private def observed (src : Program) (sameTypes : Bool) : Bool :=
   let p := src.typed fixtureParams l3Fixture
   let entry : Inst := ⟨.decl bundleModule "main", [], []⟩
   let calls := (callsOf fixtureParams p entry).filterMap fun
@@ -254,13 +333,14 @@ private def sameObservations (src : Program) : Bool :=
     | .op .. => none
   calls == [callbackKey "a", callbackKey "b"] &&
     calls.all (fun key => reached src entry.fn key && (callsOf fixtureParams p key).isEmpty) &&
-    typesOf p (callbackKey "a") == typesOf p (callbackKey "b")
+    (typesOf p (callbackKey "a") == typesOf p (callbackKey "b")) == sameTypes
 
 #guard cleanModules sameSite
-#guard sameObservations sameSite
+#guard observed sameSite true
 
 -- The body constructs Holder<fn work>. The two calls still have the
--- same site and their callees have the same outgoing calls and types.
+-- same site and their callees the same outgoing calls, but the value has
+-- a different type in each callee [FN-2].
 private def withHolder : Program :=
   let d : DeclView := {
     kind := .struct, name := "Holder", generic := true, site := cat 40 50,
@@ -269,7 +349,7 @@ private def withHolder : Program :=
   atOneSite [.decl d] [letCall "h" c (cat 202 216)]
 
 #guard cleanModules withHolder
-#guard sameObservations withHolder
+#guard observed withHolder false
 #guard
   let r := withHolder.view constructedFile
   r.decls.all fun d => SourceRecord.shape d && SourceRecord.paths constructedFile r d
@@ -291,12 +371,9 @@ private def holderId := DeclId.program bundleModule "Holder"
     | _ => false
   | _ => false
 
--- Substitution in the single construction distinguishes the full
--- requests, even though the inspection key cannot distinguish them.
+-- Substitution in the single construction distinguishes the requests.
 private def holderAt (name : String) :=
   substitute (callback name).args (.nominal holderId [.fnParam 0])
-
-example : (holderAt "a").map Argument.erase = (holderAt "b").map Argument.erase := rfl
 
 example : holderAt "a" ≠ holderAt "b" := by
   intro h
@@ -381,15 +458,19 @@ private def exchange (key : Inst) : Inst :=
 
 private def exchanged (enc : Encoding) : Encoding := ⟨fun i => exchange (enc.pack i)⟩
 
--- The exchange still preserves all the other laws. It must now also
--- preserve the actual callback's key in every closed instance (#1281).
+-- The exchange still preserves all the other laws. It must also keep
+-- the actual callback's key in every closed instance, and give the
+-- instance's function arguments back.
 example (enc : Encoding) (faithful : EncodingFaithful enc) :
     EncodingFaithful (exchanged enc) ↔
-      ∀ i : Kernel.L3.Instance, closedArgs i.args = true →
-        ((exchanged enc).pack i).fns = (fnActualsOf i.args).map (exchanged enc).pack := by
+      (∀ i : Kernel.L3.Instance, closedArgs i.args = true →
+        ((exchanged enc).pack i).fns = (fnActualsOf i.args).map (exchanged enc).pack) ∧
+      ∀ inv (i : Kernel.L3.Instance), Declarations inv → closedArgs i.args = true →
+        (∀ t ∈ keyTypes i.args, Applied inv t) →
+        instanceFns inv ((exchanged enc).pack i).fns = some (fnParts i.args) := by
   constructor
-  · exact fun h => h.2.2.2.2.2.1
-  intro callbacks
+  · exact fun h => ⟨h.2.2.2.2.2.1, fun inv i decl closed applied => (h.2.2.2.2.2.2 inv i decl closed applied).2⟩
+  rintro ⟨callbacks, functions⟩
   have twice (k : Inst) : exchange (exchange k) = k := by
     by_cases ha : k = callbackKey "a"
     · subst k
@@ -408,7 +489,7 @@ example (enc : Encoding) (faithful : EncodingFaithful enc) :
       exact ⟨rfl, rfl⟩
     exact ⟨rfl, rfl⟩
   obtain ⟨roots, names, keys, unique, expand, _, read⟩ := faithful
-  unfold exchanged at callbacks ⊢
+  unfold exchanged at callbacks functions ⊢
   refine ⟨?_, fun i => (keep (enc.pack i)).1.trans (names i), ?_, unique, expand, callbacks, ?_⟩
   all_goals clear callbacks
   · intro r
@@ -422,9 +503,10 @@ example (enc : Encoding) (faithful : EncodingFaithful enc) :
       exact (twice _).symm.trans ((congrArg exchange eq).trans (twice _))
     · exact congrArg exchange
   · intro inv i decl closed applied
+    refine ⟨?_, functions inv i decl closed applied⟩
     dsimp only
     rw [(keep (enc.pack i)).2]
-    exact read inv i decl closed applied
+    exact (read inv i decl closed applied).1
 
 -- For g::<fn a> the function argument is the root a. The exchange
 -- would supply the root b, even though the two calls share one site.
@@ -494,22 +576,15 @@ private def demand (leaf : String) (a n : Nat) : NominalDemand :=
 
 #guard cleanModules both
 
-example : (demand "Left" 800 0).term.erase = (demand "Right" 820 0).term.erase := rfl
-
--- Read the complete erased shapes in this example. An unexpected
--- argument fails the check instead of being dropped from the key.
-private def directKeys (ds : List NominalDemand) : Option (List (DeclId × Option Nat)) := do
-  let terms := ds.flatMap fun d => GeneratedProof.parts d.term
-  let keys ← (terms.filter fun | .nominal .. => true | _ => false).mapM fun a =>
-    match a.erase with
-    | .nominal id [] => some (id, none)
-    | .nominal id [.constant (.lit n)] => some (id, some n)
-    | _ => none
-  return Modules.dedup keys
-
-#guard directKeys [demand "Left" 800 0, demand "Right" 820 0, demand "Left" 800 1] ==
-  some [(.program bundleModule "Holder", some 0), (.program bundleModule "Left", none),
-        (.program bundleModule "Right", none), (.program bundleModule "Holder", some 1)]
+-- Two applications of Holder that differ only in the callback's own type
+-- argument are two nominals [FN-2], and each is asked for.
+#guard
+  let terms := [demand "Left" 800 0, demand "Right" 820 0, demand "Left" 800 1].flatMap fun d =>
+    GeneratedProof.parts d.term
+  let nominals := (terms.filter fun | .nominal .. => true | _ => false).eraseDups
+  let leaf := fun n => Argument.nominal (.program bundleModule n) []
+  decide (nominals = [(demand "Left" 800 0).term, leaf "Left", (demand "Right" 820 0).term,
+    leaf "Right", (demand "Left" 800 1).term])
 
 #guard
   let inv := Inventory.ofProgram fixtureParams l3Fixture both
@@ -532,37 +607,40 @@ private def actualVisits : NominalVisits :=
 
 private def trace (ds : Visits) := ds.map fun (k, d) => (k, d.term, d.request)
 
--- Both g rows request the same erased key. Keeping row 2 would still
--- cover that key once, but would change both the requester and callback.
+-- The two g rows request two nominals, each at its own callback.
 #guard
   let p := withHolder.typed fixtureParams l3Fixture
   let r := DeclRef.decl bundleModule "main"
   let vs := closure fixtureParams probeFuel p r
-  let s := actualVisits fixtureParams l3Fixture 1 (withEntries withHolder []) vs
-  let expected := Argument.nominal holderId [.function (.decl bundleModule "a") []]
+  let s := actualVisits fixtureParams l3Fixture 2 (withEntries withHolder []) vs
+  let expected := fun f => Argument.nominal holderId [.function (.decl bundleModule f) []]
   let raw := (indexed s.1.toList).flatMap fun (k, ds) => ds.map (k, ·)
-  s.2 && s.1.size == vs.length && decide (trace raw = [(1, expected, cat 205 215)])
+  s.2 && s.1.size == vs.length && decide (trace raw =
+    [(1, expected "a", cat 205 215), (2, expected "b", cat 205 215)])
 
--- The two calls to take agree on the erased Holder, but both leaves
--- are needed. The Inner field inherits the first request's site. Keep
--- inspections with no reports beside the failing Holder<..., 0>.
+-- The two calls to take ask for two Holders, each with its leaf, and each
+-- Inner field inherits its own request's site. Keep inspections with no
+-- reports beside the two failing Holder<..., 0>.
 #guard
   let p := both.typed fixtureParams l3Fixture
   let run := runEntry fixtureParams probeFuel (entryChecks actualVisits fixtureParams l3Fixture both)
     p (.decl bundleModule "main")
   let left := demand "Left" 800 0
+  let right := demand "Right" 820 0
   let leaf := fun n => Argument.nominal (.program bundleModule n) []
-  match inner left, run.checked with
-  | some child, (_, [(_, [fault]), (_, []), (_, []), (_, [])]) :: _ =>
+  match inner left, inner right, run.checked with
+  | some x, some y, (_, [(_, [fault]), (_, []), (_, [other]), (_, []), (_, []), (_, [])]) :: _ =>
     fault.rule == "CONST-1" && fault.site == cat 122 134 &&
+    other.rule == "CONST-1" && other.site == cat 122 134 &&
     decide (trace (inspectedNominals run) =
       [(0, left.term, cat 800 805), (0, leaf "Left", cat 800 805),
-       (0, leaf "Right", cat 820 825), (0, child, cat 800 805)])
-  | _, _ => false
+       (0, right.term, cat 820 825), (0, leaf "Right", cat 820 825),
+       (0, x, cat 800 805), (0, y, cat 820 825)])
+  | _, _, _ => false
 
--- Both fields of Parent request Inner at the same inherited site. The
--- first callback wins, but only the second field supplies Left. Right
--- already has a direct request in take before any fields are expanded.
+-- Both fields of Parent request Inner at the same inherited site, each
+-- with its own callback. Right already has a direct request in take before
+-- any fields are expanded.
 private def siblings : Program :=
   let child (leaf : String) := tyN "Inner" [[.fnArg (here "act") 1] ++ tyN leaf]
   constructed [.decl { kind := .struct, name := "Left", site := cat 4 8 },
@@ -582,18 +660,18 @@ private def siblings : Program :=
   let p := siblings.typed fixtureParams l3Fixture
   let vs := closure fixtureParams probeFuel p (.decl bundleModule "main")
   let checks := entryChecks actualVisits fixtureParams l3Fixture siblings
-  let (slots, done) := checks.schedule 4 p vs
+  let (slots, done) := checks.schedule 5 p vs
   let seen := inspectVisits checks p vs slots
   let leaf := fun n => Argument.nominal (.program bundleModule n) []
-  let child := Argument.nominal (.program bundleModule "Inner")
-    [.function (.decl bundleModule "act") [leaf "Right"]]
+  let child := fun n => Argument.nominal (.program bundleModule "Inner")
+    [.function (.decl bundleModule "act") [leaf n]]
   done && decide (trace (inspectedNominals seen) =
-    [(0, leaf "Parent", cat 800 805), (0, child, cat 800 805),
-     (0, leaf "Left", cat 800 805), (1, leaf "Right", cat 305 310)])
+    [(0, leaf "Parent", cat 800 805), (0, child "Right", cat 800 805),
+     (0, child "Left", cat 800 805), (0, leaf "Left", cat 800 805), (1, leaf "Right", cat 305 310)])
 
 -- Controlled rows separate queue fuel from function closure fuel. The
--- two parents compete for Inner, whose field leads back to the first
--- parent. The second row also requests the first parent at a later site.
+-- second row's two parents compete for one Inner, whose field leads back
+-- to the first row's parent. That parent has an Inner of its own.
 private def cycleOps : RequestOps where
   calls := fun _ _ _ _ => []
   direct := fun _ _ p i =>
@@ -621,24 +699,25 @@ private def graph := moduleProgram [[]] [] (mainGraph "main" false) []
 #guard
   let walk := cycleVisits fixtureParams l3Fixture
   let q := withEntries graph []
-  let exactRun := walk 3 q cycleRows
+  let exactRun := walk 5 q cycleRows
   let more := walk 9 q cycleRows
   let expected := demand "Left" 800 0
   let checks := entryChecks cycleVisits fixtureParams l3Fixture graph
-  let restored := (checks.schedule 3 graph cycleRows).1
+  let restored := (checks.schedule 5 graph cycleRows).1
   let seen := inspectVisits checks graph cycleRows restored
   let rows := fun (xs : Array (List NominalDemand)) =>
     (indexed xs.toList).flatMap fun (k, ds) => ds.map (k, ·)
-  match inner expected with
-  | none => false
-  | some child =>
+  match inner expected, inner (demand "Right" 820 0) with
+  | some child, some other =>
     let wanted := [(0, expected.term, cat 800 805), (0, child, cat 800 805),
-                   (1, (demand "Right" 840 1).term, cat 840 845)]
-    (walk 0 q []).2 && !(walk 0 q cycleRows).2 && !(walk 2 q cycleRows).2 &&
+                   (1, (demand "Right" 820 0).term, cat 820 825),
+                   (1, (demand "Right" 840 1).term, cat 840 845), (1, other, cat 820 825)]
+    (walk 0 q []).2 && !(walk 0 q cycleRows).2 && !(walk 4 q cycleRows).2 &&
       exactRun.2 && more.2 && exactRun.1.size == 2 && more.1.size == 2 &&
       decide (trace (rows exactRun.1) = wanted) && decide (trace (rows more.1) = wanted) &&
       (rows exactRun.1).all (fun x => (namedEntries x.2.scope.p).isEmpty) &&
       decide (trace (inspectedNominals seen) = wanted) &&
       (inspectedNominals seen).all fun x => (namedEntries x.2.scope.p).length == 1
+  | _, _ => false
 
 end Kernel.Modules.Fixtures.EntryChecks

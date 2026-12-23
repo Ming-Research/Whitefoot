@@ -1,0 +1,241 @@
+# What the one derivation of the new checker answers on a downstream program
+# (Firn's firn-test, Halo's end-to-end program or Snowghost's renderer, at the
+# commits `.github/measure-programs.pin` names), in four jobs:
+#
+#   check      each function's fact sources are judged with the derivation's
+#              shortcut on and off, in the gate profile with debug assertions,
+#              and every answer is compared; any difference fails the job.
+#   compare    the new and the active checker are compared obligation by
+#              obligation (the comparison of the corpus test
+#              `no_obligation_the_old_checker_refutes_is_proved_by_the_new`);
+#              an obligation the active checker refutes that the new one proves
+#              fails the job, and the rest are counted.
+#   time       the derivation's seconds with the shortcut on and off, by phase,
+#              on one core of a hosted runner (release profile); the settings
+#              alternate for each function inside one process.
+#   reference  seconds of the compiler's `--check` and of a build from nothing
+#              on one core, which the derivation's seconds are set beside.
+#
+# The study is the ignored test `driver::tests::shortcut_study::
+# shortcut_study_over_downstream`; its rows are the `SHORTCUT STUDY` lines of
+# each job's log. The command line runs no derivation, so the test judges the
+# fact sources of each function the active checker builds an analysis phase for
+# (research/investigations/derivation-shortcuts/DOWNSTREAM.md gives the
+# method and the results of the first run).
+#
+# research-boundary: manual-only
+# Explicitly requested comparison; no push or pull-request trigger. GitHub
+# dispatches only a workflow present on the default branch, which is why this
+# file lives on main; the instrument (this checkout) is the dispatch ref's and
+# the program comes from the pinned commit. It is no gate and runs on a hosted
+# runner, so its seconds carry the runner's noise and vary with the CPU model the
+# job lands on (each job prints its model); the answers are exact.
+#
+# FAILURE POLICY. A job fails when the pinned source cannot be fetched, when the
+# compiler or the test does not build, when any answer differs between the two
+# settings, when the active checker refutes an obligation the new checker
+# proves, when a program's study judges no obligation, or when a process fails.
+# `timeout-minutes` bounds a stuck runner. A run on Firn took 6 to 19 minutes a
+# job; the time jobs of the three shards of one program run on whatever hosts
+# GitHub gives.
+#
+# The numbers a decision relies on are copied by hand into the consuming item's
+# research record with their run id, because logs expire.
+name: downstream-compare
+
+on:
+  workflow_dispatch:
+    inputs:
+      program:
+        description: The downstream program the study runs on
+        type: choice
+        required: true
+        options:
+          - firn
+          - halo
+          - snowghost
+      rounds:
+        description: Rounds that alternate the two settings in the time jobs
+        type: string
+        default: '5'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  WHITEFOOT_SHORTCUT_PROGRAM: ${{ inputs.program }}
+  WHITEFOOT_CHECK_TIMEOUT: 1300
+
+jobs:
+  plan:
+    name: Pinned source and graph of ${{ inputs.program }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      pin: ${{ steps.program.outputs.pin }}
+      graph: ${{ steps.program.outputs.graph }}
+      entry: ${{ steps.program.outputs.entry }}
+      flags: ${{ steps.program.outputs.flags }}
+    steps:
+      - id: program
+        run: |
+          case "$WHITEFOOT_SHORTCUT_PROGRAM" in
+            firn)
+              pin=firn-test; graph=firn/modules.wfg; entry=firn
+              flags='--par --par-call-grain off' ;;
+            halo)
+              pin=halo-e2e; graph=tests/halo-e2e/modules.wfg; entry=test
+              flags='' ;;
+            snowghost)
+              pin=snowghost; graph=renderer/modules.wfg; entry=layout_oracle
+              flags='' ;;
+            *)
+              echo "unknown program: $WHITEFOOT_SHORTCUT_PROGRAM" >&2
+              exit 1 ;;
+          esac
+          {
+            echo "pin=$pin"
+            echo "graph=$graph"
+            echo "entry=$entry"
+            echo "flags=$flags"
+          } >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Both settings, every answer compared, shard ${{ matrix.shard }} of 3 (${{ inputs.program }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare the pinned source
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source "${{ needs.plan.outputs.pin }}")
+          test -f "$source_dir/${{ needs.plan.outputs.graph }}"
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      - name: Judge each function in both settings (gate profile, debug assertions on)
+        env:
+          WHITEFOOT_SHORTCUT_MODE: check
+          WHITEFOOT_SHORTCUT_SHARD: ${{ matrix.shard }}/3
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/check.tsv
+        run: |
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture
+
+  compare:
+    name: The new and the active checker compared (${{ inputs.program }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare the pinned source
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source "${{ needs.plan.outputs.pin }}")
+          test -f "$source_dir/${{ needs.plan.outputs.graph }}"
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      - name: Compare the checkers obligation by obligation (release profile)
+        env:
+          WHITEFOOT_SHORTCUT_MODE: compare
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/compare.tsv
+        run: |
+          perl .github/run-check.pl shortcut-compare cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture
+
+  time:
+    name: Both settings timed on one core, shard ${{ matrix.shard }} of 3 (${{ inputs.program }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare the pinned source
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source "${{ needs.plan.outputs.pin }}")
+          test -f "$source_dir/${{ needs.plan.outputs.graph }}"
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      - name: Build the release test binary
+        run: |
+          perl .github/run-check.pl shortcut-build-release cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib --no-run
+      - name: Time both settings on one core (release profile)
+        env:
+          WHITEFOOT_SHORTCUT_MODE: time
+          WHITEFOOT_SHORTCUT_ROUNDS: ${{ inputs.rounds }}
+          WHITEFOOT_SHORTCUT_SHARD: ${{ matrix.shard }}/3
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/time.tsv
+        run: |
+          nproc
+          lscpu | grep -i 'model name'
+          taskset -c 0 cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture
+
+  reference:
+    name: A check and a build from nothing on one core (${{ inputs.program }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the LLVM toolchain
+        run: sh .github/host-toolchain.sh start
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare the pinned source
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source "${{ needs.plan.outputs.pin }}")
+          test -f "$source_dir/${{ needs.plan.outputs.graph }}"
+          echo "PROGRAM_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      - name: Build the compiler
+        run: |
+          perl .github/run-check.pl shortcut-build-compiler cargo build --manifest-path compiler/Cargo.toml --release --bin whitefootc --locked --offline
+          sh .github/host-toolchain.sh wait
+      - name: Time the check and the build on one core
+        env:
+          GRAPH: ${{ needs.plan.outputs.graph }}
+          ENTRY: ${{ needs.plan.outputs.entry }}
+          BUILD_FLAGS: ${{ needs.plan.outputs.flags }}
+        run: |
+          compiler=$PWD/compiler/target/release/whitefootc
+          seconds() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.3f", b - a }'; }
+          lscpu | grep -i 'model name'
+          cd "$PROGRAM_SOURCE"
+          for round in 1 2 3; do
+            start=$(date +%s.%N)
+            taskset -c 0 "$compiler" --check --graph "$GRAPH" --entry "$ENTRY"
+            end=$(date +%s.%N)
+            echo "SHORTCUT STUDY $WHITEFOOT_SHORTCUT_PROGRAM whitefootc --check seconds = $(seconds "$start" "$end")"
+          done
+          for round in 1 2; do
+            cache=$(mktemp -d)
+            start=$(date +%s.%N)
+            # shellcheck disable=SC2086
+            taskset -c 0 "$compiler" $BUILD_FLAGS --graph "$GRAPH" --entry "$ENTRY" --cache "$cache" -o "$RUNNER_TEMP/out-$round" --report
+            end=$(date +%s.%N)
+            echo "SHORTCUT STUDY $WHITEFOOT_SHORTCUT_PROGRAM whitefootc build from nothing seconds = $(seconds "$start" "$end")"
+          done

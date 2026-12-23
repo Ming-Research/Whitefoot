@@ -552,7 +552,6 @@ pub(super) fn call_projection(value: &CheckedExpression) -> Option<CallProjectio
 pub(crate) struct ConditionalCall<'check> {
     pub(crate) scrutinee: &'check CheckedExpression,
     pub(crate) statement: &'check CheckedStatement,
-    pub(crate) value: &'check CheckedExpression,
     pub(crate) site: &'check NodePath,
     pub(crate) tag: u32,
 }
@@ -580,10 +579,9 @@ pub(crate) fn conditional_call(statement: &CheckedStatement) -> Option<Condition
         }
         let [
             statement @ CheckedStatement::Evaluate {
-                value:
-                    value @ CheckedExpression::UserCall {
-                        call, arguments, ..
-                    },
+                value: CheckedExpression::UserCall {
+                    call, arguments, ..
+                },
                 ..
             },
         ] = arm.body.as_slice()
@@ -596,7 +594,6 @@ pub(crate) fn conditional_call(statement: &CheckedStatement) -> Option<Condition
         found = Some(ConditionalCall {
             scrutinee,
             statement,
-            value,
             site: call,
             tag: match arm.selection {
                 super::model::CheckedMatchSelection::Variant(tag) => tag,
@@ -609,7 +606,8 @@ pub(crate) fn conditional_call(statement: &CheckedStatement) -> Option<Condition
 
 /// Only total place reads, references to those places, and constants may move
 /// outside the arm. Checked own-place reads carry their copy/consume judgment;
-/// reference holders do not consume, and non-copy Box takes have another form.
+/// reference holders do not consume, and non-copy takes of `Box` content or enum
+/// payloads have another form.
 /// Reject operators and every subscript even when its proof holds in the arm.
 fn unconditional_argument(value: &CheckedExpression) -> bool {
     match value {
@@ -2536,10 +2534,12 @@ pub(super) fn collect_operand_reads(
         | CheckedExpression::BoxDeref { .. } => {
             footprint.unresolved = Some(node.clone());
         }
-        // [TYPE-9, WIN-3, PAR-1] an owned Box-content take has a checked
-        // field/Box-only path and consumes its complete root. That root write
-        // is recorded by `collect_consumed_places`; counting the selected
-        // load separately would only turn a complete footprint unresolved.
+        // [TYPE-9, WIN-3, PAR-1] an owned take of a `Box`'s content or an
+        // enum's payload has a checked path of fields, enum payloads and
+        // `Box` contents, with no subscript, and consumes its complete root.
+        // That root write is recorded by `collect_consumed_places`; counting
+        // the selected load separately would only turn a complete footprint
+        // unresolved.
         CheckedExpression::BoxTake { .. } => {}
     }
     for child in expression_children(expression) {

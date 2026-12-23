@@ -1,5 +1,7 @@
+import Whitefoot.CoverCheck
+import Whitefoot.StateStatements
 import Fixtures.Relations
-import Fixtures.IntervalTheory
+import Whitefoot.IntervalTheory
 
 /-!
 # Probes of part L8's state
@@ -25,7 +27,7 @@ an atomic statement's block (STATE-2, STATE-3).
 The setting is `Relations.lean`'s, with the fields chapter 11 reads
 beside it: `+` with its exact result fact, `<` as a comparison row, `bump`,
 whose effect row writes `p^.lo`, and the stand-in theory step of
-`IntervalTheory.lean`.
+`Whitefoot/IntervalTheory.lean`.
 -/
 
 namespace StateProbe
@@ -649,10 +651,10 @@ def before : St := (stateAtEntry stSetting (sig [])).applyAll beforeActs
 def after : St := callContinuation stSetting before bumpInfo
 
 def a : ArrivalAt stSetting := arrive [("s", .owned (pairV 7 8 0)), ("r", .ref (pl "s"))]
-def v : SValuation := witness a [] [("call bump write 0#0", o 7), ("br", o 0)]
+def v : SValuation := witness a [] [("call bump write 0#0", .owned (pairV 7 8 0)), ("br", o 0)]
 
 def aHi : ArrivalAt stSetting := arrive [("s", .owned (pairV 7 9 0)), ("r", .ref (pl "s"))]
-def vHi : SValuation := witness aHi [] [("call bump write 0#0", o 7), ("br", o 0)]
+def vHi : SValuation := witness aHi [] [("call bump write 0#0", .owned (pairV 7 9 0)), ("br", o 0)]
 
 def wrong : St := after.setRoot "s" "s0"
 
@@ -661,7 +663,7 @@ def wrong : St := after.setRoot "s" "s0"
 #guard (let old := (stateAtEntry stSetting (sig [])).applyAll (actsFor 2)
         let bad := arrive [("s", .owned (pairV 7 2 0)), ("r", .ref (pl "s"))]
         problems (callContinuation stSetting old bumpInfo) bad
-          (witness bad [] [("call bump write 0#0", o 7), ("br", o 0)])) ==
+          (witness bad [] [("call bump write 0#0", .owned (pairV 7 2 0)), ("br", o 0)])) ==
   ["the fact call bump invariant 0 (a call) is not true"]
 #guard covered after a v
 #guard after.facts.any fun f => f.id == "call bump invariant 0" && f.source == .call

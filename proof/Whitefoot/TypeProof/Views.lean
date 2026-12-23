@@ -1,8 +1,13 @@
+import Whitefoot.TypeProof.ApplicationPositions
+import Whitefoot.TypeProof.ArgumentColumns
+import Whitefoot.TypeProof.Arguments
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.Typing
+import Whitefoot.TypeProof.ViewHeaders
 import Whitefoot.TypeProof.ViewResolution
 import Whitefoot.TypeProof.ViewSlots
 import Whitefoot.TypeProof.WrittenUses
@@ -14,159 +19,157 @@ application from the supplying argument before forming its demand.
 -/
 
 namespace Kernel.L3.ViewProof
-open Modules (Params DeclRef Site TyRef substTok substTy constOperator foldOperands)
+open Modules (Params DeclRef Site TyRef substTok substTy foldOperands)
 
 variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {r : DeclRef} {i : Instance}
   {s : Site} {a b : Argument} {t x : Ty} {id : DeclId} {ts : List Ty} {cs : List CArg}
+  {fs : List FnTy}
 
 /-! ## Prefix substitution
 
-The accumulator can be any suffix. In particular, the next token after
-an operand may already be a literal belonging to a different argument.
--/
+The tail can be any suffix. In particular, the next token after an operand
+may already be a literal belonging to a different argument. -/
 
-private theorem operator_head (o : String) (args : List TyRef) (rest : TyRef) :
-    substTok args (.head ("const " ++ o) 2) rest =
-      (foldOperands o rest).getD (.head ("const " ++ o) 2 :: rest) := by
-  cases h : constOperator ("const " ++ o) with
-  | some op =>
-    unfold constOperator at h
-    have test := List.find?_some h
-    have same : op = o := (String.append_right_inj "const ").mp (eq_of_beq test)
-    change constOperator ("const " ++ o) = some op at h
-    subst op
-    simp [substTok, h]
-  | none =>
-    have absent : o ∉ ["+", "-", "*", "/", "%"] := by
-      intro mem
-      unfold constOperator at h
-      have miss := List.find?_eq_none.mp h o mem
-      simp at miss
-    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at absent
-    obtain ⟨h₁, h₂, h₃, h₄, h₅⟩ := absent
-    have invalid (x y : Nat) : CArg.evalOp o x y = none := by
-      unfold CArg.evalOp
-      split <;> first | rfl | contradiction
-    have unchanged : foldOperands o rest = none := by
-      unfold foldOperands
-      split
-      · simp [CArg.foldOp, invalid]
-      · rfl
-    simp [substTok, h, unchanged]
+variable {inv : Inventory}
 
-private def refs (σ : List Ty) (ρ : List CArg) : List TyRef :=
-  σ.map (Ty.toTyRef 0) ++ ρ.map (CArg.toTyRef 0)
-
-variable {σ : List Ty} {ρ : List CArg} {inv : Inventory}
-
-theorem const_prefix (σ : List Ty) {c : CArg} (scope : ConstScoped ρ.length c) (tail : TyRef) :
-    (c.toTyRef σ.length).foldr (substTok (refs σ ρ)) tail =
-      (c.subst ρ).toTyRef 0 ++ tail := by
+theorem const_prefix (i : Instance) {c : CArg} (scope : ConstScoped (constants i.args).length c)
+    (tail : TyRef) :
+    (c.toTyRef (typeParts i.args).length).foldr (substTok (encoding.pack i)) tail =
+      (c.subst (constants i.args)).toTyRef 0 ++ tail := by
   induction c generalizing tail with
   | lit | named => rfl
   | param k =>
-    change k < ρ.length at scope
-    simp only [CArg.toTyRef, List.foldr_cons, List.foldr_nil, substTok, refs, CArg.subst]
-    rw [List.getElem?_append_right (by simp)]
+    change k < (constants i.args).length at scope
+    change ((keyTys i.args)[(typeParts i.args).length + k]?).getD _ ++ tail = _
+    rw [keyTys, List.getElem?_append_right (by simp), CArg.subst]
     simp [List.getD_eq_getElem?_getD, scope]
   | op o a b ha hb =>
     rw [ConstScoped] at scope
-    simp only [CArg.toTyRef, List.foldr_append, List.foldr_cons, ha scope.1, hb scope.2,
-      operator_head]
+    simp only [CArg.toTyRef, List.foldr_append, List.foldr_cons, ha scope.1, hb scope.2, substTok]
     rw [CArg.subst]
-    cases a.subst ρ <;> cases b.subst ρ <;>
+    cases CArg.subst (constants i.args) a <;> cases CArg.subst (constants i.args) b <;>
       simp only [CArg.toTyRef, List.cons_append, List.nil_append, List.append_assoc,
         foldOperands, Option.getD_none]
     all_goals
       split <;> simp_all only [Option.map_some, Option.map_none, Option.getD_some,
         Option.getD_none, CArg.toTyRef, List.cons_append, List.nil_append]
 
-private theorem consts_prefix (σ : List Ty) (scope : ∀ c ∈ cs, ConstScoped ρ.length c)
-    (tail : TyRef) :
-    (cs.flatMap (CArg.toTyRef σ.length)).foldr (substTok (refs σ ρ)) tail =
-      (cs.map (CArg.subst ρ)).flatMap (CArg.toTyRef 0) ++ tail := by
+private theorem consts_prefix (i : Instance)
+    (scope : ∀ c ∈ cs, ConstScoped (constants i.args).length c) (tail : TyRef) :
+    (cs.flatMap (CArg.toTyRef (typeParts i.args).length)).foldr (substTok (encoding.pack i)) tail =
+      (cs.map (CArg.subst (constants i.args))).flatMap (CArg.toTyRef 0) ++ tail := by
   induction cs with
   | nil => rfl
   | cons c cs ih =>
-    rw [List.flatMap_cons, List.foldr_append, const_prefix σ (scope c List.mem_cons_self),
+    rw [List.flatMap_cons, List.foldr_append, const_prefix i (scope c List.mem_cons_self),
       ih (fun x hx => scope x (List.mem_cons_of_mem _ hx)), List.map_cons,
       List.flatMap_cons, List.append_assoc]
 
--- The nominal head can also have arity two and two literal children.
--- The table and the module separator rule out each arithmetic spelling.
-private theorem nominal_operator {d : Decl} (program : ProgramInventory inv)
-    (found : inv.find? id = some d) : constOperator id.text = none := by
-  have mem := find_mem found
-  obtain ⟨own, eq⟩ := program
-  rw [eq] at mem
-  rcases List.mem_append.mp mem with fixed | localDecl
-  · have table : (Prelude.decls ++ Host.decls).all
-        (fun x => (constOperator x.1.text).isNone) = true := by decide +kernel
-    exact Option.isNone_iff_eq_none.mp (List.all_eq_true.mp table (id, d) fixed)
-  · obtain ⟨⟨m, n, decl⟩, _, same⟩ := List.mem_map.mp localDecl
-    have key : DeclId.program m n = id := congrArg Prod.fst same
-    subst id
-    have colon : ':' ∈ (DeclId.program m n).text.toList := by
-      simp [DeclId.text, Modules.DeclRef.text, String.toList_append,
-        show ':' ∈ (toString ":").toList by decide]
-    apply List.find?_eq_none.mpr
-    intro op hx
-    have plain : ["+", "-", "*", "/", "%"].all
-        (fun s => !("const " ++ s).toList.contains ':') = true := by decide
-    have noColon : ':' ∉ ("const " ++ op).toList := by
-      simpa using List.all_eq_true.mp plain op hx
-    have ne : "const " ++ op ≠ (DeclId.program m n).text := fun e => noColon (e.symm ▸ colon)
-    simp [ne]
+/-- The key's function actual at a position writes the tokens of the function
+argument the type substitution takes from that position. -/
+private theorem actual_function (xs : List Argument) (closed : closedArgs xs = true) (k : Nat) :
+    (encodeFns xs)[k]?.map Modules.Inst.toTyRef = (fnParts xs)[k]?.map (FnTy.toTyRef 0) := by
+  induction xs generalizing k with
+  | nil => simp [encodeFns, fnParts]
+  | cons a xs ih =>
+    rw [closedArgs, Bool.and_eq_true] at closed
+    cases a with
+    | fnParam => cases closed.1
+    | function r ys =>
+      cases k with
+      | zero => simpa [encodeFns, fnParts, fnPart] using key_tokens r ys closed.1
+      | succ k => simpa [encodeFns, fnParts, fnPart] using ih closed.2 k
+    | _ => simpa [encodeFns, fnParts, fnPart] using ih closed.2 k
 
-private theorem keep_head {h : String} (miss : constOperator h = none) (n : Nat)
-    (args : List TyRef) (rest : TyRef) :
-    substTok args (.head h n) rest = .head h n :: rest := by
-  match n with
-  | 0 | 1 | _ + 3 => rfl
-  | 2 => simp [substTok, miss]
+/-- What the fold makes of a type's tokens before any tail, and the same for
+a function argument. -/
+private def Reads (i : Instance) (source target : TyRef) : Prop :=
+  ∀ tail : TyRef, source.foldr (substTok (encoding.pack i)) tail = target ++ tail
 
-private theorem types_prefix (ts : List Ty)
-    (each : ∀ u ∈ ts, ∀ tail : TyRef,
-      (u.toTyRef σ.length).foldr (substTok (refs σ ρ)) tail =
-        (u.subst σ ρ).toTyRef 0 ++ tail) (tail : TyRef) :
-    (Ty.toTyRefList σ.length ts).foldr (substTok (refs σ ρ)) tail =
-      Ty.toTyRefList 0 (Ty.substList σ ρ ts) ++ tail := by
-  induction ts with
+private theorem types_prefix (i : Instance) (us : List Ty)
+    (each : ∀ u ∈ us, Reads i (u.toTyRef (typeParts i.args).length) ((AtInstance i u).toTyRef 0)) :
+    Reads i (Ty.toTyRefList (typeParts i.args).length us)
+      (Ty.toTyRefList 0 (us.map (AtInstance i))) := by
+  intro tail
+  induction us with
   | nil => rfl
   | cons u us ih =>
     rw [Ty.toTyRefList, List.foldr_append, each u List.mem_cons_self,
       ih (fun v hv => each v (List.mem_cons_of_mem _ hv)),
-      Ty.substList, Ty.toTyRefList, List.append_assoc]
+      List.map_cons, Ty.toTyRefList, List.append_assoc]
 
-theorem type_prefix (program : ProgramInventory inv) (ok : Applied inv t)
-    (scope : Scoped σ.length ρ.length t) (tail : TyRef) :
-    (t.toTyRef σ.length).foldr (substTok (refs σ ρ)) tail =
-      (t.subst σ ρ).toTyRef 0 ++ tail := by
-  induction t using tyInduction generalizing tail with
-  | int | float | unit => rfl
-  | param k =>
+private def FnAtInstance (i : Instance) (g : FnTy) : FnTy :=
+  g.subst (typeParts i.args) (constants i.args) (fnParts i.args)
+
+private theorem fns_prefix (i : Instance) (gs : List FnTy)
+    (each : ∀ g ∈ gs, Reads i (g.toTyRef (typeParts i.args).length) ((FnAtInstance i g).toTyRef 0)) :
+    Reads i (FnTy.toTyRefList (typeParts i.args).length gs)
+      (FnTy.toTyRefList 0 (gs.map (FnAtInstance i))) := by
+  intro tail
+  induction gs with
+  | nil => rfl
+  | cons g gs ih =>
+    rw [FnTy.toTyRefList, List.foldr_append, each g List.mem_cons_self,
+      ih (fun v hv => each v (List.mem_cons_of_mem _ hv)),
+      List.map_cons, FnTy.toTyRefList, List.append_assoc]
+
+private theorem prefixes (closed : closedArgs i.args = true) :
+    (∀ t : Ty, Scoped (typeParts i.args).length (constants i.args).length t →
+      Reads i (t.toTyRef (typeParts i.args).length) ((AtInstance i t).toTyRef 0)) ∧
+    ∀ g : FnTy, ScopedFn (typeParts i.args).length (constants i.args).length g →
+      Reads i (g.toTyRef (typeParts i.args).length) ((FnAtInstance i g).toTyRef 0) := by
+  have keepHead (h : String) (n : Nat) (rest : TyRef) :
+      substTok (encoding.pack i) (.head h n) rest = .head h n :: rest := rfl
+  have keepFn (r : DeclRef) (n k : Nat) (rest : TyRef) :
+      substTok (encoding.pack i) (.fn r n k) rest = .fn r n k :: rest := rfl
+  apply tyFnInduction
+  case int | float | unit => intros; intro tail; rfl
+  case param =>
+    intro k scope tail
     have hk := scope.1 k (by simp [Ty.paramsIn])
-    simp only [Ty.toTyRef, List.foldr_cons, List.foldr_nil, substTok, refs, Ty.subst]
-    rw [List.getElem?_append_left (by simpa using hk)]
+    change ((keyTys i.args)[k]?).getD _ ++ tail = _
+    rw [keyTys, List.getElem?_append_left (by simpa using hk), AtInstance, Ty.subst]
     simp [List.getD_eq_getElem?_getD, hk]
-  | run b u ih =>
-    simp only [Ty.toTyRef, Ty.subst, List.foldr_cons, List.cons_append,
-      ih (applied_run.mp ok) (scoped_run.mp scope)]
-    rfl
-  | named d us ds ih =>
-    obtain ⟨⟨_, found, _⟩, apps⟩ := applied_named.mp ok
-    obtain ⟨scopes, consts⟩ := scoped_named.mp scope
-    have children := types_prefix us (fun u hu => ih u hu (apps u hu) (scopes u hu))
-    have len : (Ty.substList σ ρ us).length = us.length := by simp [substList_eq_map]
-    simp only [Ty.toTyRef, Ty.subst, List.foldr_append, List.foldr_cons, children,
-      consts_prefix σ consts, keep_head (nominal_operator program found), len, List.length_map,
-      List.cons_append, List.append_assoc]
+  case fnParam =>
+    intro k _ tail
+    change (((encodeFns i.args)[k]?.map Modules.Inst.toTyRef).getD _) ++ tail = _
+    rw [actual_function i.args closed k, FnAtInstance, FnTy.subst, List.getD_eq_getElem?_getD]
+    cases (fnParts i.args)[k]? <;> rfl
+  case run =>
+    intro b u ih scope tail
+    have inner := ih (scoped_run.mp scope) tail
+    rw [AtInstance] at inner ⊢
+    rw [Ty.toTyRef, Ty.subst, Ty.toTyRef, List.foldr_cons, inner, keepHead, List.cons_append]
+  case named =>
+    intro d us ds gs ihu ihg scope tail
+    obtain ⟨types, consts, fns⟩ := scoped_named.mp scope
+    have first := types_prefix i us fun u hu => ihu u hu (types u hu)
+    have last := fns_prefix i gs fun g hg => ihg g hg (fns g hg)
+    have eq : AtInstance i (.named d us ds gs) = .named d (us.map (AtInstance i))
+        (ds.map (CArg.subst (constants i.args))) (gs.map (FnAtInstance i)) := by
+      rw [AtInstance, Ty.subst, substList_eq_map, fnSubstList_eq_map] <;> rfl
+    rw [eq, Ty.toTyRef, Ty.toTyRef, List.foldr_cons, List.foldr_append, List.foldr_append,
+      last tail, consts_prefix i consts, first, keepHead]
+    simp only [List.length_map, List.cons_append, List.append_assoc]
+  case fn =>
+    intro r us ds gs ihu ihg scope tail
+    obtain ⟨types, consts, fns⟩ := scoped_fn.mp scope
+    have first := types_prefix i us fun u hu => ihu u hu (types u hu)
+    have last := fns_prefix i gs fun g hg => ihg g hg (fns g hg)
+    have eq : FnAtInstance i (.fn r us ds gs) = .fn r (us.map (AtInstance i))
+        (ds.map (CArg.subst (constants i.args))) (gs.map (FnAtInstance i)) := by
+      rw [FnAtInstance, FnTy.subst, substList_eq_map, fnSubstList_eq_map] <;> rfl
+    rw [eq, FnTy.toTyRef, FnTy.toTyRef, List.foldr_cons, List.foldr_append, List.foldr_append,
+      last tail, consts_prefix i consts, first, keepFn]
+    simp only [List.length_map, List.cons_append, List.append_assoc]
 
-theorem subst_type (program : ProgramInventory inv) (ok : Applied inv t)
+/-- Substituting the key into a type's tokens gives the tokens of the type
+at the instance, its function arguments and folded const arguments included. -/
+theorem subst_type (closed : closedArgs i.args = true)
     (scope : Scoped (typeParts i.args).length (constants i.args).length t) :
-    substTy (encoding.pack i).tys (t.toTyRef (typeParts i.args).length) =
-      (AtInstance i t).toTyRef 0 := by
-  exact (type_prefix program ok scope []).trans (List.append_nil _)
+    substTy (encoding.pack i) (t.toTyRef (typeParts i.args).length) =
+      (AtInstance i t).toTyRef 0 :=
+  ((prefixes closed).1 t scope []).trans (List.append_nil _)
 
 /-! ## The value records of a definition -/
 
@@ -269,7 +272,7 @@ private theorem typed_definition (pr : Params) (l3 : L3Params)
 theorem typed_resolveFn (pr : Params) (l3 : L3Params) (source : SourceFormat p)
     (m : ModId) (f : FileId) (q : Modules.Path) :
     Modules.resolveFn pr (p.typed pr l3) m f q = Modules.resolveFn pr p m f q := by
-  rw [← ReportModules.resolveFn pr (p.typed pr l3), erase_typed pr l3 p source.unfilled]
+  rw [← ReportModules.resolveFn pr (p.typed pr l3), roundTrip pr l3 p source]
 
 private theorem selected_body (selected : ∀ n name, r = .decl n name → n ∈ p.unitModules)
     (found : definitionOf p r = some (m, f, d)) :
@@ -335,7 +338,7 @@ theorem binder_counts (source : SourceFormat p) (mem : d ∈ (p.view f).decls)
   have valid : ∀ g ∈ d.header.generics, SourceRecord.genericParam g = true := by
     apply List.all_eq_true.mp
     simpa only [SourceRecord.genericHeader, kind] using generic
-  obtain ⟨nt, nc⟩ := PartsWalk.counts i.args
+  obtain ⟨nt, nc⟩ := argument_counts i.args
   rw [nt, nc, kinds]
   exact ⟨(ModuleFields.type_count sc valid).symm, (PartTypes.header_types sc).symm,
     (PartTypes.header_consts sc).symm⟩
@@ -361,24 +364,24 @@ private theorem definition_info (found : Modules.definitionOf p r = some (m, f, 
 
 /-- Once the definition is selected, deduplication does not affect
 either direction of membership, even when substitution identifies types. -/
-theorem filled_types (program : ProgramInventory (Inventory.ofProgram pr l3 p))
-    (source : SourceFormat p) (found : Modules.definitionOf p i.fn = some (m, f, d))
+theorem filled_types (closed : closedArgs i.args = true) (source : SourceFormat p)
+    (found : Modules.definitionOf p i.fn = some (m, f, d))
     (types : ScopeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p))
     (kinds : i.args.map Argument.kind = header (NameScope.of pr l3 p m f d))
     (ref : TyRef) :
     ref ∈ (typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d).types.map
-        (substTy (encoding.pack i).tys) ↔
+        (substTy (encoding.pack i)) ↔
       ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0 := by
   have info := definition_info found
   obtain ⟨offset, nt, nc⟩ := binder_counts source info.1 info.2 kinds
   let sc := NameScope.of pr l3 p m f d
   let cx := (typeDecl sc (Inventory.ofProgram pr l3 p)).2
   have subst (w : Ty) (val : ValueType cx w) :
-      substTy (encoding.pack i).tys (w.toTyRef (typeBinders d.header.generics).length) =
+      substTy (encoding.pack i) (w.toTyRef (typeBinders d.header.generics).length) =
         (AtInstance i w).toTyRef 0 := by
-    obtain ⟨applied, scope⟩ := types.1 w val
+    have scope := (types.1 w val).2
     rw [offset]
-    apply subst_type program applied
+    apply subst_type closed
     rw [← nt, ← nc]
     exact scope
   simp only [typedDecl, info.2, ↓reduceIte, List.mem_map, mem_dedup]
@@ -394,7 +397,7 @@ theorem filled_types (program : ProgramInventory (Inventory.ofProgram pr l3 p))
 has neither value roots nor a body supplying type records. -/
 theorem recorded_types {u : Modules.BoundUnit} (bound : Modules.boundUnit p = .ok u)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
-    (program : ProgramInventory (Inventory.ofProgram pr l3 p)) (source : SourceFormat p)
+    (closed : closedArgs i.args = true) (source : SourceFormat p)
     (types : ∀ sc, Defined pr l3 p i.fn sc → ScopeTypes sc (Inventory.ofProgram pr l3 p))
     (kinds : ∀ sc, Defined pr l3 p i.fn sc → i.args.map Argument.kind = header sc) (ref : TyRef) :
     ref ∈ Modules.typesOf (p.typed pr l3) (encoding.pack i) ↔
@@ -414,7 +417,7 @@ theorem recorded_types {u : Modules.BoundUnit} (bound : Modules.boundUnit p = .o
     have defn : Defined pr l3 p i.fn (NameScope.of pr l3 p m f d) := ⟨m, f, d, found, rfl⟩
     obtain ⟨hm, hf, _⟩ := selected_body selected found
     simp only [Option.map_some, filled_in pr l3 d hm hf]
-    exact filled_types program source found (types _ defn) (kinds _ defn) ref
+    exact filled_types closed source found (types _ defn) (kinds _ defn) ref
 
 /-! ## Complete substitutions
 
@@ -430,63 +433,25 @@ theorem full_members : fullList sc ks xs = true ↔ ∀ y ∈ xs, fullArgument s
   | nil => simp [fullList]
   | cons a xs ih => rw [fullList, Bool.and_eq_true, ih, List.forall_mem_cons]
 
-/- A source header is expanded at its declaration. For a PRE-1 header
-only a group could make its list of kinds depend on the reading module.
-Even the elaborated type of a const does not contribute to its kind. -/
-private theorem plain_kinds (src dst : NameScope) (gs : List Modules.Generic)
-    (plain : ∀ g ∈ gs, (g.kind == "interface") = false) :
-    (expandParams src gs).map kindOf = (expandParams dst gs).map kindOf := by
-  have valid : ∀ x ∈ Modules.indexed gs, (x.2.kind == "interface") = false := by
-    intro x mem
-    apply plain
-    have h := List.mem_map_of_mem (f := Prod.snd) mem
-    rwa [PartTypes.indexed_snd] at h
-  unfold expandParams
-  generalize Modules.indexed gs = ys at valid ⊢
-  induction ys with
-  | nil => rfl
-  | cons x ys ih =>
-    obtain ⟨i, g⟩ := x
-    have ordinary : (g.kind == "interface") = false := valid _ List.mem_cons_self
-    rw [List.flatMap_cons, List.map_append, List.flatMap_cons, List.map_append,
-      ih (fun y hy => valid y (List.mem_cons_of_mem _ hy))]
-    simp only [ordinary, Bool.false_eq_true, ↓reduceIte]
-    split <;> rfl
-
-theorem prelude_header {dst : NameScope} (same : sc.l3 = dst.l3) (n : String)
-    (plain : ∀ sig, dst.l3.prelSig n = some sig → ∀ g ∈ sig.generics,
-      (g.kind == "interface") = false) :
-    functionHeader sc (.prel n) = functionHeader dst (.prel n) := by
-  simp only [functionHeader, same]
-  cases found : dst.l3.prelSig n with
-  | none => rfl
-  | some sig => simp only [Option.map_some, plain_kinds sc dst _ (plain sig found)]
-
 mutual
 theorem full_argument_in {dst : NameScope} (same : sc.pr = dst.pr ∧ sc.l3 = dst.l3 ∧ sc.p = dst.p)
-    (rows : ∀ n, functionHeader sc (.prel n) = functionHeader dst (.prel n))
     (ks : List Kind) (a : Argument) : fullArgument sc ks a = fullArgument dst ks a := by
   cases a with
   | nominal d ys =>
     have eq : nominalHeader sc d = nominalHeader dst d := by
-      cases d <;> simp only [nominalHeader, same.1, same.2.1, same.2.2]
-    rw [fullArgument, fullArgument, full_list_in same rows ks ys]
+      cases d <;> simp only [nominalHeader, constructionHeader, same.1, same.2.1, same.2.2]
+    rw [fullArgument, fullArgument, full_list_in same ks ys]
     simp only [fitsNominal, eq]
   | function f ys =>
-    have eq : functionHeader sc f = functionHeader dst f := by
-      cases f with
-      | prel n => exact rows n
-      | decl => simp only [functionHeader, same.1, same.2.1, same.2.2]
-    rw [fullArgument, fullArgument, eq, full_list_in same rows ks ys]
+    rw [fullArgument, fullArgument, header_same same f, full_list_in same ks ys]
   | _ => rfl
 
 theorem full_list_in {dst : NameScope} (same : sc.pr = dst.pr ∧ sc.l3 = dst.l3 ∧ sc.p = dst.p)
-    (rows : ∀ n, functionHeader sc (.prel n) = functionHeader dst (.prel n))
     (ks : List Kind) (xs : List Argument) : fullList sc ks xs = fullList dst ks xs := by
   cases xs with
   | nil => rfl
   | cons y ys =>
-    rw [fullList, fullList, full_argument_in same rows ks y, full_list_in same rows ks ys]
+    rw [fullList, fullList, full_argument_in same ks y, full_list_in same ks ys]
 end
 
 private theorem const_scope {n : Nat} {c : CArg} :
@@ -536,20 +501,20 @@ theorem full_subterm (full : fullArgument sc ks a = true) (part : Subterm a b) :
     exact ih full.2
 
 mutual
-theorem substitute_full (ea : ExpandedArguments) (kinds : xs.map Argument.kind = ks)
+theorem substitute_full (kinds : xs.map Argument.kind = ks)
     (args : fullList sc [] xs = true) (a : Argument) (h : fullArgument sc ks a = true) :
     ∃ b, substitute xs a = some b ∧ fullArgument sc [] b = true := by
   cases a with
   | typeParam j =>
     exact PartTypes.formal_actual (P := fun x => fullArgument sc [] x = true)
-      ea kinds (full_members.mp args) .ty j h
+      argumentNumbering kinds (full_members.mp args) .ty j h
   | fnParam j =>
     exact PartTypes.formal_actual (P := fun x => fullArgument sc [] x = true)
-      ea kinds (full_members.mp args) .fn j h
+      argumentNumbering kinds (full_members.mp args) .fn j h
   | constant c =>
     rw [fullArgument, const_scope] at h
     have scope : ConstScoped (constants xs).length c := by
-      rw [(PartsWalk.counts xs).2, kinds]
+      rw [(argument_counts xs).2, kinds]
       exact h
     refine ⟨.constant (c.subst (constants xs)), rfl, ?_⟩
     rw [fullArgument, const_scope]
@@ -560,19 +525,19 @@ theorem substitute_full (ea : ExpandedArguments) (kinds : xs.map Argument.kind =
     exact closed
   | nominal d ys =>
     rw [fullArgument, Bool.and_eq_true] at h
-    obtain ⟨zs, eq, same, all⟩ := substitute_list_full ea kinds args ys h.2
+    obtain ⟨zs, eq, same, all⟩ := substitute_list_full kinds args ys h.2
     refine ⟨.nominal d zs, by simp [substitute, eq], ?_⟩
     rw [fullArgument, Bool.and_eq_true]
     exact ⟨by simpa only [fitsNominal, same] using h.1, all⟩
   | function r ys =>
     rw [fullArgument, Bool.and_eq_true] at h
-    obtain ⟨zs, eq, same, all⟩ := substitute_list_full ea kinds args ys h.2
+    obtain ⟨zs, eq, same, all⟩ := substitute_list_full kinds args ys h.2
     refine ⟨.function r zs, by simp [substitute, eq], ?_⟩
     rw [fullArgument, Bool.and_eq_true, same]
     exact ⟨h.1, all⟩
   | int | float | unit => exact ⟨_, rfl, rfl⟩
 
-theorem substitute_list_full (ea : ExpandedArguments) (kinds : xs.map Argument.kind = ks)
+theorem substitute_list_full (kinds : xs.map Argument.kind = ks)
     (args : fullList sc [] xs = true) (ys : List Argument) (h : fullList sc ks ys = true) :
     ∃ zs, substituteList xs ys = some zs ∧ zs.map Argument.kind = ys.map Argument.kind ∧
       fullList sc [] zs = true := by
@@ -580,10 +545,10 @@ theorem substitute_list_full (ea : ExpandedArguments) (kinds : xs.map Argument.k
   | nil => exact ⟨[], rfl, rfl, rfl⟩
   | cons a ys =>
     rw [fullList, Bool.and_eq_true] at h
-    obtain ⟨b, hb, fb⟩ := substitute_full ea kinds args a h.1
-    obtain ⟨zs, hz, same, fz⟩ := substitute_list_full ea kinds args ys h.2
+    obtain ⟨b, hb, fb⟩ := substitute_full kinds args a h.1
+    obtain ⟨zs, hz, same, fz⟩ := substitute_list_full kinds args ys h.2
     exact ⟨b :: zs, by simp [substituteList, hb, hz],
-      by simp only [List.map_cons, same, (ea.2.2.2.1 xs a b hb).1],
+      by simp only [List.map_cons, same, (argumentSubstitution xs a b hb).1],
       Bool.and_eq_true_iff.mpr ⟨fb, fz⟩⟩
 end
 
@@ -603,7 +568,7 @@ private inductive Slots (caller : Inst) : List FnArg → List Inst → Prop wher
   | formal {k : Nat} {j xs ys} : caller.fns[k]? = some j → Slots caller xs ys →
       Slots caller (.formal k :: xs) (j :: ys)
   | ref {r tys fs js xs ys} : Slots caller fs js → Slots caller xs ys →
-      Slots caller (.ref r tys fs :: xs) (⟨r, tys.map (substTy caller.tys), js⟩ :: ys)
+      Slots caller (.ref r tys fs :: xs) (⟨r, tys.map (substTy caller), js⟩ :: ys)
 
 variable {caller : Inst} {fs : List FnArg} {js : List Inst}
 
@@ -808,9 +773,9 @@ private theorem split_substitution (h : substituteList xs (a :: ys) = some zs) :
   obtain ⟨bs, hs, eq⟩ := Option.bind_eq_some_iff.mp rest
   exact ⟨b, bs, hb, hs, (Option.some.inj eq).symm⟩
 
-private theorem constant_substitution (ea : ExpandedArguments) (h : substitute xs a = some b) :
+private theorem constant_substitution (h : substitute xs a = some b) :
     constants [b] = (constants [a]).map (CArg.subst (constants xs)) := by
-  have kind := (ea.2.2.2.1 xs a b h).1
+  have kind := (argumentSubstitution xs a b h).1
   cases a with
   | constant c =>
     rw [substitute] at h
@@ -818,8 +783,8 @@ private theorem constant_substitution (ea : ExpandedArguments) (h : substitute x
     rfl
   | _ => cases b <;> first | rfl | cases kind
 
-private theorem parts_substitution (ea : ExpandedArguments) (h : substituteList xs ys = some zs) :
-    typeParts zs = (typeParts ys).map (fun t => t.subst (typeParts xs) (constants xs)) ∧
+private theorem parts_substitution (h : substituteList xs ys = some zs) :
+    typeParts zs = (typeParts ys).map (Ty.subst (typeParts xs) (constants xs) (fnParts xs)) ∧
     constants zs = (constants ys).map (CArg.subst (constants xs)) := by
   induction ys generalizing zs with
   | nil => rw [substituteList] at h; cases h; exact ⟨rfl, rfl⟩
@@ -827,38 +792,37 @@ private theorem parts_substitution (ea : ExpandedArguments) (h : substituteList 
     obtain ⟨b, bs, hb, hs, rfl⟩ := split_substitution h
     obtain ⟨types, values⟩ := ih hs
     constructor
-    · rw [typeParts, typeParts, (ea.2.2.2.1 xs a b hb).2, types, List.map_append]
+    · rw [typeParts, typeParts, (argumentSubstitution xs a b hb).2, types, List.map_append]
       cases typePart a <;> rfl
     · have cons (x : Argument) (l : List Argument) :
           constants (x :: l) = constants [x] ++ constants l := by cases x <;> rfl
-      rw [cons b bs, cons a ys, values, constant_substitution ea hb, List.map_append]
+      rw [cons b bs, cons a ys, values, constant_substitution hb, List.map_append]
 
 /-- The same application check covers the arguments of nested callbacks. -/
 def CheckedParts (inv : Inventory) (i : Instance) (xs : List Argument) : Prop :=
   ∀ y ∈ xs, ∀ z, Subterm y z → ∀ t, typePart z = some t →
     Applied inv t ∧ Scoped (typeParts i.args).length (constants i.args).length t
 
-theorem argumentRefs_subst (ea : ExpandedArguments) (program : ProgramInventory inv)
+theorem argumentRefs_subst (closed : closedArgs i.args = true)
     (checked : CheckedParts inv i xs) (full : fullList sc ks xs = true)
     (count : ks.count .const = (constants i.args).length)
     (sub : substituteList i.args xs = some ys) :
-    (argumentRefs (typeParts i.args).length xs).map (substTy (encoding.pack i).tys) =
+    (argumentRefs (typeParts i.args).length xs).map (substTy (encoding.pack i)) =
       keyTys ys := by
-  obtain ⟨types, values⟩ := parts_substitution ea sub
+  obtain ⟨types, values⟩ := parts_substitution sub
   rw [argumentRefs, keyTys, types, values, List.map_append]
   congr 1
   · rw [List.map_map, List.map_map]
     apply List.map_congr_left
     intro u hu
     obtain ⟨x, hx, ty⟩ := PartTypes.mem_typeParts hu
-    obtain ⟨app, scope⟩ := checked x hx x (.self _) u ty
-    exact subst_type program app scope
+    exact subst_type closed (checked x hx x (.self _) u ty).2
   · rw [List.map_map, List.map_map]
     apply List.map_congr_left
     intro c hc
     have h := full_members.mp full _ (GeneratedProof.constant_mem hc)
     rw [fullArgument, const_scope, count] at h
-    exact (const_prefix (typeParts i.args) h []).trans (List.append_nil _)
+    exact (const_prefix i h []).trans (List.append_nil _)
 
 /-- Filtering for function slots in the actual vector has exactly the
 order of the function component of the key. Closedness excludes any
@@ -897,7 +861,7 @@ private theorem skip_head (nt : Nat) (a : Argument) (h : a.kind ≠ .fn) (xs : L
   | fnParam | function => exact (h rfl).elim
   | _ => rw [functionRefs, encodeFns] <;> simp
 
-private theorem function_slots (ea : ExpandedArguments) (program : ProgramInventory inv)
+private theorem function_slots
     (closed : closedArgs i.args = true) (count : ks.count .const = (constants i.args).length)
     (xs ys : List Argument) (checked : CheckedParts inv i xs)
     (full : fullList sc ks xs = true) (sub : substituteList i.args xs = some ys) :
@@ -911,7 +875,7 @@ private theorem function_slots (ea : ExpandedArguments) (program : ProgramInvent
   | cons a xs =>
     obtain ⟨b, bs, hb, hs, rfl⟩ := split_substitution sub
     rw [fullList, Bool.and_eq_true] at full
-    have rest := function_slots ea program closed count xs bs
+    have rest := function_slots closed count xs bs
       (fun x hx => checked x (List.mem_cons_of_mem _ hx)) full.2 hs
     by_cases fn : a.kind = .fn
     · cases a with
@@ -927,24 +891,24 @@ private theorem function_slots (ea : ExpandedArguments) (program : ProgramInvent
         have nested : CheckedParts inv i us := by
           intro x hx y hy
           exact checked _ List.mem_cons_self y (.function r us x y hx hy)
-        rw [functionRefs, encodeFns, ← argumentRefs_subst ea program nested args.2 count hv]
-        exact .ref (function_slots ea program closed count us vs nested args.2 hv) rest
+        rw [functionRefs, encodeFns, ← argumentRefs_subst closed nested args.2 count hv]
+        exact .ref (function_slots closed count us vs nested args.2 hv) rest
       | _ => cases fn
-    · have skip : b.kind ≠ .fn := fun eq => fn ((ea.2.2.2.1 _ _ _ hb).1.symm.trans eq)
+    · have skip : b.kind ≠ .fn := fun eq => fn ((argumentSubstitution _ _ _ hb).1.symm.trans eq)
       rw [(skip_head (typeParts i.args).length _ fn xs).1, (skip_head 0 _ skip bs).2]
       exact rest
 
 /-- Substituting the two projections in the call record gives exactly
 the callee's key, including every nested function argument. -/
-theorem call_key (ea : ExpandedArguments) (program : ProgramInventory inv)
+theorem call_key
     (closed : closedArgs i.args = true) (count : ks.count .const = (constants i.args).length)
     (checked : CheckedParts inv i xs) (full : fullList sc ks xs = true)
     (sub : substituteList i.args xs = some ys) (r : DeclRef) :
-    Inst.mk r ((argumentRefs (typeParts i.args).length xs).map (substTy (encoding.pack i).tys))
+    Inst.mk r ((argumentRefs (typeParts i.args).length xs).map (substTy (encoding.pack i)))
       (fnActuals (encoding.pack i) (functionRefs (typeParts i.args).length xs)) =
       encoding.pack ⟨r, ys⟩ := by
-  rw [argumentRefs_subst ea program checked full count sub,
-    (function_slots ea program closed count xs ys checked full sub).actuals]
+  rw [argumentRefs_subst closed checked full count sub,
+    (function_slots closed count xs ys checked full sub).actuals]
   rfl
 
 end Functions
@@ -955,38 +919,73 @@ section Calls
 variable {sc : NameScope} {j : Instance} {xs ys : List Argument}
   {sel : Modules.Select} {u : Modules.BoundUnit}
 
-private theorem checked_use (ea : ExpandedArguments) (args : ArgumentsPass pr l3 p)
-    (scope : ScopeOf pr l3 p r sc) (use : Use sc s a) :
+/-- What the premises of the view theorem give about the unit: it is bound,
+its records have the source shape, and its written arguments pass their
+checks, which `applications` states of every declaration. -/
+structure UnitFacts (pr : Params) (l3 : L3Params) (p : Modules.Program) (u : Modules.BoundUnit) :
+    Prop where
+  bound : Modules.boundUnit p = .ok u
+  source : SourceFormat p
+  arguments : ArgumentsPass pr l3 p
+  applications : UnitApplications pr l3 p
+
+/-- A scope of a declaration that a module of this program reads. -/
+structure InProgram (pr : Params) (l3 : L3Params) (p : Modules.Program) (sc : NameScope) : Prop where
+  record : ApplicationReports.InRecord sc
+  params : sc.pr = pr
+  tables : sc.l3 = l3
+  program : sc.p = p
+
+theorem scope_in (scope : ScopeOf pr l3 p r sc) : InProgram pr l3 p sc := by
+  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
+  exact ⟨ApplicationReports.inRecord hm hd, rfl, rfl, rfl⟩
+
+theorem UnitFacts.kinds (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc) : KindChecks sc := by
+  obtain ⟨v, rfl, rfl, rfl⟩ := v
+  obtain ⟨home, decl⟩ := v.moduleDecl
+  have check := facts.applications sc.m home sc.f sc.d decl
+  rw [← v.original] at check
+  exact check.kinds facts.arguments
+
+private theorem UnitFacts.bindings (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc)
+    (s : Site) (a : Argument) : UseBindings sc s a := by
+  obtain ⟨v, rfl, rfl, rfl⟩ := v
+  obtain ⟨_, unit⟩ := v.selected
+  have shape := facts.source.shape _ _ unit.decl
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
+  exact facts.source.useBindings (fun g hg => SourceRecord.generic_ok shape.1 hg) s a
+
+private theorem used_headers (v : InProgram pr l3 p sc) (use : Use sc s a) : FunctionHeaders sc a := by
+  obtain ⟨_, unit⟩ := v.record.selected
+  exact use_headers unit use
+
+theorem checked_use (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc) (use : Use sc s a) :
     ∀ b, Subterm a b → ∀ t, typePart b = some t →
       ArgumentType (Inventory.ofProgram pr l3 p) (boundsOf sc sc.d) ((header sc).count .const) t := by
-  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
-  have check := (ea.1 pr l3 p m hm (args m hm).1).2 f d hd
-  exact (check.1 args).2.2.2 s a use
+  have types := (facts.kinds v).uses.projectedType s a use (facts.bindings v s a)
+  rwa [v.params, v.tables, v.program] at types
 
-private theorem checked_call (ea : ExpandedArguments) (args : ArgumentsPass pr l3 p)
-    (scope : ScopeOf pr l3 p r sc) (call : Call sc s a) :
-    fullCall sc a = true := by
-  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
-  have check := (ea.1 pr l3 p m hm (args m hm).1).2 f d hd
-  exact (check.1 args).2.1 s a call
+private theorem checked_call (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc)
+    (call : Call sc s a) : fullCall sc a = true :=
+  (facts.kinds v).uses.call s a call (facts.bindings v s a) (used_headers v (.inl call))
 
 /-- The expansion and binder counts used by the argument check suffice
 for the entire function tree, including nested function actuals. -/
-theorem checked_call_key (ea : ExpandedArguments) (formed : Formed pr l3 p)
-    (scope : ScopeOf pr l3 p i.fn sc) (kinds : i.args.map Argument.kind = header sc)
+theorem checked_call_key (facts : UnitFacts pr l3 p u)
+    (v : InProgram pr l3 p sc) (kinds : i.args.map Argument.kind = header sc)
     (closed : closedArgs i.args = true) (call : Call sc s (.function r xs))
     (sub : substituteList i.args xs = some ys) :
     Modules.Inst.mk r
-      ((argumentRefs (typeParts i.args).length xs).map (Modules.substTy (encoding.pack i).tys))
+      ((argumentRefs (typeParts i.args).length xs).map (Modules.substTy (encoding.pack i)))
       (Modules.fnActuals (encoding.pack i) (functionRefs (typeParts i.args).length xs)) =
       encoding.pack ⟨r, ys⟩ := by
-  have all := checked_use ea formed.2 scope (s := s) (a := .function r xs) (.inl call)
-  have full := checked_call ea formed.2 scope call
+  have all := checked_use facts v (s := s) (a := .function r xs) (.inl call)
+  have full := checked_call facts v call
   rw [fullCall, Bool.and_eq_true] at full
-  obtain ⟨nt, nc⟩ := PartsWalk.counts i.args
+  obtain ⟨nt, nc⟩ := argument_counts i.args
   rw [kinds, PartTypes.header_types] at nt
   rw [kinds] at nc
-  refine call_key ea formed.1.1 closed nc.symm ?_ full.2 sub r
+  refine call_key (inv := Inventory.ofProgram pr l3 p) closed nc.symm ?_ full.2 sub r
   intro y hy z hz t ht
   rw [nt, nc]
   exact all z (.function r xs y z hy hz) t ht
@@ -1101,8 +1100,10 @@ theorem templates_of (src : SourceFormat p) (args : ArgumentsPass pr l3 p)
   have path := direct_path sc (some k) c
   change Tracks sc (typeBinders sc.d.header.generics).length c.site
     (fun a => TargetOf sc k c a) (calleeView sc (typeBinders sc.d.header.generics).length k c)
-  simp only [TargetOf, resolveCallee, TCtx.of, calleeView]
-  cases found : (Id.run ((resolveCalleeIn sc (some k) c).run {})).1 with
+  have same := calleeOf_eq (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (some k) c
+  change calleeOf sc (some k) c = _ at same
+  simp only [TargetOf, ← same, calleeView]
+  cases found : calleeOf sc (some k) c with
   | none =>
     dsimp only
     split
@@ -1158,20 +1159,20 @@ private theorem supplied_of_header (args : fullList sc [] xs = true)
   obtain ⟨dst, boundary, same⟩ := Option.map_eq_some_iff.mp get
   exact ⟨dst, boundary, same.symm⟩
 
-private theorem supplied_call (ea : ExpandedArguments)
+private theorem supplied_call
     (kinds : xs.map Argument.kind = header sc) (args : fullList sc [] xs = true)
     (full : fullCall sc a = true) (sub : substitute xs a = some b) :
     ∃ f ys, b = .function f ys ∧ Supplied sc f ys := by
   cases a with
   | fnParam k =>
     obtain ⟨f, ys, rfl, _⟩ := formal_slot xs (list_closed _ args) k sub
-    obtain ⟨v, eq, ok⟩ := substitute_full ea kinds args (.fnParam k) full
+    obtain ⟨v, eq, ok⟩ := substitute_full kinds args (.fnParam k) full
     cases Option.some.inj (eq.symm.trans sub)
     rw [fullArgument, Bool.and_eq_true] at ok
     exact ⟨f, ys, rfl, supplied_of_header ok.2 (.inr (eq_of_beq ok.1))⟩
   | function f ys =>
     rw [fullCall, Bool.and_eq_true] at full
-    obtain ⟨zs, eq, same, ok⟩ := substitute_list_full ea kinds args ys full.2
+    obtain ⟨zs, eq, same, ok⟩ := substitute_list_full kinds args ys full.2
     rw [substitute, eq, Option.map_some] at sub
     cases sub
     refine ⟨f, zs, rfl, supplied_of_header ok (.inl ?_)⟩
@@ -1179,16 +1180,15 @@ private theorem supplied_call (ea : ExpandedArguments)
     exact eq_of_beq full.1
   | _ => cases full
 
-theorem request_arguments (ea : ExpandedArguments) (args : ArgumentsPass pr l3 p)
-    (bound : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r)
+theorem request_arguments (facts : UnitFacts pr l3 p u) (entry : Entry pr l3 p r)
     (reach : Reachable pr l3 p r i) (step : Requests pr l3 p i j s)
     (complete : ∀ sc, Defined pr l3 p i.fn sc →
       i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true) :
     ∃ sc, Defined pr l3 p i.fn sc ∧ Supplied sc j.fn j.args := by
   obtain ⟨sc, a, body, call, sub⟩ := step
-  have scope := reachable_definition_scope bound entry reach body
+  have scope := scope_in (reachable_definition_scope facts.bound entry reach body)
   obtain ⟨kinds, ready⟩ := complete sc body
-  obtain ⟨f, ys, eq, ok⟩ := supplied_call ea kinds ready (checked_call ea args scope call) sub
+  obtain ⟨f, ys, eq, ok⟩ := supplied_call kinds ready (checked_call facts scope call) sub
   obtain ⟨rfl, rfl⟩ := Argument.function.inj eq
   exact ⟨sc, body, ok⟩
 
@@ -1200,48 +1200,39 @@ theorem supplied_nominal {d : NominalDemand} (args : fullList sc [] xs = true)
   cases part with
   | function _ _ x _ mem sub => exact full_subterm (full_members.mp args x mem) sub
 
-private theorem checked_argument (ea : ExpandedArguments) (args : ArgumentsPass pr l3 p)
-    (scope : ScopeOf pr l3 p r sc) (use : ArgumentUse sc s a) :
-    fullArgument sc (header sc) a = true := by
-  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
-  have check := (ea.1 pr l3 p m hm (args m hm).1).2 f d hd
-  exact (check.1 args).2.2.1 s a use
+private theorem checked_argument (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc)
+    (use : ArgumentUse sc s a) : fullArgument sc (header sc) a = true :=
+  (facts.kinds v).uses.argument s a use (facts.bindings v s a) (used_headers v (.inr use))
 
-theorem supplied_signature (ea : ExpandedArguments) (pass : ArgumentsPass pr l3 p)
+theorem supplied_signature (facts : UnitFacts pr l3 p u)
     (scope : ScopeOf pr l3 p r sc) (kinds : xs.map Argument.kind = header sc)
     (args : fullList sc [] xs = true) (use : SignatureItem sc a)
     (sub : substitute xs a = some b) : fullArgument sc [] b = true := by
-  have full := checked_argument ea pass scope (signatureArgument use)
-  obtain ⟨v, eq, ok⟩ := substitute_full ea kinds args a full
+  have full := checked_argument facts (scope_in scope) (signatureArgument use)
+  obtain ⟨v, eq, ok⟩ := substitute_full kinds args a full
   cases Option.some.inj (eq.symm.trans sub)
   exact ok
 
 /-- A constant's type is read in the declaring record. Its source shape
 gives an empty parameter list and a nonempty type, so it is among the
 checked written arguments even for a read from another module. -/
-theorem supplied_constant (ea : ExpandedArguments) (pass : ArgumentsPass pr l3 p)
-    (bound : Modules.boundUnit p = .ok u) (input : SourceFormat p)
+theorem supplied_constant (facts : UnitFacts pr l3 p u)
     (scope : ScopeOf pr l3 p r sc) {src : NameScope}
     (read : (s, src) ∈ constantSources sc) (item : ItemAt src none src.d.site src.d.constTy a) :
-    src = NameScope.of pr l3 p src.m src.f src.d ∧ fullArgument src [] a = true := by
-  have selected : Selection.InUnit u sc := by
-    obtain ⟨m, hm, f, decl, hd, _, _, rfl⟩ := scope
-    simp only [Modules.Program.unitModules, bound] at hm
-    obtain ⟨g, hg, rows⟩ := List.mem_flatMap.mp hd
-    obtain ⟨d', hd', eq⟩ := List.mem_map.mp rows
-    cases eq
-    exact ⟨bound, hm, hg, hd'⟩
-  obtain ⟨owner, hk, source⟩ := selected.constant_decl read
-  have atSource : src = NameScope.of pr l3 p src.m src.f src.d := by
-    obtain ⟨_, _, _, _, _, _, _, rfl⟩ := scope
+    InProgram pr l3 p src ∧ fullArgument src [] a = true := by
+  obtain ⟨⟨selected, _⟩, rfl, rfl, rfl⟩ := scope_in scope
+  obtain ⟨_, unit⟩ := selected
+  obtain ⟨owner, hk, source⟩ := unit.constant_decl read
+  have own : InProgram sc.pr sc.l3 sc.p src := by
+    refine ⟨⟨⟨_, owner⟩, ?_⟩, congrArg NameScope.pr source, congrArg NameScope.l3 source,
+      congrArg NameScope.p source⟩
+    rw [congrArg NameScope.pr source, congrArg NameScope.l3 source, congrArg NameScope.p source]
     exact source
-  refine ⟨atSource, ?_⟩
-  have same : src.p = p := congrArg NameScope.p atSource
-  have decl : src.d ∈ (p.view src.f).decls := by rw [← same]; exact owner.decl
-  have file : src.f ∈ p.recordsOf src.m := by rw [← same]; exact owner.file
+  refine ⟨own, ?_⟩
+  have decl : src.d ∈ (sc.p.view src.f).decls := by rw [← own.program]; exact owner.decl
   have kind : src.d.kind = .constDecl := by
     cases h : src.d.kind <;> rw [h] at hk <;> first | rfl | cases hk
-  have shape := input.shape _ _ decl
+  have shape := facts.source.shape _ _ decl
   simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
   have empty := shape.1
   simp only [SourceRecord.genericHeader, kind, List.isEmpty_iff] at empty
@@ -1255,65 +1246,55 @@ theorem supplied_constant (ea : ExpandedArguments) (pass : ArgumentsPass pr l3 p
     | cons => rfl
   have use : ArgumentUse src src.d.site a := by
     refine .inr (.inl ⟨none, src.d.constTy, .inl ?_, item⟩)
-    simp only [rawItems, List.mem_append]
+    simp only [expansionItems, nonInitializerItems, List.mem_append]
     repeat apply Or.inl
     simp only [Modules.DeclView.writtenTypes, List.mem_append]
     exact .inl (.inl (.inr (by simp [present])))
-  have home : src.m ∈ p.unitModules := by
-    simp only [Modules.Program.unitModules, bound]
-    exact owner.home
-  have check : ApplicationChecks src := by
-    rw [atSource]
-    exact (ea.1 pr l3 p _ home (pass _ home).1).2 _ _
-      (List.mem_flatMap.mpr ⟨src.f, file, List.mem_map.mpr ⟨src.d, decl, rfl⟩⟩)
-  have localPass : ArgumentsPass src.pr src.l3 src.p := by rw [atSource]; exact pass
   rw [← head]
-  exact (check.1 localPass).2.2.1 _ _ use
+  exact checked_argument facts own use
 
-theorem supplied_use (ea : ExpandedArguments) (pass : ArgumentsPass pr l3 p)
-    (scope : ScopeOf pr l3 p r sc) (kinds : xs.map Argument.kind = header sc)
+theorem supplied_use (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc)
+    (kinds : xs.map Argument.kind = header sc)
     (args : fullList sc [] xs = true) (use : Use sc s a)
     (sub : substitute xs a = some b) {d : NominalDemand} (part : Subterm b d.term) :
     fullArgument sc [] d.term = true := by
   rcases use with call | arg
-  · obtain ⟨f, ys, rfl, ok⟩ := supplied_call ea kinds args (checked_call ea pass scope call) sub
+  · obtain ⟨f, ys, rfl, ok⟩ := supplied_call kinds args (checked_call facts v call) sub
     exact supplied_nominal ok.1 part
-  · obtain ⟨v, eq, ok⟩ := substitute_full ea kinds args a (checked_argument ea pass scope arg)
+  · obtain ⟨_, eq, ok⟩ := substitute_full kinds args a (checked_argument facts v arg)
     cases Option.some.inj (eq.symm.trans sub)
     exact full_subterm ok part
 
-private theorem template_step (ea : ExpandedArguments) (formed : Formed pr l3 p)
-    (source : SourceFormat p) (body : Defined pr l3 p i.fn sc)
-    (scope : ScopeOf pr l3 p i.fn sc) (kinds : i.args.map Argument.kind = header sc)
+private theorem template_step (facts : UnitFacts pr l3 p u) (body : Defined pr l3 p i.fn sc)
+    (scope : InProgram pr l3 p sc) (kinds : i.args.map Argument.kind = header sc)
     (args : fullList sc [] i.args = true) (call : Call sc s a) {ce : Modules.Callee}
     (tmpl : Template sc (typeBinders sc.d.header.generics).length a ce) :
     ∃ dst : Instance, substitute i.args a = some (.function dst.fn dst.args) ∧
       Modules.stepOf pr p sc.m sc.f (encoding.pack i) ⟨ce, s⟩ =
         some (.inst (encoding.pack dst) s) := by
   have closed := list_closed _ args
-  have full := checked_call ea formed.2 scope call
+  have full := checked_call facts scope call
   cases tmpl with
   | formal k =>
-    obtain ⟨b, sub, _⟩ := substitute_full ea kinds args (.fnParam k) full
+    obtain ⟨b, sub, _⟩ := substitute_full kinds args (.fnParam k) full
     obtain ⟨g, zs, rfl, key⟩ := formal_slot _ closed k sub
     refine ⟨⟨g, zs⟩, sub, ?_⟩
     change Option.map (fun v => Modules.CallStep.inst v s) ((encodeFns i.args)[k]?) = _
     rw [key] <;> rfl
   | @direct q g xs found =>
     rw [fullCall, Bool.and_eq_true] at full
-    obtain ⟨ys, sub, _, _⟩ := substitute_list_full ea kinds args xs full.2
-    have key := checked_call_key ea formed scope kinds closed call sub
+    obtain ⟨ys, sub, _, _⟩ := substitute_list_full kinds args xs full.2
+    have key := checked_call_key facts scope kinds closed call sub
     refine ⟨⟨g, ys⟩, by simp [substitute, sub], ?_⟩
     obtain ⟨m, f, d, get, rfl⟩ := body
     have info := definition_info get
-    have offset := (binder_counts source info.1 info.2 kinds).1
+    have offset := (binder_counts facts.source info.1 info.2 kinds).1
     change Modules.resolveFn pr p m f q = some g at found
     simp only [Modules.stepOf, NameScope.of, found, Option.map_some, offset, key]
 
 /-- Both directions retain the site, even if two calls have the same
 instance key or one actual is shared by several formal slots. -/
-theorem recorded_calls (ea : ExpandedArguments) (formed : Formed pr l3 p)
-    (bound : Modules.boundUnit p = .ok u) (source : SourceFormat p)
+theorem recorded_calls (facts : UnitFacts pr l3 p u)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
     (complete : ∀ sc, Defined pr l3 p i.fn sc →
       i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true)
@@ -1322,7 +1303,7 @@ theorem recorded_calls (ea : ExpandedArguments) (formed : Formed pr l3 p)
     (dst : Modules.Inst) (site : Site) :
     Modules.CallStep.inst dst site ∈ Modules.callsOf pr (p.typed pr l3) (encoding.pack i) ↔
       ∃ j, Requests pr l3 p i j site ∧ dst = encoding.pack j := by
-  rw [recorded_step bound source entry reach]
+  rw [recorded_step facts.bound facts.source entry reach]
   constructor
   · rintro ⟨sc, body, k, c, mem, ce, view, step⟩
     have same : sc.pr = pr ∧ sc.p = p := by
@@ -1332,16 +1313,16 @@ theorem recorded_calls (ea : ExpandedArguments) (formed : Formed pr l3 p)
       (by rw [same.1, same.2]; exact step)
     have call : Call sc c.site a := ⟨k, c, mem, rfl, target⟩
     obtain ⟨kinds, args⟩ := complete sc body
-    obtain ⟨j, sub, out⟩ := template_step ea formed source body
-      (reachable_definition_scope bound entry reach body) kinds args call tmpl
+    obtain ⟨j, sub, out⟩ := template_step facts body
+      (scope_in (reachable_definition_scope facts.bound entry reach body)) kinds args call tmpl
     obtain ⟨eq, rfl⟩ := Modules.CallStep.inst.inj (Option.some.inj (step.symm.trans out))
     exact ⟨j, ⟨sc, a, body, call, sub⟩, eq⟩
   · rintro ⟨j, ⟨sc, a, body, ⟨k, c, mem, rfl, target⟩, sub⟩, rfl⟩
     obtain ⟨ce, view, tmpl⟩ := (templates sc body k c mem).1 a target
     have call : Call sc c.site a := ⟨k, c, mem, rfl, target⟩
     obtain ⟨kinds, args⟩ := complete sc body
-    obtain ⟨other, sub', out⟩ := template_step ea formed source body
-      (reachable_definition_scope bound entry reach body) kinds args call tmpl
+    obtain ⟨other, sub', out⟩ := template_step facts body
+      (scope_in (reachable_definition_scope facts.bound entry reach body)) kinds args call tmpl
     have eq : j = other := by
       obtain ⟨fn, actuals⟩ := Argument.function.inj (Option.some.inj (sub.symm.trans sub'))
       change Instance.mk j.fn j.args = Instance.mk other.fn other.args
@@ -1349,84 +1330,160 @@ theorem recorded_calls (ea : ExpandedArguments) (formed : Formed pr l3 p)
     rw [eq]
     exact ⟨sc, body, k, c, mem, ce, view, out⟩
 
-/-- Keep the applications inside callbacks as well as the outer one.
-A later call through a formal can select any of these applications. -/
-private def AppliedCalls (inv : Inventory) (i : Instance) : Prop :=
-  ∀ g xs, Subterm (.function i.fn i.args) (.function g xs) →
-    ∀ t ∈ typeParts xs, Applied inv t
+/-- A type of a key is the type of an argument at some depth of its functions. -/
+private theorem key_part {a : Argument} (h : t ∈ keyType a) : ∃ b, Subterm a b ∧ typePart b = some t := by
+  suffices ∀ n, ∀ a : Argument, sizeOf a ≤ n → t ∈ keyType a → ∃ b, Subterm a b ∧ typePart b = some t from
+    this _ a (Nat.le_refl _) h
+  intro n
+  induction n with
+  | zero => intro a size; cases a <;> simp at size
+  | succ n ih =>
+    intro a size ht
+    cases a with
+    | function r ys =>
+      rw [keyType] at ht
+      have each : ∀ ys : List Argument, sizeOf ys ≤ n → t ∈ keyTypes ys →
+          ∃ y ∈ ys, ∃ b, Subterm y b ∧ typePart b = some t := by
+        intro ys
+        induction ys with
+        | nil => intro _ h; cases h
+        | cons y ys more =>
+          intro le h
+          simp only [List.cons.sizeOf_spec] at le
+          rw [keyTypes, List.mem_append] at h
+          rcases h with h | h
+          · obtain ⟨b, sub, ty⟩ := ih y (by omega) h
+            exact ⟨y, List.mem_cons_self, b, sub, ty⟩
+          · obtain ⟨z, hz, found⟩ := more (by omega) h
+            exact ⟨z, List.mem_cons_of_mem _ hz, found⟩
+      simp only [Argument.function.sizeOf_spec] at size
+      obtain ⟨y, hy, b, sub, ty⟩ := each ys (by omega) ht
+      exact ⟨b, .function _ _ y b hy sub, ty⟩
+    | constant | fnParam => cases ht
+    | _ => exact ⟨_, .self _, List.mem_singleton.mp ht ▸ rfl⟩
 
-private theorem applied_step (ea : ExpandedArguments) (args : ArgumentsPass pr l3 p)
-    (before : AppliedCalls (Inventory.ofProgram pr l3 p) i)
-    (scope : ScopeOf pr l3 p i.fn sc) (call : Call sc s a)
-    (sub : substitute i.args a = some (.function j.fn j.args)) :
-    AppliedCalls (Inventory.ofProgram pr l3 p) j := by
-  intro g zs part t ht
-  rcases GeneratedProof.origin (d := .function g) (ys := zs) part rfl sub with
-    ⟨x, hx, old⟩ | ⟨us, written, eq⟩
-  · exact before g zs (.function _ _ x _ hx old) t ht
-  rw [(parts_substitution ea eq).1] at ht
-  obtain ⟨v, hv, rfl⟩ := List.mem_map.mp ht
-  obtain ⟨y, hy, ty⟩ := PartTypes.mem_typeParts hv
-  have nested : Subterm a y :=
-    GeneratedProof.trans written (.function g us y y hy (.self _))
-  have app := (checked_use ea args scope (s := s) (.inl call) y nested v ty).1
-  exact app.subst (before i.fn i.args (.self _)) _
+private theorem key_actual {a : Argument} (mem : a ∈ xs) (h : t ∈ keyType a) : t ∈ keyTypes xs := by
+  induction xs with
+  | nil => cases mem
+  | cons x xs ih =>
+    rw [keyTypes, List.mem_append]
+    rcases List.mem_cons.mp mem with rfl | rest
+    · exact .inl h
+    · exact .inr (ih rest)
 
-private theorem applied_walk (ea : ExpandedArguments) (args : ArgumentsPass pr l3 p)
-    (bound : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r)
+/-- A type argument's key types are its own type, which substitution takes to
+the substituted type. A type parameter instead names an actual. -/
+private theorem applied_type {inv : Inventory} (actuals : ∀ t ∈ keyTypes xs, Applied inv t)
+    (kind : a.kind = .ty) (before : ∀ t ∈ keyType a, Applied inv t)
+    (sub : substitute xs a = some b) : ∀ t ∈ keyType b, Applied inv t := by
+  have same := argumentSubstitution xs a b sub
+  have own {c : Argument} (h : c.kind = .ty) : keyType c = (typePart c).toList := by
+    cases c <;> first | rfl | cases h
+  rw [own (same.1.trans kind), same.2]
+  rw [own kind] at before
+  intro t ht
+  cases ty : typePart a with
+  | none => rw [ty] at ht; cases ht
+  | some v =>
+    rw [ty] at ht before
+    rw [List.mem_singleton.mp ht]
+    exact (before v (List.mem_singleton.mpr rfl)).subst (fun u hu => actuals u (key_mem hu)) _
+      (functions_applied xs actuals)
+
+mutual
+private theorem applied_argument {inv : Inventory} (actuals : ∀ t ∈ keyTypes xs, Applied inv t)
+    (a : Argument) (before : ∀ t ∈ keyType a, Applied inv t) (b : Argument)
+    (sub : substitute xs a = some b) : ∀ t ∈ keyType b, Applied inv t := by
+  cases a with
+  | fnParam k =>
+    intro t ht
+    exact actuals t (key_actual (GeneratedProof.actual_mem (k := .fn) (j := k) sub) ht)
+  | constant c =>
+    rw [substitute] at sub
+    cases sub
+    intro t ht
+    cases ht
+  | function r ys =>
+    rw [substitute] at sub
+    obtain ⟨zs, eq, rfl⟩ := Option.map_eq_some_iff.mp sub
+    rw [keyType] at before ⊢
+    exact applied_arguments actuals ys before zs eq
+  | _ => exact applied_type actuals rfl before sub
+
+private theorem applied_arguments {inv : Inventory} (actuals : ∀ t ∈ keyTypes xs, Applied inv t)
+    (ys : List Argument) (before : ∀ t ∈ keyTypes ys, Applied inv t) (zs : List Argument)
+    (sub : substituteList xs ys = some zs) : ∀ t ∈ keyTypes zs, Applied inv t := by
+  cases ys with
+  | nil =>
+    rw [substituteList] at sub
+    cases sub
+    intro t ht
+    cases ht
+  | cons a ys =>
+    obtain ⟨b, bs, hb, hs, rfl⟩ := split_substitution sub
+    rw [keyTypes] at before
+    intro t ht
+    rw [keyTypes, List.mem_append] at ht
+    exact ht.elim
+      (applied_argument actuals a (fun u hu => before u (List.mem_append_left _ hu)) b hb t)
+      (applied_arguments actuals ys (fun u hu => before u (List.mem_append_right _ hu)) bs hs t)
+end
+
+private theorem applied_walk (facts : UnitFacts pr l3 p u) (entry : Entry pr l3 p r)
     (path : Walk (Calls pr l3 p) i j) :
-    Reachable pr l3 p r i → AppliedCalls (Inventory.ofProgram pr l3 p) i →
-      AppliedCalls (Inventory.ofProgram pr l3 p) j := by
+    Reachable pr l3 p r i → (∀ t ∈ keyTypes i.args, Applied (Inventory.ofProgram pr l3 p) t) →
+      ∀ t ∈ keyTypes j.args, Applied (Inventory.ofProgram pr l3 p) t := by
   induction path with
   | refl => exact fun _ h => h
   | next x y _ step _ ih =>
     intro reach before
     refine ih (GeneratedProof.joinWalk reach (.next x y y step (.refl _))) ?_
     obtain ⟨s, sc, a, body, call, sub⟩ := step
-    exact applied_step ea args before (reachable_definition_scope bound entry reach body) call sub
+    have v := scope_in (reachable_definition_scope facts.bound entry reach body)
+    have written : ∀ t ∈ keyType a, Applied (Inventory.ofProgram pr l3 p) t := by
+      intro t ht
+      obtain ⟨b, part, ty⟩ := key_part ht
+      exact (checked_use facts v (s := s) (.inl call) b part t ty).1
+    have after := applied_argument before a written _ sub
+    rwa [keyType] at after
 
-theorem applied_actuals (ea : ExpandedArguments) (passed : ModulesPass pr l3 sel p u)
-    (args : ArgumentsPass pr l3 p) (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i) :
-    ∀ t ∈ typeParts i.args, Applied (Inventory.ofProgram pr l3 p) t := by
-  obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
-  have start : AppliedCalls (Inventory.ofProgram pr l3 p) (root r) := by
-    intro g xs part
-    change Subterm (.function r []) (.function g xs) at part
-    cases part with
-    | self => intro t ht; cases ht
-    | function => rename_i mem _; cases mem
-  exact applied_walk ea args bound entry reach (.refl _) start i.fn i.args (.self _)
+/-- The sixth clause of ViewOf: every type a key holds, below its function
+actuals too, applies its declarations. -/
+theorem applied_actuals (facts : UnitFacts pr l3 p u) (entry : Entry pr l3 p r)
+    (reach : Reachable pr l3 p r i) :
+    ∀ t ∈ keyTypes i.args, Applied (Inventory.ofProgram pr l3 p) t :=
+  applied_walk facts entry reach (.refl _) fun _ h => by cases h
 
 end Calls
 
 /-! ## Provenance of nominal applications -/
 
-private theorem named_part (h : typePart a = some (.named id ts cs)) :
-    ∃ xs, a = .nominal id xs ∧ typeParts xs = ts ∧ constants xs = cs := by
+private theorem named_part (h : typePart a = some (.named id ts cs fs)) :
+    ∃ xs, a = .nominal id xs ∧ typeParts xs = ts ∧ constants xs = cs ∧ fnParts xs = fs := by
   cases a <;> simp [typePart] at h
-  obtain ⟨rfl, rfl, rfl⟩ := h
-  exact ⟨_, rfl, rfl, rfl⟩
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+  exact ⟨_, rfl, rfl, rfl, rfl⟩
 
 /-- Every nominal under a projected type is itself the projection of a
 subterm. Descend only through the arguments that contributed types. -/
-private theorem nominal_part (ht : typePart a = some t) (mem : Ty.named id ts cs ∈ t.withArgs) :
-    ∃ xs, Subterm a (.nominal id xs) ∧ typeParts xs = ts ∧ constants xs = cs := by
+private theorem nominal_part (ht : typePart a = some t) (mem : Ty.named id ts cs fs ∈ t.withArgs) :
+    ∃ xs, Subterm a (.nominal id xs) ∧ typePart (.nominal id xs) = some (.named id ts cs fs) := by
   induction t using tyInduction generalizing a with
   | int | float | unit | param => simp [Ty.withArgs] at mem
   | run => cases a <;> simp [typePart] at ht
-  | named d us ds ih =>
-    obtain ⟨xs, rfl, rfl, rfl⟩ := named_part ht
+  | named d us ds gs ih =>
+    obtain ⟨xs, rfl, rfl, rfl, rfl⟩ := named_part ht
     rw [Ty.withArgs, withArgsList_eq] at mem
     rcases List.mem_cons.mp mem with self | below
     · cases self
-      exact ⟨xs, .self _, rfl, rfl⟩
+      exact ⟨xs, .self _, ht⟩
     · obtain ⟨u, hu, inside⟩ := List.mem_flatMap.mp below
       obtain ⟨y, hy, ey⟩ := PartTypes.mem_typeParts hu
-      obtain ⟨ys, part, args⟩ := ih u hu ey inside
-      exact ⟨ys, .nominal _ _ y _ hy part, args⟩
+      obtain ⟨ys, part, same⟩ := ih u hu ey inside
+      exact ⟨ys, .nominal _ _ y _ hy part, same⟩
 
 private theorem root_iff : x ∈ rootNominals t ↔
-    x ∈ t.withArgs ∧ ∃ m n us ds, x = .named (.program m n) us ds := by
+    x ∈ t.withArgs ∧ ∃ m n us ds gs, x = .named (.program m n) us ds gs := by
   rw [rootNominals, List.mem_filter]
   cases x with
   | named d => cases d <;> simp
@@ -1442,10 +1499,10 @@ theorem traced_part (reach : Reachable pr l3 p r i)
     (part : Subterm a b) (proj : typePart b = some t)
     (ok : Applied (Inventory.ofProgram pr l3 p) t) : Traced pr l3 p r t := by
   intro x hx
-  obtain ⟨mem, m, n, us, ds, rfl⟩ := root_iff.mp hx
-  obtain ⟨xs, sub, tys, vals⟩ := nominal_part proj mem
-  obtain ⟨_, found, _⟩ := ok.2.2 _ _ _ mem
-  obtain ⟨f, decl, hd, name⟩ := PartTypes.nominal_of_find found
+  obtain ⟨mem, m, n, us, ds, gs, rfl⟩ := root_iff.mp hx
+  obtain ⟨xs, sub, same⟩ := nominal_part proj mem
+  obtain ⟨_, found, _⟩ := ok.2.2.1 _ _ _ _ mem
+  obtain ⟨f, decl, hd, name⟩ := RootCycles.nominal_of_find found
   let d : NominalDemand := ⟨NameScope.of pr l3 p m f decl, xs, s⟩
   have key : d.term = .nominal (.program m n) xs := by
     change Argument.nominal (.program m decl.name) xs = _
@@ -1454,8 +1511,7 @@ theorem traced_part (reach : Reachable pr l3 p r i)
     refine ⟨hd, rfl, ?_⟩
     rw [key]
     exact GeneratedProof.trans part sub
-  refine ⟨_, ⟨i, d, reach, source d demand rfl, key⟩, ?_⟩
-  rw [typePart, tys, vals]
+  exact ⟨_, ⟨i, d, reach, source d demand rfl, key⟩, same⟩
 
 theorem traced_actuals {sc : NameScope} (reach : Reachable pr l3 p r i)
     (boundary : boundaryScope pr l3 p i.fn = some sc)
@@ -1487,14 +1543,14 @@ theorem traced_field {parent : NominalDemand} (reach : Reachable pr l3 p r i)
 /-- A fixed wrapper contributes exactly its children's program heads.
 This also covers a wrapper introduced by an operation result. -/
 theorem traced_named (fixed : ∀ m n, id ≠ .program m n)
-    (args : ∀ u ∈ ts, Traced pr l3 p r u) : Traced pr l3 p r (.named id ts cs) := by
+    (args : ∀ u ∈ ts, Traced pr l3 p r u) : Traced pr l3 p r (.named id ts cs fs) := by
   intro y hy
-  obtain ⟨mem, m, n, us, ds, rfl⟩ := root_iff.mp hy
+  obtain ⟨mem, m, n, us, ds, gs, rfl⟩ := root_iff.mp hy
   rw [Ty.withArgs, withArgsList_eq] at mem
   rcases List.mem_cons.mp mem with head | child
   · exact (fixed m n (Ty.named.inj head).1.symm).elim
   · obtain ⟨u, hu, hx⟩ := List.mem_flatMap.mp child
-    exact args u hu _ (root_iff.mpr ⟨hx, m, n, us, ds, rfl⟩)
+    exact args u hu _ (root_iff.mpr ⟨hx, m, n, us, ds, gs, rfl⟩)
 
 private theorem traced_run {paged : Bool} (h : Traced pr l3 p r t) :
     Traced pr l3 p r (.run paged t) := by
@@ -1503,9 +1559,9 @@ private theorem traced_run {paged : Bool} (h : Traced pr l3 p r t) :
 
 /-- A template with no program head can acquire one only from an actual.
 In particular substitution may insert an entire nested application. -/
-theorem traced_subst {σ : List Ty} {ρ : List CArg}
-    (fixed : ∀ m n us ds, Ty.named (.program m n) us ds ∉ t.withArgs)
-    (args : ∀ u ∈ σ, Traced pr l3 p r u) : Traced pr l3 p r (t.subst σ ρ) := by
+theorem traced_subst {σ : List Ty} {ρ : List CArg} {φ : List FnTy}
+    (fixed : ∀ m n us ds gs, Ty.named (.program m n) us ds gs ∉ t.withArgs)
+    (args : ∀ u ∈ σ, Traced pr l3 p r u) : Traced pr l3 p r (t.subst σ ρ φ) := by
   induction t using tyInduction with
   | int | float | unit => simp [Traced, rootNominals, Ty.subst, Ty.withArgs]
   | param k =>
@@ -1518,31 +1574,31 @@ theorem traced_subst {σ : List Ty} {ρ : List CArg}
     rw [Ty.subst]
     apply traced_run
     apply ih
-    intro m n us ds hx
-    apply fixed m n us ds
+    intro m n us ds gs hx
+    apply fixed m n us ds gs
     rw [Ty.withArgs]
     exact List.mem_cons_of_mem _ hx
-  | named d us ds ih =>
+  | named d us ds gs ih =>
     rw [Ty.subst, substList_eq_map]
     apply traced_named
     · rintro m n rfl
-      apply fixed m n us ds
+      apply fixed m n us ds gs
       rw [Ty.withArgs]
       exact List.mem_cons_self
     · intro y hy
       obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hy
       apply ih u hu
-      intro m n vs es hx
-      apply fixed m n vs es
+      intro m n vs es hs hx
+      apply fixed m n vs es hs
       rw [Ty.withArgs, withArgsList_eq]
       exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨u, hu, hx⟩)
 
-theorem traced_template {σ : List Ty} {ρ : List CArg}
-    (scope : Scoped σ.length ρ.length t)
-    (fixed : ∀ m n us ds, Ty.named (.program m n) us ds ∉ t.withArgs)
+theorem traced_template {σ : List Ty} {ρ : List CArg} {φ : List FnTy}
+    (scope : Scoped σ.length ρ.length t) (bound : ∀ k ∈ t.fnParams, k < φ.length)
+    (fixed : ∀ m n us ds gs, Ty.named (.program m n) us ds gs ∉ t.withArgs)
     (args : ∀ u ∈ σ, Traced pr l3 p r (AtInstance i u)) :
-    Traced pr l3 p r (AtInstance i (t.subst σ ρ)) := by
-  rw [AtInstance, subst_comp _ _ scope]
+    Traced pr l3 p r (AtInstance i (t.subst σ ρ φ)) := by
+  rw [AtInstance, subst_comp _ _ _ scope bound]
   apply traced_subst fixed
   intro u hu
   obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu

@@ -110,7 +110,7 @@ The two u8 operands select u8 [OP-17]. Change just the supplied result
 of imin to the declared struct Hidden, absent from every application.
 -/
 
-def hidden : Ty := .named (.program bundleModule "Hidden") [] []
+def hidden : Ty := .named (.program bundleModule "Hidden") [] [] []
 
 private def altered : L3Params :=
   { l3Fixture with opResult := fun n args ts =>
@@ -129,6 +129,9 @@ private def scalar := program scalarItems
 
 #guard clean l3Fixture scalar bound
 #guard clean altered scalar bound
+-- OP-17 is what the altered table disagrees with, and only there.
+#guard externalResults fixtureParams l3Fixture scalar
+#guard !externalResults fixtureParams altered scalar
 #guard !(typesOf (scalar.typed fixtureParams l3Fixture) ⟨entry, [], []⟩).contains (hidden.toTyRef 0)
 #guard (typesOf (scalar.typed fixtureParams altered) ⟨entry, [], []⟩).contains (hidden.toTyRef 0)
 
@@ -147,7 +150,7 @@ private theorem scalarEntry : Entry fixtureParams altered scalar entry := by
     rfl
 
 private def isHidden : Ty → Bool
-  | .named id [] [] => decide (id = .program bundleModule "Hidden")
+  | .named id [] [] [] => decide (id = .program bundleModule "Hidden")
   | _ => false
 
 private theorem hidden_mem {ts : List Ty} (found : ts.any isHidden = true) : hidden ∈ ts := by
@@ -207,7 +210,8 @@ private theorem noView (enc : Encoding) : ¬ ViewOf enc fixtureParams altered sc
   exact noKey key
 
 -- No encoder can supply a missing request. Module acceptance alone
--- therefore cannot guarantee a view for an arbitrary result supplier.
+-- therefore cannot guarantee a view for an arbitrary result supplier,
+-- which is why `ViewSources` also takes `ExternalResults`.
 example : (∃ sel, ModulesPass fixtureParams altered sel scalar bound) ∧
     ∀ enc, ¬ ViewOf enc fixtureParams altered scalar :=
   ⟨scalarPass, noView⟩

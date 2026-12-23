@@ -187,7 +187,7 @@ theorem CompleteRows.reachableAt {e : EntryCase} {vs : ClosureRows} (complete : 
   exact ⟨i, by rw [get, Option.map_some, eq], reach⟩
 
 /-- In the recovery view compare two reachable instances by their
-packed keys. No equality of their full substitutions follows. -/
+packed keys. -/
 theorem Recovers.representatives {rows : RowReader} {e : EntryCase} {vs : ClosureRows}
     (paths : Recovers rows e vs) (complete : CompleteRows e vs) :
     ∃ enc, EncodingFaithful enc ∧ ViewOf enc e.pr e.l3 e.p ∧
@@ -211,8 +211,8 @@ end L3
 theorem entryRowsRecovered_of_viewSources (views : ViewSources) : EntryRowsRecovered := by
   obtain ⟨enc, faithful, view⟩ := views
   refine ⟨L3.EntryRows.liftRows enc, ?_⟩
-  intro ops sources e vs complete
+  intro ops sources e inputs vs complete
   obtain ⟨sel, u, passed⟩ := e.modules
-  exact L3.EntryRows.recovers faithful (view _ _ sel _ u passed) (sources e) complete
+  exact L3.EntryRows.recovers faithful (view _ _ sel _ u passed inputs) (sources e) complete
 
 end Kernel

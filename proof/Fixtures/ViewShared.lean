@@ -54,6 +54,7 @@ private def reports (p : Program) := tagged
 
 #guard unitModulesOf (boundUnit typed) == unit.modules
 #guard clean l3Fixture source unit
+#guard externalResults fixtureParams l3Fixture source
 
 private theorem files (main api : RecordView) (items : List ItemView) (n : ModId) :
     SourceRecord.interfaceRecorded (sharedInput main api items) n = true := by
@@ -127,7 +128,7 @@ example : Reachable fixtureParams l3Fixture source entry key := by
   rw [edge]
   exact List.mem_cons_self
 
-private def result (m : ModId) := Ty.prelude "Slots" [.named (.program m "Hidden") [] []] [.lit 4]
+private def result (m : ModId) := Ty.prelude "Slots" [.named (.program m "Hidden") [] [] []] [.lit 4]
 
 set_option maxHeartbeats 1500000 in
 example : TypeRoot fixtureParams l3Fixture source key (result lib) := by
@@ -156,7 +157,7 @@ private def calling := fnView "g" sig
   [stmt (.call invoke) (loc 50 69), returnUnit (loc 71 83)] (loc 32 43)
 private def callItems := [localStruct, .decl calling, .decl helper]
 private def callProgram := sharedProgram callItems
-private def actual (m : ModId) : TyRef := (Ty.named (.program m "Hidden") [] []).toTyRef 0
+private def actual (m : ModId) : TyRef := (Ty.named (.program m "Hidden") [] [] []).toTyRef 0
 private def expectedCall (m : ModId) : Site × Inst :=
   (loc 50 68, ⟨.decl m "helper", [actual m], []⟩)
 
@@ -164,6 +165,7 @@ private def inModule (p : Program) (m : ModId) (d : DeclView) :=
   typedDecl fixtureParams l3Fixture (Inventory.ofProgram fixtureParams l3Fixture p) p m file d
 
 #guard clean l3Fixture callProgram unit
+#guard externalResults fixtureParams l3Fixture callProgram
 
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
@@ -203,6 +205,7 @@ private def owners (m : ModId) :=
    useAt file (.field (.decl m "Hidden") "x") 82 85]
 
 #guard clean l3Fixture fieldProgram unit
+#guard externalResults fixtureParams l3Fixture fieldProgram
 
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
@@ -280,171 +283,61 @@ private def withHeap (m : ModId) : Program :=
 
 /-! ### A prelude function passed across a module boundary
 
-Only the library declares I. The supplier gives frozen_new a generic
-list that refers to I. The call passes the function without arguments.
-There is no call to the supplied function and no external result. -/
+FN-3 reads PRE-1's header for the function supplied. Without its type
+argument the call is refused, and with it both modules read the same
+complete list. -/
 namespace PreludeActual
 
 private def sendWith (arg : TyW) := fnView "main" sig
   [stmt (.call (callW target (cat 12 23) [] [arg])) (cat 12 24),
    returnUnit (cat 26 37)] (cat 0 10)
-private def bare : TyW := [.fnArg (here "frozen_new") 0]
-private def send := sendWith bare
-private def sender : RecordView := { callerRecord with items := [.decl send] }
-private def takesFn : Sig :=
-  { sig with generics := [{ name := "work", kind := "fn", fnSig := some unitSig }] }
-private def receive := fnView "g" takesFn [returnUnit (loc 77 89)] (loc 32 43)
+private def takesFn (formal : FnSigW) : Sig :=
+  { sig with generics := [{ name := "work", kind := "fn", fnSig := some formal }] }
 private def publish (header : Sig) : RecordView :=
-  { items := [
-    .decl { kind := .func, name := "g", header, isPublic := true, doc := true
-            site := ⟨lib.interfaceFile, 0, 26⟩ },
-    .decl { kind := .interface, name := "I", site := ⟨lib.interfaceFile, 28, 51⟩
-            members := [{ name := "run", sig := unitSig, site := ⟨lib.interfaceFile, 32, 48⟩ }] }] }
-private def published := publish takesFn
-private def input := sharedInput sender published [.decl receive]
-private def supplied (row : Option Sig) : L3Params :=
-  { l3Fixture with prelSig := fun name =>
-      if name == "frozen_new" then row else l3Fixture.prelSig name }
-private def grouped := supplied (some { sig with generics := [iGroup] })
-private def concrete := supplied (some sig)
-private def variant (hasRow : Bool) := if hasRow then grouped else supplied none
-private def instanceG : L3.Instance := ⟨.decl lib "g", [.function (.prel "frozen_new") []]⟩
-private def writer (l3 : L3Params) := NameScope.of fixtureParams l3 input bundleModule constructedFile send
-private def receiver (l3 : L3Params) := NameScope.of fixtureParams l3 input lib file receive
-private def complete (l3 : L3Params) := fullList (receiver l3) [] instanceG.args
+  { items := [.decl { kind := .func, name := "g", header, isPublic := true, doc := true
+                      site := ⟨lib.interfaceFile, 0, 26⟩ }] }
 
-private theorem inputFormat : SourceFormat input := by
-  apply SourceRecord.program_format (files sender published [.decl receive])
-  intro f r mem
-  constructor
-  · change (f, r) ∈ [(constructedFile, sender), (file, { items := [.decl receive] }),
-      (lib.interfaceFile, published)] at mem
-    simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
-    rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl
-  · have checked : checkedRecords input = true := by decide +kernel
-    intro d hd
-    unfold checkedRecords at checked
-    exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp checked _ mem) d hd)
-
-set_option maxHeartbeats 9000000 in
-set_option maxRecDepth 4096 in
-private theorem passes (hasRow : Bool) :
-    ∃ sel, ModulesPass fixtureParams (variant hasRow) sel input unit := by
-  apply (clean_iff (l3 := variant hasRow) (u := unit) inputFormat (by
-    cases hasRow <;> cbv
-    all_goals simp only [resolveFnsAt] <;> cbv)).mp
-  cases hasRow <;> cbv
-  all_goals simp only [resolveFnsAt] <;> cbv
-
-set_option maxHeartbeats 2000000 in
-private theorem enters (hasRow : Bool) : Entry fixtureParams (variant hasRow) input entry := by
-  refine ⟨{ name := "main", path := ⟨.pkg, ["main"]⟩, site := default },
-    ⟨List.mem_cons_self, rfl, ?_⟩, rfl, ?_⟩
-  · exact ⟨constructedFile, send, rfl, rfl⟩
-  · intro m hm
-    have modules : input.unitModules = [bundleModule, lib] := by cbv
-    rw [modules] at hm
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl <;> cbv
-
-set_option maxHeartbeats 2000000 in
-private theorem reaches (hasRow : Bool) :
-    Reachable fixtureParams (variant hasRow) input entry instanceG := by
-  refine .next _ instanceG _ ⟨cat 12 23, (Discovery.mem_edges FullArguments.reads).mp ?_⟩ (.refl _)
-  have edge : Discovery.edges FullArguments.read fixtureParams (variant hasRow) input (root entry) =
-      [(cat 12 23, instanceG)] := by cases hasRow <;> cbv
-  rw [edge]
-  exact List.mem_cons_self
-
-set_option maxHeartbeats 2000000 in
-private theorem definedG (l3 : L3Params) :
-    Defined fixtureParams l3 input instanceG.fn (receiver l3) :=
-  ⟨lib, file, receive, by cbv, rfl⟩
-
--- It is the second conjunct that fails, before the view reads a key.
-set_option maxHeartbeats 2000000 in
-example (hasRow : Bool) :
-    (∃ sel, ModulesPass fixtureParams (variant hasRow) sel input unit) ∧
-    ∀ enc, ¬ ViewOf enc fixtureParams (variant hasRow) input := by
-  refine ⟨passes hasRow, ?_⟩
-  intro enc view
-  have claimed : complete (variant hasRow) = true :=
-    ((view entry (enters hasRow) instanceG (reaches hasRow)).2.1 _ (.inl (definedG _))).2
-  have missing : complete (variant hasRow) = false := by cases hasRow <;> cbv
-  rw [missing] at claimed
-  contradiction
-
--- For a missing row, the very first use in the supplier already
--- contradicts ApplicationChecks. No entry or instance encoder is involved.
-set_option maxHeartbeats 2000000 in
-example : ¬ ExpandedArguments := by
-  intro expanded
-  obtain ⟨sel, accepted⟩ := passes false
-  have reports := moduleReportSources _ _ sel _ _ accepted
-  have noInit : input.unitModules.all (fun m =>
-      (moduleDecls input m).all fun x => x.2.initializerCalls.isEmpty) = true := by cbv
-  have args : ArgumentsPass fixtureParams (variant false) input := by
-    intro m hm
-    have checked := (reports m hm).2
-    refine ⟨checked.inventory, checked.cycles, ?_⟩
-    intro f d hd
-    refine ⟨?_, Resolution.names inputFormat checked hd, (checked.declarations f d hd).arguments⟩
-    intro c hc
-    change c ∈ d.initializerCalls at hc
-    have empty : d.initializerCalls = [] :=
-      List.isEmpty_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp noInit m hm) (f, d) hd)
-    rw [empty] at hc
-    contradiction
-  have own : bundleModule ∈ input.unitModules := by
-    rw [show input.unitModules = [bundleModule, lib] by cbv]
-    exact List.mem_cons_self
-  have decl : (constructedFile, send) ∈ moduleDecls input bundleModule := by
-    rw [show moduleDecls input bundleModule = [(constructedFile, send), (file, receive)] by cbv]
-    exact List.mem_cons_self
-  let sc := writer (variant false)
-  have checks : ApplicationChecks sc :=
-    (expanded.1 _ _ _ _ own (args _ own).1).2 _ _ decl
-  have actual : ArgumentUse sc (cat 12 23) (.function (.prel "frozen_new") []) := by
-    refine .inr (.inl ⟨some 0, [.fnArg (here "frozen_new") 0], .inl ?_, ?_⟩)
-    · exact List.mem_cons_of_mem _ List.mem_cons_self
-    · refine ⟨[.function (.prel "frozen_new") []], ?_, List.mem_cons_self⟩
-      apply FullArguments.reads.1
-      cbv
-  have claimed := (checks.1 args).2.2.1 _ _ actual
-  have missing : fullArgument sc (header sc) (.function (.prel "frozen_new") []) = false := by cbv
-  rw [missing] at claimed
-  contradiction
-
-#guard clean concrete input unit && fullList (writer concrete) [] instanceG.args && complete concrete
-#guard clean grouped input unit
-#guard fullList (writer grouped) [] instanceG.args
-#guard functionHeader (writer grouped) (.prel "frozen_new") == some []
-#guard functionHeader (receiver grouped) (.prel "frozen_new") == some [.fn]
-#guard complete grouped
-
--- A missing signature must not validate an unsaturated callback either.
-#guard clean (supplied none) input unit
-#guard (functionHeader (writer (supplied none)) (.prel "frozen_new")).isNone
-#guard !clean (supplied none) input unit || complete (supplied none)
-
--- PRE-1 gives frozen_new one type parameter. Keep the same private
--- interface in the library and use a formal matching frozen_new::<u8>.
+-- PRE-1 gives frozen_new one type parameter. The formal is its instance at u8.
 private def freezeSig : FnSigW :=
   { params := [{ name := "value", ty := tyP "u8" }]
     results := [{ name := "result", ty := tyN "Frozen" [tyP "u8"] }]
     row := [.lit "pure"] }
-private def freezeHeader : Sig :=
-  { sig with generics := [{ name := "work", kind := "fn", fnSig := some freezeSig }] }
-private def freezeBody := { receive with header := freezeHeader }
+private def freezeHeader := takesFn freezeSig
+private def freezeBody := fnView "g" freezeHeader [returnUnit (loc 77 89)] (loc 32 43)
 private def freezeProgram (arg : TyW) :=
   sharedInput { callerRecord with items := [.decl (sendWith arg)] }
     (publish freezeHeader) [.decl freezeBody]
+private def bare : TyW := [.fnArg (here "frozen_new") 0]
 private def byteArg : TyW := [.fnArg (here "frozen_new") 1, .prim "u8"]
 private def freeze := freezeProgram byteArg
 private def freezeG : L3.Instance :=
   ⟨.decl lib "g", [.function (.prel "frozen_new") [.int 8 false]]⟩
 
+private theorem freezeFormat : SourceFormat freeze := by
+  apply SourceRecord.program_format (files _ _ _)
+  intro f r mem
+  constructor
+  · change (f, r) ∈ [(constructedFile, { callerRecord with items := [.decl (sendWith byteArg)] }),
+      (file, { items := [.decl freezeBody] }), (lib.interfaceFile, publish freezeHeader)] at mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+    rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl
+  · have checked : checkedRecords freeze = true := by decide +kernel
+    intro d hd
+    unfold checkedRecords at checked
+    exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp checked _ mem) d hd)
+
+set_option maxHeartbeats 4000000 in
+set_option maxRecDepth 4096 in
+example : clean l3Fixture freeze unit = true ↔
+    ∃ sel, ModulesPass fixtureParams l3Fixture sel freeze unit :=
+  clean_iff freezeFormat (by
+    cbv
+    all_goals simp only [resolveFnsAt] <;> cbv)
+
 #guard clean l3Fixture freeze unit
+#guard externalResults fixtureParams l3Fixture freeze
+#guard [(bundleModule, constructedFile, sendWith byteArg), (lib, file, freezeBody)].all fun (m, f, d) =>
+  functionHeader (NameScope.of fixtureParams l3Fixture freeze m f d) (.prel "frozen_new") == some [.ty]
 #guard fullList (NameScope.of fixtureParams l3Fixture freeze bundleModule constructedFile
   (sendWith byteArg)) [] freezeG.args
 #guard fullList (NameScope.of fixtureParams l3Fixture freeze lib file freezeBody) [] freezeG.args

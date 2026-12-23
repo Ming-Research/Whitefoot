@@ -11,7 +11,7 @@
 //! refuted only where the problem is.
 
 use crate::semantic::kernel::derive::literal::{AtomId, Lin, Literal, Rel};
-use crate::semantic::kernel::derive::number::Num;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::derive::problem::hold;
 use crate::semantic::kernel::derive::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use crate::semantic::kernel::derive::shortcut;

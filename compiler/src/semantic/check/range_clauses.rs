@@ -266,15 +266,17 @@ impl Checker<'_, '_> {
                 .tree
                 .first_child_with(clause, Production::RangeClause)?
             {
-                let shadow = self.shadow_relation(
+                let shadow = self.shadow_contract(
                     RelationSite {
                         site: Site::Ensures,
                         check_context,
                         function: Some(function),
                         bindings: Some(bindings),
+                        iterations: None,
                         binder: None,
                     },
                     range,
+                    Some(selector),
                 );
                 let formed = self.check_range_clause(context, range, bindings);
                 if let Some(clause) = recorded_optional(shadow, formed)? {

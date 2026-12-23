@@ -1,0 +1,22 @@
+fn bounded(value: u32, limit: u32) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+
+struct Pair {
+  low: u32;
+  high: u32;
+}
+
+const pair: Pair = Pair(low: 3_u32, high: 9_u32);
+
+fn probe() -> result: unit pure {
+  let v = pair.low;
+  bounded(value: v, limit: 3_u32);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

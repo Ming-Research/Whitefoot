@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.FullTypes
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleReports
@@ -21,14 +22,11 @@ variable {sc : NameScope} {q : Modules.Path} {r : DeclRef} {d : DeclView}
 
 private theorem single_path (single : q.single? = some n) (sc : NameScope) (dom : Domain) :
     resolvePath sc.pr sc.p sc.m sc.f dom q = resolveName sc.pr sc.p sc.m sc.f dom n := by
-  obtain ⟨root, comps⟩ := q
-  cases root <;> try contradiction
-  cases comps with
-  | nil => contradiction
-  | cons a rest =>
-    cases rest with
-    | nil => cases single; rfl
-    | cons => contradiction
+  have here : (q.root == .here) = true := by
+    obtain ⟨root, comps⟩ := q
+    cases root <;> first | rfl | cases single
+  rw [resolvePath, ite_eq_left here, single]
+  rfl
 
 private theorem keep_candidate (x : Found) (ys acc : List Found) (mem : x ∈ acc) :
     x ∈ ys.foldl (fun a y => if a.any (·.key == y.key) then a else a ++ [y]) acc := by
@@ -55,14 +53,17 @@ private theorem first_candidate
     List.flatMap_cons, targetClasses, kind, kindClasses, List.append_nil]
   apply head
 
-private def Lexical (sc : NameScope) (q : Modules.Path) (t : Modules.Target) (c : DeclClass) : Prop :=
+/-- What a successful lexical lookup of a function's name found: its class,
+the record's own resolution that gives it, and that a source function found
+in the callables is the target itself. -/
+def Lexical (sc : NameScope) (q : Modules.Path) (t : Modules.Target) (c : DeclClass) : Prop :=
   c ∈ targetClasses sc.pr sc.l3 t ∧ c ∈ [DeclClass.function, .fnParam] ∧
   (resolvePath sc.pr sc.p sc.m sc.f .callable q = some t ∨
     resolvePath sc.pr sc.p sc.m sc.f .value q = some t) ∧
   ∀ r d, resolvePath sc.pr sc.p sc.m sc.f .callable q = some (.decl r d) →
     d.kind = .func → t = .decl r d
 
-private theorem lexical (dom : u.domain = .lexical) (adm : u.admits = [.function, .fnParam])
+theorem lexical (dom : u.domain = .lexical) (adm : u.admits = [.function, .fnParam])
     (get : lookup sc u = .ok (.target t c)) : Lexical sc u.path t c := by
   cases hs : u.path.single? with
   | none =>
@@ -131,7 +132,8 @@ private theorem no_value_function (kind : d.kind = .func)
     cases bad
   unfold resolvePath at hit
   split at hit
-  · unfold resolveName at hit
+  · obtain ⟨name, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    unfold resolveName at hit
     split at hit
     · split at hit
       · split at hit
@@ -176,7 +178,7 @@ private theorem source_path (lex : Lexical sc q (.decl r d) c)
     have names : d.name = name := same ▸ eq_of_beq hn
     rw [resolveFn, found, names]
 
-private theorem prelude_row (classes : c ∈ prelClasses sc.pr sc.l3 n)
+theorem prelude_row (classes : c ∈ prelClasses sc.pr sc.l3 n)
     (admits : c ∈ [DeclClass.function, .fnParam]) :
     sc.pr.prel.any (fun x => x.1 == n && x.2 == .callable) = true := by
   unfold prelClasses at classes
@@ -209,6 +211,8 @@ private theorem prelude_path {md : Domain} (lex : Lexical sc q (.prelude n md) c
   split at value
   · rename_i here
     rw [ite_eq_left here] at first ⊢
+    obtain ⟨name, single, value⟩ := Option.bind_eq_some_iff.mp value
+    rw [single, Option.bind_some] at first ⊢
     unfold resolveName at value first ⊢
     split at value
     · split at value
@@ -224,13 +228,13 @@ private theorem prelude_path {md : Domain} (lex : Lexical sc q (.prelude n md) c
       · cases value
       · split at value <;> cases value
         cases hit : (Modules.visibleDecls sc.p sc.m sc.f).find?
-            (fun x => x.name == q.comps.getLast?.getD "" && x.kind.domain == .callable) with
+            (fun x => x.name == name && x.kind.domain == .callable) with
         | some d =>
           have test := List.find?_some hit
           have func := (Bool.and_eq_true_iff.mp test).2
           have kind : d.kind = .func := by
             cases h : d.kind <;> rw [h] at func <;> first | rfl | cases func
-          have bad := first (.decl sc.m (q.comps.getLast?.getD "")) d (by rw [hit]) kind
+          have bad := first (.decl sc.m name) d (by rw [hit]) kind
           cases bad
         | none => simp only [ite_eq_left row]
   · split at value <;> try contradiction
@@ -247,33 +251,68 @@ def DirectPath (sc : NameScope) (q : Modules.Path) : Option CalleeIs → Prop
       ∃ cls, lookup sc use = .ok (.target (.decl ref iface) cls)
   | _ => True
 
+/-- The callee does not depend on the inventory or on the bindings a typing
+context adds to its scope. -/
+theorem calleeOf_eq (cx : TCtx) (pt : Point) (c : Modules.CallW) :
+    calleeOf cx.sc pt c = (Id.run ((resolveCallee cx pt c).run {})).1 := by
+  obtain ⟨sc, inv, bounds, locals⟩ := cx
+  rfl
+
+private theorem construct_path (sc : NameScope) (pt : Point) (call : Modules.CallW) :
+    DirectPath sc call.callee
+      (match typeCallee sc pt call.callee call.member call.site with
+       | .ok found => found
+       | .error _ => none) := by
+  unfold typeCallee
+  cases hl : lookup sc (typeCalleeUse call.callee pt call.member call.site) with
+  | error => exact True.intro
+  | ok x =>
+    cases hm : call.member with
+    | none =>
+      cases x with
+      | «local» => exact True.intro
+      | target t cls =>
+        cases t with
+        | prelude name =>
+          cases cls <;> first | exact True.intro | (dsimp only; split <;> exact True.intro)
+        | _ => cases cls <;> exact True.intro
+    | some v =>
+      cases x with
+      | «local» => exact True.intro
+      | target t cls =>
+        cases t with
+        | decl ref iface =>
+          dsimp only
+          by_cases kind : (iface.kind == .interface) = true
+          · rw [ite_eq_left kind]
+            exact ⟨_, rfl, by rw [typeCalleeUse, hm]; rfl, cls, hl⟩
+          · rw [ite_eq_right kind]
+            exact True.intro
+        | _ => exact True.intro
+
 theorem direct_path (sc : NameScope) (pt : Point) (call : Modules.CallW) :
-    DirectPath sc call.callee (Id.run ((resolveCalleeIn sc pt call).run {})).1 := by
-  simp only [resolveCalleeIn]
+    DirectPath sc call.callee (calleeOf sc pt call) := by
+  unfold calleeOf resolveCallee
+  dsimp only
   split
-  · split
+  · have path := construct_path sc pt call
+    split
     · rename_i hit
-      split
-      · refine ⟨_, ?_, ?_, _, hit⟩ <;> rfl
-      · trivial
-    all_goals first | exact True.intro | split <;> exact True.intro
+      rw [hit] at path
+      exact path
+    · split <;> exact True.intro
   · split
-    · split
-      · trivial
-      · split <;> trivial
-      all_goals first | exact True.intro | split <;> exact True.intro
-    · split
-      · split <;> exact True.intro
-      · rename_i hl
-        split
-        · rename_i src
-          exact source_path (lexical (get := hl) rfl rfl) src
-        · trivial
-      · rename_i hl
-        exact prelude_path (lexical (get := hl) rfl rfl)
-      · trivial
-      · repeat' split
-        all_goals exact True.intro
+    · split <;> exact True.intro
+    · rename_i hl
+      split
+      · rename_i src
+        exact source_path (lexical (get := hl) rfl rfl) src
+      · exact True.intro
+    · rename_i hl
+      exact prelude_path (lexical (get := hl) rfl rfl)
+    · exact True.intro
+    · repeat' split
+      all_goals exact True.intro
 
 /-! ## The ordinal of a member call -/
 
@@ -330,7 +369,7 @@ theorem member_at {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
     {fn : DeclRef} {k : Nat} {call : Modules.CallW}
     (src : SourceFormat p) (args : ArgumentsPass pr l3 p) (scope : ScopeOf pr l3 p fn sc)
     (written : (k, call) ∈ sc.d.writtenCalls)
-    (resolved : (Id.run ((resolveCalleeIn sc (some k) call).run {})).1 = some (.member r d n)) :
+    (resolved : calleeOf sc (some k) call = some (.member r d n)) :
     MemberAt d n := by
   have path := direct_path sc (some k) call
   rw [resolved, DirectPath] at path
