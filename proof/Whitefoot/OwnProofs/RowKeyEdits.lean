@@ -469,7 +469,7 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
   have law := RowEditAccess.lawful d
   have apart : ∀ {l0 : Loc Ty} {y0 : Sel} {a : Place}, l0.selectsUnder d.R.tc v x.before d.f.act (G.atKey q) y0 →
       a ∈ y0.places → mayPrefixOrSelf d.R.tc d.context.proves l0 k.selector = false → a.covers q = false :=
-    fun h0 ha static => ((compare.2.1 _ _ _ _ _ h0 key).2.1 static).1 _ ha q (by simp [Sel.places])
+    fun h0 ha static => ((compare.2 _ _ _ _ _ h0 key).2.1 static).1 _ ha q (by simp [Sel.places])
   have misses : x.access.place.covers q = false := by
     have writeLike : (sa.kind = .write ∨ (sa.kind = .consume ∧ sa.updateTarget = true)) →
         x.access.place.covers q = false := by
