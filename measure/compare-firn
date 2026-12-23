@@ -118,8 +118,10 @@ case "$MEASURE_PHASE" in
     # on each received message in the candidate only; -kN has the candidate's
     # load come from N client processes only.
     # -gN: redis-load with N connections a client in place of redis-benchmark.
-    printf '%s\n' get-d1-c2-n1000-g3 get-d1-c2-n1000-g16 get-d1-c2-n1000-g48 \
-      set-d1-c2-n1000-g16 mset-d1-c2-n1000-g16 get-d1-c1-n1000-g16 > "$MEASURE_ROWS"
+    printf '%s\n' get-d1-c2-n0-g3 set-d1-c2-n0-g3 mset-d1-c2-n0-g3 \
+      get-d1-c2-n300-g3 set-d1-c2-n300-g3 mset-d1-c2-n300-g3 \
+      set-d1-c2-n1000-g3 mset-d1-c2-n1000-g3 \
+      get-d1-c1-n0-g3 set-d1-c1-n0-g3 mset-d1-c1-n0-g3 > "$MEASURE_ROWS"
     ;;
 
   prepare)

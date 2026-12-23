@@ -180,3 +180,22 @@ accepted, at the fewest connections that do it, if for each test:
 2. the added cost read is 0.8 to 1.3 us (it was 1.18 at one saturated CPU), and
    the rate falls by what that cost predicts, within 2 points;
 3. with nothing added, the interval of rps is within 2 % of 1 (run after 1, 2).
+
+First run, commit bec3bfab3, measure.yml runs 51315156423 and 51317739194 (6
+rounds; the c1 piece 12). Medians of the base; intervals of candidate over base
+and of twin over base.
+
+| piece, 1 us added | server busy | client busy | requests/s | rps, candidate | rps, twin |
+| --- | --- | --- | --- | --- | --- |
+| get-d1-c2, 3 connections | 99 % | 85 % | 260,700 | -12.2 to -9.4 % | -1.6 to +2.3 % |
+| get-d1-c2, 16 | 99 % | 93 % | 308,300 | -19.3 to -0.2 % | -16.0 to +9.0 % |
+| get-d1-c2, 48 | 99 % | 93 % | 306,400 | -19.8 to -2.5 % | -10.7 to +20.7 % |
+| set-d1-c2, 16 | 99 % | 98 % | 304,400 | -21.5 to -1.8 % | -11.2 to +13.4 % |
+| mset-d1-c2, 16 | 100 % | 81 % | 235,000 | -18.9 to -9.0 % | -4.2 to +6.4 % |
+| get-d1-c1, 16 | 100 % | 47 % | 149,800 | -22.4 to -18.3 % | -10.2 to +4.4 % |
+
+Three connections a client, redis-benchmark's own number here, meet 1 and 2 for
+GET, with 0.89 us read; more connections add noise and no use. Next, with three
+connections: 0 and 0.3 us for each test, 1 us for SET and MSET, and 0 us on one
+server CPU, where this client could replace redis-benchmark too. The 0.3 us
+pieces must be told lower in rps for each test.
