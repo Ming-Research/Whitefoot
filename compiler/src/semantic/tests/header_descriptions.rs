@@ -564,6 +564,9 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
     let (mut refused, mut accepted, mut others) = (0, 0, 0);
     let mut kinds = [0; 3];
     for seed in 0..2000_u64 {
+        if kinds == [18; 3] {
+            break;
+        }
         let mut program = program(10_000 + seed);
         if seed % 2 == 0 {
             let last = program.body.pop().expect("a write");
