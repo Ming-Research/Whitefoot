@@ -20,7 +20,7 @@ use super::super::place_graph::Side;
 use super::super::places::compare::{
     BelowWindow, Comparison, Known, Meeting, below_window, separable_by_position,
 };
-use super::super::places::sets::{OrderedPath, counted};
+use super::super::places::sets::{KeptPath, OrderedPath, counted};
 use super::super::places::{
     CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace,
 };
@@ -276,7 +276,7 @@ fn named_positions(left: &ResolvedPlace, right: &ResolvedPlace) -> Option<Positi
 fn beside_each(
     others: impl Iterator<Item = Vec<(OrderedPath, OrderedPath)>>,
     outer: Side,
-) -> Vec<(usize, ResolvedPlace, ResolvedPlace)> {
+) -> Vec<(usize, Rc<KeptPath>, Rc<KeptPath>)> {
     let mut pairs = others
         .enumerate()
         .flat_map(|(at, pairs)| pairs.into_iter().map(move |pair| (at, pair)))
@@ -295,7 +295,7 @@ fn beside_each(
     }
     pairs
         .into_iter()
-        .map(|(at, (left, right))| (at, left.path.place, right.path.place))
+        .map(|(at, (left, right))| (at, left.path, right.path))
         .collect()
 }
 
@@ -372,10 +372,10 @@ impl TypeContext<'_> {
                     )
                 });
                 for (at, one, other) in beside_each(found, Side::Left) {
+                    let (mut one, mut other) = (one.place.clone(), other.place.clone());
                     let Some(positions) = named_positions(&one, &other) else {
                         continue;
                     };
-                    let (mut one, mut other) = (one, other);
                     // [OWN-7] positions below different range frames are
                     // relative to those frames. Name the range pair the
                     // proof actually compares, rather than descendant runs
@@ -454,7 +454,8 @@ impl TypeContext<'_> {
                     ..place.clone()
                 };
                 for (_, region, write) in beside_each(found, Side::Right) {
-                    let Some(positions) = separable_by_position(&read(&region), &read(&write))
+                    let (region, write) = (&region.place, &write.place);
+                    let Some(positions) = separable_by_position(&read(region), &read(write))
                     else {
                         continue;
                     };
@@ -463,8 +464,8 @@ impl TypeContext<'_> {
                         ..question(
                             CheckedSeparationOccasion::Call,
                             positions,
-                            spelled(&region)?,
-                            spelled(&write)?,
+                            spelled(region)?,
+                            spelled(write)?,
                         )
                     });
                 }
@@ -482,15 +483,15 @@ impl TypeContext<'_> {
                     false,
                     Listing::Questions,
                 ) {
-                    let (one, other) = (one.path.place, other.path.place);
-                    let Some(positions) = separable_by_position(&one, &other) else {
+                    let (one, other) = (&one.path.place, &other.path.place);
+                    let Some(positions) = separable_by_position(one, other) else {
                         continue;
                     };
                     questions.push(question(
                         CheckedSeparationOccasion::AtomicTargets(target.clone()),
                         positions,
-                        spelled(&one)?,
-                        spelled(&other)?,
+                        spelled(one)?,
+                        spelled(other)?,
                     ));
                 }
             }
@@ -519,18 +520,18 @@ impl TypeContext<'_> {
                     false,
                     Listing::Questions,
                 ) {
-                    let mut path = reference.path.place;
+                    let mut path = reference.path.place.clone();
                     for (term, first) in superseded {
-                        if *first <= written.order {
+                        if first.as_slice() <= &*written.order {
                             path.supersede_term(*term);
                         }
                     }
-                    let written = written.path.place;
-                    if let Some(positions) = separable_by_position(&written, &path) {
+                    let written = &written.path.place;
+                    if let Some(positions) = separable_by_position(written, &path) {
                         found.push((
                             CheckedSeparationOccasion::Call,
                             positions,
-                            self.render_resolved_place(&written, names)?,
+                            self.render_resolved_place(written, names)?,
                             self.render_resolved_place(&path, names)?,
                         ));
                     }
@@ -547,7 +548,7 @@ impl TypeContext<'_> {
                     false,
                     Listing::Questions,
                 ) {
-                    let path = reference.path.place;
+                    let path = &reference.path.place;
                     let depth = window.path.place.path.len();
                     if let Ok(position) = below_window(path.path.get(depth).copied()) {
                         let mut window = path.clone();
@@ -555,7 +556,7 @@ impl TypeContext<'_> {
                         found.push((
                             CheckedSeparationOccasion::WindowBound,
                             (vec![position], Some(window.clone())),
-                            self.render_resolved_place(&path, names)?,
+                            self.render_resolved_place(path, names)?,
                             self.render_resolved_place(&window, names)?,
                         ));
                     }

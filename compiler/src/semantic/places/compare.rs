@@ -12,14 +12,43 @@ use super::{
 };
 use crate::semantic::model::{BindingId, CheckedCallSeparationPositions, CheckedMeasure};
 use crate::semantic::place_graph::Fold;
+use crate::syntax::NodeId;
 
 /// One step of a kept path. A call forms an entry's path from its actual's
 /// own path and the steps the callee's row appends; those are `supplied`,
 /// since no obligation at the call bounds the values they take [EFF-5].
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+///
+/// A captured value is equal to another without regard to the source it was
+/// read from. A rejection spells that source, so here it tells two steps, and
+/// with them two nodes of the graph, apart.
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct KeptStep {
     pub(crate) step: PlaceStep,
     pub(crate) supplied: bool,
+}
+
+impl KeptStep {
+    fn sources(self) -> impl Iterator<Item = Option<NodeId>> {
+        self.step.captured().map(|value| value.source)
+    }
+}
+
+impl PartialEq for KeptStep {
+    fn eq(&self, other: &Self) -> bool {
+        (self.step, self.supplied) == (other.step, other.supplied)
+            && self.sources().eq(other.sources())
+    }
+}
+
+impl Eq for KeptStep {}
+
+impl std::hash::Hash for KeptStep {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.step, self.supplied).hash(state);
+        for source in self.sources() {
+            source.hash(state);
+        }
+    }
 }
 
 /// What one pair of steps gives the positions two overlapping paths may

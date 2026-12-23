@@ -657,13 +657,16 @@ struct Point<T> {
     state: T,
 }
 
+/// The states of each pair of nodes met.
+type Met<T> = HashMap<(PlaceId, PlaceId, Past), Rc<[T]>>;
+
 /// Two nodes under one [`Fold`].
 pub(crate) struct Pairing<'g, F: Fold> {
     graph: &'g PlaceGraph<F::Root, F::Step>,
     fold: &'g F,
     left: PlaceId,
     right: PlaceId,
-    met: HashMap<(PlaceId, PlaceId, Past), Rc<[F::State]>>,
+    met: Met<F::State>,
 }
 
 impl<'g, F: Fold> Pairing<'g, F> {

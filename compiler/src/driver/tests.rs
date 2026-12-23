@@ -9,6 +9,7 @@ mod call_spellings;
 mod conformance_walk;
 mod doc_edit_differential;
 mod doc_edits;
+mod joined_references;
 mod kernel_corpus;
 mod lowering_corners;
 mod lowering_stops;

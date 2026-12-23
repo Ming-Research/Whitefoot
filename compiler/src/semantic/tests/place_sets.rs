@@ -286,7 +286,7 @@ fn listed(rule: &Rule<'_>, left: &[ResolvedPlace], right: &[ResolvedPlace], aske
 fn places(pairs: Vec<(OrderedPath, OrderedPath)>) -> Pairs {
     pairs
         .into_iter()
-        .map(|(one, other)| (one.path.place, other.path.place))
+        .map(|(one, other)| (one.path.place.clone(), other.path.place.clone()))
         .collect()
 }
 
@@ -315,7 +315,7 @@ fn whole_levels(place: &ResolvedPlace) -> usize {
 fn stable(value: CapturedValue) -> CapturedValue {
     match value.term {
         CapturedTerm::Literal(_) => value,
-        CapturedTerm::Binding(binding) if binding == BindingId(8) => value,
+        CapturedTerm::Binding(BindingId(8)) => value,
         _ => CapturedValue::unknown(),
     }
 }

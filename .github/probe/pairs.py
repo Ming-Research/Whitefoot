@@ -22,8 +22,8 @@ pair("ref2-fields", lambda f: ROW + RESET + fn("keep", "row: &Row, n: u64", "wri
      pick("&row^.left.a", "&row^.right.a") + f"  reset(cell: &row^.{f});\n  set chosen^ = 1_u64;\n"), "other", "right")
 pair("ref2-indices", lambda r: CELL + RESET + fn("keep", "cells: &Array<Cell, 4>, n: u64, i: u64, j: u64, k: u64", "writes(cells)", B + r,
      pick("&cells^[i].a", "&cells^[j].a") + "  reset(cell: &cells^[k]);\n  set chosen^ = 1_u64;\n"), ["i != k", "j != k"], ["i != k"])
-pair("op10-window", lambda b: fn("shrink", "window: &Slots<u64, 8>, n: u64, i: u64, j: u64", "writes(window)", ["1_u64 < window^.len", "i < 1_u64", f"j < {b}_u64"],
-     pick("&window^[i]", "&window^[j]") + "  let last = take_back(window: window);\n  set chosen^ = last;\n"), 1, 2)
+pair("op10-window", lambda b: fn("shrink", "window: &Slots<u64, 8>, n: u64, i: u64, j: u64", "writes(window)", ["2_u64 < window^.len", "i < 1_u64", f"j < {b}_u64"],
+     pick("&window^[i]", "&window^[j]") + "  let last = take_back(window: window);\n  set chosen^ = last;\n"), 1, 3)
 pair("eff2-row", lambda r: ROW + BUMP + fn("store", "row: &Row, n: u64", r, [],
      pick("&row^.left.a", "&row^.right.a") + "  bump(value: chosen);\n"), "writes(row.left), writes(row.right)", "writes(row.left)")
 pair("eff5-fields", lambda f: ROW + PUT + fn("both", "row: &Row, n: u64", "writes(row)", [],
@@ -31,8 +31,8 @@ pair("eff5-fields", lambda f: ROW + PUT + fn("both", "row: &Row, n: u64", "write
 pair("eff5-indices", lambda r: PUT + fn("both", "cells: &Array<u64, 4>, n: u64, i: u64, j: u64, k: u64", "writes(cells)", B + r,
      pick("&cells^[i]", "&cells^[j]") + "  put(first: chosen, second: &cells^[k]);\n"), ["i != k", "j != k"], ["i != k"])
 DOWN = "  let chosen = spare;\n  match %s.next {\n    Some(value: child) => {\n      set chosen = &child^.inner;\n    }\n    None() => {\n    }\n  }\n"
-pair("op11-ancestor", lambda f: NODE + fn("exchange", "root: &Node, spare: &Node, third: &Node", "writes(root), writes(spare)" + (", writes(third)" if f == "third" else ""), [],
-     DOWN % "root^" + f"  swap(first: {f}, second: chosen);\n"), "third", "root")
+pair("op11-ancestor", lambda f: NODE + fn("exchange", "root: &Node, spare: &Node, third: &Node", "writes(root), writes(spare), writes(third)", [],
+     "  set third^.value = 0_u64;\n" + DOWN % "root^" + f"  swap(first: {f}, second: chosen);\n"), "third", "root")
 pair("op11-indices", lambda r: NODE + fn("exchange", "rows: &Array<Node, 4>, spare: &Node, j: u64, k: u64", "writes(rows), writes(spare)", B[1:] + r,
      DOWN % "rows^[j]" + "  swap(first: &rows^[k], second: chosen);\n"), ["j != k"], [])
 ATOMIC = "  atomic source = &chosen^, target = &shards^[%s] {\n    set target^ = target^ +wrap source^;\n  }\n"
@@ -49,8 +49,8 @@ pair("hold1-loop", lambda s: held("Array<u64, 4>", "", [], "&current^[0_u64]", "
 LOCAL = ("  for (at in 0_u64..4_u64) {\n    let spare = Cell(a: 0_u64, b: 0_u64);\n    let chosen = &cells^[i].a;\n    if at > n {\n      set chosen = &spare.a;\n    }\n    let k = at;\n%s  }\n")
 def local(guard):
     use = ["reset(cell: &cells^[k]);", "set chosen^ = 1_u64;"]
-    if guard:
-        body = "    if k != i {\n" + "".join(f"      {u}\n" for u in use) + "    }\n"
+    if True:
+        body = f"    if k != {'i' if guard else 'n'} {{\n" + "".join(f"      {u}\n" for u in use) + "    }\n"
     else:
         body = "".join(f"    {u}\n" for u in use)
     return CELL + RESET + fn("walk", "cells: &Array<Cell, 4>, n: u64, i: u64", "writes(cells)", B[:1], LOCAL % body)

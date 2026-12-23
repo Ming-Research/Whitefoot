@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::compare::{Comparison, KeptRoot, KeptStep, Meeting};
@@ -56,10 +57,10 @@ impl Kept {
     }
 
     /// The same paths with one step for all steps that provably select one
-    /// storage, whatever a later write did to their spelling, below roots
-    /// without aliases.
+    /// storage, whatever they were read from and a later write did to their
+    /// spelling, below roots without aliases.
     fn identified(&mut self, id: PlaceId) -> PlaceId {
-        let one_value = |value: CapturedValue| match value.term {
+        let one_term = |value: CapturedValue| match value.term {
             CapturedTerm::Literal(_) | CapturedTerm::Const(_) => CapturedValue {
                 capture: CaptureId::source(0),
                 ..value
@@ -73,6 +74,10 @@ impl Kept {
                 ..value
             },
             _ => value,
+        };
+        let one_value = |value| CapturedValue {
+            source: None,
+            ..one_term(value)
         };
         let aliases = self.aliases(&[]);
         self.graph
@@ -123,11 +128,12 @@ pub(crate) struct KeptPath {
     pub(crate) formed: usize,
 }
 
-/// A path of a set with its place in the order of the set's paths.
+/// A path of a set with its place in the order of the set's paths. The pairs
+/// of two sets share the paths they name.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct OrderedPath {
-    pub(crate) path: KeptPath,
-    pub(crate) order: Vec<u32>,
+    pub(crate) path: Rc<KeptPath>,
+    pub(crate) order: Rc<[u32]>,
 }
 
 /// The one graph of a check. Parallel analyses may read it while the checker
@@ -587,6 +593,17 @@ impl Places {
     }
 }
 
+/// The one kept path of each place.
+fn shared(paths: &mut HashMap<ResolvedPlace, Rc<KeptPath>>, path: KeptPath) -> Rc<KeptPath> {
+    if let Some(kept) = paths.get(&path.place) {
+        return Rc::clone(kept);
+    }
+    let place = path.place.clone();
+    let path = Rc::new(path);
+    paths.insert(place, Rc::clone(&path));
+    path
+}
+
 fn list_pairs<F: Fold<Root = KeptRoot, Step = KeptStep>>(
     kept: &Kept,
     fold: &F,
@@ -611,6 +628,7 @@ fn list_pairs<F: Fold<Root = KeptRoot, Step = KeptStep>>(
     });
     let mut pairs = Vec::new();
     let mut seen_outer = HashSet::new();
+    let mut inners = HashMap::<ResolvedPlace, Rc<KeptPath>>::new();
     for chain in outers {
         let Some(outer_path) = kept.chain(&chain) else {
             continue;
@@ -618,18 +636,19 @@ fn list_pairs<F: Fold<Root = KeptRoot, Step = KeptStep>>(
         if !seen_outer.insert(outer_path.place.clone()) {
             continue;
         }
+        let outer_path = OrderedPath {
+            path: Rc::new(outer_path),
+            order: chain.order.as_slice().into(),
+        };
         let mut seen = HashSet::new();
         let _ = pairing.chains(inner, Some(&chain), asked, &mut |found| {
-            if let Some(path) = kept.chain(&found)
-                && seen.insert(path.place.clone())
+            if let Some(path) = kept.chain(&found).map(|path| shared(&mut inners, path))
+                && seen.insert(Rc::as_ptr(&path))
             {
-                let outer_path = OrderedPath {
-                    path: outer_path.clone(),
-                    order: chain.order.clone(),
-                };
+                let outer_path = outer_path.clone();
                 let path = OrderedPath {
                     path,
-                    order: found.order,
+                    order: found.order.into(),
                 };
                 pairs.push(match outer {
                     Side::Left => (outer_path, path),
