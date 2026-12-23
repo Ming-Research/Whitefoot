@@ -264,7 +264,8 @@ theorem same_holds {J : Interp} : ∀ {k c : Comb}, k.same c = true → (combHol
 theorem known_some {n : Names} {c : Comb} {k : Comb × Atom} (h : n.known c = some k) :
     k ∈ n.keys ∧ k.1.same c = true := by
   have h' : n.keys.find? (fun q => q.1.same c) = some k := h
-  exact ⟨List.mem_of_find?_eq_some h', List.find?_some h'⟩
+  have h2 := List.find?_some h'
+  exact ⟨List.mem_of_find?_eq_some h', h2⟩
 
 /-- A value that is 0 where `P` holds and 1 where it does not. -/
 theorem says {x : Int} {P : Prop} (h : (x = 0 ∧ P) ∨ (x = 1 ∧ ¬ P)) :
@@ -610,13 +611,13 @@ theorem oneOf_some {α : Type} [BEq α] [LawfulBEq α] {ms : List α} {l : α} (
   | cons x rest =>
     have h' : (if rest.all (· == x) = true then some x else none) = some l := h
     by_cases hr : rest.all (· == x) = true
-    · rw [if_pos hr] at h'
+    · rw [ite_eq_left hr] at h'
       have hx : x = l := Option.some.inj h'
       refine ⟨hx ▸ List.mem_cons_self, fun m hm => ?_⟩
       rcases List.mem_cons.1 hm with hm | hm
       · exact hm.trans hx
       · exact (beq_iff_eq.1 (List.all_eq_true.1 hr m hm)).trans hx
-    · rw [if_neg hr] at h'
+    · rw [ite_eq_right hr] at h'
       cases h'
 
 theorem oneOf_of {α : Type} [BEq α] [LawfulBEq α] {ms : List α} {l : α} (hl : l ∈ ms)
@@ -1166,7 +1167,7 @@ theorem choices_keeps (T : List Atom) : ∀ ds n, Keeps n (Names.choices T ds n)
 
 /-- The value of a disjunction is opened by members of that disjunction. -/
 theorem any_opened (T : List Atom) {n : Names} (h : AnyDef n) (ms : List Lit) :
-    ∃ ns, (∀ m ∈ ns, m ∈ ms) ∧
+    ∃ ns : List Lit, (∀ m ∈ ns, m ∈ ms) ∧
       (⟨(n.any T ms).1, [truthLit (n.any T ms).1 false] :: ns.flatMap sides⟩ : Def) ∈
         (n.any T ms).2.defs := by
   unfold Names.any
