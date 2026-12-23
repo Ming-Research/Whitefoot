@@ -259,6 +259,10 @@ the work-branch and merge boundary.
   derivation's time goes per obligation over the corpus and `tests/programs`
   with stand-in facts, and what cheaper procedures prove of the same
   problems.
+- [Facts one iteration of a loop does not have](investigations/apart-iteration-facts/README.md):
+  the programs whose permitted loops raced or read out of bounds because a
+  proof used what earlier iterations establish, the cause, and the downstream
+  ledgers before and after.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the
