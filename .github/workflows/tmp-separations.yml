@@ -49,9 +49,9 @@ jobs:
         if: "!cancelled()"
         run: |
           status=0
-          perl .github/run-check.pl tmp-kernel cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- semantic:: place_questions --skip seeded_closures --skip generated_flows > "$RUNNER_TEMP/kernel.log" 2>&1 || status=1
-          grep -E '^test result|^test .*FAILED' "$RUNNER_TEMP/kernel.log" || true
-          grep -E -A45 'panicked at' "$RUNNER_TEMP/kernel.log" | cut -c1-900 | head -c 20000 || true
+          perl .github/run-check.pl tmp-kernel cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- semantic:: place_questions each_draft_repair --nocapture --skip seeded_closures --skip generated_flows > "$RUNNER_TEMP/kernel.log" 2>&1 || status=1
+          grep -E '^test result|^test .*FAILED|FAILED$| levels$|told apart$' "$RUNNER_TEMP/kernel.log" || true
+          grep -E -A45 'panicked at' "$RUNNER_TEMP/kernel.log" | cut -c1-1500 | head -c 30000 || true
           exit $status
       - name: Corpus walks
         if: "!cancelled()"

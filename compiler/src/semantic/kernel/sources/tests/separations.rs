@@ -1,0 +1,225 @@
+//! [EFF-5, OP-11, REF-2] the audit of the answers to the judgments of
+//! places, and how the work of a judgment grows with the joins its
+//! references pass.
+
+use std::fmt::Write;
+
+use super::super::super::derive::{Outcome, Shortcuts};
+use super::super::audit::audit;
+use super::super::obligations::{self, RecordKind};
+use super::super::{Slot, separations};
+use super::{forms_of, kept};
+use crate::semantic::place_graph::counted;
+
+const CELLS: &str = "struct Cell {
+  value: u64;
+}
+
+fn put(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {
+  set first^ = 1_u64;
+  set second^ = 2_u64;
+  return unit;
+}
+
+fn probe(cells: &Array<Cell, 4>, i: u64, j: u64) -> result: u64 writes(cells) contract {
+  requires i < 4_u64;
+  requires j < 4_u64;
+  requires i != j;
+} {
+  put(first: &cells^[i].value, second: &cells^[j].value);
+  let held = &cells^[i].value;
+  set cells^[j] = Cell(value: 0_u64);
+  return held^;
+}
+";
+
+/// [STATE-4] the audit reports a question about places left with no answer
+/// and no reason, and a judgment no record of the function stands behind,
+/// which would leave it unreported.
+#[test]
+fn the_audit_reports_a_lost_answer_and_an_unrecorded_judgment() {
+    let forms = forms_of(CELLS, &["probe"]);
+    let form = kept(&forms, "probe");
+    let mut state = form.state().expect("the state forms");
+    let (sources, _) = form.judged(&mut state, Shortcuts::On).expect("the sources are judged");
+    let whole = audit(&mut state, &form.function, &sources).expect("the audit runs");
+    assert!(whole.defects.is_empty() && whole.separations >= 2, "{whole:?}");
+
+    for wanted in [RecordKind::CallSeparation, RecordKind::ReferencePreservation] {
+        let (index, record) = form
+            .function
+            .obligations
+            .iter()
+            .enumerate()
+            .find(|(_, record)| obligations::kind(&form.function, record) == wanted)
+            .expect("a record of the kind");
+        let mut lost = sources.clone();
+        lost.answers[index] = Slot::Unanswered;
+        let defects = audit(&mut state, &form.function, &lost).expect("the audit runs").defects;
+        assert_eq!(
+            defects,
+            [format!("record {index} of kind {wanted:?} is neither answered nor listed")],
+        );
+
+        let judgments = separations::judgments(&form.function, record).expect("a question about places").to_vec();
+        let mut unrecorded = form.function.clone();
+        for question in &mut unrecorded.call_separations {
+            question.judgments.retain(|judgment| !judgments.contains(judgment));
+        }
+        assert_eq!(separations::unrecorded(&unrecorded), judgments);
+        let defects = audit(&mut state, &unrecorded, &sources).expect("the audit runs").defects;
+        assert_eq!(defects.len(), judgments.len(), "{defects:?}");
+        assert!(defects.iter().all(|defect| defect.ends_with("has no record")), "{defects:?}");
+    }
+}
+
+/// What the work of one judgment comes to over a number of levels.
+#[derive(Clone, Copy, Debug)]
+struct Counted {
+    pairs: usize,
+    problems: usize,
+    judgments: usize,
+}
+
+/// One kind of judgment: the leaf of the nested places, what is declared
+/// beside `probe`, and `probe`'s last statements, where `CHOSEN` is a
+/// reference a join at every level formed and `OTHER` the path of a place
+/// apart from each it may name.
+struct Growing {
+    name: &'static str,
+    leaf: &'static str,
+    beside: &'static str,
+    parameters: &'static str,
+    row: &'static str,
+    last: &'static str,
+}
+
+const GROWING: &[Growing] = &[
+    Growing {
+        name: "two arguments of a call [EFF-5]",
+        leaf: "value: u64;",
+        beside: "fn put(first: &L0, second: &L0) -> result: unit writes(first), writes(second) {\n  set first^.value = 1_u64;\n  set second^.value = 2_u64;\n  return unit;\n}\n",
+        parameters: "",
+        row: "",
+        last: "  put(first: CHOSEN, second: &OTHER);\n  return 0_u64;\n",
+    },
+    Growing {
+        name: "a reference after a write [REF-2]",
+        leaf: "value: u64;",
+        beside: "",
+        parameters: "",
+        row: "",
+        last: "  let held = &CHOSEN^.value;\n  set OTHER = L0(value: 0_u64);\n  return held^;\n",
+    },
+    Growing {
+        name: "the places of an exchange [OP-11]",
+        leaf: "value: u64;",
+        beside: "",
+        parameters: "",
+        row: "",
+        last: "  swap(first: CHOSEN, second: &OTHER);\n  return 0_u64;\n",
+    },
+    Growing {
+        name: "entries after a write of a key set [REF-2, SHARE-2]",
+        leaf: "keys: KeySet;",
+        beside: "const names: Array<u8, 2> =[97_u8, 98_u8];\n",
+        parameters: "m: &ConcurrentHashMap<u8>, ",
+        row: "reads(m), ",
+        last: "  let entries = &m^[CHOSEN^.keys];\n  key_set_insert(keys: &OTHER.keys, key: &names[0_u64..1_u64]);\n  return entries^.len;\n",
+    },
+    Growing {
+        name: "a page beside a window's `next` [EFF-5, WIN-2]",
+        leaf: "window: Box<Paged<u64>>;",
+        beside: "fn add(window: &Paged<u64>, run: &[u64]) -> result: unit reads(run), writes(window.next), writes(window.len) contract {\n  requires window^.len < window^.cap;\n} {\n  if run^.len > 0_u64 {\n    let value = run^[0_u64];\n    place_back(window: window, value: value);\n  }\n  return unit;\n}\n",
+        parameters: "",
+        row: "",
+        last: "  if CHOSEN^.window.inner.pages.len > 0_u64 {\n    if OTHER.window.inner.len < OTHER.window.inner.cap {\n      let page = &CHOSEN^.window.inner.pages[0_u64];\n      add(window: &OTHER.window.inner, run: page);\n      return page^.len;\n    }\n  }\n  return 0_u64;\n",
+    },
+];
+
+impl Growing {
+    /// The program whose reference passes `levels` joins of two elements,
+    /// each apart from the other place at the last level.
+    fn items(&self, levels: usize) -> String {
+        let mut items = format!("nocopy struct L0 {{\n  {}\n}}\n\n", self.leaf);
+        for level in 1..=levels {
+            let _ = write!(items, "nocopy struct L{level} {{\n  items: Array<L{}, 3>;\n}}\n\n", level - 1);
+        }
+        let _ = write!(items, "{}\nfn probe({}root: &L{levels}, flag: Bool", self.beside, self.parameters);
+        let names = |level| ["i", "j", "m"].map(|name| format!("{name}{level}"));
+        for name in (1..=levels).flat_map(names) {
+            let _ = write!(items, ", {name}: u64");
+        }
+        let _ = writeln!(items, ") -> result: u64 {}writes(root) contract {{", self.row);
+        for name in (1..=levels).flat_map(names) {
+            let _ = writeln!(items, "  requires {name} < 3_u64;");
+        }
+        let _ = write!(items, "  requires i{levels} != m{levels};\n  requires j{levels} != m{levels};\n}} {{\n");
+        let (mut above, mut other) = ("root".to_owned(), "root^".to_owned());
+        for level in 1..=levels {
+            let _ = write!(
+                items,
+                "  let p{level} = &{above}^.items[i{level}];\n  let q{level} = &{above}^.items[j{level}];\n  if flag {{\n    set p{level} = q{level};\n  }}\n"
+            );
+            above = format!("p{level}");
+            let _ = write!(other, ".items[m{level}]");
+        }
+        items.push_str(&self.last.replace("CHOSEN", &above).replace("OTHER", &other));
+        items.push_str("}\n");
+        items
+    }
+
+    /// The work of judging the program of `levels`, every question about
+    /// places of which is proved.
+    fn counted(&self, levels: usize) -> Counted {
+        let items = self.items(levels);
+        let forms = forms_of(&items, &["probe"]);
+        let form = kept(&forms, "probe");
+        let mut state = form.state().expect("the state forms");
+        counted::take();
+        let (sources, _) = form.judged(&mut state, Shortcuts::On).expect("the sources are judged");
+        let work = counted::take();
+        let mut questions = 0;
+        for (record, slot) in form.function.obligations.iter().zip(&sources.answers) {
+            if !obligations::kind(&form.function, record).separation() {
+                continue;
+            }
+            questions += 1;
+            assert!(
+                matches!(slot, Slot::One(answer) if answer.outcome == Outcome::Proved),
+                "{} at {levels} levels: {slot:?}",
+                self.name
+            );
+        }
+        assert!(questions >= 1 << levels, "{}: {questions} pairs of paths at {levels} levels", self.name);
+        Counted {
+            pairs: work.pairs,
+            problems: work.problems,
+            judgments: form.function.separations.len(),
+        }
+    }
+}
+
+/// [OWN-7] the pairs of places a judgment meets and the conditions it poses
+/// grow with the joins a reference passes, and not with its paths, which
+/// double at each join; the judgments grow with the events and the
+/// references held at them.
+#[test]
+fn a_judgment_grows_with_the_joins_and_not_with_the_paths() {
+    let mut failures = Vec::new();
+    for growing in GROWING {
+        let counts = [4_usize, 6, 8].map(|levels| growing.counted(levels));
+        eprintln!("{}: {counts:?} at 4, 6 and 8 levels", growing.name);
+        for two in counts.windows(2) {
+            let (fewer, more) = (two[0], two[1]);
+            let within = |fewer: usize, more: usize| fewer > 0 && 2 * more <= 5 * fewer;
+            if !within(fewer.pairs, more.pairs)
+                || !within(fewer.problems, more.problems)
+                || !within(fewer.judgments, more.judgments)
+            {
+                failures.push(format!("{}: {fewer:?}, then {more:?} two levels on", growing.name));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

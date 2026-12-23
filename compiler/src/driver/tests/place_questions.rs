@@ -7,17 +7,21 @@ use std::path::Path;
 
 use super::check;
 use crate::semantic::kernel::derive::Outcome;
+use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::sources::Slot;
 use crate::semantic::kernel::state::recording::Recording;
 use crate::{CompilerLimits, SourceInput};
 
 /// Each question of `kind` in `source`, by whether the new checker proves
-/// it, `None` where it is not answered.
-fn answers(name: &str, source: &[u8], kind: &str) -> Vec<Option<bool>> {
+/// it, `None` where it is not answered, and the active checker's refusal.
+fn answers(name: &str, source: &[u8], kind: &str) -> (Vec<Option<bool>>, Option<String>) {
+    let relations = Relations::start();
     let recording = Recording::judging_sources();
-    // The verdict is the conformance cases' and other tests' to read.
-    let _ = check(&[SourceInput::new(name, source)], CompilerLimits::default());
+    let refusal = check(&[SourceInput::new(name, source)], CompilerLimits::default())
+        .err()
+        .map(|failure| failure.to_string());
     let (records, _) = recording.finish();
+    drop(relations.finish());
     let mut answers = Vec::new();
     for record in &records {
         let Some(Ok(judged)) = &record.judged else {
@@ -32,20 +36,20 @@ fn answers(name: &str, source: &[u8], kind: &str) -> Vec<Option<bool>> {
             }
         }
     }
-    answers
+    (answers, refusal)
 }
 
 /// Why the questions of `kind` in `source` are not answered as `proved`
 /// says: every one of them proved, or some one answered as not proved.
 fn wrong(name: &str, source: &[u8], kind: &str, proved: bool) -> Option<String> {
-    let answers = answers(name, source, kind);
+    let (answers, refusal) = answers(name, source, kind);
     let right = !answers.is_empty()
         && if proved {
             answers.iter().all(|answer| *answer == Some(true))
         } else {
             answers.contains(&Some(false)) && !answers.contains(&None)
         };
-    (!right).then(|| format!("{name}: {kind} questions answered {answers:?}, and proved is {proved}"))
+    (!right).then(|| format!("{name}: {kind} questions answered {answers:?}, and proved is {proved}; the check: {refusal:?}"))
 }
 
 const CALL: &str = "CallSeparation";
@@ -60,8 +64,6 @@ const CASES: &[(&str, &str, bool)] = &[
     ("next/cases/own7-neg-inner-pair-not-proved-below-unrelated-outer-indices", CALL, false),
     ("cases/eff5-pos-paged-distinct-pages", CALL, true),
     // An argument beside a read of the callee's contract.
-    ("cases/eff5-pos-contract-bound-index-separate", CALL, true),
-    ("cases/eff5-neg-contract-bound-index-alias", CALL, false),
     ("cases/eff5-pos-contract-nested-index-separate", CALL, true),
     ("cases/eff5-neg-contract-nested-index-alias", CALL, false),
     ("cases/eff5-pos-contract-computed-index-separate", CALL, true),
@@ -69,7 +71,6 @@ const CASES: &[(&str, &str, bool)] = &[
     // An argument beside the key set another argument's reference follows.
     ("cases/eff5-pos-key-set-selected-by-an-index-a-loop-keeps", CALL, true),
     ("cases/eff5-neg-key-set-selected-by-an-index-a-loop-rewrites", CALL, false),
-    ("cases/eff5-neg-key-set-of-one-joined-entries-reference-written", CALL, false),
     // A reference after a write, judged where the write is.
     ("cases/ref2-pos-bystander-preservation", REFERENCE, true),
     ("cases/ref2-neg-bystander-direct-write", REFERENCE, false),
@@ -87,14 +88,13 @@ const CASES: &[(&str, &str, bool)] = &[
     ("cases/ref2-pos-page-reference-after-user-length-ensures", REFERENCE, true),
     ("cases/ref2-neg-page-reference-after-user-shrink", REFERENCE, false),
     ("cases/ref2-neg-second-page-reference-after-user-shrink", REFERENCE, false),
-    ("cases/ref2-pos-page-reference-from-two-formations-after-append", REFERENCE, true),
+    ("cases/ref2-pos-page-reference-from-two-formations-after-a-replacement", REFERENCE, true),
     ("cases/ref2-neg-page-reference-from-two-formations-after-shrink", REFERENCE, false),
     // The entries of a map after a write of a key set.
     ("cases/ref2-pos-entries-after-another-key-set-of-the-window-is-written", REFERENCE, true),
     ("cases/ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written", REFERENCE, false),
     ("cases/ref2-neg-entries-kept-from-the-round-before-while-this-rounds-index-differs", REFERENCE, false),
-    ("cases/ref2-pos-entries-length-formed-again-in-each-round", REFERENCE, true),
-    ("cases/ref2-pos-entries-formed-again-each-round-beside-another-key-set", REFERENCE, true),
+    ("next/cases/ref2-pos-entries-formed-again-each-round-beside-another-key-set", REFERENCE, true),
     ("cases/ref2-neg-entries-formed-again-each-round-beside-an-unproved-key-set", REFERENCE, false),
     // The two places of an exchange.
     ("cases/op11-pos-proved-separated-ancestors", EXCHANGE, true),
@@ -171,8 +171,8 @@ fn probe(cells: &Array<Cell, 4>, i: u64, j: u64) -> result: u64 reads(cells), wr
 } {
   let kept = &cells^[i].value;
   reset(cells: cells, at: j);
-  let copy = kept;
-  return copy^;
+  let again = kept;
+  return again^;
 }
 ";
 
@@ -181,10 +181,31 @@ fn probe(cells: &Array<Cell, 4>, i: u64, j: u64) -> result: u64 reads(cells), wr
 #[test]
 fn a_copy_or_a_second_use_after_an_event_waits_on_the_events_judgment() {
     let copied = format!("{COPIED}{MAIN}");
-    let twice = copied.replace("  let copy = kept;\n  return copy^;", "  let once = kept^;\n  return once +wrap kept^;");
+    let twice = copied.replace("  let again = kept;\n  return again^;", "  let once = kept^;\n  return once +wrap kept^;");
     for source in [copied, twice] {
         assert_eq!(wrong("copied.wf", source.as_bytes(), REFERENCE, true), None);
         let unproved = source.replace("  requires i != j;\n", "");
         assert_eq!(wrong("copied.wf", unproved.as_bytes(), REFERENCE, false), None);
+    }
+}
+
+/// [OWN-7] the active checker still refuses two places whose indices are read
+/// from elements, whether or not they are proved distinct: only the draft
+/// compares them.
+#[test]
+fn the_active_checker_keeps_its_verdict_on_indices_read_from_elements() {
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("tests/conformance/next/cases");
+    for case in [
+        "eff5-pos-elements-selected-by-distinct-elements",
+        "eff5-neg-elements-selected-by-elements-not-proved-distinct",
+        "eff5-neg-joined-argument-with-one-index-from-an-element",
+    ] {
+        let source = std::fs::read(suite.join(format!("{case}.wf"))).unwrap_or_else(|error| panic!("{case}: {error}"));
+        let failure = check(&[SourceInput::new(case, &source)], CompilerLimits::default())
+            .expect_err("the active checker refuses the case");
+        assert_eq!(failure.rule_id(), Some("EFF-5"), "{case}: {failure}");
     }
 }

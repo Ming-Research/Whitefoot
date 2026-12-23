@@ -65,6 +65,8 @@ pub(crate) struct SourcesRun {
 pub(crate) struct JudgedSources {
     pub(crate) sources: Sources,
     pub(crate) kinds: Vec<RecordKind>,
+    /// The judgments of places that stand behind each record.
+    pub(crate) judgments: Vec<Vec<u32>>,
     /// Each local invariant's name and the index of its answer.
     pub(crate) locals: Vec<(String, usize)>,
 }
@@ -526,6 +528,11 @@ fn judge_twice(
         .iter()
         .map(|record| obligations::kind(function, record))
         .collect();
+    let judgments = function
+        .obligations
+        .iter()
+        .map(|record| sources::separations::judgments(function, record).unwrap_or_default().to_vec())
+        .collect();
     let mut locals = Vec::new();
     for instruction in form.blocks.iter().flat_map(|body| &body.instructions) {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(crate::ir::IrProof::SourceProof(proof))) = instruction
@@ -536,7 +543,7 @@ fn judge_twice(
             locals.push((proof.name.clone(), index));
         }
     }
-    Ok((JudgedSources { sources: first, kinds, locals }, audit))
+    Ok((JudgedSources { sources: first, kinds, judgments, locals }, audit))
 }
 
 /// Records what the active checker answered for each record of `function`

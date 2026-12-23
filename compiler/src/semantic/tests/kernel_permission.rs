@@ -15,7 +15,9 @@ use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as 
 use crate::semantic::kernel::certificate;
 use crate::semantic::kernel::derive;
 use crate::semantic::kernel::permission::apart::{contained, rejection, settled};
+use crate::semantic::kernel::sources::Slot;
 use crate::semantic::kernel::sources::derivation::Judged;
+use crate::semantic::kernel::sources::obligations::RecordKind;
 use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::permission::recording::{FunctionRecord, GroupRecord, Recording};
@@ -2391,4 +2393,55 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     let (_, apart, shown) = certified_loop(&source("k"), "stall");
     assert_eq!(apart, Apart::Holds, "{shown}");
     assert_overlaps(&source("twice"), "stall");
+}
+
+/// A page formed before two uses beside its window's next slot: a statement
+/// beside an append, and one call that reads the page and appends.
+const PAGE_BESIDE_NEXT: &str = "fn first_of(run: &[u64]) -> result: u64 reads(run) {\n  if run^.len > 0_u64 {\n    return run^[0_u64];\n  }\n  return 0_u64;\n}\n\nfn add(window: &Paged<u64>, run: &[u64]) -> result: unit reads(run), writes(window.next), writes(window.len) contract {\n  requires window^.len < window^.cap;\n} {\n  let value = first_of(run: run);\n  place_back(window: window, value: value);\n  return unit;\n}\n\nfn cut(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.len) {\n  if window^.len > 0_u64 {\n    let old = take_back(window: window);\n  }\n  return unit;\n}\n\nfn apart(window: &Paged<u64>) -> result: u64 writes(window) contract {\n  requires 0_u64 < window^.pages.len;\n} {\n  let page = &window^.pages[0_u64];\n  if window^.len < window^.cap {\n    let seen = first_of(run: page);\n    place_back(window: window, value: 1_u64);\n    return seen;\n  }\n  return 0_u64;\n}\n\nfn together(window: &Paged<u64>) -> result: unit writes(window) contract {\n  requires 0_u64 < window^.pages.len;\n} {\n  let page = &window^.pages[0_u64];\n  if window^.len < window^.cap {\n    add(window: window, run: page);\n  }\n  return unit;\n}\n";
+
+/// [WIN-2, EFF-5, PAR-1] a page and its window's `next` stand to each other
+/// in one way, whichever judgment asks: apart where the page was formed under
+/// the length the window still has, and open for both where a call may have
+/// shortened the window since.
+#[test]
+fn a_page_beside_next_has_one_answer_for_a_call_and_for_two_statements() {
+    let answers = |source: &str| {
+        let (_, groups) = judged(source);
+        let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        let (record, permissions) = function(&functions, "apart");
+        // The arm's statements are the last the function has a pair of.
+        let [.., pair, _] = permissions.pairs.as_slice() else {
+            panic!("the arm's two pairs: {permissions:?}");
+        };
+        let spelled = (record.spell(&pair.first), record.spell(&pair.second));
+        let statements = kind(&pair.verdict) == "granted";
+
+        let relations = Relations::start();
+        let states = States::judging_sources();
+        with_semantics(source.as_bytes(), |_| ());
+        let (records, _) = states.finish();
+        drop(relations.finish());
+        let calls = records
+            .iter()
+            .filter(|record| record.function == "together")
+            .filter_map(|record| record.judged.as_ref()?.as_ref().ok())
+            .flat_map(|judged| judged.kinds.iter().zip(&judged.sources.answers))
+            .filter(|(kind, _)| **kind == RecordKind::CallSeparation)
+            .map(|(_, slot)| match slot {
+                Slot::One(answer) => answer.outcome == derive::Outcome::Proved,
+                other => panic!("the call's question is answered: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert!(!calls.is_empty(), "the call asks about the page and the next slot");
+        (spelled, statements, calls.into_iter().all(|proved| proved))
+    };
+    let source = format!("{PAGE_BESIDE_NEXT}{MAIN}");
+    let ((first, second), statements, call) = answers(&source);
+    assert!(first.contains("let seen") && second.contains("place_back"), "{first} beside {second}");
+    assert_eq!((statements, call), (true, true), "a page formed under the window's length");
+
+    let formed = "  let page = &window^.pages[0_u64];\n";
+    let shortened = source.replace(formed, &format!("{formed}  cut(window: window);\n"));
+    let (_, statements, call) = answers(&shortened);
+    assert_eq!((statements, call), (false, false), "a page formed before the window was shortened");
 }

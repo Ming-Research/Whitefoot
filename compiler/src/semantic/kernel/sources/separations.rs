@@ -486,9 +486,9 @@ fn returned_call<'f>(state: &State<'f>, point: Point) -> Result<Made<'f>, StateF
     })
 }
 
-/// The judgments the record stands behind; `None` where the record is no
+/// The judgments that stand behind the record; `None` where the record is no
 /// question about places.
-fn judgments<'c>(function: &'c CheckedFunction, record: &ObligationRecord) -> Option<&'c [u32]> {
+pub(crate) fn judgments<'c>(function: &'c CheckedFunction, record: &ObligationRecord) -> Option<&'c [u32]> {
     let ObligationSubject::Source { family, .. } = record.subject else {
         return None;
     };
@@ -570,5 +570,6 @@ pub(crate) fn answer_records(walk: &mut Walk<'_>) -> Result<(), StateFailure> {
             (None, None) => {}
         }
     }
+    walk.sources.separations = judged;
     Ok(())
 }

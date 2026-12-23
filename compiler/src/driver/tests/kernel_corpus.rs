@@ -340,44 +340,63 @@ pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
     compared
 }
 
-/// The answers to the questions about places over some runs [EFF-5, OP-11,
-/// REF-2], beside the active checker's.
+/// The judgments of places over some runs [EFF-5, OP-11, REF-2], beside what
+/// the active checker found of the pairs of paths each stands behind.
 #[derive(Default)]
 struct Separations {
-    /// The questions both checkers answered, by kind.
+    /// The judgments both checkers answered, by kind.
     compared: BTreeMap<String, usize>,
-    /// The questions the active checker discharged and the new checker does
-    /// not prove.
+    /// The judgments whose every pair the active checker proves and the new
+    /// checker does not prove.
     lost: Vec<String>,
-    /// The questions the new checker proves and the active checker does not.
+    /// The judgments the new checker proves and the active checker does not.
     gained: BTreeSet<(String, String)>,
-    /// The questions left unanswered, by why.
-    unanswered: BTreeMap<String, usize>,
+    /// The judgments left unanswered, by why, with the first.
+    unanswered: BTreeMap<String, String>,
 }
 
-/// Compares the answers to the questions about places of each function of
-/// `states`, the new checker's as `proved` reads a slot.
-fn separations_of(
-    label: &str,
-    states: &[StateRecord],
-    proved: &impl Fn(&Slot) -> Option<bool>,
-    found: &mut Separations,
-) {
+/// Compares the judgments of places of each function of `states`, the new
+/// checker's answers turned over where `turned`.
+fn separations_of(label: &str, states: &[StateRecord], turned: bool, found: &mut Separations) {
     for record in states {
         let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
             continue;
         };
-        for (number, why) in &judged.sources.unanswered {
-            if judged.kinds.get(*number as usize).is_some_and(|kind| kind.separation()) {
-                *found.unanswered.entry(format!("{why:?}")).or_default() += 1;
-            }
-        }
-        for ((slot, kind), discharged) in judged.sources.answers.iter().zip(&judged.kinds).zip(&active.discharged) {
-            let (true, Some(new), Some(old)) = (kind.separation(), proved(slot), discharged) else {
+        for (number, answered) in judged.sources.separations.iter().enumerate() {
+            let asked = judged
+                .judgments
+                .iter()
+                .enumerate()
+                .filter(|(_, judgments)| judgments.iter().any(|judgment| *judgment as usize == number))
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>();
+            let Some(kind) = asked.first().and_then(|index| judged.kinds.get(*index)) else {
+                continue;
+            };
+            let new = match answered {
+                Some(Ok(answer)) => (answer.outcome == Outcome::Proved) != turned,
+                Some(Err(_)) | None => {
+                    let why = match (kind, answered) {
+                        (_, Some(Err(why))) => format!("{why:?}"),
+                        (RecordKind::HeldSeparation | RecordKind::AtomicTargets, _) => format!("{kind:?}"),
+                        _ => "Unreached".to_owned(),
+                    };
+                    found
+                        .unanswered
+                        .entry(why)
+                        .or_insert_with(|| format!("{label}\t{}", record.function));
+                    continue;
+                }
+            };
+            let old = asked
+                .iter()
+                .map(|index| active.discharged.get(*index).copied().flatten())
+                .collect::<Option<Vec<_>>>();
+            let Some(old) = old else {
                 continue;
             };
             *found.compared.entry(kind_name(*kind)).or_default() += 1;
-            match (*old, new) {
+            match (old.iter().all(|proved| *proved), new) {
                 (true, false) => found.lost.push(format!("{label}\t{}\t{kind:?}", record.function)),
                 (false, true) => {
                     found.gained.insert((label.to_owned(), kind_name(*kind)));
@@ -388,60 +407,132 @@ fn separations_of(
     }
 }
 
-/// Whether the new checker proves a record that has one answer.
-fn proved_one(slot: &Slot) -> Option<bool> {
-    match slot {
-        Slot::One(answer) => Some(answer.outcome == Outcome::Proved),
-        _ => None,
-    }
+/// Holds what `found` of `runs` to the comparison's claims: no judgment the
+/// active checker proves is lost, none but those of `gained` is proved by
+/// the new checker alone, and only a question the draft has no rule for, or
+/// one at no reachable point, is unanswered.
+fn hold_separations(runs: &str, found: &Separations, gained: &[(&str, &str, &str)]) {
+    eprintln!(
+        "separations of {runs}: compared {:?}, unanswered {:?}, gained {:?}",
+        found.compared, found.unanswered, found.gained
+    );
+    assert!(
+        found.lost.is_empty(),
+        "{} judgments the active checker proves are not proved:\n{}",
+        found.lost.len(),
+        found.lost.join("\n")
+    );
+    let gained = gained
+        .iter()
+        .map(|(case, kind, _)| ((*case).to_owned(), (*kind).to_owned()))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(found.gained, gained, "the judgments the new checker alone proves");
+    let unanswered = found
+        .unanswered
+        .iter()
+        .filter(|(why, _)| !["HeldSeparation", "AtomicTargets", "Unreached"].contains(&why.as_str()))
+        .collect::<Vec<_>>();
+    assert!(unanswered.is_empty(), "judgments with no answer: {unanswered:?}");
 }
 
 /// The cases with a question about places the new checker alone proves, each
 /// with the draft's rule that proves it.
 const SEPARATIONS_GAINED: [(&str, &str, &str); 0] = [];
 
-/// [EFF-5, OP-11, REF-2] the new checker answers each question about places
-/// the active checker is asked over the corpus: it loses none the active
-/// checker proves, proves alone only the ones [`SEPARATIONS_GAINED`] names,
-/// and leaves unanswered only those the draft has no rule for and those at
-/// no reachable point.
+/// [EFF-5, OP-11, REF-2] the new checker answers the judgments of places of
+/// every conformance case as the active checker answers the pairs of paths
+/// it lists for them, but for those [`SEPARATIONS_GAINED`] names.
 #[test]
 fn the_questions_about_places_are_answered_as_the_active_checker_answers_them() {
     let mut found = Separations::default();
     for case in corpus() {
-        separations_of(case_name(case), &case.states, &proved_one, &mut found);
+        separations_of(case_name(case), &case.states, false, &mut found);
     }
-    eprintln!(
-        "separations: compared {:?}, unanswered {:?}, gained {:?}",
-        found.compared, found.unanswered, found.gained
-    );
-    assert!(
-        found.lost.is_empty(),
-        "{} questions the active checker proves are not proved:\n{}",
-        found.lost.len(),
-        found.lost.join("\n")
-    );
-    let gained = SEPARATIONS_GAINED
-        .iter()
-        .map(|(case, kind, _)| ((*case).to_owned(), (*kind).to_owned()))
-        .collect::<BTreeSet<_>>();
-    assert_eq!(found.gained, gained, "the questions the new checker alone proves");
-    let unanswered = found
-        .unanswered
-        .keys()
-        .filter(|why| !["HeldSeparation", "AtomicTargets", "Unreached"].contains(&why.as_str()))
-        .collect::<Vec<_>>();
-    assert!(unanswered.is_empty(), "questions with no answer: {unanswered:?}");
+    hold_separations("the conformance cases", &found, &SEPARATIONS_GAINED);
     for kind in ["CallSeparation", "ExchangeSeparation", "ReferencePreservation"] {
         assert!(found.compared.contains_key(kind), "the corpus asks a {kind} question: {:?}", found.compared);
     }
 }
 
-/// A wrong answer to a question about places is found in either direction:
-/// each answer of these cases turned over is a question lost or gained.
+/// The sources of the programs, the standard library, the guide and the
+/// manual: each file or module program, and each whole example of a document.
+fn program_sources() -> Vec<(String, Option<PathBuf>, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the repository root");
+    let mut sources = Vec::new();
+    let mut pending = vec![root.join("tests/programs"), root.join("lib/std")];
+    while let Some(directory) = pending.pop() {
+        if directory.join("modules.wfg").is_file() {
+            sources.push((directory.display().to_string(), Some(directory), String::new()));
+            continue;
+        }
+        for entry in std::fs::read_dir(&directory).expect("a program directory reads") {
+            let path = entry.expect("a program entry reads").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "wf") {
+                sources.push((path.display().to_string(), Some(path), String::new()));
+            }
+        }
+    }
+    for directory in ["docs/guide", "docs/manual"] {
+        for entry in std::fs::read_dir(root.join(directory)).expect("a documents directory reads") {
+            let path = entry.expect("a document entry reads").path();
+            if path.extension().is_none_or(|extension| extension != "md") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("a document reads");
+            let mut lines = text.lines().enumerate();
+            while let Some((number, line)) = lines.next() {
+                if !line.starts_with("```whitefoot") || line.contains("part=") {
+                    continue;
+                }
+                let example = lines
+                    .by_ref()
+                    .map(|(_, line)| line)
+                    .take_while(|line| !line.starts_with("```"))
+                    .fold(String::new(), |text, line| text + line + "\n");
+                sources.push((format!("{}:{}", path.display(), number + 1), None, example));
+            }
+        }
+    }
+    sources.sort();
+    sources
+}
+
+/// [EFF-5, OP-11, REF-2] the same over the programs, the standard library
+/// and the examples of the guide and the manual.
+#[test]
+fn the_questions_about_places_of_the_programs_are_answered_alike() {
+    let sources = program_sources();
+    let recorded = crate::in_parallel(&sources, |(label, path, text)| {
+        let relations = Relations::start();
+        let states = States::judging_sources();
+        // What the active checker refuses is compared as well.
+        let _ = match path {
+            Some(path) => check_case(path),
+            None => super::check(
+                &[crate::SourceInput::new("example.wf", text.as_bytes())],
+                crate::CompilerLimits::default(),
+            )
+            .err()
+            .map(|failure| failure.to_string()),
+        };
+        let (records, _) = states.finish();
+        drop(relations.finish());
+        (label.clone(), records)
+    });
+    let mut found = Separations::default();
+    for (label, records) in &recorded {
+        separations_of(label, records, false, &mut found);
+    }
+    hold_separations("the programs", &found, &[]);
+    assert!(!found.compared.is_empty(), "the programs ask a question about places");
+}
+
+/// A wrong answer about places is found in either direction: each answer of
+/// these cases turned over is a judgment lost or gained.
 #[test]
 fn a_wrong_answer_about_places_is_found() {
-    let turned = |slot: &Slot| proved_one(slot).map(|proved| !proved);
     for (case, lost, gained) in [
         ("eff5-pos-contract-computed-index-separate", true, false),
         ("eff5-neg-contract-computed-index-alias", false, true),
@@ -451,7 +542,7 @@ fn a_wrong_answer_about_places_is_found() {
             .find(|records| case_name(records).trim_end_matches(".wf") == case)
             .unwrap_or_else(|| panic!("the corpus has {case}"));
         let mut found = Separations::default();
-        separations_of(case_name(case), &case.states, &turned, &mut found);
+        separations_of(case_name(case), &case.states, true, &mut found);
         assert_eq!(!found.lost.is_empty(), lost, "{}: {:?}", case_name(case), found.lost);
         assert_eq!(!found.gained.is_empty(), gained, "{}: {:?}", case_name(case), found.gained);
     }

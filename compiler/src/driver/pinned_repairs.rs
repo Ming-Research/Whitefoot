@@ -14,7 +14,8 @@
 //! the rejections of a module program in `module_pairs` and
 //! `module_kind_pairs`. The repairs the draft's shared-state rules print are
 //! pinned in `draft_shared_state`, and those of its relation formation in
-//! `draft_relations`; both are judged under the draft's rules by a run of
+//! `draft_relations`; those of places the new checker does not prove apart
+//! are in `draft_separations`. All are judged under the draft's rules by a run of
 //! their own, which covers only the kinds the draft's rules alone print.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
@@ -31,6 +32,7 @@ mod content_moves;
 mod derived_measures;
 mod draft_carried_limit;
 mod draft_relations;
+mod draft_separations;
 mod draft_shared_state;
 mod draft_sources;
 mod effect_row_categories;
