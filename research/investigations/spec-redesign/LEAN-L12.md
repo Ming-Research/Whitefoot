@@ -168,7 +168,7 @@ one exists.
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
 | `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment) | every execution that takes no more sites than the choice at hand, whatever its orders; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3) | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
 | `¬ Race m.trace` (`TakenFaithful.raceFree`), for pieces 2 and 3 of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
-| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement |
+| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
 | `CellsAccumulate` | the code | L2, the construct table's dataflow (PAR-4) | none; it cannot be of the execution at hand: it compares two runs of one member from different starting values of the cell, which no one execution takes |
 | `StartArgsAreValues` | the code | L2 and L6, the starting calls (WAIT-3) | none; unchanged |
@@ -196,6 +196,12 @@ The source parts still owe their discharge in L14. Section 4 of
 a step (item 823).
 `LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
 rest, and `theorems.txt` groups the rows by block.
+
+`MembersNeverWait` says that no overlapped member comes to a step that waits
+(`Control.waits`), where the choice overlaps only what is permitted, the
+sites passed are faithful and each step named only its frame's places
+(`ConcurrencyProof/MembersNeverWait.lean`). Part L14 takes it to exclude the
+stop `whyMemberHost`.
 
 The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
@@ -305,8 +311,7 @@ every step other than the member's own strand step, including host
 production. `ConcurrencyProof/MemberPrefixInduction.lean` proves the
 [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof);
 `MemberPrefixPositions`, `MemberPrefixesMatch` and `TakenMemberStepsDefined`
-stay open only because they still need the open `MemberStepTransfers` and
-`MemberJoinTransfers`.
+stay open only because they still need the open `MemberJoinTransfers`.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that

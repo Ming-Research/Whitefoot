@@ -1,0 +1,215 @@
+# What the new checker does not prove downstream, and why
+
+Question: for each obligation and loop permission of Firn, Halo and Snowghost
+that only the active checker grants, is the cause a fault of the new checker, a
+form the draft (`spec/next/`) drops, or a rule of the draft to change?
+Asked by #1704. The programs are at the pins of `.github/measure-programs.pin`;
+the instrument is
+`compiler/src/driver/tests/shortcut_study.rs`. A result below is of the commit
+and run named beside it, on 2026-12-22 or 23. "Inferred" marks a cause no run
+has isolated.
+
+`probes/` holds the minimal programs, named by the group below they witness. A
+name ending in `-neg` must be refused; the others say in the text what each rule
+set answers.
+
+## Obligations
+
+"Unanswered" is a value the new checker's state does not have. The first count is
+of main at `e0f3b521f` (runs 51278640517, and 51286425475 for Firn); the second of
+#1704's branch at `a498c0a67`, with main at `9e58df49b` (run 51320958353).
+
+| Program | Answered | Not proved | Unanswered | Answered after | Not proved after | Unanswered after |
+|---|---:|---:|---:|---:|---:|---:|
+| Firn | 8,231 | 11 | 89 | 8,320 | 33 | 0 |
+| Halo | 5,060 | 2 | 0 | 5,060 | 2 | 0 |
+| Snowghost | 13,964 | 39 | 14 | 13,967 | 39 | 11 |
+
+In neither count is an obligation the active checker refutes proved by the new
+one. With #1754 merged into `e0f3b521f` Snowghost has 16 not proved
+(run 51278640089).
+
+| Cause | Where | Evidence | Belongs to |
+|---|---|---|---|
+| The place an `atomic` binds has no place in the checker's form, so no length below it has a value | Firn's 89 unanswered | Fixed: the held state is storage of its own in the analysis phase, and all 89 are answered (run 51320958353); `13-length-below-atomic` | #1704 |
+| Length bounds of a payload or field at a join | 23 growth calls in Snowghost and 7 of Firn's postconditions, named below | Gone with #1754 merged (Snowghost, measured); names of #1754's own list (Firn, inferred) | #1754 |
+| A bound left after `x != 0` or a growth | `push`, `push_node`, `push_attribute`, `push_item`, `classify_n_text`, `reconstruct_*` | `12-double-one`, `12-double-zero`, `12-previous-wrap` accepted on #1664's branch (run 51292610971) | #1664 |
+| A step multiplied by a named constant is redundant under PRF-1 | Snowghost `match_all` | `12-const-multiplicity` refused, `12-const-no-step` accepted under the draft | the switch: delete the step |
+| `move_results` clamps with `if` and states no relation | Halo and Firn, 2 each | `09-*` | the program: see below |
+| An arm whose inputs contradict each other is counted at a join (STATE-4) | no downstream obligation | Fixed: a join leaves such an input out; `11-one-value-pos` was refused by the new checker (run 51309941515) and is accepted (run 51327000824) | #1704 |
+| Two objects in one `atomic` (SHARE-2 allows one) | Firn `run_exists`, `run_msetnx`, `run_del`, `run_copy` and others of the form `atomic slots = &store^.keys[keys], m = &store^.meta` | Appear once the 89 are answered (run 51320958353), named below | the program, at the switch |
+
+The obligations still not proved, by cause:
+
+- #1754, Snowghost, one each: `add_own`, `append_byte`, `emit`,
+  `insert_afe_at`, `insert_open_at`, `push_alt`, `push_closer`, `push_compound`,
+  `push_index`, `push_instr`, `push_item` (over `items`), `push_order`,
+  `push_range`, `push_reach`, `push_within_bytes`, `push_within_codepoints` and
+  `push_within_pathspan`; two each: `append_group`, `push_within` and `put`.
+  Each grows a full container and then places one value: `length < cap` after
+  the join of the grown and the ungrown arm.
+- #1754, Firn (inferred): the postcondition of `record_effects`, `incr_log`,
+  `expire_meta`, `stream_write_meta`, `getex_meta`, `set_meta` and `zmpop_meta`, and
+  the header invariant of `stream_log_rewritten`: the log is no shorter than at entry.
+- #1664, Snowghost: `push` (twice), `push_node`, `push_attribute`,
+  `push_item` (over `cell`, four times), `classify_n_text`, and
+  `reconstruct_start_index` and `reconstruct_active_formatting_elements`
+  (three calls, one header invariant and two local invariants).
+- The certificate of `match_all`, and `move_results` in Halo and Firn (two each):
+  see the table.
+- Two objects in one `atomic`, Firn: `run_exists`, `run_msetnx`, `run_del`,
+  `run_copy`, `run_smove`, `run_rename`, `run_lmove`, `run_sintercard`,
+  `run_zmpop`, `run_combine`, `run_zalg` and `run_zrangestore`. The length of
+  `slots` is compared with the keys', and a group's start with the log's length.
+  A map's entries and its `meta` are two targets, which SHARE-2 does not admit.
+- Not traced: the postconditions of `answer_call` and `answer_call_entries` (Firn).
+
+Snowghost's 14 unanswered were 11 `LocalInvariant` records, each a step the
+draft's grammar does not have: ten a decimal multiplicity (`relocate` has the
+eleventh, a bare name), rewritten at the switch as below; and three `Bounds`.
+
+The three `Bounds` whose length had no value (`afe_attr_at`,
+`element_attr_value_is`, `snapshot_element_attributes`) are answered since main at
+`ca1877160` (run 51292611463).
+
+### Who has each remaining record
+
+"The follow-up" is the item that repeats this comparison once #1704, #1664, #1754
+and #1800 are merged. A row is *measured* where a run
+over the program itself shows the record gone with that item's change, and
+*inferred* where only a minimal program, or the likeness of the code, says so.
+
+| Records | Count | Item | Ground |
+|---|---:|---|---|
+| Snowghost, one value placed after a growth | 23 not proved | #1754 | measured (run 51278640089) |
+| Snowghost, `push` to `reconstruct_active_formatting_elements` above | 15 not proved | #1664 | inferred: the `12-*` programs, not run over Snowghost |
+| Snowghost, the certificate of `match_all` | 1 not proved | #480, the switch: delete the step | inferred: `12-const-no-step` |
+| Snowghost, steps the draft's grammar does not have | 11 unanswered | #480, the switch: rewrite | inferred: `12-decimal-no-step` for ten, the grammar for `relocate`'s |
+| Firn, the log no shorter than at entry | 8 not proved | #1754 | inferred: the names are of its own list |
+| Firn, two objects in one `atomic` | 21 not proved | #480, the switch: rewrite the program | inferred: SHARE-2 |
+| Firn and Halo, `move_results` | 2 each | the follow-up: hand the rewrite to the programs | inferred: the `09-*` programs, not run over either |
+| Firn, `answer_call` and `answer_call_entries` | 2 not proved | the follow-up: trace them | no cause known |
+| Five loops of four Snowghost functions | 5 loops | #1800 | measured with a trial change (run 51303138099); to be confirmed with #1800's own |
+| `log_accept_error` and `sha1hex` (Firn), `store_transparency` (Snowghost) | 3 loops | #480 | measured with those facts given (run 51292611463) |
+| `sha1hex` (Halo) | 1 loop | #480 | inferred: the same loop as Firn's |
+
+## Loop permissions
+
+Counted loops the two checkers permit, on main at `e0f3b521f` (run 51278640517).
+On #1704's branch (run 51320958353) one of Firn's three, `run_config_set`, is
+permitted by both; the other counts are the same.
+
+| Program | Both | Only active | Only new | Neither |
+|---|---:|---:|---:|---:|
+| Firn | 40 | 3 | 20 | 450 |
+| Halo | 18 | 1 | 10 | 237 |
+| Snowghost | 217 | 6 | 26 | 1,241 |
+
+Only the active checker permits:
+
+- `log_accept_error`, `run_config_set` (Firn), `sha1hex` (Firn and Halo),
+  `store_transparency` (Snowghost): the permission is judged without what calls
+  and `atomic` guards establish. Judged with those facts Firn keeps 1
+  (`run_config_set`, since permitted) and Snowghost 5 (run 51292611463). #480 owns
+  that change.
+- Five loops of four functions, `build_filters` (two), `collect_stage`, `match_all`
+  and `match_elements` (Snowghost): the called function also reads the length of
+  what it accumulates into. PAR-4 as drafted refuses this for `&Box<Array<T>>`
+  (`07-marks-through-call`), whose length is a place. For a slice the length is
+  the reference's own (MSR-1) and refusing is a fault (`07-marks-through-slice`).
+  With that read left out of the summary, no loop is only the active checker's
+  (run 51303138099).
+
+The owner decided that such a read keeps the permission; #1800 changes PAR-4, the
+new checker and the cases. Its programs to check are
+[`07-marks-through-slice.wf`](probes/07-marks-through-slice.wf) and
+[`07-marks-through-call.wf`](probes/07-marks-through-call.wf) (`&Box<Array<T>>`),
+`probe`'s loop in each. The active checker permits it in the second only. The
+new one permits neither before the change (run 51292611463) and both with the read
+left out (run 51303138099). A read of any other part of the argument does not follow: a call is
+judged by its row alone, so two calls with one row, each accumulating the field
+the other reads, would be permitted wrongly (by reading, not run).
+
+Filling rows of a fixed width (`07-rows`) is permitted by the active checker
+only. The draft's way, a multiplied step in `apart`, is refused by RANGE-4 in
+the front end under both rule sets (`07-rows-apart`). No downstream loop needs it
+once the above are fixed.
+
+The 415 loops named in #1704's background are of Snowghost's Paged port, whose
+source is not in the pinned revision. They match the port's own ledger,
+`research/investigations/structure-edits/runs/paged-layout-ledger.md` on
+Snowghost-wf's branch `research/m2-paged-par2`: of the layout loops with a
+counterpart before the port, 413 stay denied and 2 become denied, at source
+`64e6dbfc4b93` with the compiler of 2026-10-07 (that these are the 415 is
+inferred from the sum). The present compiler cannot count them: it refuses the port's source at
+`64e6dbfc4b93` and at the branch's last commit `d9a6532b` before any loop is judged, since
+the port uses `held`, now a reserved word, as a name (first at
+`oracle/style/delta.wf:1019:7`; run 51314294857). Counting them needs the port
+brought to today's syntax, which is Snowghost's work.
+#1697's five minimal forms of them are permitted by both checkers
+(run 51156444130).
+
+## Work without a memo
+
+Three walks repeated shared work before #1704:
+
+- `affine` in `semantic/kernel/derive/join.rs`: 42, 754, 13,530 and 242,786 calls
+  for sums of 6, 12, 18 and 24 terms (`05-sum-*`, run 51292611463); each sum's terms
+  are now computed once.
+- `entry_held` in `semantic/kernel/sources/payloads.rs`: 131,071 reads for a value
+  of 16 shared levels (run 51309941515), now 17 (run 51327000824).
+- The facts of a checked operation were published again at every branch that could
+  see it. They are now published once, where the operation stands, under the
+  condition that its result holds `Ok`.
+
+The same shape in `kernel/truth.rs` was fixed by #1653 (`05-band-*`); the seconds
+still seen at 24 are the active checker's.
+
+Before the last of these was adopted, a trial compared it with the old way over the
+conformance cases (run 51314296569). The criterion was no changed answer and at most
+1% more work. All 46,234 answers were the same, probes were equal at 27,674, calls of
+the theory rose from 172,370 to 173,296 (0.54%) and literals from 5,438,240 to
+5,457,930 (0.36%).
+
+## Forms to rewrite at the switch
+
+- `match_all`: delete the step multiplied by the constant. The active checker
+  needs it, so not before.
+- The ten `use 3 times (...)` steps of Snowghost: a decimal is no multiplicity in
+  the draft. Delete them (`12-decimal-no-step`); the active checker needs them.
+- `use filled;` in `relocate`: the draft has no bare name; write the comparison.
+- `move_results`: write `invariant fits: filled <= room;` after the first clamp,
+  or compute either clamp with `imin`. Both checkers accept these, so this can
+  be done now (`09-move-invariant-after-first`, `09-move-imin-filled`,
+  `09-move-imin-copied`).
+- An `atomic` over an object and the store's `meta`: bind one object.
+
+## Running the comparisons again
+
+Both are jobs of `.github/workflows/downstream-compare.yml`, started for one
+program at a time on the branch that holds the compiler to judge:
+
+```
+gh workflow run downstream-compare.yml --ref <branch> -f program=firn
+```
+
+with `halo` and `snowghost` for the other two. The job `compare` judges the
+obligations and `loops` the loop permissions. The rows are the `SHORTCUT STUDY`
+lines of each job's log, which name every record that only one checker grants, with
+why. Each took under six minutes with its build (run 51320958353). The other jobs
+time the derivation and are not needed here. The job `loops` can be started this
+way only once it is on main; a work of the engine, which cannot start a workflow by
+hand, copies the two jobs into a `tmp-<name>.yml` that starts on `wf-try/**`.
+
+To judge a change not merged yet, merge its branch into a side commit and run
+there. #1754's conflicts with #1704 are in `derive/join.rs`, `sources/branches.rs` and
+`kernel_derive/probes.rs`; #1800's only in `ledger/t1.jsonl`, where both sides' lines
+stay. #1664 is merged, so the follow-up can also run the minimal programs of the
+`08-*` group, which wait for it.
+
+## Limits
+
+- The seconds DOWNSTREAM.md of `../derivation-shortcuts/` gives for derivation
+  alone are an estimate, not a measurement; #480 should not cite them as one.
+- The counts are from before #1664 was merged and change with it and with #1754;
+  the follow-up makes the comparison again.

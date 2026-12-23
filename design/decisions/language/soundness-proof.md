@@ -668,6 +668,11 @@ The ordinary and join statements keep the member's launch through steps and nest
 The Lean model's isolated run of a member (`Env.solo`) does not stop at the host's termination, whose count of host effects includes those of strands that take no step in it.
 - rejected: an agent proposed keeping the termination there and also protecting the places of an isolated step that is defined but not in turn; the architect rejected it for the owner, because that shared statement would change and the merged proofs of access sources and object places be redone.
 
+### decision a-guard-waits-while-its-whole-cells-are-unwritten
+The Lean statement that a waiting guard changes only by writes assumes that the step writes no part of a one-word cell the guard has read.
+- replaced: assuming only that the step's writes overlap no place the guard read was on main; the architect changed it for the owner, because the draft's text is right, a real one-word cell has one word, and the counterexample arises only in the model.
+- rejected: an agent proposed counting claims for each part of a cell in the Lean machine; the architect rejected it for the owner, because the model would grow for a case the language does not have and finished proofs would change.
+
 ### decision member-prefix-proof-has-five-parts
 The finite-prefix proof has five parts, the interfaces and projections, restriction to earlier machines, member births, preservation by other strands and the induction.
 - replaced: one item for the entire prefix proof was on main; the architect changed it for the owner, because the interfaces would wait for all three independent machine proofs and their review would fall on one change.
@@ -1022,3 +1027,8 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 - rejected: an agent proposed one parameter for the reading and the proofs' data; the architect rejected it for the owner, because whoever checks the guarantees would check that data too, and changing it would change the three statements and the items that depend on them.
 - rejected: an agent proposed taking the reading's faithfulness as a hypothesis; the architect rejected it for the owner, because a loose one makes the statements false of a bad reading, and a tight one hides what the construct table still owes, so it would look guaranteed.
 - rejected: an agent proposed waiting for the concrete reading of any source; the architect rejected it for the owner, because about 20 dependent items would wait with it, and whether the chapters' premises fit together would show only then.
+
+### decision safety-premises-are-listed-and-proved-in-separate-items
+One Lean item lists what gives each premise of the safety composition and corrects the premise on overlapped members' ends; seven other parts prove the premises no chapter gives.
+- rejected: an agent proposed doing every part in one item in stages; the architect rejected it for the owner, because the parts would queue, and other items would start from the wrong premise until all of it merged.
+- rejected: an agent proposed two further items, one for ownership, calls, syntax and types and one for facts and concurrency; the architect rejected it for the owner, because unrelated parts would still queue within each and each review would be larger.

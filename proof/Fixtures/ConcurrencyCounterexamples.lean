@@ -463,6 +463,65 @@ def claimedWhileHeld : List StrandId := List.replicate 8 [] ++ [[1], [1], [0]]
 -- every word's claims unchanged since it was read, and the word was claimed.
 #guard (afterSteps guardClaimed {} claimedWhileHeld).map (fun m => claimsUnchangedB m []) == some false
 
+/-! ## A claim of another part of a word (`GuardChangesOnlyByWrites`) -/
+
+/-- The root's guarded statement reads the second part of a word that holds
+a pair and tests the state; context `[0]` claims the first part. -/
+def guardPart : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (pair 0 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
+    fun a => .consume (v a "w2") fun h => .finish (.start (1, 0) [("w", h)] none (0, 4)),
+    fun a => .read (v a "s") (handleOf fun o => .read (v a "w") (handleOf fun wo =>
+      .finish (.atomicBegin o { (nonzero o) with words := [⟨.word wo, [1]⟩] } (0, 5)))),
+    fun _ => .finish (.atomicEnd (0, 6)),
+    fun _ => .finish (.join (0, 7)),
+    fun _ => .finish (.ret [(statusOwned 1)]) ],
+  [ fun a => .read (v a "w") (handleOf fun o =>
+      .claim ⟨.word o, [0]⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 2)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The root begins its statement and reads the word's second part. -/
+def partWaits : List StrandId := List.replicate 6 []
+
+/-- The one word the root's guard read, and the state its test reads. -/
+def partRead (m : Machine Pt) : List Place :=
+  match m.strand? [] with
+  | some st =>
+    match st.mode with
+    | .atomic o h _ _ => ⟨.state o, []⟩ :: h.words
+    | _ => []
+  | none => []
+
+-- The root waits at its false guard, the word's claims as when read, and every
+-- step so far named only its frame's places.
+#guard (afterSteps guardPart {} partWaits).map (fun m =>
+    waitsAtomic guardPart {} m [] && claimsUnchangedB m [] && (partRead m).length == 2) == some true
+#guard (List.range 7).all fun n =>
+  (afterSteps guardPart {} (partWaits.take n)).map (rowsStayLocalAt guardPart {}) == some true
+-- The claim's write overlaps neither place, and after it the root does not
+-- wait: a word's claims are counted whatever part of it a claim names.
+#guard (afterSteps guardPart {} partWaits).map (fun m =>
+    match stepBy guardPart {} m [0] with
+    | some m' =>
+      (stepEvents m m').any (fun e =>
+        match e.kind with
+        | .access a => a.writes && a.claim
+        | _ => false) &&
+      (stepEvents m m').all (fun e =>
+        match e.kind with
+        | .access a => !a.writes || (partRead m).all fun p => !a.place.overlaps p
+        | _ => true) &&
+      -- The premise on the word's cell, which the claim breaks.
+      (stepEvents m m').any (fun e =>
+        match e.kind with
+        | .access a => a.writes && (partRead m).any fun p => a.place.root == p.root
+        | _ => false) &&
+      m'.ended.isNone && !waitsAtomic guardPart {} m' [] && (stepBy guardPart {} m' []).isSome
+    | none => false) == some true
+
 /-! ## A guard that reads another strand's binding (`GuardChangesOnlyByWrites`) -/
 
 /-- The root's guard reads a binding of the callee activation of context
