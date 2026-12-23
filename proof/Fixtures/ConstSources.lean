@@ -405,12 +405,17 @@ private def context (valid : Bool) (d : DeclView) :=
         fullArgument sc (header sc) (.typeParam j) == valid
     | _ => false
 
+private theorem paramRead {sc : Kernel.NameScope} {s : Site}
+    (plain : Kernel.groupTarget sc none s (here "T") = none)
+    (typed : Kernel.shapeTy sc none s (tyN "T") = .ok (.param 0)) :
+    Expands sc none s [tyN "T"] [.typeParam 0] :=
+  .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
+    (by intro q k rest eq; cases eq; exact plain) typed (by intro _ _ _ _ h; cases h) rfl
+
 set_option maxRecDepth 4096 in
 private theorem written (valid : Bool) :
-    ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) := by
-  refine ⟨[.typeParam 0], ?_, List.mem_cons_self ..⟩
-  exact .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
-    (by intro q k rest eq; cases eq; kernel_rfl) (by kernel_rfl) (by intro _ _ _ _ h; cases h) rfl
+    ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) :=
+  ⟨[.typeParam 0], paramRead (by kernel_rfl) (by kernel_rfl), List.mem_cons_self ..⟩
 
 set_option maxRecDepth 4096 in
 example : MemberUse (context false (caller false)) (caller false).site (.typeParam 1) :=
