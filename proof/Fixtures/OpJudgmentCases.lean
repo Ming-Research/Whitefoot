@@ -246,9 +246,12 @@ def decidedAt (kept : KeptBranch) : Bool :=
 #guard redundantAt { inEnclosing := true }
 #guard redundantAt { inEnclosing := true, binds := true }
 #guard redundantAt { inEnclosing := true, binds := true, delivers := true, lastAlone := true }
--- A delivery before the last statement, and a release that would run later.
+-- A delivery before the last statement, and a release or a join that would
+-- run later.
 #guard decidedAt { inEnclosing := true, binds := true, delivers := true }
 #guard decidedAt { inEnclosing := true, workingRelease := true }
+#guard decidedAt { inEnclosing := true, endJoin := true }
+#guard redundantAt { endJoin := true }
 #guard decidedAt { inEnclosing := true, binds := true, delivers := true, lastAlone := true, workingRelease := true }
 
 end OpJudgmentCases

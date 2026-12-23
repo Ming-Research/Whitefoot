@@ -42,7 +42,7 @@ use super::super::state::{Point, State, StateFailure};
 use super::judge::iteration_roots;
 use super::{Accumulation, Marked, Program};
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrBooleanOperation, IrFunction, IrInstruction, IrIntegerOperation, IrPlaceId,
+    IrAnalysisInstruction, IrBlockId, IrBooleanOperation, IrInstruction, IrIntegerOperation, IrPlaceId,
     IrRootId, IrRootKey, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;

@@ -445,24 +445,26 @@ branch. `inEnclosing` says that it leaves the branch's statements in the
 enclosing block, and not a block or a link of the chain; `binds` that a value
 is bound to what the chain delivers; `delivers` that the selected branch
 delivers; `lastAlone` that only its last statement does, and that this
-statement is a delivery or a form the binding can take [GIVE-1, GRAM-7]; and
+statement is a delivery or a form the binding can take [GIVE-1, GRAM-7];
 `workingRelease` that some binding of the branch's block is released at the
-block's end by a release that does work [TYPE-12]. -/
+block's end by a release that does work [TYPE-12, STOR-3]; and `endJoin` that
+the block's end joins a strand the block started [WAIT-3]. -/
 structure KeptBranch where
   inEnclosing : Bool := false
   binds : Bool := false
   delivers : Bool := false
   lastAlone : Bool := false
   workingRelease : Bool := false
+  endJoin : Bool := false
 
--- spec OP-5 213b34ac62ffb2d5
+-- spec OP-5 f18a527eae63a0d2
 /-- Whether the deletion alone, with nothing written in its place, leaves an
 admitted form that does what the program did: it leaves a block or a link of
 the chain, or it leaves statements that deliver what the binding needs and
-delays no release that does work to the end of the enclosing block
-[STOR-3]. -/
+delays neither a release that does work nor a join to the end of the
+enclosing block. -/
 def KeptBranch.deletes (k : KeptBranch) : Bool :=
-  !k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease)
+  !k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease && !k.endJoin)
 
 /-- A branch condition: its type and whether its value mode is exact, whether
 it is the use of a reference binding where its referent's value is required,
@@ -489,7 +491,7 @@ structure Condition where
 -- spec OP-5 79062ba81c73004a
 -- spec OP-5 c886478740935348
 -- spec OP-5 21ab60044be41602
--- spec OP-5 5a0d4f9b22ac7a58
+-- spec OP-5 fe6ab2c83ee79ab2
 /-- OP-5 at the condition of a branch statement or branch value, each further
 conditional link included, in the semantic stage. The condition has exact
 own value mode and `Bool`, the comparison rows' Result type, with no
