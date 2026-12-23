@@ -65,6 +65,12 @@ pub(crate) enum ApartFailure {
         write: NodePath,
         other: NodePath,
         other_write: bool,
+        /// The body invariants one execution of the body does not prove by
+        /// itself, which the derivation therefore did without.
+        unproved: Vec<NodePath>,
+        /// The operations and calls whose requirements one execution does
+        /// not prove by itself, so that it did without what they yield.
+        steps: Vec<NodePath>,
     },
     /// An access reaches storage another iteration writes at no one element.
     Unplaced { access: NodePath },
@@ -77,6 +83,12 @@ pub(crate) enum ApartFailure {
     Capacity {
         write: NodePath,
         other: NodePath,
+        ceiling: &'static str,
+    },
+    /// The proof of one of the body's facts in one execution of the body
+    /// reached a structural ceiling.
+    BodyCapacity {
+        fact: NodePath,
         ceiling: &'static str,
     },
 }
