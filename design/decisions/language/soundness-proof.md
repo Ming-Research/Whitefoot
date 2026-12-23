@@ -998,8 +998,3 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 One Lean item lists what gives each premise of the safety composition and corrects the premise on overlapped members' ends; seven other parts prove the premises no chapter gives.
 - rejected: an agent proposed doing every part in one item in stages; the architect rejected it for the owner, because the parts would queue, and other items would start from the wrong premise until all of it merged.
 - rejected: an agent proposed two further items, one for ownership, calls, syntax and types and one for facts and concurrency; the architect rejected it for the owner, because unrelated parts would still queue within each and each review would be larger.
-
-### decision an-overlapped-members-end-is-a-class-of-code-points
-Chapter 9's Lean realization marks where an overlapped member executes and ends as classes of the code's points, and its body views and judgments name neither.
-- rejected: an agent proposed marking the end in the body's view; an agent rejected it, because chapter 9's view would carry something its judgments must be shown to ignore.
-- rejected: an agent considered admitting a return of nothing at every node; the agent rejected it, because a function could then return without its results.

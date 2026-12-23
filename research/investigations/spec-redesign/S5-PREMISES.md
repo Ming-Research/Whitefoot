@@ -36,7 +36,7 @@ condition of acceptance.
 | `realizes`, `apartGround` | the comparisons EFF-5 made at the caller | #1877 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
 | `realizes`, `StatementObjectsLive` | `HeldObjectsLive` (L12, open), from the count of handles | #827; #1884 states it of machines already passed, so that it and the count are proved in one induction |
-| `realizes`, `LawfulCells` | L3's type property table; `word_primitive` and `window_slots` have no theorem named for them yet | #1225 |
+| `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
 | `constants` | L3's folded constants | #762 |
 | `stops` | no statement: `stepRealizes` is true of a row that is `.stuck`, so it does not follow from `realizes` | #1878 states it in three parts and the premise on stuck rows they need; #1893, #1894 and #1895 prove them |

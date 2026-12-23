@@ -160,7 +160,9 @@ return sink and in the forwarding construct's failure continuation, so a
 member's end is at no node: the realization names those points
 (`Realization.memberEnd`) and those a member executes at
 (`Realization.inMember`), and `MembersRealized` says how the code moves among
-them. The body's view does not change. Six statements take
+them. A mark in the body's view would be something chapter 9's judgments must
+be shown to ignore, and a return of nothing admitted at every node would let
+a function return without its results. Six statements take
 `MembersRealized` beside `ControlCellsStructural`: `CallStepsProgress`,
 `CompletesByReturn`, `RowApartSound`, `WaitingOnlyUnderWaiting`,
 `ForwardedFailureReturned` and `PureLicenceSound`. `Fixtures/MemberEnds.lean` proves the premises of two
