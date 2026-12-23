@@ -792,6 +792,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
         ("wf__keyed_table_clear", "call void"),
         ("wf__keyed_table_swap", "call void"),
         ("wf__table_hold_release", "call void"),
+        ("wf__table_hold_release_written", "call void"),
         ("wf__atomic_group_release", "call void"),
     ] {
         let calls: Vec<_> = llvm.lines().filter(|line| {

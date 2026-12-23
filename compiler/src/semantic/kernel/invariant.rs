@@ -11,11 +11,15 @@
 
 pub(crate) mod boundary;
 pub(crate) mod header;
+pub(crate) mod identity;
+pub(crate) mod limit;
 pub(crate) mod local;
+pub(crate) mod positions;
 
 use super::relation::{Application, DomainSide, Formed, Linear, RangeClause, Read, Root, Step, Version};
-use super::sources::contracts::{Contract, ContractTable};
+use super::sources::contracts::Contract;
 use super::state::Types;
+use limit::Owner;
 use crate::semantic::model::{CheckedNominalKind, CheckedType, NominalId};
 
 /// The most bound variables an invariant lifted to a path may have, its
@@ -34,8 +38,9 @@ pub(crate) struct Carried {
     /// variable `k`.
     pub(crate) path: Vec<Step>,
     /// The type that declares the invariant.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the invariants' tests find the declaring type's name by it"))]
     pub(crate) declaring: NominalId,
+    /// The invariant's place among those its type declares, from 0.
+    pub(crate) ordinal: u32,
     /// The declared invariant, formed over its binder.
     pub(crate) invariant: Contract,
 }
@@ -44,6 +49,12 @@ impl Carried {
     /// How many subscripts the path has.
     fn subscripts(&self) -> usize {
         self.path.iter().filter(|step| matches!(step, Step::Index(_))).count()
+    }
+
+    /// Whether the invariant would still be carried on a path with one
+    /// subscript more [INV-2].
+    pub(crate) fn admits_subscript(&self) -> bool {
+        own_bound_variables(&self.invariant) + self.subscripts() < BOUND_VARIABLES
     }
 
     /// Whether the path selects a payload, so the invariant holds only
@@ -60,79 +71,6 @@ pub(crate) struct Subject {
     pub(crate) root: Root,
     pub(crate) version: Version,
     pub(crate) referent: bool,
-}
-
-/// One part below a value of the type the walk starts at.
-struct Part {
-    ty: CheckedType,
-    path: Vec<Step>,
-    /// The nominal types on the path, this part's included.
-    nominals: Vec<NominalId>,
-    subscripts: usize,
-}
-
-/// The invariants `ty` carries [INV-2]: each invariant the type declares,
-/// and each one the type of one of its owned parts declares [OWN-15],
-/// lifted to the path that reaches the part. They are ordered by path, a
-/// shorter path first and paths of one length in the declaration order of
-/// their steps, and within one path in the declaring type's order. A path
-/// stops before a part whose type is a nominal type already on it, and an
-/// invariant is lifted only where its own bound variables and the path's
-/// subscripts number at most two.
-pub(crate) fn carried(ty: CheckedType, types: Types<'_>, table: &ContractTable) -> Vec<Carried> {
-    let mut carried = Vec::new();
-    let start = Part {
-        ty,
-        path: Vec::new(),
-        nominals: nominal_of(ty).into_iter().collect(),
-        subscripts: 0,
-    };
-    // Breadth first: one length of path at a time, each in the order of its
-    // parent's and then of its own last step.
-    let mut level = vec![start];
-    while !level.is_empty() {
-        let mut next = Vec::new();
-        for part in level {
-            if let Some(nominal) = nominal_of(part.ty) {
-                for invariant in table.invariants(nominal) {
-                    if own_bound_variables(invariant) + part.subscripts <= BOUND_VARIABLES {
-                        carried.push(Carried {
-                            path: part.path.clone(),
-                            declaring: nominal,
-                            invariant: invariant.clone(),
-                        });
-                    }
-                }
-            }
-            for (step, ty) in owned_parts(part.ty, part.subscripts, types) {
-                let subscripts = part.subscripts + usize::from(matches!(step, Step::Index(_)));
-                let nominal = nominal_of(ty);
-                // No invariant has fewer than no bound variables of its own.
-                if subscripts > BOUND_VARIABLES || nominal.is_some_and(|nominal| part.nominals.contains(&nominal)) {
-                    continue;
-                }
-                let mut path = part.path.clone();
-                path.push(step);
-                let mut nominals = part.nominals.clone();
-                nominals.extend(nominal);
-                next.push(Part {
-                    ty,
-                    path,
-                    nominals,
-                    subscripts,
-                });
-            }
-        }
-        level = next;
-    }
-    carried
-}
-
-const fn nominal_of(ty: CheckedType) -> Option<NominalId> {
-    match ty {
-        CheckedType::Nominal(nominal) => Some(nominal),
-        _ => None,
-    }
 }
 
 /// An invariant's own bound variables: a range clause's.
@@ -153,50 +91,63 @@ fn bound(position: u32) -> Read {
     }
 }
 
-/// The steps that select the owned parts one step below a value of `ty`
-/// [OWN-15], in declaration order, each with the part's type: a struct's
-/// fields, each variant's payload fields, a `Box`'s content, and a storage
-/// type's elements, each subscript's offset the next bound variable after
-/// the `subscripts` the path has. A frozen handle's value, a shared object's
-/// state and an opaque type's storage are roots of their own, so they hold
-/// no owned part.
-fn owned_parts(ty: CheckedType, subscripts: usize, types: Types<'_>) -> Vec<(Step, CheckedType)> {
-    let subscript = || {
-        Step::Index(Linear::term(bound(u32::try_from(subscripts).unwrap_or(u32::MAX))))
+/// One step to an owned part. A subscript's offset is the bound variable its
+/// place on a path gives it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum OwnedStep {
+    Field(u32),
+    Payload { variant: u32, field: u32 },
+    Subscript,
+}
+
+/// The steps that select the owned parts one step below `owner` [OWN-15],
+/// in declaration order, each with what it selects: a struct's fields, each
+/// variant's payload fields, a `Box`'s content, a storage type's elements, a
+/// `Segments`' segments and each segment's elements [TYPE-12]. A frozen
+/// handle's value, a shared object's state, a map's entries and an opaque
+/// type's storage are roots of their own, so they hold no owned part a path
+/// follows.
+fn owned_parts(owner: Owner, types: Types<'_>) -> Vec<(OwnedStep, Owner)> {
+    let ty = match owner {
+        Owner::Value(ty) => ty,
+        Owner::Segment(element) => return vec![(OwnedStep::Subscript, Owner::Value(element))],
     };
     match ty {
         CheckedType::Nominal(nominal) => match types.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind) {
-            Some(CheckedNominalKind::Struct { fields }) => fields
-                .iter()
-                .enumerate()
-                .filter_map(|(position, field)| Some((Step::Field(u32::try_from(position).ok()?), field.ty)))
+            Some(CheckedNominalKind::Struct { fields }) => (0..)
+                .zip(fields)
+                .map(|(position, field)| (OwnedStep::Field(position), Owner::Value(field.ty)))
                 .collect(),
             Some(CheckedNominalKind::Enum { variants }) => variants
                 .iter()
                 .flat_map(|variant| {
-                    variant.fields.iter().enumerate().filter_map(|(position, field)| {
-                        Some((
-                            Step::Payload {
+                    (0..).zip(&variant.fields).map(|(field, part)| {
+                        (
+                            OwnedStep::Payload {
                                 variant: variant.tag,
-                                field: u32::try_from(position).ok()?,
+                                field,
                             },
-                            field.ty,
-                        ))
+                            Owner::Value(part.ty),
+                        )
                     })
                 })
                 .collect(),
             // A read keys a `Box`'s `inner` as its field 0.
             Some(CheckedNominalKind::Box { content, .. }) if !content.is_frozen() => {
-                vec![(Step::Field(0), content.read())]
+                vec![(OwnedStep::Field(0), Owner::Value(content.read()))]
             }
             _ => Vec::new(),
         },
         CheckedType::Array { element, .. } | CheckedType::Buffer { element } | CheckedType::Window { element, .. } => {
             types
                 .element_type(element)
-                .map(|element| vec![(subscript(), element)])
+                .map(|element| vec![(OwnedStep::Subscript, Owner::Value(element))])
                 .unwrap_or_default()
         }
+        CheckedType::Segments { element } => types
+            .element_type(element)
+            .map(|element| vec![(OwnedStep::Subscript, Owner::Segment(element))])
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }
