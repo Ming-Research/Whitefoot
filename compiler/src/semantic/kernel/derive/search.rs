@@ -62,8 +62,8 @@ pub(crate) struct Choice {
 
 /// `condition and guards => conclusions`. An instance's rule makes the
 /// values it names reached [DER-1]; a fact under a join's condition, or a
-/// bypass, names its values only once its condition is entailed and it
-/// asserts its conclusions.
+/// bypass, names its values only once its condition is entailed, whether its
+/// conclusions or the negation of a guard is then added.
 #[derive(Clone, Debug)]
 pub(crate) struct Rule {
     /// What the joins the fact is under must have taken: asked of the theory
@@ -365,7 +365,7 @@ impl<'p> Run<'p> {
         {
             reached.extend(given.literal.atoms());
         }
-        for rule in problem.rules.iter().filter(|rule| rule.reaches) {
+        for rule in problem.rules.iter().filter(|rule| rule.reaches || rule.condition.is_empty()) {
             for literal in rule.guards.iter().chain(&rule.conclusions) {
                 reached.extend(literal.atoms());
             }
