@@ -118,6 +118,10 @@ EntryWellFormed L8 proved entryWellFormed
 ActsExtend L8 proved actsExtend
 CallExtends L8 proved callExtends
 
+# #1790 StateProof/Extend/Call.lean: a premise of piece 9b's implication, for calls of
+# operation table rows
+StateProof.CallReads.TableReads L8 proved tableReads
+
 # #1710 StateProof/Extend/Header.lean
 HeaderExtends L8 proved headerExtends
 

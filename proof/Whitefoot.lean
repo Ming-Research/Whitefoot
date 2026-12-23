@@ -177,6 +177,7 @@ import Whitefoot.StateProof.CallWrites.Mixed
 import Whitefoot.StateProof.CallWrites.Places
 import Whitefoot.StateProof.CallWrites.Fold
 import Whitefoot.StateProof.CallWrites.Roots
+import Whitefoot.StateProof.CallWrites.Stored
 import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
