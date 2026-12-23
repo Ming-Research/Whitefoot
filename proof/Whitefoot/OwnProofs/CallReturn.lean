@@ -924,7 +924,7 @@ private theorem wholeTargets_of_no_inner {a : AState Ty} {act : ActId} {name : S
     Creation.WholeTargets tc val u act a name := by
   intro z hz hv l hl
   obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
-  refine ⟨nd, by rw [Joins.known_root]; exact root, ?_⟩
+  refine ⟨nd, by rw [Joins.known_root]; exact root name, ?_⟩
   intro same x ts hx ht hit
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
   have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
