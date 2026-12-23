@@ -216,6 +216,33 @@ to the levels: pairs of nodes compared, at 4, 6 and 8 levels, are 161, 265 and
 reference takes 185, 345 and 553 steps of a walk to find its place, where the
 checker listed 32 paths at 4 levels (runs 51232761109 and 51232759015).
 
+## What still grows with the paths
+
+Measured for #1775 on the compiler of `19b7abfbe`, with generated programs of a
+growing number of levels or definitions, one run each on hosted runners (runs
+51317467003, 51318578760 and 51320950501; the programs are in
+`.github/tmp-growth.py` of commits `8554491e8` and `fc7fc4373`).
+
+| Place | Size | Measured |
+|---|---|---|
+| Value formed after structs are copied by value in branches, new checker | 4, 6, 8, 10, 12, 14, 16 levels | 103, 475, 1,999, 8,131, 32,695, 130,987, 524,191 units of work |
+| Text of an EFF-2 rejection of a row `pure` | 4, 6, 8, 10, 11 levels | 1,545, 5,721, 24,729, 109,978, 231,834 bytes; the check takes 0.8 s at 10 and 3.25 s at 11 |
+| Comparison of an interface function with its definition, `define d1 = m^[d0][d0];` and so on | 10, 15, 18, 20 definitions | 0.024, 0.175, 1.24, 4.8 s; 20, 144, 999, 3,900 MB |
+| Check of an accepted contract, `define d1 = d0 +wrap d0;` and so on | 12, 16, 18, 20 definitions | 0.06, 0.49, 1.87, 7.6 s; 32, 127, 441, 1,694 MB |
+| Paths lowering lists for a split loop that writes through a joined reference | 1, 2, 4, 5, 6 levels | 2, 4, 16, 32, 64 |
+
+- The copied value's work does not grow so where the copied parts are equal
+  constants: 40, 60 and 80 units at 4, 6 and 8 levels.
+- At 14 and 16 levels a trial that counted the distinct values a joined value
+  names gave the goal over it the outcome over the ceiling of 4096 atoms. The
+  trial did not stop the work early, and its other change, taking a part one
+  step at a time below a join, broke six comparison tests and saved nothing.
+- For the split loop, 96% of the whole time at 6 levels was in the active
+  flow. The loop's written paths come from the active loop permission.
+- The program of `padded` in `read_values.rs` still takes about five times as
+  long per level: 0.088, 0.314, 1.60 and 8.57 s at 4 to 7 levels, about 96% of
+  it in the active flow and about 3% in the structural checker.
+
 ## Limits
 
 - One shape of program, a descent through nested structs with fields or
