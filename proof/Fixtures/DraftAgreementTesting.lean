@@ -109,7 +109,8 @@ In `fn f(p: &u8, c: Bool) <row>`, with the owned `a`. -/
 private def cond : Param := { name := "c", ty := tyN "Bool" }
 private def writesP : List STok := [.lit "writes", .binder "p"]
 private def refIs (x : String) (a : AtomW) (scope : List Nat := []) : StmtW := stmt (.letE x (.atom a)) (cat 125 129) scope
-private def rebind (x : String) (a : AtomW) : StmtW := stmt (.assign (place x (cat 131 132)) (.atom a) true) (cat 130 139)
+private def rebind (x : String) (a : AtomW) (scope : List Nat := []) : StmtW :=
+  stmt (.assign (place x (cat 131 132)) (.atom a) true) (cat 130 139) scope
 private def write (x : String) (scope : List Nat := []) : StmtW :=
   stmt (.assign (place x (cat 145 147) [.referent]) (.atom (lit "2" "u8" (cat 148 149))) true) (cat 144 150) scope
 private def branch (inner other : Nat) (scope : List Nat := []) : StmtW :=
@@ -124,7 +125,14 @@ private def refused : String := "SET-1 145..147"
 #eval agree [
   ("p, then &a", set1 [refIs "s" p1, rebind "s" and1, write "s"], ""),
   ("&a, then p", set1 [refIs "s" and1, rebind "s" p1, write "s"], refused),
-  ("&a, then p, written row", set1 [refIs "s" and1, rebind "s" p1, write "s"] writesP, "")]
+  ("&a, then p, written row", set1 [refIs "s" and1, rebind "s" p1, write "s"] writesP, ""),
+  -- At a join and at a loop's header the variable names every path that enters.
+  ("&a, then p in one branch", set1 [refIs "s" and1, branch 0 1, rebind "s" p1 [0], write "s"], refused),
+  ("p, then &a in one branch", set1 [refIs "s" p1, branch 0 1, rebind "s" and1 [0], write "s"], refused),
+  ("p, then &a in both branches", set1 [refIs "s" p1, branch 0 1, rebind "s" and1 [0], rebind "s" and1 [1], write "s"], ""),
+  ("&a, then p after the write in a loop", set1 [refIs "s" and1,
+    stmt (.forLoop none "i" (lit "0" "u64" (cat 126 127)) (lit "3" "u64" (cat 128 129)) 0) (cat 125 150),
+    write "s" [0], rebind "s" p1 [0]], refused)]
 
 #eval agree [
   ("a copy of a copy", set1 [refIs "s" p1, refIs "t" (rd "s" (cat 126 127)), write "t"], refused),
@@ -188,11 +196,12 @@ private def pair (a b : List Clause) : String :=
   let sig (cs : List Clause) : Sig :=
     { u8Sig with params := [{ name := "n", kind := "&", ty := tyN "Slots" [tyP "u8", cTerm (.num 4)] },
         { name := "m", ty := tyP "u64" }], row := [.lit "pure"], clauses := cs }
+  let declaration : DeclView :=
+    { kind := .func, name := "f", isPublic := true, doc := true, header := sig a, site := at' 90 99 }
   let p : Program :=
     { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
       graphs := [([], { rows := [row [] []] })], main := .graph [],
-      records := [(rootIface, { items := [.decl { kind := .func, name := "f", isPublic := true, doc := true,
-          header := sig a, site := at' 90 99 }] }),
+      records := [(rootIface, { items := [.decl declaration] }),
         (rootMain, { items := [.decl (fnDef "f" rootMain 50 70 [retAtom (lit "0" "u8" (mainAt 80 84)) (mainAt 73 85)] (sig b))] })] }
   match reports p rootMod with
   | [] => "corresponds"
@@ -243,6 +252,11 @@ private def mark : ItemView :=
           fields := [{ name := "size", ty := tyP "u8", site := cat 305 309 }] }
 private def takesFn : ItemView := .decl (unitDecl "run" [{ name := "g", kind := "fn", fnSig := some unitSig }] 270)
 private def user (body : List StmtW) : ItemView := .decl (unitDecl "k" [] 400 body)
+private def payloadBox : ItemView :=
+  .decl { kind := .enum, name := "H", variants := ["V"], site := cat 40 45,
+          fields := [{ name := "x", ty := boxU8, variant := some "V", site := cat 46 48 }] }
+private def resultBox : MemberView :=
+  { name := "get", site := cat 312 315, sig := { unitSig with results := [{ name := "r", ty := boxU8 }] } }
 private def spans (root : Nat) (ss : List (Nat × Site)) : List ((Nat × Nat) × ArgumentSites) :=
   ss.map fun (tok, s) => ((root, tok), { argument := s })
 private def parameterOf (ty : TyW) (ss : List (Nat × Site)) : List ItemView :=
@@ -254,10 +268,8 @@ private def parameterOf (ty : TyW) (ss : List (Nat × Site)) : List ItemView :=
     "PROG-5 431..439"),
   ("a function argument's argument", onHeap [pick, takesFn, user [stmt (.call (callW (here "run") (cat 431 439) []
     [WTok.fnArg (here "pick") 1 :: boxU8])) (cat 430 440)]], "PROG-5 431..439"),
-  ("a payload field", onHeap [.decl { kind := .enum, name := "H", variants := ["V"], site := cat 40 45,
-    fields := [{ name := "x", ty := boxU8, variant := some "V", site := cat 46 48 }] }], "PROG-5 46..48"),
-  ("a member's result", onHeap [.decl (ifaceView "K" [{ name := "get", site := cat 312 315,
-    sig := { unitSig with results := [{ name := "r", ty := boxU8 }] } }] (cat 310 320))], "PROG-5 312..315"),
+  ("a payload field", onHeap [payloadBox], "PROG-5 46..48"),
+  ("a member's result", onHeap [.decl (ifaceView "K" [resultBox] (cat 310 320))], "PROG-5 312..315"),
   -- Each complete written type is a use of its own.
   ("two equal arguments", onHeap (parameterOf (tyN "Mark" [boxU8, boxU8]) [(0, cat 501 520), (1, cat 503 508), (3, cat 510 515)]),
     "PROG-5 503..508 PROG-5 510..515"),
@@ -269,8 +281,10 @@ private def nOfFn : ItemView :=
   .decl { kind := .struct, name := "N", site := cat 62 66, header := { generics := [{ name := "g", kind := "fn", fnSig := some unitSig }] },
           fields := [{ name := "size", ty := tyP "u8", site := cat 67 70 }] }
 private def fieldOf8 (ty : TyW) (ss : List (Nat × Site)) : String :=
-  sitesOf ["TYPE-8"] (withMain [sNominal, nOfFn, .decl (unitDecl "h" [] 240), .decl { kind := .struct, name := "H", site := cat 32 60,
-    fields := [{ name := "item", ty, site := cat 40 58 }], argumentSites := spans 0 ss }])
+  let holder : DeclView :=
+    { kind := .struct, name := "H", site := cat 32 60, fields := [{ name := "item", ty, site := cat 40 58 }],
+      argumentSites := spans 0 ss }
+  sitesOf ["TYPE-8"] (withMain [sNominal, nOfFn, .decl (unitDecl "h" [] 240), .decl holder])
 private def nOfH : TyW := [.name (here "N") 1, .fnArg (here "h") 0]
 #eval agree [
   ("S<Run<N<fn h>>>", fieldOf8 (tyN "S" [tyN "Run" [nOfH]]) [(0, cat 41 57), (1, cat 43 56), (2, cat 47 55)], "TYPE-8 43..56"),
