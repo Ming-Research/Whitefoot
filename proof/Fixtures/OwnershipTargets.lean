@@ -1632,12 +1632,18 @@ private def comparedCuts : List Bool :=
   let w := p.extend [.field 0]
   let row := [rowWrites "p" [.field 0], rowReads "q" [.field 1]]
   let reads := [rowReads "p" [.field 0], rowReads "q" [.field 1]]
-  let test := fun r => apartGround cells (fun _ => false) r Sym.own st act
+  let test := fun (r : List RowEntry) => apartGround cells (fun _ => false)
+    { params := [("p", "u64", .ref), ("q", "u64", .ref), ("o", "u64", .own)], row := r,
+      nodes := [nd [.atomicBegin "s" (B "h") []] []] } Sym.own st act
   [test row w q, test row q w, test row p q, test row (p.extend [.field 1]) q,
-   test reads w q, test row w k, test row k w, test reads k w, test row w ⟨.state "s", []⟩]
+   test reads w q, test row w k, test row k w, test reads k w,
+   test row w ⟨.state "s", []⟩, test [] w ⟨.state "s", []⟩, test [] ⟨.state "s", []⟩ w,
+   test row w ⟨.state "t", []⟩, test row ⟨.refParam "o", []⟩ ⟨.state "s", []⟩,
+   test [] (w.extend [.deref]) ⟨.state "s", []⟩]
 
 #eval expectEq "separation grounds at cuts, read pairs, constants and state" comparedCuts
-  [true, true, false, false, false, true, true, false, false]
+  [true, true, false, false, false, true, true, false,
+    true, true, true, false, false, false]
 
 -- Two slices of one array have a common base. The caller compares the
 -- actual slices, and the parameters name just the captured elements.
@@ -1881,30 +1887,24 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
 
 The lowering saves the selected window. To test the relation on other
 code, let the length write, which follows the consumption at once, land at
-the length of window `slot` of the ring. The destination write after it
-replaces the ring with two empty windows, so the program stays typed. With
-slot zero the write is at the window the take read, and with slot one at the
-other window. -/
+the length of window `slot` of the ring. With slot zero the write is at the
+window the take read, and with slot one at the other window. -/
 
 private def moveLength (slot : Nat) : Row Pt → Row Pt
   | .read p k => .read p fun h => moveLength slot (k h)
   | .consume p k mark => .consume p (fun h => moveLength slot (k h)) mark
-  | .write _ len (.write p _ next) =>
-    let empty := storage 0 1 0 [none]
-    .write (p.below [Layout.slots, slot, Layout.len]) len
-      (.write p (.owned (storage 2 2 0 [some empty, some empty])) next)
+  | .write _ len next => .write ((Place.binding oneAct "w").below [Layout.slots, slot, Layout.len]) len next
   | row => row
 
 private def nestedTake (change : Option Nat) : Lowered :=
   let ring := "Ring<Slots<u64>>"
   let base := at_ "w" [.index ring 0]
-  let dest := if change.isSome then "w" else "x"
   { prog := [{
       locals := [("w", ring, .own), ("x", "u64", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (full [full [u 1], full [u 2]])))] [1],
-        nd [.pop base dest] [2],
-        nd [.scopeExit [if change.isSome then ["w"] else ["w", "x"]]] [3],
+        nd [.pop base "x"] [2],
+        nd [.scopeExit [["w", "x"]]] [3],
         nd [retStatus 0] []] }],
     patch := change.toList.map fun i => ((0, 1), moveLength i) }
 
@@ -1943,7 +1943,7 @@ private def takeAfterRead (i : Nat) : Lowered :=
   let b := l.prog.getD 0 {}
   let ring := "Ring<Slots<u64>>"
   let node := nd [.read (at_ "w" [.index ring 1, .measure Layout.len]),
-    .pop (at_ "w" [.index ring 0]) "w"] [2]
+    .pop (at_ "w" [.index ring 0]) "x"] [2]
   { l with prog := [{ b with nodes := b.nodes.set 1 node }] }
 
 #eval expectEq "take after a length read of the other window"
@@ -2044,7 +2044,9 @@ type [OP-11] (`callsTyped`) and meets every other premise. The first write
 installs a ring of the declared type and may advance its head. The second
 write uses either the slot read earlier or the slot selected by the changed
 head. A preceding read in the same node exercises the exchange's access
-offset. -/
+offset. Neither write leaves the value the exchange read at the other operand,
+so no such step realizes its node (`writesMatchSources`), and the two checks
+of its addresses are read on their own. -/
 
 private def exchangeSlot (head slot : Nat) (precedingRead : Bool := false) : Lowered :=
   let ring := "Ring<Slots<u64>>"
@@ -2070,22 +2072,34 @@ private def exchangeSlot (head slot : Nat) (precedingRead : Bool := false) : Low
         nd [retStatus 0] []] }],
     patch := [((0, 1), fun _ => if precedingRead then .read w (fun _ => exchange) else exchange)] }
 
-private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
+/-- Of the step at node 1: whether each access is at the place its event
+selects in the store before it (`stepActs`), and whether each write is at the
+place its event's read selected (`eventSelectionsMatch`). -/
+private def exchangeAddresses (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok store events ctl) ← stepAt L (0, 1) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
+  return (stepActs c 0 L.prog (fun p => some p) st.frames Sym.own m.store f.act (stepStoreBefore L m) a node
+      store events ctl,
+    eventSelectionsMatch c Sym.own f.act (stepStoreBefore L m) (RowEvent.accesses events) a 0 0 node.evs)
+
+private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool × Bool) := do
   let (_, _, .ok _ events _) ← stepAt L (0, 1) | none
   let [p, q, w, x] := (RowEvent.accesses events).drop 2 | none
   guard (p.kind == .read && q.kind == .read && w.kind == .write && x.kind == .write && p.place == w.place)
-  return (missesOnly L ["callsTyped"], q.place == x.place, (firstUnrealized L).isNone)
+  return (missesOnly L ["callsTyped"], q.place == x.place, (← exchangeAddresses L))
 
-#eval expectEq "exchange: premises but the equal types, second operand at the same address, realization"
+#eval expectEq "exchange: premises but the equal types, second operand at the same address, selected addresses, saved addresses"
   ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
-  [some (true, true, true), some (true, true, false), some (true, false, false)]
+  [some (true, true, true, true), some (true, true, false, true), some (true, false, true, false)]
 
 #eval expectEq "exchange: a redirected second write fails the saved-address check"
-  (firstUnrealized (exchangeSlot 1 1)) (some "function 0 node 1: what it leaves")
+  (exchangeAddresses (exchangeSlot 1 1), firstUnrealized (exchangeSlot 1 1))
+  (some (true, false), some "function 0 node 1: what it writes")
 
-#eval expectEq "exchange after a read: saved address realizes, redirected write fails"
-  ([exchangeSlot 0 0 true, exchangeSlot 1 1 true].map firstUnrealized)
-  [none, some "function 0 node 1: what it leaves"]
+#eval expectEq "exchange after a read: the saved address passes, the redirected write fails"
+  ([exchangeSlot 0 0 true, exchangeSlot 1 1 true].map exchangeAddresses)
+  [some (true, true), some (true, false)]
 
 private def exchangeBindings (same : Bool) : Lowered :=
   let rhs := if same then "x" else "y"

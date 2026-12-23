@@ -204,12 +204,12 @@ private def directWriteAt (f : SourceFn) (pos : SPos) : Option (String × SPath)
       | _ => none
   | none => none
 
--- spec STATE-5 76fa11ce9f035fe6
+-- spec STATE-5 7a055cad74eb2259
 /-- Direct assignments in the block that are on a path to the loop's next
 header. A step that returns or leaves the loop, and reaches no next-header
 input, writes nothing for the header [STATE-5]. A statement the symbolic
-code has no edge for, such as an assignment to a field or one inside a
-`match` that has an arm it gives no edge, has no path to follow, so it is
+code has no edge for, such as one inside a `match` that has an arm it gives
+no edge, has no path to follow, so it is
 taken to write at the header. Writes through holders are resolved on their
 edges. -/
 private def setsIn {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)

@@ -1491,8 +1491,8 @@ pub(crate) enum NamingForm {
     /// A binding named whole: a reference names its referent, any other
     /// binding its own storage.
     Binding(BindingId),
-    /// `r^`, a field projection or a Box-content take, reading the
-    /// storage it names.
+    /// `r^`, a field projection or a take of `Box` content or an enum
+    /// payload, reading the storage it names.
     Read,
     /// A `borrow_expr` written at the expression, a range element's included
     /// [REF-1].

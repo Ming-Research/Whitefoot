@@ -12,8 +12,8 @@ definition asks none (`BoundaryConstsQuiet`). This file locates the two
 declarations (`boundaryPair`) and derives the statement from two of the
 pair, the cover of its local questions' slots and its group part
 (`boundaryConstsQuiet_of`). `interfaceSlotsCovered` of `BoundarySlots.lean`
-proves the cover and `interfaceGroupsQuiet` of `BoundaryGroups.lean` the
-group part. -/
+proves the cover, `interfaceGroupsQuiet` of `BoundaryGroups.lean` the group
+part, and `BoundaryTypes.lean` composes them. -/
 
 namespace Kernel
 namespace L3

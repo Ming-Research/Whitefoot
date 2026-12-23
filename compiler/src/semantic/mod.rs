@@ -6,6 +6,7 @@
 //! capability, never as a source-language rejection.
 
 mod analysis_form;
+mod cell_content;
 mod check;
 mod constant_conversion;
 mod entailment;
@@ -17,6 +18,7 @@ pub(crate) mod model;
 mod obligations;
 pub(crate) mod permission;
 mod permission_ledger;
+mod place_graph;
 mod place_render;
 mod places;
 #[cfg(test)]

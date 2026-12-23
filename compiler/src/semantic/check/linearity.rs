@@ -111,7 +111,7 @@ impl<'unit> TypeContext<'unit> {
                 .iter()
                 .flat_map(|variant| variant.fields.iter().map(|field| field.ty))
                 .collect(),
-            CheckedNominalKind::Box { referent, .. } => vec![*referent],
+            CheckedNominalKind::Box { content, .. } => vec![content.read()],
             // A handle to a linear state is linear, since the handle whose
             // `shared_close` is last receives the state [PROV-6, SHARE-1];
             // its release action stays the handle's own leaf [STOR-3]. The
@@ -414,10 +414,11 @@ impl<'unit> TypeContext<'unit> {
                 {
                     LinearValueKind::Struct
                 }
-                CheckedNominalKind::Box {
-                    referent: CheckedType::Window { capacity: None, .. },
-                    ..
-                } => LinearValueKind::Window,
+                CheckedNominalKind::Box { content, .. }
+                    if matches!(content.read(), CheckedType::Window { capacity: None, .. }) =>
+                {
+                    LinearValueKind::Window
+                }
                 _ => LinearValueKind::Whole,
             },
             CheckedType::Window { .. } => LinearValueKind::Window,

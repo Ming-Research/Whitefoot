@@ -14,10 +14,11 @@ def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
   t.withArgs.all fun
     | .param k => decide (k < nt)
     | .run .. | .named (.program ..) .. => false
-    | .named id ts cs =>
+    | .named id ts cs fs =>
       (inv.find? id).any fun d =>
         ts.length == d.tparams.length &&
         (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id)) &&
+        (fs.isEmpty && d.fparams == 0) &&
         cs.all fun
           | .param k => decide (k < nc)
           | .lit n => decide (n < 2 ^ 64)
@@ -134,7 +135,7 @@ def ValueType (cx : TCtx) (t : Ty) : Prop :=
     ∃ c ∈ stmt.calls, ∃ rs, (Id.run ((callTy cx (some i) c).run {})).1.1 = some rs ∧ .owned t ∈ rs)
 
 def AtInstance (i : Instance) (t : Ty) : Ty :=
-  t.subst (typeParts i.args) (constants i.args)
+  t.subst (typeParts i.args) (constants i.args) (fnParts i.args)
 
 def TypeRoot (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) (t : Ty) : Prop :=
   ∃ sc w, Defined pr l3 p i.fn sc ∧
@@ -144,7 +145,7 @@ def TypeRoot (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) (t : Ty)
 prelude wrapper. Their full keys come from the requests of this entry. -/
 def rootNominals (t : Ty) : List Ty :=
   t.withArgs.filter fun
-    | .named (.program _ _) _ _ => true
+    | .named (.program _ _) _ _ _ => true
     | _ => false
 
 /-- The connection is on the same instance key throughout. Calls
@@ -162,7 +163,7 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
     (∀ d, Requested pr l3 p i d → fullArgument d.scope [] d.term = true) ∧
     (∀ t, TypeRoot pr l3 p i t → ∀ x ∈ rootNominals t,
       ∃ a, Needed pr l3 p r a ∧ typePart a = some x) ∧
-    (∀ t ∈ typeParts i.args, Applied inv t) ∧
+    (∀ t ∈ keyTypes i.args, Applied inv t) ∧
     (∀ j site, Modules.CallStep.inst j site ∈ Modules.callsOf pr typed key ↔
       ∃ dst, Requests pr l3 p i dst site ∧ j = enc.pack dst) ∧
     (∀ ref, ref ∈ Modules.typesOf typed key ↔
@@ -430,7 +431,7 @@ request to the report after choosing one visit for this key. -/
 def nominalFaults (inv : Inventory) (d : NominalDemand) : List Rejection :=
   let sc := d.scope
   let ρ := constants d.args
-  constQuestions sc ρ ++ placementReports inv (nominalPlacementQuestions sc (typeParts d.args) ρ)
+  constQuestions sc ρ ++ placementReports inv (nominalPlacementQuestions sc (typeParts d.args) ρ (fnParts d.args))
 
 /-- A caller may infer a type from a successor whose concrete field
 check fails. Only success across this entry justifies layout queries. -/
@@ -555,28 +556,30 @@ def ConstsTraced : Prop :=
 
 /-- #1554. Under MOD-15 a defined function's interface declaration, which
 callers and `Inferred.signature` read, has no failed const question at a
-literal vector at which its definition has none. `boundaryConstsQuiet_of`
-derives it from `L3.InterfaceSlotsCovered` and `L3.InterfaceGroupsQuiet`;
-`L3.interfaceSlotsCovered` proves the first and `L3.interfaceGroupsQuiet`
-the second. -/
+literal vector at which its definition has none. `boundaryConstsQuiet` in
+`TypeProof/BoundaryTypes.lean` proves it from the cover of the slots and the
+group part. -/
 def BoundaryConstsQuiet : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
       ∀ ρ : List CArg, ρ.length = (constBinders sc.d.header.generics).length →
         (∀ c ∈ ρ, ∃ n, c = .lit n) → L3.constQuestions sc ρ = [] → L3.constQuestions sb ρ = []
 
-/-- #1554. Under MOD-15 a defined function's interface declaration, whose
-header a caller's const arguments are checked against, expands to a const
-parameter of the same type at each position as its definition does.
-Like `BoundaryConstsQuiet` it failed on an interface group introduction
-naming a binding, whose binders `expandParams` classes by spelling
-(`BindingGroup` in `Fixtures/RootValuesProbe.lean`), which FN-3's condition
-3 now refuses (#1554). -/
+/-- #1658. Under MOD-15 a defined function's interface declaration, whose
+header a caller's const arguments are checked against, has at each position a
+const parameter of an integer type exactly when its definition has one of the
+same type. The two need not expand to one type where it is no integer type:
+`elabCTerm` keeps the written name of a const below zero, and the two headers
+may name one const by different aliases (`NegativeConst` in
+`Fixtures/RootArgumentsProbe.lean`). `Facts.constInteger` reads the integer
+case, the only one a supplied argument admits [CONST-1].
+`TypeProof/BoundaryTypes.lean` proves it. -/
 def BoundaryConstTypes : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
-      ∀ j, slotReceiver (expandParams sc sc.d.header.generics) j =
-        slotReceiver (expandParams sb sb.d.header.generics) j
+      ∀ j (ty : Ty), ty.intRange?.isSome = true →
+        (slotReceiver (expandParams sc sc.d.header.generics) j = some ty ↔
+          slotReceiver (expandParams sb sb.d.header.generics) j = some ty)
 
 /-- Even when a work queue is too short, its one-step projections must
 agree with Storage and Parts on each complete encoding. -/
@@ -654,7 +657,8 @@ def ModuleFieldSources : Prop :=
     L3.ArgumentsPass pr l3 p →
     let inv := Inventory.ofProgram pr l3 p
     ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
-      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty
+      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty ∧
+        ∀ k ∈ f.ty.fnParams, k < d.fparams
 
 /-- #1269. Module acceptance gives the program's formation, FN-6 and
 regularity. Any definition of a selected entry has an empty header. -/

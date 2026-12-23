@@ -37,7 +37,7 @@ theorem paramsOf_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Exp
     (L3.inventoryScope pr l3 p k nm (fun k => k == .struct || k == .enum)).map _
   rw [scope, Option.map_map]
   cases hs : L3.inventoryScope pr l3 p k nm (fun k => k == .struct || k == .enum) with
-  | none => rfl
+  | none => simp only [Option.map_none]
   | some s =>
     obtain ⟨g, d', rfl, hd, named, kind⟩ := scope_found hs
     have hret := (nominal_into C L hk hd named (nominal_accept kind)).2
@@ -50,7 +50,7 @@ theorem named_key (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m s
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) u = true)
     (dom : u.domain.moduleDomains = [.typeName]) {found : Found}
     (hl : lookup sc u = .ok found) {id : DeclId} {ts : List Ty} {cs : List CArg}
-    (e : namedTy found [] sc = .named id ts cs) : key p m id := by
+    {fs : List FnTy} (e : namedTy found [] sc = .named id ts cs fs) : key p m id := by
   cases id with
   | program k nm =>
     cases found with
@@ -77,7 +77,7 @@ theorem named_agree (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) u = true)
     (dom : u.domain.moduleDomains = [.typeName]) {found : Found}
     (hl : lookup sc u = .ok found) {id : DeclId} {ts : List Ty} {cs : List CArg}
-    (e : namedTy found [] sc = .named id ts cs) :
+    {fs : List FnTy} (e : namedTy found [] sc = .named id ts cs fs) :
     L3.nominalHeader (onto (read p m).program sc) id = L3.nominalHeader sc id ∧
       L3.nominalParamsOf (onto (read p m).program sc) id = L3.nominalParamsOf sc id := by
   have hk := named_key P h cov dom hl e
@@ -117,11 +117,8 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
     (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
     typeApplicationFault (onto (read p m).program sc) pt site q items =
       typeApplicationFault sc pt site q items := by
-  have fmt := P.C.source
-  have sp : Supply p m := supply fmt P.hm
   have cu := name_covered cq pt site
   have cg := group_tok cq none default
-  have hx := (args_agree P.L fmt sp h pt site cov).1
   unfold typeApplicationFault
   dsimp only
   rw [lookup_onto P.L h cu]
@@ -129,9 +126,9 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
   | error miss => rfl
   | ok found =>
     dsimp only
-    rw [hx, namedTy_onto h.p_eq]
+    rw [(args_agree P.L P.C.source (supply P.C.source P.hm) h pt site cov).2.2.2.1, namedTy_onto h.p_eq]
     cases hn : namedTy found [] sc
-    case named id ts cs =>
+    case named id ts cs fs =>
       obtain ⟨hh, _⟩ := named_agree P h cu rfl hl hn
       dsimp only
       simp only [hh, nominalParams_eq P.C P.L P.E h cg]
@@ -151,7 +148,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
   have sp : Supply p m := supply fmt P.hm
   have cu := name_covered cq pt site
   have cg := group_tok cq none default
-  have hx := (args_agree P.L fmt sp h pt site cov).1
+  have hx := judgedArgs_onto P.L fmt sp h pt site cov
   have hpe : sc.p = p := h.p_eq
   have R : InputTyping.Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
@@ -165,19 +162,19 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
   cases hl : lookup sc (typeNameUse q pt site) with
   | error miss => rfl
   | ok found =>
-    cases hxs : (expandArgs sc pt site items).1 with
+    cases hxs : judgedArgs sc pt site items with
     | none => rfl
     | some xs =>
       dsimp only
       rw [namedTy_onto hpe]
       cases hn : namedTy found [] sc
-      case named id ts cs =>
+      case named id ts cs fs =>
         obtain ⟨_, hp⟩ := named_agree P h cu rfl hl hn
         dsimp only
         rw [hp, nominalParams_eq P.C P.L P.E h cg]
         have known : XKnown (key p m) xs := by
           obtain ⟨n, f, d, ret, rfl⟩ := h
-          exact covered_expanded_known P.C P.L ret
+          exact judged_known P.C P.L ret
             (fun w hw tok ht => tokCov_covered hpe (cov w hw tok ht)) xs hxs
         have bf : ∀ ps, boundFaults (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) site ps xs =
             boundFaults (boundCx sc (Inventory.ofProgram pr l3 p)) site ps xs := by

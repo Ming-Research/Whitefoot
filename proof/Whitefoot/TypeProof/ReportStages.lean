@@ -222,6 +222,16 @@ private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
   simp only [judgeConst2] at h
   repeat' first | contradiction | (cases h; first | exact .inl rfl | exact .inr rfl) | split at h
 
+private theorem constReportStages (inv : Inventory) (ds : List (Modules.FileId × DeclView))
+    (written : List (String × Modules.Site)) (cp : ConstProgram) :
+    Stages (constReports inv ds written cp) := by
+  unfold constReports
+  dsimp only
+  split
+  · rename_i h
+    exact cons (const2Stage _ _ h) empty
+  · exact empty
+
 theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (inv : Inventory) (ds : List (ModId × Modules.FileId × DeclView)) (order : Modules.FileId → Nat) :
     Stages (moduleChecks pr l3 p m inv ds order).staged := by
@@ -236,9 +246,7 @@ theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : 
     · exact flat _ fun a y hy => .inr (a.faultStage y hy)
     · exact mapped _ fun _ => .inr rfl
   · exact mapped _ fun _ => .inr rfl
-  · split
-    · rename_i h
-      exact cons (const2Stage _ _ h) empty
-    · exact empty
+  · unfold ModuleChecks.const2
+    split <;> exact constReportStages _ _ _ _
 
 end Kernel.ReportStages

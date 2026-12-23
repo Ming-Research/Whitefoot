@@ -1,0 +1,28 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+nodrop struct Token {
+  id: u64;
+}
+
+enum Slot {
+  Held(first: Box<u64>, token: Token);
+}
+
+fn finish(token: Token) -> result: unit pure {
+  let Token(id: id) = move token;
+  return unit;
+}
+
+fn take(slot: Slot) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      let taken = move slot.Held.first;
+      return taken.inner;
+    }
+  }
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

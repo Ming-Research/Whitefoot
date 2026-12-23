@@ -187,8 +187,12 @@ Where the draft front end reaches a verdict the redesigned rules do not give, th
 - rejected: an agent proposed deleting the entry and listing the known difference in the comparison test; the owner rejected it, because a list of known exceptions in a test is not allowed, and the difference would leave the ledger.
 
 ### decision conformance-verdicts-come-from-the-front-end
-Accept and reject conformance cases take their verdict from the same front-end continuation that full compilation uses; run cases go on through lowering and target compilation.
+Accept and reject cases take their verdict from the front-end continuation full compilation uses; an accept case's generation is judged beside it, and run cases go on to execution.
 - rejected: an agent proposed requiring every source-only verdict to produce a native image; the owner rejected it, because STOR-6 begins after source acceptance, and an incidental host address domain cannot replace the source verdict.
+
+### decision accept-cases-are-generated-in-the-walk
+The conformance walk generates each accept case that has an entry [MOD-9] with overlap off and with every permitted call offered, verifies its LLVM and reports a failure beside its verdict.
+- replaced: Checking accept cases without generating code for them was on main; the architect changed it for the owner, because the gate could then miss an accepted program that stops in generation.
 
 ### decision conformance-rejections-pin-their-span
 A single-source conformance rejection may assert a half-open byte span, and the ordinary and cached adapters compare its source, span and cited rule from the same rejection.
@@ -228,13 +232,18 @@ The Windows I/O job builds native images first, then runs native checks alongsid
 - rejected: an agent proposed two runners; the architect rejected it for the owner, because both elapsed and runner time had to fall including setup, and on 9V74 the split took 43 to 55 s longer and used 137 to 148 more runner seconds (data: `research/investigations/test-economy/windows-io.md`).
 
 ### decision main-is-checked-whole-each-week
-A workflow of its own, `weekly.yml`, calls the gate in full, the I/O host checks and the sanitizers on main's head, and the engine starts it every 7 days and reads its runs as main's state.
+`weekly.yml` calls the full gate, the I/O host checks, the sanitizers and the runtime's model check on main's head; the engine starts it every 7 days and reads its runs as main's state.
 - replaced: A nightly run started by GitHub's schedule was on main; the owner changed it, because the schedule started it 14 to 16 hours late.
 - replaced: Calling only the I/O host checks and the sanitizers was on main; the architect changed it for the owner, because the gate now selects its groups from the changed paths before a merge, so the groups it leaves out need a periodic whole run.
 - rejected: an agent proposed running the full gate on main every day in a periodic check of its own; the architect rejected it for the owner, because it adds seven full gate runs a week and a separate periodic check to maintain.
 - rejected: an agent proposed deleting the scheduled whole check; the architect rejected it for the owner, because engine merges would lose the periodic full I/O host and sanitizer checks that cover path-list omissions and runner image changes.
 - rejected: an agent proposed a run every 6 hours; the owner rejected it, because a red would be known within 6 hours but the checks would cost about four times a nightly run, and the engine's merges were already checked before they landed.
 - rejected: an agent proposed a whole run after every few merges; the owner rejected it, because the red window would be counted in merges but the push would have to count merges and find the last whole run, a new state, and the engine could no longer judge the workflow's pace by a fixed gap.
+
+### decision runtime-protocols-are-model-checked-from-their-source
+A model checker, GenMC, checks the runtime's map and shared-object protocols from their C source in small clients, each week and on request, never as a condition of a merge.
+- rejected: an agent proposed checking a separate abstract model, such as one in TLA+; the architect rejected it for the owner, because the model can differ from the code, shows no C11 memory-order error and must follow every change of the code.
+- rejected: an agent proposed running it only when someone starts it; the architect rejected it for the owner, because a protocol change whose author forgets to run it gets no warning, and a check left unused may no longer run when it is needed.
 
 ### decision pull-request-openings-run-in-their-own-group
 A pull request's opening or reopening runs in a concurrency group of its own; an opening skips if the head has moved by the time it decides, and a ready pull request's reopening always runs.
@@ -306,7 +315,7 @@ An agent requests compute-regression before merge only when the task needs fresh
 - replaced: Running the comparison for a ready pull request, its later pushes and by hand, with a draft shown skipped, was on main; the owner changed it, because measurements run on the owner's NUC through the engine, where an agent names one before the merge and reports it in the pull request.
 
 ### decision emitted-llvm-is-verified-explicitly
-The backend tests of indexed marks and fields run the host clang's LLVM verifier on their emitted modules through one shared helper, not only the link.
+The backend tests of indexed marks and fields and the conformance walk's accept cases run the host clang's LLVM verifier on emitted modules through one shared helper, not only the link.
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
 ### decision fast-lean-builds-stay-with-their-work
@@ -315,8 +324,10 @@ Fast Lean checks cache passing cold or wide builds by work, configuration and so
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
-The fast check stops its Lean build command at 21 minutes in a job of 24, and each other Lean command at 15; `proof.yml` keeps its own 30-minute limits.
+A Lean build stops at the later of 21 minutes (fast check) or 30 (`proof.yml`) and 5 minutes past its budget, in a job of 90; the other Lean commands stop at 15 minutes and 30.
 - replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
+- replaced: A fixed 21-minute stop for the fast check's build in a job of 24 was on main; the architect changed it for the owner, because budgets reach 2,850 s and a build within its budget ran 33 s short of the stop (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed a fixed 50-minute stop instead; the architect rejected it for the owner, because budgets would pass it after about 5% more model and false stops would return (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision lean-build-budget-follows-rebuild-size
 Restored builds and cold builds with main's kept timings have scaled rows, budgeted at the cell times their estimate plus 30 s over 100 s; builds with no estimate have a row of seconds.

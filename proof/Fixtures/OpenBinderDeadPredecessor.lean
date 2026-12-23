@@ -25,9 +25,8 @@ The function has no own-mode binding, so every node's scope is empty and
 node inside the statement uses no reference, so no use of the invalid
 reference is rejected.
 
-Excluding such a predecessor, as the draft's FN-11 does for source programs,
-does not make the statement true: `Fixtures/OpenBinderWriteThroughParam.lean`
-has every node forward reachable and the binding still invalid on entry.
+The draft's FN-11 excludes such a predecessor from source programs; the
+program form does not.
 -/
 
 namespace OwnFixture.OpenBinderDeadPredecessor

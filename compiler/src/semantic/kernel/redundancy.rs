@@ -550,21 +550,20 @@ fn spell_relation(state: &State<'_>, form: &IrFunction, function: &CheckedFuncti
             let mut right = Vec::new();
             for (value, coefficient) in atom.terms() {
                 let spelled = spell_value(state, form, function, *value);
-                let magnitude = coefficient.unsigned_abs();
-                let term = if magnitude == 1 {
+                let term = if coefficient.is_one_or_minus_one() {
                     spelled
                 } else {
-                    format!("{magnitude}{suffix} * {spelled}")
+                    format!("{}{suffix} * {spelled}", coefficient.abs())
                 };
-                if *coefficient > 0 { left.push(term) } else { right.push(term) }
+                if coefficient.is_positive() { left.push(term) } else { right.push(term) }
             }
             // A positive constant stands on the left and a negative one on
             // the right, so every literal written is nonnegative.
             let constant = atom.constant();
-            if constant > 0 {
+            if constant.is_positive() {
                 left.push(format!("{constant}{suffix}"));
-            } else if constant < 0 {
-                right.push(format!("{}{suffix}", constant.unsigned_abs()));
+            } else if constant.is_negative() {
+                right.push(format!("{}{suffix}", constant.abs()));
             }
             let side = |terms: Vec<String>| if terms.is_empty() { format!("0{suffix}") } else { terms.join(" + ") };
             let (left, right) = (side(left), side(right));

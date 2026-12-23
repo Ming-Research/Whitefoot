@@ -122,7 +122,7 @@ def rangeAddress (σ : StateSetting) (st : State σ) (v : SValuation)
 /-- The place in the store a path of a root names under a valuation: the
 root's place, followed by the machine path the symbolic path takes in the
 content of the root's version. -/
-private def placeAtPath (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (path : SPath) :
+def placeAtPath (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (path : SPath) :
     Option Place :=
   match v.place root, st.rootVer root with
   | some p, some ver =>
@@ -265,16 +265,19 @@ def PlaceApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : St
 /-- L6 attributes an actual write under a declared write, including
 a write made by a nested call. Contract reads grant no such authority.
 L4 resolves the address and supplies containment under the substituted
-row. Each frozen position uses the arguments of this activation. -/
+row. Each frozen position uses the arguments of this activation. A step of
+the function's own writes no measure, which no place it writes names, so a
+declared write of one is no authority for it (`step`). A call's row can
+write one. -/
 def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
-    (root : String) (p : Place) : Bool :=
+    (root : String) (p : Place) (step : Bool := false) : Bool :=
   match st.formal? root with
   | none => true
   | some d =>
     match a.capture d, (st.rootVer root).bind st.tyOf with
     | some h, some ty =>
       let eval := frozenIndex st a.entry (a.inputs d) d
-      d.writes.any fun row =>
+      d.writes.any fun row => !(step && row.measured) &&
         (row.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any fun ps =>
           ps.any fun q => q.covers p
     | _, _ => false
@@ -366,17 +369,6 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
       | some k => evalInt σ.toRelSetting f e == some k
       | none => false
     | _, _ => false
-
-/-- A formal's version agrees with the store only at its observed
-positions, so the value whose length the reference takes must hold what
-the store holds at the measured place. An ordinary root's version is
-compared whole and needs no such evidence. -/
-def extentRead (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) : Bool :=
-  let next := st.perform (.form name root path ty extent)
-  extent.isNone || (st.formal? root).isNone ||
-    sameHeld (contentIn (evalAll σ v next) (next.canon (st.formationTarget name)))
-      ((formalPlace σ st v a root path).bind a.store.get?)
 
 /-- The captured indices of a single selector are local to that
 formation. Use the same slot map and stored descriptors as L4. -/
@@ -519,15 +511,13 @@ under the object's store root (`StoreRootApart`), and the invariants it adds hol
 which every edge that leaves a block on that object owes [REL-3]; every
 other act, a root's leaving scope among them, changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
-defined there; the value a read names has a content, an older value it
-names again among them, the read being made there; and a reference formed
-below a formal takes the length of what the store holds there
-(`extentRead`). -/
+defined there; and the value a read names has a content, an older value it
+names again among them, the read being made there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
-      attributedWrite st a root p = true ∧ PlaceApart st a root p ∧
+      attributedWrite st a root p true = true ∧ PlaceApart st a root p ∧
       StoreTyped σ (st.perform (.write root place w ver)) a'
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll σ v st) = true ∧
@@ -535,7 +525,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       referenceValid st a v ref = true ∧
       throughPlace σ st v a.store ref t place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
-      attributedWrite st a t.root p = true ∧ PlaceApart st a t.root p ∧
+      attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a'
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
@@ -576,8 +566,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧
       (extent.isNone || st.versionRead root path ||
-        independentRead σ st v a (st.formationTarget name) root path) = true ∧
-      extentRead σ st v a name root path ty extent = true
+        independentRead σ st v a (st.formationTarget name) root path) = true
   | .payloadRef name s variant field ty =>
     a' = a ∧ NewNodesTaken σ st v (.payloadRef name s variant field ty) ∧
       referenceValid st a v s = true
@@ -967,7 +956,7 @@ root's value present, so only these may empty or fill the root itself. -/
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
   h.writes.any (fun w => w.1 == r && w.2.isEmpty) || h.summaries.any (·.1 == r)
 
--- spec STATE-5 76fa11ce9f035fe6
+-- spec STATE-5 7a055cad74eb2259
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
 one at every place of a root of the entering state but those the header
 lists as written: its content is the earlier content with the written
@@ -1030,10 +1019,11 @@ def NextBinder {σ : StateSetting} (entering : State σ) (h : HeaderInfo) (prev 
     ∀ w ∈ h.writes, some w.1 ≠ entering.names.lookup b.lower ∧ some w.1 ≠ entering.names.lookup b.upper
 
 /-- An arrival keeps the input each join a state names took at an earlier
-arrival: a loop's later iteration does not change the edges taken before
-the loop. -/
+arrival, a join only the condition of a fact or of a node names among them
+(`State.namesJoin`): a loop's later iteration does not change the edges
+taken before the loop. -/
 def TookKept {σ : StateSetting} (st : State σ) (prev a : ArrivalAt σ) : Prop :=
-  ∀ e ∈ st.joins, a.took e.2.1 = prev.took e.2.1
+  ∀ j, st.namesJoin j = true → a.took j = prev.took j
 
 /-- REF-4 fixes the page's extent when it is formed. The current
 descriptor checks that this extent is still within the window and
@@ -1144,17 +1134,23 @@ def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : St
       (key, if live && keys == [key] && h.enablesKey r sources key then saved else none)
     (h.summaryName r, actual) :: (selectors ++ choices))
 
-/-- The iteration supplies the written roots and the offsets of its
-chosen paths. It cannot reassign entering operands or join decisions. -/
-def HeaderInfo.atArrival {σ : StateSetting} (h : HeaderInfo) (st input : State σ) (a : ArrivalAt σ)
-    (v : SValuation) (indices : String → Option Held) : SValuation :=
-  let roots := h.overlayRoots.filterMap fun r =>
+/-- What each root the header overlays holds at the arrival, by the name of
+the header's version of it: an ordinary root's content, or what the store
+holds at the places a formal's capture selects. -/
+def HeaderInfo.rootValues {σ : StateSetting} (h : HeaderInfo) (st : State σ) (a : ArrivalAt σ) :
+    List (String × Option Held) :=
+  h.overlayRoots.filterMap fun r =>
     if (st.rootVer r).isNone then none else
       let value := match st.formal? r with
         | some d => ((a.capture d).bind (captureContents a.store)).map Held.owned
         | none => (a.place r).bind a.store.get?
       some (h.name ++ " " ++ r, value)
-  (h.withSummaries st input a v).supply (roots ++ h.indices.map fun key => (key, indices key))
+
+/-- The iteration supplies the written roots and the offsets of its
+chosen paths. It cannot reassign entering operands or join decisions. -/
+def HeaderInfo.atArrival {σ : StateSetting} (h : HeaderInfo) (st input : State σ) (a : ArrivalAt σ)
+    (v : SValuation) (indices : String → Option Held) : SValuation :=
+  (h.withSummaries st input a v).supply (h.rootValues st a ++ h.indices.map fun key => (key, indices key))
 
 /-- L4 witnesses the offsets afresh at each arrival. -/
 def SummaryInputs (σ : StateSetting) (st input : State σ) (h : HeaderInfo) (v : SValuation)
@@ -1368,8 +1364,9 @@ a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
-measure `len`, and a named const's
-bounds hold its folded value (L3); `sameTy` is
+measure `len`, the parts of a value lie apart from one another and from the
+words that give its layout, a type with elements has neither fields nor
+payload fields, and a named const's bounds hold its folded value (L3); `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
 `#`, `?`, `^` or `&`, so no node a transfer makes has a const's name (L3). -/
@@ -1425,6 +1422,11 @@ structure StateLaws (σ : StateSetting) : Prop where
   layout_stable : ∀ (ty : σ.Ty) (a b : Owned) (q : LayoutQuery),
     a.tag? = b.tag? → a.partCount = b.partCount →
     (∀ p ∈ layoutPaths σ ty a q, a.at? p = b.at? p) → SameLayout σ ty a b q
+  /-- L3 lays the parts of a value out apart from one another and from the
+  words a lookup reads, so a write of a part changes no other part and
+  no layout; and it gives a type with elements neither fields nor payload
+  fields, so a step into such a value is an index (`layoutApart`). -/
+  layout_apart : ∀ (a : Owned) (ty : σ.Ty) (s t : ObservationStep) (q : LayoutQuery), layoutApart σ a ty s t q = true
   /-- A selector admitted on a range uses the ordered capture and
   positions. Its logical offsets cannot depend on the selected values. -/
   projection_offsets : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,

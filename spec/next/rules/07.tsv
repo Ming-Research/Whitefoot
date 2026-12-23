@@ -14,7 +14,7 @@ REF-3	all	keep	REF-3	S4	the sentence on where FN-1 forms no candidate is FN-1's 
 REF-4	1-2	keep	REF-4	S4	admission by the reference-origin column
 REF-4	3-6	merge	TYPE-12	S4	the origin table becomes the reference-origin column of the type property table (research/investigations/spec-redesign/S4-HANDOFFS.md, #459)
 REF-4	7-13	keep	REF-4	S4	one rejection for a base with no range kind covers the Ring and Entries refusals
-OWN-7	all	keep	OWN-7	S4	the one overlap relation; transparent positions separate below an outer index pair (#216); the equal-or-disjoint judgment for the exchange (#217)
+OWN-7	all	keep	OWN-7	S4	the one overlap relation; different roots do not overlap, with each reference parameter's referent and each opened state a root of its own (#1705); transparent positions separate below an outer index pair (#216); the equal-or-disjoint judgment for the exchange (#217)
 OWN-8	all	keep	OWN-8	S4	
 OWN-9	all	keep	OWN-9	S4	the parts that restate other rules are dropped (#352 section 6)
 OWN-11	all	keep	OWN-11	S4	

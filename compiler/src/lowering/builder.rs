@@ -267,31 +267,32 @@ pub(super) fn lower_program_with(
         OverlapLowering::Off => OverlapLowering::Off,
         _ => OverlapLowering::On,
     };
+    let physical = specialize::PhysicalFunctions::build_from(&checked.data, roots)?;
+    let emitted = || physical.variants.iter().map(|variant| variant.source);
+    let reached = physical_types::ReachedTypes::of(&checked.data, emitted())?;
     // Interpret the ordinary view's order, independently of when another
     // checking view first interned a nominal identity.
     let mut erasure = vec![None; checked.data.nominals.len()];
     let mut families = std::collections::HashMap::new();
-    for (ordinal, source) in checked.data.executable_nominals.iter().enumerate() {
+    for (ordinal, source) in reached.nominals.iter().enumerate() {
         let family = checked.data.nominal_lowering_alias[source.0 as usize];
         let id = *families.entry(family).or_insert(IrNominalId(
             u32::try_from(ordinal).map_err(|_| LoweringFailure::CounterOverflow)?,
         ));
         erasure[source.0 as usize] = Some(id);
     }
-    let (base_elements, base_element_map) = physical_types::base_elements(&checked.data, &erasure)?;
+    let (base_elements, base_element_map) =
+        physical_types::base_elements(&checked.data, &reached, &erasure)?;
     let base_types = TypeLowering {
         nominals: &erasure,
         elements: &base_element_map,
     };
-    let base_nominals = lower_nominals(base_types, &checked.data)?;
+    let base_nominals = lower_nominals(base_types, &checked.data, &reached.nominals)?;
     let constants = lower_constants(base_types, &checked.data)?;
-    let physical = specialize::PhysicalFunctions::build_from(&checked.data, roots)?;
-    map_values::refuse_map_values(
-        &checked.data,
-        physical.variants.iter().map(|variant| variant.source),
-    )?;
+    map_values::refuse_map_values(&checked.data, &reached.nominals, emitted())?;
     let mut types = physical_types::PhysicalTypes::new(
         &checked.data,
+        &reached,
         base_nominals,
         base_elements,
         base_element_map,
@@ -561,13 +562,14 @@ fn lower_constants(
 fn lower_nominals(
     erasure: TypeLowering<'_>,
     data: &CheckedProgramData,
+    reached: &[crate::NominalId],
 ) -> Result<Vec<IrNominal>, LoweringFailure> {
-    let names = link_names(data.executable_nominals.iter().map(|id| {
+    let names = link_names(reached.iter().map(|id| {
         data.nominal_spellings
             .get(id.0 as usize)
             .and_then(Option::as_deref)
     }));
-    data.executable_nominals
+    reached
         .iter()
         .zip(names)
         .enumerate()
@@ -607,11 +609,9 @@ fn lower_nominals(
                         })
                         .collect::<Result<Vec<_>, LoweringFailure>>()?,
                 },
-                CheckedNominalKind::Box {
-                    referent, release, ..
-                } => IrNominalKind::Box {
-                    referent: lower_type(erasure, *referent)?,
-                    release: lower_release_class(*release),
+                CheckedNominalKind::Box { content, .. } => IrNominalKind::Box {
+                    referent: lower_type(erasure, content.read())?,
+                    release: lower_release_class(content.release()),
                 },
                 CheckedNominalKind::Shared { state, shape } => IrNominalKind::Shared {
                     state: lower_type(erasure, *state)?,

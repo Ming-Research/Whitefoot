@@ -276,7 +276,7 @@ def answersGroundedAt (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : N
     (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (m : Machine P) : Prop :=
   ∀ env s st f, RunningFrame c env m s st f → ∀ fn j, nodeOf f.point = some (fn, j) →
     ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-      apartGround tc (pr fn j) b.row v m.store f.act p q = true
+      apartGround tc (pr fn j) b v m.store f.act p q = true
 
 /-- The walk and the grounds for its separation answers together give
 the step clause of `RealizesProgram` under every environment. -/
@@ -294,7 +294,7 @@ theorem stepClause_of_walk {node : Machine P → Bool} {carry : α → Machine P
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-        apartGround tc (pr fn j) b.row v m.store f.act p q = true := by
+        apartGround tc (pr fn j) b v m.store f.act p q = true := by
   have hx := walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered hrun.1) hrun.2.1
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := realizedAt_running hins (hnode m hx).2.2 hrun
   exact ⟨fn, j, hp, hstep, hjoin, hground m hx env s st f hrun fn j hp⟩

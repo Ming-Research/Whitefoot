@@ -111,8 +111,8 @@ private def fieldScope : Option Kernel.NameScope :=
 /-- The const arguments of the field's elaborated type at `ρ`. -/
 private def fieldConsts (ρ : List Kernel.CArg) : Option (List Kernel.CArg) :=
   fieldScope.bind fun sc => sc.d.fields.head?.bind fun w =>
-    match (Kernel.elabTy! sc none w.ty).subst [] ρ with
-    | .named _ _ cs => some cs
+    match (Kernel.elabTy! sc none w.ty).subst [] ρ [] with
+    | .named _ _ cs _ => some cs
     | _ => none
 
 /-- Whether `S` asks no failed const question at `ρ`. -/
@@ -219,6 +219,35 @@ private def u8Field (variant : Option String) : FieldView := { name := "x", ty :
 #guard !SourceRecord.kindShape { implementation with name := "F" }
 #guard !SourceRecord.kindShape { ifaceView "I" [] at0 with name := "i" }
 #guard !SourceRecord.kindShape { kind := .constDecl, name := "K", site := at0 }
+
+-- A member, a field, a parameter and a result are named by an IDENT and a
+-- variant by a TYPEID, in a header, in an interface member and in a function
+-- parameter's signature.
+private def namedMember (name param result : String) : MemberView :=
+  { name, sig := { params := [{ name := param, ty := tyP "u8" }],
+                   results := [{ name := result, ty := tyP "u8" }], row := [.lit "pure"] }, site := at0 }
+private def namedFormal (param result : String) : DeclView :=
+  let s := (namedMember "g" param result).sig
+  { implementation with header := { sig with
+      generics := [{ name := "g", kind := "fn", fnSig := some { params := s.params, results := s.results, row := s.row } }] } }
+private def inSource (d : DeclView) : Bool := SourceRecord.shape d && SourceRecord.kindShape d
+
+#guard inSource (ifaceView "I" [namedMember "get" "x" "r"] at0)
+#guard !inSource (ifaceView "I" [namedMember "Get" "x" "r"] at0)
+#guard !inSource (ifaceView "I" [namedMember "get" "X" "r"] at0)
+#guard !inSource (ifaceView "I" [namedMember "get" "x" "R"] at0)
+#guard inSource { implementation with header := { sig with params := [{ name := "x", ty := tyP "u8" }] } }
+#guard !inSource { implementation with header := { sig with params := [{ name := "X", ty := tyP "u8" }] } }
+#guard !inSource { implementation with header := { sig with results := [{ name := "R", ty := tyP "u8" }] } }
+#guard inSource (namedFormal "x" "r")
+#guard !inSource (namedFormal "X" "r")
+#guard !inSource (namedFormal "x" "R")
+#guard inSource { kind := .struct, name := "S", fields := [u8Field none], site := at0 }
+#guard !inSource { kind := .struct, name := "S", fields := [{ u8Field none with name := "X" }], site := at0 }
+#guard inSource { kind := .enum, name := "E", variants := ["A"], fields := [u8Field (some "A")], site := at0 }
+#guard !inSource
+  { kind := .enum, name := "E", variants := ["A"], fields := [{ u8Field (some "A") with name := "X" }], site := at0 }
+#guard !inSource { kind := .enum, name := "E", variants := ["a"], site := at0 }
 
 -- An alias's `upper` flag agrees with its spelling.
 #guard SourceRecord.aliasClass { name := "Pos", upper := true, path := here "Pos", site := at0 }
@@ -393,7 +422,8 @@ result's type is a const root of the interface declaration alone, and at the
 literal vector `[0]` its `n - 1` leaves `u64`, against `BoundaryConstsQuiet`.
 GRAM-2 writes a `result_binding` with an IDENT, which excludes the fixed atom
 `pure` [FORM-3], and EFF-1 spells the empty row `pure` alone, so the spec
-excludes both records. MOD-15 now compares a function parameter's signature
+excludes both records; the source format refuses the first for the name
+`pure`. MOD-15 now compares a function parameter's signature
 by its parts, its results apart from its row, and refuses the definition. -/
 
 namespace ResultRow
@@ -451,10 +481,13 @@ private def typed := p.typed fixtureParams l3Fixture
   | some (sc, sb) => sc.d == implementation && sb.d == declaration && constQuestions sc [.lit 0] == [] &&
       constQuestions sb [.lit 0] == [condRej "CONST-1" 4 declaration.site ["n - 1", "-1", "u64"]]
   | none => false
-#guard SourceRecord.genericParam declared && SourceRecord.genericParam defined
+-- The source format refuses the declaration for its result's name alone.
 #guard !SourceRecord.token [.ident] "pure"
+#guard !SourceRecord.genericParam declared && SourceRecord.genericParam defined
+#guard SourceRecord.genericParam (formal [unitResult, { name := "q", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)] }]
+  [.lit "pure"])
 #guard p.records.all fun (f, r) => r.decls.all fun d =>
-  SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
+  SourceRecord.paths f r d && SourceRecord.shape d == (d == implementation) && SourceRecord.kindShape d
 #guard match boundUnit typed with
   | .ok u => u.modules.length == 1
   | _ => false
@@ -562,8 +595,8 @@ generic list declared its spelling, at the position of the first generic of
 that spelling, two headers could normalize alike while their const
 arguments named different values, and only the interface declaration
 failed CONST-1 at an instance. `normalize` now reads a written type with
-each function parameter's name masked, so MOD-15 refuses both
-definitions. -/
+a function parameter among its binders only for a function argument, so
+MOD-15 refuses both definitions. -/
 
 /-- `fn g() -> r: unit pure`. -/
 private def unitFormal (name : String) : Generic :=
@@ -1101,6 +1134,75 @@ private def covered (p : Program) (ρ : List CArg) : Bool :=
 #guard !covered (program "other") [.lit 0, .lit 0, .lit 0]
 
 end EveryKind
+
+/-! ## A negative const in a const parameter's type
+
+The interface record writes `const base: i32 = -1_i32;`, `struct Counter<const
+n: i32>` and `fn f<const n: i32, const q: Counter<n + least>>() -> result: u8
+pure`, and the definition the same `f` with `low`, where `least` and `low` are
+the two records' aliases of `base`. `elabCTerm` keeps the written name of a
+const below zero, which no literal argument holds, so the two headers expand
+to different types of `q` though MOD-15 finds one header. Nothing
+instantiates `f`: each instance is refused, since `least` lies outside `u64`
+[CONST-1]. So `BoundaryConstTypes` speaks of integer types alone, as at `n`. -/
+
+namespace NegativeConst
+
+private def konst (value : Int) : DeclView :=
+  { kind := .constDecl, name := "base", isPublic := true, constTy := tyP "i32", cvalue := [.num value "i32"],
+    site := at' 40 49 }
+
+private def i32Generic (name : String) : Generic := { name, kind := "const", ty := tyP "i32" }
+
+private def counter : DeclView :=
+  { kind := .struct, name := "Counter", isPublic := true, generic := true,
+    header := { generics := [i32Generic "n"] },
+    fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' 64 66 }], site := at' 60 69 }
+
+private def sig (least : String) : Sig :=
+  { u8Sig with
+    generics := [i32Generic "n",
+      { name := "q", kind := "const", ty := tyN "Counter" [cOp (.name "n") "+" (.name least)] }] }
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true, header := sig "least",
+    site := at' 80 99 }
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "low") with
+    generic := true }
+
+private def program (value : Int) : Program :=
+  { TwoScopes.program "base" with
+    records := [(rootIface, { items := [pathAlias "least" false ["base"] rootIface 0 9, .decl (konst value),
+                    .decl counter, .decl declaration] }),
+                (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, .decl implementation] })] }
+
+/-- The const parameter types of the definition and of the interface
+declaration at a position. -/
+private def types (p : Program) (j : Nat) : Option (Option Ty × Option Ty) := do
+  let sc ← instanceScope fixtureParams l3Fixture p (.decl rootMod "f")
+  let sb ← boundaryScope fixtureParams l3Fixture p (.decl rootMod "f")
+  guard (sc.d == implementation && sb.d == declaration)
+  return (slotReceiver (expandParams sc sc.d.header.generics) j,
+    slotReceiver (expandParams sb sb.d.header.generics) j)
+
+private def counterOf (c : CArg) : Option Ty := some (.named (.program rootMod "Counter") [] [c] [])
+
+#guard VerdictInputs.sourceRecords (program (-1)) && VerdictInputs.sourceRecords (program 1)
+#guard match boundUnit ((program (-1)).typed fixtureParams l3Fixture) with
+  | .ok u => u.modules.length == 1
+  | _ => false
+#guard reports (program (-1)) == []
+#guard types (program (-1)) 0 == some (some (.int 32 true), some (.int 32 true))
+#guard types (program (-1)) 1 ==
+  some (counterOf (.op "+" (.param 0) (.named "low")), counterOf (.op "+" (.param 0) (.named "least")))
+-- The control: a const with a literal gives one type.
+#guard reports (program 1) == []
+#guard types (program 1) 1 ==
+  some (counterOf (.op "+" (.param 0) (.lit 1)), counterOf (.op "+" (.param 0) (.lit 1)))
+
+end NegativeConst
 
 /-! A type name and a const term have different identities because an alias's
 class is its spelling's (`SourceRecord.aliasClass`). An alias `low` flagged

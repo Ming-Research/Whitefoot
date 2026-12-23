@@ -45,6 +45,13 @@ exit's view needs of the frame of the return, and `ExitViewRoot` and
 premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
 `CallReturned`, `frameReads`). `OtherStrandWrites` is of what a step of
 another source must leave as it was (`SymRun.others`, `untouchedB`).
+`TruthOperand` and `BinderConstant` are of what a branch's condition and a
+counted binder's edge take from the formation of the row and of the edge.
+`StoreFrame` shows what `StoreChangeKeepsCovered` says of a write and of a
+new binding, and `WriteGaps` what `WriteKeepsCovered` takes: the parameters
+of the referents still roots, a layout whose parts lie apart, a declared
+write of contents, and captured elements that lie apart; and that a range's
+written version has the part and the content the store has.
 -/
 
 namespace StateCounter
@@ -769,7 +776,7 @@ end JoinedReferent
 
 /-! ## JoinKeepsCovered: a bound over a value of a branch not taken
 
-A join's state forms come from every fact of the state at its fork, a fact
+A join's state forms came from every fact of the state at its fork, a fact
 under a condition among them, and a bound is a fact with no condition. `n`
 is the read of a payload that only the first input of an earlier join `K`
 makes, and `x < n` a fact under that input's literal. The later join `J`,
@@ -1124,12 +1131,24 @@ the loop took. The header's state holds each fact of a join before the loop
 under that join's literal, so an arrival that differs from the entering one
 only in the input the join `J` took is asked the other input's fact. The
 next-header input here is the empty state, which covers every arrival.
-`HeaderArrival.next` now asks that the arrival keeps the input each join of
-the entering state took (`TookKept`). -/
+`HeaderArrival.next` now asks that the arrival keeps the input each join the
+entering state names took (`TookKept`). -/
+
+/-- The joins a state names (`State.namesJoin`). -/
+def namedJoins (st : Cx) : List String :=
+  let ofCond := fun (c : Cond) => c.map (·.join)
+  st.joins.flatMap (fun e => e.2.1 :: ofCond e.1) ++ st.facts.flatMap (fun f => ofCond f.cond) ++
+    st.nodes.flatMap fun n => match n.kind with
+      | .ver (.joined j _) => [j]
+      | .ver (.cond c _ _ _) => ofCond c
+      | .val (.refRead reads selection) =>
+        selection.joins.map (·.2.choice) ++ reads.flatMap fun r => ofCond r.target.cond
+      | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.flatMap fun t => ofCond t.cond
+      | _ => []
 
 /-- `TookKept`, decided. -/
 def tookKept (st : Cx) (prev a : ArrivalAt cx) : Bool :=
-  st.joins.all fun e => a.took e.2.1 == prev.took e.2.1
+  (namedJoins st).all fun j => st.namesJoin j && a.took j == prev.took j
 
 namespace OuterChoice
 
@@ -2069,17 +2088,14 @@ theorem slots_keep (o0 : Owned) (qs1 qs2 : Parts)
     intro h0
     cases c
     case agg hp tg ps =>
-      change (o0.setAt [Layout.slots] (some (.agg hp tg (Parts.overlayWith hiOver ps qs1)))).getD o0 =
+      change (o0.setAt [Layout.slots] (some (.agg false 0 (Parts.overlayWith hiOver ps qs1)))).getD o0 =
         .arrayParts 2 qs1 at h0
-      change (o0.setAt [Layout.slots] (some (.agg hp tg (Parts.overlayWith hiOver ps qs2)))).getD o0 =
+      change (o0.setAt [Layout.slots] (some (.agg false 0 (Parts.overlayWith hiOver ps qs2)))).getD o0 =
         .arrayParts 2 qs2
       obtain ⟨hat, hset⟩ := setAt_single o0 _ Layout.slots _
-        (.agg hp tg (Parts.overlayWith hiOver ps qs2)) h0 rfl
-      have hat' : some (Owned.agg false 0 qs1) = some (.agg hp tg (Parts.overlayWith hiOver ps qs1)) := hat
-      injection hat' with hagg
-      injection hagg with hhp htg hps
-      subst hhp
-      subst htg
+        (.agg false 0 (Parts.overlayWith hiOver ps qs2)) h0 rfl
+      have hat' : some (Owned.agg false 0 qs1) = some (.agg false 0 (Parts.overlayWith hiOver ps qs1)) := hat
+      have hps : qs1 = Parts.overlayWith hiOver ps qs1 := (Owned.agg.inj (Option.some.inj hat')).2.2
       rw [hset, hk ps hps.symm] <;> rfl
     all_goals rfl
 
@@ -2194,6 +2210,414 @@ theorem wholeStep : UnwrittenKept cx entering hWhole a0 a1 := by
     | decide +kernel
 
 end VacatedRoot
+
+/-! ## HeaderCoversEveryIteration: a root that holds a reference and is written below
+
+`typedHeld` holds of a reference at every type with neither a range nor
+variants, so a state may cover an arrival at which a root of a struct type
+holds a reference. The loop writes `x.hi`. The entering state covers the
+arrival on entering the loop. A header version's content was an overlay of
+owned values only, so it was no content or an owned one whatever own value
+the valuation gave it, while the store holds the reference. Where the
+entering content or the header's own value is no owned value, the version
+now holds the own value, and the valuation that gives the reference covers
+the arrival. -/
+
+namespace StoredReference
+
+def entering : Cx := (stateAtEntry cx (sigOf [])).applyAll [.own "z" T.pair, .declare "x" "x" "z" "x0"]
+def h : HeaderInfo := { name := "L", writes := [("x", [.field "hi"])] }
+def hdr : Cx := header cx never entering h
+def held : Held := .ref (pl "y")
+def a : ArrivalAt cx := arriveCx [("x", held), ("y", .owned (pairV 1 2 3))]
+def v (own : Option Held) : SValuation :=
+  val a [] (("z", held) :: own.toList.map fun w => ("L x", w))
+
+#guard entering.WellFormed && h.formedIn entering [entering]
+#guard covers entering a (v none)
+#guard covers hdr a (v (some held))
+#guard [none, some (.owned (pairV 1 2 3))].all fun own => contentBad hdr a (v own)
+
+end StoredReference
+
+/-! ## HeaderCoversEveryIteration: a join a fact's condition names and the state does not record
+
+`TookKept` kept the input of each join the entering state records. A fact's
+condition may name a join it does not record: the fact asks nothing of an
+arrival that took another input or none, and a later arrival that took the
+named input is asked it. `TookKept` now keeps the input of each join the
+state names, so it refuses that arrival. -/
+
+namespace UnrecordedChoice
+
+def entering : Cx := ({} : Cx).addFact "never" [⟨"K", 0⟩] (.rel falsumRel) .branch
+def h : HeaderInfo := { name := "L", writes := [] }
+def hdr : Cx := header cx never entering h
+def a0 : ArrivalAt cx := arriveCx []
+def a1 : ArrivalAt cx := arriveCx [] [("K", 0)]
+
+#guard entering.WellFormed && h.formedIn entering [({} : Cx)] && entering.namesJoin "K"
+#guard covers entering a0 (val a0 []) && covers ({} : Cx) a1 (val a1 [])
+#guard factBad hdr a1 (val a1 [])
+#guard !tookKept entering a0 a1
+
+/-- A later arrival that took no input of `K`, as the first did, is covered. -/
+def a2 : ArrivalAt cx := arriveCx []
+#guard tookKept entering a0 a2 && covers hdr a2 (val a2 [])
+
+example : ¬ TookKept entering a0 a1 := fun hk => by
+  have h1 := hk "K" (by decide +kernel)
+  revert h1
+  decide +kernel
+
+end UnrecordedChoice
+
+/-! ## HeaderCoversEveryIteration: a counted loop's endpoints that are no integers of one type
+
+`HeaderInfo.formedIn` asked of a counted loop's endpoints only that they are
+names in scope. Endpoints that hold pairs make the binder's fact a
+comparison with no truth value. A lower endpoint of a narrower type than the
+upper one gives the binder that narrower type, which a later value of the
+binder leaves. `HeaderInfo.formedIn` now asks that both endpoints' roots
+have one integer type and that the binder's next value has it in each
+next-header input. The next-header inputs below each give `i next` a value,
+so that one clause alone refuses each instance. -/
+
+namespace EndpointTypes
+
+def h : HeaderInfo := Binder.h
+def pairs : Cx := stateAtEntry cx (sigOf [("lo", T.pair, false), ("hi", T.pair, false)])
+def p : Owned := pairV 1 2 3
+def aP : ArrivalAt cx := arriveCx [("lo", .owned p), ("hi", .owned p), ("i", .owned p)]
+def vP : SValuation := val aP [("entry lo", p), ("entry hi", p)] [("L i value", .owned p)]
+
+/-- A next-header input whose `i next` holds `w` of type `ty`. -/
+def nextOf (st : Cx) (w : Owned) (ty : T) : Cx :=
+  st.applyAll [.lit "z" w ty, .declare "i next" "i next" "z" "n0"]
+
+#guard pairs.WellFormed
+#guard covers pairs aP vP
+#guard factBad (header cx never pairs h) aP vP
+-- The next value has the endpoints' one type, which is no integer type.
+#guard (nextOf pairs p T.pair).WellFormed && !h.formedIn pairs [nextOf pairs p T.pair]
+
+def b (z : Int) : Owned := .int 8 false z
+def mixed : Cx := stateAtEntry cx (sigOf [("lo", u8, false), ("hi", u64, false)])
+def at_ (z : Int) : ArrivalAt cx :=
+  { arriveCx [("lo", .owned (b 255)), ("hi", o 300), ("i", .owned (b z)), ("i next", .owned (b z))] with
+    entry := storeOf [("lo", .owned (b 255)), ("hi", o 300)] }
+def vM (z : Int) : SValuation :=
+  val (at_ z) [("entry lo", b 255), ("entry hi", u 300)] [("L i value", .owned (b z))]
+
+#guard mixed.WellFormed
+#guard covers mixed (at_ 255) (vM 255) && covers (header cx never mixed h) (at_ 255) (vM 255)
+#guard covers mixed (at_ 256) (vM 256) && nextBinder mixed h (at_ 255) (at_ 256)
+#guard contentBad (header cx never mixed h) (at_ 256) (vM 256)
+-- The next value has the lower endpoint's integer type, and the upper has another.
+#guard (nextOf mixed (b 255) u8).WellFormed && !h.formedIn mixed [nextOf mixed (b 255) u8]
+
+/-! With `u64` endpoints the next value alone can be refused: at another
+type, and at a formal's referent, whose place agrees with its version only
+at the paths its function's row names. -/
+
+#guard !h.formedIn Binder.entering [nextOf Binder.entering (b 5) u8]
+#guard h.formedIn Binder.entering [nextOf Binder.entering (u 5) u64]
+
+def formal : Cx :=
+  stateAtEntry cx (sigOf [("lo", u64, false), ("hi", u64, false), ("p", T.ref u64, true)])
+def hp : HeaderInfo := { h with counted := h.counted.map fun c => { c with next := referentName "p" } }
+
+#guard formal.WellFormed && (formal.formal? (referentName "p")).isSome
+#guard ((formal.versionType (referentName "p") []).map asT) == some u64
+#guard !hp.formedIn formal [formal]
+#guard h.formedIn formal [nextOf formal (u 5) u64]
+
+end EndpointTypes
+
+/-! ## HeaderCoversEveryIteration: a counted binder's root whose version at entry is left
+
+A root that leaves scope keeps its version at entry a node. Nothing relates
+that node's content to the entry store once the root is gone, and an
+ordinary root of the state is compared with it there (`RootAgreement`), so a
+header that places such a root for its binder is asked a comparison no
+premise gives: here the entry store holds 5 and the version left holds 7,
+which `KeepsInputs` fixes. A declaration has refused this
+(`State.placementFresh`, `PlacementDependency`), and `HeaderInfo.formedIn`
+now does for a binder whose root the entering state does not have. -/
+
+namespace ReusedBinderRoot
+
+def h : HeaderInfo := Binder.h
+def all : Cx := stateAtEntry cx (sigOf [("lo", u64, false), ("hi", u64, false), ("i", u64, false)])
+def entering : Cx := all.applyAll [.leave "i"]
+def next (st : Cx) : Cx := EndpointTypes.nextOf st (u 6) u64
+def a : ArrivalAt cx := arriveCx [("lo", o 5), ("hi", o 9), ("i", o 5), ("j", o 5)]
+def v (x : String) (own : Int) : SValuation :=
+  val a [("entry lo", u 5), ("entry hi", u 9), ("entry i", u 7)] [(s!"L {x} value", o own)]
+
+#guard entering.WellFormed && (next entering).WellFormed && entering.has (entryVerName "i")
+#guard covers entering a (v "i" 5)
+#guard [5, 7].all fun z => contentBad (header cx never entering h) a (v "i" z)
+#guard !h.formedIn entering [next entering]
+
+/-- The same loop with a binder of another name. -/
+def hj : HeaderInfo :=
+  { name := "L", writes := [("j", [])],
+    counted := some { name := "j", root := "j", value := "L j value", ver := "L j version",
+                      lower := "lo", upper := "hi", next := "i next" } }
+#guard hj.formedIn entering [next entering]
+#guard covers (header cx never entering hj) a (v "j" 5)
+-- A binder whose root the entering state still has is compared there already.
+#guard h.formedIn all [next all]
+
+end ReusedBinderRoot
+
+/-! ## HeaderCoversEveryIteration: a summary of a formal's referent
+
+A header summarizes a root that holds a reference, and gives its version
+that reference. A range formal's referent is compared with its version as
+the sequence the capture selects, which a reference is not. The setting's
+sequences are types with a referent, as `StateLaws` allows, the range passed
+is empty, and the place it starts at holds a reference that is no longer
+valid: the entering state covers the arrival and `SummaryHolds` holds of it,
+while the header's version of the referent has no parts to compare.
+`HeaderInfo.formedIn` now asks that a summarized root is no formal's
+referent. -/
+
+namespace FormalSummary
+
+def fReferent : T → Option T
+  | .arr t => some t
+  | t => tReferent t
+
+def cxF : StateSetting := { cx with referent := fReferent }
+
+def sigF : EntrySig cxF :=
+  { fn := "f", params := [("p", T.ref (T.arr u64), true)], ranges := [("p", .contiguous)], ctx := {},
+    contract := { params := ["p"], result := "out", requires := [], ensures := [] } }
+def neverF : State cxF → Obligation → Bool := fun _ _ => false
+def pointers : State cxF :=
+  (stateAtEntry cxF sigF).applyAll
+    [.lit "T" (u 1) u64, .declare "t" "t" "T" "t0", .own "Q" (T.arr u64), .declare "q" "q" "Q" "q0"]
+def summary (r : String) : HeaderInfo :=
+  { name := "L", writes := [], summaries := [(r, [{ cond := [], root := "t", ver := "t0", path := [] }])] }
+def h : HeaderInfo := summary (referentName "p")
+
+def store : Store :=
+  storeOf [("s", .ref (pl "t")), ("p", .range (pl "s") []), ("t", o 1), ("q", .ref (pl "t"))]
+def a : ArrivalAt cxF :=
+  { store, entry := store, history := ([] : List Root),
+    place := fun r => some (pl (if r == referentName "p" then "s" else r)), took := fun _ => none }
+def v : SValuation :=
+  { base := fun x => if x == entryVerName (referentName "p") then some (projectRange store []) else none,
+    own := fun x => if x == "&p" then some (.range (pl "s") []) else if x == "Q" then some (.ref (pl "t")) else none,
+    took := a.took, place := a.place }
+def problems (st : State cxF) (w : SValuation) : List String :=
+  (checkCovers cxF st a w (fun _ => "")).problems
+def supplied (h : HeaderInfo) : SValuation := h.withSummaries pointers pointers a v
+
+#guard sigF.formed && pointers.WellFormed && (pointers.formal? (referentName "p")).isSome
+#guard (problems pointers v).isEmpty && summaryAgreement cxF pointers h (supplied h) a
+#guard (problems (header cxF neverF pointers h) (supplied h)).any (·.startsWith "the root p^")
+#guard !h.formedIn pointers []
+
+-- An ordinary root that holds the same reference is summarized.
+#guard (summary "q").formedIn pointers [pointers] && summaryAgreement cxF pointers (summary "q") (supplied (summary "q")) a
+#guard (problems (header cxF neverF pointers (summary "q")) (supplied (summary "q"))).isEmpty
+
+end FormalSummary
+
+/-! ## HeaderCoversEveryIteration: a formal's parameter that left the state
+
+`UnwrittenKept` and the header's version of a written referent find a
+formal's capture, and the arguments its observations take their positions
+from, at the parameters' places in the entry store. While a state has a
+parameter's root it says what the entry store holds there. A state whose
+parameter `p` has left it does not, so the entering state below covers an
+arrival that places `p` where the entry store holds another reference: the
+comparison reads that reference's target, which the loop leaves alone, and
+the header keeps the earlier content of the referent, which the loop
+changed. `HeaderInfo.formedIn` now asks that the entering state has the root
+of each parameter a formal reads. -/
+
+namespace LeftParameter
+
+def whole : Cx :=
+  let st := stateAtEntry cx (sigOf [("p", T.ref u64, true)])
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [] }] }) }
+def entering : Cx := whole.perform (.leave "p")
+def h : HeaderInfo := { name := "L", writes := [] }
+def next (st : Cx) : Cx := st.applyAll [.lit "two" (u 2) u64, .write "p^" [] (.value "two") "w1"]
+def at_ (z : Int) : ArrivalAt cx :=
+  { store := storeOf [("p", .ref (pl "obj")), ("obj", o z), ("q", .ref (pl "other")), ("other", o 5)],
+    entry := storeOf [("p", .ref (pl "obj")), ("obj", o 1), ("q", .ref (pl "other")), ("other", o 5)],
+    history := ([] : List Root),
+    place := fun r => some (pl (if r == "p^" then "obj" else if r == "p" then "q" else r)), took := fun _ => none }
+def v (z : Int) : SValuation := val (at_ z) [("entry p^", u 1)] [("&p", .ref (pl "obj"))]
+/-- What the comparison of two iterations finds through the formal's capture. -/
+def compared (z : Int) : List (Option Owned) :=
+  entering.known.map fun (_, d) => ((at_ z).capture d).bind (captureContents (at_ z).store)
+
+#guard entering.WellFormed && (next entering).WellFormed && (entering.formal? "p^").isSome
+#guard covers entering (at_ 1) (v 1) && covers (next entering) (at_ 2) (v 2)
+#guard covers (header cx never entering h) (at_ 1) (v 1)
+#guard decide (compared 1 = [some (u 5)]) && decide (compared 2 = compared 1)
+#guard contentBad (header cx never entering h) (at_ 2) (v 2)
+#guard !h.formedIn entering [next entering]
+-- The state that still has the parameter is formed, and covers no arrival
+-- that places it elsewhere.
+#guard h.formedIn whole [next whole] && contentBad whole (at_ 1) (v 1)
+
+end LeftParameter
+
+/-! ## HeaderCoversEveryIteration: a next-header input that observes other positions
+
+A formal's observations take their positions from the arguments at entry
+whose versions at entry the state has. A next-header input without that
+version of a parameter observes the referent at another position, here at
+the constant of the parameter's name, and says nothing of the position the
+header observes, whose content the loop has written. `HeaderInfo.formedIn`
+now asks that each next-header input has the version at entry of each
+parameter a formal reads exactly where the entering state has it, at the
+same type. -/
+
+namespace EntryPosition
+
+def entering : Cx :=
+  let st := stateAtEntry cx (sigOf [("p", T.ref (T.arr u64), true), ("N", u64, false)])
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [.index "N"] }] }) }
+def h : HeaderInfo := { name := "L", writes := [("p^", [.index "k"])] }
+def kept : Cx :=
+  entering.applyAll [.lit "zero" (u 0) u64, .write "N" [] (.value "zero") "n1", .write "p^" [] .effect "w1"]
+def without : Cx := { kept with nodes := kept.nodes.filter (·.name != "entry N") }
+def retyped : Cx :=
+  { kept with nodes := kept.nodes.map fun n => if n.name == "entry N" then { n with ty := u8 } else n }
+def good : Owned := arrV [1, 1, 1, 1, 1, 1, 1, 1, 1]
+/-- The first slot holds no value of the element type. -/
+def bad : Owned := .fullArray (.int 8 false 1 :: List.replicate 8 (u 1))
+def at_ (w : Owned) : ArrivalAt cx :=
+  { store := storeOf [("p", .ref (pl "obj")), ("obj", .owned w), ("N", o 0)],
+    entry := storeOf [("p", .ref (pl "obj")), ("obj", .owned good), ("N", o 0)], history := ([] : List Root),
+    place := fun r => some (pl (if r == "p^" then "obj" else r)), took := fun _ => none }
+def v (w : Owned) : SValuation :=
+  val (at_ w) [("entry p^", good), ("entry N", u 0)] [("&p", .ref (pl "obj")), ("w1", .owned w), ("L p^", .owned w)]
+
+#guard entering.WellFormed && without.WellFormed && retyped.WellFormed && kept.WellFormed
+#guard covers entering (at_ good) (v good) && covers (header cx never entering h) (at_ good) (v good)
+#guard covers without (at_ bad) (v bad)
+#guard decide (headerOverlay cx false good bad (T.arr u64) [[.index "k"]] = bad)
+#guard contentBad (header cx never entering h) (at_ bad) (v bad)
+#guard !h.formedIn entering [without] && !h.formedIn entering [retyped]
+-- The formal's parameters alone refuse them.
+#guard [without, retyped].all fun s => h.formedIn { entering with known := [] } [{ s with known := [] }]
+-- An input that keeps the version observes the header's position.
+#guard h.formedIn entering [kept] && contentBad kept (at_ bad) (v bad)
+#guard covers kept (at_ good) (v good)
+
+/-- A parameter no name reads any more, whose root a second formal claims:
+the referent of `q` has its type. -/
+def hidden (second : Bool) : Cx :=
+  let st := stateAtEntry cx (sigOf [("p", T.ref (T.arr u64), true), ("N", u64, false), ("q", T.ref u64, true)])
+  { st with
+    names := st.names.filter (·.1 != "N")
+    known := st.known ++ if second then (st.known.filter (·.1 == "q^")).map fun (_, d) => ("N", d) else [] }
+#guard (hidden true).known.length == 3 && (hidden true).WellFormed && !h.formedIn (hidden true) []
+#guard (hidden false).WellFormed && h.formedIn (hidden false) []
+
+end EntryPosition
+
+/-! ## The overlay's agreement of observations: the tag of an overlaid element sequence
+
+At a type whose slots are its own parts, the overlay by an index took the
+parts, and so their number, from the later content and the tag from the
+earlier one. Where a layout query reads both, as `StateLaws.layout_stable`
+allows, two contents that agree on an observation gave an overlay that
+agreed with neither. The overlay now takes the tag from the later content
+too. -/
+
+namespace OverlaidTag
+
+def cxTag : StateSetting :=
+  { cx with slot := fun t w z => if w.tag? == some 0 && w.partCount == 3 then none else tSlot t w z }
+def ty : cxTag.Ty := T.projection u64
+def before : Owned := .agg false 0 (Parts.ofList [some (u 1), some (u 2)])
+def after : Owned := .agg false 1 (Parts.ofList [some (u 1), some (u 2), some (u 3)])
+def seen (w : Owned) : List ObservedPart :=
+  observePath cxTag (fun _ => none) [.index 0] [] ty (some w) false
+
+#guard seen before == seen after
+#guard seen (headerOverlay cxTag false before after ty [[.index "i"]]) == seen after
+
+end OverlaidTag
+
+/-! ## The overlay's agreement of observations: the elements of two groups
+
+A row may name one element through two selectors, with another path below it
+for each. The observation of a group of elements does not give their number,
+so in one list of both groups' parts an element of the first can stand for
+one of the second. Here the group `a` of the later content `after` selects
+slot 5, which it does not have, and slot 0, and its group `b` nothing; the
+earlier content's groups select nothing and the same two slots in the other
+order. Each content's element shows its part 2 at the subscript its own tag
+maps there, 0 or 1, so the joined lists are equal. The overlay keeps the
+earlier element's tag, and its group `a` asks that element subscript 0, which
+it does not have. `formalAgreement` and `UnwrittenKept` compare each region's
+observations with their own (`observedEach`), by which the two contents
+differ. -/
+
+namespace UncountedGroup
+
+def gElement : T → Option T
+  | .pair => some u64
+  | t => tElement t
+
+def gSlotsPath : T → Path
+  | .pair => []
+  | t => tSlotsPath t
+
+def gSlot : T → Owned → Int → Option Nat
+  | .pair, w, z => if (w.tag? == some 0 && z == 0) || (w.tag? == some 1 && z == 1) then some 2 else none
+  | t, w, z => tSlot t w z
+
+def gOffsets : T → Owned → SRowSelection → (String → Option Int) → Option (List Nat)
+  | .projection _, w, .window s, _ =>
+    match w.tag?, s with
+    | some 0, "a" => some [5, 0]
+    | some 1, "b" => some [0, 5]
+    | _, _ => some []
+  | _, _, _, _ => none
+
+/-- The two subscripts below the groups, as named constants. -/
+def gConstant : String → Option (T × Option Int)
+  | "zero" => some (u64, some 0)
+  | "one" => some (u64, some 1)
+  | _ => none
+
+def cxGroup : StateSetting :=
+  { cx with element := gElement, slotsPath := gSlotsPath, slot := gSlot, rowOffsets := gOffsets,
+            constant := gConstant, measurePath := fun _ _ _ => none }
+
+def ty : cxGroup.Ty := T.projection T.pair
+def of (outer inner : Nat) (hi : Int) : Owned :=
+  .agg false outer (Parts.ofList [some (.agg false inner (Parts.ofList [some (u 1), some (u hi), some (u 3)]))])
+def before : Owned := of 1 1 2
+def after : Owned := of 0 0 8
+def d : FormalReads :=
+  { parameter := "p", capture := "&p", mode := none, params := ["p"], byValue := [], result := "result",
+    reads := [{ path := [], selection := .window "a", suffix := [.index "zero"] },
+              { path := [], selection := .window "b", suffix := [.index "one"] }],
+    writes := [], requirements := [], postconditions := [] }
+def seen (w : Owned) : List (List ObservedPart) :=
+  observedEach ({} : State cxGroup) d [] (storeOf []) ty (some w)
+def over (e : Owned) : Owned := headerOverlay cxGroup false e after ty [[.index "i", .field "hi"]]
+
+#guard over before == of 0 1 8
+#guard (seen before).flatten == (seen after).flatten && (seen (over before)).flatten != (seen after).flatten
+#guard seen before != seen after
+-- Contents whose groups select the same slots agree, and so does the overlay.
+#guard seen (of 0 0 2) == seen after && seen (over (of 0 0 2)) == seen after
+
+end UncountedGroup
 
 /-! ## JoinKeepsCovered under the revised STATE-4: a type range of a value of a branch not taken
 
@@ -3610,7 +4034,7 @@ def frameAt (r : String) : RelFrame cx.toRelSetting :=
 def m : ReadMap := { name := fun x => if x == "p" then some "p" else none }
 def clause : Stated := .rel (.cmp .eq (deref "p") (lit 3))
 
-#guard !clause.hasUnchanged && clause.names == ["p"] && (clause.toValues m).names == ["p"]
+#guard clause.names == ["p"] && (clause.toValues m).names == ["p"]
 #guard m.name "p" == some "p" && (m.deref "p").isNone
 #guard decideStated cx.toRelSetting (frameAt "p") clause
 #guard !decideStated cx.toRelSetting (frameAt "slot") (clause.toValues m)
@@ -3637,7 +4061,7 @@ def clause : Stated :=
   .range { name := "fixed", binders := [{ var := "i", lo := lit 0, hi := lit 1 }],
            guards := [], concl := [.cmp .eq (n "x") (lit 3)] }
 
-#guard !clause.hasUnchanged && clause.names == ["x"] && (clause.toValues (renameTo "i")).names == ["i"]
+#guard clause.names == ["x"] && (clause.toValues (renameTo "i")).names == ["i"]
 #guard decideStated cx.toRelSetting (frameFor "x") clause
 #guard decideStated cx.toRelSetting (frameFor "i") (clause.toValues (renameTo "i"))
 #guard decideStated cx.toRelSetting (frameFor "j") (clause.toValues (renameTo "j"))
@@ -5320,6 +5744,55 @@ def setSliceInfo : CallInfo stSetting :=
     sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (versionOf r [3, 9])))
 
 end OverlappingActuals
+
+/-! ## CallExtends: a call passes an alias of a range reference
+
+A read of a whole version that holds a written value gives that value a
+second name, an alias, so the reference a call passes may be one. Here
+`other` is an alias of `chosen`, a range reference whose one target is
+guarded by an input of the join `J`, and the postcondition reads only the
+range's length. `callReadMap` reads through the value the passed name stands
+for (`State.canon`), so each of the two calls keeps the postcondition and
+maps `arg^` to a value of the state. Given the alias itself, which is no
+node, the guard of the selection found no type and the postcondition was
+lost, and without the guard the map gave `arg^` the alias. -/
+
+namespace AliasedCallRange
+
+open OverlappingActuals
+
+def lengthCall (ref : String) : CallInfo stSetting :=
+  { forwarded with
+    refs := [("arg", ref)]
+    contract := { forwarded.contract with
+      ensures := [{ route := none, body := .rel (.cmp .le (lit 0) (.measure (deref "arg") "len")) }] } }
+
+/-- The state with a second name for a copy of the capture `&p`, each target
+under the condition `c`. -/
+def passing (c : Cond) : St :=
+  let st := after true
+  let ts := (st.targetsOf st.nodes.length "&p").map fun t => { t with cond := c }
+  (st.addNode "chosen" (.val (.ref ts)) (T.ref (T.arr u64))).alias "other" "chosen"
+
+def guarded : St := passing [⟨"J", 0⟩]
+def plain : St := passing []
+
+def keepsPost (st : St) (ref : String) : Bool :=
+  (callContinuation stSetting st (lengthCall ref)).facts.any (·.id == "forward postcondition 0")
+
+def derefNamesValue (st : St) (ref : String) : Bool :=
+  let (t, m) := callReadMap stSetting st (lengthCall ref)
+  (m.deref "arg").any t.isVal
+
+#guard guarded.WellFormed && plain.WellFormed
+#guard ["chosen", "other"].all fun ref =>
+  (lengthCall ref).formedIn guarded && (lengthCall ref).formedIn plain
+#guard keepsPost guarded "chosen" && keepsPost plain "chosen" && keepsPost plain "other"
+#guard derefNamesValue plain "chosen"
+#guard keepsPost guarded "other"
+#guard derefNamesValue plain "other"
+
+end AliasedCallRange
 
 /-! ## CallReadMapAgrees: the reads of a call's continuation
 
@@ -7906,9 +8379,10 @@ a reference to `p^[i]` measures the extent 2 in the store, and the length of
 the reference was measured of the version's read, which is 1. A position that
 a constant names now grants no read of the version (`positionMatches`), so
 the value measured is an input of its own, which `independentRead` gives the
-store's content. `ActTaken` also asks that the value measured holds what the
-store holds there (`extentRead`), which fails of an input that holds what the
-version does. -/
+store's content. An input that holds what the version does is no such read.
+Where `versionRead` grants the version's read, the version has the store's
+content along the path, and piece 1 proves it (`version_read`,
+`slot_read`). -/
 
 namespace FormalExtent
 
@@ -7937,8 +8411,7 @@ def newTyped (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
 /-- What `ActTaken` asks of the formation at an arrival. -/
 def taken (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
   newTyped k a xs && formalValid st a "p^" && extentAt cx st (v a xs) a "p^" path refTy (some (lit k)) &&
-    independentRead cx st (v a xs) a (st.formationTarget "ref") "p^" path &&
-    extentRead cx st (v a xs) a "ref" "p^" path refTy (some (lit k))
+    independentRead cx st (v a xs) a (st.formationTarget "ref") "p^" path
 
 #guard st.WellFormed && (act 2).formedIn st && !st.versionRead "p^" path
 #guard covers st before (v before [3]) && covers st later (v later [3, 7])
@@ -7949,7 +8422,7 @@ def taken (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
 -- An input that holds what the version does gives the length 1.
 #guard newTyped 2 later [3] && extentAt cx st (v later [3]) later "p^" path refTy (some (lit 2))
 #guard factBad (st.perform (act 2)) later (v later [3])
-#guard !extentRead cx st (v later [3]) later "ref" "p^" path refTy (some (lit 2))
+#guard !independentRead cx st (v later [3]) later (st.formationTarget "ref") "p^" path
 
 end FormalExtent
 
@@ -8052,6 +8525,128 @@ def aL' : ArrivalAt cx := { aL with store := aP.store }
 #guard !untouchedB cx stL vL aL aL'
 
 end OtherStrandWrites
+
+/-! ## EdgeActsCovered: a truth row's operand of another type than the truth type
+
+A branch on a truth row's result states the row's combination of what its
+operands state, and an operand no row made states that it holds the variant
+`True` (`State.statedBy`). At an operand of another enumeration that is no
+relation with a truth value: `insn` has no variant `True`, though its
+variant 1 with no part is the machine value of `true`. The row's result is
+a truth value, so the edge is taken, and the relation it adds holds in no
+frame. The contents are a literal's and its negation's, so no valuation
+helps. A truth row's formation, and a well-formed state's nodes, now ask
+that each operand has the truth type, which the row's operand types give
+[OP-17]. -/
+namespace TruthOperand
+
+/-- `cx` with the truth row `not`. -/
+def withNot : StateSetting :=
+  { cx with
+    rowTruth := fun r => if r == "not" then some .bnot else none
+    apply := fun r ws => match r, ws with
+      | "not", [w] =>
+        if w = Owned.bool true then some (Owned.bool false)
+        else if w = Owned.bool false then some (Owned.bool true) else none
+      | _, _ => tApply r ws }
+
+/-- The state with the operand `c`, a value of type `ty` that holds `true`. -/
+def operand (ty : T) : State withNot := ({} : State withNot).perform (.lit "c" (Owned.bool true) ty)
+def negation : Act withNot := .row "r" "not" ["c"] T.bool
+def st (ty : T) : State withNot := (operand ty).perform negation
+def edge : Act withNot := .branch "r" false "edge"
+def a : ArrivalAt withNot :=
+  { store := storeOf [], entry := storeOf [], history := ([] : List Root), place := fun _ => none, took := fun _ => none }
+def v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun _ => none }
+def problemsOf (st : State withNot) : List String := (checkCovers withNot st a v (fun _ => "")).problems
+
+-- At either type the operand and the row's result are values of their types,
+-- and `ActTaken` holds of the edge: the condition holds `false`.
+#guard cxTyped (Owned.bool true) T.insn && cxTyped (Owned.bool true) T.bool
+#guard [T.insn, T.bool].all fun ty => (problemsOf (st ty)).isEmpty && edge.formedIn (st ty) &&
+  sameHeld (contentIn (evalAll withNot v (st ty)) "r") (some (.owned (Owned.bool false)))
+#guard (problemsOf ((st T.insn).perform edge)).any (·.startsWith "the fact edge")
+#guard !negation.formedIn (operand T.insn)
+#guard !(st T.insn).WellFormed
+-- With an operand of the truth type the edge's fact holds.
+#guard negation.formedIn (operand T.bool) && (st T.bool).WellFormed
+#guard (problemsOf ((st T.bool).perform edge)).isEmpty && ((st T.bool).perform edge).facts.any (·.id == "edge")
+
+end TruthOperand
+
+/-! ## EdgeActsCovered: a counted binder of a named constant's name
+
+The binder's edge reads the binder and the upper endpoint by `valuesFor`,
+whose statement (`ValuesForCovered`) takes that no name it reads is a named
+constant's (`State.bindingsApart`), as TYPE-6 separates the two. The edge's
+formation asked only that both names are in scope, so an edge whose binder
+is named `N` was formed where the reads it makes have no statement. It now
+asks that they are apart from the constants. -/
+namespace BinderConstant
+
+def st (x : String) : Cx := (stateAtEntry cx (sigOf [])).applyAll
+  [.lit "zero" (u 0) u64, .declare x x "zero" "x0", .lit "five" (u 5) u64, .declare "n" "n" "five" "n0"]
+def edge (x : String) : Act cx := .binder x "n" true "edge"
+def a (x : String) : ArrivalAt cx := arriveCx [(x, o 0), ("n", o 5)]
+
+#guard ["N", "i"].all fun x => (st x).WellFormed && covers (st x) (a x) (val (a x) []) &&
+  heldAt cx (st x) (a x) [x, "n"]
+#guard (cx.constant "N").isSome && !(st "N").bindingsApart ["N", "n"]
+#guard !(edge "N").formedIn (st "N")
+-- A binder of another name is formed, and its edge's fact holds.
+#guard (st "i").bindingsApart ["i", "n"] && (edge "i").formedIn (st "i")
+#guard covers ((st "i").perform (edge "i")) (a "i") (val (a "i") []) &&
+  ((st "i").perform (edge "i")).facts.any (·.source == .header)
+
+end BinderConstant
+
+/-! ## StoreChangeKeepsCovered: a write and a new binding
+
+A change of the store keeps an arrival covered where it keeps what each
+root's agreement reads. A write leaves its own root out: the root's place
+holds new content, which the old version does not have, while every other
+root still agrees with the store and the facts, which read values, still
+hold. A write of a part another root's referent observes breaks that root's
+agreement. A new binding leaves no root out: put where no root is placed,
+the old state still covers the arrival, and put over a root's place it does
+not. -/
+namespace StoreFrame
+
+/-- A parameter `x`, and `p`, whose referent's `hi` a requirement reads. -/
+def st : Cx := stateAtEntry cx (sigOf [("x", u64, false), ("p", T.ref T.pair, true)]
+  [.rel (.cmp .le (n "x") (lit 3)), .rel (.cmp .le (.field (deref "p") "hi") (lit 9))])
+def a : ArrivalAt cx :=
+  { arriveCx [("x", o 1), ("p", .ref (pl "obj")), ("obj", .owned (pairV 1 2 0))] [] [("p^", "obj")] with
+    history := [rootOf "p"] }
+def v (a : ArrivalAt cx) : SValuation := val a [("entry x", u 1), ("entry p^", pairV 1 2 0)]
+
+/-- The arrival after a put at a place. -/
+def putAt (a : ArrivalAt cx) (p : Place) (h : Held) : ArrivalAt cx :=
+  { a with store := (a.store.put p (some h)).getD { roots := [] } }
+/-- The place of a part of the referent. -/
+def part (i : Nat) : Place := { pl "obj" with path := [i] }
+
+#guard st.WellFormed && covers st a (v a) && (st.formal? "p^").isSome
+-- A write of `x`, left out: only the root `x` does not agree.
+#guard apart st a "x" (pl "x")
+#guard !(covers st (putAt a (pl "x") (o 2)) (v a)) &&
+  (probs st (putAt a (pl "x") (o 2)) (v a)).all (·.startsWith "the root x ")
+-- A write of the referent's `lo`, which nothing observes, keeps every root's agreement.
+#guard apart st a "x" (part 0) && covers st (putAt a (part 0) (o 7)) (v a)
+-- A write of the observed `hi`: the root `p^` no longer agrees.
+#guard !apart st a "x" (part 1)
+#guard (probs st (putAt a (part 1) (o 7)) (v a)).any (·.startsWith "the root p^ ")
+
+/-- The arrival with a new root `w` placed at `p`, which holds `h`. -/
+def placed (p : Place) (h : Held) : ArrivalAt cx :=
+  { putAt a p h with place := fun r => if r == "w" then some p else a.place r }
+/-- `FreshPlacement`, decided. -/
+def freshPlace (p : Place) : Bool := st.roots.all fun r => (a.place r.1).all fun q => !q.overlaps p
+
+#guard freshPlace (pl "w") && covers st (placed (pl "w") (o 5)) (v (placed (pl "w") (o 5)))
+#guard !freshPlace (pl "x") && contentBad st (placed (pl "x") (o 5)) (v (placed (pl "x") (o 5)))
+
+end StoreFrame
 
 /-! ## JoinBoundsHold: a form whose place's value also selects an element
 
@@ -8413,6 +9008,96 @@ def written : CxP :=
 
 end WholeReadOfRange
 
+/-! ## JoinKeepsCovered: a name of an entry version that only another input has
+
+An ordinary root is compared with the activation's entry store wherever its
+state has a node `entry x`. The join keeps the nodes of every input, so an
+input that has a node of that name, where the fork and the input taken have
+none, starts the comparison at the join. `x` is a local binding here, which
+the entry store does not hold. No transfer after a function's entry makes a
+node of that name (`State.fresh`), and `joinFormed` now asks it of what an
+input has beyond the fork: it refuses these inputs and admits the same ones
+with the node named `w`. -/
+
+namespace EntryOfAnotherInput
+
+def fork : Cx := ({} : Cx).applyAll [.lit "one" (u 1) u64, .declare "x" "x" "one" "x0"]
+def other : Cx := fork.addNode "entry x" (.val .own) u64
+def joined : Cx := join cx "J" fork [fork, other]
+
+/-- An arrival that took the first input. -/
+def a : ArrivalAt cx := { arriveCx [("x", o 1)] [("J", 0)] with entry := storeOf [] }
+def v : SValuation := val a [] [("entry x", o 5)]
+
+#guard fork.WellFormed && other.WellFormed && !joinFormed "J" fork [fork, other]
+#guard joinFormed "J" fork [fork, fork.addNode "w" (.val .own) u64]
+#guard covers fork a v
+#guard joined.WellFormed && joined.rootVer "x" == some "x0"
+#guard contentBad joined a v
+
+end EntryOfAnotherInput
+
+/-! ## STATE-4: the comparisons that a combination at the fork states
+
+A fact states the comparison it is, each comparison a member of a
+conjunction states, and the opposite of each comparison that its negation
+is over: of the comparison itself, of each member of a disjunction and of a
+negation, at any depth. The fork holds `x <= y` and `y <= 9` in one fact, in
+each of the forms of `stating`, and one input sets `x` no higher and `y` no
+lower: the join carries `x <= y` and records it of the joined values. The
+relations of `silent` state neither comparison: the same fork with one of
+them covers an arrival with `x` above `y`, and its join gives no form over
+both joined values. -/
+
+namespace CombinedFact
+
+open UntakenValue (cxI CxI)
+open ConditionalFact (sigC both)
+
+def le : Rel := .cmp .le (n "vx") (n "vy")
+def low : Rel := .cmp .le (n "vy") (lit 9)
+def above : Rel := .cmp .gt (n "vx") (n "vy")
+def far : Rel := .cmp .gt (n "vy") (lit 9)
+def no (r : Rel) : Rel := .truth1 .bnot r
+
+def stating : List Rel :=
+  [.truth2 .band le low, .truth2 .band low (.truth2 .band low le), no above, no (.truth2 .bor above far),
+    no (no le), .truth2 .band low (no (.truth2 .bor far above))]
+def silent : List Rel :=
+  [.truth2 .bor le low, .truth2 .bxor le low, no (.truth2 .band above far), no (no (.truth2 .bor le low)),
+    no (.truth2 .bxor above low)]
+
+def fork (r : Rel) : CxI :=
+  ((((stateAtEntry cxI sigC).applyAll [.read "vx" "x" [], .read "vy" "y" []]).addFact
+    "xLow" [] (.rel (.cmp .ge (n "vx") (lit 2))) .branch).addFact
+    "yHigh" [] (.rel low) .branch).addFact
+    "ordered" [] (.rel r) .branch
+def moved (r : Rel) : CxI :=
+  (((fork r).applyAll [.own "a" u64, .write "x" [] (.value "a") "x1", .own "b" u64,
+    .write "y" [] (.value "b") "y1"]).addFact
+    "aLow" [] (.rel (.cmp .le (n "a") (lit 2))) .branch).addFact
+    "bHigh" [] (.rel (.cmp .ge (n "b") (lit 9))) .branch
+def joined (r : Rel) : CxI := join cxI "J" (fork r) [moved r, fork r]
+
+/-- An arrival that took the second input. -/
+def a (x y : Int) : ArrivalAt cxI :=
+  { ConditionalFact.a with store := storeOf [("x", o x), ("y", o y)], entry := storeOf [("x", o x), ("y", o y)] }
+def v (x y : Int) : SValuation :=
+  { ConditionalFact.v with base := fun z => [("entry x", u x), ("entry y", u y)].lookup z }
+def probs (st : CxI) (x y : Int) : List String := (checkCovers cxI st (a x y) (v x y) (fun _ => "")).problems
+
+#guard (stating ++ silent).all fun r => joinFormed "J" (fork r) [moved r, fork r] && (fork r).WellFormed && (moved r).WellFormed
+#guard stating.all fun r => (probs (fork r) 3 5).isEmpty && !(probs (fork r) 5 3).isEmpty
+#guard stating.map (fun r => (joined r).carried.any fun c => both c.rel.names) == stating.map fun _ => true
+#guard stating.map (fun r => (joined r).facts.any fun f => f.source == .join && both f.stated.names) == stating.map fun _ => true
+#guard stating.all fun r => (probs (joined r) 3 5).isEmpty
+#guard silent.all fun r => (probs (fork r) 5 3).isEmpty
+#guard silent.all fun r => !((joined r).facts.any fun f => f.source == .join && both f.stated.names)
+#guard silent.all fun r => !((joined r).carried.any fun c => both c.rel.names)
+#guard silent.all fun r => (probs (joined r) 5 3).isEmpty
+
+end CombinedFact
+
 /-! ## TransfersExtend: a counted binder at a formal's referent root
 
 `r^` is the root of the referent of the reference parameter `r`, whose
@@ -8683,5 +9368,287 @@ def overReferent : Stated := long.substMany [("w", .deref (n "p"))]
 #guard (checkCovers (settingOf long) st arrival (ReturnReads.RangeInvariantAtReturn.v long) (fun _ => "")).problems.isEmpty
 
 end LongInvariant
+
+/-! ## WriteKeepsCovered: a write the state's new version does not follow
+
+Instances in which the state after a write would not cover the arrival after
+it without one condition. In each the version at entry is fixed by the entry store and the
+written version by the act, so another valuation gives the roots nothing
+else. Each pairs the condition, which leaves the instance out or gives its
+version the store's content, with the nearest instance that keeps the cover. -/
+namespace WriteGaps
+
+/-- The place a write of a root names, and the arrival after it. -/
+def written {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (root : String) (place : SPath)
+    (x : String) : Option (Place × ArrivalAt σ) := do
+  let p ← placeUnder σ st v root place
+  let s ← a.store.put p (contentIn (evalAll σ v st) (st.canon x))
+  return (p, { a with store := s })
+
+def formed {σ : StateSetting} (st : State σ) (root : String) (place : SPath) (x ver : String) : Bool :=
+  (Act.write root place (.value x) ver : Act σ).formedIn st
+
+/-- `ActTaken` of a write of a value, the arrival after it being the one
+`written` gives, and `sameBut` by its construction. -/
+def taken {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (root : String) (place : SPath)
+    (x ver : String) : Bool :=
+  formalValid st a root && (written st a v root place x).any fun (p, a') =>
+    constantsKept σ.toRelSetting a.store a'.store && attributedWrite st a root p true && placeApart st a root p &&
+      storeTyped σ (st.perform (.write root place (.value x) ver)) a'
+
+def coveredBy {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Bool :=
+  (checkCovers σ st a v (fun _ => "")).problems.isEmpty
+
+/-- Whether the state after the write covers the arrival after it. -/
+def coversAfter {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (root : String) (place : SPath)
+    (x ver : String) : Bool :=
+  (written st a v root place x).any fun (_, a') =>
+    coveredBy (st.perform (.write root place (.value x) ver)) a' v
+
+/-! The reference parameter `p` has left the state, which observes its
+referent whole. The arrival places `p` where the entry store holds a
+reference to `other`, so the check that the write of `x` is apart from the
+referent looks at `other`, while `x` lies at the referent. A write is formed
+only where the parameters the observations read are roots
+(`State.formalsRooted`). -/
+namespace Left
+
+def whole : Cx :=
+  let st := (stateAtEntry cx (sigOf [("p", T.ref u64, true), ("x", u64, false)])).applyAll [.lit "two" (u 2) u64]
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [] }] }) }
+def st : Cx := whole.perform (.leave "p")
+def store : Store := storeOf [("p", .ref (pl "obj")), ("obj", o 1), ("q", .ref (pl "other")), ("other", o 5)]
+def a (p : String) : ArrivalAt cx :=
+  { store, entry := store, history := ([] : List Root), took := fun _ => none,
+    place := fun r => some (pl (if r == "p^" || r == "x" then "obj" else if r == "p" then p else r)) }
+def v (p : String) : SValuation := val (a p) [("entry p^", u 1), ("entry x", u 1)] [("&p", .ref (pl "obj"))]
+
+#guard st.WellFormed && coveredBy st (a "q") (v "q")
+#guard taken st (a "q") (v "q") "x" [] "two" "x1" && !coversAfter st (a "q") (v "q") "x" [] "two" "x1"
+#guard !formed st "x" [] "two" "x1"
+-- With `p` placed where it was at entry, the write is refused, and the state
+-- that still has `p` covers no arrival that places it elsewhere.
+#guard formed whole "x" [] "two" "x1" && coveredBy whole (a "p") (v "p") && !taken whole (a "p") (v "p") "x" [] "two" "x1"
+#guard whole.WellFormed && !coveredBy whole (a "q") (v "q")
+
+end Left
+
+/-! A type with elements has a field `n` whose part is the length word. The
+row reads every element and writes `n`. The version and the store differ at
+the second element, which the length 1 hides. The write of 2 shows it. The
+setting breaks `StateLaws.layout_apart`: the field lies at a word a lookup
+reads, and a type with elements has a field. -/
+namespace Word
+
+def layout : StateSetting :=
+  { IndexSupport.layout with
+    toRelSetting := { IndexSupport.layout.toRelSetting with
+      field := fun t f => match t, f with
+        | .arr _, "n" => some (0, u64)
+        | t, f => tField t f } }
+def st : State layout :=
+  let st := (entryRoots layout
+    { fn := "first", params := [("p", T.ref (T.arr u64), true)], ctx := { params := [("p", T.ref (T.arr u64))] },
+      contract := { params := ["p"], result := "out", ensures := [], requires := [] } }).perform (.lit "two" (u 2) u64)
+  { st with known := st.known.map fun (r, d) =>
+      (r, { d with reads := [{ path := [], selection := .all }], writes := [{ path := [.field "n"] }] }) }
+def a (last : Int) : ArrivalAt layout :=
+  { store := storeOf [("xs", .owned (projV [1, 3, last])), ("p", .ref (pl "xs"))],
+    entry := storeOf [("xs", .owned (projV [1, 3, 7])), ("p", .ref (pl "xs"))],
+    history := [rootOf "p"], took := fun _ => none,
+    place := fun x => some (pl (if x == "p^" then "xs" else x)) }
+def v (last : Int) : SValuation :=
+  { base := fun _ => some (projV [1, 3, 7]), own := fun _ => none, place := (a last).place, took := (a last).took }
+
+#guard st.WellFormed && coveredBy st (a 9) (v 9)
+#guard formed st "p^" [.field "n"] "two" "w1" && taken st (a 9) (v 9) "p^" [.field "n"] "two" "w1"
+#guard !coversAfter st (a 9) (v 9) "p^" [.field "n"] "two" "w1"
+#guard !layoutApart layout (projV [1, 3, 7]) (T.arr u64) (.field "n") (.field "n") (.slot 0)
+-- The fields and the element type apart, the descriptor alone breaks it.
+#guard (layoutPaths layout (T.arr u64) (projV [1, 3, 7]) (.slot 0)).any (!pathsApart [0] ·)
+-- Where the hidden element is the version's, the write keeps the cover.
+#guard taken st (a 7) (v 7) "p^" [.field "n"] "two" "w1" && coversAfter st (a 7) (v 7) "p^" [.field "n"] "two" "w1"
+
+end Word
+
+/-! `StateLaws.layout_apart` on values of the ordinary layouts of `cx`, the
+steps two elements, two fields, two payload fields and two projected
+elements. Every step is one the value has, but for the payload field of the
+variant it does not hold, which has the same part. -/
+namespace Layouts
+
+def has (w : Owned) (ty : T) (s : ObservationStep) : Bool := (s.part cx w ty).isSome
+def apart (w : Owned) (ty : T) (s t : ObservationStep) : Bool :=
+  [LayoutQuery.slot 0, .slot 1, .slot 9, .measure "len", .offsets .all, .offsets .whole].all fun q =>
+    layoutApart cx w ty s t q && layoutApart cx w ty t s q && layoutApart cx w ty s s q
+
+#guard [T.arr u64, T.wordStorage].all fun ty =>
+  has (arrV [3, 7]) ty (.index 0) && has (arrV [3, 7]) ty (.index 1) && apart (arrV [3, 7]) ty (.index 0) (.index 1) &&
+    !(layoutPaths cx ty (arrV [3, 7]) (.slot 0)).isEmpty
+#guard has (pairV 1 2 3) T.pair (.field "lo") && has (pairV 1 2 3) T.pair (.field "hi") &&
+  apart (pairV 1 2 3) T.pair (.field "lo") (.field "hi")
+#guard has (branch 1 2) T.insn (.payload "Branch" "t") && has (branch 1 2) T.insn (.payload "Branch" "c") &&
+  apart (branch 1 2) T.insn (.payload "Branch" "t") (.payload "Branch" "c")
+#guard has (jump 1) T.insn (.payload "Jump" "t") && !has (jump 1) T.insn (.payload "Branch" "t") &&
+  apart (jump 1) T.insn (.payload "Jump" "t") (.payload "Branch" "t")
+#guard has (projV [3, 7]) (T.projection u64) (.index 0) && has (projV [3, 7]) (T.projection u64) (.index 1) &&
+  apart (projV [3, 7]) (T.projection u64) (.index 0) (.index 1)
+
+end Layouts
+
+/-! A range that captured the length word as its element, in a function that
+declares a write of the length and reads every element. A write through the
+range changes the length, which shows the second element as in `Word`. A
+step names no measure, so its write is under a declared write of contents
+(`attributedWrite`). -/
+namespace Length
+
+def layout : StateSetting := IndexSupport.layout
+def target : RefTarget :=
+  { cond := [], root := "p^", ver := entryVerName "p^", path := [], capture := .all }
+def st : State layout :=
+  let st := (entryRoots layout
+    { fn := "first", params := [("p", T.ref (T.arr u64), true)], ctx := { params := [("p", T.ref (T.arr u64))] },
+      contract := { params := ["p"], result := "out", ensures := [], requires := [] } }).applyAll
+    [.lit "zero" (u 0) u64, .lit "two" (u 2) u64]
+  let st := st.addValue "r" (.ref [target]) (T.ref (T.arr u64))
+  { st with known := st.known.map fun (r, d) =>
+      (r, { d with reads := [{ path := [], selection := .all }], writes := [{ path := [], selection := .measure "len" }] }) }
+def captured : Held := .range (pl "xs") [(pl "xs").below [0]]
+def a (last : Int) : ArrivalAt layout :=
+  { store := storeOf [("xs", .owned (projV [1, 3, last])), ("p", .ref (pl "xs")), ("r", captured)],
+    entry := storeOf [("xs", .owned (projV [1, 3, 7])), ("p", .ref (pl "xs"))],
+    history := [rootOf "p", rootOf "r"], took := fun _ => none,
+    place := fun x => some (pl (if x == "p^" then "xs" else x)) }
+def v (last : Int) : SValuation :=
+  { base := fun _ => some (projV [1, 3, 7]), own := fun x => if x == "r" then some captured else none,
+    place := (a last).place, took := (a last).took }
+def act : Act layout := .through "r" [.index "zero"] (.value "two") "w"
+/-- The premises of `ActTaken` for the write, `step` as `attributedWrite`
+takes it. -/
+def taken (last : Int) (step : Bool) : Bool :=
+  let (st, a, v) := (st, a last, v last)
+  act.formedIn st && target.selected v (evalAll layout v st) && referenceValid st a v "r" &&
+    (throughPlace layout st v a.store "r" target [.index "zero"]).any fun p =>
+      (a.store.put p (some (o 2))).any fun s =>
+        let a' := { a with store := s }
+        constantsKept layout.toRelSetting a.store a'.store && attributedWrite st a "p^" p step &&
+          placeApart st a "p^" p && storeTyped layout (st.perform act) a'
+def after (last : Int) : ArrivalAt layout :=
+  { a last with store := (a last).store.setRoot (rootOf "xs") (some (.owned (projV [2, 3, last]))) }
+
+#guard st.WellFormed && coveredBy st (a 9) (v 9) && st.targetsOf st.nodes.length "r" == [target]
+#guard taken 9 false && !coveredBy (st.perform act) (after 9) (v 9)
+#guard !taken 9 true
+-- Where the hidden element is the version's, the state covers the arrival.
+#guard coveredBy (st.perform act) (after 7) (v 7)
+
+end Length
+
+/-! A captured range whose second element lies within its first. The version
+holds the two apart, so a write of the second changes one slot of it and both
+elements of the store. No state covers an arrival with such a capture, whose
+elements must lie apart (`captureTyped`). -/
+namespace Nested
+
+/-- A tree of aggregates, at most `k` deep. -/
+def tree : Nat → Owned → Bool
+  | k + 1, .agg _ _ ps => ps.toList.all fun p => p.all (tree k)
+  | _, _ => false
+
+def isPair : T → Bool
+  | .pair => true
+  | _ => false
+
+/-- `pair` is here the type of the trees, whose elements are its parts. -/
+def nest : StateSetting :=
+  { cx with
+    toRelSetting := { cx.toRelSetting with
+      field := fun t f => if isPair t then none else tField t f
+      element := fun t => if isPair t then some T.pair else tElement t
+      slotsPath := fun t => if isPair t then [] else tSlotsPath t
+      slot := fun t w z => if isPair t then (if 0 ≤ z ∧ z.toNat < w.partCount then some z.toNat else none)
+        else tSlot t w z }
+    typed := fun w t => if isPair t then tree 4 w else cxTyped w t }
+
+def leaf (tag : Nat) : Owned := .agg false tag .nil
+def node (ps : List Owned) : Owned := .agg false 0 (Parts.ofList (ps.map some))
+def st : State nest :=
+  let st := (entryRoots nest
+    { fn := "f", params := [("p", T.ref T.pair, true)], ctx := { params := [("p", T.ref T.pair)] },
+      ranges := [("p", .contiguous)],
+      contract := { params := ["p"], result := "out", ensures := [], requires := [] } }).applyAll
+    [.lit "one" (u 1) u64, .lit "new" (leaf 1) T.pair]
+  let rows : List RowRegion := [{ path := [], selection := .all }]
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := rows, writes := rows }) }
+def xs (second : Path) : Held := .range (pl "xs") [(pl "xs").below [0], (pl "xs").below second]
+def a (second : Path) : ArrivalAt nest :=
+  let s := storeOf [("xs", .owned (node [node [leaf 0], leaf 0])), ("p", xs second)]
+  { store := s, entry := s, history := [rootOf "p"], took := fun _ => none,
+    place := fun x => some (pl (if x == "p^" then "xs" else x)) }
+def v (second : Path) : SValuation :=
+  { base := fun _ => some (node [node [leaf 0], leaf 0]), own := fun _ => some (xs second),
+    place := (a second).place, took := (a second).took }
+
+#guard st.WellFormed && !coveredBy st (a [0, 0]) (v [0, 0])
+#guard formed st "p^" [.index "one"] "new" "w1" && taken st (a [0, 0]) (v [0, 0]) "p^" [.index "one"] "new" "w1"
+#guard !coversAfter st (a [0, 0]) (v [0, 0]) "p^" [.index "one"] "new" "w1"
+-- With the second element beside the first, the write keeps the cover.
+#guard coveredBy st (a [1]) (v [1]) && taken st (a [1]) (v [1]) "p^" [.index "one"] "new" "w1"
+#guard coversAfter st (a [1]) (v [1]) "p^" [.index "one"] "new" "w1"
+
+end Nested
+
+/-! A write through a range of a value that has no content at the arrival,
+as a value of a branch the arrival did not take has none. The write leaves
+its place with no value in the store, and so does the version. -/
+namespace Absent
+open Nested
+
+def st : State nest := Nested.st.addValue "gone" .own T.pair
+def v : SValuation := { Nested.v [1] with own := fun x => if x == "gone" then none else some (xs [1]) }
+
+#guard formed st "p^" [.index "one"] "gone" "w1" && coveredBy st (a [1]) v
+#guard (contentIn (evalAll nest v st) "gone").isNone && taken st (a [1]) v "p^" [.index "one"] "gone" "w1"
+#guard coversAfter st (a [1]) v "p^" [.index "one"] "gone" "w1"
+
+end Absent
+
+/-! The version of a referent has only the length word, and the store has a
+vacant element beside it, which no observation tells apart. A write through a
+range fills the element in the store, and the version has no part to fill.
+The path of a range write must name a part the version has
+(`RangeSource.address`), as a walked path must. -/
+namespace Vacant
+
+def layout : StateSetting := IndexSupport.layout
+def st : State layout :=
+  let st := (Length.st.addNode "p1" (.ver .base) (T.arr u64)).setRoot "p^" "p1"
+  let rows : List RowRegion := [{ path := [], selection := .all }]
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := rows, writes := rows }) }
+def captured : Held := .range (pl "xs") [(pl "xs").below [1]]
+def vacant : Owned := .agg false 0 (.full (u 1) (.vacant .nil))
+def a : ArrivalAt layout :=
+  { Length.a 7 with store := storeOf [("xs", .owned vacant), ("p", .ref (pl "xs")), ("r", captured)] }
+def v (version : Owned) : SValuation :=
+  { Length.v 7 with
+    base := fun x => some (if x == "p1" then version else projV [1, 3, 7])
+    own := fun x => if x == "r" then some captured else none }
+def place (version : Owned) : Option Place :=
+  throughPlace layout st (v version) a.store "r" Length.target [.index "zero"]
+def after : ArrivalAt layout :=
+  { a with store := a.store.setRoot (rootOf "xs") (some (.owned (projV [1, 2]))) }
+
+#guard Length.act.formedIn st && referenceValid st a (v vacant) "r" && attributedWrite st a "p^" ((pl "xs").below [1]) true
+#guard st.WellFormed && coveredBy st a (v (projV [1])) && coveredBy st a (v vacant)
+#guard !coveredBy (st.perform Length.act) after (v (projV [1]))
+#guard (place (projV [1])).isNone
+-- Where the version has the vacant element, the write fills it there too.
+#guard place vacant == some ((pl "xs").below [1])
+#guard coveredBy (st.perform Length.act) after (v vacant)
+
+end Vacant
+
+end WriteGaps
 
 end StateCounter

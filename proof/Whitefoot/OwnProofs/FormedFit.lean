@@ -284,7 +284,7 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     obtain ⟨pq, fit⟩ := good t ta
     obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq (by simp [Store.holds, hg]) ta fit
     have pd := field_exists pq fit' no hg el pt
-    exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) pd (.inr filled))⟩
+    exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
   · exact ⟨(start hr).1, fun u tu => by rw [component_untyped i base] at tu; cases tu⟩
   · have r : q.root = r0 := hr
     obtain ⟨known, good⟩ := start r
@@ -293,7 +293,7 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     obtain ⟨pq, fit⟩ := good t ta
     obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq held ta fit
     have pd := slot_exists law pq fit' no base filled
-    exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) pd (.inr filled))⟩
+    exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
 
 /-- A failed selection stays failed. -/
 theorem fold_none : ∀ ss : List (StepR Ty),

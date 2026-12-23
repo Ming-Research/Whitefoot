@@ -32,10 +32,10 @@ pub(crate) mod recording;
 pub(crate) mod rejection;
 
 use super::derive::Outcome as Derived;
-use super::derive::number::Num;
+use super::number::Num;
 use super::derive::problem::{Former, integer_constant};
 use super::relation::{
-    Arguments, Bound, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Root, Sum, Written,
+    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Relation, Root, Sum, Written,
     WrittenComparison, compare,
 };
 use super::sources::derivation::{Derivation as Deriving, Judged};
@@ -638,9 +638,10 @@ fn named(
     for operand in values {
         let value = match operand {
             Operand::Place(read, _) => state.value_of(point, read)?,
-            Operand::Integer(linear, CheckedType::Integer(ty)) if linear.terms.is_empty() => {
-                state.constant(*ty, linear.constant)?
-            }
+            Operand::Integer(linear, CheckedType::Integer(ty)) if linear.terms.is_empty() => match linear.constant.small() {
+                Some(constant) => state.constant(*ty, constant)?,
+                None => None,
+            },
             Operand::Integer(linear, _) => state.linear_value(point, linear)?,
         };
         written.push(value.ok_or_else(|| Fault::Unsupported("the state names no value for a named step's value".to_owned()))?);
@@ -719,15 +720,12 @@ fn bound_values(
     bound: &Bound<Read>,
     mut resolve: impl FnMut(&Read) -> Result<Option<ValueId>, StateFailure>,
 ) -> Result<Bound<ValueId>, Fault> {
-    let written = bound
-        .sum
-        .linear()
-        .map_err(|OverI128| Fault::Unsupported("a step's comparison leaves i128".to_owned()))?;
-    let mut sum = Sum::constant(Exact::from(written.constant));
-    for (read, coefficient) in &written.terms {
+    let (terms, constant) = bound.sum.parts();
+    let mut sum = Sum::constant(constant.clone());
+    for (read, coefficient) in terms {
         let value = resolve(read)?
             .ok_or_else(|| Fault::Unsupported("the state names no value for a read of a step".to_owned()))?;
-        sum.add_term(value, &Exact::from(*coefficient));
+        sum.add_term(value, coefficient);
     }
     Ok(Bound { sum, op: bound.op })
 }
@@ -877,17 +875,15 @@ fn fold(
         CompareOp::Le => Written::LessEqual,
         CompareOp::Ne => return Ok(Folded::Unsupported("a multiplied step's comparison is `!=`".to_owned())),
     };
-    let Ok(e) = bound.sum.linear() else {
-        return Ok(Folded::Unsupported("a step's comparison leaves i128".to_owned()));
-    };
-    let mut sum = Sum::<ValueId>::constant(Exact::default());
+    let (terms, constant) = bound.sum.parts();
+    let mut sum = Sum::<ValueId>::constant(Num::ZERO);
     match factor {
-        Factor::Value(value) => sum.add_term(*value, &Exact::from(e.constant)),
-        Factor::Const(value) => sum.add_scaled(&Sum::constant(Exact::from(e.constant)), &value.exact()),
+        Factor::Value(value) => sum.add_term(*value, constant),
+        Factor::Const(value) => sum.add_scaled(&Sum::constant(constant.clone()), value),
     }
-    for (term, (value, coefficient)) in e.terms.iter().enumerate() {
+    for (term, (value, coefficient)) in terms.iter().enumerate() {
         match product(state, derivation, point, factor, *value)? {
-            Product::Result(result) => sum.add_term(result, &Exact::from(*coefficient)),
+            Product::Result(result) => sum.add_term(result, coefficient),
             Product::Missing => return Ok(Folded::Unfolded { term: term + 1 }),
             Product::Two => {
                 return Ok(Folded::Unsupported(
@@ -896,10 +892,7 @@ fn fold(
             }
         }
     }
-    Ok(match compare(&sum, written, &Sum::constant(Exact::default())) {
-        Ok(relation) => Folded::Relation(relation),
-        Err(OverI128) => Folded::Unsupported("a folded step leaves i128".to_owned()),
-    })
+    Ok(Folded::Relation(compare(&sum, written, &Sum::constant(Num::ZERO))))
 }
 
 /// What a product of the multiplicity and a value folds to.
@@ -1091,17 +1084,14 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
 }
 
 /// A relation over the values `value` names for its reads; `None` where a
-/// read names none or a coefficient leaves i128.
+/// read names none.
 pub(crate) fn over_values(
     relation: &Relation<Read>,
     value: &mut dyn FnMut(&Read) -> Result<Option<ValueId>, StateFailure>,
 ) -> Result<Option<Relation<ValueId>>, StateFailure> {
     let mut missing = None;
     let mapped = relation.map_keys(&mut |read| match value(read) {
-        Ok(Some(value)) => Linear {
-            terms: vec![(value, 1)],
-            constant: 0,
-        },
+        Ok(Some(value)) => Linear::term(value),
         Ok(None) => {
             missing.get_or_insert(Ok(()));
             Linear::<ValueId>::constant(0)
@@ -1111,9 +1101,9 @@ pub(crate) fn over_values(
             Linear::<ValueId>::constant(0)
         }
     });
-    match (missing, mapped) {
-        (Some(Err(failure)), _) => Err(failure),
-        (Some(Ok(())), _) | (None, Err(_)) => Ok(None),
-        (None, Ok(goal)) => Ok(Some(goal)),
+    match missing {
+        Some(Err(failure)) => Err(failure),
+        Some(Ok(())) => Ok(None),
+        None => Ok(Some(mapped)),
     }
 }
