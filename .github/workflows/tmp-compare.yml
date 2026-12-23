@@ -13,7 +13,7 @@ jobs:
           fetch-depth: 0
       - name: Build both
         run: |
-          git worktree add /tmp/old 1eb894f82c961ead100befa855292eee9057f33c
+          git worktree add /tmp/old eb6a50484d16b33e898c138f86b303c031197a57
           git worktree add /tmp/new HEAD
           python3 .github/probe/instrument.py /tmp/old
           python3 .github/probe/instrument.py /tmp/new new

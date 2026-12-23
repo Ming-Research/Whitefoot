@@ -100,17 +100,22 @@ def eff5(rng):
         return descent(rng, "q", "root^", a.top, pad, extra, ".a") + second + f"{pad}put(first: q, second: {other});\n"
     return CELL + a.text() + PUT + function(f"root: &{a.top[0]}", "writes(root)", requires(rng), looped(rng, make))
 def op10(rng):
-    windows = 2
+    windows, keeps = 2, rng.randrange(1, 4)
+    touch = f"fn touch(window: &Slots<Cell, 8>) -> result: unit writes(window.last), writes(window.len) contract {{\n  requires {keeps}_u64 < window^.len;\n  ensures window^.len >= {keeps}_u64;\n}} {{\n  let gone = take_back(window: window);\n  return unit;\n}}\n\n"
     need = rng.randrange(1, 5)
     def make(pad, extra):
-        arms = [f"root^.w{rng.randrange(windows)}[{rng.choice(INDICES)}].a" for _ in range(rng.choice([2, 3, 4]))]
-        out = f"{pad}let q = &{arms[0]};\n" + "".join(f"{pad}if n > {rng.randrange(6)}_u64 {{\n{pad}  set q = &{arm};\n{pad}}}\n" for arm in arms[1:])
+        texts = [f"root^.w{rng.randrange(windows)}[{rng.choice(INDICES)}].a" for _ in range(rng.choice([2, 3, 4]))]
+        out = "".join(f"{pad}let r{i} = &{text};\n" for i, text in enumerate(texts)) + f"{pad}let q = r0;\n"
+        out += "".join(f"{pad}if n > {rng.randrange(6)}_u64 {{\n{pad}  set q = r{i};\n{pad}}}\n" for i in range(1, len(texts)))
         for _ in range(rng.choice([1, 1, 2])):
             w = rng.randrange(windows)
+            if rng.random() < 0.7:
+                out += f"{pad}touch(window: &root^.w{w});\n"
+                continue
             out += pad + rng.choice([f"let gone{_} = take_back(window: &root^.w{w});", f"let gone{_} = take_back(window: &root^.w{w});", f"let gone{_} = remove_at(window: &root^.w{w}, index: 0_u64);", f"clear(window: &root^.w{w});"]) + "\n"
         return out + f"{pad}set q^ = 1_u64;\n"
     req = [f"{p} < {rng.randrange(1, need + 1)}_u64" for p in INDICES] + [f"{need + rng.randrange(1, 3)}_u64 < root^.w{w}.len" for w in range(windows)]
-    return CELL + "struct W {\n" + "".join(f"  w{w}: Slots<Cell, 8>;\n" for w in range(windows)) + "}\n\n" + function("root: &W", "writes(root)", req, make("  ", ()))
+    return CELL + "struct W {\n" + "".join(f"  w{w}: Slots<Cell, 8>;\n" for w in range(windows)) + "}\n\n" + touch + function("root: &W", "writes(root)", req, make("  ", ()))
 def op11(rng):
     def place(): return rng.choice(["rows^", "more^"]) + f"[{rng.choice(INDICES)}]"
     def make(pad, extra):

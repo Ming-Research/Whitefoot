@@ -143,21 +143,29 @@ fn main() -> status: std::process::ExitStatus pure {
   event: a call wrote a proper prefix of the reference's path
   mechanical_fix: form the reference again after that event"#,
     },
-    // [OP-10] the second arm's slot may leave the window.
+    // [OP-10] a call shortens the window, and the second arm's slot may be past its end.
     Joined {
         name: "op10-window.wf",
-        source: r#"fn shrink(window: &Slots<u64, 8>, n: u64, i: u64, j: u64) -> result: unit writes(window) contract {
+        source: r#"fn trim(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires 2_u64 < window^.len;
+  ensures window^.len >= 2_u64;
+} {
+  let last = take_back(window: window);
+  return unit;
+}
+
+fn shrink(window: &Slots<u64, 8>, n: u64, i: u64, j: u64) -> result: unit writes(window) contract {
   requires 2_u64 < window^.len;
   requires i < 1_u64;
-  requires j < 1_u64;
+  requires j < 2_u64;
 } {
   let chosen = &window^[i];
   let other = &window^[j];
   if n > 0_u64 {
     set chosen = other;
   }
-  let last = take_back(window: window);
-  set chosen^ = last;
+  trim(window: window);
+  set chosen^ = 1_u64;
   return unit;
 }
 
@@ -165,12 +173,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        failing: Some(("j < 1_u64", "j < 3_u64")),
-        rejection: r#"op10-window.wf:12:7: error[REF-2]: InvalidReferenceUse
-  source:   set chosen^ = last;
+        failing: Some(("j < 2_u64", "j < 3_u64")),
+        rejection: r#"op10-window.wf:20:7: error[REF-2]: InvalidReferenceUse
+  source:   set chosen^ = 1_u64;
   marker:       ^^^^^^^
   binder: chosen
-  event: a window operation moved the boundary or origin the reference was formed under
+  event: a call left the reference's captured window bound unproved
   mechanical_fix: form the reference again after that event"#,
     },
     // [EFF-2] the row leaves out what the second arm names.

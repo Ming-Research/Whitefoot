@@ -67,6 +67,7 @@ with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         if before[0] not in (0, 1): count[kind, f"exit {before[0]}"] += 1
         family = job[1].split("-")[0] if kind == "generated" else kind
         rules[family, rule(before)] += 1
+        if "captured window bound" in before[1]: count[kind, "window bound unproved"] += 1
         same_text, same_probe = before[:2] == after[:2], before[2] == after[2]
         renamed = same_probe or plain(before[2]) == plain(after[2])
         if not same_text: count[kind, "DIFFERENT text"] += 1

@@ -22,8 +22,9 @@ pair("ref2-fields", lambda f: ROW + RESET + fn("keep", "row: &Row, n: u64", "wri
      pick("&row^.left.a", "&row^.right.a") + f"  reset(cell: &row^.{f});\n  set chosen^ = 1_u64;\n"), "other", "right")
 pair("ref2-indices", lambda r: CELL + RESET + fn("keep", "cells: &Array<Cell, 4>, n: u64, i: u64, j: u64, k: u64", "writes(cells)", B + r,
      pick("&cells^[i].a", "&cells^[j].a") + "  reset(cell: &cells^[k]);\n  set chosen^ = 1_u64;\n"), ["i != k", "j != k"], ["i != k"])
-pair("op10-window", lambda b: fn("shrink", "window: &Slots<u64, 8>, n: u64, i: u64, j: u64", "writes(window)", ["2_u64 < window^.len", "i < 1_u64", f"j < {b}_u64"],
-     pick("&window^[i]", "&window^[j]") + "  let last = take_back(window: window);\n  set chosen^ = last;\n"), 1, 3)
+TRIM = "fn trim(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len) contract {\n  requires 2_u64 < window^.len;\n  ensures window^.len >= 2_u64;\n} {\n  let last = take_back(window: window);\n  return unit;\n}\n\n"
+pair("op10-window", lambda b: TRIM + fn("shrink", "window: &Slots<u64, 8>, n: u64, i: u64, j: u64", "writes(window)", ["2_u64 < window^.len", "i < 1_u64", f"j < {b}_u64"],
+     pick("&window^[i]", "&window^[j]") + "  trim(window: window);\n  set chosen^ = 1_u64;\n"), 2, 3)
 pair("eff2-row", lambda r: ROW + BUMP + fn("store", "row: &Row, n: u64", r, [],
      pick("&row^.left.a", "&row^.right.a") + "  bump(value: chosen);\n"), "writes(row.left), writes(row.right)", "writes(row.left)")
 pair("eff5-fields", lambda f: ROW + PUT + fn("both", "row: &Row, n: u64", "writes(row)", [],
