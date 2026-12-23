@@ -431,7 +431,7 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
   | true =>
     exfalso
     have root : q.root = x.access.place.root := (ov_covers_iff.mp hit).1
-    rcases outsideWriteSource d.reached.1 d.running d.point d.body d.result (RowKept.covered_here x).2 writes with
+    rcases outsideWriteSource d.reached.1 d.running d.point d.body d.result (RowKept.access_mem x) writes with
       ⟨y, own⟩ | ⟨c, fixed⟩ | ⟨e, he, cat, p, hp, covers⟩ | ⟨⟨o, inState⟩, c, st0, node, hat, sa, hsa, l, hl, y, hy⟩
     · rw [own] at root
       simp [outsideAct, root] at outside

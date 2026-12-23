@@ -582,7 +582,7 @@ theorem shell_at {V : Owned} (plain : ∀ m, V ≠ .keyed m) {n : Nat} (hn : V.p
     | none => rfl
     | some w => simp only [Owned.at?]
   · rw [at_beyond plain (by rw [hn]; exact h)]
-    refine at_beyond (fun _ e => nomatch e) ?_
+    refine at_beyond (V := .agg false 0 (shell V n)) (fun _ e => nomatch e) ?_
     show (shell V n).length ≤ i
     rw [shell_length]
     exact h
