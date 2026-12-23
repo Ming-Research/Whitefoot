@@ -863,7 +863,7 @@ impl Checker<'_, '_> {
             return Ok(());
         };
         if self.unformed_type_invariant(*nominal)? {
-            return self.types.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedTypeInvariant, node);
+            return self.types.declarations.unsupported(crate::UnsupportedSemanticFeature::UnjudgedTypeInvariant, node);
         }
         for clause in self
             .types
