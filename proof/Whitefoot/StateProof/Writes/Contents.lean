@@ -646,14 +646,46 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
       ⟨R.same.types _ (hpar x (List.mem_cons_of_mem _ hx)).1, R.same.content _ (hpar x (List.mem_cons_of_mem _ hx)).1⟩
   have hobsS : ∀ w, observedEach S d (evalAll σ u S) a.entry ty w = observedEach st d (evalAll σ v st) a.entry ty w :=
     fun w => by simp only [observedEach, hidxS]
-  -- What the write makes of the two contents: their observations stay equal.
+  have hafter : ∀ ps ∈ observedEach S d (evalAll σ u S) a'.entry ty (captureContents a'.store c),
+      ∀ part ∈ ps, part.typed = true := by
+    intro ps hps part hp
+    rw [R.entry] at hps
+    have h1 := List.all_eq_true.1 (show S.roots.all _ = true from R.typed) (root, new) R.newRoot
+    have hcap' : a'.capture d = some c := by
+      unfold ArrivalAt.capture at hcap ⊢
+      rw [R.places, R.entry]
+      exact hcap
+    have hin' : a'.inputs d = a.inputs d := by
+      unfold ArrivalAt.inputs
+      rw [R.places, R.entry]
+    simp only [hf', hcap', R.newTy, Bool.and_eq_true] at h1
+    rw [hin', R.entry] at h1
+    refine List.all_eq_true.1 h1.2 part (List.mem_flatten.2 ⟨ps, ?_, hp⟩)
+    rw [hobsS] at hps
+    have hidx' : frozenIndex S a.entry (a.inputs d) d = frozenIndex st a.entry (evalAll σ v st) d := by
+      rw [← hidx]
+      exact frozenIndex_eq (st := S) (st' := st) (d := d) a.entry fun x hx =>
+        ⟨R.same.types _ (hpar x (List.mem_cons_of_mem _ hx)).1, rfl⟩
+    simp only [observedEach, hidx']
+    exact hps
+  have hregion : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
+      ∀ part ∈ observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
+        (captureContents a'.store c) d.mode.isSome, part.typed = true := by
+    rw [R.entry, hobsS] at hafter
+    exact fun o ho => hafter _ (List.mem_map_of_mem ho)
+  -- What the write makes of the two contents: their observations stay equal,
+  -- and a referent that is no range has a content in both or in neither, in
+  -- its type's range.
   have hcontents : (∀ b es, c = .range b es →
         ∃ w, contentValue (evalAll σ u S) new = some w ∧ w.partCount = es.length) ∧
-      ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
+      (∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
         observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
             (captureContents a'.store c) d.mode.isSome =
           observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
-            (contentValue (evalAll σ u S) new) d.mode.isSome := by
+            (contentValue (evalAll σ u S) new) d.mode.isSome) ∧
+      ((∀ b es, c ≠ .range b es) → (contentValue (evalAll σ u S) new).isSome = (captureContents a'.store c).isSome ∧
+        (contentValue (evalAll σ u S) new).all (fun w => inTypeRange σ (.owned w) ty) = true ∧
+        (captureContents a'.store c).all (fun w => inTypeRange σ (.owned w) ty) = true) := by
     obtain ⟨o0, ho0, hno, part, hpart, hsup, htyped, z, hz, hcov⟩ :=
       attributed_part hf hcap R.rootVer R.oldTy hidx hmode R.attributed
     have hagree : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
@@ -678,11 +710,10 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
           simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at h1
           exact h1.1.2
         subst hb
-        refine ⟨fun _ _ he => (nomatch he), fun o ho => ?_⟩
-        obtain ⟨r, hr, hreach, hval⟩ := observe_terminal _ o0 [] ty _ hno part hpart hsup
+        obtain ⟨r, hr, hreach, hval, hroot⟩ := observe_terminal _ o0 [] ty _ hno part hpart hsup
         have hpart' := hpart
         rw [hagree o0 ho0] at hpart'
-        obtain ⟨r', hr', _, hval'⟩ := observe_terminal _ o0 [] ty _ hno part hpart' hsup
+        obtain ⟨r', hr', _, hval', _⟩ := observe_terminal _ o0 [] ty _ hno part hpart' hsup
         rw [List.nil_append] at hr hr'
         have hrr : r' = r := hr'.symm.trans hr
         rw [hrr] at hval'
@@ -692,16 +723,63 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
           exact (List.prefix_append_right_inj p0.path).1 (covers_iff.1 hcov).2
         have hput := R.put
         rw [hl] at hput
-        have p1 := written_put (store_written hput)
+        have p1 : Put q (ownedOf h) (ownedOf (a.store.get? p0)) (ownedOf (a'.store.get? p0)) :=
+          written_put (store_written hput)
         have p2 := written_put R.written
         have e1 : captureContents a.store (.ref p0) = ownedOf (a.store.get? p0) := ownedAt_eq _ _
         have e2 : captureContents a'.store (.ref p0) = ownedOf (a'.store.get? p0) := ownedAt_eq _ _
-        rw [contentValue_eq] at hval' ⊢
-        have hag' := hagree o ho
-        rw [contentValue_eq] at hag'
-        rw [e1] at hreach hval hag'
-        rw [e2]
-        exact observe_set laws hreach hpre (hval.symm.trans hval') p1 p2 _ o [] hag'
+        rw [contentValue_eq] at hval'
+        rw [e1] at hreach hval
+        refine ⟨fun _ _ he => (nomatch he), fun o ho => ?_, fun _ => ?_⟩
+        · have hag' := hagree o ho
+          rw [contentValue_eq] at hag' ⊢
+          rw [e1] at hag'
+          rw [e2]
+          exact observe_set laws hreach hpre (hval.symm.trans hval') p1 p2 _ o [] hag'
+        · have hne0 : observedEach st d (evalAll σ v st) a.entry ty (captureContents a.store (.ref p0)) ≠ [] := by
+            intro h0
+            unfold observedEach at h0
+            dsimp only at h0
+            rw [List.map_eq_nil_iff] at h0
+            rw [h0] at ho0
+            cases ho0
+          obtain ⟨_, hv0, hc0⟩ := F.plain (fun _ _ h => nomatch h) hne0
+          rw [contentValue_eq] at hv0 ⊢
+          rw [e1] at hc0
+          rw [e2]
+          rcases p1 with ⟨hq, h1⟩ | ⟨x, x', h1, h2, hq, h3⟩
+          · -- The write is of the whole referent, which a row then observes.
+            have h2 : ownedOf (contentIn (evalAll σ u S) new) = ownedOf (a'.store.get? p0) := by
+              rcases p2 with ⟨_, h2⟩ | ⟨_, _, _, _, h2, _⟩
+              · exact h2.trans h1.symm
+              · exact absurd hq h2
+            have ho00 : o0 = [] := hroot (List.prefix_nil.1 (by rw [hq] at hpre; exact hpre))
+            have h4 : ∀ part ∈ observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o0 [] ty
+                (captureContents a'.store (.ref p0)) false, part.typed = true := by
+              have h := hregion o0 ho0
+              rw [hmo] at h
+              exact h
+            rw [ho00, observe_nil, e2] at h4
+            have h5 : (ownedOf (a'.store.get? p0)).all (fun x => typedHeld σ (.owned x) ty) = true :=
+              h4 _ List.mem_cons_self
+            have h6 : (ownedOf (a'.store.get? p0)).all (fun w => inTypeRange σ (.owned w) ty) = true := by
+              cases hx : ownedOf (a'.store.get? p0) with
+              | none => rfl
+              | some x =>
+                rw [hx] at h5
+                exact inTypeRange_of_typedHeld h5
+            rw [h2]
+            exact ⟨rfl, h6, h6⟩
+          · rcases p2 with ⟨h4, _⟩ | ⟨y, y', g1, g2, _, g3⟩
+            · exact absurd h4 hq
+            rw [g1] at hv0
+            rw [h1] at hc0
+            rw [g2, h2]
+            obtain ⟨i, rest, he⟩ := List.exists_cons_of_ne_nil hq
+            rw [he] at h3 g3
+            obtain ⟨_, t1, t2⟩ := setAt_tag h3
+            obtain ⟨_, t3, t4⟩ := setAt_tag g3
+            exact ⟨rfl, (inRange_tag ty t4 t3).trans hv0, (inRange_tag ty t2 t1).trans hc0⟩
     | some mode =>
       rw [hmo] at hl hpart hmode hagree
       simp only [Option.isSome_some, ↓reduceIte] at hl hpart hagree
@@ -727,7 +805,7 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
             exact (Option.some.inj h1).symm
           rw [hww] at hset
           have hnewv := contentValue_of hw2
-          refine ⟨fun b1 es1 he => ?_, fun o ho => ?_⟩
+          refine ⟨fun b1 es1 he => ?_, fun o ho => ?_, fun hnr => absurd rfl (hnr b es)⟩
           · cases he
             exact ⟨w', hnewv, (setAt_shape hset).2.symm.trans hcount⟩
           have hpart1 : part ∈ observePath σ _ o0 [] ty (some (projectRange a.store es)) true := hpart
@@ -793,7 +871,7 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
           exact observe_set laws hreach' hpre (hval.symm.trans hval') (written_put (store_written hput)) p2 i' o' base'
             hch
   refine FormalParts.agreement laws (c := c) (ty := ty)
-    ⟨?_, ?_, R.newTy, ?_, R.newVer, ?_, ?_, ?_, hcontents.1, ?_, ?_⟩
+    ⟨?_, ?_, R.newTy, ?_, R.newVer, ?_, ?_, ?_, hcontents.1, fun hnr _ => hcontents.2.2 hnr, ?_, ?_⟩
   · rw [R.same.content _ hcapH]
     exact F.capture
   · rw [R.same.types _ hentH]
@@ -805,28 +883,9 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
     exact F.held
   · rw [R.entry, R.same.value hentH]
     exact F.snapshot
-  · intro ps hps part hp
-    rw [R.entry] at hps
-    have h1 := List.all_eq_true.1 (show S.roots.all _ = true from R.typed) (root, new) R.newRoot
-    have hcap' : a'.capture d = some c := by
-      unfold ArrivalAt.capture at hcap ⊢
-      rw [R.places, R.entry]
-      exact hcap
-    have hin' : a'.inputs d = a.inputs d := by
-      unfold ArrivalAt.inputs
-      rw [R.places, R.entry]
-    simp only [hf', hcap', R.newTy, Bool.and_eq_true] at h1
-    rw [hin', R.entry] at h1
-    refine List.all_eq_true.1 h1.2 part (List.mem_flatten.2 ⟨ps, ?_, hp⟩)
-    rw [hobsS] at hps
-    have hidx' : frozenIndex S a.entry (a.inputs d) d = frozenIndex st a.entry (evalAll σ v st) d := by
-      rw [← hidx]
-      exact frozenIndex_eq (st := S) (st' := st) (d := d) a.entry fun x hx =>
-        ⟨R.same.types _ (hpar x (List.mem_cons_of_mem _ hx)).1, rfl⟩
-    simp only [observedEach, hidx']
-    exact hps
+  · exact hafter
   · rw [R.entry, hobsS, hobsS]
-    exact List.map_congr_left hcontents.2
+    exact List.map_congr_left hcontents.2.1
 
 /-- STATE-1's agreement of the root a write changes, after the write. -/
 theorem Rewrite.agreement (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt σ} {v u : SValuation}
