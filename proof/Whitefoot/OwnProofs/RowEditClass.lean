@@ -199,6 +199,7 @@ theorem ownRoot_root {c : Ctx Ty} {p : RPlace Ty} {y : String} (h : ownRoot c p 
   | constant x => simp [hr] at h
   | state x => simp [hr] at h
 
+omit [DecidableEq Ty] in
 /-- A place of a primitive type covers no key set: it holds nothing below
 itself, and a key set's type is not primitive [PRE-1]. -/
 theorem primitive_no_keySet {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty}

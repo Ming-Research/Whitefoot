@@ -836,6 +836,7 @@ theorem captured_selectors (d : RowContext C P Ty) : ∀ (n : Nat) (pre : List (
     · exact ih before (by simpa using len) cut0 earlier
         (event_keeps d split cut0 cut mem free root targets) targets
 
+omit [DecidableEq Ty] in
 /-- The set an entries formation reads its keys from is held where it reads
 them [PRE-1]. -/
 theorem selecting_held {c : Ctx Ty} {val : Valuation} {act : ActId} {cs : CaptureState Ty} {now : Store}

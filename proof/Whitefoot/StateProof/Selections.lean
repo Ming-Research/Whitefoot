@@ -3855,7 +3855,7 @@ theorem available_selection {f : RelFrame σ.toRelSetting} {u : ReadUse} {a : Bo
       σ.referent e.ty = some ty ∧ captureContents (if a then f.entry else f.now) e.held = some w ∧
       (match e.held with
        | .ref _ _ => typedHeld σ (.owned w) ty = true
-       | .range b es ks => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+       | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
           (∀ p ∈ es, ((if a then f.entry else f.now).get? p).isSome =
             (ownedAt (if a then f.entry else f.now) p).isSome) ∧ (σ.element ty).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
@@ -4080,7 +4080,7 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
     {h : Held} {W : Owned} {target : σ.Ty} (hW : captureContents (S a) h = some W)
     (hmatch : match (generalizing := false) h with
        | .ref _ _ => typedHeld σ (.owned W) target = true
-       | .range b es ks => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+       | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
           (∀ p ∈ es, ((S a).get? p).isSome = (ownedAt (S a) p).isSome) ∧ (σ.element target).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
        | _ => False)

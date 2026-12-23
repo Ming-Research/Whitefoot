@@ -662,15 +662,15 @@ theorem ok_of_invApart {Z : Root → Prop} {ev : InvEv Place Root} (hev : InvApa
     rotate_left
     · show base.places.any (rangePathEnds (.write w)) = false
       refine hbase _ (fun q hq => ?_)
-      simp [rangePathEnds, invalidates, rangePathRel, covers_false hev hq]
+      simp [rangePathEnds, invalidates, rangePathRel, covers_false (fun e : q.root = w.root => hev (e ▸ hq))]
     · have hne : w.root ≠ q.root := fun e => hev (by rw [e]; exact hq)
       simp [invalidates, machineRel, hne]
   | consume c =>
     refine ⟨hts' _ (fun q hq => ?_), ?_, rfl⟩
-    · simp [invalidates, machineRel, covers_false hev hq]
+    · simp [invalidates, machineRel, covers_false (fun e : q.root = c.root => hev (e ▸ hq))]
     · show base.places.any (rangePathEnds (.consume c)) = false
       refine hbase _ (fun q hq => ?_)
-      simp [rangePathEnds, invalidates, rangePathRel, covers_false hev hq]
+      simp [rangePathEnds, invalidates, rangePathRel, covers_false (fun e : q.root = c.root => hev (e ▸ hq))]
   | scopeEnd rs =>
     refine ⟨hts' _ (fun q hq => ?_), ?_, ?_⟩
     · show rs.any (fun x => q.root == x) = false

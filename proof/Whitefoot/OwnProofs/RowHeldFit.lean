@@ -872,7 +872,7 @@ theorem restore_core (law : LawfulCells tc)
     have np : (tc.primitive t || tc.handle t) = false := by
       have := fit.1
       simp only [Bool.not_eq_true'] at this
-      simp [this.1, this.2]
+      simp [this.1]
     have body := fit.2
     cases el : tc.elem t with
     | none =>
@@ -945,10 +945,10 @@ theorem restore_core (law : LawfulCells tc)
         simp only [el, hv] at body ⊢
         split at body
         · rename_i isSet
-          rw [if_pos isSet]
+          rw [ite_eq_left isSet]
           exact body
         · rename_i notSet
-          rw [if_neg notSet]
+          rw [ite_eq_right notSet]
           exact pt _ (fun i => by simp [partTy, hv]) body
       | cons f fs =>
         cases hh : (f :: fs)[tag]? with
@@ -1018,7 +1018,7 @@ theorem restore_core (law : LawfulCells tc)
           have hb := Bool.and_eq_true_iff.mp body
           have hb1 := Bool.and_eq_true_iff.mp hb.1
           refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨hb1.1, fuel hb1.2 ?_⟩, ?_⟩
-          · simp only [Owned.size, Parts.size, Sparse.size] at hn ⊢
+          · simp only [Owned.size, Parts.size] at hn ⊢
             omega
           refine sparse_point s0 0 (fun j hj old => ?_) (fun j qs hj hne old => ?_) hb.2
           · rw [Nat.zero_add] at old ⊢
@@ -1059,7 +1059,7 @@ theorem restore_core (law : LawfulCells tc)
               obtain ⟨m', old'⟩ := old'
               have hsz : (Owned.agg false 1 qs).size < n := by
                 have := find_size s0 j qs hj
-                simp only [Owned.size, Parts.size, Sparse.size] at hn ⊢
+                simp only [Owned.size, Parts.size] at hn ⊢
                 omega
               have new := restore_core law each slotsX slotsH n (c.below [Layout.slots, j]) e _ m' hsz
                 (ov_covers_trans hq (ov_covers_below c _)) (slotChild j) hg' (htj j) old'

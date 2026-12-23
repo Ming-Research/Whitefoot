@@ -1830,7 +1830,7 @@ private theorem selection (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : He
     have eq : es = ts := Option.some.inj ht
     subst ts
     cases he : d.c.tc.rangeElem? t with
-    | none => simp [TransferRow.arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] at fit
+    | none => simp [Held.sel?, selFitsExcept, he] at fit
     | some u =>
       have old : (es.all fun q => holdsFitExcept d.c.tc d.m.store u q []) = true := by
         simpa [TransferRow.arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] using fit
@@ -1959,7 +1959,7 @@ private theorem avoids {u : Access} {v : Option Held} (hu : RowEvent.access u v 
       apply List.any_eq_false.mpr
       intro b h
       have diff := ne b (List.all_eq_true.mp hb b h)
-      rcases he with rfl | rfl <;> simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff, Ne.symm diff]
+      rcases he with rfl | rfl <;> simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff]
     rcases he with rfl | rfl <;> exact clear
 
 /-- Even an unchanged parameter gets a binding in this row. Its selection

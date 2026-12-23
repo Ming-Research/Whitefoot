@@ -118,7 +118,7 @@ theorem no_map {m : Nat} {S e : Ty} {hp : Bool} {tag b : Nat} {sg : Bool} {n : I
   | true =>
     cases m with
     | zero => simp [fitsF] at fit
-    | succ m => simp [fitsF, show ([] : List Path).contains [] = false from rfl, he, hk] at fit
+    | succ m => simp [fitsF, he, hk] at fit
 
 /-! ## Slots that hold a value -/
 
@@ -450,7 +450,7 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
         have form : ∃ hp tag ps, v = .agg hp tag ps := by
           obtain ⟨_, _, _, _, _, rfl, _⟩ := RowKept.edit_part e1 fun s h => by
             rw [h] at hf
-            simp [fitsF, show ([] : List Path).contains [] = false from rfl] at hf
+            simp [fitsF] at hf
           exact ⟨_, _, _, rfl⟩
         obtain ⟨hp, tag, ps, rfl⟩ := form
         have hk : tc.keyed S = false := by

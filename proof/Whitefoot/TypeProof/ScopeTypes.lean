@@ -1043,7 +1043,7 @@ theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs
     rcases c with rfl | rfl <;> exact (four (by decide)).elim
   split
   · intro rest
-    try simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    try simp only [Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at rest
     obtain ⟨b, hb, e, he, rfl⟩ := rest
     have pb := (own wmem (contentShape hb)).2
@@ -1053,7 +1053,7 @@ theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs
     obtain rfl := List.mem_singleton.mp hu
     exact first pb
   · intro rest
-    try simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    try simp only [Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at rest
     obtain ⟨x, hx, rfl⟩ := rest
     have both := own wmem (headShape hx)

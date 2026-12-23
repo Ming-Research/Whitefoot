@@ -562,6 +562,7 @@ private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
     (l.extend xs).extend ys = l.extend (xs ++ ys) := by
   cases l <;> simp [Loc.extend, RPlace.extend, List.append_assoc]
 
+omit [DecidableEq Ty] in
 /-- Extending a place by one step extends each location it resolves to. -/
 theorem resolve_extend_step (a : AState Ty) (q : RPlace Ty) {step : StepR Ty} (hd : step ≠ .deref) :
     (resolve a q).map (·.extend [step]) = resolve a (q.extend [step]) := by
@@ -829,6 +830,7 @@ theorem has_resolve {a : AState Ty} {c : Ctx Ty} {p : RPlace Ty} {r : String} {g
     rw [LiveTargets.root_extend]
     exact pl
 
+omit [DecidableEq Ty] in
 /-- A place through a holder depends on the holder's key sets. -/
 theorem hasSet_deps {a : AState Ty} {c : Ctx Ty} {p : RPlace Ty} {r : String} {g : Holder Ty}
     (hh : holderOf c p = some r) (hf : a.holders.find? (·.name == r) = some g) {P : Loc Ty → Prop}
@@ -846,6 +848,7 @@ theorem targets_of_selector {held : Held} {q : Place} (h : q ∈ held.selectors)
   | ref p _ => exact ⟨_, rfl⟩
   | range b es _ => exact ⟨_, rfl⟩
 
+omit [DecidableEq Ty] in
 /-- A key set a capture inherits comes from a capture of the node, the
 store's binding of the reference variable the place starts at, or an entry
 target's binding. -/
@@ -892,6 +895,7 @@ theorem pathSel_cases {c : Ctx Ty} {st : Store} {act : ActId} {prior : String �
       exact ⟨held, rfl, hq⟩
   | _ => simp [pathSelectors] at hq
 
+omit [DecidableEq Ty] in
 /-- The key sets a capture records: those its place inherits, and for an
 entries formation those its selecting set inherits and the set itself. -/
 theorem captureSelectors_cases {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
@@ -919,6 +923,7 @@ theorem captureSelectors_cases {c : Ctx Ty} {val : Valuation} {act : ActId} {s :
       | elems b es => simp [hr] at hq
   all_goals exact .inl hq
 
+omit [DecidableEq Ty] in
 theorem lookup_none_of_find {f : RefCapture Ty → Option Sel} :
     ∀ (l : List (RefCapture Ty)) (r : String), l.find? (·.name == r) = none →
       (l.map fun b => (b.name, f b)).lookup r = none
@@ -927,7 +932,7 @@ theorem lookup_none_of_find {f : RefCapture Ty → Option Sel} :
     have ne : (c.name == r) = false := by
       cases h' : (c.name == r)
       · rfl
-      · simp [List.find?_cons, h'] at h
+      · simp [h'] at h
     have ne' : (r == c.name) = false := by
       cases h' : (r == c.name)
       · rfl
@@ -936,6 +941,7 @@ theorem lookup_none_of_find {f : RefCapture Ty → Option Sel} :
     simp only [List.map_cons, List.lookup, ne']
     exact lookup_none_of_find cs r rest
 
+omit [DecidableEq Ty] in
 /-- Each capture a successful match consumes is formed and has a static
 target. -/
 theorem matchRefRecords_each {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
@@ -970,6 +976,7 @@ theorem matchRefRecords_each {tc : TypeCells Ty} {val : Valuation} {st : Store} 
         · obtain ⟨_, rest⟩ := Bool.and_eq_true_iff.mp h
           exact ih (c :: cs) rest b hb
 
+omit [DecidableEq Ty] in
 theorem targets_of_match {b : RefCapture Ty} {tc : TypeCells Ty} {val : Valuation} {st : Store}
     {act : ActId} {ts : List Place} {sup : RefSupport} (h : b.matchesRecord tc val st act ts sup = true) :
     (∃ t, t ∈ b.targets) ∧ ∃ data, b.formed = some data := by
@@ -1134,6 +1141,7 @@ theorem fold_quiet (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat �
     rw [List.foldl_cons, fold_quiet c val act before es _ (fun y hy => h y (List.mem_cons_of_mem _ hy))]
     simp [captureEvent, h e List.mem_cons_self]
 
+omit [DecidableEq Ty] in
 theorem captureSelection_parts {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
     {snap : Option Store} {e : Ev Ty} {x : String} {now : Store} {sel : Sel} {reads : List (Nat × Place)}
     (h : captureSelection c val act s snap e x = some (now, sel, reads)) :
@@ -1802,6 +1810,7 @@ theorem argsMatch_refs {c : Ctx Ty} {val : Valuation} {store : Store} {act : Act
     · obtain ⟨q, hq, rest⟩ := argsMatch_refs tys as hs ok.2 v hv' ts ht
       exact ⟨q, List.mem_cons_of_mem _ hq, rest⟩
 
+omit [DecidableEq Ty] in
 /-- An argument temporary keeps the key sets its place inherits. -/
 theorem prepared_selectors {c : Ctx Ty} {val : Valuation} {act : ActId} {args : List (Arg Ty)}
     {source prepared : Store} (h : preparedRefsMatch c val act args source prepared = true) {i : Nat}

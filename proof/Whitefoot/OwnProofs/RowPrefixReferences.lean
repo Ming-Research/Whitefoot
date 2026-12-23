@@ -184,6 +184,7 @@ private theorem selector_injective (law : LawfulCells c.tc) (parts : namesPart p
     exact (law.2.2.2.2.1 t h).1
   case keys => rfl
 
+omit [DecidableEq Ty] in
 /-- An entries selection adds its key-set step after the written steps
 of its map. -/
 private theorem written_keys (m : RPlace Ty) (i : Sym) :

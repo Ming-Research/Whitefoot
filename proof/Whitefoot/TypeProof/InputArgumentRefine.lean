@@ -253,7 +253,7 @@ theorem actualSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
   | formal k => exact fnFormalSignature_onto P h k []
   | entry r args o =>
     cases r with
-    | prel n => simp only [actualSignature, onto_pr, onto_l3]
+    | prel n => simp only [actualSignature]
     | decl k n =>
       have ref := good k n args o rfl
       rw [actualSignature_decl, actualSignature_decl, onto_pr, onto_l3, onto_p, h.p_eq,

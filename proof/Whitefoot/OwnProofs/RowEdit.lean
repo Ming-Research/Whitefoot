@@ -1596,6 +1596,7 @@ theorem root_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Acces
   | refParam n => simp [rootSel, same _ ((apart n).1 rfl)]
   | state n => simp [rootSel, same _ ((apart n).2 rfl)]
 
+omit [DecidableEq Ty] in
 /-- One row advance keeps the type of a place it writes neither above nor
 at. -/
 theorem address_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}
