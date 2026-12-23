@@ -939,12 +939,17 @@ fn reads_of_a_map_wake_no_guard() {
 /// done.
 #[test]
 fn a_split_loop_in_a_statement_reads_under_its_locks() {
-    let program = build_program(&compile_program_with_overlap("split_loop_in_statement.wf"));
-    for drivers in ["1", "2"] {
+    let parallel = build_program(&compile_program_with_overlap("split_loop_in_statement.wf"));
+    let sequential = build_program(&compile_program_without_overlap("split_loop_in_statement.wf"));
+    for (build, program, drivers) in [
+        ("parallel", &parallel, "1"),
+        ("parallel", &parallel, "2"),
+        ("sequential", &sequential, "2"),
+    ] {
         let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
         let output = program.run_with_settings(Some("4"), &settings);
-        assert_eq!(output.status.code(), Some(0), "drivers {drivers}: {output:?}");
-        assert!(output.stderr.is_empty(), "drivers {drivers}: {output:?}");
+        assert_eq!(output.status.code(), Some(0), "{build}, drivers {drivers}: {output:?}");
+        assert!(output.stderr.is_empty(), "{build}, drivers {drivers}: {output:?}");
     }
 }
 
