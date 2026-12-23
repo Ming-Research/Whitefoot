@@ -207,6 +207,8 @@ structure Reads (key : DeclId → Prop) (a b : NameScope) (ia ib : Inventory) : 
   written : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → elabTy a pt s w = elabTy b pt s w
   writtenKnown : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → ∀ t, elabTy b pt s w = .ok t → Known key t
   shapes : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → shapeTy a pt s w = shapeTy b pt s w
+  suffixes : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → ∀ j,
+    shapeArgs a pt s false 1 (w.drop j) = shapeArgs b pt s false 1 (w.drop j)
   shapesKnown : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → ∀ t, shapeTy b pt s w = .ok t → Known key t
   header : ∀ x ∈ b.d.header.params, paramMT a x = paramMT b x
   headerKnown : ∀ x ∈ b.d.header.params, KnownMT key (paramMT b x)
@@ -1656,39 +1658,49 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
 
 /-! ## The header and the declaration -/
 
+/-- The reports of a header type and the positions they stand at. -/
+theorem headerType8Eq (R : Reads key a cx.sc ia cx.inv) {w : TyW} {s : Site} {t : Ty}
+    (mem : (none, w, s) ∈ rawItems cx.sc.d) (kt : Known key t) (position : Option String) (root : Nat) :
+    headerType8Faults a ia position root s w t =
+      headerType8Faults cx.sc cx.inv position root s w t := by
+  have shapes : argumentShapes a s w = argumentShapes cx.sc s w := by
+    unfold argumentShapes
+    exact filterMap_congr_mem fun j _ => by rw [R.suffixes _ _ _ mem j]
+  simp only [headerType8Faults, R.d, InputInventory.type8Fault_eq R.inv kt,
+    InputInventory.argumentForms_eq R.inv kt, shapes]
+
 set_option maxHeartbeats 2000000 in
 theorem headerFaultsEq (R : Reads key a cx.sc ia cx.inv) :
     headerFaults (lift a ia cx) = headerFaults cx := by
-  have A := R.inv
   unfold headerFaults
   simp only [lift_sc, lift_inv, R.d]
   refine bind_both (forIn_congr_mem fun x hx y => ?_) fun _ =>
     bind_both (forIn_congr_mem fun x hx y => ?_) fun _ =>
     bind_both (forIn_congr_mem fun x hx y => ?_) fun _ => ?_
-  · have mem := paramMem (List.mem_append_left cx.sc.d.header.results hx)
+  · have mem := paramMem (List.mem_append_left cx.sc.d.header.results (List.of_mem_zip hx).2)
     try dsimp only
     rw [formEq R mem]
     refine bind_congr' (formKnown R mem) fun t kt => ?_
     rcases t with _ | t
     · rfl
     · have kt' : Known key t := kt
-      simp only [InputInventory.type8Faults_eq A kt']
-  · have mem := paramMem (List.mem_append_right cx.sc.d.header.params hx)
+      simp only [headerType8Eq R mem kt']
+  · have mem := paramMem (List.mem_append_right cx.sc.d.header.params (List.of_mem_zip hx).2)
     try dsimp only
     rw [formEq R mem]
     refine bind_congr' (formKnown R mem) fun t kt => ?_
     rcases t with _ | t
     · rfl
     · have kt' : Known key t := kt
-      simp only [InputInventory.type8Faults_eq A kt']
-  · have mem := fieldMem hx
+      simp only [headerType8Eq R mem kt']
+  · have mem := fieldMem (List.of_mem_zip hx).2
     try dsimp only
     rw [formEq R mem]
     refine bind_congr' (formKnown R mem) fun t kt => ?_
     rcases t with _ | t
     · rfl
     · have kt' : Known key t := kt
-      simp only [InputInventory.type8Faults_eq A kt']
+      simp only [headerType8Eq R mem kt']
   · first
       | refine forIn_congr_mem fun root hr y => ?_
       | refine bind_left (forIn_congr_mem fun root hr y => ?_)

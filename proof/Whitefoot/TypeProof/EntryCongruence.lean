@@ -771,8 +771,14 @@ theorem resolveAtEq (inv : Inventory) (pt : Point) (c : CallW) :
       resolveCallee (TCtx.of sc inv) pt c := by
   rw [ctxEq, resolveEq]
 
+private theorem headerType8Eq (inv : Inventory) (position : Option String) (root : Nat) (parent : Site)
+    (w : TyW) (t : Ty) :
+    headerType8Faults (inScope es sc) inv position root parent w t =
+      headerType8Faults sc inv position root parent w t := by
+  simp only [headerType8Faults, argumentShapes, argsEq, scDecl]
+
 private theorem headerFaultsEq : headerFaults (inContext es cx) = headerFaults cx := by
-  simp only [headerFaults, cxScope, scDecl, formEq, cxInv]
+  simp only [headerFaults, cxScope, scDecl, formEq, cxInv, headerType8Eq]
 
 /-! ## The statement walk
 
@@ -927,8 +933,8 @@ private theorem calleeEq (nt i : Nat) (c : CallW) :
 
 private theorem writtenPartsEq (nt : Nat) :
     writtenParts (inScope es sc) nt = writtenParts sc nt := by
-  funext item
-  simp only [writtenParts, formTyEq]
+  funext root typed item
+  simp only [writtenParts, formTyEq, scDecl]
 
 theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (m : ModId) (f : FileId) (d : DeclView) :

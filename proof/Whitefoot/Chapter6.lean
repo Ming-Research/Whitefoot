@@ -1190,20 +1190,26 @@ def isWrittenType (t : TyW) : Bool :=
   | some (.prim _) | some (.name _ _) | some .run => true
   | _ => false
 
-/-- Every type a written item writes, at each of its tokens: the item's own,
-its type arguments and those of a function argument, at every depth, and
-those a group's expansion gives. One that does not read in full is given by
-its shape (`formTy`). -/
-def writtenParts (sc : NameScope) (nt : Nat) (item : Point × TyW × Site) : List (TyRef × Site) :=
+/-- Every type one root of a declaration writes (`constRoots`), each at the
+site of the token that heads it: type arguments and those of a function
+argument at every depth. A part of a written type that no token inside it
+writes, which an alias or a group's expansion supplies, is given at that
+type's own site. One that does not read in full is given by its shape
+(`formTy`). `typed` says whether the root's first token heads a type. -/
+def writtenParts (sc : NameScope) (nt root : Nat) (typed : Bool) (item : ConstRoot) : List (TyRef × Site) :=
   let (pt, w, site) := item
-  (List.range w.length).flatMap fun j =>
+  let typeAt (w : TyW) (j : Nat) : Option (Ty × TyW) :=
     match takeItems (w.length + 1) 1 (w.drop j) with
-    | some ([t], _) =>
-      if !isWrittenType t then []
-      else match formTy sc pt site t with
-        | .ok ty => ty.withArgs.map fun x => (x.toTyRef nt, site)
-        | .error _ => []
-    | _ => []
+    | some ([t], _) => if isWrittenType t then (formTy sc pt site t).toOption.map (·, t) else none
+    | _ => none
+  (List.range w.length).flatMap fun j =>
+    if j == 0 && !typed then [] else
+    match typeAt w j with
+    | none => []
+    | some (ty, t) =>
+      let refs (ty : Ty) : List TyRef := ty.withArgs.map (·.toTyRef nt)
+      let inner := (List.range (t.length - 1)).flatMap fun k => (((typeAt t (k + 1)).map fun x => refs x.1).getD [])
+      ((refs ty).filter fun x => x == ty.toTyRef nt || !inner.contains x).map (·, (sc.d.sitesAt root j site).argument)
 
 -- spec TYPE-5 60482e857a13aa07
 /-- A declaration with the view fields typing gives filled in, and the uses
@@ -1217,7 +1223,10 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
     (d : DeclView) : DeclView × List Modules.Use :=
   let sc := NameScope.of pr l3 p m f d
   let nt := (typeBinders d.header.generics).length
-  let written := Modules.dedup (d.writtenTypes.flatMap (writtenParts sc nt))
+  let isTypeRoot := d.isTypeRoot
+  -- The binding's own head names an interface.
+  let written := Modules.dedup ((Modules.indexed d.constRoots).flatMap fun (root, item) =>
+    writtenParts sc nt root (isTypeRoot root && !(root == 0 && d.bindsTo.isSome)) item)
   if d.kind = .func then
     let typing := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>

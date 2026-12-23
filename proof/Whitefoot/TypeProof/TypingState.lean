@@ -349,6 +349,16 @@ private theorem cleanLoop {xs : List α} {b : β} {f : α → β → TM (ForInSt
       rw [hy] at rest
       exact (ih (b := y)).run _ rest x hx
 
+/-- A loop over a list with its positions checks every element of the list. -/
+private theorem cleanIndexed {xs : List α} {m : TM β} {P : α → Prop}
+    (h : Clean m (∀ y ∈ indexed xs, P y.2)) : Clean m (∀ x ∈ xs, P x) :=
+  ⟨fun s empty x hx => by
+    obtain ⟨i, lt, rfl⟩ := List.mem_iff_getElem.mp hx
+    have bound : i < (indexed xs).length := by simpa [indexed] using lt
+    have mem : (i, xs[i]) ∈ indexed xs := by
+      simpa [indexed, List.getElem_zip] using List.getElem_mem bound
+    exact h.run s empty _ mem⟩
+
 private theorem cleanEmitLoop {xs : List α} {b : β} {f : α → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
     Clean (forIn xs b f) (xs = []) := by
@@ -388,15 +398,41 @@ theorem placed_of_type8 {inv : Inventory} {pos : String} {site : Modules.Site} {
     cases paged <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
   | _ => rfl
 
-private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
+/-- A header type with no report has none wherever its forms are located. -/
+theorem type8_of_header {sc : NameScope} {inv : Inventory} {pos : Option String} {root : Nat}
+    {parent : Modules.Site} {w : Modules.TyW} {t : Ty}
+    (eq : headerType8Faults sc inv pos root parent w t = []) : type8Faults inv pos parent t = [] := by
+  unfold headerType8Faults at eq
+  dsimp only at eq
+  obtain ⟨outer, forms⟩ := List.append_eq_nil_iff.mp eq
+  have none_written : argumentForms inv t = [] := by
+    cases h : argumentForms inv t with
+    | nil => rfl
+    | cons u us =>
+      rw [h] at forms
+      simp [placeForms] at forms
+  have none_outer : (pos.bind fun p => type8Fault inv p parent t).toList = [] := by
+    cases pos with
+    | none => rfl
+    | some pos =>
+      simp only [Option.bind_some, type8Fault] at outer ⊢
+      split at outer
+      · simp at outer
+      · rename_i h
+        simp [h]
+  unfold type8Faults
+  rw [none_written]
+  exact List.append_eq_nil_iff.mpr ⟨none_outer, rfl⟩
+
+private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (root : Nat) (t : Ty)
     {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
-    Clean (forIn (type8Faults cx.inv (some (if fl.payload then "payload field" else "field"))
-        fl.site t) b f) (noPlaceForms cx.inv t = []) := by
+    Clean (forIn (headerType8Faults cx.sc cx.inv (some (if fl.payload then "payload field" else "field"))
+        root fl.site fl.ty t) b f) (noPlaceForms cx.inv t = []) := by
   constructor
   intro s empty
   have eq := (cleanEmitLoop g reject).run s empty
-  exact placed_of_type8 eq
+  exact placed_of_type8 (type8_of_header eq)
 
 private def FieldOK (cx : TCtx) (fl : FieldView) : Prop :=
   ∀ ty, formTy cx.sc none fl.site fl.ty = .ok ty → noPlaceForms cx.inv ty = []
@@ -411,7 +447,7 @@ private theorem cleanHeader (cx : TCtx) :
     Clean (headerFaults cx) (∀ fl ∈ cx.sc.d.fields, FieldOK cx fl) := by
   unfold headerFaults
   refine cleanRight fun _ => cleanRight fun _ => cleanLeft ?_ (fun _ => ?_)
-  · refine cleanLoop (P := FieldOK cx) ?_ ?_ ?_
+  · refine cleanIndexed (cleanLoop (P := fun y => FieldOK cx y.2) ?_ ?_ ?_)
     · intro fl b
       repeat' first | with_reducible exact growsForm | grow_step
     · intro fl b
@@ -424,8 +460,8 @@ private theorem cleanHeader (cx : TCtx) :
       refine cleanField fun ty ok => ?_
       simp only [TCtx.form, ok, pure_bind]
       first
-      | refine cleanLeft (cleanFieldRejections cx fl ty ?_ ?_) (fun _ => growsPure _)
-      | refine cleanFieldRejections cx fl ty ?_ ?_
+      | refine cleanLeft (cleanFieldRejections cx fl.2 _ ty ?_ ?_) (fun _ => growsPure _)
+      | refine cleanFieldRejections cx fl.2 _ ty ?_ ?_
       · intro r y
         repeat' grow_step
       · intro r y
@@ -442,13 +478,14 @@ private theorem cleanOwned {cx : TCtx} {p : Modules.Param} {m : TM α}
       Clean m False) : Clean m (OwnedOK cx p) :=
   ⟨fun s empty owned b u ok => (h owned b u ok).run s empty⟩
 
-private theorem cleanRun {inv : Inventory} {site pos b u}
+private theorem cleanRun {sc : NameScope} {inv : Inventory} {root : Nat} {site : Modules.Site}
+    {w : Modules.TyW} {pos b u}
     {y : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
-    Clean (forIn (type8Faults inv (some pos) site (.run b u)) y f) False := by
+    Clean (forIn (headerType8Faults sc inv (some pos) root site w (.run b u)) y f) False := by
   constructor
   intro s empty
-  have eq := (cleanEmitLoop g reject).run s empty
+  have eq := type8_of_header ((cleanEmitLoop g reject).run s empty)
   cases b <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
 
 set_option maxHeartbeats 1200000 in
@@ -462,8 +499,8 @@ private theorem cleanOwnedHeader (cx : TCtx) :
   all_goals
     unfold headerFaults
     first
-    | refine cleanLeft (cleanLoop (P := OwnedOK cx) ?_ ?_ ?_) (fun _ => ?_)
-    | refine cleanRight fun _ => cleanLeft (cleanLoop (P := OwnedOK cx) ?_ ?_ ?_) (fun _ => ?_)
+    | refine cleanLeft (cleanIndexed (cleanLoop (P := fun y => OwnedOK cx y.2) ?_ ?_ ?_)) (fun _ => ?_)
+    | refine cleanRight fun _ => cleanLeft (cleanIndexed (cleanLoop (P := fun y => OwnedOK cx y.2) ?_ ?_ ?_)) (fun _ => ?_)
     · intro x y
       repeat' first | with_reducible exact growsForm | grow_step
     · intro x y
@@ -504,13 +541,14 @@ private theorem cleanParameter {cx : TCtx} {p : Modules.Param} {m : TM α}
     Clean m (ParameterOK cx p) :=
   ⟨fun s empty t ok => (h t ok).run s empty⟩
 
-private theorem cleanParameterRejections (cx : TCtx) (pos : Option String) (t : Ty)
+private theorem cleanParameterRejections (cx : TCtx) (pos : Option String) (root : Nat)
+    (w : Modules.TyW) (t : Ty)
     {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
-    Clean (forIn (type8Faults cx.inv pos cx.sc.d.site t) b f) (argumentForms cx.inv t = []) := by
+    Clean (forIn (headerType8Faults cx.sc cx.inv pos root cx.sc.d.site w t) b f) (argumentForms cx.inv t = []) := by
   constructor
   intro s empty
-  exact arguments_of_type8 ((cleanEmitLoop g reject).run s empty)
+  exact arguments_of_type8 (type8_of_header ((cleanEmitLoop g reject).run s empty))
 
 set_option maxHeartbeats 800000 in
 private theorem cleanParameters (cx : TCtx) :
@@ -521,7 +559,7 @@ private theorem cleanParameters (cx : TCtx) :
     cleanRight fun _ => cleanLeft ?_ (fun _ => by
       repeat' first | with_reducible exact growsForm | grow_step)⟩
   all_goals
-    refine cleanLoop (P := ParameterOK cx) ?_ ?_ ?_
+    refine cleanIndexed (cleanLoop (P := fun y => ParameterOK cx y.2) ?_ ?_ ?_)
     · intro p b
       repeat' first | with_reducible exact growsForm | grow_step
     · intro p b
@@ -534,8 +572,8 @@ private theorem cleanParameters (cx : TCtx) :
       refine cleanParameter fun ty ok => ?_
       simp only [TCtx.form, ok, pure_bind]
       first
-      | refine cleanLeft (cleanParameterRejections cx _ ty ?_ ?_) (fun _ => growsPure _)
-      | refine cleanParameterRejections cx _ ty ?_ ?_
+      | refine cleanLeft (cleanParameterRejections cx _ _ _ ty ?_ ?_) (fun _ => growsPure _)
+      | refine cleanParameterRejections cx _ _ _ ty ?_ ?_
       · intro r y
         repeat' grow_step
       · intro r y
@@ -584,7 +622,7 @@ private theorem cleanBoth {m : TM α} {f : α → TM β} {P Q : Prop}
 
 /-- A loop whose body starts by elaborating the type of its element. -/
 local macro "elab_loop" : tactic => `(tactic| (
-  refine cleanLoop ?_ ?_ ?_
+  first | refine cleanIndexed (cleanLoop ?_ ?_ ?_) | refine cleanLoop ?_ ?_ ?_
   · intro _ _
     repeat' first | with_reducible exact growsForm | grow_step
   · intro _ _

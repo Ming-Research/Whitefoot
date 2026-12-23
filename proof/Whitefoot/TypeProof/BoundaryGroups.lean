@@ -34,7 +34,7 @@ theorem normalize_interface {res : Modules.Path → String} {s : Sig} {i : Nat} 
       N.bounds.head? = some (Modules.NTok.ident (res q)) := by
   simp only [Modules.normalize, List.getElem?_map, h, Option.map_some]
   refine ⟨_, rfl, rfl, ?_⟩
-  simp [Modules.Generic.ntoks, bound, ty, group, Modules.ntok, Modules.ntok0, Modules.TyW.toks]
+  simp [Modules.Generic.ntoks, bound, ty, group, Modules.ntok, Modules.TyW.toks]
 
 theorem generics_length {res₁ res₂ : Modules.Path → String} {s₁ s₂ : Sig}
     (h : Modules.normalize res₁ s₁ = Modules.normalize res₂ s₂) :

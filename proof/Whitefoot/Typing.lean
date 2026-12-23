@@ -1514,6 +1514,53 @@ def type8Faults (inv : Inventory) (position : Option String) (site : Site) (t : 
 def type8ParameterPosition (p : Param) : Option String :=
   if p.kind == "&" then none else some "value parameter"
 
+/-- A type with every function argument left out. -/
+def L3.strip : Ty → Ty
+  | .named d ts cs _ => .named d (ts.map L3.strip) cs []
+  | .run b t => .run b (L3.strip t)
+  | t => t
+
+/-- The ordinals of a written type's tokens below its head, without those
+of a function argument and its own arguments. -/
+def argumentTokens (w : TyW) : List Nat :=
+  visit 1 1 w.tail
+where
+  visit (tok stop : Nat) : TyW → List Nat
+    | [] => []
+    | head :: rest =>
+      if tok < stop then visit (tok + 1) stop rest else
+      match head with
+      | .fnArg _ k a =>
+        let tail := ((takeItems (rest.length + 1) (a + k) rest).map (·.2.length)).getD 0
+        visit (tok + 1) (tok + 1 + rest.length - tail) rest
+      | _ => tok :: visit (tok + 1) stop rest
+
+/-- The shape of the type each of those tokens heads, with its ordinal. -/
+def argumentShapes (sc : NameScope) (parent : Site) (w : TyW) : List (Ty × Nat) :=
+  (argumentTokens w).filterMap fun tok =>
+    match shapeArgs sc none parent false 1 (w.drop tok) with
+    | .ok ([.ty t], _) => some (t, tok)
+    | _ => none
+
+/-- Each form in order with the first token not yet taken that writes it. A
+form an expansion supplies has no token. -/
+def placeForms : List (Ty × Nat) → List Ty → List (Ty × Option Nat)
+  | _, [] => []
+  | shapes, t :: rest =>
+    let i := shapes.findIdx (·.1 == L3.strip t)
+    (t, (shapes[i]?).map (·.2)) :: placeForms (shapes.eraseIdx i) rest
+
+/-- `type8Faults` for a type that is the root `root` of the declaration's
+written types: each form is reported at the complete type that writes it,
+and at the enclosing site `parent` where an expansion supplies it. -/
+def headerType8Faults (sc : NameScope) (inv : Inventory) (position : Option String) (root : Nat)
+    (parent : Site) (w : TyW) (t : Ty) : List Rejection :=
+  let site (tok : Nat) : Site := (sc.d.sitesAt root tok parent).argument
+  let forms := argumentForms inv t
+  (position.bind fun pos => type8Fault inv pos (site 0) t).toList ++
+    (if forms.isEmpty then [] else placeForms (argumentShapes sc parent w) forms).map fun (u, tok) =>
+      plainRej "TYPE-8" ((tok.map site).getD parent) [u.text, "type argument"]
+
 /-- A const formal's type is written at the declaration. A nested
 signature type uses the site of its function formal or member. -/
 def headerTypeRoots (d : Modules.DeclView) : List (Modules.Site × Modules.TyW) :=
@@ -1527,22 +1574,25 @@ since a type a binding supplies carries no site of its own. -/
 def headerFaults (cx : TCtx) : TM Unit := do
   let d := cx.sc.d
   let site := d.site
-  for x in d.header.params do
-    match ← cx.form none site x.ty with
+  for x in indexed d.header.params do
+    match ← cx.form none site x.2.ty with
     | some t =>
-      for r in type8Faults cx.inv (type8ParameterPosition x) site t do
+      for r in headerType8Faults cx.sc cx.inv (type8ParameterPosition x.2)
+          (d.bindsTo.toList.length + x.1) site x.2.ty t do
         emit .semantic r
     | none => pure ()
-  for x in d.header.results do
-    match ← cx.form none site x.ty with
+  for x in indexed d.header.results do
+    match ← cx.form none site x.2.ty with
     | some t =>
-      for r in type8Faults cx.inv (some "result") site t do
+      for r in headerType8Faults cx.sc cx.inv (some "result")
+          (d.bindsTo.toList.length + d.header.params.length + x.1) site x.2.ty t do
         emit .semantic r
     | none => pure ()
-  for f in d.fields do
-    match ← cx.form none f.site f.ty with
+  for f in indexed d.fields do
+    match ← cx.form none f.2.site f.2.ty with
     | some t =>
-      for r in type8Faults cx.inv (some (if f.payload then "payload field" else "field")) f.site t do
+      for r in headerType8Faults cx.sc cx.inv (some (if f.2.payload then "payload field" else "field"))
+          (d.constHeaderPrefix.length + d.signatureTypeRoots.length + f.1) f.2.site f.2.ty t do
         emit .semantic r
     | none => pure ()
   for root in headerTypeRoots d do
