@@ -631,7 +631,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     (ho : a.originOf s = f.origin) (hsteps : st.steps = x.steps + 1)
     (running : st.mode = .run) (same : st.resultRelease = x.resultRelease) (source : FromRow c f ctl)
     (live : st.completed = false) (hr : st.reach = x.reach) (hh : st.holding = x.holding)
-    (hc : ∀ y, m.counts y = a.counts y) : R a n := by
+    (counted : ∀ y, m.counts y = a.counts y) : R a n := by
   have writes : st.writes = x.writes := by unfold Strand.writes; rw [hr]
   have own : ∃ x, a.strand? s = some x ∧ st.writes = x.writes := ⟨x, hs, writes⟩
   have take : ∀ {st' : Strand P}, st'.holding = st.holding → Takes a s x st' :=
@@ -736,7 +736,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     split at ok
     · rename_i _ hc
       cases ok
-      exact w.set (w.create h ho hc ⟨x, f, callers, _, _, hs, e, source⟩ own (hc _))
+      exact w.set (w.create h ho hc ⟨x, f, callers, _, _, hs, e, source⟩ own (counted _))
         hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
     · cases ok
   case share =>
