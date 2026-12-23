@@ -159,8 +159,8 @@ theorem childKeptAt_of_forget [Code C P] {c : C} {m : Machine P}
         simp only [hx] at h
         have hg : guardValue x [0] = guardValue m' [0] := by
           rw [← guardValue_forget x, hf, guardValue_forget]
-        exact (childKeptStep_congr rfl (congrArg Machine.store hf : x.forget.store = m'.forget.store) he
-          (guardValue_forget m [0]) hg ch.frames o).symm.trans h
+        have hstore : x.store = m'.store := congrArg Machine.store hf
+        exact (childKeptStep_congr rfl hstore he (guardValue_forget m [0]) hg ch.frames o).symm.trans h
     | _ => rfl
 
 /-- A true check of the levels of `c` whose test at each machine gives
