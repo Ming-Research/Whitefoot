@@ -14,7 +14,7 @@ use super::super::super::model::{
     CheckedArrayRoot, CheckedBufferRoot, CheckedConst, CheckedContainerRoot, CheckedExpression,
     CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedPlaceSubscript, CheckedRangeElementPlace,
     CheckedRangeRoot, CheckedSetTarget, CheckedTargetDomainObligation, CheckedType, IntegerType,
-    MeasureCell, MeasuredKind, SubscriptedTerm,
+    MeasureCell, MeasuredKind,
 };
 use super::super::super::places::{
     CaptureId, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
@@ -282,17 +282,10 @@ impl<'unit> Checker<'_, 'unit> {
         suffixes: &[NodeId],
         bindings: &HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
-        require_named_offsets: bool,
     ) -> Result<CheckedContainerPlace, CheckStop> {
         let value = self.types.constant(constant)?;
-        let (path, ty, offsets) = self.resolve_storage_path(
-            context,
-            suffixes,
-            value.ty,
-            bindings,
-            loop_depth,
-            require_named_offsets,
-        )?;
+        let (path, ty, offsets) =
+            self.resolve_storage_path(context, suffixes, value.ty, bindings, loop_depth)?;
         let mut resolved = ResolvedPlace {
             atomic_aliases: Vec::new(),
             root: PlaceRoot::Constant(constant),
@@ -343,7 +336,6 @@ impl<'unit> Checker<'_, 'unit> {
             &suffixes[..suffixes.len() - 1],
             bindings,
             options.loop_depth,
-            false,
         )?;
         let Some(measured) = measured_kind_of(place.root.ty) else {
             let field = self.extend_storage_place(
@@ -422,21 +414,10 @@ impl<'unit> Checker<'_, 'unit> {
         let mut probe = bindings.clone();
         let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
         self.check_place_offset(offset_node, &offset)?;
-        let Some(captured) = self.captured_of(offset_node, &offset.expression) else {
-            return self
-                .types
-                .declarations
-                .unsupported(UnsupportedSemanticFeature::CompositeValues, offset_node);
-        };
+        let captured = self.captured_of(offset_node, &offset.expression);
         let captured = self.body.note_capture(captured, bindings);
-        let (path, ty, carried) = self.resolve_storage_path(
-            context,
-            suffixes,
-            range.element_type,
-            bindings,
-            loop_depth,
-            true,
-        )?;
+        let (path, ty, carried) =
+            self.resolve_storage_path(context, suffixes, range.element_type, bindings, loop_depth)?;
         Ok((
             CheckedRangeElementPlace {
                 root: range.root.clone(),
@@ -864,8 +845,6 @@ impl<'unit> Checker<'_, 'unit> {
             measure,
             root: container.root,
         };
-        self.types
-            .refuse_unrepresented_term_place(&expression, use_node)?;
         Ok(TypedExpression {
             expression,
             mode: CheckedMode::Own,
@@ -899,14 +878,8 @@ impl<'unit> Checker<'_, 'unit> {
                 context, node, constant, suffixes, bindings, options,
             );
         }
-        let place = self.constant_storage_place(
-            context,
-            constant,
-            suffixes,
-            bindings,
-            options.loop_depth,
-            false,
-        )?;
+        let place =
+            self.constant_storage_place(context, constant, suffixes, bindings, options.loop_depth)?;
         if options.explicit_move
             && place
                 .root
@@ -940,14 +913,8 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
     ) -> Result<CheckedContainerPlace, CheckStop> {
-        let (path, ty, offsets) = self.resolve_storage_path(
-            context,
-            suffixes,
-            place.root.ty,
-            bindings,
-            loop_depth,
-            false,
-        )?;
+        let (path, ty, offsets) =
+            self.resolve_storage_path(context, suffixes, place.root.ty, bindings, loop_depth)?;
         for step in path.iter().map(CheckedPlaceStep::place_step) {
             place.resolved.append_step(step);
         }
@@ -1053,8 +1020,6 @@ impl<'unit> Checker<'_, 'unit> {
             carrier: self.types.declarations.tree.path(node)?.clone(),
             root: place.root,
         };
-        self.types
-            .refuse_unrepresented_term_place(&expression, node)?;
         Ok(TypedExpression {
             expression,
             mode: CheckedMode::Own,
@@ -1095,11 +1060,8 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(false);
         }
         place.push_subscript(
-            self.body.note_capture(
-                self.captured_of(offset_node, &offset.expression)
-                    .unwrap_or(CapturedValue::unknown()),
-                bindings,
-            ),
+            self.body
+                .note_capture(self.captured_of(offset_node, &offset.expression), bindings),
         );
         Ok(self.body.take_commit_element_read_out(&place))
     }
@@ -1172,7 +1134,6 @@ impl<'unit> Checker<'_, 'unit> {
                     element_type,
                     bindings,
                     options.loop_depth,
-                    true,
                 )?
             } else if subscript + 1 == suffixes.len() {
                 (Vec::new(), element_type, CarriedOperands::default())
@@ -1186,7 +1147,6 @@ impl<'unit> Checker<'_, 'unit> {
                     element_type,
                     bindings,
                     options.loop_depth,
-                    true,
                 )?;
                 return self
                     .types
@@ -1271,11 +1231,9 @@ impl<'unit> Checker<'_, 'unit> {
         // psuffix identity that the [ENT-6] obligation judgment and [OP-4]
         // rejection cite.
         let obligation = self.types.declarations.tree.path(suffix)?.clone();
-        let captured = self.body.note_capture(
-            self.captured_of(offset_node, &offset.expression)
-                .unwrap_or(CapturedValue::unknown()),
-            bindings,
-        );
+        let captured = self
+            .body
+            .note_capture(self.captured_of(offset_node, &offset.expression), bindings);
         let mut effects = offset.effects.union(carried.effects);
         let mut accesses = offset
             .accesses
@@ -1382,8 +1340,6 @@ impl<'unit> Checker<'_, 'unit> {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
         };
-        self.types
-            .refuse_unrepresented_term_place(&expression, use_node)?;
         Ok(TypedExpression {
             expression,
             mode: CheckedMode::Own,
@@ -1489,7 +1445,6 @@ impl<'unit> Checker<'_, 'unit> {
                     element_type,
                     bindings,
                     loop_depth,
-                    true,
                 )?
             } else if subscript + 1 == suffixes.len() {
                 (Vec::new(), element_type, CarriedOperands::default())
@@ -1500,7 +1455,6 @@ impl<'unit> Checker<'_, 'unit> {
                     element_type,
                     bindings,
                     loop_depth,
-                    true,
                 )?;
                 return self
                     .types
@@ -1525,11 +1479,9 @@ impl<'unit> Checker<'_, 'unit> {
         // they partition every other final selected type.
         self.types
             .check_mutation_target_class(check_context, node, selected_type)?;
-        let offset_place = self.body.note_capture(
-            self.captured_of(offset_node, &offset.expression)
-                .unwrap_or(CapturedValue::unknown()),
-            bindings,
-        );
+        let offset_place = self
+            .body
+            .note_capture(self.captured_of(offset_node, &offset.expression), bindings);
         let mut effects = offset.effects.union(carried.effects);
         let (declaration, place, target) = match indexed {
             CheckedIndexedPlace::Array(_) => {
@@ -1667,15 +1619,9 @@ impl<'unit> Checker<'_, 'unit> {
     /// `table[i].len` is a term, so a measured place is not a field path.
     /// A subscript inside one is an [OP-4] occurrence like every other: it
     /// selects the base's [WIN-1] element and owes `i < base.len`, which
-    /// is submitted where the place is formed [MSR-4]. Its offset must be a
-    /// term the place relations can name — [OWN-7] decides two subscripts by
-    /// their offsets and [ENT-5] takes each offset's own support into every
-    /// enclosing measure — so a written literal, a live `own u64` binding and
-    /// an in-scope const generic [MSR-6] are admitted and every other offset
-    /// is the explicit unsupported capability when a tracked identity is
-    /// required. Ordinary evaluated read and write offsets may instead stay
-    /// opaque: their expressions still owe bounds, and establish no equal or
-    /// distinct place identity.
+    /// is submitted where the place is formed [MSR-4]. An offset that is no
+    /// [ENT-2] term still owes its bound and keeps the value it had here
+    /// [`Self::captured_of`], and the place it selects is no term.
     pub(in crate::semantic::check) fn resolve_storage_path(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -1683,7 +1629,6 @@ impl<'unit> Checker<'_, 'unit> {
         mut ty: CheckedType,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
-        require_named_offsets: bool,
     ) -> Result<(Vec<CheckedPlaceStep>, CheckedType, CarriedOperands), CheckStop> {
         let FunctionContext { check_context, .. } = context;
         let mut path = Vec::new();
@@ -1838,17 +1783,10 @@ impl<'unit> Checker<'_, 'unit> {
                 {
                     return self.types.declarations.issue_node(SemanticRule::Op4, offset_node, SemanticIssueKind::TableOffsetNotKey { mechanical_fix: "index a map by a key, a `&[u8]` range such as `&bytes[start..end]`, or borrow the entries under a `KeySet` as `&t^[keys]`" });
                 }
-                Some(CapturedValue::unknown())
+                CapturedValue::unknown()
             } else {
                 self.check_place_offset(offset_node, &offset)?;
-                let captured = self.captured_of(offset_node, &offset.expression);
-                if require_named_offsets && captured.is_none() {
-                    return self
-                        .types
-                        .declarations
-                        .unsupported(UnsupportedSemanticFeature::CompositeValues, offset_node);
-                }
-                captured
+                self.captured_of(offset_node, &offset.expression)
             };
             if table_entry.is_some() {
                 for place in offset
@@ -1862,9 +1800,7 @@ impl<'unit> Checker<'_, 'unit> {
                     }
                 }
             }
-            let captured = self
-                .body
-                .note_capture(captured.unwrap_or(CapturedValue::unknown()), bindings);
+            let captured = self.body.note_capture(captured, bindings);
             carried.effects = carried.effects.union(offset.effects);
             carried.accesses.extend(offset.accesses);
             path.push(CheckedPlaceStep::Subscript(Box::new(
@@ -1893,44 +1829,37 @@ impl<'unit> Checker<'_, 'unit> {
     /// over the checked operand and never over its spelling: a literal or
     /// named integer const is its mathematical value, a tracked place uses
     /// its proof path, and a const generic is fixed at instantiation [FN-2].
+    /// An offset of any other form, such as a measure or an element read, is no
+    /// [ENT-2] term: its value keeps the identity of this occurrence alone.
     pub(in crate::semantic::check) fn captured_of(
         &self,
         occurrence: NodeId,
         offset: &CheckedExpression,
-    ) -> Option<CapturedValue> {
+    ) -> CapturedValue {
         let capture = CaptureId::source(u32::try_from(occurrence.index()).unwrap_or(u32::MAX - 1));
-        match offset {
+        let term = match offset {
             CheckedExpression::Constant(super::super::super::model::CheckedValue::Integer {
                 bits,
                 ..
-            }) => Some(CapturedValue::new(capture, CapturedTerm::Literal(*bits))),
-            CheckedExpression::NamedConstant {
+            })
+            | CheckedExpression::NamedConstant {
                 value: super::super::super::model::CheckedValue::Integer { bits, .. },
                 ..
-            } => Some(CapturedValue::new(capture, CapturedTerm::Literal(*bits))),
+            } => CapturedTerm::Literal(*bits),
             CheckedExpression::Constant(
                 super::super::super::model::CheckedValue::ConstGeneric { declaration, .. },
-            ) => Some(CapturedValue::new(
-                capture,
-                CapturedTerm::Const(*declaration),
-            )),
-            CheckedExpression::Binding {
-                binding,
-                consume_root: false,
-                ..
-            } => Some(CapturedValue::new(capture, CapturedTerm::Binding(*binding))),
-            _ => {
-                let place = super::super::super::places::tracked_offset_place(offset)?;
-                let id = self.types.captured_places.intern(place.clone());
-                let term = match place.root {
+            ) => CapturedTerm::Const(*declaration),
+            _ => match super::super::super::places::tracked_offset_place(offset) {
+                Some(place) => match place.root {
                     PlaceRoot::Binding(binding) if place.path.is_empty() => {
                         CapturedTerm::Binding(binding)
                     }
-                    _ => CapturedTerm::Place(id),
-                };
-                Some(CapturedValue::new(capture, term))
-            }
-        }
+                    _ => CapturedTerm::Place(self.types.captured_places.intern(place)),
+                },
+                None => CapturedTerm::Opaque,
+            },
+        };
+        CapturedValue::new(capture, term)
     }
 
     /// The immutable value one range endpoint produced at this occurrence
@@ -2090,14 +2019,8 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .declarations
             .explicit_container_path(&place.expression, node)?;
-        let (suffix_path, ty, offsets) = self.resolve_storage_path(
-            context,
-            base_suffixes,
-            place.ty,
-            bindings,
-            loop_depth,
-            true,
-        )?;
+        let (suffix_path, ty, offsets) =
+            self.resolve_storage_path(context, base_suffixes, place.ty, bindings, loop_depth)?;
         for step in suffix_path.iter().map(CheckedPlaceStep::place_step) {
             place.resolved.append_step(step);
         }
@@ -2504,7 +2427,6 @@ impl<'unit> Checker<'_, 'unit> {
                     local.ty,
                     bindings,
                     loop_depth,
-                    true,
                 )?;
                 // A borrow holder written where its storage referent is
                 // required is the [TYPE-7] implicit read; a borrow of
@@ -2548,7 +2470,6 @@ impl<'unit> Checker<'_, 'unit> {
                         base_suffixes,
                         bindings,
                         loop_depth,
-                        true,
                     )?;
                     if place.root.measured().is_none() {
                         return self.types.declarations.issue_node(
@@ -2774,33 +2695,6 @@ impl<'unit> TypeContext<'unit> {
                 root: container.root,
             },
         })
-    }
-    /// [ENT-2, DIAG-1] a measure read or a read whose final step selects a
-    /// readonly field below a subscript is a clause (b) term when every
-    /// offset is a tracked place or a constant. This compiler captures only
-    /// literals, consts and bare bindings, so a tracked-place offset with
-    /// projections is a term it cannot represent. Reading the place anyway as
-    /// no term could turn the missing fact into a source rejection later, so
-    /// the read is reported as the compiler capability it is.
-    fn refuse_unrepresented_term_place(
-        &self,
-        expression: &CheckedExpression,
-        node: NodeId,
-    ) -> Result<(), CheckStop> {
-        let term = match expression {
-            CheckedExpression::ContainerMeasure { root, .. } => root.subscripted_term(),
-            CheckedExpression::ReadStorage { root, .. } => root.readonly_field_term(&self.nominals),
-            CheckedExpression::RangeIndex { place, .. } => {
-                place.readonly_field_term(&self.nominals)
-            }
-            _ => None,
-        };
-        if term == Some(SubscriptedTerm::Unrepresented) {
-            return self
-                .declarations
-                .unsupported(UnsupportedSemanticFeature::CompositeValues, node);
-        }
-        Ok(())
     }
 }
 
