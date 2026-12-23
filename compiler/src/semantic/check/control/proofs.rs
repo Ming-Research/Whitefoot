@@ -63,7 +63,8 @@ impl<'unit> Checker<'_, 'unit> {
     /// [`Self::check_ordered_affine_relation`] for a local invariant's target
     /// or a relation one of its steps writes. The flow has no value for a
     /// measure below a computed subscript offset, which a contract clause
-    /// stops at too.
+    /// stops at too; [`Self::admit_measure_offsets`] has rejected the offsets
+    /// the active rules do not admit.
     fn check_local_relation(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -942,6 +943,7 @@ impl<'unit> Checker<'_, 'unit> {
                         "measure a value that exists before this proof point",
                     );
                 }
+                self.admit_measure_offsets(node, place, owner)?;
                 return Ok((
                     CheckedAffineExpression {
                         node_path: self.types.declarations.tree.path(node)?.clone(),
@@ -994,6 +996,7 @@ impl<'unit> Checker<'_, 'unit> {
                     "measure a value that exists before this proof point",
                 );
             }
+            self.admit_measure_offsets(node, place, owner)?;
             return Ok((
                 CheckedAffineExpression {
                     node_path: self.types.declarations.tree.path(node)?.clone(),
@@ -1156,6 +1159,39 @@ impl<'unit> Checker<'_, 'unit> {
             },
             None,
         ))
+    }
+
+    /// [ENT-2, MSR-1] under the active rules an offset of the measured
+    /// `place` is a tracked place or a constant, so one written with a
+    /// subscript of its own makes the factor no measure term and rejects it.
+    /// An offset that is a measure without a subscript is admitted; the flow
+    /// has no value for it, and the relation stops as unsupported. The
+    /// draft's rules admit both [REL-2].
+    fn admit_measure_offsets(&self, factor: NodeId, place: NodeId, owner: AffineProofOwner) -> Result<(), CheckStop> {
+        let declarations = &self.types.declarations;
+        if declarations.rule_set() != crate::RuleSet::Active {
+            return Ok(());
+        }
+        let tree = &declarations.tree;
+        for suffix in tree.children_with(place, Production::Psuffix)? {
+            let Some(offset) = tree.subscript_offset(suffix)? else {
+                continue;
+            };
+            let Some(selected) = tree.first_child_with(offset, Production::Place)? else {
+                continue;
+            };
+            for step in tree.children_with(selected, Production::Psuffix)? {
+                if tree.subscript_offset(step)?.is_some() {
+                    return declarations.invalid_affine_proof(
+                        owner,
+                        factor,
+                        "an affine factor measures a place whose subscript is itself read below a subscript",
+                        super::super::repairs::NESTED_MEASURE_OFFSET,
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Resolves a call's callee for its affine-factor rejection [INV-1].

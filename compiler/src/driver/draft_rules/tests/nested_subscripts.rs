@@ -200,28 +200,52 @@ fn a_nested_read_beside_a_written_argument_stops_unless_its_root_differs() {
     assert!(verdict.is_ok(), "{apart}{verdict:?}");
 }
 
-/// A local invariant's nested subscript stops under both rule sets, in its
-/// target, in a relation a step writes and in a loop invariant a step names:
-/// its judgment and its certificate are keyed by the record the active
-/// formation makes, whose flow has no value for a measure below a computed
-/// offset.
+/// [INV-1, PRF-1, ENT-2, MSR-1] a measure below a computed subscript in a
+/// local invariant's target, in a relation a step writes, and in the loop
+/// invariant a step names. The active rules admit an offset that is a measure
+/// without a subscript, for which the flow has no value, so it stops, and
+/// reject one read below a subscript. The draft's rules admit both [REL-2],
+/// and both stop: a local invariant and its certificate are keyed by the
+/// record the active formation makes. Alone, a loop invariant of either form
+/// is the new checker's to prove.
 #[test]
-fn a_local_invariant_s_nested_subscript_stops() {
-    let read = "0_u64 <= a^[b^[i].len].len";
-    let stops = |statements: &str| {
-        let body = format!("{statements}  return 0_u64;\n");
-        let source = program(&[&declared("probe", "").replace("  return 0_u64;\n", &body)]);
-        for rules in [RuleSet::Active, RuleSet::Draft] {
-            let failure = judge(&source, rules).expect_err(&source);
-            assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{rules:?} {source}{failure}");
-        }
+fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
+    let source = |bound: &str, statements: &str| {
+        format!(
+            "fn probe({PLACES}) -> r: u64 pure contract {{\n{BOUNDS}{bound}}} {{\n{statements}  return 0_u64;\n}}\n{MAIN}"
+        )
     };
-    for invariant in [format!("invariant low: {read};"), format!("invariant low: 0_u64 <= i {{\n    use ({read});\n  }}")] {
-        stops(&format!("  {invariant}\n"));
+    let looped = |read: &str, last: &str| {
+        format!(
+            "  let n = 0_u64;\n  loop @l (\n    invariant low: {read}\n  ) {{\n    set n = n +wrap 1_u64;\n    if n > 4_u64 {{\n      break @l;\n    }}\n{last}  }}\n"
+        )
+    };
+    for (offset, bound, admitted) in [("b^[i].len", "", false), ("b^.len", "  requires b^.len < a^.len;\n", true)] {
+        let read = format!("0_u64 <= a^[{offset}].len");
+        let named = looped(&read, "    invariant again: 0_u64 <= n {\n      use low;\n    }\n");
+        for (statements, rule) in [
+            (format!("  invariant low: {read};\n"), "INV-1"),
+            (format!("  invariant low: 0_u64 <= i {{\n    use ({read});\n  }}\n"), "PRF-1"),
+            (named, "INV-1"),
+        ] {
+            let source = source(bound, &statements);
+            unsupported(&source);
+            let failure = judge(&source, RuleSet::Active).expect_err(&source);
+            if admitted {
+                assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
+            } else {
+                assert_eq!(failure.rule_id(), Some(rule), "{source}{failure}");
+                let reason = "measures a place whose subscript is itself read below a subscript";
+                assert!(failure.to_string().contains(reason), "{source}{failure}");
+            }
+        }
+        let alone = source(bound, &looped(&read, ""));
+        let verdict = decided(&alone);
+        assert!(verdict.is_ok(), "{alone}{verdict:?}");
+        let failure = judge(&alone, RuleSet::Active).expect_err(&alone);
+        let stops = failure.kind() == CompilationFailureKind::Unsupported;
+        assert_eq!(stops, admitted, "{alone}{failure}");
     }
-    stops(&format!(
-        "  let n = 0_u64;\n  loop @l (\n    invariant low: {read}\n  ) {{\n    set n = n +wrap 1_u64;\n    if n > 4_u64 {{\n      break @l;\n    }}\n    invariant again: 0_u64 <= n {{\n      use low;\n    }}\n  }}\n"
-    ));
 }
 
 /// Proof receipts kept in memory.

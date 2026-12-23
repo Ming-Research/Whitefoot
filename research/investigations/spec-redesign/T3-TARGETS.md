@@ -55,7 +55,7 @@ The classes of the conclusion's section 6, over the ledger and the ready lines t
 
 | Section 6 kind | Class | Ledger | Ready lines | Cases |
 | --- | --- | --- | --- | --- |
-| reject to accept: a contract shape that could not be written | `relation-shape-widened` | 2 (they stay reject) | 12 | the five `fn9-neg-*` shape cases, `fn9-neg-aggregate-field-result-selector`, `fn9-neg-enum-field-without-data`, four `inv1-neg-*` factor cases and `fn8-neg-requires-noncopy-cvt-local` |
+| reject to accept: a contract shape that could not be written | `relation-shape-widened` | 2 (they stay reject) | 14 | the five `fn9-neg-*` shape cases, `fn9-neg-aggregate-field-result-selector`, `fn9-neg-enum-field-without-data`, four `inv1-neg-*` factor cases, `inv1-neg-` and `prf1-neg-nested-subscript-offset`, and `fn8-neg-requires-noncopy-cvt-local` |
 | reject to accept: values keep their facts | `transfer-keeps-facts` | 4 | 0 | `fn9-neg-return-call-result`, `fn9-neg-return-subscript-element`, `fn9-neg-formal-subscript-offset-rebound`, `fn9-neg-range-formal-subscript-offset-rebound` |
 | reject to accept: the one derivation proves what the fast steps did not | `derivation-stronger` | 0 | 6 | `fn8-neg-guard-through-rebound-local-holder`, `fn8-neg-old-holder-guard-through-original-target`, `fn8-neg-disjunctive-guard-through-rebound-alias`, `inv1-neg-l0-join-missing`, `inv1-neg-l0-three-term`, `inv1-neg-l0-scaled` |
 | accept to reject, kind 1: a redundant test or certificate | `now-redundant` | 1 | 15 | `prf1-pos-explicit-affine-proof`, `-one-proof-many-consumers`, `-proof-to-postcondition`, `-measure-named-field-factor`, `-reprove-replacement-image`, `-full-use-capacity`, the reject `prf1-neg-fact-killed-by-write`, whose certificate is redundant before its later failure, and the eight removed weighted-premise accepts of section 9, whose certificates are redundant by the basis |
@@ -155,7 +155,11 @@ A contract clause whose subscript is itself read through a subscript is one the 
 and the new checker judges it alone: `rel4-pos-` and `rel4-neg-a-nested-subscript-in-a-requires*` and `-in-an-ensures*`
 are in `t3.jsonl`.
 
-### 4.1 Cases of the manifest (25)
+An invariant's measure below such a subscript is invalid under the active rules [ENT-2, INV-1, PRF-1] and legal under the
+draft's [REL-2]. `inv1-neg-nested-subscript-offset` and `prf1-neg-nested-subscript-offset`, which #1774 adds to the
+manifest, wait in section 4.1.
+
+### 4.1 Cases of the manifest (27)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -174,8 +178,10 @@ are in `t3.jsonl`.
 | `inv1-neg-head-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-len-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
+| `inv1-neg-nested-subscript-offset` | `relation-shape-widened` | accept | the front end stops at it as unsupported; waits for the new checker to judge a local invariant without the active formation's record |
 | `prf1-neg-explicit-factor-one` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-neg-literal-factor-zero` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
+| `prf1-neg-nested-subscript-offset` | `relation-shape-widened` | accept | the front end stops at it as unsupported; waits for the new checker to judge a local invariant without the active formation's record |
 | `prf1-pos-active-scaled-header-reference` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-in-header-body` | C8 redundancy (the basis of C3) |
 | `prf1-pos-chained-weighted-certificates` | `now-redundant` | removed, replaced by `prf1-pos-chained-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-explicit-factor` | `now-redundant` | removed, replaced by `prf1-pos-explicit-factor-without-certificate` | C8 redundancy (the basis of C3) |

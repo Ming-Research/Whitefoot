@@ -927,6 +927,13 @@ impl<'unit> Checker<'_, 'unit> {
             AffineProofOwner::InvariantTarget,
         )?;
         if relation.reads_a_computed_place() {
+            // Only the draft's checker has a value for such a measure.
+            if self.types.declarations.rule_set() == crate::RuleSet::Active {
+                return self
+                    .types
+                    .declarations
+                    .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
+            }
             self.body.computed_invariants.insert(declaration.id());
         }
 
