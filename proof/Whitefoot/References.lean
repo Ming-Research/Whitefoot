@@ -611,10 +611,12 @@ itself or a place above it, which names the window and stays valid [OP-10]. -/
 def intoWindow (c : Ctx Ty) (w : Ty) (x t : Loc Ty) : Bool :=
   overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && !atOrAbove t x
 
+-- spec OP-10 a7dbd24cf201b6ba
 /-- The bound a reference into the window at `x` was formed under, where its
 location continues `x` by identical steps and then an element or a range
 step: `i < x.len` or `hi <= x.len` [REF-4]. Any other reference into the
-window has no bound here that a later state could prove. -/
+window, a page reference among them, has no bound here that a later state
+could prove. -/
 def windowBound (x t : Loc Ty) : Option (Query Ty) :=
   match x, t with
   | .path q, .path p =>
@@ -637,11 +639,32 @@ def endWindowRefs (c : Ctx Ty) (st : AState Ty) (x : RPlace Ty) (w : Ty)
 
 /-- What a call's substituted row may do to the filled slots of a window
 whose `len` it writes [WIN-2]: remove elements, or insert them among the
-filled ones. -/
+filled ones. What that ends is `callKeeps`'s. -/
 inductive WindowChange where
   | removes
   | inserts
   deriving DecidableEq, Repr
+
+/-- Whether a call keeps a reference at `t` into the window at `x` whose
+filled slots it may change as `k` says. A window row that removes elements,
+applied itself (`Body.rowCalls`), ends every reference, whatever bound still
+holds after it; the call of a function whose row may remove them keeps the
+references whose bound the state after the call proves, as `insert_at`'s and
+a function's insertion do.
+
+A page reference has no bound here (`windowBound`): its step holds the page's
+index and not the extent captured at its formation, so nothing can ask whether
+that extent is still filled, and the call ends it. There the model ends more
+references than [OP-10] does, which keeps a page reference whose extent stays
+filled, as in `ref2-pos-page-reference-after-user-length-ensures`,
+`ref2-pos-page-reference-symbolic-index-after-user-length-ensures`,
+`ref2-pos-box-held-page-reference-after-user-length-ensures`,
+`ref2-pos-run-element-page-reference-after-user-length-ensures` and
+`ref2-pos-page-reference-element-after-user-length-ensures`. -/
+def callKeeps (c : Ctx Ty) (k : WindowChange) (x t : Loc Ty) : Bool :=
+  match k with
+  | .removes => !c.body.rowCalls.contains c.node && ((windowBound x t).map c.after).getD false
+  | .inserts => ((windowBound x t).map c.after).getD false
 
 /-- The windows whose filled slots a call's substituted row may change, with
 their types and how. A row that writes a window's `len` and its part `last`,
@@ -672,6 +695,7 @@ def windowChanges (c : Ctx Ty) (writes : List (RPlace Ty)) : List (RPlace Ty × 
       | _, _ => none
     | _ => none
 
+-- spec OP-10 ce795b73b8f021ca
 -- spec REF-1 19eaeb6f1ea9abc7
 /-- A call's events: its owned operands are used in order and its reference
 arguments are resolved and checked, a bare reference variable passing that
@@ -680,14 +704,15 @@ formation (`formationRejection`); a reference has no permission marker, and
 what the callee may write is its effect row's `writes`, with the actual paths
 substituted, each a write that invalidates the references it may be a proper
 prefix of, another argument's included. A counted binder the row writes,
-directly or through a reference to it, is [OWN-11]'s rejection. A reference
-into a window stays valid while the bound it was formed under holds, an end
-placement keeps it, and an end take or a removal at an index ends it [OP-10]:
-where the row may remove elements of the window (`windowChanges`), every
-reference into it ends, as at an end take (`popStep`); where it may insert
-among the filled slots, a reference into the window stays valid only where
-the state the call leaves proves its bound, as `insert_at`'s result facts do;
-a row that only places elements at the end keeps it. The result binds
+directly or through a reference to it, is [OWN-11]'s rejection. Where the row
+may remove elements of a window or insert them among its filled slots
+(`windowChanges`), a reference into the window stays valid only where the
+state the call leaves proves the bound it was formed under, its
+postconditions included, as `insert_at`'s result facts do; where the call
+applies a window row itself that removes elements, every reference into the
+window ends, as at an end take (`popStep`); a row that only places elements at
+the end keeps it [OP-10]. `callKeeps` decides this and says where the model
+ends more references than the rule. The result binds
 `dest`, a write of the whole binding. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
     (dest : Option String) : AState Ty × List OwnRejection :=
@@ -698,10 +723,7 @@ def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List
   let rs := rs ++ (countedRejection c c.counted ((writes.flatMap (resolve st)).map Loc.root)).toList
   let st := writes.foldl (writeEffect c) st
   let st := (windowChanges c writes).foldl (fun s (x, w, k) =>
-    endWindowRefs c s x w fun xl t =>
-      match k with
-      | .removes => false
-      | .inserts => ((windowBound xl t).map c.after).getD false) st
+    endWindowRefs c s x w fun xl t => callKeeps c k xl t) st
   match dest with
   | some x => ((writeEffect c st (wholeOf x)).bind x, rs)
   | none => (st, rs)

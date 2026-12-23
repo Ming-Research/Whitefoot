@@ -6,15 +6,15 @@ use super::*;
 /// The key set a borrow of entries names [SHARE-2], as the terms over it are
 /// stated, or `None` where an offset on the way to it is no [ENT-2] term.
 fn key_set_place(set: &CheckedExpression) -> Option<ResolvedPlace> {
-    let place = match set {
-        CheckedExpression::BorrowAddressed { root, .. } => container_root_path(root),
-        CheckedExpression::BorrowRangeIndex { place, .. } => place.proof_place(),
-        _ => return None,
-    };
-    (!place
-        .path
-        .contains(&PlaceStep::Index(CapturedValue::unknown())))
-    .then_some(place)
+    match set {
+        CheckedExpression::BorrowAddressed { root, .. } => {
+            root.has_term_offsets().then(|| container_root_path(root))
+        }
+        CheckedExpression::BorrowRangeIndex { place, .. } => {
+            place.has_term_offsets().then(|| place.proof_place())
+        }
+        _ => None,
+    }
 }
 
 impl Reasoning<'_, '_, '_> {
