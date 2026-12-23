@@ -535,8 +535,8 @@ theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest
         rw [S.hM1]
         exact Eq.trans (show u.root? (.binding a x) = m.store.root? (.binding a x) from
           (S.roots a x hp).1) ho
-      have hc := create_ctl_same hss hr ⟨a, x, rfl⟩ S.hred
-        ((S.roots a x hp).2 dest (by simp [Control.pendingDest]))
+      have hc := create_ctl_same hss (by simp [ObjKind.root]) S.hred
+        (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
       rw [S.hM1] at hc
       exact hc
     obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
@@ -563,8 +563,8 @@ theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
       rw [S.hM1]
       exact Eq.trans (show u.root? (.binding a x) = m.store.root? (.binding a x) from
         (S.roots a x hp).1) ho
-    have hc := share_ctl_same hss hr S.hred
-      ((S.roots a x hp).2 dest (by simp [Control.pendingDest]))
+    have hc := share_ctl_same hss S.hred
+      (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
     rw [S.hM1] at hc
     exact hc
   obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
