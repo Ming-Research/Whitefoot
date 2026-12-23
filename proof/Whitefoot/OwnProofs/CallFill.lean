@@ -603,7 +603,7 @@ theorem fill {w : Owned} (edit : Edit s u d) (nc : ∀ c, d.root ≠ .constant c
     have old := (Bool.or_eq_true_iff.mp after).resolve_left no
     split at old
     · rename_i v get
-      obtain ⟨suffix, hs, ty⟩ := relative (fun c h => nc c (hr.symm.trans h)) ht hd under get
+      obtain ⟨suffix, hs, ty⟩ := relative (fun c h => nc c (hr.trans h)) ht hd under get
       obtain rfl := List.append_cancel_left (path.trans hs)
       rw [dest, below get] at value
       obtain ⟨v', read, same⟩ := Option.map_eq_some_iff.mp value

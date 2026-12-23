@@ -1,0 +1,64 @@
+name: tmp-open-state
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Take the newest partial build
+        id: partial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tmp-open-state-lake&per_page=1" \
+            --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+          if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/lake.zip"; then
+            unzip -q "$RUNNER_TEMP/lake.zip" -d "$RUNNER_TEMP" && tar --zstd -xf "$RUNNER_TEMP/lake.tar.zst" -C proof
+            rm "$RUNNER_TEMP/lake.zip" "$RUNNER_TEMP/lake.tar.zst"
+            echo 'found=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Take main's build
+        if: ${{ steps.partial.outputs.found != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-none
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2700
+        run: |
+          status=0
+          perl ../.github/run-check.pl proof-build-unestimated lake build Whitefoot Fixtures.OpenStatesFit \
+            > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
+          # The errors with their goals; the warnings and built modules are left out.
+          awk '/^(✔|⚠|ℹ|✖|warning:|info:|trace:|==)/ { show = 0 } /^✖/ || /^error:/ { show = 1 } show' "$RUNNER_TEMP/build.log"
+          tail -5 "$RUNNER_TEMP/build.log"
+          exit "$status"
+      - name: Pack the build
+        if: ${{ !cancelled() }}
+        run: tar --zstd -cf "$RUNNER_TEMP/lake.tar.zst" -C proof .lake
+      - name: Keep the build
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tmp-open-state-lake
+          path: ${{ runner.temp }}/lake.tar.zst
+          compression-level: 0
+          retention-days: 1
