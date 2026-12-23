@@ -763,22 +763,7 @@ theorem _root_.Kernel.otherStepsShare : OtherStepsShare := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   rcases shape.mode with hm | ⟨g, rest, ids, next, hfr, hm, joins⟩ | ⟨g, rest, o, hd, seen, next, hfr, hm, _, waits⟩
-  · exfalso
-    apply hrow
-    refine ⟨hm, ?_⟩
-    obtain ⟨m'', e, hss⟩ := stepBy_next hfrom.2.2.2.1
-    obtain ⟨hend, ⟨st', hst', hcomp⟩, hexh⟩ := stepStrand_next_shape hss
-    obtain rfl := Option.some.inj (hfrom.2.2.1.symm.trans hst')
-    rw [stepStrand_row hend hst' hcomp hexh hp hm] at hss
-    have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-    unfold rowStep at hss
-    rw [hreach] at hss
-    cases hfr : st.frames with
-    | nil => simp [hfr] at hss
-    | cons f callers =>
-      cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
-      | stuck why => simp [hfr, hex] at hss
-      | ok store evs ctl => exact ⟨f, callers, store, evs, ctl, rfl, hex⟩
+  · exact (hrow ⟨hm, row_of_stepFrom hfrom hp hm⟩).elim
   · exact joining_shares hfrom hp hfr hm joins
   · exact atomic_shares hfrom hp hfr hm waits
 
