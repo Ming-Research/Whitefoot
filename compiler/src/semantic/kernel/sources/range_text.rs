@@ -116,16 +116,23 @@ fn words(text: &str) -> impl Iterator<Item = (&str, &str)> {
 
 /// The names the function declaration `text` declares that a definition or a
 /// bound variable of its contract would redeclare beside its parameters: its
-/// definitions and its results [TYPE-6]. What the body declares is not
-/// visible in the contract.
+/// definitions, its results, its routes' binders and its const generics
+/// [TYPE-6, FN-9]. What the body declares is not visible in the contract, and
+/// a function parameter is no value.
 pub(super) fn declared_values(text: &str) -> Vec<&str> {
     let mut declared = Vec::new();
-    let mut defines = false;
-    for (word, _) in words(text) {
-        if defines {
+    let (mut declares, mut ensures) = (false, false);
+    for (word, after) in words(text) {
+        if declares {
             declared.push(word);
         }
-        defines = word == "define";
+        declares = word == "define" || word == "const";
+        // `ensures when Variant(field: binder): ...`
+        if ensures && word == "when" {
+            let route = after.split_once(')').map_or("", |(route, _)| route);
+            declared.extend(route.rsplit_once(':').map(|(_, binder)| binder.trim()));
+        }
+        ensures = word == "ensures";
     }
     let results = text.split_once("->").map_or("", |(_, after)| after);
     let results = results.split_once('{').map_or(results, |(results, _)| results);

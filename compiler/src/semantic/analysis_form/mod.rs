@@ -66,6 +66,9 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) location: &'a (dyn Fn(&NodePath) -> Option<(String, u64)> + Sync),
     /// The source text of a function instance's whole declaration.
     pub(crate) declaration: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
+    /// The values a function instance's module declares at its top, which
+    /// every function there sees [TYPE-6]: its named constants and aliases.
+    pub(crate) module_values: &'a (dyn Fn(super::model::FunctionId) -> Vec<String> + Sync),
     /// A function instance's name.
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A module's source, as its package and path name it.
@@ -195,6 +198,7 @@ impl<'a> ProgramAnalysis<'a> {
                     #[cfg(test)]
                     location: &|_: &NodePath| None,
                     declaration: &|_: super::model::FunctionId| -> Option<String> { None },
+                    module_values: &|_: super::model::FunctionId| -> Vec<String> { Vec::new() },
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,

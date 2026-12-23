@@ -270,6 +270,8 @@ pub(crate) struct Names {
     pub(crate) function: String,
     /// The source text of the function's whole declaration.
     pub(crate) declaration: String,
+    /// The values the function's module declares at its top.
+    pub(crate) module_values: Vec<String>,
     /// Other functions' names, as a call requirement's key names its callee.
     pub(crate) functions: HashMap<FunctionId, String>,
     /// The source text of each node of the analysis phase, by node id.
@@ -315,6 +317,7 @@ impl Names {
             module: (inputs.names.module)(function.module).unwrap_or_default(),
             function: function.name.clone(),
             declaration: (inputs.names.declaration)(function.id).unwrap_or_default(),
+            module_values: (inputs.names.module_values)(function.id),
             functions: callees
                 .into_iter()
                 .filter_map(|callee| Some((callee, (inputs.names.function)(callee)?)))

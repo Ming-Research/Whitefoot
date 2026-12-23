@@ -446,7 +446,7 @@ fn holds_entry(walk: &Walk<'_>, state: &mut State<'_>, point: Point, name: &str)
 /// [`range_text::restated`], where its text names a definition instead of
 /// writing it out, so that no other route writes the clause. The restated
 /// clause takes no invariant name the function declares, and its bound
-/// variables and definitions no parameter's, result's or definition's name,
+/// variables and definitions no name of a value the function's contract sees,
 /// so that none redeclares another [TYPE-6].
 fn restatement(
     walk: &Walk<'_>,
@@ -470,6 +470,7 @@ fn restatement(
     };
     let mut taken = walk.context.function.parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
     taken.extend(range_text::declared_values(declaration));
+    taken.extend(walk.context.names.module_values.iter().map(String::as_str));
     if range_text::declared_invariants(declaration).contains(&name)
         || range_text::bound_names(clause).iter().any(|bound| taken.contains(bound))
     {

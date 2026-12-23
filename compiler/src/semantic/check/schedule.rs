@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class};
 use super::{CheckStop, CheckedFunctionInventory, Checker};
-use crate::DeclarationId;
+use crate::{DeclarationId, DeclarationRole};
 use crate::semantic::SemanticCompilerFailure;
 use crate::semantic::tree::TreeView;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
@@ -168,6 +168,7 @@ impl Checker<'_, '_> {
                 #[cfg(test)]
                 let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                 let declaration = |id: crate::semantic::model::FunctionId| names.declaration(id);
+                let module_values = |id: crate::semantic::model::FunctionId| names.module_values(id);
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
                 let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -189,6 +190,7 @@ impl Checker<'_, '_> {
                         #[cfg(test)]
                         location: &location,
                         declaration: &declaration,
+                        module_values: &module_values,
                         function: &function,
                         module: &module,
                         supplied: &supplied,
@@ -448,6 +450,7 @@ impl Checker<'_, '_> {
                     #[cfg(test)]
                     let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
                     let declaration = |id: crate::semantic::model::FunctionId| names.declaration(id);
+                    let module_values = |id: crate::semantic::model::FunctionId| names.module_values(id);
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -469,6 +472,7 @@ impl Checker<'_, '_> {
                             #[cfg(test)]
                             location: &location,
                             declaration: &declaration,
+                            module_values: &module_values,
                             function: &function,
                             module: &module,
                             supplied: &supplied,
@@ -701,6 +705,9 @@ struct CheckerNames<'t> {
     supplied: &'t [bool],
     /// The node of each function instance's declaration, by its id.
     declared: Vec<Option<crate::NodePath>>,
+    /// Each module's top-level values, a named constant or an alias in lower
+    /// case.
+    module_values: Vec<(crate::ModuleId, String)>,
 }
 
 impl<'t> CheckerNames<'t> {
@@ -727,11 +734,30 @@ impl<'t> CheckerNames<'t> {
                     Some(record.origin().node().clone())
                 })
                 .collect(),
+            module_values: types
+                .declarations
+                .resolved
+                .declarations()
+                .iter()
+                .filter(|record| {
+                    matches!(record.role(), DeclarationRole::NamedConst | DeclarationRole::Alias)
+                        && record.spelling().starts_with(|first: char| first.is_ascii_lowercase())
+                })
+                .filter_map(|record| Some((record.module()?, record.spelling().to_owned())))
+                .collect(),
         }
     }
 
     fn node(&self, path: &crate::NodePath) -> Option<String> {
         self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
+    }
+
+    fn module_values(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
+        let Some(module) = self.functions.get(function.0 as usize).map(|checked| checked.function.module) else {
+            return Vec::new();
+        };
+        let declared = self.module_values.iter().filter(|(owner, _)| *owner == module);
+        declared.map(|(_, name)| name.clone()).collect()
     }
 
     fn declaration(&self, function: crate::semantic::model::FunctionId) -> Option<String> {
