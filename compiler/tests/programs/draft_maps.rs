@@ -1,7 +1,7 @@
 //! Programs of the redesigned language that hold concurrent hash maps as
 //! ordinary values, `tests/programs/next/`, compiled under the draft's rules.
-//! Each returns 0, or the number of the first check that failed, which its
-//! `main` describes. A program runs with the sequential lowering and with
+//! Each returns 0, or a status that names what failed, as its `main`
+//! describes. A program runs with the sequential lowering and with
 //! every permitted overlap handed out, since a map must gain no permission by
 //! being a value.
 
