@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.EntryComposition
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.EntryRows
@@ -756,15 +757,16 @@ private def holderFault (requested : List String) : Rejection :=
 
 -- The root requests both failing nominals. Neither report has a caller.
 #guard entryReports both == some
-  [holderFault (calledFrom "main" (cat 820 825)), holderFault (calledFrom "main" (cat 800 805))]
+  [holderFault (calledFrom "main" (cat 800 805)), holderFault (calledFrom "main" (cat 820 825))]
 
 -- One function fails below the root.
 #guard entryReports ordered == some
-  [belowZero "n - 1" (cat 205 210) []]
+  [belowZero "n - 1" (cat 205 210) (calledFrom "main" (cat 810 815))]
 
 -- Two functions on one path fail, each requested by its own caller.
 #guard entryReports mixed == some
-  [belowZero "n - 2" (cat 305 310) (calledFrom "main" (cat 800 805))]
+  [belowZero "n - 2" (cat 305 310) (calledFrom "main" (cat 800 805)),
+   belowZero "k - 1" (cat 205 210) (calledFrom "f" (cat 305 310))]
 
 -- g::<0> is called by f and twice by main. The first caller in
 -- breadth-first order is main, and its first call of g is reported.
@@ -776,7 +778,7 @@ private def shared : Program :=
       callStmt "g" [cTerm (.num 0)] 840]]
 
 #guard entryReports shared == some
-  [belowZero "n - 1" (cat 205 210) (calledFrom "main" (cat 840 845))]
+  [belowZero "n - 1" (cat 205 210) (calledFrom "main" (cat 820 825))]
 
 -- A nominal requested below the root names its request, then the call
 -- of the function that requested it.
@@ -791,11 +793,11 @@ private def relayed : Program :=
     mainWith [callStmt "f" [] 800]]
 
 #guard entryReports relayed == some
-  [holderFault (calledFrom "f" (cat 405 410))]
+  [holderFault (calledFrom "f" (cat 405 410) ++ calledFrom "main" (cat 800 805))]
 
 -- Entries whose functions and nominals all pass.
-#guard entryReports withHolder == some [holderFault []]
-#guard entryReports siblings == none
+#guard entryReports withHolder == some []
+#guard entryReports siblings == some []
 
 -- The headers of constructions are the one premise left.
 example : ConstructionHeaders → EntryChecksExact := entryChecksExact_of
