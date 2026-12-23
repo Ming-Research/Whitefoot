@@ -56,7 +56,7 @@ The classes of the conclusion's section 6, over the ledger and the ready lines t
 | Section 6 kind | Class | Ledger | Ready lines | Cases |
 | --- | --- | --- | --- | --- |
 | reject to accept: a contract shape that could not be written | `relation-shape-widened` | 2 (they stay reject) | 12 | the five `fn9-neg-*` shape cases, `fn9-neg-aggregate-field-result-selector`, `fn9-neg-enum-field-without-data`, four `inv1-neg-*` factor cases and `fn8-neg-requires-noncopy-cvt-local` |
-| reject to accept: values keep their facts | `transfer-keeps-facts` | 0 | 4 | `fn9-neg-return-call-result`, `fn9-neg-return-subscript-element`, `fn9-neg-formal-subscript-offset-rebound`, `fn9-neg-range-formal-subscript-offset-rebound` |
+| reject to accept: values keep their facts | `transfer-keeps-facts` | 4 | 0 | `fn9-neg-return-call-result`, `fn9-neg-return-subscript-element`, `fn9-neg-formal-subscript-offset-rebound`, `fn9-neg-range-formal-subscript-offset-rebound` |
 | reject to accept: the one derivation proves what the fast steps did not | `derivation-stronger` | 0 | 6 | `fn8-neg-guard-through-rebound-local-holder`, `fn8-neg-old-holder-guard-through-original-target`, `fn8-neg-disjunctive-guard-through-rebound-alias`, `inv1-neg-l0-join-missing`, `inv1-neg-l0-three-term`, `inv1-neg-l0-scaled` |
 | accept to reject, kind 1: a redundant test or certificate | `now-redundant` | 1 | 15 | `prf1-pos-explicit-affine-proof`, `-one-proof-many-consumers`, `-proof-to-postcondition`, `-measure-named-field-factor`, `-reprove-replacement-image`, `-full-use-capacity`, the reject `prf1-neg-fact-killed-by-write`, whose certificate is redundant before its later failure, and the eight removed weighted-premise accepts of section 9, whose certificates are redundant by the basis |
 | accept to reject, kind 2: over the ceiling | `over-ceiling` | 0 | 0 | none: DER-2's two ceilings are 4096 atoms and 256 instances, and no T3 case has a problem near them |
@@ -150,6 +150,10 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 accept and are in `t3.jsonl`, with the new pair `fn9-*-routed-entry-subscript-saved-*-the-append`, and
 `rel4-pos-a-page-length-in-an-ensures` moved there from section 4.2. It adds
 `msr3-pos-an-entry-former-around-an-element-s-length`, which waits in section 4.2.
+
+A contract clause whose subscript is itself read through a subscript is one the active formation stops at as unsupported,
+and the new checker judges it alone: `rel4-pos-` and `rel4-neg-a-nested-subscript-in-a-requires*` and `-in-an-ensures*`
+are in `t3.jsonl`.
 
 ### 4.1 Cases of the manifest (25)
 

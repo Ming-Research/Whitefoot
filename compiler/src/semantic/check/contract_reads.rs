@@ -239,8 +239,7 @@ impl Checker<'_, '_> {
     }
 
     /// The reads of a clause only the new formation formed: each its relation
-    /// names, each a subscript selects or reads for its offset, and so on
-    /// inward.
+    /// names, each a subscript reads for its offset, and so on inward.
     fn collect_moved_clause(
         &self,
         clause: &MovedClause,
@@ -254,12 +253,18 @@ impl Checker<'_, '_> {
         let mut keys = Vec::new();
         relation_keys(&clause.relation, &mut keys);
         for subscript in &clause.subscripts {
-            keys.push(subscript.base.clone());
             keys.extend(subscript.offset.terms.iter().map(|(read, _)| read.clone()));
         }
         let mut formed = Vec::new();
         for key in &keys {
             read_reads(key, &mut formed);
+        }
+        // A subscript's base is selected from and not itself read, so it adds
+        // only what its own subscripts read.
+        for subscript in &clause.subscripts {
+            let base = formed.len();
+            read_reads(&subscript.base, &mut formed);
+            formed.remove(base);
         }
         for read in &formed {
             let Root::Parameter(ordinal) = read.root else {
