@@ -155,8 +155,9 @@ impl Choosing {
     }
 }
 
-/// The seeds compared.
-const SEEDS: [u64; 4] = [0, 1, 2, 3];
+/// The seeds compared: of the first hundred, some that take little time, among
+/// them one that reads a value back and some with values over a lower ceiling.
+const SEEDS: [u64; 4] = [22, 44, 68, 92];
 
 /// [STATE-3, DER-2] each value and answer is the one reading every place by
 /// itself gives, at the ceiling of the rules; under a lower one a value is
