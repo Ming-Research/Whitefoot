@@ -688,9 +688,12 @@ fn a_range_requirement_reads_joined_slices_and_changed_ends() {
     };
     let ended = |row: &str, body: &str| probe("v: &[u64], n: u64", row, "  requires n <= v^.len;\n  requires forall low(k in 0_u64..n): v^[k] < 4_u64;", body);
     let excluded = |most: &str| probe("x: u64", "pure", &format!("  requires 4_u64 <= x;\n  requires x <= {most};"), "  match x {\n    4_u64 => {\n    }\n    5_u64 => {\n    }\n    else => {\n      at_least(n: 0_u64, least: 1_u64);\n    }\n  }");
+    // A join bounds a measure where an input reads it [STATE-4], and neither
+    // does, so the source states the length both slices have.
+    let stated = "  invariant two: part^.len == 2_u64;\n  need(v: part);";
     assert_verdicts(&[
-        ("either slice, both small", joined("4_u64", "pure", "  need(v: part);"), true),
-        ("either slice, one not known small", joined("2_u64", "pure", "  need(v: part);"), false),
+        ("either slice, both small", joined("4_u64", "pure", stated), true),
+        ("either slice, one not known small", joined("2_u64", "pure", stated), false),
         ("a write through either, the first read", joined("4_u64", "writes(v)", "  set part^[0_u64] = 9_u64;\n  need(v: &v^[0_u64..1_u64]);"), false),
         ("a write through either, the second read", joined("4_u64", "writes(v)", "  set part^[0_u64] = 9_u64;\n  need(v: &v^[2_u64..3_u64]);"), false),
         ("the end as passed", ended("pure", "  need(v: &v^[0_u64..n]);"), true),

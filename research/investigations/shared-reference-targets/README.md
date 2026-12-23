@@ -10,8 +10,10 @@ judgment, or a walk whose work is not polynomial in the graph.
 
 The new checker's permission, its access lists and the writes it finds in a
 loop now walk such a graph (`compiler/src/semantic/place_graph.rs`), one
-position at a time. The active checker's structural comparison still lists
-paths.
+position at a time. The structural checker walks
+the same graph since #1765: reference validity, effect rows, call overlap,
+exchange, window bounds, the regions of atomic statements and the key sets a
+reference to map entries follows.
 
 ## What grew with the lists (counts)
 
@@ -141,12 +143,84 @@ prototype: the write is decided by the arm the read has already taken.
   that reads through another reference grows about 13 times per level in the
   search over cases, which the bounded case analysis (#1749) replaces.
 
+## Where the active checker's time went
+
+`whitefootc --check` in seconds, run 51187935386, commit `29f0e10eb`. "Hash" is
+a probe that keeps the paths of a join and the published origins apart by a
+hash set instead of comparing pairs. The shapes, each a descent of n two-way
+choices from a reference parameter: *fields* takes one of two fields per level
+and writes; *write* takes one of two subscripts; *call* passes two such
+references to a function that writes both; *keep* calls a function that writes a
+row beside the reference, then writes through it.
+
+| Shape | n=8 | n=9 | n=10 | n=11 | n=11 with hash |
+| --- | --- | --- | --- | --- | --- |
+| fields | 0.028 | 0.069 | 0.252 | 1.338 | 1.332 |
+| write | 0.233 | 0.956 | 4.201 | 18.372 | 18.216 |
+| call | 2.080 | 9.375 | 43.924 | over 60 | over 60 |
+| keep | 0.272 | 1.109 | 4.863 | 21.156 | 21.289 |
+
+The comparison at joins is therefore not what makes the time grow, although
+its count grows 4-fold too. A profile of the same run (share of samples,
+callees included) shows what does:
+
+| Part | fields n=11 | write n=10 | call n=7 | keep n=9 |
+| --- | --- | --- | --- | --- |
+| Invalidation after a write (`invalidate_references_with_separation`), nearly all of it `supersede_reference_offsets`, once per written path | 36% | 65% | 26% | 57% |
+| The effect set (`EffectSet::add_path`), compared and sorted at each path | 48% | under 4% | under 4% | under 4% |
+| Comparing a call's effects (`check_call_pairwise_disjointness`) | - | - | 24% | under 4% |
+| The function analysis of the active proof engine, which the switch to the new checker deletes | under 4% | 29% | 38% | 33% |
+
+The last row lists the paths for itself, so while it decides verdicts the
+whole check of *write*, *call* and *keep* keeps growing 4-fold per level from
+that part alone.
+
+## After the structural checker walks the graph
+
+`whitefootc --check` in seconds, both compilers in one job, one run each, run
+51226520105: "before" is main at `478f502e5`, "after" is
+`1b4b242b4`.
+
+| Shape | | n=8 | n=9 | n=10 | n=11 |
+| --- | --- | --- | --- | --- | --- |
+| fields | before | 0.040 | 0.098 | 0.338 | 1.291 |
+| | after | 0.027 | 0.037 | 0.046 | 0.073 |
+| write | before | 0.323 | 1.333 | 5.976 | 25.522 |
+| | after | 0.117 | 0.383 | 1.541 | 6.304 |
+| call | before | 3.045 | 13.127 | 58.794 | over 60 |
+| | after | 2.656 | 11.042 | 48.167 | over 60 |
+| keep | before | 0.380 | 1.636 | 6.796 | 29.673 |
+| | after | 0.177 | 0.572 | 2.250 | 9.390 |
+
+*fields* now grows 1.3 to 1.6 times per level, against 2.5 to 3.8 times. The
+subscript shapes still grow about 4 times per level. *call* takes 82% to 87% of
+the time before, the least gain: at 8 levels it
+leaves 131,072 questions to the active flow in the two passes of a check, one
+for each pair of paths.
+
+Where paths are still listed:
+
+- The structural checker lists them for a loop header's description of a
+  rebound reference and for the text of a rejection that shows a whole effect
+  row, whose entries can themselves double per level. A rejection that names
+  one place finds it by a walk of the graph.
+- `check/separations.rs` lists the open pairs of paths, one question each, for
+  the active flow, and goes with it.
+- The active flow takes the paths each function writes and the places of each
+  reference holder as lists, and lowering lists the places of a chunked loop.
+
+The tests in `compiler/src/semantic/tests/shared_references.rs` hold the rest
+to the levels: pairs of nodes compared, at 4, 6 and 8 levels, are 161, 265 and
+401 for *fields*, 581, 1,077 and 1,733 for *write*, 1,327, 2,407 and 3,807 for
+*call*, and 861, 1,525 and 2,381 for *keep*. A refused write through a joined
+reference takes 185, 345 and 553 steps of a walk to find its place, where the
+checker listed 32 paths at 4 levels (runs 51232761109 and 51232759015).
+
 ## Limits
 
 - One shape of program, a descent through nested structs with fields or
   subscripts. No downstream program was counted; #1751 counts those.
 - A loop header that gathers the paths of a rebound reference still lists
   them; #1750 bounds that.
-- That the 4-fold growth of the comparison at joins is what makes the active
-  checker's time grow 4-fold per level (0.409, 1.700 and 7.488 s at 10, 11 and
-  12 levels, #1714) is inferred from the two rates, not tested by removing it.
+- The times and shares of the active checker above are of one run on a hosted
+  runner, on four shapes of generated program.

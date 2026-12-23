@@ -24,11 +24,15 @@
 //! once captured [REF-1, OWN-7], while the proof that separates two such
 //! values is available only along the control-flow edges it dominates.
 
+pub(crate) mod compare;
 mod offsets;
+pub(crate) mod sets;
 
 pub(crate) use offsets::{
     CapturedPlaceId, CapturedPlaceTable, FormalOffsetId, tracked_offset_place,
 };
+
+pub(crate) use sets::{Listing, PlaceSets, Places};
 
 use std::collections::HashMap;
 
@@ -480,6 +484,64 @@ pub(crate) enum PlaceStep {
 }
 
 impl PlaceStep {
+    /// The step with the value it captured of `source` no longer spelled by
+    /// it, for the one `capture` where one is named.
+    pub(crate) fn superseding(mut self, capture: Option<CaptureId>, source: CapturedTerm) -> Self {
+        if let Self::Index(index) | Self::Page(index) = &mut self
+            && index.term == source
+            && capture.is_none_or(|capture| index.capture == capture)
+        {
+            index.term = match source {
+                CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
+                CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
+                _ => source,
+            };
+        }
+        self
+    }
+
+    /// The selector that still names its current place.
+    pub(crate) fn spelled_index(self) -> Option<(CaptureId, CapturedTerm)> {
+        match self {
+            Self::Index(index) | Self::Page(index)
+                if matches!(
+                    index.term,
+                    CapturedTerm::Binding(_) | CapturedTerm::Place(_)
+                ) =>
+            {
+                Some((index.capture, index.term))
+            }
+            _ => None,
+        }
+    }
+
+    /// The superseded selector, as its original current-place class.
+    pub(crate) fn superseded_index(self) -> Option<(CaptureId, CapturedTerm)> {
+        let (Self::Index(index) | Self::Page(index)) = self else {
+            return None;
+        };
+        match index.term {
+            CapturedTerm::Superseded(binding) => {
+                Some((index.capture, CapturedTerm::Binding(binding)))
+            }
+            CapturedTerm::SupersededPlace(place) => {
+                Some((index.capture, CapturedTerm::Place(place)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The values the step captured.
+    pub(crate) fn captured(self) -> impl Iterator<Item = CapturedValue> {
+        match self {
+            Self::Index(index) | Self::Page(index) => [Some(index), None],
+            Self::Range(range) => [Some(range.start), Some(range.end)],
+            _ => [None, None],
+        }
+        .into_iter()
+        .flatten()
+    }
+
     /// This step without its captured values: its kind [REF-1].
     const fn kind(self) -> Self {
         match self {
@@ -706,82 +768,25 @@ impl ResolvedPlace {
         Ok(carried)
     }
 
-    /// The same path once `binding` has been written.
+    /// The same path once the storage `source` spells has been written.
     ///
-    /// An index this path captured from `binding` still holds the value the
-    /// binding had when the path was formed [REF-1], but the binding's
-    /// spelling now names another value, and an index term is interned by
-    /// that spelling [`CapturedValue::goal_identity`]. Such an index keeps
-    /// its occurrence, which still names the value it read, and loses the
-    /// spelling, so no fact about the binding's new value reaches a term over
-    /// this path. A range endpoint needs no conversion: its goal identity is
-    /// already its formation capture.
-    pub(crate) fn supersede_binding(&mut self, binding: BindingId) {
-        self.supersede_term(CapturedTerm::Binding(binding));
-    }
-
-    /// Keep a formed reference's offset value after its source support changes.
+    /// An index this path captured from `source` still holds the value it had
+    /// when the path was formed [REF-1], but the spelling now names another
+    /// value, and an index term is interned by that spelling
+    /// [`CapturedValue::goal_identity`]. Such an index keeps its occurrence,
+    /// which still names the value it read, and loses the spelling, so no fact
+    /// about the new value reaches a term over this path. A range endpoint
+    /// needs no conversion: its goal identity is already its formation
+    /// capture.
     pub(crate) fn supersede_term(&mut self, source: CapturedTerm) {
         for step in &mut self.path {
-            if let PlaceStep::Index(index) | PlaceStep::Page(index) = step
-                && index.term == source
-            {
-                index.term = match source {
-                    CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
-                    CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
-                    _ => source,
-                };
-            }
-        }
-    }
-
-    /// A join retains a capture's superseded classification on every edge.
-    pub(crate) fn supersede_capture(&mut self, capture: CaptureId, source: CapturedTerm) {
-        for step in &mut self.path {
-            if let PlaceStep::Index(index) | PlaceStep::Page(index) = step
-                && index.capture == capture
-                && index.term == source
-            {
-                index.term = match source {
-                    CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
-                    CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
-                    _ => source,
-                };
-            }
+            *step = step.superseding(None, source);
         }
     }
 
     /// Current-place selectors retained by these formed reference paths.
     pub(crate) fn spelled_indices(&self) -> impl Iterator<Item = (CaptureId, CapturedTerm)> + '_ {
-        self.path.iter().filter_map(|step| match step {
-            PlaceStep::Index(index) | PlaceStep::Page(index)
-                if matches!(
-                    index.term,
-                    CapturedTerm::Binding(_) | CapturedTerm::Place(_)
-                ) =>
-            {
-                Some((index.capture, index.term))
-            }
-            _ => None,
-        })
-    }
-
-    /// Superseded selectors, expressed as their original current-place class.
-    pub(crate) fn superseded_indices(
-        &self,
-    ) -> impl Iterator<Item = (CaptureId, CapturedTerm)> + '_ {
-        self.path.iter().filter_map(|step| match step {
-            PlaceStep::Index(index) | PlaceStep::Page(index) => match index.term {
-                CapturedTerm::Superseded(binding) => {
-                    Some((index.capture, CapturedTerm::Binding(binding)))
-                }
-                CapturedTerm::SupersededPlace(place) => {
-                    Some((index.capture, CapturedTerm::Place(place)))
-                }
-                _ => None,
-            },
-            _ => None,
-        })
+        self.path.iter().filter_map(|step| step.spelled_index())
     }
 
     /// The [ENT-2] steps shared by term and Goal formation. Resolved storage
@@ -1670,7 +1675,7 @@ impl PlaceMap {
         for (summary, paths) in map.bindings.iter_mut().zip(&function.reference_origins) {
             if !paths.is_empty() {
                 summary.reference = true;
-                summary.reference_paths.clone_from(paths);
+                summary.reference_paths = paths.list(Listing::HandOver);
             }
         }
         map.collect_block_bindings(
@@ -2091,7 +2096,7 @@ mod tests {
         );
         assert!(formed.is_exact_path());
         let mut superseded = formed.clone();
-        superseded.supersede_binding(BindingId(4));
+        superseded.supersede_term(CapturedTerm::Binding(BindingId(4)));
         assert!(superseded.is_exact_path());
 
         let carried = formed
@@ -2667,7 +2672,7 @@ mod tests {
                 (CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))
             ]
         );
-        path.supersede_binding(BindingId(1));
+        path.supersede_term(CapturedTerm::Binding(BindingId(1)));
         let PlaceStep::Index(superseded) = path.path[0] else {
             unreachable!("the first step is an index");
         };

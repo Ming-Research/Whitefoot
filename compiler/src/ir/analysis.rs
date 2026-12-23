@@ -25,7 +25,7 @@ use crate::semantic::model::{
     CheckedSourceProof, CheckedTargetDomainObligation, CheckedType, CheckedValue, FunctionId,
     NominalId,
 };
-use crate::semantic::{CheckedPlaceRoot, CheckedResolvedPlace};
+use crate::semantic::{CheckedPlaceRoot, CheckedPlaces};
 
 /// Which stage of the one IR a function is in [`super::IrFunction::phase`].
 ///
@@ -449,7 +449,7 @@ pub enum IrAnalysisInstruction {
         writable: Option<bool>,
         /// The places a write through the path may reach, where the checked
         /// tree resolves them at the formation [OWN-7]; empty elsewhere.
-        write_places: Vec<CheckedResolvedPlace>,
+        write_places: CheckedPlaces,
     },
     /// A reference variable takes a new path [REF-1].
     Rebind {

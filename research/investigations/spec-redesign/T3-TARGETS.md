@@ -121,10 +121,12 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 `t3.jsonl`, their rows deleted below: `inv1-neg-false-target-with-range-fact`,
 `inv1-neg-header-invariant-moving-index-write`, `range3-neg-written-err-propagated-route` and
 `type11-pos-measure-read-sealed`.
-Five that the later recheck of over-strict reports left waiting for it moved too:
+Seven that the later recheck of over-strict reports left waiting moved too:
 `op4-pos-an-element-length-through-a-range`,
 `der1-pos-a-call-writes-a-sibling-field-in-one-range`, `rel6-neg-a-call-writes-the-field-of-a-range-fact` and the two
-`state5-*-a-rebound-cursor-*` lines.
+`state5-*-a-rebound-cursor-*` lines, and `inv2-pos-a-field-invariant-gives-a-range-requirement` with its control
+`rel6-neg-a-field-invariant-too-weak-for-a-range-requirement`, whose type invariant has no range clause (run
+51303130671).
 
 #1656 cites REL-6 for a subscript a contract or an invariant reads whose bound is not derived, and OP-4 for one the body
 evaluates. Ten lines of section 4.1 with target REL-6 then reached it: `fn8-neg-formal-requirement-place-unbounded-subscript`,
@@ -175,7 +177,7 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 
-### 4.2 New cases (101)
+### 4.2 New cases (99)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -230,7 +232,6 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `inv2-neg-clear-of-a-broken-element` | `new-case` | reject REL-6 | waits for #1103 |
 | `inv2-neg-one-of-two-fields-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
 | `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
-| `inv2-pos-a-field-invariant-gives-a-range-requirement` | `new-case` | accept | waits for #1103 |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
@@ -247,7 +248,6 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
 | `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
 | `rel4-pos-a-page-length-in-an-ensures` | `new-case` | accept | waits for the subscript of a postcondition, which the new checker does not answer yet; the active stop PageLengthPostcondition does not reach a function the new checker decides |
-| `rel6-neg-a-field-invariant-too-weak-for-a-range-requirement` | `new-case` | reject REL-6 | waits for #1103 |
 | `type11-neg-atomic-recursive-value` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-construction-operand-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-container-element-broken-across-iterations` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
