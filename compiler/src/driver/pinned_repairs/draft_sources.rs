@@ -30,7 +30,7 @@ pub(super) const DRAFT_SOURCES: &[RepairPair] = &[
   high: u64;
 }
 
-fn clear(span: &Span, count: &u64) -> result: unit writes(count), writes(span.low), writes(span.high) {
+fn zero_all(span: &Span, count: &u64) -> result: unit writes(count), writes(span.low), writes(span.high) {
   set span^.low = 0_u64;
   set span^.high = 0_u64;
   set count^ = 0_u64;
@@ -52,7 +52,7 @@ fn main() -> status: std::process::ExitStatus pure {
   high: u64;
 }
 
-fn clear(span: &Span, count: &u64) -> result: unit writes(span.high), writes(span.low), writes(count) {
+fn zero_all(span: &Span, count: &u64) -> result: unit writes(span.high), writes(span.low), writes(count) {
   set span^.low = 0_u64;
   set span^.high = 0_u64;
   set count^ = 0_u64;

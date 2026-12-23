@@ -544,24 +544,28 @@ mod tests {
         }
     }
 
-    /// [PRE-2] under the draft's rules each host module's record is the text
-    /// of the draft's appendix B, and no other record changes.
+    /// [PRE-2] under the draft's rules the record of each host module the
+    /// draft's appendix B states is that text, and no other record changes,
+    /// `std::snapshot`'s among them, which the draft leaves out.
     #[test]
     fn the_host_modules_are_the_drafts_text_under_its_rules() {
         let appendix = include_str!("../../spec/next/kernel-appendix.md");
+        let mut hosts = 0;
         for (path, text) in RECORDS {
             let input = crate::SourceInput::new(path, text.as_bytes());
             let read = super::under_the_draft(input).bytes();
-            let host = HOST_MODULES
-                .iter()
-                .any(|module| *path == format!("std/{module}/module.wfm"));
-            if host {
-                let read = std::str::from_utf8(read).expect("text");
-                assert!(appendix.contains(&format!("```\n{read}```\n")), "{path} is the draft's text");
+            let stated = path
+                .strip_prefix("std/")
+                .and_then(|record| appendix.split(&format!(", the record `{record}`:\n\n```\n")).nth(1))
+                .and_then(|rest| rest.split("```\n").next());
+            if let Some(stated) = stated {
+                assert_eq!(std::str::from_utf8(read), Ok(stated), "{path} is the draft's text");
+                hosts += 1;
             } else {
                 assert_eq!(read, text.as_bytes(), "{path} has one text");
             }
         }
+        assert_eq!(hosts, HOST_MODULES.iter().filter(|module| **module != "snapshot").count());
     }
 
     /// [PRE-2] the checker's self-changing host handles are exactly the rows

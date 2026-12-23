@@ -119,7 +119,7 @@ binding's, which no effect row names). The verdicts that change are these four:
 | --- | --- | --- | --- |
 | `eff5-neg-contract-atomic-targets` | reject EFF-5 | reject SHARE-2 | tightened |
 | `eff5-pos-contract-atomic-disjoint-fields` | accept | reject SHARE-2 | tightened |
-| `eff1-pos-entries-indexed-payload-row` | run, exit 41 | reject SHARE-2 | tightened (table below) |
+| `eff1-pos-entries-indexed-payload-row` | run, exit 41 | reject EFF-1, and SHARE-2 with its row in order | tightened (table below) |
 | `share-neg-map-entries-as-a-range` | reject REF-4 | reject SHARE-2 | tightened (table below) |
 
 None of these four is in the four classes that conclusion section 6 lists for a program that goes from accepted to
@@ -147,20 +147,22 @@ it has no entry and is not rewritten.
 ## Rows the draft rules cannot judge yet
 
 A row here is a complete ledger line. The ledger test judges each entry of `t6.jsonl` under the draft rules and
-fails an entry whose target they do not reach, so these two are held here, and the block named beside each moves
+fails an entry whose target they do not reach, so these three are held here, and the block named beside each moves
 it into `t6.jsonl` when its checker merges and the row's target holds.
 
 | Row | What the draft rules reach today | Moved by |
 | --- | --- | --- |
+| `eff1-pos-entries-indexed-payload-row` | judgment differs: reject OP-1, the unresolved `shared_map_new`, an earlier stage than EFF-1's | C10, as the row below |
 | `eff1-pos-entries-indexed-payload-row-in-order` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10, the shared-state checker with a map a field of a state |
 | `share-neg-map-entries-as-a-range` | judgment differs: reject OP-1, the unresolved `shared_map_new` | C10 |
 
 ```jsonl
+{"id":"eff1-pos-entries-indexed-payload-row","target":{"kind":"reject","rule":"EFF-1"},"rules":["EFF-1"],"class":"tightened","why":"[EFF-1] orders the entries of a category by their reference parameters, and those of one parameter by the bytes of their paths, and a row of this source is in another order, so it is rejected at its complete `effects`. The row before was reject SHARE-2, which the case eff1-pos-entries-indexed-payload-row-in-order now has."}
 {"id":"eff1-pos-entries-indexed-payload-row-in-order","target":{"kind":"reject","rule":"SHARE-2"},"rules":["EFF-1","EFF-2","SHARE-2"],"class":"new-case","why":"eff1-pos-entries-indexed-payload-row with its effect row in EFF-1's order. Not one of the four classes of conclusion section 6 for an accepted program that becomes rejected (redundant-rule fallout, over the ceiling N, left out of the eight, snapshot and held): its ground is section 5, chapter 12, one shared object per atomic statement, and the rule map's row of SHARE-2. The binding of an atomic statement is the whole state of one handle's object, and entry and key-set targets leave, with the map a field of the state. The target `&store[keys]` names no handle's place, so under the redesigned rules the statement is SHARE-2's rejection at its handle (the failed condition is that the place is a handle). This is a reading of the map row and of SHARE-2's text: the shared-state work (C10 with T7) settles the form of the rejection when the new checker lands."}
 {"id":"share-neg-map-entries-as-a-range","target":{"kind":"reject","rule":"SHARE-2"},"rules":["REF-4","SHARE-2"],"class":"tightened","why":"Not one of the four classes of conclusion section 6 for an accepted program that becomes rejected (redundant-rule fallout, over the ceiling N, left out of the eight, snapshot and held): its ground is section 5, chapter 12, one shared object per atomic statement, and the rule map's row of SHARE-2. The binding of an atomic statement is the whole state of one handle's object, and entry and key-set targets leave, with the map a field of the state. The target `&store[keys]` names no handle's place, so under the redesigned rules the statement is SHARE-2's rejection at its handle (the failed condition is that the place is a handle). This is a reading of the map row and of SHARE-2's text: the shared-state work (C10 with T7) settles the form of the rejection when the new checker lands."}
 ```
 
-Both rows read the target as SHARE-2's rejection at the handle, from the rule map's note on SHARE-2 and the text of
+The last two rows read the target as SHARE-2's rejection at the handle, from the rule map's note on SHARE-2 and the text of
 SHARE-2; if C10 or T7 settles another rule or location for an entry target, the row changes before it moves.
 
 ## The cases of other families that cite OWN-1, REF-4, EFF-2 or ERR-4
