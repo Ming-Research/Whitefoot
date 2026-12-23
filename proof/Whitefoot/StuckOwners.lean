@@ -31,8 +31,8 @@ inductive StopOwner where
   and nothing whose release does work is left behind [OWN-1, OWN-2, REF-2,
   STOR-3, LIV-1] (part L4). -/
   | ownership
-  /-- Chapters 8 and 11: an operation's domain or a subscript's bound holds
-  [OP-17, OP-4] (parts L5, L8 and L9). -/
+  /-- Chapters 8 and 11: an operation's domain or the bounds of a subscript or
+  of a run hold [OP-17, OP-4, REF-4] (parts L5, L8 and L9). -/
   | operations
   /-- Chapter 9: the reasons `L6Stuck` lists (part L6). -/
   | calls
@@ -89,6 +89,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a joined context of a binding statement left no result",
      .exact "a join of a binding that no context this activation started writes",
      .exact "a join point of no binding statement's starting call",
+     .exact "a join in a function that starts no whole statement",
      .exact "an atomic statement inside another",
      .exact "an atomic statement on an object every handle of which has ended",
      .exact "an atomic statement on no object",
@@ -105,11 +106,14 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "no function of the site",
      .exact "a member with no call of a function of the source",
      .exact "a member that is no expression statement",
+     .exact whyTailInAtomic,
      -- A waiting host function takes a reference, which no start passes.
      .exact "a start of a host function"]),
    (.operations,
     [.around "the domain of " "'s row does not hold at its operands",
-     .exact "a subscript past the elements of a range reference"]),
+     .exact "a subscript past the elements of a range reference",
+     .exact "a run whose lower endpoint is past its upper one",
+     .exact "a run past the elements of the run it is taken of"]),
    (.typing,
     [.exact "an object's value that is a reference",
      .exact "a share of a place that holds no handle",
@@ -121,6 +125,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a range reference's referent read by a step other than a subscript",
      .exact "a range reference's referent read whole",
      .exact "a subscript offset that is no u64",
+     .exact "a run endpoint that is no u64",
      .exact "a construction that does not write each declared field",
      .exact "the exchange takes two references",
      .exact "a guard that is no Bool",
@@ -177,9 +182,9 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "" " names no row of the operation table",
      .around "no function " ""]),
    (.unmodeled,
-    -- A run of elements, and leaving an atomic statement by a jump (#1834).
-    [.exact leavingAtomic,
-     .exact "a run of elements waits for part L4",
+    -- An element of a run no reference holds, `v[lo..hi][i]` [OP-4]. No item
+    -- owes its row.
+    [.exact "a run of elements outside a borrow",
      -- A field place that is a measure, such as `len` (#1843); any other is
      -- the reader's to give.
      .exact "a field place waits for part L4",
@@ -187,6 +192,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      -- are their instances), and the place of a named constant (#762).
      .exact "a payload field place waits for part L4",
      .exact "a subscript waits for part L4",
+     .exact "a run of a base with no subscript",
      .exact "what is left of a binding a part moves out of waits for part L4",
      .exact "whether an atomic statement's handle is read-only waits for part L3",
      .exact "a generic identity waits for part L3",

@@ -366,13 +366,13 @@ private def afterStart (part : Bool) : String := textOf (ticket ++
 #eval expectNone "a transfer after a start" (checkEnd (afterStart false) [] 8)
 #eval expectNone "a transfer after a start that moves a part" (checkEnd (afterStart true) [] 8)
 
--- A transfer out of an atomic block, whose completion on that edge the rows
--- do not make.
+-- A transfer out of an atomic block, which SHARE-2 refuses: the function
+-- waits, so the block would hold a waiting call.
 #guard stops (textOf (
     ["fn again(n: u64, cell: Shared<u8>) -> r: u8 pure waits {", "  atomic value = &cell {",
      "    return musttail again(n: n, cell: move cell);", "  }", "  return 0_u8;", "}", ""] ++
     mainOf ["  let cell = shared_new::<u8>(value: 1_u8);", "  let r = again(n: 1_u64, cell: move cell);", exits "r"]
-      " waits")) oneNew == [leavingAtomic]
+      " waits")) oneNew == [whyTailInAtomic]
 
 /-! ## Calls in every position -/
 

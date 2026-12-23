@@ -31,10 +31,8 @@ edge for each outcome, both of a conditional and every arm of a `match`, even
 when two of them go to the same point. A conditional and a `match` test their
 value at `testPhase`. A propagation, from the point that has its operand's
 value, needs the edge of a success, and that of a failure where the return
-the failure makes goes on (`leavesVia`) [ERR-3]. Inside an atomic block it has
-no edge from there, and neither has a return, as the rows do not leave the
-block by one: both points are named. Elsewhere a return needs its edge where
-it goes on, or where its expression enters a function or makes an object
+the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
+it goes on too, or where its expression enters a function or makes an object
 first, as does the join of the calls its activation started (phase 9). The
 release that ends an activation (phase 4) has none, and every other point
 must continue. -/
@@ -66,8 +64,7 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
           | "return_stmt", _ =>
               let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
                 callsFunction prm src p.fn e || (objectOf prm src e).isSome
-              let inAtomic := (atomicAround f.body p.pos).isSome
-              if ends then none else some (if goesOn || first || inAtomic then [0] else [])
+              if ends then none else some (if goesOn || first then [0] else [])
           | _, _ => none
         match outcomes with
         | some ks => !(ks.all fun k => edges.any (·.choice == some k))
@@ -120,8 +117,8 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
 
 /-- Check the source projection against the targets that `callReadMap`
 actually writes [CALL-6, STATE-3]. Each outgoing edge must record the write,
-whose roots the arrival finds by the reference's value (`writtenRoots`). A
-write of a selection, or through a reference to a run, is not recorded. -/
+whose roots the arrival finds by the reference's value (`writtenRoots`), one
+root for each of its targets. A write of a selection is not recorded. -/
 private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
   let writes := callWrites σ info st.canon
   if writes.isEmpty then true
@@ -130,7 +127,6 @@ private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : Ca
     !edges.isEmpty && writes.zipIdx.all fun ((ref, row), i) =>
       let targets := st.targetsOf st.nodes.length ref
       row.selection == .whole && !targets.isEmpty &&
-        (targets.all fun t => t.capture == .plain && t.projection.isNone) &&
         edges.all fun e => e.result == some info.result &&
           e.writes.any fun (ver, r) => ver == info.writeName i && st.canon r == ref
 

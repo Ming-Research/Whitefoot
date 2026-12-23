@@ -83,6 +83,21 @@ section ends
 variable {ctl : Control P → Prop} {prm : RowParams} {src : Source} {act : ActId}
   {scope : List (String × String)} {fuel : Nat}
 
+private theorem runBaseEnds {held : Bool} {p : Place} {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) :
+    Fine ctl (withRunBase held p k) := by
+  cases held with
+  | true => exact .read _ _ hk
+  | false => exact hk _
+
+private theorem runEnds {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P}
+    (hk : ∀ h, Fine ctl (k h)) : Fine ctl (withRun sub? base lo hi k) := by
+  simp only [withRun]
+  repeat' first
+    | exact .outside _ (by unfold L6Stuck; decide)
+    | exact hk _
+    | refine RowEnds.read _ _ fun _ => ?_
+    | split
+
 private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withAtom prm src act scope fuel n k)) ∧
@@ -103,7 +118,12 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
         · exact hk _
         · exact .outside _ (literalValue_error ‹_›)
       · exact place _ _ fun q => .consume q _ hk
-      · exact place _ _ fun q => hk (.ref q)
+      · rename_i p _
+        cases runBorrow? p with
+        | none => exact place _ _ fun q => hk (.ref q)
+        | some r =>
+          exact place _ _ fun q => runBaseEnds fun base =>
+            atom _ _ fun lo => atom _ _ fun hi => runEnds hk
       · exact place _ _ fun q => .read q _ hk
       · exact .outside _ (by unfold L6Stuck; decide)
     · intro n k hk

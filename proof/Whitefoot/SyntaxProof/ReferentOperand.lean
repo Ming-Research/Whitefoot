@@ -78,6 +78,22 @@ private theorem reading {p : Place} {g : Held → Row P} {g' : Held → Row Q}
     apply other
     decide
 
+private theorem runBase {held : Bool} {p : Place} {g : Held → Row P} {g' : Held → Row Q}
+    {k : α → Row P} {l : α → Row Q} (next : ∀ h, Through R keep k l (g h) (g' h)) :
+    Through R keep k l (withRunBase held p g) (withRunBase held p g') := by
+  cases held with
+  | true => exact reading next
+  | false => exact next _
+
+private theorem run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P} {l : Held → Row Q} :
+    Through R keep k l (withRun sub? base lo hi k) (withRun sub? base lo hi l) := by
+  simp only [withRun]
+  repeat' first
+    | exact doneAt _
+    | (apply reading; intro)
+    | (apply outside; decide)
+    | split
+
 private theorem consuming {p : Place} {k : Held → Row P} {l : Held → Row Q} (move : keep ≠ true) :
     Through R keep k l (.consume p k) (.consume p l) := by
   intro s acc
@@ -126,10 +142,19 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           simpa [atomKeepsStore, kids] using safe h
         exact via (place p _ _ (fun h => (move h).elim)) (fun _ => consuming move)
       · rename_i x p kids
-        refine via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) ?_)
-          (fun q => doneAt (Held.ref q))
-        intro h
-        simpa only [atomKeepsStore, kids] using safe h
+        cases found : runBorrow? p with
+        | none =>
+          refine via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) ?_)
+            (fun q => doneAt (Held.ref q))
+          intro h
+          simpa only [atomKeepsStore, kids, found] using safe h
+        | some r =>
+          have parts (h : keep = true) : placeKeepsStore n (r.holder.getD r.base) = true ∧
+              atomKeepsStore n r.lo = true ∧ atomKeepsStore n r.hi = true := by
+            simpa only [atomKeepsStore, kids, found, Bool.and_eq_true] using safe h
+          exact via (place (r.holder.getD r.base) _ _ fun h => (parts h).1) fun _ => runBase fun _ =>
+            via (atom r.lo _ _ fun h => (parts h).2.1) fun _ =>
+              via (atom r.hi _ _ fun h => (parts h).2.2) fun _ => run
       · refine via (place _ _ _ ?_) (fun _ => reading (fun v => doneAt v))
         intro h
         have ok := safe h
@@ -237,7 +262,11 @@ private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope :
   | succ n =>
     by_cases borrow : name = "borrow_expr"
     · subst name
-      cases n <;> simp only [withAtom, kids, withPlace, step, execRow] <;>
+      have whole : runBorrow? suffix = none := by
+        unfold runBorrow?
+        rw [step]
+        rfl
+      cases n <;> simp only [withAtom, kids, whole, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
     have plain : withAtom prm src act scope (n + 1) b k =
         withPlace prm src act scope n (.node name [.node "pbase" [.leaf x], suffix])
@@ -363,19 +392,16 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Row
   split
   · rw [execRow, Reports]
     apply different; decide
-  · split
+  · dsimp only
+    split
     · rw [execRow, Reports]
-      apply different; decide
-    · dsimp only
-      split
-      · rw [execRow, Reports]
-        rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
-        simp [applyControl] at stop
-      · rw [execRow, Reports]
-        rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
-        simp only [applyControl] at stop
-        split at stop <;> try contradiction
-        exact different _ (by decide) sp (Stop.stuck.inj (StrandStep.stop.inj stop))
+      rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
+      simp [applyControl] at stop
+    · rw [execRow, Reports]
+      rintro ⟨env, m, st, f, callers, accs, eff, stop⟩
+      simp only [applyControl] at stop
+      split at stop <;> try contradiction
+      exact different _ (by decide) sp (Stop.stuck.inj (StrandStep.stop.inj stop))
 
 /-- The continuation of the right side of an assignment. -/
 private def assign (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
@@ -501,7 +527,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   rw [same keep, noCopies] at ref got
   have held : rootHeld m.store f.act (referentName r) = some (.owned vb) := by
     simp only [Place.redirectBy, List.find?_nil] at ref got
-    simp [rootHeld, placesAt, referentBinding_referentName, ref, got]
+    simp [rootHeld, rootHeldBy, placesAt, referentBinding_referentName, ref, got]
   rcases outcome with ⟨why, fail, eq⟩ | ⟨v, es, _, eq⟩
   · rw [eq, Reports] at report
     rw [spelling, route, report] at fail
