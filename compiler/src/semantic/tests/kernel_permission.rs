@@ -2448,17 +2448,17 @@ fn a_helper_that_marks_a_value_with_a_measure_and_reads_one_accumulates_nothing(
     assert_ne!(verdict, "granted", "{report}");
     assert_eq!(cells, [], "{report}");
     let rows = |test: &str| {
-        format!(
-            "const zeros: Array<u64, 2> =[0_u64, 0_u64];\n\nfn wipe(cells: &[Array<u64, 2>], at: u64) -> result: unit writes(cells) contract {{\n  requires at < cells^.len;\n}} {{\n{test}  set cells^[at] = zeros;\n  return unit;\n}}\n"
-        )
+        let functions = concrete(&format!(
+            "const zeros: Array<u64, 2> =[0_u64, 0_u64];\n\nfn wipe(cells: &[Array<u64, 2>], at: u64) -> result: unit writes(cells) contract {{\n  requires at < cells^.len;\n}} {{\n{test}  set cells^[at] = zeros;\n  return unit;\n}}\n\nfn loops(cells: &[Array<u64, 2>], n: u64) -> result: unit writes(cells) contract {{\n  requires 0_u64 < cells^.len;\n}} {{\n  for (i in 0_u64..n) {{\n    wipe(cells: cells, at: 0_u64);\n  }}\n  return unit;\n}}\n"
+        ));
+        let counted = only_loop(&functions, "loops");
+        (kind(&counted.verdict), counted.cells.len(), report(&functions, "loops"))
     };
-    let body = "    if 0_u64 < cells^.len {\n      wipe(cells: cells, at: 0_u64);\n    }\n";
-    let (verdict, cells, report) = helper_loop(&rows(""), "[Array<u64, 2>]", body);
-    assert_eq!(verdict, "granted", "{report}");
-    assert!(matches!(&cells[..], [Accumulation::Mark(_)]), "{cells:?}\n{report}");
-    let (verdict, cells, report) = helper_loop(&rows("  let length = cells^.len;\n"), "[Array<u64, 2>]", body);
+    let (verdict, cells, report) = rows("");
+    assert_eq!((verdict.as_str(), cells), ("granted", 1), "{report}");
+    let (verdict, cells, report) = rows("  let length = cells^.len;\n");
     assert_ne!(verdict, "granted", "{report}");
-    assert_eq!(cells, [], "{report}");
+    assert_eq!(cells, 0, "{report}");
 }
 
 /// [PAR-4] marks made through calls pair only where they write one value:
