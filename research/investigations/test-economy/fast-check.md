@@ -566,12 +566,13 @@ the smallest and largest seconds, and the newest run in the result:
 select count(*) as n, sum(x.millis>10000) as over_10s, min(x.millis) as min_ms, max(x.millis) as max_ms, max(t.run_id) as max_run
 from timed_tests x join timed t on t.work=x.work and t.at=x.at
 where x.test=(select test from tests_ever_reported where name='driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs' limit 1)
-  and x.millis is not null and t.workflow like '%fast%' and t.run_id>51300000000
+  and x.millis is not null and t.workflow like '%fast%' and t.run_id>51300000000 and t.run_id<=51381653115
 ```
 
-Result: `n` 39, `over_10s` 21, `min_ms` 7212, `max_ms` 18196, `max_run` 51381653115. The figures are pinned at that run:
-a re-run adds `and t.run_id<=51381653115`, which keeps every row of this result, since that run is the largest in it.
-Earlier planning quoted 19 of 37 over 10 s from an older query; the records added since give 21 of 39.
+The upper bound is R = 51381653115, the newest run in the result, so a re-run reads the same rows. The bounded
+query was run on 2026-12-23 and gave `n` 39, `over_10s` 21, `min_ms` 7212, `max_ms` 18196, `max_run` 51381653115:
+the figures in the list line (7.2 to 18.2 s, 21 of 39 over 10 s, runs up to 51381653115) are these.
+Earlier planning quoted 19 of 37 over 10 s from an older query; the bounded query above gives 21 of 39.
 
 ### What this does not show
 

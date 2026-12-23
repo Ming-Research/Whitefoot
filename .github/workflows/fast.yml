@@ -25,9 +25,10 @@
 # or that the list `.github/fast-whole-walks.txt` of main's commit names
 # (decision fast-checks-never-run-a-whole-walk), is not run by this workflow:
 # `fast-state.sh names` skips it before anything is built, and the results record
-# the name as a skipped test with the reason, which names the part to name
-# instead; the full check runs the whole walk. A `ledger/<id>` is refused, as a
-# failed test, for a commit whose ledger test does not read the entries named.
+# the name as a skipped test with the reason; the reason names the part to name
+# instead where the list gives one, and the full check runs the test whole. A
+# `ledger/<id>` is refused, as a failed test, for a commit whose ledger test does
+# not read the entries named.
 #
 # The tests run asking libtest for each test's seconds (`-Z unstable-options
 # --report-time`), which .github/junit.py writes as the testcase's time, so
@@ -202,8 +203,8 @@ jobs:
       # `_` joined by `::`, is given to cargo; `conformance/` and a case's id, of
       # lowercase letters, digits and `-`, to the corpus test; `ledger/` and an
       # entry's id to the ledger test; a name on the list of whole walks is
-      # skipped with the part to name instead. Any other is no test's name: it
-      # is said, and given to none.
+      # skipped, with the part to name instead where the list gives one. Any
+      # other is no test's name: it is said, and given to none.
       - name: Read the names
         id: names
         env:
