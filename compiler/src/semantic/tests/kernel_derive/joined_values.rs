@@ -5,7 +5,10 @@ use std::fmt::Write as _;
 
 use crate::semantic::kernel::derive::instances::ATOMS;
 use crate::semantic::kernel::derive::{Outcome, judge};
+use crate::semantic::kernel::number::Num;
+use crate::semantic::kernel::relation::{Atom, Relation};
 use crate::semantic::kernel::state::Trial;
+use crate::semantic::kernel::state::values::ValueId;
 
 use super::only_value;
 use super::read_values::{OVER, is_over, judged};
@@ -235,6 +238,30 @@ fn stopping_at_the_ceiling_changes_no_outcome() {
             )),
         ),
     ]);
+    // A window given with some elements, longer by more in each arm: its
+    // length after the join, and the last element, whose slot is counted from
+    // the length.
+    let mut arms = String::new();
+    for more in 0..8 {
+        let _ = write!(arms, "{}if n == {more}_u64 {{\n", if more == 0 { "  " } else { " else " });
+        for _ in 0..more {
+            arms.push_str("    place_back(window: v, value: k);\n");
+        }
+        arms.push_str("  }");
+    }
+    let window = |rest: &str| {
+        format!("fn probe(v: &Slots<u64, 16>, n: u64, k: u64) -> result: unit writes(v) contract {{\n  requires v^.len >= 1_u64;\n  requires v^.len <= 8_u64;\n}} {{\n  let before = v^.len;\n{arms}\n{rest}  return unit;\n}}\n")
+    };
+    programs.extend([
+        (
+            "lengths counted from a window's",
+            window("  let x = v^.len;\n  invariant same: x >= before;\n  invariant other: x <= 15_u64;\n"),
+        ),
+        (
+            "an element taken from the back",
+            window("  let x = take_back(window: v);\n  let y = v^.len;\n  invariant same: x == k;\n  invariant other: y <= 14_u64;\n"),
+        ),
+    ]);
     let mut kinds = [0; 2];
     for (what, items) in programs {
         let posed = Posed::of(&items, "probe");
@@ -258,6 +285,30 @@ fn stopping_at_the_ceiling_changes_no_outcome() {
         }
     }
     assert!(kinds.iter().all(|count| *count > 0), "{kinds:?}");
+}
+
+/// [DER-2] a sum is its terms and is no atom itself, so sums over one value
+/// name that value alone, however many they are.
+#[test]
+fn sums_name_their_terms() {
+    let posed = Posed::of("fn probe(n: u64, k: u64) -> result: unit pure {\n  invariant same: n <= k;\n  return unit;\n}\n", "probe");
+    let mut state = posed.kept.state().expect("the state forms").tried(1, Trial::default());
+    let (_, goal) = posed.goal(&mut state, "same");
+    let Relation::Atom(Atom::Compare(atom)) = &goal else { panic!("one comparison: {goal:?}") };
+    let [(n, _), (k, _)] = atom.terms() else { panic!("two values: {goal:?}") };
+    let mut past = |value: ValueId, terms: &[ValueId]| {
+        let terms = terms.iter().map(|term| (*term, Num::ONE)).collect::<Vec<_>>();
+        let mut values = vec![value];
+        for by in 1..=8 {
+            let sum = state.sum(&terms, &Num::from(by)).expect("the sum forms");
+            values.push(sum);
+            values.push(state.in_iteration(1, sum).expect("the iteration's sum forms"));
+        }
+        state.name_too_many(&values)
+    };
+    assert!(!past(*n, &[*n]));
+    assert!(past(*n, &[*k]));
+    assert!(past(*n, &[*n, *k]));
 }
 
 /// Two programs whose goal holds because what two reads of a join give is one

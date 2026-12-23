@@ -6,9 +6,10 @@
 //! formed one after another, the distinct values they name are counted, and
 //! past the ceiling the inputs left are not formed: the value is one over the
 //! ceiling, [`Unread::Below`] where a part of a formed value was asked for and
-//! [`Unread::Joined`] where a content's join was. A constant is no atom and
-//! does not count, and neither does what conditions compare, so a problem that
-//! opened the value formed in full would be over the ceiling too.
+//! [`Unread::Joined`] where a content's join was. Only what is an atom of a
+//! problem that opens the value counts: a constant is none, a sum is its
+//! terms, and what conditions compare is left out. So a problem that opened
+//! the value formed in full would be over the ceiling too.
 //!
 //! The value of a join that stopped is named by what it asks of each input,
 //! so two joins that ask the same are one value. What an input is asked is a
@@ -29,8 +30,8 @@ use super::values::{Node, Path, Step, Unread, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrPlaceId, IrValueId};
 
-/// The distinct values a value names through the joins and conditions it is
-/// formed of, itself included; none where they are more than the ceiling.
+/// The distinct values a value names, itself included where it is an atom of
+/// its own; none where they are more than the ceiling.
 pub(super) type Names = Option<Rc<HashSet<ValueId>>>;
 
 /// The inputs of a join formed so far, and what they name together.
@@ -107,16 +108,14 @@ impl State<'_> {
             return *most;
         }
         let past = self.ceiling.saturating_add(1);
-        let most = match self.inputs(value) {
-            Some(inputs) => {
-                let mut most = 1_usize;
-                for input in inputs {
-                    most = most.saturating_add(self.most_named(input)).min(past);
-                }
-                most
+        let most = if matches!(self.node(value), Node::OverCeiling(_)) {
+            past
+        } else {
+            let mut most = usize::from(self.is_atom(value));
+            for part in self.parts(value) {
+                most = most.saturating_add(self.most_named(part)).min(past);
             }
-            None if matches!(self.node(value), Node::OverCeiling(_)) => past,
-            None => usize::from(!self.is_constant(value)),
+            most
         };
         self.most_names.insert(value, most);
         most
@@ -126,23 +125,20 @@ impl State<'_> {
         if let Some(names) = self.names.get(&value) {
             return names.clone();
         }
-        let names = match self.inputs(value) {
-            Some(inputs) => {
-                let mut names = Some(HashSet::from([value]));
-                for input in inputs {
-                    names = names.zip(self.names(input)).and_then(|(mut names, more)| {
-                        names.extend(more.iter().copied());
-                        (names.len() <= self.ceiling).then_some(names)
-                    });
-                    if names.is_none() {
-                        break;
-                    }
+        let names = if matches!(self.node(value), Node::OverCeiling(_)) {
+            None
+        } else {
+            let mut names = Some(self.is_atom(value).then_some(value).into_iter().collect::<HashSet<_>>());
+            for part in self.parts(value) {
+                names = names.zip(self.names(part)).and_then(|(mut names, more)| {
+                    names.extend(more.iter().copied());
+                    (names.len() <= self.ceiling).then_some(names)
+                });
+                if names.is_none() {
+                    break;
                 }
-                names.map(Rc::new)
             }
-            None if matches!(self.node(value), Node::OverCeiling(_)) => None,
-            None if self.is_constant(value) => Some(Rc::default()),
-            None => Some(Rc::new(HashSet::from([value]))),
+            names.map(Rc::new)
         };
         self.names.insert(value, names.clone());
         names
@@ -157,12 +153,33 @@ impl State<'_> {
         }
     }
 
-    fn is_constant(&self, value: ValueId) -> bool {
+    /// The values whose names are `value`'s too: what it selects from, a
+    /// sum's terms, and what a value of one iteration is a copy of.
+    fn parts(&self, value: ValueId) -> Vec<ValueId> {
         match self.node(value) {
-            Node::Constant(_) => true,
-            Node::Operation { operands, .. } => operands.is_empty(),
-            _ => false,
+            Node::Sum { terms, .. } => terms.iter().map(|(term, _)| *term).collect(),
+            Node::InIteration { value, .. } => vec![*value],
+            _ => self.inputs(value).unwrap_or_default(),
         }
+    }
+
+    /// Whether a problem holds an atom for `value` itself.
+    fn is_atom(&self, value: ValueId) -> bool {
+        match self.node(value) {
+            Node::Constant(_) | Node::Sum { .. } | Node::InIteration { .. } => false,
+            Node::Operation { operands, .. } => !operands.is_empty(),
+            _ => true,
+        }
+    }
+
+    /// Whether a join of `values` would stop at the ceiling.
+    #[cfg(test)]
+    pub(crate) fn name_too_many(&mut self, values: &[ValueId]) -> bool {
+        let mut inputs = Inputs::default();
+        for value in values {
+            self.gather(&mut inputs, *value);
+        }
+        inputs.over
     }
 
     /// The value of the join at `block`, whose inputs are `contents` at
