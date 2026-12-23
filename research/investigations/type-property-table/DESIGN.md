@@ -103,7 +103,7 @@ cells listed below it.
 | `Frozen<T>` | value reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | none | (8, 8) | none |
 | `ConcurrentHashMap<V>` | entries owned | by parts | by parts | by parts | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | none | (32, 16) | none |
 | `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
-| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset | len exact | no | no | none | (24, 8) | none |
+| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset; injective | len exact | no | no | none | (24, 8) | none |
 | `DecisionCell` | none | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
 | the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
 | the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
@@ -134,10 +134,10 @@ rows, as their Drop cells differ. `Segments<T>` has the Reference origin
 `all` form ranges by REF-4's own sentences, as a page of a `Paged<T>` does. `Entries<V>` takes any place but a const
 item: the first version described it as only a reference's referent, which is
 how it is formed, but no rule restricts its placement, as none restricts a
-program's own fieldless opaque struct. Its Subscript cell is `entry offset`,
+program's own fieldless opaque struct. Its Subscript cell has `entry offset`,
 not `offset`: it selects an entry of type `Option<V>` through the target's key
-set, and no active rule states its slot map injective, though a key set's keys
-are distinct (line 2459). A type's element type and Copy, Drop and `==` read
+set. It has `injective` since SHARE-2 states that distinct indices select
+distinct entries below one formation, whose keys are distinct (item 1766). A type's element type and Copy, Drop and `==` read
 `by parts` for every declared nominal, so no cell restates `nocopy` or
 `nodrop`. The `==` cell is `no` for `Box` and the storage shapes other than
 `Array<T, N>`, which OP-16 leaves out of its structural clause by name. The
@@ -338,8 +338,8 @@ no decision or record grounds; the owner admitted both.
   decision does not reach an `Entries`, which RANGE-1 refuses at every step of
   a projection: it too has an offset subscript owing `i < len`, and a key
   set's keys are distinct (line 2459), so the owner's words as first written
-  admit it. The chapter's cells separate them twice: an `Entries` has the
-  Subscript cell `entry offset`, which selects an entry of type `Option<V>`
+  admit it. The chapter's cells separate them twice: an `Entries` has
+  `entry offset` in its Subscript cell, which selects an entry of type `Option<V>`
   through the key set, and the Parts cell `entries reached`, while a
   `Ring` has `offset; injective` and `elements owned`. So chapter 10 can state
   the property as an offset subscript over a type whose parts are elements. T2

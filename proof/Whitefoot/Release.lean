@@ -51,7 +51,7 @@ def walkParts (walk : Ty → Owned → List ObjId) (tys : List Ty) (ps : Parts) 
     | some (some w), some u => walk u w
     | _, _ => []
 
--- spec PRE-1 34a18f7ba1f0eb72
+-- spec PRE-1 55d6688b3ba9e87f
 /-- Walk the value of each `Some` entry once, one after another in the order
 that is an input of the execution. No order of the keys and no scan position
 fixes it. -/
