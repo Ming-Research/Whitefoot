@@ -1,5 +1,7 @@
 import Fixtures.PartEdges
 import Fixtures.FirstCaseCorners
+import Fixtures.FirstCase
+import Whitefoot.FirstCaseState
 
 /-!
 # Which forms of #1834 the model lacks (a probe, removed with its answer)
