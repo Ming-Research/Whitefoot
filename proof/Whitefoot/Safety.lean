@@ -1,6 +1,8 @@
 import Whitefoot.StateAcceptance
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
+import Whitefoot.SourceViews
+import Whitefoot.Realize
 import Whitefoot.Modules.Composition
 import Whitefoot.Interface.Constructs
 import Whitefoot.Judge

@@ -306,38 +306,19 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
       exact ⟨root.1, root.2, results, rfl⟩
     · exfalso
       apply hn
-      simp only [applyControl] at h
-      split at h
-      · cases h
-      · split at h
-        · rename_i c
-          exact absurd c root
-        · split at h
-          · cases h
-          · split at h
-            · cases h
-            · split at h
-              · split at h
-                · cases h
-                · split at h
-                  · cases h
-                  · split at h
-                    · split at h
-                      · split at h
-                        · rename_i n' hw
-                          cases h
-                          rw [setStrand_ended, lifecycleWrite_ended hw, hm]
-                        · cases h
-                      · cases h
-                    · cases h
-              · split at h
-                · split at h
-                  · rename_i n' hw
-                    cases h
-                    rw [setStrand_ended, writePairs_ended hw, dropActivation_ended, emit_ended, hm]
-                  · cases h
-                · cases h
-                  rw [setStrand_ended, lastReturn_ended, hm]
+      have other : (st.id.isEmpty && callers.isEmpty) = false := Bool.eq_false_iff.mpr root
+      simp only [applyControl, other, Bool.false_eq_true, ↓reduceIte] at h
+      generalize (if callers.isEmpty = true then st.resultTo.toList else f.dests) = dests at h
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (rename_i hw
+           cases h
+           first
+             | rw [setStrand_ended, lifecycleWrite_ended hw, hm]
+             | rw [setStrand_ended, writePairs_ended hw, dropActivation_ended, emit_ended, hm])
+        | (cases h
+           rw [setStrand_ended, lastReturn_ended, hm])
   | endExecution fn args status => exact .inr ⟨fn, args, status, rfl⟩
   | goto next =>
     exfalso; apply hn
@@ -579,7 +560,7 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
                       · rename_i n₂ h₂
                         cases hs
                         apply hn
-                        rw [setStrand_ended, dropActivations_ended, emit_ended, joinResults_ended h₂,
+                        rw [commit_ended, setStrand_ended, dropActivations_ended, emit_ended, joinResults_ended h₂,
                           reduceCells_ended h₁, emit_ended, hm]
                       · cases hs
                     · cases hs
@@ -590,7 +571,7 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
                     · rename_i n₁ h₁
                       cases hs
                       apply hn
-                      rw [setStrand_ended, lifecycleWrite_ended h₁, emit_ended, hm]
+                      rw [commit_ended, setStrand_ended, lifecycleWrite_ended h₁, emit_ended, hm]
                     · cases hs
                 · exact absurd ((atomicStep_ended hs).trans hm) hn
       · cases h
