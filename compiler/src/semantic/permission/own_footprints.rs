@@ -191,8 +191,18 @@ fn several(places: &PlaceMap, statement: &CheckedStatement) -> Vec<BindingId> {
             visit_read_bindings(value, &mut note);
             match target {
                 CheckedSetTarget::Place(target) => note(target.binding),
-                CheckedSetTarget::RangeIndex(target) => note(target.root.binding),
-                CheckedSetTarget::Storage(target) => target.binding().into_iter().for_each(&mut note),
+                CheckedSetTarget::RangeIndex(target) => {
+                    note(target.root.binding);
+                    for read in target.offsets() {
+                        visit_read_bindings(read, &mut note);
+                    }
+                }
+                CheckedSetTarget::Storage(target) => {
+                    target.binding().into_iter().for_each(&mut note);
+                    for read in target.offsets() {
+                        visit_read_bindings(read, &mut note);
+                    }
+                }
             }
         }
         CheckedStatement::Let { value, .. }
