@@ -125,7 +125,9 @@ private def ranged (name x : String) : Clause :=
   ("variable", pair (refs [ranged "p" "x"]) (refs [ranged "p" "y"]), "corresponds"),
   ("clause name", pair (refs [ranged "p" "x"]) (refs [ranged "q" "x"]), differs "contract clause 1"),
   ("clause name of a definition", pair (refs [.define "q" [.binder "m"], ranged "q" "x"])
-    (refs [.define "q" [.binder "m"], ranged "p" "x"]), differs "contract clause 1")]
+    (refs [.define "q" [.binder "m"], ranged "p" "x"]), differs "contract clause 1"),
+  ("variable of a parameter's clause", pair (passing [ranged "p" "x"]) (passing [ranged "p" "y"]), "corresponds"),
+  ("name of a parameter's clause", pair (passing [ranged "p" "x"]) (passing [ranged "q" "x"]), differs "generic 1")]
 
 /-! ## Written positions [PROG-5]
 
@@ -135,6 +137,9 @@ written, in every declaration's header, application and constant. -/
 private def heapFree (ds : List ItemView) : Program :=
   bundleProgram constructedFile { items := .heap (cat 0 1) :: caseAliases (cat 1 2) (cat 2 3) ++ ds ++ [mainWith []] }
 private def onHeap (ds : List ItemView) : String := sitesOf "PROG-5" (heapFree ds)
+/-- Recorded sites of the tokens of one written type or application. -/
+private def spans (root : Nat) (ss : List (Nat × Site)) : List ((Nat × Nat) × ArgumentSites) :=
+  ss.map fun (tok, s) => ((root, tok), { argument := s })
 private def boxU8 : TyW := tyN "Box" [tyP "u8"]
 private def at1 (root : Nat) (t : TyW) (d : DeclView) : DeclView :=
   { d with argumentSites := [((root, 0), { argument := cat 900 900 }), ((root, t.length - 2), { argument := cat 901 909 })] }
@@ -145,20 +150,32 @@ private def pick : ItemView := .decl (unitDecl "pick" [{ name := "T" }] 240)
 private def mark : ItemView :=
   .decl { kind := .struct, name := "Mark", site := cat 300 304, header := { generics := [{ name := "T" }] },
           fields := [{ name := "size", ty := tyP "u8", site := cat 305 309 }] }
-/-- Each position with `t` written in it. Its own site is the declaration's
-or the member's, where the declaration records none for the argument. -/
-private def positions (t : TyW) : List (String × List ItemView) :=
-  [("ordinary parameter", [.decl (unitDecl "k" [] 300 [] [{ name := "x", kind := "&", ty := t }])]),
-   ("member signature", [.decl (ifaceView "K" [{ name := "get", sig := takesTy t, site := cat 312 315 }] (cat 310 320))]),
-   ("function parameter", [.decl (unitDecl "k" [{ name := "g", kind := "fn", fnSig := some (takesTy t) }] 300)]),
-   ("binding argument", [ofT, .decl (bindingView "B" "I" [t] [] (cat 330 340))]),
-   ("entry argument", [runs, pick, .decl (bindingView "C" "J" []
+/-- Each position with `t` written in it. If `recorded`, the declaration has
+the site of `t`, and of the head of the application `t` is an argument of. -/
+private def positions (t : TyW) (recorded := false) : List (String × List ItemView) :=
+  let sited (root : Nat) (ss : List (Nat × Site)) (d : DeclView) : ItemView :=
+    .decl (if recorded then { d with argumentSites := spans root ss } else d)
+  [("ordinary parameter", [sited 0 [(0, cat 302 309)] (unitDecl "k" [] 300 [] [{ name := "x", kind := "&", ty := t }])]),
+   ("member signature", [sited 0 [(0, cat 313 314)]
+     (ifaceView "K" [{ name := "get", sig := takesTy t, site := cat 312 315 }] (cat 310 320))]),
+   ("function parameter", [sited 1 [(0, cat 303 308)]
+     (unitDecl "k" [{ name := "g", kind := "fn", fnSig := some (takesTy t) }] 300)]),
+   ("binding argument", [ofT, sited 0 [(0, cat 331 332), (1, cat 334 339)] (bindingView "B" "I" [t] [] (cat 330 340))]),
+   ("entry argument", [runs, pick, sited 1 [(0, cat 352 353), (1, cat 354 355)] (bindingView "C" "J" []
      [{ member := "run", fn := here "pick", targs := [t], site := cat 352 356 }] (cat 350 360))]),
-   ("initializer", [mark, .decl (constItem "mark" (tyN "Mark" [tyP "u8"])
-     [.construct (here "Mark") [t] none ["size"], .num 1 "u8"] (cat 310 340))])]
-#eval agree (List.zipWith (fun (n, ds) want => (n, onHeap ds, want)) (positions boxU8)
-  ["PROG-5 300..301", "PROG-5 312..315", "PROG-5 300..301", "PROG-5 330..340", "PROG-5 352..356", "PROG-5 310..340"])
-#eval agree ((positions (tyP "u8")).map fun (n, ds) => (n, onHeap ds, ""))
+   ("initializer", [mark, sited 1 [(0, cat 311 312), (1, cat 314 320)] (constItem "mark" (tyN "Mark" [tyP "u8"])
+     [.construct (here "Mark") [t] none ["size"], .num 1 "u8"] (cat 310 340))]),
+   ("nested construction", [mark, sited 2 [(0, cat 322 323), (1, cat 325 330)] (constItem "mark" (tyN "Mark" [tyP "u8"])
+     [.construct (here "Mark") [tyP "u8"] none ["size"], .construct (here "Mark") [t] none ["size"], .num 1 "u8"]
+     (cat 310 340))])]
+#eval agree (List.zipWith (fun (n, ds) want => (n, onHeap ds, want)) (positions boxU8 true)
+  ["PROG-5 302..309", "PROG-5 313..314", "PROG-5 303..308", "PROG-5 334..339", "PROG-5 354..355", "PROG-5 314..320",
+   "PROG-5 325..330"])
+-- Without a recorded site the report is at the declaration, member or entry.
+#eval agree (List.zipWith (fun (n, ds) want => (n ++ ", no recorded site", onHeap ds, want)) (positions boxU8)
+  ["PROG-5 300..301", "PROG-5 312..315", "PROG-5 300..301", "PROG-5 330..340", "PROG-5 352..356", "PROG-5 310..340",
+   "PROG-5 310..340"])
+#eval agree ((positions (tyP "u8") true).map fun (n, ds) => (n, onHeap ds, ""))
 
 -- `Option<Box<u8>>` is reported at `Box<u8>` alone, at any depth.
 private def optional (t : TyW) : TyW := tyN "Option" [t]
@@ -183,8 +200,6 @@ private def supplied : DeclView :=
 
 /-! ## The site of a form without a place [TYPE-8] -/
 
-private def spans (root : Nat) (ss : List (Nat × Site)) : List ((Nat × Nat) × ArgumentSites) :=
-  ss.map fun (tok, s) => ((root, tok), { argument := s })
 private def typed8 (d : DeclView) : String := sitesOf "TYPE-8" (withMain [sNominal, .decl d])
 private def runU8 : TyW := tyN "Run" [tyP "u8"]
 private def fieldRun (t : TyW) (payload : Bool) (ss : List (Nat × Site)) : DeclView :=
