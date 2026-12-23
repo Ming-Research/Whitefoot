@@ -5,7 +5,7 @@
 //!
 //! While a test records, or while the unit is judged under the draft's rules
 //! [`crate::RuleSet::Draft`], each site of the active checker forms its
-//! relation a second time through [`kernel::relation::form`] just before its
+//! relation a second time through [`kernel::relation::form_with_text`] just before its
 //! own formation. A test's recording keeps both outcomes, and each
 //! requirement and postcondition formed is kept in the unit's contract
 //! table, its clause's first formation. Under the draft's
@@ -36,9 +36,9 @@ use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Limit, Literal, Name,
-    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
-    WrittenComparison, WrittenText, form, form_atoms, form_with_text, written_comparison,
+    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Version,
+    WrittenComparison, WrittenText, form_atoms, form_with_text, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -277,18 +277,17 @@ impl Checker<'_, '_> {
         if matches!(new, Err(FormationFailure::Refused { .. })) && self.is_range(node) && !self.at_symbolic_instance(site) {
             return;
         }
-        let definitions = site.function.map_or_else(Vec::new, |function| self.written_definitions(function.node));
         let contract = |result_list: bool| Contract {
             node: selector.map_or(path, |selector| &selector.block).clone(),
             route: selector.and_then(|selector| selector.route),
             ordinal: selector.map_or(0, |selector| selector.ordinal),
             result_list,
             spelling: relation_spelling(tree, node),
-            definitions: definitions.clone(),
             range: self.is_range(node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
             type_bound: text.type_bound.clone(),
             reads: text.reads.clone(),
+            names: text.names.clone(),
             subscripts: text.subscripts.clone(),
         };
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
@@ -309,24 +308,6 @@ impl Checker<'_, '_> {
         if let Some(function) = site.function {
             contracts.add(function.id, clause, contract(function.result_list.is_some()));
         }
-    }
-
-    /// Each name the contract of the function at `function` defines, with
-    /// its expression as written.
-    fn written_definitions(&self, function: NodeId) -> Vec<(String, String)> {
-        let tree = &self.types.declarations.tree;
-        let Ok(Some(block)) = tree.first_child_with(function, Production::ContractBlock) else {
-            return Vec::new();
-        };
-        tree.children_with(block, Production::ContractDefine)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|definition| {
-                let name = self.types.declarations.identifier(definition).ok()?;
-                let expression = tree.first_child_with(definition, Production::Expr).ok()??;
-                Some((name, tree.source_spelling(expression).ok()?))
-            })
-            .collect()
     }
 
     /// What a test's recording keeps of the relation at `node`, formed `new`
@@ -506,15 +487,20 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
 
 impl Checker<'_, '_> {
     /// The new formation of the relation at `node` in `site`'s environment,
-    /// recorded nowhere: a certificate step's comparison [PRF-1].
-    pub(super) fn form_in(&self, site: RelationSite<'_>, node: NodeId) -> Result<Formed<Read>, FormationFailure> {
-        form(
-            node,
-            &Environment {
-                types: &*self.types,
-                site: &site,
-            },
-        )
+    /// recorded nowhere, and each subscript it reads: a certificate step's
+    /// comparison [PRF-1].
+    pub(super) fn form_in(
+        &self,
+        site: RelationSite<'_>,
+        node: NodeId,
+    ) -> (Result<Formed<Read>, FormationFailure>, Vec<Subscript>) {
+        let mut text = WrittenText::default();
+        let environment = Environment {
+            types: &*self.types,
+            site: &site,
+        };
+        let formed = form_with_text(node, &environment, &mut text);
+        (formed, text.subscripts)
     }
 
     /// A certificate step's comparison at `node`, its operator as written
@@ -881,9 +867,8 @@ impl Environment<'_, '_> {
     /// affine sum over the const generics it names. A derived argument, such
     /// as `M + 1` passed on by a generic caller, is formed from the symbolic
     /// const operation the checker interned for it; a product of two
-    /// symbolic consts, a quotient or a remainder is not affine, a compiler
-    /// limit of this formation's instance and no source verdict, since the
-    /// written relation names a const generic [REL-2].
+    /// symbolic consts, a quotient or a remainder is not affine, so the sum
+    /// names that operation itself, one value wherever it is read [CONST-1].
     fn const_value(&self, value: CheckedConst, ty: IntegerType) -> Result<Sum<Root>, Unanswered> {
         Ok(match value {
             CheckedConst::Value(value) => Sum::constant(Num::from(integer_value(ty, value))),
@@ -914,13 +899,9 @@ impl Environment<'_, '_> {
                     ConstOperation::Multiply => match (left.as_constant(), right.as_constant()) {
                         (Some(scale), _) => right.scaled(scale),
                         (_, Some(scale)) => left.scaled(scale),
-                        (None, None) => {
-                            return Err(Unanswered::Unsupported(Limit::DerivedConstArgument));
-                        }
+                        (None, None) => Sum::term(Root::DerivedConst(id, ty)),
                     },
-                    ConstOperation::Divide | ConstOperation::Remainder => {
-                        return Err(Unanswered::Unsupported(Limit::DerivedConstArgument));
-                    }
+                    ConstOperation::Divide | ConstOperation::Remainder => Sum::term(Root::DerivedConst(id, ty)),
                 }
             }
         })
@@ -988,7 +969,7 @@ impl Env for Environment<'_, '_> {
 
     fn version(&self, root: &Root, entry: bool) -> Option<Version> {
         match (self.site.site, root) {
-            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::Const(_)) => {
+            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::DerivedConst(..) | Root::Const(_)) => {
                 (!entry).then_some(Version::AtPoint)
             }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),
@@ -1324,6 +1305,7 @@ impl Env for Environment<'_, '_> {
                 nominals: &self.types.nominals,
                 elements: &self.types.elements,
                 derived_consts: &self.types.derived_consts,
+                constants: &self.types.checked_constants,
             }
             .parts(ty),
         }

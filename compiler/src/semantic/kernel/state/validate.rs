@@ -182,6 +182,7 @@ impl State<'_> {
             Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
+            | Node::NamedConst(_)
             | Node::Unspecified
             | Node::Iteration(_)
             | Node::Binder(_) => {}

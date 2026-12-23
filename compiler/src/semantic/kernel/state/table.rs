@@ -13,7 +13,9 @@
 //! says. A rebinding changes only the reference variable; a hold renews its
 //! root. A join keeps a value every arm gives and selects by arm otherwise,
 //! and a loop header keeps the entry value of a path no write in the loop
-//! may reach.
+//! may reach. A growth row's Result value cell keeps the window's length and
+//! elements, so at a header, as after the row, it writes the capacity alone
+//! (decision growth-keeps-filled-facts).
 
 use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare, may_overlap};
@@ -58,6 +60,12 @@ pub(super) enum Looked {
 /// The paths a write writes, each with the value it leaves there, or none
 /// where that is a new one.
 type Writes = Vec<(Path, Option<ValueId>)>;
+
+/// The path below a cell that a growth row's Result value cell gives a new
+/// value: the capacity [OP-10, OP-17].
+const fn renewed_by_growth() -> [Step; 2] {
+    [Step::Deref, Step::Measure(CheckedMeasure::Capacity)]
+}
 
 impl State<'_> {
     /// The value class of `value`.
@@ -868,8 +876,7 @@ impl State<'_> {
                     }
                     _ => {
                         let mut capacity = window;
-                        capacity.push(Step::Deref);
-                        capacity.push(Step::Measure(CheckedMeasure::Capacity));
+                        capacity.extend(renewed_by_growth());
                         vec![(capacity, None)]
                     }
                 };
@@ -1066,13 +1073,24 @@ impl State<'_> {
                 {
                     return Ok(None);
                 }
+                let grows = match instruction {
+                    IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => {
+                        self.storage_row(call)?.is_some_and(StorageRow::relocates)
+                    }
+                    _ => false,
+                };
                 let mut reached = false;
                 for access in self.accesses_with(Point::at(block, index)?, Subscripts::Unspecified)? {
                     if access.kind != AccessKind::Write || !access.place.may_reach(root) {
                         continue;
                     }
                     match access.place {
-                        Accessed::Places { node, .. } => {
+                        Accessed::Places { mut node, .. } => {
+                            if grows {
+                                node = renewed_by_growth()
+                                    .into_iter()
+                                    .fold(node, |at, step| self.places.step(at, step));
+                            }
                             if !writes.contains(&node) {
                                 writes.push(node);
                             }
@@ -1317,6 +1335,7 @@ impl State<'_> {
             | Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
+            | Node::NamedConst(_)
             | Node::Iteration(_)
             | Node::InIteration { .. }
             | Node::Binder(_)
@@ -1385,7 +1404,7 @@ impl State<'_> {
         measure: CheckedMeasure,
     ) -> Result<Option<ValueId>, StateFailure> {
         fixed_measure_const(ty, measure)
-            .map(|constant| self.const_argument(constant))
+            .map(|constant| self.const_argument(constant, IntegerType::U64))
             .transpose()
     }
 

@@ -5,9 +5,38 @@
 //! each name the callee's contract defines by what it is defined as [REL-1].
 
 use crate::diagnostic_repairs::described;
+use crate::semantic::kernel::relation::Meaning;
 
 /// The words of a relation that name nothing.
 const WORDS: &[&str] = &["forall", "in", "when", "is", "not", "band", "bor", "bxor", "bnot", "entry", "unchanged", "move"];
+
+/// The bytes of the character literal `text` starts with, its suffix
+/// included [FORM-5].
+fn character_literal(text: &str) -> Option<usize> {
+    let item = text.strip_prefix('\'')?;
+    let length = match item.strip_prefix('\\') {
+        Some(escape) if escape.starts_with("u{") => 1 + escape.find('}')? + 1,
+        Some(escape) => 1 + escape.chars().next()?.len_utf8(),
+        None => item.chars().next()?.len_utf8(),
+    };
+    let suffix = item[length..].strip_prefix('\'').filter(|suffix| suffix.starts_with('_'))?;
+    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    Some(text.len() - suffix.trim_start_matches(word).len())
+}
+
+/// The symbols of a source text with the byte each starts at: a character
+/// literal whole, so that what it quotes is never read as source, and every
+/// other character alone.
+pub(super) fn symbols(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let rest = &text[at..];
+        let length = character_literal(rest).or_else(|| rest.chars().next().map(char::len_utf8))?;
+        let start = at;
+        at += length;
+        Some((start, &rest[..length]))
+    })
+}
 
 /// One name written in a relation's text, with its bytes there.
 struct Name<'t> {
@@ -27,6 +56,10 @@ fn names(text: &str) -> Vec<Name<'_>> {
     let mut at = 0;
     while at < bytes.len() {
         match bytes[at] {
+            b'\'' => {
+                at += character_literal(&text[at..]).unwrap_or(1);
+                continue;
+            }
             b'(' | b'[' => depth += 1,
             b')' | b']' => depth = depth.saturating_sub(1),
             byte if word(byte) => {
@@ -80,31 +113,31 @@ pub(super) fn clause_name(text: &str) -> Option<&str> {
 }
 
 /// The parts of `text` between its separators `separator` outside every
-/// bracket, string and description.
-fn parts(text: &str, separator: char) -> Vec<&str> {
+/// bracket, string, character literal and description.
+fn parts<'t>(text: &'t str, separator: &str) -> Vec<&'t str> {
     let mut depth = 0_usize;
     let mut quoted = false;
     let mut start = 0;
     let mut parts = Vec::new();
-    let mut previous = ' ';
-    for (at, character) in text.char_indices() {
-        match character {
-            '"' if previous != '\\' => quoted = !quoted,
+    let mut previous = "";
+    for (at, symbol) in symbols(text) {
+        match symbol {
+            "\"" if previous != "\\" => quoted = !quoted,
             _ if quoted => {}
-            '(' | '[' | '{' | '\u{2039}' => depth += 1,
-            '<' if previous == ':' => depth += 1,
-            '>' if previous != ' ' && depth > 0 && text[..at].rfind("::<").is_some_and(|open| !text[open..at].contains('>')) => {
+            "(" | "[" | "{" | "\u{2039}" => depth += 1,
+            "<" if previous == ":" => depth += 1,
+            ">" if previous != " " && depth > 0 && text[..at].rfind("::<").is_some_and(|open| !text[open..at].contains('>')) => {
                 depth -= 1;
             }
-            ')' | ']' | '}' | '\u{203a}' => depth = depth.saturating_sub(1),
-            ':' if separator == ':' && (previous == ':' || text[at + 1..].starts_with(':')) => {}
-            _ if character == separator && depth == 0 => {
+            ")" | "]" | "}" | "\u{203a}" => depth = depth.saturating_sub(1),
+            ":" if separator == ":" && (previous == ":" || text[at + 1..].starts_with(':')) => {}
+            _ if symbol == separator && depth == 0 => {
                 parts.push(text[start..at].trim());
-                start = at + character.len_utf8();
+                start = at + symbol.len();
             }
             _ => {}
         }
-        previous = character;
+        previous = symbol;
     }
     parts.push(text[start..].trim());
     parts
@@ -112,14 +145,14 @@ fn parts(text: &str, separator: char) -> Vec<&str> {
 
 /// The label and the text of each argument of the call written `call`
 /// [GRAM-2]: a label is the name of the parameter it is passed for.
-fn arguments(call: &str) -> Option<Vec<(&str, &str)>> {
+pub(super) fn arguments(call: &str) -> Option<Vec<(&str, &str)>> {
     let inside = call.trim_end().strip_suffix(')')?;
     let open = parts_open(inside)?;
     let list = inside[open + 1..].trim();
     if list.is_empty() {
         return Some(Vec::new());
     }
-    parts(list, ',')
+    parts(list, ",")
         .into_iter()
         .map(|argument| argument.split_once(':').map(|(label, text)| (label.trim(), text.trim())))
         .collect()
@@ -131,21 +164,21 @@ fn parts_open(inside: &str) -> Option<usize> {
     let mut depth = 0_usize;
     let mut quoted = false;
     let mut open = None;
-    let mut previous = ' ';
-    for (at, character) in inside.char_indices() {
-        match character {
-            '"' if previous != '\\' => quoted = !quoted,
+    let mut previous = "";
+    for (at, symbol) in symbols(inside) {
+        match symbol {
+            "\"" if previous != "\\" => quoted = !quoted,
             _ if quoted => {}
-            '(' => {
+            "(" => {
                 if depth == 0 {
                     open = Some(at);
                 }
                 depth += 1;
             }
-            ')' => depth = depth.saturating_sub(1),
+            ")" => depth = depth.saturating_sub(1),
             _ => {}
         }
-        previous = character;
+        previous = symbol;
     }
     (depth > 0).then_some(open).flatten()
 }
@@ -155,14 +188,11 @@ fn is_path(text: &str) -> bool {
     text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_') && !text.contains([' ', '(', '{', '"'])
 }
 
-/// What `text`, a relation of a callee's contract, reads at a call written
-/// `call`: `definitions` are the names the contract defines, each with the
-/// expression it abbreviates. A bound variable an argument also names gets
-/// a name of its own, so that the argument keeps its meaning.
-pub(super) fn at_call(text: &str, definitions: &[(String, String)], call: &str) -> String {
-    let Some(arguments) = arguments(call) else {
-        return described("the callee's range clause");
-    };
+/// What `text`, a relation of a callee's contract, reads at a call that
+/// passes `arguments`: `meanings` are the names of the contract's own scope,
+/// each with what it stands for. A bound variable an argument also names
+/// gets a name of its own, so that the argument keeps its meaning.
+pub(super) fn at_call(text: &str, meanings: &[(String, Meaning)], arguments: &[(&str, &str)]) -> String {
     let taken = arguments.iter().flat_map(|&(_, argument)| names(argument)).map(|name| name.text).collect::<Vec<_>>();
     let renamed = bound_names(text)
         .into_iter()
@@ -178,12 +208,12 @@ pub(super) fn at_call(text: &str, definitions: &[(String, String)], call: &str) 
     let arguments = renamed
         .iter()
         .map(|(bound, fresh)| (*bound, fresh.as_str()))
-        .chain(arguments)
+        .chain(arguments.iter().copied())
         .collect::<Vec<_>>();
-    substituted(text, definitions, &arguments, definitions.len())
+    substituted(text, meanings, &arguments, meanings.len())
 }
 
-fn substituted(text: &str, definitions: &[(String, String)], arguments: &[(&str, &str)], depth: usize) -> String {
+fn substituted(text: &str, meanings: &[(String, Meaning)], arguments: &[(&str, &str)], depth: usize) -> String {
     let mut written = String::with_capacity(text.len());
     let mut from = 0;
     for name in names(text) {
@@ -208,10 +238,15 @@ fn substituted(text: &str, definitions: &[(String, String)], arguments: &[(&str,
                     }
                 }
             }
-        } else if let Some((_, definition)) = definitions.iter().find(|(defined, _)| defined == name.text)
-            && depth > 0
-        {
-            super::payloads::grouped(substituted(definition, definitions, arguments, depth - 1))
+        } else if let Some((_, meaning)) = meanings.iter().find(|(noted, _)| noted == name.text) {
+            match meaning {
+                Meaning::Define(definition) if depth > 0 => {
+                    super::payloads::grouped(substituted(definition, meanings, arguments, depth - 1))
+                }
+                Meaning::Define(_) => described("a value the contract defines"),
+                Meaning::Constant(Some(literal)) => literal.clone(),
+                Meaning::Constant(None) => described("a const argument of the call"),
+            }
         } else {
             continue;
         };
@@ -246,14 +281,18 @@ fn is_slice(place: &str) -> bool {
 /// `count`; `None` where the text does not write that many, as where one
 /// written equality is formed as the equalities of its parts.
 pub(super) fn conclusion(clause: &str, ordinal: usize, count: usize) -> Option<String> {
-    let [_, conclusions] = parts(clause, ':').try_into().ok()?;
-    let conclusions = parts(conclusions, ',');
+    let [_, conclusions] = parts(clause, ":").try_into().ok()?;
+    let conclusions = parts(conclusions, ",");
     (conclusions.len() == count).then(|| conclusions.get(ordinal).map(|text| (*text).to_owned())).flatten()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{at_call, conclusion, free_names};
+    use super::{Meaning, arguments, conclusion, free_names};
+
+    fn at_call(text: &str, meanings: &[(String, Meaning)], call: &str) -> String {
+        super::at_call(text, meanings, &arguments(call).expect("the call's arguments are read"))
+    }
 
     #[test]
     fn a_clause_reads_the_arguments_of_the_call() {
@@ -286,16 +325,41 @@ mod tests {
     }
 
     #[test]
-    fn a_definition_is_what_it_abbreviates() {
-        let definitions = [("cells", "rows.items"), ("total", "first + second")].map(|(name, text)| (name.to_owned(), text.to_owned()));
+    fn a_name_of_the_contract_is_what_it_stands_for() {
+        let meanings = [
+            ("cells", Meaning::Define("rows.items".to_owned())),
+            ("total", Meaning::Define("first + second".to_owned())),
+            ("most", Meaning::Constant(Some("4_u64".to_owned()))),
+            ("size", Meaning::Constant(None)),
+        ]
+        .map(|(name, meaning)| (name.to_owned(), meaning));
         assert_eq!(
             at_call(
-                "forall zero(k in 0_u64..total) when k != items: cells[k] == 0_u64, total <= 4_u64",
-                &definitions,
+                "forall zero(k in 0_u64..total) when k != items: cells[k] == 0_u64, total <= most, k < size",
+                &meanings,
                 "needs(rows: move mine, first: n, second: 1_u64, items: m)"
             ),
-            "forall zero(k in 0_u64..(n + 1_u64)) when k != m: mine.items[k] == 0_u64, (n + 1_u64) <= 4_u64"
+            "forall zero(k in 0_u64..(n + 1_u64)) when k != m: mine.items[k] == 0_u64, (n + 1_u64) <= 4_u64, k < \u{2039}a const argument of the call\u{203a}"
         );
+    }
+
+    /// [FORM-5] What a character literal quotes neither ends an argument nor
+    /// closes the call, and names nothing.
+    #[test]
+    fn a_character_literal_is_one_symbol() {
+        for literal in [
+            "','_u8", "')'_u8", "'('_u8", "'>'_u8", "'<'_u8", "']'_u8", "'['_u8", "':'_u8", "' '_u8", "'\"'_u8",
+            r"'\''_u8", r"'\\'_u8", r"'\u{e9}'_u32",
+        ] {
+            assert_eq!(arguments(&format!("need(c: {literal}, n: t)")), Some(vec![("c", literal), ("n", "t")]));
+            assert_eq!(arguments(&format!("need(n: t, c: {literal})")), Some(vec![("n", "t"), ("c", literal)]));
+            assert_eq!(arguments(&format!("need(c: {literal}, d: {literal})")), Some(vec![("c", literal), ("d", literal)]));
+        }
+        assert_eq!(
+            at_call("forall valid(j in 0_u64..n): r^[j] < 'n'_u8, a <= '\\''_u8", &[], "need(r: &rows, n: t, a: 'j'_u8)"),
+            "forall valid(j in 0_u64..t): rows[j] < 'n'_u8, 'j'_u8 <= '\\''_u8"
+        );
+        assert_eq!(conclusion("forall c(j in 0_u64..n): r[j] != ','_u8, r[j] != ':'_u8", 1, 2).as_deref(), Some("r[j] != ':'_u8"));
     }
 
     #[test]

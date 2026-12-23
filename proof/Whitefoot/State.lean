@@ -209,6 +209,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val .own => []
   | .val (.lit _) => []
   | .val (.row _ args) => args
+  | .val (.construct _ fields) => fields.map (·.2)
   | .val (.read ver path) => ver :: path.subscripts
   | .val (.refRead reads _) => reads.flatMap RefRead.operands
   | .val (.slot ver src path) => ver :: src.ref :: (src.projection.toList ++ path.subscripts)
@@ -545,7 +546,6 @@ def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationP
   steps r.path ++ (match r.selection with
     | .whole => []
     | .measure m => [.measure m]
-    | .all => [.every]
     | sel => [.group sel]) ++ steps r.suffix
 
 /-- A terminal content or measure, or the support of a selection.
@@ -578,7 +578,7 @@ def SameLayout (σ : StateSetting) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) 
   layoutPaths σ ty a q = layoutPaths σ ty b q ∧
     match q with
     | .slot z => σ.slot ty a z = σ.slot ty b z
-    | .offsets sel => ∀ idx, σ.rowOffsets ty a sel idx = σ.rowOffsets ty b sel idx
+    | .rowSlots sel => ∀ idx, σ.rowSlots ty a sel idx = σ.rowSlots ty b sel idx
     | .measure m => σ.measurePath ty a m = σ.measurePath ty b m ∧ σ.measure ty m a = σ.measure ty m b
 
 /-- The part one step of an observation reaches in a value, and its type: a
@@ -613,6 +613,14 @@ def layoutApart (σ : StateSetting) (a : Owned) (ty : σ.Ty) (s t : ObservationS
         | .index _ => true
         | _ => false)
 
+/-- Whether each slot a row's selector names lies apart from the words of the
+layout. A row may name a slot no subscript selects, of which `layoutApart`
+says nothing. -/
+def slotsApart (σ : StateSetting) (a : Owned) (ty : σ.Ty) (sel : SRowSelection) (idx : String → Option Int)
+    (q : LayoutQuery) : Bool :=
+  (σ.rowSlots ty a sel idx).all fun ks => ks.all fun k =>
+    (layoutPaths σ ty a q).all (pathsApart (σ.toRelSetting.slotPath ty k))
+
 def observePath (σ : StateSetting) (idx : String → Option Int) :
     ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
   | [], path, ty, w, projected =>
@@ -635,17 +643,24 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         if projected then [] else
           (layoutPaths σ ty a q).map fun p =>
             ({ path := path ++ p, value := a.at? p, support := true, descriptor := true } : ObservedPart)
+    let atSlot := fun (slot : Option Nat) (el : σ.Ty) =>
+      match slot with
+      | some i => { absent with number := some (Int.ofNat i) } ::
+          under (if projected then [i] else σ.toRelSetting.slotPath ty i) el
+      | none => [absent]
     let atIndex := fun (z : Int) =>
       match w, σ.element ty with
       | some a, some el =>
         let slot := if projected then
             if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none
           else σ.slot ty a z
-        dependencies (.slot z) ++ (match slot with
-        | some i => { absent with number := some (Int.ofNat i) } ::
-            under (if projected then [i] else σ.toRelSetting.slotPath ty i) el
-        | none => [absent])
+        dependencies (.slot z) ++ atSlot slot el
       | _, _ => [absent]
+    let atStored := fun (i : Nat) =>
+      match σ.element ty with
+      | none => [absent]
+      | some el =>
+        atSlot (w.bind fun a => if projected then (if i < a.partCount then some i else none) else some i) el
     match step with
     | .missing => [{ absent with typed := false }]
     | .field f =>
@@ -679,13 +694,15 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
           let l ← idx lo
           let h ← idx hi
           if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
-        | _ => σ.rowOffsets (if projected then σ.projectionTy ty else ty) a sel idx
+        | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
       let deps := match sel with
         | .interval .. => []
-        | _ => dependencies (.offsets sel)
+        | _ => dependencies (.rowSlots sel)
       deps ++ (match positions with
       | none => [{ absent with typed := false }]
-      | some offsets => absent :: offsets.flatMap fun i => atIndex (Int.ofNat i))
+      | some positions => absent :: positions.flatMap fun i => match sel with
+        | .interval .. => atIndex (Int.ofNat i)
+        | _ => atStored i)
 
 /-- Resolve the logical slot before appending its physical suffix.
 A range's own length and offset bounds depend only on its capture. -/
@@ -758,6 +775,7 @@ def readContent (σ : StateSetting) (memo : List (String × Option Held))
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
 of its own the valuation's, a row's result its Result value at its operands,
+a construction the aggregate of its fields' values,
 a read the part of its version's content its path selects, the content
 itself along no path, a reference included, a measure the
 measure's value, a reference the path of the target whose condition holds.
@@ -777,6 +795,8 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .val .own => v.own n.name
   | .val (.lit w) => some (.owned w)
   | .val (.row r args) => ((args.mapM (contentValue memo)).bind (σ.apply r)).map Held.owned
+  | .val (.construct tag fields) =>
+    ((fields.map (·.2)).mapM (contentValue memo)).map fun ws => .owned (.agg false tag (Parts.ofList (ws.map some)))
   | .val (.read ver path) => readContent σ memo tyOf ver path
   | .val (.refRead reads selection) =>
     match reads.filter (RefRead.selected (selection.origin v.took) v memo) with
@@ -1057,6 +1077,12 @@ def observed {σ : StateSetting} (st : State σ) (d : FormalReads)
     (w : Option Owned) (includeEntry : Bool := false) : List ObservedPart :=
   (observedEach st d memo entry ty w includeEntry).flatten
 
+/-- Whether a formal's version agrees with the store at the point: the
+snapshot is the store at entry, and the version is observed as the store is.
+An observation below a selection that fails tells no content from another, so
+the version of a range also has the range's length. Any other referent the
+formal observes has a content in the version where the store has one, and each
+lies in its type's range. -/
 def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
     (memo : List (String × Option Held)) (entry now : Store) (root ver : String) (p : Place) : Bool :=
   let e := entryVerName root
@@ -1071,7 +1097,9 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
       decide (contentValue memo e = captureContents entry h) &&
       (match h with
        | .range _ es => version.any fun w => w.partCount == es.length
-       | _ => true) &&
+       | _ => parts.isEmpty || (version.isSome == actual.isSome &&
+           version.all (fun w => inTypeRange σ (.owned w) current) &&
+           actual.all (fun w => inTypeRange σ (.owned w) current))) &&
       parts.all (·.all (·.typed)) && decide (parts = observedEach st d memo entry ty version)
   | _, _, _ => false
 

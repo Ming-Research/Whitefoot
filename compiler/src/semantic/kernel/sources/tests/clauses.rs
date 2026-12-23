@@ -324,7 +324,7 @@ fn caller() -> result: u64 pure {
             .expect("read")
             .expect("the payload's first cell");
         let length = state
-            .clause_linear(at, roots, &[zero], &clause.binders[0].1)
+            .clause_linear(at, roots, &[zero], &clause.binders[0].1, Some(IntegerType::U64))
             .expect("upper bound")
             .expect("the payload's length");
         let exists = holds(&[(length, 1)], Written::Greater, &[], 0);
@@ -449,4 +449,235 @@ fn local_invariant_point(kept: &KeptForm) -> Point {
             _ => None,
         })
         .expect("a local invariant record")
+}
+
+/// [CONST-1, REL-3] A range that ends at a const argument no affine sum
+/// states ends at one value: the caller's own range over the same argument
+/// gives the requirement, and one over another argument does not.
+#[test]
+fn a_range_ends_at_a_derived_const_argument() {
+    let items = "fn need<const n: u64>(a: &[u64]) -> r: unit pure contract {
+  requires n <= a^.len;
+  requires forall small(k in 0_u64..n): a^[k] <= 10_u64;
+} {
+  return unit;
+}
+
+fn hand<const n: u64>(a: &[u64]) -> r: unit writes(a) contract {
+  requires n <= a^.len;
+  ensures n <= a^.len;
+  ensures forall small(k in 0_u64..n): a^[k] <= 10_u64;
+} {
+  for (
+    i in 0_u64..n,
+    invariant forall filled(k in 0_u64..i): a^[k] <= 10_u64
+  ) {
+    set a^[i] = 1_u64;
+  }
+  return unit;
+}
+
+fn inner<const m: u64>(a: &[u64]) -> r: unit writes(a) {
+  hand::<m / 2>(a: a);
+  need::<m / 2>(a: a);
+  return unit;
+}
+";
+    for (source, valid) in [(items.to_owned(), true), (items.replace("hand::<m / 2>", "hand::<m / 3>"), false)] {
+        with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
+            assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
+            let goal = sources.draft_only.iter()
+                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                .expect("the range requirement is judged");
+            assert_eq!(goal.answer.outcome == Outcome::Proved, valid, "{goal:?}");
+        });
+    }
+}
+
+/// A callee whose range clause names its parameters and a `define`.
+const VALID: &str = "fn need(cells: &Array<u64, 4>, m: u64) -> r: unit pure contract {
+  define limit = 4_u64;
+  requires m <= limit;
+  requires forall valid(j in 0_u64..m): cells^[j] < limit;
+} {
+  return unit;
+}
+";
+
+/// The outcome of every goal the sources judged, the records' and the
+/// draft-only ones.
+fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
+    use super::super::{ExitAnswer, Slot};
+    let mut outcomes = sources.draft_only.iter().map(|goal| goal.answer.outcome.clone()).collect::<Vec<_>>();
+    for slot in &sources.answers {
+        match slot {
+            Slot::One(answer) => outcomes.push(answer.outcome.clone()),
+            Slot::Inputs(answers) => outcomes.extend(answers.iter().map(|(_, answer)| answer.outcome.clone())),
+            Slot::Exits(exits) => outcomes.extend(exits.iter().filter_map(|exit| match exit {
+                ExitAnswer::Judged { answer, .. } => Some(answer.outcome.clone()),
+                _ => None,
+            })),
+            Slot::Other | Slot::Certified => {}
+            other => panic!("an unanswered record: {other:?}"),
+        }
+    }
+    outcomes
+}
+
+/// A call that passes a character literal still gives its clause in the
+/// caller's names, and a literal the clause writes is no parameter
+/// [FORM-5].
+#[test]
+fn a_range_requirement_keeps_the_character_literals_of_its_call() {
+    use crate::diagnostic_repairs::sources as words;
+    let mut wrong = Vec::new();
+    for passed in ["','_u8", "')'_u8", "'('_u8", r"'\''_u8"] {
+        let call = format!("need(cells: &rows, m: t, a: {passed})");
+        let source = format!(
+            "fn need(cells: &Array<u8, 4>, m: u64, a: u8) -> r: unit pure contract {{\n  requires m <= 4_u64;\n  requires forall valid(j in 0_u64..m): cells^[j] < a, cells^[j] <= 'a'_u8;\n}} {{\n  return unit;\n}}\n\nfn inner(v: u8, n: u64) -> r: unit pure contract {{\n  requires n <= 4_u64;\n}} {{\n  let t = n;\n  let rows = array_filled::<u8, 4>(value: v);\n  {call};\n  return unit;\n}}\n"
+        );
+        let clause = format!("forall valid(j in 0_u64..t): rows[j] < {passed}, rows[j] <= 'a'_u8");
+        with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
+            let payload = sources.draft_only.iter()
+                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                .and_then(|goal| goal.answer.payload.as_ref());
+            if payload.is_none_or(|payload| payload.repairs != [words::add_range_loop(&call, &clause)]) {
+                wrong.push(format!("{passed}: {payload:?}; unformed {:?}", sources.unformed));
+            }
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [DIAG-5, REL-1] an unproved range requirement's repair names what the
+/// caller names: a requirement where the caller's entry has a name for each
+/// value the clause reads, never a condition, and always a loop before the
+/// call. Each route, carried out, is a valid program and proves the call's
+/// range requirement, with every other goal of its.
+#[test]
+fn a_range_requirements_repair_is_in_its_callers_names() {
+    use crate::diagnostic_repairs::sources as words;
+    let program = |head: &str, body: &str| format!("{VALID}\nfn inner({head} {{\n{body}  return unit;\n}}\n");
+    let passed = "rows: &Array<u64, 4>, n: u64) -> r: unit pure contract {\n  requires n <= 4_u64;\n}";
+    let written = "rows: &Array<u64, 4>, n: u64) -> r: unit writes(rows) contract {\n  requires n <= 4_u64;\n}";
+    let own = "v: u64, n: u64) -> r: unit pure contract {\n  requires n <= 4_u64;\n}";
+    let filled = "  let rows = array_filled::<u64, 4>(value: v);\n";
+    let establish = |place: &str| {
+        format!("  for (\n    i in 0_u64..t,\n    invariant forall small(j in 0_u64..i): {place}[j] < 4_u64\n  ) {{\n    set {place}[i] = 0_u64;\n  }}\n")
+    };
+    let cases = [
+        (
+            program(passed, "  let t = n;\n  need(cells: rows, m: t);\n"),
+            vec![
+                words::add_requirement("forall valid(j in 0_u64..n): rows^[j] < 4_u64"),
+                words::add_range_loop("need(cells: rows, m: t)", "forall valid(j in 0_u64..t): rows^[j] < 4_u64"),
+            ],
+            vec![
+                program(
+                    &passed.replace("\n}", "\n  requires forall valid(j in 0_u64..n): rows^[j] < 4_u64;\n}"),
+                    "  let t = n;\n  need(cells: rows, m: t);\n",
+                ),
+                program(written, &format!("  let t = n;\n{}  need(cells: rows, m: t);\n", establish("rows^"))),
+            ],
+        ),
+        (
+            program(own, &format!("  let t = n;\n{filled}  need(cells: &rows, m: t);\n")),
+            vec![words::add_range_loop("need(cells: &rows, m: t)", "forall valid(j in 0_u64..t): rows[j] < 4_u64")],
+            vec![program(own, &format!("  let t = n;\n{filled}{}  need(cells: &rows, m: t);\n", establish("rows")))],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (case, (rejected, repairs, repaired)) in cases.iter().enumerate() {
+        with_sources_of(rejected, "inner", &mut one(), |_, _, sources| {
+            let payload = sources.draft_only.iter()
+                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                .and_then(|goal| goal.answer.payload.as_ref());
+            match payload {
+                Some(payload)
+                    if payload.disposition == Disposition::Unproved
+                        && payload.instance.as_deref() == Some("need")
+                        && payload.repairs == *repairs => {}
+                _ => wrong.push(format!("case {case}: {payload:?}; unformed {:?}", sources.unformed)),
+            }
+        });
+        for (index, source) in repaired.iter().enumerate() {
+            with_sources_of(source, "inner", &mut one(), |_, _, sources| {
+                let called = sources.draft_only.iter()
+                    .filter(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                    .map(|goal| goal.answer.outcome.clone())
+                    .collect::<Vec<_>>();
+                let outcomes = outcomes(sources);
+                if called != [Outcome::Proved]
+                    || outcomes.iter().any(|outcome| *outcome != Outcome::Proved)
+                    || !sources.unformed.is_empty()
+                {
+                    wrong.push(format!("case {case}, repair {index}: {outcomes:?}; unformed {:?}", sources.unformed));
+                }
+            });
+            crate::semantic::tests::with_semantics(format!("{source}{}", super::MAIN).as_bytes(), |outcome| {
+                if !matches!(outcome, crate::SemanticOutcome::Complete(_)) {
+                    wrong.push(format!("case {case}, repair {index}: {outcome:?}"));
+                }
+            });
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// An enum whose payload's type, or a field's of it, carries an invariant,
+/// and a call that gives one.
+fn carriers(deep: bool) -> String {
+    let leaf = "struct Leaf {\n  v: u64;\n  invariant small(leaf): leaf.v <= 9_u64;\n}\n\n";
+    let (outer, payload, built) = if deep {
+        ("struct Outer {\n  leaf: Leaf;\n  pad: u64;\n}\n\n", "outer: Outer", "  let outer = Outer(leaf: leaf, pad: 0_u64);\n  return Pick::Just(outer: outer);\n")
+    } else {
+        ("", "leaf: Leaf", "  return Pick::Just(leaf: leaf);\n")
+    };
+    format!(
+        "{leaf}{outer}enum Pick {{\n  Nothing();\n  Just({payload});\n}}\n\nfn at_most(value: u64, limit: u64) -> r: unit pure contract {{\n  requires value <= limit;\n}} {{\n  return unit;\n}}\n\nfn pick(n: u64) -> p: Pick pure contract {{\n  requires n <= 9_u64;\n}} {{\n  let leaf = Leaf(v: n);\n{built}}}\n\n"
+    )
+}
+
+/// [INV-2, CALL-6, REL-6] a type invariant an enum's payload carries, or a
+/// field of it does, holds of a joined value where it holds the variant:
+/// each input gives it while that input is taken. It is proved where every
+/// input's type carries it, and not where one builds the payload with a
+/// bound nothing gives.
+#[test]
+fn a_joined_values_payload_keeps_its_types_invariant() {
+    let inner = |requires: &str, body: &str| {
+        format!("fn inner(flag: Bool, a: u64, b: u64) -> p: Pick pure contract {{\n  requires a <= 9_u64;\n{requires}}} {{\n{body}}}\n")
+    };
+    let both = "  requires b <= 9_u64;\n";
+    let joined = |second: &str| format!("  let r = if flag {{\n    give pick(n: a);\n  }} else {{\n{second}  }}\n  return r;\n");
+    let called = "    give pick(n: b);\n";
+    let deep = "    let leaf = Leaf(v: b);\n    let outer = Outer(leaf: leaf, pad: 1_u64);\n    give Pick::Just(outer: outer);\n";
+    let flat = "    let leaf = Leaf(v: b);\n    give Pick::Just(leaf: leaf);\n";
+    let used = |arm: &str, limit: u64| {
+        format!(
+            "  let r = if flag {{\n    give pick(n: a);\n  }} else {{\n{called}  }}\n  match r {{\n    {arm} => {{\n      at_most(value: got, limit: {limit}_u64);\n    }}\n    Nothing() => {{\n    }}\n  }}\n  return Pick::Nothing();\n"
+        ).replace("got,", if arm.starts_with("Just(outer") { "got.leaf.v," } else { "got.v," })
+    };
+    let mut wrong = Vec::new();
+    for (name, items, proved) in [
+        ("one call", format!("{}{}", carriers(false), inner(both, "  return pick(n: a);\n")), true),
+        ("two calls", format!("{}{}", carriers(false), inner(both, &joined(called))), true),
+        ("a call and a construction", format!("{}{}", carriers(false), inner(both, &joined(flat))), true),
+        ("no bound of the construction", format!("{}{}", carriers(false), inner("", &joined(flat))), false),
+        ("a match of the join", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: got)", 9))), true),
+        ("a match past the bound", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: got)", 8))), false),
+        ("one call, in a field", format!("{}{}", carriers(true), inner(both, "  return pick(n: a);\n")), true),
+        ("two calls, in a field", format!("{}{}", carriers(true), inner(both, &joined(called))), true),
+        ("no bound of the construction, in a field", format!("{}{}", carriers(true), inner("", &joined(deep))), false),
+        ("a match of the join, in a field", format!("{}{}", carriers(true), inner(both, &used("Just(outer: got)", 9))), true),
+    ] {
+        with_sources_of(&items, "inner", &mut one(), |_, _, sources| {
+            let outcomes = outcomes(sources);
+            let all = sources.unformed.is_empty() && outcomes.iter().all(|outcome| *outcome == Outcome::Proved);
+            if all != proved {
+                wrong.push(format!("{name}: {outcomes:?}; unformed {:?}", sources.unformed));
+            }
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

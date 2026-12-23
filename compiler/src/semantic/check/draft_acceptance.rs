@@ -1,6 +1,7 @@
 //! Under [`crate::RuleSet::Draft`], [`decides`] selects the records whose
 //! answers may decide a function. These cover subscript bounds [OP-4],
-//! in the body or in a requirement of the function [REL-6], operation and
+//! in the body or in a requirement or an invariant of the function [REL-6]
+//! or a step of its certificates [PRF-1], operation and
 //! conversion domains [OP-17], range formation [REF-4],
 //! written call requirements and postconditions, and loop header and local
 //! invariants, a local invariant's certificate included [REL-6, PRF-1,
@@ -11,9 +12,9 @@
 //! or a type invariant written as a range clause keeps the active verdict
 //! even when the walk answers every record (decision
 //! `draft-shared-state-rules-run-beside-the-active-ones`), and so does one
-//! whose written postcondition or invariant reads a subscript, whose bound
-//! the walk does not answer. A kept rejection of a subscript a relation
-//! reads is cited as REL-6 too.
+//! whose postcondition reads a subscript, whose bound the walk does not
+//! answer. A kept rejection of a subscript a relation reads is cited as
+//! REL-6 too.
 //!
 //! The front end uses the selected answers only when the walk formed its
 //! fact sources, posed every goal, answered its records and found an exit
@@ -30,13 +31,15 @@
 //! an admitted postcondition datum [FN-9] is judged under REL-6 when the
 //! new checker decides the function. Otherwise the active rejection stands.
 
-use super::{CheckStop, TypeContext};
+use std::sync::PoisonError;
+
+use super::{CheckStop, TypeContext, repairs};
 use crate::NodePath;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
-use crate::semantic::kernel::sources::contracts::Contract;
+use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
 use crate::semantic::kernel::sources::{Answer, Drafted, ExitAnswer, Slot, Sources};
@@ -177,7 +180,7 @@ impl TypeContext<'_> {
                     })
                     .collect(),
                 Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                Slot::Unanswered | Slot::Other => Vec::new(),
+                Slot::Unanswered | Slot::Other | Slot::Certified => Vec::new(),
             };
             let kind = obligations::kind(function, record);
             found.extend(
@@ -364,12 +367,17 @@ impl TypeContext<'_> {
             Owed::Range { site, .. } => site,
         })?;
         let disposition = derived(payload);
-        let mechanical_fix = payload.repairs.join("; or ");
+        let mechanical_fix = match (failure.kind, failure.owed) {
+            (RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant), Owed::Record(record)) => {
+                self.header_read_repair(function, record, payload)
+            }
+            _ => payload.repairs.join("; or "),
+        };
         let rule = match failure.kind {
             RecordKind::Bounds => SemanticRule::Op4,
             RecordKind::IntegerDomain | RecordKind::ConversionDomain => SemanticRule::Op17,
             RecordKind::RangeFormation(_) => SemanticRule::Ref4,
-            RecordKind::RequirementBounds
+            RecordKind::RelationBounds(_)
             | RecordKind::CallRequirement
             | RecordKind::RangeEndpoints
             | RecordKind::Postcondition
@@ -377,7 +385,7 @@ impl TypeContext<'_> {
             | RecordKind::LocalInvariant => {
                 return self.undischarged_relation(function, failure, payload, location, disposition, mechanical_fix);
             }
-            RecordKind::RelationBounds
+            RecordKind::CertificateBounds
             | RecordKind::CarriedRequirement
             | RecordKind::CarriedPostcondition
             | RecordKind::Construction
@@ -393,6 +401,44 @@ impl TypeContext<'_> {
             },
             request: None,
         })
+    }
+
+    /// The repair of a subscript of a loop header invariant whose bound the
+    /// new checker does not prove. At the counted loop's own binder, whose
+    /// element need not exist at a header, the relation is stated over a
+    /// range (decision `counted-loop-binder-bound-gets-range-forms`); at any
+    /// other subscript the bound is to be proved at each input, beside the
+    /// payload's own routes. No guard reaches a header.
+    fn header_read_repair(&self, function: &CheckedFunction, record: &ObligationRecord, payload: &Payload) -> String {
+        let Some((_, clause)) = relation_of(record) else {
+            return payload.repairs.join("; or ");
+        };
+        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        let contract = contracts.header_invariant(function.id, &clause);
+        let subscript = contract
+            .and_then(|contract| contract.subscripts.iter().find(|subscript| subscript.node == record.site));
+        let outcome = function
+            .entailment
+            .loop_invariants
+            .iter()
+            .find(|outcome| outcome.node_path == clause);
+        if let (Some(outcome), Some(subscript)) = (outcome, subscript)
+            && let Some(element) = &outcome.element
+            && is_local(&subscript.offset, element.binder)
+        {
+            // The requirement names the run's length, so the run must not be
+            // one the binder selects.
+            let extent = (!reads_local(&subscript.base, element.binder)).then(|| length_text(subscript));
+            return repairs::counted_element_invariant(&outcome.name, element, extent.as_deref());
+        }
+        let name = outcome.map_or_else(
+            || contract.map_or_else(String::new, |contract| contract.spelling.clone()),
+            |outcome| outcome.name.clone(),
+        );
+        std::iter::once(repairs::loop_invariant_formation(&name))
+            .chain(payload.repairs.iter().cloned())
+            .collect::<Vec<_>>()
+            .join("; or ")
     }
 
     /// The active rejection `issue` of `record`, as the draft's rules cite
@@ -518,8 +564,9 @@ fn relation_of(record: &ObligationRecord) -> Option<(RelationPlace, NodePath)> {
 }
 
 /// Whether the new checker's answer to a record of `kind` decides it under
-/// the draft's rules: an operation's domain, a subscript's bounds in the body
-/// or in a requirement of the function, a range
+/// the draft's rules: an operation's domain, a subscript's bounds in the
+/// body, in a requirement or an invariant of the function or in a
+/// certificate's step, whose certificate answers it [PRF-1], a range
 /// formation, a call's written requirement, a written postcondition, a loop
 /// header's invariant [STATE-5] and a local invariant with its certificate
 /// [PRF-1]. A carried record of a type invariant [INV-2], which the walk
@@ -528,7 +575,10 @@ fn relation_of(record: &ObligationRecord) -> Option<(RelationPlace, NodePath)> {
 const fn decides(kind: RecordKind) -> bool {
     match kind {
         RecordKind::Bounds
-        | RecordKind::RequirementBounds
+        | RecordKind::RelationBounds(
+            RelationPlace::Requirement | RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant,
+        )
+        | RecordKind::CertificateBounds
         | RecordKind::IntegerDomain
         | RecordKind::ConversionDomain
         | RecordKind::RangeFormation(_)
@@ -537,7 +587,7 @@ const fn decides(kind: RecordKind) -> bool {
         | RecordKind::Postcondition
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant => true,
-        RecordKind::RelationBounds
+        RecordKind::RelationBounds(RelationPlace::Postcondition | RelationPlace::TypeInvariant)
         | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
@@ -582,6 +632,8 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
                 .map(|(_, answer)| answer)
                 .filter(|answer| answer.outcome != Outcome::Proved)
                 .min_by_key(|answer| answer.order),
+            // The certificate's own record reports it.
+            Slot::Certified => None,
             Slot::Unanswered | Slot::Other => return None,
         };
         let Some(answer) = failed else {
