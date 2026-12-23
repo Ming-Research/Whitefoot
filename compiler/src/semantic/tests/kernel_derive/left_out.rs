@@ -4,6 +4,8 @@
 //! draft's rules and from an execution the program does, or cannot, have: a
 //! goal some execution falsifies is never proved.
 
+use std::fmt::Write as _;
+
 use super::checked;
 use super::invariants::walk;
 use super::stopped_joins::{Taking, chain};
@@ -282,4 +284,53 @@ fn an_input_left_out_counts_nothing_against_the_ceiling() {
             assert_eq!(state.left_out_late, 0, "{what}, {called}");
         }
     }
+}
+
+/// [STATE-3, STATE-4] an input left out decides nothing of a read through a
+/// reference that may name more places than the ceiling: neither that no
+/// write is read back, nor how many writes are. `q0` and `w` may each name
+/// any of the 32 parts of `root`, so `x` is proved at most 2 only where the
+/// two remaining inputs' writes are read back.
+#[test]
+fn an_input_left_out_decides_nothing_of_a_read_through_a_reference() {
+    let mut types = String::new();
+    let mut descent = "  let q5 = root;\n".to_owned();
+    for level in 1..=5 {
+        let below = if level == 1 { "u64".to_owned() } else { format!("T{}", level - 1) };
+        let _ = write!(types, "struct T{level} {{\n  a: {below};\n  b: {below};\n}}\n\n");
+    }
+    for to in (0..5).rev() {
+        let from = to + 1;
+        let _ = write!(descent, "  let q{to} = &q{from}^.a;\n  if n > {to}_u64 {{\n    set q{to} = &q{from}^.b;\n  }}\n");
+    }
+    descent.push_str("  let w = &q1^.b;\n  if n > 20_u64 {\n    set w = &q1^.a;\n  }\n");
+    let many = (0..20)
+        .map(|write| format!("      if m > {write}_u64 {{\n        set r^ = {}_u64;\n      }}\n", write + 5))
+        .collect::<String>();
+    let many = format!("      set r^ = 4_u64;\n{many}");
+    let mut wrong = Vec::new();
+    for (what, second, never) in [
+        ("the input left out writes nothing", "", ""),
+        ("the input left out writes more values than the ceiling", "", many.as_str()),
+        ("the join selects the reference", "      set r = w;\n", ""),
+        ("the join selects the reference, with many writes left out", "      set r = w;\n", many.as_str()),
+    ] {
+        for (called, proved) in [("stop", true), ("may", false)] {
+            let source = format!(
+                "{CALLEES}{types}fn probe(root: &T5, n: u64, m: u64, k: u64, p: u64) -> result: unit writes(root) {{\n{descent}  let r = q0;\n  match k {{\n    0_u64 => {{\n      set r^ = 1_u64;\n    }}\n    1_u64 => {{\n{second}      set r^ = 2_u64;\n    }}\n    else => {{\n      if p < 7_u64 {{\n        return unit;\n      }}\n      let never = {called}(x: p);\n{never}    }}\n  }}\n  let x = r^;\n  invariant most: x <= 2_u64;\n  return unit;\n}}\n"
+            );
+            let (kept, _) = checked(&source, "probe");
+            let mut state = kept.state().expect("the state forms").tried(16, Trial::default());
+            let walked = walk(&kept, &mut state, Shortcuts::On);
+            let [(_, outcome)] = walked.invariants.as_slice() else {
+                panic!("{what}: {:?}", walked.invariants);
+            };
+            if (*outcome == Outcome::Proved) != proved {
+                wrong.push(format!("{what}, {called}: {outcome:?}"));
+            }
+            assert_eq!(state.validate(), Ok(()), "{what}, {called}");
+            assert_eq!(state.left_out_late, 0, "{what}, {called}");
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
