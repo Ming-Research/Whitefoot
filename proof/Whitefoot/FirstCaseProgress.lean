@@ -27,8 +27,9 @@ a step of the walk (`firstCase_fair_exists`).
 
 Every fair execution ends, the host's termination included, so in none does a
 context compute for ever (`firstCase_reachesWaits`), and each meets WAIT-2's
-premise of progress at every driver count (`boundedComputing_of_reachesWaits`),
-on which the runtime's progress promise rests.
+premises of progress, on which the runtime's progress promise rests: the first
+at every driver count (`boundedComputing_of_reachesWaits`), and the second
+because an execution that has ended counts as past every block (`BlocksEnd`).
 -/
 
 namespace Kernel
@@ -189,9 +190,9 @@ theorem firstCaseProgress : FirstCaseProgress := by
     exact horder
 
 /-- No context computes for ever in a fair execution of the first case under
-any environment with every order open, so WAIT-2's premise of progress holds
-of each at every driver count (`boundedComputing_of_reachesWaits`): each reaches a machine
-at which no source steps, which has ended, by the host's termination or with
+any environment with every order open, so WAIT-2's first premise of progress
+holds of each at every driver count (`boundedComputing_of_reachesWaits`): each
+reaches a machine at which no source steps, which has ended, by the host's termination or with
 the end the walk tests, and an execution that has ended is settled
 from then on (`reachesWaits_of_ended`). So `FirstCaseProgress`, a statement
 under `Fair`, is backed by the runtime's progress promise [WAIT-2]. -/

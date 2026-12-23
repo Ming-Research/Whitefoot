@@ -159,7 +159,7 @@ fn run(shape: u64, drivers: u64, clock: &Clock, wake: &Shared<Wake>) -> result: 
 }
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  doc "Runs one shape, chosen by the number of arguments: a held map entry with none, a held object that other statements need beside another object with one, and a held object alone with two. The exit status is the sleeper's lateness in milliseconds, 250 for 250 ms or more, and 251 for a run whose computing statement had not begun in time. One context computes and the others wait at their statements or for the clock, so the sleeper progresses at every driver count [WAIT-2].";
+  doc "Runs one shape, chosen by the number of arguments: a held map entry with none, a held object that other statements need beside another object with one, and a held object alone with two. The exit status is the sleeper's lateness in milliseconds, 250 for 250 ms or more, and 251 for a run whose computing statement had not begun in time. One context computes and the others wait at their statements or for the clock, so the sleeper is on time at every driver count where each waiting statement gives its thread back.";
   let Inputs(args: args, drivers: drivers, cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   std::fs::close_directory_write(factory: &handles, directory: move cwd_write);

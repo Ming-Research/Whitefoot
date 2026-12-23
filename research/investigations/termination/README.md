@@ -321,8 +321,10 @@ beginning an atomic statement, a waiting host call or a join counts
 even if the operation completes immediately. Apply the argument to
 each permitted overlap member as its own strand, with its caller's
 join as a wait. After resumption, the same argument applies from the
-next point. This gives more than WAIT-2's premise of progress, which
-lets as many contexts as drivers compute without a wait. Its
+next point. This gives more than WAIT-2's first premise of progress, which
+lets as many contexts as drivers compute without a wait. A block
+contains no wait, so the argument also takes a strand out of each block it
+enters, which is WAIT-2's second premise. Its
 scheduling guarantee then gives the next step to a ready strand, one
 with a produced host outcome, or one whose join target has completed.
 It also gives eventual effect to a begun unguarded statement or one

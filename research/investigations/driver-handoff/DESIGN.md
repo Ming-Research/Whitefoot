@@ -1090,6 +1090,36 @@ have no reading here: the NUC's clients, as `compare-firn` places them, bound
 them. #1829 measures those three on the NUC, once #1831 has made `compare-firn`
 able to; performance is no longer measured on the 14900K.
 
+### Statements that keep their thread while they wait
+
+A context that waits gives its thread back, with one exception. Some waits at
+an atomic statement spin instead of parking. When a block that never ends holds
+what they wait for, each uses up a thread, and the pool has one spare per
+driver.
+
+| Wait | Keeps its thread | Shown by |
+|---|---|---|
+| The only ordinary object of a statement | no, it parks | `a_sleeper_wakes_beside_statements_waiting_for_one_held_object`, on time at 1 and 2 drivers |
+| One map entry | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry`, 250 ms or more late at 1 and 2 drivers |
+| A second object of one statement | yes | `a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object`, 250 ms or more late at 1 driver, on time at 2 |
+| A key set, or a whole map | yes | read in `wf__table_hold_take`, not run |
+| A handed object that another statement borrows | yes | read in `wf_shared_acquire_as`, not run |
+
+The runs are fast run
+[51324218803](https://github.com/Ming-Research/Whitefoot/actions/runs/51324218803)
+on e1b252e17. At one driver the held map entry showed `reassignments=2
+reserve_misses=1746`: the monitor kept asking for a spare and found none. Reading
+`wf_cmap_lock_entry` shows that it can spread: a statement past its patience
+asks for the whole map, and statements on other keys then wait behind it.
+
+WAIT-2 therefore promises progress only while every block ends, and the two
+late tests are ignored in the ordinary run. #1887 closes the gap. Its approach
+is that a waiting statement, which has not taken effect, gives back what it
+holds and suspends, and starts again or parks until the release. It has to show
+that such a statement still takes effect, and to measure Firn again, because the
+map's ordinary path changes. More spares would not close it: the number of
+waiting contexts has no bound, and each would spin on a thread of its own.
+
 ### The runtime test fails on each removed condition
 
 `driver_service_test.c` was built and run on mutants of `bridge.c`, each

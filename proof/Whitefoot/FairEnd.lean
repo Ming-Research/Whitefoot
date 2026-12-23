@@ -19,7 +19,7 @@ stops being able to. Two facts of any code connect it with the paths of steps
   the execution that gives each turn to the first strand that can step, so a
   statement over fair executions can be shown to hold of at least one.
 
-A third reads WAIT-2's premise of progress: `reachesWaits_of_ended` says that
+A third reads WAIT-2's first premise of progress: `reachesWaits_of_ended` says that
 in an execution that follows its schedule and ends no context computes for
 ever (`ReachesWaits`), which gives the premise at every driver count
 (`boundedComputing_of_reachesWaits`), so a statement over such fair executions is backed by the

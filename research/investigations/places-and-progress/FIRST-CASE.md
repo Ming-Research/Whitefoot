@@ -301,11 +301,13 @@ take the same `leavesBlock` and `returnWith` as a return does.
     (`Fixtures/BoundContextSchedules.lean`).
   - The runtime is trusted, without proof, to keep WAIT-2's progress line,
     which promises progress only while at most as many contexts as drivers
-    compute without reaching their completion or a legal wait. `Fair` is required of every execution, so a
+    compute without reaching their completion or a legal wait and every
+    statement's block ends. `Fair` is required of every execution, so a
     statement under `Fair` is backed by the runtime's promise only on
-    executions where that premise holds. It holds of every fair execution of
-    the first case at every driver count, since no context computes for ever
-    in one (`firstCase_reachesWaits` in
+    executions where both premises hold. They hold of every fair execution of
+    the first case at every driver count, since each ends, which counts as
+    past every block, and no context computes for ever in one
+    (`firstCase_reachesWaits` in
     [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean),
     with `boundedComputing_of_reachesWaits`):
     each ends (`firstCaseProgress`), and `ReachesWaits` counts an execution's
