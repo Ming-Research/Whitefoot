@@ -41,6 +41,7 @@ An immutable indirect own parameter of an ordinary looping callee counts as a re
 Stored structs and enums of at most 128 bytes and 16 layout granules are moved field by field from every source, with every source granule read before any destination store.
 - rejected: an agent proposed granule moves only for values the same function stored field by field; the owner rejected it, because Halo then reloaded separately stored caller fields with wide loads, concat 1.174 and string-key 1.300 (data: `research/investigations/in-place-parameters/DESIGN.md`).
 - rejected: an agent proposed a Whitefoot always-inline policy bounded by IR units to offset the moves' inline cost; the owner rejected it, because it marked 44% of Halo's functions, grew its text by 25.7%, and still missed the function it targeted.
+
 ### decision large-stored-values-are-never-one-llvm-value
 A stored value over 128 bytes, like one holding a union-laid-out enum inline, is copied and cleared by address, never loaded, stored or zero-initialized as one LLVM value.
 - rejected: an agent proposed fixing only the two forms the reported program reached; the owner rejected it, because the other whole-value forms would remain and another spelling could make clang's time grow with an array's length again.
