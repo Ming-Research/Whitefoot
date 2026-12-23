@@ -37,12 +37,13 @@ fn later_arm_fails(source: &str, (held, failing): (&str, &str), text: &str) {
 /// [OP-12, OWN-1] the update hands the old value to the call, so a later
 /// argument that reads the element reads a value that has moved. That holds
 /// whatever run of the array the element is named through, one whose equal
-/// literal endpoints make it empty included.
+/// literal endpoints make it empty included: no call meets the contract here,
+/// so the element's bound is proved, and ownership is judged all the same.
 #[test]
 fn an_element_an_update_took_is_not_measured_again_through_its_range() {
     for run in ["0_u64..2_u64", "2_u64..2_u64"] {
         let source = format!(
-            "fn cut(current: Slots<u64, 4>, by: u64) -> result: Slots<u64, 4> pure {{\n  clear(window: &current);\n  return move current;\n}}\n\nfn update(values: &Array<Slots<u64, 4>, 4>) -> result: unit writes(values) {{\n  let run = &values^[{run}];\n  if 0_u64 < run^.len {{\n    set run^[0_u64] = cut(current: move run^[0_u64], by: run^[0_u64].len);\n  }}\n  return unit;\n}}\n"
+            "fn cut(current: Slots<u64, 4>, by: u64) -> result: Slots<u64, 4> pure {{\n  clear(window: &current);\n  return move current;\n}}\n\nfn update(values: &Array<Slots<u64, 4>, 4>, n: u64) -> result: unit writes(values) contract {{\n  requires n < 4_u64;\n  requires 5_u64 < n;\n}} {{\n  let run = &values^[{run}];\n  set run^[0_u64] = cut(current: move run^[0_u64], by: run^[0_u64].len);\n  return unit;\n}}\n"
         );
         let text = rejection(&source);
         assert!(
@@ -64,7 +65,10 @@ fn a_value_an_update_may_have_taken_through_a_later_arm_is_not_read_again() {
             "struct Held {{\n  value: Box<u64>;\n}}\n\nstruct Row {{\n  left: Held;\n  right: Held;\n  other: Held;\n}}\n\n{BUMPED}fn update(row: &Row, n: u64) -> result: unit writes(row) {{\n  let chosen = &row^.left;\n  if n > 0_u64 {{\n    set chosen = &row^.right;\n  }}\n  set chosen^.value = bumped(current: move chosen^.value, by: row^.other.value.inner);\n  return unit;\n}}\n"
         ),
         ("row^.other.value", "row^.right.value"),
-        "",
+        r#"later.wf:21:63: error[OWN-1]: UseAfterMove
+  source:   set chosen^.value = bumped(current: move chosen^.value, by: row^.right.value.inner);
+  marker:                                                               ^^^^^^^^^^^^^^^^^^^^^^
+  mechanical_fix: introduce a new `let` binding before reuse"#,
     );
 }
 
@@ -150,6 +154,11 @@ fn a_write_through_a_run_ends_a_reference_below_a_later_arms_element() {
             "{CELLS}fn keep(cells: &Array<Cell, 4>, n: u64) -> result: unit writes(cells) {{\n  let chosen = &cells^[2_u64].a;\n  if n > 0_u64 {{\n    set chosen = &cells^[3_u64].a;\n  }}\n  let run = &cells^[0_u64..2_u64];\n  reset(cell: &run^[1_u64]);\n  set chosen^ = 1_u64;\n  return unit;\n}}\n"
         ),
         ("cells^[3_u64]", "cells^[1_u64]"),
-        "",
+        r#"later.wf:18:7: error[REF-2]: InvalidReferenceUse
+  source:   set chosen^ = 1_u64;
+  marker:       ^^^^^^^
+  binder: chosen
+  event: a call wrote a proper prefix of the reference's path
+  mechanical_fix: form the reference again after that event"#,
     );
 }
