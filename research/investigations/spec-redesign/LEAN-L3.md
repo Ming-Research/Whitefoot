@@ -8103,7 +8103,7 @@ at each correction of the table and pass at each agreement.
 | 14. A construction of an undeclared variant | **The draft now rejects it** (TYPE-5's condition 8), and so does the model. The compiler rejects the four programs. | P1, P2, C2; `RunMember` in `ConstSources.lean` |
 | 15. Names of different sorts in clauses and rows | Corrected before, by #1696. | `HeaderFunctionArguments.lean` |
 | 16. PROG-5 at every written position | **Corrected.** `Box<u8>` was missed in a member's signature, a function parameter's signature, the arguments of a binding and of its entries, and a nested construction of an initializer. Each is now reported at `Box<u8>`, which inside `Option<Box<u8>>` is the inner type. | P1 |
-| 17. A range clause's variable and name | The variable may be renamed, as before. **The draft now states** that the name is compared as written, and the model does so. The compiler refuses a range clause even where the definition repeats it unchanged, against the active specification too; #1819 corrects it. | P1; guards |
+| 17. A range clause's variable and name | The variable may be renamed, as before. **The draft now states** that the name is compared as written, and the model does so. The compiler refused a range clause even where the definition repeated it unchanged, against the active specification too. #1819 corrected it, and the compiler now makes the same distinction. | P1; guards; the compiler's `mod7-neg-element-clause-name-differs` |
 | 18. A definition that is a place | **Corrected.** `define v = n.len` is a definition by one atom [GRAM-5] and corresponds to `n.len` written in place; `n.len + 1` does not. The compiler accepts the first. | P1, C2 |
 
 **References where a value is required.** The model accepted `imin(&a, 1_u8)`,
