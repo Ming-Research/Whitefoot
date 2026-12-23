@@ -327,8 +327,8 @@ theorem ownershipStepsProgress_of (rows : RowStopsExcluded) (handles : HandleSto
   cases hg : siteGroup site why with
   | rows => exact rows C P Ty R m s why premises attempt headers transfers named states (stop _ hg)
   | handles => exact handles C P Ty R m s why premises attempt keep walks starts (stop _ hg)
-  | releases => exact releases C P Ty R m s why premises attempt headers states results keep walks starts edges owners
-      (stop _ hg)
+  | releases =>
+    exact releases C P Ty R m s why premises attempt headers states results keep walks starts edges owners (stop _ hg)
   | machine => exact machineStopsExcluded C P R.code R.env m s why path (stop _ hg)
   | unadmitted => exact unadmittedStopsExcluded C P Ty R m s why premises (stop _ hg)
 
