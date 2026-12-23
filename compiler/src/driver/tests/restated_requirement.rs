@@ -391,9 +391,10 @@ fn a_restatement_does_not_redeclare_a_result_binder_after_a_parameters_contract(
 
 /// The call of another module's `need` from a public `relay` whose interface
 /// record begins with `header`, with the offered declarations in the contract
-/// of both of the caller's records [MOD-7].
+/// of both of the caller's records [MOD-7]. `generics` are `relay`'s generic
+/// lists in that record and in its definition.
 #[track_caller]
-fn public_caller_elsewhere(header: &str) -> (String, Option<String>) {
+fn public_caller_elsewhere(header: &str, generics: [&str; 2]) -> (String, Option<String>) {
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
@@ -413,9 +414,10 @@ fn public_caller_elsewhere(header: &str) -> (String, Option<String>) {
         } else {
             format!(" contract {{\n  {}\n}}", contract.join("\n  "))
         };
-        let head = format!("fn relay(v: &[u64], n: u64) -> result: unit pure{block}");
-        let interface = format!("{header}public {head} doc \"Forwards to need.\";\n");
-        let implementation = format!("{head} {{\n  pkg::lib::need(v: v, n: n);\n  return unit;\n}}\n");
+        let head = |list: &str| format!("fn relay{list}(v: &[u64], n: u64) -> result: unit pure{block}");
+        let [declares, defines] = generics;
+        let interface = format!("{header}public {} doc \"Forwards to need.\";\n", head(declares));
+        let implementation = format!("{} {{\n  pkg::lib::need(v: v, n: n);\n  return unit;\n}}\n", head(defines));
         let records: Vec<(&str, &[u8])> = vec![
             ("lib/module.wfm", declared.as_bytes()),
             ("lib/need.wf", body.as_bytes()),
@@ -436,12 +438,18 @@ fn public_caller_elsewhere(header: &str) -> (String, Option<String>) {
 /// The control of the case below.
 #[test]
 fn a_restatement_in_a_public_caller_of_another_module_is_accepted() {
-    repaired(public_caller_elsewhere(""));
+    repaired(public_caller_elsewhere("", ["", ""]));
 }
 
 /// [MOD-4, TYPE-6] a public caller's contract stands in its interface record
 /// too, where that record's aliases are visible.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_an_alias_of_its_interface() {
-    never_wrong(public_caller_elsewhere("alias d3 = std::process;\n\n"));
+    never_wrong(public_caller_elsewhere("alias d3 = std::process;\n\n", ["", ""]));
+}
+
+/// [MOD-7] the two records may name a generic differently.
+#[test]
+fn a_restatement_in_a_public_caller_does_not_redeclare_a_generic_of_its_interface() {
+    never_wrong(public_caller_elsewhere("", ["<const d3: u64>", "<const size: u64>"]));
 }
