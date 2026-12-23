@@ -1115,7 +1115,7 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     obtain ⟨e, he, h⟩ := bind_ok h
     cases pure_ok h
     have N : NumDen C f I ⟨.num e, false, true, none, []⟩ e (.row q tys args) := by
-      refine ⟨fun v hv => ⟨fun h => by cases h, fun z hz => ?_⟩, fun _ h => by cases h⟩
+      refine ⟨fun v hv => ⟨fun h => (by cases h), fun z hz => ?_⟩, fun _ h => (by cases h)⟩
       refine opaque_den R he z ?_
       rw [hz] at hv
       simp only [evalInt, hv]
