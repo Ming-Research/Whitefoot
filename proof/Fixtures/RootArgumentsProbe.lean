@@ -1202,6 +1202,53 @@ private def counterOf (c : CArg) : Option Ty := some (.named (.program rootMod "
 #guard types (program 1) 1 ==
   some (counterOf (.op "+" (.param 0) (.lit 1)), counterOf (.op "+" (.param 0) (.lit 1)))
 
+/-! A caller and its callee compare the types they each write [TYPE-5]. The
+interface record declares `take<const n: i32>(x: Counter<n + base>)`, and the
+main record, where `low` and `near` are aliases of two consts, defines it with
+`low` and calls it from `pass<const n: i32>(x: Counter<n + near>)`. The type
+is one type exactly when `near` names `base`, whatever alias either record
+writes. `clash` writes `least` for the other const, which is the interface
+record's alias of `base`. -/
+
+private def konst2 (name : String) (value : Int) (a : Nat) : DeclView :=
+  { kind := .constDecl, name, isPublic := true, constTy := tyP "i32", cvalue := [.num value "i32"],
+    site := at' a (a + 4) }
+
+private def taking (least : String) : Sig :=
+  { u8Sig with
+    generics := [i32Generic "n"],
+    params := [{ name := "x", ty := tyN "Counter" [cOp (.name "n") "+" (.name least)] }] }
+
+/-- The main record's `near` is the alias it writes in the caller, and
+`target` the const that alias names. -/
+private def calling (base other : Int) (near target : String) : Program :=
+  { TwoScopes.program "base" with
+    records := [
+      (rootIface, { items := [pathAlias "least" false ["base"] rootIface 0 9, .decl (konst2 "base" base 40),
+        .decl (konst2 "other" other 50), .decl counter,
+        .decl { kind := .func, name := "take", isPublic := true, doc := true, generic := true,
+                header := taking "least", site := at' 80 99 }] }),
+      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, pathAlias near false [target] rootMain 10 19,
+        .decl { fnDef "take" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (taking "low") with
+                generic := true },
+        .decl { fnDef "pass" rootMain 50 70
+                  [stmt (.ret [.call (callW (here "take") (mainAt 55 68) [("x", mv "x" (mainAt 60 62))]
+                    [cTerm (.name "n")])]) (mainAt 53 69)] (taking near) with
+                generic := true }] })] }
+
+private def rules (p : Program) : List String := (reports p).map (·.1)
+
+-- The controls: two consts at or above zero compare by value.
+#guard rules (calling 1 2 "near" "base") == []
+#guard rules (calling 1 2 "least" "other") == ["TYPE-5"]
+
+-- The correct results.
+#guard rules (calling (-1) (-2) "near" "base") == []
+#guard rules (calling (-1) (-2) "least" "other") == ["TYPE-5"]
+-- What the model gives.
+#guard rules (calling (-1) (-2) "near" "base") == ["TYPE-5"]
+#guard rules (calling (-1) (-2) "least" "other") == []
+
 end NegativeConst
 
 /-! A type name and a const term have different identities because an alias's
