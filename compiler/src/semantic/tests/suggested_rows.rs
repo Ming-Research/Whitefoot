@@ -381,3 +381,73 @@ fn a_row_that_covers_a_joined_access_is_not_blamed() {
     );
     accepted(&source.replace("ROW", "writes(root.x)"));
 }
+
+/// The sixty-four paths below `root.x` that a descent of six levels names.
+fn sixty_four() -> Vec<String> {
+    (0..64)
+        .map(|path| {
+            let fields = (0..6)
+                .rev()
+                .map(|bit| if path >> bit & 1 == 0 { ".a" } else { ".b" })
+                .collect::<String>();
+            format!("root.x{fields}")
+        })
+        .collect()
+}
+
+/// A path that a body both reads and writes is one path: a descent of
+/// sixty-four that is read and then written is within the limit, and its row
+/// is the one [EFF-1] asks for, a `writes` entry for each.
+#[test]
+fn a_path_read_and_written_counts_once() {
+    let writes = sixty_four()
+        .iter()
+        .map(|path| format!("writes({path})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source = probe(6, "  let seen = q0^;\n  put(value: q0);\n");
+    assert_eq!(applied(&source, "pure"), writes);
+}
+
+/// The same for a recursion on its own root.
+#[test]
+fn a_path_a_recursion_reads_and_writes_counts_once() {
+    let writes = sixty_four()
+        .iter()
+        .map(|path| format!("writes({path})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source = format!(
+        "{}fn walk(root: &Root, n: u64) -> result: unit ROW {{\n  let q6 = &root^.x;\n{}  let seen = q0^;\n  put(value: q0);\n  return walk(root: root, n: n);\n}}\n{MAIN}",
+        types(6),
+        field_steps(6, "q"),
+    );
+    assert_eq!(applied(&source, "pure"), writes);
+}
+
+/// Two payload fields of one variant share only the enum's own path, a step
+/// into a box shares the box's content, and reads of two parameters share
+/// nothing: each access past the limit has the entry its own paths begin
+/// with, and declaring the row is accepted.
+#[test]
+fn a_common_beginning_above_a_payload_a_box_or_a_parameter_is_accepted() {
+    let types = field_types(7, "u64");
+    let steps = field_steps(7, "q");
+    let payload = format!(
+        "{types}{PUT}enum Slot {{\n  Empty();\n  Full(one: T7, two: T7);\n}}\n\nfn probe(slot: &Slot, n: u64) -> result: unit ROW {{\n  match slot^ {{\n    Empty() => {{\n      return unit;\n    }}\n    Full(one: first, two: second) => {{\n      let q7 = first;\n      if n > 50_u64 {{\n        set q7 = second;\n      }}\n{}      put(value: q0);\n      return unit;\n    }}\n  }}\n}}\n{MAIN}",
+        inner_steps(7)
+    );
+    assert_eq!(applied(&payload, "pure"), "writes(slot)");
+    let boxed = format!(
+        "{types}{PUT}struct Held {{\n  one: T7;\n  two: T7;\n  pad: u64;\n}}\n\nfn probe(held: &Box<Held>, n: u64) -> result: unit ROW {{\n  let q7 = &held^.inner.one;\n  if n > 50_u64 {{\n    set q7 = &held^.inner.two;\n  }}\n{steps}  put(value: q0);\n  let seen = held^.inner.pad;\n  return unit;\n}}\n{MAIN}"
+    );
+    assert_eq!(applied(&boxed, "pure"), "writes(held.inner)");
+    let apart = format!(
+        "{types}{PUT}fn probe(one: &T7, two: &T7, n: u64) -> result: unit ROW {{\n  let q7 = one;\n  if n > 50_u64 {{\n    set q7 = two;\n  }}\n{steps}  let seen = q0^;\n  return unit;\n}}\n{MAIN}"
+    );
+    assert_eq!(applied(&apart, "pure"), "reads(one), reads(two)");
+    let elements = format!(
+        "{types}{PUT}fn probe(all: &Array<T7, 4>, i: u64, j: u64, n: u64) -> result: unit ROW contract {{\n  requires i < 4_u64;\n  requires j < 4_u64;\n}} {{\n  let q7 = &all^[i];\n  if n > 50_u64 {{\n    set q7 = &all^[j];\n  }}\n{steps}  put(value: q0);\n  return unit;\n}}\n{MAIN}"
+    );
+    assert_eq!(applied(&elements, "pure"), "writes(all)");
+}

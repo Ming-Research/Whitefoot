@@ -19,6 +19,7 @@ mod read_growth;
 mod read_values;
 mod reads;
 pub(crate) mod redundancy;
+mod stopped_joins;
 mod truths;
 
 use std::collections::BTreeMap;
