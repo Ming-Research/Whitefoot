@@ -246,6 +246,7 @@ theorem suspendedAgree_children {R : Realized C P Ty} {m : Machine P} {frames : 
   | nil => exact h
   | cons g rest => exact h
 
+omit [Code C P] [DecidableEq Ty] in
 theorem rootTy_children {R : Realized C P Ty} {f : Frame P} {cs : List StrandId} {callers : List (Frame P)} :
     R.rootTy ({ f with children := cs } :: callers) = R.rootTy (f :: callers) := by
   funext s r
