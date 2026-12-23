@@ -31,6 +31,6 @@ jobs:
           (cd proof && perl ../.github/run-check.pl tmp-lean-receivers \
             lake build Whitefoot.TypeProof.ConstReceivers Fixtures.ConstSources) > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
           # The errors with their goals, without the warnings of other modules.
-          awk '/^error/ {show=1} /^(warning|info|✔|⚠|ℹ|✖|==)/ {show=0} show' "$RUNNER_TEMP/build.log" | head -c 400000
+          awk '/^error/ {show=1} /^(warning|info|✔|⚠|ℹ|✖|==)/ {show=0} show && !/\[apply\]/' "$RUNNER_TEMP/build.log" | head -c 400000
           tail -5 "$RUNNER_TEMP/build.log"
           exit "$status"

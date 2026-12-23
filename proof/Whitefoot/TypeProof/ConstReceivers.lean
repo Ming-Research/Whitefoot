@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ApplicationChecks
+import Whitefoot.TypeProof.ArgumentFunctionKinds
 import Whitefoot.TypeProof.ArgumentHeaders
 import Whitefoot.TypeProof.BoundaryNames
 import Whitefoot.TypeProof.ConstExpansions
@@ -1662,8 +1663,9 @@ theorem located_file (S : Listed pr l3 p m f d) {r : DeclRef} {a : DeclView} (lo
 
 theorem declared_header (args : ArgumentsPass pr l3 p) {n : ModId} {g : FileId} {a : DeclView}
     (hn : n ∈ p.unitModules) (mem : (g, a) ∈ moduleDecls p n) (kind : a.kind = .struct ∨ a.kind = .enum) :
-    ∃ ks, nominalHeader ⟪sc⟫ (DeclId.ofRef p.stdRoot (.decl n a.name)) = some ks ∧
-      ∀ j, ks[j]? = some .const → (header (NameScope.of pr l3 p n g a))[j]? = some .const := by
+    ∃ ks : List Kind, nominalHeader ⟪sc⟫ (DeclId.ofRef p.stdRoot (.decl n a.name)) = some ks ∧
+      ∀ j : Nat, ks[j]? = some Kind.const →
+        (header (NameScope.of pr l3 p n g a))[j]? = some Kind.const := by
   have inv : (g, a) ∈ Modules.inventory p n :=
     Resolution.inventory_mem mem (by rcases kind with k | k <;> rw [k] <;> decide)
   have nominal : (a.kind == .struct || a.kind == .enum) = true := by rcases kind with k | k <;> rw [k] <;> decide
@@ -1759,10 +1761,10 @@ theorem variant_alias (S : Listed pr l3 p m f d) {r : DeclRef} {e : DeclView} {v
       rename_i plain
       cases target
       simp only [Bool.or_eq_true, not_or] at kind
-      have isEnum : e'.kind = .enum := by
+      have isEnum : e.kind = .enum := by
         have k := kind.1
-        cases h : e'.kind <;> rw [h] at k <;> first | rfl | exact absurd rfl k
-      have none' : e'.header.generics = [] := by
+        cases h : e.kind <;> rw [h] at k <;> first | rfl | exact absurd rfl k
+      have none' : e.header.generics = [] := by
         simpa [DeclView.generic] using plain
       refine ⟨none', isEnum, ?_⟩
       obtain ⟨dom, _, ok⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some decl)
@@ -1970,7 +1972,11 @@ theorem reportArgs {α : Type} {cx pt ps row args} {x : α} {r : Modules.Rejecti
     (s := ((emit .semantic r).run t).2) (emitted t)
 
 theorem reportFirst {α : Type} {r : Modules.Rejection} {o : Option Modules.Rejection} {x : α} :
-    Reports (do emit .semantic r; if let some r' := o then emit .semantic r'; pure x) (.semantic, r) := by
+    Reports (do
+      emit .semantic r
+      if let some r' := o then
+        emit .semantic r'
+      pure x) (.semantic, r) := by
   constructor
   intro t
   cases o with
@@ -2054,14 +2060,35 @@ theorem member_lookup {sc : NameScope} {member : Option String} {r : DeclRef} {a
   | ok found =>
     rw [get] at h
     have h := Except.ok.inj h
-    split at h
-    all_goals first
-      | (split at h <;> cases h; done)
-      | (split at h
-         · cases h
-           exact ⟨_, rfl, get⟩
-         · cases h)
-      | (cases h; done)
+    cases member with
+    | some v =>
+      cases found with
+      | «local» l => cases h
+      | target t cl =>
+        cases t with
+        | decl r' a' =>
+          dsimp only at h
+          cases e : a'.kind == .interface with
+          | true =>
+            simp only [e, ↓reduceIte] at h
+            cases h
+            exact ⟨cl, rfl, get⟩
+          | false =>
+            simp only [e, Bool.false_eq_true, ↓reduceIte] at h
+            cases h
+        | «variant» r' a' v' => cases h
+        | prelude n' dm => cases h
+        | module => cases h
+    | none =>
+      cases found with
+      | «local» l => cases h
+      | target t cl =>
+        cases t with
+        | decl r' a' => cases h
+        | «variant» r' a' v' => cases cl <;> cases h
+        | prelude n' dm =>
+          cases cl <;> first | (cases h; done) | (dsimp only at h; split at h <;> cases h)
+        | module => cases h
 
 theorem prelude_callee {cx : TCtx} {n : String}
     (h : (Id.run ((resolveCallee cx pt k).run {})).1 = some (.prelude n)) :
@@ -2107,7 +2134,9 @@ theorem Listed.callee_some (S : Listed pr l3 p m f d) {member : Option String} {
     | «local» l =>
       obtain ⟨mem, adm⟩ := lookup_local (use := typeCalleeUse q pt (some v) s) rfl get
       have adm : l.cls ∈ [DeclClass.nominalType, .interface] := adm
-      exact (notLocal l mem (List.mem_append_left [.structCtor, .enumVariant] adm)).elim
+      exact (notLocal l mem (by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at adm ⊢
+        exact adm.imp_right .inl)).elim
     | target t cl =>
       obtain ⟨_, inT, adm⟩ := PartTypes.target_source (u := typeCalleeUse q pt (some v) s) rfl get
       have adm : cl ∈ [DeclClass.nominalType, .interface] := adm
@@ -2129,7 +2158,9 @@ theorem Listed.callee_some (S : Listed pr l3 p m f d) {member : Option String} {
     | «local» l =>
       obtain ⟨mem, adm⟩ := lookup_local (use := typeCalleeUse q pt none s) rfl get
       have adm : l.cls ∈ [DeclClass.structCtor, .enumVariant] := adm
-      exact (notLocal l mem (List.mem_append_right [.nominalType, .interface] adm)).elim
+      exact (notLocal l mem (by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at adm ⊢
+        exact .inr (.inr adm))).elim
     | target t cl =>
       obtain ⟨source, _⟩ := constructor_source (use := typeCalleeUse q pt none s) rfl get
       cases t with
@@ -2197,7 +2228,8 @@ theorem Listed.call_facts (S : Listed pr l3 p m f d) (hc : (i, k) ∈ d.writtenC
   have one := List.all_eq_true.mp calls (i, k) hc
   have two := List.all_eq_true.mp roles (i, k) hc
   dsimp only at one two
-  exact ⟨(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp one).1).1).1, two⟩
+  have one := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp one).1).1).1
+  exact ⟨by simpa only [Bool.and_eq_true] using one, two⟩
 
 /-- The callee of every written call is found: a lookup that fails is
 reported, and MOD-5 rejects a path outside the reach of the record. -/
@@ -2236,8 +2268,9 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
       cases call
   · rename_i plain
     rw [ite_eq_right plain] at role
-    have same : lookup ⟪sc⟫ { path := k.callee, domain := .lexical, admits := [.function, .fnParam],
-        role := "callee name", rule := "OP-7", point := some i, site := k.site } =
+    have same : lookup ⟪sc⟫
+        { path := k.callee, domain := .lexical, admits := [.function, .fnParam],
+          role := "callee name", rule := "OP-7", point := some i, site := k.site } =
         lookup ⟪sc⟫ (fnArgUse k.callee (some i) k.site) := lookupByRoleOnly _ _ _ rfl rfl rfl rfl
     cases get : lookup ⟪sc⟫ (fnArgUse k.callee (some i) k.site) with
     | ok found =>
@@ -2276,8 +2309,9 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
       split at call
       · cases call
       · rename_i noOp
-        cases rej : missRejection { path := k.callee, domain := .lexical, admits := [.function, .fnParam],
-            role := "callee name", rule := "OP-7", point := some i, site := k.site } miss with
+        cases rej : missRejection
+            { path := k.callee, domain := .lexical, admits := [.function, .fnParam],
+              role := "callee name", rule := "OP-7", point := some i, site := k.site } miss with
         | none =>
           rw [RootFields.miss_qualified rej] at get
           exact Resolution.noMiss (d := d) (dom := .callable) (u := fnArgUse k.callee (some i) k.site)
@@ -2403,6 +2437,7 @@ theorem Known.call_receives (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writt
     | prelude n =>
       obtain ⟨dm, cl, look⟩ := prelude_callee found
       obtain ⟨sig, spec⟩ := named_sig look
+      have spec : ⟪sc⟫.l3.prelSig n = some sig := spec
       have written : Prelude.implicitHeader n = false := by
         cases h : Prelude.implicitHeader n with
         | false => rfl
@@ -2479,10 +2514,12 @@ theorem Known.call_receives (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writt
         refine reportsResolved (cx := cx) found ?_
         refine mapResult (m := constructionTy cx (some i) k id v) (f := fun r => (r.map ([·]), true)) ?_
         simp only [constructionTy, cx, programInv, row]
-        split
-        · simp only [actual, head, Option.bind_eq_bind, Option.bind_some, fault]
+        cases op : decl.isOpaque with
+        | true =>
+          simp only [↓reduceIte, actual, head, Option.bind_eq_bind, Option.bind_some, fault]
           exact afterStep fun _ => reportOnly
-        · simp only [actual, head, Option.bind_some, fault]
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte, actual, head, Option.bind_some, fault]
           exact afterStep fun _ => reportChecked
 
 theorem Known.initializer_head (K : Known pr l3 p m f d u) (hk : k ∈ d.initializerCalls) :
@@ -2492,6 +2529,54 @@ theorem Known.initializer_head (K : Known pr l3 p m f d u) (hk : k ∈ d.initial
     (inventoryConditionsGiveOnce pr l3 p m K.report.inventory) K.base.listed K.base.shape
     (Resolution.call_token hk)
   exact ⟨id, v, found, clear⟩
+
+/-- The argument of a construction in a const initializer. -/
+theorem Known.initializer_receives (K : Known pr l3 p m f d u) (hk : k ∈ d.initializerCalls)
+    (read : Expands ⟪sc⟫ none k.site k.bare xs) (hit : xs[j]? = some (.constant c)) :
+    (∃ ty, ReceivesConst ⟪sc⟫ .typeName k.callee j ty) ∨
+      ((∃ s id ys, Construction ⟪sc⟫ s id ys ∧ nominalHeader ⟪sc⟫ id = none) ∧
+        ConstHeadAgrees ⟪sc⟫ none k.site .typeName k.callee) := by
+  obtain ⟨id, v, call⟩ := K.check.initializers k hk
+  have typed := typed_callee call (.inl ⟨id, v, rfl⟩)
+  obtain ⟨id', v', typed', clear⟩ := K.initializer_head hk
+  have same := typed.symm.trans typed'
+  cases same
+  have con : Construction ⟪sc⟫ k.site id xs := ⟨none, k, .inr ⟨rfl, hk⟩, rfl, ⟨v, call⟩, read⟩
+  have path : k.callee ∈ d.paths := by
+    have row : (none, WTok.name k.callee k.bare.length :: k.bare.flatten, k.site) ∈ rawItems d :=
+      List.mem_append.mpr (.inr (List.mem_map.mpr ⟨k, hk, rfl⟩))
+    exact Selection.written_raw row _ List.mem_cons_self _ List.mem_cons_self
+  exact (K.construct_receives path typed clear (K.fits con) hit none k.site).imp_right
+    fun h => ⟨⟨_, _, _, con, h.1⟩, h.2⟩
+
+/-- The argument a written construction or member application states before
+its member. -/
+theorem Known.construction_receives (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writtenCalls)
+    (some' : k.bare ≠ []) {row : ConstRoot} (root : row ∈ d.constRoots)
+    (sub : k.bare.flatten ⊆ row.2.1.tail)
+    (read : Expands ⟪sc⟫ (some i) k.site k.bare xs) (hit : xs[j]? = some (.constant c)) :
+    (∃ ty, ReceivesConst ⟪sc⟫ .typeName k.callee j ty) ∨
+      ((∃ s id ys, Construction ⟪sc⟫ s id ys ∧ nominalHeader ⟪sc⟫ id = none) ∧
+        ConstHeadAgrees ⟪sc⟫ (some i) k.site .typeName k.callee) := by
+  have spelled : isTypeSpelling (k.callee.comps.getLast?.getD "") = true := by
+    have form := (K.base.call_facts hc).1
+    have full : k.bare.isEmpty = false := Bool.eq_false_iff.mpr fun h => some' (List.isEmpty_iff.mp h)
+    simp only [full, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at form
+    exact (Bool.and_eq_true_iff.mp form).2
+  cases found : atCall ⟪sc⟫ i k with
+  | none => exact (K.callee_found hc found).elim
+  | some x =>
+    rcases typed_kind (cx := TCtx.of ⟪sc⟫ (programInv ⟪sc⟫)) spelled found with ⟨id, v, rfl⟩ | ⟨r, a, n, rfl⟩
+    · have con : Construction ⟪sc⟫ k.site id xs :=
+        ⟨some i, k, .inl ⟨i, rfl, hc⟩, rfl, ⟨v, found⟩, read⟩
+      have clear : ∀ n, id = .prelude n → v = none → n ∉ Prelude.opaqueNames := by
+        rintro n rfl rfl
+        exact K.no_opaque hc found
+      have typed := typed_callee (cx := TCtx.of ⟪sc⟫ (programInv ⟪sc⟫)) found (.inl ⟨id, v, rfl⟩)
+      exact (K.construct_receives (Selection.written_callee hc) typed clear (K.fits con) hit (some i) k.site).imp_right
+          fun h => ⟨⟨_, _, _, con, h.1⟩, h.2⟩
+    · obtain ⟨_, ⟨gi, g⟩, _, _, app, _, res⟩ := K.member_app hc found
+      exact .inl (K.introduction_receives root sub res (written_app some' app) read hit)
 
 /-- Each const argument of an accepted declaration has a parameter of its
 head that receives it, unless the declaration constructs a nominal without a
@@ -2572,40 +2657,11 @@ theorem Known.receives (K : Known pr l3 p m f d u) (witness : ExpansionWitnesses
     | initializer k hk =>
       injection ht with hq
       subst hq
-      obtain ⟨id, v, call⟩ := K.check.initializers k hk
-      have typed := typed_callee call (.inl ⟨id, v, rfl⟩)
-      obtain ⟨id', v', typed', clear⟩ := K.initializer_head hk
-      have same := typed.symm.trans typed'
-      cases same
-      have con : Construction ⟪sc⟫ k.site id xs := ⟨none, k, .inr ⟨rfl, hk⟩, rfl, ⟨v, call⟩, read⟩
-      have path : k.callee ∈ d.paths := by
-        have row : (none, WTok.name k.callee k.bare.length :: k.bare.flatten, k.site) ∈ rawItems d :=
-          List.mem_append.mpr (.inr (List.mem_map.mpr ⟨k, hk, rfl⟩))
-        exact Selection.written_raw row _ List.mem_cons_self _ List.mem_cons_self
-      exact (K.construct_receives path typed clear (K.fits con) hit none k.site).imp_right
-        fun h => ⟨⟨_, _, _, con, h.1⟩, .inr h.2⟩
+      exact (K.initializer_receives hk read hit).imp_right fun h => ⟨h.1, .inr h.2⟩
     | construction i k hc =>
       injection ht with hq
       subst hq
-      have spelled : isTypeSpelling (k.callee.comps.getLast?.getD "") = true := by
-        have form := (K.base.call_facts hc).1
-        have full : k.bare.isEmpty = false := Bool.eq_false_iff.mpr fun h => some' (List.isEmpty_iff.mp h)
-        simp only [full, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at form
-        exact (Bool.and_eq_true_iff.mp form).2
-      cases found : atCall ⟪sc⟫ i k with
-      | none => exact (K.callee_found hc found).elim
-      | some x =>
-        rcases typed_kind spelled found with ⟨id, v, rfl⟩ | ⟨r, a, n, rfl⟩
-        · have con : Construction ⟪sc⟫ k.site id xs :=
-            ⟨some i, k, .inl ⟨i, rfl, hc⟩, rfl, ⟨v, found⟩, read⟩
-          have clear : ∀ n, id = .prelude n → v = none → n ∉ Prelude.opaqueNames := by
-            rintro n rfl rfl
-            exact K.no_opaque hc found
-          exact (K.construct_receives (Selection.written_callee hc)
-            (typed_callee found (.inl ⟨id, v, rfl⟩)) clear (K.fits con) hit (some i) k.site).imp_right
-              fun h => ⟨⟨_, _, _, con, h.1⟩, .inr h.2⟩
-        · obtain ⟨_, ⟨gi, g⟩, _, _, app, _, res⟩ := K.member_app hc found
-          exact .inl (K.introduction_receives rowmem sub res (written_app some' app) read hit)
+      exact (K.construction_receives hc some' rowmem sub read hit).imp_right fun h => ⟨h.1, .inr h.2⟩
 
 end Accepted
 
