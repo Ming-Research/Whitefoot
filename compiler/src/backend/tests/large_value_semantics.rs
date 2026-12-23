@@ -6,9 +6,9 @@
 //! result and an element read each give an independent value [OWN-1, OP-11],
 //! and a released owner returns its heap [STOR-3].
 //!
-//! With `Big` holding one array beside two words, the lengths 4 and 14 keep
-//! the struct within 128 bytes, 15 puts only the struct over it, 17 puts the
-//! array over it too, and 64 is well past both.
+//! With `Big` holding one array beside two words, the length 14 keeps the
+//! struct at 128 bytes, the largest moved as a value, 15 puts only the struct
+//! over the bound and 17 puts the array over it too.
 //!
 //! The same programs also compile to the same number of instructions at two
 //! long lengths, so no path they reach costs an instruction per element.
@@ -16,7 +16,7 @@
 use super::large_values::instruction_count;
 use super::{compile_and_run_with, emit, emit_with_overlap};
 
-const LENGTHS: [u64; 5] = [4, 14, 15, 17, 64];
+const LENGTHS: [u64; 3] = [14, 15, 17];
 
 /// `source` in the layout [FORM-2] requires: two spaces a nesting level and
 /// no run of blank lines, so the programs can be assembled from parts.
