@@ -238,7 +238,7 @@ fn write_once(form: u64, map: &Shared<ConcurrentHashMap<u64>>, again: &Shared<Co
   } else if form == 3_u64 {
     generic_statement::<u64>(map: map, key: a, value: value);
   } else if form == 4_u64 {
-    function_parameter::<add_matched>(map: map, key: a);
+    function_parameter::<fn add_matched>(map: map, key: a);
   } else if form == 5_u64 {
     let seen = second_entry(map: map, again: again, beside: b, key: a);
   } else if form == 6_u64 {
