@@ -29,6 +29,7 @@ mod requirement_subscripts;
 mod result_names;
 mod sources;
 mod variants;
+mod window_measures;
 
 use super::{check_under, compile_under};
 use crate::{
