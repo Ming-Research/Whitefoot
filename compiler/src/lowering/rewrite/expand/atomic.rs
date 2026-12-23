@@ -941,7 +941,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         let reserve = |function: FunctionId| {
             functions
                 .get(function.0 as usize)
-                .is_some_and(|function| function.body.is_none() && releases_map_reserve(&function.symbol))
+                .is_some_and(|function| function.body.is_none() && function.symbol == crate::library::MAP_RESERVE_RELEASE)
         };
         let mut written_with = Vec::new();
         let units = loop {
@@ -1857,14 +1857,6 @@ fn selected_entry(place: &IrPlace, root: IrRootId, units: &Units) -> Option<(u32
         return None;
     }
     Some((units.map(&fields)?, *offset, steps.len() == fields.len() + 1))
-}
-
-/// Whether `symbol` is the host function that releases a map's spare storage
-/// [PRE-2].
-fn releases_map_reserve(symbol: &str) -> bool {
-    symbol
-        .strip_prefix("std.process.release_map_reserve")
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('$'))
 }
 
 /// The lock ledger's name of a part's lock.

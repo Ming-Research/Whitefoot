@@ -198,7 +198,12 @@ The check holds:
 - Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
   graph rows' modules, in their order.
 - Each record's fence equals its `lib/std` record, so the compiler's own check
-  of the library's records judges the appendix's text.
+  of the library's records judges the appendix's text. One line differs: a map
+  is an ordinary value in the draft, so `release_map_reserve` takes
+  `&ConcurrentHashMap<V>` there and `&Shared<ConcurrentHashMap<V>>` in
+  `lib/std` until the switch. The script holds that difference in
+  `DRAFT_RECORD_LINES`, and the compiler forms the same record under the
+  draft's rules (`compiler/src/library.rs`).
 - Each opaque struct of a record has exactly one row in its module's table,
   every row names one, and its cell is `yes` or `no`.
 - Outside the three tables and the grammar, `kernel-spec.md` names no struct,
@@ -209,6 +214,8 @@ The check holds:
 
 ### What the switch changes for appendix B
 
+- `release_map_reserve` in `lib/std/process/module.wfm` takes the draft's
+  parameter, and `DRAFT_RECORD_LINES` in the script goes.
 - The doc strings of `exit_now` and `release_map_reserve` in
   `lib/std/process/module.wfm` cite WAIT-2 and SHARE-1, whose sentences on them
   appendix B now states. The switch changes them to cite PRE-2, in

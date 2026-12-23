@@ -263,7 +263,10 @@ Under part 1's draft rules a case that reads `fired` is refused TYPE-5 or
 EFF-1, and a case that passes a map to `release_map_reserve` is refused TYPE-5,
 or accepted where it passes the handle the active record takes. Run b lists
 the 16 such cases of the branch: a ledger entry for one cannot pass before
-part 3 (the flag) or part 2 (the record).
+part 3 (the flag) or part 2 (the record). Item 1778 made the record of part 2:
+the draft's appendix B and the library records the compiler forms under the
+draft's rules give `release_map_reserve` the map itself, and the ledger holds
+its cases.
 
 ### Run a: the manifest under the draft's rules
 

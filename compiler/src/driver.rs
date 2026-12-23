@@ -968,9 +968,18 @@ fn with_library_records<'input>(
     graph: &crate::ModuleGraph,
     inputs: &[SourceInput<'input>],
 ) -> Vec<SourceInput<'input>> {
+    with_library_records_under(graph, inputs, crate::RuleSet::Active)
+}
+
+/// [`with_library_records`] with the records `rule_set` states.
+fn with_library_records_under<'input>(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'input>],
+    rule_set: crate::RuleSet,
+) -> Vec<SourceInput<'input>> {
     let mut all = inputs.to_vec();
     all.extend(
-        crate::library::records(graph.modules(), |_| true)
+        crate::library::records(graph.modules(), |_| true, rule_set)
             .into_iter()
             .filter(|record| {
                 !inputs

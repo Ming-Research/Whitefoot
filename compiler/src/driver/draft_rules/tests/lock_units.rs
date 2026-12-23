@@ -31,14 +31,32 @@ fn put(slot: &Option<u64>) -> result: unit writes(slot) {
   return unit;
 }
 
-fn lock_run(state: &Shared<State>, a: &[u8], b: &[u8], flag: Bool) -> seen: u64 reads(state), reads(a), reads(b) waits {
-  let seen = 0_u64;
+fn first(key: &[u8]) -> byte: u8 reads(key) {
+  let room = key^.len;
+  if 0_u64 < room {
+    return key^[0_u64];
+  }
+  return 0_u8;
+}
+
+fn lock_run(state: &Shared<State>, a: &[u8], b: &[u8], flag: Bool, meter: &std::process::MemoryMeter) -> seen: u64 reads(state), reads(a), reads(b), writes(meter) waits {
+  let seen = std::process::heap_in_use(meter: meter);
+  let first_a = first(key: a);
+  let first_b = first(key: b);
 BEFORE  atomic s = &state^GUARD {
 BODY  }
   return seen;
 }
 
-fn main() -> status: std::process::ExitStatus pure waits {
+fn released(map: &ConcurrentHashMap<u64>, meter: &std::process::MemoryMeter) -> freed: u64 reads(map), writes(meter) {
+  return std::process::release_map_reserve::<u64>(map: map, meter: meter);
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
   let left = map_new::<u64>(capacity: 1_u64);
   let right = map_new::<u64>(capacity: 1_u64);
   let slots = slots_new::<ConcurrentHashMap<u64>, 2>();
@@ -52,7 +70,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let yes = True();
   let a = &names[0_u64..1_u64];
   let b = &names[1_u64..2_u64];
-  let seen = lock_run(state: &state, a: a, b: b, flag: yes);
+  let seen = lock_run(state: &state, a: a, b: b, flag: yes, meter: &meter);
   return std::process::exit_status(code: 0_u8);
 }
 ";
@@ -275,6 +293,26 @@ fn a_guard_takes_what_it_reads_first() {
             "s^.right): one entry, written  on every path"
         ]
     );
+}
+
+/// [PRE-2] releasing a map's spare storage changes no entry, so the
+/// statement that passes the map to the host function needs no lock of it; a
+/// function that takes the map is any use of it.
+#[test]
+fn releasing_the_reserve_of_a_map_takes_no_lock_of_it() {
+    let direct = "    let freed = std::process::release_map_reserve::<u64>(map: &s^.left, meter: meter);\n";
+    assert_eq!(body(direct), [""; 0]);
+    assert_eq!(
+        body(&format!("{direct}    set s^.right[b] = None<u64>();\n")),
+        ["s^.right): one entry, written  on every path"]
+    );
+    assert_eq!(
+        body(&format!("{direct}    set s^.left[a] = None<u64>();\n")),
+        [LEFT_ENTRY]
+    );
+    assert_eq!(body("    let freed = released(map: &s^.left, meter: meter);\n"), [
+        "s^.left): whole map, read  on every path"
+    ]);
 }
 
 /// The checking of each statement uses a fact about the state that names no
