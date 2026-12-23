@@ -149,4 +149,6 @@ import Fixtures.OpFactTesting
 import Fixtures.SuffixCounterexamples
 import Fixtures.ProgramNames
 import Fixtures.SoloMembers
+import Fixtures.HeaderFunctionArguments
+import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
