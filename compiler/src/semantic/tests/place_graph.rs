@@ -63,8 +63,8 @@ impl Judge for Reader<'_> {
         self.graph
     }
 
-    fn shares(&self, root: IrRootId) -> bool {
-        root != OWN
+    fn shares(&self, left: IrRootId, right: IrRootId) -> bool {
+        left == right && left != OWN
     }
 
     fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
@@ -682,8 +682,8 @@ impl Judge for Valued<'_> {
         self.graph
     }
 
-    fn shares(&self, root: IrRootId) -> bool {
-        root != OWN
+    fn shares(&self, left: IrRootId, right: IrRootId) -> bool {
+        left == right && left != OWN
     }
 
     fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
