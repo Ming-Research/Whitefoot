@@ -186,6 +186,13 @@ structure RowEntry where
   path : RowPath
   deriving DecidableEq, Repr
 
+/-- A host function as its caller sees it beside its signature: its qualified
+name in its host module [HOST-3], and whether a call of it waits [WAIT-2]. -/
+structure HostSig where
+  name : String
+  waits : Bool
+  deriving DecidableEq, Repr
+
 /-- A function body: its parameters and its other bindings with their types
 and modes (a reference variable's type is its referent's), the named
 constants it reads, the binding each captured symbol is read from at its
@@ -205,6 +212,9 @@ structure Body (Ty : Type) where
   a removal at an index or a clearing. The lowering lists them, since a row's
   written paths are those of a function that declares the same row. -/
   rowCalls : List Nat := []
+  /-- The host function whose signature this is, if it is one's: a host module
+  has no implementation record, so the body has no node (`hostsFormed`). -/
+  host : Option HostSig := none
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev OwnProgram (Ty : Type) := List (Body Ty)

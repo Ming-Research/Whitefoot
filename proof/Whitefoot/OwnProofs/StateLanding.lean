@@ -305,7 +305,7 @@ theorem closed_of_formed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
     b.atomicsClosed = true := by
   simp only [programFormed, Bool.and_eq_true] at hf
-  have shape := List.all_eq_true.mp hf.2.2 b (List.mem_of_getElem? hb)
+  have shape := List.all_eq_true.mp hf.2.2.1 b (List.mem_of_getElem? hb)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   exact shape.1.2
 
@@ -320,7 +320,7 @@ theorem binder_not_param {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
     {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
     {x : String} (hx : x ∈ b.atomicBinders) {t : Ty} {m : BindMode} (hp : (x, t, m) ∈ b.params) : False := by
   simp only [programFormed, Bool.and_eq_true] at hf
-  have shape := List.all_eq_true.mp hf.2.2 b (List.mem_of_getElem? hb)
+  have shape := List.all_eq_true.mp hf.2.2.1 b (List.mem_of_getElem? hb)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   have one := List.all_eq_true.mp shape.1.1.1.2 x hx
   have param : b.params.any (·.1 == x) = true := List.any_eq_true.mpr ⟨_, hp, by simp⟩
@@ -399,7 +399,7 @@ theorem binder_unbound (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {
     (hx : x ∈ d.b.atomicBinders) (hb : x ∈ e.boundRefs) : False := by
   have form := d.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
-  have shape := List.all_eq_true.mp form.2.2 d.b (List.mem_of_getElem? d.body)
+  have shape := List.all_eq_true.mp form.2.2.1 d.b (List.mem_of_getElem? d.body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   have node := List.all_eq_true.mp shape.1.1.2 d.node (List.mem_of_getElem? d.atNode)
   have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e he)).2
@@ -1747,7 +1747,7 @@ theorem entry_copies {cb : Body Ty} {args : List (String × Held)} (h : entryArg
     {v : Held} (hv : v ∈ (args.drop cb.params.length).map (·.2)) :
     ∃ w ∈ (args.take cb.params.length).map (·.2), w.targets = v.targets ∧ w.support = v.support := by
   simp only [entryArgsMatch, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨len, all⟩ := h
+  obtain ⟨_, len, all⟩ := h
   obtain ⟨w, hw, pair⟩ := zip_partner _ _ len hv
   have same := List.all_eq_true.mp all _ pair
   simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at same

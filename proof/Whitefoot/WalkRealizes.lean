@@ -269,6 +269,20 @@ theorem walk_live_node {node : Machine P → Bool} {carry : α → Machine P →
     rw [hend] at he
     cases he
 
+/-- A walk whose test at each machine includes `envFree` meets no step the
+environment gives a value, so `HostValuesFit` holds under every
+environment. -/
+theorem hostValuesFit_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
+    {leaf : α → Machine P → Bool} {n : Nat} {a : α}
+    (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
+    (hfree : ∀ x, node x = true → envFree c x = true) (env : Env) : HostValuesFit c env tc prog nodeOf := by
+  intro m s st f store evs ctl fn j b node' run live res _ _ _
+  have quiet := readsEnv_free (hfree m (walk_live_node hw hfree (reaches_unordered run.1) run.2.1)) s
+  obtain ⟨_, hend, hst, hpend, hmode, rest, hframes⟩ := run
+  have no : ctl.readsEnv = false := by
+    simpa [readsEnv, hend, hst, live, hmode, hpend, rowReadsEnv, hframes, res] using quiet
+  cases ctl <;> first | rfl | simp [Control.readsEnv] at no
+
 /-- A general oracle need not enumerate its answers. For each machine
 passing the walk's test, supply the covering comparisons of the positive
 answers at its running frames. An empty oracle has none to supply. -/
@@ -360,7 +374,7 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hstatic
   refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, h11,
     fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode hground env hrun,
-    ⟨hcreate env, ?_⟩,
+    ⟨⟨hcreate env, hostValuesFit_of_walk hw (fun x h => (hnode x h).1) env⟩, ?_⟩,
     ⟨capturesKept_const hcap, statementObjectsLive_of_walk hw (fun x h => (hnode x h).1) hlive env⟩, hcells⟩
   intro m reach live st mem
   have hx := walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered reach) live

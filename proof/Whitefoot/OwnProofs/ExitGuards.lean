@@ -62,7 +62,7 @@ theorem atomicsFormed_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty
     {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
     b.atomicsFormed = true := by
   simp only [programFormed, Bool.and_eq_true] at hf
-  exact List.all_eq_true.mp hf.2.2 b (List.mem_of_getElem? hb)
+  exact List.all_eq_true.mp hf.2.2.1 b (List.mem_of_getElem? hb)
 
 /-- A binder is no parameter. -/
 theorem binder_not_param {b : Body Ty} (fm : b.atomicsFormed = true) {x : String}

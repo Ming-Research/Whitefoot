@@ -192,7 +192,7 @@ theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t 
   have hs := split_names args _ _ hn
   rw [List.length_map] at hs
   simp only [entryArgsMatch, Bool.and_eq_true] at hm
-  obtain ⟨he, hv⟩ := matching_refs _ _ (beq_iff_eq.mp hm.1) hm.2
+  obtain ⟨he, hv⟩ := matching_refs _ _ (beq_iff_eq.mp hm.2.1) hm.2.2
   obtain ⟨v, hf, hb, hr⟩ := paired_refs _ _ _ hs.1 hs.2 he hv hp
   refine ⟨v, ?_, ?_, hr⟩
   · rw [← List.take_append_drop b.params.length args]

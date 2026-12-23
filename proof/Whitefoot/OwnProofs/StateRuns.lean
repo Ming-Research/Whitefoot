@@ -291,7 +291,7 @@ private theorem binder_param {fn : Nat} {b : Body Ty} (reach : R.Reached m) (bod
     {x : String} (hx : x ∈ b.atomicBinders) {t : Ty} (par : (x, t, BindMode.ref) ∈ b.params) : False := by
   have form := reach.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
-  have shape := List.all_eq_true.mp form.2.2 b (List.mem_of_getElem? body)
+  have shape := List.all_eq_true.mp form.2.2.1 b (List.mem_of_getElem? body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   have apart := List.all_eq_true.mp shape.1.1.1.2 x hx
   have any : b.params.any (·.1 == x) = true := List.any_eq_true.mpr ⟨_, par, by simp⟩

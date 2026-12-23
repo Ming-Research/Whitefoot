@@ -1202,7 +1202,7 @@ theorem entries {xs : List (String × Held)} (he : entryArgsMatch b xs = true)
   unfold entryArgsMatch at he
   simp only [Bool.and_eq_true, beq_iff_eq] at he
   have tail : ∀ y ∈ (xs.drop n).map Prod.snd, Avoids o y := by
-    apply entry_copies he.1 he.2
+    apply entry_copies he.2.1 he.2.2
     intro y hy
     obtain ⟨⟨p, name, h⟩, hm, eh⟩ := List.mem_filterMap.mp hy
     split at eh
