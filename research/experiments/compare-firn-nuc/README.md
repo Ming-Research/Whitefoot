@@ -54,3 +54,16 @@ At depth 1 the server waits for the clients. At depth 16 the server is busy all
 the time; for GET and SET the clients are too, so a faster server could not show
 its whole gain there. In run 51128675388 the four clients of `mset-d16` with two
 server CPUs ended 0.85 to 1.6 s apart.
+
+## The readings of run 51163186540
+
+`set-d16-c1`, thousands of requests/s. Each round ran the five variants one
+after the other, left to right, each with its own server.
+
+| variant | rounds 1 to 20 |
+| --- | --- |
+| script | 1122 1194 1171 1111 1107 1200 1110 1082 1199 1198 1112 1113 1194 1201 1105 1116 1117 1210 1205 1123 |
+| script, no reply check | 1111 1118 1174 1189 1210 1205 1211 1215 1214 1168 1206 1203 1126 1201 1192 1183 1203 1192 1199 1178 |
+| script, no log files | 1188 1203 1205 1215 1204 1187 1121 1197 1210 1204 1202 1196 1201 1224 1118 1205 1204 1207 1193 1203 |
+| probe | 1207 1211 1203 1216 1191 1215 1129 1221 1214 1204 1200 1189 1204 1104 1211 1175 1202 1188 1128 1207 |
+| probe, reply check | 1201 1191 1105 1122 1210 1128 1136 1195 1203 1120 1201 1210 1206 1130 1200 1206 1189 1207 1120 1212 |
