@@ -885,8 +885,9 @@ theorem sourceLog (fine : ∀ y ∈ m.strands, Fine y) {src : StepSource} (step 
     split at step <;> try contradiction
     split at step <;> try contradiction
     cases step
+    rename_i status _ _
     refine Log.trans (n := commit _ _) ?_ (.commits _)
-    refine ⟨rfl, fun f => f, fun rec => ⟨[.hostTermination _], ?_, fun no => (by cases no),
+    refine ⟨rfl, fun f => f, fun rec => ⟨[.hostTermination status], ?_, fun no => (by cases no),
       fun w ob look => ⟨ob, look, .inl rfl⟩⟩⟩
     unfold kinds
     simp [rec]
