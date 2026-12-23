@@ -355,13 +355,9 @@ example : ExpandedArguments → ModuleVerdictSources → RawExchangeSources := r
 #print axioms Kernel.parameterHeadExpansions_of
 #print axioms Kernel.rawExchangeSources_of
 #print axioms Kernel.scopeTypeSources_of
-#print axioms Kernel.argumentKindsAndScope_of
-#print axioms Kernel.expandedArguments_of_graph
-
--- The expanded arguments wait only for the construction headers the draft
--- does not yet give (#1415): `Modules.acceptedGraphAcyclic` is proved.
-example : Modules.AcceptedGraphAcyclic → ConstructionHeaders → ExpandedArguments :=
-  expandedArguments_of_graph
+#print axioms Kernel.constructionHeaders
+#print axioms Kernel.argumentKindsAndScope
+#print axioms Kernel.expandedArguments
 
 example (once : InventoryConditionsGiveOnce) (reports : ApplicationReportChecks)
     (kinds : ArgumentKindsAndScope)
@@ -1085,7 +1081,9 @@ private def nestedScope (width : String) : NameScope :=
   (b.constArgs sc).flatMap (fun (c, t, pt, s) => const1Faults sc c t pt s) ==
     [(.semantic, condRej "CONST-1" 4 (cat 32 48) ["256", "256", "u8"])]
 
--- Both forms put the arguments directly after the nominal's name.
+-- Both forms put the arguments directly after the nominal's name. GRAM-4
+-- derives no arguments in a destructuring, so no source gives the second
+-- record; `SourceFormat` excludes it.
 #guard
   let args : List TyW := [[.const { left := .num 255 }]]
   let tag : DeclView := {

@@ -239,7 +239,27 @@ theorem initializer_refusal (sc : NameScope) (encoding : ArgumentEncoding) :
     change callee = some (.construct id v) at resolved
     subst callee
     simp only [actual, found, fault]
-    exact List.mem_cons_self ..
+    exact List.mem_append_left _ (List.mem_cons_self ..)
+
+/-- A constructor in an initializer whose written variant no source enum
+declares has a report. -/
+theorem initializer_variant {c : Modules.CallW} {id : DeclId} {v : Option String} {r : Modules.Rejection}
+    (member : c ∈ sc.d.initializerCalls)
+    (resolved : (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) none c).run {})).1 =
+      some (.construct id v))
+    (fault : variantFault (Inventory.ofProgram sc.pr sc.l3 sc.p) c id = some r) (keep : r.rule ≠ "CONST-1") :
+    (Modules.Stage.semantic, r) ∈ argumentFaults sc := by
+  refine additional_mem (.inr (.inr (.inr (.inr ?_)))) keep
+  unfold initializerArgumentFaults
+  refine List.mem_flatMap.mpr ⟨c, member, ?_⟩
+  generalize Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+    none c).run {}) = pair at resolved ⊢
+  obtain ⟨callee, st⟩ := pair
+  change callee = some (.construct id v) at resolved
+  subst callee
+  refine List.mem_append_right _ ?_
+  rw [fault]
+  exact List.mem_cons_self ..
 
 /-! ## Ordinary function arguments and binding entries -/
 

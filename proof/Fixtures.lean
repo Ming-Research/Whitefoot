@@ -34,6 +34,8 @@ import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseOwnership
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
+import Fixtures.LeavingAtomic
+import Fixtures.LeavingAtomicTesting
 import Fixtures.SpawnResultRelease
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
@@ -180,9 +182,12 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
+import Fixtures.DraftAgreement
+import Fixtures.DraftAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
+import Fixtures.RunReferencesTesting
 import Fixtures.StuckOwners
 import Fixtures.SafetyControls
 import Fixtures.StatementStepsTesting

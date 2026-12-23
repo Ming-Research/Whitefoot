@@ -208,7 +208,8 @@ def kindOk (st : State σ) (n : SNode σ) : Bool :=
   | .val (.read ver path) =>
     st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
   | .val (.refRead reads _) => reads.all fun r =>
-    st.isVer r.version && ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty)
+    st.isVer r.version && (r.source.isSome ||
+      ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty))
   | _ => true
 
 theorem nodeKinds_eq (st : State σ) :
@@ -250,15 +251,15 @@ theorem kindOk_mono {st T : State σ} (hn : NodesKept st T) {n : SNode σ} (h : 
       rw [Bool.and_eq_true] at h' ⊢
       exact ⟨hn.isVer h'.1, any_mono (bind_mono hn.tyOf) h'.2⟩
     | refRead reads sel =>
-      have h' : (reads.all fun r => st.isVer r.version &&
-        ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy ty)) = true := h
-      show (reads.all fun r => T.isVer r.version &&
-        ((T.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy ty)) = true
+      have h' : (reads.all fun r => st.isVer r.version && (r.source.isSome ||
+        ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy ty))) = true := h
+      show (reads.all fun r => T.isVer r.version && (r.source.isSome ||
+        ((T.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy ty))) = true
       rw [List.all_eq_true] at h' ⊢
       intro r hr
       have h1 := h' r hr
-      rw [Bool.and_eq_true] at h1 ⊢
-      exact ⟨hn.isVer h1.1, any_mono (bind_mono hn.tyOf) h1.2⟩
+      rw [Bool.and_eq_true, Bool.or_eq_true] at h1 ⊢
+      exact ⟨hn.isVer h1.1, h1.2.imp_right fun h => any_mono (bind_mono hn.tyOf) h⟩
     | _ => rfl
 
 theorem readsValues_mono {st T : State σ} (hn : NodesKept st T) (hc : NoConst T) {s : Stated}
