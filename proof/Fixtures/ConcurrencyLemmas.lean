@@ -449,10 +449,16 @@ def noSerialStepB (c : C) (env : Env) (last m₁ : Machine P) : Bool :=
   (Probe.Determinism.sources m₁).all fun s =>
     afterIncompleteB last (m₁.originOf s.concerns) || (stepAt c env m₁ s).isNone
 
+/-- `Machine.OwesNothing` decided. -/
+def owesNothingB (m : Machine P) : Bool := m.strands.all (·.pending.isEmpty)
+
+/-- `Machine.Settled` decided. -/
+def settledB (m : Machine P) : Bool := membersCompleteTest m && sitesJoinedB m && owesNothingB m
+
 /-- Whether the execution that reached `m` ended or left no strand owing a
 step: where its end is compared with an execution's that overlaps nothing
 (`NonCompletingIteration`). -/
-def endsComparedB (m : Machine P) : Bool := m.ended.isSome || m.strands.all (·.pending.isEmpty)
+def endsComparedB (m : Machine P) : Bool := m.ended.isSome || owesNothingB m
 
 /-- What `Rearranged` compares at every machine: the end, the state of every
 shared object, and the objects a statement holds. -/
@@ -492,12 +498,6 @@ def admitsTo (m : Machine P) (h : List Event) : List (StrandId × EvKind) → Bo
        | some x => (h.take i).all fun e => exchangeableB m x.origin e.origin && !hostConflictB x.kind e.kind
        | none => false) && admitsTo m (h.eraseIdx i) target
     | none => false
-
-/-- `Machine.OwesNothing` decided. -/
-def owesNothingB (m : Machine P) : Bool := m.strands.all (·.pending.isEmpty)
-
-/-- `Machine.Settled` decided. -/
-def settledB (m : Machine P) : Bool := membersCompleteTest m && sitesJoinedB m && owesNothingB m
 
 /-- `MemberReordering m env env'` decided for the objects of `m`; `env'`
 keeps `env`'s outcomes, inputs and trusted base by construction. -/
