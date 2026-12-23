@@ -16,12 +16,18 @@ namespace Kernel.ObligationProblem
 open Der (PathVal)
 
 /-- What a label of a path selects: a field, a payload field of a variant, a
-measure, or the number of the variant held. -/
+measure, or the number of the variant held; and two questions a read's
+definedness asks, whether the path reaches a value, an integer where its type
+has a range, and whether that value has a measure. The answers are 1 and 0,
+so a write and a join carry them from version to version as they do any
+other integer. -/
 inductive Label where
   | field (f : String)
   | payload (v f : String)
   | measure (m : String)
   | tag
+  | present
+  | measured (m : String)
   deriving DecidableEq, Repr
 
 /-- The labels of a problem's paths, each by its place. -/
@@ -42,13 +48,22 @@ def intLeaf : Owned → Int
   | .int _ _ z => z
   | _ => 0
 
-/-- The integer a measure or a tag gives at the end of a path, or 0. -/
+/-- Whether a value is an integer where its type has a range. -/
+def shaped (σ : StateSetting) (w : Owned) (ty : σ.Ty) : Bool :=
+  (σ.range ty).isNone || match w with
+    | .int .. => true
+    | _ => false
+
+/-- The integer a measure, a tag or a question gives at the end of a path, or
+0. -/
 def endLeaf (σ : StateSetting) (L : Labels) (w : Owned) (ty : σ.Ty) : PathVal → Int
   | .sub _ => 0
   | .sel n =>
     match L[n]? with
     | some (.measure m) => (σ.measure ty m w).getD 0
     | some .tag => ((w.tag?.getD 0 : Nat) : Int)
+    | some .present => if shaped σ w ty then 1 else 0
+    | some (.measured m) => if (σ.measure ty m w).isSome then 1 else 0
     | _ => 0
 
 /-- The integer a value of a type holds along a path, or 0. -/
