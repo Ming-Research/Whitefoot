@@ -61,8 +61,8 @@ manifest cases.
 | `share-neg-map-release-reserve-in-a-guard-one-object` | the same record (C10) |
 | `share-neg-map-release-reserve-of-a-state` | the same record (C10) |
 | `share-neg-map-release-reserve-of-a-handle` | the same record (C10): under the draft's appendix B, whose record takes the handle, the handle form is the accepted one and this row's target would be accept |
-| `par3-pos-certificate-over-ordered-runs` | the judgment of an `apart` certificate over runs whose endpoints are data (PAR-3; blocks C6 and C9) |
-| `par3-neg-certificate-over-sorted-starts` | the same (C6, C9) |
+| `par3-pos-certificate-over-ordered-runs` | the wiring of the new checker, whose permission holds the certificate: the draft front end judges `apart` by the active rules, which reject it |
+| `par3-neg-certificate-over-sorted-starts` | the same wiring, with its positive case: the new checker rejects the certificate |
 | `share-run-guard-deadline-through-a-cancel-watch-one-object` | the readable `fired` flag of a watch (part 3 of ONE-OBJECT.md; C10), which appendix B's `CancelWatch` lacks |
 | `cancel-guard-neg-disjunction-not-readiness-one-object` | the same flag (C10) |
 | `share1-neg-frozen-range-wrong-value` | the draft's rules citing REL-6 where a range relation's instance is not derived (C3, item 470), or a rule map row that sends RANGE-3's owed sites to REL-6: the active derivation cites RANGE-3, whose one row maps it to DER-1, a rule that rejects nothing |
@@ -118,9 +118,10 @@ Chapter 12 gives a permission no verdict, so a case can lock only the result of 
 overlapped is asserted by the block that implements overlap permission (C9, `kernel/permission`), beside the active
 checker, in the compiler test `the_drafts_permission_cases_get_their_stated_permissions`
 (`compiler/src/semantic/tests/kernel_permission.rs`). Each row is what that test asserts, the PAR rule it rests on, and
-whether the row is certain or inferred. Both `par3-` functions state a requirement, a fact source the permission's state
-does not read, since the permission forms its state without the fact sources, so the test counts their certificates as
-not posed and their rows stay inferred.
+whether the row is certain or inferred. Both `par3-` functions state a requirement, a fact source. The permission judges
+a certificate in a state that has run the fact sources, so the ordered runs' certificate holds and gives its loop's
+permission, and the sorted starts' rejects. Without its certificate a loop is judged in a state without the fact
+sources, so the first of the two rows without one stays inferred.
 
 | Case | Loop | Permission | Rests on |
 | --- | --- | --- | --- |
