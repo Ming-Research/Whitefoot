@@ -180,3 +180,31 @@ fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
         );
     }
 }
+
+/// Only the repair that restates a callee's requirement reads the names a
+/// function may not take, so the declarations are indexed by them only where a
+/// rejection asks, and once however many ask. The postconditions make the
+/// functions be analyzed in more than one group.
+#[test]
+fn the_names_of_a_restatement_are_indexed_once_and_only_for_a_rejection() {
+    let levels = "fn base(n: u64) -> r: u64 pure contract {\n  ensures r <= n;\n} {\n  return n;\n}\n\nfn over(n: u64) -> r: u64 pure contract {\n  ensures r <= n;\n} {\n  let x = base(n: n);\n  return x;\n}\n\n";
+    let (said, counting) = counted(&format!("{levels}{MAIN}"));
+    assert_eq!(said, "accepted");
+    assert_eq!(counting.of(Tally::NameIndex), 0);
+
+    // A requirement past the text bound at two calls, each of which is offered
+    // the restatement.
+    let defines = chain(SMALL, "n + n", |d| format!("{d} + {d}"));
+    let need = function(
+        "need",
+        "v: &[u64], n: u64",
+        &format!("{defines}  requires forall small(k in 0_u64..v^.len): v^[k] < d7;\n"),
+        "",
+    );
+    let callers = ["first", "second"]
+        .map(|name| function(name, "v: &[u64], n: u64", "", "  need(v: v, n: n);\n"))
+        .concat();
+    let (said, counting) = counted(&format!("{levels}{need}{callers}{MAIN}"));
+    assert!(said.contains("restate the requirement of `need`"), "{said:.2000}");
+    assert_eq!(counting.of(Tally::NameIndex), 1);
+}

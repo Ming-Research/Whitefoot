@@ -107,6 +107,7 @@ impl KeptForm {
             function: &self.function,
             contracts: &self.contracts,
             names: &self.names,
+            taken: None,
             vacuity: Vacuity::Unasked,
             alone: None,
         }
@@ -589,6 +590,7 @@ fn audit_sources(
         function,
         contracts: inputs.contracts,
         names,
+        taken: Some(inputs.names.taken),
         vacuity: Vacuity::Unasked,
         alone: None,
     };

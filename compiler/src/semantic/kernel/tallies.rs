@@ -20,10 +20,12 @@ pub(crate) enum Tally {
     Comparison,
     /// A term visited by a walk below a relation's reads that evaluates none.
     Walk,
+    /// The declarations indexed by the names a restatement may not take.
+    NameIndex,
 }
 
 #[derive(Default)]
-pub(crate) struct Tallies([AtomicU64; 5]);
+pub(crate) struct Tallies([AtomicU64; 6]);
 
 impl Tallies {
     pub(crate) fn of(&self, tally: Tally) -> u64 {

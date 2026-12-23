@@ -282,13 +282,6 @@ pub(crate) struct Names {
     pub(crate) module: String,
     /// The function instance.
     pub(crate) function: String,
-    /// What the function's declarations declare: its definition and, where
-    /// an interface declares it too, that one.
-    pub(crate) declared: Declared,
-    /// The values declared at the top of the function's module that it sees.
-    pub(crate) module_values: Vec<String>,
-    /// The names the function's results and routes give a value.
-    pub(crate) result_names: Vec<String>,
     /// Other functions' names, as a call requirement's key names its callee.
     pub(crate) functions: HashMap<FunctionId, String>,
     /// The source text of each node of the analysis phase, by node id.
@@ -333,9 +326,6 @@ impl Names {
         Self {
             module: (inputs.names.module)(function.module).unwrap_or_default(),
             function: function.name.clone(),
-            declared: (inputs.names.declared)(function.id),
-            module_values: (inputs.names.module_values)(function.id),
-            result_names: (inputs.names.result_names)(function.id),
             functions: callees
                 .into_iter()
                 .filter_map(|callee| Some((callee, (inputs.names.function)(callee)?)))
@@ -352,6 +342,9 @@ pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
     pub(crate) contracts: &'c ContractTable,
     pub(crate) names: &'c Names,
+    /// What a contract restated into a function may not take. A walk whose
+    /// rejections reach no one has none, and offers no restatement.
+    pub(crate) taken: Option<&'c (dyn Fn(FunctionId) -> Taken + Sync)>,
     pub(crate) vacuity: Vacuity,
     /// The loop two of whose iterations are judged alone [PAR-3].
     pub(crate) alone: Option<Alone>,
@@ -449,6 +442,7 @@ pub(crate) fn judged<'f>(
         function,
         contracts: inputs.contracts,
         names: &names,
+        taken: Some(inputs.names.taken),
         vacuity,
         alone: None,
     };

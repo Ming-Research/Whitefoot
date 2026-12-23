@@ -41,6 +41,7 @@ mod spawn;
 mod summary_repairs;
 mod support;
 mod tail_calls;
+mod taken_names;
 mod text_literals;
 mod type_invariants;
 mod type_regions;
@@ -648,6 +649,8 @@ struct TypeContext<'unit> {
     /// where it forms them: under the draft's rules, or while a test records
     /// (`relation_shadow`). The new checker's sources read them.
     contracts: std::sync::Mutex<super::kernel::sources::contracts::ContractTable>,
+    /// The names a restated contract may not take, once a rejection asked.
+    taken_names: std::sync::OnceLock<taken_names::TakenNames>,
     /// Under the draft's rules, what the new checker gave of each function
     /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
     draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
@@ -3670,6 +3673,7 @@ impl<'unit> TypeContext<'unit> {
             effect_graph: Default::default(),
             effect_repairs: effect_repairs::RepairMode::Ordinary,
             contracts: Default::default(),
+            taken_names: Default::default(),
             draft_runs: Default::default(),
             #[cfg(test)]
             draft_contradictions: Default::default(),

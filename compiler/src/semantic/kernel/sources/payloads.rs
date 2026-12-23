@@ -590,10 +590,13 @@ fn restatement(
     }
     // The restatement goes into every declaration of the function [MOD-7],
     // so none of them may declare a name it takes.
-    let declared = &walk.context.names.declared;
     let Some(name) = range_text::clause_name(clause) else {
         return Ok(None);
     };
+    let Some(declared) = walk.context.taken else {
+        return Ok(None);
+    };
+    let declared = declared(walk.context.function.id);
     let mut taken = walk
         .context
         .function
@@ -602,7 +605,7 @@ fn restatement(
         .map(|parameter| parameter.name.as_str())
         .collect::<Vec<_>>();
     taken.extend(declared.values.iter().map(String::as_str));
-    taken.extend(walk.context.names.module_values.iter().map(String::as_str));
+    taken.extend(declared.module_values.iter().map(String::as_str));
     if declared.invariants.iter().any(|held| held == name)
         || range_text::bound_names(clause)
             .iter()
@@ -612,7 +615,7 @@ fn restatement(
     }
     // [FN-9] a result's name and a route's binder differ from every
     // definition. A variable the restated clause binds may have either.
-    taken.extend(walk.context.names.result_names.iter().map(String::as_str));
+    taken.extend(declared.result_names.iter().map(String::as_str));
     // An argument states the same in this contract where it is a literal, or
     // names a parameter whose value at the call is the one held at entry.
     let mut restating = Vec::new();

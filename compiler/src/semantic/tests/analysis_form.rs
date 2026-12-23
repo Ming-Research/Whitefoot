@@ -144,14 +144,8 @@ fn with_forms_of(
             names: crate::semantic::analysis_form::SourceNames {
                 node: &|_: &crate::NodePath| -> Option<String> { None },
                 location: &|_: &crate::NodePath| None,
-                declared: &|_: crate::semantic::model::FunctionId| {
-                    crate::semantic::analysis_form::Declared::default()
-                },
-                module_values: &|_: crate::semantic::model::FunctionId| -> Vec<String> {
-                    Vec::new()
-                },
-                result_names: &|_: crate::semantic::model::FunctionId| -> Vec<String> {
-                    Vec::new()
+                taken: &|_: crate::semantic::model::FunctionId| {
+                    crate::semantic::analysis_form::Taken::default()
                 },
                 function: &|_: crate::semantic::model::FunctionId| -> Option<String> { None },
                 module: &|_: crate::ModuleId| -> Option<String> { None },
