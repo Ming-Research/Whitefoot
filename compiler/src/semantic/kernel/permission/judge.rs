@@ -95,7 +95,7 @@ pub(crate) fn permissions(
         let points = tree.iteration(region);
         let member = mets(state, &points)?;
         let own = iteration_roots(state, &points);
-        let tags = accumulating(state, program.constants, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
+        let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
         let cells = cells(&tree, &member, &own, &tags);
         let apart = super::apart::judge(program, body, &tree, Loop { id, region, freed: was_freed });
         // A certificate that holds has established the disjointness [PAR-2]
@@ -139,7 +139,6 @@ fn statements(
     let members = [mets(state, &first_points)?, mets(state, &second_points)?];
     let tags = accumulating(
         state,
-        program.constants,
         &[
             (first_points.as_slice(), members[0].as_slice()),
             (second_points.as_slice(), members[1].as_slice()),

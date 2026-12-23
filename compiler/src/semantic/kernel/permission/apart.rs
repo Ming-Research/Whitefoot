@@ -119,7 +119,6 @@ fn attempt(
         let context = Context {
             function,
             contracts: &read.contracts,
-            constants: program.constants,
             names: &read.names,
             vacuity: Vacuity::Unasked,
             alone: state.counted_header(region)?.map(|header| Alone {
@@ -142,7 +141,7 @@ fn attempt(
     let points = tree.iteration(region);
     let member = mets(&mut state, &points)?;
     let own = iteration_roots(&state, &points);
-    let tags = accumulating(&mut state, program.constants, &[(points.as_slice(), member.as_slice())], None)?;
+    let tags = accumulating(&mut state, &[(points.as_slice(), member.as_slice())], None)?;
     let mut owed = Separation {
         tree,
         counted: &counted,

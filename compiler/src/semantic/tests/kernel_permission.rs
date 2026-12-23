@@ -2050,3 +2050,27 @@ fn a_local_step_naming_a_withheld_inner_range_invariant_leaves_only_its_fact_out
     assert_holds(&source("k"), "trail");
     assert_overlaps(&source("at"), "trail");
 }
+
+/// [PAR-1, REL-4] an inner loop's invariant rests on the bound of each
+/// subscript it reads too, a read its sides cancel included. `k + k` lies
+/// below the length of `order` in order, where the header states `k == 0`, and
+/// not in an iteration judged alone, so there `placed` is no fact and nothing
+/// places the writes at `z`; `k` lies below it in every iteration.
+#[test]
+fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_nothing() {
+    let source = |index: &str| {
+        first_alone(
+            "",
+            &format!("    let seen = order^[k];\n    let z = k;\n    for (\n      r in 0_u64..2_u64,\n      invariant placed: z + order^[{index}] == k + order^[{index}]\n    ) {{\n      if z < out^.len {{\n        set out^[z] = seen;\n      }}\n      set z = k;\n    }}\n"),
+        )
+    };
+    for index in ["k", "k + k"] {
+        let plain = source(index).replace("k == 0_u64,\n    apart(i, j) {\n    }\n", "k == 0_u64\n");
+        assert_ne!(plain, source(index));
+        let (outcome, _) = judged(&format!("{plain}{MAIN}"));
+        assert_eq!(outcome, "accepted", "the invariant holds in order at {index}");
+    }
+    let (_, apart, shown) = certified_loop(&source("k"), "stall");
+    assert_eq!(apart, Apart::Holds, "{shown}");
+    assert_overlaps(&source("k + k"), "stall");
+}

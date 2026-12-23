@@ -27,6 +27,7 @@ pub(crate) mod measures;
 pub(crate) mod obligations;
 pub(crate) mod operations;
 pub(crate) mod payloads;
+mod respell;
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +44,8 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, CheckedValue, FunctionId};
+use crate::semantic::RelationPlace;
+use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
 use super::derive::search::Work;
@@ -141,6 +143,10 @@ pub(crate) enum Slot {
     /// base input's first, then each next-header input's as the walk
     /// reaches it [STATE-5].
     Inputs(Vec<(Point, Answer)>),
+    /// A bound of a certificate's step, judged with the certificate: the
+    /// certificate's verdict, of the local invariant's record, covers it
+    /// [PRF-1].
+    Certified,
 }
 
 /// Why a record of this block's kinds is not answered: a compiler limit,
@@ -299,7 +305,6 @@ impl Names {
 pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
     pub(crate) contracts: &'c ContractTable,
-    pub(crate) constants: &'c [CheckedConstant],
     pub(crate) names: &'c Names,
     pub(crate) vacuity: Vacuity,
     /// The loop two of whose iterations are judged alone [PAR-3].
@@ -391,12 +396,12 @@ pub(crate) fn judged<'f>(
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
         contracts: inputs.contracts,
-        constants: inputs.constants,
         names: &names,
         vacuity,
         alone: None,
@@ -483,7 +488,7 @@ pub(crate) struct Walk<'c> {
     /// [`invariant::boundary`].
     pub(crate) carried: HashSet<(usize, usize, usize)>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
-    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch>>,
+    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
     #[cfg(test)]
     atomic_guard_facts: bool,
 }
@@ -612,7 +617,7 @@ impl<'c> Walk<'c> {
                 if payloads::has_own_node(state, *place) {
                     self.note_origin(state, point, *result, Some(*place))?;
                 }
-                measures::read(self, state, point, *result, *place)
+                measures::read(state, point, *result, *place)
             }
             IrAnalysisInstruction::Literal { result, value: literal } => {
                 let value = state.class(*result)?;
@@ -708,6 +713,11 @@ impl<'c> Walk<'c> {
         {
             // The header's batch answers it as the walk enters the header.
             Some(RecordKind::HeaderInvariant) => return Ok(()),
+            // The relation that reads the subscript answers its bound.
+            Some(
+                RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
+                | RecordKind::CertificateBounds,
+            ) => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
             _ => {}
         }
@@ -740,6 +750,32 @@ impl<'c> Walk<'c> {
             Err(unsupported) => self.stop(record, unsupported),
         }
         Ok(())
+    }
+
+    /// The answer to the record `record`, whose goal is `formed` at `point`;
+    /// `None`, the record listed with why, where the goal is not formed or
+    /// the derivation declines it.
+    pub(crate) fn answered(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        record: u32,
+        formed: Result<obligations::Formed, Unsupported>,
+    ) -> Result<Option<Answer>, StateFailure> {
+        let formed = match formed {
+            Ok(formed) => formed,
+            Err(unsupported) => {
+                self.stop(record, unsupported);
+                return Ok(None);
+            }
+        };
+        let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+            self.stop(record, Unsupported::RangeClause);
+            return Ok(None);
+        };
+        let payload = payloads::payload(self, state, point, &formed, &judged)?;
+        self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Some)
     }
 
     /// The next place in the order the walk judges goals in.
@@ -867,7 +903,10 @@ impl<'c> Walk<'c> {
             && function.obligations.get(record as usize).is_some_and(|entry| {
                 matches!(
                     obligations::kind(function, entry),
-                    RecordKind::HeaderInvariant | RecordKind::LocalInvariant | RecordKind::RangeFormation(_)
+                    RecordKind::HeaderInvariant
+                        | RecordKind::LocalInvariant
+                        | RecordKind::RangeFormation(_)
+                        | RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
                 )
             })
         {
@@ -1195,7 +1234,14 @@ impl<'c> Walk<'c> {
                         self.sources.unselected.push(record);
                     }
                 }
-                Slot::Other | Slot::One(_) | Slot::Inputs(_) => {}
+                // An input whose goal was not formed or not judged leaves
+                // the record unanswered, whatever its other inputs gave.
+                Slot::Inputs(_) => {
+                    if let Some(why) = self.stops.remove(&record) {
+                        self.sources.unanswered.push((record, why));
+                    }
+                }
+                Slot::Other | Slot::One(_) | Slot::Certified => {}
             }
         }
         Ok(())

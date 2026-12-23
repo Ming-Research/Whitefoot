@@ -1590,11 +1590,12 @@ pub(super) fn loop_invariant_formation(name: &str) -> String {
 /// run's entry and the last iteration's backedge have none. The per-element
 /// fact is stated instead over the elements the body has processed, when the
 /// body establishes it, or over every element of the run, when the input
-/// guarantees it.
+/// guarantees it. `extent` is the run's length, where a requirement can name
+/// it: the length of a run the binder itself selects has no name there.
 pub(super) fn counted_element_invariant(
     name: &str,
     element: &crate::semantic::entailment::CountedElementRelation,
-    extent: &str,
+    extent: Option<&str>,
 ) -> String {
     let crate::semantic::entailment::CountedElementRelation {
         binder_name,
@@ -1607,7 +1608,7 @@ pub(super) fn counted_element_invariant(
     let mut repair = format!(
         "`{name}` reads the element at `{binder_name}`, which need not exist at every loop header: when the body establishes it for each element it processes, state it over the processed elements, `invariant forall {name}({variable} in {lower}..{binder_name}): {relation}`"
     );
-    if element.requirement_in_scope {
+    if let Some(extent) = extent.filter(|_| element.requirement_in_scope) {
         repair.push_str(&format!("; when the input guarantees it, require it of every element, `requires forall {requirement}({variable} in 0_u64..{extent}): {relation};`"));
     }
     repair
