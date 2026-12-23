@@ -3916,7 +3916,7 @@ carry out as an operation, such as `std::process::exit_status`, is a call
 its own. So is the exchange, `swap(first: &p, second: &q)`, whose declaration
 at the type of its places `SourceStateParams.exchange` gives and which writes
 both of them [OP-11]: a loop's header lists both, and a third place of the
-same root keeps what is derived of it. `Act.row` is used only for the
+same root keeps its value. `Act.row` is used only for the
 operation table's rows. A delivery, a return or a propagation that leaves an
 atomic block, an atomic statement whose guard calls a declared function, and
 a statement whose expression refers to a run of elements, such as
