@@ -19,6 +19,7 @@ mod read_values;
 mod reads;
 pub(crate) mod redundancy;
 mod truths;
+mod window_measures;
 
 use std::collections::BTreeMap;
 
