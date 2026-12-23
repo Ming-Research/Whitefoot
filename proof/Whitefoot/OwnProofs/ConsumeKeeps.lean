@@ -753,6 +753,10 @@ def InertKind : EvKind → Prop
   | .atomicBegin _ => True
   | .atomicEffect _ => True
   | .atomicEnd _ => True
+  | .hostCall .. => True
+  | .hostProduce .. => True
+  | .hostResume _ => True
+  | .hostNow .. => True
   | _ => False
 
 /-- The consumption of a place under `d`, as a release makes it. -/
@@ -776,6 +780,10 @@ theorem inert_step {R : Root} {t : History} {e : Event} (he : InertKind e.kind) 
   | atomicBegin o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | atomicEffect o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | atomicEnd o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | hostCall f as k => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | hostProduce k v vs => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | hostResume k => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | hostNow f as k v vs accs => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | _ => exact absurd he (by simp [InertKind])
 
 theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : History} {e : Event}

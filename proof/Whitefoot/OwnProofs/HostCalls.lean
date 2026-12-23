@@ -660,6 +660,20 @@ theorem supplied_counts {env : Env} {m m' : Machine P} (h : m'.counts = m.counts
     exact k
   all_goals exact trivial
 
+/-- Every value the environment gives a step of a realized run is of its
+declared type (`HostValuesFit`). -/
+theorem values_fit {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P} (run : RunningFrame c env m s st f)
+    (live : st.completed = false)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) {fn j : Nat} {b : Body Ty}
+    {node : Node Ty} (point : nodeOf f.point = some (fn, j)) (body : prog[fn]? = some b)
+    (atNode : b.nodes[j]? = some node) :
+    controlValuesFit env { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } (val m f) prog node store
+      m f ctl = true :=
+  hreal.2.2.2.2.2.2.2.2.2.2.2.2.2.1.1.2 m s st f store evs ctl fn j b node run live row point body atNode
+
 /-- Every value the environment gives a step of a realized run holds no
 reference (`HostValuesFit`). -/
 theorem supplied_at {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
@@ -677,7 +691,7 @@ theorem supplied_at {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat �
   simp only [Bool.and_eq_true] at hacts
   have matched := hacts.2
   have passed := (stepLeaves_parts hleaves).callArgsMatch
-  have fit := hreal.2.2.2.2.2.2.2.2.2.2.2.2.2.1.1.2 m s st f store evs ctl fn j b node run live row point hb hnd
+  have fit := values_fit hreal run live row point hb hnd
   cases ctl with
   | input dest n =>
     obtain ⟨x, t, hl, _⟩ := controlMatches_input matched
