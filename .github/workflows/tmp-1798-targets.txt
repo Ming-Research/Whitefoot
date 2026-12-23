@@ -1,9 +1,0 @@
-# Modules tmp-1798-lean.yml builds.
-Whitefoot.OwnProofs.CountRows
-Whitefoot.OwnProofs.CountControls
-Whitefoot.OwnProofs.CountReturns
-Whitefoot.OwnProofs.CountSteps
-Whitefoot.OwnProofs.TerminalHandles
-Whitefoot.OwnProofs.HandlesAtEnd
-Whitefoot.OwnProofs.ReleaseOwners
-Fixtures.OwnershipTesting
