@@ -464,7 +464,7 @@ impl Binder<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        state.sum(&terms, &linear.constant, ty)
+        state.typed_sum(&terms, &linear.constant, ty)
     }
 
     /// The relation over the values its reads name under the binder.

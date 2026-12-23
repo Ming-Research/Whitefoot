@@ -554,7 +554,7 @@ impl State<'_> {
 
     /// The value of an affine sum of a range clause's reads at the values
     /// `bound` of its bound variables, where the sum is of type `ty`, as
-    /// [`Self::sum`] gives one.
+    /// [`Self::typed_sum`] gives one.
     pub(crate) fn clause_linear(
         &mut self,
         at: Point,
@@ -570,7 +570,7 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.sum(&terms, &linear.constant, ty)
+        self.typed_sum(&terms, &linear.constant, ty)
     }
 
     /// The value of an affine sum of reads at `point`, where the sum is of
@@ -588,13 +588,13 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.sum(&terms, &linear.constant, ty)
+        self.typed_sum(&terms, &linear.constant, ty)
     }
 
     /// The value of `terms + constant`, a sum of type `ty` or of no integer
     /// type: with no term the program's constant of that type, and any
     /// other sum as [`Self::affine`] gives one.
-    pub(crate) fn sum(
+    pub(crate) fn typed_sum(
         &mut self,
         terms: &[(ValueId, Num)],
         constant: &Num,

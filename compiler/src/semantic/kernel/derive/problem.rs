@@ -26,7 +26,7 @@ use super::super::number::Num;
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::ir::{IrBlockId, IrBooleanOperation, IrValueId};
-use crate::semantic::model::{ConstOperation, DerivedConstId, IntegerType};
+use crate::semantic::model::{CheckedType, ConstOperation, DerivedConstId, IntegerType};
 
 mod clauses;
 
