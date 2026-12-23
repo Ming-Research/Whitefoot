@@ -21,9 +21,11 @@ the ranges of the fragment's integer types, the provisional rows'
 (`Provisional.lean`) values as the rows' Result values, the exact `+` and
 `-` rows' result facts, the comparison rows, the truth rows, and the stand-in
 theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment's cases have
-one strand and no references, so no version here is written through a reference
-or by a call's effect row, and no header has a binder; `Runs.lean` reports
-such kinds as zero.
+one strand and no references, so none of their versions is written through a reference
+or by a call's effect row, and none of their headers has a binder; `Runs.lean` reports
+such kinds as zero. The setting has references, to a run of elements among
+them, for the programs of `DeclaredPlaces.lean` and `PartEdges.lean`, and
+handles of shared objects for `LeavingAtomic.lean`.
 -/
 
 namespace Fixture
@@ -48,7 +50,7 @@ private def integerTyped (t : Whitefoot.IntTy) : Owned → Bool
   | _ => false
 
 /-- An array has the declared length and a value of its element type in every
-slot; a declared struct or enum a value of its type for each field of the
+slot; a run a value of it in every part; a `Shared` is a handle; a declared struct or enum a value of its type for each field of the
 struct or of the variant its tag names. `fuel` bounds the nesting. -/
 def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
   | 0, _, _ => false
@@ -62,6 +64,12 @@ def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
     | .unit, .unit => true
     | w, .array t n => w.arraySlots.any fun ps =>
       ps.length == n && ps.toList.all fun p => p.any (integerTyped t)
+    | w, .named ["[]", e] =>
+      match w, List.lookup e intTyNames with
+      | .agg false 0 ps, some t => ps.toList.all fun p => p.any (integerTyped t)
+      | _, _ => false
+    | .handle _, .named ["Shared", e] => (List.lookup e intTyNames).isSome
+    | _, .named ["Shared", _] => false
     | w, .named [n] =>
       match d.structs.lookup n, d.enums.lookup n with
       | some fs, _ => tagOf w == some 0 && holds fs
@@ -84,11 +92,31 @@ def rowApply (r : String) (ws : List Owned) : Option Owned :=
   let (row, targs) := rowKeyParts r
   (operation row targs ws).toOption
 
+/-- The cells by which a run of an array's elements is formed [REF-4]: the
+elements in the order of their offsets, one slot each. -/
+def arrayCells : TypeCells Whitefoot.Ty where
+  copy _ := false
+  dropStatus _ := .unavailable
+  fields _ := []
+  variants _ := []
+  elem ty := (elementTy ty).map Whitefoot.Ty.int
+  window _ := false
+  subscript _ := directSubscript
+  rangeKind ty := (elementTy ty).map fun _ => .contiguous
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle _ := false
+  primitive _ := false
+  releaseAction _ := false
+  word := .int .u64
+
 /-- What chapter 11 reads of the fragment and of the types a source declares,
 beside part L7's `fragmentSettingOf`. -/
 def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
   { toRelSetting := fragmentSettingOf d
     truth := Whitefoot.Ty.bool
+    rangeCells := some arrayCells
     typed := fun w ty => srcTyped w ty d
     range := srcRange
     rowCmp := cmpOfRow
@@ -98,10 +126,7 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
     rowPaths := fun f x => if ((d.reads.lookup f).getD []).contains x then [{ path := [] }] else []
-    -- The exchange writes both of its places [OP-11].
-    rowWrites := fun f =>
-      if f == "swap" then [("first", { path := [] }), ("second", { path := [] })]
-      else ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
+    rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra (fragmentSettingOf d)
@@ -165,25 +190,20 @@ def localInv (rels : List Written) (pos : SPos) : Option LocalInvariant :=
 
 /-- What the library's symbolic code reads of a fragment source, each
 function's relations read once: its entry, its declared functions, typing
-by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment has
-no shared objects, and its cases no references. -/
+by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment's
+cases have no shared objects and no references. -/
 def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     SourceStateParams (sourceStateSettingOf d) :=
   let rels : List (String × FnInfo × List Written) := fis.map fun fi => (fi.fn.name, fi, fnRelations fi)
   let relsOf := fun (f : SourceFn) => ((rels.lookup f.name).map (·.2)).getD []
   let entry := fun (f : SourceFn) => (rels.lookup f.name).map fun (fi, ws) =>
     ({ fn := fi.fn.name, params := fi.params.map (fun (x, ty) => (x, ty, (referentTy ty).isSome)), contract := contractOf fi ws,
+       ranges := fi.params.filterMap fun (x, ty) => ((referentTy ty).bind runElement).map fun _ => (x, .contiguous),
        ctx := {} } : EntrySig (sourceStateSettingOf d))
   let statusTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"]
   let exitStatus : DeclaredFn (sourceStateSettingOf d) :=
     { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
       resultTy := statusTy, ctx := { params := [("code", Whitefoot.Ty.int .u8)], results := [("result", statusTy)] } }
-  let exchange := fun (ty : Whitefoot.Ty) => (refTy ty).map fun ref =>
-    ({ params := ["first", "second"],
-       contract := { params := ["first", "second"], result := "result", requires := [], ensures := [] },
-       resultTy := .unit,
-       ctx := { params := [("first", ref), ("second", ref)], results := [("result", .unit)] } } :
-      DeclaredFn (sourceStateSettingOf d))
   let declared := fun (name : String) =>
     if name == "std::process::exit_status" then some exitStatus
     else
@@ -193,10 +213,9 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
   { entry, declared, litTy,
     exprTy := fun f pos e => (rels.lookup f.name).bind fun (fi, _) => exprTy src (resultsOf fis) (fi.scopeTys pos) e d,
     refOf := refTy,
-    stateOf := fun _ => none,
+    stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
-    localInvariant := fun f pos => localInv (relsOf f) pos,
-    exchange }
+    localInvariant := fun f pos => localInv (relsOf f) pos }
 
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/
 def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (sourceStateSettingOf d) :=
@@ -221,13 +240,13 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
     | .base => "entry"
     | .value x =>
       match st.node? x with
-      | some ⟨_, .val .own, _⟩ => "call"
+      | some ⟨_, .val .own, _⟩ | some ⟨_, .val (.handed _), _⟩ => "call"
       | _ => if ver.endsWith " written" then "write" else "binding"
     | .write _ _ (.value x) | .slots _ _ _ (.value x) =>
       match st.node? x with
-      | some ⟨_, .val .own, _⟩ => "call"
+      | some ⟨_, .val .own, _⟩ | some ⟨_, .val (.handed _), _⟩ => "call"
       | _ => "write"
-    | .write _ _ .effect | .slots _ _ _ .effect | .region .. => "call"
+    | .write _ _ .effect | .slots _ _ _ .effect | .region .. | .stored .. => "call"
     | .write _ _ _ | .slots .. => "write"
     | .cond .. => "write through a reference"
     | .joined _ _ => "join"

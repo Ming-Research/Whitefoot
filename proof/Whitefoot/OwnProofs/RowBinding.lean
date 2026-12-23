@@ -1145,7 +1145,7 @@ theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
 the body. -/
 def StateRoot (b : Body Ty) (r : SRoot) : Prop := ∀ name, r = .state name → name ∈ b.atomicBinders
 
-private theorem event_state_root {e : Ev Ty} {node : Node Ty}
+private theorem event_state_root {d : RowRun C P Ty} {e : Ev Ty} {node : Node Ty}
     (hn : node ∈ d.b.nodes) (he : e ∈ node.evs) : Joins.FormationRoot (StateRoot d.b) e := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body hn he).1
   cases e <;> try exact True.intro
@@ -1168,7 +1168,7 @@ private theorem event_state_root {e : Ev Ty} {node : Node Ty}
 
 /-- The state before an event of the node names a statement's state only
 through that statement's binding. -/
-theorem state_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
+theorem state_good {d : RowRun C P Ty} {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
     Joins.Good (StateRoot d.b) (d.captures pre).input := by
   have roots : ∀ n ∈ d.b.nodes, ∀ ev ∈ n.evs, Joins.FormationRoot (StateRoot d.b) ev :=
     fun _ hn _ he => event_state_root hn he
@@ -1187,9 +1187,9 @@ private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name :
     {p : RPlace Ty} {l : Loc Ty} (hp : pre <+: d.node.evs) (ev : e ∈ d.node.evs)
     (formed : e.formedPlace d.context name = some p) (loc : l ∈ resolve (d.captures pre).input p) :
     StateRoot d.b l.known.root := by
-  have good := state_good hp
+  have good := state_good (d := d.toRowRun) hp
   have direct : StateRoot d.b p.root := by
-    have hr := event_state_root (d := d) (List.mem_of_getElem? d.atNode) ev
+    have hr := event_state_root (d := d.toRowRun) (List.mem_of_getElem? d.atNode) ev
     cases e with
     | formRef x q =>
       by_cases same : (x == name) = true
@@ -1221,7 +1221,7 @@ statement. -/
 theorem state_root_at {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty} (hp : pre <+: d.node.evs)
     (member : h ∈ (d.captures pre).input.holders) (loc : l ∈ h.targets) :
     ∀ name, l.known.root = .state name → name ∈ d.b.atomicBinders := by
-  have hroot := ((state_good hp).holders.paths h member l loc).root
+  have hroot := ((state_good (d := d.toRowRun) hp).holders.paths h member l loc).root
   intro name hn
   apply hroot name
   have same : l.root = l.known.root := by cases l <;> rfl

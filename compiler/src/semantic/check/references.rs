@@ -39,13 +39,13 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
-    CheckedRangeSource, CheckedTargetDomainObligation, CheckedType, WindowShape,
+    CheckedRangeSource, CheckedShared, CheckedTargetDomainObligation, CheckedType, WindowShape,
 };
 use super::super::place_graph::Side;
 use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
 use super::super::places::{
-    CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, Listing, PlaceRoot, PlaceStep,
-    Places, ResolvedPlace,
+    CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions, Listing,
+    PlaceRoot, PlaceStep, Places, ResolvedPlace,
 };
 use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
 use super::separations::{EventNames, OpenPairs, OpenRule, Preservation, PreservationRule};
@@ -697,6 +697,77 @@ impl ReferenceInfo {
     }
 }
 
+/// The unknown steps below a key set a rebound holder follows.
+const fn key_set_target(token: LoopReferenceToken) -> DescendantTarget {
+    DescendantTarget {
+        loop_id: token.loop_id,
+        holder: token.owner,
+        ty: CheckedType::KeySet,
+        range: false,
+        readonly: false,
+        frozen_content: false,
+    }
+}
+
+/// The locations `places` give the header of `token`'s loop, with the
+/// identities and the target they have there; `target` gives the target with
+/// the restrictions one place crosses [REF-1].
+///
+/// Under the draft's rules a root has one location: the one shape of its
+/// places, or a cover of their common prefix. Under the active rules each
+/// place is a location of its own. Everything after this treats both alike.
+fn loop_header_locations(
+    places: &Places,
+    rule_set: crate::RuleSet,
+    token: LoopReferenceToken,
+    positions: &mut HeaderPositions,
+    mut target: impl FnMut(&ResolvedPlace) -> Result<DescendantTarget, CheckStop>,
+) -> Result<Vec<LoopReferenceLocation>, CheckStop> {
+    let mut locations = Vec::new();
+    match rule_set {
+        crate::RuleSet::Active => {
+            for path in places.list(Listing::LoopHeader) {
+                locations.push(LoopReferenceLocation {
+                    path: path.loop_carried(token.loop_id, token.owner, positions)?,
+                    target: target(&path)?,
+                });
+            }
+        }
+        crate::RuleSet::Draft => {
+            for described in places.described() {
+                let mut path = described
+                    .path
+                    .loop_carried(token.loop_id, token.owner, positions)?;
+                let mut joined: Option<DescendantTarget> = None;
+                for crossed in &described.crossed {
+                    let one = target(crossed)?;
+                    joined = Some(joined.map_or(one, |joined| DescendantTarget {
+                        readonly: joined.readonly || one.readonly,
+                        frozen_content: joined.frozen_content || one.frozen_content,
+                        ..one
+                    }));
+                }
+                let Some(joined) = joined else {
+                    return Err(SemanticCompilerFailure::InvalidResolution.into());
+                };
+                if !described.whole {
+                    path.path.push(PlaceStep::Descendant(joined));
+                }
+                // Two of the set's roots are one root here where they differ
+                // only in the storage they share [SHARE-2].
+                LoopReferenceSummary::contribute(
+                    &mut locations,
+                    LoopReferenceLocation {
+                        path,
+                        target: joined,
+                    },
+                );
+            }
+        }
+    }
+    Ok(locations)
+}
+
 /// Whether two resolved paths have one static shape [REF-1].
 fn path_shapes_agree(left: &ResolvedPlace, right: &ResolvedPlace) -> bool {
     left.root == right.root
@@ -867,7 +938,7 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(changed)
     }
 
-    /// Each path with the identities and the target it has at the header.
+    /// The paths as the header describes them.
     fn loop_reference_locations(
         &mut self,
         check_context: &CheckContext<'_>,
@@ -876,59 +947,42 @@ impl<'unit> Checker<'_, 'unit> {
         reference: &ReferenceInfo,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<Vec<LoopReferenceLocation>, CheckStop> {
-        let paths = reference.paths.list(Listing::LoopHeader);
-        let mut locations = Vec::with_capacity(paths.len());
-        for path in &paths {
-            let (readonly, frozen_content) =
-                self.types
-                    .loop_reference_restrictions(check_context, path, bindings)?;
-            locations.push(LoopReferenceLocation {
-                path: path.loop_carried(
-                    token.loop_id,
-                    token.owner,
-                    &mut self.body.loop_header_positions,
-                )?,
-                target: DescendantTarget {
+        let types = &self.types;
+        loop_header_locations(
+            &reference.paths,
+            types.declarations.rule_set(),
+            token,
+            &mut self.body.loop_header_positions,
+            |path| {
+                let (readonly, frozen_content) =
+                    types.loop_reference_restrictions(check_context, path, bindings)?;
+                Ok(DescendantTarget {
                     loop_id: token.loop_id,
                     holder: token.owner,
                     ty,
                     range: reference.kind == ReferenceKind::Range,
                     readonly,
                     frozen_content,
-                },
-            });
-        }
-        Ok(locations)
+                })
+            },
+        )
     }
 
-    /// Each anchor with the identities it has at the header. Its target is
-    /// the key set the holder follows [SHARE-2], which the holder reaches no
-    /// write through, so it carries no restriction.
+    /// The anchors as the header describes them. A target is the key set the
+    /// holder follows [SHARE-2], which the holder reaches no write through, so
+    /// it carries no restriction.
     fn loop_anchor_locations(
         &mut self,
         token: LoopReferenceToken,
         reference: &ReferenceInfo,
     ) -> Result<Vec<LoopReferenceLocation>, CheckStop> {
-        let anchors = reference.anchors.list(Listing::LoopHeader);
-        let mut locations = Vec::with_capacity(anchors.len());
-        for anchor in &anchors {
-            locations.push(LoopReferenceLocation {
-                path: anchor.loop_carried(
-                    token.loop_id,
-                    token.owner,
-                    &mut self.body.loop_header_positions,
-                )?,
-                target: DescendantTarget {
-                    loop_id: token.loop_id,
-                    holder: token.owner,
-                    ty: CheckedType::KeySet,
-                    range: false,
-                    readonly: false,
-                    frozen_content: false,
-                },
-            });
-        }
-        Ok(locations)
+        loop_header_locations(
+            &reference.anchors,
+            self.types.declarations.rule_set(),
+            token,
+            &mut self.body.loop_header_positions,
+            |_| Ok(key_set_target(token)),
+        )
     }
 
     /// [REF-2] the validity judgment at one use of a reference binding.
@@ -1503,9 +1557,18 @@ impl<'unit> Checker<'_, 'unit> {
                     loop_depth,
                 );
             }
+            let writable = self.reference_row_writes(context.function, &places, bindings);
+            let mut reference = ReferenceInfo::formed(
+                ReferenceKind::Single,
+                places.clone(),
+                local.reference.as_ref(),
+            );
+            self.follow_key_set(&mut reference, &place.path, bindings)?;
             let expression = CheckedExpression::BorrowRangeIndex {
                 carrier: self.types.declarations.tree.path(carrier)?.clone(),
                 place,
+                writable,
+                write_places: places.clone(),
             };
             let effects = offset.effects.union(carried.effects);
             let mut accesses = offset
@@ -1518,11 +1581,6 @@ impl<'unit> Checker<'_, 'unit> {
                 place: places.clone(),
                 selected: true,
             });
-            let mut reference = ReferenceInfo::formed(
-                ReferenceKind::Single,
-                places.clone(),
-                local.reference.as_ref(),
-            );
             reference.selection =
                 Some(self.payload_selection_identity(&expression, &places, carrier, bindings)?);
             return Ok(TypedExpression {
@@ -1578,30 +1636,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .as_ref()
                 .and_then(|local| local.reference.as_ref()),
         );
-        if let Some(CheckedPlaceStep::Subscript(index)) = path.last()
-            && index.selects_entries()
-        {
-            let keys = crate::semantic::places::named_place(&index.offset)
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let key_place = ResolvedPlace {
-                atomic_aliases: Vec::new(),
-                root: keys.root,
-                path: keys.steps.into_iter().chain(keys.suffix).collect(),
-            };
-            // [SHARE-2] the entries follow the set, and what the reference
-            // the set is reached through follows.
-            let keys = match keys.root {
-                PlaceRoot::Binding(root) => bindings.values().find(|local| local.binding == root),
-                PlaceRoot::Constant(_) => None,
-            };
-            let set = self
-                .named_places(keys, &key_place)
-                .below([PlaceStep::Index(CapturedValue::unknown())]);
-            let inherited = keys
-                .and_then(|local| local.reference.as_ref())
-                .map(|reference| reference.anchors.clone());
-            reference.anchors = Places::join([reference.anchors, set].into_iter().chain(inherited));
-        }
+        self.follow_key_set(&mut reference, &path, bindings)?;
         let kind = ReferenceKind::Single;
         // Retain the point-current ownership judgment, not the function-wide
         // union of a rebound holder's origins. Lowering refines captured places from their completed statements' write footprints.
@@ -1743,6 +1778,42 @@ impl<'unit> Checker<'_, 'unit> {
             (None, ty) => ty,
         };
         Ok((path, ty, carried, None))
+    }
+
+    /// [SHARE-2] where `path` ends at the entries of a key set, `reference`
+    /// follows the set, one step inside so that a write of the set itself
+    /// ends the reference, and what the reference the set is reached through
+    /// follows.
+    fn follow_key_set(
+        &self,
+        reference: &mut ReferenceInfo,
+        path: &[CheckedPlaceStep],
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<(), CheckStop> {
+        if let Some(CheckedPlaceStep::Subscript(index)) = path.last()
+            && index.selects_entries()
+        {
+            let keys = crate::semantic::places::named_place(&index.offset)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let key_place = ResolvedPlace {
+                atomic_aliases: Vec::new(),
+                root: keys.root,
+                path: keys.steps.into_iter().chain(keys.suffix).collect(),
+            };
+            let keys = match keys.root {
+                PlaceRoot::Binding(root) => bindings.values().find(|local| local.binding == root),
+                PlaceRoot::Constant(_) => None,
+            };
+            let set = self
+                .named_places(keys, &key_place)
+                .below([PlaceStep::Index(CapturedValue::unknown())]);
+            let inherited = keys
+                .and_then(|local| local.reference.as_ref())
+                .map(|reference| reference.anchors.clone());
+            let own = std::mem::take(&mut reference.anchors);
+            reference.anchors = Places::join([own, set].into_iter().chain(inherited));
+        }
+        Ok(())
     }
 
     /// [REF-1] every place `place` names: a reference root is replaced by
@@ -2502,6 +2573,15 @@ impl Exactness<'_> {
     }
 }
 
+/// Adds `places` to those `inventory` holds for `binding`.
+fn retain_places(inventory: &mut Vec<Places>, binding: BindingId, places: &Places) {
+    let index = binding.0 as usize;
+    if inventory.len() <= index {
+        inventory.resize_with(index + 1, Places::default);
+    }
+    inventory[index] = inventory[index].or(places);
+}
+
 impl BodyChecker {
     pub(super) const fn exactness(&self) -> Exactness<'_> {
         Exactness {
@@ -2563,14 +2643,14 @@ impl BodyChecker {
     /// interpreting their roots again. Recording at formation and rebinding
     /// sites also retains origins of invalidated and out-of-scope holders;
     /// validity and point-current targets remain the ordinary walk's facts.
-    pub(super) fn record_reference_origins(&mut self, binding: BindingId, paths: &Places) {
-        let origins = &mut self.reference_origins;
-        let index = binding.0 as usize;
-        if origins.len() <= index {
-            origins.resize_with(index + 1, Places::default);
-        }
-        origins[index] = origins[index].or(paths);
+    /// The key sets the holder depends on [SHARE-2] are retained beside them.
+    pub(super) fn record_reference(&mut self, binding: BindingId, reference: &ReferenceInfo) {
+        // An anchor lies one unknown index inside its set.
+        let key_sets = reference.anchors.above_last_index();
+        retain_places(&mut self.reference_origins, binding, &reference.paths);
+        retain_places(&mut self.reference_key_sets, binding, &key_sets);
     }
+
     /// [EFF-1] records a capture that reads a parameter while the parameter
     /// holds its call value on every path to the formation, which is exactly
     /// when the capture names the row's index parameter
@@ -2663,7 +2743,82 @@ impl<'unit> DeclarationInventory<'unit> {
     }
 }
 
+/// What a place read from its root down is to
+/// [`TypeContext::names_map_entry`].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum EntryReading {
+    /// No map's entry so far, and what the steps select where that is known.
+    Above(Option<SelectedType>),
+    /// An entry of a map or storage below one, or it may be.
+    Entry,
+}
+
 impl<'unit> TypeContext<'unit> {
+    /// Whether a reference in `bindings` that is still valid may name an
+    /// entry of a map or storage below one. A path whose steps are not all
+    /// known, as after a loop that rebinds its reference, may, and so does one
+    /// through the entries of a key set [SHARE-2].
+    pub(super) fn names_map_entry(
+        &self,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<bool, CheckStop> {
+        let failed = Cell::new(None);
+        let read = |reading: Result<EntryReading, CheckStop>| {
+            reading.unwrap_or_else(|stop| {
+                failed.set(Some(stop));
+                EntryReading::Entry
+            })
+        };
+        let found = bindings
+            .values()
+            .filter_map(|local| local.reference.as_ref())
+            .filter(|reference| reference.is_valid())
+            .any(|reference| {
+                reference
+                    .paths
+                    .first_ending(
+                        &|root| {
+                            read(self.selected_at_root(root, bindings).map(|selected| {
+                                selected.map_or(EntryReading::Entry, |ty| EntryReading::Above(Some(ty)))
+                            }))
+                        },
+                        &|above, step| read(self.entry_below(above, step)),
+                        &|reading| reading == EntryReading::Entry,
+                    )
+                    .is_some()
+            });
+        failed.into_inner().map_or(Ok(found), Err)
+    }
+
+    /// What one step below `above` is to [`Self::names_map_entry`].
+    fn entry_below(&self, above: EntryReading, step: PlaceStep) -> Result<EntryReading, CheckStop> {
+        let EntryReading::Above(selected) = above else {
+            return Ok(above);
+        };
+        let entry = match step {
+            PlaceStep::Descendant(_) | PlaceStep::Entries(_) => true,
+            PlaceStep::Index(_) => match selected {
+                None | Some(SelectedType { ty: CheckedType::Entries { .. }, .. }) => true,
+                Some(SelectedType { ty: CheckedType::Nominal(base), range: false }) => matches!(
+                    self.nominal(base)?.kind,
+                    CheckedNominalKind::Shared {
+                        shape: CheckedShared::Map { .. },
+                        ..
+                    }
+                ),
+                Some(_) => false,
+            },
+            _ => false,
+        };
+        if entry {
+            return Ok(EntryReading::Entry);
+        }
+        Ok(EntryReading::Above(match selected {
+            Some(selected) => self.selected_below(selected, step)?,
+            None => None,
+        }))
+    }
+
     /// Whether forming `path` crosses a readonly member, and whether it
     /// crosses frozen content, which a cover of it keeps [REF-1]. A cover
     /// states what it has crossed, also where its root is not in scope and
@@ -3068,7 +3223,7 @@ mod tests {
     use super::super::{AnalysisState, TreeView};
     use super::*;
     use crate::semantic::model::CheckedStatePath;
-    use crate::semantic::places::{CaptureId, HeaderPositions, PlaceSets};
+    use crate::semantic::places::{CaptureId, PlaceSets};
     use std::sync::Arc;
 
     /// The former effect-root classification, including find/any's absence rules.
@@ -3147,12 +3302,13 @@ mod tests {
                 // root is a reference parameter: exercise each in its mode.
                 bindings.get_mut(&id).unwrap().mode = CheckedMode::Reference;
                 assert_eq!(checker.captured_parameter(capture, &bindings), None);
-                let paths = checker
+                let effects = &checker.types.effect_graph;
+                let nodes = checker
                     .growing_effect_paths(&checker.types.places.one(&place), &bindings)
                     .iter()
-                    .flat_map(|paths| checker.types.effect_graph.named(paths, Listing::Rejection))
-                    .map(|(path, _)| path)
-                    .collect::<Vec<_>>();
+                    .filter_map(|paths| effects.node(paths))
+                    .collect();
+                let paths = effects.list(&nodes, Listing::Rejection);
                 let expected_paths = if expected.2 {
                     vec![CheckedStatePath {
                         root: id,
@@ -3433,6 +3589,86 @@ mod tests {
             assert_eq!(described(&[left.clone(), right.clone()]), joined);
             assert_eq!(described(&[right, left]), joined);
         }
+    }
+
+    /// [REF-1, PRE-1] under the draft's rules the places a header lists are one
+    /// for each root, for the key sets a holder follows as for its paths: the
+    /// one shape of places that differ in captured values alone, or a cover
+    /// that keeps a step whose values differ and every restriction one of the
+    /// places crosses. The active rules list each place. The ledger's cases
+    /// show the verdicts of the paths and not how many places are listed.
+    #[test]
+    fn a_header_lists_one_place_for_each_root_under_the_drafts_rules() {
+        use crate::semantic::places::sets::counted;
+        let token = LoopReferenceToken {
+            loop_id: CheckedLoopId(1),
+            owner: BindingId(3),
+        };
+        let sets = Arc::<PlaceSets>::default();
+        let at = |root, element: u64, field| {
+            let mut path = ResolvedPlace::fields(BindingId(root), vec![2]);
+            path.push_subscript(CapturedValue::new(
+                CaptureId::source(u32::try_from(element).expect("a small number")),
+                CapturedTerm::Literal(element),
+            ));
+            path.path.push(PlaceStep::Field(field));
+            path
+        };
+        let mut positions = HeaderPositions::default();
+        let mut described = |places: &Places, rule_set| {
+            counted::take();
+            // Field 1 is the readonly one.
+            let Ok(locations) = loop_header_locations(places, rule_set, token, &mut positions, |path| {
+                Ok(DescendantTarget {
+                    readonly: path.path.last() == Some(&PlaceStep::Field(1)),
+                    ..key_set_target(token)
+                })
+            }) else {
+                panic!("no place fails");
+            };
+            let mut summary = LoopHolderSummary::default();
+            summary.anchors.enter(locations);
+            (counted::take().header, summary.anchors.description)
+        };
+        let one = sets.all(&[at(0, 0, 0), at(0, 1, 0), at(5, 0, 0)]);
+        let (listed, shapes) = described(&one, crate::RuleSet::Draft);
+        assert_eq!(listed, 2, "one for each root");
+        assert_eq!(
+            shapes.iter().map(|location| location.path.root).collect::<Vec<_>>(),
+            [0, 5].map(|root| PlaceRoot::Binding(BindingId(root)))
+        );
+        assert!(shapes.iter().all(|location| !location.path.has_descendant()), "{shapes:?}");
+
+        let parted = sets.all(&[at(0, 0, 0), at(0, 1, 1), at(0, 2, 0)]);
+        let (listed, cover) = described(&parted, crate::RuleSet::Draft);
+        assert_eq!(listed, 1);
+        let [cover] = cover.as_slice() else {
+            panic!("one cover: {cover:?}");
+        };
+        assert!(
+            matches!(
+                cover.path.path.as_slice(),
+                [PlaceStep::Field(2), PlaceStep::Index(_), PlaceStep::Descendant(target)] if target.readonly
+            ),
+            "{cover:?}"
+        );
+        assert_eq!(described(&parted, crate::RuleSet::Active).0, 3, "the count sees a list");
+
+        // A choice of two roots, and below it a choice of a readonly field:
+        // both roots' places cross it, through one step they share.
+        let roots = [0, 5].map(|root| sets.one(&ResolvedPlace::binding(BindingId(root))));
+        let above = Places::join(roots).below([PlaceStep::Field(2)]);
+        let chosen = Places::join([0, 1].map(|field| above.below([PlaceStep::Field(field)])));
+        let (listed, covers) = described(&chosen, crate::RuleSet::Draft);
+        assert_eq!(listed, 2);
+        assert_eq!(covers.len(), 2, "{covers:?}");
+        assert!(
+            covers.iter().all(|cover| matches!(
+                cover.path.path.as_slice(),
+                [PlaceStep::Field(2), PlaceStep::Descendant(target)] if target.readonly
+            )),
+            "each root keeps the restriction: {covers:?}"
+        );
     }
 
     /// [REF-1] a cover keeps every restriction one of its locations crossed,
