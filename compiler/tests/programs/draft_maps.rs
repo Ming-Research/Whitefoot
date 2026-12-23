@@ -107,6 +107,14 @@ fn guards_on_map_entries_wake_on_every_write() {
     runs("map_watch.wf", &["1", "4"], 2);
 }
 
+/// [SHARE-3, WAIT-2] a statement that holds a map whole and writes only below
+/// an entry's payload, or in a map that lies in an entry, wakes the guards on
+/// the map as one that writes an entry does.
+#[test]
+fn guards_wake_on_writes_below_an_entry_of_a_map_held_whole() {
+    runs("map_payload_wakes.wf", &["1", "4"], 2);
+}
+
 /// [SHARE-1, SHARE-3] a map swapped or exchanged whole while other statements
 /// lock its entries keeps the entries' sum equal to the state's total.
 #[test]
@@ -166,4 +174,33 @@ fn statements_on_different_keys_compute_together_until_the_metadata_part() {
         &build("meta_commit_overlap.wf"),
         &build("meta_commit_held.wf"),
     );
+}
+
+#[test]
+fn probe_two_keys() {
+    runs("probe_1.wf", &["1"], 1);
+}
+
+#[test]
+fn probe_callee() {
+    runs("probe_2.wf", &["1"], 1);
+}
+
+#[test]
+fn probe_entry_map() {
+    runs("probe_3.wf", &["1"], 1);
+}
+
+#[test]
+fn probe_active_rules() {
+    let program = build_program(&super::support::compile_program("probe_active.wf"));
+    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn probe_active_rules_copy() {
+    let program = build_program(&super::support::compile_program("probe_active_copy.wf"));
+    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }

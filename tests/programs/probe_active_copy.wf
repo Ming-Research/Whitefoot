@@ -1,0 +1,48 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) {
+  match &map^[key] {
+    Some(value: found) => {
+      return found^ == value;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn turns(map: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map when holds(map: t, key: a, value: turn) {
+      match t^[a] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+        }
+        None() => {
+        }
+      }
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn both(map: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(map) waits {
+  let even = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+  let odd = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+  spawn turns(map: move even, first: 0_u64);
+  spawn turns(map: move odd, first: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let map = shared_map_new::<u64>(capacity: 2_u64);
+  let a = &names[0_u64..1_u64];
+  atomic slot = &map[a] {
+    set slot^ = Some<u64>(value: 0_u64);
+  }
+  both(map: &map);
+  return std::process::exit_status(code: 0_u8);
+}
