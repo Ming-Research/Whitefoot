@@ -67,6 +67,13 @@ pub(crate) fn terminator(
 /// variant, which a later step of the same row at the same operands meets as
 /// well, so they are the facts that hold at every step of the row and read no
 /// interval of a step.
+///
+/// A value read back is defined as the written one, so it gives what that one
+/// gives. A judgment that opens no definition takes nothing from it: what a
+/// joined value's input gives is under the join's condition already, which such
+/// a judgment does not decide; each relation any other written value gives is
+/// under the condition that it holds the variant; and such a judgment reads no
+/// clause under a condition and no family.
 pub(crate) fn where_variant(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -75,22 +82,37 @@ pub(crate) fn where_variant(
     tag: u32,
 ) -> Result<Vec<Fact>, StateFailure> {
     let mut facts = routed_at(state, point, value, tag)?;
-    let Node::Select { join, arms } = state.node(value).clone() else {
-        facts.extend(row_ok(Some(walk), state, value, tag)?);
+    let given = written(state, value);
+    let Node::Select { join, arms } = state.node(given).clone() else {
+        let row = row_ok(Some(walk), state, given, tag)?;
+        if given == value {
+            facts.extend(row);
+        } else {
+            // The value read back holds the variant here, and so does the
+            // written one: what the row states under a condition of its own,
+            // or for each integer, holds with no further one.
+            let (relations, conditional) = row.into_iter().partition(|fact| matches!(fact, Fact::Relation(_)));
+            facts.extend(where_held(given, tag, relations));
+            facts.extend::<Vec<Fact>>(conditional);
+        }
         return Ok(facts);
     };
     let sources = state.arm_sources(join);
     let mut below = Vec::new();
     for (arm, (input, source)) in arms.iter().zip(sources).enumerate() {
         let end = state.end(source);
-        let mut given = routed_at(state, end, *input, tag)?;
-        if let Node::Select { arms, .. } = state.node(*input) {
+        let mut holds = routed_at(state, end, *input, tag)?;
+        let wrote = written(state, *input);
+        if wrote != *input {
+            holds.extend(routed_at(state, end, wrote, tag)?);
+        }
+        if let Node::Select { arms, .. } = state.node(wrote) {
             below.extend(arms.iter().copied());
         } else {
-            given.extend(row_ok(Some(walk), state, *input, tag)?);
+            holds.extend(row_ok(Some(walk), state, wrote, tag)?);
         }
         let excluded = (0..arms.len()).filter(|other| *other != arm).collect::<Vec<_>>();
-        facts.extend(given.into_iter().map(|fact| Fact::Guarded {
+        facts.extend(holds.into_iter().map(|fact| Fact::Guarded {
             join,
             excluded: excluded.clone(),
             fact: Box::new(fact),
@@ -98,6 +120,7 @@ pub(crate) fn where_variant(
     }
     let mut seen = HashSet::new();
     while let Some(input) = below.pop() {
+        let input = written(state, input);
         if !seen.insert(input) {
             continue;
         }
@@ -105,20 +128,35 @@ pub(crate) fn where_variant(
             below.extend(arms.iter().copied());
             continue;
         }
-        for fact in row_ok(None, state, input, tag)? {
-            // A clause with a condition of its own takes no second one.
-            if matches!(fact, Fact::Relation(_)) {
-                facts.push(Fact::When {
-                    guard: Box::new(Fact::Selection {
-                        value: input,
-                        selected: Selected::Tag(tag),
-                    }),
-                    fact: Box::new(fact),
-                });
-            }
-        }
+        let row = row_ok(None, state, input, tag)?;
+        facts.extend(where_held(input, tag, row));
     }
     Ok(facts)
+}
+
+/// The value `value` is defined as: the written one where it is read back,
+/// and itself otherwise.
+fn written(state: &State<'_>, mut value: ValueId) -> ValueId {
+    while let Node::ReadBack { written, .. } = state.node(value) {
+        value = *written;
+    }
+    value
+}
+
+/// The relations of `facts`, each where `value` holds the variant `tag`. A
+/// clause with a condition of its own takes no second one.
+fn where_held(value: ValueId, tag: u32, facts: Vec<Fact>) -> Vec<Fact> {
+    facts
+        .into_iter()
+        .filter(|fact| matches!(fact, Fact::Relation(_)))
+        .map(|fact| Fact::When {
+            guard: Box::new(Fact::Selection {
+                value,
+                selected: Selected::Tag(tag),
+            }),
+            fact: Box::new(fact),
+        })
+        .collect()
 }
 
 /// The relations the facts at `point` hold of `value` where it is `tag`.

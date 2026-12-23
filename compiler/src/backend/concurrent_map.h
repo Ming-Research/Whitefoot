@@ -203,10 +203,11 @@ void *wf_cmap_hold_slot(const wf_cmap_holding *hold, uint64_t position);
  * tag, the tag_width bytes (1, 2, 4 or 8) at tag_offset, differs from
  * none_tag, else removed with its slot; then the whole map when the hold
  * took it. A hold never taken only gives its memory back. Either way the
- * hold is empty after. Answers 1 when the hold may have written the map:
- * it held entries, or the map's entries were swapped since the take, whose
- * held entries then went with the other map. */
-int wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
+ * hold is empty after. Entries held when the map's entries were swapped
+ * went with the other map and are left as they are. Whether the statement
+ * wrote the map is its caller's to know: the hold does not see a write
+ * below an entry it only looked up. */
+void wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
 
 /* Exchanges the entries of two maps of one slot layout, with their counts,
  * tables and memory, while each map keeps its identity: its gate, its whole
