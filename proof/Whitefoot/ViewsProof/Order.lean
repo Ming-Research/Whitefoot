@@ -28,10 +28,12 @@ theorem neb_comm {α : Type} [DecidableEq α] (a b : α) : (a != b) = (b != a) :
   unfold bne
   rw [eqb_comm]
 
+omit [DecidableEq T] in
 theorem provedNe_comm (pr : Query T → Bool) (a b : Sym) : provedNe pr a b = provedNe pr b a := by
   unfold provedNe
   cases pr (.ne a b) <;> cases pr (.ne b a) <;> cases pr (.lt a b) <;> cases pr (.lt b a) <;> rfl
 
+omit [DecidableEq T] in
 theorem rangesApart_comm (pr : Query T → Bool) (lo hi lo' hi' : Sym) :
     rangesApart pr lo hi lo' hi' = rangesApart pr lo' hi' lo hi := by
   unfold rangesApart
@@ -67,7 +69,8 @@ theorem stepJudge_comm {base base' : RPlace T} {a b : StepR T} (ha : a.isPart = 
     | part u w => simp [StepR.isPart] at hb
     | index u j =>
       obtain rfl := one t u rfl rfl
-      simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, indexPair, provedNe_comm pr j i]
+      simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, indexPair]
+      rw [provedNe_comm pr j i]
     | range u lo hi =>
       obtain rfl := one t u rfl rfl
       rfl
@@ -86,7 +89,8 @@ theorem stepJudge_comm {base base' : RPlace T} {a b : StepR T} (ha : a.isPart = 
     | part u w => simp [StepR.isPart] at hb
     | segment u j =>
       obtain rfl := one t u rfl rfl
-      simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, indexPair, provedNe_comm pr j i]
+      simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, indexPair]
+      rw [provedNe_comm pr j i]
     | index u k =>
       obtain rfl := one t u rfl rfl
       rfl
@@ -105,7 +109,8 @@ theorem stepJudge_comm {base base' : RPlace T} {a b : StepR T} (ha : a.isPart = 
     | part u w => simp [StepR.isPart] at hb
     | page u j =>
       obtain rfl := one t u rfl rfl
-      simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, provedNe_comm pr j i]
+      simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?]
+      rw [provedNe_comm pr j i]
     | index u k =>
       obtain rfl := one t u rfl rfl
       rfl
@@ -124,7 +129,8 @@ theorem stepJudge_comm {base base' : RPlace T} {a b : StepR T} (ha : a.isPart = 
     | part u w => simp [StepR.isPart] at hb
     | range u lo' hi' =>
       obtain rfl := one t u rfl rfl
-      simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, rangesApart_comm pr lo' hi' lo hi]
+      simp only [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?]
+      rw [rangesApart_comm pr lo' hi' lo hi]
     | index u k =>
       obtain rfl := one t u rfl rfl
       rfl
@@ -252,6 +258,7 @@ theorem judgeLoc_comm (apart : ∀ p q, pr (.apart p q) = pr (.apart q p)) {l m 
       unfold Loc.plain at hl hm
       rw [Bool.and_eq_true] at hl hm
       unfold judgeLoc
+      dsimp only
       rw [eqb_comm t u, judgeSteps_comm hl.2 hm.2 (plain_distinct hl.1) (plain_distinct hm.1) true,
         separatedBefore_comm apart hl.1 hm.1]
 
@@ -269,7 +276,8 @@ theorem rowApart_comm (self : Boundary T K) (o : OverlapAt T) (p q : RPlace T) :
   rw [Bool.and_comm (!q.hasDeref) (!p.hasDeref)]
   cases p.root <;> cases q.root <;> first
     | rfl
-    | (rw [neb_comm]
+    | (dsimp only
+       rw [neb_comm]
        exact congrArg (fun z => _ && (_ && z)) (swapPairs _ _ _ _))
 
 /-- Two paths that resolve to plain locations are disjoint for a function's

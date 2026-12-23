@@ -132,9 +132,9 @@ def Both.failures (x : Both) : List String :=
 def refP (n : String) (t : T) : BoundaryParam T := { name := n, mode := .ref, type := t }
 def valP (n : String) (t : T) : BoundaryParam T := { name := n, mode := .owned, type := t }
 
-def bnd (params : List (BoundaryParam T)) (row : EffRow) (results : List T := []) (requires : List Clause := []) :
+def bnd (params : List (BoundaryParam T)) (row : EffRow) (results : List T := []) (needs : List Clause := []) :
     Boundary T Clause :=
-  { params, results, row, waits := false, requires, ensures := [], supplied := false }
+  { params, results, row, waits := false, requires := needs, ensures := [], supplied := false }
 
 /-- A node of a body: its view, its successors and what it contributes. -/
 abbrev View := NodeView T × List Nat × List PathAccess
@@ -203,7 +203,7 @@ def twoArrays : Both where
         nd [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] none false] [3],
         nd [.scopeExit [["a", "b"]]] [4],
         nd [retStatus 0] []] }, elementBody],
-    facts := [(1, .ltLen (.at 100) (via "v")), (1, .ltLen (.at 101) (via "w"))] }
+           facts := [(1, .ltLen (.at 100) (via "v")), (1, .ltLen (.at 101) (via "w"))] }
   prog := [
     fn 0 (bnd [] []) [step 1, step 2,
       (callTo 1 [.ref [own "a"], .ref [own "b"], litArg "zero", litArg "one"], [3], []), step 4, done],
