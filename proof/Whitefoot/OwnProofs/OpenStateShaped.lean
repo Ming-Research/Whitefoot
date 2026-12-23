@@ -54,6 +54,7 @@ the places the frames called from inside the statement write on their return. -/
 def OpenFit (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, StatesFit R m.store y.frames y.holding []
 
+omit [DecidableEq Ty] in
 theorem fit_same {tc : TypeCells Ty} {s s' : Store} {t : Ty} {o : ObjId} {L : List Place}
     (same : RootKept.Same (.state o) s s') (h : holdsFitExcept tc s t ⟨.state o, []⟩ L = true) :
     holdsFitExcept tc s' t ⟨.state o, []⟩ L = true := by
@@ -62,6 +63,7 @@ theorem fit_same {tc : TypeCells Ty} {s s' : Store} {t : Ty} {o : ObjId} {L : Li
   rw [read]
   exact h
 
+omit [DecidableEq Ty] in
 /-- Places at other roots leave nothing of a state out. -/
 theorem fit_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {o : ObjId} {E L : List Place}
     (off : ∀ q ∈ E, q.root ≠ .state o) (h : holdsFitExcept tc s t ⟨.state o, []⟩ (E ++ L) = true) :
@@ -75,20 +77,24 @@ theorem fit_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {o : ObjId} {E L : Lis
   rw [eq] at h
   exact h
 
+omit [Code C P] [DecidableEq Ty] in
 theorem statesFit_none {s : Store} {frames : List (Frame P)} {holes : List Place} :
     StatesFit R s frames [] holes := fun _ _ _ _ _ _ o ho => by cases ho
 
+omit [Code C P] [DecidableEq Ty] in
 theorem statesFit_same {s s' : Store} {frames : List (Frame P)} {objects : List ObjId} {holes : List Place}
     (same : ∀ o ∈ objects, RootKept.Same (.state o) s s') (h : StatesFit R s frames objects holes) :
     StatesFit R s' frames objects holes :=
   fun younger g older eq t opened o ho => fit_same (same o ho) (h younger g older eq t opened o ho)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem statesFit_drop {s : Store} {frames : List (Frame P)} {objects : List ObjId} {holes : List Place}
     (off : ∀ q ∈ holes, ∀ o, q.root ≠ .state o) (h : StatesFit R s frames objects holes) :
     StatesFit R s frames objects [] := fun younger g older eq t opened o ho => by
   have fit := fit_drop (fun q hq => off q hq o) (h younger g older eq t opened o ho)
   exact fit
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Another frame for the head, of the same saved places and inside a
 statement only where the head was. -/
 theorem statesFit_head {s : Store} {f f' : Frame P} {callers : List (Frame P)} {objects : List ObjId}
@@ -104,6 +110,7 @@ theorem statesFit_head {s : Store} {f f' : Frame P} {callers : List (Frame P)} {
     have fit := h (f :: younger) g older rfl t opened o ho
     simpa only [List.flatMap_cons, dests] using fit
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A new frame at the first node of its function is inside no statement: the
 places its call left out are now the ones it writes on its return. -/
 theorem statesFit_push {s : Store} {c : Frame P} {frames : List (Frame P)} {objects : List ObjId}
@@ -119,6 +126,7 @@ theorem statesFit_push {s : Store} {c : Frame P} {frames : List (Frame P)} {obje
     have fit := h younger g older tail t opened o ho
     simpa only [List.flatMap_cons, List.nil_append] using fit
 
+omit [Code C P] [DecidableEq Ty] in
 theorem openAs_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty}
     (h1 : R.nodeOf f.point = some (fn, j)) (h1' : R.nodeOf f'.point = some (fn, k))
     (hb : R.prog[fn]? = some b)
@@ -131,11 +139,13 @@ theorem openAs_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty}
   obtain rfl := Option.some.inj body
   exact ⟨fn, j, b, x, h1, hb, atomic, (hlab atomic).symm.trans label, decl⟩
 
+omit [Code C P] [DecidableEq Ty] in
 theorem not_openAs_zero {c : Frame P} {fn : Nat} {b : Body Ty} (hc : R.nodeOf c.point = some (fn, 0))
     (hb : R.prog[fn]? = some b) (t : Ty) : ¬ OpenAs R c t :=
   fun ⟨fn', j', b', x, point, body, atomic, label, _⟩ =>
     not_open_zero hc hb (x := x) ⟨fn', j', b', point, body, atomic, label⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame inside a statement holds the one object of its strand, its
 binding names that object, and no frame above it is inside a statement. -/
 theorem holding_split {store : Store} : ∀ (younger : List (Frame P)) {g : Frame P} {older : List (Frame P)}
@@ -196,6 +206,7 @@ theorem state_type (reach : R.Reached m) {st : Strand P} (mem : st ∈ m.strands
         named, rfl⟩ own
       simp [hf, eq] at gives
 
+omit [Code C P] in
 /-- Each frame of a stack whose frames wait in agreement has a result type
 for the places it writes on its return, and they are ready for it. -/
 theorem pending_of_suspended {x : Machine P} {frames : List (Frame P)} :
@@ -492,6 +503,7 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
     | _ => exact False.elim S.rf.edge
   | _ => exact False.elim S.rf.edge
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing a strand, and perhaps adding strands that hold nothing, where no
 state another strand holds is written, keeps the fit of the held states if the
 strand's own fit. -/
@@ -509,6 +521,7 @@ theorem set_fit {st' : Strand P} {extra : List (Strand P)} (old : OpenFit R m)
     · rw [empty y h]
       exact statesFit_none
 
+omit [Code C P] [DecidableEq Ty] in
 theorem set_fit_one {st' : Strand P} (old : OpenFit R m) (hs : m₂.strands = setL m.strands st')
     (id : st'.id = st.id)
     (others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store)
@@ -765,6 +778,7 @@ section Waits
 
 variable {s : StrandId} {st : Strand P} {m₂ : Machine P} {e : List Effect}
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that writes no state a strand holds and leaves the stepping strand
 its frames and what it holds keeps the fit. -/
 theorem still_fit {st' : Strand P} (old : OpenFit R m) (mem : st ∈ m.strands)
