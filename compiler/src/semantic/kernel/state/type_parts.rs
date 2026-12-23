@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use super::graph::Def;
 use super::types::Types;
-use super::values::{Node, Path, Step, ValueId};
+use super::values::{Path, Step, ValueId};
 use super::{State, StateFailure};
 use crate::ir::IrBlockId;
 use crate::semantic::model::{CheckedMeasure, CheckedNominalKind, CheckedType, MeasureCell, NominalId};
@@ -199,10 +199,9 @@ impl State<'_> {
     /// from what the state kept as it formed the value, since a type may have
     /// exponentially many.
     pub(crate) fn past_bounded_parts(&mut self, value: ValueId) -> Result<Option<String>, StateFailure> {
-        let Node::Select { join, .. } = self.node(value) else {
+        let Some(join) = self.join_of(value) else {
             return Ok(None);
         };
-        let join = *join;
         if !matches!(self.type_of(value), Some(CheckedType::Integer(_))) {
             return Ok(None);
         }

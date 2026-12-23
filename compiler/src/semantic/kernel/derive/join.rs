@@ -546,7 +546,7 @@ impl AtFork {
                     }
                     continue;
                 }
-                Node::Sub { value, path } => {
+                Node::Sub { value, path } | Node::OverCeiling(Unread::Below { value, path }) => {
                     pending.push(*value);
                     pending.extend(path.iter().flat_map(Step::values));
                     continue;
@@ -632,7 +632,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             continue;
         };
         joined.push((value, x0, None));
-        wholes.push((value, x0));
+        wholes.push((value, x0, Some(root)));
         for measure in state.root_measures(root, &MEASURES)? {
             let path = [Step::Measure(measure)];
             let types = state.types();
@@ -673,24 +673,26 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
     for (value, reference) in state.parameter_values(join)?.into_iter().zip(references) {
         joined.push((value, None, None));
         if !reference {
-            wholes.push((value, None));
+            wholes.push((value, None, None));
         }
     }
     let mut read: Option<HashSet<ValueId>> = None;
     for (value, x0, measured) in joined {
-        let Node::Select { join: selected, arms } = state.node(value).clone() else {
+        if !matches!(state.type_of(value), None | Some(CheckedType::Integer(_) | CheckedType::Bool)) {
+            continue;
+        }
+        let Some((selected, arms)) = state.joined_inputs(value)? else {
             continue;
         };
         // A measure is a place where some input reads it [STATE-4]. The
         // state forms a value, its type noted, wherever one is asked for, a
         // read after the join included, so a type tells no read apart.
-        if measured.is_some()
-            && !remaining.iter().filter_map(|arm| arms.get(*arm)).any(|passed| {
-                let read = read.get_or_insert_with(|| parts::named_by(state, remaining.iter().flat_map(|arm| &facts[*arm])));
-                parts::reads_measure(state, read, *passed)
-            })
-        {
-            continue;
+        if measured.is_some() {
+            let read = read.get_or_insert_with(|| parts::named_by(state, remaining.iter().flat_map(|arm| &facts[*arm])));
+            let passed = remaining.iter().filter_map(|arm| arms.get(*arm).copied()).collect();
+            if !parts::reads_measure(state, read, passed)? {
+                continue;
+            }
         }
         let ty = state
             .type_of(value)
@@ -745,7 +747,7 @@ fn element_measures(state: &State<'_>, inputs: &Inputs<'_>) -> Vec<(IrRootId, Pa
             continue;
         }
         let named = match state.node(value) {
-            Node::Select { arms, .. } => {
+            Node::Select { arms, .. } | Node::OverCeiling(Unread::Joined { arms, .. }) => {
                 pending.extend(arms.iter().rev());
                 continue;
             }
@@ -754,7 +756,10 @@ fn element_measures(state: &State<'_>, inputs: &Inputs<'_>) -> Vec<(IrRootId, Pa
                 continue;
             }
             Node::Entry { root, path } => Some((*root, path)),
-            Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
+            Node::Leaf { content, path }
+            | Node::Header { content, path }
+            | Node::Fresh { content, path }
+            | Node::OverCeiling(Unread::Leaf { content, path }) => {
                 state.content_root(*content).map(|root| (root, path))
             }
             _ => None,

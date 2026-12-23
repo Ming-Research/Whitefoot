@@ -25,7 +25,7 @@ use super::super::super::sources::branches;
 use super::super::super::state::facts::{Fact, Selected};
 use super::super::super::state::values::{Node, Path, Reading, Step, Taken, Unread, ValueId};
 use super::super::super::state::type_parts::{MEASURES, steps_below, type_below};
-use super::super::super::state::{State, StateFailure};
+use super::super::super::state::{Point, State, StateFailure};
 use super::super::problem::{integer_range, range_of};
 use super::{AtFork, Inputs, Place, affine, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
@@ -81,7 +81,7 @@ impl Holder {
 /// Whether a value an input with `facts` passes may be of `variant`: not one
 /// built as another variant, one a fact selects as another, nor a join's value
 /// made only of such. A value read back is the written one.
-fn may_be(state: &State<'_>, facts: &[Fact], value: ValueId, variant: u32) -> bool {
+fn may_be(state: &mut State<'_>, facts: &[Fact], value: ValueId, variant: u32) -> Result<bool, StateFailure> {
     let another = facts
         .iter()
         .filter_map(|fact| match fact {
@@ -92,21 +92,20 @@ fn may_be(state: &State<'_>, facts: &[Fact], value: ValueId, variant: u32) -> bo
     let mut seen = HashSet::new();
     let mut below = vec![value];
     while let Some(value) = below.pop() {
-        if another.contains(&value) {
+        if another.contains(&value) || !seen.insert(value) {
+            continue;
+        }
+        if let Some((_, arms)) = state.joined_inputs(value)? {
+            below.extend(arms);
             continue;
         }
         match state.node(value) {
             Node::ReadBack { written, .. } => below.push(*written),
             Node::Construct { variant: Some(built), .. } if *built != variant => {}
-            Node::Select { arms, .. } => {
-                if seen.insert(value) {
-                    below.extend(arms.iter().copied());
-                }
-            }
-            _ => return true,
+            _ => return Ok(true),
         }
     }
-    false
+    Ok(false)
 }
 
 /// Whether the path below a value leads to a part [STATE-4], a payload
@@ -148,7 +147,7 @@ enum Base {
 /// value's parts are not below: a join's, a write's, a construction's.
 fn based(node: &Node, value: ValueId) -> Option<(Base, Path)> {
     Some(match node {
-        Node::Sub { value, path } => (Base::Value(*value), path.clone()),
+        Node::Sub { value, path } | Node::OverCeiling(Unread::Below { value, path }) => (Base::Value(*value), path.clone()),
         Node::Leaf { content, path } => (Base::Leaf(*content), path.clone()),
         Node::Header { content, path } => (Base::Header(*content), path.clone()),
         Node::Fresh { content, path } => (Base::Fresh(*content), path.clone()),
@@ -178,27 +177,31 @@ pub(super) fn named_by<'a>(state: &State<'_>, facts: impl IntoIterator<Item = &'
     named
 }
 
-/// Whether inputs whose facts name `named` read the measure `value`: a fact
-/// names it, or a value it is computed from by a sum, a write's condition or
-/// a join.
-pub(super) fn reads_measure(state: &State<'_>, named: &HashSet<ValueId>, value: ValueId) -> bool {
+/// Whether inputs whose facts name `named` read one of the measures
+/// `pending`: a fact names it, or a value it is computed from by a sum, a
+/// write's condition or a join.
+pub(super) fn reads_measure(
+    state: &mut State<'_>,
+    named: &HashSet<ValueId>,
+    mut pending: Vec<ValueId>,
+) -> Result<bool, StateFailure> {
     let mut seen = HashSet::new();
-    let mut pending = vec![value];
     while let Some(value) = pending.pop() {
         if named.contains(&value) {
-            return true;
+            return Ok(true);
         }
         if !seen.insert(value) {
             continue;
         }
-        match state.node(value) {
-            Node::Sum { terms, .. } => pending.extend(terms.iter().map(|(value, _)| *value)),
-            Node::Cond { then, otherwise, .. } => pending.extend([*then, *otherwise]),
-            Node::Select { arms, .. } => pending.extend(arms),
-            _ => {}
+        if let Node::Sum { terms, .. } = state.node(value) {
+            pending.extend(terms.iter().map(|(value, _)| *value));
+        } else if let Some((_, arms)) = state.joined_inputs(value)? {
+            pending.extend(arms);
+        } else if let Some((then, otherwise)) = state.conditional(value)? {
+            pending.extend([then, otherwise]);
         }
     }
-    false
+    Ok(false)
 }
 
 /// What facts say of the values at or below one, as far as a join's bounds of
@@ -324,15 +327,13 @@ impl Said {
             if !integer && !below.leaves_out {
                 continue;
             }
-            match state.node(value) {
-                Node::Select { join, .. } => said.joined.entry(*join).or_default().push((value, below)),
-                Node::Cond { .. } => said.written.push((value, below)),
-                node => {
-                    if let Some((base, path)) = based(node, value) {
-                        let below = below.at(&path);
-                        said.paths.entry(base).or_default().push((path, below));
-                    }
-                }
+            if let Some(join) = state.join_of(value) {
+                said.joined.entry(join).or_default().push((value, below));
+            } else if is_chosen(state, value) {
+                said.written.push((value, below));
+            } else if let Some((base, path)) = based(state.node(value), value) {
+                let below = below.at(&path);
+                said.paths.entry(base).or_default().push((path, below));
             }
         }
         said.values = values;
@@ -358,8 +359,8 @@ impl Said {
             | Node::Leaf { .. }
             | Node::Entry { .. }
             | Node::ReadBack { .. }
-            | Node::OverCeiling(_) => true,
-            Node::Select { .. } | Node::Cond { .. } => !measure,
+            | Node::OverCeiling(Unread::Place(_) | Unread::Element { .. } | Unread::Leaf { .. }) => true,
+            Node::Select { .. } | Node::Cond { .. } | Node::OverCeiling(Unread::Below { .. } | Unread::Joined { .. }) => !measure,
             _ => false,
         };
         unknown && !self.values.contains(&value) && range_of(state, value).is_none_or(|known| known == *range)
@@ -396,18 +397,22 @@ impl Said {
                 }
             }
         }
-        if found.is_none() {
+        if found.is_none()
+            && let Some((join, arms)) = state.joined_inputs(whole)?
+        {
+            // Where every input has one value there, that value is the part.
+            let parts = match state.joined_inputs(part)? {
+                Some((other, parts)) if join == other => parts,
+                _ => vec![part; arms.len()],
+            };
+            found = self.each_holds(state, &arms, &parts, entered)?;
+        } else if found.is_none() {
             found = match (&node, &part_node) {
-                (Node::Select { join, arms }, Node::Select { join: other, arms: parts }) if join == other => {
-                    self.each_holds(state, arms, parts, entered)?
-                }
                 (
                     Node::Cond { conditions, then, otherwise },
                     Node::Cond { conditions: others, then: held, otherwise: kept },
                 ) if conditions == others => self.each_holds(state, &[*then, *otherwise], &[*held, *kept], entered)?,
-                // Where every input or case has one value there, that value is
-                // the part.
-                (Node::Select { arms, .. }, _) => self.each_holds(state, arms, &vec![part; arms.len()], entered)?,
+                // Where both cases have one value there, that value is the part.
                 (Node::Cond { then, otherwise, .. }, _) => self.each_holds(state, &[*then, *otherwise], &[part, part], entered)?,
                 (Node::Construct { variant, fields, .. }, _) if variant.is_none() || !entered => {
                     self.one_holds(state, fields, part, entered || variant.is_some())?
@@ -535,6 +540,12 @@ impl Said {
         }
         let ty = state.type_of(value);
         let node = state.node(value).clone();
+        // The inputs of a join and the cases of a write that give a value with
+        // parts, stopped at the atoms' ceiling or not.
+        let (inputs, cases) = match ty {
+            Some(CheckedType::Integer(_) | CheckedType::Unit | CheckedType::Bool | CheckedType::Float(_)) => (None, None),
+            _ => (state.joined_inputs(value)?, state.conditional(value)?),
+        };
         let found = match (&node, ty) {
             (_, Some(CheckedType::Integer(ty))) => Below {
                 says: !self.misses(state, value, &integer_range(ty), false),
@@ -556,22 +567,19 @@ impl Said {
                 ..Below::default()
             },
             (_, Some(CheckedType::Unit | CheckedType::Bool | CheckedType::Float(_))) => Below::default(),
-            (Node::Select { join, arms }, _) => {
-                let mut arms = arms.iter();
-                let mut cases = match arms.next() {
-                    Some(arm) => self.below(state, *arm, entered)?,
-                    None => Below::default(),
+            _ if inputs.is_some() || cases.is_some() => {
+                let named = match &inputs {
+                    Some((join, _)) => self.joined.get(join).cloned().unwrap_or_default(),
+                    None => self.written.clone(),
                 };
-                for arm in arms {
-                    cases = cases.both(self.below(state, *arm, entered)?);
+                let cases = cases.map(|(then, otherwise)| vec![then, otherwise]);
+                let each = inputs.map(|(_, arms)| arms).or(cases).unwrap_or_default();
+                let mut found: Option<Below> = None;
+                for case in each {
+                    let below = self.below(state, case, entered)?;
+                    found = Some(found.map_or(below, |found| found.both(below)));
                 }
-                let named = self.joined.get(join).cloned().unwrap_or_default();
-                self.among(state, value, &named, entered)?.or(cases)
-            }
-            (Node::Cond { then, otherwise, .. }, _) => {
-                let cases = self.below(state, *then, entered)?.both(self.below(state, *otherwise, entered)?);
-                let named = self.written.clone();
-                self.among(state, value, &named, entered)?.or(cases)
+                self.among(state, value, &named, entered)?.or(found.unwrap_or_default())
             }
             (Node::Construct { variant, fields, .. }, _) => {
                 let mut found = Below {
@@ -652,7 +660,7 @@ impl Said {
             let part = state.sub(value, vec![step])?;
             found = found.or(match step {
                 Step::Measure(_) => Below {
-                    measures: reads_measure(state, &self.values, part),
+                    measures: reads_measure(state, &self.values, vec![part])?,
                     ..Below::default()
                 },
                 _ => self.below(state, part, entered || matches!(step, Step::Payload { .. }))?,
@@ -672,10 +680,10 @@ impl Said {
             let node = state.node(part).clone();
             found = found.or(match (end, &node) {
                 (Some(Step::Measure(_)), _) => Below {
-                    measures: reads_measure(state, &self.values, part),
+                    measures: reads_measure(state, &self.values, vec![part])?,
                     ..Below::default()
                 },
-                (_, Node::OverCeiling(_)) => self.named(&node, part, entered),
+                (_, Node::OverCeiling(_)) if !is_chosen(state, part) => self.named(&node, part, entered),
                 _ => self.below(state, part, entered)?,
             });
         }
@@ -688,7 +696,7 @@ impl Said {
     fn within_ceiling(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Vec<(ValueId, bool)>, StateFailure> {
         let parts = self.at_ends(state, value, entered)?;
         let within = |(part, _, entered): (ValueId, _, bool)| {
-            (!matches!(state.node(part), Node::OverCeiling(_))).then_some((part, entered))
+            (!matches!(state.node(part), Node::OverCeiling(_)) || is_chosen(state, part)).then_some((part, entered))
         };
         Ok(parts.into_iter().filter_map(within).collect())
     }
@@ -724,6 +732,16 @@ impl Said {
         self.ends = Some(ends);
         Ok(found)
     }
+}
+
+/// Whether a join or a write's condition gives `value`, whose parts are then
+/// found from its inputs or cases, stopped at the atoms' ceiling or not.
+fn is_chosen(state: &State<'_>, value: ValueId) -> bool {
+    state.join_of(value).is_some()
+        || match state.node(value) {
+            Node::OverCeiling(Unread::Below { value, .. }) => matches!(state.node(*value), Node::Cond { .. }),
+            node => matches!(node, Node::Cond { .. }),
+        }
 }
 
 /// Whether a value of `ty` has the parts' path `path` below it.
@@ -804,7 +822,7 @@ impl Search {
             if !entered.insert((value, holder)) {
                 continue;
             }
-            let Node::Select { arms, .. } = state.node(value).clone() else {
+            let Some((_, arms)) = state.joined_inputs(value)? else {
                 continue;
             };
             let ty = state.type_of(value).or_else(|| arms.iter().find_map(|arm| state.type_of(*arm)));
@@ -833,16 +851,16 @@ impl Search {
                     _ => holder,
                 };
                 let part = state.sub(root, full.clone())?;
-                let Node::Select { join, arms } = state.node(part) else {
-                    continue;
-                };
-                if *join != inputs.join {
+                if state.join_of(part) != Some(inputs.join) {
                     continue;
                 }
                 if matches!(step, Step::Measure(_))
-                    && !inputs.remaining.iter().any(|arm| reads_measure(state, &self.all.values, arms[*arm]))
+                    && let Some((_, arms)) = state.joined_inputs(part)?
                 {
-                    continue;
+                    let passed = inputs.remaining.iter().map(|arm| arms[*arm]).collect();
+                    if !reads_measure(state, &self.all.values, passed)? {
+                        continue;
+                    }
                 }
                 pending.push((full, part, holder, first));
             }
@@ -853,34 +871,52 @@ impl Search {
 }
 
 /// Adds the parts of each value of `joined`, given with its value at the fork
-/// where it has one, to `places`, and gives their holders.
+/// and the root it is the content of, where it has them, to `places`, and
+/// gives their holders.
 pub(super) fn places(
     state: &mut State<'_>,
     inputs: &Inputs<'_>,
-    joined: &[(ValueId, Option<ValueId>)],
+    joined: &[(ValueId, Option<ValueId>, Option<IrRootId>)],
     at_fork: &AtFork,
     places: &mut Vec<Place>,
 ) -> Result<Vec<Holder>, StateFailure> {
     let mut holders: Vec<Holder> = Vec::new();
     let mut searched: Option<Search> = None;
     let mut seen = HashSet::new();
-    for (root, x0) in joined {
-        let Node::Select { join: selected, arms } = state.node(*root).clone() else {
-            continue;
-        };
-        if selected != inputs.join || !seen.insert(*root) {
+    for (root, x0, binding) in joined {
+        if state.join_of(*root) != Some(inputs.join) || !seen.insert(*root) {
             continue;
         }
-        let ty = state.type_of(*root).or_else(|| arms.iter().find_map(|arm| state.type_of(*arm)));
+        let ty = match state.type_of(*root) {
+            None => {
+                let arms = state.joined_inputs(*root)?.map(|(_, arms)| arms).unwrap_or_default();
+                arms.iter().find_map(|arm| state.type_of(*arm))
+            }
+            ty => ty,
+        };
         if matches!(ty, None | Some(CheckedType::Unit | CheckedType::Bool | CheckedType::Integer(_) | CheckedType::Float(_))) {
             continue;
         }
         let search = searched.get_or_insert_with(|| Search::of(state, inputs));
         let paths = search.paths(state, inputs, *root)?;
         let said = &search.each;
+        let mut parts = Vec::with_capacity(paths.len());
         for path in paths {
             let value = state.sub(*root, path.clone())?;
-            let Node::Select { join: selected, arms: passed } = state.node(value).clone() else {
+            // Past the atoms' ceiling a part read from the binding is another
+            // value than the same part of the binding's whole value.
+            let read = match binding {
+                Some(binding) if matches!(state.node(value), Node::OverCeiling(_)) => {
+                    let entry = Point { block: inputs.join, index: 0 };
+                    state.value_at(entry, *binding, &path)?.filter(|read| *read != value)
+                }
+                _ => None,
+            };
+            parts.extend(read.map(|read| (path.clone(), read)));
+            parts.push((path, value));
+        }
+        for (path, value) in parts {
+            let Some((selected, passed)) = state.joined_inputs(value)? else {
                 continue;
             };
             let ty = state.type_of(value).or_else(|| passed.iter().find_map(|arm| state.type_of(*arm)));
@@ -970,18 +1006,18 @@ fn holder_at(
     if let Some(known) = holders.iter().position(|holder| holder.whole == whole && holder.variant == variant) {
         return Ok(Some(known));
     }
-    let Node::Select { join: selected, arms } = state.node(whole).clone() else {
+    let Some((selected, arms)) = state.joined_inputs(whole)? else {
         return Ok(None);
     };
     if selected != inputs.join {
         return Ok(None);
     }
-    let remaining = inputs
-        .remaining
-        .iter()
-        .copied()
-        .filter(|arm| may_be(state, &inputs.facts[*arm], arms[*arm], variant))
-        .collect::<Vec<_>>();
+    let mut remaining = Vec::with_capacity(inputs.remaining.len());
+    for arm in inputs.remaining {
+        if may_be(state, &inputs.facts[*arm], arms[*arm], variant)? {
+            remaining.push(*arm);
+        }
+    }
     if remaining.is_empty() {
         return Ok(None);
     }
@@ -1000,7 +1036,7 @@ type Terms = [(ValueId, Num)];
 /// Whether `value` exists at the fork and is no join's joined value, nor one
 /// read back.
 fn plain_at_fork(state: &State<'_>, value: ValueId, at_fork: &AtFork) -> bool {
-    !matches!(state.node(branches::written(state, value)), Node::Select { .. }) && at_fork.has(state, value)
+    state.join_of(branches::written(state, value)).is_none() && at_fork.has(state, value)
 }
 
 /// The form a comparison an input states gives a part where every other value
