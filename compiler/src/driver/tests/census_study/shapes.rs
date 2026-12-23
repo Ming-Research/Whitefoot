@@ -7,11 +7,18 @@ const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  re
 /// requirement asks: a goal of `n` cases.
 pub(super) fn exclusive_ors(n: usize) -> String {
     let flags = (1..=n).map(|index| format!("f{index}: Bool")).collect::<Vec<_>>().join(", ");
-    let left = (2..=n).fold("f1".to_owned(), |sofar, index| format!("bxor({sofar}, f{index})"));
-    let right = (1..n).rev().fold(format!("f{n}"), |sofar, index| format!("bxor(f{index}, {sofar})"));
+    // One `bxor` per binding, since a call takes no call as an operand.
+    let mut body = "  let a1 = f1;\n".to_owned();
+    for index in 2..=n {
+        body.push_str(&format!("  let a{index} = bxor(a{}, f{index});\n", index - 1));
+    }
+    body.push_str(&format!("  let b{n} = f{n};\n"));
+    for index in (1..n).rev() {
+        body.push_str(&format!("  let b{index} = bxor(f{index}, b{});\n", index + 1));
+    }
     format!(
         "fn need(value: Bool) -> result: unit pure contract {{\n  requires value;\n}} {{\n  return unit;\n}}\n\n\
-         fn probe({flags}) -> result: unit pure {{\n  let a = {left};\n  let b = {right};\n  if a {{\n    need(value: b);\n  }}\n  return unit;\n}}\n{MAIN}"
+         fn probe({flags}) -> result: unit pure {{\n{body}  if a{n} {{\n    need(value: b1);\n  }}\n  return unit;\n}}\n{MAIN}"
     )
 }
 

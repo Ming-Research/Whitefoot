@@ -67,7 +67,11 @@ fn paths_that_differ_in_a_subscript_are_one_shape() {
 #[test]
 fn conjoined_disjunctions_multiply_their_alternatives() {
     let source = "fn probe(a: Bool, b: Bool, c: Bool, d: Bool, e: Bool, f: Bool, x: u64) -> result: u64 pure contract {
-  requires band(band(bor(a, b), bor(c, d)), bor(e, f));
+  define ab = bor(a, b);
+  define cd = bor(c, d);
+  define ef = bor(e, f);
+  define abcd = band(ab, cd);
+  requires band(abcd, ef);
   requires x < 10_u64;
 } {
   let y = x + 1_u64;
