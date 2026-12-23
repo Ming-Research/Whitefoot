@@ -263,24 +263,45 @@ def emptySite : Script := ⟨[
   [ fun _ => .finish (.ret []) ]
 ]⟩
 
-#eval levelReport nestedAdd endsCovered 1
-#eval levelReport nestedAdd endsCovered 0
-#eval levelReport nested takeAll 1
-#eval levelReport nested takeAll 0
-#eval levelReport hostAccumulate takeAll 0
-#eval levelReport tailMarkNested takeAll 0
-#eval levelReport siteInStatement takeAll 0
-#eval levelReport callInMember { takeAll with inputs := { inputValue := byOrigin } } 0
-#eval levelReport CleanupTransfer.flatRelease takeAll 0
-#eval levelReport CleanupTransfer.nestedRelease takeAll 0
-#eval levelReport CleanupTransfer.cutBeforeJoin takeAll 1
-#eval levelReport CleanupTransfer.cutBeforeJoin takeAll 0
-#eval levelReport hostBetween takeAll 0
-#eval levelReport MemberOrigins.outsideProduction MemberOrigins.valueWrite 0
-#eval levelReport stuckMember takeAll 0
-#eval levelReport carriedRead takeAll 0
-#eval levelReport emptySite takeAll 0
-#eval levelReport copyWrite takeAll 0
-#eval levelReport divergentCell firstHost 0
+/-! ## The parts on the scripts
+
+Each guard walks both sides of one script between two adjacent levels. The
+kinds it names are the parts whose steps it takes; `SerialBack` is asked at
+each pair of every script. -/
+
+-- Accumulation at two levels of nesting: at level 1 the outer member takes the
+-- inner site or executes it in order, its cell being that member's own copy.
+#guard partsHold nestedAdd endsCovered 1 [.rows, .calls, .launch, .join]
+#guard partsHold nestedAdd endsCovered 0 [.rows, .calls, .launch, .join]
+#guard partsHold nested takeAll 1 [.rows, .calls, .launch, .join]
+#guard partsHold nested takeAll 0 [.rows, .calls, .launch, .join]
+-- An accumulation in the step of a host call, and one through a temporary of a
+-- function the member calls.
+#guard partsHold hostAccumulate takeAll 0 [.rows, .calls, .launch, .join]
+#guard partsHold carriedRead takeAll 0 [.rows, .calls, .launch, .join]
+-- A mark, with a tail transfer in a called function and the drop it owes.
+#guard partsHold tailMarkNested takeAll 0 [.rows, .calls, .owed, .launch, .join]
+-- The held state of an atomic statement around a site.
+#guard partsHold siteInStatement takeAll 0 [.rows, .calls, .launch, .join]
+#guard partsHold callInMember { takeAll with inputs := { inputValue := byOrigin } } 0
+  [.rows, .calls, .launch, .join]
+#guard partsHold emptySite takeAll 0 [.rows, .calls, .launch, .join]
+-- Releases, and the cleanup of an object that holds a handle of another.
+#guard partsHold CleanupTransfer.flatRelease takeAll 0 [.rows, .calls, .owed, .launch, .join]
+#guard partsHold CleanupTransfer.nestedRelease takeAll 0 [.rows, .calls, .owed, .launch, .join]
+-- Contexts, the end of the execution at every machine another strand is in, and
+-- a waiting host call produced while a site is open. Level 1 of `cutBeforeJoin`
+-- differs from level 2 at the context's site, and level 0 treats every site as
+-- level 1 does.
+#guard partsHold CleanupTransfer.cutBeforeJoin takeAll 1 [.rows, .calls, .launch, .join, .others]
+#guard partsHold CleanupTransfer.cutBeforeJoin takeAll 0 [.rows, .calls, .launch, .others]
+#guard partsHold hostBetween takeAll 0 [.rows, .calls, .launch, .join, .others]
+#guard partsHold MemberOrigins.outsideProduction MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
+-- The first member never returns, so no join is taken.
+#guard partsHold stuckMember takeAll 0 [.rows, .launch]
+-- The walk refuses the member that names its copy and the member whose steps
+-- depend on the cell's value, which the premises exclude.
+#guard !partsHold copyWrite takeAll 0 []
+#guard !partsHold divergentCell firstHost 0 []
 
 end Probe.NestingLevels

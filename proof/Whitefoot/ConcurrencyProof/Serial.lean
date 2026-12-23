@@ -7,6 +7,7 @@ import Whitefoot.ConcurrencyProof.SerialBack
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.MemberBirths
+import Whitefoot.WalkChoice
 
 /-!
 # A serial execution gives the in-order result
@@ -156,7 +157,8 @@ theorem Shallow.origin {B : Nat} (h : Shallow B m) (inv : FrameStep.Inv m) {s : 
   rcases List.eq_nil_or_concat st.origin with nil | ⟨init, i, last⟩
   · rw [nil]
     exact h.1
-  · have lt := used init i (by rw [last]; exact List.prefix_refl _)
+  · simp only [List.concat_eq_append] at last
+    have lt := used init i (by rw [last]; exact List.prefix_refl _)
     have short := h.2 init (by omega)
     rw [last]
     simpa using short
