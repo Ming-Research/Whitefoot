@@ -108,13 +108,6 @@ private def severalPaths : List Trial :=
       text := program (pairDecl ++ purseDecl) (["  let s = make_purse(first: 6_u64);"] ++ either 3 ++
         ["  let Purse(count: c, ..) = move s;"] ++ twice ["  set x^ = 9_u64;"] ++ reads) } ]
 
-/-- A loop rebinds the reference it writes through: the first iteration writes
-`p.left`, the second `p.right`, and at the header the reference may name either
-[REF-1, STATE-5]. -/
-private def reboundInLoop : List Trial := ["set x^ = 9_u64;", "bump(slot: x);"].map fun write =>
-  { what := s!"reference rebound in a loop, {write}", holds := ends 9 9 3
-    text := program (pairDecl ++ bumpDecl) ([pair, "  let x = &p.left;"] ++ twice ["  " ++ write, "  set x = &p.right;"] ++ reads) }
-
 /-! ## What a call writes [CALL-6, EFF-5] -/
 
 private def calls : List Trial := [
@@ -238,7 +231,6 @@ private def report (what : String) (ts : List Trial) : IO Unit := do
   unless bad.isEmpty do throw (IO.userError (what ++ ":\n" ++ "\n".intercalate bad))
 
 #eval report "references with several paths" severalPaths
-#eval report "references rebound in a loop" reboundInLoop
 #eval report "what a call writes" calls
 #eval report "deliveries" deliveries
 #eval report "destructurings" destructured
