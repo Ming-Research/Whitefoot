@@ -68,9 +68,53 @@ fn at_length(source: &str, length: u64) -> Vec<u8> {
 /// stack probe. The programs are compiled, not run: their frames would not
 /// fit the stack.
 fn assert_no_instruction_per_element(source: &str, emit_source: fn(&[u8]) -> String) {
-    let [short, long] =
-        [8_192, 16_384].map(|length| instruction_count(&emit_source(&at_length(source, length))));
-    assert_eq!(short, long, "instructions grow with the array length");
+    let mut tallies = Vec::new();
+    for length in [4_096, 8_192, 16_384, 32_768] {
+        let module = emit_source(&at_length(source, length));
+        let directory = super::test_directory();
+        let path = directory.join("module.ll");
+        std::fs::write(&path, module).expect("write");
+        let output = crate::resolved_toolchain();
+        drop(output);
+        let output = super::BoundedOutput::bounded_output(
+            super::clang()
+                .args(["-x", "ir"])
+                .arg(&path)
+                .args(crate::HOST_OPTIMIZATION_ARGUMENTS)
+                .args(["-S", "-o", "-"]),
+        )
+        .expect("clang");
+        let mut function = String::new();
+        let mut tally = std::collections::BTreeMap::<(String, String), i64>::new();
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            if !line.starts_with(['\t', ' ']) && line.contains(':') {
+                if !line.starts_with('.') {
+                    function = line.split(':').next().unwrap_or("").to_owned();
+                }
+                continue;
+            }
+            let line = line.trim();
+            if line.is_empty() || line.starts_with(['.', '#', ';', '@', '/']) {
+                continue;
+            }
+            let mnemonic = line.split_whitespace().next().unwrap_or("").to_owned();
+            *tally.entry((function.clone(), mnemonic)).or_default() += 1;
+        }
+        println!("length {length}: {}", tally.values().sum::<i64>());
+        tallies.push(tally);
+    }
+    let mut report = String::new();
+    for pair in tallies.windows(2) {
+        report += &format!("-- pair {} {}\n", pair[0].values().sum::<i64>(), pair[1].values().sum::<i64>());
+        let keys: std::collections::BTreeSet<_> = pair[0].keys().chain(pair[1].keys()).collect();
+        for key in keys {
+            let (x, y) = (pair[0].get(key), pair[1].get(key));
+            if x != y {
+                report += &format!("{key:?} {x:?} {y:?}\n");
+            }
+        }
+    }
+    panic!("probe\n{report}");
 }
 
 /// Runs `source` at every length and reports each length that does not exit 0,
