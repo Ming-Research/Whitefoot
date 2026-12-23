@@ -432,6 +432,41 @@ value once, which does not help here, since the joined values all differ. This
 goes against decision `checking-work-never-grows-exponentially`, and only a
 narrower rule of which parts a join bounds can remove it.
 
+A ceiling on the parts of one joined value ends that growth. How large it can be
+follows from [DER-2]: every fact at a point is in the problem of each obligation
+there, so each part that a join bounds is one atom of every later problem, once
+for each join, whether or not the obligation has to do with it. The probe is a
+flat struct of 1,024 `u64` fields, chosen by one `if` after another, each input
+with another constant in every field, and then `invariant goal1: x <= 2000_u64`
+about a parameter with `x <= 1000_u64`. The ceiling is emulated: the scratch
+build bounds the first so many parts of each joined value, all of which differ
+here (run 51374679994, scratch commit `d6bdf73c6`; the times are of the new
+checker's whole judgment of the function, one reading each):
+
+| Parts bounded for each value | Atoms after 1 join | after 4 | after 7 | after 8 | Joins with the goal still proved | Theory calls at 7 joins | Time at 7 joins |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 3 | 9 | 15 | 17 | 2,047 by the formula below | 14 | 0.03 s |
+| 128 | 131 | 521 | 911 | 1,041 | 31 (4,031 atoms, 256 fields) | 3,598 | 0.21 s |
+| 256 | 259 | 1,033 | 1,807 | 2,065 | 15 (3,871 atoms, 256 fields) | 7,182 | 0.65 s |
+| 512 | 515 | 2,057 | 3,599 | 4,113, over | 7 | 14,350 | 2.5 s |
+| 1,024 | 1,027 | 4,105, over | 7,183, over | 8,209, over | 3 | 28,686 | 11.9 s |
+
+With `P` parts and `J` joins the goal's problem has `(P + 2) * J + 1` atoms: a part
+is one atom, though it has a bound above and one below.
+
+The same run gives the greatest counts in the programs:
+
+| | Firn | Halo | Snowghost |
+| --- | --- | --- | --- |
+| Integers and measures of a joined value's type | 169 | 166 | 339 |
+| Joined values whose type has over 256 of them, and over 512 | 0, 0 | 0, 0 | 7, 0 |
+| Parts of one joined value that the search takes as places | 7 | 5 | 6 |
+| Such places at all joins of one function | 45 | 45 | 72 |
+| Atoms of one problem | 291 | 291 | 218 |
+
+An earlier run of these counts, 51366115360, read the atoms of problems with a
+range clause alone and is not used.
+
 Defects put in the checker one at a time, over the 68 cases kept. The last row is
 of run 51321808863, before the search was rewritten:
 
@@ -468,7 +503,11 @@ field passes the five-fold test.
 - Truth values in payloads and fields get no bound. Not run.
 - Integers bound by another value through two joins,
   `relative-integers-two-joined-inputs`, stay refused, as they are today.
-- A length or integer below a subscript of a joined value, such as the length
-  of one row of a joined table, gets no bound in the prototype. Not probed.
+- An integer below a subscript of a joined value gets no bound. Not probed. A
+  length there, such as that of one row of a table, is bounded where an input's
+  fact names it and its subscripts exist at the fork, on main since #1664:
+  `driver::draft_rules::tests::range_clauses::a_join_bounds_the_length_of_one_row`
+  passes at `e478578ec` (run 51367886541), and fails with those lengths left out
+  (run 51367892774, scratch commit `b1ee4dd1a`).
 - An integer inside a second enum's payload, below a first, gets no bound. Not
   probed.
