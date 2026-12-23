@@ -30,6 +30,22 @@ fn main() -> status: std::process::ExitStatus pure {
 
 const SPIN: &str = "loop @spin {\n let idle = 0_u64;\n }\n";
 
+/// `body` in the canonical layout: two spaces for each open brace or
+/// parenthesis, inside a function.
+fn laid_out(body: &str) -> String {
+    let mut depth = 1_usize;
+    let mut out = String::new();
+    for line in body.lines().map(str::trim) {
+        let closes = usize::from(line.starts_with(['}', ')']));
+        out.push_str(&"  ".repeat(depth - closes));
+        out.push_str(line);
+        out.push('\n');
+        depth += line.matches(['{', '(']).count();
+        depth -= line.matches(['}', ')']).count();
+    }
+    out
+}
+
 /// The function `probe` with these `requires` clauses and this body; `SPIN`
 /// in the body stands for a loop that never ends.
 fn probe(requires: &[&str], body: &str) -> String {
@@ -39,7 +55,7 @@ fn probe(requires: &[&str], body: &str) -> String {
         .collect::<String>();
     format!(
         "fn probe(low: u64, count: u64, data: &[u64], out: &[u64]) -> result: u64 reads(data), writes(out) contract {{\n{requires}}} {{\n{}  return 0_u64;\n}}\n{REST}",
-        body.replace("SPIN", SPIN)
+        laid_out(&body.replace("SPIN", SPIN))
     )
 }
 
