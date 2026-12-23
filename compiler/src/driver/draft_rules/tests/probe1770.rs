@@ -40,9 +40,6 @@ fn probe_verdicts() {
         ("8b entry referent subscript", "fn f(buf: &Array<u64, 4>, cur: &u64) -> r: u64 writes(buf), writes(cur) contract {\n  requires cur^ < 4_u64;\n  ensures cur^ == 0_u64;\n  ensures r == entry(buf^[cur^]);\n} {\n  let first = buf^[0_u64];\n  set buf^[0_u64] = 7_u64;\n  set cur^ = 0_u64;\n  return first;\n}\n".to_owned()),
         ("9a two undefined reads", "fn f(a: &[u64], b: &[u64], i: u64, j: u64) -> r: u64 pure contract {\n  requires a^[i] <= b^[j];\n} {\n  return 0_u64;\n}\n".to_owned()),
         ("9b nested undefined reads", "fn f(a: &[u64], b: &[u64], i: u64) -> r: u64 pure contract {\n  requires a^[b^[i]] <= 3_u64;\n} {\n  return 0_u64;\n}\n".to_owned()),
-        ("10a relation over 4096", format!("fn f(a: u64, b: u64) -> r: u64 pure contract {{\n  requires {} <= b;\n}} {{\n  return 0_u64;\n}}\n", sum(4200))),
-        ("10b conclusions together over", format!("fn f(a: u64, b: u64) -> r: u64 pure contract {{\n  requires forall g(k in 0_u64..b): k + {} <= b, k + {} <= b + 1_u64;\n}} {{\n  return 0_u64;\n}}\n", sum(1200), sum(1200))),
-        ("10c range end over", format!("fn f(a: u64, b: u64) -> r: u64 pure contract {{\n  requires forall g(k in 0_u64..{}): k <= b;\n}} {{\n  return 0_u64;\n}}\n", sum(4200))),
         ("11 own loop", include_str!("../../../../../tests/conformance/cases/range4-neg-own-loop-invariant.wf").split("\nfn main()").next().expect("items").to_owned()),
         ("12a const literal type", "const a: u16 = 5_u8;\n".to_owned()),
         ("12b const name type", "const a: u8 = 5_u8;\n\nconst b: u16 = a;\n".to_owned()),
@@ -57,11 +54,29 @@ fn probe_verdicts() {
         ("2d step", "struct Span {\n  readonly n: u64;\n  readonly m: u64;\n  invariant(s): forall f(q in 0_u64..s.n): q <= s.m;\n}\n\nfn inner(s: Span, v: u64) -> r: u64 pure contract {\n  requires v < s.n;\n} {\n  let m = s.m;\n  invariant small: v <= m {\n    use f(s, v);\n  }\n  return m;\n}\n".to_owned()),
         ("3a step", "fn inner(a: &Array<u64, 4>, k: u64) -> r: u64 reads(a) waits contract {\n  requires k < 4_u64;\n  requires forall f(q in 0_u64..4_u64): a^[q] <= 9_u64;\n} {\n  let x = a^[k];\n  let keys = key_set_new(capacity: 1_u64);\n  let store = shared_new::<KeySet>(value: move keys);\n  atomic t = &store {\n    invariant small: x <= 9_u64 {\n      use f(t^.len);\n    }\n  }\n  return x;\n}\n".to_owned()),
     ];
+    report(cases);
+}
+
+#[test]
+fn probe_large_relations() {
+    let judged = std::thread::Builder::new().stack_size(1 << 30).spawn(|| report(vec![
+        ("10a relation over 4096", format!("fn f(a: u64, b: u64) -> r: u64 pure contract {{\n  requires {} <= b;\n}} {{\n  return 0_u64;\n}}\n", sum(4200))),
+        ("10b conclusions together over", format!("fn f(a: u64, b: u64) -> r: u64 pure contract {{\n  requires forall g(k in 0_u64..b): k + {} <= b, k + {} <= b + 1_u64;\n}} {{\n  return 0_u64;\n}}\n", sum(1200), sum(1200))),
+        ("10c range end over", format!("fn f(a: u64, b: u64) -> r: u64 pure contract {{\n  requires forall g(k in 0_u64..{}): k <= b;\n}} {{\n  return 0_u64;\n}}\n", sum(4200))),
+    ])).expect("spawned").join();
+    if let Err(said) = judged {
+        std::panic::resume_unwind(said);
+    }
+}
+
+fn report(cases: Vec<(&str, String)>) {
     let mut out = String::new();
     for (name, items) in cases {
         let source = format!("{items}{MAIN}");
         for rules in [RuleSet::Active, RuleSet::Draft] {
-            out.push_str(&format!("## {name} [{rules:?}]\n      {}\n", shown(&source, rules)));
+            let line = format!("## {name} [{rules:?}]\n      {}\n", shown(&source, rules));
+            println!("{line}");
+            out.push_str(&line);
         }
     }
     panic!("{out}");
