@@ -441,10 +441,10 @@ fn constant(state: &State<'_>, value: ValueId) -> Option<CheckedValue> {
     fixed(&checked).then_some(checked)
 }
 
-/// The checked type an analysis-phase type names, where it names one.
+/// The checked type the type of a row names, where it names one.
 fn checked_type(state: &State<'_>, ty: IrType) -> Option<CheckedType> {
     match ty {
-        IrType::Checked(id) => state.form().analysis.types.get(id.index()).copied(),
+        IrType::Checked(_) => state.checked(ty),
         IrType::Unit => Some(CheckedType::Unit),
         IrType::Bool => Some(CheckedType::Bool),
         _ => None,
