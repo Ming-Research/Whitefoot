@@ -585,7 +585,7 @@ def BoundaryConstsQuiet : Prop :=
 /-- #1658. Under MOD-15 a defined function's interface declaration, whose
 header a caller's const arguments are checked against, has at each position a
 const parameter of an integer type exactly when its definition has one of the
-same type. It says nothing of any other type: `Facts.constInteger` reads the
+same type. It says nothing of any other type: `Supply.constInteger` reads the
 integer case, the only one a supplied argument admits [CONST-1].
 `TypeProof/BoundaryTypes.lean` proves it. -/
 def BoundaryConstTypes : Prop :=
