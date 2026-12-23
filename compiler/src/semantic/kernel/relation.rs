@@ -697,6 +697,10 @@ pub enum Refusal {
     /// comparison, a truth row, a variant atom and a domain query are
     /// relations and no values [REL-1, REL-2].
     RelationAsValue,
+    /// A relation, or one end of a range, guard or conclusion of a range
+    /// clause, of more than 4096 expression nodes once its definitions are
+    /// substituted [REL-2].
+    TooManyNodes,
     /// A step the selected value does not have: a field or payload its
     /// type does not declare, a subscript of a value with no elements, a
     /// range step, a step after a measure, or a step on a range binder, a
@@ -730,13 +734,14 @@ pub enum Refusal {
 impl Refusal {
     /// Every reason, in declaration order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 15] = [
+    pub(crate) const ALL: [Self; 16] = [
         Self::Product,
         Self::NotAValue,
         Self::NotAnInteger,
         Self::NotARelation,
         Self::BareTruth,
         Self::RelationAsValue,
+        Self::TooManyNodes,
         Self::NoSuchStep,
         Self::UnboundRoot,
         Self::PendingSpawnResult,
@@ -758,6 +763,7 @@ impl Refusal {
             | Self::NotARelation
             | Self::BareTruth
             | Self::RelationAsValue
+            | Self::TooManyNodes
             | Self::NoSuchStep
             | Self::UnboundRoot | Self::PendingSpawnResult => 1,
             Self::NoTwoVersions | Self::NotAVariant | Self::NotAnEqualityType => 2,
@@ -786,6 +792,7 @@ impl Refusal {
             | Self::NotARelation
             | Self::BareTruth
             | Self::RelationAsValue
+            | Self::TooManyNodes
             | Self::NoTwoVersions
             | Self::NotAVariant
             | Self::NotAnEqualityType

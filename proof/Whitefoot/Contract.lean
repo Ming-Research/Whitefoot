@@ -545,19 +545,21 @@ def rangeFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : 
         else none
 
 -- spec REL-5 6e052901f8b16e2f
--- spec REL-2 b912d1cb8027b4d1
+-- spec REL-2 85ee313613d73ae3
 /-- A relation written at a place is formed exactly when every condition
 holds; the failure names the first condition a node fails. A relation is
 formed over at most 4096 expression nodes once its definitions are
-substituted: in a range clause, each guard and each conclusion is a
-relation, and a range is an affine expression, no relation. -/
+substituted, each end of a range, each guard and each conclusion of a range
+clause being counted on its own. -/
 def statedFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Stated) : Option Failure :=
   match s with
   | .rel r =>
     if r.size > 4096 then some (fail k 1 "a relation of more than 4096 expression nodes")
     else relFailure σ ctx k [] r
   | .range c =>
-    if (c.guards ++ c.concl).any (·.size > 4096) then
+    if c.binders.any (fun b => b.lo.size > 4096 || b.hi.size > 4096) then
+      some (fail k 1 "an end of a range of more than 4096 expression nodes")
+    else if (c.guards ++ c.concl).any (·.size > 4096) then
       some (fail k 1 "a guard or a conclusion of more than 4096 expression nodes")
     else rangeFailure σ ctx k [] c
 

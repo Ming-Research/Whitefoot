@@ -259,7 +259,7 @@ def Terms.substMany (m : List (String × Term)) : Terms → Terms
 end
 
 mutual
--- spec REL-2 b912d1cb8027b4d1
+-- spec REL-2 85ee313613d73ae3
 /-- The number of expression nodes of a term, which formation holds to at
 most 4096 once definitions are substituted [REL-5 condition 1]. -/
 def Term.size : Term → Nat

@@ -1868,7 +1868,7 @@ Rejection: none.
 - `+`, `-` and `*` in a relation denote the mathematical operations and are no row of the operation table, so they owe no domain. `+` and `-` associate from left to right, and parentheses group.
 - A read is a root followed by steps: a field selection, a payload selection `.V.f` naming a variant V and one of its fields, a referent selection [TYPE-7], a subscript by a value, and, as the last step, a measure that the selected value's TYPE-12 row has. Each field selection is accessible where the relation is written [MOD-5]. The roots each place admits are REL-3's.
 - A value whose type is a truth value states a relation only as the operand of a variant atom or as a side of a value equality.
-- A relation is formed over at most 4096 expression nodes once its definitions are substituted.
+- A relation is formed over at most 4096 expression nodes once its definitions are substituted, each end of a range, each guard and each conclusion of a range clause being counted on its own.
 - A relation evaluates nothing: it reads and writes no storage, moves and borrows nothing, adds no effect, and is erased before lowering, with no operation, branch or instruction of its own.
 Rejection: none.
 

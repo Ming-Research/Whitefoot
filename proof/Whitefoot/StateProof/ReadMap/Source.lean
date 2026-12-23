@@ -297,6 +297,8 @@ theorem shaped_of_formed (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k
     simp only [statedFailure] at h
     split at h
     · cases h
+    split at h
+    · cases h
     · simp only [rangeFailure] at h
       cases hr : rangesFailure σ.toRelSetting ctx k [] c.binders with
       | some e =>

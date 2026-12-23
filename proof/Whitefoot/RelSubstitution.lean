@@ -2685,7 +2685,9 @@ theorem stated_range_formed {ctx : PlaceCtx σ} {c : RangeClause}
   simp only [statedFailure] at h
   split at h
   · cases h
-  · exact h
+  · split at h
+    · cases h
+    · exact h
 
 /-- A range clause formed at a requirement: its ranges each formed with the
 bound variables before them in scope, and its guards and conclusions with
