@@ -2,8 +2,8 @@
 //! join rule's revision (#787), each written again here at its size, with
 //! every call's requirement over its arguments stated as a local invariant
 //! just before the call, judged with the facts the test-only stand-in gives;
-//! and five chains of growing length, whose work in the derivation and the
-//! joins grows at most five-fold when the length doubles. The probes are
+//! and chains of growing length, whose work in the derivation and the joins
+//! grows at most five-fold when the length doubles. The probes are
 //! judged with the shortcut on, so the whole problem's search judges each
 //! answer it gives again; the chains are judged with it off, so that their
 //! counts are the search's.
@@ -774,4 +774,248 @@ fn a_write_through_repeatedly_joined_references_splits_with_the_joins() {
         walked.work.splits
     });
     assert!(splits[1] <= 4 * splits[0].max(1), "splits at 4 and 8 exchanges: {splits:?}");
+}
+
+const SLOTS: &str = "enum Slot {\n  Found(index: u64);\n  Second(index: u64);\n  Absent();\n}\n\nfn seven(index: u64) -> result: Slot pure contract {\n  requires index <= 7_u64;\n  ensures when Found(index: at): at <= 7_u64;\n} {\n  return Slot::Found(index: index);\n}\n\n";
+
+/// `k` joins that each pass the enum value before or a new one, its payload
+/// bounded after each.
+fn enum_goals(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("", &[]);
+    probe.line(1, "let s0 = seven(index: 1_u64);");
+    for i in 1..=k {
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("give s{};", i - 1));
+        probe.line(1, "} else {");
+        probe.line(2, "give seven(index: 2_u64);");
+        probe.line(1, "}");
+        probe.line(1, &format!("match s{i} {{"));
+        probe.line(2, "Found(index: at) => {");
+        probe.goal(3, "at <= 7_u64");
+        probe.line(2, "}");
+        probe.line(2, "Second(index: at) => {");
+        probe.line(2, "}");
+        probe.line(2, "Absent() => {");
+        probe.line(2, "}");
+        probe.line(1, "}");
+    }
+    let (text, goals) = probe.finish();
+    (format!("{SLOTS}{text}"), goals)
+}
+
+fn wide_name(v: usize) -> String {
+    let letter = |n: usize| char::from(b'a' + u8::try_from(n % 26).expect("a letter"));
+    format!("Case{}{}", letter(v / 26), letter(v))
+}
+
+/// `k` joins, each of the struct before or a new one, whose first field a
+/// relation bounds by a parameter, then a goal over each.
+fn struct_chain(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("n: u64", &["n >= 9_u64".to_owned()]);
+    probe.line(1, "let s0 = pair(a: 1_u64, n: n);");
+    for i in 1..=k {
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("give s{};", i - 1));
+        probe.line(1, "} else {");
+        probe.line(2, "give pair(a: 2_u64, n: n);");
+        probe.line(1, "}");
+    }
+    probe.goal(1, &format!("s{k}.right <= 7_u64"));
+    let (text, goals) = probe.finish();
+    (format!("struct Pair {{\n  left: u64;\n  right: u64;\n}}\n\nfn pair(a: u64, n: u64) -> result: Pair pure contract {{\n  requires a <= 7_u64;\n  requires a < n;\n  ensures result.left < n;\n  ensures result.right <= 7_u64;\n}} {{\n  return Pair(left: a, right: a);\n}}\n\n{text}"), goals)
+}
+
+/// `k` joins that each pass the enum value before or a new one, whose payload
+/// is below a parameter, then a goal over the last.
+fn enum_relative(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("n: u64", &["n >= 9_u64".to_owned()]);
+    probe.line(1, "let s0 = under(index: 1_u64, n: n);");
+    for i in 1..=k {
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("give s{};", i - 1));
+        probe.line(1, "} else {");
+        probe.line(2, "give under(index: 2_u64, n: n);");
+        probe.line(1, "}");
+    }
+    probe.line(1, &format!("match s{k} {{"));
+    probe.line(2, "Found(index: at) => {");
+    probe.goal(3, "at < n");
+    probe.line(2, "}");
+    probe.line(2, "Absent() => {");
+    probe.line(2, "}");
+    probe.line(1, "}");
+    let (text, goals) = probe.finish();
+    (format!("enum Slot {{\n  Found(index: u64);\n  Absent();\n}}\n\nfn under(index: u64, n: u64) -> result: Slot pure contract {{\n  requires index < n;\n  ensures when Found(index: at): at < n;\n}} {{\n  return Slot::Found(index: index);\n}}\n\n{text}"), goals)
+}
+
+/// `k` joins of a struct, each of the one before or of one whose field is at
+/// least the one before's: each joined field is related to every older one.
+fn ladder(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("", &[]);
+    probe.line(1, "let s0 = after(from: 1_u64);");
+    for i in 1..=k {
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("give s{};", i - 1));
+        probe.line(1, "} else {");
+        probe.line(2, &format!("give after(from: s{}.left);", i - 1));
+        probe.line(1, "}");
+    }
+    probe.goal(1, &format!("s{k}.left >= 1_u64"));
+    let (text, goals) = probe.finish();
+    (format!("struct Pair {{\n  left: u64;\n  right: u64;\n}}\n\nfn after(from: u64) -> result: Pair pure contract {{\n  ensures result.left >= from;\n}} {{\n  return Pair(left: from, right: from);\n}}\n\n{text}"), goals)
+}
+
+/// One join of an enum of `k` variants of four integers each, every input a
+/// call that bounds each field of its variant.
+fn enum_wide(k: usize) -> (String, usize) {
+    let mut text = String::from("enum Wide {\n");
+    for v in 0..k {
+        let _ = writeln!(text, "  {}(a: u64, b: u64, c: u64, d: u64);", wide_name(v));
+    }
+    text.push_str("}\n\nfn make(n: u64) -> result: Wide pure contract {\n  requires n <= 7_u64;\n");
+    for v in 0..k {
+        for (at, field) in ["a", "b", "c", "d"].iter().enumerate() {
+            let _ = writeln!(text, "  ensures when {}({field}: x{v}f{at}): x{v}f{at} <= {}_u64;", wide_name(v), 7 + at);
+        }
+    }
+    text.push_str("} {\n  return Wide::Caseaa(a: n, b: n, c: n, d: n);\n}\n\n");
+    let mut probe = Probe::new("", &[]);
+    probe.line(1, "let s0 = make(n: 1_u64);");
+    for i in 1..=2 {
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("give s{};", i - 1));
+        probe.line(1, "} else {");
+        probe.line(2, "give make(n: 2_u64);");
+        probe.line(1, "}");
+    }
+    probe.line(1, "match s2 {");
+    for v in 0..k {
+        probe.line(2, &format!("{}(a: got{v}a, b: got{v}b, c: got{v}c, d: got{v}d) => {{", wide_name(v)));
+        if v == 0 {
+            probe.goal(3, "got0a <= 7_u64");
+        }
+        probe.line(2, "}");
+    }
+    probe.line(1, "}");
+    let (body, goals) = probe.finish();
+    (format!("{text}{body}"), goals)
+}
+
+/// Two joins of a struct of `k` fields, each at most the next.
+fn pair_wide(k: usize) -> (String, usize) {
+    let names = (0..k).map(|n| wide_name(n).to_lowercase()).collect::<Vec<_>>();
+    let mut text = String::from("struct Wide {\n");
+    for name in &names {
+        let _ = writeln!(text, "  {name}: u64;");
+    }
+    text.push_str("}\n\nfn make(n: u64) -> result: Wide pure contract {\n");
+    for two in names.windows(2) {
+        let _ = writeln!(text, "  ensures result.{} <= result.{};", two[0], two[1]);
+    }
+    let built = names.iter().map(|name| format!("{name}: n")).collect::<Vec<_>>().join(", ");
+    let _ = writeln!(text, "}} {{\n  return Wide({built});\n}}\n");
+    let mut probe = Probe::new("", &[]);
+    probe.line(1, "let s0 = make(n: 1_u64);");
+    for i in 1..=2 {
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("give s{};", i - 1));
+        probe.line(1, "} else {");
+        probe.line(2, "give make(n: 2_u64);");
+        probe.line(1, "}");
+    }
+    probe.goal(1, &format!("s2.{} <= s2.{}", names[0], names[1]));
+    let (body, goals) = probe.finish();
+    (format!("{text}{body}"), goals)
+}
+
+const OWN: &str = "fn under(n: u64) -> result: Slots<u8, 64> pure contract {\n  ensures result.len <= n;\n} {\n  let built = slots_new::<u8, 64>();\n  return move built;\n}\n\nfn step(window: &Slots<u8, 64>) -> result: unit writes(window) contract {\n  ensures window^.len >= entry(window)^.len;\n  ensures window^.len <= entry(window)^.len + 1_u64;\n} {\n  let length = window^.len;\n  let capacity = window^.cap;\n  if length < capacity {\n    place_back(window: window, value: 1_u8);\n  }\n  return unit;\n}\n\n";
+
+const BOXED: &str = "fn under(n: u64) -> result: Box<Slots<u8>> pure contract {\n  ensures result.inner.len <= n;\n} {\n  let built = box_slots_new::<u8>(capacity: 64_u64);\n  return move built;\n}\n\nfn step(window: &Box<Slots<u8>>) -> result: unit writes(window) contract {\n  ensures window^.inner.len >= entry(window)^.inner.len;\n  ensures window^.inner.len <= entry(window)^.inner.len + 1_u64;\n} {\n  let length = window^.inner.len;\n  let capacity = window^.inner.cap;\n  if length < capacity {\n    place_back(window: &window^.inner, value: 1_u8);\n  }\n  return unit;\n}\n\n";
+
+/// `k` joins of a container, each of the one before or of a new one whose
+/// length is at most the one before's.
+fn own_ladder(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("n: u64", &[]);
+    probe.line(1, "let s0 = under(n: n);");
+    for i in 1..=k {
+        let last = i - 1;
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("give move s{last};"));
+        probe.line(1, "} else {");
+        probe.line(2, &format!("let from = s{last}.len;"));
+        probe.line(2, &format!("release::<Slots<u8, 64>>(value: move s{last});"));
+        probe.line(2, "give under(n: from);");
+        probe.line(1, "}");
+    }
+    probe.goal(1, &format!("s{k}.len <= n"));
+    let (text, goals) = probe.finish();
+    (format!("{OWN}{text}"), goals)
+}
+
+/// One container that `k` branches may each make one longer, its length
+/// bounded after each.
+fn measure_steps(prelude: &str, len: &str, k: usize) -> (String, usize) {
+    let mut probe = Probe::new("n: u64", &["n <= 1000_u64".to_owned()]);
+    probe.line(1, "let x = under(n: n);");
+    for i in 1..=k {
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        probe.line(2, "step(window: &x);");
+        probe.line(1, "}");
+        probe.goal(1, &format!("x.{len} <= n + {i}_u64"));
+    }
+    let (text, goals) = probe.finish();
+    (format!("{prelude}{text}"), goals)
+}
+
+fn own_steps(k: usize) -> (String, usize) {
+    measure_steps(OWN, "len", k)
+}
+
+fn box_steps(k: usize) -> (String, usize) {
+    measure_steps(BOXED, "inner.len", k)
+}
+
+#[test]
+fn a_boxed_length_s_steps_grows_at_most_five_fold_when_they_double() {
+    grows_at_most_five_fold("q-box-steps", box_steps);
+}
+
+#[test]
+fn an_enum_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("q-enum-goals", enum_goals);
+}
+
+#[test]
+fn a_wide_enum_s_work_grows_at_most_five_fold_when_its_variants_double() {
+    grows_at_most_five_fold("q-enum-wide", enum_wide);
+}
+
+#[test]
+fn a_struct_chain_s_work_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("q-struct", struct_chain);
+}
+
+#[test]
+fn a_payload_chain_below_a_parameter_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("q-enum-relative", enum_relative);
+}
+
+#[test]
+fn a_ladder_of_struct_joins_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("q-ladder", ladder);
+}
+
+#[test]
+fn a_wide_struct_of_ordered_fields_grows_at_most_five_fold_when_its_fields_double() {
+    grows_at_most_five_fold("q-pair-wide", pair_wide);
+}
+
+#[test]
+fn a_container_s_own_length_s_steps_grows_at_most_five_fold_when_they_double() {
+    grows_at_most_five_fold("q-own-steps", own_steps);
+}
+
+#[test]
+fn a_ladder_of_container_lengths_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("q-own-ladder", own_ladder);
 }
