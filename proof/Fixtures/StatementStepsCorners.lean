@@ -185,7 +185,8 @@ private def worked (n : Nat) (body : List String) : String :=
   waiting (purseDecl ++ renewDecl ++ fnText "eat(token: Token) -> made: u64 pure waits" ["return token.number;"] ++
     fnText "work(n: u64) -> made: u64 pure waits" body) [s!"  let x = work(n: {n}_u64);", "  let y = x;"]
 
-private def starts : List Trial := (([(6, 6), (0, 3)] : List (Nat × Int)).flatMap (fun (n, y) => [
+private def starts : List Trial := ([(6, 6), (0, 3)] : List (Nat × Int)).flatMap fun (n, y) =>
+  let trials : List Trial := [
     { what := s!"return before any start from {n}", text := worked n ["if n == 0_u64 {", "  return 3_u64;", "}", "spawn renew(n: n);", "return n;"] },
     { what := s!"start and return in a branch from {n}", owned := ["keep", "held"]
       text := worked n [keep, "if n == 0_u64 {", "  let held = Token(number: n, mark: 2_u64);", "  spawn renew(n: n);", "  return 3_u64;", "}",
@@ -198,8 +199,8 @@ private def starts : List Trial := (([(6, 6), (0, 3)] : List (Nat × Int)).flatM
     { what := s!"a bound and a whole start from {n}", owned := ["keep"]
       text := worked n [keep, "let t = spawn renew(n: n);", "spawn renew(n: n);", "let u = t;", "if u == 0_u64 {", "  return 3_u64;", "}", "return u;"] },
     { what := s!"start before a returned part's call from {n}", owned := ["keep"]
-      text := worked (if n == 0 then 3 else n) [keep, "let s = make_purse(first: n);", "spawn renew(n: n);", "return eat(token: move s.token);"] }]).map
-  fun (t : Trial) => { t with holds := [("y", [1], y)], starts := true })
+      text := worked (if n == 0 then 3 else n) [keep, "let s = make_purse(first: n);", "spawn renew(n: n);", "return eat(token: move s.token);"] }]
+  trials.map fun t => { t with holds := [("y", [1], y)], starts := true }
 
 #eval report "starts" starts
 
