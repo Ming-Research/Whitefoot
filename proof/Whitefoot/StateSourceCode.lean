@@ -219,37 +219,49 @@ private def headerReach {σ : StateSetting} (q : SPos) (head : SourcePt) (edges 
     inBlock (q ++ [0]) e.src.pos || (e.src.pos == q && e.src.phase == 3)
   (body, reachableVia head (body.map fun e => (e.dst, e.src)))
 
-/-- The place the `set` at `pos` writes, if one stands there, with a subscript
-standing for any value and every field and payload step kept [STATE-5]: its
-target's own, or one below the place the reference it steps through refers to
-[REF-1]. It is nothing where the code does not know that place. -/
-private def setWrites (f : SourceFn) (pos : SPos) : List (Option (String × SPath)) :=
+/-- Where the place `p`, written at `pos`, lies, with a subscript standing for
+any value and every field and payload step kept [STATE-5]: the place itself,
+or one below the place the reference it steps through refers to [REF-1]. It is
+nothing where the code does not know that place. -/
+private def writtenPlace (f : SourceFn) (pos : SPos) (p : Tree) : Option (String × SPath) :=
+  match p.kids with
+  | .node "pbase" [.leaf x] :: steps => do
+    let base ← List.lookup x.text (scopeAt f pos)
+    match steps with
+    | step :: rest =>
+      if isReferentStep step then do
+        let place ← referentPlaceAt f pos base
+        return (place.root, place.path ++ (← wildPath rest))
+      else return (base, ← wildPath steps)
+    | [] => return (base, [])
+  | _ => none
+
+/-- The places the statement at `pos` itself writes: the target of a `set`,
+and both places of an exchange its row evaluates [OP-11]. An exchange of
+other operands than two references, which no call has, may write anywhere. -/
+private def stmtWrites (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : List (Option (String × SPath)) :=
   match (stmtAt f.body pos).map (·.stmt) with
   | some s =>
-    if s.prod != "set_stmt" then []
-    else
-      match (s.kids.find? (·.prod == "place")).map Tree.kids with
-      | some (.node "pbase" [.leaf x] :: steps) =>
-        let base := List.lookup x.text (scopeAt f pos)
-        match steps with
-        | step :: rest =>
-          if isReferentStep step then
-            [do
-              let place ← base.bind (referentPlaceAt f pos)
-              return (place.root, place.path ++ (← wildPath rest))]
-          else [do return (← base, ← wildPath steps)]
-        | [] => [base.map (·, [])]
+    let target := if s.prod == "set_stmt" then (s.kids.find? (·.prod == "place")).toList else []
+    let exchanged : List (Option (String × SPath)) := (rowExprs s).flatMap fun e =>
+      match e.kids with
+      | [.node "call" ck] =>
+        match resolveCall prm src (.node "call" ck), exchangedPlaces ck with
+        | .exchange, some (p, q) => [writtenPlace f pos p, writtenPlace f pos q]
+        | .exchange, none => [none]
+        | _, _ => []
       | _ => []
+    target.map (writtenPlace f pos) ++ exchanged
   | none => []
 
 -- spec STATE-5 3d121cdac1098a25
-/-- The writes of the assignments in the block that are on a path to the
-loop's next header. A step that returns or leaves the loop, and reaches no
-next-header input, writes nothing for the header [STATE-5]. An assignment the
+/-- The writes of the assignments and exchanges in the block that are on a path
+to the loop's next header. A step that returns or leaves the loop, and reaches no
+next-header input, writes nothing for the header [STATE-5]. A statement the
 symbolic code has no edge for, such as one inside a `match` that has an arm
 it gives no edge, has no path to follow, so it is taken to write at the
 header. A call with no edge is one `missingCalls` reports. -/
-private def setsIn {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
+private def writesIn {σ : StateSetting} (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) (head : SourcePt)
     (edges : List (SymEdge σ)) : List (Option (String × SPath)) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   let (body, back) := headerReach q head edges
@@ -258,7 +270,7 @@ private def setsIn {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourceP
   | some ss =>
     (positionsIn depth ss (q ++ [0])).filter (fun pos =>
       body.any (fun e => e.src.pos == pos && back.contains e.dst) ||
-        !edges.any fun e => e.src.pos == pos) |>.flatMap (setWrites f)
+        !edges.any fun e => e.src.pos == pos) |>.flatMap (stmtWrites prm src f)
 
 /-- The places calls change on paths reaching the next header [STATE-3,
 STATE-5]. Follow the reachable body's edges backwards from the header,
@@ -279,20 +291,20 @@ private def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : S
     if ((sp.exprTy f q named).bind σ.referent).isSome then none else some r) ++
     (staticRefs f q).map (·.2)
 
-/-- A header lists the places assignments and calls change on a path to a
+/-- A header lists the places assignments, exchanges and calls change on a path to a
 next-header input, restricted to roots in scope at the loop. A write whose
 place the code does not know may be to any of `referentRoots`. A counted
 binder starts at the lower capture and takes the update's sum on each
 next-header input [STATE-5]. It gives no summary for a reference variable the
 loop rebinds, so the header's state has no path for that variable [REF-1]. -/
-def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos)
+def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q : SPos)
     (head : SourcePt) (edges : List (SymEdge σ)) : Option HeaderInfo :=
   match stmtAt f.body q with
   | some s0 =>
     let s := s0.stmt
     let inScope := fun (r : String) => (scopeAt f q).any (·.2 == r) || (staticRefs f q).any (·.2 == r)
     let sets : List (Option (String × ChangedPlace)) :=
-      (setsIn f q head edges).map (·.map fun (root, path) => (root, { path }))
+      (writesIn prm src f q head edges).map (·.map fun (root, path) => (root, { path }))
     let places := sets ++ continuingCallChanges f q head edges
     let anywhere : List (String × ChangedPlace) :=
       if places.contains none then (referentRoots sp f q).map (·, { path := [] }) else []
@@ -363,7 +375,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
       loops.filterMap fun q =>
         match chains.find? (fun (e, _, _, hdr) => entersOwn e q && (hdr.map (·.1)) == some q) with
         | some (e, _, entering, some (_, rest)) => do
-          let h ← headerOf sp f q e.dst edges
+          let h ← headerOf prm sp src f q e.dst edges
           let H : SPt := { fn := f.name, pos := q, tag := "header" }
           let (vs, last, _) := passChain f inv H "header" (H, []) rest 0 []
           let nextChains := chains.filter fun (e', _, _, hdr') => (hdr'.map (·.1)) == some q && !entersOwn e' q

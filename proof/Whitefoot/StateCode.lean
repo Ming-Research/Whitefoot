@@ -976,11 +976,87 @@ def shownAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arri
             partAlike (contentValue (evalAll σ v st) ver) (captureContents a.store h) part
     | _, _ => false
 
+/-- An operand of a table row's call as the store `s` has it, with its type: a
+value the parameter holds, or the window at the place its reference names. -/
+def storeOperand (σ : StateSetting) (s : Store) (e : RootEntry σ.toRelSetting) : Option (σ.Ty × Owned) :=
+  match e.held, σ.referent e.ty with
+  | .ref p _, some ty => (ownedAt s p).map fun w => (ty, w)
+  | .owned w, _ => some (e.ty, w)
+  | _, _ => none
+
+/-- What a table row gives at the operands the store `s` has. -/
+def storeGives (σ : StateSetting) (op : String) (s : Store) (params : List (RootEntry σ.toRelSetting)) :
+    Option (List Owned × Owned) :=
+  (params.mapM (storeOperand σ s)).bind (σ.rowStored op)
+
+/-- The places a call's reference parameters name, in order. -/
+def windowPlaces {σ : StateSetting} (params : List (RootEntry σ.toRelSetting)) : List Place :=
+  params.filterMap fun e =>
+    match e.held with
+    | .ref p _ => some p
+    | _ => none
+
+-- spec OP-17 f301ab36dc6c541e
+/-- Whether a call of an operation table row ran as its cells say: where the
+row gives a value at the operands the store before the call has, the store
+after the call holds the windows it gives, each at its reference parameter's
+place, and the call returned the result it gives. It speaks of the two stores
+and the callee's parameters alone. A call of any other function is not
+asked. -/
+def rowExecuted (σ : StateSetting) (callee : String) (params : List (RootEntry σ.toRelSetting))
+    (result : RootEntry σ.toRelSetting) (before after : Store) : Bool :=
+  (σ.rowOp callee).all fun op => (storeGives σ op before params).all fun (ws, r) =>
+    decide (ownedOf (some result.held) = some r) &&
+      ((windowPlaces params).zip ws).all fun (p, w) => decide (ownedAt after p = some w)
+
+/-- Whether the window `w'` that a table row gives at a version's operands is
+the window `w` it gives at the store's, as far as the state observes the
+root after the call: two aggregates of one shape, alike at each observed part
+of the window (`partAlike`), and one value where a part above the window is
+observed for its value. An ordinary root is observed whole. The call writes
+some place of the root, as every row does of each window it is passed. -/
+def windowAlike (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (written : List (String × Place))
+    (root : String) (p : Place) (w' w : Owned) : Bool :=
+  written.any (·.1 == root) && w'.shape.isSome && w'.shape == w.shape &&
+    match st.formal? root with
+    | none => decide (w' = w)
+    | some d =>
+      match a.capture d, (st.rootVer root).bind st.tyOf with
+      | some h, some ty =>
+        (observed st d (a.inputs d) a.entry ty (captureContents a'.store h)).all fun part =>
+          (physicalObservation h part).all fun z =>
+            if p.covers z then partAlike (some w') (some w) { part with path := z.path.drop p.path.length }
+            else !z.covers p || part.prefixOnly || decide (w' = w)
+      | _, _ => false
+
+/-- Whether an operation table row gives at the operands of the state's
+versions what it gives at the store's. A version agrees with the store only
+where the state observes the root, so a row, which carries elements from one
+place to another and to its result, could bring into view a part on which the
+two differ. It is asked only where the row gives a value at the version's
+operands: elsewhere the version keeps the value of its own, which is the
+store's (`CallInputs`). The result is compared whole, since the continuation
+gives its whole content, and a window where it is observed after the call
+(`windowAlike`). The comparison is of the row's operands and what it gives,
+and never of a root after the call. -/
+def rowAgrees (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ)
+    (params : List (RootEntry σ.toRelSetting)) : Bool :=
+  (σ.rowOp info.callee).all fun op =>
+    let call := tableCall st info op
+    let memo := evalAll σ v st
+    (call.gives σ v memo st.tyOf).all fun (ws', r') =>
+      (storeGives σ op a.store params).any fun (ws, r) =>
+        decide (r' = r) && call.windows.all fun (k, t) => (t.place v memo).all fun (p, _) => (ws'[k]?).all fun w' =>
+          decide ((windowPlaces params)[k]? = some p) &&
+            (ws[k]?).any fun w => windowAlike σ st a a' (callPlaces σ st info v a.store) t.src.root p w' w
+
 /-- Every substituted effect has one selected target. A change must
 be under a resolved write, apart from what the other arguments' protected
 observations read before the call and after it, and the call shows no part of
 a written referent on which its version and the store differed
-(`shownAlike`). The resulting store types those observations. The return's
+(`shownAlike`). The resulting store types those observations. A call of an
+operation table row ran as the row's cells say (`rowExecuted`), and the row
+gives at the versions' operands what it gives at the store's (`rowAgrees`). The return's
 frame reads the store before the call as its entry store, where the state's
 frame reads the activation's, so the two hold the same constants: no step of
 an execution changes one (`reaches_keeps_constants`). -/
@@ -998,7 +1074,8 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
       ancestorsKept a.store a'.store q = true) ∧
   shownAlike σ st v a a' (callPlaces σ st info v a.store) = true ∧
   CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history) ∧
-  StoreTyped σ st a' ∧ ConstantsKept σ.toRelSetting a.entry a.store
+  StoreTyped σ st a' ∧ ConstantsKept σ.toRelSetting a.entry a.store ∧
+  rowExecuted σ info.callee params result a.store a'.store = true ∧ rowAgrees σ st info v a a' params = true
 
 /-- The roots of a callee's exit frame are the call's arguments: each
 parameter passed by value holds its argument's value before the call, and

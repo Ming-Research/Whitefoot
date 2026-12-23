@@ -1,0 +1,21 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Store {
+  users: ConcurrentHashMap<u8>;
+  total: u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let users = map_new::<u8>(capacity: 1_u64);
+  let state = Store(users: move users, total: 0_u64);
+  let store = shared_new::<Store>(value: move state);
+  atomic s = &store {
+    let keys = key_set_new(capacity: 2_u64);
+    key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);
+    let entries = &s^.users[keys];
+    key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+    let seen = entries^.len;
+    set s^.total = seen;
+  }
+  return std::process::exit_status(code: 0_u8);
+}

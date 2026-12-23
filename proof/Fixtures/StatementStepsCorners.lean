@@ -262,6 +262,66 @@ private def exchanges : List Trial := [
 
 #eval report "exchanges" exchanges
 
+/-! ### Exchanged places a loop's header lists [OP-11, STATE-5]
+
+An exchange in a loop changes both of its places, wherever they lie and
+however they are reached, and no other place. -/
+
+private def outerDecl := pairDecl ++ "struct Outer {\n  a: Pair;\n  b: Pair;\n}\n\n"
+private def outer := ["  let m = Pair(left: 1_u64, right: 5_u64);", "  let n = Pair(left: 2_u64, right: 6_u64);", "  let o = Outer(a: m, b: n);"]
+private def rowDecl := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+private def row := array ++ ["  let r = Row(used: 0_u64, cells: v);"]
+
+/-- A trial with the statement of its loop and what the header there lists. -/
+private def listing : List (Trial × SPos × List (String × List String)) := [
+  (crossed "fields of nested structs in a loop" outerDecl 4
+      (outer ++ looped 3 [swapped "&o.a.left" "&o.b.left"] ++ reads "o.a.left" "o.b.left"),
+    [3], [(binderName "o" [2], [".a", ".left"]), (binderName "o" [2], [".b", ".left"])]),
+  (crossed "a sibling field after nested exchanges" outerDecl 4
+      (outer ++ looped 3 [swapped "&o.a.left" "&o.b.left"] ++ reads "o.a.right" "o.b.right") 5 6,
+    [3], [(binderName "o" [2], [".a", ".left"]), (binderName "o" [2], [".b", ".left"])]),
+  (crossed "nested structs whole in a loop" outerDecl 4
+      (outer ++ looped 3 [swapped "&o.a" "&o.b"] ++ reads "o.a.left" "o.b.left"),
+    [3], [(binderName "o" [2], [".a"]), (binderName "o" [2], [".b"])]),
+  (crossed "elements below a field in a loop" rowDecl 5
+      (row ++ looped 3 [swapped "&r.cells[r.used]" "&r.cells[2_u64]"] ++ reads "r.cells[0_u64]" "r.cells[2_u64]"),
+    [4], [(binderName "r" [3], [".cells", "[*]"])]),
+  (crossed "references formed before the loop" pairDecl 4
+      ([pair, "  let r = &p.left;", "  let t = &p.right;"] ++ looped 3 [swapped "r" "t"] ++ reads "p.left" "p.right"),
+    [3], [(binderName "p" [0], [".left"]), (binderName "p" [0], [".right"])]),
+  (crossed "references formed in the loop" pairDecl 2
+      ([pair] ++ looped 3 ["  let r = &p.left;", "  let t = &p.right;", swapped "r" "t"] ++ reads "p.left" "p.right"),
+    [1], [(binderName "p" [0], [".left"]), (binderName "p" [0], [".right"])]),
+  (crossed "a field below a reference in a loop" pairDecl 3
+      ([pair, "  let r = &p;"] ++ looped 3 [swapped "&r^.left" "&r^.right"] ++ reads "p.left" "p.right"),
+    [2], [(binderName "p" [0], [".left"]), (binderName "p" [0], [".right"])]),
+  (crossed "an exchange in a loop in a loop" pairDecl 2
+      ([pair] ++ looped 3 ["  for (j in 0_u64..1_u64) {", "  " ++ swapped "&p.left" "&p.right", "  }"] ++ reads "p.left" "p.right"),
+    [1], [(binderName "p" [0], [".left"]), (binderName "p" [0], [".right"])]),
+  (crossed "an exchange in one iteration of three" pairDecl 2
+      ([pair] ++ looped 3 ["  if i == 1_u64 {", "  " ++ swapped "&p.left" "&p.right", "  }"] ++ reads "p.left" "p.right"),
+    [1], [(binderName "p" [0], [".left"]), (binderName "p" [0], [".right"])]),
+  (crossed "an exchange bound in a loop" pairDecl 2
+      ([pair] ++ looped 3 ["  let u = swap(first: &p.left, second: &p.right);"] ++ reads "p.left" "p.right"),
+    [1], [(binderName "p" [0], [".left"]), (binderName "p" [0], [".right"])]),
+  (crossed "an exchange delivered in a loop" pairDecl 2
+      ([pair] ++ looped 3 ["  let u = if i <= 2_u64 {", "    give swap(first: &p.left, second: &p.right);", "  } else {", "    give unit;", "  }"] ++
+        reads "p.left" "p.right"),
+    [1], [(binderName "p" [0], [".left"]), (binderName "p" [0], [".right"])]),
+  -- A step that leaves the loop writes nothing for its header.
+  (crossed "an exchange before the loop is left" pairDecl 2
+      ([pair, "  loop {", "  " ++ swapped "&p.left" "&p.right", "    break;", "  }"] ++ reads "p.left" "p.right"),
+    [1], [])]
+
+#eval report "exchanged places in loops" (listing.map (·.1))
+
+#eval show IO Unit from do
+  let bad := listing.filterMap fun (t, loop, places) =>
+    let got := headerWrites t.text loop
+    if got.any fun ws => ws.length == places.length && places.all ws.contains then none
+    else some s!"{t.what}: the header lists {got}, not {places}"
+  unless bad.isEmpty do throw (IO.userError ("exchanged places at a header: " ++ " | ".intercalate bad))
+
 /-! ## Arms labelled by a const [GRAM-12, CONST-2] -/
 
 private def constArms : List Trial :=
