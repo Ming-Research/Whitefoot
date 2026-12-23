@@ -4,9 +4,10 @@
 use super::super::number::Num;
 use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
 use super::super::sources::operations;
-use super::facts::ClauseRoots;
+use super::facts::{ClauseRoot, ClauseRoots};
 use super::table::Subscripts;
-use super::targets::{Folded, Naming};
+use super::targets::{Naming, Sought};
+use super::types::Named;
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
@@ -178,7 +179,7 @@ impl State<'_> {
     }
 
     /// The named constant whose storage `root` is.
-    fn constant_root(&self, root: IrRootId) -> Option<CheckedConstantId> {
+    pub(super) fn constant_root(&self, root: IrRootId) -> Option<CheckedConstantId> {
         match self.form.analysis.roots.get(root.index())?.key {
             IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) => Some(constant),
             _ => None,
@@ -308,21 +309,25 @@ impl State<'_> {
         steps: &[ReadStep],
         subscripts: &[ValueId],
     ) -> Result<Option<ValueId>, StateFailure> {
-        self.fold(vec![naming], Folded::Read, &mut |state, targets| {
-            let [target] = targets else {
-                return Ok(None);
-            };
-            let Some(path) = state.target_path(target)? else {
-                return Ok(None);
-            };
-            let base = ReadBase::Root {
-                root: target.0,
-                path,
-                entry: false,
-                at,
-            };
-            state.read_from(base, steps, subscripts)
-        })
+        match self.sought(&naming)? {
+            None => Ok(None),
+            Some(Sought::Place(target)) => {
+                let Some(path) = self.target_path(&target)? else {
+                    return Ok(None);
+                };
+                let base = ReadBase::Root {
+                    root: target.0,
+                    path,
+                    entry: false,
+                    at,
+                };
+                self.read_from(base, steps, subscripts)
+            }
+            Some(Sought::Several(asked)) => match self.steps_below(asked.named, steps, subscripts)? {
+                Some(below) => self.held(naming, at, &below),
+                None => Ok(None),
+            },
+        }
     }
 
     /// The value a read's `steps` select below the referent of the reference
@@ -382,8 +387,7 @@ impl State<'_> {
         steps: &[ReadStep],
         subscripts: &[ValueId],
     ) -> Result<Option<ValueId>, StateFailure> {
-        let mut subscripts = subscripts.iter().copied();
-        let (mut at, mut path) = match &base {
+        let (at, mut path) = match &base {
             ReadBase::Value(value) => match self.values.named(*value) {
                 Some(named) => (named, Vec::new()),
                 None if steps.is_empty() => return Ok(Some(*value)),
@@ -396,7 +400,28 @@ impl State<'_> {
                 (self.types.walk(named, path, |value| self.values.named(value))?, path.clone())
             }
         };
-        let below = path.len();
+        let Some(below) = self.steps_below(at, steps, subscripts)? else {
+            return Ok(None);
+        };
+        match base {
+            ReadBase::Value(value) => Ok(Some(self.sub(value, below)?)),
+            ReadBase::Root { root, entry, at: point, .. } => {
+                path.extend(below);
+                if entry {
+                    self.entry_value(root, &path)
+                } else {
+                    self.value_at(point, root, &path)
+                }
+            }
+        }
+    }
+
+    /// The steps a read's `steps` take below what `at` names, `subscripts`
+    /// holding the value of each of its subscripts in order; `None` where one
+    /// names no value here.
+    fn steps_below(&self, mut at: Named, steps: &[ReadStep], subscripts: &[ValueId]) -> Result<Option<Path>, StateFailure> {
+        let mut subscripts = subscripts.iter().copied();
+        let mut path = Vec::with_capacity(steps.len());
         let mut written = steps.iter();
         while let Some(step) = written.next() {
             let step = match step {
@@ -435,13 +460,7 @@ impl State<'_> {
             at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);
         }
-        match base {
-            ReadBase::Value(value) => Ok(Some(self.sub(value, path[below..].to_vec())?)),
-            ReadBase::Root {
-                root, entry: true, ..
-            } => self.entry_value(root, &path),
-            ReadBase::Root { root, at: point, .. } => self.value_at(point, root, &path),
-        }
+        Ok(Some(path))
     }
 
     /// A subscript of unknown value: the value a range clause's subscripts
@@ -452,11 +471,42 @@ impl State<'_> {
         self.values.intern(Node::Unspecified)
     }
 
+    /// The value `steps` select below what `root` stands for.
+    pub(crate) fn read_root(
+        &mut self,
+        root: ClauseRoot,
+        steps: &[ReadStep],
+        subscripts: &[ValueId],
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let below = match steps.first() {
+            Some(ReadStep::Referent) => &steps[1..],
+            _ => steps,
+        };
+        let (call, position, at) = match root {
+            ClauseRoot::Value(value) => return self.read_from(ReadBase::Value(value), below, subscripts),
+            ClauseRoot::Argument { call, position, at } => (call, position, at),
+        };
+        let form = self.form;
+        let Some(IrInstruction::Analysis(
+            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. },
+        )) = form.blocks[call.block.index()].instructions.get(call.index)
+        else {
+            return Err(StateFailure(format!("a range clause's argument is of no call at {call:?}")));
+        };
+        // A run reference's `len` is the argument's own [REF-4].
+        if let ([ReadStep::Referent, ReadStep::Measure(measure)], Some(argument)) = (steps, call.arguments.get(position))
+            && let Some(measure) = self.reference_measure(argument.value, *measure)?
+        {
+            return Ok(Some(measure));
+        }
+        self.read_argument((call, position), at, below, subscripts)
+    }
+
     /// The value a range clause's `read` names, read at `at`, `subscripts`
     /// holding the value of each of its subscripts in order: a root in
-    /// `roots` at the read's version stands for its value there, its
-    /// referent's where the read begins with `^`, as [`super::facts::Fact::Clause`]
-    /// reads one; a row's application at its operands' values; and every
+    /// `roots` at the read's version stands for what
+    /// [`super::facts::ClauseRoot`] says, a leading `^` selecting a reference
+    /// parameter's referent; a row's application at its operands' values; and every
     /// other root as [`Self::read_binding`] reads it at `at`. A bound
     /// variable names no value here.
     pub(crate) fn clause_read(
@@ -466,15 +516,11 @@ impl State<'_> {
         read: &Read,
         subscripts: &[ValueId],
     ) -> Result<Option<ValueId>, StateFailure> {
-        if let Some((_, _, value)) = roots
+        if let Some((_, _, root)) = roots
             .iter()
             .find(|(root, version, _)| *root == read.root && *version == read.version)
         {
-            let steps = match read.steps.first() {
-                Some(ReadStep::Referent) => &read.steps[1..],
-                _ => read.steps.as_slice(),
-            };
-            return self.read_from(ReadBase::Value(*value), steps, subscripts);
+            return self.read_root(*root, &read.steps, subscripts);
         }
         match &read.root {
             Root::Bound(_) => Ok(None),
@@ -527,7 +573,7 @@ impl State<'_> {
 
     /// The value of an affine sum of a range clause's reads at the values
     /// `bound` of its bound variables, where the sum is of type `ty`, as
-    /// [`Self::sum`] gives one.
+    /// [`Self::typed_sum`] gives one.
     pub(crate) fn clause_linear(
         &mut self,
         at: Point,
@@ -543,7 +589,7 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.sum(&terms, &linear.constant, ty)
+        self.typed_sum(&terms, &linear.constant, ty)
     }
 
     /// The value of an affine sum of reads at `point`, where the sum is of
@@ -561,13 +607,13 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.sum(&terms, &linear.constant, ty)
+        self.typed_sum(&terms, &linear.constant, ty)
     }
 
     /// The value of `terms + constant`, a sum of type `ty` or of no integer
     /// type: with no term the program's constant of that type, and any
     /// other sum as [`Self::affine`] gives one.
-    pub(crate) fn sum(
+    pub(crate) fn typed_sum(
         &mut self,
         terms: &[(ValueId, Num)],
         constant: &Num,

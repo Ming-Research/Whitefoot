@@ -73,7 +73,9 @@ and a put of a whole root changes only the tests of that root. -/
 section RootTypes
 variable {P Ty : Type} [DecidableEq Ty]
 
-private theorem put_shape {s t : Store} {p : Place} {v : Option Held} (hp : s.put p v = some t) :
+/-- A put changes its root alone, and below that root it finds an owned value
+and leaves one. -/
+theorem put_shape {s t : Store} {p : Place} {v : Option Held} (hp : s.put p v = some t) :
     ∃ w, t = s.setRoot p.root w ∧
       (p.path ≠ [] → (∃ v0, s.root? p.root = some (.owned v0)) ∧ ∃ v1, w = some (.owned v1)) := by
   obtain ⟨root, path⟩ := p
@@ -438,31 +440,11 @@ private theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉
     | cons first rest => cases first <;> first | rfl | exact (nd List.mem_cons_self).elim
   | _ => rfl
 
-omit [DecidableEq Ty] in
-private theorem suffix_extend {l : Loc Ty} {steps : List (StepR Ty)} (hl : l.suffixResolved)
-    (nd : .deref ∉ steps) : (l.extend steps).suffixResolved := by
-  cases l with
-  | path => trivial
-  | cover a t ss =>
-    intro mem
-    rcases List.mem_append.mp mem with mem | mem
-    · exact hl mem
-    · exact nd mem
-
-private theorem selects_of_selected {tc : TypeCells Ty} {val : Valuation} {now : Store} {act : ActId}
-    {G : TargetMap} {l : Loc Ty} {x : Sel} (h : RowComparison.Selected tc val now act G l x)
-    (suffix : l.suffixResolved) : l.selectsUnder tc val now act G x := by
-  have nd : .deref ∉ l.known.steps := fun m => h.resolved _ m rfl
-  refine ⟨by simpa [RPlace.hasDeref] using nd, h.holds, ?_⟩
-  cases l with
-  | path => trivial
-  | cover a t suf => exact ⟨suffix, h.mapped⟩
-
 /-- A whole binding selects the binding. -/
 theorem binding_selects {tc : TypeCells Ty} {val : Valuation} {now : Store} {act : ActId}
     {G : TargetMap} (y : String) :
     (bindingLoc (Ty := Ty) y).selectsUnder tc val now act G (.one (Place.binding act y)) :=
-  selects_of_selected (RowComparison.direct (G := G) (p := ⟨.binding y, []⟩) (by simp) rfl) trivial
+  RowComparison.selects_of_selected (RowComparison.direct (G := G) (p := ⟨.binding y, []⟩) (by simp) rfl) trivial
 
 /-- The location a witness names selects what its reference holds. -/
 private theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Store} {rt : Root → Option Ty}
@@ -501,6 +483,20 @@ private theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Sto
   exact ⟨old, ks, by rw [stored, written], oldSel,
     mapped w.loc below paths.known (by rw [places, base]; exact holds), paths.suffix⟩
 
+/-- A fresh resolution through a reference walks the steps written after its
+referent step from what the reference's binding selects. -/
+private theorem held_fold {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty}
+    {act : ActId} {r : String} {steps : List (StepR Ty)} {old sel : Sel} {ks : List Place}
+    {refs : List (String × Option Sel)} (ref : c.body.isRef r = true)
+    (stored : now.root? (.binding act r) = some (old.capture ks))
+    (lookup : refs.lookup r = none ∨ refs.lookup r = some (some old))
+    (fresh : RowEdit.fresh c val entry now rt act refs ⟨.binding r, .deref :: steps⟩ = some sel) :
+    steps.foldl (fun o b => o.bind fun x => RowEdit.freshStep c.tc val now rt x b) (some old) = some sel := by
+  have oldSel : (old.capture ks).sel? = some old := by cases old <;> rfl
+  rcases lookup with missing | captured
+  · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, missing, stored, oldSel] using fresh
+  · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, captured] using fresh
+
 /-- The selection of an access at a written place: a location of the place's
 resolution in the state `a` selects, in the store `now`, what the place's
 fresh resolution selects, given the witness of the reference the place goes
@@ -531,7 +527,7 @@ theorem place_selects {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     rw [unheld_resolution hh, roots] at fresh
     have hd : .deref ∉ p.steps := fresh_no_deref _ _ fresh
     exact ⟨.path p, by simp [direct_location hd],
-      selects_of_selected (RowComparison.direct hd (RowEdit.fresh_fold _ _ fresh)) trivial⟩
+      RowComparison.selects_of_selected (RowComparison.direct hd (RowEdit.fresh_fold _ _ fresh)) trivial⟩
   | some r =>
     obtain ⟨h, found, w, hw⟩ := holder r hh
     have member := List.mem_of_find?_eq_some found
@@ -539,14 +535,11 @@ theorem place_selects {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     obtain ⟨old, ks, stored, oldSel, selected, suffix⟩ := holder_selected good member hw
     rw [named] at stored
     obtain ⟨steps, rfl, ref⟩ := RowBinding.holder_shape hh
-    have fold : steps.foldl (fun o b => o.bind fun x => RowEdit.freshStep c.tc val now rt x b)
-        (some old) = some sel := by
-      rcases lookup _ _ _ rfl stored with missing | captured
-      · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, missing, stored, oldSel] using fresh
-      · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, captured] using fresh
+    have fold := held_fold ref stored (lookup _ _ _ rfl stored) fresh
     have nd := fresh_no_deref _ _ fold
     refine ⟨w.loc.extend steps, ?_,
-      selects_of_selected (selected.extend nd (RowEdit.fresh_fold _ _ fold)) (suffix_extend suffix nd)⟩
+      RowComparison.selects_of_selected (selected.extend nd (RowEdit.fresh_fold _ _ fold))
+        (RowComparison.suffix_extend suffix nd)⟩
     simpa [resolve, found] using (List.mem_map.mpr ⟨w.loc, hw.1.2.2.1, rfl⟩ :
       w.loc.extend steps ∈ h.targets.map (·.extend steps))
 
@@ -864,6 +857,16 @@ theorem swap_checked {c : Ctx Ty} {a : AState Ty} {p q : RPlace Ty}
   | none => rfl
   | some r => simp [evStep, h] at clean
 
+theorem swap_second_checked {c : Ctx Ty} {a : AState Ty} {p q : RPlace Ty}
+    (clean : (evStep c a (.swap p q)).2 = []) : accessRejection c a q = none := by
+  apply swapOperandAccess
+  cases hp : swapOperandRejection c a p with
+  | some r => simp [evStep, hp] at clean
+  | none =>
+    cases hq : swapOperandRejection c a q with
+    | none => rfl
+    | some r => simp [evStep, hp, hq] at clean
+
 private theorem nodeArgs_split (c : Ctx Ty) : ∀ (pre : List (Ev Ty)) (st : AState Ty) (e : Ev Ty)
     (post : List (Ev Ty)), nodeArgsApart c st (pre ++ e :: post) = true →
       argumentsApart c (pre.foldl (fun a d => (evStep c a d).1) st) e = true
@@ -875,8 +878,8 @@ private theorem nodeArgs_split (c : Ctx Ty) : ∀ (pre : List (Ev Ty)) (st : ASt
     exact nodeArgs_split c xs _ e post h.2
 
 theorem answers_read {c : Ctx Ty} {h : Holder Ty} {sa : SAccess Ty} (read : sa.kind = .read) :
-    ∀ l' ∈ sa.locs, RowEditAccess.Answers c h sa l' :=
-  fun _ _ => RowEditAccess.Answers.of_passed (evs := []) (by simp)
+    ∀ l' ∈ sa.locs, ∀ reach, RowEditAccess.Answers c h sa l' reach :=
+  fun _ _ _ => RowEditAccess.Answers.of_passed (evs := []) (by simp)
     (RowEditEvents.AnswersIn.of_read (e := .join) read)
 
 omit [DecidableEq Ty] in
@@ -1225,12 +1228,12 @@ theorem qualified_congr {b : Body Ty} {name : String} {held : Held}
       cases mode
       all_goals first | rfl | exact eq t z hs
 
-/-- A location that selects a place resolves its known path from a selection
-under that place's root. -/
-theorem known_root {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
-    (nd : .deref ∉ l.known.steps) (wf : rangesWellFormed s = true)
+/-- A resolved location that selects a place starts under that place's root. -/
+theorem known_start {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+    (nd : .deref ∉ l.known.steps)
+    (rooted : ∀ z, rootSel s act l.known.root = some z → Rooted (selRoot z) z)
     (holds : locHolds tc val s act l ts base = true) {q0 : Place} (hq0 : q0 ∈ ts ∨ base = some q0) :
-    ∃ z0, rootSel s act l.known.root = some z0 ∧ Rooted (selRoot z0) z0 ∧ q0.root = selRoot z0 := by
+    ∃ z, rootSel s act l.known.root = some z ∧ ∀ q, (q ∈ ts ∨ base = some q) → q.root = selRoot z := by
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   cases hz : rootSel s act l.known.root with
@@ -1238,7 +1241,6 @@ theorem known_root {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option P
     rw [hz, stuck_fold] at encl
     exact (not_enclosed hq0 encl).elim
   | some z0 =>
-    have r0 : Rooted (selRoot z0) z0 := start_rooted wf hz
     rw [hz] at encl
     cases hc : l.known.steps.foldl (ovStep tc val s) (some z0) with
     | none =>
@@ -1246,19 +1248,20 @@ theorem known_root {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option P
       exact (not_enclosed hq0 encl).elim
     | some fin =>
       rw [hc] at encl
-      exact ⟨z0, rfl, r0, enclosed_root (fold_rooted _ r0 nd hc) encl hq0⟩
+      exact ⟨z0, rfl, fun _ hq => enclosed_root (fold_rooted _ (rooted z0 hz) nd hc) encl hq⟩
 
-/-- The known path's typing, under root types that agree at the root of a
-place the location selects. -/
+/-- The known path's typing reads the root types at the root of what the
+location selects alone. -/
 theorem knownTyped_root {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
-    (nd : .deref ∉ l.known.steps) (wf : rangesWellFormed s = true)
+    (nd : .deref ∉ l.known.steps)
+    (rooted : ∀ z, rootSel s act l.known.root = some z → Rooted (selRoot z) z)
     (holds : locHolds tc val s act l ts base = true) {q0 : Place} (hq0 : q0 ∈ ts ∨ base = some q0)
     (agree : rt' q0.root = rt q0.root) :
     l.knownTyped tc val s rt' act = l.knownTyped tc val s rt act := by
-  obtain ⟨z0, hz, r0, eq⟩ := known_root nd wf holds hq0
+  obtain ⟨z, hz, eq⟩ := known_start nd rooted holds hq0
   unfold Loc.knownTyped
   rw [hz]
-  exact basesTyped_rt (by rw [← eq]; exact agree) _ r0 nd
+  exact basesTyped_rt (by rw [← eq q0 hq0]; exact agree) _ (rooted z hz) nd
 
 /-- The known path's typing, under root types that agree but at state roots,
 of a location selecting targets none of which is state; its root is no
@@ -1270,19 +1273,21 @@ theorem knownTyped_rt {act : ActId} {l : Loc Ty} {ts : List Place} {base : Optio
     {q0 : Place} (hq0 : q0 ∈ ts ∨ base = some q0)
     (agree : ∀ r, (∀ o, r ≠ .state o) → rt' r = rt r) :
     l.knownTyped tc val s rt' act = l.knownTyped tc val s rt act ∧ ∀ x, l.known.root ≠ .state x := by
-  refine ⟨knownTyped_root nd wf holds hq0 (agree _ (outside q0 hq0)), ?_⟩
-  obtain ⟨z0, hz, _, eq⟩ := known_root nd wf holds hq0
-  intro x hx
+  have rooted : ∀ z, rootSel s act l.known.root = some z → Rooted (selRoot z) z :=
+    fun _ hz => start_rooted wf hz
+  refine ⟨knownTyped_root nd rooted holds hq0 (agree _ (outside q0 hq0)), fun x hx => ?_⟩
+  obtain ⟨z, hz, eq⟩ := known_start nd rooted holds hq0
+  have ns : ∀ o, selRoot z ≠ .state o := fun o e => outside q0 hq0 o ((eq q0 hq0).trans e)
   rw [hx] at hz
   simp only [rootSel] at hz
   split at hz <;> cases hz
-  exact outside q0 hq0 _ eq
+  exact ns _ rfl
 
-/-- The typing below a cover's target identity, likewise. -/
-theorem typedBelow_rt {G : TargetMap} {l : Loc Ty} {held : Held} (suffix : l.suffixResolved)
-    (outside : ∀ q, (q ∈ held.targets.getD [] ∨ held.base = some q) → ∀ o, q.root ≠ .state o)
+/-- The typing below a cover's target identity reads the root types at the
+root of what the reference selects alone. -/
+theorem typedBelow_root {G : TargetMap} {l : Loc Ty} {held : Held} (suffix : l.suffixResolved)
     {q0 : Place} (hq0 : q0 ∈ held.targets.getD [] ∨ held.base = some q0)
-    (agree : ∀ r, (∀ o, r ≠ .state o) → rt' r = rt r)
+    (agree : rt' q0.root = rt q0.root)
     (tb : l.typedBelow tc val s rt G held = true) : l.typedBelow tc val s rt' G held = true := by
   cases l with
   | path p => simp [Loc.typedBelow, Loc.readsBelow]
@@ -1308,9 +1313,44 @@ theorem typedBelow_rt {G : TargetMap} {l : Loc Ty} {held : Held} (suffix : l.suf
           have rw' : Rooted (selRoot start) walk := fold_rooted suf r0 sfx raw
           have hq : q0 ∈ ts ∨ held.base = some q0 := by rw [ht] at hq0; exact hq0
           have eq : q0.root = selRoot start := capture_root rw' walkOk hq
-          have ns : ∀ o, selRoot start ≠ .state o := fun o e => outside q0 hq0 o (eq.trans e)
-          rw [basesTyped_rt (agree _ ns) suf r0 sfx]
+          have here : rt' (selRoot start) = rt (selRoot start) := by rw [← eq]; exact agree
+          rw [basesTyped_rt here suf r0 sfx]
           exact bases
+
+/-- A witness under root types that agree at the root of what the reference
+selects. -/
+theorem witness_root {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Resolved w.loc) (suffix : w.loc.suffixResolved)
+    (rooted : ∀ z, rootSel s act w.loc.known.root = some z → Rooted (selRoot z) z)
+    (agree : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → rt' q.root = rt q.root) :
+    w.Witness tc val act G s rt' b h := by
+  obtain ⟨⟨stored, targets, member, holds, qualified, known⟩, below⟩ := hw
+  have nd : .deref ∉ w.loc.known.steps := fun m => resolved _ m rfl
+  obtain ⟨q0, hq0⟩ : ∃ q, q ∈ w.targets ∨ w.held.base = some q := by
+    cases hh : w.held with
+    | owned v => rw [hh] at targets; cases targets
+    | ref p =>
+      rw [hh] at targets
+      exact ⟨p, .inl (by rw [← Option.some.inj targets]; exact List.mem_singleton_self p)⟩
+    | range b' es => exact ⟨b', .inr rfl⟩
+  have chosen : ∀ z, w.held.sel? = some z → rt' (selRoot z) = rt (selRoot z) := by
+    intro z hz
+    cases hh : w.held with
+    | owned v => rw [hh] at hz; cases hz
+    | ref p =>
+      rw [hh] at hz targets
+      cases hz
+      exact agree p (.inl (by rw [← Option.some.inj targets]; exact List.mem_singleton_self p))
+    | range b' es =>
+      rw [hh] at hz
+      cases hz
+      exact agree b' (.inr (by rw [hh]; rfl))
+  refine ⟨⟨stored, targets, member, holds, ?_, ?_⟩,
+    typedBelow_root suffix (by rw [targets]; exact hq0) (agree q0 hq0) below⟩
+  · rw [qualified_congr (u := s) (rt' := rt') (rt := rt) (fun t z hz => selectionTyped_rt (chosen z hz) t)]
+    exact qualified
+  · rw [knownTyped_root nd rooted holds hq0 (agree q0 hq0)]
+    exact known
 
 /-- The typing below a cover's target identity, in a store that agrees at
 every typed root. -/
@@ -1339,36 +1379,18 @@ theorem witness_rt {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {
     (outside : ∀ q, (q ∈ w.held.targets.getD [] ∨ w.held.base = some q) → ∀ o, q.root ≠ .state o)
     (agree : ∀ r, (∀ o, r ≠ .state o) → rt' r = rt r) :
     w.Witness tc val act G s rt' b h ∧ ∀ x, w.loc.known.root ≠ .state x := by
-  obtain ⟨⟨stored, targets, member, holds, qualified, known⟩, below⟩ := hw
-  have nd : .deref ∉ w.loc.known.steps := fun m => resolved _ m rfl
-  obtain ⟨q0, hq0⟩ : ∃ q, q ∈ w.held.targets.getD [] ∨ w.held.base = some q := by
+  have targets := hw.1.2.1
+  have away : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → ∀ o, q.root ≠ .state o :=
+    fun q hq => outside q (by rw [targets]; exact hq)
+  refine ⟨witness_root hw resolved suffix (fun _ hz => start_rooted wf hz) fun q hq => agree _ (away q hq), ?_⟩
+  obtain ⟨q0, hq0⟩ : ∃ q, q ∈ w.targets ∨ w.held.base = some q := by
     cases hh : w.held with
     | owned v => rw [hh] at targets; cases targets
-    | ref p => exact ⟨p, .inl (by simp [Held.targets])⟩
-    | range b' es => exact ⟨b', .inr rfl⟩
-  have toTargets : ∀ q, q ∈ w.targets ∨ w.held.base = some q → q ∈ w.held.targets.getD [] ∨ w.held.base = some q := by
-    intro q hq
-    rw [targets]
-    exact hq
-  have hq0' : q0 ∈ w.targets ∨ w.held.base = some q0 := by rw [targets] at hq0; exact hq0
-  obtain ⟨kt, notState⟩ := knownTyped_rt nd wf holds (fun q hq => outside q (toTargets q hq)) hq0' agree
-  have selOutside : ∀ z, w.held.sel? = some z → ∀ o, selRoot z ≠ .state o := by
-    intro z hz o
-    cases hh : w.held with
-    | owned v => rw [hh] at hz; cases hz
     | ref p =>
-      rw [hh] at hz
-      cases hz
-      exact outside p (by rw [hh]; simp [Held.targets]) o
-    | range b' es =>
-      rw [hh] at hz
-      cases hz
-      exact outside b' (by rw [hh]; exact .inr rfl) o
-  refine ⟨⟨⟨stored, targets, member, holds, ?_, by rw [kt]; exact known⟩,
-    typedBelow_rt suffix outside hq0 agree below⟩, notState⟩
-  rw [qualified_congr (u := s) (rt' := rt') (rt := rt)
-    (fun t z hz => selectionTyped_rt (agree _ (selOutside z hz)) t)]
-  exact qualified
+      rw [hh] at targets
+      exact ⟨p, .inl (by rw [← Option.some.inj targets]; exact List.mem_singleton_self p)⟩
+    | range b' es => exact ⟨b', .inr rfl⟩
+  exact (knownTyped_rt (rt' := rt') (fun m => resolved _ m rfl) wf hw.1.2.2.2.1 away hq0 agree).2
 
 /-- A witness in a store that agrees at every typed root, at the holder's
 binding and at what the location's root reads. -/
@@ -1385,6 +1407,34 @@ theorem witness_store {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty
   rw [qualified_congr (u := u) (s := s) (rt' := rt) (rt := rt)
     (fun t z _ => RowBinding.selection_type_eq same z t)]
   exact qualified
+
+/-- A witness in a store, and under root types, that agree at the roots of what
+the reference selects, at the holder's binding and at what the location's root
+reads. -/
+theorem witness_on {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Resolved w.loc) (suffix : w.loc.suffixResolved)
+    (wf : rangesWellFormed s = true)
+    (same : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → u.root? q.root = s.root? q.root)
+    (types : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → rt' q.root = rt q.root)
+    (stored : u.root? (.binding act h.name) = s.root? (.binding act h.name))
+    (root : rootSel u act w.loc.known.root = rootSel s act w.loc.known.root) :
+    w.Witness tc val act G u rt' b h := by
+  classical
+  let near : Root → Prop := fun r => ∃ q, (q ∈ w.targets ∨ w.held.base = some q) ∧ q.root = r
+  let rt0 : Root → Option Ty := fun r => if near r then rt r else none
+  have inside : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → rt0 q.root = rt q.root :=
+    fun q hq => if_pos ⟨q, hq, rfl⟩
+  have rooted : ∀ z, rootSel s act w.loc.known.root = some z → Rooted (selRoot z) z :=
+    fun _ hz => start_rooted wf hz
+  have before := witness_root (rt' := rt0) hw resolved suffix rooted inside
+  have after := witness_store (u := u) before resolved suffix (fun r some => by
+    by_cases here : near r
+    · obtain ⟨q, hq, rfl⟩ := here
+      exact same q hq
+    · rw [show rt0 r = none from if_neg here] at some
+      cases some) stored root
+  exact witness_root after resolved suffix (fun z hz => rooted z (root.symm.trans hz))
+    fun q hq => (types q hq).trans (inside q hq).symm
 
 /-- What a reference selects, in a store that agrees at every typed root and at
 the activation's bindings, under root types that agree where it selects. -/
@@ -1403,7 +1453,7 @@ theorem known_moved {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelectio
     | range b' es => exact ⟨b', .inr rfl⟩
   have root : rootSel u act w.loc.known.root = rootSel s act w.loc.known.root := by
     cases w.loc.known.root <;> simp only [rootSel, own]
-  rw [← knownTyped_root (rt' := rt') nd wf holds hq0 (agree q0 hq0)] at known
+  rw [← knownTyped_root (rt' := rt') nd (fun _ hz => start_rooted wf hz) holds hq0 (agree q0 hq0)] at known
   obtain ⟨known', holds'⟩ := RowBinding.known_eq same root nd known holds
   refine ⟨by rw [own]; exact stored, targets, member, holds', ?_, known'⟩
   rw [qualified_congr (u := u) (s := s) (rt' := rt') (rt := rt) fun t z hz => ?_]
@@ -1473,6 +1523,13 @@ def Carried (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) (h : Holder
   h ∈ (d.captures pre).input.holders ∧ h.invalid = none ∧
     h ∈ (evStep d.context (d.captures pre).input e).1.holders ∧ h.name ∉ refWrites e
 
+/-- `RowEditAccess.Reaches` in the store before access `j` of the event after
+`pre`. -/
+def ReachesAt (d : RowContext C P Ty) (pre : List (Ev Ty)) (j : Nat) (h : Holder Ty)
+    (s : List (StepR Ty)) : Prop :=
+  ∀ t, d.snapshot ((d.captures pre).accesses + j) = some t →
+    RowEditAccess.Reaches d.R.tc (d.R.val d.m d.f) t d.f.act h s
+
 /-- A holder the access theorems carry across the first `n` accesses of the
 event `e` after `pre`: valid before the event, one the event writes no
 reference to and an end take keeps, with the judgment's answers for each of
@@ -1484,7 +1541,7 @@ def Passes (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) (n : Nat) (h
     (∀ p dest, e = .pop p dest → h ∈ (evStep d.context (d.captures pre).input e).1.holders) ∧
     ∀ j < n, ∀ sa, (evAccesses d.context (d.captures pre).input pre.length e)[j]? = some sa →
       (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
-      ∀ l' ∈ sa.locs, RowEditAccess.Answers d.context h sa l'
+      ∀ l' ∈ sa.locs, RowEditAccess.Answers d.context h sa l' (ReachesAt d pre j h)
 
 variable {d : RowContext C P Ty} {G : TargetMap}
 
@@ -1505,9 +1562,9 @@ theorem passes_of {pre : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess T
     {h : Holder Ty} (member : h ∈ (d.captures pre).input.holders) (valid : h.invalid = none)
     (free : h.name ∉ refWrites e)
     (popKept : ∀ p dest, e = .pop p dest → h ∈ (evStep d.context (d.captures pre).input e).1.holders)
-    (answers : ∀ y ∈ left, ∀ l' ∈ y.locs, RowEditAccess.Answers d.context h y l') :
+    (answers : ∀ y ∈ left, ∀ l' ∈ y.locs, ∀ reach, RowEditAccess.Answers d.context h y l' reach) :
     Passes d pre e left.length h := by
-  refine ⟨member, valid, free, popKept, fun j hj y hy _ => answers y ?_⟩
+  refine ⟨member, valid, free, popKept, fun j hj y hy _ l' hl' => answers y ?_ l' hl' _⟩
   rw [inside, List.getElem?_append_left hj] at hy
   exact List.mem_of_getElem? hy
 
@@ -1533,15 +1590,19 @@ theorem args_apart_at {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs
   rw [(d.capturePositions pre).2.2.1]
   exact nodeArgs_split d.context pre d.input e post aj
 
-/-- An exchange's first write leaves valid the reference its second operand
-goes through (`exchangeKept`). -/
+/-- OP-11's premise at an exchange: no possible pair of its targets overlaps
+(`exchangeTargetsApart`). -/
 theorem exchange_kept_at {pre post : List (Ev Ty)} {p q : RPlace Ty}
     (events : d.node.evs = pre ++ .swap p q :: post) :
-    accessRejection d.context (writeEffect d.context (d.captures pre).input p) q = none := by
-  have h := args_apart_at events
-  unfold argumentsApart at h
-  have k := (Bool.and_eq_true_iff.mp h).2
-  simpa [exchangeKept] using k
+    ∀ l ∈ resolve (d.captures pre).input p, ∀ m ∈ resolve (d.captures pre).input q,
+      exchangeVerdict d.context.tc d.context.proves l m ≠ .overlap := by
+  have a := args_apart_at events
+  unfold argumentsApart at a
+  have k : exchangeTargetsApart d.context (d.captures pre).input p q = true := (Bool.and_eq_true_iff.mp a).2
+  intro l hl m hm
+  have pair := List.all_eq_true.mp k (l, m)
+    (List.mem_flatMap.mpr ⟨l, hl, List.mem_map.mpr ⟨m, hm, rfl⟩⟩)
+  simpa [bne] using pair
 
 /-- Every claim access before an access records a value with no targets. -/
 theorem access_claims (x : RowAccess d.toRowRun) :
@@ -1556,12 +1617,72 @@ theorem access_claims (x : RowAccess d.toRowRun) :
   simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
   exact all.1
 
+/-- The accesses of an event lie among those of the row. -/
+theorem event_accesses_le {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs = pre ++ e :: post) :
+    (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input pre.length e).length ≤
+      (RowEvent.accesses d.events).length := by
+  obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
+  rw [d.toRowRun.access_count, events, splitAt (e :: post), hi, hn, List.length_append]
+  simp only [nodeAccessesFrom, List.length_append]
+  omega
+
+/-- A read at a place written through a reference shows that the steps after
+its referent step reach a place, in the store before the next access: the
+read's own fresh resolution walks them from what the reference selects, and a
+read leaves the store. -/
+theorem read_reaches {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)}
+    {sa : SAccess Ty} (events : d.node.evs = pre ++ e :: post)
+    (inside : evAccesses d.context (d.captures pre).input pre.length e = left ++ sa :: right)
+    (read : sa.kind = .read) {q : RPlace Ty} (hq : sa.place = some q) {steps : List (StepR Ty)}
+    {h : Holder Ty} (shape : q = ⟨.binding h.name, .deref :: steps⟩) (ref : d.context.body.isRef h.name = true) :
+    ReachesAt d pre (left.length + 1) h steps := by
+  intro t ht y hy
+  have total := event_accesses_le events
+  rw [inside, List.length_append, List.length_cons] at total
+  obtain ⟨x, count⟩ := d.toRowRun.access_at ((d.captures pre).accesses + left.length) (by omega)
+  have atEvent : x.atEvent pre e sa := ⟨post, left, right, events, inside, count⟩
+  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
+  have matched := facts.2.1
+  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
+  have next := x.snapshot_after
+  rw [count, x.advance.read_store (matched.1.1.1.trans read), Nat.add_assoc] at next
+  obtain rfl : t = x.before := Option.some.inj (ht.symm.trans next)
+  obtain ⟨sel, _, here, fresh, _⟩ := facts.2.2.2.1 q hq
+  subst shape
+  obtain ⟨ks, stored⟩ : ∃ ks, x.before.root? (.binding d.f.act h.name) = some (y.capture ks) := by
+    cases found : x.before.root? (.binding d.f.act h.name) with
+    | none => rw [found] at hy; cases hy
+    | some held =>
+      rw [found] at hy
+      cases held with
+      | owned v => cases hy
+      | ref z ks => cases hy; exact ⟨ks, rfl⟩
+      | range b es ks => cases hy; exact ⟨ks, rfl⟩
+  have fold := held_fold ref stored
+    (RowBinding.prefix_newest x.path (access_claims x) d.f.act h.name stored) fresh
+  exact ⟨fresh_no_deref _ _ fold, sel, RowEdit.fresh_fold _ _ fold, List.ne_nil_of_mem here⟩
+
+private theorem before_last {α : Type} {A : List α} {a b c y : α} {j : Nat}
+    (h : (A ++ [a, b, c])[j]? = some y) : y ∈ A ∨ y = a ∨ y = b ∨ (y = c ∧ j = A.length + 2) := by
+  rcases Nat.lt_or_ge j A.length with lt | ge
+  · rw [List.getElem?_append_left lt] at h
+    exact .inl (List.mem_of_getElem? h)
+  · rw [List.getElem?_append_right ge] at h
+    obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le ge
+    rw [Nat.add_sub_cancel_left] at h
+    match k, h with
+    | 0, h => exact .inr (.inl (Option.some.inj h).symm)
+    | 1, h => exact .inr (.inr (.inl (Option.some.inj h).symm))
+    | 2, h => exact .inr (.inr (.inr ⟨(Option.some.inj h).symm, rfl⟩))
+    | k + 3, h => simp at h
+
 /-- The reference a non-read access at a written place goes through is one
 the access theorems carry up to the access: an atomic update's target and an
 exchange's first write follow reads only, an assignment's write follows the
 uses of its operands, which leave that reference valid [OWN-1, REF-2], and an
-exchange's second write follows its first, which the argument premise has
-keep the reference valid (`exchangeKept`, the part of [OP-11] a run needs). A
+exchange's second write follows its first, which OP-11's premise keeps equal to
+or apart from each place the second operand may name, so that it removes no
+place the reference selects (`RowComparison.noProper_of_reached`). A
 consumption of an operand goes through no reference (`unheld_of_consumed`). -/
 theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)}
     {sa : SAccess Ty} (events : d.node.evs = pre ++ e :: post)
@@ -1619,7 +1740,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         rw [hl, List.append_nil] at hy
         rcases List.mem_append.mp hy with hy | hy
         · rcases List.mem_append.mp hy with hy | hy
-          · intro l' hl'
+          · intro l' hl' _
             exact RowEditAccess.Answers.of_passed passed
               (RowEditEvents.leaves_cert d.context _ .join s.leaves evsU infoU y hy l' hl')
           · exact answers_read (RowEditEvents.allRead_resolveAccesses _ _ _ y hy)
@@ -1627,7 +1748,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
           · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
             rcases hy with rfl | rfl
             · exact answers_read rfl
-            · intro l' hl'
+            · intro l' hl' _
               have hnone := facts.machine _ (RowEditEvents.machine_tempName "old" pre.length)
               exact RowEditAccess.Answers.of_passed (evs := []) (by simp)
                 (RowEditEvents.untyped_binder_cert (e := .join) (fun t h => by rw [hnone] at h; cases h)
@@ -1662,7 +1783,6 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         | ref q => exact nonread (RowEditEvents.allRead_resolveAccesses _ _ _ sa m)
   by_cases hs : ∃ p q, e = .swap p q
   · obtain ⟨p, q, rfl⟩ := hs
-    have keptFirst := (facts.keptSwap p q rfl).1
     simp only [evAccesses] at inside
     rcases split_or inside.symm with mem | ⟨c', hl, hy⟩
     · rcases List.mem_append.mp mem with m | m <;>
@@ -1688,24 +1808,34 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
       · simp only [List.cons_append, List.nil_append, List.cons.injEq] at hy
         obtain ⟨rfl, rfl, rfl, rfl, _⟩ := hy
         cases hp
-        obtain ⟨h, found, valid⟩ := held_valid (exchange_kept_at events) hr
-        obtain ⟨e1, t1, w1⟩ := RowEditEvents.writeInfo_steps d.context (d.captures pre).input p
-        obtain ⟨found', member, passed⟩ := lift t1 found valid
-        refine ⟨h, found', passes_of inside0 member valid (by simp [refWrites, Ev.boundRefs])
-          (fun _ _ he => by cases he) ?_⟩
-        intro y hy
-        rw [hl] at hy
-        rcases List.mem_append.mp hy with hy | hy
-        · rcases List.mem_append.mp hy with hy | hy <;>
-            exact answers_read (RowEditEvents.allRead_resolveAccesses _ _ _ y hy)
-        · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
-          rcases hy with rfl | rfl | rfl
-          · exact answers_read rfl
-          · exact answers_read rfl
-          · intro l' hl'
-            exact RowEditAccess.Answers.of_passed passed
-              (RowEditEvents.place_cert (e := .join) _ rfl (fun l hl => hl) (Or.inl rfl) w1
-                keptFirst l' hl')
+        obtain ⟨h, found, valid⟩ := held_valid (swap_second_checked clean) hr
+        have member := List.mem_of_find?_eq_some found
+        have named : h.name = r := by simpa using List.find?_some found
+        obtain ⟨steps, shape, ref⟩ := RowBinding.holder_shape hr
+        refine ⟨h, found, member, valid, by simp [refWrites, Ev.boundRefs], fun _ _ he => (by cases he),
+          fun j hj y hy _ l' hl' => ?_⟩
+        rw [inside0, List.getElem?_append_left hj, hl] at hy
+        rcases before_last hy with hy | rfl | rfl | ⟨rfl, rfl⟩
+        · refine answers_read ?_ l' hl' _
+          rcases List.mem_append.mp hy with hy | hy <;>
+            exact RowEditEvents.allRead_resolveAccesses _ _ _ y hy
+        · exact answers_read rfl l' hl' _
+        · exact answers_read rfl l' hl' _
+        · refine ⟨fun _ => .inr (.inl ⟨steps, ?_, fun l mem => ?_⟩), fun w => by simp at w⟩
+          · have reached := read_reaches (h := h) (steps := steps) events
+              (sa := ⟨.read, resolve (d.captures pre).input q0, false, some q0⟩)
+              (left := (resolveAccesses d.context (d.captures pre).input p ++
+                resolveAccesses d.context (d.captures pre).input q0) ++
+                  [⟨.read, resolve (d.captures pre).input p, false, some p⟩])
+              (right := [⟨.write, resolve (d.captures pre).input p, false, some p⟩,
+                ⟨.write, resolve (d.captures pre).input q0, false, some q0⟩])
+              (by simp only [evAccesses, List.append_assoc, List.cons_append, List.nil_append]) rfl rfl
+              (by rw [named]; exact shape) (by rw [named]; exact ref)
+            rw [List.length_append] at reached
+            exact reached
+          · refine exchange_kept_at events l' hl' _ ?_
+            simpa [resolve, shape, found] using
+              (List.mem_map.mpr ⟨l, mem, rfl⟩ : l.extend steps ∈ h.targets.map (·.extend steps))
       · simp at hy
   by_cases hpop : ∃ b x, e = .pop b x
   · obtain ⟨b, x, rfl⟩ := hpop
@@ -1834,7 +1964,18 @@ theorem access_edit {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)}
   have here : (evAccesses d.context (d.captures pre).input pre.length e)[left.length]? = some sa := by
     rw [inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
-  have answers := answersAll left.length (Nat.lt_succ_self _) sa here
+  have snap : d.snapshot ((d.captures pre).accesses + left.length) = some x.before := by
+    rw [← count]
+    exact x.path.storeBefore
+  have answers : (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
+      ∀ l' ∈ sa.locs, RowEditAccess.AnswersAt d x h sa l' := by
+    intro popOnly l' hl'
+    obtain ⟨write, consume⟩ := answersAll left.length (Nat.lt_succ_self _) sa here popOnly l' hl'
+    refine ⟨fun w => ?_, consume⟩
+    rcases write w with m | ⟨steps, reach, pairs⟩ | rest
+    · exact .inl m
+    · exact .inr (.inl ⟨steps, reach x.before snap, pairs⟩)
+    · exact .inr (.inr rest)
   have named : h.name ∉ e.boundRefs := fun m => free (List.mem_append_left _ m)
   by_cases pop : ∃ p dest, e = .pop p dest ∧ sa.kind ≠ .read ∧ sa.place ≠ none
   · obtain ⟨p, dest, he, nonread, place⟩ := pop
@@ -1892,12 +2033,7 @@ theorem walk (ob : Obligations d G) {pre : List (Ev Ty)} {e : Ev Ty} {post : Lis
       ∀ t, d.snapshot ((d.captures pre).accesses + k) = some t →
         ∀ h, Passes d pre e k h → ∃ w, WitnessIn d G t h w := by
   have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary
-  have total : (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input pre.length e).length ≤
-      (RowEvent.accesses d.events).length := by
-    obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
-    rw [d.toRowRun.access_count, events, splitAt (e :: post), hi, hn, List.length_append]
-    simp only [nodeAccessesFrom, List.length_append]
-    omega
+  have total := event_accesses_le events
   intro k
   induction k with
   | zero =>

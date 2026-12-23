@@ -17,7 +17,8 @@
 # against a server on that many CPUs. A launch starts a fresh server pinned to
 # its CPUs, answers a short untimed run of the same test, then times one run, one
 # redis-benchmark process per client CPU. A reading at depth 1 is one launch of
-# 400,000 requests; at depth 16 it is five launches of 600,000, added together:
+# 400,000 requests; at depth 16 it is five launches of 600,000, added together
+# (a range test sends fewer, its replies being long):
 # a launch at depth 16 runs at one of two rates about 8 in a hundred apart, so
 # a reading of one launch would be either (research/experiments/compare-firn-nuc).
 # The metrics are `rps`, the requests per second over the timed runs' wall time,
@@ -40,11 +41,15 @@
 # to 97 in a hundred busy), so a speed-up there may read small; read
 # `client_busy` beside it.
 #
-# What the request may say (`arguments`): `tests=a,b` (default mset,set,get),
-# `depths=16,1` (default 16,1) and `cpus=1,2` (how many server CPUs, 1 or 2 or
-# both; default 1,2). A request that names neither `depths=` nor `cpus=` gets
-# every piece the host can measure; one that names either gets every combination
-# of its words and the defaults, or is refused before anything is built.
+# What the request may say (`arguments`): `tests=a,b` (default mset,set,get; the
+# others are ping_inline, ping_mbulk, incr, lpush, rpush, lpop, rpop, sadd, hset,
+# spop, zadd, zpopmin, lrange_100, lrange_300, lrange_500 and lrange_600, the rest
+# of redis-benchmark's default suite; a test that takes elements away or reads a
+# list runs over elements put there before the timed span), `depths=16,1` (default
+# 16,1) and `cpus=1,2` (how many server CPUs, 1 or 2 or both; default 1,2). A
+# request that names neither `depths=` nor `cpus=` gets every piece the host can
+# measure; one that names either gets every combination of its words and the
+# defaults, or is refused before anything is built.
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 
@@ -72,9 +77,19 @@ for n in ${cpus//,/ }; do
       ;;
   esac
 done
+for test in ${tests//,/ }; do
+  case "$test" in
+    ping_inline | ping_mbulk | set | get | incr | lpush | rpush | lpop | rpop | sadd | hset | spop | zadd | zpopmin | \
+      lrange_100 | lrange_300 | lrange_500 | lrange_600 | mset) ;;
+    *)
+      echo "compare-firn: tests= names tests of redis-benchmark's default suite, not $test" >&2
+      exit 1
+      ;;
+  esac
+done
 for list in "$tests" "$depths" "$cpus"; do
   case "$list" in
-    *[!a-z0-9,]* | ,* | *, | *,,*)
+    *[!a-z0-9_,]* | ,* | *, | *,,*)
       echo "compare-firn: $list is not a comma-separated list of words or numbers" >&2
       exit 1
       ;;
@@ -159,6 +174,28 @@ case "$MEASURE_PHASE" in
     depth=${rest%%-c*}
     n=${rest#*-c}
     if [ "$depth" = 1 ]; then launches=1 requests=400000; else launches=5 requests=600000; fi
+    # What the client sends, and what fills the key first: a pop test takes one
+    # element per request, of a set or a sorted set whose members are drawn from
+    # a range so wide that few repeat, and a range test reads a list of 100,000.
+    # A range's replies are long, so a reading asks for at most 60,000,000
+    # elements over its launches.
+    send="-t $test"
+    fill="" fill_keys=100000
+    # The untimed run and the timed one, and the members drawn twice.
+    filled=$((requests * 5 / 4))
+    case "$test" in
+      lpop) fill=lpush ;;
+      rpop) fill=rpush ;;
+      spop) fill=sadd fill_keys=1000000000 ;;
+      zpopmin) fill=zadd fill_keys=1000000000 ;;
+      lrange_*)
+        fill=lpush filled=100000
+        elements=${test#lrange_}
+        send="LRANGE mylist 0 $((elements - 1))"
+        most=$((60000000 / elements / launches))
+        if [ "$requests" -gt "$most" ]; then requests=$most; fi
+        ;;
+    esac
 
     # The server's CPUs and the client's, by the rule the comparison uses.
     status=0
@@ -180,8 +217,9 @@ case "$MEASURE_PHASE" in
       for cpu in ${CLIENT_CPUS//,/ }; do
         {
           LC_NUMERIC=C TIMEFORMAT='%U %S %R'
+          # shellcheck disable=SC2086 # `send` is one or more words
           time taskset -c "$cpu" redis-benchmark -p "$port" -c 3 -n $((count / client_threads)) \
-            -r 100000 -d 3 -P "$depth" -t "$test" --csv > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err"
+            -r 100000 -d 3 -P "$depth" --csv $send > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err"
         } 2> "$MEASURE_SCRATCH/client-$index.time" &
         pids="$pids $!"
         index=$((index + 1))
@@ -220,6 +258,9 @@ case "$MEASURE_PHASE" in
       # The keys the test reads exist, as in the comparison's one server, where
       # the sets come before the gets.
       taskset -c "${CLIENT_CPUS%%,*}" redis-benchmark -p "$port" -c 3 -n 300000 -r 100000 -d 3 -P 16 -t set --csv > /dev/null 2>&1
+      if [ -n "$fill" ]; then
+        taskset -c "${CLIENT_CPUS%%,*}" redis-benchmark -p "$port" -c 3 -n "$filled" -r "$fill_keys" -d 3 -P 16 -t "$fill" --csv > /dev/null 2>&1
+      fi
       run_client $((requests / 5))
       ticks_before=$(sed 's/^.*) //' "/proc/$server/stat" | awk '{print $12 + $13}')
       began=$(date +%s%N)
