@@ -202,6 +202,7 @@ theorem bound_object {o : ObjId} (old : frameAgrees tc val store trace rt b act 
         Held.targets, locHolds, locSelects, concretize, rootSel, Sel.matchesCapture, Held.base, Loc.boundedAt,
         boundedIn, shapedAlong, Loc.known]
 
+omit [DecidableEq Ty] in
 private theorem selFits_more {holes : List Place} {sel : Option Sel} (h : selFitsExcept tc store [] t sel = true) :
     selFitsExcept tc store holes t sel = true := by
   cases sel with
@@ -277,11 +278,11 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
       cases index : (List.range b.params.length).find? (tempName "arg" · == y) with
       | none =>
         cases root : store.root? (.binding c y) with
-        | none => simp only [index, root]
+        | none => rfl
         | some held => simp [index, root] at fit
       | some i =>
         cases root : store.root? (.binding c y) with
-        | none => simp only [index, root]
+        | none => rfl
         | some held =>
           cases param : b.params[i]? with
           | none => cases held <;> simp [index, root, param] at fit
@@ -298,7 +299,7 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
     cases r with
     | binding c y =>
       cases root : store.root? (.binding c y) with
-      | none => simp only [root]
+      | none => rfl
       | some held =>
         simp only [root, Bool.or_eq_true] at owned ⊢
         rcases owned with ((free | lives) | temp) | owed
@@ -350,6 +351,7 @@ end States
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {g : Frame P} {rest : List (Frame P)}
 
+omit [Code C P] in
 /-- The strand's stack agrees whatever more its strand owes. -/
 private theorem stack_more {frames : List (Frame P)} {releasing : List Place} (h : R.StackAgrees m [] frames) :
     R.StackAgrees m releasing frames := by
@@ -518,7 +520,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   have done := Hold.joining_done live hs running unspent hp hm hss
   obtain ⟨X, strands, xid, _, _, _, _, _, _, _, stack⟩ :=
     Strands.joining_strands live hs running unspent hp hm hfr hss
-  obtain ⟨w, results, stored, traced⟩ := joining_writes live hs running unspent hp hm hss
+  obtain ⟨w, results, stored, emitted⟩ := joining_writes live hs running unspent hp hm hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := SharesKept.own_strand hfrom strands (xid.trans sid)
   obtain ⟨fn, j, b, node, point, body, atNode, ⟨k, nextAt, edge⟩, kind, childs⟩ := joins
@@ -529,7 +531,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   -- the events of the step: the joins, the results' writes, and the ends of the activations
   obtain ⟨J, joined, joinKinds⟩ := emit_appends m s (ids.map EvKind.join)
   obtain ⟨E, ending, endKinds⟩ := emit_appends w s ((ids.map fun i => (i, 0)).flatMap (activationEnd w))
-  have traced : (commit n e).trace = w.trace ++ E.toArray := traced.trans ending
+  have traced : (commit n e).trace = w.trace ++ E.toArray := emitted.trans ending
   have inert : ∀ x ∈ J, ConsumeKeeps.InertKind x.kind := by
     intro x hx
     obtain ⟨i, _, eq⟩ := List.mem_map.mp (joinKinds x hx)
@@ -564,8 +566,8 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   have ranges' : rangesWellFormed x.store = true := dropped_ranges ranges
   have same : StrandLocal.SameOn (StrandLocal.Readable s st.holding) m.store x.store := by
     refine ⟨fun r reads => dropped_reads m.store notMine reads, fun a y (reads : a.1 = s) => ?_⟩
-    refine dropped_acts _ _ fun hi => ?_
-    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hi
+    refine dropped_acts _ _ fun ended => ?_
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ended
     have eq : i = s := reads
     exact notMine (eq ▸ hi)
   have after : (R.valuedAt m).StackAgrees x [] st.frames :=
@@ -725,7 +727,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     · rw [types]
       exact ConsumeKeeps.frameAgrees_valid (fun _ hq => hq) reorder
         (install.agrees receives fit (wholeTargets_of_clear good (fun _ away => away) clear) before W.strand W.origin rfl)
-    · refine ConsumeKeeps.suspendedAgree_valid (x := y) rfl reorder rest [] g ?_
+    · refine ConsumeKeeps.suspendedAgree_valid (x := y) (y := commit n e) rfl reorder rest [] g ?_
       refine localWriteBelow (R := R) (x := x) (s := s) (a := W.origin) (name := name) (v := v)
         (d := Place.binding g.act name) (extra := []) (fun _ no => by cases no) rfl receives.user set rfl
         (.of_accessible refs _) (.of_accessible refs _) (fun r z ts hz targets => ?_) ranges' types older below
