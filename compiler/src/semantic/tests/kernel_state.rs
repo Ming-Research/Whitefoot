@@ -2713,3 +2713,40 @@ fn the_places_of_a_chain_of_joined_references_resolve_each_reference_once() {
     assert!(short >= 12, "the places are read through the joins: {short}");
     assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
 }
+
+/// Temporary probe of #1886: the values one element's read forms after rounds
+/// of calls that move elements between two windows.
+#[test]
+fn moved_elements_growth_probe() {
+    let round = |split: bool, at: usize| {
+        let cut = format!("  if p > a^.len {{\n    return k;\n  }}\n  let rest{at} = a^.len - p;\n  let room{at} = b^.cap - b^.len;\n  if rest{at} > room{at} {{\n    return k;\n  }}\n  split_off(source: a, index: p, destination: b);\n");
+        let join = format!("  let free{at} = a^.cap - a^.len;\n  if b^.len > free{at} {{\n    return k;\n  }}\n  append(destination: a, source: b);\n");
+        if split { format!("{cut}{join}") } else { join }
+    };
+    let mut said = String::new();
+    let across = |at: usize| {
+        let cut = |from: &str, to: &str, index: String, n: String| format!("  if {index} > {from}^.len {{\n    return k;\n  }}\n  let rest{n} = {from}^.len - {index};\n  let room{n} = {to}^.cap - {to}^.len;\n  if rest{n} > room{n} {{\n    return k;\n  }}\n  split_off(source: {from}, index: {index}, destination: {to});\n");
+        format!("{}{}", cut("a", "b", format!("p{at}"), format!("{at}x")), cut("b", "a", format!("q{at}"), format!("{at}y")))
+    };
+    for what in ["split and append", "append", "two splits"] {
+        for rounds in [1, 2, 3, 4, 6, 8, 10, 12, 14, 18, 24, 36] {
+            let body = (0..rounds).map(|at| match what {
+                "split and append" => round(true, at),
+                "append" => round(false, at),
+                _ => across(at),
+            }).collect::<String>();
+            let more = (0..rounds).map(|at| format!(", p{at}: u64, q{at}: u64")).collect::<String>();
+            let items = format!("fn turn(a: &Slots<u64, 100>, b: &Slots<u64, 100>, p: u64, k: u64{more}) -> result: u64 writes(a), writes(b) {{\n{body}  return k;\n}}\n");
+            with_state_of(&items, "turn", |kept, state| {
+                let a = root(&kept.form, storage(parameter(&kept.function, "a")));
+                let k = parameter_value(kept, state, "k");
+                let exit = return_point_after_call(&kept.form);
+                let before = state.value_count();
+                let start = std::time::Instant::now();
+                let value = state.value_at(exit, a, &[Step::Index(k)]).expect("a value").expect("held");
+                said.push_str(&format!("{what} {rounds}: {} values, {:?}, over {}, most {:?}\n", state.value_count() - before, start.elapsed(), matches!(state.node(value), Node::OverCeiling(_)), state.most_counted()));
+            });
+        }
+    }
+    panic!("{said}");
+}

@@ -28,7 +28,7 @@ use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
 use super::rows::StorageRow;
-use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
+use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Sought, Target, WriteFold};
 use super::types::Named;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
@@ -739,10 +739,150 @@ impl State<'_> {
             return Ok(looked);
         }
         let declared = self.declared_row(content, root, previous, call, path)?;
-        if self.storage_row(call)? == Some(StorageRow::SplitOff) {
-            return self.split((content, root, previous), call, path, declared);
+        let row = self.storage_row(call)?;
+        if let Some(row @ (StorageRow::SplitOff | StorageRow::Append | StorageRow::Clear)) = row
+            && path.last() == Some(&Step::Measure(CheckedMeasure::Length))
+        {
+            return self.lengths(row, (content, root, previous), point, call, path, declared);
+        }
+        if self.over() {
+            return Ok(Looked::Over);
+        }
+        let declared = if row == Some(StorageRow::SplitOff) {
+            self.split((content, root, previous), call, path, declared)?
+        } else {
+            declared
+        };
+        if self.over() {
+            return Ok(Looked::Over);
+        }
+        if matches!(row, Some(StorageRow::SplitOff | StorageRow::Append)) {
+            return self.moved((content, root, previous), point, call, path, declared);
         }
         Ok(declared)
+    }
+
+    /// Prototype of #1886: the exact length each window of the row has after
+    /// the call, a sum of the lengths before it and the index.
+    fn lengths(
+        &mut self,
+        row: StorageRow,
+        (content, root, previous): (IrValueId, IrRootId, Option<IrValueId>),
+        point: Point,
+        call: &IrAnalysisCall,
+        path: &[Step],
+        declared: Looked,
+    ) -> Result<Looked, StateFailure> {
+        let before = match declared {
+            Looked::Value(value) => Some(value),
+            Looked::Through(_) => None,
+            Looked::Over => return Ok(declared),
+        };
+        let (windows, counted): (&[usize], &[usize]) = match row {
+            StorageRow::Append => (&[0, 1], &[0, 1]),
+            StorageRow::SplitOff => (&[2, 0], &[2, 0]),
+            _ => (&[0], &[]),
+        };
+        let mut placed = Vec::new();
+        let mut total = Vec::new();
+        for position in windows {
+            let Some(naming) = self.argument_naming(call, *position)? else {
+                return Ok(declared);
+            };
+            let Some(Sought::Place(target)) = self.sought(&naming)? else {
+                return Ok(declared);
+            };
+            let (Some(window), Some(held)) = (self.target_path(&target)?, self.content_at(target.0, point)) else {
+                return Ok(declared);
+            };
+            if counted.contains(position) {
+                total.push((self.length(held, &window)?, Num::ONE));
+            }
+            placed.push((target.0, window));
+        }
+        let mut left = Vec::new();
+        if row == StorageRow::SplitOff {
+            let Some(index) = call.arguments.get(1) else {
+                return Ok(declared);
+            };
+            let index = self.class(index.value)?;
+            total.push((index, Num::from(-1_i128)));
+            left.push((index, Num::ONE));
+        }
+        let mut writes = Vec::new();
+        for (at, (window_root, mut window)) in placed.into_iter().enumerate() {
+            if window_root != root {
+                continue;
+            }
+            let terms = if at == 0 { &total } else { &left };
+            let value = self.sum(terms, &Num::ZERO)?;
+            window.push(Step::Measure(CheckedMeasure::Length));
+            writes.push((window, Written::Value(value)));
+        }
+        if writes.is_empty() {
+            return Ok(declared);
+        }
+        self.apply(content, (previous, before), path, writes)
+    }
+
+    /// Prototype of #1886: the source's elements in the destination's slots
+    /// past its old length.
+    fn moved(
+        &mut self,
+        (content, root, previous): (IrValueId, IrRootId, Option<IrValueId>),
+        point: Point,
+        call: &IrAnalysisCall,
+        path: &[Step],
+        declared: Looked,
+    ) -> Result<Looked, StateFailure> {
+        let (Looked::Value(renewed), Some(old)) = (declared, previous) else {
+            return Ok(declared);
+        };
+        if renewed == self.aggregate(content, path) {
+            return Ok(declared);
+        }
+        let split = self.storage_row(call)? == Some(StorageRow::SplitOff);
+        let (to, from) = if split { (2, 0) } else { (0, 1) };
+        let (Some(to), Some(from)) = (self.argument_naming(call, to)?, self.argument_naming(call, from)?) else {
+            return Ok(declared);
+        };
+        let (Some(Sought::Place(to)), Some(Sought::Place(from))) = (self.sought(&to)?, self.sought(&from)?) else {
+            return Ok(declared);
+        };
+        let (Some(window), Some(mut source)) = (self.target_path(&to)?, self.target_path(&from)?) else {
+            return Ok(declared);
+        };
+        let Some(held) = self.content_at(from.0, point) else {
+            return Ok(declared);
+        };
+        if to.0 != root {
+            return Ok(declared);
+        }
+        let read = self.read_beside(path, &window)?;
+        let Overlap::Meet { mut conditions, meet: Meet::Below(position) } = compare(&read, &window) else {
+            return Ok(declared);
+        };
+        let below = self.element_path(&read[position..])?;
+        let Some(Step::Index(slot)) = below.first().copied() else {
+            return Ok(declared);
+        };
+        if conditions.iter().any(|condition| never_holds(&self.values, condition)) {
+            return Ok(declared);
+        }
+        self.count_conditions();
+        let filled = self.length(old, &window)?;
+        let mut terms = vec![(slot, Num::ONE), (filled, Num::from(-1_i128))];
+        if split && let Some(index) = call.arguments.get(1) {
+            terms.push((self.class(index.value)?, Num::ONE));
+        }
+        source.push(Step::Index(self.sum(&terms, &Num::ZERO)?));
+        source.extend_from_slice(&below[1..]);
+        let placed = self.counted_leaf(held, source)?;
+        if self.over() {
+            return Ok(Looked::Over);
+        }
+        conditions.push(Condition::AtOrPast { index: slot, length: filled });
+        Ok(Looked::Value(self.conditional(conditions, placed, renewed)))
     }
 
     /// `split_off`'s new content at `path`, where `declared` is what its
