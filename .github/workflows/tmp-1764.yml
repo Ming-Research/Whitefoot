@@ -1,7 +1,6 @@
 # Runs the new checker's own tests whole, as a filter that no fast request
 # takes; runs the tests of reads with the table as it was before the fix; and
-# compares what
-# the new checker says of every function of the conformance cases, the draft's
+# compares what the new checker says of every function of the conformance cases, the draft's
 # cases, the programs and the standard library between the merge base and this
 # branch. Removed before the merge.
 name: tmp-1764
@@ -11,7 +10,7 @@ on:
 permissions:
   contents: read
 env:
-  BASE: e5463b0e3210e7536323c7a0ede41c22f1773aed
+  BASE: bf05fe0e17b0b97ef16c5a586ede564d0ec24b2a
 jobs:
   kernel:
     runs-on: ubuntu-24.04
