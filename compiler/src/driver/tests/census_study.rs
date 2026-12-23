@@ -294,6 +294,7 @@ fn visit(
         function,
         contracts: inputs.contracts,
         names: &names,
+        taken: None,
         vacuity: Vacuity::Unasked,
         alone: None,
     };

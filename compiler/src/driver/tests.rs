@@ -23,6 +23,7 @@ mod redundancy_corpus;
 mod redundant_deletion;
 mod rejection_texts;
 mod relation_formation;
+mod restated_requirement;
 mod shortcut_study;
 mod split_advice;
 mod split_advice_corners;
