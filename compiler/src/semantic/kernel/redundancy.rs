@@ -10,7 +10,7 @@
 //! deletion the request that deletes redundant source carries out [DIAG-3],
 //! the statements the deletion leaves unreachable [FN-11], which the
 //! repair's words direct deleting too and the request lists for a person,
-//! and whether the deletion delays a release or a join, which makes a
+//! and whether the deletion loses a call or delays a release or a join, which makes a
 //! condition decided. Whether the kept branch leaves a form its binding can take is
 //! read off the source where the deletion is carried out. A condition's
 //! carries the facts that decide it, spelled as source.
@@ -140,9 +140,9 @@ pub(crate) struct Repair<S> {
     /// order: the repair's words direct deleting them, and the request lists
     /// them and deletes none.
     pub(crate) then_unreachable: Vec<S>,
-    /// What the deletion would delay. The condition is then decided and not
+    /// What the deletion would lose or delay. The condition is then decided and not
     /// redundant [OP-5]: the request carries nothing out and lists the test.
-    pub(crate) delay: Option<Delay>,
+    pub(crate) change: Option<Change>,
     /// Whether the condition stands in a function that starts a call under a
     /// binding, where deleting one test can make another decided: two tests
     /// may each keep a strand's join in place only while the other stands. A
@@ -150,13 +150,19 @@ pub(crate) struct Repair<S> {
     pub(crate) one_a_round: bool,
 }
 
-/// What deleting a decided test alone would delay [OP-5].
+/// What deleting a decided test alone would change in what the program does
+/// [OP-5].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Delay {
-    /// A release that does work, or a join of a strand the kept branch's
+pub(crate) enum Change {
+    /// The condition calls a function, whose effects, waits and published
+    /// facts go with the test.
+    LostCall,
+    /// Delays a release or a join at the kept branch's end:
+    /// a release that does work, or the join of a strand the kept branch's
     /// block started, which that block makes at its end or on delivery.
     BlockEnd,
-    /// The join of a strand started before the statement that holds the test.
+    /// Delays the join of a strand started before the statement that holds the
+    /// test.
     EarlierJoin,
 }
 
@@ -195,7 +201,7 @@ impl<S> Repair<S> {
                 Deletion::RemoveRowEntry { entry } => Deletion::RemoveRowEntry { entry: site(entry) },
             },
             then_unreachable: self.then_unreachable.into_iter().map(site).collect(),
-            delay: self.delay,
+            change: self.change,
             one_a_round: self.one_a_round,
         }
     }
@@ -298,7 +304,7 @@ pub(crate) fn condition(
                 repair: Repair {
                     deletion,
                     then_unreachable: then_unreachable(form, at, keep),
-                    delay: delay(state, form, function, at, keep)?,
+                    change: change(state, form, function, at, keep)?,
                     one_a_round: !function.waiting.context_awaits.is_empty(),
                 },
             })));
@@ -336,7 +342,7 @@ pub(crate) fn certificate(
                     invariant: invariant.clone(),
                 },
                 then_unreachable: Vec::new(),
-                delay: None,
+                change: None,
                 one_a_round: false,
             },
         })),
@@ -364,7 +370,7 @@ pub(crate) fn entry_deletion<S: Clone>(entry: S, covering: Option<String>) -> Re
         repair: Repair {
             deletion: Deletion::RemoveRowEntry { entry },
             then_unreachable: Vec::new(),
-            delay: None,
+            change: None,
             one_a_round: false,
         },
     }
@@ -455,20 +461,24 @@ fn earlier_link(form: &IrFunction, link: usize) -> Option<(usize, IrBlockId)> {
 }
 
 /// [OP-5, STOR-3, TYPE-12, WAIT-3] what deleting the test of the condition
-/// and keeping its `keep` branch delays, if anything: a join the checker's
+/// and keeping its `keep` branch changes, if anything: it loses a call the
+/// condition makes, or delays a join the checker's
 /// join plan says it moves ([`crate::semantic::model::CheckedMovedJoin`]), or
 /// a release that does work, where the deletion leaves the branch's
 /// statements in the enclosing block and an edge from the branch to what
 /// follows the whole statement releases a binding the branch's own block
 /// declares. A later link keeps its branch as a block of its chain, and a
 /// branch that returns, or leaves for a loop, releases where it does today.
-pub(crate) fn delay(
+pub(crate) fn change(
     state: &mut State<'_>,
     form: &IrFunction,
     function: &CheckedFunction,
     at: &Condition,
     keep: bool,
-) -> Result<Option<Delay>, StateFailure> {
+) -> Result<Option<Change>, StateFailure> {
+    if calls(form, at) {
+        return Ok(Some(Change::LostCall));
+    }
     let moved = |earlier: bool| {
         function
             .waiting
@@ -477,9 +487,21 @@ pub(crate) fn delay(
             .any(|moved| moved.link == at.link && moved.keep == keep && moved.earlier == earlier)
     };
     if moved(false) || delays_release(state, form, at, keep)? {
-        return Ok(Some(Delay::BlockEnd));
+        return Ok(Some(Change::BlockEnd));
     }
-    Ok(moved(true).then_some(Delay::EarlierJoin))
+    Ok(moved(true).then_some(Change::EarlierJoin))
+}
+
+/// Whether evaluating the condition calls a function: an instruction of its
+/// block that stands in the condition's expression is a call.
+fn calls(form: &IrFunction, at: &Condition) -> bool {
+    let block = &form.blocks[at.block.index()];
+    block.instructions.iter().zip(&block.origins).any(|(instruction, origin)| {
+        matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { .. }))
+            && form.analysis.nodes[origin.node.index()]
+                .components()
+                .starts_with(at.site.components())
+    })
 }
 
 fn delays_release(state: &mut State<'_>, form: &IrFunction, at: &Condition, keep: bool) -> Result<bool, StateFailure> {

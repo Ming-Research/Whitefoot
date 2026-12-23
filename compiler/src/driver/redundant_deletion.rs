@@ -7,8 +7,8 @@
 //!
 //! A deletion writes nothing in the place of what it deletes, so it carries
 //! out no decided condition [OP-5]: one whose kept branch leaves the `let` no
-//! form it can take, and one whose deletion would delay a release that does
-//! work or a join. Such a test stays in place, is listed for a person to rewrite as the
+//! form it can take, and one whose deletion would lose a call the condition
+//! makes or delay a release that does work or a join. Such a test stays in place, is listed for a person to rewrite as the
 //! repair's words direct, and stops nothing; the request ends when none but
 //! such tests is left.
 //!
@@ -73,7 +73,8 @@ pub(crate) struct Outcome {
     pub(crate) unread: Option<Vec<String>>,
     /// Each decided test left in place, as `path: if condition`: deleting it
     /// alone would leave its kept branch no form the `let` can take [GIVE-1],
-    /// or would delay a release that does work or a join [OP-5]. The last
+    /// or would lose a call the condition makes or delay a release that does
+    /// work or a join [OP-5]. The last
     /// judgment's that no other rejection stopped.
     pub(crate) undeleted: Vec<String>,
 }
@@ -262,7 +263,7 @@ pub(crate) fn apply(
         if repair.one_a_round && carried_one {
             continue;
         }
-        let deletion = if repair.delay.is_some() {
+        let deletion = if repair.change.is_some() {
             None
         } else {
             sources.deletion(&repair.deletion)?

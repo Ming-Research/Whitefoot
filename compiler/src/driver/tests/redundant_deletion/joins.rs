@@ -220,7 +220,7 @@ fn agree(bodies: &[Vec<Stmt>]) {
     let failure = failure.expect("a decided test is rejected");
     assert_eq!(failure.rule_id(), Some("OP-5"), "{failure}");
     assert!(judged.stopped.is_empty(), "{:?}", judged.stopped);
-    let found = judged.redundant.iter().map(|(name, found)| (name.as_str(), found.repair.delay.is_some())).collect::<HashMap<_, _>>();
+    let found = judged.redundant.iter().map(|(name, found)| (name.as_str(), found.repair.change.is_some())).collect::<HashMap<_, _>>();
     assert_eq!(found.len(), bodies.len(), "one decided test of each function is judged");
     let moved = bodies.iter().filter(|body| moves(body)).count();
     assert!(moved > 0 && moved < bodies.len(), "the bodies hold both answers: {moved} of {}", bodies.len());

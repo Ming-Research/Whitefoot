@@ -307,8 +307,8 @@ OP-5 gives a condition its basis decides one of two dispositions. It is
 `redundant` where deleting the test and the dead branch leaves an admitted form
 that does what the program did, and `decided` otherwise. The deletion request
 [DIAG-3] carries out the first and lists the second, which a person rewrites
-by the rejection's repair. It never writes source. Five kinds are listed;
-in each, `requires x < 8_u64` lets the basis decide `x < 9_u64` true. The
+by the rejection's repair. It never writes source. Six kinds are listed;
+in each but the last, `requires x < 8_u64` lets the basis decide `x < 9_u64` true. The
 tests are in `compiler/src/driver/tests/redundant_deletion.rs`, and
 `the_decided_condition_repairs_are_pinned` checks the repair's words against
 the rewritten program.
@@ -320,8 +320,9 @@ the rewritten program.
 | declares a binding whose release at the branch's end does work, such as a box or a shared handle | `a_kept_branch_whose_block_releases_a_cell_is_listed_and_left` | move the statements out and call `release` where the branch ended |
 | starts a call with a binding that no later statement of the branch names, so that the branch's end, or the delivery of a value `if`, joins it | `a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left`, `a_strand_joined_only_because_the_kept_branch_delivers_is_listed_and_left` | move the statements out and name the binding where the branch ended |
 | (any kept branch) the statement that holds the test joins a call started before it, and with the test deleted no longer does, or does after the kept branch's first statement: only the test or a dead branch names the call's binding or returns, or the kept branch does so in a later statement | `a_test_whose_branches_join_an_earlier_strand_is_listed_and_left`, `a_kept_branch_that_joins_an_earlier_strand_later_is_listed_and_left`, `a_test_inside_the_joining_statement_is_judged_by_what_stays_in_it` | name the binding in front of that statement |
+| (any kept branch) the condition calls a function, whose writes, waits and postconditions the deletion would remove; no judgment of today decides such a condition, since the stand-in relates only integer comparisons | `a_decided_condition_that_calls_a_function_is_listed_and_left` | bind the call's result in front of the test, and test the binding |
 
-The last three kinds change what a program does, not only when memory is freed.
+The last four kinds change what a program does, not only when memory is freed.
 In the conformance case `stor3-run-a-handle-is-released-where-its-block-ends`,
 `shared_close` receives the object's value when the other handle was held by an
 inner block that has ended, and `None` when the enclosing block still holds it.

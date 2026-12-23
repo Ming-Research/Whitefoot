@@ -30,6 +30,7 @@ use crate::syntax::grammar::Production;
 use crate::syntax::views::SyntaxView;
 use crate::{CanonicalSyntaxUnit, NodePath, RuleSet, SourceBundle, SourceInput};
 
+mod calls;
 mod delays;
 mod joins;
 
@@ -128,7 +129,7 @@ fn test_repair(inputs: &[SourceInput<'_>], check: Check<'_>, site: Span, keep: b
                     .map(|path| span_of(&view, path))
                     .collect(),
                 one_a_round: !form.function.waiting.context_awaits.is_empty(),
-                delay: redundancy::delay(&mut state, &form.form, &form.function, &condition, keep)
+                change: redundancy::change(&mut state, &form.form, &form.function, &condition, keep)
                     .expect("the released types are declared"),
             };
         }
@@ -226,7 +227,7 @@ fn entry_like(deletion: Deletion<Span>) -> Repair<Span> {
     Repair {
         deletion,
         then_unreachable: Vec::new(),
-        delay: None,
+        change: None,
         one_a_round: false,
     }
 }

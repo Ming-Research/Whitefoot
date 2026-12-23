@@ -460,7 +460,7 @@ structure KeptBranch where
   workingRelease : Bool := false
   delaysJoin : Bool := false
 
--- spec OP-5 102a813c692f4130
+-- spec OP-5 8afb5f6244116d0c
 /-- Whether the deletion alone, with nothing written in its place, leaves an
 admitted form that does what the program did: it delays no join, and it leaves
 a block or a link of the chain, or statements that deliver what the binding
@@ -473,7 +473,7 @@ def KeptBranch.deletes (k : KeptBranch) : Bool :=
 it is the use of a reference binding where its referent's value is required,
 and, at its query point, whether the basis finds the state contradictory and
 which relations it decides (DER-3, part L9), with the relations its true and
-false edges publish [STATE-2] and what its deletion leaves of the branch each
+false edges publish [STATE-2], whether it calls a function and what its deletion leaves of the branch each
 truth selects. -/
 structure Condition where
   ty : Ty
@@ -483,6 +483,7 @@ structure Condition where
   decides : Rel → Bool
   trueEdge : Rel
   falseEdge : Rel
+  callsFunction : Bool := false
   kept : Bool → KeptBranch := fun _ => {}
 
 -- spec OP-5 2660066bd8a2b8a9
@@ -494,7 +495,7 @@ structure Condition where
 -- spec OP-5 79062ba81c73004a
 -- spec OP-5 c886478740935348
 -- spec OP-5 21ab60044be41602
--- spec OP-5 2174239e677f9253
+-- spec OP-5 3036de1de16010d9
 /-- OP-5 at the condition of a branch statement or branch value, each further
 conditional link included, in the semantic stage. The condition has exact
 own value mode and `Bool`, the comparison rows' Result type, with no
@@ -506,12 +507,12 @@ instance or once at a generic body's symbolic instance. In a contradictory
 state the condition is admitted; otherwise it is rejected when the basis
 decides the relation its true edge publishes, tried first, or its false
 edge's, with no certificate and publishing nothing: as redundant where the
-deletion alone does what the program did (`KeptBranch.deletes`), and as decided
-where it does not. The repair removes the test and its dead branch and keeps
+condition calls no function and the deletion alone does what the program did
+(`KeptBranch.deletes`), and as decided where it does not. The repair removes the test and its dead branch and keeps
 the selected branch. The judgment adds no runtime check or effect. -/
 def judgeOp5 (c : Condition) : Verdict :=
   let failure (truth : Bool) : ConditionFailure :=
-    if (c.kept truth).deletes then .redundant truth else .decided truth
+    if !c.callsFunction && (c.kept truth).deletes then .redundant truth else .decided truth
   if c.implicitRead then .accept
   else if !c.exact || !(c.ty == Ty.bool) then
     .reject "OP-5" .semantic "expression" (.condition (.modeAndType c.exact c.ty)) none

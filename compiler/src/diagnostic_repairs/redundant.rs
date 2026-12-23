@@ -29,6 +29,10 @@ pub(crate) enum RedundantWords<'a> {
     /// releases a binding whose release does work or joins a strand it
     /// started; `value` for a value `if`.
     DelayedBlockEnd { condition: &'a str, keep: bool, value: bool },
+    /// The test of a decided link whose condition calls a function; `later`
+    /// for a link after the first of its chain, `value` for a value chain's
+    /// first link.
+    LostCall { condition: &'a str, keep: bool, later: bool, value: bool },
     /// The test of a decided link without which the joining statement of a
     /// call started before the statement that holds the test would come
     /// later; `value` for a value chain's first link.
@@ -96,6 +100,17 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
                 if keep { "always holds" } else { "never holds" }
             )
         }
+        RedundantWords::LostCall { condition, keep, later, value } => format!(
+            "`{condition}` {} here, and deleting the test alone would delete its call: {}, as `let held = {condition};`, and test `held` instead; that test can then be deleted alone",
+            if keep { "always holds" } else { "never holds" },
+            if later {
+                "write this `else if` as an `else` block whose first statement binds the call's result"
+            } else if value {
+                "bind the call's result in front of the `let`"
+            } else {
+                "bind the call's result in front of the `if`"
+            }
+        ),
         RedundantWords::EarlierJoin { condition, keep, value } => {
             let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
             let rest = if value {
@@ -125,6 +140,7 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         ),
         RedundantWords::SeveralDeliveries { .. }
         | RedundantWords::DelayedBlockEnd { .. }
+        | RedundantWords::LostCall { .. }
         | RedundantWords::EarlierJoin { .. }
         | RedundantWords::RowEntry { .. } => deletion,
     };

@@ -251,6 +251,10 @@ def decidedAt (kept : KeptBranch) : Bool :=
 #guard decidedAt { inEnclosing := true, binds := true, delivers := true }
 #guard decidedAt { inEnclosing := true, workingRelease := true }
 #guard decidedAt { inEnclosing := true, delaysJoin := true }
+-- A call the condition makes would go with the test, whatever the branch is.
+#guard match judgeOp5 { decidedCondition {} with callsFunction := true } with
+  | .reject "OP-5" .semantic "expression" (.condition (.decided true)) (some (.removeTest true)) => true
+  | _ => false
 -- A join moves whatever the deletion leaves the branch, as where a dead later
 -- link of a chain is all that joins a strand started before the chain.
 #guard decidedAt { delaysJoin := true }
