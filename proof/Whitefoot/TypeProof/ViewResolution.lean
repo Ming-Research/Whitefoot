@@ -122,7 +122,7 @@ theorem lexical (dom : u.domain = .lexical) (adm : u.admits = [.function, .fnPar
       rw [alone] at first
       exact (Found.target.inj (List.mem_singleton.mp first)).1.symm
 
-private theorem no_value_function (kind : d.kind = .func)
+theorem no_value_function (kind : d.kind = .func)
     (hit : resolvePath sc.pr sc.p sc.m sc.f .value q = some (.decl r d)) : False := by
   have impossible {ds : List DeclView} {name : String}
       (get : ds.find? (fun x => x.name == name && x.kind.domain == .value) = some d) : False := by

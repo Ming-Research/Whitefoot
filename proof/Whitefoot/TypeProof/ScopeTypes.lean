@@ -3671,9 +3671,10 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
 /-- A const parameter, written or introduced, has a type in its
 declaration's domain. This reads the declaration checks alone, with no
 typing input, so the value proof can use it at any defined instance. -/
-theorem constParamDomain (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
+theorem constParamDomain (encoding : ArgumentEncoding) (unique : LookupUnique) (lr : LookupByRoleOnly)
     (inventory : InventorySources) {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
     (decls : Declarations (Inventory.ofProgram pr l3 p)) (pass : ArgumentsPass pr l3 p)
+    (applications : UnitApplications pr l3 p)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) (name : String) :
     domain (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)
       ((constParamTy (NameScope.of pr l3 p m f d) name).getD Ty.u64) := by
@@ -3684,7 +3685,7 @@ theorem constParamDomain (ea : ExpandedArguments) (unique : LookupUnique) (lr : 
   have known (dst : NameScope) (src : RecordAt sc dst) : Readings dst inv := by
     obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
     have checked := ((scopes n hn).2.2 file decl mem).2
-    exact readings ea.2.2.2.2.2 (applicationOf ea checked) unique lr checked pass passed.source decls
+    exact readings encoding (applications n hn file decl mem) unique lr checked pass passed.source decls
   have reads := known sc current
   exact constParameter reads (introductions current passed.source reads known) name
 

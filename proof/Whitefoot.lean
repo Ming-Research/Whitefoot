@@ -736,6 +736,7 @@ import Whitefoot.TypeProof.RootBoundary
 import Whitefoot.TypeProof.RootReceivers
 import Whitefoot.TypeProof.RootProjection
 import Whitefoot.TypeProof.RootRows
+import Whitefoot.TypeProof.ValueSources
 import Whitefoot.TypeProof.RootValues
 import Whitefoot.TypeProof.RootFields
 import Whitefoot.TypeProof.TypingState

@@ -2,7 +2,7 @@ import Whitefoot.TypeProof.Arguments
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleVerdicts
-import Whitefoot.TypeProof.RootValues
+import Whitefoot.TypeProof.ValueSources
 
 /-! # Value types of the declarations of one accepted program
 
