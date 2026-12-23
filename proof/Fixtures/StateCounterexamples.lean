@@ -10111,20 +10111,25 @@ namespace CallWriteGaps
 
 /-- One entry of the row: it has one selected target, its places resolve
 before the call, and each is attributed, apart from what the other roots read
-before and after the call, and below kept ancestors. -/
-def entryReturned {σ : StateSetting} (st : State σ) (v : SValuation) (a a' : ArrivalAt σ)
+before the call and, where `later` says so, after it, and below kept
+ancestors. -/
+def entryReturned {σ : StateSetting} (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) (later : Bool)
     (w : String × RowRegion) : Bool :=
   match (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) with
   | [t] => (rowPlaces σ st v a.store w.1 t w.2).any fun qs => qs.all fun q =>
-      attributedWrite st a t.root q && placeApart st a t.root q && placeApart st a' t.root q && ancestorsKept a.store a'.store q
+      attributedWrite st a t.root q && placeApart st a t.root q && (!later || placeApart st a' t.root q) &&
+        ancestorsKept a.store a'.store q
   | _ => false
 
 /-- The premises of `CallReturned` for a call with no clauses, but for the
 argument comparison and the frame, which holds as the stores of each
-instance differ only below the written places. -/
-def returned {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ) : Bool :=
+instance differ only below the written places. Without `later`, the written
+places are not asked to be apart from what the other roots read after the
+call. -/
+def returned {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ)
+    (later : Bool := true) : Bool :=
   info.formedIn st && st.WellFormed && WriteGaps.coveredBy st a v &&
-    (callWrites σ info st.canon).all (entryReturned st v a a') &&
+    (callWrites σ info st.canon).all (entryReturned st v a a' later) &&
     shownAlike σ st v a a' (callPlaces σ st info v a.store) && info.returnClauses.isEmpty &&
     storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
 
@@ -10196,6 +10201,18 @@ def covers (rows : List (String × RowRegion)) (inputs : List (String × Option 
 #guard covers [inner, last] [("call write 0#0", some (.owned post)), ("call write 1#0", some (.owned post))]
 #guard !covers [inner, last] [("call write 0#0", some (.owned post)), ("call write 1#0", some (.owned old))]
 
+-- A row that writes an element and the length inside an element. At one index
+-- the first contains the second, and the comparison refuses the two: only the
+-- words a lookup reads are left out of it, not a length an entry declares.
+def two : Owned := .agg false 0 (Parts.ofList [some (u 2), some (projV [2, 3, 7]), some (projV [2, 3, 7])])
+def nested (i j : Int) : Bool :=
+  let rows : List (String × RowRegion) :=
+    [("p", { path := [.index "i"] }), ("p", { path := [.index "j"], selection := .measure "len" })]
+  callCompared (layout rows) (caller rows two ty i j) (info rows ty) values (arrival (rows := rows) two).store
+    (params ty i j)
+
+#guard nested 0 1 && nested 1 0 && !nested 0 0 && !nested 1 1
+
 end Within
 
 /-! The length word and an element. The new length hides the element the row
@@ -10238,6 +10255,9 @@ def two (w r : RowRegion) : Bool :=
      { name := "i", root := rootOf "i", held := o 1, ty := u64 }]
 
 #guard !two elem.2 elem.2 && !two len.2 len.2
+-- A write of the length and a use of the window's last slot: the lookup of the
+-- slot reads the length.
+#guard !two len.2 last.2
 -- The row of the prelude's `take_back`.
 #guard premises [last, len] && compared [last, len] && compared [last]
 
@@ -10344,6 +10364,55 @@ def covers (last : Int) : Bool :=
 #guard premises 7 && covers 7
 
 end Shown
+
+/-! The call writes the length through `p` and the referent of `q`, a slot of
+the same array past the old length. Where the new length shows that slot, the
+version of `p`'s referent keeps the slot's old value, and the store has the
+one written through `q`. The slot was alike in the version and the store
+before the call, so `shownAlike` holds, and it is apart from what `p` observed
+before the call. Only the apartness from what `p` observes after the call
+fails. -/
+namespace Revealed
+
+def rows : List (String × RowRegion) := [("p", { path := [], selection := .measure "len" }), ("q", { path := [] })]
+def env : StateSetting := layout rows
+def refs : List (String × T) := [("p", T.ref (T.arr u64)), ("q", T.ref u64)]
+def info : CallInfo env :=
+  { callee := "first", values := [], refs := [("p", "&p"), ("q", "&q")], ctx := { params := refs },
+    contract := { params := ["p", "q"], result := "out", requires := [], ensures := [] },
+    result := "ret", resultTy := u64, site := "call" }
+def st : State env :=
+  let st := entryRoots env
+    { fn := "first", params := refs.map fun (x, ty) => (x, ty, true), ctx := { params := refs },
+      contract := { params := ["p", "q"], result := "out", ensures := [], requires := [] } }
+  { st with known := st.known.map fun (r, d) =>
+      (r, if d.parameter == "p" then { d with reads := [{ path := [], selection := .all }] } else d) }
+def old : Owned := projV [1, 3, 7, 8]
+/-- The array after the call, with 9 written at the slot `k`. -/
+def post (k : Nat) : Owned := projV (([2, 3, 7, 8] : List Int).set k 9)
+/-- An arrival at which `q` names the slot `k`. -/
+def a (k : Nat) (w : Owned) : ArrivalAt env :=
+  { store := storeOf [("xs", .owned w), ("p", .ref (pl "xs")), ("q", .ref ((pl "xs").below [k]))],
+    entry := storeOf [("xs", .owned old), ("p", .ref (pl "xs")), ("q", .ref ((pl "xs").below [k]))],
+    history := [rootOf "p", rootOf "q"], took := fun _ => none,
+    place := fun x => some (if x == "p^" then pl "xs" else if x == "q^" then (pl "xs").below [k] else pl x) }
+def v (k : Nat) : SValuation :=
+  { base := fun x => if x == entryVerName "q^" then old.at? [k] else some old, own := fun _ => none,
+    place := (a k old).place, took := (a k old).took }
+def compared (k : Nat) : Bool :=
+  callCompared env st info (v k) (a k old).store
+    [{ name := "p", root := rootOf "p", held := .ref (pl "xs"), ty := T.ref (T.arr u64) },
+     { name := "q", root := rootOf "q", held := .ref ((pl "xs").below [k]), ty := T.ref u64 }]
+def covers (k : Nat) : Bool :=
+  WriteGaps.coveredBy (callWritten env st info) (a k (post k))
+    ((v k).supply [("call write 0#0", some (.owned (post k))), ("call write 1#0", some (o 9))])
+
+#guard compared 2 && returned st info (v 2) (a 2 old) (a 2 (post 2)) (later := false)
+#guard !returned st info (v 2) (a 2 old) (a 2 (post 2)) && !covers 2
+-- The slot 3 stays past the new length.
+#guard compared 3 && returned st info (v 3) (a 3 old) (a 3 (post 3)) && covers 3
+
+end Revealed
 
 /-! `SymRun.continuation` asks for the premises of a return under every
 valuation the run admits. A loop's header gives a referent the loop writes a

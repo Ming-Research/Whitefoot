@@ -192,8 +192,10 @@ read premise of `DerivesSound`.
   (`ConstantsKept`, which `reaches_keeps_constants` gives). It also gives,
   under every valuation the `SymRun` admits, that each written place is met
   alike by the version and the store (`rowPlaces`), and that the call shows
-  no part on which the two differed (`shownAlike`). Why these hold along a
-  run is argued, not proved, in "The writes of a call (item 1680)".
+  no part on which the two differed (`shownAlike`). At every call it also
+  gives that each written place is apart from what the other roots read after
+  the call, as before it (`PlaceApart` at both arrivals). Why these hold along
+  a run is argued, not proved, in "The writes of a call (item 1680)".
 - **Part L9: the problem of an obligation.** `toProblem` and the
   normalization are not written by part L8.
 - **Part L6: effect rows and the component.** `rowPaths`, `rowWrites` and
@@ -1342,9 +1344,12 @@ The other positions use `every` for comparison. `ComparedPart.compatible`
 compares a contract read only with another argument's effects.
 For two row accesses of a single argument, `overlapAtEveryPosition`
 uses the original declarations, before two different positions can
-receive equal argument values. A row entry that ends at a measure overlaps
-no other entry of the same argument (`ComparedPart.descriptor`), since WIN-2
-lets a measure overlap no slot. Widening grants no new symbolic read.
+receive equal argument values. The length words that the lookup of an
+element reads (`ComparedPart.descriptor`) are not compared between two
+entries of one argument, since each entry is evaluated before any of them
+writes [EFF-5]. The places the entries declare are compared, those of a
+measure included, so a row that writes an element and a length inside the
+same element is refused. Widening grants no new symbolic read.
 
 L4's `underRow` checks resolution and `refArgsApart` compares different
 arguments' row accesses. In `Realizes.lean`, `formedRefs` resolves
@@ -2183,7 +2188,7 @@ setting, and `Writes/Observations.lean` follows a row's slot by it (`PartAt`).
 
 ### The writes of a call (item 1680)
 
-`CallWritesCovered` was false of the model in six ways, each shown by an
+`CallWritesCovered` was false of the model in seven ways, each shown by an
 instance of the section `CallWriteGaps` of
 `Fixtures/StateCounterexamples.lean`: the call was formed, the premises of its
 return held, and the state after its writes did not cover the arrival after
@@ -2195,16 +2200,20 @@ no slot.
 | --- | --- | --- |
 | `Left` | A reference parameter had left the state while the state still read its referent, as at a write (item 1684). | `CallInfo.argumentsFormed` asks `State.formalsRooted`. |
 | `Within` | A row writes a window's last element and an element inside it, and the call shortens the inner array. Each entry found its places in the version the entry before it left, so the second found none, and only one order of the entries was covered. | Every entry finds its places in the root's version before the call. `Ver.region` names that version, and `rowPlaces` and `RangeSource.applyRegion` resolve in it. |
-| `Length` | The comparison of a call's arguments refused a row that writes the length and an element or a window part through one argument, the row of `take_back` among them. | `ComparedPart.compatible` admits two row entries of one argument where either is a measure (`descriptor`). |
+| `Length` | The comparison of a call's arguments refused a row that writes the length and an element or a window part through one argument, the row of `take_back` among them. | Between two row entries of one argument, `ComparedPart.compatible` leaves out the length words that the lookup of an element reads (`descriptor`). The places the entries declare are compared as before: `Within` has a row that writes an element and a length inside the same element, and it is refused. |
 | `Vacant` | The version had fewer parts than the store's array, and the row wrote a part the version does not have. | `rowPlaces` asks that the version and the store hold aggregates of one shape above each written place, and that the version has the part (`writesAlike`). |
 | `Shown` | A call that grows a length shows an element no observation read before it, and the version and the store differed there. | `CallReturned` asks that each part observed after the call lies at or below a place written through the root, or was alike in the version and the store before the call (`shownAlike`). |
+| `Revealed` | One call grew a length through one argument and wrote the slot this shows through another. The written place was apart from what the first argument's referent showed before the call, and not from what it showed after it. The slot was alike before the call, so `shownAlike` held. | `CallReturned` asks that each written place is apart from what the other roots read after the call too (`PlaceApart` at the arrival after it). |
 | `AfterHeader`, `AfterCall` | A run admitted several valuations after a loop or a call, which differed in what no observation read. `CallReturned` is asked under each of them, so the two corrections above would leave no run through a loop. | `FromHeader` and `FromCall` give each version a header or a call makes what the store holds of its root (`HeaderInfo.rootValues`, `CallInputs`). `HeaderCoversEveryIteration`, `CallWritesCovered` and `CallContinuationCovered` conclude it, and `CallReadMapAgrees` concludes that its valuation keeps those inputs. |
 
 With the definitions unchanged and the wanted results asserted, the guards of
-the first six instances failed
+six of these instances (all but `Revealed` and `AfterCall`) failed
 ([run 51204496595](https://github.com/Ming-Research/Whitefoot/actions/runs/51204496595)
 on `8fe2b423a`). `AfterCall` came with the corrections, since `FromCall` did
-not name the arrival after the return before them. With the corrections every guard of the section passed
+not name the arrival after the return before them. The guard of `Revealed`
+takes every premise but the new one, and the returned store is not covered.
+With the corrections every guard of the section but that of `Revealed`, which
+was written later, passed
 ([run 51205555559](https://github.com/Ming-Research/Whitefoot/actions/runs/51205555559)
 on `a394d858b`, where three lemmas of other files still had to follow the new
 definitions).
@@ -2228,12 +2237,14 @@ window through another.
 
 **What an assembly owes.** Whoever proves `Describes` for a program supplies
 the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
-every valuation the run admits. That is the step that connects a concrete
-program to the model. No part proves either premise yet. The composition (item
-893) takes the `SymRun` as given. The argument below is not proved. It carries
-one invariant along the run: the version of a formal's referent and the store
-have the same shape, and differ only at or below a place written through
-another root.
+every valuation the run admits, and `PlaceApart` at the arrival after the
+call. That is the step that connects a concrete program to the model. No part
+proves any of the three yet. The composition (item 893) takes the `SymRun` as
+given. The arguments below are not proved.
+
+For `writesAlike` and `shownAlike` the argument carries one invariant along the
+run: the version of a formal's referent and the store have the same shape, and
+differ only at or below a place written through another root.
 
 | Where the valuation comes from | Why the invariant holds after it |
 | --- | --- |
@@ -2249,6 +2260,20 @@ store, unless a write through another root changed it. The comparison of the
 argument paths that EFF-5 asks has to exclude that. For the window part `last`
 this needs L6's `rowSlots` to give every filled slot, since WIN-2 has one entry
 of `last` cover successive removals.
+
+`PlaceApart` after the call says more than before it only of a part that a
+formal shows for the first time. The positions a formal observes are those of
+the activation's entry, so a call shows such a part by writing, through that
+formal, a length or a value with another tag.
+
+- After a new length, the part lies in a slot that was past the old length and
+  held no value. An argument's referent is a place that holds a value when the
+  call is made (L4's validity of a reference), so no other argument leads to
+  that slot or below it. Another argument can still name the whole window and
+  write the slot as `next`. That entry's lookup reads the length the call
+  writes, and `callCompared` refuses the pair.
+- After a new tag, the part lies below a value the row writes through the
+  formal, and `callCompared` refuses another argument's write at or below it.
 
 ### The roots of the exit's view and the parameters' contents (item 903)
 
