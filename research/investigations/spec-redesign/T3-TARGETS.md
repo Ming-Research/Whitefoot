@@ -134,7 +134,13 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 `rel6-neg-a-derived-const-argument-*`), a header invariant's subscript (`rel4-pos-a-header-invariant-reads-a-fixed-row`)
 and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 
-### 4.1 Cases of the manifest (30)
+#1774 lets the new checker judge the subscripts a postcondition reads, at each exit that selects the clause.
+`fn9-neg-formal-subscript-offset-rebound` and `fn9-neg-range-formal-subscript-offset-rebound` of section 4.1 then reach
+accept and are in `t3.jsonl`, with the new pairs `fn9-*-routed-entry-subscript-saved-*-the-append` and
+`rel4-*-a-page-length-in-an-ensures*`. It adds `msr3-pos-an-entry-former-around-an-element-s-length`, which waits in
+section 4.2.
+
+### 4.1 Cases of the manifest (28)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -145,8 +151,6 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `fn9-neg-aggregate-field-result-selector` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-enum-field-without-data` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-enum-generic-nondata-instance` | `relation-shape-widened` | run 0 | the entry in `t3.jsonl` keeps the reached [REL-6] beside an obligation pair; the active formation refuses the routed postcondition at the Bool instance at [FN-9]; waits for the switch (item 480) [REL-3, OP-16] |
-| `fn9-neg-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
-| `fn9-neg-range-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
 | `fn9-neg-readonly-field-below-subscript-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-scaled-result-field-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-an-affine-factor-is-not-a-measure-former` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
@@ -169,7 +173,7 @@ and a certificate step's (`prf1-pos-` and `prf1-neg-a-step-reads-a-row-*`).
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (92)
+### 4.2 New cases (93)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -366,6 +370,7 @@ replacement after a certificate) without a case, so each case was decided by wha
 | `fn8-neg-grow-vector-free-after-push` | the wrapper's published postcondition at the free operation's requirement | (a) | removed, `tightened`, ledger | `fn8-neg-grow-vector-free-after-wrapped-push`: the same module without `fill`, whose steps are the only retired spellings and which nothing calls (ledger, reject REL-6, reached through FN-8's map) |
 | `inv1-neg-forward-proof-name` | a name used before its declaration | (a) | removed, `tightened`, ready | `inv1-neg-loop-range-invariant-name-before-loop`: a loop range invariant's name is in its header's scope, so a step before the loop finds no `kept` (ready, reject PRF-2) |
 | `inv1-neg-header-name-after-loop` | a header invariant's name used after its loop | (a) | removed, `tightened`, ready | `inv1-neg-loop-range-invariant-name-after-loop` (ready, reject PRF-2) |
+| `msr3-pos-an-entry-former-around-an-element-s-length` | `new-case` | accept | the active entry former takes a parameter alone and refuses the clause at [MSR-3]; waits for the switch (item 480) |
 | `prf1-neg-certificate-redundant-after-l0-header` | a certificate over a target the header decides | (a) | removed, `tightened`, ledger | `prf1-neg-certificate-redundant-after-header-bound` (ledger, reject PRF-1; the ground is the basis, DER-3) |
 | `prf1-neg-certificate-redundant-after-l0-exhaustion` | the same after exact exhaustion | (a) | removed, `tightened`, ledger | `prf1-neg-certificate-redundant-after-exhaustion` (ledger, reject PRF-1) |
 | `prf1-neg-redundant-mixed-bound` | a mixed named and relation block the entering bound decides | (a) | removed, `tightened`, ledger | `prf1-neg-redundant-mixed-bound-comparison-steps` (ledger, reject PRF-1) |

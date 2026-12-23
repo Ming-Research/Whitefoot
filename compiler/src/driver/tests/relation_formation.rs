@@ -406,6 +406,34 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
     }
 }
 
+/// [MSR-3] `entry(..)` around a place and around the parameter it starts at
+/// name one read: every part of the place is read at the version at entry.
+/// The active checker refuses the first spelling.
+#[test]
+fn an_entry_former_around_a_place_and_around_its_root_form_one_read() {
+    let clause = |written: &str| {
+        let items = format!(
+            "fn grown(rows: &Slots<Slots<u8, 8>, 4>, at: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {{\n  requires at < rows^.len;\n  requires rows^.len < rows^.cap;\n  ensures r <= {written};\n}} {{\n  let fresh = slots_new::<u8, 8>();\n  place_back(window: rows, value: move fresh);\n  return 0_u64;\n}}\n"
+        );
+        record_in(&items, written).new
+    };
+    let (whole, root) = (clause("entry(rows^[at].len)"), clause("entry(rows)^[at].len"));
+    assert_eq!(plain(&whole), plain(&root));
+    assert!(reads(plain(&root)).iter().any(|read| read.version == Version::Entry && !read.steps.is_empty()));
+}
+
+/// [REL-2] a postcondition may read a field of a subscripted element, which
+/// the active checker's FN-9 refuses.
+#[test]
+fn a_postcondition_forms_a_read_of_an_element_s_field() {
+    let record = record_in(
+        "struct Node {\n  first: u64;\n  count: u64;\n}\n\nfn least(nodes: &Array<Node, 4>, i: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n  ensures result <= nodes^[i].count;\n} {\n  return 0_u64;\n}\n",
+        "result <= nodes^[i].count",
+    );
+    let read = reads(plain(&record.new)).into_iter().find(|read| matches!(read.root, Root::Parameter(_))).expect("the element's field");
+    assert!(matches!(read.steps.as_slice(), [Step::Referent, Step::Index(_), Step::Field(_)]), "{read:?}");
+}
+
 /// [REL-1] a domain atom keeps its row at the types its selection fixed, and
 /// its operand order.
 #[test]
