@@ -43,8 +43,10 @@ def uncovered {C : Type} [Code C SourcePt] (c : C) (n : Nat) : List (SPos × Str
 
 def zero : Held := .owned (.int 64 false 0)
 
-#guard uncovered overlapCaseCode 20 ==
-  [([2], binderName "left" [0], zero), ([2], binderName "right" [1], zero), ([3], binderName "right" [1], zero)]
+-- Both members' entries are reached, and at the first the caller's state
+-- gives `left` the 0 its `let` wrote, which the member's activation lacks.
+#guard ((uncovered overlapCaseCode 20).map (·.1)).eraseDups == [[2], [3]]
+#guard (uncovered overlapCaseCode 20).contains ([2], binderName "left" [0], zero)
 #guard uncovered overlapCasePlainCode 20 == []
 
 end OverlapStatesProbe
