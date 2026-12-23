@@ -99,6 +99,7 @@ A type invariant's function-boundary positions are judged on each parameter's an
 ### decision supplied-callables-promise-no-invariants
 A prelude or host callable, supplied by the build, requires its parameters' type invariants and promises none of its results; under the draft's rules the exchange `swap` requires none either.
 - rejected: an agent proposed trusting a supplied definition with generated postconditions as with its written ones; the owner rejected it, because no body proves such a promise, and `take_back` or `remove_at` would hand out a stored element that no write checked.
+- replaced: requiring them of `swap` too, as of every supplied callable, was on main; an agent changed it, because a safe program that repairs a value after exchanging it would be refused, though each later hand-off still owes the proof.
 
 ### decision payload-invariant-positions
 The enum-payload invariant rule reaches only an own enum's variant field holding a struct; container elements, nested payload positions, enum references and range invariants are refused.
