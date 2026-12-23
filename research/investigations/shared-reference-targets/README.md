@@ -115,21 +115,22 @@ prototype: the write is decided by the arm the read has already taken.
   the written value is the answer at every place.
 - The new checker now does that, and asks a write only for the arms that may
   meet the place read. Its counted work (parts of places resolved, values
-  formed and pairs compared) no longer multiplies with the levels, run
-  51204683742, against main at 87badabee6; `-`: the test stopped at the size
-  before.
+  formed and pairs compared) no longer multiplies with the levels: now
+  in run 51220680257, before in run 51204683742 on main at 87badabee6; `-`: the
+  test stopped at the size before.
 
   | Work of | n=4 | n=6 | n=8 |
   | --- | --- | --- | --- |
   | write and read back, before | 1461 | 21279 | - |
-  | write and read back, now | 42 | 58 | 74 |
+  | write and read back, now | 43 | 59 | 75 |
   | write, then one fixed place, before | 110 | 362 | - |
-  | write, then one fixed place, now | 130 | 224 | 342 |
+  | write, then one fixed place, now | 132 | 226 | 344 |
 
 - Any other read still takes one value per place, and stops once it names more
   than the 4,096 atoms of a problem. With the ceiling lowered to 32, writing
-  through one descent and reading through another took 133 and 173 at n=6 and
-  n=8 with fields, and 145 and 189 with subscripts (same run).
+  through one descent and reading through another took 134 and 174 at n=6 and
+  n=8 with fields, and 146 and 190 with subscripts (run
+  51220680257).
 - Below the ceiling, the open goals' time is the derivation's own. The one
   that reads through another reference grows about 13 times per level in the
   search over cases, which the bounded case analysis (#1749) replaces.
