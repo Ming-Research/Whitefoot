@@ -184,7 +184,7 @@ def Reads (O : EntryId → Argument → Prop) (d : Nat) (sc : NameScope) (pt : P
 
 theorem Reads.nil : Reads O d sc pt s stack [] [] := by
   intro m good
-  exact ⟨[], m, by rw [List.mapM_nil]; rfl, good, Done.nil.toProjects, Done.nil.resumes⟩
+  exact ⟨[], m, by rw [List.mapM_nil]; rfl, good, (Done.nil (O := O)).toProjects, Done.nil.resumes⟩
 
 theorem Reads.one
     (step : ∀ m, Good O sc stack m → ∃ as m',
