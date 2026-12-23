@@ -106,6 +106,7 @@ impl KeptForm {
             contracts: &self.contracts,
             names: &self.names,
             vacuity: Vacuity::Unasked,
+            alone: None,
         }
     }
 
@@ -587,6 +588,7 @@ fn audit_sources(
         contracts: inputs.contracts,
         names,
         vacuity: Vacuity::Unasked,
+        alone: None,
     };
     let formed = sources::form(&mut state, &mut TypeRanges { outcome }, &context)?;
     sources::audit::audit(&mut state, function, &formed)
