@@ -588,10 +588,12 @@ an Intel Core i7-6770HQ (Skylake). Intervals are 95%, in percent of the base.
   1 and 16 (the twentieth line of the default suite repeats LPUSH), 38 pieces.
   No `rps` interval lies wholly below the base;
   nine lie wholly above it. Thirteen pieces ran out of time before the 2%
-  resolution (a longer request, below, then resolved two of them), and `lrange_500` at depth 1 ended without a conclusion because
-  its twin was off. The losses their intervals still allow, where 2% or more:
-  at depth 16 `lrange_100` 11.8%, `incr` 8.8%, `sadd` 4.1%, `set` 3.3% and `zadd` 2.1%; at depth 1 `rpop` 4.5%, `lrange_600` 3.0%,
-  `mset` 2.5% and `lrange_500` 2.0%. The server's CPU time per request, which
+  resolution, and `lrange_500` at depth 1 ended without a conclusion because
+  its twin was off. The next two entries resolve three of the thirteen: `get`,
+  `spop` and `lrange_100` at depth 16. The losses the other intervals still
+  allow, where 2% or more: at depth 16 `incr` 8.8%, `sadd` 4.1%, `set` 3.3% and
+  `zadd` 2.1%; at depth 1 `rpop` 4.5%, `lrange_600` 3.0%, `mset` 2.5% and
+  `lrange_500` 2.0%. The server's CPU time per request, which
   decides nothing, is wholly higher in one piece, `zadd` at depth 1 (+0.6 to
   +1.7), whose rate is within 2%. Runs
   [51120476404](https://github.com/Ming-Research/Whitefoot/actions/runs/51120476404),
@@ -602,15 +604,22 @@ an Intel Core i7-6770HQ (Skylake). Intervals are 95%, in percent of the base.
   commit `2cf108049`, against `87badabee`, one server CPU):
   both within the 2% resolution, `get` -0.91 to +1.85 after 12 rounds and
   `spop` -0.75 to +1.95 after 48, each twin's interval holding zero. The
-  first request had left each a possible loss of 5.3%. `incr` and
-  `lrange_100` at depth 16 were estimated at about 246 and 180 rounds, beyond
-  one request's hour, and stay unresolved. Firn was not measured on the
-  i9-14900K
+  first request had left each a possible loss of 5.3%
   ([run 51213009795](https://github.com/Ming-Research/Whitefoot/actions/runs/51213009795)
-  and its later slices). Every Firn reading above is one server launch. A launch
-  of SET at depth 16 runs at one of two rates about 8 in a hundred apart
+  and its later slices). Every Firn reading up to here is one server launch. A
+  launch of SET at depth 16 runs at one of two rates about 8 in a hundred apart
   (`research/experiments/compare-firn-nuc`), which may be why the intervals at
-  that depth are wide; `compare-firn` has since read depth 16 over five launches.
+  that depth are wide.
+- **Firn with depth 16 read over five launches** (`compare-firn` at commit
+  `1a5c527cc`, against `cd7c3c538`, one server CPU): `lrange_100` at depth 16
+  -0.98 to +0.43 after 48 rounds, where the first request had left a possible
+  loss of 11.8%; `spop` at depth 16 -0.39 to +1.49 after 12; `lrange_100` at
+  depth 1 -1.17 to +1.62 after 6; and `spop` at depth 1 faster, +0.67 to +2.31
+  after 24. Each twin's interval holds zero
+  ([run 51231290522](https://github.com/Ming-Research/Whitefoot/actions/runs/51231290522)
+  and its later slices). `incr` at depth 16, estimated at about 246 rounds of
+  single launches, was not measured again. Firn was not measured on the
+  i9-14900K.
 - **Compute kernels** (`compute-regression`,
   [run 51193861813](https://github.com/Ming-Research/Whitefoot/actions/runs/51193861813)):
   none of the 15 pieces is slower.
