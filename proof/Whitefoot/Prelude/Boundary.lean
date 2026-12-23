@@ -151,7 +151,7 @@ def Specialization.declared (app : Specialization) (σ : StateSetting)
   let consts := app.consts.flatMap fun a => (constTerm a).names
   return { params := app.contract.params, contract := app.contract, resultTy,
            ctx := { params, written, consts, results := [(app.contract.result, resultTy)], supplied := b.supplied,
-                  exchange := app.fn.name == "swap" } }
+                    exchange := app.fn.name == "swap" } }
 
 /-- The row of the selected instance for StateSetting.rowWrites. Keep
 each terminal measure and window part separate from its base. -/
