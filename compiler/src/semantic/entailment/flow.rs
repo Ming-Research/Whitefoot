@@ -129,6 +129,33 @@ use super::{
     VerifiedPostconditionSummaryRef, fragment_type, overflow_conjuncts_for_values,
 };
 
+/// Which requirement a call goal judges: its clause, the parameter a type
+/// invariant is taken over [TYPE-11], and the variant field of that parameter
+/// a routed one is.
+struct RequirementIdentity {
+    clause: crate::NodePath,
+    subject: Option<u32>,
+    route: Option<super::super::postcondition::PayloadRoute>,
+}
+
+impl RequirementIdentity {
+    fn of(requirement: &crate::semantic::goal::CheckedCallRequirement) -> Self {
+        Self {
+            clause: requirement.requires_clause.clone(),
+            subject: requirement.subject,
+            route: None,
+        }
+    }
+
+    fn routed(requirement: &super::super::postcondition::CheckedRoutedRequirement) -> Self {
+        Self {
+            clause: requirement.clause.clone(),
+            subject: Some(requirement.subject),
+            route: Some(requirement.route),
+        }
+    }
+}
+
 /// One [ENT-5] kill event gathered from a statement or expression.
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum KillEvent {
@@ -2573,6 +2600,7 @@ mod indexed_goal_kill_tests {
             parameters: Vec::new(),
             result_mode: CheckedMode::Own,
             result: CheckedType::Unit,
+            result_nodes: Vec::new(),
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements: Vec::new(),
@@ -2824,6 +2852,7 @@ mod range_argument_kill_tests {
             parameters: Vec::new(),
             result_mode: CheckedMode::Own,
             result: CheckedType::Unit,
+            result_nodes: Vec::new(),
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements: Vec::new(),
