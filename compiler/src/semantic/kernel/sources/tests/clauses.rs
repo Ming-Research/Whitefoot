@@ -553,9 +553,7 @@ fn a_range_requirement_keeps_the_character_literals_of_its_call() {
 /// caller names: a requirement where the caller's entry has a name for each
 /// value the clause reads, never a condition, and always a loop before the
 /// call. Each route, carried out, is a valid program and proves the call's
-/// range requirement. The loop's own invariant over the element the body
-/// writes is a goal the derivation does not form yet, which item 1664 gives,
-/// so only the requirement's program has every goal proved.
+/// range requirement, with every other goal of its.
 #[test]
 fn a_range_requirements_repair_is_in_its_callers_names() {
     use crate::diagnostic_repairs::sources as words;
@@ -609,10 +607,9 @@ fn a_range_requirements_repair_is_in_its_callers_names() {
                     .map(|goal| goal.answer.outcome.clone())
                     .collect::<Vec<_>>();
                 let outcomes = outcomes(sources);
-                let unformed = usize::from(source.contains("  for ("));
                 if called != [Outcome::Proved]
                     || outcomes.iter().any(|outcome| *outcome != Outcome::Proved)
-                    || sources.unformed.len() != unformed
+                    || !sources.unformed.is_empty()
                 {
                     wrong.push(format!("case {case}, repair {index}: {outcomes:?}; unformed {:?}", sources.unformed));
                 }

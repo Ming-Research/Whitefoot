@@ -50,7 +50,7 @@ def block : ContractBlock :=
 /-- A requirement with the block's definitions substituted. -/
 def req (i : Nat) : Stated := (block.requires[i]?.map (·.expand block.defines)).getD (.rel (.bare (.lit 1 false 0)))
 
-def σ : RelSetting := factSetting inv0 [] .canonical Layouts.machine
+def σ : RelSetting := factSetting inv0 [] Layouts.machine
 
 def ctx : PlaceCtx σ :=
   { params := [("v", .float 64), ("on", Ty.bool), ("s", i32t), ("count", .int 64 false)] }
@@ -87,7 +87,7 @@ def minusOne : Nat := 0xBFF0000000000000
 def nan : Nat := 0x7FF8000000000000
 
 def frame (v : Nat) (on : Bool) (s : Int) : RelFrame σ :=
-  factFrame inv0 [] .canonical Layouts.machine
+  factFrame inv0 [] Layouts.machine
     [("v", .float 64 v, .float 64), ("on", Owned.bool on, Ty.bool), ("s", .int 32 true s, i32t),
      ("count", .int 64 false 4, .int 64 false), ("c", Owned.bool (v == one), Ty.bool)]
 

@@ -4,7 +4,7 @@
 use super::super::number::Num;
 use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
 use super::super::sources::operations;
-use super::facts::ClauseRoots;
+use super::facts::{ClauseRoot, ClauseRoots};
 use super::table::Subscripts;
 use super::targets::{Naming, Sought};
 use super::types::Named;
@@ -471,11 +471,42 @@ impl State<'_> {
         self.values.intern(Node::Unspecified)
     }
 
+    /// The value `steps` select below what `root` stands for.
+    pub(crate) fn read_root(
+        &mut self,
+        root: ClauseRoot,
+        steps: &[ReadStep],
+        subscripts: &[ValueId],
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let below = match steps.first() {
+            Some(ReadStep::Referent) => &steps[1..],
+            _ => steps,
+        };
+        let (call, position, at) = match root {
+            ClauseRoot::Value(value) => return self.read_from(ReadBase::Value(value), below, subscripts),
+            ClauseRoot::Argument { call, position, at } => (call, position, at),
+        };
+        let form = self.form;
+        let Some(IrInstruction::Analysis(
+            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. },
+        )) = form.blocks[call.block.index()].instructions.get(call.index)
+        else {
+            return Err(StateFailure(format!("a range clause's argument is of no call at {call:?}")));
+        };
+        // A run reference's `len` is the argument's own [REF-4].
+        if let ([ReadStep::Referent, ReadStep::Measure(measure)], Some(argument)) = (steps, call.arguments.get(position))
+            && let Some(measure) = self.reference_measure(argument.value, *measure)?
+        {
+            return Ok(Some(measure));
+        }
+        self.read_argument((call, position), at, below, subscripts)
+    }
+
     /// The value a range clause's `read` names, read at `at`, `subscripts`
     /// holding the value of each of its subscripts in order: a root in
-    /// `roots` at the read's version stands for its value there, its
-    /// referent's where the read begins with `^`, as [`super::facts::Fact::Clause`]
-    /// reads one; a row's application at its operands' values; and every
+    /// `roots` at the read's version stands for what
+    /// [`super::facts::ClauseRoot`] says, a leading `^` selecting a reference
+    /// parameter's referent; a row's application at its operands' values; and every
     /// other root as [`Self::read_binding`] reads it at `at`. A bound
     /// variable names no value here.
     pub(crate) fn clause_read(
@@ -485,15 +516,11 @@ impl State<'_> {
         read: &Read,
         subscripts: &[ValueId],
     ) -> Result<Option<ValueId>, StateFailure> {
-        if let Some((_, _, value)) = roots
+        if let Some((_, _, root)) = roots
             .iter()
             .find(|(root, version, _)| *root == read.root && *version == read.version)
         {
-            let steps = match read.steps.first() {
-                Some(ReadStep::Referent) => &read.steps[1..],
-                _ => read.steps.as_slice(),
-            };
-            return self.read_from(ReadBase::Value(*value), steps, subscripts);
+            return self.read_root(*root, &read.steps, subscripts);
         }
         match &read.root {
             Root::Bound(_) => Ok(None),
@@ -579,7 +606,7 @@ impl State<'_> {
 
     /// The value of an affine sum of a range clause's reads at the values
     /// `bound` of its bound variables, where the sum is of type `ty`, as
-    /// [`Self::sum`] gives one.
+    /// [`Self::typed_sum`] gives one.
     pub(crate) fn clause_linear(
         &mut self,
         at: Point,
@@ -595,7 +622,7 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.sum(&terms, &linear.constant, ty)
+        self.typed_sum(&terms, &linear.constant, ty)
     }
 
     /// The value of an affine sum of reads at `point`, where the sum is of
@@ -613,13 +640,13 @@ impl State<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        self.sum(&terms, &linear.constant, ty)
+        self.typed_sum(&terms, &linear.constant, ty)
     }
 
     /// The value of `terms + constant`, a sum of type `ty` or of no integer
     /// type: with no term the program's constant of that type, and any
     /// other sum as [`Self::affine`] gives one.
-    pub(crate) fn sum(
+    pub(crate) fn typed_sum(
         &mut self,
         terms: &[(ValueId, Num)],
         constant: &Num,

@@ -433,6 +433,7 @@ def holdsVariant (σ : RelSetting) (neg : Bool) (v : String) (r : σ.Ty × Owned
 -- spec REL-1 ae7240528ba677f2
 -- spec REL-2 c3523784ecd87684
 -- spec MSR-3 40c25f7548a22d8f
+-- spec MSR-3 f3419f87f4271e28
 /-- A relation's truth value in a frame, or `none` where a read it forms is
 not defined. A comparison compares the mathematical values of two
 integers, or, for `==` and `!=` of two values that are not integers, makes

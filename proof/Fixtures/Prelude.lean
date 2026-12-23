@@ -32,8 +32,8 @@ private def boolConst (name : String) :=
 
 private def flagIs (b : Bool) (name : String) :=
   let inv := Inventory.of []
-  let frame := factFrame inv [] .canonical Layouts.machine [("flag", .bool b, Ty.bool)]
-  evalRel (factSetting inv [] .canonical Layouts.machine) frame (.isV (.name "flag") false name)
+  let frame := factFrame inv [] Layouts.machine [("flag", .bool b, Ty.bool)]
+  evalRel (factSetting inv [] Layouts.machine) frame (.isV (.name "flag") false name)
 
 #guard flagIs true "True" == some true && flagIs true "False" == some false
 #guard flagIs false "True" == some false && flagIs false "False" == some true

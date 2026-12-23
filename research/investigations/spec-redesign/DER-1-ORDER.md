@@ -525,14 +525,20 @@ says so. Write `L*` for the literals of a set `L` with literals added that
      `ls'`. This is what `isOpen`, `pairDiffs` and `heldApart` read.
    - *A literal the solutions already decide changes nothing.* Where `ls`
      has solutions, adding equalities zero at every solution, disequalities
-     not zero at every solution, and bounds the solutions fix at or below
-     zero or write as they write a bound of `ls`, all over atoms of `ls` and
-     the reads, leaves solutions, fixes no more, and makes the set
+     not zero at every solution and held apart by `ls`, and bounds the
+     solutions fix at or below zero or write as they write a bound of `ls`,
+     all over atoms of `ls` and the reads, leaves solutions, fixes no more, and makes the set
      contradictory only if `ls` was. It rests on the solving reaching the
      greatest set of solutions closed under its links (item 798's comparison
      of two runs) and on the tightened rows of two parameterizations of one
      set of solutions having the same rational solutions (item 800's row
-     transfer).
+     transfer). A disequality that is not held apart may change the verdict,
+     since it makes a bound strict where the bound ends at the value it
+     excludes: `x <= 1` and `x >= 1` with `x != 1`. The walk adds only
+     disequalities held apart. One held apart by a disequality of `ls` is that
+     disequality up to sign, and one held apart by a bound `e <= 0` excludes
+     the value `e == 1`, which that bound's own row is already below, so
+     neither makes a row fail that `ls` does not (`inert_row`).
 
 ## What this does not show
 

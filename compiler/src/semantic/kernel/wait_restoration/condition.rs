@@ -2,7 +2,7 @@ use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrOperation, Ir
 use crate::lowering::{WaitSite, WaitSiteKind};
 use crate::semantic::model::{CheckedType, IntegerType};
 
-use super::super::derive::{self, Outcome, Shortcuts, problem::integer_constant};
+use super::super::derive::{self, Outcome, Shortcuts};
 use super::super::number::Num;
 use super::super::relation::{Sum, Written, compare};
 use super::super::sources::operations::{Family, integer_row};
@@ -122,7 +122,7 @@ pub(super) fn guard_predicate(state: &mut State<'_>, atomic: &Atomic) -> Result<
         if let Some(path) = state_read(state, value, atomic.content) {
             return Some(Operand::State(path));
         }
-        if let Some(value) = integer_constant(state, value).and_then(|value| value.small()) {
+        if let Some(value) = state.integer(value).and_then(|value| value.small()) {
             return Some(Operand::Integer(value));
         }
         // Another held object is part of this atomic observation. A waiter

@@ -15,6 +15,7 @@ mod joined_references;
 mod misplaced_types;
 mod node_forms;
 mod node_limit;
+mod range_clauses;
 mod refusals;
 mod relation_subscripts;
 mod requirement_subscripts;

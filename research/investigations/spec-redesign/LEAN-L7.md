@@ -126,7 +126,7 @@ prefix, and keeps it across a write of the contents.
     from L3 agrees with the machine once L1 numbers `true` 0.
 - **Part L5.** L7 merged first, so L5 (item 493) filled the four operation
   fields in `OpTable.lean`: `opRowType`, `opRowTotal`, `opRowQuery` and
-  `opRowValue`, the last at a NaN rule. `rowValue` now takes the operands'
+  `opRowValue`. `rowValue` now takes the operands'
   types beside their values: a relation reads an integer as its value alone
   (`Val.int`), and a row's value at a fixed-width type needs that type, so
   `evalVal` passes `typesOf` of the arguments. L5's result facts are relations

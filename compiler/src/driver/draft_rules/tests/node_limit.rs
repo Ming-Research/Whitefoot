@@ -107,6 +107,9 @@ impl Env for Names<'_> {
     fn parts(&self, _: CheckedType) -> Parts {
         Parts::Integer
     }
+    fn argument(&self, _: CheckedType) -> bool {
+        false
+    }
     fn admits_bare_truth(&self) -> bool {
         false
     }

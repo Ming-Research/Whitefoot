@@ -1,6 +1,8 @@
+import Whitefoot.TypeProof.ApplicationHeaders
 import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.RootArguments
+import Whitefoot.TypeProof.ViewResolution
 
 /-! # The receiving type of a reachable const parameter
 
@@ -12,10 +14,11 @@ binding entries. This lets us use the receiver check at that occurrence.
 
 namespace Kernel.L3.RootValues.Receivers
 
-open Modules (TyW WTok Site DeclRef CallW DeclView)
+open Modules (Params TyW WTok Site DeclRef CallW DeclView)
 
 variable {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {r : DeclRef}
-  {ws : List TyW} {xs ys : List Argument} {e : SuccessfulEntry}
+  {ws : List TyW} {xs ys : List Argument} {pr : Params} {l3 : L3Params} {p : Modules.Program}
+  {sel : Modules.Select} {u : Modules.BoundUnit} {start : DeclRef}
 
 /-! ## Recovering a complete call prefix from the written items -/
 
@@ -140,110 +143,137 @@ private theorem nested {d : DeclView} {tok : WTok} {ts : TyW} {fuel n : Nat}
 
 /-! ## A slot at the original writer -/
 
-structure Writer (e : SuccessfulEntry) (sc : NameScope) : Prop where
+structure Writer (pr : Params) (l3 : L3Params) (p : Modules.Program) (sc : NameScope) : Prop where
   selected : ∃ u, Selection.InUnit u sc
-  source : sc = NameScope.of e.pr e.l3 e.p sc.m sc.f sc.d
+  source : sc = NameScope.of pr l3 p sc.m sc.f sc.d
 
-private theorem Writer.record (h : Writer e sc) :
-    sc.m ∈ e.p.unitModules ∧ (sc.f, sc.d) ∈ moduleDecls e.p sc.m := by
+private theorem Writer.record (h : Writer pr l3 p sc) :
+    sc.m ∈ p.unitModules ∧ (sc.f, sc.d) ∈ moduleDecls p sc.m := by
   obtain ⟨u, v⟩ := h.selected
-  have p : sc.p = e.p := congrArg NameScope.p h.source
-  rw [← p]
+  have same : sc.p = p := congrArg NameScope.p h.source
+  rw [← same]
   exact ⟨by simp only [Modules.Program.unitModules, v.formed]; exact v.home,
     List.mem_flatMap.mpr ⟨sc.f, v.file, List.mem_map.mpr ⟨sc.d, v.decl, rfl⟩⟩⟩
 
-private theorem Writer.shape (h : Writer e sc) : SourceRecord.shape sc.d = true := by
-  obtain ⟨_, _, pass⟩ := e.modules
+private theorem Writer.shape (passed : ModulesPass pr l3 sel p u) (h : Writer pr l3 p sc) :
+    SourceRecord.shape sc.d = true := by
   obtain ⟨_, v⟩ := h.selected
-  have p : sc.p = e.p := congrArg NameScope.p h.source
-  exact pass.source.shape sc.f sc.d (by rw [← p]; exact v.decl)
+  have same : sc.p = p := congrArg NameScope.p h.source
+  exact passed.source.shape sc.f sc.d (by rw [← same]; exact v.decl)
 
-/-- Each supplied const has an integer receiver at the same position of
-the header its writer reads, the one lookup selects. A function with no
-const positions needs no slot. -/
-def Supplied (e : SuccessfulEntry) (r : DeclRef) (ks : List Kind) : Prop :=
-  ∀ m n, r = .decl m n → ∀ j : Nat, ks[j]? = some .const →
-    ∃ sc q pt s d cls dst name ty, Writer e sc ∧
-      lookup sc (fnArgUse q pt s) = .ok (.target (.decl r d) cls) ∧ scopeOf sc r d = some dst ∧
-      (expandParams dst d.header.generics)[j]? = some (XParam.c name ty) ∧ ty.intRange?.isSome = true
+/-- Each const of a list that fits the header a writer reads has an integer
+receiver at its position of that header, the one lookup selects. A function
+with no const positions needs no slot. -/
+def Supplied (pr : Params) (l3 : L3Params) (p : Modules.Program) (r : DeclRef) (ks : List Kind) : Prop :=
+  ∀ m n, r = .decl m n → (boundaryScope pr l3 p r).map header = some ks →
+    ∀ j : Nat, ks[j]? = some .const →
+      ∃ sc q pt s d cls dst name ty, Writer pr l3 p sc ∧
+        lookup sc (fnArgUse q pt s) = .ok (.target (.decl r d) cls) ∧ scopeOf sc r d = some dst ∧
+        (expandParams dst d.header.generics)[j]? = some (XParam.c name ty) ∧ ty.intRange?.isSome = true
 
-private theorem supplied (applications : ConstApplications e.pr e.l3 e.p) {root head : Nat}
-    (src : Writer e sc) (app : ConstApplication sc root head pt s .callable q ws)
+/-- The head read by the record agrees with lookup, and the header it names
+has a const parameter wherever the list has a const. -/
+private theorem received (src : Writer pr l3 p sc) (path : q ∈ sc.d.paths) {d : DeclView} {cls : DeclClass}
+    (looked : lookup sc (fnArgUse q pt s) = .ok (.target (.decl r d) cls))
+    {ks : List Kind} (fits : (boundaryScope pr l3 p r).map header = some ks) {j : Nat}
+    (at_ : ks[j]? = some .const) :
+    ConstHeadAgrees sc pt s .callable q ∧ ∃ dst name ty, scopeOf sc r d = some dst ∧
+      (expandParams dst d.header.generics)[j]? = some (XParam.c name ty) ∧
+      ReceivesConst sc .callable q j ty := by
+  obtain ⟨_, v⟩ := src.selected
+  obtain ⟨n, f, rfl, source, hdr⟩ := ApplicationReports.sourceHeader v path looked
+  have kind : d.kind = .func := ApplicationReports.function_kind (u := fnArgUse q pt s) rfl rfl looked
+  have lex := ViewProof.lexical (u := fnArgUse q pt s) rfl rfl looked
+  have resolved : Modules.resolvePath sc.pr sc.p sc.m sc.f .callable q =
+      some (.decl (.decl n d.name) d) := by
+    rcases lex.2.2.1 with h | h
+    · exact h
+    · exact (ViewProof.no_value_function kind h).elim
+  refine ⟨⟨_, cls, resolved, looked⟩, ?_⟩
+  let dst := NameScope.of sc.pr sc.l3 sc.p n f d
+  have scope : scopeOf sc (.decl n d.name) d = some dst := by simp [scopeOf, source, dst]
+  have ePr : sc.pr = pr := congrArg NameScope.pr src.source
+  have eL3 : sc.l3 = l3 := congrArg NameScope.l3 src.source
+  have eP : sc.p = p := congrArg NameScope.p src.source
+  rw [← ePr, ← eL3, ← eP] at fits
+  have heads : header dst = ks := Option.some.inj (hdr.symm.trans fits)
+  have atHead : (header dst)[j]? = some .const := by rw [heads]; exact at_
+  rw [header_eq, List.getElem?_map] at atHead
+  obtain ⟨y, hy, ky⟩ := Option.map_eq_some_iff.mp atHead
+  cases y <;> cases ky
+  rename_i name ty
+  refine ⟨dst, name, ty, scope, hy, ?_⟩
+  unfold ReceivesConst
+  rw [resolved]
+  exact ⟨dst, name, scope, hy⟩
+
+private theorem supplied (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
+    {root head : Nat} (src : Writer pr l3 p sc) (path : q ∈ sc.d.paths)
+    (app : ConstApplication sc root head pt s .callable q ws)
     (target : fnTarget sc q pt s = some r) (ex : Expands sc pt s ws xs) :
-    Supplied e r (xs.map Argument.kind) := by
-  intro m0 n0 named j k
+    Supplied pr l3 p r (xs.map Argument.kind) := by
+  intro m0 n0 named fits j k
+  have atJ := k
   rw [List.getElem?_map] at k
   obtain ⟨x, hx, kind⟩ := Option.map_eq_some_iff.mp k
   cases x <;> cases kind
   rename_i c
-  obtain ⟨sel, u, pass⟩ := e.modules
   obtain ⟨hm, hd⟩ := src.record
-  have cover := constArgumentSources e.pr e.l3 e.p sc.m hm _ _ hd
+  have cover := constArgumentSources pr l3 p sc.m hm _ _ hd
   dsimp only at cover
-  rw [(moduleReportSources _ _ sel _ u pass sc.m hm).2.staged, ← src.source] at cover
-  have fmt := pass.source.shape
-  have same : sc.p = e.p := congrArg NameScope.p src.source
+  rw [(moduleReportSources _ _ sel _ u passed sc.m hm).2.staged, ← src.source] at cover
+  have same : sc.p = p := congrArg NameScope.p src.source
   have locals : sc.locals = localsOf sc.d := congrArg NameScope.locals src.source
-  have inputs := app.inputs (by rw [same]; exact fmt) locals src.shape cover.1 ex
+  have inputs := app.inputs (by rw [same]; exact passed.source.shape) locals (src.shape passed) cover.1 ex
   have atApp := cover.2.2.2.2.2 _ _ _ _ _ _ _ app
-  obtain ⟨a, ha, hr, hh, pos, elaborated⟩ := (atApp.2.2 inputs xs ex).2.1 j c hx
-  have given := applications sc.m hm sc.f sc.d hd
-  rw [← src.source] at given
-  obtain ⟨agrees, _, _, receives⟩ :=
-    given a c elaborated (.inl ha) pt s .callable q ws (by rw [hr, hh]; exact app)
-  obtain ⟨ty, rc⟩ := receives ha
-  have recv := (atApp.2.1 agrees a ha hr hh ty).mpr rc
-  have integer := (e.inputs.receivers hm hd).1
+  obtain ⟨a, ha, hr, hh, pos, _⟩ := (atApp.2.2 inputs xs ex).2.1 j c hx
+  have looked : ∃ d cls, lookup sc (fnArgUse q pt s) = .ok (.target (.decl r d) cls) := by
+    unfold fnTarget at target
+    split at target
+    next r' d cls looked =>
+      cases target
+      exact ⟨d, cls, looked⟩
+    next n sg cls looked =>
+      cases target
+      cases named
+    · cases target
+  obtain ⟨d, cls, looked⟩ := looked
+  obtain ⟨agrees, dst, name, ty, scope, entry, rc⟩ := received src path looked fits atJ
+  have recv := (atApp.2.1 agrees a ha hr hh ty).mpr (by rw [pos]; exact rc)
+  have integer := (given.receivers hm hd).1
   rw [← src.source] at integer
   unfold integerReceivers at integer
   have test := List.all_eq_true.mp integer a ha
   rw [recv] at test
-  have int : ty.intRange?.isSome = true := test
-  obtain ⟨found, cls, resolved, looked⟩ := agrees
-  have callable : ¬((Modules.Domain.callable == Modules.Domain.typeName) = true) := by decide
-  simp only [ite_eq_right callable] at looked
-  unfold ReceivesConst at rc
-  rw [resolved, pos] at rc
-  cases found with
-  | decl r' d =>
-    have selected : fnTarget sc q pt s = some r' := by simp [fnTarget, looked]
-    rw [selected] at target
-    cases target
-    obtain ⟨dst, name, scope, entry⟩ := rc
-    exact ⟨sc, q, pt, s, d, cls, dst, name, ty, src, looked, scope, entry, int⟩
-  | prelude n _ =>
-    have selected : fnTarget sc q pt s = some (.prel n) := by simp [fnTarget, looked]
-    rw [selected] at target
-    cases target
-    cases named
-  | module _ => simp at rc
-  | variant _ _ _ => simp at rc
+  exact ⟨sc, q, pt, s, d, cls, dst, name, ty, src, looked, scope, entry, test⟩
 
 /-! ## Functions nested in an expanded list -/
 
-private def Traced (e : SuccessfulEntry) (x : Argument) : Prop :=
-  ∀ r ys, Subterm x (.function r ys) → Supplied e r (ys.map Argument.kind)
+private def Traced (pr : Params) (l3 : L3Params) (p : Modules.Program) (x : Argument) : Prop :=
+  ∀ r ys, Subterm x (.function r ys) → Supplied pr l3 p r (ys.map Argument.kind)
 
-private def AllTraced (e : SuccessfulEntry) (xs : List Argument) : Prop :=
-  ∀ x ∈ xs, Traced e x
+private def AllTraced (pr : Params) (l3 : L3Params) (p : Modules.Program) (xs : List Argument) : Prop :=
+  ∀ x ∈ xs, Traced pr l3 p x
 
-private theorem AllTraced.single {x : Argument} (h : Traced e x) : AllTraced e [x] := by
+private theorem AllTraced.single {x : Argument} (h : Traced pr l3 p x) : AllTraced pr l3 p [x] := by
   intro y mem
   rw [List.mem_singleton.mp mem]
   exact h
 
-private theorem AllTraced.append (h : AllTraced e xs) (k : AllTraced e ys) : AllTraced e (xs ++ ys) :=
+private theorem AllTraced.append (h : AllTraced pr l3 p xs) (k : AllTraced pr l3 p ys) :
+    AllTraced pr l3 p (xs ++ ys) :=
   fun x mem => (List.mem_append.mp mem).elim (h x) (k x)
 
-private theorem tracedFunction (head : Supplied e r (xs.map Argument.kind))
-    (args : AllTraced e xs) : Traced e (.function r xs) := by
+private theorem tracedFunction (head : Supplied pr l3 p r (xs.map Argument.kind))
+    (args : AllTraced pr l3 p xs) : Traced pr l3 p (.function r xs) := by
   intro f ys part
   cases part with
   | self => exact head
   | function _ _ x _ hx sub => exact args x hx f ys sub
 
-private theorem forwarded (e : SuccessfulEntry) (sc : NameScope) (gi : Nat) (g : Modules.Generic) :
-    AllTraced e (forwards sc gi g) := by
+private theorem forwarded (pr : Params) (l3 : L3Params) (p : Modules.Program)
+    (sc : NameScope) (gi : Nat) (g : Modules.Generic) :
+    AllTraced pr l3 p (forwards sc gi g) := by
   intro x hx f ys part
   rcases List.mem_append.mp hx with bind | member
   · obtain ⟨_, _, eq⟩ := List.mem_map.mp bind
@@ -253,8 +283,9 @@ private theorem forwarded (e : SuccessfulEntry) (sc : NameScope) (gi : Nat) (g :
     split at eq <;> cases eq
     cases part
 
-private theorem expansion (applications : ConstApplications e.pr e.l3 e.p) (ex : Expands sc pt s ws xs) :
-    Writer e sc → Selection.Written sc.d ws.flatten → Slices sc.d pt ws → AllTraced e xs := by
+private theorem expansion (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
+    (ex : Expands sc pt s ws xs) : Writer pr l3 p sc → Selection.Written sc.d ws.flatten →
+      Slices sc.d pt ws → AllTraced pr l3 p xs := by
   induction ex with
   | nil => exact fun _ _ _ _ h => nomatch h
   | append sc pt s w ws xs ys _ _ first rest =>
@@ -300,7 +331,9 @@ private theorem expansion (applications : ConstApplications e.pr e.l3 e.p) (ex :
     have get := fnArgTarget_ordinary_ref ht hr
     unfold fnTarget at get
     rw [lookupByRoleOnly sc (fnArgUse q pt s) (fnArgUse q pt site) rfl rfl rfl rfl] at get
-    exact supplied applications src app get (expansion_at ex site)
+    exact supplied passed given src
+      (written (.fnArg q n) (by simp) q (by simp [WTok.paths, Modules.Path.callablePaths])) app get
+      (expansion_at ex site)
   | boundMember sc pt s q r b j dst args selected ht _ _ hp _ ih =>
     intro src hw _
     let path : Modules.Path := { q with comps := q.comps.dropLast }
@@ -321,13 +354,13 @@ private theorem expansion (applications : ConstApplications e.pr e.l3 e.p) (ex :
     obtain ⟨u, v⟩ := src.selected
     have hq := paths (.name q 0) (by simp) q (by simp [WTok.paths, WTok.path?])
     have vb := v.scope (v.binding hq hg) hb
-    have atBinding : Writer e dst := by
+    have atBinding : Writer pr l3 p dst := by
       refine ⟨⟨u, vb⟩, ?_⟩
       obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp hb
-      have pr : sc.pr = e.pr := congrArg NameScope.pr src.source
-      have l3 : sc.l3 = e.l3 := congrArg NameScope.l3 src.source
-      have p : sc.p = e.p := congrArg NameScope.p src.source
-      rw [pr, l3, p]
+      have ePr : sc.pr = pr := congrArg NameScope.pr src.source
+      have eL3 : sc.l3 = l3 := congrArg NameScope.l3 src.source
+      have eP : sc.p = p := congrArg NameScope.p src.source
+      rw [ePr, eL3, eP]
       rfl
     have hd : dst.d = b := by
       obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp hb
@@ -359,7 +392,7 @@ private theorem expansion (applications : ConstApplications e.pr e.l3 e.p) (ex :
       apply List.mem_append_right
       apply List.mem_append_right
       exact List.mem_map.mpr ⟨entry, mem, rfl⟩
-  | group => exact fun _ _ _ => forwarded _ _ _ _
+  | group => exact fun _ _ _ => forwarded _ _ _ _ _ _
 
 /-! ## From the caller to a reachable instance -/
 
@@ -384,17 +417,17 @@ private theorem directTarget {i : Nat} {c : CallW} {m f d}
     have eqd : b = d := of_decide_eq_true equal
     rw [← eqd, eq_of_beq same]
 
-private theorem useCall (applications : ConstApplications e.pr e.l3 e.p) {i : Nat} {c : CallW}
-    (src : Writer e sc)
+private theorem useCall (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
+    {i : Nat} {c : CallW} (src : Writer pr l3 p sc)
     (hc : (i, c) ∈ sc.d.writtenCalls)
     (get : (∀ m n, r = .decl m n → fnTarget sc c.callee (some i) c.site = some r))
-    (ex : Expands sc (some i) c.site c.targs xs) : Traced e (.function r xs) := by
+    (ex : Expands sc (some i) c.site c.targs xs) : Traced pr l3 p (.function r xs) := by
   by_cases empty : c.targs = []
   · rw [empty] at ex
     cases ex
-    exact tracedFunction (fun _ _ _ j k => by simp at k) (fun _ h => nomatch h)
+    exact tracedFunction (fun _ _ _ _ j k => by simp at k) (fun _ h => nomatch h)
   have args : SourceRecord.items c.targs = true := by
-    have shape := src.shape
+    have shape := src.shape passed
     unfold SourceRecord.shape at shape
     have calls := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp shape).1).2
     exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp calls _ hc)).2
@@ -406,14 +439,15 @@ private theorem useCall (applications : ConstApplications e.pr e.l3 e.p) {i : Na
   obtain ⟨root, atRoot⟩ := List.mem_iff_getElem?.mp mem
   have app : ConstApplication sc root 0 (some i) c.site .callable c.callee c.targs :=
     ⟨_, [], c.targs.flatten, [], atRoot, rfl, takeAll args, .inl ⟨rfl, rfl⟩⟩
-  refine tracedFunction (fun m n h => supplied applications src app (get m n h) ex m n h)
-    (expansion applications ex src (Selection.written_call hc).2 ?_)
+  refine tracedFunction
+    (fun m n h => supplied passed given src (Selection.written_callee hc) app (get m n h) ex m n h)
+    (expansion passed given ex src (Selection.written_call hc).2 ?_)
   apply slices (pre := [.fnArg c.callee c.targs.length]) (post := []) (s := c.site)
   rw [List.append_nil]
   exact mem
 
-private theorem call (applications : ConstApplications e.pr e.l3 e.p) {a : Argument}
-    (src : Writer e sc) (use : Call sc s a) : Traced e a := by
+private theorem call (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
+    {a : Argument} (src : Writer pr l3 p sc) (use : Call sc s a) : Traced pr l3 p a := by
   obtain ⟨i, c, hc, _, ht⟩ := use
   simp only [TargetOf] at ht
   split at ht
@@ -423,9 +457,9 @@ private theorem call (applications : ConstApplications e.pr e.l3 e.p) {a : Argum
     exact fun _ _ h => nomatch h
   · rename_i m f d get
     obtain ⟨_, ex, rfl⟩ := ht
-    exact useCall applications src hc (fun _ _ _ => directTarget get) ex
+    exact useCall passed given src hc (fun _ _ _ => directTarget get) ex
   · obtain ⟨_, _, ex, rfl⟩ := ht
-    exact useCall applications src hc (fun _ _ h => nomatch h) ex
+    exact useCall passed given src hc (fun _ _ h => nomatch h) ex
   · contradiction
 
 private theorem kinds (law : ArgumentSubstitution) {zs : List Argument}
@@ -439,15 +473,15 @@ private theorem kinds (law : ArgumentSubstitution) {zs : List Argument}
     obtain ⟨b, bs, head, tail, rfl⟩ := subst_cons sub
     rw [List.map_cons, List.map_cons, (law _ _ _ head).1, ih tail]
 
-private theorem step (law : ArgumentSubstitution) (checks : RootChecks e)
-    (applications : ConstApplications e.pr e.l3 e.p) {i j : Instance}
-    (reach : e.reaches i) (seen : Traced e (.function i.fn i.args))
-    (edge : Calls e.pr e.l3 e.p i j) : Traced e (.function j.fn j.args) := by
+private theorem step (law : ArgumentSubstitution)
+    (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
+    (entry : Entry pr l3 p start) {i j : Instance}
+    (reach : Reachable pr l3 p start i) (seen : Traced pr l3 p (.function i.fn i.args))
+    (edge : Calls pr l3 p i j) : Traced pr l3 p (.function j.fn j.args) := by
   obtain ⟨_, sc, a, body, written, sub⟩ := edge
-  have src : Writer e sc := by
-    obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := (RootArguments.definition_facts e checks i sc reach body).1
-    obtain ⟨_, _, pass⟩ := e.modules
-    obtain ⟨u, bound⟩ := typedUnitOk pass.raw.bound
+  have src : Writer pr l3 p sc := by
+    obtain ⟨u, bound⟩ := typedUnitOk passed.raw.bound
+    obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := reachable_definition_scope bound entry reach body
     simp only [Modules.Program.unitModules, bound] at hm
     obtain ⟨g, hg, row⟩ := List.mem_flatMap.mp hd
     obtain ⟨_, hd, eq⟩ := List.mem_map.mp row
@@ -456,25 +490,26 @@ private theorem step (law : ArgumentSubstitution) (checks : RootChecks e)
   intro f ys part
   rcases function_origin sub part with ⟨xs, hs, hs'⟩ | ⟨x, hx, old⟩
   · rw [kinds law hs']
-    exact call applications src written _ _ hs
+    exact call passed given src written _ _ hs
   · exact seen _ _ (.function _ _ x _ hx old)
 
 /-- At the entry there are no const arguments. At every other instance
 use the original supply of its function, regardless of forwarding. -/
-theorem reachable (law : ArgumentSubstitution) (checks : RootChecks e)
-    (applications : ConstApplications e.pr e.l3 e.p) {i : Instance}
-    (reach : e.reaches i) : Supplied e i.fn (i.args.map Argument.kind) := by
-  have walk : ∀ i j, Walk (Calls e.pr e.l3 e.p) i j → e.reaches i →
-      Traced e (.function i.fn i.args) → Traced e (.function j.fn j.args) := by
+theorem reachable (law : ArgumentSubstitution)
+    (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
+    (entry : Entry pr l3 p start) {i : Instance}
+    (reach : Reachable pr l3 p start i) : Supplied pr l3 p i.fn (i.args.map Argument.kind) := by
+  have walk : ∀ i j, Walk (Calls pr l3 p) i j → Reachable pr l3 p start i →
+      Traced pr l3 p (.function i.fn i.args) → Traced pr l3 p (.function j.fn j.args) := by
     intro i j path
     induction path with
     | refl => exact fun _ h => h
     | next i j _ edge _ ih =>
       intro seen h
       exact ih (GeneratedProof.joinWalk seen (.next i j j edge (.refl j)))
-        (step law checks applications seen h edge)
-  have initial : Traced e (.function e.r []) :=
-    tracedFunction (fun _ _ _ j k => by simp at k) (fun _ h => nomatch h)
+        (step law passed given entry seen h edge)
+  have initial : Traced pr l3 p (.function start []) :=
+    tracedFunction (fun _ _ _ _ j k => by simp at k) (fun _ h => nomatch h)
   exact walk _ _ reach (.refl _) initial _ _ (.self _)
 
 end Kernel.L3.RootValues.Receivers
