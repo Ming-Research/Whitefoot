@@ -812,33 +812,6 @@ fn {plain}(value: u64) -> result: u64 pure {{
     )
 }
 
-/// `statements` run where `p` is `base + seen^[0]` and `far` is `far_at`,
-/// both inside `out`, after `settled` has told that `seen^[0] < 4`.
-fn two_accesses(far_at: &str, statements: &str) -> String {
-    format!(
-        "{SETTLED}{}{}",
-        beside("named", "plain"),
-        spread(
-            "",
-            &format!(
-                "    let at = seen^[0_u64];
-    if at < 1000000_u64 {{
-      let p = base + at;
-      let far = {far_at};
-      if p < out^.len {{
-        if far < out^.len {{
-          let one = settled(value: at);
-          invariant small: at < 4_u64;
-          set out^[p] = k;
-{statements}        }}
-      }}
-    }}
-"
-            )
-        )
-    )
-}
-
 /// How many members the run that holds the call of `name` has.
 fn members_beside(permissions: &FunctionPermissions, name: &str) -> usize {
     permissions
@@ -852,32 +825,62 @@ fn members_beside(permissions: &FunctionPermissions, name: &str) -> usize {
 /// that the first yields: `named` ensures nothing the certificate needs.
 #[test]
 fn of_two_runs_beside_each_other_only_the_one_the_certificate_needs_yields() {
-    let source = two_accesses(
-        "base + 9000_u64",
-        "          let next = named(value: one);
-          let two = peek(cell: &out^[far]);
-",
+    // Each iteration reads an element of its own, so what the one that peeks
+    // knows of its `at` says nothing of the one that writes.
+    let source = format!(
+        "{SETTLED}{}{}",
+        beside("named", "plain"),
+        spread(
+            "",
+            "    if k < seen^.len {
+      let at = seen^[k];
+      if at < 1000000_u64 {
+        let p = base + at;
+        let far = base + 9000_u64;
+        if p < out^.len {
+          if far < out^.len {
+            let one = settled(value: at);
+            invariant small: at < 4_u64;
+            set out^[p] = k;
+            let next = named(value: one);
+            let two = peek(cell: &out^[far]);
+          }
+        }
+      }
+    }
+"
+        )
     );
     let judged = permissions(&source, "spread");
     assert_eq!(loops(&judged), [true], "{judged:?}");
-    assert!(together(&judged, ["named", "peek"]), "{judged:?}");
-    assert!(verdict(&judged, "named", "peek").is_eligible());
+    let kept = verdict(&judged, "named", "peek");
+    assert!(kept.is_eligible(), "{kept:?}");
     // The write begins a run: `settled` keeps only the proof statement.
     assert_eq!(members_beside(&judged, "settled"), 2, "{judged:?}");
 }
 
-/// Both accesses need what `settled` ensures. Once the first begins a run,
-/// the second may stay in it.
+/// Both reads need what `settled` ensures. Once the first begins a run, the
+/// second may stay in it.
 #[test]
 fn of_two_members_of_one_run_only_the_first_that_needs_the_call_yields() {
-    let source = two_accesses(
-        "p + 4000_u64",
-        "          let two = peek(cell: &out^[far]);\n",
+    let judged = permissions(
+        &called(
+            "        invariant small: at < 4_u64;
+        let two = peek(cell: &out^[p]);
+        let three = peek(cell: &out^[p]);
+",
+        ),
+        "spread",
     );
-    let judged = permissions(&source, "spread");
     assert_eq!(loops(&judged), [true], "{judged:?}");
     assert_eq!(members_beside(&judged, "settled"), 2, "{judged:?}");
+    let kept = verdict(&judged, "peek", "peek");
+    assert!(kept.is_eligible(), "{kept:?}");
     assert_eq!(members_beside(&judged, "peek"), 2, "{judged:?}");
+}
+
+fn indented(lines: &str) -> String {
+    lines.lines().map(|line| format!("  {line}\n")).collect()
 }
 
 /// Four loops and three links of a chain take every judgment. Each link's
@@ -886,47 +889,51 @@ fn of_two_members_of_one_run_only_the_first_that_needs_the_call_yields() {
 /// runs before and after the chain were, and keep their overlap.
 #[test]
 fn runs_already_answered_for_keep_their_overlap_when_the_judgments_are_used_up() {
-    let chain = "    let early = vouch_early(value: k);
-    let calm = plain_early(value: k);
-    for (i in 0_u64..3_u64) {
-      let idle = i;
-    }
-    let at0 = seen^[0_u64];
-    let at1 = seen^[5_u64];
-    let at2 = seen^[6_u64];
-    let at3 = seen^[7_u64];
-    let p0 = base +wrap at0;
-    let p1 = base +wrap at1;
-    let p2 = base +wrap at2;
-    let p3 = base +wrap at3;
-    if p0 < out^.len {
-      if p1 < out^.len {
-        if p2 < out^.len {
-          if p3 < out^.len {
-            let one = settled(value: at0);
-            invariant small0: at0 < 4_u64;
-            let two = watched(cell: &out^[p0], value: at1);
-            let mid1 = other(value: one);
-            invariant small1: at1 < 4_u64;
-            let three = watched(cell: &out^[p1], value: at2);
-            let mid2 = other(value: mid1);
-            invariant small2: at2 < 4_u64;
-            let four = watched(cell: &out^[p2], value: at3);
-            let mid3 = other(value: mid2);
-            invariant small3: at3 < 4_u64;
-            let last = peek(cell: &out^[p3]);
-            let late = vouch_late(value: mid3);
-            let still = plain_late(value: k);
-          }
-        }
-      }
-    }
+    let tested = |test: &dyn Fn(usize) -> String, inner: String| {
+        (0..4).rev().fold(inner, |inner, link| {
+            format!("if {} {{\n{}}}\n", test(link), indented(&inner))
+        })
+    };
+    let links = "let one = settled(value: at0);
+invariant small0: at0 < 4_u64;
+let two = watched(cell: &out^[p0], value: at1);
+let mid1 = other(value: one);
+invariant small1: at1 < 4_u64;
+let three = watched(cell: &out^[p1], value: at2);
+let mid2 = other(value: mid1);
+invariant small2: at2 < 4_u64;
+let four = watched(cell: &out^[p2], value: at3);
+let mid3 = other(value: mid2);
+invariant small3: at3 < 4_u64;
+let last = peek(cell: &out^[p3]);
+let late = vouch_late(value: mid3);
+let still = plain_late(value: k);
 ";
+    let inside = tested(&|link| format!("p{link} < out^.len"), links.to_owned());
+    let places = (0..4)
+        .map(|link| format!("let p{link} = base + at{link};\n"))
+        .collect::<String>();
+    let small = tested(
+        &|link| format!("at{link} < 4000_u64"),
+        format!("{places}{inside}"),
+    );
+    let chain = format!(
+        "let early = vouch_early(value: k);
+let calm = plain_early(value: k);
+for (i in 0_u64..3_u64) {{
+  let idle = i;
+}}
+let at0 = seen^[0_u64];
+let at1 = seen^[5_u64];
+let at2 = seen^[6_u64];
+let at3 = seen^[7_u64];
+{small}"
+    );
     let source = format!(
         "{SETTLED}{WATCHED}{}{}{}",
         beside("vouch_early", "plain_early"),
         beside("vouch_late", "plain_late"),
-        needed_loops(4, chain)
+        needed_loops(4, &indented(&indented(&chain)))
     );
     let judged = permissions(&source, "spread");
     assert_eq!(
