@@ -64,6 +64,8 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) node: &'a (dyn Fn(&NodePath) -> Option<String> + Sync),
     #[cfg(test)]
     pub(crate) location: &'a (dyn Fn(&NodePath) -> Option<(String, u64)> + Sync),
+    /// The source text of a function instance's whole declaration.
+    pub(crate) declaration: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A function instance's name.
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A module's source, as its package and path name it.
@@ -192,6 +194,7 @@ impl<'a> ProgramAnalysis<'a> {
                     node: &|_: &NodePath| -> Option<String> { None },
                     #[cfg(test)]
                     location: &|_: &NodePath| None,
+                    declaration: &|_: super::model::FunctionId| -> Option<String> { None },
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,

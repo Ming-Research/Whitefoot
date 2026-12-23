@@ -144,6 +144,7 @@ fn with_forms_of(
             names: crate::semantic::analysis_form::SourceNames {
                 node: &|_: &crate::NodePath| -> Option<String> { None },
                 location: &|_: &crate::NodePath| None,
+                declaration: &|_: crate::semantic::model::FunctionId| -> Option<String> { None },
                 function: &|_: crate::semantic::model::FunctionId| -> Option<String> { None },
                 module: &|_: crate::ModuleId| -> Option<String> { None },
                 supplied: &|_: crate::semantic::model::FunctionId| false,

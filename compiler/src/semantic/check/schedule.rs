@@ -167,6 +167,7 @@ impl Checker<'_, '_> {
                 let node = |path: &crate::NodePath| names.node(path);
                 #[cfg(test)]
                 let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
+                let declaration = |id: crate::semantic::model::FunctionId| names.declaration(id);
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
                 let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -187,6 +188,7 @@ impl Checker<'_, '_> {
                         node: &node,
                         #[cfg(test)]
                         location: &location,
+                        declaration: &declaration,
                         function: &function,
                         module: &module,
                         supplied: &supplied,
@@ -445,6 +447,7 @@ impl Checker<'_, '_> {
                     let node = |path: &crate::NodePath| names.node(path);
                     #[cfg(test)]
                     let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
+                    let declaration = |id: crate::semantic::model::FunctionId| names.declaration(id);
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
@@ -465,6 +468,7 @@ impl Checker<'_, '_> {
                             node: &node,
                             #[cfg(test)]
                             location: &location,
+                            declaration: &declaration,
                             function: &function,
                             module: &module,
                             supplied: &supplied,
@@ -695,6 +699,8 @@ struct CheckerNames<'t> {
     /// empty elsewhere; read before the analyses because the declaration
     /// inventory is not shared between the threads they run on.
     supplied: &'t [bool],
+    /// The node of each function instance's declaration, by its id.
+    declared: Vec<Option<crate::NodePath>>,
 }
 
 impl<'t> CheckerNames<'t> {
@@ -713,11 +719,23 @@ impl<'t> CheckerNames<'t> {
                 .source_bundle(),
             functions,
             supplied,
+            declared: functions
+                .iter()
+                .map(|checked| {
+                    let declarations = types.declarations.resolved.declarations();
+                    let record = declarations.get(checked.function.declaration.index())?;
+                    Some(record.origin().node().clone())
+                })
+                .collect(),
         }
     }
 
     fn node(&self, path: &crate::NodePath) -> Option<String> {
         self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
+    }
+
+    fn declaration(&self, function: crate::semantic::model::FunctionId) -> Option<String> {
+        self.node(self.declared.get(function.0 as usize)?.as_ref()?)
     }
 
     fn function(&self, function: crate::semantic::model::FunctionId) -> Option<String> {

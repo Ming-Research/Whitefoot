@@ -444,9 +444,10 @@ fn holds_entry(walk: &Walk<'_>, state: &mut State<'_>, point: Point, name: &str)
 /// The callee whose range requirement `formed` is a goal of, and the
 /// declarations that restate it in this function's contract
 /// [`range_text::restated`], where its text names a definition instead of
-/// writing it out, so that no other route writes the clause. The restated
-/// clause binds no name of a parameter, and no clause of the function has its
-/// name.
+/// writing it out, so that no other route writes the clause. Neither the
+/// restated clause nor a restated definition takes a name the function's
+/// declaration has anywhere, and the clause binds no name it declares, so that
+/// none redeclares another [TYPE-6].
 fn restatement(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -463,12 +464,13 @@ fn restatement(
     if !range_text::at_call(clause, &contract.names, &passed).1 {
         return Ok(None);
     }
-    let parameters = &walk.context.function.parameters;
-    let (contracts, function) = (walk.context.contracts, walk.context.function.id);
-    let own = || contracts.requirements(function).iter().chain(contracts.postconditions(function));
-    let name = range_text::clause_name(clause);
-    if range_text::bound_names(clause).iter().any(|bound| parameters.iter().any(|parameter| parameter.name == *bound))
-        || own().any(|other| range_text::clause_name(&other.spelling) == name)
+    let declaration = walk.context.names.declaration.as_str();
+    let taken = range_text::words(declaration);
+    let (Some(name), false) = (range_text::clause_name(clause), declaration.is_empty()) else {
+        return Ok(None);
+    };
+    if taken.contains(&name)
+        || range_text::bound_names(clause).iter().any(|bound| range_text::declares(declaration, bound))
     {
         return Ok(None);
     }
@@ -477,14 +479,14 @@ fn restatement(
     let mut restating = Vec::new();
     for (label, argument) in &passed {
         let place = argument.strip_prefix('&').or_else(|| argument.strip_prefix("move ")).unwrap_or(argument);
-        if argument.starts_with(|first: char| first.is_ascii_digit() || first == '\'')
+        // [FORM-5] a negative literal carries its sign.
+        let literal = argument.strip_prefix('-').unwrap_or(argument);
+        if literal.starts_with(|first: char| first.is_ascii_digit() || first == '\'')
             || holds_entry(walk, state, point, place)?
         {
             restating.push(*label);
         }
     }
-    let mut taken = parameters.iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>();
-    taken.extend(own().flat_map(|other| &other.names).map(|(name, _)| name.as_str()));
     let declarations = range_text::restated(clause, &contract.names, &passed, &restating, &taken);
     Ok(declarations.and_then(|declarations| Some((walk.context.names.functions.get(&call.callee)?.clone(), declarations))))
 }

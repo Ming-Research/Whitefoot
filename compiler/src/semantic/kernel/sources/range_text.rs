@@ -102,6 +102,27 @@ fn names(text: &str) -> Vec<Name<'_>> {
     found
 }
 
+/// Every word of the source `text`: each name it declares is one of them.
+pub(super) fn words(text: &str) -> Vec<&str> {
+    text.split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// Whether the source `text` may declare `name`: it follows `define`, or a
+/// `:` follows it as one follows a parameter or a result.
+pub(super) fn declares(text: &str, name: &str) -> bool {
+    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    text.match_indices(name).any(|(at, _)| {
+        let (before, after) = (&text[..at], &text[at + name.len()..]);
+        if before.ends_with(word) || after.starts_with(word) {
+            return false;
+        }
+        let after = after.trim_start();
+        before.trim_end().ends_with("define") || (after.starts_with(':') && !after.starts_with("::"))
+    })
+}
+
 /// The variables the range clause `text` binds.
 pub(super) fn bound_names(text: &str) -> Vec<&str> {
     let bound = names(text).into_iter().filter(|name| text[name.end..].starts_with(" in "));
