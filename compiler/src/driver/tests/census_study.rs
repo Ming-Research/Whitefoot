@@ -72,6 +72,7 @@ impl Tally {
     }
 
     fn problem(&mut self, problem: &ProblemCount, place: &str) {
+        let function = place;
         let place = format!("{place} {} size={} cases={}", problem.kind, problem.size, problem.cases);
         self.quantity("size", problem.size, &place);
         if problem.over_ceiling {
@@ -90,7 +91,8 @@ impl Tally {
         };
         *self.histograms.entry(("level", level)).or_default() += 1;
         match problem.level {
-            None => self.list("open", place.clone()),
+            // By function, since a rejected case leaves many.
+            None => self.list("open", function.to_owned()),
             Some(Level::At(level)) if level > PROBE_LEVEL => self.list("level above 2", format!("{place} level={level}")),
             Some(Level::Above) => self.list("level above 2", format!("{place} level above {MAX_LEVEL}")),
             Some(Level::Unknown) => self.list("level unknown", place.clone()),
@@ -145,11 +147,20 @@ impl Tally {
     fn rows(&self, target: &str) -> Vec<String> {
         let mut rows = vec![format!("functions = {}", self.functions)];
         rows.extend(self.unsupported.iter().map(|(why, count)| format!("unsupported: {why} = {count}")));
-        rows.extend(self.histograms.iter().map(|((name, bucket), count)| format!("histogram {name} {bucket} = {count}")));
+        // One row for each quantity, so that a job's log holds them all.
+        let mut histograms: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for ((name, bucket), count) in &self.histograms {
+            histograms.entry(name).or_default().push(format!("{bucket}:{count}"));
+        }
+        rows.extend(histograms.into_iter().map(|(name, buckets)| format!("histogram {name} = {}", buckets.join(" "))));
         rows.extend(self.greatest.iter().map(|(name, (value, place))| format!("greatest {name} = {value} at {place}")));
         for (kind, places) in &self.listed {
             rows.push(format!("listed {kind} = {}", places.len()));
-            rows.extend(places.iter().take(LISTED).map(|place| format!("  {kind}: {place}")));
+            let mut times: BTreeMap<&str, usize> = BTreeMap::new();
+            for place in places {
+                *times.entry(place).or_default() += 1;
+            }
+            rows.extend(times.into_iter().take(LISTED).map(|(place, times)| format!("  {kind}: {place} ({times})")));
         }
         rows.into_iter().map(|row| format!("CENSUS {target} {row}")).collect()
     }
@@ -414,11 +425,15 @@ fn census_over_target() {
         for unit in &units {
             let tally = Arc::new(Mutex::new(Tally::default()));
             let started = std::time::Instant::now();
-            count_unit(&tally, unit, shard);
+            let refusal = count_unit(&tally, unit, shard);
             let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
             println!("CENSUS shape {}: {} ({}s)", unit.name(), tally.line(), started.elapsed().as_secs());
+            // Some shapes are rejected, for an obligation they leave open.
+            let refusal = refusal.unwrap_or_default();
+            println!("CENSUS shape {} refusal: {}", unit.name(), refusal.lines().next().unwrap_or("none"));
             assert!(!tally.listed.contains_key("violation"), "{:?}", tally.listed.get("violation"));
-            assert!(tally.names.contains("probe") && tally.unsupported.is_empty(), "{:?}", tally.unsupported);
+            assert!(tally.names.contains("probe"), "{} is not judged: {refusal}", unit.name());
+            assert!(tally.unsupported.is_empty(), "{:?}", tally.unsupported);
         }
         return;
     }

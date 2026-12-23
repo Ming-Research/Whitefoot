@@ -66,7 +66,7 @@ fn descent(name: &str, depth: usize, condition: usize) -> String {
 /// through another over the same root.
 pub(super) fn write_and_read(depth: usize) -> String {
     format!(
-        "{}fn probe(s: &S{depth}, n: u64) -> result: u64 reads(s), writes(s) {{\n{}{}  set p{depth}^.a = 1_u64;\n  let v = q{depth}^.a;\n  let w = v + 1_u64;\n  return w;\n}}\n{MAIN}",
+        "{}fn probe(s: &S{depth}, n: u64) -> result: u64 writes(s) {{\n{}{}  set p{depth}^.a = 1_u64;\n  let v = q{depth}^.a;\n  let w = v + 1_u64;\n  return w;\n}}\n{MAIN}",
         structs(depth, "u64"),
         descent("p", depth, 0),
         descent("q", depth, depth),
