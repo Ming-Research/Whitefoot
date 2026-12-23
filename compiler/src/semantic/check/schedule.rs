@@ -785,7 +785,11 @@ impl<'t> CheckerNames<'t> {
                     });
                     let clauses = resolved.postconditions().iter();
                     let routes = clauses
-                        .filter(|clause| declarations.iter().any(|(node, _)| *node == clause.function))
+                        .filter(|clause| {
+                            declarations
+                                .iter()
+                                .any(|(node, _)| *node == clause.function)
+                        })
                         .flat_map(|clause| &clause.fields)
                         .map(|field| field.candidate.spelling.clone());
                     results.chain(routes).collect()

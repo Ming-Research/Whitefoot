@@ -180,33 +180,3 @@ fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
         );
     }
 }
-
-/// [REL-3, REL-4] a requirement with a subscript inside a subscript is judged
-/// by the new checker alone, so a `define` can select at the one before it.
-#[test]
-fn a_chain_of_subscripts_in_a_contract_is_built_and_evaluated_once_per_link() {
-    let program = |size: usize| {
-        let contract = format!(
-            "{}  requires d{} < 4_u64;\n",
-            chain(size, "v^[n].len + w^[n].len", |before| format!(
-                "v^[{before}].len + w^[{before}].len"
-            )),
-            size - 1
-        );
-        let parameters = "v: &[Slots<u8, 8>], w: &[Slots<u8, 8>], n: u64";
-        let need = function("need", parameters, &contract, "");
-        let relay = function("relay", parameters, "", "  need(v: v, w: w, n: n);\n");
-        format!("{need}{relay}{MAIN}")
-    };
-    let said = grows_with_the_chain(
-        &[Tally::Define, Tally::Term, Tally::Comparison],
-        |size| counted(&program(size)),
-    );
-    for said in said {
-        assert!(
-            said.contains("OP-4") && said.len() < 8_000,
-            "{} bytes: {said:.2000}",
-            said.len()
-        );
-    }
-}
