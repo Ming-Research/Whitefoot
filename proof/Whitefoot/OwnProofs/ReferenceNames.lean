@@ -250,35 +250,36 @@ theorem row_names {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.
       · exact .inr (.inl entry)
 
 omit [DecidableEq Ty] [Code C P] in
-/-- A fact of a frame that a row leaves at each node of the frame's function
-is one its control lands with. -/
-theorem lands_same {nodeOf : P → Option (Nat × Nat)}
-    {At : Store → History → List ObjId → Frame P → List (Frame P) → Prop}
-    {t : History} {h : List ObjId} {callers : List (Frame P)} {ctl : Control P} {fn : Nat} {node : Node Ty}
-    (stays : Strands.ControlStays nodeOf fn node ctl)
-    (go : ∀ n, (∃ k, nodeOf n = some (fn, k)) → ∀ h', At u t h' { f with point := n } callers) :
-    FrameSteps.Lands At (fun _ _ _ _ _ => True) u t h f callers ctl := by
+private theorem lands_of {t : History} {h : List ObjId} {callers : List (Frame P)} {ctl : Control P} {fn : Nat}
+    {b : Body Ty} {node : Node Ty} (body : R.prog[fn]? = some b) (names : Names u f.act b)
+    (stays : Strands.ControlStays R.nodeOf fn node ctl) :
+    FrameSteps.Lands (fun u _ _ g _ => NamesAt R u g) (fun _ _ _ _ _ => True) u t h f callers ctl := by
+  have go : ∀ n, (∃ k, R.nodeOf n = some (fn, k)) → NamesAt R u { f with point := n } := by
+    rintro n ⟨k, hk⟩ fn' j' b' pt hb
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hk.symm.trans pt))
+    obtain rfl : b = b' := Option.some.inj (body.symm.trans hb)
+    exact names
   cases ctl
-  case goto n => exact go n stays _
-  case scopeExit n => exact go n stays _
-  case call n => exact go n stays.2 _
+  case goto n => exact go n stays
+  case scopeExit n => exact go n stays
+  case call n => exact go n stays.2
   case ret => exact True.intro
   case create kind walk value dest n =>
     cases kind
-    · exact go n stays _
+    · exact go n stays
     all_goals exact stays.elim
-  case start n _ => exact go n stays _
+  case start n _ => exact go n stays
   case join n =>
     obtain ⟨k, hk, _⟩ := stays
-    exact ⟨go n ⟨k, hk⟩ _, trivial⟩
+    exact ⟨go n ⟨k, hk⟩, trivial⟩
   case joinOne n =>
     obtain ⟨k, hk, _⟩ := stays
-    exact ⟨go n ⟨k, hk⟩ _, trivial⟩
-  case share n => exact go n stays _
+    exact ⟨go n ⟨k, hk⟩, trivial⟩
+  case share n => exact go n stays
   case atomicBegin n =>
     obtain ⟨⟨k, hk, _⟩, _⟩ := stays
-    exact ⟨go n ⟨k, hk⟩ _, trivial⟩
-  case atomicEnd n => exact go n stays _
+    exact ⟨go n ⟨k, hk⟩, trivial⟩
+  case atomicEnd n => exact go n stays
   all_goals exact stays.elim
 
 /-! ## The frames a step begins -/
@@ -373,11 +374,7 @@ def nameTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
     cases ht
   landing reach run _ res _ input := by
     obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input
-    refine lands_same stays ?_
-    rintro n ⟨k, hk⟩ _ fn' j' b' pt hb
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hk.symm.trans pt))
-    obtain rfl := Option.some.inj (body.symm.trans hb)
-    exact names
+    exact lands_of body names stays
   call reach run _ res _ _ hN _ := by
     rw [hN]
     exact call_names reach run res

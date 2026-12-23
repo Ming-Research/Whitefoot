@@ -429,14 +429,17 @@ def writeEntryPlaces (store : Store) (b : Body Ty) (act : ActId) : List Place :=
     else []
 
 /-- One possible write of the frame above is local to the waiting
-activation, has neither a binding nor a constant root, or is covered by
-its own writes. A write rooted at a named constant is covered only by a
-write of the frame below, and the root frame writes nothing, so no frame
-writes a constant [CONST-2]. -/
-def coverHeld (act : ActId) (writes : List Place) (q : Place) : Bool :=
+activation or is covered by its own writes. In the state of a shared object
+the waiting frame can also have a statement open (`opened`), which holds the
+object: no frame below then reads a state, so nothing further down needs the
+cover. A write rooted at a named constant is covered only by a write of the
+frame below, and the root frame writes nothing, so no frame writes a
+constant [CONST-2]. A root of another kind holds no place a frame names. -/
+def coverHeld (act : ActId) (opened : Bool) (writes : List Place) (q : Place) : Bool :=
   (match q.root with
    | .binding a _ => a == act
    | .constant _ => false
+   | .state _ => opened
    | _ => true) || writes.any (·.covers q)
 
 /-- The selections of the references the waiting frame holds valid. -/
@@ -478,6 +481,7 @@ def protectedDest (tc : TypeCells Ty) (b : Body Ty) (act : ActId)
 /-- The part of the waiting frame needed for checking an upper write. -/
 structure WaitingView where
   act : ActId
+  opened : Bool
   writes : List Place
   /-- The places of its structural `writes` entries (`Body.structuralRow`). -/
   structural : List Place
@@ -487,7 +491,7 @@ structure WaitingView where
 
 /-- What the waiting frame asks of every possible write of the frame above. -/
 def WaitingView.allows (v : WaitingView) (q : Place) : Bool :=
-  coverHeld v.act v.writes q && liveHeld v.act v.live q && apartFromDest v.dests q
+  coverHeld v.act v.opened v.writes q && liveHeld v.act v.live q && apartFromDest v.dests q
 
 /-- What it asks besides of a structural one. A structural write of the frame
 above the next lies under one of the next frame's, so a frame lower in the
@@ -495,7 +499,7 @@ stack is protected from it by the same clause. A write to a primitive asks no
 prefix question [REF-2]: it can hit storage above another variant's payload,
 whose part has the same index, and changes no tag. -/
 def WaitingView.allowsStructural (v : WaitingView) (q : Place) : Bool :=
-  coverHeld v.act v.structural q && protectHeld v.refs q
+  coverHeld v.act v.opened v.structural q && protectHeld v.refs q
 
 /-- The caller can resume at `r` from a call to `fa`, holds no prepared
 reference arguments, and protects its bindings and saved results against
@@ -519,7 +523,7 @@ def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Q
     calls && noPreparedRefs store actg &&
       (match ((analyzeBody tc (pr fn) bg).pass.ins[r]?).bind id with
        | some a =>
-         let v : WaitingView := ⟨actg, writeEntryPlaces store bg actg,
+         let v : WaitingView := ⟨actg, (bg.openBinder r).isSome, writeEntryPlaces store bg actg,
            writeEntryPlaces store (bg.structuralRow tc) actg, waitingRefs store a actg,
            a.live, protectedDest tc bg actg dests⟩
          (writeEntryPlaces store ba acta).all v.allows &&
@@ -2410,9 +2414,9 @@ storage's filled slots. So is each place of `rowEntryTargets` strictly inside
 a place it selects outside the activation, which its shape there exempts
 [REF-1, REF-2, REF-4, WIN-1, OP-4]. A holder the node's last event
 invalidates is included at the boundary before that event, where a call still
-passes the reference it holds. Item 1575 proves it, carrying part 4c's
-selection and occupancy at the last binding through each later access by
-parts 5b and 6; the row's end is its last boundary. -/
+passes the reference it holds. `rowBoundarySelected_of` proves it from
+`RowSelectionKept` and `OpenStateShapedOnEntry`; the row's end is its last
+boundary. -/
 def RowBoundarySelected : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ pre s prior, d.boundary pre s prior →
@@ -2578,13 +2582,17 @@ keeps the frames that wait on calls in agreement, but at the place the
 step's control writes later. What the step writes to another activation's binding is
 under a place a `writes` entry of the running frame's row selects
 (`WritesUnderRow`), which lies, frame by frame down the stack, in a waiting
-frame's activation or under one of its own `writes` entries' places, and is in
-no binding it holds dead (`waitsHeld`). A structural write is also under a
+frame's activation, in the state of an object it has a statement open on, or
+under one of its own `writes` entries' places, and is in no binding it holds
+dead (`waitsHeld`). A structural write is also under a
 structural entry of each frame's (`structuralWritesCovered`, `waitsHeld`), and
 is no proper prefix of a place a reference the waiting frame holds valid
 selects. `waitsHeld` says no such thing of a write to a primitive, which keeps
-the references because no typed place lies below the one written. And the written place is a part of the
-writer's parameter's type in every value that contains it (`refsTyped`). The
+the references because no typed place lies below the one written. And the
+written place is a part of the writer's parameter's type in every value that
+contains it (`refsTyped`). A descriptor word on the way to a held target is
+told apart from such a write by the storage types the second invariant gives
+(`Realized.AllShare`). The
 frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
 waits keeps every symbol's value across the step (`CapturesKept`). -/
 def SuspendedFramesAgree : Prop :=
@@ -2592,7 +2600,7 @@ def SuspendedFramesAgree : Prop :=
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
-    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers →
+    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers → R.AllShare m →
     R.result m st f = .ok store evs ctl →
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest f callers
 

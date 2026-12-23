@@ -1,11 +1,11 @@
-import Whitefoot.OwnProofs.BinderStates
 import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShape
 import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.StatesApart
+import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # Part L4, block D: what a valid reference selects is counted filled (#1575)
@@ -29,7 +29,7 @@ boundary before the event.
   reached entry target or in the open statement's state (`guarded`), since a
   state a valid reference selects is the open statement's or an entry
   target's, and no statement binding selects an entry target's
-  (`BinderStates.binder_unnamed`).
+  (`OpenBelow.binder_unnamed`).
 * The occupancy (`filled_kept`) is lost only where the length of the window is
   written, which an end take alone does, and an end take keeps no reference
   under its window (`RowPop.window_noProper_selected`).
@@ -48,153 +48,21 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 section Writes
 
-/-- An end take's edits of its window are at locations of the window. -/
-theorem pop_root (c : Ctx Ty) (a : AState Ty) (k : Nat) (b : RPlace Ty) (y : String) {sa : SAccess Ty}
-    (mem : sa ∈ evAccesses c a k (.pop b y)) (nonread : sa.kind ≠ .read) (place : sa.place ≠ none) :
-    ∀ l ∈ sa.locs, ∃ l' ∈ resolve a b, l.root = l'.root := by
-  intro l hl
-  simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with read | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact absurd (RowEditEvents.allRead_resolveAccesses c a b sa read) nonread
-  · exact absurd rfl nonread
-  · exact absurd rfl nonread
-  · exact absurd rfl nonread
-  · cases ht : c.body.placeTy c.tc b with
-    | none => simp [ht] at place
-    | some t =>
-      simp only [ht] at hl
-      obtain ⟨l', hl', rfl⟩ := List.mem_map.mp hl
-      exact ⟨l', hl', LiveTargets.root_extend _ _⟩
-  · obtain ⟨l', hl', rfl⟩ := List.mem_map.mp hl
-    exact ⟨l', hl', LiveTargets.root_extend _ _⟩
-  · exact absurd rfl place
-
-/-- A location of a writing access at an object's state goes through the
-binding of an atomic statement of the body: no place an event writes is
-rooted at a state, so the location is one of a valid reference. -/
-theorem state_loc (d : RowContext C P Ty) {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty}
-    {sa : SAccess Ty} (atEvent : x.atEvent pre e sa) (nr : x.access.kind ≠ .read) {l : Loc Ty}
-    (hl : l ∈ sa.locs) {y : String} (known : l.known.root = .state y) : y ∈ d.b.atomicBinders := by
-  obtain ⟨post, left, right, events, inside, _⟩ := id atEvent
-  have em : e ∈ d.node.evs := by rw [events]; simp
-  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by rw [inside]; simp
-  obtain ⟨_, matched, _, operand⟩ := x.positions.2 pre e sa atEvent
-  have kind : x.access.kind = sa.kind := by
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-    exact matched.1.1.1
-  have nonread : sa.kind ≠ .read := by rw [← kind]; exact nr
-  have root : l.root = .state y := (Joins.known_root l).symm.trans known
-  have held : ∀ p : RPlace Ty, (∀ z, p.root ≠ .state z) → ∀ l' ∈ resolve (d.captures pre).input p,
-      l'.root = .state y → y ∈ d.b.atomicBinders := by
-    intro p noState l' hl' hr
-    have direct : l' = .path p → y ∈ d.b.atomicBinders := by
-      rintro rfl
-      exact absurd hr (noState y)
-    unfold resolve at hl'
-    split at hl'
-    · split at hl'
-      · rename_i h hh
-        obtain ⟨l0, hl0, rfl⟩ := List.mem_map.mp hl'
-        rw [LiveTargets.root_extend] at hr
-        exact RowBinding.state_root_at (d := d) ⟨e :: post, events.symm⟩ (List.mem_of_find?_eq_some hh) hl0 y
-          ((Joins.known_root l0).trans hr)
-      · exact direct (List.mem_singleton.mp hl')
-    · exact direct (List.mem_singleton.mp hl')
-  cases hp : sa.place with
-  | none =>
-    obtain ⟨y0, rfl⟩ := RowKept.bound_event d.context (d.captures pre).input pre.length e sa mem hp l hl
-    have bad : (SRoot.binding y0 : SRoot) = .state y := root
-    cases bad
-  | some p =>
-    by_cases pop : ∃ b z, e = .pop b z
-    · obtain ⟨b, z, rfl⟩ := pop
-      obtain ⟨l', hl', same⟩ := pop_root _ _ _ b z mem nonread (by rw [hp]; simp) l hl
-      exact held b (RowTail.place_not_state d.toRowRun em (p := b) (List.mem_singleton_self b)) l' hl'
-        (same.symm.trans root)
-    · have notPop : ∀ b z, e = .pop b z → sa.kind = .read ∨ sa.place = none :=
-        fun b z eq => absurd ⟨b, z, eq⟩ pop
-      have placed := RowShares.placed_event d.context (d.captures pre).input pre.length e
-        (RowBinding.event_clean (d := d) events) sa mem notPop nonread p hp
-      obtain ⟨evs, _, ans⟩ := RowEditAccess.event_answers events
-      have measure := (ans sa mem notPop l hl).2.2.2
-      obtain ⟨_, _, _, _, typed⟩ := operand p hp
-      obtain ⟨t, ty, _⟩ := RowEditClass.typed_address typed nr
-        (fun hw => measure (by rw [← kind]; exact hw) p hp)
-      refine held p (fun z hz => ?_) l (by rw [← placed]; exact hl) root
-      simp [Body.placeTy, hz] at ty
-
-/-- What a statement binding of the body holds before an access of a node
-that begins no statement it held when the row started. -/
-theorem binder_start (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
-    (x : RowAccess d.toRowRun) {y : String} (hy : y ∈ d.b.atomicBinders) {q : Place}
-    (now : x.before.root? (.binding d.f.act y) = some (.ref q)) :
-    d.m.store.root? (.binding d.f.act y) = some (.ref q) :=
-  d.toRowRun.prefix_invariant
-    (Q := fun u => u.root? (.binding d.f.act y) = some (.ref q) →
-      d.m.store.root? (.binding d.f.act y) = some (.ref q)) id
-    (fun w before after => before (StatesApart.binder_kept d noBegin w hy after)) _
-    (Nat.le_of_lt (RowFormedStep.access_index d.toRowRun x)) x.path rfl now
-
 /-- A write at an object's state lies under a reached entry target, or the
-state is one a statement binding of the body selected when the row started. -/
-theorem state_write (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
-    (x : RowAccess d.toRowRun) (wr : x.access.writes = true) {o : ObjId}
+state is one a statement binding of the body selected when the row started
+(`WriteSource.write_origin`). -/
+theorem state_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (wr : x.access.writes = true) {o : ObjId}
     (root : x.access.place.root = .state o) :
     (∃ q ∈ rowHoles d.m.store d.b d.f.act [], q.covers x.access.place = true ∧
       ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty q = true) ∨
     ∃ y ∈ d.b.atomicBinders, RootPoints d.m.store d.f.act y (.state o) := by
-  have nr : x.access.kind ≠ .read := by
-    intro read
-    simp [Access.writes, read] at wr
-  obtain ⟨pre, e, sa, atEvent⟩ := x.positions.1
-  obtain ⟨_, matched, _⟩ := x.positions.2 pre e sa atEvent
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-  obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp matched.2
-  have hc := (Bool.and_eq_true_iff.mp hit).1
-  obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
-  have covered := List.all_eq_true.mp (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) sa
-    (List.mem_of_getElem? (RowAccess.static_at atEvent))
-  have under : underRow d.context.tc d.context.proves d.context.body.row (sa.kind != .read) l = true :=
-    List.all_eq_true.mp covered l hl
-  have flag : (sa.kind != .read) = true := by
-    rw [← matched.1.1.1]
-    simpa using nr
-  rw [flag] at under
-  have nd : l.known.hasDeref = false := by
-    have h := under
-    unfold underRow at h
-    simpa using (Bool.and_eq_true_iff.mp h).1
-  obtain ⟨r, hr, cover⟩ := rootCovers nd hc
-  have same : r.root = .state o := (ov_covers_iff.mp cover).1.symm.trans root
-  cases kr : l.known.root with
-  | refParam z =>
-    obtain ⟨en, he, _, q, hq, cq⟩ := entryCover under hc kr
-    exact .inl (RowKept.entry_covered d he hq cq)
-  | binding z =>
-    rw [kr] at hr
-    have eq : r = Place.binding d.f.act z := ov_mem_one.mp hr
-    rw [eq] at same
-    have bad : Root.binding d.f.act z = .state o := same
-    cases bad
-  | constant c =>
-    rw [kr] at hr
-    have eq : r = ⟨.constant c, []⟩ := ov_mem_one.mp hr
-    rw [eq] at same
-    cases same
-  | state y =>
-    right
-    have hy := state_loc d atEvent nr hl kr
-    rw [kr] at hr
-    simp only [formationStore, rootSel] at hr
-    split at hr
-    · rename_i o' found
-      have eq : r = ⟨.state o', []⟩ := ov_mem_one.mp hr
-      rw [eq] at same
-      have eqo : o' = o := Root.state.inj same
-      subst o'
-      exact ⟨y, hy, .ref ⟨.state o, []⟩, [⟨.state o, []⟩], binder_start d noBegin x hy found, rfl,
-        .inl ⟨_, List.mem_singleton_self _, rfl⟩⟩
-    · exact absurd hr ov_mem_none
+  cases WriteSource.write_origin d x wr with
+  | entry e mem _ q selected cover => exact .inl (RowKept.entry_covered d mem selected cover)
+  | own y own => cases root.symm.trans own
+  | statement y binder o' here bound =>
+    obtain rfl : o = o' := Root.state.inj (root.symm.trans here)
+    exact .inr ⟨y, binder, .ref ⟨.state o, []⟩, [⟨.state o, []⟩], bound, rfl,
+      .inl ⟨_, List.mem_singleton_self _, rfl⟩⟩
 
 /-- An access the row records is one of its accesses. -/
 theorem access_of (d : RowRun C P Ty) {a : Access} (mem : a ∈ RowEvent.accesses d.events) :
@@ -217,13 +85,13 @@ def Foreign (d : RowContext C P Ty) (r : Root) : Prop :=
 
 /-- Each write of the row at a foreign root lies under a reached entry
 target. -/
-theorem foreign_covered (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) :
+theorem foreign_covered (d : RowContext C P Ty) :
     RowKept.Covered d (Foreign d) d.m.store := by
   intro a ha wr out
   rcases out with out | ⟨o, root, unbound⟩
   · exact RowKept.entry d a ha wr out
   · obtain ⟨x, rfl⟩ := access_of d.toRowRun ha
-    rcases state_write d noBegin x wr root with cover | ⟨y, hy, pts⟩
+    rcases state_write d x wr root with cover | ⟨y, hy, pts⟩
     · exact cover
     · exact absurd pts (unbound y hy)
 
@@ -321,7 +189,7 @@ theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) 
         rw [opened]
         simp
     · exact .inr (.inr (.inr ⟨o, hqr, fun y hy pts =>
-        BinderStates.binder_unnamed d.reached d.running d.point d.body hy pts (.inl recorded)⟩))
+        OpenBelow.binder_unnamed d.reached d.running d.point d.body hy pts (.inl recorded)⟩))
 
 end Targets
 
@@ -365,7 +233,7 @@ theorem fit_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
     heldFits d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true := by
   have typed := selected.typed
   rw [types_here d noBegin x] at typed
-  refine RowKept.fit_held (h := h) (foreign_covered d noBegin) x (fun z hz => List.mem_append_left _ hz)
+  refine RowKept.fit_held (h := h) (foreign_covered d) x (fun z hz => List.mem_append_left _ hz)
     selected.root typed ?_ fit
   rw [selected.places]
   intro q hq ty tq
@@ -466,8 +334,8 @@ theorem start_filled (openShape : OpenStateShapedOnEntry) (d : RowContext C P Ty
       holdsFitExcept d.R.tc d.m.store T ⟨p.root, []⟩ [] = true →
       slotFilled d.R.tc d.m.store (RowKept.startTy d) (p.below [Layout.slots, j]) = true := by
     intro T hT fitT
-    refine EntryOccupancy.filled_under d (z := ⟨p.root, []⟩) (U := T) occ hT (by simp [RowKept.walk]) fitT
-      (ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩) ?_
+    refine EntryOccupancy.filled_of_fit (z := ⟨p.root, []⟩) (U := T) (by simp [RowEdit.addressTy, hT, RowEdit.route])
+      fitT (by simp) (ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩) ?_ occ
     intro eq
     have path := congrArg Place.path eq
     simp [Place.below] at path
@@ -501,9 +369,9 @@ theorem start_filled (openShape : OpenStateShapedOnEntry) (d : RowContext C P Ty
     exact whole u hu (by rw [root]; exact fitT)
   · rcases List.mem_append.mp ht with hole | opened
     · obtain ⟨V, tv, fv⟩ := EntryOccupancy.entry_fit d hole
-      obtain ⟨u', hu', walk⟩ := RowKept.typed_walk tv
-        (fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩)
-      exact EntryOccupancy.filled_under d occ hu' walk fv cover ne
+      exact EntryOccupancy.filled_of_fit
+        (CallFill.address_of_typed (fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩) tv) fv (by simp)
+        cover ne occ
     · have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
       obtain ⟨x, hb, hs⟩ := Option.bind_eq_some_iff.mp found
       obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
