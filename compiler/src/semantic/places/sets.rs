@@ -23,8 +23,8 @@ use crate::semantic::place_graph::{Chain, Fold, OrderedSteps, Pairing, PlaceGrap
 /// Why a reader lists the paths of a set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Listing {
-    /// A loop header describes each location of a rebound holder on its own
-    /// [REF-1].
+    /// A loop header describes a rebound holder [REF-1]: by each location on
+    /// its own under the active rules, by one for each root under the draft's.
     LoopHeader,
     /// A rejection names the places it is about.
     Rejection,
@@ -216,6 +216,18 @@ impl PlaceSets {
         }
         Some(format!("join {arms:?}"))
     }
+}
+
+/// What the places of a set below one root are to a loop header [REF-1].
+#[derive(Clone, Debug)]
+pub(crate) struct Described {
+    /// The one shape of the places, or their longest common prefix by step
+    /// kinds, with the captured values of one of them.
+    pub(crate) path: ResolvedPlace,
+    /// Whether the path is each of the places whole.
+    pub(crate) whole: bool,
+    /// Places that together pass each step any of them passes.
+    pub(crate) crossed: Vec<ResolvedPlace>,
 }
 
 /// A set of places; the default is the empty set.
@@ -582,6 +594,50 @@ impl Places {
         places
     }
 
+    /// The one description of the places below each root [REF-1], in the
+    /// order the set first names the roots. No place is listed.
+    pub(crate) fn described(&self) -> Vec<Described> {
+        let described = self.read(Vec::new(), |kept, id| {
+            // Another holder's unknown steps end the known prefix.
+            let kind = |kept: KeptStep| {
+                (!matches!(kept.step, PlaceStep::Descendant(_))).then(|| kept.step.kind())
+            };
+            let mut shared = kept
+                .graph
+                .shared(id, kind)
+                .into_iter()
+                .map(|shared| (shared.root, (shared, Vec::new())))
+                .collect::<HashMap<_, _>>();
+            let mut roots = Vec::with_capacity(shared.len());
+            for path in kept.graph.covering(id) {
+                if let Some((_, crossed)) = shared.get_mut(&path.root) {
+                    if crossed.is_empty() {
+                        roots.push(path.root);
+                    }
+                    crossed.push(kept.place(path.root, &path.steps).place);
+                }
+            }
+            roots
+                .into_iter()
+                .filter_map(|root| shared.remove(&root))
+                .map(|(shared, crossed)| {
+                    let steps = shared
+                        .steps
+                        .iter()
+                        .filter_map(|steps| steps.first().copied())
+                        .collect::<Vec<_>>();
+                    Described {
+                        path: kept.place(shared.root, &steps).place,
+                        whole: shared.whole,
+                        crossed,
+                    }
+                })
+                .collect()
+        });
+        counted::add(Listing::LoopHeader, described.len());
+        described
+    }
+
     /// The set as a graph another graph can be built from, from the roots
     /// down: `root` gives what a root becomes, `step` what a step below
     /// becomes, and `join` what the arms of a join become together.
@@ -867,11 +923,14 @@ pub(crate) mod counted {
             pub(crate) written: usize,
             /// Listed by the structural checker itself.
             pub(crate) own: usize,
+            /// The most a loop header's description of one set listed at one
+            /// visit.
+            pub(crate) header: usize,
         }
 
         thread_local! {
             static WORK: Cell<Work> = const {
-                Cell::new(Work { pairs: 0, records: 0, key: 0, questions: 0, handed_over: 0, written: 0, own: 0 })
+                Cell::new(Work { pairs: 0, records: 0, key: 0, questions: 0, handed_over: 0, written: 0, own: 0, header: 0 })
             };
         }
 
@@ -888,7 +947,11 @@ pub(crate) mod counted {
                 Listing::Questions => work.questions += paths,
                 Listing::HandOver => work.handed_over += paths,
                 Listing::WrittenPaths => work.written += paths,
-                Listing::LoopHeader | Listing::Rejection => work.own += paths,
+                Listing::LoopHeader => {
+                    work.own += paths;
+                    work.header = work.header.max(paths);
+                }
+                Listing::Rejection => work.own += paths,
             });
         }
 

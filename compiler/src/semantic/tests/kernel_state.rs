@@ -25,7 +25,7 @@ use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
-use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
+use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedNominalKind, CheckedStatement, CheckedType};
 use crate::semantic::place_graph::{Position, counted};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
@@ -651,13 +651,14 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
 
 /// A function that takes a reference down `levels` two-way choices and then
 /// writes through it and rebinds it in `loops` nested loops. Both arms of a
-/// choice take the same field here, so that the active checker, which lists
-/// paths, checks it at any depth; [`part_the_arms`] parts them.
+/// choice take the same field here and the other field goes no deeper, so that
+/// the active checker, which lists paths and walks types, checks it at any
+/// depth; [`part_the_arms`] parts them.
 fn carried_descent(levels: usize, loops: usize) -> String {
     let types = (1..=levels)
         .map(|level| {
             let below = if level == 1 { "u64".to_owned() } else { format!("T{}", level - 1) };
-            format!("struct T{level} {{\n  a: Box<{below}>;\n  b: Box<{below}>;\n}}\n\n")
+            format!("struct T{level} {{\n  a: Box<{below}>;\n  b: u64;\n}}\n\n")
         })
         .collect::<String>();
     let steps = (0..levels)
@@ -676,8 +677,18 @@ fn carried_descent(levels: usize, loops: usize) -> String {
 }
 
 /// Has the second arm of each choice of [`carried_descent`] take the other
-/// field, of the same type, and gives how many it changed.
-fn part_the_arms(form: &mut IrFunction) -> usize {
+/// field, which gets the type of the first, and gives how many it changed.
+fn part_the_arms(kept: &mut KeptForm) -> usize {
+    for nominal in &mut kept.nominals {
+        if let CheckedNominalKind::Struct { fields } = &mut nominal.kind
+            && let [first, second] = fields.as_mut_slice()
+            && (first.name.as_str(), second.name.as_str()) == ("a", "b")
+            && matches!(first.ty, CheckedType::Nominal(_))
+        {
+            second.ty = first.ty;
+        }
+    }
+    let form = &mut kept.form;
     let mut formed: std::collections::HashMap<IrRootId, usize> = std::collections::HashMap::new();
     let mut parted = 0;
     for block in &mut form.blocks {
@@ -711,8 +722,7 @@ fn a_header_after_a_descent_is_described_in_work_that_grows_with_its_levels() {
         let mut before = None;
         for levels in [8, 16, 32] {
             let mut forms = forms_of(&carried_descent(levels, loops), &["carried"]);
-            let form = &mut forms[0].form;
-            assert_eq!(part_the_arms(form), levels, "each level is a choice of two fields");
+            assert_eq!(part_the_arms(&mut forms[0]), levels, "each level is a choice of two fields");
             let form = kept(&forms, "carried");
             let mut state = form.state().expect("the state forms");
             let holder = root(&form.form, IrRootKey::Holder(let_binding(&form.function, 2 * levels - 1)));
