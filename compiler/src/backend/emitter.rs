@@ -2646,6 +2646,19 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         operation: &IrOperation,
     ) -> Result<(), BackendFailure> {
         self.materialized.clear();
+        if self.function.unused_formations.contains(&result)
+            && std::env::var_os("WF_KEEP_LOADS").is_none()
+            && matches!(ty, IrType::Range { .. } | IrType::Run { .. })
+        {
+            let ty = self.output.type_name(self.program, ty)?;
+            writeln!(
+                self.output,
+                "  {} = insertvalue {ty} zeroinitializer, ptr inttoptr (i64 4096 to ptr), 0",
+                value_name(result)
+            )
+            .map_err(|_| BackendFailure::TextEmission)?;
+            return Ok(());
+        }
         if self.emit_place_definition(result, ty, operation)? {
             return Ok(());
         }

@@ -37,7 +37,7 @@ fn loads(operation: &IrOperation) -> bool {
 }
 
 fn addressed(ty: Option<&IrType>) -> bool {
-    matches!(ty, Some(IrType::Address(_) | IrType::Range { .. }))
+    matches!(ty, Some(IrType::Address(_) | IrType::Range { .. } | IrType::Run { .. }))
 }
 
 /// The boxes whose array length a work estimate loads.
@@ -58,6 +58,11 @@ fn estimated(work: &super::IrWorkEstimate, set: &mut HashSet<IrValueId>) {
     }
 }
 
+/// A range reference's captured extent, apart from its address.
+fn extent(value: IrValueId) -> IrValueId {
+    IrValueId(value.0 | 1 << 31)
+}
+
 pub(super) fn judge(functions: &mut [IrFunction]) {
     let mut needed: Vec<HashSet<IrValueId>> = vec![HashSet::new(); functions.len()];
     loop {
@@ -71,6 +76,9 @@ pub(super) fn judge(functions: &mut [IrFunction]) {
                     IrTerminator::Jump { target, arguments, drops } => {
                         let parameters = &function.blocks[target.index()].parameters;
                         for ((parameter, _), argument) in parameters.iter().zip(arguments) {
+                            if set.contains(&extent(*parameter)) {
+                                set.insert(extent(*argument));
+                            }
                             if set.contains(parameter) || !addressed(function.values.get(argument.index())) {
                                 set.insert(*argument);
                             }
@@ -100,6 +108,13 @@ pub(super) fn judge(functions: &mut [IrFunction]) {
                                 .parameters
                                 .get(first + index)
                                 .is_none_or(|(value, _)| uses.contains(value));
+                            if functions[target]
+                                .parameters
+                                .get(first + index)
+                                .is_some_and(|(value, _)| uses.contains(&extent(*value)))
+                            {
+                                set.insert(extent(*argument));
+                            }
                             let known = !functions[target].blocks.is_empty();
                             if used || !known || !addressed(function.values.get(argument.index())) {
                                 set.insert(*argument);
@@ -117,8 +132,13 @@ pub(super) fn judge(functions: &mut [IrFunction]) {
                             set.extend(&operation.operands()[..3]);
                         }
                         // The extent a range reference captured.
-                        IrOperation::SliceMeasure { .. } => {}
-                        _ if forms(operation) && !set.contains(result) => {}
+                        IrOperation::SliceMeasure { slice } => {
+                            set.insert(extent(*slice));
+                        }
+                        IrOperation::SliceRange { start, end, .. } if !set.contains(result) => {
+                            set.extend([*start, *end]);
+                        }
+                        _ if forms(operation) && !set.contains(result) && !set.contains(&extent(*result)) => {}
                         _ => set.extend(operation.operands()),
                     }
                 }
@@ -148,7 +168,7 @@ pub(super) fn judge(functions: &mut [IrFunction]) {
                 if let IrInstruction::Define { result, operation, .. } = instruction
                     && loads(operation)
                 {
-                    let used = set.contains(result);
+                    let used = set.contains(result) || set.contains(&extent(*result));
                     if std::env::var_os("WF_FORMED").is_some() {
                         eprintln!("WFN load used={used} {} {result:?}", function.name);
                     }
