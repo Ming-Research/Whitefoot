@@ -450,6 +450,9 @@ theorem signatureArgument {sc : NameScope} {a : Argument} (h : SignatureItem sc 
     exact List.mem_map.mpr ⟨p, hmem, rfl⟩
   · exact .inr (List.mem_map.mpr ⟨w, hf, rfl⟩)
 
+theorem signatureUse {sc : NameScope} {a : Argument} (h : SignatureItem sc a) :
+    Use sc sc.d.site a := .inr (signatureArgument h)
+
 end L3
 
 theorem writtenUsesFinite : WrittenUsesFinite := by
@@ -463,6 +466,6 @@ theorem writtenUsesFinite : WrittenUsesFinite := by
     have uses := (L3.callsCovered sc).union ((L3.membersCovered sc).union
       ((L3.writtenCovered sc).union (L3.constructionsCovered sc)))
     exact ⟨uses.finiteSet, (L3.constantsCovered sc).finiteSet,
-      fun _ h => ⟨sc.d.site, .inr (L3.signatureArgument h)⟩⟩
+      fun _ h => ⟨sc.d.site, L3.signatureUse h⟩⟩
 
 end Kernel
