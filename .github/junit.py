@@ -2513,6 +2513,29 @@ programs::a: test
         self.assertIsNone(cases["a::b"].find("failure"))
         self.assertIn("conformance/<id>", cases["m::walk"].find("failure").text)
 
+    def test_a_skipped_name_is_a_skipped_test_that_says_why_and_a_refused_name_still_fails(self):
+        why = "m::walk walks every case; name conformance/<id> for the part you changed"
+        skipped = self.log("m::walk\t" + why + "\n")
+        written = os.path.join(tempfile.mkdtemp(), "tests.xml")
+        main(["job", "--job", "tests", "--out", written, "--skipped", skipped])
+        root = ET.parse(written).getroot()
+        cases = {case.get("name"): case for case in root.iter("testcase")}
+        self.assertEqual(set(cases), {"m::walk"})
+        self.assertEqual(cases["m::walk"].find("skipped").get("message"), why)
+        self.assertIsNone(cases["m::walk"].find("failure"))
+        # Beside a test that passed and a refused name, the skipped name is one more skipped test of the job.
+        log = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                       "test a::b ... ok <0.1s>\ntest result: ok. 1 passed\n")
+        result = job_results("tests", [log], False, [("success", "Run the named tests")],
+                             "Run the named tests", [], {}, None, None, [("m::bad", why)],
+                             skipped=[("m::walk", why)])
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"a::b", "m::walk", "m::bad"})
+        self.assertIsNone(cases["a::b"].find("failure"))
+        self.assertIsNotNone(cases["m::walk"].find("skipped"))
+        self.assertIsNone(cases["m::walk"].find("failure"))
+        self.assertIsNotNone(cases["m::bad"].find("failure"))
+
     def test_a_binary_under_the_build_directory_layout_is_read(self):
         # Cargo's build-directory layout puts each test binary under
         # `build/<package>/<hash>/out/` rather than `deps/`.

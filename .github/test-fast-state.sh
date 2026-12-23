@@ -402,6 +402,7 @@ printf '%s\n' \
     "driver::tests::all_of_them" \
     "backend::tests::commented" \
     "not a name!" \
+    "driver::no_such_test!" \
     "conformance/Not-Lowercase" \
     > "$work/names/given"
 (cd "$work/names" && bash "$script" names given walks out > said)
@@ -413,15 +414,18 @@ test "$(cat "$work/names/out/named")" = "backend::tests::one
 conformance/case-one
 ledger/entry-one
 backend::tests::commented"
-test "$(cut -f1 "$work/names/out/refused")" = "conformance::adapter::walk_everything
+test "$(cut -f1 "$work/names/out/skipped")" = "conformance::adapter::walk_everything
 conformance::adapter::ledger::walk_the_ledger
 driver::tests::all_of_them"
+test ! -s "$work/names/out/refused"
 grep -qF "walks every conformance case; name conformance/<id> for the part you changed; the full check runs the whole walk" \
-    "$work/names/out/refused"
-grep -qF "walks every entry of the verdict ledger; name ledger/<id> for the part you changed" "$work/names/out/refused"
+    "$work/names/out/skipped"
+grep -qF "walks every entry of the verdict ledger; name ledger/<id> for the part you changed" "$work/names/out/skipped"
 grep -qF "checks every conformance case with the new checker's recordings and has no part to name; the full check runs it" \
-    "$work/names/out/refused"
+    "$work/names/out/skipped"
+grep -qF "Skipped, not run: conformance::adapter::walk_everything: " "$work/names/said"
 grep -q "No test is named not a name!" "$work/names/said"
+grep -q "No test is named driver::no_such_test!" "$work/names/said"
 grep -q "No test is named conformance/Not-Lowercase" "$work/names/said"
 test ! -e "$work/names/.github"
 
