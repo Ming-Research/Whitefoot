@@ -480,7 +480,7 @@ theorem activationEnd_eq (m : Machine P) (act : ActId) :
   unfold activationEnd leaving
   split
   · rename_i h
-    simp [h]
+    rw [ite_eq_left h]
   · rename_i roots h
     rw [ite_eq_right h]
 
@@ -537,7 +537,8 @@ theorem activationEnd_silent (h : SameAct m n act) (um : (m.store.roots.map (·.
   rw [activationEnd_eq, activationEnd_eq]
   by_cases z : leaving m act = []
   · simp [z, e.mp z]
-  · simp [z, fun w => z (e.mpr w)]
+  · have z' : ¬ leaving n act = [] := fun w => z (e.mpr w)
+    simp [z, z']
 
 /-- An activation ends alike at two machines that agree on it. -/
 theorem activationEnd_alike (h : SameAct m n act) (um : (m.store.roots.map (·.1)).Nodup)
@@ -1002,7 +1003,7 @@ theorem quietStart (child : StrandId) (act : ActId) (args : List (String × Held
 
 theorem launch {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x) (y : StrandId)
     (site : Nat) (cells : List Cell) (r : StrandReach) :
-    ∀ (entries : List (P × List (String × Held))) (m : Machine P) (k : Nat), Rel s a m → Told s a m →
+    ∀ (entries : List (P × List (String × Held))) (m : Machine P) (k : Nat), FrameStep.Rel s a m → Told s a m →
       Told s a (startMembers m y o site cells r k entries).1
   | [], _, _, _, h => h
   | (entry, args) :: rest, m, k, rel, h => by
@@ -1012,7 +1013,7 @@ theorem launch {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand? s =
         (grow_set m (Nat.le_refl _)) rfl rfl rfl rfl rfl rfl (quietStart _ _ _))
 
 theorem inOrder {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x) (site : Nat) :
-    ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat), Rel s a m → Told s a m →
+    ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat), FrameStep.Rel s a m → Told s a m →
       Told s a (inOrderMembers m o site i entries).1
   | [], _, _, _, h => h
   | (entry, args) :: rest, m, i, rel, h => by
@@ -1026,7 +1027,10 @@ theorem create (h : Told s a m) {hs : List ObjId} {o : StrandId} {k : ObjKind} {
     {v : Owned} {p : Place} (ok : Kernel.create m y hs (o, (m.counts o).creations) k w v p = .ok n) :
     Told s a n := by
   simp only [Kernel.create] at ok
-  refine Told.write (h.emits y _ (fun _ => Nat.le_refl _) rfl rfl rfl (fun o' ob old ho => ⟨?_, ?_⟩)
+  refine Told.write (h.emits (m₀ :=
+    { m with store := m.store.setRoot (k.root (o, (m.counts o).creations)) (some (.owned v)),
+             objects := m.objects ++ [((o, (m.counts o).creations), { kind := k, handles := 1 })],
+             walks := m.walks ++ [((o, (m.counts o).creations), w)] }) y _ (fun _ => Nat.le_refl _) rfl rfl rfl (fun o' ob old ho => ⟨?_, ?_⟩)
     (fun act ha => .inl (by
       rw [← setRoot_acts m.store (k.root (o, (m.counts o).creations)) (some (.owned v))]; exact ha))) ok
   · rw [afters_quiet (emitted_quiet (by simp [EvKind.touchesObject]))]
@@ -1188,7 +1192,8 @@ theorem results {r : StrandReach} :
       | (rename_i _ hw; exact results (h.write hw) ok)
 
 /-- A row's events, and the claims it counts. -/
-theorem row (h : Told s a a) (rel : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent}
+theorem row (h : Told s a a) (rel : FrameStep.Rel s a a) {r : StrandReach}
+    {code : Row P} {t : Store} {evs : List RowEvent}
     {ctl : Control P} (ok : execRow r code a.store [] = .ok t evs ctl) :
     Told s a ((({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
       (RowEvent.accesses evs)) := by
@@ -1238,7 +1243,7 @@ end Told
 /-- The walk of the records and scopes the events decide, beside the frame of
 a step's own changes, which says that an activation it begins is new. -/
 theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
-    StepWalk c env s fun (a m : Machine P) => Rel s a m ∧ Told s a m where
+    StepWalk c env s fun (a m : Machine P) => FrameStep.Rel s a m ∧ Told s a m where
   pending := by
     intro a n x st p es h hs ok hid hp hfr hst hm hr
     refine ⟨(frameWalk c env s).pending h.1 hs ok hid hp hfr hst hm hr, ?_⟩
@@ -1275,8 +1280,8 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       (by rw [StepWalk.counts_emit]; exact Nat.le_refl _)⟩
   start := fun {_ m _ o _ _ _ _} h ho hx _ => ⟨h.1.start ho hx _ _ _ _ _,
     h.2.begins _ (h.1.allocChild o) (grow_set m (Nat.le_refl _)) rfl rfl rfl rfl rfl rfl (Told.quietStart _ _ _)⟩
-  launch := fun h ho hx => ⟨Rel.launch ho hx _ _ _ _ _ _ _ h.1, Told.launch ho hx _ _ _ _ _ _ _ h.1 h.2⟩
-  inOrder := fun h ho hx => ⟨Rel.inOrder ho hx _ _ _ _ h.1, Told.inOrder ho hx _ _ _ _ h.1 h.2⟩
+  launch := fun h ho hx => ⟨FrameStep.Rel.launch ho hx _ _ _ _ _ _ _ h.1, Told.launch ho hx _ _ _ _ _ _ _ h.1 h.2⟩
+  inOrder := fun h ho hx => ⟨FrameStep.Rel.inOrder ho hx _ _ _ _ h.1, Told.inOrder ho hx _ _ _ _ h.1 h.2⟩
   create := fun h ho ok from_ => ⟨(frameWalk c env s).create h.1 ho ok from_,
     (h.2.create ok).setCounts (by rw [StepWalk.create_counts ok]; exact Nat.le_succ _)⟩
   share := fun h ok => ⟨h.1.share ok, h.2.share ok⟩
@@ -1285,12 +1290,12 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   begin := fun h ok => ⟨h.1.begin ok, h.2.begin ok⟩
   complete := fun h ok hs hid hp fr av hm hr =>
     ⟨(frameWalk c env s).complete h.1 ok hs hid hp fr av hm hr, (h.2.complete ok).set _⟩
-  reduce := fun h ok => ⟨Rel.reduceAll h.1 ok, Told.reduceAll h.2 ok⟩
-  results := fun h ok => ⟨Rel.results h.1 ok, Told.results h.2 ok⟩
+  reduce := fun h ok => ⟨FrameStep.Rel.reduceAll h.1 ok, Told.reduceAll h.2 ok⟩
+  results := fun h ok => ⟨FrameStep.Rel.results h.1 ok, Told.results h.2 ok⟩
   commit := fun h => ⟨(frameWalk c env s).commit h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
 
-theorem toldHost (s : StrandId) : HostWalk s fun (a m : Machine P) => Rel s a m ∧ Told s a m where
+theorem toldHost (s : StrandId) : HostWalk s fun (a m : Machine P) => FrameStep.Rel s a m ∧ Told s a m where
   mark := fun h => ⟨h.1.mark, h.2.mark⟩
   produced := fun here h hs eq mode => ⟨(frameHost s).produced here.1 h.1 hs eq mode, h.2.set _⟩
   hostEnded := fun h => ⟨h.1.hostEnded _, h.2.hostEnded _⟩
@@ -1334,9 +1339,9 @@ theorem frameFromEvents : FrameFromEvents := by
     unfold Machine.obj? at ho
     obtain ⟨z, hz, _⟩ := Option.map_eq_some_iff.mp ho
     have e : z.1 = o := by simpa using List.find?_some hz
-    exact e ▸ (Reachability.reached reach).objectKeys.2 z (List.mem_of_find?_eq_some hz)
+    exact e ▸ (Reachability.reached reach).bound z.1 z.2 (List.mem_of_find?_eq_some hz)
   have told := ((toldWalk c env s.concerns).source (toldHost s.concerns)
-    ⟨Rel.refl inv, Told.refl inv.record numbered⟩ step).2
+    ⟨FrameStep.Rel.refl inv, Told.refl inv.record numbered⟩ step).2
   exact ⟨told.objects, fun r no => told.scopes r fun act name e g => no act name e (gone_acts inv g)⟩
 
 end Kernel

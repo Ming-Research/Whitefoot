@@ -413,15 +413,16 @@ def safeStates (c : Script) (fuel : Nat) : Bool :=
 where it saw 1, and a map with no entry, whose every key reads as `None`,
 where it saw 0. The root then writes a `u8` at part 0. -/
 def entryApart : Script :=
-  let c := sharedBranch [
+  let written : List (ActId → Row Pt) := [
+    fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 5)) (.finish (.goto (0, 8))),
+    fun _ => .finish (.ret [(statusOwned 0)]) ]
+  let c : Script := sharedBranch [
     fun a => .consume (v a "c") fun h => .write ⟨.binding ([], 0) "x", []⟩
       (.owned (if isOne h then .agg false 0 (.full (.agg false 0 .nil) .nil) else .keyed .nil))
       (.finish (.goto (2, 5))),
     fun _ => .finish (.ret []) ]
   ⟨match c.fns with
-    | root :: rest => (root.dropLast ++
-        [ fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 5)) (.finish (.goto (0, 8))),
-          fun _ => .finish (.ret [(statusOwned 0)]) ]) :: rest
+    | root :: rest => (root.dropLast ++ written) :: rest
     | [] => []⟩
 
 /-- The root about to write `x`, the two contexts run one after the other. -/
