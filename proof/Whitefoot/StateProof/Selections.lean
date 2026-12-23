@@ -1265,7 +1265,7 @@ theorem idxOf_nodup : ∀ {es : List Place} {i : Nat} {q : Place}, es.Nodup → 
   | e :: es, 0, q, _, h => by
     have : e = q := by simpa using h
     subst this
-    simp [List.idxOf_cons]
+    simp
   | e :: es, i + 1, q, hn, h => by
     have hq : es[i]? = some q := by simpa using h
     have hne : e ≠ q := fun he => (List.nodup_cons.1 hn).1 (he ▸ List.mem_of_getElem? hq)
@@ -1304,7 +1304,7 @@ theorem relative_plain {src : RangeSource} (hs : src.projection = none) (b : Pla
     (r : Path) : src.relative (some b) parent ⟨b.root, b.path ++ r⟩ = some r := by
   unfold RangeSource.relative
   rw [hs]
-  simp [covers_append, guard, List.drop_left]
+  simp [covers_append, guard]
 
 theorem option_failure {α : Type} : (failure : Option α) = none := rfl
 
@@ -1327,7 +1327,7 @@ theorem selected_range {S : Store} {idx : String → Option Int} {ty : σ.Ty} {b
       | some z =>
         by_cases h0 : 0 ≤ z
         · cases hel : σ.element ty with
-          | none => simp [selectedPlace, hz, h0, hel, guard] at h
+          | none => simp [selectedPlace, hz, hel, guard] at h
           | some el =>
             cases hq : es[z.toNat]? with
             | none => simp [selectedPlace, hz, h0, hel, guard, derefStep, hq] at h
@@ -1401,7 +1401,7 @@ theorem versionOf_projected {s : State σ} {memo : List (String × Option Held)}
     | none => rw [hmo] at hm; cases hm
     | some _ => rw [hmo] at hcap; exact nomatch hcap.1.1
   | range b es ks =>
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcap
+    simp only [Bool.and_eq_true, beq_iff_eq] at hcap
     obtain ⟨⟨⟨_, rfl⟩, hn⟩, hel⟩ := hcap
     replace hn := placesApart_nodup hn
     cases he : σ.element ty with
@@ -2535,7 +2535,7 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
         · exact Or.inr ⟨h1, h2, rfl, rfl⟩
   split at hg
   · next base hbase =>
-    simp only [hbase]
+    simp only
     refine ⟨fun _ hf => Or.inl (by rwa [addNode_facts] at hf), fun y hy => Or.inr ⟨W, Or.inl rfl, ?_⟩⟩
     cases hy
     have hmem := addNode_mem (unused_apart t _ []).2.1 hg
@@ -3855,7 +3855,7 @@ theorem available_selection {f : RelFrame σ.toRelSetting} {u : ReadUse} {a : Bo
       σ.referent e.ty = some ty ∧ captureContents (if a then f.entry else f.now) e.held = some w ∧
       (match e.held with
        | .ref _ _ => typedHeld σ (.owned w) ty = true
-       | .range b es ks => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+       | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
           (∀ p ∈ es, ((if a then f.entry else f.now).get? p).isSome =
             (ownedAt (if a then f.entry else f.now) p).isSome) ∧ (σ.element ty).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
@@ -4080,7 +4080,7 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
     {h : Held} {W : Owned} {target : σ.Ty} (hW : captureContents (S a) h = some W)
     (hmatch : match (generalizing := false) h with
        | .ref _ _ => typedHeld σ (.owned W) target = true
-       | .range b es ks => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+       | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
           (∀ p ∈ es, ((S a).get? p).isSome = (ownedAt (S a) p).isSome) ∧ (σ.element target).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
        | _ => False)
