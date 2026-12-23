@@ -1363,7 +1363,7 @@ theorem fitsTy_agg_steps {tc : TypeCells Ty} {t : Ty} {heap : Bool} {tag : Nat} 
   have hp := h.1.1
   have hh := h.1.2
   simp only [Bool.not_eq_true'] at hp hh
-  simp [hp, hh]
+  simp [hp]
 
 /-- The type a step selects from a place of type `t`: a field's, a payload
 field's, an element's for an index or a part, the base's own for a range, a
