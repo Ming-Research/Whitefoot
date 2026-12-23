@@ -111,11 +111,11 @@ def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
 
 def resultPlace (a : ActId) := Place.binding a "%prelude"
 
-private def ret (v : Owned) : Row P := .finish (.ret [v])
+def ret (v : Owned) : Row P := .finish (.ret [v])
 
 private def number (n : Nat) := Owned.int 64 false (Int.ofNat n)
 
-private def natArg (h : Held) (k : Nat → Row P) : Row P :=
+def natArg (h : Held) (k : Nat → Row P) : Row P :=
   match h with
   | .owned (.int 64 false n) =>
     if 0 ≤ n ∧ n.toNat < 2^64 then k n.toNat else .outside "out of range u64"
@@ -127,7 +127,7 @@ def variantValue (name : String) (vs : List Owned) : Option Owned := do
   guard (vs.length == ctor.variant.fields.length)
   return .agg false ctor.tag (Parts.ofList (vs.map some))
 
-private def variantResult (name : String) (vs : List Owned) : Row P :=
+def variantResult (name : String) (vs : List Owned) : Row P :=
   match variantValue name vs with
   | some v => ret v
   | none => .outside "unknown prelude result"
@@ -135,7 +135,7 @@ private def variantResult (name : String) (vs : List Owned) : Row P :=
 -- spec PRE-1 7b31b400442cb178
 /-- A close's state can itself be None. Only vacancy means that no
 transfer occurred. The interpreter discharges end-of-life work first. -/
-private def receive (a : ActId) : Row P :=
+def receive (a : ActId) : Row P :=
   .consume (resultPlace a) fun h =>
     match h with
     | .owned (.agg false 0 (.full v .nil)) => variantResult "Some" [v]
@@ -164,7 +164,7 @@ def objectDefinition (fn : Fn Ty RelClause) (p : Param Ty) (op : ObjectOp)
 /-- The observation of a cell and each claim is a single word access.
 A losing claim has no new value. The continuation sees the old value
 and applies the very transition that performed the update. -/
-private def decision (cell : Held) (wish : Option Owned) : Row P :=
+def decision (cell : Held) (wish : Option Owned) : Row P :=
   match cell with
   | .ref p _ => .read p fun h =>
     match h with
@@ -194,7 +194,7 @@ def frozenInner (handle : Held) (k : Place → Row P) : Row P :=
 -- spec PRE-1 14e413f0394f42ed
 /-- Keep the map allocation at its current place. Only the detached
 contents go to the leaving edge, with the map's derived traversal. -/
-private def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (next : P) : Row P :=
+def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (next : P) : Row P :=
   match map with
   | .ref p _ => .read p fun h =>
     match h with
@@ -208,13 +208,13 @@ private def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (nex
     | _ => .outside "expected a map"
   | _ => .outside "expected a map reference"
 
-private def scanResult (within : Bool) : ScanStep → Row P
+def scanResult (within : Bool) : ScanStep → Row P
   | .next c => if within then variantResult "Next" [number c] else ret (number c)
   | .needs n => variantResult "Needs" [number n]
 
 /-- The extent is a mathematical input. No u64 conversion takes place
 until the scan has selected whole groups and computed its cursor. -/
-private def scan (inputs : Inputs) (map cursor keys : Held) (limit : Option Nat)
+def scan (inputs : Inputs) (map cursor keys : Held) (limit : Option Nat)
     (extent : Held) : Row P :=
   match extent with
   | .owned (.int _ false n) =>
@@ -224,7 +224,7 @@ private def scan (inputs : Inputs) (map cursor keys : Held) (limit : Option Nat)
 
 /-- The caller has evaluated the arguments. Fetch the installed bindings
 in declaration order. Take ownership of value arguments exactly once. -/
-private def takeArgs (a : ActId) : List (Param Ty) → (List Held → Row P) → Row P
+def takeArgs (a : ActId) : List (Param Ty) → (List Held → Row P) → Row P
   | [], k => k []
   | p :: ps, k =>
     let next := fun h => takeArgs a ps fun rest => k (h :: rest)
@@ -233,7 +233,7 @@ private def takeArgs (a : ActId) : List (Param Ty) → (List Held → Row P) →
 
 -- spec PRE-1 943bb8f8e1b9546e
 -- spec PRE-1 fbf3ec177c793004
-private def withReport (inputs : Inputs) (name : String) (args : List Held) (report : Held) :
+def withReport (inputs : Inputs) (name : String) (args : List Held) (report : Held) :
     Row P :=
   match name, args with
   | "key_set_new", [cap] => natArg cap fun capacity => natArg report fun bytes =>
@@ -254,7 +254,7 @@ private def withReport (inputs : Inputs) (name : String) (args : List Held) (rep
 /-- Link the selected PRE-1 function to its machine implementation.
 The types read here are the instantiated parameter types. No source body
 is manufactured for a supplied definition. -/
-private def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause)
+def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause)
     (types : List Ty) (consts : List CArg) (entry next : P) :
     Option (Definition P) := do
   guard (fn.boundary.supplied && !fn.host && fn.body.isNone && fn.boundary.results.length == 1)
