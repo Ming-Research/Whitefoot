@@ -3,9 +3,10 @@ import Whitefoot.OwnProofs.RowComparison
 /-!
 # Separation at an end take's window
 
-The static survival check compares the holder with the filled part. The
-walks here stop at the window, so they also protect a surviving range's
-base when its selection is empty.
+A reference survives where the window cannot be a proper prefix of it, or
+where it is apart from the filled part. In the second case the walks here
+stop at the window, so they also protect a surviving range's base when its
+selection is empty.
 -/
 
 namespace Kernel.RowPop
@@ -164,15 +165,14 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
     (hh : holder.selectsUnder c.tc val now act G y)
     (knownParts : PartFree holder.known.steps)
     (suffixParts : SuffixPartFree holder)
-    (survives : atOrAbove holder window = true ∨
+    (survives : mayProperPrefix c.tc c.proves window holder = false ∨
       overlapsLoc c.tc c.proves holder (window.extend [.part t .filled]) = false)
     (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
-  rcases survives with aboveWindow | sep
-  · obtain ⟨sibs, depth⟩ := RowComparison.above f.ranges hw hh aboveWindow
-    exact noProper_depth trivial sibs depth
+  rcases survives with notBelow | sep
+  · exact (comp.2 _ _ _ _ _ hw hh).1 notBelow
   have unchanged (h : overlapsLoc c.tc c.proves holder window = false) : NoProper (.one q) y :=
-    noProper (swap ((comp.2.1 _ _ _ _ _ hh hw).2.2 h))
+    noProper (swap ((comp.2 _ _ _ _ _ hh hw).2.2 h))
   cases holder with
   | path p =>
     cases window with

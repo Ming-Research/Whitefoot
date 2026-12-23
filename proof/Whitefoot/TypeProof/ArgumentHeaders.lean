@@ -5,8 +5,8 @@ import Whitefoot.TypeProof.ArgumentKinds
 A type name's lookup finds a struct or enum of a module's records, or a
 prelude or host type, so its identity has a header once every registered
 module's interface record is listed. A construction's identity has one by
-`ConstructionKnown`. Expansion reads other scopes of the same program,
-whose headers are the same. -/
+`ConstructionKnown`, which `ConstructionHeaders.lean` proves. Expansion reads
+other scopes of the same program, whose headers are the same. -/
 
 namespace Kernel.L3
 
@@ -127,6 +127,56 @@ private theorem prelude_listed {pr : Modules.Params} {l3 : L3Params} {name : Str
     simp only [List.mem_cons, List.not_mem_nil, or_false] at ad
     rcases ad with h | h <;> rw [h] at dom <;> simp [DeclClass.domain] at dom
 
+/-- A struct or enum a module's record declares has a header under its
+identity. -/
+theorem declared_header {sc : NameScope} {n : Modules.ModId} {f : Modules.FileId} {dd : DeclView}
+    (hf : f ∈ sc.p.recordsOf n) (hd : dd ∈ (sc.p.view f).decls) (kind : dd.kind = .struct ∨ dd.kind = .enum) :
+    (nominalHeader sc (DeclId.ofRef sc.p.stdRoot (.decl n dd.name))).isSome = true := by
+  have notFn : (dd.kind != .func) = true := by rcases kind with k | k <;> rw [k] <;> decide
+  have nominal : (dd.kind == .struct || dd.kind == .enum) = true := by
+    rcases kind with k | k <;> rw [k] <;> decide
+  have mem : (f, dd) ∈ Modules.inventory sc.p n := by
+    unfold Modules.inventory
+    dsimp only
+    refine List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨f, hf, List.mem_map.mpr ⟨dd, hd, rfl⟩⟩, ?_⟩
+    dsimp only
+    rw [notFn]
+    simp
+  simp only [DeclId.ofRef]
+  split
+  · rename_i host
+    obtain ⟨contains, _⟩ := Bool.and_eq_true_iff.mp host
+    obtain ⟨x, hx, eq⟩ := List.mem_map.mp (List.contains_iff_mem.mp contains)
+    simp only [nominalHeader, constructionHeader, Option.isSome_map]
+    exact find_of_mem (List.mem_append_left _ (List.mem_append_right _ hx)) eq
+  · cases get : (Modules.inventory sc.p n).find? (fun x =>
+        x.2.name == dd.name && (x.2.kind == .struct || x.2.kind == .enum)) with
+    | none =>
+      have no := List.find?_eq_none.mp get _ mem
+      refine absurd ?_ no
+      show (dd.name == dd.name && (dd.kind == .struct || dd.kind == .enum)) = true
+      rw [nominal, Bool.and_true]
+      exact beq_self_eq_true _
+    | some entry => simp [nominalHeader, constructionHeader, inventoryScope, get]
+
+/-- What a record sees in its own module, or a registered module's interface
+record declares, is declared in a record of that module. -/
+theorem seen_file {p : Modules.Program} {m n : Modules.ModId} {f : Modules.FileId} {dd : DeclView}
+    (filed : f ∈ p.recordsOf m) (interfaces : InterfacesRecorded p)
+    (seen : (n = m ∧ dd ∈ Modules.visibleDecls p m f) ∨
+      (p.isRegistered n = true ∧ dd ∈ (p.view n.interfaceFile).decls)) :
+    ∃ g ∈ p.recordsOf n, dd ∈ (p.view g).decls := by
+  rcases seen with ⟨same, vis⟩ | ⟨reg, mem⟩
+  · rw [same]
+    exact Resolution.visible_record filed vis
+  · refine ⟨_, ?_, mem⟩
+    have listed := interfaces n
+    have nonempty : (p.view n.interfaceFile).decls.isEmpty = false := by
+      cases e : (p.view n.interfaceFile).decls with
+      | nil => rw [e] at mem; cases mem
+      | cons => rfl
+    simpa [SourceRecord.interfaceRecorded, reg, nonempty] using listed
+
 /-- The identity a type name elaborates to has a header. -/
 theorem typeName_header {sc : NameScope} (filed : sc.f ∈ sc.p.recordsOf sc.m)
     (interfaces : InterfacesRecorded sc.p) {q : Modules.Path} {pt : Point} {s : Site}
@@ -146,45 +196,10 @@ theorem typeName_header {sc : NameScope} (filed : sc.f ∈ sc.p.recordsOf sc.m)
       obtain ⟨n, hr, loc⟩ := Resolution.resolved_located (pr := sc.pr) (l3 := sc.l3) (d := sc.d) (q := q)
         (by exact res)
       subst hr
-      have file : ∃ f ∈ sc.p.recordsOf n, dd ∈ (sc.p.view f).decls := by
-        rcases loc with ⟨same, vis⟩ | ⟨reg, _, _, mem⟩
-        · rw [same]
-          exact Resolution.visible_record filed vis
-        · refine ⟨_, ?_, mem⟩
-          have listed := interfaces n
-          have nonempty : (sc.p.view n.interfaceFile).decls.isEmpty = false := by
-            cases e : (sc.p.view n.interfaceFile).decls with
-            | nil => rw [e] at mem; cases mem
-            | cons => rfl
-          simpa [SourceRecord.interfaceRecorded, reg, nonempty] using listed
-      obtain ⟨f, hf, hd⟩ := file
-      have notFn : (dd.kind != .func) = true := by rcases kind with k | k <;> rw [k] <;> decide
-      have nominal : (dd.kind == .struct || dd.kind == .enum) = true := by
-        rcases kind with k | k <;> rw [k] <;> decide
-      have mem : (f, dd) ∈ Modules.inventory sc.p n := by
-        unfold Modules.inventory
-        dsimp only
-        refine List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨f, hf, List.mem_map.mpr ⟨dd, hd, rfl⟩⟩, ?_⟩
-        dsimp only
-        rw [notFn]
-        simp
+      obtain ⟨f, hf, hd⟩ := seen_file filed interfaces
+        (loc.imp_right fun ⟨reg, _, _, mem⟩ => ⟨reg, mem⟩)
       rw [hid]
-      simp only [DeclId.ofRef]
-      split
-      · rename_i host
-        obtain ⟨contains, _⟩ := Bool.and_eq_true_iff.mp host
-        obtain ⟨x, hx, eq⟩ := List.mem_map.mp (List.contains_iff_mem.mp contains)
-        simp only [nominalHeader, constructionHeader, Option.isSome_map]
-        exact find_of_mem (List.mem_append_left _ (List.mem_append_right _ hx)) eq
-      · cases get : (Modules.inventory sc.p n).find? (fun x =>
-            x.2.name == dd.name && (x.2.kind == .struct || x.2.kind == .enum)) with
-        | none =>
-          have no := List.find?_eq_none.mp get _ mem
-          refine absurd ?_ no
-          show (dd.name == dd.name && (dd.kind == .struct || dd.kind == .enum)) = true
-          rw [nominal, Bool.and_true]
-          exact beq_self_eq_true _
-        | some entry => simp [nominalHeader, constructionHeader, inventoryScope, get]
+      exact declared_header hf hd kind
     | prelude name dom =>
       have hid : id = .prelude name := PartTypes.namedTy_target named
       by_cases run : name = "Run"

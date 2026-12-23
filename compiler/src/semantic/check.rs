@@ -732,6 +732,10 @@ struct BodyChecker {
     /// [RANGE-1, RANGE-4] the range facts that state nothing at this
     /// concrete instance, which a certificate's `use` of them skips.
     unformed_range_facts: HashSet<DeclarationId>,
+    /// The loop header invariants that read a measure below a computed
+    /// subscript offset, which no certificate step can name: the flow has no
+    /// value for one.
+    computed_invariants: HashSet<DeclarationId>,
     /// [ENT-2, REF-1] the declarations some `set` of the function being
     /// checked names as its bare target; such a reference variable is never
     /// exact.
@@ -2037,6 +2041,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // judgment below reaches once an operand fixes W. Every other generic
         // row, prelude or source, keeps its symbolic judgment.
         let unsupplied_window_row = self.types.has_unsupplied_window_type_parameter(signature)?;
+        // A clause the active formation stops at is kept with its stop: the
+        // new checker judges it, or the function reports the stop.
+        let mut moved_clauses = Vec::new();
         let (mut requirements, mut requirement_places) = if let Some(node) = self
             .types
             .declarations
@@ -2045,7 +2052,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .filter(|_| !unsupplied_window_row)
         {
             let mut requires_bindings = parameter_bindings.clone();
-            let checked = self.check_requires(
+            let checked = self.check_requires_moving(
                 FunctionContext {
                     check_context,
                     function: signature,
@@ -2053,6 +2060,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 node,
                 &mut requires_bindings,
                 &mut counters,
+                &mut moved_clauses,
             )?;
             self.body.range_facts.requirements = checked.range;
             (checked.requirements, checked.places)
@@ -2087,20 +2095,33 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .relation_postcondition_selectors(postcondition_selectors)?;
         let mut postcondition_relations = Vec::with_capacity(postcondition_selectors.len());
         let mut postcondition_places = Vec::with_capacity(postcondition_selectors.len());
-        for selector in &postcondition_selectors {
+        let mut formed_selectors = Vec::with_capacity(postcondition_selectors.len());
+        for selector in postcondition_selectors {
             let mut postcondition_bindings = parameter_bindings.clone();
-            let (relation, places) = self.check_postcondition_clause(
+            let formed = self.check_postcondition_clause(
                 FunctionContext {
                     check_context,
                     function: signature,
                 },
-                selector,
+                &selector,
                 &mut postcondition_bindings,
                 &mut counters,
-            )?;
+            );
+            let Some((relation, places)) = self.unless_moved(
+                Some(&mut moved_clauses),
+                signature.id,
+                super::RelationPlace::Postcondition,
+                &selector.block,
+                formed,
+            )?
+            else {
+                continue;
+            };
+            formed_selectors.push(selector);
             postcondition_relations.push(relation);
             postcondition_places.push(places);
         }
+        let mut postcondition_selectors = formed_selectors;
         self.types
             .declarations
             .check_published_relation_consistency(
@@ -2440,6 +2461,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             requirement_places,
             routed_requirements,
             postconditions,
+            moved_clauses,
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
@@ -3021,7 +3043,15 @@ impl<'unit> TypeContext<'unit> {
         }
         for (callee, checked) in callees.iter_mut().zip(functions) {
             callee.range_boundary = checked.function.range_facts.has_boundary();
-            callee.range_requirements = !checked.function.range_facts.requirements.is_empty();
+            // A moved requirement is owed at a call as a range one is: only
+            // the new checker judges it, from facts the active ledger does
+            // not record.
+            callee.range_requirements = !checked.function.range_facts.requirements.is_empty()
+                || checked
+                    .function
+                    .moved_clauses
+                    .iter()
+                    .any(|clause| clause.place == super::RelationPlace::Requirement);
         }
         Ok(callees)
     }

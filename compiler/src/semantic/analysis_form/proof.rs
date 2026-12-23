@@ -6,7 +6,9 @@
 //! every return instead, as [`IrProof::Postcondition`]. A record of a
 //! requirement's read is owed at the entry before that requirement, in the
 //! state its earlier ones give [REL-3]. Any other record whose site the body
-//! never reaches is placed at the entry, after the requirements.
+//! never reaches is placed at the entry, after the requirements: the record of
+//! a postcondition's read is one, and the new checker answers it at each exit
+//! that owes it and reads nothing from this placement.
 //!
 //! A record that a judgment of places makes is owed where the reference is
 //! used or the call stands, and its judgment is answered where the places

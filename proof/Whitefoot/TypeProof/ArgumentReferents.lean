@@ -89,8 +89,8 @@ private theorem TypeInputs.paged {ts : List Ty} (inputs : TypeInputs sc pt s ws 
   rw [← eq]
   exact read
 
-/-- Keep the parent read and a child path together. The signature walk
-uses the path to find the report in the original token stream. -/
+/-- Keep the parent read and a child path together. The walk of a const
+parameter's type uses the path to find the report in the token stream. -/
 def Below (sc : NameScope) (s : Site) (w : TyW) : Prop :=
   ∀ t, shapeTy sc none s w = .ok t → NestedRun sc w →
     argumentForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = []

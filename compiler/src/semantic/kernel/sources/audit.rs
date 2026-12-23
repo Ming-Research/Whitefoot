@@ -1,16 +1,17 @@
 //! The corpus test's audit of one function's fact sources: every record of
-//! this block's kinds answered, a postcondition's once per exit and a loop
-//! header invariant's at least at its base input, or listed as an
-//! unsupported stop; no judgment of places and no goal with no record outside
+//! this block's kinds answered, a postcondition's once per exit, a
+//! subscript's a postcondition reads at its own exit and a loop header
+//! invariant's at least at its base input, or, except for a postcondition's
+//! subscript, listed as an unsupported stop; no judgment of places and no
+//! goal with no record outside
 //! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
 //! values the state interned, comparing only integers.
 
 use std::collections::{HashMap, HashSet};
 
-use super::obligations::{self, DRAFT_ONLY_KINDS, DraftKind, ObligationKey, RecordKind};
+use super::obligations::{self, DRAFT_ONLY_KINDS, DraftKind, ExitRecords, ObligationKey, RecordKind};
 use super::separations;
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof};
 use crate::NodePath;
 use crate::semantic::kernel::invariant::boundary;
 use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
@@ -48,20 +49,7 @@ pub(crate) struct Audit {
 pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: &Sources) -> Result<Audit, StateFailure> {
     let mut audit = Audit::default();
     let form = state.form();
-    let mut owed: HashMap<u32, usize> = HashMap::new();
-    for (index, block) in form.blocks.iter().enumerate() {
-        let id = IrBlockId::from_index(index).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
-        if !state.reachable(id) {
-            continue;
-        }
-        for instruction in &block.instructions {
-            if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { record, .. })) =
-                instruction
-            {
-                *owed.entry(*record).or_default() += 1;
-            }
-        }
-    }
+    let owed = ExitRecords::of(state, function)?.owed;
     let listed = sources
         .unanswered
         .iter()
@@ -71,8 +59,16 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
         let kind = obligations::kind(function, record);
         let answered = match (kind, sources.answers.get(index)) {
-            (RecordKind::Condition, Some(Slot::Other)) => continue,
-            (RecordKind::Postcondition | RecordKind::CarriedPostcondition, Some(Slot::Exits(exits))) => {
+            // No fact source answers a condition [OP-5].
+            (RecordKind::Condition, Some(Slot::Other)) if matches!(record.subject, ObligationSubject::Condition) => {
+                continue;
+            }
+            (
+                RecordKind::Postcondition
+                | RecordKind::CarriedPostcondition
+                | RecordKind::RelationBounds(RelationPlace::Postcondition),
+                Some(Slot::Exits(exits)),
+            ) => {
                 exits.len() == owed.get(&number).copied().unwrap_or(0)
             }
             // [STATE-5] a header invariant is answered at its base input
@@ -107,12 +103,14 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                 audit.invariants += 1;
             }
             audit.separations += usize::from(kind.separation());
-        } else if let Some(why) = listed.get(&number) {
+        } else if let Some(why) = listed.get(&number)
+            && kind != RecordKind::RelationBounds(RelationPlace::Postcondition)
+        {
             audit.unsupported.push((*why).clone());
         } else {
             audit
                 .defects
-                .push(format!("record {index} of kind {kind:?} is neither answered nor listed"));
+                .push(format!("record {index} of kind {kind:?} is not answered: {:?}", listed.get(&number)));
         }
     }
     for judgment in separations::unrecorded(function) {
