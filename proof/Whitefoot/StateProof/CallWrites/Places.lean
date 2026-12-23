@@ -23,8 +23,8 @@ variable {σ : StateSetting}
 
 /-- The place a path of a root's version leads to. -/
 def placeOf : Held → Path → Option Place
-  | .ref p, x => some ⟨p.root, p.path ++ x⟩
-  | .range _ es, i :: r => es[i]?.map fun p => ⟨p.root, p.path ++ r⟩
+  | .ref p _, x => some ⟨p.root, p.path ++ x⟩
+  | .range _ es _, i :: r => es[i]?.map fun p => ⟨p.root, p.path ++ r⟩
   | _, _ => none
 
 theorem physical_placeOf (c : Held) (part : ObservedPart) : physicalObservation c part = placeOf c part.path := by
@@ -33,7 +33,7 @@ theorem physical_placeOf (c : Held) (part : ObservedPart) : physicalObservation 
   cases c <;> cases x <;> rfl
 
 /-- A range's elements lie apart. -/
-def Apart (c : Held) : Prop := ∀ b es, c = .range b es → placesApart es = true
+def Apart (c : Held) : Prop := ∀ b es ks, c = .range b es ks → placesApart es = true
 
 theorem content_placeOf (s : Store) {c : Held} {x : Path} {z : Place} (h : placeOf c x = some z) :
     ((captureContents s c).bind fun w => w.at? x) = ownedAt s z := by
@@ -118,7 +118,7 @@ theorem placeOf_order {c : Held} (ha : Apart c) {x y : Path} {z z' : Place} (hy 
           · obtain ⟨g1, g2⟩ := covers_iff.1 h
             have h1 : e.covers ⟨e'.root, e'.path ++ r⟩ = true :=
               covers_iff.2 ⟨g1, (List.prefix_append e.path t).trans g2⟩
-            have h2 := apart_of_covers (placesApart_get (ha b es rfl) he he' hij) h1
+            have h2 := apart_of_covers (placesApart_get (ha b es _ rfl) he he' hij) h1
             unfold Place.overlaps at h2
             rw [covers_append e' r, Bool.true_or] at h2
             cases h2
@@ -206,7 +206,7 @@ theorem Changed.ranged {W : Place → Prop} {s t : Store} (C : Changed W s t) {z
     rw [h1, h2]
     refine ⟨rfl, fun ty => ?_⟩
     show inTypeRange σ (.owned (.agg hp tg qs)) ty = inTypeRange σ (.owned (.agg hp tg ps)) ty
-    exact inRange_tag (t := tg) ty rfl rfl
+    exact inRange_tag ty (.inl ⟨tg, rfl, rfl⟩)
   · rw [C.value fun q hw => ?_]
     · exact ⟨rfl, fun _ => rfl⟩
     · unfold Place.overlaps

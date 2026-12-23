@@ -14,6 +14,51 @@ construction obligation also requires successful selection in the store.
 
 namespace Kernel
 
+/- The ownership analysis takes a decidable equality on its type
+parameter. Use the equality of the actual type inventory, including
+nested applications and their written const and function arguments. -/
+mutual
+theorem Ty.beq_iff (t u : Ty) : Ty.beq t u = true ↔ t = u := by
+  cases t with
+  | named d ts cs fs =>
+    cases u with
+    | named d' us cs' gs => simp [Ty.beq, Ty.beqList_iff ts us, FnTy.beqList_iff fs gs, and_assoc]
+    | _ => simp [Ty.beq]
+  | run p e =>
+    cases u with
+    | run q f => simp [Ty.beq, Ty.beq_iff e f]
+    | _ => simp [Ty.beq]
+  | _ => cases u <;> simp [Ty.beq]
+
+theorem Ty.beqList_iff (ts us : List Ty) : Ty.beqList ts us = true ↔ ts = us := by
+  cases ts with
+  | nil => cases us <;> simp [Ty.beqList]
+  | cons t ts =>
+    cases us with
+    | nil => simp [Ty.beqList]
+    | cons u us => simp [Ty.beqList, Ty.beq_iff t u, Ty.beqList_iff ts us]
+
+theorem FnTy.beq_iff (f g : FnTy) : FnTy.beq f g = true ↔ f = g := by
+  cases f with
+  | param k => cases g <;> simp [FnTy.beq]
+  | fn r ts cs fs =>
+    cases g with
+    | param k => simp [FnTy.beq]
+    | fn r' us cs' gs => simp [FnTy.beq, Ty.beqList_iff ts us, FnTy.beqList_iff fs gs, and_assoc]
+
+theorem FnTy.beqList_iff (fs gs : List FnTy) : FnTy.beqList fs gs = true ↔ fs = gs := by
+  cases fs with
+  | nil => cases gs <;> simp [FnTy.beqList]
+  | cons f fs =>
+    cases gs with
+    | nil => simp [FnTy.beqList]
+    | cons g gs => simp [FnTy.beqList, FnTy.beq_iff f g, FnTy.beqList_iff fs gs]
+end
+
+def Ty.decEq : DecidableEq Ty := fun t u =>
+  if h : t.beq u = true then isTrue ((Ty.beq_iff t u).mp h)
+  else isFalse fun e => h ((Ty.beq_iff t u).mpr e)
+
 def ExtentBounds : Prop :=
   ∀ lengths v i a b, L3.checkedExtent lengths v i = some (a, b) →
     ∃ n, storedTotal v = some n ∧ a ≤ b ∧ b ≤ n
@@ -49,6 +94,7 @@ def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (
     (rest : TypeCells Ty) : TypeCells Ty :=
   { rest with
     primitive := rowPrimitive
+    keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     handle := rowHandle inv
     word := Ty.u64
     window := fun t => rowWindow (rowOf inv t)
@@ -72,15 +118,17 @@ def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
 
 def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
   match (rowOf inv t).parts, inv.declOf t, t with
-  | .fieldsOwned, some d, .named _ ts cs fs
-  | .payloadFieldsOwned, some d, .named _ ts cs fs =>
-    d.variants.map fun v => v.fields.map fun f => f.ty.subst ts cs fs
+  | .fieldsOwned, some d, .named id ts cs fs
+  | .payloadFieldsOwned, some d, .named id ts cs fs =>
+    (d.variantsByTag id).map fun v => v.fields.map fun f => f.ty.subst ts cs fs
   | _, _, _ => []
 
-/-- A map owns its entries. The Entries view only reaches them. -/
+/-- The entry type is independent of whether a subscript names a
+byte key of an owned map or an offset in a captured selection. -/
 def slotType (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).parts, t with
-  | .entriesOwned, .named _ (v :: _) _ _ => some (Ty.option v)
+  | .entriesOwned, .named _ (v :: _) _ _
+  | .entriesReached, .named _ (v :: _) _ _ => some (Ty.option v)
   | _, _ => elementType inv t
 
 /-- A shared handle's state type: the type argument of a row whose release
@@ -110,6 +158,9 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     variants := payloadTypes inv
     elem := slotType inv
     canHoldElements := fun t => !hasZeroElementCapacity inv t
+    keyed := fun t => (rowOf inv t).parts == .entriesOwned
+    keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
+    entryView := fun t => if (rowOf inv t).parts == .entriesReached then slotType inv t else none
     window := fun t => rowWindow (rowOf inv t)
     handle := rowHandle inv
     state := stateType inv

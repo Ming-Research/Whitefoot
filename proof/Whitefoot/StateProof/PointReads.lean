@@ -73,12 +73,12 @@ theorem nameFacts_of {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt 
 arrival: `S` gives the store of each leg. -/
 structure SelFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSetting) (S : Bool → Store)
     (R : List ReadUse) (x ver : String) (h : Held) (target : σ.Ty) : Prop where
-  shape : (∃ q, h = .ref q) ∨ ∃ b es, h = .range b es
-  range : ∀ b es, h = .range b es → (σ.element target).isSome = true ∧
+  shape : (∃ q ks, h = .ref q ks) ∨ ∃ b es ks, h = .range b es ks
+  range : ∀ b es ks, h = .range b es ks → (σ.element target).isSome = true ∧
     inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
   leg : ∀ a, reqs R x a = [] ∨ ∃ W, captureContents (S a) h = some W ∧
     (∀ n, (⟨n, x, a⟩ : ReadInput).content σ f = some (.owned W)) ∧
-    (∀ q, h = .ref q → typedHeld σ (.owned W) target = true) ∧
+    (∀ q ks, h = .ref q ks → typedHeld σ (.owned W) target = true) ∧
     (st.readsTarget ver = true → SelectedSource σ st v (S a) ver h target)
   some : ∃ a, reqs R x a ≠ []
 
@@ -112,9 +112,9 @@ theorem selFacts_of {st : State σ} {a : ArrivalAt σ} {v : SValuation} {us : Li
     refine ⟨ty, hty, ?_, ?_, ?_, ⟨b, hne⟩⟩
     · cases hh : e.held with
       | owned _ => rw [hh] at hmatch; exact hmatch.elim
-      | ref q => exact Or.inl ⟨q, rfl⟩
-      | range b' es => exact Or.inr ⟨b', es, rfl⟩
-    · intro b' es hb
+      | ref q ks => exact Or.inl ⟨q, ks, rfl⟩
+      | range b' es ks => exact Or.inr ⟨b', es, ks, rfl⟩
+    · intro b' es ks hb
       rw [hb] at hmatch
       exact ⟨hmatch.2.2.2.1, hmatch.2.2.2.2⟩
     · intro a'
@@ -137,7 +137,7 @@ theorem selFacts_of {st : State σ} {a : ArrivalAt σ} {v : SValuation} {us : Li
           rw [he]
           simp only [Option.bind_eq_bind, Option.bind_some, hv', hty, hw', guard]
           rfl
-        · intro q hq
+        · intro q ks hq
           rw [hq] at hmatch'
           exact hmatch'
         · intro hread
@@ -468,7 +468,7 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
         obtain ⟨q1, q2, q3⟩ := hev _ _ hlv
         exact point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := true) (lv := lv)
           (by rw [ite_eq_left rfl]; exact ⟨q1, q2, q3 _ hr0⟩))
-      ((C.selected hmem).trans hselv) hcap (Or.inl href) hkind (fun b es he => (F.range b es he).2)
+      ((C.selected hmem).trans hselv) hcap (Or.inl href) hkind (fun b es ks he => (F.range b es ks he).2)
     exact ⟨h1, tg'.capture != .plain, bne_iff_ne.trans hkind, legHolds_requests hmg.requests h2,
       legHolds_requests hmg.requests h3, h4⟩
   | none =>
@@ -493,9 +493,9 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
             rfl
           rw [hWW]
           refine Or.inr ⟨hin, fun hnr => ?_⟩
-          rcases F.shape with ⟨q, hq⟩ | ⟨b', es, hq⟩
-          · exact inTypeRange_of_typedHeld (htyped q hq)
-          · exact absurd hq (hnr b' es))
+          rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
+          · exact inTypeRange_of_typedHeld (htyped q ks hq)
+          · exact absurd hq (hnr b' es ks))
       (fun hal => by
         obtain ⟨T, tg, hf, hmem, _, _⟩ := hsource (hread hal)
         rw [htargets, activeChoice_congr (v' := v) (memo' := evalAll σ v st) _ fun x hx => C.selected hx]
@@ -838,13 +838,13 @@ theorem mapped_holds {s : State σ} {v : SValuation} {S : Bool → Store} {m : R
     | true => exact Or.inr (by rw [show m.entryDeref u.root = some y0 from h0]; rfl)
   rcases hcase with ⟨hnone, rfl⟩ | ⟨z, hz, ⟨rfl, _⟩ | ⟨rfl, _, hno⟩⟩
   · rcases hleg with ⟨hr, _⟩ | h1
-    · obtain ⟨b', es, rfl⟩ := hrange.1 hr
+    · obtain ⟨b', es, ks, rfl⟩ := hrange.1 hr
       obtain ⟨z, hz, _⟩ := hlen hsome
       rw [hnone] at hz
       cases hz
     · exact h1
   · cases h with
-    | range b' es =>
+    | range b' es ks =>
       obtain ⟨z', hz', h1⟩ := hlen hsome
       rw [hz] at hz'
       cases hz'

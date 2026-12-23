@@ -43,8 +43,8 @@ abbrev Structural (d : RowContext C P Ty) (p : Place) : Prop := EntryIn d (d.b.s
 statement whose binding it holds. -/
 structure Outside (d : RowContext C P Ty) (r : Root) : Prop where
   own : ∀ y, r ≠ .binding d.f.act y
-  statement : ∀ y ∈ d.b.atomicBinders, ∀ o,
-    d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩) → r ≠ .state o
+  statement : ∀ y ∈ d.b.atomicBinders, ∀ o ks,
+    d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) → r ≠ .state o
 
 /-- A place in such a root with an origin lies under an entry. -/
 theorem Outside.entry {row : List RowEntry} (h : Outside d p.root) (origin : WriteSource.OriginIn d.toRowRun row p) :
@@ -52,7 +52,9 @@ theorem Outside.entry {row : List RowEntry} (h : Outside d p.root) (origin : Wri
   cases origin with
   | entry e mem writes q selected cover => exact ⟨e, mem, writes, q, selected, cover⟩
   | own y root => exact (h.own y root).elim
-  | statement y binder o root bound => exact (h.statement y binder o bound root).elim
+  | statement y binder o root bound =>
+    obtain ⟨ks, bound⟩ := bound
+    exact (h.statement y binder o ks bound root).elim
 
 /-- The entry targets have in store `s` the types they had when the row
 started. -/
@@ -61,10 +63,13 @@ def TargetsTyped (d : RowContext C P Ty) (s : Store) : Prop :=
     typedAt d.R.tc d.m.store (startTy d) ty a = true → typedAt d.R.tc s (startTy d) ty a = true
 
 /-- A place with an address type when the row starts, or the slots of a
-storage. -/
+storage or of a key set [PRE-1]. A key set is named through its slots, so
+that a write of the whole set does not keep it. -/
 def Shaped (d : RowContext C P Ty) (z : Place) : Prop :=
   (∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d) z = some t) ∨
-    ∃ b t, z = b.below [Layout.slots] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d) b = some t
+    (∃ b t, z = b.below [Layout.slots] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d) b = some t) ∨
+    ∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d) y = some t ∧
+      d.R.tc.keySet t = true
 
 /-- What the limits of a chain need for the edits of the row to respect them. -/
 structure Respects (d : RowContext C P Ty) (k : Limits) : Prop where
@@ -116,11 +121,18 @@ private theorem address_protected (respects : Respects d k)
       rcases respects.kept z kept with all | ⟨shape, _⟩
       · exact all p (outside.entry origin) nc
       refine protect fun cover => Nat.le_of_not_lt fun lt => ?_
-      rcases shape with ⟨tz, start⟩ | ⟨b, tb, rfl, start⟩
+      rcases shape with ⟨tz, start⟩ | ⟨b, tb, rfl, start⟩ | ⟨y, ty, rfl, start, key⟩
       · have no := RowEditAccess.primitive_no_proper prim address ((chain.address kept).trans start)
         rw [RowEditClass.proper_of_prefix root lt (ov_covers_iff.mp cover).2] at no
         cases no
       · have no := RowEditAccess.primitive_no_cover prim address ((chain.storage (l := []) kept).trans start)
+        rcases EntryOccupancy.cover_one cover with above | same
+        · rw [no] at above
+          cases above
+        · rw [same] at lt
+          exact Nat.lt_irrefl _ lt
+      · have no := RowEditClass.primitive_no_keySet (RowEditAccess.lawful d) prim address
+          ((chain.part (l := []) kept).trans start) key
         rcases EntryOccupancy.cover_one cover with above | same
         · rw [no] at above
           cases above
@@ -236,7 +248,8 @@ theorem final_chain (respects : Respects d k) : Chain k d.R.tc (startTy d) d.m.s
 /-! ## References stay valid
 
 A reference is ended by a write at a proper ancestor of what it selects and by
-a consumption of what it selects or an ancestor of it [REF-2]. The chain has
+a consumption of what it selects or an ancestor of it [REF-2], and by either
+at a key set it depends on or an ancestor of one [PRE-1]. The chain has
 no such write. A row consumes parts of the activation's own bindings and slots
 of a window it takes from, and a kept place below the window would lie under
 a write of the window (`WriteSource.consume_origin`). -/
@@ -256,13 +269,12 @@ private theorem last_unbound {r : Root} {id origin : StrandId} {es : List RowEve
       have ne : q ≠ r := fun eq => h ⟨ts, base, by rw [eq]; exact List.mem_cons_self⟩
       simp [RowEvent.toEvKind, ne]
 
-/-- An access of the row does not end a reference to kept places. -/
-private theorem keeps (respects : Respects d k) (x : RowAccess d.toRowRun) (reach : Reach d k x.before)
-    {w : RowSelection Ty} (targets : ∀ q ∈ w.targets, k.kept q)
+/-- An access of the row takes no kept target of a reference nor its kept
+base: the tests of its path (`keepsPathTests`). -/
+private theorem keeps_path (respects : Respects d k) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read)
+    (reach : Reach d k x.before) {w : RowSelection Ty} (targets : ∀ q ∈ w.targets, k.kept q)
     (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots])) (strand origin : StrandId) :
-    keepsTests strand origin x.access w = true := by
-  by_cases read : x.access.kind = .read
-  · simp [keepsTests, invEvOf, read]
+    keepsPathTests strand origin x.access w = true := by
   have step := step_at respects x read reach
   have noBase : w.held.base.any x.access.place.covers = false := by
     cases hb : w.held.base with
@@ -290,26 +302,51 @@ private theorem keeps (respects : Respects d k) (x : RowAccess d.toRowRun) (reac
         have lt : take.window.path.length < q.path.length :=
           Nat.lt_of_lt_of_le below_lt (ov_covers_iff.mp hit).2.length_le
         exact window _ (ov_covers_trans (ov_covers_below _ _) hit) lt (ov_covers_refl _)
-    simp only [keepsTests, invEvOf, kind, mark, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+    simp only [keepsPathTests, invEvOf, kind, mark, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
       Bool.not_eq_true']
     exact ⟨clear, noBase⟩
-  · have write : keepsTests strand origin x.access w =
+  · have write : keepsPathTests strand origin x.access w =
         (!(w.targets.any (machineRel.properPrefix x.access.place)) && !(w.held.base.any x.access.place.covers)) := by
       cases kind : x.access.kind with
       | read => exact (read kind).elim
       | write =>
-        unfold keepsTests invEvOf
+        unfold keepsPathTests invEvOf
         first | (simp only [kind]; done) | (simp only [kind]; rfl)
       | consume =>
         cases mark : x.access.updateTarget with
         | false => exact (marked ⟨kind, mark⟩).elim
         | true =>
-          unfold keepsTests invEvOf
+          unfold keepsPathTests invEvOf
           first | (simp only [kind, mark, ↓reduceIte]; done) | (simp only [kind, mark, ↓reduceIte]; rfl)
     simp only [write, proper, noBase, Bool.not_false, Bool.and_self]
 
+/-- An access of the row does not end a reference to kept places that depends
+on kept key sets. -/
+private theorem keeps (respects : Respects d k) (x : RowAccess d.toRowRun) (reach : Reach d k x.before)
+    {w : RowSelection Ty} (targets : ∀ q ∈ w.targets, k.kept q)
+    (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
+    (sets : ∀ y ∈ w.held.selectors, k.kept (y.below [Layout.slots])) (strand origin : StrandId) :
+    keepsTests strand origin x.access w = true := by
+  by_cases read : x.access.kind = .read
+  · simp [keepsTests, invEvOf, read]
+  have step := step_at respects x read reach
+  have noSet : w.held.selectors.any x.access.place.covers = false := by
+    refine Bool.eq_false_iff.mpr fun bad => ?_
+    obtain ⟨y, mem, hit⟩ := List.any_eq_true.mp bad
+    rw [not_covers (step.protect _ (sets y mem)) (ov_covers_below y _) below_lt] at hit
+    cases hit
+  have path := keeps_path respects x read reach targets base strand origin
+  cases hk : x.access.kind with
+  | read => exact (read hk).elim
+  | write | consume =>
+    cases hu : x.access.updateTarget <;> cases hb : w.held.base <;>
+      simpa [keepsTests, keepsPathTests, invEvOf, hk, hu, RefSupport.endedBy,
+        RefSupport.places, Held.support, hb, List.any_append,
+        show rangePathEnds (.write x.access.place) = x.access.place.covers from rfl,
+        show rangePathEnds (.consume x.access.place) = x.access.place.covers from rfl, noSet] using path
+
 private theorem bind_root {reach : StrandReach} {row next : Row P} {s t : Store} {a : Access} {added : List RowEvent}
-    {r : Root} {ts : List Place} {base : Option Place} (adv : RowAdvance reach row s a added next t)
+    {r : Root} {ts : List Place} {base : RefSupport} (adv : RowAdvance reach row s a added next t)
     (mem : RowEvent.refBind r ts base ∈ added) : a.kind ≠ .read ∧ a.place.root = r := by
   cases adv with
   | write ha =>
@@ -327,19 +364,20 @@ private theorem unbound (respects : Respects d k) (x : RowAccess d.toRowRun) {r 
   have at' := bind_root x.advance mem
   exact (step_at respects x at'.1 reach).root still at'.2
 
-/-- A valid reference in a root the limits keep still, to kept places, is
-valid after the row. -/
+/-- A valid reference in a root the limits keep still, to kept places and
+dependent on kept key sets, is valid after the row. -/
 theorem row_valid (respects : Respects d k) {r : Root} (still : k.still r)
     {w : RowSelection Ty} (targets : ∀ q ∈ w.targets, k.kept q)
-    (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots])) {i : Nat}
-    (last : lastBind d.m.trace r = some (i, w.targets, w.held.base)) (valid : refValid d.m.trace r = true) :
+    (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
+    (sets : ∀ y ∈ w.held.selectors, k.kept (y.below [Layout.slots])) {i : Nat}
+    (last : lastBind d.m.trace r = some (i, w.targets, w.held.support)) (valid : refValid d.m.trace r = true) :
     refValid (d.m.afterRow d.strand d.store d.events).trace r = true := by
   rw [trace_after _ (ExitHistory.recording d.reached)]
   let trace := fun es : List RowEvent =>
     appendEvents d.m.trace d.strand (d.m.originOf d.strand) (es.map RowEvent.toEvKind)
   refine (execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
     d.store d.events d.ctl d.result (fun s es => Reach d k s ∧
-      lastBind (trace es) r = some (i, w.targets, w.held.base) ∧ refValid (trace es) r = true)
+      lastBind (trace es) r = some (i, w.targets, w.held.support) ∧ refValid (trace es) r = true)
     ⟨.start, by simpa [trace] using last, by simpa [trace] using valid⟩ ?_).2.2
   intro row s acc a added next t path adv rest ih
   let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, path, adv, rest⟩
@@ -352,7 +390,7 @@ theorem row_valid (respects : Respects d k) {r : Root} (still : k.still r)
   · rw [more, last_unbound no]
     exact last
   · rw [more]
-    exact valid_advance last valid (keeps respects x reach targets base _ _) adv no
+    exact valid_advance last valid (keeps respects x reach targets base sets _ _) adv no
 
 end RowEdits
 end Kernel

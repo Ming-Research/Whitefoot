@@ -375,7 +375,7 @@ theorem written_agrees (laws : StateLaws σ) {st S : State σ} {info : CallInfo 
     rcases hcon with ⟨h1, h2⟩ | ⟨w, p, m, h1, h2, h3, M, T, hx⟩
     · rw [h1] at hafter
       have hn : contentValue (evalAll σ u S) n = none := by rw [contentValue_eq, h2, h1]
-      refine formal_after laws hw R.same hc hr C hm hf ((hformal r).trans hf) F hnv hnt R.typed (fun b es he => ?_)
+      refine formal_after laws hw R.same hc hr C hm hf ((hformal r).trans hf) F hnv hnt R.typed (fun b es ks he => ?_)
         (fun _ _ => by rw [hn, ← hafter]; exact ⟨rfl, rfl, rfl⟩) fun reg _ => by rw [hn, ← hafter]
       rw [he] at hafter
       cases hafter
@@ -384,10 +384,10 @@ theorem written_agrees (laws : StateLaws σ) {st S : State σ} {info : CallInfo 
       have ho : contentValue (evalAll σ u st) o = some w := by
         rw [C.content o hoh] at h1
         exact contentValue_of h1
-      have hshape : ∀ b es, c = .range b es → p.shape = m.shape ∧ p.partCount = es.length := by
-        rintro b es rfl
+      have hshape : ∀ b es ks, c = .range b es ks → p.shape = m.shape ∧ p.shape.isSome = true ∧ p.partCount = es.length := by
+        rintro b es ks rfl
         have hpe : p = projectRange a'.store es := Option.some.inj hafter
-        refine ⟨?_, by rw [hpe]; exact projectRange_count _ _⟩
+        refine ⟨?_, by rw [hpe]; rfl, by rw [hpe]; exact projectRange_count _ _⟩
         obtain ⟨q, hq⟩ := hx
         obtain ⟨z, hz, _⟩ := (ownPaths_of (info := info) K).own q hq
         have hne : ∀ q', PathAt st info u a.store r q' → ¬ q' <+: ([] : Path) := by
@@ -400,9 +400,9 @@ theorem written_agrees (laws : StateLaws σ) {st S : State σ} {info : CallInfo 
         have h6 := h5.symm.trans h4.symm
         rw [shapeAt_nil, shapeAt_nil] at h6
         exact Option.some.inj h6
-      refine formal_after laws hw R.same hc hr C hm hf ((hformal r).trans hf) F hnv hnt R.typed (fun b es he => ?_)
+      refine formal_after laws hw R.same hc hr C hm hf ((hformal r).trans hf) F hnv hnt R.typed (fun b es ks he => ?_)
         (fun hnr hreg => ?_) fun reg hreg => ?_
-      · obtain ⟨h4, h5⟩ := hshape b es he
+      · obtain ⟨h4, _, h5⟩ := hshape b es ks he
         exact ⟨m, hn, by rw [← (shape_parts h4).2]; exact h5⟩
       · rw [hn, ← hafter]
         have hpm : inTypeRange σ (.owned m) ty = true ∧ inTypeRange σ (.owned p) ty = true := by
@@ -425,12 +425,12 @@ theorem written_agrees (laws : StateLaws σ) {st S : State σ} {info : CallInfo 
             have hm1 : m.tag? = some tg := (shape_parts (Option.some.inj g3)).1.trans hwt
             obtain ⟨_, hv0, _⟩ := F.plain hnr (observed_some hreg)
             rw [ho] at hv0
-            exact ⟨(inRange_tag ty hm1 hwt).trans hv0, (inRange_tag ty hp1 hwt).trans hv0⟩
+            exact ⟨(inRange_tag ty (.inl ⟨tg, hm1, hwt⟩)).trans hv0, (inRange_tag ty (.inl ⟨tg, hp1, hwt⟩)).trans hv0⟩
         exact ⟨rfl, hpm.1, hpm.2⟩
       · rw [hn, ← hafter]
-        refine (region_alike laws F.held _ reg (fun b es he => ?_) fun part hpart z hz => ?_).symm
-        · obtain ⟨h4, h5⟩ := hshape b es he
-          exact ⟨p, m, rfl, rfl, h4, h5⟩
+        refine (region_alike laws F.held _ reg (fun b es ks he => ?_) fun part hpart z hz => ?_).symm
+        · obtain ⟨h4, h6, h5⟩ := hshape b es ks he
+          exact ⟨p, m, rfl, rfl, h4, h6, h5⟩
         · have hobs : part ∈ observed st d (a.inputs d) a.entry ty (captureContents a'.store c) := by
             rw [← hafter]
             exact mem_observed hidx hreg hpart

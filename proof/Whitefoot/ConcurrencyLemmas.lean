@@ -1237,6 +1237,12 @@ structure JoinReady [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandId
   ready : waitingAtJoin m ids = none
   targets : TargetsProtected c env m y b
 
+/-- The values a family can write to a cell of type `T` are entries: an
+accumulation writes values of `T`, a mark its constant. -/
+def Family.WritesEntries (T : Owned → Prop) : Family → Prop
+  | .op _ _ => ∀ v, T v → ∃ e, Sparse.pack (some v) = some e
+  | .mark x => ∃ e, Sparse.pack (some x) = some e
+
 /-- The inputs the machine needs for reduction. Each target is separate
 from the child activations, including their copies. A child's first
 activation can be gone already: a self-tail transfer from its first frame
@@ -1261,6 +1267,9 @@ structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → 
     (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) ∧
     ∀ a ∈ cl.reductionAccesses st.reach,
       a.defined m.store (if a.writes then st.writes else st.reach.holding) = true
+  /-- A target that is a map entry receives only entries [PRE-1, PAR-4]. -/
+  entries : ∀ cl ∈ b.cells, m.store.selectsEntry (st.reached cl.cell) = true →
+    cl.family.WritesEntries (T cl.cell)
   children : ∀ z ∈ ids,
     ∃ (child : Strand P) (key : MemberKey) (u : Machine P), child.completed = true ∧ child.resultTo = none ∧
       (z, key) ∉ b.before.members ∧ MemberPosition c env m z key child b.start u ∧
@@ -1348,15 +1357,18 @@ structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : Place → Owned �
     PlaceAgrees q.store varied a.place
 
 /-- What one path holds apart from the parts below it: an owned value that
-is no aggregate, or a reference, in full; an aggregate by its heap bit, its
-tag and its number of parts. -/
+is neither an aggregate nor a map, or a reference, in full; an aggregate by
+its heap bit, its tag and its number of parts; a map by being one, since
+every key names an entry [PRE-1]. -/
 inductive HeldShape where
   | whole (h : Held)
   | agg (heap : Bool) (tag : Nat) (width : Nat)
+  | map
 
 /-- The shape of a held value (`HeldShape`). -/
 def Held.shape : Held → HeldShape
   | .owned (.agg heap tag ps) => .agg heap tag ps.length
+  | .owned (.keyed _) => .map
   | h => .whole h
 
 /-- What a store shows at one path: whether the place exists, and the

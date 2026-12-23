@@ -40,6 +40,7 @@ deriving instance Lean.ToExpr for Sym
 deriving instance Lean.ToExpr for StepR
 deriving instance Lean.ToExpr for RPlace
 deriving instance Lean.ToExpr for Loc
+deriving instance Lean.ToExpr for SelectionDep
 deriving instance Lean.ToExpr for Holder
 deriving instance Lean.ToExpr for BoundCapture
 deriving instance Lean.ToExpr for BoundOperand
@@ -360,29 +361,28 @@ def stepsRow (b : Body T) (act : ActId) : Sel → List (StepR T) → (Sel → Ro
 
 /-- A written place resolved at run time [REF-1]: through a reference
 variable, the place or the elements it holds, captured when it was formed. -/
-def resolveRow (b : Body T) (act : ActId) (p : RPlace T) (k : Sel → Row Pt) : Row Pt :=
+def captureRow (b : Body T) (act : ActId) (p : RPlace T) (k : List Place → Sel → Row Pt) : Row Pt :=
   match p.root, p.steps with
   | .binding r, .deref :: rest =>
     if b.isRef r then
       .read (Place.binding act r) fun h =>
         match h with
-        | .ref q => stepsRow b act (.one q) rest k
-        | .range base es => stepsRow b act (.elems base es) rest k
+        | .ref q _ => stepsRow b act (.one q) rest (k h.selectors)
+        | .range base es _ => stepsRow b act (.elems base es) rest (k h.selectors)
         | _ => .outside "a reference variable that holds no reference"
-    else stepsRow b act (.one (Place.binding act r)) p.steps k
-  | .binding x, steps => stepsRow b act (.one (Place.binding act x)) steps k
-  | .constant c, steps => stepsRow b act (.one ⟨.constant c, []⟩) steps k
+    else stepsRow b act (.one (Place.binding act r)) p.steps (k [])
+  | .binding x, steps => stepsRow b act (.one (Place.binding act x)) steps (k [])
+  | .constant c, steps => stepsRow b act (.one ⟨.constant c, []⟩) steps (k [])
   | .state x, steps =>
     .read (Place.binding act x) fun hv =>
       match hv with
-      | .ref q => stepsRow b act (.one q) steps k
+      | .ref q _ => stepsRow b act (.one q) steps (k [])
       | _ => .outside "an atomic statement's binding that holds no reference"
   | .refParam _, _ => .outside "a written place is never rooted in a parameter's target"
 
-/-- What a reference to a selection holds. -/
-def heldOf : Sel → Held
-  | .one q => .ref q
-  | .elems base es => .range base es
+/-- A read or write uses the selected targets only. -/
+def resolveRow (b : Body T) (act : ActId) (p : RPlace T) (k : Sel → Row Pt) : Row Pt :=
+  captureRow b act p fun _ => k
 
 /-- Go on from one place a resolution selects. -/
 def onePlace (sel : Sel) (k : Place → Row Pt) : Row Pt :=
@@ -423,7 +423,7 @@ forms. -/
 def argsRow (b : Body T) (act : ActId) : List (Arg T) → (List Held → Row Pt) → Row Pt
   | [], k => k []
   | .own l :: as, k => leafRow b act l fun h => argsRow b act as fun hs => k (h :: hs)
-  | .ref p :: as, k => resolveRow b act p fun sel => argsRow b act as fun hs => k (heldOf sel :: hs)
+  | .ref p :: as, k => captureRow b act p fun ks sel => argsRow b act as fun hs => k (sel.capture ks :: hs)
 
 /-- Writes of values to bindings, in order. -/
 def writesRow (act : ActId) : List (String × Held) → Row Pt → Row Pt
@@ -503,10 +503,10 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
       resolveRow b act q fun right => onePlace right fun y =>
         .read x fun a => .read y fun d => .write x d (.write y a next)
   | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
-  | .formRef r p => resolveRow b act p fun sel => .write (Place.binding act r) (heldOf sel) next
+  | .formRef r p => captureRow b act p fun ks sel => .write (Place.binding act r) (sel.capture ks) next
   | .formRange r base lo hi =>
     match b.placeTy cells base with
-    | some t => resolveRow b act (base.extend [.range t lo hi]) fun sel => .write (Place.binding act r) (heldOf sel) next
+    | some t => captureRow b act (base.extend [.range t lo hi]) fun ks sel => .write (Place.binding act r) (sel.capture ks) next
     | none => .outside "a range over a base of no known type"
   | .destructure l bs cov =>
     leafRow b act l fun h =>
@@ -927,39 +927,42 @@ def bindingSlotOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Frame 
 
 /-- Whether a selection at an event boundary has its selected slots counted
 wherever the binding requires it, and every place of `rowEntryTargets`
-strictly inside a selected place outside the activation counted too
-(`RowBoundarySelected`). -/
+strictly inside a selected place outside the activation counted too, and the
+key sets the reference depends on live (`RowBoundarySelected`). -/
 def boundarySlotsOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Frame Pt)
     (s : Store) (rt : Root → Option T) (w : RowSelection T) : Bool :=
   let entered := rowEntryTargets entry b f.act f.point.2
-  w.targets.all fun q =>
+  (w.targets.all fun q =>
     bindingSlotOk cells entry b f s rt q &&
-      (!outsideAct f.act q || entered.all fun t => !(q.covers t && t != q) || slotFilled cells s rt t)
+      (!outsideAct f.act q || entered.all fun t => !(q.covers t && t != q) || slotFilled cells s rt t)) &&
+    selectorRootsLive s w.held
 
-/-- The reference a record `refBind` with targets `ts` and range base `base`
-writes, which is the only one with that `Held.targets` and `Held.base`; none
-where no reference has them. -/
-def recordHeld (ts : List Place) (base : Option Place) : Option Held :=
-  match base, ts with
-  | some b, es => some (.range b es)
-  | none, [q] => some (.ref q)
+/-- The reference a record `refBind` with targets `ts` and support `support`
+writes, which is the only one with that `Held.targets` and `Held.support`;
+none where no reference has them. -/
+def recordHeld (ts : List Place) (support : RefSupport) : Option Held :=
+  match support.base, ts with
+  | some b, es => some (.range b es support.selectors)
+  | none, [q] => some (.ref q support.selectors)
   | none, _ => none
 
 /-- The records `RowFormedPlacesPresent` judges over the accesses `steps` of a
 row of activation `act` of body `b`: at each access whose records bind, in
 `act`, a reference variable of `bound` (those the node's events bind), the
 variable, whether the places the record selects exist in the store before the
-access, and whether, where they and a range's base lie outside the activation,
-they hold values of the variable's declared shape but at the places `holes` of
-the variable exempts (true within the activation). -/
+access and the key sets the reference depends on lie outside the variable's
+own binding, and whether, where the places and a range's base lie outside the
+activation, they hold values of the variable's declared shape but at the
+places `holes` of the variable exempts and the key sets are backed (true
+within the activation). -/
 def formedPlacesJudged (cells : TypeCells T) (b : Body T) (act : ActId) (bound : List String)
     (holes : String → List Place) (steps : List RowStepAt) : List (String × Bool × Bool) :=
   steps.flatMap fun x => x.added.flatMap fun
-    | .refBind (.binding a name) ts base =>
-      match (if a == act && bound.contains name then recordHeld ts base else none) with
+    | .refBind (.binding a name) ts support =>
+      match (if a == act && bound.contains name then recordHeld ts support else none) with
       | some held =>
-        [(name, ts.all x.before.placeExists,
-          !(ts.all (outsideAct act) && base.all (outsideAct act)) ||
+        [(name, ts.all x.before.placeExists && support.selectors.all (·.root != .binding act name),
+          !(ts.all (outsideAct act) && support.base.all (outsideAct act)) ||
             heldFits cells x.before (holes name) b name held)]
       | none => []
     | _ => []
@@ -989,15 +992,25 @@ def rowFormedJudged (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : S
       (rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length)
   | _, _ => []
 
+/-- Whether the key sets a stored reference `held` depends on are backed in
+`s` and lie in no reference variable of activation `act` (`KeySetsHeld`). -/
+def keySetsHeld (b : Body T) (act : ActId) (s : Store) (held : Held) : Bool :=
+  selectorRootsLive s held && held.selectors.all fun q =>
+    match q.root with
+    | .binding a y => a != act || !(b.decl? y).any fun x => x.2 == .ref
+    | _ => true
+
 /-- The findings, at each event boundary of the row a frame `f` of strand
 `st` runs at machine `m` (`RowRun.boundary`), of the boundary clauses of
 block D's part 4c: `BoundaryShaped` where a live own-mode binding of the
 analysis's state there, an entry target the row reaches or the state of the
 statement open on entry does not have its declared shape but, after the
 node's last event, at the row's pending destination (`boundaryHoles`),
+`EntryKeySetsHeld` where a parameter's entry binding depends on a key set
+`keySetsHeld` refuses,
 `BoundarySelected` where the reference a valid reference variable of that state
-holds does not fit outside the activation but at the same boundary's holes
-(`boundarySelectionHoles`), `EntryInnerFilled` where a place
+holds depends on such a key set or does not fit outside the activation but at
+the same boundary's holes (`boundarySelectionHoles`), `EntryInnerFilled` where a place
 of the entry target of a parameter the row reaches, strictly under a reached
 entry target or in the activation, is not a filled slot
 (`RowOccupied.EntryInnerFilled`), and `EntryOccupancyKept` where a reached
@@ -1037,6 +1050,8 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
               | some (t, .ref), some q => holdsFitExcept cells s t q holes
               | _, _ => true
             | none => true
+          let entryKeys := b.params.all fun p =>
+            (s.root? (.binding f.act (entryName p.1))).all (keySetsHeld b f.act s)
           let shaped := liveFit cells s b f.act holes a && entryTargetsFit cells s b f.act holes && openFits
           let inner := (b.params.filter fun p => b.inRow p.1).all fun p =>
             match rootSel s f.act (.refParam p.1) with
@@ -1046,16 +1061,17 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
             | none => true
           let selectedFits := a.holders.all fun h => h.invalid.isSome ||
             match s.root? (.binding f.act h.name) with
-            | some v =>
-              !((v.targets.getD []).all (outsideAct f.act) && v.base.all (outsideAct f.act)) ||
+            | some v => keySetsHeld b f.act s v &&
+              (!((v.targets.getD []).all (outsideAct f.act) && v.base.all (outsideAct f.act)) ||
                 heldFits cells s (rowHoles m.store b f.act holes ++
-                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act).toList) b h.name v
+                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act).toList) b h.name v)
             | none => false
           let kept := entered.all fun t =>
             !(outsideAct f.act t &&
               slotFilled cells m.store (stackRootTy L.prog (fun p => some p) st.frames m.store) t) ||
               slotFilled cells s rt t
           (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
+            (if entryKeys then [] else [("EntryKeySetsHeld", s!"{here}: boundary {n}")]) ++
             (if selectedFits then [] else [("BoundarySelected", s!"{here}: boundary {n}")]) ++
             (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")]) ++
             (if kept then [] else [("EntryOccupancyKept", s!"{here}: boundary {n}")])
@@ -1438,7 +1454,7 @@ def stepsAt (m : Machine Pt) (stop : Pt → Bool) : Bool :=
 /-- Where a step does not carry the valuation `before` of frame `f` to `now`
 for the state on entry to its node (`CapturesCarried`). For a valid reference
 the loop may not rebind, report each changed symbol in its locations,
-including cover suffixes. For one it may rebind, report a description that
+including cover suffixes, and in the key sets it depends on. For one it may rebind, report a description that
 does not select what it holds under `now` though it does under values a
 search finds (`selectingAsg`). -/
 def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before now : Vals)
@@ -1449,7 +1465,7 @@ def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before no
   | some (a, rb) =>
     let kept : List Sym := (a.holders.flatMap fun g =>
       if g.invalid.isSome || rb.contains g.name then [] else
-        g.targets.flatMap Loc.syms).eraseDups
+        g.targets.flatMap Loc.syms ++ (g.dependencies.flatMap (·.selector.syms)).filter (!·.keyed)).eraseDups
     (kept.filterMap fun i =>
       if valOf now f.act i == valOf before f.act i then none else some ("CapturesKept", s!"{here}: symbol {i}")) ++
     a.holders.filterMap fun g =>
@@ -1702,7 +1718,7 @@ boundaries, those of `rowFindings` but part 4's on what the row leaves
 (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["BoundaryShaped", "BoundarySelected", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding",
+    ["BoundaryShaped", "EntryKeySetsHeld", "BoundarySelected", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding",
       "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept",
       "RowBoundarySelected"].contains k
 
