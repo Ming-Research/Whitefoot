@@ -4,6 +4,7 @@ import Whitefoot.TypeProof.ArgumentHeaders
 import Whitefoot.TypeProof.BoundaryNames
 import Whitefoot.TypeProof.ConstExpansions
 import Whitefoot.TypeProof.ConstPositions
+import Whitefoot.TypeProof.ConstructionHeaders
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.RootFields
 import Whitefoot.TypeProof.ScopeTypes
@@ -1884,17 +1885,20 @@ theorem reportArgs {α : Type} {cx pt ps row args} {x : α} {r : Modules.Rejecti
   exact TypingState.args_retain (cx := cx) (pt := pt) (ps := ps) (row := row) (args := args)
     (s := ((emit .semantic r).run t).2) (emitted t)
 
-theorem reportFirst {α : Type} {r : Modules.Rejection} {o : Option Modules.Rejection} {x : α} :
+theorem reportFirst {α : Type} {cx pt args} {r : Modules.Rejection} {o : Option Modules.Rejection} {x : α} :
     Reports (do
       emit .semantic r
+      checkOperands cx pt args
       if let some r' := o then
         emit .semantic r'
       pure x) (.semantic, r) := by
   constructor
   intro t
+  have kept := TypingState.operands_retain (cx := cx) (pt := pt) (args := args)
+    (s := ((emit .semantic r).run t).2) (emitted t)
   cases o with
-  | none => exact emitted t
-  | some r' => exact List.mem_append_left _ (emitted t)
+  | none => exact kept
+  | some r' => exact List.mem_append_left _ kept
 
 /-- A callee whose lookup fails reports the miss. -/
 theorem lost_callee {cx : TCtx} {r : Modules.Rejection}
@@ -2245,7 +2249,8 @@ theorem Known.no_opaque (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writtenCa
     refine reportsResolved (cx := cx) found ?_
     refine mapResult (m := constructionTy cx (some i) k (.prelude n) none)
       (f := fun r => (r.map ([·]), true)) ?_
-    simp only [constructionTy, cx, here, op, ↓reduceIte]
+    refine TypingState.reportsConstruction ?_
+    simp only [constructedTy, cx, here, op, ↓reduceIte]
     exact reportFirst
 
 theorem Known.member_app (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writtenCalls) {r : DeclRef}
@@ -2406,11 +2411,12 @@ theorem Known.call_receives (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writt
         unfold callTy
         refine reportsResolved (cx := cx) found ?_
         refine mapResult (m := constructionTy cx (some i) k id v) (f := fun r => (r.map ([·]), true)) ?_
-        simp only [constructionTy, cx, programInv, row]
+        refine TypingState.reportsConstruction ?_
+        simp only [constructedTy, cx, programInv, row]
         cases op : decl.isOpaque with
         | true =>
           simp only [↓reduceIte, actual, head, Option.bind_eq_bind, Option.bind_some, fault]
-          exact afterStep fun _ => reportOnly
+          exact afterStep fun _ => afterStep fun _ => reportOnly
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte, actual, head, Option.bind_some, fault]
           exact afterStep fun _ => reportChecked
@@ -2558,6 +2564,16 @@ theorem Known.receives (K : Known pr l3 p m f d u) (witness : ExpansionWitnesses
     | call => cases ht
     | entry => cases ht
 
+/-- Each construction of an accepted declaration names a nominal with a
+header. -/
+theorem Known.headed (K : Known pr l3 p m f d u) :
+    ¬ ∃ s id ys, Construction ⟪sc⟫ s id ys ∧ nominalHeader ⟪sc⟫ id = none := by
+  rintro ⟨s, id, ys, con, none'⟩
+  have some' := constructionHeaders pr l3 p m K.home K.report.inventory f d K.base.listed K.args
+    K.base.source.interfacesRecorded s id ys con
+  rw [none'] at some'
+  cases some'
+
 end Accepted
 
 /-- The verdict of an accepted module, at one of its declarations. -/
@@ -2585,20 +2601,15 @@ namespace L3
 
 open ConstReceivers
 
-/-- The two lookups of a head agree at each const argument, except at a
-callable head in a declaration that constructs a nominal without a header.
-Neither the kinds TYPE-5 compares nor the source of the slot takes part. -/
+/-- The two lookups of a head agree at each const argument. Neither the
+kinds TYPE-5 compares nor the source of the slot takes part. -/
 theorem constApplicationHeads : AtConstApplications fun sc slot pt s dom q items =>
-    ∀ xs, Expands sc pt s items xs → ConstPosition slot xs →
-      ConstHeadAgrees sc pt s dom q ∨
-        (dom = .callable ∧ ∃ s id ys, Construction sc s id ys ∧ nominalHeader sc id = none) := by
+    ∀ xs, Expands sc pt s items xs → ConstPosition slot xs → ConstHeadAgrees sc pt s dom q := by
   intro pr l3 sel p u pass m hm f d hd _sc slot a _ _ pt s dom q items app xs read ⟨c, hit⟩
   obtain ⟨v, K⟩ := known_of pass hm hd
-  rcases K.receives (pass.expansionWitnesses argumentExpansionExists hm hd) app read hit with
-    ⟨ty, recv⟩ | ⟨bare, rfl | agrees⟩
-  · exact .inl (K.base.agrees (application_domain app) recv pt s)
-  · exact .inr ⟨rfl, bare⟩
-  · exact .inl agrees
+  obtain ⟨ty, recv⟩ := (K.receives (pass.expansionWitnesses argumentExpansionExists hm hd) app read hit).resolve_right
+    fun h => K.headed h.1
+  exact K.base.agrees (application_domain app) recv pt s
 
 /-- The two lookups agree at the head of every written const argument,
 collected or not. -/
@@ -2615,28 +2626,19 @@ end L3
 open L3 L3.ConstReceivers
 
 /-- Every const argument of an accepted module has the parameter that
-receives it, where each construction names a nominal with a header. -/
-theorem constApplicationReceivers_of (constructions : ConstructionHeaders) : ConstApplicationReceivers := by
+receives it. -/
+theorem constApplicationReceivers : ConstApplicationReceivers := by
   intro pr l3 sel p u pass m hm f d hd _sc slot a _ _ pt s dom q items app xs read ⟨c, hit⟩
   obtain ⟨v, K⟩ := known_of pass hm hd
-  have named := constructions pr l3 p m hm K.report.inventory f d hd K.args
-  have found := K.receives (pass.expansionWitnesses argumentExpansionExists hm hd) app read hit
-  obtain ⟨ty, recv⟩ := found.resolve_right
-    (by
-      rintro ⟨⟨s, id, ys, con, none'⟩, _⟩
-      have some' := named s id ys con
-      rw [none'] at some'
-      cases some')
+  obtain ⟨ty, recv⟩ := (K.receives (pass.expansionWitnesses argumentExpansionExists hm hd) app read hit).resolve_right
+    fun h => K.headed h.1
   exact ⟨K.base.agrees (application_domain app) recv pt s, fun _ => ⟨ty, recv⟩⟩
 
-/-- Every fact about a const application of an accepted module, where each
-construction names a nominal with a header. -/
-theorem constApplicationSources_of_headers (constructions : ConstructionHeaders) : ConstApplicationSources :=
-  constApplicationSources_of_parts constApplicationExpansions constApplicationPositions
-    (constApplicationReceivers_of constructions)
+/-- Every fact about a const application of an accepted module. -/
+theorem constApplicationSources : ConstApplicationSources :=
+  constApplicationSources_of_parts constApplicationExpansions constApplicationPositions constApplicationReceivers
 
-example (constructions : ConstructionHeaders) (verdicts : ModuleVerdictSources)
-    (written : WrittenConstsEvaluate) : EntryConstChecks :=
-  entryConstChecks_of (constApplicationSources_of_headers constructions) verdicts inventoryConditionsGiveOnce written
+example (verdicts : ModuleVerdictSources) (written : WrittenConstsEvaluate) : EntryConstChecks :=
+  entryConstChecks_of constApplicationSources verdicts inventoryConditionsGiveOnce written
 
 end Kernel

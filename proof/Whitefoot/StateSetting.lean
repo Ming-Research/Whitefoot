@@ -259,18 +259,6 @@ def RefSelection.origin (s : RefSelection) (took : String → Option Nat) : Opti
 def RefSelection.namesJoin (s : RefSelection) (j : String) : Bool :=
   s.joins.any (·.2.choice == j)
 
-/-- A read of the current version at one possible target of a reference.
-`target.ver` is the version its path captured when it was formed. -/
-structure RefRead where
-  target : RefTarget
-  version : String
-  path : SPath
-  origin : String := ""
-  deriving DecidableEq
-
-def RefRead.operands (r : RefRead) : List String :=
-  r.version :: (r.path.subscripts ++ choiceReads r.target.choice)
-
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange
 the projection can name a larger capture than the reference itself. -/
@@ -279,6 +267,23 @@ structure RangeSource where
   ref : String
   projection : Option String
   deriving DecidableEq, Repr
+
+def RangeSource.operands (s : RangeSource) : List String := s.ref :: s.projection.toList
+
+/-- A read of the current version at one possible target of a reference.
+`target.ver` is the version its path captured when it was formed. An element
+of a run is found by its offset among the elements the reference captured
+(`source`), and `path` then begins at that offset. -/
+structure RefRead where
+  target : RefTarget
+  version : String
+  path : SPath
+  origin : String := ""
+  source : Option RangeSource := none
+  deriving DecidableEq
+
+def RefRead.operands (r : RefRead) : List String :=
+  r.version :: (r.path.subscripts ++ choiceReads r.target.choice ++ r.source.toList.flatMap RangeSource.operands)
 
 /-- One path of a reference passed to a call of an operation table row: the
 target, the range its root's version is read in, and the version the root had

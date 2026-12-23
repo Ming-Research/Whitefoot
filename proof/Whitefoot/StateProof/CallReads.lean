@@ -655,10 +655,10 @@ theorem wf_written {st b s : State σ} {site : String} (hw : st.WellFormed = tru
           rw [hver' ver hb, hty' ver hb] at hq'
           exact hq'
         | refRead reads sel =>
-          have hq' : (reads.all fun r => s.isVer r.version &&
-            ((s.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy t)) = true := hq
-          show (reads.all fun r => b.isVer r.version &&
-            ((b.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy t)) = true
+          have hq' : (reads.all fun r => s.isVer r.version && (r.source.isSome ||
+            ((s.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy t))) = true := hq
+          show (reads.all fun r => b.isVer r.version && (r.source.isSome ||
+            ((b.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy t))) = true
           rw [List.all_eq_true] at hq' ⊢
           intro r hrm
           have hb : b.has r.version = true :=

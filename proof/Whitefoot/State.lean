@@ -237,10 +237,12 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .ver (.header entering _ _) => [entering]
 
 /-- The roots whose places a node's content reads: each target's root of a
-reference, a summary or a table row's operand, and a range source's root. -/
+reference, a summary or a table row's operand, and a range source's root, a
+read's of an element of a run among them. -/
 def SNode.placeRoots {σ : StateSetting} (n : SNode σ) : List String :=
   match n.kind with
   | .val (.summary ts) | .val (.ref ts) => ts.map (·.root)
+  | .val (.refRead reads _) => reads.flatMap fun r => (r.source.map (·.root)).toList
   | .val (.slot _ src _) | .val (.projection _ src) => [src.root]
   | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => [src.root]
   | .val (.handed call) => call.targets.map (·.src.root)
@@ -864,6 +866,22 @@ def readContent (σ : StateSetting) (memo : List (String × Option Held))
     let (p, _) ← walkPath σ (contentIndex memo) w ty path
     (w.at? p).map Held.owned
 
+/-- The content of the version `ver` at an offset of a range source's
+capture, along the rest of the path. -/
+def RangeSource.read (src : RangeSource) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held := do
+  let w ← contentValue memo ver
+  let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
+    (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (tyOf src.ref) (some w) path
+  (w.at? q).map Held.owned
+
+/-- What one alternative of a read through a reference gives. -/
+def RefRead.content (r : RefRead) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) : Option Held :=
+  match r.source with
+  | none => readContent σ memo tyOf r.version r.path
+  | some src => src.read σ v memo tyOf r.version r.path
+
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
 of its own the valuation's, a row's result its Result value at its operands, the result
@@ -894,13 +912,9 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .val (.read ver path) => readContent σ memo tyOf ver path
   | .val (.refRead reads selection) =>
     match reads.filter (RefRead.selected (selection.origin v.took) v memo) with
-    | [r] => readContent σ memo tyOf r.version r.path
+    | [r] => r.content σ v memo tyOf
     | _ => none
-  | .val (.slot ver src path) => do
-    let w ← contentValue memo ver
-    let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
-      (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (tyOf src.ref) (some w) path
-    (w.at? q).map Held.owned
+  | .val (.slot ver src path) => src.read σ v memo tyOf ver path
   | .val (.extent ref) => do
     let h ← contentIn memo ref
     let some (.inr k) := derefStep h .len | none
