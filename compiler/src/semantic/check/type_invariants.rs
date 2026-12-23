@@ -271,7 +271,9 @@ impl<'unit> Checker<'_, 'unit> {
     /// generic struct at every instance known so far and not formed yet. The
     /// active TYPE-11 refuses them, so the new checker alone judges them, from
     /// the unit's contract table, which is filled before any function's
-    /// sources are formed.
+    /// sources are formed. The struct's own symbolic instance is among them,
+    /// so a form refused there is rejected whatever instances the unit has; one
+    /// refused at a concrete instance is inactive there [REL-3].
     pub(super) fn form_generic_invariants(&self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
         if self.types.declarations.rule_set() != crate::RuleSet::Draft {
             return Ok(());
@@ -863,7 +865,7 @@ impl Checker<'_, '_> {
             return Ok(());
         };
         if self.unformed_type_invariant(*nominal)? {
-            return self.types.declarations.unsupported(crate::UnsupportedSemanticFeature::UnjudgedTypeInvariant, node);
+            return self.types.declarations.unsupported(crate::UnsupportedSemanticFeature::UnjudgedConstantInvariant, node);
         }
         for clause in self
             .types
@@ -949,7 +951,8 @@ impl Checker<'_, '_> {
 
     /// Whether the struct `nominal` declares an invariant with no active
     /// template, one of a generic struct or of a relation wider than TYPE-11's
-    /// comparison. Only the new checker judges it, and it judges no constant.
+    /// comparison, that is active at this instance [REL-3]. Only the new checker
+    /// judges it, and it judges no constant.
     fn unformed_type_invariant(&self, nominal: NominalId) -> Result<bool, CheckStop> {
         let template = self
             .types
@@ -963,7 +966,7 @@ impl Checker<'_, '_> {
         let declared = self.types.declarations.tree.children_with(template.node, Production::TypeInvariant)?.len();
         let formed = self.types.type_invariants.get(&nominal).map_or(0, Vec::len)
             + self.types.range_type_invariants.get(&nominal).map_or(0, Vec::len);
-        Ok(formed < declared)
+        Ok(formed + self.inactive_invariants(nominal) < declared)
     }
 
     /// One relation datum's mathematical value over a constant struct value

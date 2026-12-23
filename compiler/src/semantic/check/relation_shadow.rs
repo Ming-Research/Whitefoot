@@ -44,10 +44,10 @@ use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticR
 use super::super::model::{
     CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
-    ConstOperation, FloatType, IntegerType, MeasureCell, WindowShape,
+    ConstOperation, FloatType, IntegerType, MeasureCell, NominalId, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
-use super::generics::GenericParameter;
+use super::generics::{GenericParameter, GenericSubstitution};
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
@@ -189,6 +189,36 @@ pub(super) struct RelationSite<'site> {
     pub(super) iterations: Option<[DeclarationId; 2]>,
 }
 
+impl RelationSite<'_> {
+    /// The struct whose invariant the site forms, the type its binder is a
+    /// value of [REL-3]; `None` for a relation of a function.
+    fn declaring(&self) -> Option<NominalId> {
+        match (self.site, self.binder) {
+            (
+                Site::TypeInvariant,
+                Some((_, Selected::Value(CheckedType::Nominal(nominal)) | Selected::Holder { ty: CheckedType::Nominal(nominal), .. })),
+            ) => Some(nominal),
+            _ => None,
+        }
+    }
+}
+
+/// The template of the struct or enum `nominal` is an instance of, by its
+/// index, and the instance's arguments; `None` for a nominal the compiler
+/// owns.
+fn nominal_instance<'t>(types: &'t TypeContext<'_>, nominal: NominalId) -> Option<&'t (usize, GenericSubstitution)> {
+    types.source_nominal_instances.get(nominal.0 as usize)?.as_ref()
+}
+
+/// The arguments of the instance `site` forms its relation at: the
+/// function's, or those of the struct whose invariant it is.
+fn substitution<'t>(types: &'t TypeContext<'_>, site: &RelationSite<'t>) -> Option<&'t GenericSubstitution> {
+    match site.function {
+        Some(function) => Some(&function.substitution),
+        None => nominal_instance(types, site.declaring()?).map(|(_, substitution)| substitution),
+    }
+}
+
 impl Checker<'_, '_> {
     /// The new formation of the relation at `node`, where a test records or
     /// the unit is judged under the draft's rules.
@@ -264,9 +294,16 @@ impl Checker<'_, '_> {
             .add_invariant_name(name);
     }
 
+    /// How many of the invariants the type `nominal` declares are inactive at
+    /// this instance [REL-3].
+    pub(super) fn inactive_invariants(&self, nominal: NominalId) -> usize {
+        let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        contracts.invariants(nominal).iter().filter(|contract| contract.inactive).count()
+    }
+
     /// Whether the unit's contract table holds each of the `count` invariants
-    /// the type `nominal` declares.
-    pub(super) fn holds_invariants(&self, nominal: crate::semantic::model::NominalId, count: usize) -> bool {
+    /// the type `nominal` declares, inactive ones included.
+    pub(super) fn holds_invariants(&self, nominal: NominalId, count: usize) -> bool {
         self.types
             .contracts
             .lock()
@@ -282,7 +319,9 @@ impl Checker<'_, '_> {
     /// its binder is a value of [REL-3]. A range clause that a concrete
     /// instance of a generic function leaves inactive is owed nowhere and
     /// holds nowhere, so the table keeps its node alone, for a certificate's
-    /// step that names it [PRF-1].
+    /// step that names it [PRF-1]. A type invariant that a concrete instance of
+    /// its generic struct leaves inactive is kept and marked so, for the
+    /// ordinals of the struct's others.
     fn keep_contract(
         &self,
         site: &RelationSite<'_>,
@@ -295,11 +334,13 @@ impl Checker<'_, '_> {
         let Ok(path) = tree.path(node) else {
             return;
         };
-        if matches!(new, Err(FormationFailure::Refused { .. })) && self.is_range(node) && !self.at_symbolic_instance(site) {
-            if let Some(function) = site.function {
-                let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-                contracts.add_inactive(function.id, path.clone());
-            }
+        let inactive = matches!(new, Err(FormationFailure::Refused { .. })) && !self.at_symbolic_instance(site);
+        if inactive
+            && self.is_range(node)
+            && let Some(function) = site.function
+        {
+            let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+            contracts.add_inactive(function.id, path.clone());
             return;
         }
         let contract = |result_list: bool| Contract {
@@ -309,6 +350,7 @@ impl Checker<'_, '_> {
             result_list,
             spelling: relation_spelling(tree, node),
             range: self.is_range(node),
+            inactive: inactive && site.site == Site::TypeInvariant,
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
             type_bound: text.type_bound.clone(),
             reads: text.reads.clone(),
@@ -322,9 +364,7 @@ impl Checker<'_, '_> {
             Site::HeaderInvariant => ClauseKind::HeaderInvariant,
             Site::LocalInvariant => ClauseKind::LocalInvariant,
             Site::TypeInvariant => {
-                if let Some((_, Selected::Value(CheckedType::Nominal(nominal)) | Selected::Holder { ty: CheckedType::Nominal(nominal), .. })) =
-                    site.binder
-                {
+                if let Some(nominal) = site.declaring() {
                     contracts.add_invariant(nominal, contract(false));
                 }
                 return;
@@ -381,41 +421,35 @@ impl Checker<'_, '_> {
                 .is_ok_and(|range| range.is_some())
     }
 
-    /// Whether the site judges its function at the symbolic instance: no
-    /// type parameter of the function has an argument other than a type
-    /// parameter, as at a nongeneric function or a generic template's own
-    /// instance. A generic function's relation is formed at its symbolic
-    /// instance, a value of a type parameter taken as an integer, and again at
+    /// Whether the site judges its function, or a type invariant's struct, at
+    /// the symbolic instance: no type parameter of it has an argument other
+    /// than a type parameter, as at a nongeneric declaration or a generic
+    /// template's own instance. A generic declaration's relation is formed at
+    /// its symbolic instance, a value of a type parameter taken as an integer, and again at
     /// each concrete instance, where a form its use does not admit makes that
     /// instance inactive, owed nowhere and holding nowhere [REL-3]: a refusal
     /// there is no rejection.
     pub(super) fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
-        site.function.is_none_or(|function| {
-            let Some(template) = self
-                .types
+        let types = &*self.types;
+        let parameters = match (site.function, site.declaring()) {
+            (Some(function), _) => types
                 .templates_by_declaration
                 .get(&function.declaration)
-                .and_then(|index| self.types.function_templates.get(*index))
-            else {
-                return true;
-            };
-            template
-                .generic_parameters
-                .iter()
-                .all(|parameter| match parameter {
-                    GenericParameter::Type { declaration, .. } => function
-                        .substitution
-                        .type_argument(*declaration)
-                        .is_none_or(|ty| {
-                            matches!(
-                                ty,
-                                CheckedType::Generic(_)
-                                    | CheckedType::GenericInt(_)
-                                    | CheckedType::GenericFloat(_)
-                            )
-                        }),
-                    GenericParameter::Const { .. } | GenericParameter::Function { .. } => true,
-                })
+                .and_then(|index| types.function_templates.get(*index))
+                .map(|template| &template.generic_parameters),
+            (None, Some(nominal)) => nominal_instance(types, nominal)
+                .and_then(|(template, _)| types.nominal_templates.get(*template))
+                .map(|template| &template.generic_parameters),
+            (None, None) => None,
+        };
+        let (Some(parameters), Some(substitution)) = (parameters, substitution(types, site)) else {
+            return true;
+        };
+        parameters.iter().all(|parameter| match parameter {
+            GenericParameter::Type { declaration, .. } => substitution.type_argument(*declaration).is_none_or(|ty| {
+                matches!(ty, CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_))
+            }),
+            GenericParameter::Const { .. } | GenericParameter::Function { .. } => true,
         })
     }
 
@@ -1302,10 +1336,9 @@ impl Env for Environment<'_, '_> {
     }
 
     fn argument(&self, ty: CheckedType) -> bool {
-        self.site.function.is_some_and(|function| {
-            !function.substitution.is_symbolic()
-                && function
-                    .substitution
+        substitution(self.types, self.site).is_some_and(|substitution| {
+            !substitution.is_symbolic()
+                && substitution
                     .entries()
                     .iter()
                     .any(|(_, argument)| matches!(argument, super::generics::GenericArgument::Type(given) if *given == ty))

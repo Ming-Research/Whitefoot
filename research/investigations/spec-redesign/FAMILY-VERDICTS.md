@@ -190,6 +190,15 @@ With the 37 above, these are all the lines of T3 and T4 about a type invariant:
 - `type11-neg-payload-field-check-redundant`: no check outside a certificate is judged redundant yet [OP-5]; C8;
 - the three arena lines of stage III's table: the active front end refuses the form; the switch.
 
+### A constant that waits
+
+The new checker judges functions and no constant. A constant whose type declares an invariant that the active checker
+has no form of, one of a generic struct or of a relation wider than TYPE-11's comparison, therefore stops as unsupported
+(`UnjudgedConstantInvariant`), whether or not its value satisfies the invariant. The draft judges it [INV-2, CONST-2].
+It waits for the switch, item 480, which takes constants off the active checker. The test
+`a_constant_of_an_invariant_only_the_new_checker_judges_stops_as_unsupported` pins the stop. An invariant inactive at
+the constant's instance [REL-3] is not owed and stops nothing.
+
 ### An element a function leaves broken
 
 The active checker accepts a function that leaves an element of a container broken (O5881). This is no unsoundness of the

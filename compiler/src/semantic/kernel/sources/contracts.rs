@@ -54,6 +54,10 @@ pub(crate) struct Contract {
     pub(crate) spelling: String,
     /// Whether the clause is a range clause, formed or not [REL-3].
     pub(crate) range: bool,
+    /// Whether it is a type's invariant inactive at a concrete instance of
+    /// the type [REL-3]: it is owed nowhere and holds nowhere, and stays in the
+    /// table for its ordinal among the type's invariants.
+    pub(crate) inactive: bool,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
@@ -196,10 +200,7 @@ impl ContractTable {
         declaration: DeclarationId,
         nominal: NominalId,
     ) -> Option<Result<TypeInvariant, String>> {
-        let named = self
-            .invariant_names
-            .iter()
-            .find(|named| named.declaration == declaration && named.name == name)?;
+        let named = self.invariant_name(name, declaration)?;
         // [FN-2] Use the invariant substituted for the first value's type.
         Some(
             self.invariants(nominal)
@@ -213,7 +214,14 @@ impl ContractTable {
         )
     }
 
-    /// The invariants the type `nominal` declares, in declaration order.
+    fn invariant_name(&self, name: &str, declaration: DeclarationId) -> Option<&TypeInvariantName> {
+        self.invariant_names
+            .iter()
+            .find(|named| named.declaration == declaration && named.name == name)
+    }
+
+    /// The invariants the type `nominal` declares, in declaration order, one
+    /// inactive at this instance included.
     pub(crate) fn invariants(&self, nominal: NominalId) -> &[Contract] {
         self.invariants.get(&nominal).map_or(&[], Vec::as_slice)
     }
@@ -283,6 +291,13 @@ impl Lookups for TableLookups<'_> {
         nominal: NominalId,
     ) -> Option<Result<TypeInvariant, String>> {
         self.table.type_invariant(name, declaration, nominal)
+    }
+
+    fn inactive_invariant(&self, name: &str, declaration: DeclarationId, nominal: NominalId) -> bool {
+        self.table.invariant_name(name, declaration).is_some_and(|named| {
+            let invariants = self.table.invariants(nominal);
+            invariants.iter().any(|contract| contract.inactive && contract.node == named.node)
+        })
     }
 }
 
