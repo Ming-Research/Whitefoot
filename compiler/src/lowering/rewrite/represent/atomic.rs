@@ -354,9 +354,15 @@ impl Representation<'_, '_> {
                 };
                 if let Some(table) = self.table(*root) {
                     let nominal = table.map;
+                    let wrote = *wrote && !watched;
                     let operation = match table.take {
-                        IrTableTake::Entry { record, read, .. } => IrOperation::TableUnlockEntry { nominal, record, read },
-                        IrTableTake::Hold { record, .. } => IrOperation::TableHoldRelease { nominal, record },
+                        IrTableTake::Entry { record, read, .. } => IrOperation::TableUnlockEntry {
+                            nominal,
+                            record,
+                            read,
+                            wrote,
+                        },
+                        IrTableTake::Hold { record, .. } => IrOperation::TableHoldRelease { nominal, record, wrote },
                     };
                     self.define(out, IrType::Unit, operation)?;
                     return Ok(());
