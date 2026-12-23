@@ -72,8 +72,13 @@ theorem run (rel : OperandRelation R) (sub? : Option Subscript) (base lo hi : He
     | (apply rel.read; intro)
     | split
 
-/-- An atom may use a place, and a step of the place may use an atom.
-All three calls decrease the same fuel. -/
+theorem count (rel : OperandRelation R) (k l : Held → Row P) (hk : ∀ h, R (k h) (l h)) (h : Held) :
+    R (withCount k h) (withCount l h) := by
+  simp only [withCount]
+  split <;> first | exact hk _ | exact rel.outside _
+
+/-- An atom may use a place or a run, and a step of the place may use an
+atom. Each call decreases the same fuel. -/
 theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k l : Held → Row P), (∀ h, R (k h) (l h)) →
@@ -81,13 +86,20 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
     (∀ n (k l : Place → Row P), (∀ q, R (k q) (l q)) →
       R (withPlace prm src act scope fuel n k) (withPlace prm src act scope fuel n l)) ∧
     (∀ p ss (k l : Place → Row P), (∀ q, R (k q) (l q)) →
-      R (withSteps prm src act scope fuel p ss k) (withSteps prm src act scope fuel p ss l)) := by
+      R (withSteps prm src act scope fuel p ss k) (withSteps prm src act scope fuel p ss l)) ∧
+    (∀ r (k l : Held → Row P), (∀ h, R (k h) (l h)) →
+      R (withRunOf prm src act scope fuel r k) (withRunOf prm src act scope fuel r l)) ∧
+    (∀ h s ss (k l : Place → Row P), (∀ q, R (k q) (l q)) →
+      R (withRangeStep prm src act scope fuel h s ss k) (withRangeStep prm src act scope fuel h s ss l)) ∧
+    (∀ h ss (k l : Place → Row P), (∀ q, R (k q) (l q)) →
+      R (withElement prm src act scope fuel h ss k) (withElement prm src act scope fuel h ss l)) := by
   induction fuel with
   | zero =>
-    exact ⟨fun _ _ _ _ => rel.outside _, fun _ _ _ _ => rel.outside _, fun _ _ _ _ _ => rel.outside _⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
+      simp only [withAtom, withPlace, withSteps, withRunOf, withRangeStep, withElement] <;> exact rel.outside _
   | succ fuel ih =>
-    obtain ⟨atom, place, steps⟩ := ih
-    refine ⟨?_, ?_, ?_⟩
+    obtain ⟨atom, place, steps, runOf, range, element⟩ := ih
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro n k l hk
       rw [withAtom, withAtom]
       split
@@ -96,10 +108,14 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
       · rename_i p _
         cases runBorrow? p with
         | none => exact place _ _ _ fun q => hk (.ref q)
-        | some r =>
-          exact place _ _ _ fun q => rel.runBase _ _ _ _ fun base =>
-            atom _ _ _ fun lo => atom _ _ _ fun hi => rel.run _ _ _ _ _ _ hk
-      · exact place _ _ _ fun q => rel.read q hk
+        | some r => exact runOf _ _ _ hk
+      · repeat' first
+          | exact rel.outside _
+          | exact place _ _ _ fun q => rel.read _ hk
+          | exact place _ _ _ fun q => rel.read _ (rel.count _ _ hk)
+          | exact place _ _ _ fun _ => hk _
+          | exact runOf _ _ _ (rel.count _ _ hk)
+          | split
       · exact rel.outside _
     · intro n k l hk
       rw [withPlace, withPlace]
@@ -114,7 +130,29 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
         repeat' first
           | exact rel.outside _
           | exact steps _ _ _ _ hk
+          | exact range _ _ _ _ _ hk
+          | exact element _ _ _ _ hk
           | (apply rel.read; intro)
+          | (apply atom; intro)
+          | split
+    · intro r k l hk
+      rw [withRunOf, withRunOf]
+      exact place _ _ _ fun q => rel.runBase _ _ _ _ fun base =>
+        atom _ _ _ fun lo => atom _ _ _ fun hi => rel.run _ _ _ _ _ _ hk
+    · intro h s ss k l hk
+      rw [withRangeStep, withRangeStep]
+      split
+      · exact atom _ _ _ fun lo => atom _ _ _ fun hi =>
+          rel.run _ _ _ _ _ _ fun run => element _ _ _ _ hk
+      · exact rel.outside _
+    · intro h ss k l hk
+      cases ss with
+      | nil => rw [withElement, withElement]; exact rel.outside _
+      | cons s rest =>
+        rw [withElement, withElement]
+        repeat' first
+          | exact rel.outside _
+          | exact steps _ _ _ _ hk
           | (apply atom; intro)
           | split
 
@@ -166,7 +204,7 @@ theorem of_withPlace {n : Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q
 
 theorem of_withSteps {p : Place} {ss : List Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
     RowFinishes Q (withSteps prm src act scope fuel p ss k) :=
-  ((firstRow Q).operands prm src act scope fuel).2.2 p ss k k hk
+  ((firstRow Q).operands prm src act scope fuel).2.2.1 p ss k k hk
 
 theorem of_withAtoms {ns : List Tree} {k : List Held → Row P} (hk : ∀ hs, RowFinishes Q (k hs)) :
     RowFinishes Q (withAtoms prm src act scope fuel ns k) :=
