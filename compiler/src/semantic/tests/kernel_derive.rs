@@ -503,6 +503,41 @@ fn a_join_bounds_a_measure_its_inputs_change() {
     assert!(bounded_places(&mut state, join).expect("places").contains(&only_value(&goal)));
 }
 
+/// [STATE-4, DER-3] a measure of what a reference names is a place of the
+/// join too: each arm grows the box's window, to 8 or to 16, so the join
+/// records `cell^.inner.cap >= 8` and the basis decides it with no join
+/// probed, and does not decide a bound one arm misses.
+#[test]
+fn a_join_bounds_a_measure_of_a_part_its_inputs_change() {
+    for (least, decided) in [(8, true), (9, false)] {
+        let items = format!("fn grown(cell: &Box<Slots<u64>>, given: Bool) -> r: unit writes(cell) contract {{\n  requires cell^.inner.cap <= 8_u64;\n}} {{\n  if given {{\n    grow(cell: cell, capacity: 8_u64);\n  }} else {{\n    grow(cell: cell, capacity: 16_u64);\n  }}\n  invariant room: cell^.inner.cap >= {least}_u64;\n  return unit;\n}}\n");
+        let (kept, records) = checked(&items, "grown");
+        let mut state = kept.state().expect("the state forms");
+        invariants::walk(&kept, &mut state, Shortcuts::On);
+        let (point, node) = invariant_point(&kept, "room");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{least}: {:?}", state.facts(point));
+        let join = the_join(&kept.form, &state);
+        assert!(bounded_places(&mut state, join).expect("places").contains(&only_value(&goal)));
+    }
+}
+
+/// [STATE-4, DER-1] a join's bound is strict where an input's facts exclude
+/// its end value: one input passes x, at least 4 and not 4, and the other 5,
+/// so the join records `y >= 5`; without the disequality it records 4.
+#[test]
+fn a_join_s_bound_is_strict_where_its_end_value_is_excluded() {
+    for (excluded, decided) in [("  requires x != 4_u64;\n", true), ("", false)] {
+        let items = format!("fn pick(x: u64, given: Bool) -> r: u64 pure contract {{\n  requires x >= 4_u64;\n{excluded}}} {{\n  let y = 5_u64;\n  if given {{\n    set y = x;\n  }}\n  invariant above: y >= 5_u64;\n  return y;\n}}\n");
+        let (kept, records) = checked(&items, "pick");
+        let mut state = kept.state().expect("the state forms");
+        invariants::walk(&kept, &mut state, Shortcuts::On);
+        let (point, node) = invariant_point(&kept, "above");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{excluded:?}: {:?}", state.facts(point));
+    }
+}
+
 /// [STATE-4] a measure is a bounded place only where some input reads it,
 /// a fact of a remaining input naming the value that input passes:
 /// `first.len`, read only after the join, is a joined value and no place.
@@ -599,9 +634,10 @@ fn states(fact: &Fact, terms: &[(ValueId, i128)], constant: i128) -> bool {
 /// its facts contradictory, the facts each input ends with given here. With
 /// one input stating `m <= 3` and `m >= 5`, which the theory step refutes,
 /// and the other `n <= 4`, the first is left out and `n <= 4`, an arm form,
-/// is recorded. With the first stating `m <= 4`, `m >= 4` and `m != 4`,
-/// which only the derivation's split of the disequality refutes, the first
-/// remains, and the `n` it passes, bounded by its type's range alone, leaves
+/// is recorded. With the first stating `n + m <= 104`, `n + m >= 104`,
+/// `n - m <= 96`, `n - m >= 96` and `m != 4`, no bound over `m` ends at the
+/// excluded 4, and only the derivation's split of the disequality refutes
+/// them, so the first remains, and the `n` it passes, at least 100, leaves
 /// `n <= 4` unrecorded.
 #[test]
 fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
@@ -625,9 +661,13 @@ fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
             Fact::Relation(at_most(&Sum::term(m), &constant(3))),
             Fact::Relation(at_most(&constant(5), &Sum::term(m))),
         ];
+        let mut both = Sum::term(n);
+        both.add_term(m, &Num::ONE);
         let split = vec![
-            Fact::Relation(at_most(&Sum::term(m), &constant(4))),
-            Fact::Relation(at_most(&constant(4), &Sum::term(m))),
+            Fact::Relation(at_most(&both, &constant(104))),
+            Fact::Relation(at_most(&constant(104), &both)),
+            Fact::Relation(at_most(&difference(n, m), &constant(96))),
+            Fact::Relation(at_most(&constant(96), &difference(n, m))),
             Fact::Relation(compare(&Sum::term(m), Written::NotEqual, &constant(4))),
         ];
         let four = at_most(&Sum::term(n), &constant(4));
@@ -804,8 +844,8 @@ fn a_kept_state_form_is_carried_and_read_by_the_next_join() {
 const GAP: &str = "fn gap(x: u64, y: u64, z: u64) -> r: u64 pure {\n  invariant ox: x <= 100_u64;\n  invariant oy: y <= 100_u64;\n  invariant oz: z <= 7_u64;\n  invariant close: x <= y + 2_u64;\n  return x;\n}\n";
 
 /// Runs `run` at the point of `gap`'s invariant `close`, `x <= y + 2`, with
-/// the values x, y and z and the facts `x - y <= 3` and `x - y != 3` added
-/// there, beside `beside`'s fact over z.
+/// the values x, y and z and the facts `2 * x - y <= 13`, `x >= 10` and
+/// `x + y != 17` added there, beside `beside`'s fact over z.
 fn at_the_gap(beside: impl Fn(ValueId) -> Fact, run: impl Fn(&mut State<'_>, Point, &Relation<ValueId>)) {
     let mut values = BTreeMap::new();
     let mut ran = false;
@@ -815,10 +855,13 @@ fn at_the_gap(beside: impl Fn(ValueId) -> Fact, run: impl Fn(&mut State<'_>, Poi
             return;
         }
         let (x, y, z) = (values["ox"], values["oy"], values["oz"]);
-        let mut difference = Sum::term(x);
-        difference.add_term(y, &Num::from(-1_i128));
-        state.add(point, Fact::Relation(at_most(&difference, &constant(3))));
-        let apart = compare(&difference, Written::NotEqual, &constant(3));
+        let mut twice = difference(x, y);
+        twice.add_term(x, &Num::ONE);
+        state.add(point, Fact::Relation(at_most(&twice, &constant(13))));
+        state.add(point, Fact::Relation(at_most(&constant(10), &Sum::term(x))));
+        let mut both = Sum::term(x);
+        both.add_term(y, &Num::ONE);
+        let apart = compare(&both, Written::NotEqual, &constant(17));
         state.add(point, Fact::Relation(apart));
         state.add(point, beside(z));
         run(state, point, goal);
@@ -829,10 +872,12 @@ fn at_the_gap(beside: impl Fn(ValueId) -> Fact, run: impl Fn(&mut State<'_>, Poi
 
 /// [DER-1, DER-3] the shortcut decides the part of a problem connected to
 /// its goal by the derivation's own decision, splits included, and answers
-/// no question of the basis. With `x - y <= 3` and `x - y != 3`, and
-/// `z <= 7` on a value nothing connects to them, `x <= y + 2` is proved
-/// with the shortcut on, by the shortcut, and with it off, by the search;
-/// the basis, which splits no disequality, does not decide it.
+/// no question of the basis. With `2 * x - y <= 13`, `x >= 10` and
+/// `x + y != 17`, and `z <= 7` on a value nothing connects to them,
+/// `x <= y + 2` is proved with the shortcut on, by the shortcut, and with it
+/// off, by the search: `x - y >= 3` leaves only x = 10 and y = 7, which the
+/// disequality excludes. The basis, which splits no disequality, does not
+/// decide it, no bound over `x + y` ending at the excluded 17.
 #[test]
 fn the_shortcut_proves_with_a_split_what_the_search_proves_and_the_basis_does_not() {
     let seven = |z| Fact::Relation(at_most(&Sum::term(z), &constant(7)));

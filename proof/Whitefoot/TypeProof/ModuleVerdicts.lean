@@ -101,16 +101,22 @@ theorem argumentsPass_of_sources (reports : ModuleReportSources) (resolution : M
   have names := resolved m hm f d hd
   exact ⟨names.1, names.2, (checked.declarations f d hd).arguments⟩
 
-/-- Recover argument formation before asking for field types, then use
-the very same inventory and program to witness regularity. -/
-theorem moduleVerdictSources_of_parts (inventory : InventorySources)
-    (reports : ModuleReportSources) (resolution : ModuleResolutionSources)
-    (fields : ModuleFieldSources) : ModuleVerdictSources := by
-  intro pr l3 sel p u passed
+/-- The verdicts of one accepted program. Formation is recovered from its
+field facts, and the very same inventory and program witness regularity. -/
+theorem moduleVerdicts_of (inventory : InventorySources) (reports : ModuleReportSources)
+    {pr : Modules.Params} {l3 : L3Params} {sel : Modules.Select} {p : Modules.Program}
+    {u : Modules.BoundUnit} (passed : L3.ModulesPass pr l3 sel p u) (args : L3.ArgumentsPass pr l3 p)
+    (allFields : let inv := Inventory.ofProgram pr l3 p
+      ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
+        L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty ∧
+          ∀ k ∈ f.ty.fnParams, k < d.fparams) :
+    L3.Formed pr l3 p ∧ L3.PassesFN6 pr l3 p ∧ L3.Regular (Inventory.ofProgram pr l3 p) ∧
+      ∀ e, L3.Selected pr l3 p e →
+        L3.Entry pr l3 p (Modules.entryFunction (p.typed pr l3).ownRoot e) ∧
+          ∀ sc, L3.Defined pr l3 p (Modules.entryFunction (p.typed pr l3).ownRoot e) sc →
+            L3.header sc = [] := by
   let inv := Inventory.ofProgram pr l3 p
   have original := reports pr l3 sel p u passed
-  have args := argumentsPass_of_sources reports resolution passed
-  have allFields := fields pr l3 sel p u passed original args
   obtain ⟨ids, spellings, _, modules⟩ := inventory.2 pr l3 sel p u passed
   have wf : inv.WellFormed := by
     refine ⟨ids, ?_⟩
@@ -127,5 +133,14 @@ theorem moduleVerdictSources_of_parts (inventory : InventorySources)
   refine ⟨formed, fn6, ⟨decls, pr, l3, p, rfl, formed, fn6⟩, ?_⟩
   intro e he
   exact ⟨⟨e, he, rfl, clean⟩, fun _ h => L3.selectedEntryHeader passed.raw.bound clean he h⟩
+
+/-- Recover argument formation before asking for field types. -/
+theorem moduleVerdictSources_of_parts (inventory : InventorySources)
+    (reports : ModuleReportSources) (resolution : ModuleResolutionSources)
+    (fields : ModuleFieldSources) : ModuleVerdictSources := by
+  intro pr l3 sel p u passed
+  have args := argumentsPass_of_sources reports resolution passed
+  exact moduleVerdicts_of inventory reports passed args
+    (fields pr l3 sel p u passed (reports pr l3 sel p u passed) args)
 
 end Kernel

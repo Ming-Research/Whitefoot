@@ -91,6 +91,11 @@ import Fixtures.RecursionInputs
 import Fixtures.ExpansionLimit
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
+import Fixtures.Views
+import Fixtures.ViewArguments
+import Fixtures.ViewMetadata
+import Fixtures.ViewShared
+import Fixtures.ViewSources
 import Fixtures.VerdictInputs
 import Fixtures.BindingMemberCycle
 import Fixtures.WrittenArguments
@@ -172,3 +177,6 @@ import Fixtures.DeclaredPlacesTesting
 import Fixtures.HeaderChanges
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
+import Fixtures.StatementStepsTesting
+import Fixtures.StartedCalls
+import Fixtures.StartedCallsTesting

@@ -93,6 +93,15 @@ pub(crate) fn position(left: PlaceStep, right: PlaceStep) -> PositionAt {
         {
             PositionAt::Same
         }
+        // [SHARE-2] positions below two selections separate nothing, and two
+        // unknown selections are not one.
+        (PlaceStep::Entries(first), PlaceStep::Entries(second)) => {
+            if first.provably_same(second) {
+                PositionAt::Same
+            } else {
+                PositionAt::End
+            }
+        }
         (PlaceStep::Index(first), PlaceStep::Index(second)) => candidate(
             CheckedCallSeparationPositions::Indices(first, second),
             false,
@@ -339,6 +348,48 @@ pub(crate) fn below_window(
     }
 }
 
+/// Which of two paths went through a selection of a map's entries at the step
+/// above, where the two selected apart from each other [SHARE-2]. Only the
+/// next step says whether such a path names an entry or the selection's
+/// length, which is its key set's and lies in no entry.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+enum Selections {
+    #[default]
+    Neither,
+    /// The left path did, and the right one selected an entry by a key.
+    Left,
+    Right,
+    Both,
+}
+
+impl Selections {
+    const fn at(left: PlaceStep, right: PlaceStep) -> Self {
+        match (left, right) {
+            (PlaceStep::Entries(_), PlaceStep::Entries(_)) => Self::Both,
+            (PlaceStep::Entries(_), PlaceStep::Index(_)) => Self::Left,
+            (PlaceStep::Index(_), PlaceStep::Entries(_)) => Self::Right,
+            _ => Self::Neither,
+        }
+    }
+
+    /// Whether the next steps name the length of a selection beside an entry
+    /// [MSR-2], as [`super::entries_length_beside_entry`] reads two paths.
+    const fn length_beside_entry(self, left: Option<PlaceStep>, right: Option<PlaceStep>) -> bool {
+        const fn length(step: Option<PlaceStep>) -> bool {
+            matches!(step, Some(PlaceStep::Measure(_)))
+        }
+        const fn entry(step: Option<PlaceStep>) -> bool {
+            matches!(step, Some(PlaceStep::Index(_)))
+        }
+        match self {
+            Self::Neither => false,
+            Self::Left => length(left),
+            Self::Right => length(right),
+            Self::Both => length(left) && entry(right) || entry(left) && length(right),
+        }
+    }
+}
+
 /// How two paths that no step separates stand to each other.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Meeting {
@@ -346,6 +397,7 @@ pub(crate) struct Meeting {
     apart: bool,
     /// The two may be one storage and no later step can separate them.
     met: bool,
+    selections: Selections,
     positions: Positions,
     /// The right path's storage depth less the left's, in half levels, each
     /// without a range or page step it ends at.
@@ -370,6 +422,7 @@ impl Meeting {
     const START: Self = Self {
         apart: false,
         met: false,
+        selections: Selections::Neither,
         positions: Positions {
             any: false,
             admitted: false,
@@ -505,15 +558,34 @@ impl Comparison<'_> {
         })
     }
 
+    /// Whether the next steps set the length of a selection apart from an
+    /// entry; `state` is then past the selection.
+    fn past_selection(
+        state: &mut Meeting,
+        left: Option<PlaceStep>,
+        right: Option<PlaceStep>,
+    ) -> bool {
+        let apart = std::mem::take(&mut state.selections).length_beside_entry(left, right);
+        state.apart |= apart;
+        apart
+    }
+
     /// Whether a left step that selects an element makes the right path, at
     /// `beside` or at an end or cut above it, reach what the selection reads
     /// [HOLD-1].
     fn supports(&self, state: Meeting, step: PlaceStep, beside: Option<PlaceStep>) -> bool {
         let selects = matches!(
             step,
-            PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_)
+            PlaceStep::Index(_)
+                | PlaceStep::Entries(_)
+                | PlaceStep::Page(_)
+                | PlaceStep::Range(_)
+                | PlaceStep::Part(_)
         );
         selects
+            && !state
+                .selections
+                .length_beside_entry(Some(PlaceStep::Measure(CheckedMeasure::Length)), beside)
             && (state.met
                 || state.right_cut
                 || beside.is_none_or(|beside| {
@@ -549,7 +621,7 @@ impl Comparison<'_> {
 /// that adds one where the path ends at it [`ResolvedPlace::storage_depth`].
 const fn storage(step: PlaceStep) -> (i32, bool) {
     match step {
-        PlaceStep::Range(_) | PlaceStep::Page(_) => (0, true),
+        PlaceStep::Entries(_) | PlaceStep::Range(_) | PlaceStep::Page(_) => (0, true),
         _ => (2, false),
     }
 }
@@ -574,6 +646,9 @@ impl Fold for Comparison<'_> {
         {
             state.support |= self.supports(state, one, other);
         }
+        if Self::past_selection(&mut state, one, other) {
+            return self.kept(state);
+        }
         state.left_cut |= one.is_none();
         state.right_cut |= other.is_none();
         let (Some(one), Some(other)) = (one, other) else {
@@ -591,8 +666,12 @@ impl Fold for Comparison<'_> {
                 || matches!(other, PlaceStep::Descendant(_));
         }
         state.same &= same;
-        state.exchange &=
-            same || matches!((one, other), (PlaceStep::Index(_), PlaceStep::Index(_)));
+        state.exchange &= same
+            || matches!(
+                (one, other),
+                (PlaceStep::Index(_), PlaceStep::Index(_))
+                    | (PlaceStep::Entries(_), PlaceStep::Entries(_))
+            );
         if !state.met {
             let supplied = match (one, other) {
                 (PlaceStep::Part(_), _) => right.supplied,
@@ -601,7 +680,10 @@ impl Fold for Comparison<'_> {
             };
             match self.separate(one, other, supplied) {
                 StepSeparation::Separate => state.apart = true,
-                StepSeparation::Overlapping => state.met = true,
+                StepSeparation::Overlapping => {
+                    state.met = true;
+                    state.selections = Selections::at(one, other);
+                }
                 StepSeparation::Same => {}
             }
             if state.apart {
@@ -642,6 +724,9 @@ impl Fold for Comparison<'_> {
             state.left_cut = true;
             return Some(state);
         };
+        if Self::past_selection(&mut state, Some(step), None) {
+            return self.kept(state);
+        }
         state.longer = Longer::Left;
         if self.prefix {
             let (depth, run) = storage(step);
@@ -661,6 +746,9 @@ impl Fold for Comparison<'_> {
             state.right_cut = true;
             return Some(state);
         };
+        if Self::past_selection(&mut state, None, Some(step)) {
+            return self.kept(state);
+        }
         state.longer = Longer::Right;
         if self.prefix {
             let (depth, run) = storage(step);

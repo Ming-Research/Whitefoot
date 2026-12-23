@@ -1,0 +1,18 @@
+fn need(value: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..value^.len): value^[k] < 4_u64;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64]) -> result: unit pure contract {
+  requires v^.len == 2_u64;
+  requires forall low(k in 0_u64..v^.len): v^[k] < 3_u64;
+} {
+  doc "Each element of the slice is below 3, and the smaller slice holds some of them.";
+  need(value: &v^[0_u64..1_u64]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

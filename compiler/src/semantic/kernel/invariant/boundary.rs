@@ -103,6 +103,14 @@ fn owed_of_results(walk: &Walk<'_>, state: &State<'_>, ty: CheckedType) -> Resul
     Ok(owed)
 }
 
+/// Notes whether one of `owed`, which the function owes or takes, is written
+/// as a range clause.
+fn note_range(walk: &mut Walk<'_>, owed: &[Owed]) {
+    walk.sources.range_invariant |= owed
+        .iter()
+        .any(|owed| matches!(owed.carried.invariant.formed, Ok(FormedRelation::Forall(_))));
+}
+
 /// The checked type of an analysis-phase value.
 fn value_type(state: &State<'_>, value: IrValueId) -> Option<CheckedType> {
     state
@@ -261,6 +269,7 @@ fn formed(
         guarded,
         site,
         clause: Some(owed.carried.invariant.spelling.clone()),
+        relation: None,
         drafts: Vec::new(),
     }))
 }
@@ -354,7 +363,9 @@ pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>, at: Point) -> Re
             version: Version::Entry,
             referent,
         };
-        for owed in owed_of(walk, state, parameter.ty, &subject, Position::Parameter(ordinal), &[])? {
+        let owed = owed_of(walk, state, parameter.ty, &subject, Position::Parameter(ordinal), &[])?;
+        note_range(walk, &owed);
+        for owed in owed {
             match fact(state, &owed, &binder, at)? {
                 Ok(fact) => state.add(at, fact),
                 Err(unsupported) => walk.sources.unformed.push(unsupported),
@@ -537,6 +548,7 @@ pub(crate) fn launch(
         index: point.index + 1,
     };
     let owed = call_requirements(walk, state, call)?;
+    note_range(walk, &owed);
     let before = Binder::Call {
         call,
         before: point,
@@ -576,7 +588,9 @@ pub(crate) fn deliver(
         }),
     };
     let mut facts = Vec::new();
-    for owed in call_postconditions(walk, state, call, result)? {
+    let owed = call_postconditions(walk, state, call, result)?;
+    note_range(walk, &owed);
+    for owed in owed {
         match fact(state, &owed, &binder, after)? {
             Ok(fact) => facts.push(fact),
             Err(unsupported) => walk.sources.unformed.push(unsupported),
@@ -704,6 +718,7 @@ pub(crate) fn exit(
     value: IrValueId,
 ) -> Result<(), StateFailure> {
     let owed = exit_postconditions(walk, state)?;
+    note_range(walk, &owed);
     if owed.is_empty() {
         return Ok(());
     }
@@ -859,6 +874,7 @@ pub(crate) fn construction(
     nominal: NominalId,
 ) -> Result<(), StateFailure> {
     let owed = formed_value(walk, state, nominal)?;
+    note_range(walk, &owed);
     if owed.is_empty() {
         return Ok(());
     }
