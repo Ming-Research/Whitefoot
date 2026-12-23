@@ -428,28 +428,14 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
                     _ => false,
                 }
             });
-            let prototype = if keep && (shared_work || annotated) {
-                build_wait_form(function, inputs).map(|form| Some(Box::new(form)))
-            } else {
-                Ok(None)
-            };
+            let prototype =
+                Ok((keep && (shared_work || annotated)).then(|| Box::new(wait_form(function, form, inputs))));
             let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
             kept.wait_observations.as_mut().expect("a census records each wait analysis")
                 .push(WaitObservation { summary, prototype });
         } else if keep {
-            let built = build_wait_form(function, inputs);
-            let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-            match built {
-                Ok(form) => kept.kept.push(form),
-                Err(error) => {
-                    let outcome = Err(error);
-                    kept.records.push(StateRecord {
-                        function: function.name.clone(), outcome: outcome.clone(),
-                        derivation: outcome.map(|()| unreachable!("an analysis failure")), sources: Vec::new(),
-                        judged: None, active: None,
-                    });
-                }
-            }
+            let built = wait_form(function, form, inputs);
+            recorded.lock().unwrap_or_else(PoisonError::into_inner).kept.push(built);
         }
         return;
     }
@@ -506,17 +492,15 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     });
 }
 
-fn build_wait_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<KeptForm, StateFailure> {
-    let form = crate::semantic::analysis_form::build_for_wait_restoration(function, inputs)
-        .map_err(|failure| StateFailure(format!("{failure:?}")))?;
-    let names = Names::of(function, &form, inputs);
+fn wait_form(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> KeptForm {
+    let names = Names::of(function, form, inputs);
     let locations = form.analysis.nodes.iter().map(inputs.names.location).collect();
-    Ok(KeptForm {
-        function: function.clone(), form, callees: inputs.callees.to_vec(), cancel_state: inputs.cancel_state,
+    KeptForm {
+        function: function.clone(), form: form.clone(), callees: inputs.callees.to_vec(), cancel_state: inputs.cancel_state,
         nominals: inputs.nominals.to_vec(), elements: inputs.elements.to_vec(), constants: inputs.constants.to_vec(),
         derived_consts: inputs.derived_consts.to_vec(),
         contracts: inputs.contracts.clone(), names, locations,
-    })
+    }
 }
 
 pub(crate) fn wait_summary(function: &CheckedFunction, form: &IrFunction) -> WaitSummary {

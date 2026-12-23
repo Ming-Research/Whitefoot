@@ -1206,14 +1206,11 @@ impl State<'_> {
                 if !instruction.new_contents().iter().any(|write| write.root == root) {
                     continue;
                 }
-                // Only a rebinding or a hold gives a reference variable a new
-                // content, and neither names a place through a reference: the
-                // value of a reference reads no header's description.
+                // Only a rebinding gives a reference variable a new content, and
+                // it names no place through a reference: the value of a
+                // reference reads no header's description.
                 if matches!(form.analysis.roots[root.index()].key, IrRootKey::Holder(_))
-                    && !matches!(
-                        instruction,
-                        IrAnalysisInstruction::Rebind { .. } | IrAnalysisInstruction::Hold { .. }
-                    )
+                    && !matches!(instruction, IrAnalysisInstruction::Rebind { .. })
                 {
                     return Ok(None);
                 }

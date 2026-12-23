@@ -364,17 +364,6 @@ pub(crate) fn form(
     Walk::new(state, context)?.run(state, derivation)
 }
 
-#[cfg(test)]
-pub(crate) fn form_for_wait_restoration(
-    state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
-    context: &Context<'_>,
-) -> Result<Sources, StateFailure> {
-    let mut walk = Walk::new(state, context)?;
-    walk.atomic_guard_facts = true;
-    walk.run(state, derivation)
-}
-
 /// The fact sources of one function over its state, judged by the one
 /// derivation [DER-1] with the shortcut as `shortcuts` says, and the
 /// derivation's work, its joins' included.
@@ -491,8 +480,6 @@ pub(crate) struct Walk<'c> {
     pub(crate) carried: HashSet<(usize, usize, invariant::identity::CarriedIdentity)>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
-    #[cfg(test)]
-    atomic_guard_facts: bool,
 }
 
 impl<'c> Walk<'c> {
@@ -548,8 +535,6 @@ impl<'c> Walk<'c> {
             named: HashMap::new(),
             carried: HashSet::new(),
             batches: HashMap::new(),
-            #[cfg(test)]
-            atomic_guard_facts: false,
         })
     }
 
@@ -648,17 +633,13 @@ impl<'c> Walk<'c> {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
             }
             IrAnalysisInstruction::Hold { new_content, target, .. } => {
-                invariant::boundary::hold(self, state, *new_content, *target)?;
-                #[cfg(test)]
-                if self.atomic_guard_facts {
-                    let after = Point { index: point.index + 1, ..point };
-                    let facts = invariant::boundary::held_entry_facts(self, state, after, *new_content)?;
-                    Self::publish(state, after, facts);
-                }
+                let after = Point { index: point.index + 1, ..point };
+                let facts = invariant::boundary::hold(self, state, after, *new_content, *target)?;
+                Self::publish(state, after, facts);
                 Ok(())
             }
-            #[cfg(test)]
-            IrAnalysisInstruction::Await { guard } if self.atomic_guard_facts => {
+            // [STATE-2] the block is entered only where its guard is true.
+            IrAnalysisInstruction::Await { guard } => {
                 let value = state.class(*guard)?;
                 let facts = super::truth::facts(state, value, true)?;
                 let after = Point { index: point.index + 1, ..point };

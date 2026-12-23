@@ -798,25 +798,43 @@ pub(crate) fn construction_goal(
 }
 
 /// [REL-3, SHARE-2] an atomic statement's hold of a shared object's state,
-/// `content`: each edge that leaves the block owes the invariants the
-/// state's type carries, at edges the state does not model yet (#477). The
+/// `content`: each invariant the state's type carries, a fact at `after`,
+/// where the statement goes on [STATE-2], and owed on each edge that leaves
+/// the block, at edges the state does not model yet (#477). The
 /// active checker records the type's own affine invariants at each such
 /// edge, listed as unsupported; the analysis phase marks the
 /// edges only by those records, so the invariants it records none for, a
 /// part's or a range one, are listed once for the hold.
 pub(crate) fn hold(
     walk: &mut Walk<'_>,
-    state: &State<'_>,
+    state: &mut State<'_>,
+    after: Point,
     content: IrValueId,
     target: u32,
-) -> Result<(), StateFailure> {
-    let unrecorded = held(walk, state, content, target)?
+) -> Result<Vec<Fact>, StateFailure> {
+    let owed = held(walk, state, content, target)?;
+    if owed
         .iter()
-        .any(|owed| !owed.carried.path.is_empty() || matches!(owed.carried.invariant.formed, Ok(FormedRelation::Forall(_))));
-    if unrecorded {
+        .any(|owed| !owed.carried.path.is_empty() || matches!(owed.carried.invariant.formed, Ok(FormedRelation::Forall(_))))
+    {
         walk.sources.unformed.push(Unsupported::AtomicExit);
     }
-    Ok(())
+    let value = state.class(content)?;
+    let binder = Binder::Body {
+        at: after,
+        results: Some(Results {
+            value,
+            list: false,
+            route: None,
+        }),
+    };
+    let mut facts = Vec::new();
+    for item in &owed {
+        if let Ok(formed) = fact(state, item, &binder, after)? {
+            facts.push(formed);
+        }
+    }
+    Ok(facts)
 }
 
 /// The invariants the state `content` of an atomic statement's target of this
@@ -831,20 +849,6 @@ fn held(walk: &Walk<'_>, state: &State<'_>, content: IrValueId, target: u32) -> 
         referent: false,
     };
     owed_of(walk, state, ty, &subject, Position::Target(target), &[])
-}
-
-#[cfg(test)]
-pub(crate) fn held_entry_facts(walk: &Walk<'_>, state: &mut State<'_>, point: Point, content: IrValueId) -> Result<Vec<Fact>, StateFailure> {
-    let owed = held(walk, state, content, 0)?;
-    let value = state.class(content)?;
-    let binder = Binder::Body { at: point, results: Some(Results { value, list: false, route: None }) };
-    let mut facts = Vec::new();
-    for item in &owed {
-        if let Ok(formed) = fact(state, item, &binder, point)? {
-            facts.push(formed);
-        }
-    }
-    Ok(facts)
 }
 
 /// [REL-3, INV-2] at a formation of a value of `nominal`, each invariant

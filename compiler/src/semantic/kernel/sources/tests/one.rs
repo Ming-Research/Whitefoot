@@ -680,3 +680,68 @@ fn a_named_constant_s_field_read_is_the_integer_it_holds() {
         });
     }
 }
+
+/// A function that takes the last value of a shared object's window in the
+/// atomic statement `statements` ends with.
+fn takes_back(statements: &str) -> String {
+    format!(
+        "struct Queue {{\n  held: Box<Slots<u64>>;\n}}\n\nfn probe(queue: Shared<Queue>) -> result: u64 pure waits {{\n{statements}  return 0_u64;\n}}\n"
+    )
+}
+
+/// [STATE-3, SHARE-2] the state an atomic statement holds is a place whose
+/// parts keep their values from one read to the next: a length tested in the
+/// block, or by the guard [STATE-2], is the length `take_back` requires to be
+/// positive. Without the test, and where an earlier statement on the object
+/// made it, the requirement is not proved.
+#[test]
+fn a_length_below_the_state_an_atomic_statement_holds_is_one_value() {
+    const TAKE: &str = "let last = take_back(window: &state^.held.inner);";
+    for (statements, proved) in [
+        (
+            format!("  atomic state = &queue {{\n    if state^.held.inner.len > 0_u64 {{\n      {TAKE}\n      return last;\n    }}\n  }}\n"),
+            true,
+        ),
+        (
+            format!("  atomic state = &queue when state^.held.inner.len > 0_u64 {{\n    {TAKE}\n    return last;\n  }}\n"),
+            true,
+        ),
+        (
+            format!("  atomic state = &queue {{\n    {TAKE}\n    return last;\n  }}\n"),
+            false,
+        ),
+        (
+            format!("  let seen = False();\n  atomic state = &queue {{\n    set seen = state^.held.inner.len > 0_u64;\n  }}\n  atomic state = &queue {{\n    if seen {{\n      {TAKE}\n      return last;\n    }}\n  }}\n"),
+            false,
+        ),
+    ] {
+        with_sources_of(&takes_back(&statements), "probe", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+            if proved {
+                assert_eq!(answer.outcome, Outcome::Proved, "{statements}{answer:?}");
+            } else {
+                assert!(matches!(answer.outcome, Outcome::Open { .. }), "{statements}{answer:?}");
+            }
+        });
+    }
+}
+
+/// [STATE-2, INV-2] each invariant the type of the state an atomic statement
+/// holds carries is a fact where its block begins, of the state as it is
+/// there: a value written into the state before the call is not bounded by it.
+#[test]
+fn the_invariants_of_the_state_an_atomic_statement_holds_are_facts_at_its_entry() {
+    for (write, proved) in [("", true), ("    set c^.n = given;\n", false)] {
+        let source = format!(
+            "struct Tally {{\n  n: u64;\n  invariant few(tally): tally.n <= 9_u64;\n}}\n\nfn few(value: u64) -> result: unit pure contract {{\n  requires value <= 9_u64;\n}} {{\n  return unit;\n}}\n\nfn probe(tally: Shared<Tally>, given: u64) -> result: u64 pure waits {{\n  atomic c = &tally {{\n{write}    few(value: c^.n);\n  }}\n  return 0_u64;\n}}\n"
+        );
+        with_sources_of(&source, "probe", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+            if proved {
+                assert_eq!(answer.outcome, Outcome::Proved, "{answer:?}");
+            } else {
+                assert!(matches!(answer.outcome, Outcome::Open { .. }), "{answer:?}");
+            }
+        });
+    }
+}
