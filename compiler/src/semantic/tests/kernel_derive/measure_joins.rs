@@ -72,6 +72,16 @@ fn programs() -> Vec<(&'static str, String)> {
             ),
         ),
         (
+            "row r is empty: both calls are skipped",
+            turn(
+                rows,
+                same,
+                "  let before = rows^[r].len;\n  let first = rows^[i].len;\n  if 1_u64 <= first {\n    let gone = take_back(window: &rows^[i]);\n  }\n  let second = rows^[i].len;\n  if 1_u64 <= second {\n    let gone = take_back(window: &rows^[i]);\n  }\n  let now = rows^[r].len;\n",
+                "now <= 8_u64",
+                "before + now >= 1_u64",
+            ),
+        ),
+        (
             "both windows hold 2^63 elements: the call is skipped",
             turn(
                 "(rows: &Array<Box<Slots<u64>>, 4>, source: &Box<Slots<u64>>, i: u64, r: u64) -> result: unit writes(rows), writes(source)",

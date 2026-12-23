@@ -116,3 +116,17 @@ fn a_row_one_branch_shortens_may_have_been_empty_before_it() {
     decided(&source("now <= 8_u64")).expect("a length is at most the capacity");
     decided(&source("before + now >= 1_u64")).expect_err("the row may be empty before and after");
 }
+
+/// [REL-5, STATE-4, OP-17] a range clause is read at a subscript that is a
+/// length one branch's call may have left: the element is one the clause
+/// speaks of, whichever path was taken, and has the clause's bound and no
+/// smaller one.
+#[test]
+fn a_range_clause_is_read_at_a_length_a_row_may_have_left() {
+    let parameters = "rows: &Array<Slots<u64, 8>, 4>, values: &[u64], i: u64, r: u64";
+    let contract = "  requires i < 4_u64;\n  requires r == i;\n  requires values^.len == 9_u64;\n  requires forall small(k in 0_u64..values^.len): values^[k] <= 9_u64;\n";
+    let body = "  let count = rows^[i].len;\n  if 1_u64 <= count {\n    let gone = take_back(window: &rows^[i]);\n  }\n  let now = rows^[r].len;\n  let found = values^[now];\n";
+    let source = |last: &str| probe(parameters, "reads(values), writes(rows)", contract, body, last);
+    decided(&source("found <= 9_u64")).expect("the clause bounds every element");
+    decided(&source("found <= 8_u64")).expect_err("an element may be 9");
+}
