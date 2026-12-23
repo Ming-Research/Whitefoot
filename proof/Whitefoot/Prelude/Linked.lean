@@ -489,9 +489,11 @@ private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
     split
     · exact decision_ends _ _
     · row_ends
-  have scanned : Stays { fn, entry, first := fun a => Row.finish (.input (resultPlace a) next),
-      after := some fun a => Row.consume (resultPlace a) fun report =>
-        takeArgs a fn.boundary.params fun args => withReport inputs fn.name args report } fn entry next :=
+  have scanned : Stays
+      { fn, entry
+        first := fun a => Row.finish (.input (resultPlace a) next)
+        after := some fun a => Row.consume (resultPlace a) fun report =>
+          takeArgs a fn.boundary.params fun args => withReport inputs fn.name args report } fn entry next :=
     two_stays one _ _ (fun _ => control _ trivial rfl rfl)
       fun _ => .consume _ _ fun _ => takeArgs_ends _ _ _ fun _ => withReport_ends _ _ _ _
   unfold supplyNamed at h
