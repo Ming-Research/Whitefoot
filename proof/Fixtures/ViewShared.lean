@@ -315,7 +315,9 @@ private def freezeG : L3.Instance :=
 
 private theorem freezeFormat : SourceFormat freeze := by
   unfold freeze freezeProgram
-  apply SourceRecord.program_format (files _ _ _) (SourceRecord.module_paths graphPaths)
+  apply SourceRecord.program_format
+    (files { callerRecord with items := [.decl (sendWith byteArg)] } (publish freezeHeader)
+      [.decl freezeBody]) (SourceRecord.module_paths graphPaths)
   intro f r mem
   have checked : checkedRecords freeze = true := by decide +kernel
   refine recordFormat_of ?_ (List.all_eq_true.mp checked _ mem)

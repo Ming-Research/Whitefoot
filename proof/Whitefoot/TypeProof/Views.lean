@@ -1229,8 +1229,8 @@ theorem supplied_constant (facts : UnitFacts pr l3 p u)
   obtain ⟨_, unit⟩ := selected
   obtain ⟨owner, hk, source⟩ := unit.constant_decl read
   have own : InProgram sc.pr sc.l3 sc.p src := by
-    refine ⟨⟨⟨_, owner⟩, ?_⟩, congrArg NameScope.pr source, congrArg NameScope.l3 source,
-      congrArg NameScope.p source⟩
+    refine ⟨⟨⟨_, owner⟩, ?_⟩, (congrArg NameScope.pr source :),
+      (congrArg NameScope.l3 source :), (congrArg NameScope.p source :)⟩
     rw [congrArg NameScope.pr source, congrArg NameScope.l3 source, congrArg NameScope.p source]
     exact source
   refine ⟨own, ?_⟩
