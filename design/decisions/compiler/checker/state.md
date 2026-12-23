@@ -24,7 +24,7 @@ The new checker computes by the draft's own rule which places a reference may na
 - rejected: an agent proposed converting the summaries the active checker computes for its loops; the architect rejected it for the owner, because the new checker would rest on the active one's internal result, and each unknown position would need a conversion to a value.
 
 ### decision reads-through-references-stop-at-the-atoms-ceiling
-In the new checker, a read through the reference just written is defined as the written value; a read or a joined value's part that names more values than DER-2 allows atoms is over that ceiling.
+In the new checker, a read through the reference just written is defined as the written value; one of it, moved elements or a joined value's part naming more values than DER-2 allows atoms is over it.
 - replaced: reading each place by itself against each place of a write, and counting after merging equal values, was on main; the architect changed it for the owner, because the work grew about 4 times per two-way choice (data: `research/investigations/shared-reference-targets/README.md`).
 - rejected: an agent proposed making the value read back the written value itself; the architect rejected it for the owner, because the judgment that opens no definition would call a condition redundant that it leaves open, and a program the rules accept would be refused.
 - rejected: an agent proposed merging equal values level by level and counting the distinct ones; the architect rejected it for the owner, because it keeps a second way to compute a read, counts otherwise than the draft, and still misses some equal values.
