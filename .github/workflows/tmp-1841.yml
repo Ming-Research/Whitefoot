@@ -1,0 +1,35 @@
+# Temporary (#1841): verdicts and sanitized runs of probes of two reference parameters; removed before merge.
+name: tmp-1841
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sh .github/host-toolchain.sh start sanitizers
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { tail -40 "$RUNNER_TEMP/b"; exit 1; }
+          sh .github/host-toolchain.sh wait sanitizers | tail -2
+      - name: Probes
+        run: |
+          wf=compiler/target/gate/whitefootc
+          for f in tmp-1841/*.wf; do
+            n=$(basename "$f" .wf); o="$RUNNER_TEMP/$n"
+            echo "=== $n"
+            if "$wf" --sanitize address -o "$o" "$f" > "$o.log" 2>&1; then
+              echo "ACCEPTED"; "$o" > "$o.run" 2>&1; echo "run exit $?"; head -30 "$o.run"
+            else echo "REFUSED"; head -c 1500 "$o.log"; fi
+          done
+          for n in form_after_write; do
+            "$wf" --emit-llvm -o "$RUNNER_TEMP/$n.ll" "tmp-1841/$n.wf" || true
+            echo "--- IR of stale"; grep -n -A45 'define.*stale' "$RUNNER_TEMP/$n.ll" | head -90
+            /usr/bin/clang -x ir -O2 -S -emit-llvm -o "$RUNNER_TEMP/$n.o2.ll" "$RUNNER_TEMP/$n.ll" || true
+            echo "--- after O2"; grep -n -A45 'define.*\(stale\|main\)' "$RUNNER_TEMP/$n.o2.ll" | head -120
+          done
