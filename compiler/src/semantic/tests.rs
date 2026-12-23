@@ -91,6 +91,7 @@ mod returned_values;
 mod shared_references;
 mod source_proofs;
 mod struct_equality;
+mod suggested_rows;
 mod value_equality;
 mod window_row_calls;
 mod windows;
