@@ -13,8 +13,8 @@ use crate::semantic::kernel::state::values::{Node, ValueId};
 use crate::semantic::kernel::state::{State, Trial};
 
 use super::listed_reads::LISTS;
-use super::only_value;
 use super::reads::{Posed, descents, formed_with_work};
+use super::{checked, only_value};
 
 const OVER: Outcome = Outcome::OverCeiling(Ceiling::Atoms);
 
@@ -182,9 +182,10 @@ fn a_reference_to_one_place_reads_it() {
 /// [OP-17, OP-18, STATE-2] what a rule reads of a value read back. A truth
 /// value and the `Ok` of a checked row state what the written value states,
 /// also where the two arms of a branch wrote different ones and at an exit
-/// that returns the value. A row's result fact that depends on an operand's
-/// interval has none from it: `*wrap` gives no bound, where reading every
-/// place by itself merges equal values to the constant and gives one.
+/// that returns the value. A rule that reads an operand's interval gets none
+/// from it: `*wrap` gives no bound and the domain of `*` stays open, where
+/// reading every place by itself merges equal values to the constant, or to
+/// the bounded value, that was written.
 #[test]
 fn a_value_read_back_states_what_the_written_value_does_but_has_no_interval() {
     let matched = |setup: &str, write: &str, goal: &str| {
@@ -257,6 +258,22 @@ fn a_value_read_back_states_what_the_written_value_does_but_has_no_interval() {
         let mut state = posed.kept.state().expect("the state forms").tried(ATOMS, trial);
         let _ = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
         assert_eq!(judged(&posed, &mut state, "same").1 == Outcome::Proved, proved, "{trial:?}");
+    }
+
+    let domain = "fn probe(n: u64, k: u64, m: u64) -> result: unit pure contract {\n  requires k < 8_u64;\n  requires m < 8_u64;\n} {\n  let a = m;\n  let b = m;\n  let q = &a;\n  if n > 1_u64 {\n    set q = &b;\n  }\n  set q^ = m;\n  let z = q^;\n  let y = k * z;\n  return unit;\n}\n";
+    let (kept, _) = checked(domain, "probe");
+    for (trial, proved) in [(LISTS, true), (Trial::default(), false)] {
+        let mut state = kept.state().expect("the state forms").tried(ATOMS, trial);
+        let (sources, _) = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+        // The product's domain is the function's one obligation.
+        let [Slot::One(answer)] = sources.answers.as_slice() else {
+            panic!("{:?}", sources.answers);
+        };
+        if proved {
+            assert_eq!(answer.outcome, Outcome::Proved);
+        } else {
+            assert!(matches!(answer.outcome, Outcome::Open { .. }), "{:?}", answer.outcome);
+        }
     }
 }
 

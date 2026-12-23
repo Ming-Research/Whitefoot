@@ -225,10 +225,12 @@ pub(crate) enum Node {
     /// What a read finds that the last write of the place it reads wrote
     /// through the same reference, whichever place that is: a value of its
     /// own, defined as equal to `written`. A judgment that opens no
-    /// definition reads the two as different values, and so does a row's
-    /// result fact that depends on an operand's interval [OP-17, OP-18],
-    /// which none of the derivation's cases replaces. It is one more atom of
-    /// a problem that opens it [DER-2], beside the written value.
+    /// definition reads the two as different values. So does a rule that reads
+    /// an interval, for a row's result fact or for the domain of `*` [OP-17,
+    /// OP-18]: it sees nothing of what bounds the written value, or a read
+    /// that would be one with this one if every place were read by itself,
+    /// and an ordinary product may stay unproved. The value is one more atom
+    /// of a problem that opens it [DER-2], beside the written value.
     ReadBack { read: Reading, written: ValueId },
     /// A value whose definition would put every problem that opens it over
     /// the atoms' ceiling [DER-2], so none is formed. Such a value is counted
