@@ -646,6 +646,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
                     .iter()
                     .flat_map(|record| record.provisional_uses.iter()),
             ),
+            &postconditions,
             &pairs,
             &function_nodes,
         )? {
