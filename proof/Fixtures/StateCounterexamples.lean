@@ -4837,7 +4837,7 @@ def realizesSlice (c : Capture) (es : List Place) (k : Int) : Bool :=
   let act := formSlice c k
   let st := operands.perform act
   act.formedIn operands && st.WellFormed && covers st machine v &&
-    rangeAt cx operands v machine "r" "size" "xs" [] refTy c (lit k)
+    rangeAt cx operands v machine "r" "xs" [] refTy c (lit k)
 def left := slice "i0" "i1"
 def right := slice "i1" "i2"
 def whole := slice "i0" "i2"
@@ -4886,9 +4886,9 @@ def viaRef : Act cx := .through "whole" [.index "j"] (.value "ix") "update"
 #guard !realizesSlice left [slot 1] 1 && !realizesSlice whole [slot 1, slot 0] 2
 #guard !realizesSlice right [slot 1] 2 && !realizesSlice (slice "i2" "i1") [] 0
 #guard !(formSlice (slice "missing" "i1") 1).formedIn operands
-#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "size" "xs" [] refTy
+#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "xs" [] refTy
   (.interval .run "i0" "i1" none) (lit 1)
-#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "size" "xs" [] refTy left (lit 2)
+#guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "xs" [] refTy left (lit 2)
 #guard [left, right].zipIdx.all fun (c, i) =>
   let st := operands.perform (formSlice c 1)
   let v := witnessFor [slot i] 1
@@ -4907,7 +4907,7 @@ def subVal (i : Nat) :=
 #guard child.formedIn parentState && (parentState.perform child).WellFormed
 -- The root list carries no binding. TemporaryCapture supplies the trace
 -- for both the matching and the wrong child below this parent.
-#guard !rangeAt cx parentState (subVal 1) machine "s" "length" "xs" [] refTy subslice (lit 1)
+#guard !rangeAt cx parentState (subVal 1) machine "s" "xs" [] refTy subslice (lit 1)
 #guard !(formSlice subslice 1).formedIn operands
 
 -- The first offset of a subrange updates the second physical element.
@@ -5018,16 +5018,16 @@ def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
       readsAs (len (deref x)) 1 && readsAs (.index (deref x) (lit 0)) z
 
 #guard atCut.actsFormed slices && splitState.actsFormed moveCut
-#guard rangeAt cx atCut cutVal (cutArrival 1) "l" "lsize" "xs" [] refTy (slice "i0" "mid") (lit 1)
+#guard rangeAt cx atCut cutVal (cutArrival 1) "l" "xs" [] refTy (slice "i0" "mid") (lit 1)
 #guard rangeAt cx (atCut.applyAll (slices.take 1)) cutVal (cutArrival 1)
-  "r" "size" "xs" [] refTy (slice "mid" "i2") (lit 1)
+  "r" "xs" [] refTy (slice "mid" "i2") (lit 1)
 #guard stillSplit splitState (cutArrival 1) && stillSplit afterCut (cutArrival 0)
 #guard !covers afterCut (cutArrival 1) cutVal
 #guard
   let memo := evalAll cx cutVal afterCut
   afterCut.rootVer "cut" == some "cut1" && intIn memo (afterCut.canon "current") == some 0 &&
     intIn memo (afterCut.canon "mid") == some 1 &&
-    !rangeAt cx afterCut cutVal (cutArrival 0) "r" "size" "xs" [] refTy (slice "current" "i2") (lit 1)
+    !rangeAt cx afterCut cutVal (cutArrival 0) "r" "xs" [] refTy (slice "current" "i2") (lit 1)
 
 -- Either use the evaluated temporary directly or read back the
 -- binding holding it. The machine stores here include the fresh
@@ -7626,7 +7626,7 @@ def later := h.withSummaries seed back (visit finish) arrived
 #guard covers seed (visit start) v && summaryHolds seed h first (visit start) &&
   covers hdr (visit start) first && covers back (visit finish) arrived
 #guard rangeAt cx (hdr.perform (.row "upper" "+" ["i1", "i1"] u64)) arrived (visit start)
-  "wide" "count" "xs" [] refTy wide (lit 2)
+  "wide" "xs" [] refTy wide (lit 2)
 #guard summaryHolds seed h later (visit finish) && covers hdr (visit finish) later
 #guard SameAddress.chosen hdr "H r" later == ["xs"] &&
   mappedAt hdr later 2 (len (deref "r")) && mappedAt hdr later 7 (atOffset 1)
@@ -7737,7 +7737,7 @@ def edge := hdr.applyAll (body "i0")
 def supplied (w : SValuation) :=
   w.supply [("nextSlice", some emptyRange), ("nextSlice len", some (o 0))]
 def forms (w : SValuation) (start : ArrivalAt cx) :=
-  rangeAt cx hdr (supplied w) start "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part "i0") (lit 0) &&
+  rangeAt cx hdr (supplied w) start "nextSlice" "xs" [] EqualExtents.refTy (part "i0") (lit 0) &&
     covers edge after (supplied w)
 def step (w : SValuation) := h.withSummaries seed edge after (supplied w)
 def arrives (w : SValuation) :=
@@ -7753,7 +7753,7 @@ def singleInput := supplied (one.withSummaries ReboundRange.seed ReboundRange.se
   (ReboundRange.visit ReboundRange.start) ReboundRange.v)
 #guard one.formedIn ReboundRange.seed [single] && oneHead.actsFormed (body "i0") &&
   covers single singleEnd singleInput && rangeAt cx oneHead singleInput
-    (ReboundRange.visit ReboundRange.start) "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy (part "i0") (lit 0)
+    (ReboundRange.visit ReboundRange.start) "nextSlice" "xs" [] EqualExtents.refTy (part "i0") (lit 0)
 #guard summaryHolds ReboundRange.seed one (one.withSummaries ReboundRange.seed single singleEnd singleInput) singleEnd
 -- Omitting the cover must not silently enable a missing path.
 #guard !summaryHolds ReboundRange.seed ReboundRange.h
@@ -7855,7 +7855,7 @@ def selects (h : HeaderInfo) (i : Nat) (steps : List RangeStep) :=
     let v := SelfSlice.supplied w
     covers entering (before i) (inputs i) && summaryHolds entering h w (before i) &&
       covers (hdr h) (before i) w && tookKept entering (before i) (after i) &&
-      rangeAt cx (hdr h) v (before i) "nextSlice" "nextSlice len" "xs" [] refTy (SelfSlice.part "i0") (lit 0) &&
+      rangeAt cx (hdr h) v (before i) "nextSlice" "xs" [] refTy (SelfSlice.part "i0") (lit 0) &&
       covers (back h) (after i) v
 -- On arm 0 the exact shape belongs to arm 1. On arm 1 both anchors
 -- are prefixes, but only the longer one is enabled.
@@ -7927,7 +7927,7 @@ def selected (w : SValuation) :=
   summaryHolds seed h w a && covers hdr a w && covers innerSeed a v &&
     summaryHolds innerSeed loop v a && covers headState a v &&
     (selected v).map (·.parentSteps) == [some (List.replicate (i + 1) RangeStep.range)] &&
-    rangeAt cx headState input a "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy part (lit 1) &&
+    rangeAt cx headState input a "nextSlice" "xs" [] EqualExtents.refTy part (lit 1) &&
     covers edge a input && covers headState a (step v)
 
 -- The shallow path must not use an inactive deeper exact position.
@@ -8047,7 +8047,7 @@ def changes (pages : Bool) : Bool × Bool :=
   let later := h.withSummaries seed back b w
   let input := !seed.has "k" && h.formedIn seed [back] && hdr.actsFormed body && back.WellFormed &&
     summaryAgreement σ seed h first a &&
-    rangeAt σ (hdr.perform computeIndex) w a "new" "n1" "xs" [] refTy next (lit count) &&
+    rangeAt σ (hdr.perform computeIndex) w a "new" "xs" [] refTy next (lit count) &&
     (checkCovers σ back b w (fun _ => "")).problems.isEmpty
   (input, summaryAgreement σ seed h later b && (checkCovers σ hdr b later (fun _ => "")).problems.isEmpty)
 
@@ -8093,7 +8093,7 @@ def later (cap : Held) := h.atArrival seed hdr (visit cap) advanced (fun _ => no
 
 #guard filled == some (storage 7) && !WinOp.placeBack.invalidation [pl "xs"] (slot 0)
 #guard seed.WellFormed && h.formedIn seed [hdr] && summaryAgreement env seed h first start &&
-  rangeAt env operandsAtPage v start "page" "n" "xs" [] refTy (.page "i0") (lit 1)
+  rangeAt env operandsAtPage v start "page" "xs" [] refTy (.page "i0") (lit 1)
 #guard (checkCovers env hdr (visit saved) advanced (fun _ => "")).problems.isEmpty &&
   env.refValid (visit saved).history (rootOf "r") &&
   sameHeld (selectionAt (TerminalIndex.cells true) (visit saved).store (pl "xs") T.wordStorage
@@ -8483,7 +8483,7 @@ namespace ParentValidity
 open EqualExtents
 
 def accepted (st : Cx) (a : ArrivalAt cx) :=
-  rangeAt cx st (subVal 1) a "s" "length" "xs" [] refTy subslice (lit 1)
+  rangeAt cx st (subVal 1) a "s" "xs" [] refTy subslice (lit 1)
 def bound := parentState.perform (.declare "p" "binding" "r" "pv")
 def atBinding (slots : List Place) : ArrivalAt cx :=
   { machine with
@@ -8524,7 +8524,7 @@ def ended : History := #[firstBind, ⟨[], .scopeEnd [rootOf "r"], [], false⟩]
 def visit (h : History) : ArrivalAt traced :=
   { store := machine.store, entry := machine.entry, history := h, place := machine.place, took := machine.took }
 def accepts (h : History) :=
-  rangeAt traced parent inputs (visit h) "s" "length" "xs" [] refTy cut (lit 1)
+  rangeAt traced parent inputs (visit h) "s" "xs" [] refTy cut (lit 1)
 def rebound := ended.push (bind (pl "xs") [slot 1])
 
 #guard parent.WellFormed && (Act.formRange "s" "length" "xs" [] refTy cut (lit 1)).formedIn parent
@@ -8542,7 +8542,7 @@ def ordered (es : List Place) (i : Nat := 1) :=
      .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
      .formRange "r" "size" "xs" [] refTy whole (lit 2)]
   rangeAt traced (st.alias "parent" "r") (subVal i) (visit #[bind (pl "xs") es])
-    "s" "length" "xs" [] refTy (slice "i1" "i2" (some "parent")) (lit 1)
+    "s" "xs" [] refTy (slice "i1" "i2" (some "parent")) (lit 1)
 #guard ordered [slot 0, slot 1]
 #guard !ordered [slot 0, slot 1] 0
 #guard !ordered [slot 1, slot 0]

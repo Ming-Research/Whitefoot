@@ -458,11 +458,11 @@ def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : S
     (ref : String) : Bool :=
   validReferenceSource st a (evalAll σ v st) ref false
 
-/-- Source evidence for the two new nodes, checked before adding any
-fact. Length is taken from the actual ordered capture. Even a capture of
-the correct length fails if it names different slots. -/
+/-- Source evidence for the new reference, checked before adding any
+fact. The extent is compared with the length of the actual ordered capture.
+Even a capture of the correct length fails if it names different slots. -/
 def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture)
+    (name root : String) (path : SPath) (ty : σ.Ty) (selector : Capture)
     (extent : Term) : Bool := Id.run do
   let some tc := σ.rangeCells | return false
   let some target := σ.referent ty | return false
@@ -492,7 +492,6 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   let f := frameOf σ st memo a.entry a.store a.history
   return σ.sameTy cellEl el && captureTyped σ target selector.mode? a.store b h &&
     sameHeld (v.own name) (some h) &&
-    sameHeld (v.own length) (some (.owned (.int 64 false (Int.ofNat n)))) &&
     evalInt σ.toRelSetting f extent == some (Int.ofNat n)
 
 /-- Direct accesses below a private formal root use the validity of
@@ -580,6 +579,16 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       ∃ t p h, st.selectedReadTargets ref v (evalAll σ v st) = [t] ∧
         throughPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
         contentIn (evalAll σ v next) (next.canon name) = some h
+  | .measureAt name root path m =>
+    let next := st.perform (.measureAt name root path m)
+    a' = a ∧ NewNodesTaken σ st v (.measureAt name root path m) ∧ formalValid st a root = true ∧
+      (st.versionRead root path || st.measureKnown root path m ||
+        independentRead σ st v a (st.measuredName name) root path) = true ∧
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
+  | .extent name ref =>
+    let next := st.perform (.extent name ref)
+    a' = a ∧ NewNodesTaken σ st v (.extent name ref) ∧ referenceValid st a v ref = true ∧
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
   | .form name root path ty extent =>
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧
@@ -591,7 +600,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
-      rangeAt σ st v a name len root path ty sel (st.canonTerm e) = true
+      rangeAt σ st v a name root path ty sel (st.canonTerm e) = true
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
@@ -604,6 +613,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         Holds σ.toRelSetting
           (frameOf σ (st.perform (.atomic root ver ty site))
             (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated
+  | .measure name x m =>
+    let next := st.perform (.measure name x m)
+    a' = a ∧ NewNodesTaken σ st v (.measure name x m) ∧
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
   | act => a' = a ∧ NewNodesTaken σ st v act
 
 /-- Old values, including the exact captures and all their operands,

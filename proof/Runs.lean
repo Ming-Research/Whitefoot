@@ -926,8 +926,7 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             w.set (isBase n) n (rootHeldBy c.referent entry store act r)
           let state : SPt → Option (State σ) := fun p => c.targets[p]?.map (·.state)
           let w := x.formed.foldl (fun (w : Witness) run =>
-            let formed := run.held state (w.atPoint c act dst store entry).2 store
-            (w.set false run.name (formed.map (·.1))).set false run.length (formed.map (·.2))) w
+            w.set false run.name (run.held state (w.atPoint c act dst store entry).2 store)) w
           let w := (edgeOwns ++ writtenRoots state x).foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
           let w := headerOwns.foldl setOwn w

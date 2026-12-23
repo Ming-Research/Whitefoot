@@ -97,13 +97,18 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (established : Lis
     | none => ({ src := pt, k, dst, passed, acts := acts ++ leaves, owns } : SymEdge σ)
 
 /-- The place of a reference formed or read by this edge [REF-1].
-For a bare reference, resolve the holder in the scope of the read. -/
+For a bare reference, resolve the holder in the scope of the read. A
+reference formed through another refers below the place of that one, which an
+earlier act names. -/
 private def targetOfActs {σ : StateSetting} (referent : String → Option (String × SPath)) (acts : List (Act σ))
     (ref : String) : Option (String × SPath) :=
-  acts.findSome? fun
-    | .form name root path _ _ | .formRange name _ root path _ _ _ => if name == ref then some (root, path) else none
-    | .read name holder [] => if name == ref then referent holder else none
-    | _ => none
+  let places := acts.foldl (fun (known : List (String × String × SPath)) act =>
+    match act with
+    | .form name root path _ _ | .formRange name _ root path _ _ _ => (name, root, path) :: known
+    | .read name holder [] => ((referent holder).map fun p => (name, p)).toList ++ known
+    | .refPart name above path _ => ((known.lookup above).map fun (root, q) => (name, root, q ++ path)).toList ++ known
+    | _ => known) []
+  places.lookup ref
 
 /-- The places the call on an edge changes [STATE-3, STATE-5], its references
 resolved at the edge's source, or nothing for one whose place the code
@@ -143,11 +148,13 @@ its own meanwhile, OWN-13's owned temporary. A value reached through the
 reference value `through` stays where it is, and each binder is a reference to
 its payload, of the type `refTy` gives [OWN-13]; its root is known only where
 the code knows the reference's referent, and elsewhere the reference's value
-gives it. -/
+gives it. An element of a range step is an own place, though a reference the
+source does not name reaches it, so its binders are values (`values`). -/
 structure Matched (σ : StateSetting) where
   root : Option String
   path : SPath
   through : Option String := none
+  values : Bool := false
   refTy : String → String → Option σ.Ty := fun _ _ => none
   hold : List (Act σ) := []
   drop : List (Act σ) := []
@@ -168,7 +175,7 @@ def matchedOf {σ : StateSetting} (rd : ActReads σ) (refOf : σ.Ty → Option �
       match q.root, q.through.or (if byRef then some v else none) with
       | some root, none => some { root := some root, path := q.path }
       | root, some ref => some
-        { root, path := q.path, through := some ref,
+        { root, path := q.path, through := some ref, values := !byRef,
           refTy := fun variant field =>
             ((rd.exprTy (dispatchedExpr e)).bind (σ.payloadField · variant field)).bind fun (_, ty) => refOf ty }
       | none, none => none
@@ -186,7 +193,9 @@ def Matched.payload {σ : StateSetting} (m : Matched σ) (name variant field : S
   | none, root => root.map fun r => .read name r (m.path ++ [.payload variant field])
   | some _, some root => (m.refTy variant field).map fun ty =>
       .form name root (m.path ++ [.payload variant field]) ty none
-  | some ref, none => (m.refTy variant field).map fun ty => .refPart name ref (m.path ++ [.payload variant field]) ty
+  | some ref, none =>
+    if m.values then some (.readThrough name ref (m.path ++ [.payload variant field]))
+    else (m.refTy variant field).map fun ty => .refPart name ref (m.path ++ [.payload variant field]) ty
 
 /-- The acts that establish an arm's payload binders, `blk` its block: each
 binder takes its payload from the matched value and gets a root [OWN-13]. -/
@@ -687,7 +696,8 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     let scope := scopeAt f pt.pos
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
-      { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos }
+      { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos,
+        measure := measured? prm src }
     if let some (es, i, second) := listStage? prm src s pt.phase then
       listEdges prm sp src f pt rd fuel es i second
     else

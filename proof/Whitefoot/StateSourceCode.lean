@@ -85,17 +85,17 @@ def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
   (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
     (h.counted.toList.map fun b => (b.value, b.root))
 
-/-- A reference to a run that an edge forms [REF-4], by its name, the name of
-its length, and the edge's source with the acts that form it. -/
+/-- A reference to a run that an edge forms [REF-4], by its name and the
+edge's source with the acts that form it. Its length is the state's own value,
+computed from it. -/
 structure RunFormed (σ : StateSetting) where
   name : String
-  length : String
   input : SPt × List (Act σ)
 
 /-- The runs a list of acts from a point forms, in order. -/
 def runsFormed {σ : StateSetting} (p : SPt) (acts : List (Act σ)) : List (RunFormed σ) :=
   acts.filterMap fun
-    | .formRange name length _ _ _ _ _ => some { name, length, input := (p, acts) }
+    | .formRange name .. => some { name, input := (p, acts) }
     | _ => none
 
 /-- An arrival records its source, the edge it takes among its source's
