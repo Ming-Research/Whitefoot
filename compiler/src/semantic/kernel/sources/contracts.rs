@@ -26,6 +26,8 @@ use crate::semantic::kernel::relation::{
     Version, Written, compare,
 };
 use crate::semantic::kernel::number::Num;
+#[cfg(test)]
+use crate::semantic::kernel::tallies::{self, Tally};
 use crate::semantic::kernel::state::facts::{ClauseRoot, ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure, Types};
@@ -503,6 +505,8 @@ impl Binder<'_> {
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
             let Some(value) = self.resolve(state, read)? else {
                 return Ok(None);
             };

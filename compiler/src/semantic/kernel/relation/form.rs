@@ -19,6 +19,8 @@ use crate::{DeclarationId, NodePath, Production};
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
 use super::super::number::Num;
 use super::super::state::truth_tag;
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 use super::{
     Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear, Meaning,
     NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
@@ -1165,6 +1167,8 @@ impl Former<'_> {
                 positive: true,
             })))),
             CallForm::Apply { row, result } => {
+                #[cfg(test)]
+                tallies::add(Tally::Application);
                 let read = computed(Root::Apply(Box::new(Application {
                     row,
                     operands: self.operands(node, operands)?,
@@ -1296,6 +1300,8 @@ impl Former<'_> {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
                 self.defines.push(expression);
+                #[cfg(test)]
+                tallies::add(Tally::Define);
                 let value = self.define(expression, &suffixes);
                 self.defines.pop();
                 value

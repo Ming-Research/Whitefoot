@@ -8,6 +8,8 @@ use super::facts::{ClauseRoot, ClauseRoots};
 use super::table::Subscripts;
 use super::targets::{Naming, Sought};
 use super::types::Named;
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
@@ -584,6 +586,8 @@ impl State<'_> {
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
             let Some(value) = self.clause_value(at, roots, bound, read)? else {
                 return Ok(None);
             };
@@ -602,6 +606,8 @@ impl State<'_> {
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
         for (read, coefficient) in &linear.terms {
+            #[cfg(test)]
+            tallies::add(Tally::Term);
             let Some(value) = self.value_of(point, read)? else {
                 return Ok(None);
             };
