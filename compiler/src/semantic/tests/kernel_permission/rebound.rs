@@ -45,7 +45,7 @@ fn iterations_that_rebind_an_outer_reference_are_not_apart() {
 #[test]
 fn a_rebinding_or_a_use_inside_a_nested_statement_is_an_access_of_the_member() {
     let functions = concrete(
-        "fn chosen(a: &u64, b: &u64, flag: u64) -> result: unit writes(a), writes(b) {\n  let p = &a^;\n  if flag == 0_u64 {\n    set p = &b^;\n  }\n  set p^ = 1_u64;\n  return unit;\n}\n\nfn looped(v: &[u64], w: &[u64], out: &[u64]) -> result: unit reads(v), reads(w), writes(out) contract {\n  requires 4_u64 <= v^.len;\n  requires 4_u64 <= w^.len;\n  requires 4_u64 <= out^.len;\n} {\n  let r = &v^[0_u64..4_u64];\n  set r = &w^[0_u64..4_u64];\n  for (i in 0_u64..4_u64) {\n    set out^[i] = r^[i];\n  }\n  return unit;\n}\n",
+        "fn chosen(a: &u64, b: &u64, flag: u64) -> result: unit writes(a), writes(b) {\n  let p = &a^;\n  if flag == 0_u64 {\n    set p = &b^;\n  }\n  set p^ = 1_u64;\n  return unit;\n}\n\nfn looped(v: &[u64], w: &[u64], out: &[u64]) -> result: unit reads(w), writes(out) contract {\n  requires 4_u64 <= v^.len;\n  requires 4_u64 <= w^.len;\n  requires 4_u64 <= out^.len;\n} {\n  let r = &v^[0_u64..4_u64];\n  set r = &w^[0_u64..4_u64];\n  for (i in 0_u64..4_u64) {\n    set out^[i] = r^[i];\n  }\n  return unit;\n}\n",
     );
     for (name, first, second) in [
         ("chosen", "if flag == 0_u64", "set p^ = 1_u64"),

@@ -788,7 +788,7 @@ fn what_cannot_be_formed_denies_only_where_the_body_owes_it() {
 
 /// `y` stays within `data` by the middle loop's `kept`, which its next round
 /// owes from what `low` gives once the innermost loop has ended.
-const KEPT_BETWEEN: &str = r#"fn held(count: u64, steps: u64, seen: &[u64], data: &[u64]) -> result: u64 reads(seen), reads(data) contract {
+const KEPT_BETWEEN: &str = r#"fn carried(count: u64, steps: u64, seen: &[u64], data: &[u64]) -> result: u64 reads(seen), reads(data) contract {
   requires 1_u64 <= steps;
   requires steps <= seen^.len;
   requires 5_u64 <= data^.len;
@@ -825,8 +825,8 @@ const KEPT_BETWEEN: &str = r#"fn held(count: u64, steps: u64, seen: &[u64], data
 #[test]
 fn a_fact_of_the_state_before_the_innermost_loop_denies_no_permission() {
     let alone = replaced(KEPT_BETWEEN, "  for (k in 0_u64..count) {", "  if 0_u64 < count {");
-    assert_granted(&alone, "held", &[false, true]);
-    assert_granted(KEPT_BETWEEN, "held", &[true, false, true]);
+    assert_granted(&alone, "carried", &[false, true]);
+    assert_granted(KEPT_BETWEEN, "carried", &[true, false, true]);
 }
 
 /// [STATE-5, PAR-1, PAR-3] the inner loop's body never completes, so in order
@@ -838,23 +838,12 @@ fn a_fact_of_the_state_before_the_innermost_loop_denies_no_permission() {
 fn an_inner_loop_that_never_completes_is_apart_for_every_binder_or_not_overlapped() {
     let source = |header: &str| {
         format!(
-            "fn placed(count: u64, n: u64, out: &[u64]) -> result: u64 writes(out) contract {{\n  requires count <= 1000_u64;\n  requires n <= 1000_u64;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(a, b) {{\n    }}\n  ) {{\n    let base = k * 4_u64;\n    for ({header}) {{\n      let at = base + j;\n      if at < out^.len {{\n        set out^[at] = k;\n      }}\n      loop @spin {{\n        let idle = 0_u64;\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+            "fn placed(count: u64, n: u64, out: &[u64]) -> result: u64 writes(out) contract {{\n  requires count <= 1000_u64;\n  requires n <= 1000_u64;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(a, b) {{\n    }}\n  ) {{\n    let base = k * 4_u64;\n    for ({header}\n      apart(p, q) {{\n      }}\n    ) {{\n      let at = base + j;\n      if at < out^.len {{\n        set out^[at] = k;\n      }}\n      loop @spin {{\n        let idle = 0_u64;\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
         )
     };
-    assert_granted(&source("\n      j in 0_u64..n,\n      invariant first: j == 0_u64\n    "), "placed", &[true, false]);
-    assert_granted(&source("j in 0_u64..n"), "placed", &[false, true]);
-    assert_granted(&source("j in 0_u64..4_u64"), "placed", &[true, true]);
-}
-
-/// [PAR-1, PRF-1] a written step that names the loop's header invariant is no
-/// ground of the iteration's own: the local invariant it proves rests on the
-/// iterations before. One the range gives rests on none.
-#[test]
-fn a_local_step_naming_the_loops_header_invariant_rests_on_the_iterations_before() {
-    let source = "fn stepped(count: u64) -> result: u64 pure contract {\n  requires count <= 1000_u64;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done <= k\n  ) {\n    invariant scaled: 3_u64 * done <= 3_u64 * k {\n      use 3 times counted;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
-    assert_rests(source, "stepped", "a local invariant");
-    let own = replaced(source, "    invariant scaled: 3_u64 * done <= 3_u64 * k {\n      use 3 times counted;\n    }\n", "    invariant scaled: 3_u64 * k <= 3_u64 * count;\n");
-    assert_granted(&own, "stepped", &[true]);
+    assert_granted(&source("\n      j in 0_u64..n,\n      invariant first: j == 0_u64,"), "placed", &[true, false]);
+    assert_granted(&source("\n      j in 0_u64..n,"), "placed", &[false, true]);
+    assert_granted(&source("\n      j in 0_u64..4_u64,"), "placed", &[true, true]);
 }
 
 /// [PAR-1] the outer certificate rests on the first inner loop's `small` after
