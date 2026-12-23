@@ -158,7 +158,7 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
     | slots old src path w =>
       have h := hP src.root (by simp [SNode.placeRoots])
       simp only [nodeContent, h] <;> rfl
-    | region old src row =>
+    | region old before src row =>
       have h := hP src.root (by simp [SNode.placeRoots])
       simp only [nodeContent, h] <;> rfl
     | _ => rfl
