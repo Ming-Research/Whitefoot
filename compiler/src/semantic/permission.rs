@@ -1188,6 +1188,14 @@ impl<'check> Program<'check> {
                                 }),
                         );
                     }
+                    let written = footprint.writes[target_start..].iter().map(|access| &access.place);
+                    storage_effects
+                        .released
+                        .extend(target_maps(target, written).into_iter().map(|map| StoragePlace {
+                            place: Some(map),
+                            source: node_path.clone(),
+                            owner: false,
+                        }));
                     footprint
                 });
                 (Some(node_path), None, None, "a set statement", footprint)
@@ -1506,7 +1514,13 @@ impl<'check> Program<'check> {
                 | CheckedExpression::RangeOf { .. } => {
                     extend_storage_places(&mut effects.borrowed, places, Some(expression), source);
                     if writes_through {
-                        effects.released.extend(entered_maps(expression, source));
+                        effects
+                            .released
+                            .extend(entered_maps(expression).into_iter().map(|map| StoragePlace {
+                                place: Some(map),
+                                source: source.clone(),
+                                owner: false,
+                            }));
                     }
                     if let Some(named) = named_place(expression) {
                         let mut prefix = Vec::new();
@@ -2775,38 +2789,69 @@ fn resolve_storage_places(
     }
 }
 
+/// How many steps of `path` lie at and below its subscript of a map, where it
+/// has one.
+pub(super) fn steps_from_map(path: &[CheckedPlaceStep]) -> Option<usize> {
+    // Of the bases a subscript has, only a map is a nominal type.
+    path.iter()
+        .position(|step| {
+            matches!(step, CheckedPlaceStep::Subscript(index) if matches!(index.base_type, CheckedType::Nominal(_)))
+        })
+        .map(|position| path.len() - position)
+}
+
+/// `place` without its last `steps` steps.
+fn above_steps(mut place: ResolvedPlace, steps: usize) -> ResolvedPlace {
+    place.path.truncate(place.path.len().saturating_sub(steps));
+    place
+}
+
 /// The maps in which forming the reference `expression`, which may be written
-/// through, may add an entry and free an emptied one: no reader of such a map
-/// may run beside it.
-fn entered_maps(expression: &CheckedExpression, source: &NodePath) -> Vec<StoragePlace> {
-    let (last, entries) = match expression {
+/// through, may add an entry and free an emptied one: no other access of such
+/// a map may run beside it.
+pub(super) fn entered_maps(expression: &CheckedExpression) -> Vec<ResolvedPlace> {
+    let (path, entries) = match expression {
         CheckedExpression::BorrowAddressed {
             root,
             writable: true,
             write_places,
             ..
-        } => (root.path.last(), write_places),
+        } => (&root.path, write_places),
         CheckedExpression::BorrowRangeIndex {
             place,
             writable: true,
             write_places,
             ..
-        } => (place.path.last(), write_places),
+        } => (&place.path, write_places),
         _ => return Vec::new(),
     };
-    // Of the bases a subscript has, only a map is a nominal type.
-    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
+    let Some(steps) = steps_from_map(path) else {
         return Vec::new();
-    }
+    };
     entries
-        .above_last_index()
         .list(Listing::HandOver)
         .into_iter()
-        .map(|map| StoragePlace {
-            place: Some(map),
-            source: source.clone(),
-            owner: false,
-        })
+        .map(|entry| above_steps(entry, steps))
+        .collect()
+}
+
+/// The maps a `set` of `target` enters as a formation does [`entered_maps`],
+/// where `written` are the places it writes.
+pub(super) fn target_maps<'w>(
+    target: &CheckedSetTarget,
+    written: impl IntoIterator<Item = &'w ResolvedPlace>,
+) -> Vec<ResolvedPlace> {
+    let path = match target {
+        CheckedSetTarget::Place(_) => return Vec::new(),
+        CheckedSetTarget::RangeIndex(place) => &place.path,
+        CheckedSetTarget::Storage(root) => &root.path,
+    };
+    let Some(steps) = steps_from_map(path) else {
+        return Vec::new();
+    };
+    written
+        .into_iter()
+        .map(|place| above_steps(place.clone(), steps))
         .collect()
 }
 

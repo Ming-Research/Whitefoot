@@ -199,3 +199,189 @@ fn the_clears_of_two_maps_are_handed_out() {
     let found = handing_out(include_str!("../../../../../tests/programs/next/map_clears_together.wf"));
     assert!(found.iter().any(|(name, _)| name.starts_with("wf_clear_both")), "{found:?}");
 }
+
+/// Loops over the entries of one map, which both rule sets accept.
+const LOOPS: &str = "const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(slot: &Option<u64>) -> result: unit writes(slot) {
+  set slot^ = Some<u64>(value: 1_u64);
+  return unit;
+}
+
+fn formed_each_round(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
+  for (i in 0_u64..1000_u64) {
+    let entries = &map^[keys^];
+    if i < entries^.len {
+      set entries^[i] = Some<u64>(value: i);
+    }
+  }
+  return unit;
+}
+
+fn passed_each_round(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
+  for (i in 0_u64..1000_u64) {
+    if i < map^[keys^].len {
+      fill(slot: &map^[keys^][i]);
+    }
+  }
+  return unit;
+}
+
+fn set_each_round(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
+  for (i in 0_u64..1000_u64) {
+    if i < map^[keys^].len {
+      set map^[keys^][i] = Some<u64>(value: i);
+    }
+  }
+  return unit;
+}
+
+fn formed_before(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
+  let entries = &map^[keys^];
+  for (i in 0_u64..1000_u64) {
+    if i < entries^.len {
+      set entries^[i] = Some<u64>(value: i);
+    }
+  }
+  return unit;
+}
+
+fn read_each_round(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> sum: u64 reads(map), reads(keys) {
+  let sum = 0_u64;
+  for (i in 0_u64..1000_u64) {
+    let entries = &map^[keys^];
+    let v = 0_u64;
+    if i < entries^.len {
+      match entries^[i] {
+        Some(value: seen) => {
+          set v = seen^;
+        }
+        None() => {
+        }
+      }
+    }
+    set sum = sum +wrap v;
+  }
+  return sum;
+}
+OTHERS
+fn main() -> status: std::process::ExitStatus pure waits {
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+STORE  held(store: &store, keys: &keys);
+  let sum = 0_u64;
+  atomic t = &store {
+    formed_each_round(map: t, keys: &keys);
+    passed_each_round(map: t, keys: &keys);
+    set_each_round(map: t, keys: &keys);
+    formed_before(map: t, keys: &keys);
+    set sum = read_each_round(map: t, keys: &keys);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// A loop in a statement that holds the map whole.
+const HELD: &str = "
+fn held(store: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> result: unit reads(store), reads(keys) waits {
+  atomic t = &store^ {
+    for (i in 0_u64..1000_u64) {
+      let entries = &t^[keys^];
+      if i < entries^.len {
+        set entries^[i] = Some<u64>(value: i);
+      }
+    }
+  }
+  return unit;
+}
+";
+
+/// Loops only the draft can write: over a local map, and over maps that are
+/// elements of a range, where each round has a map of its own or, in the last,
+/// all have one.
+const OWNED: &str = "
+fn local(keys: &KeySet) -> count: u64 reads(keys) {
+  let map = map_new::<u64>(capacity: 1_u64);
+  for (i in 0_u64..1000_u64) {
+    let entries = &map[keys^];
+    if i < entries^.len {
+      set entries^[i] = Some<u64>(value: i);
+    }
+  }
+  return map_count::<u64>(map: &map);
+}
+
+fn own_maps(maps: &[ConcurrentHashMap<u64>], key: &[u8]) -> result: unit reads(key), writes(maps) {
+  for (i in 0_u64..maps^.len) {
+    fill(slot: &maps^[i][key]);
+  }
+  return unit;
+}
+
+fn one_of_the_maps(maps: &[ConcurrentHashMap<u64>], keys: &KeySet) -> result: unit reads(keys), writes(maps) contract {
+  requires 0_u64 < maps^.len;
+} {
+  for (i in 0_u64..1000_u64) {
+    let entries = &maps^[0_u64][keys^];
+    if i < entries^.len {
+      set entries^[i] = Some<u64>(value: i);
+    }
+  }
+  return unit;
+}
+";
+
+/// The functions of [`LOOPS`] whose loop the parallel lowering under `rules`
+/// splits between workers.
+fn splitting(source: &str, rules: RuleSet) -> Vec<String> {
+    let inputs = [SourceInput::new("loops.wf", source.as_bytes())];
+    let module = compile_with_overlap_under(&inputs, CompilerLimits::default(), OverlapLowering::On, rules)
+        .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
+        .into_string();
+    let mut names = module
+        .split("\ndefine ")
+        .filter(|definition| definition.contains("call i64 @wf__par_split_budget("))
+        .filter_map(|definition| Some(definition.split_once("@wf_")?.1.split_once('(')?.0.to_owned()))
+        .collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
+/// [PAR-2] the runtime makes a map's entries with no lock, and under a whole
+/// hold notes them in the statement's own record, so the iterations of a loop
+/// may do it at the same time only in maps of their own. A loop whose
+/// reference is formed before it, and one that only reads, are still split.
+#[test]
+fn a_loop_that_selects_entries_of_a_held_map_to_write_is_not_split() {
+    let active = LOOPS
+        .replace("OTHERS", HELD)
+        .replace("STORE", "  let store = shared_map_new::<u64>(capacity: 1_u64);\n");
+    assert_eq!(splitting(&active, RuleSet::Active), ["formed_before", "read_each_round"]);
+}
+
+/// [PAR-2] the same where maps are ordinary values, owned, held or elements.
+#[test]
+fn a_loop_that_selects_entries_to_write_is_split_only_over_maps_of_its_iterations() {
+    let draft = LOOPS
+        .replace("OTHERS", &format!("{HELD}{OWNED}"))
+        .replace(
+            "STORE",
+            "  let map = map_new::<u64>(capacity: 1_u64);\n  let store = shared_new::<ConcurrentHashMap<u64>>(value: move map);\n",
+        );
+    assert_eq!(splitting(&draft, RuleSet::Draft), ["formed_before", "own_maps", "read_each_round"]);
+}
+
+/// [PAR-1] two calls may write different entries of one key set at the same
+/// time only through a reference formed before them: selecting an entry in the
+/// call may make it.
+#[test]
+fn calls_that_select_entries_of_one_key_set_never_run_at_the_same_time() {
+    let with_keys = |calls: &str| {
+        format!("  let keys = key_set_new(capacity: 1_u64);\n  key_set_insert(keys: &keys, key: a);\n{calls}")
+    };
+    let selected = "  if 1_u64 < pair^.left[keys].len {\n    fill(slot: &pair^.left[keys][0_u64]);\n    fill(slot: &pair^.left[keys][1_u64]);\n  }\n";
+    let beside_a_set = "  if 1_u64 < pair^.left[keys].len {\n    fill(slot: &pair^.left[keys][0_u64]);\n    set pair^.left[keys][1_u64] = Some<u64>(value: 2_u64);\n  }\n";
+    let formed_before = "  let entries = &pair^.left[keys];\n  if 1_u64 < entries^.len {\n    fill(slot: &entries^[0_u64]);\n    fill(slot: &entries^[1_u64]);\n  }\n";
+    let found = [selected, beside_a_set, formed_before].map(|calls| overlaps(&with_keys(calls)));
+    assert_eq!(found, [false, false, true]);
+}
