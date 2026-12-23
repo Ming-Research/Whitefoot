@@ -3722,8 +3722,8 @@ take the whole statement: `FrameWrites`, `FrameRecords` or `FrameRepeats`.
 Item 835 is the delivery of F1 to F3 and proves nothing of its own. A
 starts now, and S has merged (PR708); Z starts when the other blocks have
 merged and item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
-by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
-G2 and M1, by the routes of section 5. The column "Splits the step function"
+by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1
+and M1, by the routes of section 5. The column "Splits the step function"
 says which. With the shared statements written, X, R1, R2 and M2 take as
 premises only statements, each of which the table above names, and none of
 them a step of `stepStrand`: they prove by those statements (inferred: no
