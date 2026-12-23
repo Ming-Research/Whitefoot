@@ -30,5 +30,9 @@ jobs:
           git diff --stat
       - name: Test the compiler
         run: |
+          # As the make targets run them: no core file for a program that
+          # aborts on purpose.
+          ulimit -c 0
+          sudo sysctl -w kernel.core_pattern=core
           WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot" WHITEFOOT_CHECK_TIMEOUT=3000 \
             perl .github/run-check.pl tmp-compiler cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast

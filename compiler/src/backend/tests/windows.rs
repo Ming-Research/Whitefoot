@@ -574,14 +574,17 @@ fn main() -> status: std::process::ExitStatus pure {
     }
     // The union is 520 bytes (tag, padding, 64 u64s). Its active window
     // occupies [16, 280): retain both the prefix and all inactive suffix.
-    assert_eq!(
-        zero_stores("choice"),
-        [
-            "store [16 x i8] zeroinitializer",
-            "store [240 x i8] zeroinitializer"
-        ]
-    );
+    assert_eq!(zero_stores("choice"), ["store [16 x i8] zeroinitializer"]);
     let choice = emitted_body(&module, "choice");
+    // The other interval is past the largest value stored in one instruction,
+    // so it is filled by address.
+    assert!(
+        choice
+            .lines()
+            .any(|line| line.contains("@llvm.memset.p0.i64(")
+                && line.contains("i8 0, i64 240,")),
+        "{choice}"
+    );
     for offset in [0, 280] {
         assert!(
             choice.lines().any(
