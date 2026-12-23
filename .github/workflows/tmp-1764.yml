@@ -1,0 +1,191 @@
+# Prints what the review of the tests asks for: the merge base's growth and
+# the sizes it decides, the new tests on the table before the fix, what each
+# compared program costs and shows, and which tests find each planted fault.
+# Removed before the merge.
+name: tmp-1764
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  BASE: 2093f7496f873c3ab8620050dbe1d927d2da52cc
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, unfixed, sizes, loop-writes, calls, arms, one-less, unmarked, kept-over, half]
+    env:
+      SIDE: ${{ matrix.side }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Take the side
+        run: |
+          sh .github/host-toolchain.sh start > /dev/null 2>&1
+          tests=compiler/src/semantic/tests/kernel_derive
+          python3 - "$SIDE" <<'PY'
+          import sys, pathlib
+          side = sys.argv[1]
+          state = pathlib.Path('compiler/src/semantic/kernel/state')
+          faults = {
+              'loop-writes': ('reading.rs', 'self.meets(asked.node, written, Conditions::Any)', 'self.meets(asked.node, written, Conditions::Any) && false'),
+              'calls': ('reading.rs', 'IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. } => {}', 'IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. } => return Ok(Passed::Apart),'),
+              'arms': ('reading.rs', 'value: self.chosen(Selector::Join(block), &values)?', 'value: self.chosen(Selector::Join(block), &values.iter().rev().copied().collect::<Vec<_>>())?'),
+              'one-less': ('reading.rs', 'if formed.len() > most {', 'if formed.len() >= most {'),
+              'unmarked': ('table.rs', 'Some(if fold.above {', 'Some(if fold.above || true {'),
+              'kept-over': ('targets.rs', 'if !self.over() {', 'if !self.over() || true {'),
+              'half': ('reading.rs', 'if found.len() > self.ceiling {', 'if found.len() > self.ceiling / 2 {'),
+          }
+          if side in faults:
+              name, old, new = faults[side]
+              text = (state / name).read_text()
+              assert text.count(old) == 1, (side, text.count(old))
+              (state / name).write_text(text.replace(old, new))
+          PY
+          cat > "$RUNNER_TEMP/sizes_1764.rs" <<'RUST'
+          use super::only_value;
+          use super::reads::Posed;
+          use crate::semantic::kernel::derive::judge;
+
+          fn writes(count: usize) -> String {
+              let steps = (0..count).map(|step| format!("  if n > {}_u64 {{\n    set q^ = {}_u64;\n  }}\n", step + 10, step + 3)).collect::<String>();
+              format!("fn probe(n: u64, k: u64) -> result: unit pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n  let q = &a;\n  if n > 1_u64 {{\n    set q = &b;\n  }}\n  let p = &a;\n  if n > 2_u64 {{\n    set p = &b;\n  }}\n{steps}  let x = a;\n  invariant same: x <= 22_u64;\n  invariant other: x == 5_u64;\n  return unit;\n}}\n")
+          }
+
+          fn exchanges(count: usize) -> String {
+              let steps = "  swap(first: q, second: r);\n".repeat(count);
+              format!("fn probe(a: &Box<Slots<u64>>, b: &Box<Slots<u64>>, c: &Box<Slots<u64>>, d: &Box<Slots<u64>>, n: u64) -> result: unit writes(a), writes(b), writes(c), writes(d) {{\n  let q = a;\n  if n > 1_u64 {{\n    set q = b;\n  }}\n  let r = c;\n  if n > 2_u64 {{\n    set r = d;\n  }}\n{steps}  let x = a^.inner.len;\n  invariant same: x <= 22_u64;\n  invariant other: x == 5_u64;\n  return unit;\n}}\n")
+          }
+
+          #[test]
+          fn sizes() {
+              for (what, source) in [("writes", writes as fn(usize) -> String), ("exchanges", exchanges)] {
+                  for count in 1..=20 {
+                      let posed = Posed::of(&source(count), "probe");
+                      let began = std::time::Instant::now();
+                      let mut state = posed.kept.state().expect("the state forms");
+                      let outcomes = ["same", "other"].map(|name| {
+                          let (point, goal) = posed.goal(&mut state, name);
+                          let _ = only_value(&goal);
+                          format!("{:?}", judge(&mut state, point, &goal).map(|judged| judged.outcome).map_err(|_| "failed")).chars().take(60).collect::<String>()
+                      });
+                      let took = began.elapsed().as_millis();
+                      eprintln!("SIZE {what} {count}: {took} ms, {} values, {outcomes:?}", state.value_count());
+                      if took > 15_000 {
+                          break;
+                      }
+                  }
+              }
+          }
+          RUST
+          case "$SIDE" in
+            base)
+              cp $tests/reads.rs "$RUNNER_TEMP/reads.rs"
+              git checkout -q "$BASE"
+              cp "$RUNNER_TEMP/reads.rs" $tests/reads.rs
+              sed -i 's/^mod probes;$/mod probes;\nmod reads;/' $tests.rs ;;
+            unfixed) git checkout -q 733d766aa -- compiler/src/semantic/kernel/state/table.rs ;;
+            sizes)
+              cat >> $tests/listed_reads.rs <<'RUST'
+
+          #[test]
+          fn costs() {
+              let marks = [("loop", "  for ("), ("rebound", "    set q = r;"), ("else", "} else {"), ("bump", "bump(value"), ("first", "first(cell"), ("i", "[i]"), ("j", "[j]"), ("one", "run[1_u64]")];
+              let mut all = written().into_iter().map(|source| ("written".to_owned(), source)).collect::<Vec<_>>();
+              all.extend((0..60).map(|seed| (format!("seed {seed}"), Generated::program(seed))));
+              for (at, (name, source)) in all.into_iter().enumerate() {
+                  let began = std::time::Instant::now();
+                  let Ok(posed) = posed(&source) else {
+                      eprintln!("COST {at} {name}: refused");
+                      continue;
+                  };
+                  let formed = began.elapsed().as_millis();
+                  let mut text = marks.iter().filter(|(_, mark)| source.contains(mark)).map(|(name, _)| *name).collect::<Vec<_>>().join(" ");
+                  for ceiling in [ATOMS, 2, 4, 8] {
+                      let mut found = Compared::default();
+                      let began = std::time::Instant::now();
+                      values_compared(&posed, ceiling, Trial::default(), &mut found);
+                      let values = began.elapsed().as_millis();
+                      judgments_compared(&posed, ceiling, &mut found);
+                      let _ = write!(text, " | {ceiling}: {values}+{} ms back {} over {} missed {} {:?} bad {}", began.elapsed().as_millis() - values, found.reads_back, found.over, found.missed, found.outcomes, found.differences.len());
+                  }
+                  for trial in [Trial { leaves_out_open: true, ..Trial::default() }, Trial { crosses_open: true, ..Trial::default() }] {
+                      let mut found = Compared::default();
+                      values_compared(&posed, ATOMS, trial, &mut found);
+                      let _ = write!(text, " | finds {}", found.differences.iter().filter(|difference| difference.contains("listed and")).count());
+                  }
+                  eprintln!("COST {at} {name}: formed {formed} ms, {text}");
+              }
+          }
+          RUST
+              cat >> $tests/read_values.rs <<'RUST'
+
+          #[test]
+          fn costs() {
+              let body = "  set q0^ = 5_u64;\n  let x = p0^;\n  let y = root^.a.a.a;\n  set p0^ = 6_u64;\n  let z = q0^;\n  let w = root^.b.a.a;\n  invariant x: x == 5_u64;\n  invariant y: y == 5_u64;\n  invariant z: z >= 5_u64;\n  invariant w: w == 6_u64;\n";
+              let posed = Posed::of(&descents(3, false, &["q", "p"], body), "descents");
+              for ceiling in [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 20, 24, 31, 32, 64, ATOMS] {
+                  let began = std::time::Instant::now();
+                  let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+                  let found = ["x", "y", "z", "w"].map(|name| {
+                      let (value, outcome) = judged(&posed, &mut state, name);
+                      (is_over(&state, value), outcome == OVER)
+                  });
+                  eprintln!("ORDER {ceiling}: {} ms, {found:?}, {:?}", began.elapsed().as_millis(), state.most_counted());
+              }
+              let body = "  set q0^ = 5_u64;\n  let x = p0^;\n  invariant same: x == 5_u64;\n";
+              for subscripts in [false, true] {
+                  for levels in [2, 4, 6, 8] {
+                      let began = std::time::Instant::now();
+                      let posed = Posed::of(&descents(levels, subscripts, &["q", "p"], body), "descents");
+                      let checked = began.elapsed().as_millis();
+                      let mut state = posed.kept.state().expect("the state forms").tried(32, Trial::default());
+                      let (_, point, goal) = formed_with_work(&posed, &mut state, "same");
+                      let _ = judge(&mut state, point, &goal);
+                      eprintln!("CEILING {subscripts} {levels}: checking the program {checked} ms, the read {} ms", began.elapsed().as_millis() - checked);
+                  }
+              }
+          }
+          RUST
+              sed -i 's/kept\.state()\.expect("the state forms");$/kept.state().expect("the state forms");\n                      if std::env::var("LISTED").is_ok() { state = state.tried(crate::semantic::kernel::derive::instances::ATOMS, crate::semantic::kernel::state::Trial { lists: true, ..Default::default() }); }/' "$RUNNER_TEMP/sizes_1764.rs" ;;
+          esac
+          case "$SIDE" in
+            base|sizes)
+              cp "$RUNNER_TEMP/sizes_1764.rs" $tests/sizes_1764.rs
+              sed -i 's/^mod reads;$/mod reads;\nmod sizes_1764;/' $tests.rs ;;
+          esac
+          git diff --stat | tail -n 3
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          cargo fetch --locked --manifest-path compiler/Cargo.toml > /dev/null 2>&1
+          sh .github/host-toolchain.sh wait > /dev/null 2>&1
+      - name: Build
+        run: |
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run > build.txt 2>&1 || { grep -A12 '^error' build.txt | head -c 6000; exit 1; }
+      - name: Results
+        run: |
+          run() {
+            WHITEFOOT_CHECK_TIMEOUT=900 RUSTC_BOOTSTRAP=1 perl .github/run-check.pl tmp/tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- "$@" --nocapture -Z unstable-options --report-time > out.txt 2>&1 || true
+          }
+          echo "RESULTS of $SIDE"
+          case "$SIDE" in
+            sizes)
+              run kernel_derive::listed_reads::costs kernel_derive::read_values::costs kernel_derive::sizes_1764
+              grep -E '^(COST|ORDER|CEILING|SIZE|test result|error)' out.txt | cut -c1-900
+              LISTED=1 run kernel_derive::sizes_1764
+              grep -E '^(SIZE|test result)' out.txt | sed 's/^/LISTED /' | cut -c1-300 ;;
+            base)
+              run kernel_derive::reads:: kernel_derive::sizes_1764
+              grep -E '^(SIZE|test |[0-9]+ (at|levels))' out.txt | cut -c1-300 ;;
+            unfixed)
+              run kernel_derive::reads:: kernel_derive::read_values:: kernel_derive::listed_reads::
+              grep -E 'FAILED|^test result|^    "|analysis phase' out.txt | cut -c1-300 ;;
+            *)
+              run kernel_derive::reads:: kernel_derive::read_values:: kernel_derive::listed_reads::
+              grep -E 'FAILED|^test result' out.txt | cut -c1-300 ;;
+          esac
