@@ -90,4 +90,39 @@ def endedByAnother : Script := ⟨[
   [.strand [], .strand [], .strand [0]] [.strand [], .strand [], .strand [0], .strand [1]]
   (.strand [0]) == some true
 
+/-- `claimedByAnother`, context `[0]` also making an atomic statement with no
+guard on the same object after its claim. -/
+def effectBesideReread : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w1") (0, 3))),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s1") (0, 4))),
+    fun a => .consume (v a "w1") fun h => .consume (v a "s1") fun k =>
+      .finish (.start (1, 0) [("w", h), ("s", k)] none (0, 5)),
+    fun a => .consume (v a "w") fun h => .consume (v a "s") fun k =>
+      .finish (.start (2, 0) [("w", h), ("s", k)] none (0, 6)),
+    fun _ => .finish (.join (0, 7)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "w") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (1, 2))),
+    fun _ => .finish (.atomicEnd (1, 3)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles), (v a "s", Owned.handles)] (1, 4)),
+    fun _ => .finish (.ret []) ],
+  (claimedByAnother.fns[2]?).getD []
+]⟩
+
+/-- The machine at which context `[1]` reads its claimed word again and
+context `[0]`'s statement takes effect, both allowed. -/
+def besideReread : Option (Machine Pt) :=
+  afterSources effectBesideReread (Env.unordered {}) (List.replicate 6 (.strand []) ++
+    [.strand [1], .strand [1], .strand [0], .strand [0]])
+
+-- The two steps are independent by their labels, yet after the effect the
+-- object is held and context `[1]` waits: `StepsExchangeDiamond` fails here,
+-- and `StepsExchange` at the statement's completion before the reread.
+#guard (besideReread.map fun m => diamondAt effectBesideReread (Env.unordered {}) m) == some false
+#guard ((besideReread.bind fun m => stepAt effectBesideReread (Env.unordered {}) m (.strand [0])).map fun m =>
+  sequenceAt effectBesideReread (Env.unordered {}) m) == some false
+
 end Probe.FrameObjects
