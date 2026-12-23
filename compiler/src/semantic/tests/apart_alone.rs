@@ -14,7 +14,7 @@ const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  re
 const APART: &str = ",\n    apart(i, j) {\n    }\n";
 
 /// The permissions of `name` in the accepted program `source`.
-fn permissions(source: &str, name: &str) -> FunctionPermissions {
+pub(super) fn permissions(source: &str, name: &str) -> FunctionPermissions {
     let source = format!("{source}{MAIN}");
     with_semantics(source.as_bytes(), |outcome| match outcome {
         SemanticOutcome::Complete(program) => program

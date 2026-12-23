@@ -1,0 +1,596 @@
+//! [PAR-1, PAR-2] which layers of one certified loop overlap together: no
+//! layer's grounds use what an earlier member of any of them establishes, and
+//! where two layers cannot both overlap the outer one keeps its permission.
+//!
+//! Where an invariant separates two iterations below, its loop does not end
+//! when the invariant fails: `seen^[j] >= 4` spins. No program here runs.
+
+use super::super::loop_permission::{LoopDenial, LoopVerdict};
+use super::super::permission::{FunctionPermissions, PermissionVerdict};
+use super::apart_alone::permissions;
+
+/// One line per loop of `name`, in source order.
+fn loops(permissions: &FunctionPermissions) -> Vec<bool> {
+    permissions
+        .loops
+        .iter()
+        .map(|judged| judged.verdict == LoopVerdict::PermittedEligible)
+        .collect()
+}
+
+/// Whether loop `position` is refused for the certificate around it.
+fn yields(permissions: &FunctionPermissions, position: usize) -> bool {
+    matches!(
+        &permissions.loops[position].verdict,
+        LoopVerdict::Denied(_)
+    )
+}
+
+fn together(permissions: &FunctionPermissions, names: [&str; 2]) -> bool {
+    permissions.runs.iter().any(|run| {
+        names
+            .iter()
+            .all(|name| run.sites.iter().any(|site| site.callee_name == *name))
+    })
+}
+
+fn verdict<'p>(
+    permissions: &'p FunctionPermissions,
+    first: &str,
+    second: &str,
+) -> &'p PermissionVerdict {
+    &permissions
+        .pairs
+        .iter()
+        .find(|pair| pair.first.callee_name == first && pair.second.callee_name == second)
+        .unwrap_or_else(|| panic!("no pair ({first}, {second}): {permissions:?}"))
+        .verdict
+}
+
+/// A certified loop whose iteration `k` writes `out^[4 * k]` and then runs
+/// `inner`, which reads `out^[base +wrap at]`.
+fn spread(requires: &str, inner: &str) -> String {
+    format!(
+        "fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {{
+  requires count <= 1000_u64;
+  requires steps <= seen^.len;
+  requires 1_u64 <= seen^.len;
+{requires}}} {{
+  for (
+    k in 0_u64..count,
+    apart(a, b) {{
+    }}
+  ) {{
+    let base = k * 4_u64;
+    if base < out^.len {{
+      set out^[base] = k;
+    }}
+{inner}  }}
+  return 0_u64;
+}}
+"
+    )
+}
+
+const LOW: &str = "invariant forall low(x in 0_u64..j): seen^[x] < 4_u64";
+
+/// The read an inner fact keeps in this iteration's four elements.
+const READ_BEFORE: &str = "      if 0_u64 < j {
+        let before = j - 1_u64;
+        let at = seen^[before];
+        invariant small: at < 4_u64;
+        let p = base +wrap at;
+        if p < out^.len {
+          let v = out^[p];
+        }
+      }
+";
+
+const SPIN: &str = "      let near = seen^[j];
+      if near >= 4_u64 {
+        loop @spin {
+          let idle = 0_u64;
+        }
+      }
+";
+
+/// The certificate rests on the inner loop's range invariant through a local
+/// one.
+fn local_invariant() -> String {
+    spread(
+        "",
+        &format!("    for (\n      j in 0_u64..steps,\n      {LOW}\n    ) {{\n{READ_BEFORE}{SPIN}    }}\n"),
+    )
+}
+
+/// The certificate rests on the inner loop's affine invariant.
+fn affine_invariant() -> String {
+    spread(
+        "",
+        "    for (
+      j in 0_u64..steps,
+      invariant few: j <= 3_u64
+    ) {
+      let p = base +wrap j;
+      if p < out^.len {
+        let v = out^[p];
+      }
+      if 3_u64 <= j {
+        loop @spin {
+          let idle = 0_u64;
+        }
+      }
+    }
+",
+    )
+}
+
+#[test]
+fn an_inner_loop_whose_invariant_separates_the_outer_iterations_is_sequential() {
+    for source in [local_invariant(), affine_invariant()] {
+        let judged = permissions(&source, "spread");
+        assert_eq!(loops(&judged), [true, false], "{source}\n{judged:?}");
+        assert!(yields(&judged, 1), "{judged:?}");
+    }
+}
+
+/// Three nested loops; `middle` and `innermost` are the header invariants.
+fn three(middle: bool, innermost: bool) -> String {
+    let mid = if middle {
+        ",\n      invariant forall mid(x in 0_u64..i): seen^[x] < 4_u64"
+    } else {
+        ""
+    };
+    let low = if innermost {
+        ",\n        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64"
+    } else {
+        ""
+    };
+    spread(
+        "",
+        &format!(
+            "    for (
+      i in 0_u64..steps{mid}
+    ) {{
+      for (
+        j in 0_u64..steps{low}
+      ) {{
+        if 0_u64 < i {{
+          if 0_u64 < j {{
+            let at = seen^[0_u64];
+            invariant small: at < 4_u64;
+            let p = base +wrap at;
+            if p < out^.len {{
+              let v = out^[p];
+            }}
+          }}
+        }}
+        let near = seen^[j];
+        if near >= 4_u64 {{
+          loop @spin {{
+            let idle = 0_u64;
+          }}
+        }}
+      }}
+      let here = seen^[i];
+      if here >= 4_u64 {{
+        loop @halt {{
+          let idle = 0_u64;
+        }}
+      }}
+    }}
+"
+        ),
+    )
+}
+
+/// Only the loops the certificate needs yield. Where either invariant is
+/// enough, the outer of the two keeps its permission.
+#[test]
+fn three_nested_loops_keep_every_layer_the_certificate_does_not_need() {
+    for (middle, innermost, expected, yielding) in [
+        (true, false, [true, false, true], 1),
+        (false, true, [true, true, false], 2),
+        (true, true, [true, true, false], 2),
+    ] {
+        let judged = permissions(&three(middle, innermost), "spread");
+        assert_eq!(
+            loops(&judged),
+            expected,
+            "middle {middle}, innermost {innermost}\n{judged:?}"
+        );
+        assert!(yields(&judged, yielding), "{judged:?}");
+    }
+}
+
+#[test]
+fn an_inner_loop_the_certificate_does_not_need_keeps_its_permission() {
+    // The inner condition alone separates.
+    let guarded = spread(
+        "",
+        &format!("    for (\n      j in 0_u64..steps,\n      {LOW}\n    ) {{\n      let at = seen^[j];\n      if at < 4_u64 {{\n        let p = base +wrap at;\n        if p < out^.len {{\n          let v = out^[p];\n        }}\n      }}\n{SPIN}    }}\n"),
+    );
+    assert_eq!(loops(&permissions(&guarded, "spread")), [true, true]);
+    // What the invariant says is used once the whole loop has ended.
+    let after = spread(
+        "  requires 1_u64 <= steps;\n",
+        &format!("    for (\n      j in 0_u64..steps,\n      {LOW}\n    ) {{\n{SPIN}    }}\n    let at = seen^[0_u64];\n    invariant small: at < 4_u64;\n    let p = base +wrap at;\n    if p < out^.len {{\n      let v = out^[p];\n    }}\n"),
+    );
+    assert_eq!(loops(&permissions(&after, "spread")), [true, true]);
+}
+
+/// The outer loop returns from its body, so it never overlaps and its
+/// certificate asks nothing of the loop inside.
+#[test]
+fn a_certified_loop_another_rule_refuses_leaves_the_loop_inside_permitted() {
+    let source = local_invariant().replace(
+        "    let base = k * 4_u64;\n",
+        "    if k == 900_u64 {\n      return 1_u64;\n    }\n    let base = k * 4_u64;\n",
+    );
+    let judged = permissions(&source, "spread");
+    assert_eq!(loops(&judged), [false, true], "{judged:?}");
+}
+
+/// The middle loop has a `break`, so only the innermost could overlap with the
+/// outer one, and the middle's invariant is still enough: nothing yields.
+#[test]
+fn a_loop_another_rule_refuses_costs_the_loops_beside_it_nothing() {
+    let source = three(true, true)
+        .replace("    for (\n      i in", "    for @mid (\n      i in")
+        .replace(
+            "      let here = seen^[i];\n",
+            "      if i == 900_u64 {\n        break @mid;\n      }\n      let here = seen^[i];\n",
+        );
+    let judged = permissions(&source, "spread");
+    assert_eq!(loops(&judged), [true, false, true], "{judged:?}");
+    assert!(
+        matches!(
+            &judged.loops[1].verdict,
+            LoopVerdict::Denied(LoopDenial::Exit { .. })
+        ),
+        "{judged:?}"
+    );
+}
+
+const SETTLED: &str = "fn settled(value: u64) -> result: u64 pure contract {
+  ensures result == value;
+  ensures result < 4_u64;
+} {
+  if value < 4_u64 {
+    return value;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn peek(cell: &u64) -> result: u64 reads(cell) {
+  return cell^;
+}
+
+fn other(value: u64) -> result: u64 pure {
+  return value;
+}
+
+";
+
+/// The certificate rests on what `settled` ensures, in the statements
+/// `after` the call.
+fn called(after: &str) -> String {
+    format!(
+        "{SETTLED}{}",
+        spread(
+            "",
+            &format!(
+                "    let at = seen^[0_u64];
+    if at < 4000_u64 {{
+      let p = base + at;
+      if p < out^.len {{
+        let one = settled(value: at);
+{after}      }}
+    }}
+"
+            )
+        )
+    )
+}
+
+#[test]
+fn a_call_whose_ensures_separates_the_outer_iterations_does_not_overlap_the_access() {
+    let judged = permissions(
+        &called("        invariant small: at < 4_u64;\n        let two = peek(cell: &out^[p]);\n"),
+        "spread",
+    );
+    assert_eq!(loops(&judged), [true], "{judged:?}");
+    assert!(!together(&judged, ["settled", "peek"]), "{judged:?}");
+    let denied = verdict(&judged, "a proof statement", "peek");
+    assert!(
+        matches!(
+            denied,
+            PermissionVerdict::Denied(_)
+        ),
+        "{denied:?}"
+    );
+}
+
+/// `other` accesses nothing the certificate compares, so it still overlaps
+/// `settled`; only `peek` begins a new run.
+#[test]
+fn a_statement_the_certificate_does_not_compare_keeps_its_run() {
+    let judged = permissions(
+        &called("        let mid = other(value: at);\n        invariant small: at < 4_u64;\n        let two = peek(cell: &out^[p]);\n"),
+        "spread",
+    );
+    assert_eq!(loops(&judged), [true], "{judged:?}");
+    assert!(together(&judged, ["settled", "other"]), "{judged:?}");
+    assert!(!together(&judged, ["settled", "peek"]), "{judged:?}");
+}
+
+/// The access reads `settled`'s result, so no run ever held both, and the
+/// run of `settled` and `other` is untouched.
+#[test]
+fn ensures_used_only_outside_the_run_costs_nothing() {
+    let judged = permissions(
+        &called("        let mid = other(value: at);\n        invariant small: one < 4_u64;\n        let q = base + one;\n        if q < out^.len {\n          let two = peek(cell: &out^[q]);\n        }\n"),
+        "spread",
+    );
+    assert_eq!(loops(&judged), [true], "{judged:?}");
+    assert!(together(&judged, ["settled", "other"]), "{judged:?}");
+}
+
+/// `mid` reads `one`, so the run of the first `settled` ends before it. Once
+/// `watched` begins a run of its own, that run takes in `mid` and the last
+/// `peek`, which what `watched` ensures separates: a second question.
+#[test]
+fn a_run_begun_at_a_split_is_asked_about_again() {
+    let source = format!(
+        "{SETTLED}fn watched(cell: &u64, value: u64) -> result: u64 reads(cell) contract {{
+  ensures result == value;
+  ensures result < 4_u64;
+}} {{
+  let read = cell^;
+  if value < 4_u64 {{
+    return value;
+  }}
+  loop @spin {{
+    let idle = read;
+  }}
+}}
+
+{}",
+        spread(
+            "",
+            "    let at = seen^[0_u64];
+    let far = at +wrap 1_u64;
+    let p = base +wrap at;
+    let q = base +wrap far;
+    if p < out^.len {
+      if q < out^.len {
+        let one = settled(value: at);
+        invariant small: at < 4_u64;
+        let two = watched(cell: &out^[p], value: far);
+        let mid = other(value: one);
+        invariant close: far < 4_u64;
+        let last = peek(cell: &out^[q]);
+      }
+    }
+"
+        )
+    );
+    let judged = permissions(&source, "spread");
+    assert_eq!(loops(&judged), [true], "{judged:?}");
+    assert!(!together(&judged, ["settled", "watched"]), "{judged:?}");
+    assert!(together(&judged, ["watched", "other"]), "{judged:?}");
+    assert!(!together(&judged, ["watched", "peek"]), "{judged:?}");
+}
+
+const SORT: &str = "fn sort_n(n: u64) -> result: Result<u64, u64> pure {
+  return Ok<u64, u64>(value: n);
+}
+
+";
+
+/// A call-rooted match is a member whose accesses are those of its arms.
+#[test]
+fn a_match_whose_arm_the_earlier_calls_ensures_separates_begins_a_run() {
+    let source = format!(
+        "{SORT}{}",
+        called(
+            "        match sort_n(n: at) {
+          Ok(value: good) => {
+            invariant small: at < 4_u64;
+            let two = peek(cell: &out^[p]);
+          }
+          Err(error: bad) => {
+            let three = other(value: bad);
+          }
+        }
+"
+        )
+    );
+    let judged = permissions(&source, "spread");
+    assert_eq!(loops(&judged), [true], "{judged:?}");
+    assert!(!together(&judged, ["settled", "sort_n"]), "{judged:?}");
+    let denied = verdict(&judged, "settled", "sort_n");
+    assert!(
+        matches!(
+            denied,
+            PermissionVerdict::Denied(_)
+        ),
+        "{denied:?}"
+    );
+}
+
+/// What a call in an arm of an earlier member ensures is withheld as well.
+#[test]
+fn ensures_from_an_arm_of_an_earlier_member_is_withheld() {
+    let arms = "        match sort_n(n: at) {
+          Ok(value: good) => {
+            let left = settled(value: at);
+          }
+          Err(error: bad) => {
+            let right = settled(value: at);
+          }
+        }
+        invariant small: at < 4_u64;
+        let two = peek(cell: &out^[p]);
+";
+    let source = format!(
+        "{SORT}{}",
+        called(arms).replace("        let one = settled(value: at);\n", "")
+    );
+    let judged = permissions(&source, "spread");
+    assert_eq!(loops(&judged), [true], "{judged:?}");
+    assert!(!together(&judged, ["sort_n", "peek"]), "{judged:?}");
+}
+
+const STAMP: &str = "fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
+  let n = part^.len;
+  for (i in 0_u64..n) {
+    set part^[i] = value;
+  }
+  return unit;
+}
+
+";
+
+/// Two calls in an arm, separated by what the call before the match ensures.
+/// The outer pair overlaps, so the inner one does not.
+#[test]
+fn a_pair_in_an_arm_separated_by_the_call_before_the_match_yields_to_it() {
+    let source = |before: &str| {
+        format!(
+            "{SORT}{STAMP}fn ordered(low: u64, high: u64) -> result: u64 pure contract {{
+  ensures result == low;
+  ensures low <= high;
+}} {{
+  if low <= high {{
+    return low;
+  }}
+  loop @spin {{
+    let idle = 0_u64;
+  }}
+}}
+
+fn split(a: u64, b: u64, part: &[u64]) -> result: u64 writes(part) contract {{
+  requires a <= part^.len;
+  requires b <= part^.len;
+}} {{
+  let end = part^.len;
+  let first = ordered(low: a, high: b);
+{before}  match sort_n(n: a) {{
+    Ok(value: good) => {{
+      stamp(part: &part^[0_u64..a], value: 1_u64);
+      stamp(part: &part^[b..end], value: 2_u64);
+    }}
+    Err(error: bad) => {{
+      let none = bad;
+    }}
+  }}
+  return first;
+}}
+"
+        )
+    };
+    let judged = permissions(&source(""), "split");
+    assert!(together(&judged, ["ordered", "sort_n"]), "{judged:?}");
+    let denied = verdict(&judged, "stamp", "stamp");
+    assert!(
+        matches!(
+            denied,
+            PermissionVerdict::Denied(_)
+        ),
+        "{denied:?}"
+    );
+    // A loop between the two ends the outer run, and the pair may overlap.
+    let apart = permissions(
+        &source("  for (i in 0_u64..3_u64) {\n    let idle = i;\n  }\n"),
+        "split",
+    );
+    assert!(!together(&apart, ["ordered", "sort_n"]), "{apart:?}");
+    assert!(verdict(&apart, "stamp", "stamp").is_eligible(), "{apart:?}");
+}
+
+/// The inner invariant separates both the outer iterations and two calls of
+/// the inner body. The certificate makes the inner loop sequential, so the
+/// two calls keep their overlap.
+#[test]
+fn a_pair_a_sequential_loops_invariant_separates_keeps_its_overlap() {
+    let source = format!(
+        "{STAMP}{}",
+        spread(
+            "  requires steps <= 100_u64;\n",
+            "    let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+    for (
+      j in 0_u64..steps,
+      invariant few: j <= 3_u64
+    ) {
+      let p = base +wrap j;
+      if p < out^.len {
+        let v = out^[p];
+      }
+      stamp(part: &own.inner[0_u64..j], value: 1_u64);
+      stamp(part: &own.inner[3_u64..16_u64], value: 2_u64);
+      if 3_u64 <= j {
+        loop @spin {
+          let idle = 0_u64;
+        }
+      }
+    }
+"
+        )
+    );
+    let judged = permissions(&source, "spread");
+    assert_eq!(loops(&judged), [true, false], "{judged:?}");
+    assert!(
+        verdict(&judged, "stamp", "stamp").is_eligible(),
+        "{judged:?}"
+    );
+}
+
+/// The certificate uses what `pick` ensures, whose routed requirement no
+/// execution proves again [RANGE-5], beside a loop it has nothing to do with.
+#[test]
+fn an_unrelated_inner_loop_keeps_its_permission_beside_a_routed_requirement() {
+    let source = "struct Small {
+  amount: u64;
+  invariant low(small): small.amount <= 9_u64;
+}
+
+enum Choice {
+  Held(small: Small);
+}
+
+fn pick(k: u64, choice: Choice) -> result: u64 pure contract {
+  ensures result == k;
+} {
+  return k;
+}
+
+fn trail(count: u64, steps: u64, out: &[u64]) -> result: u64 writes(out) {
+  for (
+    k in 0_u64..count,
+    apart(i, j) {
+    }
+  ) {
+    let small = Small(amount: 3_u64);
+    let choice = Choice::Held(small: small);
+    let at = pick(k: k, choice: choice);
+    invariant here: at == k;
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    let total = 0_u64;
+    for (
+      r in 0_u64..steps,
+      invariant grown: r <= steps
+    ) {
+      set total = total +wrap r;
+    }
+  }
+  return 0_u64;
+}
+";
+    let judged = permissions(source, "trail");
+    assert_eq!(loops(&judged), [true, true], "{judged:?}");
+}
