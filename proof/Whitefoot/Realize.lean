@@ -311,7 +311,7 @@ def RefArgsRealized (prog : Prog T K) (places : CodePath → List Place) (site :
   ∀ (k : Nat) (paths : List CodePath) (h : Held), site.args[k]? = some (.ref paths) →
     (args.map (·.2))[k]? = some h →
     (∃ x ∈ paths, h.targets = some (places x)) ∧
-    ∀ (g : Fn T K) (p : Param T), prog.fn? site.callee = some g → g.boundary.params[k]? = some p →
+    ∀ (g : Fn T K) (p : BoundaryParam T), prog.fn? site.callee = some g → g.boundary.params[k]? = some p →
       (entryName p.name, h) ∈ args
 
 /-- What the control a node's row ends with gives through the node's paths,
@@ -495,7 +495,7 @@ def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization
 
 /-- A condition on the build's implementations of appendix A's definitions
 [PRE-1, FN-1]. The model links concrete entries in `Prelude/Supplied.lean`.
-Part L14 requires confinement of the implementation. The code of a function
+The trusted base gives it (`SuppliedConfined`, `Safety.lean`). The code of a function
 whose definition the build supplies and no host module declares stays among
 its own points, which the layout places at no node: it calls nothing,
 starts nothing, makes no host call, ends no execution and transfers
@@ -622,8 +622,9 @@ def RowCoverHyp [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
         ∃ q ∈ r.placesAt m fr fn i e.path, q.covers a.place = true
 
 /-- A condition on the trusted base that starts the entry with its
-invocation inputs [PROG-3]; no part from L1 to L13 models them, and part L14
-lists this beside `SuppliedCodeConfined`. In the entry's first activation, at
+invocation inputs [PROG-3], as chapter 9's proofs read it; part L14 states
+that condition of the arguments themselves (`EntryMeets`, `Safety.lean`). In
+the entry's first activation, at
 its body's entry node, two places the entry's row and contract hold apart
 (`rowApart`) select no overlapping places. It is the base of
 `RowApartSound`'s induction over activations: every other activation is

@@ -31,12 +31,14 @@ edge for each outcome, both of a conditional and every arm of a `match`, even
 when two of them go to the same point. A conditional and a `match` test their
 value at `testPhase`. A propagation, from the point that has its operand's
 value, needs the edge of a success, and that of a failure where the return
-the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
-it goes on too, or where its expression enters a function or makes an object
+the failure makes goes on (`leavesVia`) [ERR-3]. Inside an atomic block it has
+no edge from there, and neither has a return, as the rows do not leave the
+block by one: both points are named. Elsewhere a return needs its edge where
+it goes on, or where its expression enters a function or makes an object
 first, as does the join of the calls its activation started (phase 9). The
 release that ends an activation (phase 4) has none, and every other point
 must continue. -/
-def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
+def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
   entered.filter fun p =>
@@ -64,7 +66,8 @@ def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List
           | "return_stmt", _ =>
               let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
                 (callOf prm src e).isSome || (objectOf prm src e).isSome
-              if ends then none else some (if goesOn || first then [0] else [])
+              let inAtomic := (atomicAround f.body p.pos).isSome
+              if ends then none else some (if goesOn || first || inAtomic then [0] else [])
           | _, _ => none
         match outcomes with
         | some ks => !(ks.all fun k => edges.any (·.choice == some k))
@@ -92,7 +95,7 @@ by the rows owe a check here only if their declaration has requirements or
 type invariants at its boundary.
 Match each occurrence once by caller, position and resolved callee, a
 statement that moves a part calling from its second row. -/
-def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
+def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
     List (SPt × String) :=
   let written : List (SPt × String) := src.fns.flatMap fun f =>
     (fnPositions f).flatMap fun pos =>

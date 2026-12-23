@@ -7482,7 +7482,9 @@ might be above `b` itself, though the caller has shown it apart from `b.1`.
 [OP-11] admits that exchange, so the premise did not follow from it.
 
 The premise is now `exchangeTargetsApart`: each location the first operand may
-name against each the second may name, none judged `.overlap` by `judgeLoc`.
+name against each the second may name, none with the verdict `.overlap`
+(`exchangeVerdict`): `judgeLoc`'s own, or equal or disjoint where only the
+steps show it (`equalOrDisjointLoc`), as for two entries of one map.
 `judgeOp11` reads the same pairs (`exchangeOf`), and `judgeOp11_accepts` shows
 that it admits an exchange exactly where the type is no copy type and the
 premise holds. In `RowShares.lean` the first write is then equal to or apart
@@ -12325,32 +12327,30 @@ release work can hold a reference is the open question left to the item that
 needs whole-binding releases (`releasesMatch` checks a release walk only
 where the place holds an owned value and is silent otherwise).
 
-**Lemmas that repeat #1586's.** The proof started before `StrandLocal.lean`
-merged, and #1586's `frameAgrees_local` does not cover a consumed root: its
-premise `hact` puts every binding of the frame's activation in the readable
-set, and the consumed binding is one. The definitions that do not depend on
-the readable set (`selRoot`, `SelWF`, `selWalk`, `concretize_selWalk`,
-`selWalk_cons`, `selWalk_none`) are #1586's, imported from `StrandLocal`. The
-walk lemma is the part both prove, as each states it:
-`wordAt_same` (`ConsumeKeeps.lean:511`), `descriptor_same` (516),
-`selStep_same` (521), `WalkSame` (753), `concretize_good` (758) and
-`rootSel_same` (338). The congruence lemmas of the frame invariant repeat as
-`holdsFitExcept_release` (289), `selFitsExcept_release` (295),
-`liveFit_release` (360), `entryTargetsFit_release` (374),
-`temporariesFit_release` (390), `fitsIn_release` (470),
-`typedAt_release` (1018), `bindingTyped_release` (1032),
-`entriesTyped_release` (1057), `holderTyped_release` (1078),
-`refsTyped_release` (1090), `heldFits_release` (1105),
-`rowsApartHeld_release` (1129), `ownersLive_release` (1159),
-`heldWellFormed_release` (230), `writeEntryPlaces_release` (1731),
-`waitsHeld_release` (1756) and `stackRootTy_release` (1618), against
-`StrandLocal`'s `holdsFitExcept_congr` through `waitsHeld_congr`,
-`stackRootTy_congr`. The two sets differ in what the store before and after
-agree on (`SameOn Z`, with `Z` the readable roots; here every root but `d`,
-and at `d` no reference) and in the sink argument for `d` itself. A common
-form of both would take `Z` as every root but `d` and the walk facts for `d`
-as a premise; it is not made. `ExitHistory.frame_ids` of #1586 is used here,
-in place of a lemma of the same statement this work wrote first.
+**Lemmas shared with #1586.** The walk definitions (`selRoot`, `SelWF`,
+`selWalk`, `WalkSame`) and the congruence lemmas of the frame invariant are
+`StrandLocal`'s. This work first proved its own copies, because #1586's
+lemmas put every binding of the frame's activation in the readable set `Z`,
+and the consumed binding is one. #1650 merged the two sets: a lemma that reads
+the activation's references takes `BindRead Z s s' act`, that each binding is
+in `Z` or holds no reference in either store, and the others take only the
+bindings they read. With `Z` every root but `d`, `Released.sameOn` and
+`Released.bindRead` give the premises for a consumed root `d`.
+
+These lemmas stay in `ConsumeKeeps.lean`:
+
+- `selStep_sink`, `selWalk_sink`, `selWalk_good`, `concretize_wf`,
+  `concretize_good` and `locHolds_release` rest on `d` holding no reference
+  (`NoRef`): a walk that stands under `d` stays under it, so one that ends
+  elsewhere never stood there. `concretize_good` gives `StrandLocal.WalkSame`.
+- `temporariesFit_release`, `fitsIn_release`, `ownersLive_release`,
+  `noPreparedRefs_release`, `protectHeld_release`, `waitsHeld_release` and
+  `heldWellFormed_release` go from the store before to the store after only.
+  The entry of `d` itself may change or go, so the two sides are not equal and
+  no congruence gives them.
+
+`ExitHistory.frame_ids` of #1586 is used here, in place of a lemma of the same
+statement this work wrote first.
 
 ### The step that releases a binding (#1634)
 
@@ -15743,6 +15743,58 @@ with administrator rights on the repository, and this work's tools have
 none. The check before the merge runs `proof.yml` and judges each stage
 against its row; a stage over its row is put to the owner in the pull
 request, and this work leaves the table as it is.
+
+## The construct table's code against the realization (#502)
+
+`RealizesProgram` joins two readings of one program. One is the code:
+`Rows.lean` gives each statement position's row, with the values part L2
+takes from other parts in `RowParams`. The other is chapter 7's ownership body.
+The relation asks of each machine step of a running frame that its row makes
+its node's accesses, ends with its node's control and leaves what its node
+gives (`stepRealizes`), and of the program the premises the section on the
+interface to part L2 lists. It is a relation between the construct table and
+a body, and a premise of the proof of safety
+(`OwnershipPremises`, `proof/Whitefoot/SafetyPremises.lean`). No program is
+rejected for it, and it is no part of `Reader.Accepts`.
+
+**What is proved, and of which code.** The first concurrent case's instance
+theorem (the section above) is of code a lowering in the fixtures gives from
+a body transcribed by hand. The second whole program's ownership is of a
+lowered transcription too. Neither is of the code `Rows.lean` gives, and
+neither carries over to it: that code differs from its body in the ways below.
+
+**The comparison.** `proof/Fixtures/RowsAgainstRealization.lean` runs
+`firstCaseCode`, the construct table's code of
+`tests/programs/bound_context_block_end.wf`, along one execution. It judges
+each row at the node it stands for in a transcription (`tableMain`,
+`firstWait`), each check of `stepRealizes` by itself. The checks that fail are
+pinned, so a difference that appears or goes away fails the build:
+run 51281772529 (commit `7fea4fb03`) passes, and run 51281164445, whose list
+lacked the row `main [1, 0, 1] 6`, fails.
+
+| | The generated rows | The ownership body | Rule |
+|---|---|---|---|
+| 1 | a creation carries a walk that ends every handle the value holds (the case's stand-in, `Owned.handles`) | the derived walk of the state's type | STOR-3 |
+| 2 | a counted loop keeps its endpoints in the bindings `%lower` and `%upper` | the body names neither | GRAM-13 |
+| 3 | the row that reads the loop's test also ends the loop's scope | the exit is a node of its own | STOR-3 |
+| 4 | an assignment, the binder's update included, is one write and a jump | the displaced value is taken, the new one written, and the old one released on the edge | SET-1, WIN-4 |
+| 5 | a return writes `%ret`, releases, and returns at a later point | the releases, then the return | EXEC-6 |
+| 6 | a scope exit lists its bindings last declared first, and gives no release for a value whose release does no work, such as a `unit` | declaration order, and a release for each live binding | STOR-3 |
+
+Item 502's background named the endpoints, the releases, the assignment and
+the walk. The comparison added the third row and the order in the sixth. The
+other rows of the execution realize their nodes: the further handle, the
+start, the atomic statements' begins, ends and edges, and the join.
+
+**Limits.** This is one execution of one program against a hand
+transcription, so it shows differences and proves nothing of other
+executions. It says nothing of the rows this program does not use. It is a
+mismatch between two parts of the model: nothing here shows a defect of the
+draft or of the compiler.
+
+**Who repairs it.** #1225 decides on each row which side changes, and then
+empties the pinned list. The safety statement does not depend on its choice:
+the relation is named only in the premises.
 
 ## The frame proofs for several strands (#1514)
 

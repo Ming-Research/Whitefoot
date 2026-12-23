@@ -64,7 +64,7 @@ theorem lookup_ends {α : Type} (g : Nat × α → Option (Nat × String)) (hg :
         obtain ⟨p1, p2⟩ := p
         have hp' : p1 = i := hp
         subst hp'
-        simp [List.lookup_cons]
+        simp
       · have hm' : (i, s) ∈ l := by
           rcases List.mem_cons.1 hm with h | h
           · exact absurd (by rw [← h]) e
@@ -422,7 +422,7 @@ theorem readInto_node {cur J : State σ} {name r jv j : String} {ins : List Stri
     unfold State.alias
     rw [hb]
     show m.name = (((name, cur.canon m.name) :: cur.aliases).lookup name).getD name
-    simp [List.lookup_cons, hcm]
+    simp [hcm]
 
 /-- The measure a join reads of that read. -/
 theorem measureRead_node {cur : State σ} {name x m : String} {n : SNode σ} (hn : cur.tyOf (cur.canon x) = some n.ty)

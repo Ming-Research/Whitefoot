@@ -220,7 +220,7 @@ theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {f
       · exact hrest x hx
     have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
       stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
-        (fun x hx => hframes x (hsub x hx))
+        (fun x hx => .of_all (hframes x (hsub x hx)))
     have hdz : Readable id holding d.root := by
       have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
         have hp2 := hpos

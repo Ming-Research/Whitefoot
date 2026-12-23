@@ -57,7 +57,9 @@ def wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : SAccess Ty :=
 variable it reads through, or the atomic statement's binding whose reference
 names the state it is rooted at [SHARE-2], then, step by step, the binding each
 captured symbol is read from, and the descriptor words a subscript, range,
-page or part step reads from the storage before it. -/
+page or part step reads from the storage before it. The bytes a key step's
+symbol captures are read by the row that forms the entry (`Row.mapEntry`),
+one access a byte, and are not among these. -/
 def resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   let head : List (SAccess Ty) :=
     match holderOf c p, p.root with
@@ -193,6 +195,7 @@ OWN-16]. -/
 def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
+-- spec OP-4 793310626ac4556f
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and
 writes the new one over it, so the place never holds no value and a reference
@@ -209,7 +212,8 @@ evaluates its right side before its target [OP-10, SET-1]; the binding can lie
 over the window. An atomic
 statement reads its handle once and writes its binding the reference to the
 object's state before it begins; its guard's reads, and its completion, are
-steps of the statement and not of the node's row [SHARE-2, SHARE-3]. The event
+steps of the statement and not of the node's row [SHARE-2, SHARE-3]. Forming
+a map's entries reads the key set that selects them [OP-4]. The event
 is the node's at index `k`, which names its temporaries (`evTempReleases`). -/
 def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess Ty)
   | .init x s => s.leaves.flatMap (leafAccesses c st) ++ [⟨.write, [bindingLoc x], false, none⟩]
@@ -580,7 +584,7 @@ def exchangePairs (st : AState Ty) (p q : RPlace Ty) : List (Loc Ty × Loc Ty) :
 /-- Whether OWN-7 shows every possible pair equal or disjoint, so that
 neither target is possibly a proper ancestor of the other [OP-11]. -/
 def exchangeTargetsApart (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Bool :=
-  (exchangePairs st p q).all fun x => judgeLoc c.tc c.proves x.1 x.2 != .overlap
+  (exchangePairs st p q).all fun x => exchangeVerdict c.tc c.proves x.1 x.2 != .overlap
 
 /-- Whether an exchange's targets are equal or disjoint in every possible pair
 [OP-11]. Chapter 7 judges both operands of an exchange in the state before it
@@ -2404,7 +2408,7 @@ def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
     | _ => inherited p
   | _, _ => []
 
--- spec PRE-1 ceeb7ea59a9e33a2
+-- spec PRE-1 9bbe4bdafe57ebd3
 /-- Resolve the selecting set in the same snapshot as the map. The
 capture symbol must encode exactly the keys at the recorded read. -/
 def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
@@ -3852,6 +3856,7 @@ def constantsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (st : Store) : Bool
     | some (.owned v) => fitsTy tc t v
     | _ => false
 
+omit [DecidableEq Ty] in
 /-- The store an execution starts with holds the program's named constants
 exactly when the code gives each constant a body declares a value of its
 declared type's shape. -/

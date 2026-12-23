@@ -725,9 +725,11 @@ const fn step_shapes_agree(left: PlaceStep, right: PlaceStep) -> bool {
                 field: right_field,
             },
         ) => left_variant == right_variant && left_field == right_field,
-        // An index or a range step is exactly what a loop-carried rebinding
-        // may move, so two of them agree in shape whatever they captured.
+        // An index, a range or a selection of entries is exactly what a
+        // loop-carried rebinding may move, so two of them agree in shape
+        // whatever they captured.
         (PlaceStep::Index(_), PlaceStep::Index(_))
+        | (PlaceStep::Entries(_), PlaceStep::Entries(_))
         | (PlaceStep::Page(_), PlaceStep::Page(_))
         | (PlaceStep::Range(_), PlaceStep::Range(_)) => true,
         (PlaceStep::Part(left), PlaceStep::Part(right)) => matches!(
@@ -1577,13 +1579,14 @@ impl<'unit> Checker<'_, 'unit> {
                 .and_then(|local| local.reference.as_ref()),
         );
         if let Some(CheckedPlaceStep::Subscript(index)) = path.last()
-            && matches!(ty, CheckedType::Entries { .. })
-            && let CheckedExpression::BorrowAddressed { root: keys, .. } = &index.offset
+            && index.selects_entries()
         {
+            let keys = crate::semantic::places::named_place(&index.offset)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let key_place = ResolvedPlace {
                 atomic_aliases: Vec::new(),
                 root: keys.root,
-                path: keys.path.iter().map(CheckedPlaceStep::place_step).collect(),
+                path: keys.steps.into_iter().chain(keys.suffix).collect(),
             };
             // [SHARE-2] the entries follow the set, and what the reference
             // the set is reached through follows.
@@ -2274,6 +2277,8 @@ impl<'unit> Checker<'_, 'unit> {
             PlaceStep::Index(captured) => self
                 .captured_parameter(captured, bindings)
                 .map(CheckedEffectStep::Index),
+            // A row spells no key set, so the path ends at the map.
+            PlaceStep::Entries(_) => None,
             PlaceStep::Range(range) => self
                 .captured_parameter(range.start, bindings)
                 .zip(self.captured_parameter(range.end, bindings))
@@ -2497,6 +2502,15 @@ impl Exactness<'_> {
     }
 }
 
+/// Adds `places` to those `inventory` holds for `binding`.
+fn retain_places(inventory: &mut Vec<Places>, binding: BindingId, places: &Places) {
+    let index = binding.0 as usize;
+    if inventory.len() <= index {
+        inventory.resize_with(index + 1, Places::default);
+    }
+    inventory[index] = inventory[index].or(places);
+}
+
 impl BodyChecker {
     pub(super) const fn exactness(&self) -> Exactness<'_> {
         Exactness {
@@ -2558,14 +2572,14 @@ impl BodyChecker {
     /// interpreting their roots again. Recording at formation and rebinding
     /// sites also retains origins of invalidated and out-of-scope holders;
     /// validity and point-current targets remain the ordinary walk's facts.
-    pub(super) fn record_reference_origins(&mut self, binding: BindingId, paths: &Places) {
-        let origins = &mut self.reference_origins;
-        let index = binding.0 as usize;
-        if origins.len() <= index {
-            origins.resize_with(index + 1, Places::default);
-        }
-        origins[index] = origins[index].or(paths);
+    /// The key sets the holder depends on [SHARE-2] are retained beside them.
+    pub(super) fn record_reference(&mut self, binding: BindingId, reference: &ReferenceInfo) {
+        // An anchor lies one unknown index inside its set.
+        let key_sets = reference.anchors.above_last_index();
+        retain_places(&mut self.reference_origins, binding, &reference.paths);
+        retain_places(&mut self.reference_key_sets, binding, &key_sets);
     }
+
     /// [EFF-1] records a capture that reads a parameter while the parameter
     /// holds its call value on every path to the formation, which is exactly
     /// when the capture names the row's index parameter
