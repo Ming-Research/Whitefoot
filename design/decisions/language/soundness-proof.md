@@ -322,9 +322,10 @@ L3's function argument kinds and all argument scope conclusions take the program
 - rejected: an agent proposed relating expanded function nodes to written tokens without the record shape; the architect rejected it for the owner, because it adds several hundred to over a thousand lines with no known counterexample and may fail on some malformed record.
 
 ### decision l3-argument-kinds-take-construction-headers-as-a-statement
-L3's proofs of argument kinds, scope and const receivers take as an open statement that every construction in a passing declaration names an identity with a header, which the draft does not yet give.
+L3 proves, from TYPE-5's rejection of an undeclared variant and the listed interface records, that every construction a passing declaration makes names an identity with a header.
 - rejected: an agent proposed rejecting such a callee in the model's argument checks with a rule and condition of its own; the architect rejected it for the owner, because the model would decide language behavior without the specification, and the construction report proof would grow.
 - rejected: an agent proposed a local premise that the constructed type has a header, supplied by four merged consumers; the architect rejected it for the owner, because four merged proofs would change and the scope type proof could not supply it before the draft gives the rule.
+- replaced: Taking this fact as an open statement was on main; the owner changed it, because the draft now rejects a construction whose type declares no such variant, as the compiler does, and the statement can be proved.
 
 ### decision lean-types-and-keys-hold-function-arguments
 The Lean model's nominal types hold type, const and function arguments in three lists, and type equality, substitution and instance keys compare all three.
@@ -544,6 +545,11 @@ Part L12's proofs are split into blocks, one file each under `proof/Whitefoot/Co
 - replaced: a block reading another's statement only as a premise of an implication, a proved one included, was on main; the architect changed it for the owner, because a proved statement left as a premise has to be passed on by every user and by the final composition.
 - rejected: an agent proposed seven larger blocks, the three frame blocks as one, the guards with holding, separation with race freedom, and the exchange with the simulation; the owner rejected it, because at most five could be written at once and the simulation block would likely be split again.
 - rejected: an agent proposed that the launch correspondence prove the protection of member places and the restriction to earlier machines itself; the architect rejected it for the owner, because it would repeat proofs of execution history, outside writes and object liveness that other items write.
+
+### decision l12-frame-of-reads-shares-one-correction
+Part L12 has one statement of what a step reads and one file of the lemmas its three classes of step share; the three class proofs are items of their own that rest on it.
+- rejected: an agent proposed proving the class of object steps in the same work as the shared part; the architect rejected it for the owner, because the two other class proofs would wait for one more long proof.
+- rejected: an agent proposed that the three works each write the correction and the shared lemmas on their own branches, the later merges matching the first; the architect rejected it for the owner, because the same part would be written three times.
 
 ### decision taken-member-steps-defined-is-open-beside-the-amended-permission
 `TakenMemberStepsDefined` takes `ObligationsSound` in `MemberFacts` and its row is open, while the compiler already refuses the overlaps the amended PAR-1 and PAR-2 refuse.

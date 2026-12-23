@@ -3628,6 +3628,8 @@ impl Representation<'_, '_> {
                 && let Some(entry) = self.map_entry(map)
             {
                 if let Some(held) = self.held_entries.get(offset).copied() {
+                    // A chunk's borrow may be narrower than its function's.
+                    let held = HeldEntries { write: held.write && write, ..held };
                     (address, referent) = self.hold_entries(out, map, address, *offset, held)?;
                     continue;
                 }

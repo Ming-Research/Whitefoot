@@ -4,12 +4,14 @@
 //! the one table of draft obligations the walk forms with no record (decision
 //! `draft-only-obligations-come-from-one-table`).
 
+use std::collections::HashMap;
+
 use super::operations::{conversion_domain, integer_domain, relation, sum};
 use super::{Context, Goal, Unsupported, Walk, payloads};
 use crate::NodePath;
 use crate::diagnostic_repairs::described;
 use crate::ir::{
-    IrAnalysisInstruction, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrStep, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrProof, IrStep, IrValueId,
 };
 use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::kernel::invariant::identity;
@@ -18,6 +20,7 @@ use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedMeasure};
 use crate::semantic::{RelationPlace, SemanticRule};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
+use crate::semantic::postcondition::CheckedPostcondition;
 
 /// What one record asks, as this block answers it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,9 +29,9 @@ pub(crate) enum RecordKind {
     Bounds,
     /// [REL-3, REL-4] the bounds of a subscript a relation of the function
     /// reads, owed where the relation's place is judged, before the relation:
-    /// a requirement's at the entry after the earlier ones, a local
-    /// invariant's at its point and a loop header invariant's at each input
-    /// of its header. The walk forms no goal of a postcondition's.
+    /// a requirement's at the entry after the earlier ones, a
+    /// postcondition's at one exit that selects it, a local invariant's at
+    /// its point and a loop header invariant's at each input of its header.
     RelationBounds(RelationPlace),
     /// [REL-4, PRF-1] the bounds of a subscript a certificate's comparison
     /// step reads, which the certificate's own judgment answers.
@@ -101,6 +104,7 @@ pub(crate) enum DraftKind {
     IntegerDomain,
     ConversionDomain,
     CallRequirement,
+    PostconditionReads,
     /// [REL-3, INV-2] a type invariant a site owes where the checker forms
     /// no record for it: a part's invariant lifted to its path, or one a
     /// type carries at a site the active checker does not owe it at.
@@ -120,18 +124,41 @@ pub(crate) enum DraftKind {
     /// exit its route selects, which the active checker's range judgment
     /// judges with no record.
     RangePostcondition,
+    /// The function's own requirement or postcondition the active formation
+    /// stops at ([`crate::semantic::model::MovedClause`]), or a callee's,
+    /// which nothing of the active checker judges: the bounds of each
+    /// subscript the requirement reads, at the entry after the earlier
+    /// requirements [REL-3, REL-4],
+    MovedRequirementReads,
+    /// a callee's requirement, owed at the call [REL-3],
+    MovedRequirement,
+    /// the bounds of each subscript the postcondition reads, and
+    MovedPostconditionReads,
+    /// its instance, at each exit its route selects [REL-3, REL-4, REL-6].
+    MovedPostcondition,
+}
+
+impl DraftKind {
+    /// Whether the goal is owed at an exit of the function.
+    pub(crate) const fn at_exit(self) -> bool {
+        matches!(self, Self::RangePostcondition | Self::MovedPostconditionReads | Self::MovedPostcondition)
+    }
 }
 
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 6] = [
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 10] = [
     DraftKind::RequirementReads,
     DraftKind::CarriedInvariant,
     DraftKind::RangeEndpoints,
     DraftKind::RangeRequirement,
     DraftKind::RangeHeaderInvariant,
     DraftKind::RangePostcondition,
+    DraftKind::MovedRequirementReads,
+    DraftKind::MovedRequirement,
+    DraftKind::MovedPostconditionReads,
+    DraftKind::MovedPostcondition,
 ];
 
 /// One record's key in the draft's ledger: DIAG-2's terminal-root identity
@@ -156,10 +183,77 @@ pub(crate) struct Formed {
     pub(crate) site: Option<NodePath>,
     /// The clause, as written, for a contract's goal.
     pub(crate) clause: Option<String>,
-    /// The node a range clause's goal is formed from, which no record names.
+    /// The node the goal of a clause without a record is formed from.
     pub(crate) relation: Option<NodePath>,
     /// The draft-only goals forming this one reached.
     pub(crate) drafts: Vec<(DraftKind, Formed)>,
+}
+
+/// The postcondition the record `record` of `function` owes, where it owes
+/// one.
+pub(crate) fn postcondition(function: &CheckedFunction, record: u32) -> Option<&CheckedPostcondition> {
+    match function.obligations.get(record as usize)?.subject {
+        ObligationSubject::Postcondition { relation_ordinal } => function.postconditions.get(relation_ordinal as usize),
+        _ => None,
+    }
+}
+
+/// Which records of a function its exits answer, and how often.
+#[derive(Debug, Default)]
+pub(crate) struct ExitRecords {
+    /// How many reachable exits owe each postcondition record and each
+    /// record of a subscript a postcondition reads; none for a record no
+    /// reachable exit owes.
+    pub(crate) owed: HashMap<u32, usize>,
+    /// The records of the subscripts a postcondition reads at one exit, by
+    /// the postcondition's block and the exit's statement.
+    reads: HashMap<(NodePath, NodePath), Vec<u32>>,
+}
+
+impl ExitRecords {
+    pub(crate) fn of(state: &State<'_>, function: &CheckedFunction) -> Result<Self, StateFailure> {
+        let mut records = Self::default();
+        for (index, record) in (0_u32..).zip(&function.obligations) {
+            if let (OwedIn::Relation { place: RelationPlace::Postcondition, clause }, Some(exit)) = (&record.owed_in, &record.exit) {
+                records.reads.entry((clause.clone(), exit.clone())).or_default().push(index);
+            }
+        }
+        for (block, ir) in state.form().blocks.iter().enumerate() {
+            let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+            if !state.reachable(id) {
+                continue;
+            }
+            for (index, instruction) in ir.instructions.iter().enumerate() {
+                let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { record, .. })) = instruction else {
+                    continue;
+                };
+                *records.owed.entry(*record).or_default() += 1;
+                for read in records.reads_at(state, function, Point { block: id, index }, *record).to_vec() {
+                    *records.owed.entry(read).or_default() += 1;
+                }
+            }
+        }
+        Ok(records)
+    }
+
+    /// The records of the subscripts the postcondition of `record` reads at
+    /// the exit `point`, in record order.
+    pub(crate) fn reads_at(&self, state: &State<'_>, function: &CheckedFunction, point: Point, record: u32) -> &[u32] {
+        postcondition(function, record)
+            .zip(exit_statement(state, point))
+            .and_then(|(owed, exit)| self.reads.get(&(owed.selector.block.clone(), exit.clone())))
+            .map_or(&[][..], Vec::as_slice)
+    }
+}
+
+/// The statement of the exit that owes its postconditions at `point`, or
+/// that ends the block `point` is the end of: a `return`, or a propagation
+/// on its error edge [ERR-3].
+pub(crate) fn exit_statement<'f>(state: &State<'f>, point: Point) -> Option<&'f NodePath> {
+    let form = state.form();
+    let origin = form.blocks.get(point.block.index())?.origins.get(point.index).map(|origin| origin.node);
+    let node = origin.or_else(|| form.analysis.returns.get(&point.block.0).copied())?;
+    form.analysis.nodes.get(node.index())
 }
 
 /// The kind of a record of `function`.
