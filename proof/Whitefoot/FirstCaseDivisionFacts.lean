@@ -548,10 +548,10 @@ theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : Sourc
     {derives : State firstCaseStateSetting → Obligation → Bool}
     {hist : Array Event → firstCaseStateSetting.History}
     (cov : CoveredRuns firstCaseStateSetting sym c env derives hist sym.joinOf sym.preds referentBinding SPt.of)
-    {pt : SourcePt} {r : String} {n : NanRule}
+    {pt : SourcePt} {r : String}
     (hguard : (stateAt sym derives (SPt.of pt)).map (divisorGuarded · (referentName r)) = some true)
     (hsite : referentOperandSite? c.params c.source posInfo pt = some ("/", r))
-    (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation n "/" [] vs)
+    (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation "/" [] vs)
     {ms : List (Machine SourcePt)} (ex : Execution c env ms) {m : Machine SourcePt} (hm : m ∈ ms)
     (hred : ∀ x ∈ m.strands, x.redirect = [])
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (hpt : f.point = pt) :
@@ -568,7 +568,7 @@ theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : Sourc
     rw [hpt]
     exact hsite
   obtain ⟨t, a, b, hb, hdom, _⟩ :=
-    divisionStuckOnlyAtZero c n r env m s f st' hop ready hs (hred st' (mem_of_strand? hs)) hsite' stuck
+    divisionStuckOnlyAtZero c r env m s f st' hop ready hs (hred st' (mem_of_strand? hs)) hsite' stuck
   have hp' : placesAt m.store f.act referentBinding (referentName r) = some p := hp
   have hheld : rootHeld m.store f.act (referentName r) = some (.owned (.int bits sg z)) :=
     (rootHeld_place hb hp').trans hget
@@ -583,7 +583,7 @@ theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : Sourc
 code's own symbolic code, the state at the division is `divisorGuarded`,
 and no strand of a machine of them that has not ended has copies, the
 obligation at the division is sound whatever derives it. -/
-theorem deriveSoundAt_of_covered {c : SourceCodeK} {pt : SourcePt} {r : String} {n : NanRule}
+theorem deriveSoundAt_of_covered {c : SourceCodeK} {pt : SourcePt} {r : String}
     {derives : State firstCaseStateSetting → Obligation → Bool}
     {hist : Array Event → firstCaseStateSetting.History}
     (cov : ∀ env : Env,
@@ -591,7 +591,7 @@ theorem deriveSoundAt_of_covered {c : SourceCodeK} {pt : SourcePt} {r : String} 
         (codeSym c).preds referentBinding SPt.of)
     (hguard : (stateAt (codeSym c) derives (SPt.of pt)).map (divisorGuarded · (referentName r)) = some true)
     (hsite : referentOperandSite? c.params c.source posInfo pt = some ("/", r))
-    (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation n "/" [] vs)
+    (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation "/" [] vs)
     (hred : ∀ (env : Env) ms, Execution c env.unordered ms → ∀ m ∈ ms, m.ended = none →
       ∀ x ∈ m.strands, x.redirect = [])
     (t : IntTy) (derive : Rel → DerivedAs) (hasFact : Bool) : DeriveSoundAt c pt t derive hasFact := by
@@ -724,7 +724,7 @@ theorem guardedDivisionDerived_of_covered {hist : Array Event → firstCaseState
     have hacc : (judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ).accepts = true :=
       Option.some.inj h
     exact ⟨d, hs, Verdict.eq_accept_of_accepts hacc,
-      deriveSoundAt_of_covered (n := .canonical) cov guardedDivision_guardFacts guardedDivision_site
+      deriveSoundAt_of_covered cov guardedDivision_guardFacts guardedDivision_site
         firstCaseParams_div hred .u64 d.derive d.hasFact⟩
 
 /-- Control: the unguarded variant's state at the division states nothing
