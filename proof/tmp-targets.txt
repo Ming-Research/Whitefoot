@@ -1,2 +1,4 @@
-new: Whitefoot.ObligationProblem.ModelProof Fixtures.DerivedObligations
+model: Whitefoot.ObligationProblem.ModelProof
+measure: Whitefoot.ObligationProblem.MeasureProof
+fixture: Fixtures.DerivedObligations
 state: Whitefoot Fixtures.StateCounterexamples

@@ -678,4 +678,286 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
     rw [U.dom]
     simp only [Env.interp, dom_ok B.laws h]
 
+/-! ## Versions -/
+
+theorem nodup_of {α : Type} [BEq α] [LawfulBEq α] : ∀ {l : List α}, noRepeat l = true → l.Nodup
+  | [], _ => List.nodup_nil
+  | x :: l, h => by
+    unfold noRepeat at h
+    rw [Bool.and_eq_true] at h
+    exact List.nodup_cons.2 ⟨by simpa using h.1, nodup_of h.2⟩
+
+theorem Base.labels (B : Base E v entry now hist) : E.labels.Nodup := by
+  have h := B.sound
+  unfold Env.sound at h
+  simp only [Bool.and_eq_true] at h
+  exact nodup_of h.1.1
+
+theorem prefix_append : ∀ (p r : List PathVal), Der.isPrefix p (p ++ r) = true
+  | [], _ => rfl
+  | a :: p, r => by
+    simp only [List.cons_append, Der.isPrefix, beq_self_eq_true, Bool.true_and]
+    exact prefix_append p r
+
+/-- The label a step of a symbolic path selects names the step. -/
+theorem labelStep_ok {L : Labels} {s : SStep} {a : PathVal} (h : labelStep L s = some a) :
+    ∃ l n, Label.ofStep s = some l ∧ L[n]? = some l ∧ a = .sel n := by
+  unfold labelStep at h
+  obtain ⟨n, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+  obtain ⟨l, h2, h3⟩ := rel_bind_some h1
+  exact ⟨l, n, h2, labelAt_spec h3, rfl⟩
+
+theorem ofStep_inj {s s' : SStep} {l : Label} (h : Label.ofStep s = some l) (h' : Label.ofStep s' = some l) :
+    s = s' := by
+  cases s <;> cases s' <;> simp only [Label.ofStep, reduceCtorEq, Option.some.injEq] at h h' <;> subst h <;>
+    simp only [reduceCtorEq, Label.field.injEq, Label.payload.injEq] at h'
+  · rw [h']
+  · rw [h'.1, h'.2]
+
+theorem labelStep_inj {L : Labels} {s s' : SStep} {a : PathVal} (h : labelStep L s = some a)
+    (h' : labelStep L s' = some a) : s = s' := by
+  obtain ⟨l, n, h1, h2, rfl⟩ := labelStep_ok h
+  obtain ⟨l', n', h1', h2', he⟩ := labelStep_ok h'
+  cases he
+  rw [h2] at h2'
+  cases h2'
+  exact ofStep_inj h1 h1'
+
+theorem fieldsMem_at {L : Labels} {g : String → Mem} {a : PathVal} {r : List PathVal} {s : SStep} {y : String}
+    (hs : labelStep L s = some a) : ∀ {fields : List (SStep × String)}, (fields.map (·.1)).Nodup →
+      (s, y) ∈ fields → fieldsMem L g fields (a :: r) = g y r
+  | [], _, h => by cases h
+  | (s', y') :: rest, hn, h => by
+    rw [List.map_cons, List.nodup_cons] at hn
+    simp only [fieldsMem]
+    rcases List.mem_cons.1 h with h | h
+    · cases h
+      rw [if_pos hs]
+    · rw [if_neg, fieldsMem_at hs hn.2 h]
+      intro h1
+      rw [labelStep_inj h1 hs] at hn
+      exact hn.1 (List.mem_map.2 ⟨_, h, rfl⟩)
+
+theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List α} {ws : List β}, xs.mapM g = some ws →
+    ∀ {i : Nat} {x : α}, xs[i]? = some x → ∃ w, ws[i]? = some w ∧ g x = some w
+  | [], _, _, i, x, hx => by simp at hx
+  | y :: xs, ws, h, i, x, hx => by
+    rw [List.mapM_cons] at h
+    obtain ⟨w, hw, h⟩ := rel_bind_some h
+    obtain ⟨ws', hws, h⟩ := rel_bind_some h
+    have he : w :: ws' = ws := Option.some.inj h
+    subst he
+    cases i with
+    | zero =>
+      have hxy : y = x := by simpa using hx
+      subst hxy
+      exact ⟨w, by simp, hw⟩
+    | succ i =>
+      obtain ⟨u, h1, h2⟩ := mapM_at hws (i := i) (by simpa using hx)
+      exact ⟨u, by simpa using h1, h2⟩
+
+theorem builds_at (laws : StateLaws σ) {ty : σ.Ty} {tag : Nat} {fields : List (SStep × String)}
+    (h : E.builds ty tag fields = true) {i : Nat} {s : SStep} {y : String} (hi : fields[i]? = some (s, y)) :
+    ∃ el, fieldPart σ ty tag s = some (i, el) ∧ E.st.tyOf y = some el := by
+  unfold Env.builds at h
+  rw [Bool.and_eq_true] at h
+  have h1 := List.all_eq_true.1 h.2 ((s, y), i) (List.mk_mem_zipIdx_iff_getElem?.2 hi)
+  dsimp only at h1
+  split at h1
+  · next k el hf =>
+    rw [Bool.and_eq_true] at h1
+    have hk : k = i := by simpa using h1.1
+    subst hk
+    cases ht : E.st.tyOf y with
+    | none => rw [ht] at h1; cases h1.2
+    | some t =>
+      rw [ht] at h1
+      exact ⟨el, hf, by rw [laws.same_ty _ _ h1.2]⟩
+  · cases h1
+
+theorem builds_nodup {ty : σ.Ty} {tag : Nat} {fields : List (SStep × String)}
+    (h : E.builds ty tag fields = true) : (fields.map (·.1)).Nodup := by
+  unfold Env.builds at h
+  rw [Bool.and_eq_true] at h
+  exact nodup_of h.1
+
+/-- Below a field's step a construction holds what the field is given. -/
+theorem Base.construct_at (B : Base E v entry now hist) {x : String} {tag : Nat} {fields : List (SStep × String)}
+    {ty : σ.Ty} (hn : (⟨x, .val (.construct tag fields), ty⟩ : SNode σ) ∈ E.st.nodes)
+    (hb : E.builds ty tag fields = true) {i : Nat} {s : SStep} {y : String} (hi : fields[i]? = some (s, y))
+    {a : PathVal} (hs : labelStep E.labels s = some a) (r : List PathVal) :
+    E.mem v (evalAll σ v E.st) x (a :: r) = E.mem v (evalAll σ v E.st) y r := by
+  obtain ⟨l, n, hl, hln, rfl⟩ := labelStep_ok hs
+  cases hw : contentValue (evalAll σ v E.st) x with
+  | none =>
+    have h1 := congrFun (B.mem_fallback hn hw) (.sel n :: r)
+    refine h1.trans ?_
+    have h2 : fallback E v (evalAll σ v E.st) (E.mem v (evalAll σ v E.st)) ⟨x, .val (.construct tag fields), ty⟩
+        (.sel n :: r) = if (labelAt E.labels .tag).any fun k => decide ((PathVal.sel n :: r) = [.sel k]) then
+          (tag : Int) else fieldsMem E.labels (E.mem v (evalAll σ v E.st)) fields (.sel n :: r) := rfl
+    rw [h2, if_neg]
+    · exact fieldsMem_at hs (builds_nodup hb) (List.mem_of_getElem? hi)
+    · intro h3
+      cases ht : labelAt E.labels .tag with
+      | none => rw [ht] at h3; cases h3
+      | some k =>
+        rw [ht] at h3
+        have h4 : (PathVal.sel n :: r) = [.sel k] := of_decide_eq_true h3
+        cases h4
+        rw [labelAt_spec ht] at hln
+        cases hln
+        cases s <;> cases hl
+  | some w =>
+    rw [B.mem_content hn hw]
+    have hcont := Growing.val_content B.wf hn rfl (Growing.contentValue_some hw)
+    obtain ⟨ws, hws, he⟩ := rel_map_some (show (((fields.map (·.2)).mapM (contentValue (evalAll σ v E.st))).map
+      fun ws => Held.owned (.agg false tag (Parts.ofList (ws.map some)))) = some (.owned w) from hcont)
+    cases he
+    obtain ⟨u, hu, hy⟩ := mapM_at hws (i := i) (x := y) (by rw [List.getElem?_map, hi]; rfl)
+    obtain ⟨el, hp, hty⟩ := builds_at B.laws hb hi
+    have hat : (Owned.agg false tag (Parts.ofList (ws.map some))).at? [i] = some u := by
+      have h1 : (Parts.ofList (ws.map some)).get? i = some (some u) := by
+        rw [get?_ofList, List.getElem?_map, hu]
+        rfl
+      simp only [Owned.at?, h1]
+    have hstep : ∃ o : ObservationStep, partStep E.labels (.sel n) = some o ∧
+        o.part σ (.agg false tag (Parts.ofList (ws.map some))) ty = some ([i], el) := by
+      cases s with
+      | index z => cases hl
+      | field f =>
+        cases hl
+        refine ⟨.field f, by simp only [partStep, hln], ?_⟩
+        simp only [fieldPart] at hp
+        split at hp
+        · simp only [ObservationStep.part, hp, Option.map_some]
+        · cases hp
+      | payload vn f =>
+        cases hl
+        refine ⟨.payload vn f, by simp only [partStep, hln], ?_⟩
+        simp only [fieldPart] at hp
+        split at hp
+        · next hv =>
+          have hv' := beq_iff_eq.1 hv
+          obtain ⟨vs, h1, h2⟩ := rel_bind_some hv'
+          simp only [ObservationStep.part, h1, hp, Owned.tag?, h2, Option.isSome_some, beq_self_eq_true,
+            Bool.and_self, ↓reduceIte]
+        · cases hp
+    obtain ⟨o, h1, h2⟩ := hstep
+    rw [leaf_step h1 h2 hat]
+    exact (B.mem_named hy hty r).symm
+
+theorem write_holds {J : Interp} {self old : Nat} {js : List Der.Join} {place : List Der.Step} {w : Der.WVal}
+    (h1 : ∀ q, Der.isPrefix (place.map (Der.Step.val J.val)) q = false →
+      Der.isPrefix q (place.map (Der.Step.val J.val)) = false → J.mem self q = J.mem old q)
+    (h2 : ∀ ver path rest, w = .read ver path →
+      J.mem self (place.map (Der.Step.val J.val) ++ rest) = J.mem ver (path.map (Der.Step.val J.val) ++ rest))
+    (h3 : ∀ a, w ≠ .atom a) : Der.VerDef.holds J self js (.write old place w) := by
+  intro q
+  exact ⟨h1 q, fun a ha => absurd ha (h3 a), fun ver path rest hw hq => by rw [hq]; exact h2 ver path rest hw⟩
+
+theorem partKey_mem {J : Interp} {f : RelFrame σ.toRelSetting} (hJ : Below E f v (evalAll σ v E.st) J) {x : String}
+    {k n : Nat} (h : E.ver (partKey x k) = .ok n) :
+    J.mem n = partMem E (E.mem v (evalAll σ v E.st)) x k := by
+  rw [ver_mem hJ h]
+  unfold partKey
+  split
+  · next hk =>
+    have hk' : k = 0 := by simpa using hk
+    subst hk'
+    funext q
+    show E.mem v (evalAll σ v E.st) x q = _
+    unfold partMem
+    split
+    · simp only [List.take_zero, List.any_nil, Bool.false_eq_true, ↓reduceIte]
+    · rfl
+  · rfl
+
+/-- The definitions of a construction, field by field. -/
+theorem Base.fields_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {x : String} {tag : Nat} {fields : List (SStep × String)}
+    {ty : σ.Ty} (hn : (⟨x, .val (.construct tag fields), ty⟩ : SNode σ) ∈ E.st.nodes)
+    (hb : E.builds ty tag fields = true) (js : List Der.Join) :
+    ∀ (rest : List (SStep × String)) (k : Nat) (ds : List (Nat × Der.VerDef)), fields.drop k = rest →
+      fieldsTr E x k rest = .ok ds → ∀ d ∈ ds, Der.VerDef.holds J d.1 js d.2
+  | [], k, ds, _, h => by
+    unfold fieldsTr at h
+    cases h
+    intro d hd
+    cases hd
+  | (s, y) :: rest, k, ds, hd, h => by
+    unfold fieldsTr at h
+    obtain ⟨self, hself, h⟩ := bind_ok h
+    obtain ⟨old, hold, h⟩ := bind_ok h
+    obtain ⟨w, hw, h⟩ := bind_ok h
+    obtain ⟨p, hp, h⟩ := bind_ok h
+    obtain ⟨ds', hds, h⟩ := bind_ok h
+    cases pure_ok h
+    have hk : fields[k]? = some (s, y) := by
+      have h1 := congrArg (·[0]?) hd
+      simpa using h1
+    have hrest : fields.drop (k + 1) = rest := by
+      rw [← List.drop_drop, hd]
+      rfl
+    have hc := B.pathTr_val hJ hp
+    -- the one step of the path is the field's label
+    have hstep : ∃ a, labelStep E.labels s = some a ∧ p.map (Der.Step.val J.val) = [a] := by
+      obtain ⟨el, hpart, _⟩ := builds_at B.laws hb hk
+      cases s with
+      | index z => cases hpart
+      | field fl =>
+        simp only [concrete, Label.ofStep, Option.bind_some] at hc
+        cases hl : labelAt E.labels (.field fl) with
+        | none => rw [hl] at hc; cases hc
+        | some m =>
+          rw [hl] at hc
+          exact ⟨.sel m, by simp only [labelStep, Label.ofStep, Option.bind_some, hl, Option.map_some],
+            (Option.some.inj hc).symm⟩
+      | payload vn fl =>
+        simp only [concrete, Label.ofStep, Option.bind_some] at hc
+        cases hl : labelAt E.labels (.payload vn fl) with
+        | none => rw [hl] at hc; cases hc
+        | some m =>
+          rw [hl] at hc
+          exact ⟨.sel m, by simp only [labelStep, Label.ofStep, Option.bind_some, hl, Option.map_some],
+            (Option.some.inj hc).symm⟩
+    obtain ⟨a, ha, hpa⟩ := hstep
+    have hnode : E.st.node? x = some ⟨x, .val (.construct tag fields), ty⟩ := node?_of_mem B.names hn
+    have hlt : k < fields.length := (List.getElem?_eq_some_iff.1 hk).1
+    have htake : fields.take (k + 1) = fields.take k ++ [(s, y)] := by
+      rw [List.take_succ, hk]
+      rfl
+    intro d hdm
+    rcases List.mem_cons.1 hdm with rfl | hdm
+    · refine write_holds (fun q h1 h2 => ?_) (fun ver path r he => ?_) fun b he => by cases he
+      · rw [hpa] at h1 h2
+        rw [partKey_mem hJ hself, partKey_mem hJ hold]
+        cases q with
+        | nil => cases h2
+        | cons b q =>
+          have hne : a ≠ b := by
+            intro he
+            subst he
+            simp only [Der.isPrefix, beq_self_eq_true, Bool.true_and] at h1
+            cases h1
+          have hne' : decide (labelStep E.labels s = some b) = false := by
+            rw [ha]
+            simpa using hne
+          simp only [partMem, hnode, htake, List.any_append, List.any_cons, hne', List.any_nil, Bool.or_false]
+      · cases he
+        rw [partKey_mem hJ hself, hpa]
+        have h1 : ((fields.take k).any fun f => decide (labelStep E.labels f.1 = some a)) = false := by
+          rw [List.any_eq_false]
+          intro e he h2
+          have h3 : e.1 = s := labelStep_inj (of_decide_eq_true h2) ha
+          have hnd := builds_nodup hb
+          have h4 : (fields.take k ++ (s, y) :: rest).map (·.1) = fields.map (·.1) := by
+            rw [← hd, List.take_append_drop]
+          rw [← h4, List.map_append, List.nodup_append] at hnd
+          exact hnd.2.2 e.1 (List.mem_map_of_mem he) s (by simp) h3
+        show partMem E (E.mem v (evalAll σ v E.st)) x k (a :: r) = J.mem w ([] ++ r)
+        simp only [partMem, hnode, h1, Bool.false_eq_true, ↓reduceIte, List.nil_append]
+        rw [ver_mem hJ hw]
+        exact B.construct_at hn hb hk ha r
+    · exact B.fields_hold hJ hn hb js rest (k + 1) ds' hrest hds d hdm
+
 end Kernel.ObligationProblem
