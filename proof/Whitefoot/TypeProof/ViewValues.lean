@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Arguments
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleVerdicts

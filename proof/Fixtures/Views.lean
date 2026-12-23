@@ -1,5 +1,4 @@
 import Fixtures.Chapter6Testing
-import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.SourceFormat
@@ -54,9 +53,21 @@ theorem selector : ∃ sel, SelectsByContent sel := by
       have present : ∃ r, reports (x :: xs) r := ⟨x.2, x.1, List.mem_cons_self⟩
       simp [pick, present]
 
+/-- The checks of one record that `RecordFormat` states, apart from the
+judgment results it must not hold. -/
+def recordFormed (x : FileId × RecordView) : Bool :=
+  x.2.aliases.all SourceRecord.aliasClass && x.2.decls.all fun d =>
+    SourceRecord.paths x.1 x.2 d && SourceRecord.shape d && SourceRecord.kindShape d
+
+theorem recordFormat_of {f : FileId} {r : RecordView} (raw : r.untyped = r)
+    (checked : recordFormed (f, r) = true) : SourceRecord.RecordFormat f r := by
+  obtain ⟨aliases, decls⟩ := Bool.and_eq_true_iff.mp checked
+  have each (d) (hd : d ∈ r.decls) := Bool.and_eq_true_iff.mp (List.all_eq_true.mp decls d hd)
+  exact ⟨raw, fun d hd => Bool.and_eq_true_iff.mp (each d hd).1, fun d hd => (each d hd).2,
+    fun a ha => List.all_eq_true.mp aliases a ha⟩
+
 private def formed (items : List ItemView) : Bool :=
-  let r : RecordView := { items }
-  r.decls.all fun d => SourceRecord.paths constructedFile r d && SourceRecord.shape d
+  recordFormed (constructedFile, { items })
 
 /-- Run every judgment of each selected module. The guards evaluate
 this once per positive input. The equivalence below keeps the connection
@@ -91,7 +102,7 @@ theorem clean_iff {p : Program} {u : BoundUnit} {l3 : L3Params}
 theorem bundleFormat {items : List ItemView}
     (raw : ({ items } : RecordView).untyped = { items })
     (shape : formed items = true) : SourceFormat (program items) := by
-  apply SourceRecord.program_format
+  apply SourceRecord.program_format (paths := SourceRecord.module_paths rfl)
   · intro n
     have empty : ((program items).view n.interfaceFile).decls = [] := by
       have ne : n.interfaceFile ≠ constructedFile := fun h =>
@@ -101,13 +112,14 @@ theorem bundleFormat {items : List ItemView}
   · intro f r mem
     change (f, r) ∈ [(constructedFile, ({ items } : RecordView))] at mem
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
-    unfold formed at shape
-    exact ⟨raw, fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp shape d hd)⟩
+    exact recordFormat_of raw shape
 
 /-! ## An operation supplying a program type that has no request
 
 The two u8 operands select u8 [OP-17]. Change just the supplied result
 of imin to the declared struct Hidden, absent from every application.
+`ExternalResults` refuses that supplier. The typed records withhold the
+result too, because no operand and no type argument names Hidden.
 -/
 
 def hidden : Ty := .named (.program bundleModule "Hidden") [] [] []
@@ -123,98 +135,17 @@ private def scalarMain : DeclView :=
   let base := unitFnAt "main" 100
   { base with site := cat 20 25, stmts := stmt (.call minCall) (cat 30 56) :: base.stmts }
 
-private def scalarItems := [structOf "Hidden" [("x", tyP "u8")] 5, .decl scalarMain]
+private def scalar := program [structOf "Hidden" [("x", tyP "u8")] 5, .decl scalarMain]
 
-private def scalar := program scalarItems
+private def scalarTypes (l3 : L3Params) := typesOf (scalar.typed fixtureParams l3) ⟨entry, [], []⟩
 
 #guard clean l3Fixture scalar bound
-#guard clean altered scalar bound
--- OP-17 is what the altered table disagrees with, and only there.
 #guard externalResults fixtureParams l3Fixture scalar
 #guard !externalResults fixtureParams altered scalar
-#guard !(typesOf (scalar.typed fixtureParams l3Fixture) ⟨entry, [], []⟩).contains (hidden.toTyRef 0)
-#guard (typesOf (scalar.typed fixtureParams altered) ⟨entry, [], []⟩).contains (hidden.toTyRef 0)
+#guard (scalarTypes l3Fixture).contains (Ty.u8.toTyRef 0)
+#guard !(scalarTypes altered).contains (hidden.toTyRef 0)
 
-private theorem scalarPass : ∃ sel, ModulesPass fixtureParams altered sel scalar bound := by
-  apply (clean_iff (l3 := altered) (u := bound)
-    (bundleFormat (items := scalarItems) rfl (by decide +kernel)) rfl).mp
-  decide +kernel
-
-private theorem scalarEntry : Entry fixtureParams altered scalar entry := by
-  refine ⟨{ name := "main", path := ⟨.pkg, ["main"]⟩, site := default },
-    ⟨List.mem_cons_self, rfl, ?_⟩, rfl, ?_⟩
-  · exact ⟨constructedFile, scalarMain, rfl, rfl⟩
-  · intro m hm
-    change m ∈ [bundleModule] at hm
-    rw [List.mem_singleton.mp hm]
-    rfl
-
-private def isHidden : Ty → Bool
-  | .named id [] [] [] => decide (id = .program bundleModule "Hidden")
-  | _ => false
-
-private theorem hidden_mem {ts : List Ty} (found : ts.any isHidden = true) : hidden ∈ ts := by
-  obtain ⟨t, ht, eq⟩ := List.any_eq_true.mp found
-  unfold isHidden at eq
-  split at eq
-  · rw [of_decide_eq_true eq] at ht
-    exact ht
-  · cases eq
-
-private theorem scalarRoot : TypeRoot fixtureParams altered scalar (root entry) hidden := by
-  let sc := NameScope.of fixtureParams altered scalar bundleModule constructedFile scalarMain
-  refine ⟨sc, hidden, ⟨bundleModule, constructedFile, scalarMain, rfl, rfl⟩, ?_, rfl⟩
-  apply (valueType_iff _ _).mpr
-  apply hidden_mem
-  unfold sc
-  decide +kernel
-
--- The executable readers characterize Requests and DirectRequest.
--- With no direct demand there is no parent for a field demand.
-private theorem noDemand {d : NominalDemand} :
-    ¬ Requested fixtureParams altered scalar (root entry) d := by
-  have empty : Discovery.direct FullArguments.read fixtureParams altered scalar (root entry) = [] := by
-    apply List.isEmpty_iff.mp
-    decide +kernel
-  have none : ∀ x, ¬ DirectRequest fixtureParams altered scalar (root entry) x := by
-    intro x hx
-    have mem := (Discovery.mem_direct FullArguments.reads).mpr hx
-    rw [empty] at mem
-    contradiction
-  intro req
-  induction req with
-  | argument sc d hb hd hs => exact none d (.inl ⟨sc, hb, hd, hs⟩)
-  | inferred s a d hi hd hs => exact none d (.inr (.inl ⟨a, hs.symm ▸ hi, hd⟩))
-  | written sc s a b d hf hu hsub hd hs =>
-    exact none d (.inr (.inr ⟨sc, a, b, hf, hs.symm ▸ hu, hsub, hd⟩))
-  | nested _ _ _ _ _ _ _ _ _ _ ih => exact ih
-
-private theorem noKey {a : Argument} : ¬ Needed fixtureParams altered scalar entry a := by
-  rintro ⟨i, d, reach, req, _⟩
-  cases reach with
-  | refl => exact noDemand req
-  | next =>
-    rename_i step _
-    obtain ⟨site, edge⟩ := step
-    have mem := (Discovery.mem_edges FullArguments.reads).mpr edge
-    have empty : Discovery.edges FullArguments.read fixtureParams altered scalar (root entry) = [] := by
-      apply List.isEmpty_iff.mp
-      decide +kernel
-    rw [empty] at mem
-    contradiction
-
-private theorem noView (enc : Encoding) : ¬ ViewOf enc fixtureParams altered scalar := by
-  intro view
-  have roots := (view entry scalarEntry (root entry) (.refl _)).2.2.2.2.1
-  obtain ⟨_, key, _⟩ := roots hidden scalarRoot hidden List.mem_cons_self
-  exact noKey key
-
--- No encoder can supply a missing request. Module acceptance alone
--- therefore cannot guarantee a view for an arbitrary result supplier,
--- which is why `ViewSources` also takes `ExternalResults`.
-example : (∃ sel, ModulesPass fixtureParams altered sel scalar bound) ∧
-    ∀ enc, ¬ ViewOf enc fixtureParams altered scalar :=
-  ⟨scalarPass, noView⟩
+/-! ## The instances written and recorded at each call -/
 
 def written (l3 : L3Params) (p : Program) (i : L3.Instance) : List (Site × Inst) :=
   (Discovery.edges FullArguments.read fixtureParams l3 p i).map fun x => (x.1, encoding.pack x.2)

@@ -82,26 +82,26 @@ private theorem files (main api : RecordView) (items : List ItemView) (n : ModId
         beq_eq_false_iff_ne.mpr nf, beq_eq_false_iff_ne.mpr same] <;> rfl
     simp [SourceRecord.interfaceRecorded, empty]
 
+private theorem graphPaths : ((sharedInput {} {} []).graphs.all fun g =>
+    (registeredIn g.2).all fun path => path.all fun s => !isTypeId s) = true := by decide +kernel
+
 private def checkedRecords (p : Program) : Bool :=
-  p.records.all fun x => x.2.decls.all fun d =>
-    SourceRecord.paths x.1 x.2 d && SourceRecord.shape d
+  p.records.all recordFormed
 
 private theorem format (items : List ItemView)
     (raw : ({ items } : RecordView).untyped = { items })
     (checked : checkedRecords (sharedProgram items) = true) :
     SourceFormat (sharedProgram items) := by
   apply SourceRecord.program_format (files callerRecord iface items)
+    (SourceRecord.module_paths graphPaths)
   intro f r mem
-  constructor
-  · change (f, r) ∈ [(constructedFile, callerRecord), (file, { items }), (lib.interfaceFile, iface)] at mem
-    simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
-    rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
-    · rfl
-    · exact raw
-    · rfl
-  · intro d hd
-    unfold checkedRecords at checked
-    exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp checked _ mem) d hd)
+  refine recordFormat_of ?_ (List.all_eq_true.mp checked _ mem)
+  change (f, r) ∈ [(constructedFile, callerRecord), (file, { items }), (lib.interfaceFile, iface)] at mem
+  simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+  rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+  · rfl
+  · exact raw
+  · rfl
 
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in
@@ -314,17 +314,14 @@ private def freezeG : L3.Instance :=
   ⟨.decl lib "g", [.function (.prel "frozen_new") [.int 8 false]]⟩
 
 private theorem freezeFormat : SourceFormat freeze := by
-  apply SourceRecord.program_format (files _ _ _)
+  apply SourceRecord.program_format (files _ _ _) (SourceRecord.module_paths graphPaths)
   intro f r mem
-  constructor
-  · change (f, r) ∈ [(constructedFile, { callerRecord with items := [.decl (sendWith byteArg)] }),
-      (file, { items := [.decl freezeBody] }), (lib.interfaceFile, publish freezeHeader)] at mem
-    simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
-    rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl
-  · have checked : checkedRecords freeze = true := by decide +kernel
-    intro d hd
-    unfold checkedRecords at checked
-    exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp checked _ mem) d hd)
+  have checked : checkedRecords freeze = true := by decide +kernel
+  refine recordFormat_of ?_ (List.all_eq_true.mp checked _ mem)
+  change (f, r) ∈ [(constructedFile, { callerRecord with items := [.decl (sendWith byteArg)] }),
+    (file, { items := [.decl freezeBody] }), (lib.interfaceFile, publish freezeHeader)] at mem
+  simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+  rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl
 
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 4096 in

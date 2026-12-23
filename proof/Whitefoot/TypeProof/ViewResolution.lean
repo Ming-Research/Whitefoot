@@ -187,7 +187,7 @@ theorem prelude_row (classes : c ∈ prelClasses sc.pr sc.l3 n)
     obtain ⟨mem, eq⟩ := List.mem_filter.mp hs
     cases dom with
     | callable => exact List.any_eq_true.mpr ⟨_, mem, Bool.and_eq_true_iff.mpr ⟨eq, rfl⟩⟩
-    | value => cases out; simp at admits
+    | value => cases out
     | typeName =>
       dsimp only at out
       split at out <;> cases out
@@ -228,13 +228,13 @@ private theorem prelude_path {md : Domain} (lex : Lexical sc q (.prelude n md) c
       · cases value
       · split at value <;> cases value
         cases hit : (Modules.visibleDecls sc.p sc.m sc.f).find?
-            (fun x => x.name == name && x.kind.domain == .callable) with
+            (fun x => x.name == n && x.kind.domain == .callable) with
         | some d =>
           have test := List.find?_some hit
           have func := (Bool.and_eq_true_iff.mp test).2
           have kind : d.kind = .func := by
             cases h : d.kind <;> rw [h] at func <;> first | rfl | cases func
-          have bad := first (.decl sc.m name) d (by rw [hit]) kind
+          have bad := first (.decl sc.m n) d (by rw [hit]) kind
           cases bad
         | none => simp only [ite_eq_left row]
   · split at value <;> try contradiction
