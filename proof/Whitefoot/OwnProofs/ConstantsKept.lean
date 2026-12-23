@@ -527,7 +527,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     | drop _ => trivial
   emit := fun h _ => h.keeps (Keeps.emit _ _ _)
   ended := fun h => ⟨h.consts, h.before, h.now⟩
-  drop := fun h => h.keeps (Keeps.dropActivation _ _)
+  drop := fun h _ => h.keeps (Keeps.dropActivation _ _)
   write := fun h ok => h.keeps (lifecycleWrite_keeps ok)
   counts := fun h _ _ _ _ => h.keeps (Keeps.setCounts _ _ _)
   call := fun h _ _ => h.keeps (((bindArgs_keeps _ _ _).trans (Keeps.emit _ _ _)).trans (Keeps.setCounts _ _ _))

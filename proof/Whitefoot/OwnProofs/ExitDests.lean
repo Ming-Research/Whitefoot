@@ -27,6 +27,7 @@ def ResultEv (e : Ev Ty) (y : String) : Prop :=
   (∃ f args ws, e = .call f args ws (some y) false) ∨ (∃ src t, e = .share y src t) ∨
     (∃ g, e = .handle y g) ∨ e = .joinOne y
 
+omit [DecidableEq Ty] in
 theorem ResultEv.valueWrites {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
   rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl <;> simp [Ev.valueWrites]
 
@@ -101,6 +102,7 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     · contradiction
   all_goals simp [Control.pendingDest] at hq
 
+omit [DecidableEq Ty] in
 /-- A node whose last event is no transfer and whose other events end no step makes
 no self transfer. -/
 theorem not_transfers_of_last {node : Node Ty} {e : Ev Ty}
@@ -148,6 +150,7 @@ theorem take_access (c : Ctx Ty) (a0 : AState Ty) {evs : List (Ev Ty)} {p : RPla
   refine ⟨⟨.consume, resolve st' p, true, some p⟩, hk _ ?_, rfl, rfl⟩
   simp [evAccesses, htc]
 
+omit [DecidableEq Ty] in
 theorem accessesMatch_partner {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dests : List Place} {as : List Access} :
     ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},

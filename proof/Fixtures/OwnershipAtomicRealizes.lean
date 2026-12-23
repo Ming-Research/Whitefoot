@@ -101,22 +101,27 @@ private theorem beq_zero_false {i c : Nat} (hi : i < c) : (c == 0) = false := by
   | zero => omega
   | succ _ => rfl
 
+/-- Two offsets below the capacity that select one slot are equal. -/
+private theorem subscriptOf_slot_inj (t : T) {h c i k : Nat} (hi : i < c) (hk : k < c)
+    (heq : (subscriptOf t).slot h c i = (subscriptOf t).slot h c k) : i = k := by
+  unfold subscriptOf at heq
+  by_cases hring : (row t).ring = true
+  · rw [ite_eq_left hring] at heq
+    dsimp only at heq
+    rw [beq_zero_false hi] at heq
+    simp only [Bool.false_eq_true, ↓reduceIte] at heq
+    exact ring_slot_inj hi hk heq
+  · rw [ite_eq_right hring] at heq
+    exact heq
+
 /-- The fixtures' cells are lawful [TYPE-12]. -/
 theorem cells_lawful : LawfulCells cells := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, by decide,
     fun t _ => ⟨subscriptOf_injective t, row_segmented t⟩⟩
   · intro t _ h c n hn i k hi hk heq
-    change (subscriptOf t).slot h c i = (subscriptOf t).slot h c k at heq
-    unfold subscriptOf at heq
-    by_cases hring : (row t).ring = true
-    · rw [ite_eq_left hring] at heq
-      dsimp only at heq
-      rw [beq_zero_false (show i < c by omega)] at heq
-      simp only [Bool.false_eq_true, ↓reduceIte] at heq
-      exact ring_slot_inj (by omega) (by omega) heq
-    · rw [ite_eq_right hring] at heq
-      exact heq
-  · intro t _ h c i hi
+    exact subscriptOf_slot_inj t (by omega) (by omega) heq
+  · intro t _ h c
+    refine ⟨fun i hi => ?_, fun _ _ => subscriptOf_slot_inj t⟩
     change (subscriptOf t).slot h c i < c
     unfold subscriptOf
     by_cases hring : (row t).ring = true

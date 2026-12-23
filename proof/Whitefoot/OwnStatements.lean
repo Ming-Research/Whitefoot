@@ -351,6 +351,29 @@ def handlesEnded (t : Array Event) (o : ObjId) : Nat :=
 often as a value holds it, as `handlesHeld` counts the store. -/
 def storeHandles (s : Store) : List ObjId := s.roots.flatMap fun x => x.2.handleList
 
+/-- The handles the states of shared objects hold, among those a store holds
+(`storeHandles`). -/
+def stateHandles (s : Store) : List ObjId :=
+  s.roots.flatMap fun x =>
+    match x.1 with
+    | .state _ => x.2.handleList
+    | _ => []
+
+/-- The handles the bindings of the entry's caller hold, among those a store
+holds, where the entry's call brings such bindings (`EntryStart.act`). -/
+def EntryStart.callerHandles (start : EntryStart) (s : Store) : List ObjId :=
+  s.roots.flatMap fun x =>
+    match x.1 with
+    | .binding a _ => if start.caller.isEmpty = false ∧ a = ([], 0) then x.2.handleList else []
+    | _ => []
+
+/-- Without storage of a caller no handle is held there. -/
+theorem EntryStart.callerHandles_nil {start : EntryStart} (none_ : start.caller = []) (s : Store) :
+    start.callerHandles s = [] := by
+  refine List.flatMap_eq_nil_iff.mpr fun x _ => ?_
+  rw [none_]
+  split <;> simp
+
 /-- The handles of objects the values a step's control carries out of its
 row are or hold: a call's and a starting call's arguments, a return's values
 and a creation's value. -/
@@ -409,6 +432,16 @@ def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
       (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
       ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
 
+/-- Every start a step of a running frame ends with carries the walk
+`startResultWalk` gives, compared as a function (`StartWalkAgrees`): the
+started context releases a result no binding receives by its derived walk
+[WAIT-3], which part L2's construct table owes. `controlMatches` checks only
+that the walk is there, since no value of the result exists at the start. -/
+def StartsWalkTheirType (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (ctl : Control P), RunningFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →
+    StartWalkAgrees R.tc R.prog R.nodeOf ctl
+
 end
 
 /-- Whether each self-tail call of a program's bodies is followed by its
@@ -466,11 +499,27 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
   tailCallsTransfer prog && scopesNameDeclared prog
 
 /-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
-status. Host termination leaves the outstanding handles in place. -/
-def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
+status: the handles a trace gives, those of the objects that exist before the
+entry starts among them, are those it ends, those the states of shared objects
+still hold and those the bindings of the entry's caller hold, each as often as
+they hold it, and an object whose state is still there to hold one has itself
+a handle that has not ended.
+
+The entry's caller keeps what it lent: a handle in its storage is its own to
+end after the entry returns [PROG-3]. An entry that receives no reference to
+such storage leaves none there (`EntryStart.callerHandles_nil`).
+
+A state may hold a handle of its own object, or of an object whose state
+leads back to it [SHARE-1]. Such an object's life never ends [EXEC-2], and
+the execution returns with these handles, and no others, left. Host
+termination leaves the outstanding handles in place. -/
+def HandlesEndedOrKept {P : Type} (start : EntryStart) (m : Machine P) : Prop :=
   m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
     (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
-    ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
+    (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o +
+      (start.callerHandles m.store).count o) ∧
+    ∀ o v, (Root.state o, v) ∈ m.store.roots → v.handleList ≠ [] →
+      handlesEnded m.trace o < handlesGiven m.trace o
 
 /-- Clauses 4 and 5 concern the store left by the row, even when its control
 cannot take the next step in the input order. -/
@@ -488,8 +537,12 @@ def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
 allocation an owned value holds is ended or freed once.
 
 - No handle is ended twice, and when the execution has ended by the root
-  context's return, its status holding no handle, every handle of every
-  object has been ended exactly once. An execution the host terminates ends
+  context's return, its status holding no handle, every handle has been ended
+  exactly once but those the entry's caller holds in the storage it lent and
+  those the states of shared objects hold, whose objects
+  have a handle left (`HandlesEndedOrKept`): beside the caller's storage, a
+  cycle of handles through states
+  is the one way a handle is left. An execution the host terminates ends
   with its handles as they are [HOST-2], so the clause speaks only of a trace
   with no `hostTermination` event; `Report.releasedOnce` (`Fixtures/Lowering.lean`)
   reads the clause with the same condition.
@@ -503,19 +556,21 @@ allocation an owned value holds is ended or freed once.
 Allocations have no identity in the machine, so that an allocation is freed
 once is read from the values that own it. Realization does not say which
 values a step writes, where a walk is applied after the row, or that a return
-leaves no owner behind, so the statement takes three premises part L2's
+leaves no owner behind, so the statement takes four premises part L2's
 construct table owes: its rows keep the handles the store holds
-(`RowsKeepHandles`), its scope exits carry their types' walks, which end
-exactly the handles of the values they meet (`ExitsWalkTheirType`), and its
+(`RowsKeepHandles`), its scope exits and its starts carry their types' walks,
+the first of which end exactly the handles of the values they meet
+(`ExitsWalkTheirType`, `StartsWalkTheirType`), and its
 graphs leave no owner to a return or a scope exit's end
 (`programReleasesOwners`). That no edge drops an owner and no control's write
 overwrites one is the program's form (`scopesClosed`, `resultsLandDead`), which
 `R.premises` carries. -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
-    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
+    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+    programReleasesOwners R.tc R.pr R.prog = true →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
-    AllHandlesEnded m ∧
+    HandlesEndedOrKept (Code.entryStart (P := P) R.code) m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧

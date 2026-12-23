@@ -977,6 +977,7 @@ theorem Tracked.location (h : Tracked o u t) {l : Loc Ty} (hr : OffState l.known
     h.steps (tc := tc) (val := val) (h.root (act := act) hr) l.known.steps
   exact ⟨fun q hq => hs q (.inl (he.1 q hq)), fun q hq => hs q (he.2 q hq)⟩
 
+omit [DecidableEq Ty] in
 theorem argument_root {p : RPlace Ty} (hp : OffState p.root)
     (hg : Joins.Good OffState input) {l : Loc Ty} (hl : l ∈ resolve input p) :
     OffState l.known.root := by
@@ -1487,7 +1488,7 @@ theorem write_valid {d : Place} {r : Root} {i : Nat} {ks : List Place}
       rcases List.mem_append.mp hq with h | h
       · exact hr q (by simpa using h)
       · exact hk q h
-    simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff, Ne.symm diff]
+    simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff]
 
 theorem Protected.write {r : Root} {i : Nat} {ks : List Place} (p : Protected o act name ts base)
     (away : ∀ q ∈ ks, Untouched o act name q.root)
@@ -1993,6 +1994,7 @@ theorem selector_roots {x : Held}
   rw [h.get (away q hq)]
   exact List.all_eq_true.mp live q hq
 
+omit [DecidableEq Ty] in
 theorem temporaries (own : ownersLive u b act [Place.binding act name] [] out = true)
     (hold : temporariesFit tc u b act [Place.binding act name] = true) :
     temporariesFit tc v b act [] = true := by

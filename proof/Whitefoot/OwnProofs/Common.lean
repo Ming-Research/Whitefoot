@@ -16,9 +16,9 @@ The store's and a row's lemmas are in `Store.lean`. Every machine a realized
 run of a sequential program reaches has one strand, in
 the mode that runs rows, each of whose frames is at a point of a node
 (`reached_shape`, `OwnProofs/Strands.lean`, a corollary of the shape of
-every strand of any realized run, `reached_strands`). The start's store holds only
-the named constants' roots, which hold no handle (`storeHandles_start`); that
-no step changes them is `ConstantsKept.lean`'s.
+every strand of any realized run, `reached_strands`). What the start's store
+holds is `StartStore.lean`'s; that no step changes the named constants' roots
+is `ConstantsKept.lean`'s.
 -/
 
 namespace Kernel
@@ -89,61 +89,6 @@ theorem Code.releaseWork_of_mem [Code C P] {c : C} {x : String} {v : Owned}
   · rfl
   · rw [hr] at hs
     exact absurd hs (by decide)
-
-/-- TEMPORARY: the base cases of this part still take an entry that receives
-nothing. -/
-theorem emptyStart [Code C P] (c : C) : Code.entryStart (P := P) c = {} := sorry
-
-theorem Machine.start_root?_some0 [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
-    (hr : (Machine.start c record : Machine P).store.root? r = some h) :
-    ∃ x v, (x, v) ∈ Code.consts (P := P) c ∧ r = .constant x ∧ h = .owned v := by
-  rcases Machine.start_root?_some hr with held | k
-  · rw [emptyStart] at held
-    cases held <;> simp_all
-  · exact k
-
-theorem Machine.start_root_mem0 [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
-    (hr : (r, h) ∈ (Machine.start c record : Machine P).store.roots) :
-    ∃ x v, (x, v) ∈ Code.consts (P := P) c ∧ r = .constant x ∧ h = .owned v :=
-  Machine.start_root?_some0 (Store.root?_of_mem (Machine.start_roots_nodup c record) hr)
-
-theorem Machine.start_root?_none0 [Code C P] {c : C} {record : Bool} {r : Root}
-    (hr : ∀ x, r ≠ .constant x) : (Machine.start c record : Machine P).store.root? r = none :=
-  Machine.start_root?_none (fun h held => by
-    rw [emptyStart] at held
-    cases held <;> simp_all) hr
-
-/-- The start's store holds no handle: each of its roots is a named
-constant's, whose value does no work when released (`Code.consts_static`). -/
-theorem storeHandles_start [Code C P] (c : C) (record : Bool := true) :
-    storeHandles (Machine.start c record : Machine P).store = [] := by
-  have hs := Code.consts_static (P := P) c
-  show ((Code.entryStart (P := P) c).roots ++ (Code.consts c).map
-      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).flatMap (fun x => x.2.handleList) = []
-  rw [emptyStart, show EntryStart.roots {} = [] from rfl, List.nil_append]
-  generalize Code.consts (P := P) c = l at hs ⊢
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at hs
-    have hr : a.2.releaseWork = false := by
-      cases hr : a.2.releaseWork
-      · rfl
-      · have h1 := hs.1
-        rw [hr] at h1
-        exact absurd h1 (by decide)
-    rw [List.map_cons, List.flatMap_cons, ih hs.2, List.append_nil]
-    exact Owned.handles_nil_of_releaseWork hr
-
-/-- A binding of the start's store holds nothing. -/
-theorem Machine.start_root?_binding [Code C P] (c : C) (record : Bool := true) (a : ActId) (x : String) :
-    (Machine.start c record : Machine P).store.root? (.binding a x) = none :=
-  Machine.start_root?_none0 (fun _ e => by cases e)
-
-/-- An object's state holds nothing at the start. -/
-theorem Machine.start_root?_state [Code C P] (c : C) (record : Bool := true) (o : ObjId) :
-    (Machine.start c record : Machine P).store.root? (.state o) = none :=
-  Machine.start_root?_none0 (fun _ e => by cases e)
 
 /-- Whether a control is one a realized step of a program that starts and
 joins no strand ends with: going on at a node, leaving scopes, a call, a
@@ -331,6 +276,7 @@ theorem stepRealizes_controls {P : Type} {tc : TypeCells Ty} {val : Valuation} {
   simp only [Bool.and_eq_true] at hacts
   exact controlMatches_realizable hacts.2
 
+omit [DecidableEq Ty] in
 /-- The last of a list's elements is one of them. -/
 theorem Ev.mem_of_getLast? {evs : List (Ev Ty)} {e : Ev Ty} (h : evs.getLast? = some e) : e ∈ evs := by
   induction evs with
@@ -342,6 +288,7 @@ theorem Ev.mem_of_getLast? {evs : List (Ev Ty)} {e : Ev Ty} (h : evs.getLast? = 
       simp [h]
     | cons y ys => exact List.mem_cons_of_mem x (ih h)
 
+omit [DecidableEq Ty] in
 /-- No node of a sequential program holds an event that
 does. -/
 theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
@@ -358,6 +305,7 @@ theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body
     rw [hany] at h2
     cases h2
 
+omit [DecidableEq Ty] in
 /-- No event of a program that runs no concurrent event is one. -/
 theorem OwnProgram.sequential_mem {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
     (hseq : prog.sequential = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
@@ -768,6 +716,7 @@ theorem stepLeaves_selectors {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val
       (nodeCaptures c val act before st0 node.evs) = true :=
   (stepLeaves_parts h).boundSelectorsCovered
 
+omit [DecidableEq Ty] in
 /-- A record an atomic statement's begin accounts for writes the statement's
 binding of the step's activation, at a node whose last event begins it. -/
 theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
@@ -783,6 +732,7 @@ theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts
       exact ⟨x, q, g, rfl, h.1.1⟩
     all_goals simp [hl] at h
 
+omit [DecidableEq Ty] in
 /-- Each binding record of a successful match came from a source
 formation in this row or from a checked transfer. -/
 theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}

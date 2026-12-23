@@ -496,7 +496,7 @@ place of the first case's: the return of `mark` releases its parameter
 `flag`, and the return of `observe` releases its binding `flag`, both
 handles of a `Shared<u8>`. Without them the started call would stop at its
 return, its parameter still holding a handle [STOR-3]. -/
-def joinBeforeUseParams : Params :=
+def joinBeforeUseParams : RowParams :=
   { firstCaseParams with
     release := fun pt act gone =>
       (gone.filter fun b =>

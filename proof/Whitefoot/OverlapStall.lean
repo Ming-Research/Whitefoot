@@ -45,7 +45,7 @@ def overlapStallPlainCode : SourceCodeK :=
   { source := overlapStallSource, params := overlapCaseParams }
 
 /-- The two calls are at the same positions as in the returning case. -/
-def overlapStallSites : List Site := overlapCaseSites
+def overlapStallSites : List SourceSite := overlapCaseSites
 
 def overlapStallCode : SiteCode := ⟨overlapStallPlainCode, overlapStallSites⟩
 
