@@ -173,9 +173,37 @@ theorem Base.reading (B : Base E v entry now hist) {J : Interp} (hJ : Below E (f
     frame := rfl
     bound := fun _ => rfl
     locals := fun _ h => by cases h
-    read := fun _ h => by cases h }
+    read := fun _ h _ => by cases h }
 
 /-! ## Facts -/
+
+/-- Where the literal of a fact's route holds, the route's variant is
+selected. -/
+theorem Base.selected (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {fact : Fact} {c : Cond}
+    (hv : v.holds c = true) {route : Option Lit} (h : routeTr E c fact.route = .ok route)
+    (hr : ∀ p ∈ route.toList, p.holds J) : fact.Selected (frameOf σ E.st (evalAll σ v E.st) entry now hist) := by
+  have R := B.reading hJ hv false
+  unfold Fact.Selected
+  cases he : fact.route with
+  | none => trivial
+  | some p =>
+    obtain ⟨x, vn⟩ := p
+    rw [he] at h
+    unfold routeTr at h
+    dsimp only at h
+    split at h
+    · next hd =>
+      obtain ⟨y, hy, h1⟩ := bind_ok h
+      cases pure_ok h1
+      have hyl : y.lit.holds J := hr y.lit (List.mem_singleton.2 rfl)
+      obtain ⟨b, hb⟩ := route_valued R rfl B.names hy (fun t ht => by
+        rw [ht] at hd
+        rw [Option.some.inj hd]
+        rfl)
+      have hbt := ((relTr_den B.laws R _ y hy).truth b hb).1.1 hyl
+      subst hbt
+      exact hb
+    · cases h
 
 /-- What the translation of a fact says holds, under its condition's
 literals. -/
@@ -191,35 +219,12 @@ theorem Base.fact_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E
     cases pure_ok h
     intro l hl
     have hv := (B.cond_iff hJ hcnd).1 hc
-    have R := B.reading hJ hv false
     obtain ⟨l0, hl0, rfl⟩ := List.mem_map.1 hl
     rw [holds_under]
     intro hr
-    have hsel : fact.Selected (frameOf σ E.st (evalAll σ v E.st) entry now hist) := by
-      unfold Fact.Selected
-      cases he : fact.route with
-      | none => trivial
-      | some p =>
-        obtain ⟨x, vn⟩ := p
-        rw [he] at hroute
-        unfold routeTr at hroute
-        dsimp only at hroute
-        split at hroute
-        · next hd =>
-          obtain ⟨y, hy, h1⟩ := bind_ok hroute
-          cases pure_ok h1
-          have hyl : y.lit.holds J := hr y.lit (List.mem_singleton.2 rfl)
-          obtain ⟨b, hb⟩ := route_valued R rfl B.names hy (fun t ht => by
-            rw [ht] at hd
-            rw [Option.some.inj hd]
-            rfl)
-          have hbt := ((relTr_den B.laws R _ y hy).truth b hb).1.1 hyl
-          subst hbt
-          exact hb
-        · cases hroute
-    have ht := hf hv hsel
+    have ht := hf hv (B.selected hJ hv hroute hr)
     rw [hs] at ht
-    exact relFacts_hold B.laws R hls ht l0 hl0
+    exact relFacts_hold B.laws (B.reading hJ hv false) hls ht l0 hl0
   · cases h
 
 /-! ## Definitions of nodes -/

@@ -265,10 +265,10 @@ theorem Base.read_mem (B : Base E v entry now hist) {x : String} {path : SPath} 
     exact B.mem_named (Growing.contentValue_of hr) ht q
   · obtain ⟨w0, h0, hr⟩ := rel_bind_some hr
     obtain ⟨t', h1, hr⟩ := rel_bind_some hr
-    obtain ⟨⟨m, el⟩, h2, hr⟩ := rel_bind_some hr
+    obtain ⟨⟨m, el⟩, h2, hr'⟩ := rel_bind_some hr
     rw [ht] at h1
     cases h1
-    obtain ⟨w1, h3, h4⟩ := rel_map_some (show (w0.at? m).map Held.owned = some (.owned w) from hr)
+    obtain ⟨w1, h3, h4⟩ := rel_map_some (show (w0.at? m).map Held.owned = some (.owned w) from hr')
     cases h4
     have hel : el = ty := by
       have := walk_ty _ _ _ _ _ h2
@@ -422,7 +422,7 @@ structure Under (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M 
   frame : g = { f with bound := g.bound }
   bound : ∀ x, g.bound.lookup x = (C.bound.lookup x).map J.val
   locals : ∀ r ∈ C.locals, J.val r.atom = J.mem r.ver (r.path.map (Der.Step.val J.val))
-  read : ∀ x ∈ C.read, ∃ e w, f.lookup x = some e ∧ e.held = .owned w
+  read : ∀ x ∈ C.read, σ.constant x = none → ∃ e w, f.lookup x = some e ∧ e.held = .owned w
 
 /-- The frame of a state's values has each value's stand-in or content. -/
 theorem Base.frame_node (B : Base E v entry now hist) {n : SNode σ} {sv : SVal} (hn : n ∈ E.st.nodes)
@@ -624,7 +624,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       obtain ⟨hd, h3⟩ := h2
       obtain ⟨w, rfl⟩ := owned_of_default h1 (B.held_inRange hn hk h3)
       exact give w h3
-    · exact U.read _ h1
+    · exact U.read _ h1 (B.no_const hn)
     · rw [B.key_val U.toBelow h1] at h2
       simp only [keyVal] at h2
       cases hw : contentValue (evalAll σ v E.st) n.name with
@@ -1525,7 +1525,8 @@ theorem Base.join_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
         subst hj
         have hc : c = [] := List.isEmpty_iff.1 hf.1
         subst hc
-        obtain ⟨i, hi, htook⟩ := B.chooses _ he rfl
+        have h0 : v.holds ([] : Cond) = true := rfl
+        obtain ⟨i, hi, htook⟩ := B.chooses _ he h0
         rw [(joinVal_iff (arity_recorded he hi)).2 htook]
         simpa using hi
   | select x =>

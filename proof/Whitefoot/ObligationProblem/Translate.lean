@@ -643,6 +643,16 @@ def evaluatedEach : Terms → List String
   | .cons t r => evaluated t ++ evaluatedEach r
 end
 
+/-- What a fact's guards need to have truth values. A goal's guards are true
+where they are used. -/
+def guardNeeds (goal : Bool) (gs : List RelRes) : Tr σ (List (List Lit)) :=
+  if goal then .ok [] else gs.mapM needOf
+
+/-- A clause's conclusions; one of a fact with no translation is left out. -/
+def conclsTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (rs : List Rel) :
+    Tr σ (List (Lit × List Lit)) :=
+  if goal then rs.mapM (conclTr E C goal guards) else skipAll (conclTr E C goal guards) rs
+
 /-- A range clause over the clause's own reads `locals`. -/
 def clauseWith (E : Env σ) (goal : Bool) (route : List Lit) (c : RangeClause) (locals : List Der.Read) :
     Tr σ Schema := do
@@ -651,9 +661,8 @@ def clauseWith (E : Env σ) (goal : Bool) (route : List Lit) (c : RangeClause) (
     | [] => []
   let (vars, C) ← bindersTr E { locals, read := if goal then [] else ends, needs := goal } goal 0 c.binders
   let gs ← c.guards.mapM (relTr E { C with needs := !goal })
-  let ds ← if goal then pure [] else gs.mapM needOf
-  let concls ← if goal then c.concl.mapM (conclTr E C goal ds.flatten)
-    else skipAll (conclTr E C goal ds.flatten) c.concl
+  let ds ← guardNeeds goal gs
+  let concls ← conclsTr E C goal ds.flatten c.concl
   return { vars, guards := route ++ gs.map (·.lit), concls, reads := locals }
 
 /-- A range clause, its own reads added one by one as they are met. -/

@@ -225,6 +225,16 @@ Parts L2, L5 and L8 are not on main. What joins them:
   `VerDef`s, its joins with their bypass cases and the values their inputs'
   facts name, and its range facts as `Schema`s. That map, and the
   normalization above, are reported for items of their own.
+- **A loop's header version.** `verTr` gives a header version no definition,
+  so a problem does not say that a part no step of the body changes is what it
+  was when the loop was entered [STATE-5]. The definition would be a write of
+  an unknown value at each changed place in turn, over the entering version.
+  It is not true under every valuation L8 allows. `nodeContent` takes the
+  header's own value where the entering version has no content, and
+  `overlayPart` takes the whole of a part where one side holds none, so the
+  two versions can then differ outside every changed place. Its soundness
+  needs L8 to rule those contents out first, in the overlay or in what a
+  valuation of a header is.
 - **L5 and L11.** A result fact's family and `when G:` clause (OP-17) and an
   invariant carried to a part (INV-2) are `Schema`s: a family names its value
   in `family` and has the one bound variable `j >= 0`.

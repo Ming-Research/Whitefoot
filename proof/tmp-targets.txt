@@ -1,4 +1,4 @@
-facts: Whitefoot.ObligationProblem.FactProof
+clauses: Whitefoot.ObligationProblem.ClauseProof
 measure: Whitefoot.ObligationProblem.MeasureProof
 fixture: Fixtures.DerivedObligations
 state: Whitefoot Fixtures.StateCounterexamples

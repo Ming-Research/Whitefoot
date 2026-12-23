@@ -3,8 +3,8 @@ import Whitefoot.ObligationProblem.RelProof
 /-!
 # The measures a relation reads have values
 
-A relation with a truth value forms no read without one, so each measure it
-reads has a value (`rel_valued`), and what the setting states of a measure
+Each read of a relation with a truth value is defined (`rel_valued`), so each
+measure it reads has a value, and what the setting states of a measure
 of the value measured holds in the frame. The relations it states read
 measures again; `closure_holds` follows them, so what `measuresOf` gathers
 from a true relation is all true.
@@ -19,130 +19,27 @@ section Reads
 
 variable {τ : RelSetting} {f : RelFrame τ}
 
-/-- Each measure among the reads has a value. -/
-def Valued (f : RelFrame τ) (l : List Term) : Prop :=
-  ∀ u m, Term.measure u m ∈ l → ∃ z, evalVal τ f (.measure u m) = some (.int z)
+/-- Each of the reads is defined. -/
+def Valued (f : RelFrame τ) (l : List Term) : Prop := ∀ t ∈ l, t.definedIn τ f = true
 
 theorem Valued.append {l l' : List Term} (h : Valued f l) (h' : Valued f l') : Valued f (l ++ l') :=
-  fun u m hm => (List.mem_append.1 hm).elim (h u m) (h' u m)
-
-theorem Valued.nil : Valued f [] := fun _ _ h => by cases h
-
-theorem Valued.one {t : Term} (h : ∀ u m, t ≠ .measure u m) : Valued f [t] :=
-  fun u m hm => absurd (List.mem_singleton.1 hm).symm (h u m)
-
-mutual
-theorem read_valued : ∀ (t : Term) (r : ReadSoFar τ), readAt τ f false t = some r → Valued f t.formedReads
-  | .name x, _, _ => .one fun _ _ h => by cases h
-  | .entry t, _, _ => .one fun _ _ h => by cases h
-  | .field t fl, r, h => by
-    rw [rel_readAt_field] at h
-    obtain ⟨r', h1, _⟩ := rel_bind_some h
-    exact (read_valued t r' h1).append (.one fun _ _ h => by cases h)
-  | .payload t v fl, r, h => by
-    rw [rel_readAt_payload] at h
-    obtain ⟨r', h1, _⟩ := rel_bind_some h
-    exact (read_valued t r' h1).append (.one fun _ _ h => by cases h)
-  | .deref t, r, h => by
-    rw [rel_readAt_deref] at h
-    obtain ⟨r', h1, _⟩ := rel_bind_some h
-    exact (read_valued t r' h1).append (.one fun _ _ h => by cases h)
-  | .index t i, r, h => by
-    cases hz : (evalVal τ f i).bind Val.asInt with
-    | none => rw [rel_readAt_index_none τ f hz] at h; cases h
-    | some z =>
-      rw [rel_readAt_index_some τ f hz] at h
-      obtain ⟨r', h1, _⟩ := rel_bind_some h
-      obtain ⟨v, hv⟩ := int_of_some hz
-      exact ((read_valued t r' h1).append (val_valued i v hv)).append (.one fun _ _ h => by cases h)
-  | .lit .., _, _ => .nil
-  | .measure .., _, h => by rw [rel_readAt_measure] at h; cases h
-  | .row .., _, h => by rw [rel_readAt_row] at h; cases h
-  | .add .., _, h => by rw [rel_readAt_add] at h; cases h
-  | .sub .., _, h => by rw [rel_readAt_sub] at h; cases h
-  | .mul .., _, h => by rw [rel_readAt_mul] at h; cases h
-
-theorem val_valued : ∀ (t : Term) (v : Val), evalVal τ f t = some v → Valued f t.formedReads
-  | .name x, _, _ => .one fun _ _ h => by cases h
-  | .entry t, _, _ => .one fun _ _ h => by cases h
-  | .field t fl, v, h => by
-    rw [rel_evalVal_field, rel_readAt_field] at h
-    obtain ⟨r, hr⟩ := read_of_value h
-    obtain ⟨r', h1, _⟩ := rel_bind_some hr
-    exact (read_valued t r' h1).append (.one fun _ _ h => by cases h)
-  | .payload t vn fl, v, h => by
-    rw [rel_evalVal_payload, rel_readAt_payload] at h
-    obtain ⟨r, hr⟩ := read_of_value h
-    obtain ⟨r', h1, _⟩ := rel_bind_some hr
-    exact (read_valued t r' h1).append (.one fun _ _ h => by cases h)
-  | .deref t, v, h => by
-    rw [rel_evalVal_deref, rel_readAt_deref] at h
-    obtain ⟨r, hr⟩ := read_of_value h
-    obtain ⟨r', h1, _⟩ := rel_bind_some hr
-    exact (read_valued t r' h1).append (.one fun _ _ h => by cases h)
-  | .index t i, v, h => by
-    rw [rel_evalVal_index] at h
-    obtain ⟨r, hr⟩ := read_of_value h
-    cases hz : (evalVal τ f i).bind Val.asInt with
-    | none => rw [rel_readAt_index_none τ f hz] at hr; cases hr
-    | some z =>
-      rw [rel_readAt_index_some τ f hz] at hr
-      obtain ⟨r', h1, _⟩ := rel_bind_some hr
-      obtain ⟨v', hv⟩ := int_of_some hz
-      exact ((read_valued t r' h1).append (val_valued i v' hv)).append (.one fun _ _ h => by cases h)
-  | .lit .., _, _ => .nil
-  | .measure t m, v, h => by
-    have h' := h
-    rw [rel_evalVal_measure] at h
-    obtain ⟨r, hr⟩ := read_of_measure h
-    refine (read_valued t r hr).append fun u k hk => ?_
-    cases List.mem_singleton.1 hk
-    rw [h']
-    obtain ⟨c, ty, e⟩ := r
-    rw [hr] at h
-    obtain ⟨z, _, hz⟩ := rel_map_some h
-    exact ⟨z, by rw [hz]⟩
-  | .row r tys args, v, h => by
-    simp only [evalVal] at h
-    split at h
-    · next hvs => exact vals_valued args _ hvs
-    · cases h
-  | .add a b, v, h => by
-    simp only [evalVal] at h
-    split at h
-    · next h1 h2 =>
-      obtain ⟨x, hx⟩ := int_of_some h1
-      obtain ⟨y, hy⟩ := int_of_some h2
-      exact (val_valued a x hx).append (val_valued b y hy)
-    · cases h
-  | .sub a b, v, h => by
-    simp only [evalVal] at h
-    split at h
-    · next h1 h2 =>
-      obtain ⟨x, hx⟩ := int_of_some h1
-      obtain ⟨y, hy⟩ := int_of_some h2
-      exact (val_valued a x hx).append (val_valued b y hy)
-    · cases h
-  | .mul a b, v, h => by
-    simp only [evalVal] at h
-    split at h
-    · next h1 h2 =>
-      obtain ⟨x, hx⟩ := int_of_some h1
-      obtain ⟨y, hy⟩ := int_of_some h2
-      exact (val_valued a x hx).append (val_valued b y hy)
-    · cases h
-
-theorem vals_valued : ∀ (ts : Terms) (vs : List Val), evalVals τ f ts = some vs → Valued f ts.formedReads
-  | .nil, _, _ => .nil
-  | .cons t r, vs, h => by
-    simp only [evalVals] at h
-    split at h
-    · next h1 h2 => exact (val_valued t _ h1).append (vals_valued r _ h2)
-    · cases h
-end
+  fun t hm => (List.mem_append.1 hm).elim (h t) (h' t)
 
 theorem term_valued {t : Term} {v : Val} (h : evalVal τ f t = some v) : Valued f t.reads :=
-  val_valued _ v (rel_evalVal_norm f t v h)
+  RelSubst.readsDef_val f t v h
+
+/-- A measure that is defined has an integer value. -/
+theorem measure_of_defined {u : Term} {m : String} (h : (Term.measure u m).definedIn τ f = true) :
+    ∃ z, evalVal τ f (.measure u m) = some (.int z) := by
+  simp only [Term.definedIn, Term.hasStep, Term.endsInMeasure, Bool.not_true, Bool.false_eq_true,
+    ↓reduceIte] at h
+  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 h
+  have h' := hv
+  rw [rel_evalVal_measure] at h'
+  obtain ⟨⟨c, ty, e⟩, hr⟩ := read_of_measure h'
+  rw [hr] at h'
+  obtain ⟨z, _, hz⟩ := rel_map_some h'
+  exact ⟨z, by rw [hv, hz]⟩
 
 theorem query_valued {q : String} {tys : List τ.Ty} {args : Terms} {b : Bool}
     (h : evalQuery τ f q tys args = some b) : ∃ vs, evalVals τ f args = some vs := by
@@ -151,7 +48,7 @@ theorem query_valued {q : String} {tys : List τ.Ty} {args : Terms} {b : Bool}
   · next vs _ hvs => exact ⟨vs, hvs⟩
   · cases h
 
-/-- Each measure a relation with a truth value reads has a value. -/
+/-- Each read of a relation with a truth value is defined. -/
 theorem rel_valued : ∀ (r : Rel) (b : Bool), evalRel τ f r = some b → Valued f r.reads
   | .truth1 .bnot a, b, h => by
     simp only [evalRel] at h
@@ -207,7 +104,7 @@ theorem rel_valued : ∀ (r : Rel) (b : Bool), evalRel τ f r = some b → Value
   | .isV t neg vn, b, h => by
     simp only [evalRel] at h
     split at h
-    · next c ty e hr => exact read_valued _ _ (rel_normRead f t false c ty e hr)
+    · next c ty e hr => exact RelSubst.readsDef_read f t false _ hr
     · cases h
   | .unchanged t, b, h => by
     simp only [evalRel] at h
@@ -220,15 +117,14 @@ theorem rel_valued : ∀ (r : Rel) (b : Bool), evalRel τ f r = some b → Value
       · cases h
     · split at h
       · next c ty e c' ty' e' h1 h2 =>
-        exact (read_valued _ _ (rel_normRead f t false c ty e h1)).append
-          (read_valued _ _ (rel_normRead f t true c' ty' e' h2))
+        exact Valued.append (RelSubst.readsDef_read f t false _ h1) (RelSubst.readsDef_read f t true _ h2)
       · cases h
   | .bare (.row q tys args), b, h => by
     simp only [evalRel] at h
     split at h
     · split at h
       · obtain ⟨vs, hv⟩ := query_valued h
-        exact vals_valued _ vs (rel_evalVals_norm f args vs hv)
+        exact RelSubst.readsDef_vals f args vs hv
       · cases h
     · cases h
   | .bare (.lit ..), _, h => by simp only [evalRel] at h; cases h
@@ -435,7 +331,7 @@ theorem measures_valued {rs : List Rel} (h : ∀ r ∈ rs, ∃ b, evalRel σ.toR
   intro p hp
   obtain ⟨r, hr, hm⟩ := List.mem_flatMap.1 (measuresIn_mem hp)
   obtain ⟨b, hb⟩ := h r hr
-  exact rel_valued r b hb p.1 p.2 hm
+  exact measure_of_defined (rel_valued r b hb _ hm)
 
 theorem closure_valued (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) :
     ∀ (n : Nat) (seen todo : List (Term × String)), (∀ p ∈ seen, HasMeasure f p) → (∀ p ∈ todo, HasMeasure f p) →
