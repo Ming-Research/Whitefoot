@@ -6,7 +6,9 @@
 
 use super::checked;
 use super::invariants::walk;
+use super::stopped_joins::{Taking, chain};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
+use crate::semantic::kernel::state::Trial;
 
 /// `stop` never returns where `x` is at least 7, since its two
 /// postconditions contradict that; `may` states no upper bound and returns.
@@ -243,4 +245,41 @@ fn a_write_through_a_reference_rebound_in_the_input_left_out_keeps_the_other_ele
         "fn probe(q: u64) -> result: unit pure {\n  let xs = array_filled::<u64, 2>(value: 2_u64);\n  let r = &xs[0_u64];\n  if q >= 7_u64 {\n    let never = stop(x: q);\n    set r = &xs[1_u64];\n  }\n  set r^ = 3_u64;\n  let first = xs[0_u64];\n  let second = xs[1_u64];\n  invariant written: first == 3_u64;\n  invariant kept: second == 2_u64;\n  return unit;\n}\n",
         &["written", "kept"],
     );
+}
+
+/// [STATE-4, DER-2] an input left out names nothing the joined value counts
+/// against the atoms' ceiling, and decides neither which value is joined nor
+/// its name past the ceiling. `v0` is one of 32 parts of `s`, more than the
+/// ceiling holds: where the input that gives it is left out the value is the
+/// other one's, and where it is one that remains the value is `v0`.
+#[test]
+fn an_input_left_out_counts_nothing_against_the_ceiling() {
+    let stopping = "    let never = stop(x: k);\n";
+    for (what, rest) in [
+        (
+            "the input left out is over the ceiling",
+            format!("  let y = k;\n  if k >= 7_u64 {{\n{stopping}    set y = v0;\n  }}\n  invariant same: y == k;\n"),
+        ),
+        (
+            "the input that remains is over the ceiling",
+            format!("  let y = v0;\n  if k >= 7_u64 {{\n{stopping}    set y = k;\n  }}\n  invariant same: y == v0;\n"),
+        ),
+        (
+            "two inputs over the ceiling remain",
+            format!("  let y = v0;\n  let z = v0;\n  if n == 9_u64 {{\n    set y = v1.b;\n    set z = v1.b;\n  }} else if k >= 7_u64 {{\n{stopping}    set y = k;\n    set z = n;\n  }}\n  invariant same: y == z;\n"),
+        ),
+    ] {
+        for (called, proved) in [("stop(", true), ("may(", false)] {
+            let source = format!("{CALLEES}{}", chain(5, Taking::Branch, &rest)).replace("= stop(", &format!("= {called}"));
+            let (kept, _) = checked(&source, "probe");
+            let mut state = kept.state().expect("the state forms").tried(16, Trial::default());
+            let walked = walk(&kept, &mut state, Shortcuts::On);
+            let [(_, outcome)] = walked.invariants.as_slice() else {
+                panic!("{what}: {:?}", walked.invariants);
+            };
+            assert_eq!(*outcome == Outcome::Proved, proved, "{what}, {called}: {outcome:?}");
+            assert_eq!(state.validate(), Ok(()), "{what}, {called}");
+            assert_eq!(state.left_out_late, 0, "{what}, {called}");
+        }
+    }
 }

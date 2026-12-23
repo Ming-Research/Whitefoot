@@ -16,10 +16,10 @@ use super::listed_reads::LISTS;
 use super::reads::{Posed, descents, formed_with_work};
 use super::{checked, only_value};
 
-const OVER: Outcome = Outcome::OverCeiling(Ceiling::Atoms);
+pub(super) const OVER: Outcome = Outcome::OverCeiling(Ceiling::Atoms);
 
 /// The value the invariant `name` reads, and what the derivation says of it.
-fn judged(posed: &Posed, state: &mut State<'_>, name: &str) -> (ValueId, Outcome) {
+pub(super) fn judged(posed: &Posed, state: &mut State<'_>, name: &str) -> (ValueId, Outcome) {
     let (point, goal) = posed.goal(state, name);
     let outcome = judge(state, point, &goal).expect("judged").outcome;
     (only_value(&goal), outcome)
@@ -29,7 +29,7 @@ fn is_read_back(state: &State<'_>, value: ValueId) -> bool {
     matches!(state.node(value), Node::ReadBack { .. })
 }
 
-fn is_over(state: &State<'_>, value: ValueId) -> bool {
+pub(super) fn is_over(state: &State<'_>, value: ValueId) -> bool {
     matches!(state.node(value), Node::OverCeiling(_))
 }
 
