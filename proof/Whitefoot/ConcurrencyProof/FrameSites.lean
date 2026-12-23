@@ -342,57 +342,12 @@ theorem Quiet.ends (h : Quiet Z A T o a b m n) (hy : T y) {acts : List ActId} (h
     obtain ⟨_, rfl⟩ := activationEnd_scope hk
     exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
 
-/-! ## The whole conclusion of a step -/
+/-! ## The strands two steps compare -/
 
 /-- Fewer strands compared, or as many whose records are the same. -/
 theorem pair_strands {T' : StrandId → Prop} {ks : List EvKind} (h : Pair Z A T o a b ks m n)
     (same : ∀ t, T' t → m.strand? t = n.strand? t) : Pair Z A T' o a b ks m n :=
   ⟨{ h.agree with strands := same }, h.preL, h.preR, h.events, h.kinds⟩
-
-/-- The whole conclusion of the frame of reads, from two steps built side by
-side that create no object, add the same members and leave each strand they
-start with one record. -/
-theorem repeats_of [Code C P] {c : C} {env : Env} {ks : List EvKind} {m₁ n₁ : Machine P} {e : List Effect}
-    {added : List (StrandId × MemberKey)}
-    (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) T o m n ks m₁ n₁)
-    (hs : T s) (ho : m.originOf s = o) (step : stepAt c env.unordered n (.strand s) = some (commit n₁ e))
-    (ml : m₁.members = m.members ++ added) (mr : n₁.members = n.members ++ added)
-    (made : ∀ x, EvKind.create x ∉ ks) (begun : ∀ t, EvKind.start t ∈ ks → T t) :
-    Repeats c env m (commit m₁ e) n (.strand s) := by
-  have kind : ∀ ev ∈ stepEvents m (commit m₁ e), ev.kind ∈ ks := fun ev hv => by
-    rw [← h.kinds]
-    exact List.mem_map.mpr ⟨ev, hv, rfl⟩
-  refine ⟨commit n₁ e, step, h.events.symm, (h.agree.strands s hs).symm, ?_, h.agree.ended.symm, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [show m.originOf (StepSource.concerns (.strand s)) = o from ho]
-    exact h.agree.counts.symm
-  · rintro ⟨root, path⟩ ⟨ev, hv, x, k, _, cov⟩
-    obtain ⟨same, d, more⟩ := ov_covers_iff.mp cov
-    dsimp only at same more
-    rw [same, ← more]
-    exact below_of (h.agree.places x.place ⟨ev, hv, x, k, rfl⟩).get.symm d
-  · intro act ha
-    have g := h.agree.acts act ha
-    exact ⟨g.live.symm, fun name => ⟨(g.roots name).symm, (g.ended name).symm⟩⟩
-  · intro ev hv x k
-    exact absurd (by rw [← k]; exact kind ev hv) (made x)
-  · intro z
-    constructor
-    · intro hz
-      have hz : z ∈ m₁.members := hz
-      rw [ml] at hz
-      exact (List.mem_append.mp hz).imp id fun hz => by
-        show z ∈ n₁.members
-        rw [mr]
-        exact List.mem_append_right _ hz
-    · intro hz
-      have hz : z ∈ n₁.members := hz
-      rw [mr] at hz
-      exact (List.mem_append.mp hz).imp id fun hz => by
-        show z ∈ m₁.members
-        rw [ml]
-        exact List.mem_append_right _ hz
-  · intro ev hv t k
-    exact (h.agree.strands t (begun t (by rw [← k]; exact kind ev hv))).symm
 
 /-! ## The step of a joining strand -/
 
@@ -492,7 +447,7 @@ theorem repeats_joining
     rfl
   have p := q.pair.setStrand (Strand.goto { st with steps := st.steps + 1, mode := .run } next)
     (by rw [StepWalk.goto_id]; exact own) (by rw [StepWalk.goto_id]; exact here)
-  exact repeats_of (added := []) p own rfl
+  exact p.repeats (added := []) own rfl
     (stepAt_of ((joining_shape (ag.ended.trans going) (ag.strand.trans hs) active owes mode).mpr
       ⟨n₂, n₃, (waiting_alike joined).symm.trans free, redn, resn, rfl, rfl⟩) rfl)
     (q.membersL.trans (List.append_nil _).symm) (q.membersR.trans (List.append_nil _).symm)
@@ -551,13 +506,10 @@ theorem repeats_control
     named_mono left.preL (grow m₁ e hn) (named_of left.kinds (access_kind hx))
   obtain ⟨n₁, ks, T, added, right, q, own, quiet, ml, mr, made, begun⟩ := go u m₁ e hn p
     fun act no yes => born no yes
-  exact repeats_of q own ho
+  exact q.repeats own ho
     (stepAt_of ((stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans right)
       (turnAlike (fun i hi => absurd hi (by rw [quiet]; exact Nat.not_lt_zero i)) turn))
-    ml mr made begun
-
-theorem rowKinds {k : EvKind} (h : k ∈ evs.map RowEvent.toEvKind) :
-    (∀ x, k ≠ .create x) ∧ ∀ z, k ≠ .start z := row_plain h
+    ml mr made fun z hz => (q.agree.strands z (begun z hz)).symm
 
 /-- A control that sets the strand's record alone. -/
 theorem goRecord {Z : Place → Prop} {A : ActId → Prop} {u : Store} (hs : m.strand? st.id = some st)
@@ -590,14 +542,8 @@ theorem repeats_join {next : P}
     obtain ⟨p, ml, mr⟩ := goRecord (x := { st with
       steps := st.steps + 1, mode := .joining f.children [] next,
       frames := { f with children := [] } :: callers }) hs rfl h
-    exact ⟨_, _, _, [], rfl, p, rfl, noHost _, ml, mr, fun x hx => (rowKinds hx).1 x rfl,
-      fun z hz => absurd rfl ((rowKinds hz).2 z)⟩
-
-theorem find_alike {α : Type} {p q : α → Bool} : ∀ {l : List α}, (∀ x ∈ l, p x = q x) → l.find? p = l.find? q
-  | [], _ => rfl
-  | x :: l, h => by
-    rw [List.find?_cons, List.find?_cons, h x List.mem_cons_self,
-      find_alike fun z hz => h z (List.mem_cons_of_mem _ hz)]
+    exact ⟨_, _, _, [], rfl, p, rfl, noHost _, ml, mr, fun x hx => (row_plain hx).1 x rfl,
+      fun z hz => absurd rfl ((row_plain hz).2 z)⟩
 
 /-- The strand a join of one binding finds: the running activation's child
 whose result goes there. -/
@@ -610,7 +556,7 @@ def childOf (m : Machine P) (f : Frame P) (dest : Place) : Option StrandId :=
 theorem childOf_alike {dest : Place}
     (same : ∀ i ∈ f.children, (n.strand? i).map (·.resultTo) = (m.strand? i).map (·.resultTo)) :
     childOf m f dest = childOf n f dest := by
-  refine find_alike fun i hi => ?_
+  refine StateProof.listFind?_congr _ fun i hi => ?_
   have e := same i hi
   cases hm : m.strand? i <;> cases hn : n.strand? i <;> rw [hm, hn] at e
   · cases e
@@ -619,7 +565,7 @@ theorem childOf_alike {dest : Place}
     exact congrArg (· == some dest) (Option.some.inj e).symm
 
 theorem childOf_row {u : Store} {dest : Place} : childOf (afterRow m st.id u evs) f dest = childOf m f dest :=
-  find_alike fun i _ => by rw [afterRow_strand]
+  StateProof.listFind?_congr _ fun i _ => by rw [afterRow_strand]
 
 theorem joinOne_shape {accs : List Access} {eff : List Effect} {dest : Place} {next : P} :
     applyControl env m st f callers (.joinOne dest next) accs eff =
@@ -656,8 +602,8 @@ theorem repeats_joinOne {dest : Place} {next : P}
       obtain ⟨p, ml, mr⟩ := goRecord (x := { st with
         steps := st.steps + 1, mode := .joining [i] [] next,
         frames := { f with children := f.children.filter (· != i) } :: callers }) hs rfl h
-      refine ⟨_, _, _, [], ?_, p, rfl, noHost _, ml, mr, fun x hx => (rowKinds hx).1 x rfl,
-        fun z hz => absurd rfl ((rowKinds hz).2 z)⟩
+      refine ⟨_, _, _, [], ?_, p, rfl, noHost _, ml, mr, fun x hx => (row_plain hx).1 x rfl,
+        fun z hz => absurd rfl ((row_plain hz).2 z)⟩
       rw [control, joinOne_shape, childOf_row, ← same, found]
 
 end Control
@@ -670,15 +616,9 @@ def Fresh (o : StrandId) (low : Nat) (t : StrandId) : Prop := ∃ j, low ≤ j �
 theorem fresh_absent (h : Inv m) {t : StrandId} (ht : Fresh o (m.counts o).started t) :
     m.strand? t = none ∧ (t, 0) ∉ m.store.acts := by
   obtain ⟨j, hj, rfl⟩ := ht
-  constructor
-  · cases hy : m.strand? (o ++ [j]) with
-    | none => rfl
-    | some z =>
-      have r := h.ids z (List.mem_of_find?_eq_some hy)
-      rw [StepWalk.found_id hy] at r
-      exact absurd (r o _ (List.prefix_refl _)) (Nat.not_lt.mpr hj)
-  · intro mem
-    exact absurd ((h.acts _ mem).2 o _ (List.prefix_refl _)) (Nat.not_lt.mpr hj)
+  refine ⟨freshStrand h o hj, ?_⟩
+  intro mem
+  exact absurd ((h.acts _ mem).2 o _ (List.prefix_refl _)) (Nat.not_lt.mpr hj)
 
 /-- New strands and members beside those the two compare. -/
 theorem members_agree (h : Agree Z A T o m n) (new : List (Strand P)) (xs ys : List (StrandId × MemberKey)) :
@@ -985,9 +925,9 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
       · exact ml.trans (congrArg (· ++ added) (afterRow_members m st.id t evs))
       · exact mr.trans (congrArg (· ++ added) (afterRow_members n st.id u evs))
       · intro x hx
-        exact (List.mem_append.mp hx).elim (fun hx => (rowKinds hx).1 x rfl) (made x)
+        exact (List.mem_append.mp hx).elim (fun hx => (row_plain hx).1 x rfl) (made x)
       · intro z hz
-        exact (List.mem_append.mp hz).elim (fun hz => absurd rfl ((rowKinds hz).2 z)) (begun z)
+        exact (List.mem_append.mp hz).elim (fun hz => absurd rfl ((row_plain hz).2 z)) (begun z)
   · refine repeats_control rm rn hs owes mode top row step ag (fun m₁ e ok => ?_) fun u m₁ e ok h fresh => ?_
     · rw [control, inOrder_shape (by rw [countM]; exact taken)] at ok
       cases ok
@@ -1017,10 +957,10 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
       · exact (emit_members _ _ _).trans (ml.trans (congrArg (· ++ added) (afterRow_members m st.id t evs)))
       · exact (emit_members _ _ _).trans (mr.trans (congrArg (· ++ added) (afterRow_members n st.id u evs)))
       · intro x hx
-        exact (List.mem_append.mp hx).elim (fun hx => (rowKinds hx).1 x rfl)
+        exact (List.mem_append.mp hx).elim (fun hx => (row_plain hx).1 x rfl)
           fun hx => (bindings_plain _ hx).1 x rfl
       · intro z hz
-        exact (List.mem_append.mp hz).elim (fun hz => absurd rfl ((rowKinds hz).2 z))
+        exact (List.mem_append.mp hz).elim (fun hz => absurd rfl ((row_plain hz).2 z))
           fun hz => absurd rfl ((bindings_plain _ hz).2 z)
 
 end Overlap
