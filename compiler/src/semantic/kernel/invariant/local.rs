@@ -114,8 +114,10 @@ type Answered = (Outcome, Option<payloads::Payload>);
 /// judged at `point` [PRF-1], the certificate's verdict kept: proved where
 /// the certificate holds, the target's outcome and REL-6's payload where
 /// the steps hold and do not derive it, and open, with no payload of its
-/// own, where the certificate is rejected. `None`, the record stopped,
-/// where the certificate is not judged.
+/// own, where the certificate is rejected. In an iteration judged alone a
+/// step that names a range fact the iteration does not have leaves the
+/// invariant open, with no verdict kept. `None`, the record stopped, where
+/// the certificate is not judged.
 fn certified(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -137,6 +139,14 @@ fn certified(
         return stop(walk, "the unit's contract table holds no certificate for it".to_owned());
     };
     let verdict = match contracts.steps(function.id, written) {
+        // A step that names a fact the iteration judged alone does not have
+        // is not derived in it. A fact missing because a source could not
+        // form it is listed there with why.
+        Ok(steps)
+            if walk.context.judged_alone(state, point.block) && certificate::names_absent_fact(state, point, &steps)? =>
+        {
+            return Ok(Some((Outcome::Open { undecided: Vec::new() }, None)));
+        }
         Ok(steps) => {
             // Each part of a conjunction spelled by the one renderer of
             // relations, as REL-6's payload names the first not derived.

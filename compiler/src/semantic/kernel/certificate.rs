@@ -693,6 +693,21 @@ fn named(
     })
 }
 
+/// Whether one of `steps` names a range fact that is no fact of the state
+/// at `point`: in an iteration judged alone, one that rests on the
+/// iterations before it or on an obligation the iteration does not derive
+/// [PAR-1], whose instance is not derived either.
+pub(crate) fn names_absent_fact(state: &mut State<'_>, point: Point, steps: &[Step]) -> Result<bool, StateFailure> {
+    for step in steps {
+        if let Premise::Named(Named { lexical: Some(Ok((site, _))), .. }) = &step.premise
+            && held_clause(state, point, site)?.is_none()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Where the state holds the range fact declared at `site`, under any
 /// join's condition: the point its reads are read at, and its roots.
 fn held_clause(
