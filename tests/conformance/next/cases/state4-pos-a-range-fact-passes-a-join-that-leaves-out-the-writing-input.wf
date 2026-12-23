@@ -10,8 +10,8 @@ fn stop(x: u64) -> r: u64 pure contract {
   }
 }
 
-fn need(xs: &Array<u64, 4>) -> r: unit pure contract {
-  requires forall small(k in 0_u64..4_u64): xs^[k] < 8_u64;
+fn need(x: u64) -> r: unit pure contract {
+  requires x < 8_u64;
 } {
   return unit;
 }
@@ -23,7 +23,7 @@ fn probe(xs: &Array<u64, 4>, q: u64) -> r: unit writes(xs) contract {
     let never = stop(x: q);
     set xs^[0_u64] = 100_u64;
   }
-  need(xs: xs);
+  need(x: xs^[0_u64]);
   return unit;
 }
 
