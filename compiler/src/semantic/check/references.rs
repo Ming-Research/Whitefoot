@@ -1587,9 +1587,21 @@ impl<'unit> Checker<'_, 'unit> {
                     loop_depth,
                 );
             }
+            let writable = places.iter().try_fold(true, |writable, place| {
+                self.reference_row_writes(context.function, place, bindings)
+                    .map(|allowed| writable && allowed)
+            })?;
+            let mut reference = ReferenceInfo::formed_paths(
+                ReferenceKind::Single,
+                places.clone(),
+                local.reference.as_ref(),
+            );
+            self.follow_key_set(&mut reference, &place.path, ty, bindings);
             let expression = CheckedExpression::BorrowRangeIndex {
                 carrier: self.types.declarations.tree.path(carrier)?.clone(),
                 place,
+                writable,
+                write_places: places.clone(),
             };
             let effects = offset.effects.union(carried.effects);
             let mut accesses = offset
@@ -1602,11 +1614,6 @@ impl<'unit> Checker<'_, 'unit> {
                 place,
                 selected: true,
             }));
-            let mut reference = ReferenceInfo::formed_paths(
-                ReferenceKind::Single,
-                places.clone(),
-                local.reference.as_ref(),
-            );
             reference.selection =
                 Some(self.payload_selection_identity(&expression, &places, carrier, bindings)?);
             return Ok(TypedExpression {
@@ -1677,23 +1684,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .as_ref()
                 .and_then(|local| local.reference.as_ref()),
         );
-        if let Some(CheckedPlaceStep::Subscript(index)) = path.last()
-            && matches!(ty, CheckedType::Entries { .. })
-            && let CheckedExpression::BorrowAddressed { root: keys, .. } = &index.offset
-        {
-            let key_place = ResolvedPlace {
-                atomic_aliases: Vec::new(),
-                root: keys.root,
-                path: keys.path.iter().map(CheckedPlaceStep::place_step).collect(),
-            };
-            // [SHARE-2] the entries follow the set, and what the reference
-            // the set is reached through follows.
-            for anchor in self.key_set_anchors(key_place, bindings) {
-                if !reference.anchors.contains(&anchor) {
-                    reference.anchors.push(anchor);
-                }
-            }
-        }
+        self.follow_key_set(&mut reference, &path, ty, bindings);
         let kind = ReferenceKind::Single;
         // Retain the point-current ownership judgment, not the function-wide
         // union of a rebound holder's origins. Lowering refines captured places from their completed statements' write footprints.
@@ -1840,6 +1831,33 @@ impl<'unit> Checker<'_, 'unit> {
             (None, ty) => ty,
         };
         Ok((path, ty, carried, None))
+    }
+
+    /// [SHARE-2] where `path`, which selects a `ty`, ends at the entries of a
+    /// key set, `reference` follows the set, and what the reference the set
+    /// is reached through follows.
+    fn follow_key_set(
+        &self,
+        reference: &mut ReferenceInfo,
+        path: &[CheckedPlaceStep],
+        ty: CheckedType,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) {
+        if let Some(CheckedPlaceStep::Subscript(index)) = path.last()
+            && matches!(ty, CheckedType::Entries { .. })
+            && let CheckedExpression::BorrowAddressed { root: keys, .. } = &index.offset
+        {
+            let key_place = ResolvedPlace {
+                atomic_aliases: Vec::new(),
+                root: keys.root,
+                path: keys.path.iter().map(CheckedPlaceStep::place_step).collect(),
+            };
+            for anchor in self.key_set_anchors(key_place, bindings) {
+                if !reference.anchors.contains(&anchor) {
+                    reference.anchors.push(anchor);
+                }
+            }
+        }
     }
 
     /// [SHARE-2] the anchors a reference to the entries under the key set at
@@ -2851,7 +2869,8 @@ impl<'unit> DeclarationInventory<'unit> {
 impl<'unit> TypeContext<'unit> {
     /// Whether a reference in `bindings` that is still valid may name an
     /// entry of a map or storage below one. A path whose steps are not all
-    /// known, as after a loop that rebinds its reference, may.
+    /// known, as after a loop that rebinds its reference, may, and so does one
+    /// through the entries of a key set [SHARE-2].
     pub(super) fn names_map_entry(
         &self,
         bindings: &HashMap<DeclarationId, LocalBinding>,
@@ -2878,15 +2897,18 @@ impl<'unit> TypeContext<'unit> {
                         path: path.path[..position].to_vec(),
                         atomic_aliases: Vec::new(),
                     };
-                    if let Some(CheckedType::Nominal(base)) = self.resolved_place_type(&base, bindings)?
-                        && matches!(
+                    let entry = match self.resolved_place_shape(&base, bindings)? {
+                        None | Some((CheckedType::Entries { .. }, _)) => true,
+                        Some((CheckedType::Nominal(base), false)) => matches!(
                             self.nominal(base)?.kind,
                             CheckedNominalKind::Shared {
                                 shape: CheckedShared::Map { .. },
                                 ..
                             }
-                        )
-                    {
+                        ),
+                        Some(_) => false,
+                    };
+                    if entry {
                         return Ok(true);
                     }
                 }

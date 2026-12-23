@@ -94,6 +94,10 @@ fn weigh(slot: &Option<u64>) -> value: u64 reads(slot) {
   }
 }
 
+fn tally(entries: &Entries<u64>) -> count: u64 reads(entries) {
+  return entries^.len;
+}
+
 fn owned(state: &State) -> result: unit writes(state) {
   let a = &names[0_u64..1_u64];
   let b = &names[1_u64..2_u64];
@@ -135,7 +139,8 @@ fn handing_out(source: &str) -> Vec<(String, bool)> {
         .filter(|definition| definition.contains("call ptr @wf__par_acquire_lane("))
         .filter_map(|definition| {
             let name = definition.split_once('@')?.1.split_once('(')?.0;
-            Some((name.to_owned(), definition.contains("@wf__map_own_entry(")))
+            let writes = definition.contains("@wf__map_own_entry(") || definition.contains("@wf__map_own_entries(");
+            Some((name.to_owned(), writes))
         })
         .collect()
 }
@@ -148,18 +153,27 @@ fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
     let two_entries = "  let one = weigh(slot: &state^.left[a]);\n  let two = weigh(slot: &state^.left[b]);\n  set state^.total = one +wrap two;\n";
     let count_beside = "  let one = map_count::<u64>(map: &state^.left);\n  let two = weigh(slot: &state^.left[b]);\n  set state^.total = one +wrap two;\n";
     let named = "  let first = &state^.left[a];\n  let one = weigh(slot: first);\n  let second = &state^.left[b];\n  let two = weigh(slot: second);\n  set state^.total = one +wrap two;\n";
+    let between = "  let one = weigh(slot: &state^.left[a]);\n  let named = &state^.left[b];\n  let two = weigh(slot: &state^.left[a]);\n  set named^ = Some<u64>(value: one);\n  set state^.total = two;\n";
+    let key_set = "  let keys = key_set_new(capacity: 1_u64);\n  key_set_insert(keys: &keys, key: a);\n  let one = tally(entries: &state^.left[keys]);\n  let two = tally(entries: &state^.left[keys]);\n  set state^.total = one +wrap two;\n";
     let plain = "    set s^.total = 1_u64;\n";
     let mut wrong = Vec::new();
     for (kind, calls) in [
         ("two entries", two_entries),
         ("a count beside an entry", count_beside),
         ("named references", named),
+        ("a named reference between two calls", between),
+        ("entries of a key set", key_set),
     ] {
         let found = handing_out(&READS.replace("OWNED", calls).replace("HELD", plain));
         println!("{kind}: {found:?}");
         if found.iter().any(|(_, writes)| *writes) {
             wrong.push((kind, found));
         }
+    }
+    // The calls themselves may still run at the same time.
+    for calls in [two_entries, count_beside, key_set] {
+        let found = handing_out(&READS.replace("OWNED", calls).replace("HELD", plain));
+        assert!(found.iter().any(|(name, _)| name.starts_with("wf_owned")), "{calls}: {found:?}");
     }
     assert!(wrong.is_empty(), "an owned map's reads are formed by the write path beside a handed-out call: {wrong:?}");
 }

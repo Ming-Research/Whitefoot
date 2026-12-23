@@ -627,7 +627,9 @@ impl Representation<'_, '_> {
         address: IrValueId,
         set: IrValueId,
         held: HeldEntries,
+        write: bool,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
+        let write = held.write && write;
         let element = self.entries_element(held)?;
         let table = self.define(
             out,
@@ -637,7 +639,7 @@ impl Representation<'_, '_> {
                 referent: IrAddressed::Nominal(map),
             },
         )?;
-        let operation = if self.context.map_values && held.write {
+        let operation = if self.context.map_values && write {
             IrOperation::MapOwnEntries {
                 table,
                 set,
@@ -648,7 +650,7 @@ impl Representation<'_, '_> {
             IrOperation::TableHeldEntries {
                 table,
                 set,
-                write: held.write,
+                write,
                 element,
             }
         };

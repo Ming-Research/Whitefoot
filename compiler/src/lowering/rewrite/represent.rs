@@ -39,7 +39,7 @@ use crate::semantic::{
     CheckedFunction, CheckedMode, CheckedPlaceMap, CheckedPlaceRoot, CheckedProjectedDrop, MeasureCell, MeasuredKind,
 };
 use crate::{
-    IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
+    IrAddressed, IrAnalysisArgument, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
     IrOwnAccess, IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
     IrRootKey, IrSourceCall, IrSourceSignature, IrStep, IrTerminator, IrType, IrValueId, IrWindowShape,
@@ -278,6 +278,7 @@ pub(crate) fn represent<'c>(
     let rejoined = rejoined(&function.blocks, &layout.added);
     let held = held_values(function);
     let arguments = argument_values(function);
+    let written_arguments = written_argument_values(function);
     let records = map_values::first_free_record(function);
     let callbacks = std::mem::take(&mut layout.callbacks).into_iter().map(Some).collect();
     let mut representation = Representation {
@@ -305,6 +306,7 @@ pub(crate) fn represent<'c>(
         scrutinee_addresses: HashMap::new(),
         held,
         arguments,
+        written_arguments,
         own: map_values::UNKNOWN_ACCESS,
         passing: std::collections::HashSet::new(),
         cleared: HashMap::new(),
@@ -526,6 +528,8 @@ struct Representation<'f, 'c> {
     held: std::collections::HashSet<IrValueId>,
     /// The values the function's calls take as arguments.
     arguments: std::collections::HashSet<IrValueId>,
+    /// Those a callee may write through.
+    written_arguments: std::collections::HashSet<IrValueId>,
     /// What an exclusive write of a map's entry by the instruction being
     /// rewritten tells the runtime.
     own: IrOwnAccess,
@@ -697,6 +701,20 @@ fn held_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
 
 /// The values `function`'s calls take as arguments.
 fn argument_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
+    call_arguments(function).map(|argument| argument.value).collect()
+}
+
+/// The values `function`'s calls take as arguments and may write through, by
+/// their callees' rows.
+fn written_argument_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
+    call_arguments(function)
+        .filter(|argument| argument.reference.as_ref().is_none_or(|reference| reference.written))
+        .map(|argument| argument.value)
+        .collect()
+}
+
+/// The arguments of `function`'s calls.
+fn call_arguments(function: &IrFunction) -> impl Iterator<Item = &IrAnalysisArgument> {
     function
         .blocks
         .iter()
@@ -710,8 +728,6 @@ fn argument_values(function: &IrFunction) -> std::collections::HashSet<IrValueId
             _ => None,
         })
         .flatten()
-        .map(|argument| argument.value)
-        .collect()
 }
 
 impl Representation<'_, '_> {
@@ -1656,7 +1672,7 @@ impl Representation<'_, '_> {
                                     None => self.take_offsets(&mut rewritten, &written),
                                 };
                                 let (address, referent) =
-                                    self.range_address(&mut rewritten, slice, steps, &mut deferred)?;
+                                    self.range_address(&mut rewritten, slice, steps, &mut deferred, true)?;
                                 if !Self::all_put(&deferred) || self.value_type(value)? != referent.ty() {
                                     return Err(RewriteFailure::malformed());
                                 }
@@ -1921,14 +1937,22 @@ impl Representation<'_, '_> {
                             // borrows an entry creates none: an arm that has
                             // a payload to write has a present one.
                             let matched = self.context.map_values && self.matches_borrow(block, arm, result);
+                            // So does one that only passes the entry to a
+                            // call that writes nothing through it, which may
+                            // run beside other readers of the map [PAR-1].
+                            let kept = self.held.contains(&result) || !self.arguments.contains(&result);
+                            let passed_to_read =
+                                self.context.map_values && !kept && !self.written_arguments.contains(&result);
                             let write = writable == Some(true)
                                 && !self.read_targets.contains(&borrowed.base)
                                 && !self.read_borrows.contains(&result)
-                                && !matched;
-                            if write && Self::selects_entry(&borrowed) {
-                                let keep = self.held.contains(&result) || !self.arguments.contains(&result);
-                                self.own = self.own_access(arm, keep)?;
-                                if !keep {
+                                && !matched
+                                && !passed_to_read;
+                            if Self::selects_entry(&borrowed) {
+                                if write {
+                                    self.own = self.own_access(arm, kept)?;
+                                }
+                                if !kept {
                                     self.passing.insert(arm);
                                 }
                             }
@@ -2591,7 +2615,7 @@ impl Representation<'_, '_> {
                             IrOperation::Constant(IrConstant::Integer { ty: U64, bits }),
                         );
                     }
-                    let (container, referent) = self.range_address(out, slice, element, &mut deferred)?;
+                    let (container, referent) = self.range_address(out, slice, element, &mut deferred, false)?;
                     taken = Some(deferred);
                     self.define_as(out, result, U64, Self::runtime_measure(*measure, referent, container))?;
                 }
@@ -2600,7 +2624,7 @@ impl Representation<'_, '_> {
                         Some(taken) => taken,
                         None => self.take_offsets(out, place),
                     };
-                    let (address, referent) = self.range_address(out, slice, steps, &mut deferred)?;
+                    let (address, referent) = self.range_address(out, slice, steps, &mut deferred, false)?;
                     taken = Some(deferred);
                     self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })?;
                 }
@@ -2697,7 +2721,7 @@ impl Representation<'_, '_> {
                     Some((slice, [_])) => (slice, self.value_type(slice)?),
                     Some((slice, steps)) => {
                         let element_steps = steps.get(..steps.len() - 1).ok_or(RewriteFailure::malformed())?;
-                        let (address, referent) = self.range_address(out, slice, element_steps, &mut deferred)?;
+                        let (address, referent) = self.range_address(out, slice, element_steps, &mut deferred, false)?;
                         self.run_slice(out, address, referent)?
                     }
                     None => {
@@ -2730,7 +2754,7 @@ impl Representation<'_, '_> {
                     None => self.formed_below(out, &run, state, &mut deferred)?,
                 };
                 let (segments, referent) = match range {
-                    Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?,
+                    Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred, false)?,
                     None => {
                         let (address, referent, steps) = self.place_base(out, &run, state)?;
                         self.project_steps(out, address, referent, &steps, &mut deferred)?
@@ -2765,7 +2789,7 @@ impl Representation<'_, '_> {
                             None => self.range_base(place, state)?,
                         };
                         match range {
-                            Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?.0,
+                            Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred, write)?.0,
                             None => {
                                 let (address, referent, steps) = self.place_base(out, place, state)?;
                                 self.project_access(out, address, referent, &steps, &mut deferred, write)?.0
@@ -3180,7 +3204,7 @@ impl Representation<'_, '_> {
             let Some(next) = Self::selection(rest) else {
                 return Ok(Some((slice, rest)));
             };
-            (segments, referent) = self.range_address(out, slice, &rest[..next], deferred)?;
+            (segments, referent) = self.range_address(out, slice, &rest[..next], deferred, false)?;
             position += 1 + next;
         }
     }
@@ -3571,7 +3595,7 @@ impl Representation<'_, '_> {
                     continue;
                 }
                 if let Some(held) = self.held_entries.get(offset).copied() {
-                    (address, referent) = self.hold_entries(out, map, address, *offset, held)?;
+                    (address, referent) = self.hold_entries(out, map, address, *offset, held, write)?;
                     continue;
                 }
                 let entry = IrAddressed::of(entry).ok_or(RewriteFailure::malformed())?;
@@ -3658,13 +3682,14 @@ impl Representation<'_, '_> {
     /// The address of one element of the run `slice` describes and of the
     /// path below it, `steps` beginning at the element's subscript: the
     /// element's address in the range, then each step below it projected
-    /// from there [REF-4].
+    /// from there [REF-4], for an access that writes when `write`.
     fn range_address(
         &mut self,
         out: &mut Output,
         slice: IrValueId,
         steps: &[IrStep],
         deferred: &mut Deferred,
+        write: bool,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
         let [
             IrStep::Index {
@@ -3687,7 +3712,7 @@ impl Representation<'_, '_> {
                 target_domain: (*domain).into(),
             },
         )?;
-        self.project_steps(out, address, referent, path, deferred)
+        self.project_access(out, address, referent, path, deferred, write)
     }
 
     /// What one element of the run `slice` describes holds.

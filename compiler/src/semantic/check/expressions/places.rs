@@ -1497,6 +1497,18 @@ impl<'unit> TypeContext<'unit> {
         path: &ResolvedPlace,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<Option<CheckedType>, CheckStop> {
+        Ok(self
+            .resolved_place_shape(path, bindings)?
+            .and_then(|(ty, range)| (!range).then_some(ty)))
+    }
+
+    /// The type a resolved place holds, and whether the place is a range of
+    /// it; nothing where the path's steps do not give one.
+    pub(in crate::semantic::check) fn resolved_place_shape(
+        &self,
+        path: &ResolvedPlace,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<Option<(CheckedType, bool)>, CheckStop> {
         let mut range = false;
         let mut ty = match path.root {
             PlaceRoot::Binding(binding) => {
@@ -1570,7 +1582,7 @@ impl<'unit> TypeContext<'unit> {
                 PlaceStep::Part(_) => return Ok(None),
             };
         }
-        Ok((!range).then_some(ty))
+        Ok(Some((ty, range)))
     }
     /// [TYPE-9] runtime-capacity content cannot leave the Box that owns its
     /// allocation. Keep this selected-type judgment before any owned-take

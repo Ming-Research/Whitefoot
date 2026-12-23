@@ -108,7 +108,7 @@ use super::loop_permission::LoopPermission;
 use super::model::{
     BindingId, CheckedArrayRoot, CheckedEffects, CheckedExpression, CheckedFunction,
     CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedSetTarget, CheckedStatePath,
-    CheckedStatement, FunctionId, expression_children,
+    CheckedStatement, CheckedType, FunctionId, expression_children,
 };
 use super::places::{
     CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
@@ -1431,13 +1431,10 @@ impl<'check> Program<'check> {
         source: &NodePath,
     ) -> CallStorageEffects {
         let mut effects = CallStorageEffects::default();
-        let mut pending = vec![(expression, source)];
-        while let Some((expression, source)) = pending.pop() {
+        let mut pending = vec![(expression, source, true)];
+        while let Some((expression, source, writes_through)) = pending.pop() {
             if let Some(call) = call_projection(expression) {
                 if let Some(signature) = self.signatures.get(call.target.0 as usize) {
-                    let writes = call
-                        .formal_effects
-                        .map_or(&signature.writes, |row| &row.writes);
                     for (index, mode) in signature.parameter_modes.iter().enumerate() {
                         let argument = call.arguments.get(index);
                         let source = call.argument_nodes.get(index).unwrap_or(call.call);
@@ -1447,14 +1444,7 @@ impl<'check> Program<'check> {
                         // A range parameter's type is its element type. A
                         // write anywhere below a reference formal may release
                         // an owning part of its referent.
-                        let written =
-                            signature
-                                .parameter_declarations
-                                .get(index)
-                                .is_none_or(|declaration| {
-                                    writes.iter().any(|path| path.root == *declaration)
-                                });
-                        if (*mode == CheckedMode::Own || written)
+                        if (*mode == CheckedMode::Own || self.writes_through(&call, index))
                             && signature
                                 .parameter_releases
                                 .get(index)
@@ -1511,6 +1501,9 @@ impl<'check> Program<'check> {
                 | CheckedExpression::BorrowSegment { .. }
                 | CheckedExpression::RangeOf { .. } => {
                     extend_storage_places(&mut effects.borrowed, places, Some(expression), source);
+                    if writes_through {
+                        effects.released.extend(entered_maps(expression, source));
+                    }
                     if let Some(named) = named_place(expression) {
                         let mut prefix = Vec::new();
                         for step in named.steps.iter().chain(&named.suffix) {
@@ -1539,17 +1532,30 @@ impl<'check> Program<'check> {
                     (
                         argument,
                         call.argument_nodes.get(index).unwrap_or(call.call),
+                        self.writes_through(&call, index),
                     )
                 }));
             } else {
                 pending.extend(
                     expression_children(expression)
                         .into_iter()
-                        .map(|child| (child, source)),
+                        .map(|child| (child, source, true)),
                 );
             }
         }
         effects
+    }
+
+    /// Whether the row of `call`'s callee writes through its parameter
+    /// `index`, or may.
+    fn writes_through(&self, call: &CallProjection<'_>, index: usize) -> bool {
+        self.signatures.get(call.target.0 as usize).is_none_or(|signature| {
+            let writes = call.formal_effects.map_or(&signature.writes, |row| &row.writes);
+            signature
+                .parameter_declarations
+                .get(index)
+                .is_none_or(|declaration| writes.iter().any(|path| path.root == *declaration))
+        })
     }
 
     /// The footprint of one statement's right-hand side: its own operand
@@ -2650,6 +2656,43 @@ fn resolve_storage_places(
     } else {
         into.push(None);
     }
+}
+
+/// The maps in which forming the reference `expression`, which may be written
+/// through, may add an entry and free an emptied one: no reader of such a map
+/// may run beside it.
+fn entered_maps(expression: &CheckedExpression, source: &NodePath) -> Vec<StoragePlace> {
+    let (last, entries) = match expression {
+        CheckedExpression::BorrowAddressed {
+            root,
+            writable: true,
+            write_places,
+            ..
+        } => (root.path.last(), write_places),
+        CheckedExpression::BorrowRangeIndex {
+            place,
+            writable: true,
+            write_places,
+            ..
+        } => (place.path.last(), write_places),
+        _ => return Vec::new(),
+    };
+    // Of the bases a subscript has, only a map is a nominal type.
+    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
+        return Vec::new();
+    }
+    entries
+        .iter()
+        .cloned()
+        .map(|mut map| {
+            map.path.pop();
+            StoragePlace {
+                place: Some(map),
+                source: source.clone(),
+                owner: false,
+            }
+        })
+        .collect()
 }
 
 /// The caller places one actual names [REF-1].

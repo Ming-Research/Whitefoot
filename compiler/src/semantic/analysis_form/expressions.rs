@@ -261,11 +261,24 @@ impl Builder<'_> {
                 self.owe_at_carrier(expression)?;
                 self.read(parts, ty, node, place.root.formation.is_some())
             }
-            CheckedExpression::BorrowRangeIndex { place, .. } => {
+            CheckedExpression::BorrowRangeIndex {
+                place,
+                writable,
+                write_places,
+                ..
+            } => {
                 let parts = self.range_element_parts(place, node)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = place.root.formation.is_some();
-                self.borrow(parts, ty, node, in_place, CheckedMode::Reference, None, Vec::new())
+                self.borrow(
+                    parts,
+                    ty,
+                    node,
+                    in_place,
+                    CheckedMode::Reference,
+                    Some(*writable),
+                    write_places.clone(),
+                )
             }
             CheckedExpression::ContainerMeasure { measure, root } => {
                 let parts = self

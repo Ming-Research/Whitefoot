@@ -2618,6 +2618,9 @@ pub(crate) enum CheckedExpression {
     BorrowRangeIndex {
         carrier: NodePath,
         place: Box<CheckedRangeElementPlace>,
+        /// As [`Self::BorrowAddressed`] has them.
+        writable: bool,
+        write_places: Vec<super::places::ResolvedPlace>,
     },
     /// One [MSR-1] measure of a storage shape [TYPE-9], read as its [OP-1]
     /// reader row. One quantity, one name, term and reader alike.

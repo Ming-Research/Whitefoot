@@ -257,3 +257,10 @@ fn values_cleared_by_two_workers_are_released_after_the_statement() {
         }
     }
 }
+
+/// [REF-4, SHARE-2] an absent entry of a map that is an element of a range is
+/// made by every form that writes it.
+#[test]
+fn entries_of_a_map_in_a_range_are_made_where_they_are_written() {
+    runs("map_range_elements.wf", &["1"], 1);
+}
