@@ -833,15 +833,29 @@ fn each_question_is_answered_as_every_pair_of_paths_does() {
                 found(&mut state, question, (&side(left), &side(right)), at, &mut |_, condition| Ok(answer(&condition)))
                     .expect("the walk answers")
             };
+            let (answered, kept) = walk(left.node, right.node);
             assert_eq!(
-                walk(left.node, right.node),
-                expected,
+                answered, expected,
                 "case {case}, {question:?}: {:?} beside {:?}",
+                left.paths, right.paths
+            );
+            // The pair kept is one of theirs, and is open itself.
+            let open = kept.as_ref().is_some_and(|kept| {
+                let [one, other] = &kept.places;
+                left.paths.contains(one)
+                    && right.paths.contains(other)
+                    && one.0 == other.0
+                    && stated(question, &one.1, &other.1).is_some_and(|pair| pair.open)
+            });
+            assert_eq!(
+                (kept.is_some(), open),
+                (expected.open, expected.open),
+                "case {case}, {question:?}: {kept:?} of {:?} beside {:?}",
                 left.paths,
                 right.paths
             );
             told[index][usize::from(expected.open) + usize::from(expected.surely)] += 1;
-            lacking_differs[index] += usize::from(walk(left.lacking, right.lacking) != expected);
+            lacking_differs[index] += usize::from(walk(left.lacking, right.lacking).0 != expected);
         }
     }
     eprintln!("answered, open, surely not: {told:?}; {lacking_differs:?} told apart");

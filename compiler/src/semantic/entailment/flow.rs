@@ -66,7 +66,7 @@ use sources::{bound_place, capture_counted_preheader};
 use super::reliance;
 
 use results::{ResultDemand, ResultEvidence};
-pub(crate) use judge::separation_residual;
+pub(crate) use judge::separation_form;
 pub(crate) use sources::computed_integer_image;
 use sources::{MeasureCarry, ValueImage};
 use std::cell::RefCell;

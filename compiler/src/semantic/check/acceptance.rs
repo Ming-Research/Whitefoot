@@ -17,7 +17,7 @@ use crate::{
 
 use super::super::entailment::{
     CallGoalDisposition, FunctionEntailment, ObligationFamily, PostconditionDisposition,
-    RangeEndpointReading, SourceProofCertificateFailure, TermRead,
+    RangeEndpointReading, SourceProofCertificateFailure, TermRead, separation_form,
 };
 use super::super::goal::{GoalExpression, GoalOperation};
 use super::super::model::{CheckedFunction, CheckedNumericType, FunctionId};
@@ -1289,7 +1289,7 @@ impl<'unit> TypeContext<'unit> {
 
 /// What a question about two places left unproved reports, `residual` being
 /// what of it is not proved.
-pub(super) fn separation_kind(
+fn separation_kind(
     function: &CheckedFunction,
     rule: SemanticRule,
     family: ObligationFamily,
@@ -1302,7 +1302,7 @@ pub(super) fn separation_kind(
                 .get(query as usize)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let mechanical_fix = repairs::call_separation(
-                separation.positions.first().copied(),
+                separation_form(separation),
                 separation.one_argument,
             );
             SemanticIssueKind::UndischargedCallSeparation {
@@ -1313,7 +1313,7 @@ pub(super) fn separation_kind(
         (SemanticRule::Op11, ObligationFamily::ExchangeSeparation(_)) => {
             SemanticIssueKind::UndischargedCallSeparation {
                 residual,
-                mechanical_fix: "prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation".to_owned(),
+                mechanical_fix: repairs::EXCHANGE_SEPARATION.to_owned(),
             }
         }
         (SemanticRule::Share2, ObligationFamily::AtomicTargetSeparation(_)) => {

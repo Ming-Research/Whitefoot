@@ -2475,7 +2475,8 @@ fn a_page_beside_next_has_one_answer_for_a_call_and_for_two_statements() {
         let together = found(&mut state, Question::Overlap, (&next, &page), at, &mut |state, condition| {
             answers.get((condition, (0, 0)), &[], |((condition, _), _)| one.meeting(state, at, &[], condition).map(Some))
         })
-        .expect("the places are compared");
+        .expect("the places are compared")
+        .0;
         (spelled, statements, !together.open)
     };
     let source = format!("{PAGE_BESIDE_NEXT}{MAIN}");

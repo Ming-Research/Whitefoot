@@ -15,8 +15,10 @@ use super::state::compare::{Answer, position, stored};
 use super::state::sides::{Shared, Side};
 use super::state::values::{Condition, Step, ValueId};
 use super::state::{Point, State, StateFailure};
+use crate::diagnostic_repairs::SeparationForm;
 use crate::ir::IrRootId;
-use crate::semantic::place_graph::{self, Inquiry, PlaceGraph, PlaceId, Position};
+use crate::semantic::place_graph::{self, Inquiry, Passed, PlaceGraph, PlaceId, Position};
+use crate::semantic::places::WindowPart;
 
 /// A condition with the iterations its operand groups are of, and the points
 /// of the two iterations' accesses [PAR-2]; both groups of iteration 0, and
@@ -107,6 +109,71 @@ impl Found {
             over: self.over || other.over,
         }
     }
+}
+
+/// One pair of places that is not proved to stand as a judgment asks.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Failing {
+    /// The root and the steps of the left place and of the right one.
+    pub(crate) places: [(IrRootId, Vec<Step>); 2],
+    /// What of the two is not proved.
+    pub(crate) form: SeparationForm,
+    /// How many steps of each reach the two ranges `form` is about, as below
+    /// two ranges the steps say nothing of each other [OWN-7].
+    pub(crate) shown: Option<usize>,
+}
+
+/// What a proof of two steps at one position would show; `None` where it has
+/// nothing to show.
+const fn form(one: Step, other: Step) -> Option<SeparationForm> {
+    Some(match (one, other) {
+        (Step::Index(_), Step::Index(_)) | (Step::Page(_), Step::Page(_)) => SeparationForm::DISTINCT_INDICES,
+        (Step::Range { .. }, Step::Range { .. }) => SeparationForm::RANGES,
+        (Step::Index(_), Step::Range { .. }) | (Step::Range { .. }, Step::Index(_)) => SeparationForm::INDEX_OUTSIDE_RANGE,
+        (Step::Index(_), Step::Part { part: WindowPart::Next | WindowPart::Free, .. })
+        | (Step::Part { part: WindowPart::Next | WindowPart::Free, .. }, Step::Index(_)) => SeparationForm::INDEX_AND_WINDOW,
+        (Step::Range { .. }, Step::Part { part: WindowPart::Next | WindowPart::Free, .. })
+        | (Step::Part { part: WindowPart::Next | WindowPart::Free, .. }, Step::Range { .. }) => SeparationForm::RANGE_WITHIN_LENGTH,
+        (Step::Page(_), Step::Part { part: WindowPart::Next | WindowPart::Free, .. })
+        | (Step::Part { part: WindowPart::Next | WindowPart::Free, .. }, Step::Page(_)) => SeparationForm::PAGE_WITHIN_LENGTH,
+        _ => return None,
+    })
+}
+
+/// The pair of places `passed` walks. What is not proved of it is what its
+/// first undecided position asks, or, where each position is known to be one
+/// place, the first that has a question.
+fn failing(graph: &PlaceGraph<IrRootId, Step>, passed: &[Passed<Standing>]) -> Option<Failing> {
+    let first = passed.first()?;
+    let root = |node| graph.roots(node).first().copied();
+    let mut places = [(root(first.nodes.0)?, Vec::new()), (root(first.nodes.1)?, Vec::new())];
+    let (mut undecided, mut known) = (None, None);
+    for (depth, pair) in passed.windows(2).enumerate() {
+        let [above, below] = pair else {
+            continue;
+        };
+        let (left, right) = (graph.last(below.nodes.0), graph.last(below.nodes.1));
+        if below.only != Some(place_graph::Side::Right) {
+            places[0].1.push(left?.1);
+        }
+        if below.only != Some(place_graph::Side::Left) {
+            places[1].1.push(right?.1);
+        }
+        if below.only.is_some() || !above.state.on {
+            continue;
+        }
+        let asked = form(left?.1, right?.1).map(|form| (form, depth + 1));
+        if above.state.surely && !below.state.surely && undecided.is_none() {
+            undecided = Some(asked);
+        }
+        known = known.or(asked);
+    }
+    let asked = undecided.unwrap_or(known);
+    Some(Failing {
+        places,
+        form: asked.map_or(SeparationForm::PLACES_APART, |(form, _)| form),
+        shown: asked.and_then(|(form, depth)| (form == SeparationForm::RANGES).then_some(depth)),
+    })
 }
 
 /// Which of two paths is the longer.
@@ -376,17 +443,18 @@ impl Inquiry for Walked<'_, '_, '_> {
 }
 
 /// How the places of `left` and `right` stand to `question`, each condition
-/// asked by `ask` and each window's length read at `at`.
+/// asked by `ask` and each window's length read at `at`, with one pair of
+/// them that is not proved to stand so, where there is one.
 pub(crate) fn found<'f>(
     state: &mut State<'f>,
     question: Question,
     (left, right): (&Side, &Side),
     at: Point,
     ask: Ask<'_, 'f>,
-) -> Result<Found, StateFailure> {
+) -> Result<(Found, Option<Failing>), StateFailure> {
     // [REF-2] a store to one primitive value ends no reference.
     if left.leaf && matches!(question, Question::Prefix { include_equal: false, .. }) {
-        return Ok(Found::default());
+        return Ok((Found::default(), None));
     }
     let (left_node, right_node) = match question {
         // [REF-4, SHARE-2] the `len` of a range or of a selection of entries
@@ -395,7 +463,7 @@ pub(crate) fn found<'f>(
             let places = state.places_mut();
             match (stored(places, left.node), stored(places, right.node)) {
                 (Some(left), Some(right)) => (left, right),
-                _ => return Ok(Found::default()),
+                _ => return Ok((Found::default(), None)),
             }
         }
         Question::Prefix { .. } | Question::WindowBound { .. } => (left.node, right.node),
@@ -408,9 +476,13 @@ pub(crate) fn found<'f>(
         at,
         ask,
     };
-    let mut found = Found::default();
-    for standing in place_graph::ends(&mut walked, left_node, right_node)? {
+    let ends = place_graph::ends(&mut walked, left_node, right_node)?;
+    let (mut found, mut pair) = (Found::default(), None);
+    for standing in ends.states() {
         if standing.fails(question) {
+            if !found.open {
+                pair = failing(walked.graph(), &ends.pair(standing));
+            }
             found = found.or(Found {
                 open: true,
                 surely: standing.surely,
@@ -418,5 +490,5 @@ pub(crate) fn found<'f>(
             });
         }
     }
-    Ok(found)
+    Ok((found, pair))
 }

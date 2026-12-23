@@ -3339,6 +3339,8 @@ pub(crate) enum CheckedSeparationJudgment {
         exchange: bool,
         left: CheckedCallAccess,
         rights: Vec<CheckedCallAccess>,
+        /// What a rejection names the compared places by.
+        names: EventNames,
     },
     /// The reference `holder` holds when `event` happens stays valid
     /// [REF-2].
@@ -3346,6 +3348,8 @@ pub(crate) enum CheckedSeparationJudgment {
         event: CheckedReferenceEvent,
         holder: BindingId,
         bound: CheckedPreservation,
+        /// What the event did, as a rejection says it.
+        happened: &'static str,
     },
     /// A write beside the protected regions of a block's observation
     /// [HOLD-1].
@@ -3353,6 +3357,19 @@ pub(crate) enum CheckedSeparationJudgment {
     /// The handle places of two targets of an atomic statement [SHARE-2].
     AtomicTargets,
 }
+
+/// What a rendered place reads of a binding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct NamedBinding {
+    pub(crate) declaration: DeclarationId,
+    pub(crate) ty: CheckedType,
+    pub(crate) mode: CheckedMode,
+}
+
+/// The bindings the places of one judgment name, as they stood there: a
+/// question may be asked where some of them have left scope.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct EventNames(pub(crate) std::collections::BTreeMap<BindingId, NamedBinding>);
 
 /// What a call reads or writes.
 #[derive(Clone, Debug, Eq, PartialEq)]

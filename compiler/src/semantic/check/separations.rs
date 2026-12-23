@@ -10,15 +10,15 @@
 //! comparison of listed paths meets them, each with the judgments it belongs
 //! to. That part serves the active flow alone and goes with it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::super::goal::GoalExpression;
 use super::super::model::{
     BindingId, CheckedCallAccess, CheckedCallSeparation, CheckedCallSeparationPositions,
-    CheckedHeldProtectionUse, CheckedMode, CheckedPreservation, CheckedReferenceEvent,
+    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
     CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
-    CheckedSeparationOccasion, CheckedType,
+    CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 use super::super::place_graph::Side;
 use super::super::places::compare::{
@@ -31,14 +31,6 @@ use super::super::places::{
 use super::references::InvalidationEvent;
 use super::{CheckStop, Checker, LocalBinding, TypeContext};
 use crate::{DeclarationId, NodePath, RuleSet, SemanticCompilerFailure};
-
-/// What a rendered place reads of a binding.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct NamedBinding {
-    pub(super) declaration: DeclarationId,
-    pub(super) ty: CheckedType,
-    pub(super) mode: CheckedMode,
-}
 
 /// The bindings in scope where a place is rendered.
 pub(super) trait BindingNames {
@@ -56,11 +48,6 @@ impl BindingNames for HashMap<DeclarationId, LocalBinding> {
             })
     }
 }
-
-/// The bindings the places of one judgment name, as they stood there: a
-/// question may be asked where some of them have left scope.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(super) struct EventNames(BTreeMap<BindingId, NamedBinding>);
 
 impl BindingNames for EventNames {
     fn named(&self, binding: BindingId) -> Option<NamedBinding> {
@@ -232,10 +219,12 @@ impl OpenPairs {
                 exchange: *exchange,
                 left: left.stated.clone(),
                 rights: rights.iter().map(|right| right.stated.clone()).collect(),
+                names: self.names.clone(),
             },
             OpenRule::Preserved { preservation, .. } => CheckedSeparationJudgment::Preserved {
                 event: preservation.happened.clone(),
                 holder: preservation.holder,
+                happened: preservation.event,
                 bound: match preservation.rule {
                     PreservationRule::Prefix { include_equal, .. } => {
                         CheckedPreservation::Prefix { include_equal }

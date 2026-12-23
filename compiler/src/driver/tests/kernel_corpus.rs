@@ -387,7 +387,7 @@ fn separations_of(label: &str, states: &[StateRecord], turned: bool, found: &mut
                 continue;
             };
             let new = match answered {
-                Some(Ok(answer)) => (answer.outcome == Outcome::Proved) != turned,
+                Some(Ok(settled)) => (settled.answer.outcome == Outcome::Proved) != turned,
                 Some(Err(_)) | None => {
                     let why = match (kind, answered) {
                         (_, Some(Err(why))) => format!("{why:?}"),

@@ -39,7 +39,7 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
-    CheckedRangeSource, CheckedTargetDomainObligation, CheckedType, WindowShape,
+    CheckedRangeSource, CheckedTargetDomainObligation, CheckedType, EventNames, WindowShape,
 };
 use super::super::place_graph::Side;
 use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
@@ -48,7 +48,7 @@ use super::super::places::{
     Places, ResolvedPlace,
 };
 use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
-use super::separations::{EventNames, EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
+use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
 /// The member of a `Segments<T>` place that names the run of every element

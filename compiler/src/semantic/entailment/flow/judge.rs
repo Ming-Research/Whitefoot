@@ -2205,12 +2205,19 @@ pub(super) struct IndexTerms {
 }
 
 /// What is not proved of the two paths of `separation`, as its rejection
-/// says it: its first position's question.
-pub(crate) fn separation_residual(
+/// says it.
+fn separation_residual(
     separation: &super::super::super::model::CheckedCallSeparation,
 ) -> String {
+    separation_form(separation).render(&separation.left_spelling, &separation.right_spelling)
+}
+
+/// The question the first position of `separation` poses.
+pub(crate) fn separation_form(
+    separation: &super::super::super::model::CheckedCallSeparation,
+) -> SeparationForm {
     use super::super::super::model::CheckedCallSeparationPositions;
-    let form = match separation.positions.first() {
+    match separation.positions.first() {
         Some(CheckedCallSeparationPositions::Live(_))
             if separation.occasion == CheckedSeparationOccasion::WindowBound =>
         {
@@ -2243,6 +2250,5 @@ pub(crate) fn separation_residual(
             SeparationForm::PAGE_WITHIN_LENGTH
         }
         None => unreachable!("checker hands off at least one position candidate"),
-    };
-    form.render(&separation.left_spelling, &separation.right_spelling)
+    }
 }

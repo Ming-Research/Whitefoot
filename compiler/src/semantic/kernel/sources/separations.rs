@@ -4,19 +4,24 @@
 //!
 //! A judgment is answered where its places met: before the call or the write
 //! that reads or writes them, or, for what a call leaves of a window, after
-//! the call, where what it ensures holds. The records of a judgment, one for
-//! each pair of paths the active checker lists, take its answer once the
-//! walk is over: a record is proved where each of its judgments is.
+//! the call, where what it ensures holds. One it does not prove keeps one
+//! pair of places that is open, the first its walk met, which its rejection
+//! names. The records of a judgment, one for each pair of paths the active
+//! checker lists, take its answer once the walk is over: a record is proved
+//! where each of its judgments is.
 
 use super::contracts::{Binder, started};
 use super::derivation::Derivation;
 use super::obligations::{self, RecordKind};
-use super::{Answer, Claim, Goal, Slot, Unsupported, Walk};
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId};
+use super::{Answer, Claim, Goal, Slot, Sources, Unsupported, Walk, payloads};
+use crate::NodePath;
+use crate::diagnostic_repairs::SeparationForm;
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey};
+use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjection};
 use crate::semantic::kernel::derive::Outcome;
-use crate::semantic::kernel::meeting::{self, Answers, Found, Question};
+use crate::semantic::kernel::meeting::{self, Answers, Failing, Found, Question};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare};
 use crate::semantic::kernel::state::facts::Fact;
@@ -28,16 +33,54 @@ use crate::semantic::model::{
     CheckedReferenceEvent, CheckedSeparationJudgment, CheckedValue, IntegerType,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
+use crate::semantic::place_render::PlaceSelector;
 use crate::semantic::places::{CapturedTerm, CapturedValue};
 
 /// What each judgment of the function came to, by its number; `None` for one
 /// no reachable point answers.
-pub(crate) type Judged = Vec<Option<Result<Answer, Unsupported>>>;
+pub(crate) type Judged = Vec<Option<Result<Settled, Unsupported>>>;
+
+/// A judgment's answer, and where it is not proved one pair of places that
+/// is open, which its rejection names.
+#[derive(Clone, Debug)]
+pub(crate) struct Settled {
+    pub(crate) answer: Answer,
+    pub(crate) open: Option<OpenPair>,
+}
+
+/// A pair of places a judgment does not prove to stand as its rule asks.
+#[derive(Clone, Debug)]
+pub(crate) struct OpenPair {
+    pub(crate) left: OpenPlace,
+    pub(crate) right: OpenPlace,
+    /// What of the two is not proved.
+    pub(crate) form: SeparationForm,
+    /// Whether one argument of the call reaches both.
+    pub(crate) one_argument: bool,
+    /// Whether the right one is a key set the reference follows [SHARE-2].
+    pub(crate) key_sets: bool,
+}
+
+/// A place as its text is made of: its root, and its steps with the text of
+/// each value they select by.
+#[derive(Clone, Debug)]
+pub(crate) struct OpenPlace {
+    pub(crate) root: CheckedPlaceRoot,
+    pub(crate) steps: Vec<PlaceSelector>,
+}
+
+/// Two accesses a judgment compares.
+struct Compared {
+    question: Question,
+    left: Side,
+    right: Side,
+    one_argument: bool,
+}
 
 /// A judgment as posed over the state: what it asks, and the two sides of
 /// each pair of accesses it compares.
 struct Posed {
-    pairs: Vec<(Question, Side, Side)>,
+    pairs: Vec<Compared>,
     /// Where what it compares is read.
     at: Point,
     /// What each offset the call computes from a contract is equal to.
@@ -69,17 +112,17 @@ pub(crate) fn judge(
         return Err(StateFailure(format!("separation {number} is not the function's")));
     };
     let answered = match posed(state, point, &separation.judgment)? {
-        None => Err(Unsupported::NoValue(format!(
-            "a place compared at {}",
-            obligations::path_text(&separation.site)
-        ))),
+        None => Err(Unsupported::UnresolvedPlace(separation.site.clone())),
         Some(posed) => {
-            let outcome = decide(state, derivation, point, &posed)?;
+            let (outcome, open) = decide(walk, state, derivation, point, &posed)?;
             let goal = Goal {
                 claim: Claim::Separation(number),
                 assuming: Vec::new(),
             };
-            Ok(walk.answer(state, derivation, point, goal, outcome, None)?)
+            Ok(Settled {
+                answer: walk.answer(state, derivation, point, goal, outcome, None)?,
+                open,
+            })
         }
     };
     match walk.separations.get_mut(number as usize) {
@@ -90,17 +133,20 @@ pub(crate) fn judge(
 }
 
 /// Whether every pair of `posed` stands as its question asks, under the
-/// facts at `point`.
+/// facts at `point`, and the first pair met that does not, where the answer
+/// is no proof.
 fn decide(
+    walk: &Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     point: Point,
     posed: &Posed,
-) -> Result<Outcome, StateFailure> {
+) -> Result<(Outcome, Option<OpenPair>), StateFailure> {
     let mut answers = Answers::default();
     let mut ceiling = None;
     let mut found = Found::default();
-    for (question, left, right) in &posed.pairs {
+    let mut open = None;
+    for pair in &posed.pairs {
         let mut ask = |state: &mut State<'_>, condition| {
             answers.get((condition, (0, 0)), &[], |((condition, _), _)| {
                 let outcome = derivation.meeting(state, point, &posed.given, condition)?;
@@ -110,19 +156,85 @@ fn decide(
                 Ok(Some(outcome))
             })
         };
-        found = found.or(meeting::found(state, *question, (left, right), posed.at, &mut ask)?);
+        let (stands, failing) = meeting::found(state, pair.question, (&pair.left, &pair.right), posed.at, &mut ask)?;
+        found = found.or(stands);
+        open = open.or(failing.map(|failing| (pair, failing)));
     }
     // Every goal is proved in a contradictory state [STATE-1], one that rests
     // on no condition too.
     if found.open && derivation.contradictory(state, point)? {
-        return Ok(Outcome::Proved);
+        return Ok((Outcome::Proved, None));
     }
-    Ok(match (found.open, ceiling.filter(|_| found.over)) {
+    let outcome = match (found.open, ceiling.filter(|_| found.over)) {
         (false, _) => Outcome::Proved,
         (true, _) if found.surely => Outcome::Refuted,
         (true, Some(ceiling)) => Outcome::OverCeiling(ceiling),
         (true, None) => Outcome::Open { undecided: Vec::new() },
+    };
+    let open = match open {
+        Some((pair, failing)) => Some(open_pair(walk, state, posed.at, pair, failing)?),
+        None => None,
+    };
+    Ok((outcome, open))
+}
+
+/// `failing` with each value its places select by spelled at `at`.
+fn open_pair(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    at: Point,
+    pair: &Compared,
+    failing: Failing,
+) -> Result<OpenPair, StateFailure> {
+    let Failing { places: [left, right], form, shown } = failing;
+    let mut place = |(root, steps): (IrRootId, Vec<Step>)| -> Result<OpenPlace, StateFailure> {
+        let root = match state.form().analysis.roots[root.index()].key {
+            IrRootKey::Storage(root) => root,
+            IrRootKey::Holder(binding) => CheckedPlaceRoot::Binding(binding),
+        };
+        let mut selectors = Vec::with_capacity(steps.len());
+        for step in steps.into_iter().take(shown.unwrap_or(usize::MAX)) {
+            let mut text = |value| payloads::spell(walk, state, at, value);
+            let selector = match step {
+                Step::Field(field) => PlaceSelector::Field(field),
+                Step::Payload { variant, field } => PlaceSelector::Payload { variant, field },
+                Step::Deref => PlaceSelector::Deref,
+                Step::Index(value) | Step::Key(value) => PlaceSelector::Index(text(value)?),
+                Step::Entries(set) => PlaceSelector::Entries(text(set)?),
+                Step::Page(value) => PlaceSelector::Page(text(value)?),
+                Step::Range { start, end } => PlaceSelector::Range(text(start)?, text(end)?),
+                Step::All => PlaceSelector::All,
+                Step::Part { part, .. } => PlaceSelector::Part(part),
+                Step::Measure(measure) => PlaceSelector::Measure(measure),
+                // What lies below unknown steps, or the number of a variant,
+                // has no type to name a further step by.
+                Step::Tail(_) => {
+                    selectors.push(PlaceSelector::Descendant(None));
+                    break;
+                }
+                Step::Tag => break,
+            };
+            selectors.push(selector);
+        }
+        Ok(OpenPlace { root, steps: selectors })
+    };
+    Ok(OpenPair {
+        left: place(left)?,
+        right: place(right)?,
+        form,
+        one_argument: pair.one_argument,
+        key_sets: matches!(pair.question, Question::Prefix { key_sets: true, .. }),
     })
+}
+
+/// The argument whose places `access` goes through, which another entry of
+/// the callee's row may share with it; none for key sets, which no entry of
+/// the row names.
+const fn through(access: &CheckedCallAccess) -> Option<u32> {
+    match access {
+        CheckedCallAccess::Below { argument, .. } | CheckedCallAccess::Value { argument } => Some(*argument),
+        CheckedCallAccess::KeySets { .. } => None,
+    }
 }
 
 /// `judgment` over the state at `point`; `None` where a place it compares is
@@ -134,20 +246,25 @@ fn posed(
 ) -> Result<Option<Posed>, StateFailure> {
     let mut pairs = Vec::new();
     match judgment {
-        CheckedSeparationJudgment::Call { exchange, left, rights } => {
+        CheckedSeparationJudgment::Call { exchange, left: first, rights, .. } => {
             let mut made = next_call(state, point)?;
             let question = if *exchange { Question::Exchange } else { Question::Overlap };
             // Where a side names no place, nothing of it is compared.
-            let left = match accessed(state, &mut made, left, true)? {
+            let left = match accessed(state, &mut made, first, true)? {
                 None => return Ok(None),
                 Some(None) => return Ok(Some(Posed { pairs, at: made.before, given: made.given })),
                 Some(Some(left)) => left,
             };
-            for right in rights {
-                match accessed(state, &mut made, right, true)? {
+            for access in rights {
+                match accessed(state, &mut made, access, true)? {
                     None => return Ok(None),
                     Some(None) => {}
-                    Some(Some(right)) => pairs.push((question, left.clone(), right)),
+                    Some(Some(right)) => pairs.push(Compared {
+                        question,
+                        left: left.clone(),
+                        right,
+                        one_argument: through(first).is_some() && through(first) == through(access),
+                    }),
                 }
             }
             Ok(Some(Posed { pairs, at: made.before, given: made.given }))
@@ -156,6 +273,7 @@ fn posed(
             event,
             holder,
             bound: CheckedPreservation::Prefix { include_equal },
+            ..
         } => {
             let mut given = Vec::new();
             let written = match event {
@@ -174,20 +292,24 @@ fn posed(
             ) else {
                 return Ok(None);
             };
-            let asked = |key_sets| Question::Prefix {
-                include_equal: *include_equal,
-                key_sets,
+            let asked = |key_sets, right| Compared {
+                question: Question::Prefix {
+                    include_equal: *include_equal,
+                    key_sets,
+                },
+                left: written.clone(),
+                right,
+                one_argument: false,
             };
-            if let Some(sets) = sets {
-                pairs.push((asked(true), written.clone(), sets));
-            }
-            pairs.push((asked(false), written, named));
+            pairs.extend(sets.map(|sets| asked(true, sets)));
+            pairs.push(asked(false, named));
             Ok(Some(Posed { pairs, at: point, given }))
         }
         CheckedSeparationJudgment::Preserved {
             event,
             holder,
             bound: CheckedPreservation::WindowBound,
+            ..
         } => {
             let CheckedReferenceEvent::Call(CheckedCallAccess::Below {
                 argument,
@@ -213,7 +335,12 @@ fn posed(
                 return Ok(None);
             };
             let length = state.argument_length(made.call, position, &below, made.after)?;
-            pairs.push((Question::WindowBound { length }, written, named));
+            pairs.push(Compared {
+                question: Question::WindowBound { length },
+                left: written,
+                right: named,
+                one_argument: false,
+            });
             Ok(Some(Posed { pairs, at: made.after, given: made.given }))
         }
         CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => Ok(None),
@@ -522,6 +649,15 @@ pub(crate) fn unrecorded(function: &CheckedFunction) -> Vec<u32> {
         .collect()
 }
 
+/// Where a judgment the walk reached compares a place the state does not
+/// name, which leaves its rule's question without an answer.
+pub(crate) fn unresolved(sources: &Sources) -> Option<&NodePath> {
+    sources.unanswered.iter().find_map(|(_, why)| match why {
+        Unsupported::UnresolvedPlace(site) => Some(site),
+        _ => None,
+    })
+}
+
 /// Gives each record of a judgment the judgment's answer, or lists why it
 /// has none.
 pub(crate) fn answer_records(walk: &mut Walk<'_>) -> Result<(), StateFailure> {
@@ -548,11 +684,13 @@ pub(crate) fn answer_records(walk: &mut Walk<'_>) -> Result<(), StateFailure> {
         let mut stopped = None;
         for judgment in judgments {
             match judged.get(*judgment as usize).and_then(Option::as_ref) {
-                None => stopped = Some(Unsupported::Unreached),
+                None => {
+                    stopped.get_or_insert(Unsupported::Unreached);
+                }
                 Some(Err(why)) => stopped = Some(why.clone()),
                 // The first not proved, else one proved only where the
                 // state is contradictory, stands for them all.
-                Some(Ok(answer)) => {
+                Some(Ok(Settled { answer, .. })) => {
                     let weaker = kept.is_none_or(|kept| {
                         kept.outcome == Outcome::Proved
                             && (answer.outcome != Outcome::Proved

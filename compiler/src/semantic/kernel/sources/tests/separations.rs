@@ -8,7 +8,8 @@ use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::audit::audit;
 use super::super::obligations::{self, RecordKind};
 use super::super::{Slot, separations};
-use super::{forms_of, kept};
+use super::{KeptForm, forms_of, kept};
+use crate::semantic::model::{BindingId, CheckedCallAccess, CheckedSeparationJudgment};
 use crate::semantic::place_graph::counted;
 
 const CELLS: &str = "struct Cell {
@@ -70,6 +71,38 @@ fn the_audit_reports_a_lost_answer_and_an_unrecorded_judgment() {
         let defects = audit(&mut state, &unrecorded, &sources).expect("the audit runs").defects;
         assert_eq!(defects.len(), judgments.len(), "{defects:?}");
         assert!(defects.iter().all(|defect| defect.ends_with("has no record")), "{defects:?}");
+    }
+}
+
+/// [EFF-5, REF-2] a judgment the walk reaches that compares a place the
+/// state does not name is listed as such at its site, and is neither proved
+/// nor open: the draft's verdict stops there.
+#[test]
+fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
+    let forms = forms_of(CELLS, &["probe"]);
+    let whole = kept(&forms, "probe");
+    let judged = |form: &KeptForm| {
+        let mut state = form.state().expect("the state forms");
+        form.judged(&mut state, Shortcuts::On).expect("the sources are judged").0
+    };
+    assert_eq!(separations::unresolved(&judged(whole)), None);
+
+    for (number, separation) in whole.function.separations.iter().enumerate() {
+        let mut unnamed = whole.clone();
+        match &mut unnamed.function.separations[number].judgment {
+            CheckedSeparationJudgment::Call { left, .. } => {
+                *left = CheckedCallAccess::Below { argument: 0, steps: None };
+            }
+            CheckedSeparationJudgment::Preserved { holder, .. } => *holder = BindingId(u32::MAX),
+            other => panic!("{other:?} is not posed by the program"),
+        }
+        let sources = judged(&unnamed);
+        assert_eq!(separations::unresolved(&sources), Some(&separation.site));
+        for (record, slot) in unnamed.function.obligations.iter().zip(&sources.answers) {
+            let asked = separations::judgments(&unnamed.function, record)
+                .is_some_and(|judgments| judgments.iter().any(|judgment| *judgment as usize == number));
+            assert!(!asked || matches!(slot, Slot::Unanswered), "{slot:?}");
+        }
     }
 }
 

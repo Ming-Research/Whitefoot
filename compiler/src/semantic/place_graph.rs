@@ -13,7 +13,8 @@
 //! reader's to say ([`Judge`]), so the graph holds no rule of its own.
 //!
 //! [`ends`] is that walk for a reader that keeps more than how two paths
-//! stand, and poses a question of its own at a position ([`Inquiry`]).
+//! stand, and poses a question of its own at a position ([`Inquiry`]). It
+//! gives one pair of paths for a state the reader asks about.
 //!
 //! [`Pairing`] is the same walk for a reader that keeps more than one answer
 //! of a pair of paths ([`Fold`]): it finds every state some pair of paths ends
@@ -799,17 +800,68 @@ pub(crate) trait Inquiry {
     ) -> Result<Option<Self::State>, Self::Failure>;
 }
 
-/// Every state some pair of paths of `left` and `right` ends in, each once.
+/// The states the pairs of paths of two nodes end in, each once and in the
+/// order the walk met them, each with one pair of paths that ends in it.
+pub(crate) struct Ends<T> {
+    finals: Vec<Point<T>>,
+    /// Each state of each pair of nodes met, with where it was one step above.
+    met: HashMap<(PlaceId, PlaceId, Past), Stepped<T>>,
+}
+
+type Stepped<T> = Rc<[(T, Option<Point<T>>)]>;
+
+/// One position of a pair of paths, from their roots on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Passed<T> {
+    /// The nodes the two paths reach; one that has ended keeps its last.
+    pub(crate) nodes: (PlaceId, PlaceId),
+    /// The one path whose step it is, where the other has ended.
+    pub(crate) only: Option<Side>,
+    /// The state below it.
+    pub(crate) state: T,
+}
+
+impl<T: Copy + Eq> Ends<T> {
+    pub(crate) fn states(&self) -> impl Iterator<Item = T> {
+        self.finals.iter().map(|end| end.state)
+    }
+
+    /// One pair of paths that ends in `state`, the first the walk met.
+    pub(crate) fn pair(&self, state: T) -> Vec<Passed<T>> {
+        let mut passed = Vec::new();
+        let mut at = self.finals.iter().find(|end| end.state == state).copied();
+        while let Some(Point { left, right, past, state }) = at {
+            passed.push(Passed {
+                nodes: (left, right),
+                only: match past {
+                    Past::Neither => None,
+                    Past::Left => Some(Side::Left),
+                    Past::Right => Some(Side::Right),
+                },
+                state,
+            });
+            at = self
+                .met
+                .get(&(left, right, past))
+                .and_then(|met| met.iter().find(|(met, _)| *met == state))
+                .and_then(|(_, above)| *above);
+        }
+        passed.reverse();
+        passed
+    }
+}
+
+/// Every state some pair of paths of `left` and `right` ends in.
 pub(crate) fn ends<I: Inquiry>(
     inquiry: &mut I,
     left: PlaceId,
     right: PlaceId,
-) -> Result<Vec<I::State>, I::Failure> {
+) -> Result<Ends<I::State>, I::Failure> {
     fn states<I: Inquiry>(
         inquiry: &mut I,
-        met: &mut Met<I::State>,
+        met: &mut HashMap<(PlaceId, PlaceId, Past), Stepped<I::State>>,
         at @ (left, right, past): (PlaceId, PlaceId, Past),
-    ) -> Result<Rc<[I::State]>, I::Failure> {
+    ) -> Result<Stepped<I::State>, I::Failure> {
         if let Some(met) = met.get(&at) {
             return Ok(Rc::clone(met));
         }
@@ -820,25 +872,34 @@ pub(crate) fn ends<I: Inquiry>(
             _ => None,
         };
         if let Some((one, other)) = roots {
-            found.extend(inquiry.roots(one, other));
+            found.extend(inquiry.roots(one, other).map(|state| (state, None)));
         } else {
             let mut above = Vec::new();
             let mut kept = HashSet::new();
-            for before in graph.before(left, right, past) {
+            for before @ (left, right, past) in graph.before(left, right, past) {
                 let states = states(inquiry, met, before)?;
-                above.extend(states.iter().copied().filter(|state| kept.insert(*state)));
+                above.extend(
+                    states
+                        .iter()
+                        .filter(|(state, _)| kept.insert(*state))
+                        .map(|(state, _)| Point { left, right, past, state: *state }),
+                );
             }
             let mut kept = HashSet::new();
-            for state in above {
+            for point in above {
                 let below = match past {
-                    Past::Neither => inquiry.both(state, left, right)?,
-                    Past::Left => inquiry.left_on(state, left)?,
-                    Past::Right => inquiry.right_on(state, right)?,
+                    Past::Neither => inquiry.both(point.state, left, right)?,
+                    Past::Left => inquiry.left_on(point.state, left)?,
+                    Past::Right => inquiry.right_on(point.state, right)?,
                 };
-                found.extend(below.filter(|state| kept.insert(*state)));
+                found.extend(
+                    below
+                        .filter(|state| kept.insert(*state))
+                        .map(|state| (state, Some(point))),
+                );
             }
         }
-        let found = Rc::<[I::State]>::from(found);
+        let found = Stepped::from(found);
         met.insert(at, Rc::clone(&found));
         Ok(found)
     }
@@ -850,13 +911,23 @@ pub(crate) fn ends<I: Inquiry>(
         for right in &rights {
             for past in [Past::Neither, Past::Left, Past::Right] {
                 let states = states(inquiry, &mut met, (*left, *right, past))?;
-                finals.extend(states.iter().copied().filter(|state| kept.insert(*state)));
+                finals.extend(
+                    states
+                        .iter()
+                        .filter(|(state, _)| kept.insert(*state))
+                        .map(|(state, _)| Point {
+                            left: *left,
+                            right: *right,
+                            past,
+                            state: *state,
+                        }),
+                );
             }
         }
     }
     #[cfg(test)]
     counted::add(met.len(), 0);
-    Ok(finals)
+    Ok(Ends { finals, met })
 }
 
 /// Which of the two paths a pair of nodes has walked past the other's end.

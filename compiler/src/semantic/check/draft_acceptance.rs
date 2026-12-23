@@ -37,11 +37,11 @@
 
 use std::sync::PoisonError;
 
-use super::acceptance::separation_kind;
+use super::references::{self, InvalidationEvent};
 use super::{CheckStop, TypeContext, repairs};
 use crate::NodePath;
 use crate::semantic::analysis_form::DraftStop;
-use crate::semantic::entailment::{ObligationFamily, separation_residual};
+use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
@@ -49,13 +49,13 @@ use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
-use crate::semantic::kernel::sources::{Answer, Drafted, ExitAnswer, Slot, Sources, separations};
-use crate::semantic::model::CheckedFunction;
+use crate::semantic::kernel::sources::{Answer, Claim, Drafted, ExitAnswer, Slot, Sources, separations};
+use crate::semantic::model::{CheckedFunction, CheckedSeparationJudgment};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::range_judgment::{RangeJudgment, for_each_call};
 use crate::semantic::{
     DerivedDisposition, RelationPlace, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation,
-    SemanticRule, StaticObligationDisposition,
+    SemanticRule, SemanticUnsupported, StaticObligationDisposition, UnsupportedSemanticFeature,
 };
 
 /// What owes a goal the new checker judges.
@@ -137,6 +137,20 @@ impl TypeContext<'_> {
                 Err(stop) => stop,
             }));
         }
+        // The rules give every place such a judgment compares, so one the new
+        // checker's state does not name leaves no verdict to give: the active
+        // checker answers other questions.
+        if let Some(Ok(sources)) = self.draft_runs.get(&function.id).map(|run| &**run)
+            && let Some(site) = separations::unresolved(sources)
+        {
+            return Some(Err(match self.declarations.node_location(site) {
+                Ok(node) => CheckStop::Unsupported(SemanticUnsupported {
+                    feature: UnsupportedSemanticFeature::UnresolvedPlace,
+                    node,
+                }),
+                Err(stop) => stop,
+            }));
+        }
         let deciding = self.deciding(function, functions, range);
         #[cfg(test)]
         if let Err(kept) = &deciding {
@@ -174,7 +188,7 @@ impl TypeContext<'_> {
         }
         Some(match failure {
             None => Ok(()),
-            Some(failure) => match self.draft_issue(function, &failure) {
+            Some(failure) => match self.draft_issue(function, sources, &failure) {
                 Ok(issue) => Err(CheckStop::source_issue(issue)),
                 Err(stop) => Err(stop),
             },
@@ -378,15 +392,12 @@ impl TypeContext<'_> {
 
     /// The rejection of one goal the new checker does not prove, at the
     /// construct that owes it, with its payload and repair.
-    fn draft_issue(&self, function: &CheckedFunction, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
+    fn draft_issue(&self, function: &CheckedFunction, sources: &Sources, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
         if let Some(rejection) = failure.certificate {
             return self.certificate_issue(rejection);
         }
         if failure.kind.separation() {
-            let Owed::Record(record) = failure.owed else {
-                return Err(SemanticCompilerFailure::ObligationContract.into());
-            };
-            return self.separation_issue(function, record);
+            return self.separation_issue(function, sources, failure);
         }
         let payload = failure
             .answer
@@ -441,25 +452,59 @@ impl TypeContext<'_> {
     }
 
     /// The rejection of a judgment of places the new checker does not prove
-    /// [EFF-5, OP-11, REF-2], as `record`'s pair of paths shows it.
-    fn separation_issue(&self, function: &CheckedFunction, record: &ObligationRecord) -> Result<SemanticIssue, CheckStop> {
-        let ObligationSubject::Source { family, .. } = record.subject else {
-            return Err(SemanticCompilerFailure::ObligationContract.into());
+    /// [EFF-5, OP-11, REF-2], by the pair of them it kept as open.
+    fn separation_issue(
+        &self,
+        function: &CheckedFunction,
+        sources: &Sources,
+        failure: &Failure<'_>,
+    ) -> Result<SemanticIssue, CheckStop> {
+        let missing = SemanticCompilerFailure::ObligationContract;
+        let (Owed::Record(record), Claim::Separation(number)) = (failure.owed, &failure.answer.goal.claim) else {
+            return Err(missing.into());
         };
-        let (ObligationFamily::CallSeparation(query)
-        | ObligationFamily::ExchangeSeparation(query)
-        | ObligationFamily::ReferencePreservation(query)) = family
-        else {
-            return Err(SemanticCompilerFailure::ObligationContract.into());
+        let judgment = function.separations.get(*number as usize).ok_or(missing)?;
+        let open = match sources.separations.get(*number as usize) {
+            Some(Some(Ok(settled))) => settled.open.as_ref().ok_or(missing)?,
+            _ => return Err(missing.into()),
         };
-        let separation = function
-            .call_separations
-            .get(query as usize)
-            .ok_or(SemanticCompilerFailure::ObligationContract)?;
+        let kind = match &judgment.judgment {
+            CheckedSeparationJudgment::Call { exchange, names, .. } => SemanticIssueKind::UndischargedCallSeparation {
+                residual: open
+                    .form
+                    .render(&self.render_open_place(&open.left, names)?, &self.render_open_place(&open.right, names)?),
+                mechanical_fix: if *exchange {
+                    repairs::EXCHANGE_SEPARATION
+                } else {
+                    repairs::call_separation(open.form, open.one_argument)
+                }
+                .to_owned(),
+            },
+            CheckedSeparationJudgment::Preserved { happened, .. } => {
+                let ObligationSubject::Source {
+                    family: ObligationFamily::ReferencePreservation(query),
+                    ..
+                } = record.subject
+                else {
+                    return Err(missing.into());
+                };
+                let used = function
+                    .call_separations
+                    .get(query as usize)
+                    .and_then(|question| question.reference_use.as_ref())
+                    .ok_or(missing)?;
+                SemanticIssueKind::InvalidReferenceUse {
+                    binder: used.binder.clone(),
+                    event: if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { *happened },
+                    mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
+                }
+            }
+            CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => return Err(missing.into()),
+        };
         Ok(SemanticIssue {
             rule: record.rule,
             location: self.declarations.node_location(&record.site)?,
-            kind: separation_kind(function, record.rule, family, separation_residual(separation))?,
+            kind,
             request: None,
         })
     }
@@ -753,23 +798,9 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
             body.push(failure);
         }
     }
-    // The records of one judgment share its answer: the first the active
-    // checker leaves unproved too shows it best.
-    let proved_before = |record: &ObligationRecord| {
-        function
-            .obligations
-            .iter()
-            .zip(&function.entailment.answers)
-            .find(|(listed, _)| std::ptr::eq(*listed, record))
-            .and_then(|(_, answer)| *answer)
-            .is_some_and(|answer| answer.discharged(&function.entailment))
-    };
-    body.sort_by_key(|failure| {
-        (
-            failure.answer.order,
-            failure.kind.separation() && matches!(failure.owed, Owed::Record(record) if proved_before(record)),
-        )
-    });
+    // The records of one judgment share its answer and its order, and stay as
+    // listed.
+    body.sort_by_key(|failure| failure.answer.order);
     exits.sort_by(|(left, first), (right, second)| {
         left.components()
             .cmp(right.components())

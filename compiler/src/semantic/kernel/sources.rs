@@ -187,6 +187,9 @@ pub(crate) enum Unsupported {
     /// A write beside the protected regions of a block's observation, which
     /// no rule of the draft judges [HOLD-1].
     HeldSeparation,
+    /// A place a judgment of places compares, at a point the walk reaches,
+    /// that the state does not name [EFF-5, OP-11, REF-2]: at which node.
+    UnresolvedPlace(NodePath),
     /// Two targets of one atomic statement, which the draft gives one target
     /// alone [SHARE-2].
     AtomicTargets,
