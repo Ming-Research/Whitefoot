@@ -61,4 +61,4 @@ jobs:
 
           sed -i 's/"ignored"/"ok"/' compiler/tests/conformance/adapter/ledger.rs
           run "ledger: an unsupported entry ends ok" cargo test --manifest-path compiler/Cargo.toml --locked --offline \
-            --test conformance -- named_ledger_entries_are_judged_alone_and_said_by_name
+            --test corpus -- named_ledger_entries_are_judged_alone_and_said_by_name
