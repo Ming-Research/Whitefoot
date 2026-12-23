@@ -310,7 +310,7 @@ theorem part_typed (laws : StateLaws σ) {o : ObservationStep} {w w' : Owned} {t
         split at hp
         · next ht =>
           cases hp
-          refine laws.parts (fun _ => none) w ty [.payload v f] [i] t w' hw ?_ ha
+          refine laws.parts (fun _ => none) w ty [.payload v f] [i] _ w' hw ?_ ha
           simp only [walkPath, h1, h5, ht, ha, Option.map_some, ↓reduceIte]
         · cases hp
   | index z =>
@@ -347,7 +347,7 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
   name : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
     σ.constant x = none ∧ ∀ e, f.lookup x = some e → e.ty = ty ∧ ∀ w, e.held = .owned w →
       inTypeRange σ (.owned w) ty = true ∧ (typed = true → σ.typed w ty = true) ∧
-        ∀ v, E.ver k = .ok v → Sub σ E.labels I v [] w ty
+        ∀ v, E.nameVer k = .ok v → Sub σ E.labels I v.1 (v.2.map (Der.Step.val I.val)) w ty
   here : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
     typed = true ∨ (defaultHeld σ ty).isSome = true ∨ x ∈ C.read ∨
       (∃ a, E.key (.ex x) = .ok a ∧ 1 ≤ I.val a) → ∃ e w, f.lookup x = some e ∧ e.held = .owned w
@@ -1060,7 +1060,10 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     cases pure_ok h
     have X := termTr_den laws R a x hx
     have Y := termTr_den laws R b y hy
-    refine add_den (X.num R he) (Y.num R he') _ (· + ·) _ _ (by simp only [evalVal]) (fun m n _ _ h1 h2 => ?_)
+    refine add_den (X.num R he) (Y.num R he') _ (· + ·) _ _ (by
+      simp only [evalVal]
+      cases (evalVal σ.toRelSetting f a).bind Val.asInt <;>
+        cases (evalVal σ.toRelSetting f b).bind Val.asInt <;> rfl) (fun m n _ _ h1 h2 => ?_)
       fun l hl => (List.mem_append.1 hl).elim (X.2 l) (Y.2 l)
     rw [Der.Affine.add_def, Der.Affine.eval_add, h1, h2]
   | .sub a b, r, h => by
@@ -1072,7 +1075,10 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     cases pure_ok h
     have X := termTr_den laws R a x hx
     have Y := termTr_den laws R b y hy
-    refine add_den (X.num R he) (Y.num R he') _ (· - ·) _ _ (by simp only [evalVal]) (fun m n _ _ h1 h2 => ?_)
+    refine add_den (X.num R he) (Y.num R he') _ (· - ·) _ _ (by
+      simp only [evalVal]
+      cases (evalVal σ.toRelSetting f a).bind Val.asInt <;>
+        cases (evalVal σ.toRelSetting f b).bind Val.asInt <;> rfl) (fun m n _ _ h1 h2 => ?_)
       fun l hl => (List.mem_append.1 hl).elim (X.2 l) (Y.2 l)
     rw [Der.Affine.sub_def, Der.Affine.eval_sub, h1, h2]
   | .mul a b, r, h => by
@@ -1085,7 +1091,10 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     cases pure_ok h
     have X := termTr_den laws R a x hx
     have Y := termTr_den laws R b y hy
-    refine add_den (X.num R he) (Y.num R he') _ (· * ·) _ _ (by simp only [evalVal]) (fun m n h3 h4 h1 h2 => ?_)
+    refine add_den (X.num R he) (Y.num R he') _ (· * ·) _ _ (by
+      simp only [evalVal]
+      cases (evalVal σ.toRelSetting f a).bind Val.asInt <;>
+        cases (evalVal σ.toRelSetting f b).bind Val.asInt <;> rfl) (fun m n h3 h4 h1 h2 => ?_)
       fun l hl => (List.mem_append.1 hl).elim (X.2 l) (Y.2 l)
     unfold mulTr at he''
     split at he''
@@ -1105,12 +1114,13 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     unfold termTr at h
     obtain ⟨e, he, h⟩ := bind_ok h
     cases pure_ok h
-    refine ⟨⟨⟨fun v hv => ⟨fun h => by cases h, fun z hz => ?_⟩, fun _ h => by cases h⟩, fun h => by cases h⟩,
-      fun l hl => by cases hl⟩
-    refine opaque_den R he z ?_
-    rw [hz] at hv
-    simp only [evalInt, hv]
-    rfl
+    have N : NumDen C f I ⟨.num e, false, true, none, []⟩ e (.row q tys args) := by
+      refine ⟨fun v hv => ⟨fun h => by cases h, fun z hz => ?_⟩, fun _ h => by cases h⟩
+      refine opaque_den R he z ?_
+      rw [hz] at hv
+      simp only [evalInt, hv]
+      rfl
+    exact ⟨⟨N, fun h => by cases h⟩, fun l hl => by cases hl⟩
   | .entry _, _, h => by unfold termTr at h; cases h
   | .deref _, _, h => by unfold termTr at h; cases h
 

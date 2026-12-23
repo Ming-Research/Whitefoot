@@ -196,6 +196,44 @@ structure Res (σ : StateSetting) where
   need : Option (List Lit) := some []
   facts : List Lit := []
 
+/-- A symbolic path, each subscript the value it names. -/
+def pathTr (E : Env σ) (p : SPath) : Tr σ (List Der.Step) :=
+  p.mapM fun s => match s with
+    | .index x => do
+      let v ← E.ver (.node x)
+      let a ← E.key (.read v [])
+      return .sub (Affine.var a)
+    | .field f => return .sel (← E.label (.field f))
+    | .payload v f => return .sel (← E.label (.payload v f))
+
+/-- Whether a version along a path has the type of a node. -/
+def Env.reaches (E : Env σ) (ver : String) (path : SPath) (ty : σ.Ty) : Bool :=
+  ((E.st.tyOf ver).bind fun t => pathTy σ t path).any (σ.sameTy ty)
+
+/-- The part a node is a copy of: a read, a value that is another where it
+exists, and a version that is a value. -/
+def Env.copyOf (E : Env σ) (n : SNode σ) : Option (String × SPath) :=
+  (match n.kind with
+    | .val (.read ver path) => some (ver, path)
+    | .val (.guarded [] (some x)) | .ver (.value x) => some (x, [])
+    | _ => none).filter fun c => E.reaches c.1 c.2 n.ty
+
+/-- The version a node's parts are read at, and the path there: that of what it
+is a copy of, so that two reads of one place name one version. -/
+def Env.origin (E : Env σ) : Nat → String → Tr σ (Nat × List Der.Step)
+  | 0, x => (E.ver (.node x)).map (·, [])
+  | n + 1, x =>
+    match (E.st.node? x).bind E.copyOf with
+    | some c => do
+      let o ← E.origin n c.1
+      let p ← pathTr E c.2
+      return (o.1, o.2 ++ p)
+    | none => (E.ver (.node x)).map (·, [])
+
+def Env.nameVer (E : Env σ) : VerKey → Tr σ (Nat × List Der.Step)
+  | .node x => E.origin E.st.nodes.length x
+  | k => (E.ver k).map (·, [])
+
 def isOne (a : Der.Atom) : Lit := .eq (Affine.var a - Affine.ofConst 1)
 
 /-- That a node holds a value, by its atom. -/
@@ -307,9 +345,9 @@ def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
     | none =>
       match E.nameAt C x with
       | some (k, ty, typed) => do
-        let v ← E.ver k
+        let v ← E.nameVer k
         let need ← nameNeed E C x ty typed
-        return { shape := .at v [] ty, sure := (σ.range ty).isSome, typed, need := some need }
+        return { shape := .at v.1 v.2 ty, sure := (σ.range ty).isSome, typed, need := some need }
       | none =>
         match σ.constant x with
         | some (_, some z) => .ok { shape := .num (Affine.ofConst z), sure := true }
@@ -639,19 +677,6 @@ def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
 
 /-! ## Versions -/
 
-/-- A symbolic path, each subscript the value it names. -/
-def pathTr (E : Env σ) (p : SPath) : Tr σ (List Der.Step) :=
-  p.mapM fun s => match s with
-    | .index x => do
-      let v ← E.ver (.node x)
-      return .sub (Affine.var (← E.key (.read v [])))
-    | .field f => return .sel (← E.label (.field f))
-    | .payload v f => return .sel (← E.label (.payload v f))
-
-/-- Whether a version along a path has the type of a node. -/
-def Env.reaches (E : Env σ) (ver : String) (path : SPath) (ty : σ.Ty) : Bool :=
-  ((E.st.tyOf ver).bind fun t => pathTy σ t path).any (σ.sameTy ty)
-
 /-- The place and the type of the part a field of a construction of a type and
 a tag gives. -/
 def fieldPart (σ : StateSetting) (ty : σ.Ty) (tag : Nat) : SStep → Option (Nat × σ.Ty)
@@ -698,16 +723,15 @@ def Env.selectCases (E : Env σ) (x : String) : List Cond :=
 version's definition of the problem. -/
 def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
   let self ← E.ver (.node n.name)
-  let copy := fun (ver : String) (path : SPath) =>
-    if E.reaches ver path n.ty then do
-      return [(self, VerDef.write self [] (.read (← E.ver (.node ver)) (← pathTr E path)))]
-    else (.error .none : Tr σ (List (Nat × VerDef)))
+  match E.copyOf n with
+  | some c => do
+    let v ← E.ver (.node c.1)
+    let p ← pathTr E c.2
+    return [(self, .write self [] (.read v p))]
+  | none =>
   match n.kind with
-  | .val (.read ver path) => copy ver path
-  | .val (.guarded [] (some x)) => copy x []
   | .val (.construct tag fields) =>
     if E.builds n.ty tag fields then fieldsTr E n.name 0 fields else .error .none
-  | .ver (.value x) => copy x []
   | .ver (.write old place w) =>
     if (E.st.tyOf old).any (σ.sameTy n.ty) then do
       let p ← pathTr E place
