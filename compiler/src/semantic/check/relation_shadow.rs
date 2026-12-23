@@ -57,6 +57,8 @@ use super::{
 /// One relation formed by the new formation, waiting for the active
 /// formation's outcome.
 pub(super) struct Shadow {
+    /// Whether the new formation formed it.
+    formed: bool,
     /// What a test's recording keeps, where a test records.
     record: Option<Recorded>,
     /// The draft's rejection of a refused form, under the draft's rules.
@@ -106,6 +108,11 @@ struct Recorded {
 }
 
 impl Shadow {
+    /// Whether the new formation formed the relation.
+    pub(super) fn formed(&self) -> bool {
+        self.formed
+    }
+
     /// Records this relation with the active formation's outcome `old`, and
     /// gives the outcome of the rules the unit is judged under: the draft's
     /// rejection where it has one and `active` is no rejection it yields to,
@@ -209,6 +216,7 @@ impl Checker<'_, '_> {
         let mut text = WrittenText::default();
         let new = formed_at(&site, &mut text);
         self.keep_contract(&site, node, selector, &new, &text);
+        let formed = new.is_ok();
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -226,7 +234,7 @@ impl Checker<'_, '_> {
         } else {
             None
         };
-        Some(Shadow { record, draft })
+        Some(Shadow { formed, record, draft })
     }
 
     /// Whether the unit's contract table is filled for the new checker's
@@ -254,6 +262,18 @@ impl Checker<'_, '_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .add_invariant_name(name);
+    }
+
+    /// Whether the unit's contract table holds each of the `count` invariants
+    /// the type `nominal` declares.
+    pub(super) fn holds_invariants(&self, nominal: crate::semantic::model::NominalId, count: usize) -> bool {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .invariants(nominal)
+            .len()
+            == count
     }
 
     /// Keeps a contract's or an invariant's relation `new`, formed at

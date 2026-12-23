@@ -13,7 +13,7 @@ use crate::NodePath;
 use crate::semantic::kernel::relation::Step;
 use crate::semantic::kernel::sources::Names;
 use crate::semantic::kernel::sources::contracts::ContractTable;
-use crate::semantic::kernel::sources::obligations::{ObligationKey, path_text};
+use crate::semantic::kernel::sources::obligations::{ObligationKey, RecordKind, path_text};
 use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::model::{CheckedFunction, FunctionId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
@@ -37,6 +37,18 @@ pub(crate) enum Position {
     /// The state of an atomic statement's target of this ordinal, at an edge
     /// that leaves its block.
     Target(u32),
+}
+
+impl Position {
+    /// The kind of record an obligation at this position has.
+    pub(crate) const fn kind(self) -> RecordKind {
+        match self {
+            Self::Argument { .. } => RecordKind::CarriedRequirement,
+            Self::Result(_) | Self::Parameter(_) => RecordKind::CarriedPostcondition,
+            Self::Formed => RecordKind::Construction,
+            Self::Target(_) => RecordKind::AtomicExit,
+        }
+    }
 }
 
 /// One carried obligation of a source node.

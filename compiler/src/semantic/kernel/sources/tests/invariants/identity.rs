@@ -279,6 +279,31 @@ fn an_atomic_statements_carried_obligation_has_one_key_at_every_leaving_edge() {
     });
 }
 
+/// [DIAG-2] the obligations of an atomic statement keep a derivation for each
+/// leaving edge, told apart by the statement that leaves there. The control
+/// drops one edge's answer, and the audit misses it.
+#[test]
+fn each_leaving_edge_of_an_atomic_statement_has_its_own_answer() {
+    let forms = forms_of(&format!("{LEAVES}{PARTS}\n{SETTLE}"), &["settle"]);
+    let form = kept(&forms, "settle");
+    let mut state = form.state().expect("the state forms");
+    let mut sources = form
+        .sources(&mut state, &mut Scripted::all(Outcome::Proved))
+        .expect("the sources form");
+    let sites = records_of(form, RecordKind::AtomicExit)
+        .into_iter()
+        .map(|record| Some(form.function.obligations[record as usize].site.clone()))
+        .collect::<Vec<_>>();
+    let exits = |sources: &Sources| drafts(sources).into_iter().map(|carried| carried.exit.clone()).collect::<Vec<_>>();
+    assert_eq!(exits(&sources), sites, "two invariants at each of two edges");
+    assert_ne!(sites[0], sites[2], "two edges");
+    let mut defects = |sources: &Sources| audit(&mut state, &form.function, sources).expect("the audit runs").defects;
+    assert_eq!(defects(&sources), Vec::<String>::new());
+    sources.draft_only.remove(0);
+    let found = defects(&sources);
+    assert!(found.iter().any(|defect| defect.contains("no goal of its identity")), "{found:?}");
+}
+
 /// [DIAG-2, FN-9] a read a postcondition forms is owed at each return that
 /// selects the clause: one obligation of the function under one key, with a
 /// record for each return.

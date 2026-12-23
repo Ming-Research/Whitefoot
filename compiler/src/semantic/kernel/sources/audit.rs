@@ -80,8 +80,10 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             ) => !inputs.is_empty() && !listed.contains_key(&number),
             // [PRF-1] a certificate's verdict answers its steps' bounds.
             (RecordKind::CertificateBounds, Some(Slot::Certified)) => true,
+            // [REL-3, OP-11] the draft's rules do not owe it.
+            (RecordKind::CarriedRequirement, Some(Slot::Unowed)) => continue,
             (RecordKind::Other | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
-            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified) | None) => {
+            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -155,7 +157,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                     check_claim(state, &answer.goal.claim, &mut audit.defects);
                 }
             }
-            Slot::Unanswered | Slot::Other | Slot::Certified => {}
+            Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => {}
         }
     }
     if sources.keys.len() != function.obligations.len() {

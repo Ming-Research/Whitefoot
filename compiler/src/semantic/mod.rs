@@ -1878,6 +1878,10 @@ pub enum UnsupportedSemanticFeature {
     RangeCallFootprint,
     /// A page's length in a postcondition has no return-site measure term yet.
     PageLengthPostcondition,
+    /// Under the draft's rules, a type invariant a function owes [REL-3, INV-2]
+    /// that neither checker judges: the new checker leaves the function to the
+    /// active one, which has no record of it.
+    UnjudgedTypeInvariant,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.

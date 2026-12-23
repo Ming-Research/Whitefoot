@@ -82,6 +82,8 @@ pub(crate) enum TypeSite {
     Exit,
     /// At a formation of a value of the type.
     Formation,
+    /// At an edge that leaves an atomic block [SHARE-2].
+    AtomicExit,
 }
 
 /// What a rejection of a goal carries.
@@ -132,8 +134,7 @@ pub(crate) fn payload(
         RecordKind::CarriedRequirement => ("REL-6", Some(Place::TypeInvariant(TypeSite::Call))),
         RecordKind::CarriedPostcondition => ("REL-6", Some(Place::TypeInvariant(TypeSite::Exit))),
         RecordKind::Construction => ("REL-6", Some(Place::TypeInvariant(TypeSite::Formation))),
-        // Never judged: the state models no edge that leaves the block.
-        RecordKind::AtomicExit => ("REL-6", None),
+        RecordKind::AtomicExit => ("REL-6", Some(Place::TypeInvariant(TypeSite::AtomicExit))),
         RecordKind::HeaderInvariant => ("REL-6", Some(Place::LoopHeaderInvariant)),
         RecordKind::LocalInvariant => ("REL-6", Some(Place::LocalInvariant)),
         RecordKind::RelationBounds(RelationPlace::Requirement) => ("REL-6", Some(Place::Requirement)),

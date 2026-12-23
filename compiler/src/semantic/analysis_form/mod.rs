@@ -76,8 +76,16 @@ pub(crate) struct SourceNames<'a> {
 }
 
 /// What the new checker gave of one function under the draft's rules: its
-/// fact sources judged by the one derivation, or what stopped them.
-pub(crate) type DraftRun = Result<super::kernel::sources::Sources, DraftStop>;
+/// fact sources judged by the one derivation, or what stopped them, and the
+/// invariants it owes that only the new checker judges.
+#[derive(Clone, Debug)]
+pub(crate) struct DraftRun {
+    pub(crate) sources: Result<super::kernel::sources::Sources, DraftStop>,
+    /// Each carried invariant the function owes with no record of the active
+    /// checker's: where the function keeps the active verdict, nothing else
+    /// judged them.
+    pub(crate) unrecorded: Vec<super::kernel::invariant::positions::Unrecorded>,
+}
 
 /// Why the new checker formed no fact sources of a function.
 #[derive(Clone, Debug)]
@@ -116,11 +124,17 @@ pub(crate) fn check_form(
     super::kernel::permission::recording::observe(function, &form, inputs);
     Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
         if let Some(over) = super::kernel::invariant::positions::over_limit(function, &form, inputs) {
-            return Err(DraftStop::OverLimit(Box::new(over)));
+            return DraftRun {
+                sources: Err(DraftStop::OverLimit(Box::new(over))),
+                unrecorded: Vec::new(),
+            };
         }
-        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY)
-            .map(|(sources, _)| sources)
-            .map_err(|_| DraftStop::State)
+        let judged =
+            super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY);
+        DraftRun {
+            sources: judged.map(|(sources, _)| sources).map_err(|_| DraftStop::State),
+            unrecorded: super::kernel::invariant::positions::unrecorded(function, &form, inputs),
+        }
     }))
 }
 

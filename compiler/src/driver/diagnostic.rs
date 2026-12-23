@@ -1187,6 +1187,7 @@ variant_names! {
         RecursiveNominalLayout, OwnershipJoin, OperationFamily,
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
+        UnjudgedTypeInvariant,
     }
 }
 
@@ -1577,6 +1578,12 @@ impl Report for SemanticUnsupported {
         let Self { feature, node: _ } = self;
         if *feature == UnsupportedSemanticFeature::PageLengthPostcondition {
             fields.field("reason", &"not yet supported: a page's length in a postcondition");
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedTypeInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a type's invariant owed here, in a function that holds a form the new checker does not judge",
+            );
         }
         feature.name()
     }

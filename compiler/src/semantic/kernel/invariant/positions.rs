@@ -19,15 +19,17 @@
 //! type over the limit is the function's refusal. A construction a `const`
 //! item writes is in no function; `judge_constant_limit` judges it.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
+use super::identity::{self, CarriedIdentity, Position};
 use super::limit::{CarriedSet, Excess};
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrFunction, IrInstruction, IrType, IrValueId};
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::kernel::relation::Step;
-use crate::semantic::kernel::state::Types;
+use crate::semantic::kernel::state::{StorageRow, Types};
 use crate::semantic::model::{CheckedFunction, CheckedMode, CheckedNominalKind, CheckedType, NominalId};
 
 /// A parameter whose type, or whose referent's type, may carry invariants.
@@ -58,16 +60,27 @@ pub(crate) fn parameters(function: &CheckedFunction) -> impl Iterator<Item = Tak
     taken(function.parameters.iter().map(|parameter| (parameter.mode, parameter.ty)))
 }
 
-/// The parameters of the callee of `row` that are positions, each of the
-/// type the instance declares it with [FN-2].
+/// The parameters of the callee of `row` whose arguments a call owes as
+/// requirements, each of the type the instance declares it with [FN-2]. The
+/// exchange owes OP-11's conditions alone [REL-3, GRAM-13]: it leaves each
+/// value whole in the other place, where the next position judges it.
 pub(crate) fn arguments(row: &EntailmentCallee) -> impl Iterator<Item = Taken> + '_ {
+    (!exchanges(row)).then(|| row_parameters(row)).into_iter().flatten()
+}
+
+/// Whether `row` is the exchange's [OP-11].
+pub(crate) fn exchanges(row: &EntailmentCallee) -> bool {
+    row.storage_row == Some(StorageRow::Exchange)
+}
+
+fn row_parameters(row: &EntailmentCallee) -> impl Iterator<Item = Taken> + '_ {
     taken(row.parameter_modes.iter().copied().zip(row.parameter_types.iter().copied()))
 }
 
 /// The reference parameters `row` writes that are positions: the exit
 /// version of each one's referent is a postcondition's [REL-3].
 pub(crate) fn written(row: &EntailmentCallee) -> impl Iterator<Item = Taken> + '_ {
-    arguments(row).filter(|taken| {
+    row_parameters(row).filter(|taken| {
         taken.referent
             && row
                 .parameter_writes
@@ -173,6 +186,120 @@ pub(crate) enum LimitSite {
     Construct(NodePath),
 }
 
+fn types_of<'i>(inputs: &AnalysisInputs<'i>) -> Types<'i> {
+    Types {
+        nominals: inputs.nominals,
+        elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
+    }
+}
+
+/// The positions the construct `instruction` of `form` has, each with its
+/// type: a call's arguments, a formed value or the state an atomic statement
+/// holds.
+fn at_construct(
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+    instruction: &IrAnalysisInstruction,
+) -> Vec<(Position, CheckedType)> {
+    match instruction {
+        IrAnalysisInstruction::Construct { nominal, .. } => formed(types_of(inputs), *nominal)
+            .map(|ty| (Position::Formed, ty))
+            .into_iter()
+            .collect(),
+        IrAnalysisInstruction::Hold { held, target, .. } => content_type(form, held.content)
+            .map(|ty| (Position::Target(*target), ty))
+            .into_iter()
+            .collect(),
+        IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => inputs
+            .callees
+            .get(call.callee.0 as usize)
+            .into_iter()
+            .flat_map(arguments)
+            .map(|taken| {
+                let position = Position::Argument {
+                    callee: call.callee,
+                    parameter: taken.ordinal,
+                };
+                (position, taken.ty)
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A carried invariant a function owes that the active checker forms no
+/// record for.
+#[derive(Clone, Debug)]
+pub(crate) struct Unrecorded {
+    /// The call, the formation or the atomic statement that owes it, or for
+    /// an exit's the node that declares its result or parameter.
+    pub(crate) site: NodePath,
+    /// The invariant's declaration.
+    pub(crate) clause: NodePath,
+    /// Whether the type at the position declares it, and no part of it does.
+    pub(crate) own: bool,
+}
+
+/// Each invariant `function`, whose analysis phase is `form`, owes at one of
+/// its positions [REL-3] with no record of its identity.
+pub(crate) fn unrecorded(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Vec<Unrecorded> {
+    let types = types_of(inputs);
+    let mut owed = Vec::new();
+    if !(inputs.names.supplied)(function.id) {
+        let results = own_results(types, function).into_iter().map(|result| (Position::Result(result.ordinal), result.ty));
+        let referents = inputs
+            .callees
+            .get(function.id.0 as usize)
+            .into_iter()
+            .flat_map(written)
+            .map(|taken| (Position::Parameter(taken.ordinal), taken.ty));
+        owed.extend(results.chain(referents).map(|(position, ty)| (position, ty, None)));
+    }
+    for block in &form.blocks {
+        for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
+            if let IrInstruction::Analysis(instruction) = instruction {
+                let node = form.analysis.nodes.get(origin.node.index());
+                owed.extend(at_construct(form, inputs, instruction).into_iter().map(|(position, ty)| (position, ty, node)));
+            }
+        }
+    }
+    let mut unrecorded = Vec::new();
+    let mut recorded = None;
+    for (position, ty, node) in owed {
+        let set = inputs.contracts.carried(ty, types);
+        let CarriedSet::Within(carried) = &*set else {
+            continue;
+        };
+        for carried in carried {
+            let recorded = recorded.get_or_insert_with(|| {
+                function
+                    .obligations
+                    .iter()
+                    .filter_map(|record| Some(identity::of_record(function, inputs.contracts, record)?.1))
+                    .collect::<HashSet<_>>()
+            });
+            let identity = CarriedIdentity {
+                position,
+                path: carried.path.clone(),
+                ordinal: carried.ordinal,
+            };
+            if recorded.contains(&identity) {
+                continue;
+            }
+            if let Some(site) = node.or_else(|| identity.declared_node(function)) {
+                unrecorded.push(Unrecorded {
+                    site: site.clone(),
+                    clause: carried.invariant.node.clone(),
+                    own: carried.path.is_empty(),
+                });
+            }
+        }
+    }
+    unrecorded
+}
+
 /// The first position of `function`, whose analysis phase is `form`, whose
 /// type carries an invariant on more paths than the limit allows.
 pub(crate) fn over_limit(
@@ -180,12 +307,7 @@ pub(crate) fn over_limit(
     form: &IrFunction,
     inputs: &AnalysisInputs<'_>,
 ) -> Option<OverLimit> {
-    let types = Types {
-        nominals: inputs.nominals,
-        elements: inputs.elements,
-        derived_consts: inputs.derived_consts,
-        constants: inputs.constants,
-    };
+    let types = types_of(inputs);
     let judge = |carrying: CheckedType, site: LimitSite| -> Option<OverLimit> {
         let set = inputs.contracts.carried(carrying, types);
         matches!(*set, CarriedSet::Over(_)).then_some(OverLimit { site, carrying, set })
@@ -209,25 +331,13 @@ pub(crate) fn over_limit(
             let IrInstruction::Analysis(instruction) = instruction else {
                 continue;
             };
-            let positions = match instruction {
-                IrAnalysisInstruction::Construct { nominal, .. } => formed(types, *nominal).into_iter().collect(),
-                IrAnalysisInstruction::Hold { held, .. } => {
-                    content_type(form, held.content).into_iter().collect::<Vec<_>>()
-                }
-                IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }
-                    if (inputs.names.supplied)(call.callee) =>
-                {
-                    inputs
-                        .callees
-                        .get(call.callee.0 as usize)
-                        .into_iter()
-                        .flat_map(arguments)
-                        .map(|taken| taken.ty)
-                        .collect()
-                }
-                _ => continue,
-            };
-            for ty in positions {
+            // A callee whose body the build checks reports its own parameters.
+            if let IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } = instruction
+                && !(inputs.names.supplied)(call.callee)
+            {
+                continue;
+            }
+            for (_, ty) in at_construct(form, inputs, instruction) {
                 let Some(node) = form.analysis.nodes.get(origin.node.index()) else {
                     continue;
                 };

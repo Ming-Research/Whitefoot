@@ -3396,6 +3396,7 @@ impl<'program> Walker<'program> {
         // A certificate argument names the loop's own state: form it in a
         // frame over the entry state, its iterations bound.
         let clause = CheckedRangeClause {
+            carried: false,
             contract_reads: Vec::new(),
             declaration: synthetic_declaration(),
             name: String::new(),

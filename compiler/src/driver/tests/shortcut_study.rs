@@ -174,7 +174,7 @@ fn answers_of(slot: &Slot) -> Vec<&Answer> {
             })
             .collect(),
         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-        Slot::Unanswered | Slot::Other | Slot::Certified => Vec::new(),
+        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
     }
 }
 

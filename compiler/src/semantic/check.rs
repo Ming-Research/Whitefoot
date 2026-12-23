@@ -1431,6 +1431,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     ))
         });
 
+        self.form_generic_invariants(check_context)?;
         let postcondition_schedule = self.analyze_function_inventory(
             &mut function_inventory,
             &callees,

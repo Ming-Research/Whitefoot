@@ -51,6 +51,7 @@ use contracts::ContractTable;
 use super::derive::search::Work;
 use super::derive::{Outcome, Shortcuts, add};
 use super::invariant;
+use super::invariant::identity::Position;
 use super::state::Types;
 use derivation::{Derivation, One};
 use obligations::{DraftKind, ObligationKey, RecordKind};
@@ -147,6 +148,9 @@ pub(crate) enum Slot {
     /// certificate's verdict, of the local invariant's record, covers it
     /// [PRF-1].
     Certified,
+    /// A record the active rules form of an invariant the draft's rules do
+    /// not owe, one of the exchange's parameters' [REL-3, OP-11].
+    Unowed,
 }
 
 /// Why a record of this block's kinds is not answered: a compiler limit,
@@ -177,9 +181,6 @@ pub(crate) enum Unsupported {
     /// unit's table does not hold, or a form the checker reports it cannot
     /// judge yet [PRF-1].
     Certificate(String),
-    /// A type invariant owed at an edge that leaves an atomic block, which
-    /// item #477 models [SHARE-2].
-    AtomicExit,
 }
 
 /// A goal the walk formed with no checker record, where it is posed and how
@@ -201,11 +202,15 @@ pub(crate) struct Drafted {
 }
 
 /// The identity of a carried invariant's goal [DIAG-2]: its key, and for one
-/// owed at the function's exits the statement that leaves by this one, since
-/// the obligation is the function's and each exit answers it.
+/// owed at the function's exits or at the edges that leave an atomic block
+/// the statement that leaves by this one, since the obligation is the
+/// function's or the atomic statement's and each exit or edge answers it. An
+/// edge at the end of the block is the atomic statement's own.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct CarriedAt {
     pub(crate) key: ObligationKey,
+    /// The position of the value the invariant is read of [REL-3].
+    pub(crate) position: Position,
     pub(crate) exit: Option<NodePath>,
 }
 
@@ -246,9 +251,6 @@ pub(crate) struct Sources {
     /// The clause of each range postcondition no exit selects, where the
     /// entry state is not contradictory, for which condition 7 fails too.
     pub(crate) unselected_ranges: Vec<NodePath>,
-    /// Whether the function owes or takes a type invariant written as a
-    /// range clause [INV-2].
-    pub(crate) range_invariant: bool,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
@@ -380,17 +382,6 @@ pub(crate) fn form(
     Walk::new(state, context)?.run(state, derivation)
 }
 
-#[cfg(test)]
-pub(crate) fn form_for_wait_restoration(
-    state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
-    context: &Context<'_>,
-) -> Result<Sources, StateFailure> {
-    let mut walk = Walk::new(state, context)?;
-    walk.atomic_guard_facts = true;
-    walk.run(state, derivation)
-}
-
 /// The fact sources of one function over its state, judged by the one
 /// derivation [DER-1] with the shortcut as `shortcuts` says, and the
 /// derivation's work, its joins' included.
@@ -508,15 +499,17 @@ pub(crate) struct Walk<'c> {
     /// The text by which a judged relation reads a value at a point
     /// ([`payloads::name_reads`]).
     pub(crate) named: HashMap<(ValueId, Point), String>,
-    /// The carried records met and not answered yet, by the block and index
-    /// of the site whose judgment answers them.
-    pub(crate) pending: HashMap<(usize, usize), Vec<invariant::boundary::Pending>>,
+    /// The carried records met and not answered yet, by the site whose
+    /// judgment answers them.
+    pub(crate) pending: HashMap<invariant::boundary::SiteKey, Vec<invariant::boundary::Pending>>,
+    /// Each edge that leaves an atomic block of the function.
+    pub(crate) edges: Vec<invariant::boundary::Edge>,
+    /// Each hold of a shared object's state the walk has met.
+    pub(crate) holds: Vec<invariant::boundary::Hold>,
     /// The node of each range postcondition some exit selects.
     pub(crate) selected_ranges: HashSet<NodePath>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
-    #[cfg(test)]
-    atomic_guard_facts: bool,
 }
 
 impl<'c> Walk<'c> {
@@ -572,10 +565,10 @@ impl<'c> Walk<'c> {
             spelled: HashMap::new(),
             named: HashMap::new(),
             pending: HashMap::new(),
+            edges: invariant::boundary::edges(state, function)?,
+            holds: Vec::new(),
             selected_ranges: HashSet::new(),
             batches: HashMap::new(),
-            #[cfg(test)]
-            atomic_guard_facts: false,
         })
     }
 
@@ -598,6 +591,7 @@ impl<'c> Walk<'c> {
                 contracts::range_requirements(self, state, derivation, point)?;
                 invariant::boundary::entry(self, state, point)?;
             }
+            invariant::boundary::atomic_exits(self, state, derivation, point)?;
             match instruction {
                 IrInstruction::Define { result, operation, .. } => {
                     // A literal's instruction carries its enclosing node.
@@ -615,6 +609,7 @@ impl<'c> Walk<'c> {
             contracts::range_requirements(self, state, derivation, end)?;
             invariant::boundary::entry(self, state, end)?;
         }
+        invariant::boundary::atomic_exits(self, state, derivation, end)?;
         branches::terminator(self, state, end, &ir.terminator)?;
         invariant::header::next(self, state, derivation, id)?;
         if let IrTerminator::Return { value, .. } = &ir.terminator {
@@ -671,17 +666,10 @@ impl<'c> Walk<'c> {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
             }
             IrAnalysisInstruction::Hold { held, target, .. } => {
-                invariant::boundary::hold(self, state, held.content, *target)?;
-                #[cfg(test)]
-                if self.atomic_guard_facts {
-                    let after = Point { index: point.index + 1, ..point };
-                    let facts = invariant::boundary::held_entry_facts(self, state, after, held.content)?;
-                    Self::publish(state, after, facts);
-                }
-                Ok(())
+                invariant::boundary::hold(self, state, point, *held, *target)
             }
-            #[cfg(test)]
-            IrAnalysisInstruction::Await { guard } if self.atomic_guard_facts => {
+            // [STATE-2] the block runs only once the guard holds.
+            IrAnalysisInstruction::Await { guard } => {
                 let value = state.class(*guard)?;
                 let facts = super::truth::facts(state, value, true)?;
                 let after = Point { index: point.index + 1, ..point };
@@ -748,7 +736,7 @@ impl<'c> Walk<'c> {
             ) => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
             // The carried set's judgment at the record's site answers it.
-            Some(RecordKind::CarriedRequirement | RecordKind::Construction) => {
+            Some(RecordKind::CarriedRequirement | RecordKind::Construction | RecordKind::AtomicExit) => {
                 return invariant::boundary::meet(self, state, point, record);
             }
             _ => {}
@@ -1316,7 +1304,7 @@ impl<'c> Walk<'c> {
                         self.sources.unanswered.push((record, why));
                     }
                 }
-                Slot::Other | Slot::One(_) | Slot::Certified => {}
+                Slot::Other | Slot::One(_) | Slot::Certified | Slot::Unowed => {}
             }
         }
         self.sources.unselected_ranges = self

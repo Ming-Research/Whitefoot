@@ -318,14 +318,13 @@ pub(crate) fn record_goal(
         RecordKind::RelationBounds(RelationPlace::Requirement) => super::contracts::requirement_bounds(walk, state, point, entry),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
-        // The state models no edge that leaves an atomic block yet (#477).
-        RecordKind::AtomicExit => Ok(Err(Unsupported::AtomicExit)),
         RecordKind::RelationBounds(_)
         | RecordKind::CertificateBounds
         | RecordKind::Postcondition
         | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
+        | RecordKind::AtomicExit
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
         | RecordKind::RangeEndpoints
