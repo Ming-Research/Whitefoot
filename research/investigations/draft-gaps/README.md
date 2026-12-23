@@ -122,6 +122,15 @@ The three loops of `build_filters` and `collect_stage` are granted by both. The
 two "active only" loops left, in `match_all` and `store_transparency`, are
 refused because their places are not proved disjoint. The sixth loop,
 `for (i in 0_u64..count)` of `match_elements` in `shapes.wf`, is now granted by
-both. Nothing in it accumulates: in each iteration `match_indexed` writes
-`bits^[words * i..words * i + words]`, and these ranges are now proved
-separated between iterations.
+both through item 12 as well: `match_indexed(bits: &bits^[start..end], ...)`
+accumulates by `ior` and `set all = band(all, fits)` by `band`. The ranges
+`bits^[start..end]` of two iterations are still not proved disjoint, which was
+the reason printed before. The listing of the work's own changes without main's
+later ones, run
+[51382695898](https://github.com/Ming-Research/Whitefoot/actions/runs/51382695898)
+(the compiler of 70d8abeff), grants it; those of main at ca1877160 and
+19b7abfbe, runs
+[51377046764](https://github.com/Ming-Research/Whitefoot/actions/runs/51377046764)
+and
+[51382694895](https://github.com/Ming-Research/Whitefoot/actions/runs/51382694895),
+do not.
