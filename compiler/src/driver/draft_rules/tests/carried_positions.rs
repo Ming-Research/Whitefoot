@@ -11,6 +11,9 @@ enum Want {
     Accepted,
     /// A source rejection citing this rule.
     Rejected(&'static str),
+    /// A rejection of a postcondition no exit selects: the draft's REL-5, or
+    /// the active FN-9 it renumbers where the active checker gives it.
+    NoExit,
     /// The program breaks an invariant it owes: any verdict but acceptance is
     /// sound, a stop as unsupported included.
     NotAccepted,
@@ -24,12 +27,6 @@ const TYPES: &str = "struct Sealed {
 struct Outer {
   spare: u64;
   inside: Sealed;
-}
-
-struct Pair<T> {
-  first: T;
-  second: T;
-  invariant ordered(pair): pair.first <= pair.second;
 }
 
 struct Zeroes {
@@ -47,17 +44,32 @@ fn need(it: &Sealed) -> result: unit pure {
 
 ";
 
+/// The generic struct of the programs that name it: the active rules refuse
+/// its invariant, so the others stand without it.
+const PAIR: &str = "struct Pair<T> {
+  first: T;
+  second: T;
+  invariant ordered(pair): pair.first <= pair.second;
+}
+
+";
+
 /// Judges each program, its functions after [`TYPES`], and lists every one
 /// whose verdict is not the one wanted.
 fn each(programs: &[(&str, &str, Want)]) {
     let mut wrong = Vec::new();
     for (name, functions, want) in programs {
-        let verdict = judge(&format!("{TYPES}{functions}{MAIN}"), RuleSet::Draft);
+        let pair = if functions.contains("Pair<") { PAIR } else { "" };
+        let verdict = judge(&format!("{TYPES}{pair}{functions}{MAIN}"), RuleSet::Draft);
         let right = match (&verdict, want) {
             (Ok(()), Want::Accepted) => true,
             (Err(failure), Want::Rejected(rule)) => failure.rule_id() == Some(*rule),
+            (Err(failure), Want::NoExit) => {
+                failure.kind_name() == Some("NoSelectedNormalExit") && matches!(failure.rule_id(), Some("REL-5" | "FN-9"))
+            }
             (Err(failure), Want::NotAccepted) => {
-                failure.kind() == CompilationFailureKind::Unsupported || failure.rule_id() == Some("REL-6") || failure.rule_id() == Some("TYPE-11")
+                failure.kind() == CompilationFailureKind::Unsupported
+                    || matches!(failure.rule_id(), Some("REL-6" | "TYPE-11" | "RANGE-3"))
             }
             _ => false,
         };
@@ -146,18 +158,19 @@ fn an_own_range_invariant_is_owed_where_the_active_verdict_stays() {
 /// clause, and one a part carries alike.
 #[test]
 fn a_body_with_no_exit_selects_no_carried_postcondition() {
-    let spin = |signature: &str| format!("fn spin({signature} {{\n  loop {{\n  }}\n}}\n");
+    let turn = |signature: &str, step: &str| format!("fn spin({signature} {{\n  loop {{\n{step}  }}\n}}\n");
+    let spin = |signature: &str| turn(signature, "");
     each(&[
-        ("an own invariant of the result", &spin(") -> made: Sealed pure"), Want::Rejected("REL-5")),
-        ("a part's of the result", &spin(") -> made: Outer pure"), Want::Rejected("REL-5")),
-        ("a generic struct's of the result", &spin(") -> made: Pair<u64> pure"), Want::Rejected("REL-5")),
-        ("a range invariant of the result", &spin(") -> made: Zeroes pure"), Want::Rejected("REL-5")),
-        ("an own invariant of a referent", &spin("it: &Sealed) -> result: unit writes(it)"), Want::Rejected("REL-5")),
-        ("a part's of a referent", &spin("it: &Outer) -> result: unit writes(it)"), Want::Rejected("REL-5")),
+        ("an own invariant of the result", &spin(") -> made: Sealed pure"), Want::NoExit),
+        ("a part's of the result", &spin(") -> made: Outer pure"), Want::NoExit),
+        ("a generic struct's of the result", &spin(") -> made: Pair<u64> pure"), Want::NoExit),
+        ("a range invariant of the result", &spin(") -> made: Zeroes pure"), Want::NoExit),
+        ("an own invariant of a referent", &turn("it: &Sealed) -> result: unit writes(it.value)", "    set it^.value = 1_u64;\n"), Want::NoExit),
+        ("a part's of a referent", &turn("it: &Outer) -> result: unit writes(it.inside.value)", "    set it^.inside.value = 1_u64;\n"), Want::NoExit),
         // Neither owes a postcondition: a payload's invariant is routed, and
         // an unwritten referent is no position.
         ("a payload's of the result", &spin(") -> made: Option<Sealed> pure"), Want::Accepted),
-        ("a referent it does not write", &spin("it: &Outer) -> result: unit reads(it)"), Want::Accepted),
+        ("a referent it does not write", &spin("it: &Outer) -> result: unit pure"), Want::Accepted),
     ]);
 }
 
@@ -182,11 +195,11 @@ fn hand(it: Same<Bool>) -> result: unit pure {
   invariant fits(ring): ring.used <= n;
 }
 
-fn four(ring: Ring<4_u64>) -> result: unit pure {
+fn four(ring: Ring<4>) -> result: unit pure {
   return unit;
 }
 
-fn eight(ring: Ring<8_u64>) -> result: unit pure {
+fn eight(ring: Ring<8>) -> result: unit pure {
   return unit;
 }
 
@@ -194,8 +207,8 @@ fn eight(ring: Ring<8_u64>) -> result: unit pure {
     let rings = |small: u64, large: u64| {
         format!(
             "{ring}fn both() -> result: unit pure {{
-  let small = Ring<4_u64>(used: {small}_u64);
-  let large = Ring<8_u64>(used: {large}_u64);
+  let small = Ring<4>(used: {small}_u64);
+  let large = Ring<8>(used: {large}_u64);
   four(ring: small);
   eight(ring: large);
   return unit;
@@ -206,7 +219,9 @@ fn eight(ring: Ring<8_u64>) -> result: unit pure {
     let pair = |second: &str| {
         format!(
             "{same}fn both() -> result: unit pure {{
-  let it = Same<Bool>(first: True(), second: {second});
+  let first = True();
+  let second = {second};
+  let it = Same<Bool>(first: first, second: second);
   hand(it: it);
   return unit;
 }}
@@ -235,24 +250,24 @@ fn eight(ring: Ring<8_u64>) -> result: unit pure {
 #[test]
 fn a_constant_owes_the_invariant_of_each_construction_it_writes() {
     each(&[
-        ("a struct", "const it: Sealed = Sealed(value: 99_u64);\n", Want::NotAccepted),
+        ("a struct", "const fixed: Sealed = Sealed(value: 99_u64);\n", Want::NotAccepted),
         (
             "a field",
-            "const it: Outer = Outer(spare: 0_u64, inside: Sealed(value: 99_u64));\n",
+            "const fixed: Outer = Outer(spare: 0_u64, inside: Sealed(value: 99_u64));\n",
             Want::NotAccepted,
         ),
-        ("an element", "const it: Array<Sealed, 1> =[Sealed(value: 99_u64)];\n", Want::NotAccepted),
+        ("an element", "const fixed: Array<Sealed, 1> =[Sealed(value: 99_u64)];\n", Want::NotAccepted),
         (
             "a payload",
-            "const it: Option<Sealed> = Some<Sealed>(value: Sealed(value: 99_u64));\n",
+            "const fixed: Option<Sealed> = Some<Sealed>(value: Sealed(value: 99_u64));\n",
             Want::NotAccepted,
         ),
         (
             "a payload's generic struct",
-            "const it: Option<Pair<u64>> = Some<Pair<u64>>(value: Pair<u64>(first: 5_u64, second: 3_u64));\n",
+            "const fixed: Option<Pair<u64>> = Some<Pair<u64>>(value: Pair<u64>(first: 5_u64, second: 3_u64));\n",
             Want::NotAccepted,
         ),
-        ("a whole payload", "const it: Option<Sealed> = Some<Sealed>(value: Sealed(value: 3_u64));\n", Want::Accepted),
+        ("a whole payload", "const fixed: Option<Sealed> = Some<Sealed>(value: Sealed(value: 3_u64));\n", Want::Accepted),
     ]);
 }
 
@@ -271,6 +286,16 @@ fn an_atomic_block_owes_its_state_where_it_is_left() {
             &format!("    loop {{\n      set s^.value = 31_u64;\n      if early {{\n        break;\n      }}\n    }}\n{after}"),
         )
     };
+    let swapped = |before: &str| {
+        let kept = "nocopy struct Kept {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+";
+        let block = format!("    let own = Kept(value: 1_u64);\n{before}    swap(first: s, second: &own);\n");
+        format!("{kept}{}", poke("Kept", "", &block))
+    };
     let guarded = |guard: &str, step: u64| poke("Sealed", guard, &format!("    set s^.value = s^.value + {step}_u64;\n"));
     each(&[
         ("an inner break, repaired after", &inner("    set s^.value = 1_u64;\n"), Want::Accepted),
@@ -280,12 +305,12 @@ fn an_atomic_block_owes_its_state_where_it_is_left() {
         ("the entry fact alone", &guarded("", 1), Want::Rejected("REL-6")),
         (
             "a broken value swapped in",
-            &poke("Outer", "", "    let own = Sealed(value: 1_u64);\n    set own.value = 31_u64;\n    swap(first: &s^.inside, second: &own);\n"),
+            &swapped("    set own.value = 31_u64;\n"),
             Want::Rejected("REL-6"),
         ),
         (
             "a whole value swapped in",
-            &poke("Outer", "", "    let own = Sealed(value: 1_u64);\n    swap(first: &s^.inside, second: &own);\n"),
+            &swapped(""),
             Want::Accepted,
         ),
         (
@@ -390,7 +415,9 @@ fn poke() -> result: unit pure waits {{
 }}
 
 fn make() -> made: Within pure {{
-  return Within(part: Sealed(value: {value}_u64), limit: {limit}_u64);
+  let part = Sealed(value: {value}_u64);
+  let made = Within(part: part, limit: {limit}_u64);
+  return made;
 }}
 "
         )
@@ -420,7 +447,7 @@ fn poke(it: &Buffer) -> result: unit writes(it) {{
 }}
 
 fn use_it() -> result: unit pure {{
-  apply::<take>();
+  apply::<fn take>();
   return unit;
 }}
 "
