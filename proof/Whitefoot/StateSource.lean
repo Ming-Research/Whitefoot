@@ -436,38 +436,46 @@ def staticRefs (f : SourceFn) (pos : SPos) : List (String × String) :=
         else []
       | none => []
 
-/-- The place the reference binding `r` refers to at a position: its root and
-the static path below it, a subscript standing for any offset and a range for
-the run's own elements. Each reference is formed from a strictly earlier one,
-so there are at most as many links as statements, then a parameter or an
-atomic binding. It is known only if every reference on the way is stable. -/
-def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option (String × SPath) :=
+/-- The place a reference refers to: a root and the static path below it, a
+subscript standing for any offset. A reference formed through a range is a
+`run` of the place's elements, whose own offsets start at the run's first
+element, so the place is more than it refers to [REF-4]. -/
+structure ReferentPlace where
+  root : String
+  path : SPath := []
+  run : Bool := false
+
+/-- The place the reference binding `r` refers to at a position. Each
+reference is formed from a strictly earlier one, so there are at most as many
+links as statements, then a parameter or an atomic binding. It is known only
+if every reference on the way is stable. -/
+def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option ReferentPlace :=
   let positions := fnPositions f
-  let rec resolve : Nat → SPos → String → Option (String × SPath)
+  let rec resolve : Nat → SPos → String → Option ReferentPlace
     | 0, _, _ => none
     | n + 1, atPos, r => do
       guard !(rebindsRoot f positions r)
       match (staticRefs f atPos).lookup r with
-      | some root => return (root, [])
+      | some root => return { root }
       | none =>
         let (formed, p, payload) ← referenceSource f positions r
         let .node "pbase" [.leaf y] :: steps := p.kids | none
         let base ← (scopeAt f formed).lookup y.text
-        let (root, above, below) : String × SPath × List Tree ← match steps with
+        let (above, below) : ReferentPlace × List Tree ← match steps with
           | s :: rest =>
-            if isReferentStep s then (resolve n formed base).map fun (root, path) => (root, path, rest)
-            else some (base, [], steps)
-          | [] => some (base, [], [])
-        let path ← wildPath (below.filter fun s => !hasNode s.kids "range_tail")
-        return (root, above ++ path ++ payload)
+            if isReferentStep s then (resolve n formed base).map (·, rest)
+            else some ({ root := base }, steps)
+          | [] => some ({ root := base }, [])
+        let (ranges, selected) := below.partition fun s => hasNode s.kids "range_tail"
+        let path ← wildPath selected
+        return { above with path := above.path ++ path ++ payload, run := above.run || !ranges.isEmpty }
   resolve (positions.length + 1) pos r
 
 /-- The root the reference binding `r` refers to at a position, where it
-refers to the whole of one. -/
+refers to the whole of one: a path below the reference is then the same path
+below the root. -/
 def referentAt (f : SourceFn) (pos : SPos) (r : String) : Option String :=
-  match referentPlaceAt f pos r with
-  | some (root, []) => some root
-  | _ => none
+  (referentPlaceAt f pos r).bind fun p => if p.path.isEmpty && !p.run then some p.root else none
 
 /-- The binding a root reached through a reference is the referent of: the
 binding `x` of a root `x^` (`referentName`), a reference parameter or an

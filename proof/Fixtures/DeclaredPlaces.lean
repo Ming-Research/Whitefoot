@@ -780,6 +780,35 @@ private def loopProblems : List String :=
   let bad := loopProblems
   unless bad.isEmpty do throw (IO.userError ("writes in a loop: " ++ " | ".intercalate bad))
 
+/-! ### References to a run [REF-4]
+
+Element 0 of the run `v[1..3]` is `v[1]`, so no edge may take the run for the
+whole of `v`. The symbolic code has no edge for the `let` that forms a run, so
+these read the later statement's own edges. -/
+
+private def runDecl := "fn clear(part: &[u64]) -> result: unit writes(part) {\n  set part^[0_u64] = 9_u64;\n  return unit;\n}\n\n"
+
+/-- The one edge of the third statement of `main`, after `part` borrows
+`borrow` and `q` copies it: the roots it reads, and those it records as
+holding what its call wrote. -/
+private def throughCopy (borrow stmt : String) : Option (List String × List String) := do
+  let tree ← treeOf (program runDecl ["  let v = array_filled::<u64, 3>(value: 1_u64);", s!"  let part = {borrow};",
+    "  let q = part;", s!"  {stmt}", "  let y = 0_u64;"])
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let f ← src.fn? "main"
+  let [e] := symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos := [3] } | none
+  return (e.acts.filterMap fun | .read _ r _ => some r | _ => none, e.owns.map (·.2))
+
+-- A read below a copy of a reference to a run reads no place of `v`, and a
+-- call given one records nothing as the content of `v`.
+#guard (throughCopy "&v[1_u64..3_u64]" "let x = q^[0_u64];").any fun (reads, _) =>
+  reads.contains (binderName "q" [2]) && !reads.contains (binderName "v" [0])
+#guard (throughCopy "&v[1_u64..3_u64]" "clear(part: q);").any fun (_, owns) => !owns.contains (binderName "v" [0])
+-- The same statements through a reference to the whole of `v` do.
+#guard (throughCopy "&v" "let x = q^[0_u64];").any fun (reads, _) => reads.contains (binderName "v" [0])
+#guard (throughCopy "&v" "clear(part: q);").any fun (_, owns) => owns.contains (binderName "v" [0])
+
 -- The check sees a binder formed at another payload field.
 #guard (treeOf referentMatch).any fun tree =>
   !(runProblems tree (changed tree fun

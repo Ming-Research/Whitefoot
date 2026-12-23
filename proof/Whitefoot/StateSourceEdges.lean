@@ -99,10 +99,11 @@ def wholeCallWrites {σ : StateSetting} (rd : ActReads σ) (args : List (Act σ)
 
 /-- The places the call on an edge writes [CALL-6, STATE-5], its references
 resolved at the edge's source, or nothing for a write whose place the code
-does not know. -/
+does not know. A write through a reference to a run is taken as one of the
+place the run lies in. -/
 def SymEdge.callWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (Option (String × SPath)) :=
   e.call.toList.flatMap fun c =>
-    (callWritePlaces (referentPlaceAt f e.src.pos) e.acts c.info).map (·.map (·.2))
+    (callWritePlaces (fun r => (referentPlaceAt f e.src.pos r).map fun p => (p.root, p.path)) e.acts c.info).map (·.map (·.2))
 
 -- spec CALL-6 0e3e423fa1cd6bb3
 /-- Recover the names given to a bound start's arguments by phase 0.

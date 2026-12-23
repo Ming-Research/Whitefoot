@@ -204,8 +204,8 @@ private def setWrites (f : SourceFn) (pos : SPos) : List (Option (String × SPat
         | step :: rest =>
           if isReferentStep step then
             [do
-              let (root, path) ← base.bind (referentPlaceAt f pos)
-              return (root, path ++ (← wildPath rest))]
+              let place ← base.bind (referentPlaceAt f pos)
+              return (place.root, place.path ++ (← wildPath rest))]
           else [do return (← base, ← wildPath steps)]
         | [] => [base.map (·, [])]
       | _ => []
