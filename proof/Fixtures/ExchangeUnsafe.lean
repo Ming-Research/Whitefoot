@@ -14,7 +14,8 @@ independent steps, so they are no evidence for the exchange; the other six
 each have some.
 
 Three more scripts have the pairs of steps that change one array, one object
-or one word in two ways that commute. The facts of a step the proof of the
+or one word in two ways that commute, and one, `wordParts`, a pair that uses
+two parts of one word and does not. The facts of a step the proof of the
 exchange rests on are decided at every state of all of them, and each form
 refuses a machine altered to break it.
 -/
@@ -182,9 +183,11 @@ def wordParts : Script := ⟨[
 ]⟩
 
 -- The guard's read records the word's count of claims, which the claim of the
--- other part raises, and the two places do not overlap.
-#guard safelyReaches wordParts {} 20 fun u m => !diamondBy independentB wordParts u m
-#guard safelyReaches wordParts {} 20 fun u m => !sequenceBy independentB wordParts u m
+-- other part raises, and the two places do not overlap: independence by places
+-- alone admits the two steps, and they do not exchange.
+#guard safelyReaches wordParts {} 20 fun u m => !diamondBy placesIndependentB wordParts u m
+#guard safelyReaches wordParts {} 20 fun u m => !sequenceBy placesIndependentB wordParts u m
+#guard exchangesHold wordParts {} 20 && stepFactsHold wordParts {} 20
 
 /-! ## Machines the forms refuse -/
 
