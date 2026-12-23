@@ -168,3 +168,33 @@ new:
 whose contract Paths proves and Flat does not: a length that no branch makes
 smaller. Measured and Paths are expected to accept it, and Flat and Off to refuse it. The criterion
 stands.
+
+## The eleventh run: a binding's own length, and the narrow scope
+
+Written before the run, on main at `bf05fe0e1`. Two things no run showed.
+
+Paths gives a length below a joined value the forms relative to another value
+and to other parts, and gives the length of a joined container itself, `s.len`,
+neither. A rule that does not tell the two apart would. And no run had the
+lengths without the forms and struct fields that came with them, which is what
+stays if the owner keeps to the scope chosen in #1654.
+
+| Arm | What it changes |
+| --- | --- |
+| Own | Paths, a binding's own measures taking the relative forms and the forms over two parts too |
+| Narrow | the payload's integers, by constants, and the measures outside a payload with the forms STATE-4 gives them; no struct field's integer, no `Box` integer, no payload's measure, no relative form |
+
+The probes `own-measure-*` and `neg-own-measure-*` and six chains belong to this
+run. In `q-own` each join takes the container before or a new one no longer than
+a parameter; in `q-own-ladder` the new one is no longer than the one before; in
+`q-own-steps` each branch may make one container longer, with a goal after each.
+`q-box`, `q-box-ladder` and `q-box-steps` are the same with the container in a
+`Box`, for the lengths Paths bounds.
+
+The criterion stands. Own is taken if it keeps to it wherever Paths does,
+relative to Paths: no chain over five-fold, literals at most 10% and seconds at
+most 5% over Paths on each program, and no answer that goes from proved to open
+or condition that becomes redundant. Otherwise the relative forms stay with the
+lengths below a joined value, and the probe is listed among what gets no bound
+if the active checker accepts it. For Narrow the question is which of Firn's
+nine obligations it proves.
