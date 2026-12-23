@@ -615,6 +615,42 @@ need. -/
 def HandlesCountedIn {P : Type} (m : Machine P) : Prop :=
   ∀ (o : ObjId) (ob : Obj), m.obj? o = some ob → ob.live = true → ob.handles = handlesHeld m o
 
+/-- Whether a held value is or holds a handle of a shared object. -/
+def Machine.holdsShared {P : Type} (m : Machine P) (h : Held) : Bool :=
+  h.handleList.any fun o => (m.obj? o).any (·.kind == .shared)
+
+/-- No value in a frozen or one-word object holds a handle of a shared
+object: such a handle could change what the object holds [SHARE-1, TYPE-12].
+So the cleanup of a frozen or one-word object ends no handle of a shared one
+[EXEC-6]. -/
+def FrozenHoldsNoShared {P : Type} (m : Machine P) : Prop :=
+  ∀ (r : Root) (h : Held), m.store.root? r = some h →
+    (∃ o, r = .frozen o ∨ r = .word o) → m.holdsShared h = false
+
+/-- A member of a taken site ends no handle of a shared object that existed
+before the site and that the member did not take itself. Each step of the
+execution reaching `m` that starts such a member hands it no value that holds
+a handle of a shared object, and at each step a member takes, no place it
+writes or consumes outside its own storage (`OwnRoot`) holds one. The member
+may take a further handle through a reference and end it: the handle it was
+taken from outlives the member, so that end is not the object's last.
+
+The end of a shared object's last handle decides which close receives the
+state [EXEC-2, SHARE-3], and a member's cleanup of the state is seen by every
+later statement and close, so two members that end such handles are not
+independent. The machine binds a member's arguments in the starter's step, so
+the first clause reads the bindings of the member's first activation. -/
+def MembersEndNoOutsideShared {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+  ∀ (m₀ m₁ : Machine P) (s : StepSource),
+    Reaches c env (Machine.start c) m₀ → stepAt c env m₀ s = some m₁ → Reaches c env m₁ m →
+    (∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m₁.members → (y, k) ∉ m₀.members → k.taken = true →
+      ∀ (name : String) (h : Held), m₁.store.root? (.binding (y, 0) name) = some h →
+        m₁.holdsShared h = false) ∧
+    ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m₀.members → k.taken = true →
+      y <+: m₀.originOf s.concerns →
+      ∀ e ∈ m₁.trace.toList.drop m₀.trace.size, ∀ a : Access, e.kind = .access a → a.writes = true →
+        ¬ OwnRoot y a.place.root → ∀ h, m₀.store.get? a.place = some h → m₀.holdsShared h = false
+
 /-- Every start of the code passes only values [WAIT-3].
 `siteCode_startArgsAreValues` proves this for every `SiteCode`. -/
 def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=

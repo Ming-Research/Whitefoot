@@ -327,4 +327,142 @@ def cutInCleanup : Script := endsBeside [
     (m.strand? [0, 0]).any fun st => st.pending.any fun p => p matches .endOfLife _ _
   !ms.isEmpty && ms.all fun m => (rearrangements cutInCleanup env m 40).isEmpty && cutMatched cutInCleanup env m
 
+/-! ## An outside context that ends a handle of the members' object
+
+`DrainedSteps.lean` reads the scripts below in every order of effects. -/
+
+/-- Context `[0]` releases a handle of the frozen object whose other handles
+the members release. -/
+def besideFlat : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "o") (0, 1)),
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o2") (0, 2))),
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o3") (0, 3))),
+    fun a => .consume (v a "o3") fun h => .finish (.start (3, 0) [("h", h)] none (0, 4)),
+    fun a => .consume (v a "o") fun h => .consume (v a "o2") fun k =>
+      .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [("h", k)])] [] (0, 5)),
+    fun _ => .finish (.join (0, 6)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  releases 1, releases 2, releases 3 ]⟩
+
+/-- As `besideFlat`, the object holding a handle of an inner one of which the
+context holds a handle too, so that the context ends its handle of the inner
+object also while a member cleans up the outer one. -/
+def besideNested : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "p") (0, 1)),
+    fun a => .read (v a "p") (handleOf fun o => .finish (.share o (v a "p2") (0, 2))),
+    fun a => .consume (v a "p") fun h =>
+      match h with
+      | .owned x => .finish (.create .frozen Owned.handles x (v a "o") (0, 3))
+      | _ => .outside "not a value",
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o2") (0, 4))),
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o3") (0, 5))),
+    fun a => .consume (v a "o3") fun h => .consume (v a "p2") fun k =>
+      .finish (.start (3, 0) [("h", h), ("k", k)] none (0, 6)),
+    fun a => .consume (v a "o") fun h => .consume (v a "o2") fun k =>
+      .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [("h", k)])] [] (0, 7)),
+    fun _ => .finish (.join (0, 8)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  releases 1, releases 2,
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles), (v a "k", Owned.handles)] (3, 1)),
+    fun _ => .finish (.ret []) ] ]⟩
+
+/-- Context `[0]` reaches the members' site and starts context `[0, 0]`,
+which releases a further handle of their object; the root ends the execution
+at any point, also while one of them owes the object's cleanup. -/
+def cutBeside : Script := endsBeside [
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "o") (1, 1)),
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o2") (1, 2))),
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o3") (1, 3))),
+    fun a => .consume (v a "o3") fun h => .finish (.start (4, 0) [("h", h)] none (1, 4)),
+    fun a => .consume (v a "o") fun h => .consume (v a "o2") fun k =>
+      .finish (.overlap [((2, 0), [("h", h)]), ((3, 0), [("h", k)])] [] (1, 5)),
+    fun _ => .finish (.join (1, 6)),
+    fun _ => .finish (.ret []) ],
+  releases 2, releases 3, releases 4 ]
+
+/-! ## Members that take a further handle and end it -/
+
+/-- A member, function `n`, that takes a further handle of the object whose
+handle the reference `r` reaches and releases it; then it goes on with
+`rest`. -/
+def sharesAndEnds (n : Nat) (rest : ActId → Row Pt) : List (ActId → Row Pt) :=
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p _ => .read p (handleOf fun o => .finish (.share o (v a "t") (n, 1)))
+      | _ => .outside "not a reference",
+    fun a => .finish (.scopeExit [] [(v a "t", Owned.handles)] (n, 2)),
+    rest ]
+
+/-- The root keeps a handle of a shared object, which each of two members
+reads through a reference, and gives context `[0]`, function 3, another. -/
+def sharedRoot : List (ActId → Row Pt) :=
+  [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "s") (0, 1)),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 2))),
+    fun a => .consume (v a "s2") fun h => .finish (.start (3, 0) [("h", h)] none (0, 3)),
+    fun a => .finish (.overlap [((1, 0), [("r", .ref (v a "s"))]), ((2, 0), [("r", .ref (v a "s"))])] []
+      (0, 4)),
+    fun _ => .finish (.join (0, 5)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ]
+
+/-- Context `[0]` closes its handle. -/
+def closesHandle : List (ActId → Row Pt) :=
+  [ fun a => .finish (.close (v a "h") (v a "x") (3, 1)),
+    fun _ => .finish (.ret []) ]
+
+/-- The members' ends are never the last, since the root's handle outlives
+them. -/
+def sharesInside : Script := ⟨[
+  sharedRoot, sharesAndEnds 1 fun _ => .finish (.ret []), sharesAndEnds 2 fun _ => .finish (.ret []),
+  closesHandle ]⟩
+
+/-- The first member has no defined step after its end. -/
+def sharesInsideStuck : Script := ⟨[
+  sharedRoot, sharesAndEnds 1 fun a => .read (v a "missing") fun _ => .finish (.ret []),
+  sharesAndEnds 2 fun _ => .finish (.ret []), closesHandle ]⟩
+
+/-- The context runs an atomic statement on the object in place of the
+close. -/
+def sharesBesideStatement : Script := ⟨[
+  sharedRoot, sharesAndEnds 1 fun _ => .finish (.ret []), sharesAndEnds 2 fun _ => .finish (.ret []),
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (3, 1))),
+    fun _ => .finish (.atomicEnd (3, 2)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (3, 3)),
+    fun _ => .finish (.ret []) ] ]⟩
+
+/-- The view of a member that reads the root's binding `s`. -/
+def readsShared : List (Member Path') := [{ accesses := [rd ["s"]] }, { accesses := [rd ["s"]] }]
+
+/-! ## A queue that holds the cleanup of a shared object first -/
+
+/-- The first member and context `[0]` each hold a handle of one frozen
+object, the context's in a value that holds the last handle of a shared
+object before it. -/
+def sharedFirst : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 8) (v a "s") (0, 1)),
+    fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "o") (0, 2)),
+    fun a => .read (v a "o") (handleOf fun o => .finish (.share o (v a "o2") (0, 3))),
+    fun a => .consume (v a "s") fun h => .consume (v a "o2") fun k =>
+      match h, k with
+      | .owned x, .owned y =>
+        .finish (.start (3, 0) [("h", .owned (Owned.agg false 0 (.full x (.full y .nil))))] none (0, 4))
+      | _, _ => .outside "not values",
+    fun a => .consume (v a "o") fun h =>
+      .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [])] [] (0, 5)),
+    fun _ => .finish (.join (0, 6)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  releases 1, [ fun _ => .finish (.ret []) ], releases 3 ]⟩
+
+/-! ## A read of a frozen root that races with its release -/
+
+/-- Context `[0]` reads a frozen root and holds no handle of the object,
+whose last handle the root context releases. -/
+def racyRead : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "o") (0, 1)),
+    fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun a => .finish (.scopeExit [] [(v a "o", Owned.handles)] (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .read ⟨.frozen ([], 0), []⟩ fun _ => .finish (.goto (1, 1)),
+    fun _ => .finish (.ret []) ] ]⟩
+
 end Probe.CleanupTransfer

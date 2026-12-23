@@ -17,6 +17,9 @@ proposition there, for any code and any views:
   `rowsStayLocalAt_word` and `rowsStayLocalAt_test`: the four clauses of
   `RowsStayLocalIn` at one machine;
 - `handlesCounted_of_handlesCountedAt`: `HandlesCountedIn`;
+- `frozenHoldsNoShared_of_frozenHoldsNoSharedAt`: `FrozenHoldsNoShared`;
+  `membersEndNoOutsideShared_of_at`: `MembersEndNoOutsideShared`, from its
+  form at every step;
 - `cellsHoldAt_op` and `cells_nil_of_noCellsAt`: an operation's cell holds a
   value, and no site lists a cell;
 - `execRow_of_checkCopyNames` and `copyNamesApart_of_copyNamesAt`:
@@ -544,6 +547,37 @@ theorem handlesCounted_of_handlesCountedAt {m : Machine P} (h : handlesCountedAt
     simp only at hx hid
     subst hx hid
     simpa [hlive] using hc
+
+theorem frozenHoldsNoShared_of_frozenHoldsNoSharedAt {m : Machine P}
+    (h : frozenHoldsNoSharedAt m = true) : FrozenHoldsNoShared m := by
+  intro r v hr ⟨o, ho⟩
+  have hx := List.all_eq_true.mp h (r, v) (mem_roots_of_root? hr)
+  rcases ho with rfl | rfl <;> simpa using hx
+
+theorem membersEndNoOutsideShared_of_at {c : C} {env : Env} {m : Machine P}
+    (h : ∀ (m₀ m₁ : Machine P) (s : StepSource), Reaches c env (Machine.start c) m₀ →
+      stepAt c env m₀ s = some m₁ → Reaches c env m₁ m → membersEndNoOutsideSharedAt m₀ m₁ s = true) :
+    MembersEndNoOutsideShared c env m := by
+  intro m₀ m₁ s r₀ hs r₁
+  have ht := h m₀ m₁ s r₀ hs r₁
+  unfold membersEndNoOutsideSharedAt at ht
+  rw [Bool.and_eq_true] at ht
+  constructor
+  · intro y k hmem hnew htaken name v hv
+    have hy := List.all_eq_true.mp ht.1 (y, k) hmem
+    simp only [htaken, hnew, decide_false, Bool.not_true, Bool.false_or] at hy
+    have hb := List.all_eq_true.mp hy _ (mem_roots_of_root? hv)
+    simpa using hb
+  · intro y k hmem htaken hpre e he a hk hw hown v hv
+    have hy := List.all_eq_true.mp ht.2 (y, k) hmem
+    have hp : y.isPrefixOf (m₀.originOf s.concerns) = true := List.isPrefixOf_iff_prefix.mpr hpre
+    simp only [htaken, hp, Bool.not_true, Bool.false_or] at hy
+    have hx := List.all_eq_true.mp hy e he
+    have hown' : ownRootB y a.place.root = false := by
+      cases hq : ownRootB y a.place.root with
+      | false => rfl
+      | true => exact absurd hq hown
+    simpa [hk, hw, hown', hv] using hx
 
 /-- At a site of a strand that runs a row ending with it, `cellsHoldAt`
 gives each cell of an operation a value as the strand reaches it. -/

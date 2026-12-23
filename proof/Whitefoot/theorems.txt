@@ -1144,6 +1144,14 @@ SerialMatchesInOrder L12 open
 TakenReordersToSerial L12 open
 LateStepsLeave L12 open
 
+# #834 CleanupTransfers.lean: object cleanup that moves between strands
+CleanupExpands L12 open
+CleanupFinishes L12 open
+CleanupProjects L12 open
+DrainedStepsRespect L12 open
+DrainedStepsExchange L12 open
+CleanupTransfers L12 open
+
 # #822 ConcurrencyProof/Theorems.lean: the frame statement of reads from its
 # parts (`frameRepeats_of`), and the three simulation statements from the
 # pieces (`ConcurrencyProof/Observables.lean`)

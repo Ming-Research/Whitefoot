@@ -10,7 +10,9 @@ machines an execution passes through has a form here that decides it at one
 machine, over any code and views over any place type (`SitesOf`):
 `coveredInB` (`CoveredIn`), `siteChecks` and `sitesAtChoice` (the clauses of
 `SitesFaithfulIn` at one machine), `rowsStayLocalAt` (`RowsStayLocalIn`),
-`handlesCountedAt` (`HandlesCountedIn`), `cellsHoldAt` and `noCellsAt` (the
+`handlesCountedAt` (`HandlesCountedIn`), `frozenHoldsNoSharedAt`
+(`FrozenHoldsNoShared`), `membersEndNoOutsideSharedAt`
+(`MembersEndNoOutsideShared`), `cellsHoldAt` and `noCellsAt` (the
 part of `CellsLawfulIn` a machine decides), `copyNamesAt` (`CopyNamesApart`),
 `soloLocations` (`SoloRow`), `membersReturnedB` (`MembersReturned`),
 `resourcesB` (`MemberResources`), `firstFrameChecks` (`FirstFrameTailsIn`) and
@@ -281,6 +283,28 @@ def rowsStayLocalAt (c : C) (env : Env) (m : Machine P) : Bool :=
 /-- `HandlesCountedIn` at one machine. -/
 def handlesCountedAt (m : Machine P) : Bool :=
   m.objects.all fun (o, ob) => !ob.live || ob.handles == handlesHeld m o
+
+/-- `FrozenHoldsNoShared` at one machine. -/
+def frozenHoldsNoSharedAt (m : Machine P) : Bool :=
+  m.store.roots.all fun (r, h) =>
+    match r with
+    | .frozen _ | .word _ => !m.holdsShared h
+    | _ => true
+
+/-- `MembersEndNoOutsideShared` at one step, of source `s` from `m₀` to
+`m₁`. -/
+def membersEndNoOutsideSharedAt (m₀ m₁ : Machine P) (s : StepSource) : Bool :=
+  (m₁.members.all fun (y, k) =>
+    !k.taken || decide ((y, k) ∈ m₀.members) || m₁.store.roots.all fun (r, h) =>
+      match r with
+      | .binding a _ => a != (y, 0) || !m₁.holdsShared h
+      | _ => true) &&
+  m₀.members.all fun (y, k) =>
+    !k.taken || !y.isPrefixOf (m₀.originOf s.concerns) ||
+      (m₁.trace.toList.drop m₀.trace.size).all fun e =>
+        match e.kind with
+        | .access a => !a.writes || ownRootB y a.place.root || !(m₀.store.get? a.place).any m₀.holdsShared
+        | _ => true
 
 /-- The part of `CellsLawfulIn` that names no law: at each strand's site,
 each cell of an operation holds a value as the strand reaches it. -/
