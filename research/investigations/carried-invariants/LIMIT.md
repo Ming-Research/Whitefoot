@@ -114,8 +114,10 @@ type the first step on a shortest way to one of them.
 The bounds count a comparison of two types as one unit and are stated in the
 graph's size. Reading them in the size of the written program needs bounds on
 the number of positions, and on the steps and declared invariants of all type
-instances. `CarryLimitTotal` takes these three as named premises for #1094,
-as it does the finite list of instances.
+instances. `CarryLimitTotal` takes these three as named premises, as it does
+the finite list of instances. The [limit of #1094](../generic-expansion/LIMIT.md)
+bounds the instances one module's input generates, not those of a whole program
+whose levels lie in different modules' bodies.
 
 ## Repeated types on a path
 
