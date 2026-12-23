@@ -201,12 +201,12 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",
      .exact "array_filled takes an element type and a count, and one value",
-     -- A call in an atomic statement's guard (#1848). The second is also given
+     -- A call in an atomic statement's guard (#1872). The second is also given
      -- where the reader names no instance of the callee (`RowParams.target`).
      .exact "a function call outside a call position",
      .around "no instance of " " at a call position here",
      -- The entry of a definition the build supplies, in a code that links none.
-     -- `LinkedCode` enters it; the reader's code does not link (#1848).
+     -- `LinkedCode` enters it; the reader's code does not link (#1872).
      .exact whyUnlinked,
      -- A result list bound from a function with several results and no source
      -- body whose instance the reader does not name (`RowParams.target`, #762). A

@@ -25,7 +25,7 @@ records (#762). Three things stand between them.
    item that owes each. One of them stands at every call of a
    function whose definition the build supplies: the rows enter the definition
    and `LinkedCode` runs it, but `Reader.code` links none
-   (`whyUnlinked`, #1848), so the trusted base's conditions on those
+   (`whyUnlinked`, #1872), so the trusted base's conditions on those
    definitions speak of no step of a program yet.
 3. The statements of the chapters start an execution at `Machine.start`, so an
    entry with parameters, which `startWith` begins, is outside the
