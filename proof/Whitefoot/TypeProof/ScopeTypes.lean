@@ -1052,7 +1052,7 @@ theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs
     rcases c with rfl | rfl <;> exact (four (by decide)).elim
   split
   · intro rest
-    try simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    try simp only [Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at rest
     obtain ⟨b, hb, e, he, rfl⟩ := rest
     have pb := (own wmem (contentShape hb)).2
@@ -1062,7 +1062,7 @@ theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs
     obtain rfl := List.mem_singleton.mp hu
     exact first pb
   · intro rest
-    try simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    try simp only [Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at rest
     obtain ⟨x, hx, rfl⟩ := rest
     have both := own wmem (headShape hx)
@@ -2444,7 +2444,7 @@ theorem readOrdinary {w : TyW} (encoding : ArgumentEncoding) (unique : LookupUni
   ordinary unique checked param (items.body encoding written project w same) read
 
 theorem writtenReferent {w : TyW} (encoding : ArgumentEncoding) (unique : LookupUnique)
-    (lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
+    (_lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : WrittenItem sc pt s w)
     (unit : P .unit) (param : ∀ k, domain sc inv (.param k) → P (.param k))
     (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) :
@@ -2499,7 +2499,7 @@ theorem bare_referent {q : Modules.Path} (items : Items sc inv)
     referentItems sc pt s [.name q 0] = [[.name q 0]] := by
   obtain ⟨xs, exp, element, _⟩ := items.expand pt s _ written
   revert exp
-  simp only [referentItems, List.length_nil, takeItems]
+  simp only [referentItems, takeItems]
   split
   · rename_i found
     intro exp

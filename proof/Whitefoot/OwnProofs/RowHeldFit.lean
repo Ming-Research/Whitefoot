@@ -392,7 +392,7 @@ theorem route_split {s : Store} :
         by_cases hi : i = Layout.slots
         · subst hi
           simp only [beq_self_eq_true, ite_true] at hr
-          simp only [typeAtPath, np', Bool.false_eq_true, ↓reduceIte, el, beq_self_eq_true, ite_true] at hty
+          simp only [typeAtPath, np', Bool.false_eq_true, ↓reduceIte, el, beq_self_eq_true] at hty
           rw [RowEdit.route]
           simp only [np', Bool.false_eq_true, ↓reduceIte, el, beq_self_eq_true]
           cases rest with
@@ -705,7 +705,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
                         Layout.head, Layout.cap]
                     unfold slotFilled at h
                     simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
-                      List.nil_append, List.cons_append, List.singleton_append, List.reverse_reverse] at h
+                      List.nil_append, List.cons_append, List.reverse_reverse] at h
                     simpa [hs, hd, hkey'] using h
                   have mem := List.contains_iff_mem.mp filled
                   obtain ⟨k, hk, hkj⟩ := List.mem_map.mp mem
@@ -871,8 +871,8 @@ theorem restore_core (law : LawfulCells tc)
     refine ⟨fit.1, ?_⟩
     have np : (tc.primitive t || tc.handle t) = false := by
       have := fit.1
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
-      simp [this.1, this.2]
+      simp only [Bool.not_eq_true'] at this
+      simp [this.1]
     have body := fit.2
     cases el : tc.elem t with
     | none =>
@@ -945,10 +945,10 @@ theorem restore_core (law : LawfulCells tc)
         simp only [el, hv] at body ⊢
         split at body
         · rename_i isSet
-          rw [if_pos isSet]
+          rw [ite_eq_left isSet]
           exact body
         · rename_i notSet
-          rw [if_neg notSet]
+          rw [ite_eq_right notSet]
           exact pt _ (fun i => by simp [partTy, hv]) body
       | cons f fs =>
         cases hh : (f :: fs)[tag]? with
@@ -1018,7 +1018,7 @@ theorem restore_core (law : LawfulCells tc)
           have hb := Bool.and_eq_true_iff.mp body
           have hb1 := Bool.and_eq_true_iff.mp hb.1
           refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨hb1.1, fuel hb1.2 ?_⟩, ?_⟩
-          · simp only [Owned.size, Parts.size, Sparse.size] at hn ⊢
+          · simp only [Owned.size, Parts.size] at hn ⊢
             omega
           refine sparse_point s0 0 (fun j hj old => ?_) (fun j qs hj hne old => ?_) hb.2
           · rw [Nat.zero_add] at old ⊢
@@ -1059,7 +1059,7 @@ theorem restore_core (law : LawfulCells tc)
               obtain ⟨m', old'⟩ := old'
               have hsz : (Owned.agg false 1 qs).size < n := by
                 have := find_size s0 j qs hj
-                simp only [Owned.size, Parts.size, Sparse.size] at hn ⊢
+                simp only [Owned.size, Parts.size] at hn ⊢
                 omega
               have new := restore_core law each slotsX slotsH n (c.below [Layout.slots, j]) e _ m' hsz
                 (ov_covers_trans hq (ov_covers_below c _)) (slotChild j) hg' (htj j) old'
@@ -1106,7 +1106,7 @@ theorem restore_core (law : LawfulCells tc)
                       Layout.head, Layout.cap]
                   unfold slotFilled at hfill
                   simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
-                    List.nil_append, List.cons_append, List.singleton_append, List.reverse_reverse] at hfill
+                    List.nil_append, List.cons_append, List.reverse_reverse] at hfill
                   simpa [hst, hd, hkey'] using hfill
                 obtain ⟨w', hxw⟩ := slot_of_holds (j := j) hg (by simp [Store.holds, hgw])
                 simp only [hxw]
@@ -1169,9 +1169,9 @@ end Restore
 
 theorem mem_ite_nil {c : Prop} [Decidable c] {z d : Place} (h : z ∈ (if c then [d] else [])) : z = d := by
   by_cases hc : c
-  · rw [if_pos hc] at h
+  · rw [ite_eq_left hc] at h
     exact List.mem_singleton.mp h
-  · rw [if_neg hc] at h
+  · rw [ite_eq_right hc] at h
     cases h
 
 theorem holds_of_fit {s : Store} {t : Ty} {q : Place} {L : List Place}
@@ -1251,7 +1251,7 @@ theorem dest_hole (d : RowContext C P Ty) (name : String) {z : Place} (hz : z �
   | none => simpa only [referentHoles, hw] using hz
   | some xq =>
     obtain ⟨x, q⟩ := xq
-    simp only [referentHoles, hw]
+    simp only [referentHoles]
     split
     · exact List.mem_cons_of_mem _ hz
     · exact hz
@@ -1306,7 +1306,7 @@ theorem selection_holes (d : RowContext C P Ty) (name : String) {z : Place}
       simp only [referentHoles, hw] at hy ⊢
       split at hy
       · rename_i hx
-        rw [if_pos hx]
+        rw [ite_eq_left hx]
         rcases List.mem_cons.mp hy with h | h
         · exact .inl (List.mem_cons.mpr (.inl h))
         · exact .inr h

@@ -184,6 +184,7 @@ private theorem selector_injective (law : LawfulCells c.tc) (parts : namesPart p
     exact (law.2.2.2.2.1 t h).1
   case keys => rfl
 
+omit [DecidableEq Ty] in
 /-- An entries selection adds its key-set step after the written steps
 of its map. -/
 private theorem written_keys (m : RPlace Ty) (i : Sym) :
@@ -253,7 +254,9 @@ private theorem entry_outside {s : Store} {act : ActId} {name : String}
         Bool.true_or, Bool.and_eq_true] at ok
       rcases under with ⟨p, hp, covers⟩ | ⟨es, he⟩
       · have mem : p ∈ h.targets.getD [] := by
-          cases h <;> simpa [rootSel, hs, ovPlaces, Sel.places, Held.targets] using hp
+          cases h <;> first
+            | (simp [rootSel, hs, ovPlaces, Sel.places] at hp; done)
+            | simpa [rootSel, hs, ovPlaces, Sel.places, Held.targets] using hp
         have hq := List.all_eq_true.mp ok.1 p mem
         unfold outsideAct
         rw [(ov_covers_iff.mp covers).1]
@@ -341,7 +344,9 @@ private theorem local_location {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {
     | none => simp [rootSel, get, ovPlaces] at hr
     | some v =>
       have tm : r ∈ v.targets.getD [] := by
-        cases v <;> simpa [rootSel, get, ovPlaces, Held.targets, Sel.places] using hr
+        cases v <;> first
+          | (simp [rootSel, get, ovPlaces, Sel.places] at hr; done)
+          | simpa [rootSel, get, ovPlaces, Held.targets, Sel.places] using hr
       exact (ov_entry_outside outside binder get r tm name actual).elim
 
 private theorem not_entry {x : RowAccess d.toRowRun} (writes : x.access.writes = true) (name : String) :
@@ -419,6 +424,7 @@ private theorem capture_formation {pre : List (Ev Ty)} {e : Ev Ty} {name : Strin
   cases same
   exact ⟨p, hp, hs, hr⟩
 
+omit [DecidableEq Ty] in
 private theorem returned_shape {s : Store} {act : ActId} {val : Valuation}
     {c : Ctx Ty} {refs : List (String × Option Sel)} {p : RPlace Ty} {v i : Nat} {sel : Sel}
     (formed : resolveFormation c val s act refs (p.extend [.payload v i]) = some sel) :
@@ -493,6 +499,7 @@ private theorem source_formation_shape {pre post : List (Ev Ty)} {e : Ev Ty} {na
       subst p
       exact returned_shape selection
 
+omit [DecidableEq Ty] in
 private theorem lookup_shape {caps : List (RefCapture Ty)}
     (good : ∀ b ∈ caps, ∀ s sel reads, b.formed = some (s, sel, reads) → SibsO (some sel) ∧ NodupO (some sel))
     (name : String) (result : Option Sel)
@@ -962,6 +969,7 @@ private theorem record_eq {h : Held} {ts : List Place} (targets : h.targets = so
     subst ts
     exact ⟨.elems b es, rfl, rfl⟩
 
+omit [DecidableEq Ty] in
 private theorem atomic_ref {e : List (Ev Ty)} {act : ActId} {r : Root} {h : Held} {ts : List Place}
     (check : atomicBindMatches act e r ts h.support = true) (targets : h.targets = some ts) :
     passedOutside act (r, h) = true ∧ rangeHeldOk (r, h) = true := by
