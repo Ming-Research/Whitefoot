@@ -254,12 +254,12 @@ fn main() -> status: std::process::ExitStatus pure {
   let same = letter;
   set letter = Letter::Blank();
   match same {
-    Written(body: body, level: level) => {
-      if level != 4_u64 {
+    Written(body: message, level: volume) => {
+      if volume != 4_u64 {
         return std::process::exit_status(code: 24_u8);
       }
 ";
-    main += &expect(25, "body", 5);
+    main += &expect(25, "message", 5);
     main += "    }
     Blank() => {
       return std::process::exit_status(code: 26_u8);
@@ -359,19 +359,15 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   let sizes = box_array_filled::<u64>(count: 2_u64, value: 3_u64);
   let segments = box_segments_filled::<Big>(lengths: &sizes.inner[0_u64..2_u64], value: three);
-  if 1_u64 < segments.inner.len {
-    if 2_u64 < segments.inner[1_u64].len {
+  if 2_u64 < segments.inner[1_u64].len {
 ";
     main += &expect(17, "segments.inner[1_u64][2_u64]", 3);
     main += "      set segments.inner[1_u64][1_u64] = one;
 ";
     main += &expect(18, "segments.inner[1_u64][1_u64]", 1);
     main += &expect(19, "segments.inner[1_u64][0_u64]", 3);
-    main += "    } else {
-      return std::process::exit_status(code: 20_u8);
-    }
-  } else {
-    return std::process::exit_status(code: 21_u8);
+    main += "  } else {
+    return std::process::exit_status(code: 20_u8);
   }
   let counts = slots_new::<u64, @N@>();
   place_back(window: &counts, value: 11_u64);
@@ -495,7 +491,9 @@ fn optional() -> result: u64 pure {
   }
 }
 
-fn filled() -> result: Slots<Box<u64>, @N@> pure {
+fn filled() -> result: Slots<Box<u64>, @N@> pure contract {
+  ensures result.len == 2_u64;
+} {
   let stock = slots_new::<Box<u64>, @N@>();
   let one = box_new::<u64>(value: 1_u64);
   place_back(window: &stock, value: move one);
@@ -633,7 +631,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 ";
     main += &expect(5, "later", 4);
     main += "  let closed = shared_close::<Big>(shared: move cell);
-  match move closed {
+  match closed {
     Some(value: last) => {
 ";
     main += &expect(6, "last", 4);
