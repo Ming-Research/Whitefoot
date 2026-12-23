@@ -235,6 +235,23 @@ theorem siteChecks_waits {fits : StrandId → Nat → SiteView Q → Nat → Boo
   have hp' : y.isPrefixOf f.origin = true := List.isPrefixOf_iff_prefix.mpr hpre
   simpa [hp'] using hy
 
+/-- What `firstFrameChecks` says of a self-tail transfer at a member's first
+frame: the member's view has a row that leaves it. -/
+theorem firstFrameChecks_tail {S : SitesOf Q} {c : C} {m : Machine P} (h : firstFrameChecks S c m = true)
+    {st : Strand P} (hst : st ∈ m.strands) {f : Frame P} {callers : List (Frame P)}
+    (hmode : st.mode = .run) (hp : st.pending = []) (hf : st.frames = f :: callers)
+    {s' : Store} {accs : List RowEvent} {ctl : Control P}
+    (hrow : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' accs ctl)
+    (htail : ctl.isTail = true) {y : StrandId} {k : MemberKey} (hmem : (y, k) ∈ m.members)
+    (hact : f.act = (y, 0)) :
+    ((S.view k.origin k.site).member k.index).leaves = true := by
+  have hx := List.all_eq_true.mp h st hst
+  have hany : (m.members.any fun (y', _) => f.act == (y', 0)) = true :=
+    List.any_eq_true.mpr ⟨(y, k), hmem, by simp [hact]⟩
+  simp only [hmode, hp, hf, hany, hrow, htail, Bool.not_true, Bool.false_or] at hx
+  have hk := List.all_eq_true.mp hx (y, k) hmem
+  simpa [hact] using hk
+
 /-! ## The places a step names -/
 
 theorem localTo_of_localB {stores : List Store} {act : ActId} {redirect : List (Place × Place)} {p : Place}
@@ -292,7 +309,7 @@ theorem readFound_selects {m : Machine P} {st : Strand P} {f : Frame P} {a : Acc
   intro o ho
   unfold readFound at ho
   by_cases hcond : (readSourceB st.reach.holding a.place.root && a == { kind := .read, place := a.place }) = true
-  · rw [if_pos hcond] at ho
+  · rw [ite_eq_left hcond] at ho
     simp only [Bool.and_eq_true, beq_iff_eq] at hcond
     obtain ⟨hsrc, ha⟩ := hcond
     have hread : ReadIn (prior ++ [a]) a.place := by
@@ -315,7 +332,7 @@ theorem readFound_selects {m : Machine P} {st : Strand P} {f : Frame P} {a : Acc
           hread hr hget hov
       | constant _ => simp [hr, readSourceB] at hsrc
       | word _ => simp [hr, readSourceB] at hsrc
-  · rw [if_neg hcond] at ho
+  · rw [ite_eq_right hcond] at ho
     simp at ho
 
 theorem readHandles_sound {m : Machine P} {st : Strand P} {f : Frame P} :
@@ -787,7 +804,7 @@ theorem choiceKey_some {c : C} {m : Machine P} {st : Strand P} {k : StrandId × 
   | run =>
     simp only [hmode, Bool.and_true] at h
     by_cases hc : (m.ended.isNone && !st.completed && st.pending.isEmpty) = true
-    · rw [if_pos hc] at h
+    · rw [ite_eq_left hc] at h
       simp only [Bool.and_eq_true] at hc
       refine ⟨rfl, List.isEmpty_iff.mp hc.2, ?_⟩
       unfold rowChoiceKey at h
@@ -801,7 +818,7 @@ theorem choiceKey_some {c : C} {m : Machine P} {st : Strand P} {k : StrandId × 
           cases ctl with
           | overlap members cells next => exact ⟨f, callers, s', accs, members, cells, next, rfl, hr⟩
           | _ => simp [hr] at h
-    · rw [if_neg hc] at h
+    · rw [ite_eq_right hc] at h
       cases h
   | _ => simp [hmode] at h
 

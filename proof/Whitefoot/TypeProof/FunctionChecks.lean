@@ -29,7 +29,7 @@ theorem functionArgumentCount (src : SourceFormat p)
     (scope : Defined pr l3 p i.fn sc ∨ boundaryScope pr l3 p i.fn = some sc)
     (kinds : i.args.map Argument.kind = header sc) :
     (typeParts i.args).length = (typeBinders sc.d.header.generics).length := by
-  rw [(PartsWalk.counts i.args).1, kinds]
+  rw [(argument_counts i.args).1, kinds]
   apply ModuleFields.type_count
   rcases scope with ⟨m, f, d, body, rfl⟩ | sig
   · cases h : i.fn with
@@ -64,7 +64,8 @@ theorem readFunctionArguments (src : SourceFormat p)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
     (scope : Defined pr l3 p i.fn sc ∨ boundaryScope pr l3 p i.fn = some sc) :
     instanceArgs (Inventory.ofProgram pr l3 p) (typeBinders sc.d.header.generics).length
-      (enc.pack i).tys = some (typeParts i.args, constants i.args) := by
+      (enc.pack i).tys = some (typeParts i.args, constants i.args) ∧
+    instanceFns (Inventory.ofProgram pr l3 p) (enc.pack i).fns = some (fnParts i.args) := by
   obtain ⟨closed, headers, _, _, _, applied, _, _⟩ := view r entry i reach
   obtain ⟨_, _, _, _, _, _, read⟩ := faithful
   rw [← functionArgumentCount src scope (headers sc scope).1]
@@ -99,8 +100,8 @@ theorem functionReadback (src : SourceFormat p)
     simp only [absent]
   · intro sc selected
     have read := readFunctionArguments src decls faithful view entry reach (selectedScope selected)
-    refine ⟨read, ?_⟩
-    simp only [selected, read]
+    refine ⟨read.1, read.2, ?_⟩
+    simp only [selected, read.1, read.2]
     rfl
 
 end L3

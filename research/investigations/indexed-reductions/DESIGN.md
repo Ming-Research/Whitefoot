@@ -345,7 +345,7 @@ under [Verification of the evidence list](#verification-of-the-evidence-list).
 ### Verification status
 
 All five extensions are on PR #290's branch with the specification at v0.106
-and the approval logged in spec/log.md and design/log.md. Which gate test
+and the approval logged in spec/log.md and archive/design-log.md. Which gate test
 establishes each item of the evidence list, and which wrong implementation
 fails it, is recorded under
 [Verification of the evidence list](#verification-of-the-evidence-list).

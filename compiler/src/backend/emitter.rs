@@ -1866,6 +1866,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// allocation: element stores use the page pointers loaded from it. Growth
     /// invalidates the Run before replacing the cell. REF-3 supplies the same
     /// no-capture boundary as for ordinary references.
+    ///
+    /// An entries reference crosses a call as one value of four words and
+    /// states nothing: its pointers name a hold or a table, and a key set,
+    /// which other parameters may name too.
     fn reference_parameter_facts(
         &self,
         index: usize,
@@ -3033,12 +3037,25 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 write,
             } => self.emit_table_held_entry(result, *nominal, *table, *key, *write),
             IrOperation::TableHeldEntries {
-                table,
-                set,
-                record,
-                read_record,
-                ..
-            } => self.emit_table_held_entries(result, *table, *set, *record, *read_record),
+                table, set, write, ..
+            } => self.emit_table_held_entries(result, ty, *table, *set, *write),
+            IrOperation::EntriesOfHold { hold, set, .. } => {
+                self.emit_entries_of_hold(result, ty, *hold, *set)
+            }
+            IrOperation::EntriesSlot { entries, offset } => {
+                self.emit_entries_slot(result, ty, *entries, *offset)
+            }
+            IrOperation::EntriesCount { entries } => {
+                let word = IrType::Integer {
+                    width: 64,
+                    signed: false,
+                };
+                self.emit_entries_word(result, ty, *entries, word, 2)
+            }
+            IrOperation::EntriesSet { entries } => {
+                let set = IrType::Address(IrAddressed::KeySet);
+                self.emit_entries_word(result, ty, *entries, set, 3)
+            }
             IrOperation::TableHoldBegin { record, table } => {
                 self.emit_table_hold_begin(result, *record, *table)
             }
@@ -3062,15 +3079,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::TableHoldRelease { nominal, record } => {
                 self.emit_table_hold_release(result, *nominal, *record)
             }
-            IrOperation::EntriesRecord { record, .. } => {
-                self.emit_keyed_entries_record(result, *record)
-            }
-            IrOperation::EntriesFill {
-                entries,
-                hold,
-                position,
-                set,
-            } => self.emit_keyed_entries_fill(result, *entries, *hold, *position, *set),
             IrOperation::KeySetNew { capacity } => self.emit_key_set_new(result, ty, *capacity),
             IrOperation::KeySetInsert { set, key } => self.emit_key_set_insert(result, *set, *key),
             IrOperation::KeySetBytes { set } => self.emit_key_set_bytes(result, *set),
@@ -3653,11 +3661,13 @@ pub(super) fn llvm_type_with_references(
         IrType::Range { .. } => Ok("{ ptr, i64 }".to_owned()),
         IrType::Run { .. } => Ok("{ ptr, i64, i64 }".to_owned()),
         // [SHARE-1] a key set is its count, its one measure, and a pointer to
-        // the runtime's store; the entries an entry binding names are the
-        // statement's record of its hold, the set's first position in it and
-        // the set's count [SHARE-2].
+        // the runtime's store.
         IrType::KeySet => Ok("{ i64, ptr }".to_owned()),
-        IrType::Entries { .. } => Ok("{ ptr, i64, i64 }".to_owned()),
+        // [SHARE-2] a reference to entries is where they are held, the
+        // position of the set's first there, their count and their key set;
+        // the entries themselves are no value.
+        IrType::EntriesReference { .. } => Ok("{ ptr, i64, i64, ptr }".to_owned()),
+        IrType::Entries { .. } => Err(BackendFailure::InvalidIr),
         // compiler/storage-representation: a runtime-capacity `Array<T>` is
         // one block `[len | elements]`, header first, exactly as a boxed
         // window block is. An `Array`'s `len` equals its `cap` [WIN-1], so

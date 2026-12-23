@@ -1,0 +1,17 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn read(m: &ConcurrentHashMap<u8>, pick: Bool) -> result: u64 reads(m) {
+  let count = 0_u64;
+  let length = &count;
+  if pick {
+    let keys = key_set_new(capacity: 1_u64);
+    key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+    let entries = &m^[keys];
+    set length = &entries^.len;
+  }
+  return length^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

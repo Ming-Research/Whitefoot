@@ -1,5 +1,6 @@
 import Whitefoot.OpTable
 import Whitefoot.Judgments
+import Whitefoot.Prelude.Maps
 
 /-!
 # What a result fact means (OP-17)
@@ -17,8 +18,18 @@ namespace Kernel
 def primNamed (x : String) : Option Ty :=
   (NumTy.all.map NumTy.ty).find? fun t => tyName t == x
 
+/-- The opaque type with a retained-storage measure [TYPE-12]. -/
+def keySetTy : Ty := Ty.prelude "KeySet"
+
+/-- A measure has the same value in an expression and in a contract.
+The two measures of a key set have no corresponding window layout. -/
+def measureValue (lay : Layouts) (t : Ty) (m : String) (w : Owned) : Option Int :=
+  match lay t with
+  | some L => L.measure w m
+  | none => if Ty.beq t keySetTy then Prelude.KeySet.measure w m else none
+
 /-- The setting a row's facts are read in: L3's types, the operation table's
-rows at a NaN rule, and the window measures the layout parameter gives. It
+rows at a NaN rule, and the measures of windows and key sets. It
 has no references, no named consts and no invariants, which no fact reads. -/
 def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layouts) : RelSetting where
   Ty := Ty
@@ -34,7 +45,7 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
     | .int _ false => true
     | _ => false
   isEquality := decideEq inv ctx
-  variants t := (inv.declOf t).map fun d => d.variants.map (·.name)
+  variants := inv.variantNames
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true
@@ -44,8 +55,8 @@ def factSetting (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layout
   hasMeasure t m :=
     match lay t with
     | some L => m == "len" || m == "cap" || (m == "head" && L.head.isSome)
-    | none => false
-  measure t m w := (lay t).bind fun L => L.measure w m
+    | none => Ty.beq t keySetTy && (m == "len" || m == "bytes")
+  measure := measureValue lay
   History := Unit
   refValid _ _ := true
   rowType := opRowType inv ctx
@@ -69,7 +80,7 @@ def factFrame (inv : Inventory) (ctx : List Bound) (n : NanRule) (lay : Layouts)
 def okEnv (env : FactEnv) (z : Owned) : FactEnv :=
   let t : Ty :=
     match List.lookup "r" env with
-    | some (_, .named _ (ok :: _) _) => ok
+    | some (_, .named _ (ok :: _) _ _) => ok
     | _ => .unit
   ("r", z, t) :: env.filter (·.1 != "r")
 

@@ -36,12 +36,14 @@ inductive Leaf (Ty : Type) where
   | lit (v : Owned)
   | use (p : RPlace Ty) (sp : Spell)
 
-/-- What a node computes and binds or stores: an operand, or an aggregate
+/-- What a node computes and binds or stores: an operand, an aggregate
 built from operands, with its tag and whether it is an allocation of the
-heap. -/
+heap, or an operation chapter 7 does not model, with its result type and
+the operands it reads, whose value the code supplies. -/
 inductive Src (Ty : Type) where
   | leaf (l : Leaf Ty)
   | agg (heap : Bool) (tag : Nat) (parts : List (Leaf Ty))
+  | op (t : Ty) (operands : List (Leaf Ty))
 
 /-- A call's argument: an owned operand, or a reference: a bare reference
 variable, written with its referent step, passes that reference, and any
@@ -69,6 +71,8 @@ inductive Arg (Ty : Type) where
   Bool.
 - `formRef r p`: `r` is bound or rebound to a reference formed to `p`.
 - `formRange r b lo hi`: `r` is bound to the range reference `&b[lo..hi]`.
+- `formEntries r m ks i`: `r` is bound to `&m[ks]`, with the ordered
+  keys captured at symbol `i` and the selecting set retained for validity.
 - `test p v`: the selection on the enum at `p` tests for variant `v`; the
   node's first successor takes it, the second does not.
 - `selectRef p v bs`: an arm of a selection through a reference; each binder
@@ -118,6 +122,7 @@ inductive Ev (Ty : Type) where
   | read (p : RPlace Ty)
   | formRef (r : String) (p : RPlace Ty)
   | formRange (r : String) (base : RPlace Ty) (lo hi : Sym)
+  | formEntries (r : String) (map keys : RPlace Ty) (i : Sym)
   | test (p : RPlace Ty) (v : Nat)
   | selectRef (p : RPlace Ty) (v : Nat) (binders : List (String × Nat))
   | select (l : Leaf Ty) (v : Nat) (binders : List (String × Nat)) (covered : List Nat)
@@ -193,7 +198,7 @@ structure Body (Ty : Type) where
   row : List RowEntry := []
 
 /-- A program: its functions, function 0 the entry. -/
-abbrev Program (Ty : Type) := List (Body Ty)
+abbrev OwnProgram (Ty : Type) := List (Body Ty)
 
 /-- A source rejection: the rule that forms it, the node it is at, and its
 payload. -/
@@ -203,6 +208,14 @@ structure OwnRejection where
   payload : String
   deriving DecidableEq, Repr
 
+/-- A selected target and a key-set place whose write ends that selection.
+Pair the two before joining alternatives. A selector confers no access to
+the set through the reference. -/
+structure SelectionDep (Ty : Type) where
+  target : Loc Ty
+  selector : Loc Ty
+  deriving DecidableEq, Repr
+
 /-- A reference variable the analysis follows: the path set it may name
 [REF-1], and the event that ended the validity of some member, if any
 [REF-2]. -/
@@ -210,6 +223,42 @@ structure Holder (Ty : Type) where
   name : String
   targets : List (Loc Ty)
   invalid : Option String := none
+  dependencies : List (SelectionDep Ty) := []
+  /-- Every incoming binding captured a range of elements. -/
+  capturedRange : Bool := false
+  deriving DecidableEq, Repr
+
+/-- The binding occurrence a row reads through, with the steps it adds. -/
+structure BoundCapture (Ty : Type) where
+  holder : String
+  generation : Nat
+  suffix : List (StepR Ty)
+  deriving DecidableEq, Repr
+
+/-- The resolved locations and proof subjects of one exchange operand. -/
+structure BoundOperand (Ty : Type) where
+  subjects : List (Loc Ty × RPlace Ty)
+  capture : Option (BoundCapture Ty)
+  deriving DecidableEq, Repr
+
+/-- The source of a captured length and the number of row writes before it
+was captured. An entry capture reads its holder at entry, before row writes. -/
+structure CapturedLength (Ty : Type) where
+  operand : BoundOperand Ty
+  writeCount : Nat
+  deriving DecidableEq, Repr
+
+/-- The subjects an in-row binding records for later proof queries. -/
+structure RefSubjects (Ty : Type) where
+  places : List (Loc Ty × RPlace Ty) := []
+  lengthOrigin : Option (CapturedLength Ty) := none
+  deriving DecidableEq, Repr
+
+/-- A write that can change a length, or an exchange that carries the
+values and their lengths to the other targets. -/
+inductive BoundWrite (Ty : Type) where
+  | write (targets : List (Loc Ty))
+  | exchange (left right : BoundOperand Ty)
   deriving DecidableEq, Repr
 
 /-- The state at a program point: the own-mode bindings in scope in
@@ -219,8 +268,11 @@ structure AState (Ty : Type) where
   scope : List String := []
   live : List String := []
   holders : List (Holder Ty) := []
-  /-- The entry-relative subjects for length proofs through bindings made in this node. -/
-  refSubjects : List (String × List (Loc Ty × RPlace Ty)) := []
+  /-- Reference bindings made in this node, newest first. Each keeps its
+  entry-relative proof subjects and advances that holder's generation. -/
+  refSubjects : List (String × RefSubjects Ty) := []
+  /-- The writes since the node's entry, newest first. -/
+  boundWrites : List (BoundWrite Ty) := []
   deriving DecidableEq, Repr
 
 /-- What a judgment reads: the type property table's cells, the state's
@@ -443,7 +495,7 @@ def deadUseRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnR
 
 /-- What an assignment's target is, judged after its right-hand side under
 the liveness that holds there [SET-1, LIV-1]. -/
-inductive Target where
+inductive AssignTarget where
   /-- A dead binding's reinitialization, which releases nothing. -/
   | reinit (x : String)
   /-- A live owned place, of a live binding or reached through a valid
@@ -462,7 +514,7 @@ reinitialized and releases nothing; a write of a place projected from a dead
 root is [OWN-17]'s rejection; an assignment over a live owned place releases
 the old value when its type has drop, and is [WIN-4]'s rejection when it
 lacks drop. -/
-def targetJudgment (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Target :=
+def targetJudgment (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AssignTarget :=
   let lacksDrop := match c.body.placeTy c.tc p with
     | some t => !c.tc.drop t
     | none => false
@@ -505,7 +557,7 @@ def AState.exit (st : AState Ty) (names : List String) : AState Ty :=
   { st with scope := st.scope.filter (!names.contains ·),
             live := st.live.filter (!names.contains ·),
             holders := st.holders.filter (!names.contains ·.name),
-            refSubjects := st.refSubjects.filter (!names.contains ·.1) }
+            boundWrites := .write (names.map fun x => .path (wholeOf x)) :: st.boundWrites }
 
 -- spec WIN-3 628288e4f8f5ca22
 -- spec WIN-3 c1eae6724f59332c

@@ -13,7 +13,8 @@ machine, over any code and views over any place type (`SitesOf`):
 `handlesCountedAt` (`HandlesCountedIn`), `cellsHoldAt` and `noCellsAt` (the
 part of `CellsLawfulIn` a machine decides), `copyNamesAt` (`CopyNamesApart`),
 `soloLocations` (`SoloRow`), `membersReturnedB` (`MembersReturned`),
-`resourcesB` (`MemberResources`) and `ordersWithin` (`OrdersCover`).
+`resourcesB` (`MemberResources`), `firstFrameChecks` (`FirstFrameTailsIn`) and
+`ordersWithin` (`OrdersCover`).
 `PremiseFormsProof.lean` proves each sound: a form that is true at a machine
 gives its proposition there.
 
@@ -165,6 +166,24 @@ locally created cells at this prefix. -/
 def sitesAtChoice (env : Env) (J : Judges Q) (S : SitesOf Q) (c : C) (m : Machine P) : Bool :=
   siteChecks (fun o n sv count => sv.fitsLaunch (env.overlap o n) count) J S c m &&
     wordCallsIn J S.view m
+
+-- spec PAR-1 5b667647bb999256
+/-- The row check of `FirstFrameTailsIn` at one machine: a strand whose
+running frame is the first frame of a member, the frame of its activation
+`(y, 0)`, makes a self-tail transfer only where that member's view has a row
+that leaves it [PAR-1]. A strand whose frame is no member's first is not asked
+for its row. -/
+def firstFrameChecks (S : SitesOf Q) (c : C) (m : Machine P) : Bool :=
+  m.strands.all fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ =>
+      !(m.members.any fun (y, _) => f.act == (y, 0)) ||
+        (match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+         | .ok _ _ ctl =>
+           !ctl.isTail || m.members.all fun (y, k) =>
+             f.act != (y, 0) || ((S.view k.origin k.site).member k.index).leaves
+         | .stuck _ => true)
+    | _, _, _ => true
 
 /-! ## The places a step names -/
 
@@ -396,12 +415,19 @@ def readsNoInput (c : C) (m : Machine P) : Bool :=
      | .host .. => false
      | _ => true) && !rowReadsInputs c m st
 
-/-- Every per-machine form at one machine, for a walk under the environment
-`e₀` with every order open that reads the choice only at the key `k`. -/
-def premisesAt (c : C) (J : Judges Q) (S : SitesOf Q) (e₀ : Env) (k : StrandId × Nat)
+/-- The per-machine forms that read the walk's environment and the views, before
+the check of members' first frames, which stands apart from them
+(`firstFrameChecks`). -/
+def premisesAtBase (c : C) (J : Judges Q) (S : SitesOf Q) (e₀ : Env) (k : StrandId × Nat)
     (m : Machine P) : Bool :=
   checkedAt c e₀ k m && rootChoosesAt c k m && readsNoInput c m && sitesAtChoice e₀ J S c m &&
     rowsStayLocalAt c e₀.unordered m && handlesCountedAt m && noCellsAt c m && coveredInB S m &&
     copyNamesAt c m && soloRowsAt c e₀.unordered m && doneOrInnerStepB c e₀.unordered m && resourcesB m
+
+/-- Every per-machine form at one machine, for a walk under the environment
+`e₀` with every order open that reads the choice only at the key `k`. -/
+def premisesAt (c : C) (J : Judges Q) (S : SitesOf Q) (e₀ : Env) (k : StrandId × Nat)
+    (m : Machine P) : Bool :=
+  premisesAtBase c J S e₀ k m && firstFrameChecks S c m
 
 end Kernel

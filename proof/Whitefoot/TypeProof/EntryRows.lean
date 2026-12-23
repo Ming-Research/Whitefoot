@@ -187,7 +187,7 @@ theorem CompleteRows.reachableAt {e : EntryCase} {vs : ClosureRows} (complete : 
   exact ⟨i, by rw [get, Option.map_some, eq], reach⟩
 
 /-- In the recovery view compare two reachable instances by their
-packed keys. No equality of their full substitutions follows. -/
+packed keys. -/
 theorem Recovers.representatives {rows : RowReader} {e : EntryCase} {vs : ClosureRows}
     (paths : Recovers rows e vs) (complete : CompleteRows e vs) :
     ∃ enc, EncodingFaithful enc ∧ ViewOf enc e.pr e.l3 e.p ∧

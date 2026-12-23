@@ -1,0 +1,16 @@
+interface Stage {
+  fn touch(slot: &Option<u8>, keys: &KeySet) -> result: u64 reads(slot), writes(keys);
+}
+
+fn work<interface Stage>(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  if 0_u64 < entries^.len {
+    let seen = Stage::touch(slot: &entries^[0_u64], keys: keys);
+    return seen;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

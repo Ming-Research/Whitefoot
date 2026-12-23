@@ -298,6 +298,30 @@ def probeCoverRange : Lowered := {
   facts := [(0, .le 0 1), (0, .leLen 1 (at_ "root" [.field 0, .field 0])), (0, .leLen 1 (via "cursor" [.field 0]))] }
 #eval expectVerdict "a range through a cover is bounded by its written base" probeCoverRange none
 
+/-! ## An exchange of a possible ancestor through a cursor [OP-11] -/
+
+/-- The shape of `op11-neg-wildcard-ancestor-exchange`: a cursor descends
+nodes from `root.inner`, so around the loop it is a cover of `root.inner`, and
+`swap(&root.inner, cursor)` exchanges a place with one that may lie below it.
+Chapter 7 alone accepts the body: it judges both operands in the state before
+the exchange. The exchange's first write ends the cursor before the second
+write goes through it, which the argument premise (`argumentsApart`) refuses
+and [OP-11] rejects. -/
+def probeAncestorExchange : Lowered := {
+  prog := [{
+      locals := [("root", "Box<Node>", .own), ("go", "bool", .own), ("cursor", "Node", .ref)],
+      nodes := [
+        nd [.init "root" (.leaf (lit (boxed (strct [storage 1 2 0 [some (u 1), none]]))))] [1],
+        nd [.init "go" (.leaf (lit (bool false))), .formRef "cursor" (at_ "root" [.field 0])] [2],
+        nd [.branch (B "go")] [3, 4],
+        nd [.formRef "cursor" (via "cursor" [.field 1, .field 0])] [] (some 2),
+        nd [.swap (at_ "root" [.field 0]) (via "cursor"), .scopeExit []] [5],
+        nd [.scopeExit [["root", "go", "cursor"]]] [6],
+        nd [retStatus 0] []] }] }
+
+#eval expectVerdict "an exchange of a possible ancestor is chapter 7's to accept" probeAncestorExchange none
+#guard !programArgsApart pcells probeAncestorExchange.pr probeAncestorExchange.prog
+
 /-! ## A reference below a cursor, at a loop that rebinds neither [REF-1, REF-2] -/
 
 /-- `r = &root^`; an outer loop whose body forms `k = &r^.key`, holds an inner

@@ -1,0 +1,19 @@
+fn touch(out: &[u8]) -> result: unit writes(out) contract {
+  requires 0_u64 < out^.len;
+} {
+  set out^[0_u64] = 7_u8;
+  return unit;
+}
+
+fn probe(out: &[u8]) -> result: u64 writes(out) contract {
+  requires 0_u64 < out^.len;
+  ensures result <= out^.len;
+} {
+  let length = out^.len;
+  touch(out: out);
+  return length;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,12 @@
+fn bump(p: &u64) -> result: u64 writes(p) contract {
+  requires p^ <= 100_u64;
+  ensures result <= 101_u64;
+} {
+  set p^ = p^ + 1_u64;
+  let again = p^;
+  return again;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

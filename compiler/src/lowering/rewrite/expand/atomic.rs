@@ -32,8 +32,7 @@ use crate::{
 
 /// Expands every atomic statement of `function`, recording the blocks it
 /// adds in `placement`, and gives each statement's lock ledger, each helper
-/// guard's wake callback and the records of each borrow of the entries a key
-/// set names.
+/// guard's wake callback and each borrow of the entries a key set names.
 pub(super) fn atomics(
     function: &mut IrFunction,
     context: &LoweringContext<'_>,
@@ -51,42 +50,9 @@ pub(super) fn atomics(
         .filter(|(_, region)| matches!(region.kind, IrRegionKind::Atomic))
         .map(|(index, _)| IrRegionId::from_index(index).ok_or(RewriteFailure::malformed()))
         .collect::<Result<Vec<_>, _>>()?;
-    // The function's records, numbered across its statements, those of each
-    // borrow of a key set's entries outside them included. A split loop's
-    // chunk is a function of its own, so what is in such a loop is numbered
-    // from the chunk's first record.
-    let scopes = (0..function.analysis.regions.len())
-        .map(|index| {
-            let region = IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?;
-            Ok(split
-                .iter()
-                .copied()
-                .find(|loop_region| within(function, region, *loop_region)))
-        })
-        .collect::<Result<Vec<_>, RewriteFailure>>()?;
-    let scope = |region: IrRegionId| scopes.get(region.index()).copied().flatten();
-    let mut counters: HashMap<Option<IrRegionId>, u32> = HashMap::new();
-    let mut outside = key_set_borrows(function, |origin, _, writable| {
-        Ok((!in_atomic(function, origin.statement)).then_some(writable == Some(true)))
-    })?
-    .into_iter()
-    .map(|borrow| {
-        let region = scope(borrow.4);
-        (borrow, region)
-    })
-    .collect::<Vec<_>>()
-    .into_iter()
-    .peekable();
+    // The function's records, numbered across its statements.
+    let mut records = 0;
     for region in atomics {
-        let path = &function.analysis.nodes[function.analysis.regions[region.index()]
-            .node
-            .ok_or(RewriteFailure::malformed())?
-            .index()];
-        while let Some((borrow, borrowed_in)) = outside.next_if(|(borrow, _)| borrow.0 < *path) {
-            hold_entries(counters.entry(borrowed_in).or_default(), &mut gathered.held_entries, borrow)?;
-        }
-        let numbered_in = scope(region);
-        let records = counters.get(&numbered_in).copied().unwrap_or_default();
         let mut expansion = Expansion {
             function: &mut *function,
             context,
@@ -100,29 +66,24 @@ pub(super) fn atomics(
             split,
         };
         let ledger = expansion.atomic(region)?;
-        counters.insert(numbered_in, expansion.records);
+        records = expansion.records;
         gathered.ledgers.push(ledger);
     }
-    for (borrow, borrowed_in) in outside {
-        hold_entries(counters.entry(borrowed_in).or_default(), &mut gathered.held_entries, borrow)?;
-    }
+    gathered.held_entries.extend(key_set_borrows(function, |origin, _, writable| {
+        (!in_atomic(function, origin.statement)).then_some(writable == Some(true))
+    })?);
     Ok(gathered)
 }
 
-/// One borrow of the entries a key set names in a map [SHARE-2]: the
-/// statement that forms it, the key set, the entries' type, whether the
-/// borrow may write and the region it is formed in.
-type KeySetBorrow = (NodePath, IrValueId, IrType, bool, IrRegionId);
-
 /// Every borrow of `function` whose last step selects a key set's entries
-/// and that `keep` keeps, by the statement that forms it, in source order;
-/// `keep` gives whether the borrow may write, from its origin, the places a
-/// write through it may reach and whether the checked tree permits writes
-/// through it.
+/// in a map [SHARE-2] and that `keep` keeps, by the key set's value; `keep`
+/// gives whether the borrow may write, from its origin, the places a write
+/// through it may reach and whether the checked tree permits writes through
+/// it.
 fn key_set_borrows(
     function: &IrFunction,
-    keep: impl Fn(&IrOrigin, &[CheckedResolvedPlace], Option<bool>) -> Result<Option<bool>, RewriteFailure>,
-) -> Result<Vec<KeySetBorrow>, RewriteFailure> {
+    keep: impl Fn(&IrOrigin, &[CheckedResolvedPlace], Option<bool>) -> Option<bool>,
+) -> Result<Vec<(IrValueId, HeldEntries)>, RewriteFailure> {
     let types = &function.analysis.types;
     let key_set = |value: IrValueId| {
         matches!(
@@ -154,64 +115,14 @@ fn key_set_borrows(
             if !key_set(*offset) {
                 continue;
             }
-            let Some(write) = keep(origin, write_places, *writable)? else {
+            let Some(write) = keep(origin, write_places, *writable) else {
                 continue;
             };
-            let path = function
-                .analysis
-                .nodes
-                .get(origin.node.index())
-                .ok_or(RewriteFailure::malformed())?
-                .clone();
             let ty = *function.values.get(result.index()).ok_or(RewriteFailure::malformed())?;
-            formed.push((path, *offset, ty, write, origin.statement));
+            formed.push((*offset, HeldEntries { write, ty }));
         }
     }
-    formed.sort_by(|first, second| first.0.cmp(&second.0));
     Ok(formed)
-}
-
-/// Numbers the records of one borrow of a key set's entries after the
-/// `records` the function has made, at the borrow in statement order: the
-/// entries' record, and a hold's for a borrow that only reads.
-fn hold_entries(
-    records: &mut u32,
-    held_entries: &mut HashMap<IrValueId, HeldEntries>,
-    (_, offset, ty, write, _): KeySetBorrow,
-) -> Result<(), RewriteFailure> {
-    let mut record = |kind| {
-        let index = *records;
-        *records = index.checked_add(1).ok_or(RewriteFailure::malformed())?;
-        Ok(IrRecord { index, kind })
-    };
-    let entries = record(IrRecordKind::Entries)?;
-    let read_record = if write {
-        None
-    } else {
-        Some(record(IrRecordKind::TableHold)?)
-    };
-    held_entries.insert(
-        offset,
-        HeldEntries {
-            record: entries,
-            read_record,
-            ty,
-        },
-    );
-    Ok(())
-}
-
-/// Whether `region` is `ancestor` or inside it.
-fn within(function: &IrFunction, region: IrRegionId, ancestor: IrRegionId) -> bool {
-    let regions = &function.analysis.regions;
-    let mut current = Some(region);
-    while let Some(described) = current {
-        if described == ancestor {
-            return true;
-        }
-        current = regions[described.index()].parent;
-    }
-    false
 }
 
 /// Whether `region` is an atomic statement or inside one.
@@ -234,7 +145,7 @@ pub(super) struct Atomics {
     pub(super) ledgers: Vec<AtomicLedger>,
     /// Each helper guard's wake callback.
     pub(super) callbacks: Vec<Callback>,
-    /// The records of each borrow of a key set's entries in a held map.
+    /// Each borrow of a key set's entries in a held map.
     pub(super) held_entries: HashMap<IrValueId, HeldEntries>,
     /// The block that ends each exit whose giving up of a lazily taken
     /// group split its block, by the block its releases are in.
@@ -682,10 +593,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                         let (whole, key, set) = match kind {
                             CheckedTargetKind::MapWhole => (true, None, None),
                             CheckedTargetKind::MapEntry(_) => (false, Some(key.ok_or(RewriteFailure::malformed())?), None),
-                            CheckedTargetKind::MapSet(_) => {
-                                let entries = self.record(IrRecordKind::Entries)?;
-                                (false, None, Some((key.ok_or(RewriteFailure::malformed())?, entries)))
-                            }
+                            CheckedTargetKind::MapSet(_) => (false, None, Some(key.ok_or(RewriteFailure::malformed())?)),
                             CheckedTargetKind::Object => return Err(RewriteFailure::malformed()),
                         };
                         Some(IrTableTake::Hold {
@@ -928,17 +836,16 @@ impl<'a> Expansion<'_, '_, 'a> {
         Ok(statement.ledger)
     }
 
-    /// [SHARE-2] the records of each borrow in `statement`'s block of the
-    /// entries a key set names in a map the statement holds whole, numbered
-    /// after the statement's own in source order ([`hold_entries`]). The
-    /// borrow reaches the map through a target's binding or an alias of it
-    /// [REF-1]; it may write where the checked tree permits writes and no
-    /// place it may write is rooted at a target the statement only reads.
+    /// [SHARE-2] notes each borrow in `statement`'s block of the entries a
+    /// key set names in a map the statement holds whole. The borrow reaches
+    /// the map through a target's binding or an alias of it [REF-1]; it may
+    /// write where the checked tree permits writes and no place it may write
+    /// is rooted at a target the statement only reads.
     fn held_entries(&mut self, statement: &Statement<'_>) -> Result<(), RewriteFailure> {
         let region = statement.region;
         let formed = key_set_borrows(self.function, |origin, write_places, writable| {
             if !self.within(origin.statement, region) {
-                return Ok(None);
+                return None;
             }
             let read_only = |root: BindingId| {
                 statement
@@ -946,22 +853,16 @@ impl<'a> Expansion<'_, '_, 'a> {
                     .iter()
                     .any(|target| target.checked.reads && target.checked.binding == root)
             };
-            Ok(Some(
+            Some(
                 writable == Some(true)
                     && write_places.iter().all(|place| match place.root {
                         CheckedPlaceRoot::Binding(root) => !read_only(root),
                         CheckedPlaceRoot::Constant(_) => true,
                     }),
-            ))
+            )
         })?;
-        for borrow in formed {
-            self.hold_entries(borrow)?;
-        }
+        self.held_entries.extend(formed);
         Ok(())
-    }
-
-    fn hold_entries(&mut self, borrow: KeySetBorrow) -> Result<(), RewriteFailure> {
-        hold_entries(&mut self.records, self.held_entries, borrow)
     }
 
     /// Gives up every group before the exit `inner` leaves the statement: a

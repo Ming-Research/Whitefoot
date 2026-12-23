@@ -337,7 +337,7 @@ def realAt (pt : SourcePt) : Option (ActId × Store × Control SourcePt) :=
 whose further handle binds `handle`. -/
 def atomicMatches (handle : String) (j : Nat) : ActId × Store × Control SourcePt → Bool
   | (act, store, ctl) =>
-    let prog : Program T := [firstMain handle, firstWait]
+    let prog : OwnProgram T := [firstMain handle, firstWait]
     match nodeAt? cells prog noFacts 0 j with
     | some (c, st0, node) => controlMatches c 0 prog atomicNodeOf (fun _ => 0) st0 node.evs store act ctl
     | none => false

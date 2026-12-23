@@ -419,7 +419,7 @@ the report carry the unresolved scope boundary without inventing a board key.
 ## Validation and outstanding evidence
 
 No compiler, build, test suite or measurement runs on the workstation.
-No conformance source, verdict or specification is changed; `design/log.md` gains one entry.
+No conformance source, verdict or specification is changed; `archive/design-log.md` gains one entry.
 
 Round 4 of the temporary workflow
 ([run 38420072424](https://github.com/Ming-Research/Whitefoot/actions/runs/38420072424))

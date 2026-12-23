@@ -12,14 +12,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::super::derive::number::Num;
+use super::super::number::Num;
 use super::super::derive::{self, search::Work};
 use super::super::relation::{Atom, RangeClause, Read, Relation, Root, Version};
 use super::values::{Step, ValueId};
 use super::{EdgeId, Point, State, StateFailure};
-use crate::ir::{IrBlockId, IrRootId, IrRootKey};
+use crate::ir::{IrBlockId, IrRootId, IrRootKey, IrValueId};
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::CheckedMeasure;
+use crate::semantic::model::{CheckedMeasure, CheckedType};
 
 /// The value each root a range clause reads stands for, by the version it
 /// is read at [CALL-6].
@@ -73,10 +73,17 @@ pub(crate) enum Fact {
     /// two values [CALL-6]. A reference parameter's root stands for the
     /// value its referent holds, which a read's leading `^` selects.
     Clause {
+        /// Only requirements and enclosing headers can be named [PRF-2].
+        /// Identical clauses may read different versions.
+        lexical: Option<crate::NodePath>,
         clause: RangeClause<Read>,
         at: Point,
         roots: ClauseRoots,
     },
+    /// One instance of a range clause at written values [PRF-2]: a step's
+    /// relation, which a certificate adds to its target's problem alone
+    /// [PRF-1]; no source publishes one.
+    Instance(Instance),
     /// A bound a join records, with no condition [STATE-4]. It gives a later
     /// join no state form; a bound the join also carries does, as a
     /// [`Carried`] form.
@@ -115,7 +122,32 @@ impl Fact {
                 .map(|(value, _, _)| *value)
                 .collect(),
             Self::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
+            Self::Instance(instance) => instance.named(),
         }
+    }
+}
+
+/// A range clause [REL-1] read at `at`, a root in `roots` standing for its
+/// value as [`Fact::Clause`] reads one, at `values`, one for each bound
+/// variable in order [PRF-2]: it asserts each conclusion where the ranges and
+/// the guards hold at the values and every read that conclusion depends on is
+/// defined [REL-4].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Instance {
+    pub(crate) clause: RangeClause<Read>,
+    pub(crate) at: Point,
+    pub(crate) roots: ClauseRoots,
+    pub(crate) values: Vec<ValueId>,
+}
+
+impl Instance {
+    /// The values the instance names: its roots' and its written values.
+    pub(crate) fn named(&self) -> Vec<ValueId> {
+        self.roots
+            .iter()
+            .map(|(_, _, value)| *value)
+            .chain(self.values.iter().copied())
+            .collect()
     }
 }
 
@@ -263,11 +295,19 @@ impl State<'_> {
             })
             .and_then(|candidate| candidate.selects.clone());
         if let Some((scrutinee, selected)) = selects {
-            let value = self.class(scrutinee)?;
-            facts.push(Fact::Selection { value, selected });
+            facts.extend(self.selection(scrutinee, selected)?);
         }
         facts.extend(self.edge_added.get(&edge).into_iter().flatten().cloned());
         Ok(facts)
+    }
+
+    /// The selection a match edge makes of its scrutinee; none of a `Bool`
+    /// where the fact sources publish, which add what the edge states of it
+    /// [STATE-2].
+    fn selection(&mut self, scrutinee: IrValueId, selected: Selected) -> Result<Option<Fact>, StateFailure> {
+        let value = self.class(scrutinee)?;
+        let published = self.sourced && self.type_of(value) == Some(CheckedType::Bool);
+        Ok((!published).then_some(Fact::Selection { value, selected }))
     }
 
     /// How many block entries the state has formed, counting each forming
@@ -322,15 +362,11 @@ impl State<'_> {
             let mut arms = Vec::with_capacity(edges.len());
             for edge in &edges {
                 let mut facts = self.end_facts(edge.from);
-                if let Some((scrutinee, selected)) = &edge.selects {
-                    let value = self.class(*scrutinee)?;
-                    let fact = Fact::Selection {
-                        value,
-                        selected: selected.clone(),
-                    };
-                    if !facts.contains(&fact) {
-                        facts.push(fact);
-                    }
+                if let Some((scrutinee, selected)) = &edge.selects
+                    && let Some(fact) = self.selection(*scrutinee, selected.clone())?
+                    && !facts.contains(&fact)
+                {
+                    facts.push(fact);
                 }
                 let id = EdgeId {
                     from: block_id(edge.from)?,

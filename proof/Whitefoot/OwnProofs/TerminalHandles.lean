@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Handles
+import Whitefoot.Sparse
 
 /-!
 # Part L4, block H, part 4 (#1039) — handles at termination
@@ -66,6 +67,14 @@ private theorem parts_set {n : Nat} {w : Option Owned} (ps : Parts) (i : Nat) {p
       obtain ⟨t, ht, rfl⟩ := h
       exact below_append.mpr ⟨(below_append.mp hb).1, ih r (below_append.mp hb).2 ht⟩
 
+private theorem sparse_set {n i : Nat} {w : Option Owned} {s : Sparse} {v : Owned}
+    (hb : Below n s.handles) (hw : ∀ x, w = some x → Below n x.handles)
+    (h : s.set? i w = some v) : Below n v.handles := by
+  intro o ho
+  rcases Sparse.set_mem h ho with old | ⟨x, hx, new⟩
+  · exact hb o old
+  · exact hw x hx o new
+
 private theorem set_at {n : Nat} {w : Option Owned} (path : Path) {v v' : Owned}
     (hb : Below n v.handles) (hw : ∀ x, w = some x → Below n x.handles)
     (h : v.setAt path w = some v') : Below n v'.handles := by
@@ -73,6 +82,16 @@ private theorem set_at {n : Nat} {w : Option Owned} (path : Path) {v v' : Owned}
   | nil => cases v <;> simp [Owned.setAt] at h
   | cons i path ih =>
     cases v <;> simp only [Owned.setAt] at h <;> try contradiction
+    case keyed s =>
+      split at h
+      · exact sparse_set hb hw h
+      · split at h <;> try contradiction
+        rename_i c hc
+        split at h <;> try contradiction
+        rename_i c' hc'
+        have lower : Below n c.handles := fun o ho => hb o (Sparse.get_mem s i hc ho)
+        exact sparse_set (s := s) (w := some c') hb
+          (fun _ he => by cases he; exact ih lower hc') h
     rename_i heap tag ps
     split at h
     · simp only [Option.map_eq_some_iff] at h

@@ -56,8 +56,11 @@
 // Retired with [SET-2]: `borrowed_buffer_descriptor_replacement_is_an_explicit_capability_stop` asserted the `BorrowedBufferDescriptorMutation` stop over a `replace` through a borrow; the successor is [WIN-3]'s commit disposition, there being no borrowed descriptor to rebind.
 // Retired with [SET-2]: `borrowed_aggregate_buffer_replacement_cannot_bypass_the_capability_stop` asserted the same stop through an aggregate; the successor is the same [WIN-3] commit disposition.
 
-use crate::{SemanticIssueKind, SemanticRule};
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
+use super::super::model::{
+    CheckedExpression, CheckedOwnedTakeCleanup, CheckedPlaceStep, CheckedStatement,
+};
 use super::{assert_accepts, assert_rule_at, assert_rule_kind, with_semantics};
 
 /// [OWN-1] one consuming use kills the whole binding that rooted the place, so
@@ -499,56 +502,82 @@ fn a_payload_move_cannot_discharge_a_declared_nodrop_owner() {
     assert_rule_at(source, SemanticRule::Prov6, "parcel.Packed.value");
 }
 
-/// [OWN-1, WIN-3] permits taking the affine payload and killing its own
-/// enum root. Until active-variant residual release is implemented, that
-/// specified form is a compiler capability stop, never an element-move rule.
+/// [WIN-3, GRAM-5] a payload move takes the selected part of the active
+/// variant and leaves every other affine payload of that variant, and each
+/// `Box` it passes through, as an action of its cleanup; a copy payload and
+/// the other variants leave none.
 #[test]
-fn owned_enum_payload_consume_reports_the_unimplemented_release_path() {
-    super::assert_unsupported(
-        br#"fn main() -> status: std::process::ExitStatus pure {
-  let value = box_new::<u64>(value: 7_u64);
-  let cell = Some<Box<u64>>(value: move value);
-  match &cell {
-    None() => {
-      return std::process::exit_status(code: 0_u8);
-    }
-    Some(..) => {
-      let extracted = move cell.Some.value;
-      return std::process::exit_status(code: 0_u8);
-    }
-  }
-}
-"#,
-        crate::UnsupportedSemanticFeature::CompositeValues,
-    );
+fn an_owned_enum_payload_consume_releases_the_rest_of_its_variant() {
+    let source = br#"enum Slot {
+  Empty();
+  Held(first: Box<u64>, count: u64, second: Box<Box<u64>>);
+  Other(spare: Box<u64>);
 }
 
-/// The same missing enum release path applies when the selected affine
-/// value is Box content below its payload, not only the payload field itself.
-#[test]
-fn owned_enum_payload_box_content_consume_reports_the_same_capability() {
-    super::assert_unsupported(
-        br#"fn main() -> status: std::process::ExitStatus pure {
-  let inner = box_new::<u64>(value: 7_u64);
-  let outer = box_new::<Box<u64>>(value: move inner);
-  let cell = Some<Box<Box<u64>>>(value: move outer);
-  match &cell {
-    None() => {
-      return std::process::exit_status(code: 0_u8);
+fn take(slot: Slot) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      let taken = move slot.Held.second.inner;
+      return taken.inner;
     }
-    Some(..) => {
-      let extracted = move cell.Some.value.inner;
-      return std::process::exit_status(code: 0_u8);
+    Other(..) => {
+      return 1_u64;
+    }
+    Empty() => {
+      return 0_u64;
     }
   }
 }
-"#,
-        crate::UnsupportedSemanticFeature::CompositeValues,
-    );
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    with_semantics(source, |outcome| {
+        let SemanticOutcome::Complete(checked) = outcome else {
+            panic!("a payload move must check: {outcome:?}");
+        };
+        let function = checked
+            .data
+            .functions
+            .iter()
+            .find(|function| function.name == "take")
+            .expect("the consuming function");
+        let Some(CheckedStatement::Match { arms, .. }) =
+            function.body.as_ref().and_then(|body| body.first())
+        else {
+            panic!("the body is one match");
+        };
+        let Some(CheckedStatement::Let {
+            value: CheckedExpression::BoxTake { path, cleanup, .. },
+            ..
+        }) = arms[0].body.first()
+        else {
+            panic!("the arm starts with the move: {:?}", arms[0].body);
+        };
+        assert!(matches!(
+            path[..],
+            [
+                CheckedPlaceStep::Payload { variant: 1, field: 2, .. },
+                CheckedPlaceStep::BoxReferent(_)
+            ]
+        ));
+        assert!(
+            matches!(
+                &cleanup[..],
+                [
+                    CheckedOwnedTakeCleanup::Drop { path: first, .. },
+                    CheckedOwnedTakeCleanup::BoxShell { path: second, .. },
+                ] if matches!(first[..], [CheckedPlaceStep::Payload { variant: 1, field: 0, .. }])
+                    && matches!(second[..], [CheckedPlaceStep::Payload { variant: 1, field: 2, .. }])
+            ),
+            "{cleanup:?}"
+        );
+    });
 }
 
 /// A written reference step still owns its [OWN-1] source rejection before
-/// the unsupported own-root enum cleanup path can be considered.
+/// the enum's own release is considered.
 #[test]
 fn referenced_enum_payload_consume_remains_an_own1_source_rejection() {
     assert_rule_kind(
@@ -573,8 +602,8 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// [TYPE-9]'s runtime-capacity placement refusal precedes the missing enum
-/// consume implementation: a Box's raw Slots content is not an owned value.
+/// [TYPE-9]'s runtime-capacity placement refusal precedes the enum's own
+/// release: a Box's raw Slots content is not an owned value.
 #[test]
 fn runtime_box_content_below_an_enum_payload_remains_a_type9_rejection() {
     assert_rule_kind(

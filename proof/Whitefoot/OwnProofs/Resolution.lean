@@ -34,6 +34,9 @@ theorem Restricts.refl (a : AState Ty) : Restricts a a :=
 theorem Restricts.trans (h : Restricts a s) (k : Restricts s u) : Restricts a u :=
   ⟨k.names.trans h.names, fun x hv => h.valid x (k.valid x hv), fun x hl => h.live x (k.live x hl)⟩
 
+theorem Restricts.recordWrite (h : Restricts a s) (ws : List (Loc Ty)) : Restricts a (s.recordWrite ws) :=
+  ⟨h.names, h.valid, h.live⟩
+
 theorem valid_map (f : Holder Ty → Holder Ty) (hn : ∀ h, (f h).name = h.name)
     (hv : ∀ h, (f h).invalid = none → h.invalid = none) (hs : List (Holder Ty)) (x : String) :
     Valid (hs.map f) x → Valid hs x := by
@@ -51,7 +54,7 @@ theorem Restricts.invalidate (h : Restricts a s) (c : Ctx Ty) (e : InvEv (Loc Ty
     Restricts a (s.invalidate c e why) := by
   apply h.trans
   let f := fun g : Holder Ty =>
-    if g.invalid.isNone && g.targets.any (invalidates (staticRel c) e) then { g with invalid := some why }
+    if g.invalid.isNone && g.endedBy c e then { g with invalid := some why }
     else g
   have hn : ∀ g, (f g).name = g.name := by intro g; unfold f; split <;> rfl
   refine ⟨?_, valid_map f hn ?_ s.holders, fun _ h => h⟩
@@ -66,10 +69,12 @@ theorem consumes (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   unfold consumeEffect
   split
   · rename_i x _
+    apply Restricts.recordWrite
     apply ((Restricts.refl a).invalidate c (.consume (.path (wholeOf x)))
       s!"a consumption of {x} or a part of it").trans
     exact ⟨rfl, fun _ h => h, fun _ h => List.mem_of_mem_erase h⟩
-  · exact Joins.fold_inv (Restricts a) (.refl a) (fun _ h _ _ => h.invalidate _ _ _)
+  · apply Restricts.recordWrite
+    exact Joins.fold_inv (Restricts a) (.refl a) (fun _ h _ _ => h.invalidate _ _ _)
 
 /-- A whole owned operand must also be live. A substituted write may
 project from such an operand even when the argument names the whole. -/
@@ -272,11 +277,11 @@ theorem write_ready {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}
         obtain ⟨entry, _, _, _, rfl⟩ := h
         exact (ha q (List.mem_filterMap.mpr ⟨.ref q, List.mem_of_getElem? hj, rfl⟩)).subst entry.path
 
-def Writes (prog : Program Ty) (e : Ev Ty) : Prop :=
+def Writes (prog : OwnProgram Ty) (e : Ev Ty) : Prop :=
   ∀ sub ws, e.calledRow prog = some (sub, ws) →
     ∀ p ∈ ws, ∃ i, (i, .writes, p) ∈ sub
 
-theorem writes_at {prog : Program Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
+theorem writes_at {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
     (hw : writesFromRows prog = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
     Writes prog e := by
   intro sub ws h p hp
@@ -344,7 +349,7 @@ theorem assigned {src : Src Ty} (h : (evStep c a (.assign p src)).2 = []) :
     exact hok.2.1 (c.reject "OWN-17" s!"a write of a place projected from the dead binding {x}")
       (by simp [targetJudgment, hx, hd, hn])
 
-theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
+theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     (ht : evTyped c.tc prog fn c.body e = true) (hw : Writes prog e)
     (h : (evStep c a e).2 = []) (hp : p ∈ e.places) : placeReady c a p := by
   cases e with
@@ -376,8 +381,8 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     rename_i hx hy
     simp [Ev.places] at hp
     rcases hp with rfl | rfl
-    · exact (access hx).place
-    · exact (access hy).place
+    · exact (access (swapOperandAccess hx)).place
+    · exact (access (swapOperandAccess hy)).place
   | read q | test q _ | branch q =>
     obtain rfl := List.mem_singleton.mp hp
     exact (access (by simpa [evStep] using h)).place
@@ -393,6 +398,11 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     split at h
     · contradiction
     · exact (formation (by assumption)).place
+  | formEntries _ m keys _ =>
+    simp only [evStep] at h
+    split at h <;> try contradiction
+    simp [Ev.places] at hp
+    rcases hp with rfl | rfl <;> exact (formation (by assumption)).place
   | formRange x q lo hi =>
     obtain rfl := List.mem_singleton.mp hp
     simp only [evStep, formRange] at h
@@ -490,8 +500,8 @@ theorem Declared.restrict (h : Declared b a) (hs : Restricts a s) : Declared b s
   exact h y hy
 
 theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty))
-    (subjects : List (Loc Ty × RPlace Ty) := []) :
-    Declared b (a.bindRef x ls subjects) := by
+    (subjects : RefSubjects Ty := {}) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
+    Declared b (a.bindRef x ls subjects capturedRange deps) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact h g (List.mem_filter.mp hm).1
@@ -557,16 +567,17 @@ theorem Declared.pop (h : Declared b a) (c : Ctx Ty) (p : RPlace Ty) (x : String
   · exact h
   · split
     · exact (h.window _ _ _ _).write _ _
-    · exact (h.restrict ((Restricts.refl a).invalidate _ _ _)).write _ _
+    · have noted := (Restricts.refl a).recordWrite (resolve a p)
+      exact (h.restrict (noted.invalidate _ _ _)).write _ _
 
 theorem Declared.form (h : Declared b a) (c : Ctx Ty) {x : String} (hx : b.isRef x = true)
     (p : RPlace Ty) : Declared b (formRef c a x p).1 := by
   unfold formRef
   split
   · exact h
-  · exact h.bindRef hx _ (lengthSubjects a p)
+  · exact h.bindRef hx _ _
 
-theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared c.body a)
+theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Declared c.body a)
     (e : Ev Ty) (ht : evTyped c.tc prog fn c.body e = true) : Declared c.body (evStep c a e).1 := by
   cases e with
   | init x src | share x src t =>
@@ -604,6 +615,14 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
     apply h.form
     simp only [evTyped] at ht
     split at ht <;> first | contradiction | rename_i t u hx _; simp [Body.isRef, hx]
+  | formEntries x p keys i =>
+    simp only [evStep]
+    split
+    · unfold AState.bindEntries
+      apply h.bindRef
+      simp only [evTyped] at ht
+      split at ht <;> first | contradiction | rename_i t tm tk hx _ _; simp [Body.isRef, hx]
+    all_goals exact h
   | formRange x p lo hi =>
     have hx : c.body.isRef x = true := by
       simp only [evTyped] at ht
@@ -664,6 +683,13 @@ theorem DeclaredNames.atHeader {xs : List (Holder Ty)} (hx : DeclaredNames b xs)
   rw [Holder.atHeader_name]
   exact hx g hg
 
+theorem DeclaredNames.covers {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (k : Nat)
+    (rb : List String) : DeclaredNames b (xs.map (Holder.joinCovers k rb)) := by
+  intro h hm
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+  rw [Holder.joinCovers_name]
+  exact hx g hg
+
 theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup)
     (hs : ∀ s ∈ ps, Declared c.body s) (summary : List (Holder Ty)) :
     Declared c.body (passInput c ps summary).1 := by
@@ -678,11 +704,11 @@ theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup
       exact ha.join (hs t (List.mem_cons_of_mem _ ht))
   unfold passInput
   split
-  · exact DeclaredNames.enter (DeclaredNames.atHeader (entry hn) _ _) _ _
+  · exact DeclaredNames.enter ((DeclaredNames.atHeader (entry hn) _ _).covers _ _) _ _
   · simp only [Declared]
-    split <;> first | exact (hj.atHeader _ _).enter _ _ | exact hj
+    split <;> first | exact ((hj.atHeader _ _).covers _ _).enter _ _ | exact hj
 
-theorem declared_at {prog : Program Ty} {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {fn j : Nat}
+theorem declared_at {prog : OwnProgram Ty} {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {fn j : Nat}
     (hn : namesFormed prog = true) (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hj : j < b.nodes.length) (hs : (analyzeBody tc pr b).pass.ins[j]? = some (some a)) :
     Declared b a := by
@@ -738,7 +764,8 @@ theorem owned_targets {held : Held} {ts : List Place} {x : String}
     ∀ q ∈ ts, ∃ w, store.get? q = some (.owned w) := by
   unfold heldFits at hf
   split at hf
-  · cases held with
+  · replace hf := (Bool.and_eq_true_iff.mp hf).1
+    cases held with
     | owned => contradiction
     | ref p =>
       cases ht
@@ -775,7 +802,7 @@ theorem exact_selection {held : Held} {ts : List Place} {p : RPlace Ty}
         Sel.places, Sel.base?] using hs)⟩
 
 omit [DecidableEq Ty] in
-private theorem extend_prefix (rest : List (StepR Ty)) {x walk y : Sel}
+theorem extend_prefix (rest : List (StepR Ty)) {x walk y : Sel}
     (hp : x.IsPrefix walk) (hr : rest.foldl (ovStep tc v store) (some x) = some y) :
     ∃ z, rest.foldl (ovStep tc v store) (some walk) = some z ∧ y.IsPrefix z := by
   induction rest generalizing x walk with

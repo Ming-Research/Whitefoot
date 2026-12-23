@@ -7,7 +7,8 @@
 //! atomic hold or a join's parameter. The state adds the layer below: the
 //! value a content holds at a path, looked up on demand from how the content
 //! was defined (`table`), every rule that asks whether two paths overlap
-//! reading one comparison (`compare`), and each instruction's accesses
+//! reading one comparison of steps (`compare`), the places several
+//! references name being nodes of one graph, and each instruction's accesses
 //! (`accesses`), which a loop header's write set and the overlap permission
 //! both read. Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
@@ -19,35 +20,44 @@
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
+pub(crate) mod constants;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
 mod point;
 #[cfg(test)]
 pub(crate) mod recording;
+mod references;
 pub(crate) mod rows;
 mod table;
+mod targets;
 pub(crate) mod types;
 #[cfg(test)]
 mod validate;
 pub(crate) mod values;
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 pub(crate) use rows::StorageRow;
 pub(crate) use point::ReadBase;
-pub(crate) use table::fixed_measure;
+pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
 use facts::Fact;
-use values::{Node, Path, ValueId};
+use values::{Node, Path, Step, ValueId};
 
+use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
-use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId, IntegerType};
+use super::super::model::{
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId, FunctionId, IntegerType,
+};
+use crate::DeclarationId;
 use crate::ir::{
-    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
+    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrIntegerOperation, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::place_graph::{PlaceGraph, PlaceId};
 
 /// Why a state cannot be formed or fails its own checks: a defect of the
 /// analysis phase or of the state, never a property of the program.
@@ -93,11 +103,32 @@ pub(crate) struct State<'f> {
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
     leaves: HashMap<(IrValueId, Path), ValueId>,
-    /// The paths each loop header's loop writes of a root.
-    loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
+    /// The value at a path below each joined or conditional value asked for.
+    below_joins: HashMap<(ValueId, Path), ValueId>,
+    /// How many times a path below a joined value was formed from the
+    /// join's inputs, which a test holds to the number of joins.
+    #[cfg(test)]
+    pub(crate) joined_paths_formed: usize,
+    /// The places a rule compares, each shared by the references that name it
+    /// (`targets`).
+    places: PlaceGraph<IrRootId, Step>,
+    /// The places each reference value names, by how their subscripts are
+    /// given.
+    reference_nodes: HashMap<(ValueId, table::Subscripts), Option<targets::Placed>>,
+    /// The places each loop header's loop writes where it may reach a root.
+    loop_written: HashMap<(usize, IrRootId), Option<Vec<PlaceId>>>,
+    /// The places each loop header's references may name, solved together
+    /// once one is asked for.
+    descriptions: Option<targets::Descriptions>,
+    /// How many rounds the descriptions took.
+    #[cfg(test)]
+    pub(crate) description_rounds: usize,
     /// Classes and lookups under way, to stop a cycle.
     classing: HashSet<IrValueId>,
     looking: HashSet<(IrValueId, Path)>,
+    /// How many times a part of a value, a reference's measure or the place a
+    /// reference names were resolved, each input of a join counted.
+    parts: usize,
     /// Each block's facts where it begins, formed for the first blocks of
     /// the reverse postorder, and the bounds each join recorded.
     cache: facts::Cache,
@@ -109,6 +140,20 @@ pub(crate) struct State<'f> {
     /// The binder content of a counted loop no backedge returns to, which
     /// this state names as one iteration's value [`State::free_binder`].
     freed_binder: Option<IrValueId>,
+    /// The names of the two iterations of the counted loop last asked for
+    /// its iterations [`State::counted_loop`], which a certificate's
+    /// `Iteration` roots read.
+    iteration_names: Option<[ValueId; 2]>,
+    /// What each truth value a rule asked for states.
+    truths: HashMap<ValueId, Rc<Stated>>,
+    /// Whether the fact sources publish into this state [`State::note_sources`].
+    sourced: bool,
+    /// The one constant each value a literal gives is,
+    /// where no operation row states it [FORM-5].
+    constants: HashMap<ValueId, CheckedValue>,
+    /// The bounds the declarations give each read of a named constant asked
+    /// for [`State::declared_bounds`].
+    declared_bounds: HashMap<ValueId, Option<(i128, i128)>>,
 }
 
 impl<'f> State<'f> {
@@ -132,13 +177,27 @@ impl<'f> State<'f> {
             values: values::Values::default(),
             classes: HashMap::new(),
             leaves: HashMap::new(),
+            below_joins: HashMap::new(),
+            #[cfg(test)]
+            joined_paths_formed: 0,
+            places: PlaceGraph::default(),
+            reference_nodes: HashMap::new(),
             loop_written: HashMap::new(),
+            descriptions: None,
+            #[cfg(test)]
+            description_rounds: 0,
             classing: HashSet::new(),
             looking: HashSet::new(),
+            parts: 0,
             cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),
             freed_binder: None,
+            iteration_names: None,
+            truths: HashMap::new(),
+            sourced: false,
+            constants: HashMap::new(),
+            declared_bounds: HashMap::new(),
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -159,6 +218,15 @@ impl<'f> State<'f> {
         Ok(state)
     }
 
+    /// The places this state's rules compare.
+    pub(crate) const fn places(&self) -> &PlaceGraph<IrRootId, Step> {
+        &self.places
+    }
+
+    pub(crate) const fn places_mut(&mut self) -> &mut PlaceGraph<IrRootId, Step> {
+        &mut self.places
+    }
+
     pub(crate) fn node(&self, value: ValueId) -> &Node {
         self.values.node(value)
     }
@@ -174,6 +242,12 @@ impl<'f> State<'f> {
         value.index() < self.values.nodes().len()
     }
 
+    /// How many values the state interned.
+    #[cfg(test)]
+    pub(crate) fn value_count(&self) -> usize {
+        self.values.nodes().len()
+    }
+
     /// Whether `block` is reached from the function's entry.
     pub(crate) fn reachable(&self, block: IrBlockId) -> bool {
         self.graph.reachable(block.index())
@@ -185,7 +259,6 @@ impl<'f> State<'f> {
     }
 
     /// The blocks `block`'s terminator may go to.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a certificate's fold walks a block's successors, and certificates are judged beside the active checker, and only the compiler's tests read their verdicts"))]
     pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
         self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
             graph::successors(&body.terminator)
@@ -260,6 +333,12 @@ impl<'f> State<'f> {
         self.values.ty(value)
     }
 
+    /// A run has a length and subscriptable elements but no checked type
+    /// of its own [MSR-1].
+    pub(crate) fn is_run(&self, value: ValueId) -> bool {
+        matches!(self.values.named(value), Some(types::Named::Run(_)))
+    }
+
     /// Records the checked type a value a source formed is read at.
     pub(crate) fn note_type(&mut self, value: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
         self.values.note_type(value, ty)
@@ -287,26 +366,23 @@ impl<'f> State<'f> {
         self.values.row_at(row)
     }
 
-    /// How many variants a value of `ty` may hold: two for `Bool`, an
-    /// enum's variants; none for any other type.
-    pub(crate) fn variants(&self, ty: CheckedType) -> Option<u32> {
-        match ty {
-            CheckedType::Bool => Some(2),
-            CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
-                CheckedNominalKind::Enum { variants } => u32::try_from(variants.len()).ok(),
-                _ => None,
-            },
-            _ => None,
+    /// The least and greatest integer `value` may be by what it is read as:
+    /// its integer type's range [TYPE-12], or the numbers of the variants its
+    /// type has where it is a value's tag; none for any other value.
+    pub(crate) fn range_of(&self, value: ValueId) -> Option<(i128, i128)> {
+        match self.values.named(value)? {
+            types::Named::Value(CheckedType::Integer(ty)) => Some(integer_range(ty)),
+            types::Named::Tag(count) => Some((0, i128::from(count) - 1)),
+            types::Named::Value(_) | types::Named::Run(_) => None,
         }
     }
 
     /// The name of the variant `tag` selects of a value of `ty`, and whether
     /// it has no fields: `True` and `False` for `Bool`, an enum's declared
     /// variant; none for any other type.
-    #[cfg_attr(not(test), expect(dead_code, reason = "only the redundancy judgments spell a selected variant, and only the compiler's tests reach them"))]
     pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
         match ty {
-            CheckedType::Bool => Some(((if tag == 1 { "True" } else { "False" }).to_owned(), true)),
+            CheckedType::Bool => Some(((if tag == truth_tag(true) { "True" } else { "False" }).to_owned(), true)),
             CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
                 CheckedNominalKind::Enum { variants } => variants
                     .iter()
@@ -322,7 +398,45 @@ impl<'f> State<'f> {
     /// equal operands gives one value [EXEC-1], so it is the value of the
     /// program's own application of the row to those operands, wherever the
     /// program applies it.
-    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
+    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        if let IrOperation::Integer {
+            operation: IrIntegerOperation::ShiftRightExact,
+            operand_type,
+            ..
+        } = row
+            && let [value, amount] = operands.as_slice()
+            && let Some(CheckedType::Integer(ty)) = self.checked(*operand_type)
+            && !ty.signed()
+        {
+            return self.shifted_quotient(ty, *operand_type, *value, *amount);
+        }
+        Ok(self.interned_row(row, operands))
+    }
+
+    /// [OP-17] the value of an unsigned `ishr` at `(value, amount)`: that of
+    /// `/` at `(value, P)`, `P` the value of `ishl` at `(1, amount)`.
+    fn shifted_quotient(
+        &mut self,
+        ty: IntegerType,
+        operand_type: IrType,
+        value: ValueId,
+        amount: ValueId,
+    ) -> Result<ValueId, StateFailure> {
+        let unit = self
+            .constant(ty, 1)?
+            .ok_or_else(|| StateFailure(format!("the phase names no {ty:?} of a shift")))?;
+        let applied = |operation| IrOperation::Integer {
+            operation,
+            operand_type,
+            arguments: vec![IrValueId(0); 2],
+        };
+        let power = self.interned_row(&applied(IrIntegerOperation::ShiftLeftExact), vec![unit, amount]);
+        self.values.note_type(power, CheckedType::Integer(ty))?;
+        Ok(self.interned_row(&applied(IrIntegerOperation::DivideExact), vec![value, power]))
+    }
+
+    /// The node of `row` applied to `operands`.
+    fn interned_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
         let mut cleared = row.clone();
         for operand in cleared.operands_mut() {
             *operand = IrValueId(0);
@@ -369,9 +483,94 @@ impl<'f> State<'f> {
         let width = u32::from(ty.width());
         let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
         let bits = (value as u64) & mask;
-        let constant = self.apply_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        let constant = self.interned_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
+    }
+
+    /// The value of the constant subscript `index`: the program's `u64`
+    /// constant, or, where the phase names no `u64`, an integer constant no
+    /// value of the program is.
+    pub(crate) fn subscript_constant(&mut self, index: i128) -> Result<ValueId, StateFailure> {
+        match self.constant(IntegerType::U64, index)? {
+            Some(constant) => Ok(constant),
+            None => {
+                let constant = self.values.intern(Node::Constant(index));
+                self.values.note_type(constant, CheckedType::Integer(IntegerType::U64))?;
+                Ok(constant)
+            }
+        }
+    }
+
+    /// Records that `value` is the constant `constant`.
+    pub(crate) fn note_constant(&mut self, value: ValueId, constant: CheckedValue) {
+        self.constants.insert(value, constant);
+    }
+
+    /// The one constant `value` is by the row or the declaration that gives
+    /// it.
+    pub(crate) fn constant_value(&self, value: ValueId) -> Option<CheckedValue> {
+        match (self.row(value), self.type_of(value)) {
+            (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
+                Some(CheckedValue::Integer { ty, bits: *bits })
+            }
+            (Some(IrOperation::Constant(IrConstant::Float { bits, .. })), Some(CheckedType::Float(ty))) => {
+                Some(CheckedValue::Float { ty, bits: *bits })
+            }
+            _ => self.constants.get(&value).cloned().or_else(|| self.declared_float(value)),
+        }
+    }
+
+    /// The symbolic constant the const generic `declaration`, of type `ty`, is
+    /// at the symbolic instance: one value wherever it is read [MSR-6].
+    pub(crate) fn const_generic(&mut self, declaration: DeclarationId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        let value = self.values.intern(Node::ConstGeneric(declaration));
+        self.values.note_type(value, CheckedType::Integer(ty))?;
+        Ok(value)
+    }
+
+    /// The value the const expression `id` over const generics is, `ty` being
+    /// the type its terms are declared with: one value wherever it is read,
+    /// two of them one value exactly when their operation and ordered terms
+    /// are the same [CONST-1].
+    pub(crate) fn derived_const(&mut self, id: DerivedConstId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        let value = self.values.intern(Node::DerivedConst(id));
+        self.values.note_type(value, CheckedType::Integer(ty))?;
+        Ok(value)
+    }
+
+    /// The value of a const argument or of a term of one, `ty` being the type
+    /// the argument's terms are declared with: a written constant, or at the
+    /// symbolic instance the one value its const generic or its const
+    /// expression over const generics is [CONST-1, MSR-6].
+    pub(crate) fn const_argument(&mut self, argument: CheckedConst, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        match argument {
+            CheckedConst::Value(constant) => Ok(self.values.intern(Node::Constant(i128::from(constant)))),
+            CheckedConst::Parameter(declaration) => self.const_generic(declaration, ty),
+            CheckedConst::Derived(id) => self.derived_const(id, ty),
+        }
+    }
+
+    pub(crate) fn known_truth(&self, value: ValueId) -> Option<Rc<Stated>> {
+        self.truths.get(&value).cloned()
+    }
+
+    pub(crate) fn keep_truth(&mut self, value: ValueId, stated: Rc<Stated>) {
+        self.truths.insert(value, stated);
+    }
+
+    /// Notes that the fact sources publish into this state, before any of
+    /// its facts is asked for.
+    pub(crate) const fn note_sources(&mut self) {
+        self.sourced = true;
+    }
+
+    /// Whether a problem formed over this state reads what a computed truth
+    /// value states. The overlap permission judges states no fact source ran
+    /// on (decision `new-permission-judges-without-fact-sources`), and a
+    /// truth value there stays its own value.
+    pub(crate) const fn reads_truths(&self) -> bool {
+        self.sourced
     }
 
     /// The number of the variant named `name` of the enum `ty`.
@@ -395,6 +594,12 @@ impl<'f> State<'f> {
             Some(graph::Def::Parameter { .. }) => true,
             None => false,
         }
+    }
+
+    /// The source node of the instruction at `point`.
+    pub(crate) fn site(&self, point: Point) -> Option<crate::NodePath> {
+        let node = self.form.blocks.get(point.block.index())?.origins.get(point.index)?.node;
+        self.form.analysis.nodes.get(node.index()).cloned()
     }
 
     /// Where `value` is defined: its block and, for an instruction, its index.
@@ -432,6 +637,13 @@ impl<'f> State<'f> {
             .idom_of(block.index())
             .and_then(|parent| u32::try_from(parent).ok().map(IrBlockId))
     }
+}
+
+/// The number of `Bool`'s variant `truth`: `True` is its first variant and
+/// `False` its second [PRE-1]. The IR numbers them the other way round, and
+/// a match edge's selection of a `Bool` is stated in these numbers.
+pub(crate) const fn truth_tag(truth: bool) -> u32 {
+    if truth { 0 } else { 1 }
 }
 
 /// The least and greatest value of an integer type [TYPE-12].

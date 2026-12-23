@@ -31,13 +31,11 @@
 #     specification's bytes.
 # A green run says only that; it does not judge the amendment's content.
 #
-# `--require-approval BASE` is the readiness check, named like the tree lint's
-# flag of the same name: an active specification changed since BASE needs a
-# newest spec/log.md entry that is new since BASE and carries nonempty Rules:
-# and Summary: fields, the design tree log's form with Rules: in place of
-# Nodes:. A field's value is what follows its name, surrounding spaces
-# removed, as the tree lint reads it. The check cannot tell whether Rules:
-# names every changed rule.
+# `--require-approval BASE` is the readiness check: an active specification
+# changed since BASE needs a newest spec/log.md entry that is new since BASE
+# and carries nonempty Rules: and Summary: fields. A field's value is what
+# follows its name, surrounding spaces removed. The check cannot tell whether
+# Rules: names every changed rule.
 #
 # `--self-test` builds throwaway repositories and requires each rule to
 # accept its valid case and reject its invalid ones for the intended reason.

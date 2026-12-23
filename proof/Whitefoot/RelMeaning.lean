@@ -200,7 +200,7 @@ def stepDeref (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) (r : ReadSoFa
     if σ.refValid f.history root then
       match derefStep h .whole, h with
       | some (.inl p), _ => some (.place s p, ty', e)
-      | _, .range _ _ => some (.through s h, ty', e)
+      | _, .range _ _ _ => some (.through s h, ty', e)
       | _, _ => none
     else none
   | _, _ => none
@@ -465,10 +465,12 @@ def evalRel (σ : RelSetting) (f : RelFrame σ) : Rel → Option Bool
     | none => none
   | .paired a b =>
     -- evalVal preserves every non-integer tree. Both measures and
-    -- integer leaves compare by mathematical value in Owned.same.
+    -- integer leaves compare by mathematical value in Owned.same, and an
+    -- integer is not the same as any other value.
     match evalVal σ f a, evalVal σ f b with
     | some (.int x), some (.int y) => some (x == y)
     | some (.other x), some (.other y) => some (x.same y)
+    | some _, some _ => some false
     | _, _ => none
   | .unchanged t =>
     if t.endsInMeasure then

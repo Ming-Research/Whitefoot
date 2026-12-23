@@ -29,7 +29,13 @@ def atUse (pr : Params) (l3 : L3Params) (p : Program) (s : Site) : List String :
   | some rs => rs.filterMap fun (stage, r) =>
     if r.site == s then some (if stage == .resolution then r.rule else "unexpected stage") else none
 
-def ghostParams : Params := { fixtureParams with prel := ("Ghost", .typeName) :: fixtureParams.prel }
+-- PRE-1 fixes both inputs. Varying the toolchain can no longer advertise
+-- Ghost as a nominal, add an interface to Box or reserve Fresh as a type.
+-- Keep the field, binding and conflict checks below on the actual inventory.
+example (pr : Params) (l3 : L3Params) (name : String) :
+    pr.prel = Prelude.moduleNames ∧ l3.prelExtra = l3Fixture.prelExtra ∧
+    prelClasses pr l3 name = prelClasses fixtureParams l3Fixture name := by
+  exact ⟨rfl, rfl, rfl⟩
 
 def fieldProgram (n : String) : Program :=
   bundleProgram rootMain { items := [.decl {
@@ -42,17 +48,15 @@ def namesField (pr : Params) (n : String) : Bool :=
   let inv := Inventory.ofProgram pr l3Fixture (fieldProgram n)
   (inv.find? (.program rootMod "Holder")).any fun d =>
     d.allFields.any fun f =>
-      f.ty == .named (.prelude n) [] [] && (f.ty.namedIn.map Prod.fst).contains (.prelude n)
+      f.ty == .named (.prelude n) [] [] [] && (f.ty.namedIn.map Prod.fst).contains (.prelude n)
 
 def inInventory (pr : Params) (n : String) : Bool :=
   ((Inventory.ofProgram pr l3Fixture (fieldProgram n)).find? (.prelude n)).isSome
 
 #guard clean fixtureParams l3Fixture (fieldProgram "Bool")
 #guard namesField fixtureParams "Bool" && inInventory fixtureParams "Bool"
-#guard (atUse ghostParams l3Fixture (fieldProgram "Ghost") (mainAt 16 28)).contains "TYPE-5"
-#guard !namesField ghostParams "Ghost" && !inInventory ghostParams "Ghost"
-
-def boxExtra : L3Params := { l3Fixture with prelExtra := ("Box", .interface) :: l3Fixture.prelExtra }
+#guard (atUse fixtureParams l3Fixture (fieldProgram "Ghost") (mainAt 16 28)).contains "TYPE-5"
+#guard !namesField fixtureParams "Ghost" && !inInventory fixtureParams "Ghost"
 
 def boxBinding : DeclView := bindingView "B" "Box" [] [] (mainAt 0 18)
 
@@ -66,16 +70,14 @@ def bindingTarget (l3 : L3Params) (p : Program) (d : DeclView) (q : Path) : Bool
   | _ => false
 
 #guard atUse fixtureParams l3Fixture boxProgram boxBinding.site == ["FN-3"]
-#guard atUse fixtureParams boxExtra boxProgram boxBinding.site == ["FN-3"]
-#guard !bindingTarget boxExtra boxProgram boxBinding (here "Box")
-
+#guard !(prelClasses fixtureParams l3Fixture "Box").contains .interface
 #guard !bindingTarget l3Fixture boxProgram boxBinding (here "Box")
 
--- A purported extra type cannot reserve a spelling in the inventory.
-def freshExtra : L3Params := { l3Fixture with prelExtra := ("Fresh", .nominalType) :: l3Fixture.prelExtra }
-
-#guard (preludeConflicts fixtureParams freshExtra "Fresh" [.nominalType]).isEmpty
-#guard !(preludeConflicts fixtureParams freshExtra "Bool" [.nominalType]).isEmpty
+-- Only constructors and bounds enter independently of module lookup.
+#guard l3Fixture.prelExtra.all fun x =>
+  x.2.domain == .constructor || x.2.domain == .builtinBound
+#guard (preludeConflicts fixtureParams l3Fixture "Fresh" [.nominalType]).isEmpty
+#guard !(preludeConflicts fixtureParams l3Fixture "Bool" [.nominalType]).isEmpty
 
 def findsPrelude (name : String) (c : DeclClass) : Bool :=
   let sc := NameScope.of fixtureParams l3Fixture boxProgram rootMod rootMain boxBinding
@@ -121,35 +123,41 @@ def constructsReady (l3 : L3Params) (viaAlias : Bool) : Bool :=
   | some (.construct (.program m "Signal") (some "Ready")) => m == rootMod
   | _ => false
 
--- Chosen has no owner in the prelude. Its alias in the source must
--- remain the sole constructor candidate, with the source enum's identity.
-def extraVariant : L3Params :=
-  { l3Fixture with prelExtra := ("Chosen", .enumVariant) :: l3Fixture.prelExtra }
+-- No choice of the other judgments can inject a variant into lookup.
+-- In particular Chosen stays the source alias, even when changing the
+-- effect comparison used for function arguments.
+example (sc : NameScope) (l3 : L3Params) (n : String) :
+    moduleCandidates { sc with l3 } .constructor n = moduleCandidates sc .constructor n := rfl
+
+def strictRows : L3Params := { l3Fixture with rowSubset := fun a b => a == b }
+
+#guard !(DeclClass.enumVariant.hasVariantOwner "Chosen")
+#guard !(DeclClass.enumVariant.hasVariantOwner "Box")
+#guard !(DeclClass.enumVariant.hasVariantOwner "Bool")
+#guard DeclClass.enumVariant.hasVariantOwner "True"
 
 #guard clean fixtureParams l3Fixture (signalProgram false)
 #guard constructsReady l3Fixture false
 #guard onlyReady l3Fixture
-#guard onlyReady extraVariant
-#guard [l3Fixture, extraVariant].all fun l3 =>
+#guard onlyReady strictRows
+#guard [l3Fixture, strictRows].all fun l3 =>
   let sc := signalScope l3 true
   match lookup sc { path := here "Chosen", domain := .constructor, admits := [.structCtor, .enumVariant],
                     role := "construction type name", point := none, site := sc.d.site } with
   | .ok (.target (.variant (.decl m "Signal") _ "Ready") .enumVariant) => m == rootMod
   | _ => false
 
--- An extra prelude entry must leave the original reports unchanged.
-#guard reports fixtureParams extraVariant (signalProgram true) ==
+-- Changing the effect comparison leaves the original reports unchanged.
+#guard reports fixtureParams strictRows (signalProgram true) ==
   reports fixtureParams l3Fixture (signalProgram true)
 
-#guard [l3Fixture, extraVariant].all fun l3 =>
+#guard [l3Fixture, strictRows].all fun l3 =>
   (signalScope l3 true).d.initializerCalls.length == 1 && constructsReady l3 true &&
     clean fixtureParams l3 (signalProgram true)
 
--- The fixture already declares Box as a struct constructor.
+-- Box has one refused struct constructor and no enum variant.
 #guard
-  let l3 := { l3Fixture with prelExtra :=
-    ("Box", .structCtor) :: ("Box", .enumVariant) :: l3Fixture.prelExtra }
-  let sc := NameScope.of fixtureParams l3 boxProgram rootMod rootMain boxBinding
+  let sc := NameScope.of fixtureParams l3Fixture boxProgram rootMod rootMain boxBinding
   match moduleCandidates sc .constructor "Box" with
   | [.target (.prelude "Box" .typeName) .structCtor] => true
   | _ => false
@@ -273,7 +281,7 @@ def holderModules : List ModId :=
 #guard judgedClean (touching false)
 #guard (touching false).unitModules == holderModules
 #guard ((touching false).typed fixtureParams l3Fixture).unitModules == holderModules
-#guard holderFieldTy (touching false) == some (Kernel.Ty.named tallyId [] [])
+#guard holderFieldTy (touching false) == some (Kernel.Ty.named tallyId [] [] [])
 #guard hasTally (touching false)
 #guard hasTally ((touching false).typed fixtureParams l3Fixture)
 
@@ -296,7 +304,7 @@ def fieldOnly : Program :=
 #guard judgedClean fieldOnly
 #guard fieldOnly.unitModules == holderModules
 #guard (fieldOnly.typed fixtureParams l3Fixture).unitModules == holderModules
-#guard holderFieldTy fieldOnly == some (Kernel.Ty.named tallyId [] [])
+#guard holderFieldTy fieldOnly == some (Kernel.Ty.named tallyId [] [] [])
 #guard hasTally fieldOnly
 #guard inventoryNamesTally fieldOnly
 
@@ -548,7 +556,7 @@ def boxField (p : Program) (elem : Kernel.Ty) : Bool :=
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
   (inv.find? (.program bundleModule "Holder")).any fun d =>
     d.tparams.isEmpty && d.allFields.any fun f =>
-      f.ty == .named (.prelude "Box") [elem] [] && f.ty.paramsIn == elem.paramsIn
+      f.ty == .named (.prelude "Box") [elem] [] [] && f.ty.paramsIn == elem.paramsIn
 
 #guard [true, false].all fun g =>
   let p := boxedBinding g
@@ -620,7 +628,7 @@ def genericShape (g : Generic) : Bool :=
 
 def sourceRecords (p : Program) : Bool :=
   unfilled p && p.records.all fun (f, r) =>
-    r.decls.all fun d => paths f r d && shape d
+    r.aliases.all aliasClass && r.decls.all fun d => paths f r d && shape d && kindShape d
 
 -- The alias names the parent. The binding also selects its child, whose
 -- interface view can be present even when the host lists no file for it.
@@ -652,7 +660,7 @@ def childTarget (p : Program) : Bool :=
 #guard
   let p := childBinding false
   (bundleSeeds p [mvFile]).contains vectorMod.path && (p.recordsOf vectorMod).isEmpty &&
-    (moduleStaged fixtureParams l3Fixture p bundleModule).isEmpty &&
+    (moduleReports fixtureParams l3Fixture p bundleModule).isEmpty &&
     match groupTarget (NameScope.of fixtureParams l3Fixture p bundleModule mvFile (bindingRecord childName))
         none (vsite 20 45) childName with
     | some (.iface (.decl n name) _) => n == vectorMod && name == "Shape"
@@ -727,14 +735,11 @@ def repeatedProgram : Program :=
       | some (.construct (.program m name) none) => m == bundleModule && c.callee == here name
       | _ => false
 
--- An existing prelude type can also carry a spurious constructor class.
--- Its nominal class and the constructors its enum really owns survive.
+-- Bool is the nominal. True is a constructor of that nominal.
+#guard prelClasses fixtureParams l3Fixture "Bool" == [.nominalType]
 #guard
-  let l3 := { l3Fixture with prelExtra := ("Bool", .enumVariant) :: l3Fixture.prelExtra }
-  prelClasses fixtureParams l3 "Bool" == [.nominalType]
-#guard
-  let sc := NameScope.of fixtureParams extraVariant boxProgram rootMod rootMain boxBinding
-  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams extraVariant boxProgram)
+  let sc := NameScope.of fixtureParams strictRows boxProgram rootMod rootMain boxBinding
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams strictRows boxProgram)
   match (Id.run ((Kernel.resolveCallee cx none (callW (here "True") useSite)).run {})).1 with
   | some (.construct (.prelude "Bool") (some "True")) => true
   | _ => false
@@ -759,21 +764,22 @@ def instantProgram : Program :=
 #guard sourceRecords instantProgram &&
   instantProgram.unitModules.all (interfaceRecorded instantProgram)
 #guard
-  let sc := NameScope.of fixtureParams extraVariant instantProgram rootMod rootMain instantItem
+  let sc := NameScope.of fixtureParams strictRows instantProgram rootMod rootMain instantItem
   (moduleCandidates sc .constructor "Chosen").isEmpty
 #guard
-  let inv := Inventory.ofProgram fixtureParams extraVariant instantProgram
-  let cp := constProgramOf fixtureParams extraVariant instantProgram inv rootMod []
-  -- The declared type still maps to the host row. An enum name alone
+  let inv := Inventory.ofProgram fixtureParams strictRows instantProgram
+  let cp := constProgramOf fixtureParams strictRows instantProgram inv rootMod []
+  -- The declared type belongs to the package. An enum name alone
   -- selects no constructor, so its complete item cannot yield a value.
   (cp.items.any fun i => i.name == "stamp" &&
     match i.ty, i.value with
-    | .named (.host "std::time::Instant") _ _, .unresolved ["ticks"] [.num 0 _] => true
+    | .named (.program m "Instant") _ _ _, .unresolved ["ticks"] [.num 0 _] =>
+      m == ⟨[], ["time"]⟩
     | _, _ => false) &&
   !(judgeConst2 inv cp).accepts && !(evalConsts inv cp.visible cp.items).any (·.1 == "stamp")
 #guard
-  let sc := NameScope.of fixtureParams extraVariant instantProgram rootMod rootMain instantItem
-  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams extraVariant instantProgram)
+  let sc := NameScope.of fixtureParams strictRows instantProgram rootMod rootMain instantItem
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams strictRows instantProgram)
   match sc.d.initializerCalls with
   | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
   | _ => false
@@ -787,11 +793,117 @@ def instantProgram : Program :=
     q q.unitModules []).any fun r => r.rule == "TYPE-6"
 #guard instantProgram.unitModules.contains rootMod &&
   instantProgram.unitModules.all fun m =>
-    (moduleStaged fixtureParams extraVariant instantProgram m ==
-      moduleStaged fixtureParams l3Fixture instantProgram m) &&
-    (type6Inventory fixtureParams extraVariant instantProgram m).isEmpty
-#guard !clean fixtureParams extraVariant instantProgram
-#guard reports fixtureParams extraVariant instantProgram == reports fixtureParams l3Fixture instantProgram
+    (moduleReports fixtureParams strictRows instantProgram m ==
+      moduleReports fixtureParams l3Fixture instantProgram m) &&
+    (type6Inventory fixtureParams strictRows instantProgram m).isEmpty
+#guard !clean fixtureParams strictRows instantProgram
+#guard reports fixtureParams strictRows instantProgram == reports fixtureParams l3Fixture instantProgram
+
+-- TYPE-6 selects the package enum through its alias when a variant is given.
+#guard
+  let sc := NameScope.of fixtureParams l3Fixture instantProgram rootMod rootMain instantItem
+  match typeCallee sc none (here "Chosen") (some "Start") instantItem.site with
+  | .ok (some (.construct (.program m "Instant") (some "Start"))) => m == ⟨[], ["time"]⟩
+  | _ => false
+
+namespace InventoryBoundaries
+
+-- MOD-7 and TYPE-6 keep two declarations written in different records
+-- of one module, even when their nominal names coincide.
+private def redeclaration (name : String) : Program :=
+  moduleProgram [[]] [graphFile, rootIface, rootMain] { rows := [row [] []] }
+    [(rootIface, { items := [.decl { kind := .struct, name := "Shape", site := ⟨rootIface, 0, 15⟩ }] }),
+     (rootMain, { items := [.decl { kind := .enum, name, variants := ["Point"], site := mainAt 0 20 }] })]
+
+private def conflicts (p : Program) :=
+  ((moduleReports fixtureParams l3Fixture p rootMod).filter (·.1 == .inventory)).map
+    fun x => (x.2.rule, x.2.site, x.2.payload.head?)
+
+#guard conflicts (redeclaration "Shape") == [("TYPE-6", mainAt 0 20, some "condition 4")]
+#guard (conflicts (redeclaration "Other")).isEmpty
+
+-- TYPE-6 condition 5 sees a later const from inside a paired body.
+-- A value can still take the spelling of the function itself.
+private def bodyName (name : String) : Program :=
+  let s := mainAt 30 43
+  let body := [stmt (.letE name (.atom (lit "1" "u8" s))) s,
+    retAtom (lit "0" "u8" (mainAt 51 55)) (mainAt 44 56)]
+  let sig : DeclView :=
+    { kind := .func, name := "run", header := u8Sig, doc := true, site := ⟨rootIface, 0, 44⟩ }
+  moduleProgram [[]] [graphFile, rootIface, rootMain] { rows := [row [] []] }
+    [(rootIface, { items := [.decl sig] }),
+     (rootMain, { items := [.decl (fnDef "run" rootMain 0 29 body),
+                            .decl (constItem "limit" (tyP "u8") [.num 0 "u8"] (mainAt 60 82))] })]
+
+#guard conflicts (bodyName "limit") == [("TYPE-6", mainAt 30 43, some "condition 5")]
+#guard (conflicts (bodyName "run")).isEmpty
+
+-- MOD-11 distinguishes the host directory "a, b" from its sibling's
+-- subdirectory a/b. MOD-15 must compare the resolved parameter types.
+private def own : ModId := ⟨["a, b"], []⟩
+private def other : ModId := ⟨["a", "b"], []⟩
+private def impl : FileId := (own.pkg, "run.wf")
+private def foreignType : Path := ⟨.ident "lib", ["T"]⟩
+
+private def signaturePair (q : Path) : Program :=
+  let g : GraphRecord :=
+    { bindings := [{ name := "lib", location := "../a/b", site := default }],
+      rows := [row [] [⟨.ident "lib", []⟩]] }
+  let host : Modules.Host :=
+    { dirs := [[], own.pkg, ["a"], other.pkg],
+      files := [(own.pkg, "modules.wfg"), (other.pkg, "modules.wfg"),
+                own.interfaceFile, other.interfaceFile, impl] }
+  let shape (m : ModId) : ItemView :=
+    .decl { kind := .struct, name := "T", isPublic := true, site := ⟨m.interfaceFile, 0, 18⟩ }
+  let header (t : Path) : Sig := { u8Sig with params := [{ name := "x", ty := [.name t 0] }] }
+  let decl : DeclView :=
+    { kind := .func, name := "run", doc := true, header := header (here "T"), site := ⟨own.interfaceFile, 20, 70⟩ }
+  let body := [retAtom (lit "0" "u8" ⟨impl, 50, 54⟩) ⟨impl, 43, 55⟩]
+  let defn : RecordView :=
+    { items := [.decl (fnDef "run" impl 0 40 body (header q))], uses := [sigUse impl q 10 16] }
+  { main := .graph own.pkg, stdRoot := stdDir, host,
+    graphs := [(own.pkg, g), (other.pkg, { rows := [row [] []] })],
+    records := [(own.interfaceFile, { items := [shape own, .decl decl] }),
+                (other.interfaceFile, { items := [shape other] }),
+                (impl, defn)] }
+
+#guard
+  let p := signaturePair foreignType
+  p.unitModules == [own, other] &&
+    match resolvePath fixtureParams p own impl .typeName foreignType with
+    | some (.decl (.decl m "T") _) => m == other
+    | _ => false
+#guard (mod15 fixtureParams (signaturePair (pkgP ["T"])) own).isEmpty
+#guard
+  match mod15 fixtureParams (signaturePair foreignType) own with
+  | [r] => r.rule == "MOD-15" && r.site == ⟨impl, 0, 40⟩ && r.payload == ["parameter 1"]
+  | _ => false
+
+-- WAIT-1 and FN-1 put waits in the callable boundary independently of
+-- the effect row. MOD-15 requires the definition to repeat it.
+private def waitingProgram (declares defines : Bool) : Program :=
+  let sig : DeclView :=
+    { kind := .func, name := "run", header := { u8Sig with waits := declares },
+      doc := true, site := ⟨rootIface, 0, 44⟩ }
+  let body := [retAtom (lit "0" "u8" (mainAt 50 54)) (mainAt 43 55)]
+  let defn := fnDef "run" rootMain 0 40 body { u8Sig with waits := defines }
+  moduleProgram [[]] [graphFile, rootIface, rootMain] { rows := [row [] []] }
+    [(rootIface, { items := [.decl sig] }), (rootMain, { items := [.decl defn] })]
+
+private def waitingPair (declares defines : Bool) :=
+  (mod15 fixtureParams (waitingProgram declares defines) rootMod).map fun r => (r.rule, r.site)
+
+#guard waitingPair false false == [] && waitingPair true true == []
+#guard waitingPair false true == [("MOD-15", mainAt 0 40)]
+#guard waitingPair true false == [("MOD-15", mainAt 0 40)]
+#guard [false, true].all fun declares =>
+  clean fixtureParams l3Fixture (waitingProgram declares declares) &&
+    match reports fixtureParams l3Fixture (waitingProgram declares (!declares)) with
+    | some [(.interfaceCorrespondence, r)] =>
+      r.rule == "MOD-15" && r.site == mainAt 0 40 && r.payload == ["waits"]
+    | _ => false
+
+end InventoryBoundaries
 
 /-- GRAM-2 takes a full targ at a group introduction. Compare the complete
 spelling of the outer argument with the single binder field of the view.
@@ -806,5 +918,104 @@ private def groupArgumentSpelling (src : String) : Option (String × Bool) := do
 #guard groupArgumentSpelling "struct D<interface G<u8>> {}\n" == some ("u8", true)
 #guard groupArgumentSpelling "struct D<interface G<T<u8>>> {}\n" == some ("T<u8>", false)
 #guard groupArgumentSpelling "struct D<interface G<pkg::T>> {}\n" == some ("pkg::T", false)
+
+namespace InventoryInputs
+
+-- MOD-3 counts run once. TYPE-6 still checks both let bindings in its body.
+private def paired (second : String) : Program :=
+  let bind (s : Site) (x : String) := stmt (.letE x (.atom (lit "1" "u8" s))) s
+  let body := [bind (mainAt 30 43) "x", bind (mainAt 44 57) second,
+    retAtom (lit "0" "u8" (mainAt 65 69)) (mainAt 58 70)]
+  let sig : DeclView :=
+    { kind := .func, name := "run", doc := true, header := u8Sig, site := ⟨rootIface, 0, 44⟩ }
+  moduleProgram [[]] [graphFile, rootIface, rootMain] { rows := [row [] []] }
+    [(rootIface, { items := [.decl sig] }),
+     (rootMain, { items := [.decl (fnDef "run" rootMain 0 29 body)] })]
+
+#guard sourceRecords (paired "x") && (inventory (paired "x") rootMod).length == 1
+#guard clean fixtureParams l3Fixture (paired "y")
+#guard
+  let p := paired "x"
+  let ds := (inventory p rootMod).map Prod.snd
+  let faults := (p.view rootMain).decls.flatMap (recordLocalFaults fixtureParams l3Fixture ds)
+  faults.map (fun r => (r.rule, r.site, r.payload.head?)) ==
+    [("TYPE-6", mainAt 44 57, some "condition 4")]
+#guard
+  (reports fixtureParams l3Fixture (paired "x")).map (fun rs =>
+    rs.map fun (stage, r) => (stage, r.rule, r.site, r.payload.head?)) ==
+    some [(.inventory, "TYPE-6", mainAt 44 57, some "condition 4")]
+
+private def nominal (f : FileId) (name : String) : RecordView :=
+  { items := [.decl { kind := .struct, name, site := ⟨f, 0, 11⟩ }] }
+
+-- A hand-built declaration name can contain a path separator.
+private def twoNames (name : String) : Program :=
+  moduleProgram [[], ["data"]] [graphFile, rootIface, dataIface]
+    { rows := [row ["data"] [], row [] []] }
+    [(rootIface, nominal rootIface name), (dataIface, nominal dataIface "T")]
+
+private def ids (p : Program) : List DeclId :=
+  (Inventory.ofProgram fixtureParams l3Fixture p).decls.map Prod.fst
+
+private def checked (p : Program) : Bool :=
+  sourceRecords p && p.unitModules.all (interfaceRecorded p) && clean fixtureParams l3Fixture p
+
+private def readsBack (p : Program) (id : DeclId) : Bool :=
+  let t := Kernel.Ty.named id [] [] []
+  let r := t.toTyRef 0
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  Kernel.readWhole (Kernel.Ty.ofTyRef inv 0 (r.length + 1) r) == some t
+
+#guard checked (twoNames "T") && readsBack (twoNames "T") (.program rootMod "T")
+-- GRAM-2's TYPEID has no separator, so that name is no source record. The
+-- chapters still judge the program and its identities read back apart.
+#guard
+  let p := twoNames "data::T"
+  !sourceRecords p && p.unitModules.all (interfaceRecorded p) && clean fixtureParams l3Fixture p &&
+    readsBack p (.program dataMod "T")
+#guard readsBack (twoNames "data::T") (.program rootMod "data::T")
+
+-- The host can supply directory components containing punctuation.
+#guard (DeclId.program ⟨["a, b"], []⟩ "T").text != (DeclId.program ⟨["a", "b"], []⟩ "T").text
+
+-- One package root reached by a binding and selected through std.
+private def boundLibrary (listed : Bool) : Program :=
+  let lib := ["library"]
+  let f : FileId := (lib, "module.wfm")
+  let g : GraphRecord :=
+    { bindings := [{ name := "other", location := "library", site := default }],
+      rows := [row [] (if listed then [stdP []] else [])] }
+  let host : Modules.Host :=
+    { dirs := [[], lib], files := [graphFile, rootIface, (lib, "modules.wfg"), f] }
+  { main := .graph [], stdRoot := lib, host,
+    graphs := [([], g), (lib, { rows := [row [] []] })], records := [(f, nominal f "T")] }
+
+private def copies (p : Program) : Nat :=
+  (ids p).count (.program ⟨["library"], []⟩ "T")
+
+#guard copies (boundLibrary false) == 1
+#guard checked (boundLibrary true)
+#guard copies (boundLibrary true) == 1
+
+-- The same module path and type name in the program and in std.
+private def processNames : Program :=
+  let f : FileId := (["process"], "module.wfm")
+  moduleProgram [[], ["process"]] [graphFile, rootIface, f]
+    { rows := [row ["process"] [], row [] [stdP ["process"]]] }
+    [(rootIface, {}), (f, nominal f "ExitStatus")]
+
+#guard checked processNames
+#guard readsBack processNames (.host "std::process::ExitStatus")
+#guard (ids processNames).contains (.program ⟨[], ["process"]⟩ "ExitStatus")
+
+-- Both references belong to std. Only the first names a host row.
+private def hostRef : DeclRef := .decl ⟨stdDir, ["process"]⟩ "ExitStatus"
+private def joinedRef : DeclRef := .decl ⟨stdDir, []⟩ "process::ExitStatus"
+
+#guard DeclId.ofRef stdDir hostRef == .host "std::process::ExitStatus"
+#guard (DeclId.ofRef stdDir hostRef).toRef stdDir == hostRef
+#guard (DeclId.ofRef stdDir joinedRef).toRef stdDir == joinedRef
+
+end InventoryInputs
 
 end Kernel.Modules.Fixtures.VerdictInputs

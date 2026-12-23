@@ -9,12 +9,24 @@
 //! table does not list may overlap. A condition relates integers only: two
 //! map keys of different classes, or a key beside another step, may overlap
 //! with no condition, since two key sets can hold one key at different
-//! positions. A range's `len` is the difference of the endpoints its
+//! positions. The unknown steps of a loop-carried reference are one place where
+//! both paths take the same ones [REF-1]; beside any other step they may
+//! overlap. A range's `len` is the difference of the endpoints its
 //! formation captured [REF-4], immutable values [OWN-7], so no storage holds
 //! it and no write reaches it.
+//!
+//! [`compare`] stands one path beside another and gives every condition of
+//! the two together, which a write's conditional value holds. The places of
+//! two references are compared as nodes of the one graph of the state's
+//! places (`semantic::place_graph`), each position judged on its own by the
+//! same table of steps ([`position`]) [OWN-7].
+
+use std::convert::Infallible;
 
 use super::values::{Condition, Step, ValueId};
+use crate::ir::IrRootId;
 use crate::semantic::model::CheckedMeasure;
+use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
 use crate::semantic::places::{WindowPart, parts_overlap};
 
 /// How a read path stands to a written path.
@@ -62,105 +74,37 @@ enum Pair {
 
 /// How the path `read` stands to the path `written`, below one root.
 pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
-    walk(read, written, &|_| true).0
-}
-
-/// One condition under which two paths meet, with the path its first operand
-/// group comes from: the left operand of `Equal`, `Less` and `RangesMeet`,
-/// the index of `Within` and `AtOrPast`, and the run of `RangePast`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Sided {
-    pub(crate) condition: Condition,
-    pub(crate) read_first: bool,
-}
-
-/// How two paths stand where a value both name may stand for a different
-/// value in each [PAR-2].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum SidedOverlap {
-    Disjoint,
-    /// They may overlap, and nothing says where.
-    Possible,
-    /// Where every condition holds they meet; elsewhere they are disjoint.
-    /// A meeting is certain where they share storage there, and otherwise
-    /// they only may.
-    Meet { conditions: Vec<Sided>, certain: bool },
-}
-
-/// [`compare`] for two paths whose values are read apart: a subscript both
-/// name is one value in both only where `same` says so, and otherwise a
-/// condition on its two values.
-pub(crate) fn compare_sides(read: &[Step], written: &[Step], same: &dyn Fn(ValueId) -> bool) -> SidedOverlap {
-    let (overlap, sides) = walk(read, written, same);
-    match overlap {
-        Overlap::Disjoint => SidedOverlap::Disjoint,
-        Overlap::Possible => SidedOverlap::Possible,
-        Overlap::Meet { conditions, .. } => {
-            let certain = !sides.last().is_some_and(|(_, may)| *may);
-            SidedOverlap::Meet {
-                conditions: conditions
-                    .into_iter()
-                    .zip(sides)
-                    .map(|(condition, (read_first, _))| Sided { condition, read_first })
-                    .collect(),
-                certain,
-            }
-        }
-    }
-}
-
-/// The comparison, with each condition's orientation and whether it was
-/// followed by a pair that only may overlap.
-fn walk(read: &[Step], written: &[Step], same: &dyn Fn(ValueId) -> bool) -> (Overlap, Vec<(bool, bool)>) {
     if range_length(read) || range_length(written) {
-        return (Overlap::Disjoint, Vec::new());
+        return Overlap::Disjoint;
     }
     let mut conditions = Vec::new();
-    let mut sides = Vec::new();
     for (read_step, written_step) in read.iter().zip(written) {
-        let (answer, read_first) = pair(*read_step, *written_step, same);
-        match answer {
+        match pair(*read_step, *written_step, &|_| true).0 {
             Pair::Same => {}
-            Pair::Disjoint => return (Overlap::Disjoint, sides),
-            Pair::If(condition) => {
-                conditions.push(condition);
-                sides.push((read_first, false));
-            }
+            Pair::Disjoint => return Overlap::Disjoint,
+            Pair::If(condition) => conditions.push(condition),
             Pair::IfThenStop(condition) => {
                 conditions.push(condition);
-                sides.push((read_first, false));
-                return (
+                return Overlap::Meet {
+                    conditions,
+                    meet: Meet::Stop,
+                };
+            }
+            Pair::MayOverlap => {
+                return if conditions.is_empty() {
+                    Overlap::Possible
+                } else {
                     Overlap::Meet {
                         conditions,
                         meet: Meet::Stop,
-                    },
-                    sides,
-                );
-            }
-            Pair::MayOverlap => {
-                if let Some(last) = sides.last_mut() {
-                    last.1 = true;
-                }
-                return if conditions.is_empty() {
-                    (Overlap::Possible, sides)
-                } else {
-                    (
-                        Overlap::Meet {
-                            conditions,
-                            meet: Meet::Stop,
-                        },
-                        sides,
-                    )
+                    }
                 };
             }
             Pair::Contains => {
-                return (
-                    Overlap::Meet {
-                        conditions,
-                        meet: Meet::Prefix,
-                    },
-                    sides,
-                );
+                return Overlap::Meet {
+                    conditions,
+                    meet: Meet::Prefix,
+                };
             }
         }
     }
@@ -169,7 +113,7 @@ fn walk(read: &[Step], written: &[Step], same: &dyn Fn(ValueId) -> bool) -> (Ove
         std::cmp::Ordering::Greater => Meet::Below(written.len()),
         std::cmp::Ordering::Less => Meet::Prefix,
     };
-    (Overlap::Meet { conditions, meet }, sides)
+    Overlap::Meet { conditions, meet }
 }
 
 /// Whether `path` reads the `len` of a range, which is no storage [REF-4].
@@ -209,6 +153,8 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
             }
         }
         (Step::Deref, Step::Deref) | (Step::All, Step::All) | (Step::Tag, Step::Tag) => Pair::Same,
+        // A write of a payload field leaves the variant its value holds.
+        (Step::Tag, Step::Payload { .. }) | (Step::Payload { .. }, Step::Tag) => Pair::Disjoint,
         (Step::Index(left), Step::Index(right)) => {
             if left == right && same(left) {
                 Pair::Same
@@ -216,7 +162,9 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
                 Pair::If(Condition::Equal(left, right))
             }
         }
-        (Step::Page(left), Step::Page(right)) | (Step::Key(left), Step::Key(right))
+        (Step::Page(left), Step::Page(right))
+        | (Step::Key(left), Step::Key(right))
+        | (Step::Tail(left), Step::Tail(right))
             if left == right && same(left) =>
         {
             Pair::Same
@@ -314,4 +262,111 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
         _ => Pair::MayOverlap,
     };
     (answer, true)
+}
+
+/// What a condition under which two steps meet comes to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Answer {
+    /// It never holds.
+    Fails,
+    /// It always holds.
+    Holds,
+    /// Neither is known.
+    Open,
+    /// A ceiling left it undecided.
+    OverCeiling,
+}
+
+/// How two steps at one position stand, where `ask` says what the condition
+/// under which they meet comes to, given with whether its first operand
+/// group is the left step's: the left operand of `Equal` and `RangesMeet`,
+/// the index of `Within` and `AtOrPast`, and the run of `RangePast`. A value
+/// both steps name is one storage only where `same` says so.
+pub(crate) fn position<F>(
+    left: Step,
+    right: Step,
+    same: &dyn Fn(ValueId) -> bool,
+    ask: impl FnOnce(Condition, bool) -> Result<Answer, F>,
+) -> Result<Position, F> {
+    let (pair, left_first) = pair(left, right, same);
+    let (condition, on) = match pair {
+        Pair::Same => return Ok(Position::SAME),
+        Pair::Disjoint => return Ok(Position::Apart),
+        Pair::Contains => {
+            return Ok(Position::Meet {
+                surely: true,
+                on: false,
+                over: false,
+            });
+        }
+        Pair::MayOverlap => {
+            return Ok(Position::Meet {
+                surely: false,
+                on: false,
+                over: false,
+            });
+        }
+        Pair::If(condition) => (condition, true),
+        Pair::IfThenStop(condition) => (condition, false),
+    };
+    let answer = ask(condition, left_first)?;
+    Ok(match answer {
+        Answer::Fails => Position::Apart,
+        Answer::Holds | Answer::Open | Answer::OverCeiling => Position::Meet {
+            surely: answer == Answer::Holds,
+            on,
+            over: answer == Answer::OverCeiling,
+        },
+    })
+}
+
+/// The places of `node` that are storage: the `len` of a range is none
+/// [REF-4]; `None` where no place is left.
+pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> Option<PlaceId> {
+    let mut kept = Vec::new();
+    for arm in graph.arms(node) {
+        let Some((parent, step @ Step::Measure(CheckedMeasure::Length))) = graph.last(arm) else {
+            kept.push(arm);
+            continue;
+        };
+        let measured = graph
+            .arms(parent)
+            .into_iter()
+            .filter(|above| !matches!(graph.last(*above), Some((_, Step::Range { .. }))))
+            .collect::<Vec<_>>();
+        if let Some(measured) = graph.join(measured) {
+            kept.push(graph.step(measured, step));
+        }
+    }
+    graph.join(kept)
+}
+
+/// Whether some place of `left` may overlap one of `right`, whatever the
+/// values of their subscripts: where [`compare`] finds not every pair of
+/// their paths disjoint.
+pub(crate) fn may_overlap(graph: &mut PlaceGraph<IrRootId, Step>, left: PlaceId, right: PlaceId) -> bool {
+    struct Unasked<'g>(&'g PlaceGraph<IrRootId, Step>);
+
+    impl Judge for Unasked<'_> {
+        type Root = IrRootId;
+        type Step = Step;
+        type Failure = Infallible;
+
+        fn graph(&self) -> &PlaceGraph<IrRootId, Step> {
+            self.0
+        }
+
+        fn shares(&self, _: IrRootId) -> bool {
+            true
+        }
+
+        fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
+            position(left, right, &|_| true, |_, _| Ok(Answer::Open))
+        }
+    }
+
+    let (Some(left), Some(right)) = (stored(graph, left), stored(graph, right)) else {
+        return false;
+    };
+    place_graph::stands(&mut Unasked(graph), left, right).map_or_else(|never| match never {}, |stands| stands.overlap)
 }

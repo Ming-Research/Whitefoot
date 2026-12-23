@@ -7,7 +7,16 @@
  * parameters by content address. Where the compiler's ABI differs, a
  * `wf__body_` C body sits behind the LLVM definition in ordinary_values.ll.
  * The ABI differs for a split range argument, and for a result small enough
- * for the return registers. */
+ * for the return registers.
+ *
+ * A body that returns through memory finishes reading every by-value input
+ * before its first write to the result. The compiler may give one storage to
+ * a by-value aggregate input that nothing reads after the call and to the
+ * result, or a field of it, of the input's type, so `result` and that input
+ * may be one address (backend/storage.rs, `call_reuse_operand`). This holds
+ * for the linked bodies every other runtime header declares too. A body that
+ * takes such an input needs a call with one address for both in the runtime's
+ * tests, and an entry in the inventory of backend/tests/result_abi.rs. */
 #include <stddef.h>
 #include <stdint.h>
 #include <stdalign.h>

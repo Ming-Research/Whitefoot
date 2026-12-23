@@ -6,29 +6,14 @@ open Lake DSL
 package «whitefoot-proof» where
   leanOptions := #[⟨`autoImplicit, false⟩]
 
--- The model of the active specification, `spec/kernel-spec.md`.
-@[default_target]
-lean_lib WhitefootProof
-
--- The model of the redesigned specification in `spec/next/`
--- (research/investigations/spec-redesign/SKELETON.md, "The Lean model").
--- Its modules are precompiled, so the `#guard`s of the fixtures evaluate its
--- grammar analysis and its machine as native code: interpreted, the two
--- fixture files took 30 to 62 s each to build, and 0.4 and 0.6 s precompiled
--- (research/investigations/spec-redesign/LEAN-L2.md, "Density").
+-- The active and draft models share a precompiled library with the fixtures.
+-- The model roots list every module of their respective models. Build every
+-- fixture, so a failing `#guard` anywhere under `Fixtures/` fails the build.
 @[default_target]
 lean_lib Whitefoot where
+  roots := #[`WhitefootProof, `Whitefoot, `Fixtures]
+  globs := #[.one `WhitefootProof, .one `Whitefoot, .andSubmodules `Fixtures]
   precompileModules := true
-
--- Code that drives the model of `spec/next/`: the provisional parameters of
--- the construct rows that parts L4, L6 and L13 will give, scripts that drive
--- the machine and the construct rows, and probes of the lexical structure,
--- the grammar and the form judgments; a failing `#guard` fails the build.
--- Every file under `Fixtures/` is built.
-@[default_target]
-lean_lib MachineFixtures where
-  roots := #[`Fixtures]
-  globs := #[.andSubmodules `Fixtures]
 
 -- Building `StandardAxioms` fails when any declaration of either model
 -- depends on an axiom beyond Lean's standard three.
@@ -57,7 +42,7 @@ lean_exe conformance where
   root := `Conformance
 
 -- `lake exe theorems` checks the theorem table of the model of `spec/next/`,
--- `Whitefoot/theorems.txt`, against the built library.
+-- `Whitefoot/theorems.txt`, against the declarations under `Whitefoot`.
 @[default_target]
 lean_exe theorems where
   root := `Theorems

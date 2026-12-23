@@ -56,14 +56,16 @@ theorem Written.single (h : Written d ts) : Written d [ts].flatten := by
   simpa using h
 
 theorem Written.referent (h : Written d ts) (sc : NameScope) (pt : Point) (s : Site) :
-    Written d (referentBody sc pt s ts) := by
-  unfold referentBody
+    Written d (referentItems sc pt s ts).flatten := by
+  unfold referentItems
   split
-  · exact h.tail
+  · exact h.tail.single
   · split
-    · exact h.tail
-    · exact h
-  · exact h
+    · split
+      · exact h.nested (by assumption)
+      · exact h.single
+    · exact h.single
+  · exact h.single
 
 private theorem written_list (h : ∀ w ∈ ws, Written d w) : Written d ws.flatten := by
   intro x hx
@@ -117,7 +119,7 @@ theorem written_expansion (h : (pt, ts, s) ∈ expansionItems d) : Written d ts 
   intro x hx
   exact written_ctor hc x (List.mem_flatten.mpr ⟨ts, hw, hx⟩)
 
-theorem written_entry {e : BindEntry} (h : e ∈ d.entries) : Written d (entryItem e) := by
+theorem written_stream {e : BindEntry} (h : e ∈ d.entries) : Written d (entryStream e) := by
   intro x hx q hq
   rcases List.mem_cons.mp hx with rfl | hx
   · change q ∈ e.fn.callablePaths at hq
@@ -127,6 +129,13 @@ theorem written_entry {e : BindEntry} (h : e ∈ d.entries) : Written d (entryIt
     refine written_raw (d := d) (pt := none) (ts := w) (s := e.site) ?_ x hm q hq
     simp only [rawItems, nonInitializerItems, List.mem_append]
     exact Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨e, h, List.mem_map.mpr ⟨w, hw, rfl⟩⟩)))
+
+theorem written_entry {e : BindEntry} (h : e ∈ d.entries) : Written d (entryItem e) := by
+  unfold entryItem
+  split
+  · exact written_stream h
+  · intro x hx
+    contradiction
 
 theorem written_entries (d : DeclView) : Written d (d.entries.map entryItem).flatten := by
   apply written_list
@@ -239,7 +248,7 @@ private theorem application_tail {r : ConstRoot} (h : r ∈ d.applicationRoots) 
     rw [eq]
     exact List.mem_map.mpr ⟨w, hw, rfl⟩
   · obtain ⟨e, entry, rfl⟩ := List.mem_map.mp he
-    exact Written.tail (t := .fnArg e.fn e.targs.length e.qualifier.length) (written_entry entry)
+    exact Written.tail (t := .fnArg e.fn e.targs.length e.qualifier.length) (written_stream entry)
 
 /-- A const application can start at a synthetic head. Every argument
 following that head still comes from the declaring record's tokens. -/

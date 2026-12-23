@@ -94,7 +94,7 @@ def moduleOf (file : System.FilePath) : String :=
   let cs := file.toString.toList
   ofChars ((cs.take (cs.length - ".lean".length)).map fun c => if c == '/' then '.' else c)
 
-/-- A problem for each source file under a library's directory that its root,
+/-- A problem for each source file under a module root's directory that the root,
 named `rootFile`, does not import, with `why` saying what that costs. -/
 def unimported (rootFile root : String) (files : Array System.FilePath) (why : String) :
     Array String :=
@@ -108,18 +108,15 @@ def unimported (rootFile root : String) (files : Array System.FilePath) (why : S
     else
       none
 
-/-- Why a model's root imports every file of its library: Lake builds only
-what the root imports and the axiom check reads only what it builds, so such
-a file's proofs would go unchecked while its marks claimed lines. -/
+/-- Why a model's root imports every module in its inventory: the build
+and the axiom check both reach the model through that root. -/
 def modelUnimported : String :=
   "so it is not built, its proofs are not checked and its marks count for nothing"
 
-/-- Why `Fixtures.lean` imports every file under `Fixtures/`: the library
-builds every one of them (`globs` in `lakefile.lean`), and its root names each
-script whose `#guard`s that build runs, so that the list of scripts is read in
-one place. -/
+/-- Why `Fixtures.lean` imports every file under `Fixtures/`: the root lists
+the scripts whose guards the fixture glob in `lakefile.lean` builds. -/
 def fixtureUnimported : String :=
-  "which names every script whose guards the build of MachineFixtures runs"
+  "which lists every fixture whose guards the build runs"
 
 def shorten (line : String) : String :=
   let cs := line.toList

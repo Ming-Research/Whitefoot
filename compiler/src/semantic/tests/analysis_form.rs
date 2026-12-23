@@ -140,12 +140,14 @@ fn with_forms_of(
             cancel_state: None,
             nominals: &program.data.nominals,
             elements: &program.data.elements,
+            derived_consts: &program.data.derived_consts,
             names: crate::semantic::analysis_form::SourceNames {
                 node: &|_: &crate::NodePath| -> Option<String> { None },
                 location: &|_: &crate::NodePath| None,
                 function: &|_: crate::semantic::model::FunctionId| -> Option<String> { None },
                 module: &|_: crate::ModuleId| -> Option<String> { None },
                 supplied: &|_: crate::semantic::model::FunctionId| false,
+                judged_at_template: &|_: crate::semantic::model::FunctionId| false,
             },
         };
         let forms = functions

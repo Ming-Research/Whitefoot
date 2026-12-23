@@ -355,7 +355,7 @@ theorem terminateStep_alike {env : Env} {x y m : Machine P}
     rw [hx] at ht
     rw [hy]
     by_cases hk : k ≤ 0
-    · rw [if_pos hk] at ht ⊢
+    · rw [ite_eq_left hk] at ht ⊢
       cases ht
       refine ⟨_, rfl, rfl, ?_⟩
       show history (if y.record then y.trace.push _ else y.trace) =
@@ -365,7 +365,7 @@ theorem terminateStep_alike {env : Env} {x y m : Machine P}
       cases y.record
       · simp [hhx, hhy]
       · simp [Array.toList_push, List.filter_append, hhx, hhy]
-    · rw [if_neg hk] at ht
+    · rw [ite_eq_right hk] at ht
       cases ht
 
 end Kernel

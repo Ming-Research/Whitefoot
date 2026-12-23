@@ -557,16 +557,18 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
       exact arrivalRecords_zero h0
   | i + 1, m', hm', hend' => by
     obtain ⟨m, hm⟩ := prev_some hm'
-    obtain ⟨s, hs⟩ := (execution_steps ex).2 i m m' hm hm'
-    obtain ⟨e, he, hfix, hr⟩ := closedFacts_members hS hnode h1 h2 h3 ex i m hm (running_of_step hs)
+    obtain ⟨src, hsrc⟩ := (execution_steps ex).2 i m m' hm hm'
+    have hlive := running_of_stepAt hsrc
+    obtain ⟨e, he, hfix, hr⟩ := closedFacts_members hS hnode h1 h2 h3 ex i m hm hlive
     have reach := execution_reaches ex i m hm
     have reach' := execution_reaches ex (i + 1) m' hm'
     have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
     have nd := strandIds_nodup reach
     obtain ⟨hnode', -, hedges⟩ := keyChecks_parts (keyChecks_of hS he)
     rw [hfix] at hnode' hedges
-    have hread : readsEnv c m s = false :=
-      readsEnv_free (m := m) (hnode m.dropTrace hnode' : envFree c m.dropTrace = true) s
+    have free : envFree c m = true := (hnode m.dropTrace hnode' : envFree c m.dropTrace = true)
+    obtain ⟨s, hs⟩ := stepAt_strand_of hsrc hend' fun t => produceStep_none (readsEnv_free free t) hlive
+    have hread : readsEnv c m s = false := readsEnv_free free s
     have hs0 := stepBy_empty hread hs
     obtain ⟨x, hx, hf⟩ := stepBy_dropTrace_some (fun _ _ => rfl) hs0
     obtain ⟨hvis, hmem⟩ := hedges (s, x) (mem_strandSteps hx)

@@ -264,7 +264,7 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
 
 -- spec EXEC-3 d3a591000f795ef2
 -- spec EXEC-5 1af4813764e92acd
--- spec EXEC-6 4e47fbcc6bcda300
+-- spec EXEC-6 a9496c81d46324e2
 -- spec EXEC-6 1ae0d0b0e733a13f
 /-- A release of the value a place holds, a step that consumes the place: it
 is defined exactly when the place holds a value; it releases the parts the
@@ -280,8 +280,8 @@ def release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Pl
   | some h, some store =>
     let m := ({ m with store } : Machine P).emit s [.access { kind := .consume, place := p }]
     match h with
-    | .ref _ => .ok (m, [])
-    | .range _ _ => .ok (m, [])
+    | .ref _ _ => .ok (m, [])
+    | .range _ _ _ => .ok (m, [])
     | .owned v =>
       let m := if v.allocations == 0 then m else m.emit s [.free v.allocations]
       endHandles m s (walk v)
