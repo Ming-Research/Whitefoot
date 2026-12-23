@@ -330,7 +330,11 @@ impl State<'_> {
             Node::Offset { value, .. } => self.varies_within(inside, *value, seen),
             // The binder of one iteration is another value in the other.
             Node::Iteration(_) => true,
-            Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Unspecified => false,
+            Node::Constant(_)
+            | Node::ConstGeneric(_)
+            | Node::DerivedConst(_)
+            | Node::NamedConst(_)
+            | Node::Unspecified => false,
             #[cfg(test)]
             Node::WaitParameter(_) => false,
         };
