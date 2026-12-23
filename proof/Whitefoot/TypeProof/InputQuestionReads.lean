@@ -48,6 +48,7 @@ theorem ownedTy_known {m : MT} {t : Ty} (h : KnownMT key m) (e : m.ownedTy? = so
     cases e
     exact h
   | ref k => cases e
+  | unread _ => cases e
 
 theorem ownedType_known {m : Option MT} (h : WhenSome (KnownMT key) m) :
     ∀ t ∈ ownedTypeOf m, Known key t := by
@@ -61,6 +62,7 @@ theorem ownedType_known {m : Option MT} (h : WhenSome (KnownMT key) m) :
       subst ht
       exact h
     | ref k => simp [ownedTypeOf] at ht
+    | unread _ => simp [ownedTypeOf] at ht
 
 theorem ownedResults_known {rs : Option (List MT)} (h : WhenSome (Results key) rs) :
     ∀ t ∈ ownedResultTypes rs, Known key t := by
@@ -75,6 +77,7 @@ theorem hasKnown {m : MT} (h : KnownMT key m) : Scope.Has (Known key) m := by
   cases m with
   | owned t => exact h
   | ref k => cases k <;> exact h
+  | unread _ => trivial
 
 theorem whenHas {m : Option MT} (h : WhenSome (KnownMT key) m) :
     WhenSome (Scope.Has (Known key)) m := by
@@ -119,7 +122,7 @@ theorem resultTemplates_eq (R : Reads key a cx.sc ia cx.inv) {callee : Option Ca
         (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
       simp only [resultTemplates, lift_sc, R.pr, R.l3]
       exact results_eq fun x hx => S.sig x (List.mem_append_right _ hx)
-    | prelude n => simp only [resultTemplates, lift_sc, R.pr, R.l3]
+    | prelude n => rfl
     | member r iface name =>
       have M : MemberReads key a cx.sc r iface := ok
       simp only [resultTemplates, lift_sc]
@@ -151,10 +154,10 @@ theorem resultTemplates_known (R : Reads key a cx.sc ia cx.inv) {callee : Option
         (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
       exact results_known S.known
     | prelude n =>
-      simp only [resultTemplates]
-      cases hs : cx.sc.l3.prelSig n with
+      simp only [resultTemplates, Prelude.signature]
+      cases hf : Prelude.function? n with
       | none => exact fun _ h => nomatch h
-      | some sig => exact results_known (R.preludeKnown n sig hs)
+      | some f => exact results_known (R.preludeKnown n f hf)
     | member r iface name =>
       have M : MemberReads key a cx.sc r iface := ok
       simp only [resultTemplates]
@@ -187,8 +190,7 @@ theorem bindingTemplates_known (A : Agree key ia cx.inv) (kind : StmtKind) {resu
           · cases e
           · cases e
           · rename_i hf
-            cases e
-            exact fieldOf_known A hk hf
+            exact ownedTy_known (fieldMode_known (fieldOf_known A hk hf)) e
       · cases ht
   · obtain rfl := List.mem_singleton.mp ht
     exact (known_named.mp (hr _ List.mem_cons_self)).2 _ List.mem_cons_self
@@ -312,7 +314,7 @@ def callPlaces (y : TCtx) (i : Nat) (c : CallW) : List LocatedQuestion :=
   let exchange : List LocatedQuestion :=
     match callee with
     | some (.prelude n) =>
-      if !y.sc.l3.exchange n || (y.sc.l3.prelSig n).isSome then [] else
+      if !y.sc.l3.exchange n then [] else
       (exchangeOperand y i c).toList.map fun t =>
         (⟨.value (id t), .exchangeOperand, .call⟩, c.site)
     | _ => []
@@ -499,6 +501,7 @@ theorem boundPlaces_known (L : KnownLocals key cx.locals) {i : Nat} {kind : Stmt
       cases m with
       | owned t => exact askAt_known (t := t) kn x hx u eq
       | ref k => cases hx
+      | unread _ => cases hx
   intro x hx u eq
   unfold boundPlaces at hx
   split at hx

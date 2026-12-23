@@ -44,7 +44,7 @@ def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   let x ← steps.find? fun x => x.access.place == Place.binding f.act h.name
   let some (.ref q) := x.after.root? (.binding f.act h.name) | none
   guard (x.added.any fun
-    | .refBind r ts base => r == .binding f.act h.name && ts == [q] && base.isNone
+    | .refBind r ts support => r == .binding f.act h.name && ts == [q] && support.base.isNone && support.selectors.isEmpty
     | _ => false)
   let holes := rowHoles m.store c.body f.act ctl.pendingDest
   guard (holes.isEmpty && outsideAct f.act q)
@@ -134,7 +134,7 @@ private def stateShape (L : Lowered) (j : Nat) (take : Bool) : Option (Bool × B
     x.access.place == Place.binding f.act "v" && x.access.kind == .write
   guard (if take then st.holding.contains o && q.covers x.access.place else
     x.added.any fun
-      | .refBind r ts base => r == .binding f.act "v" && ts == [q] && base.isNone
+      | .refBind r ts support => r == .binding f.act "v" && ts == [q] && support.base.isNone && support.selectors.isEmpty
       | _ => false)
   let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
   let selected := fun ps => h.targets.any fun l =>
@@ -531,8 +531,9 @@ store and in `slotInputs`' store, whose slot 1 holds a value outside the
 window: whether the running frame agrees on entry, as a row's context reads
 it (`agreesIn`, `RowRun.agrees`), and whether the atomic binding `v`, a
 reference variable the analysis binds to the whole state, has a referent of
-its type's shape (`heldFits`). A valid reference into the open state is valid
-at the row's start only where the whole state fits. -/
+its type's shape (`heldFits`). Here `v` is valid, so agreement asks for the
+shape of the whole state. Where only another reference into the state is
+valid it does not (`deadBinder`). -/
 private def stateEntryShape : Option (List (Bool × Bool)) := do
   let l := stateOverSlot
   let (m, f, _) ← OwnCounter.stepAt l (0, 2)
@@ -546,6 +547,85 @@ private def stateEntryShape : Option (List (Bool × Bool)) := do
 
 #eval expectEq "open state on entry to a row inside it, as run and with a slot outside its window"
   stateEntryShape (some [(true, true), (false, false)])
+
+/-- A callee with a reference that is valid inside an open statement whose own
+binding the analysis holds invalid. Node 5 has no predecessor and binds only
+`r`, so where it meets the loop's exit (node 6) `v` is invalid and `r` is
+valid. The loop, which the run does not enter, would rebind `r` from a slot of
+the state's first storage to one of its second, so at the head `r` has a cover
+of the whole state, which checks no subscript. Node 6 forms `r2` through `r`
+and then updates the element, which leaves its slot vacant at the row's
+exit. -/
+private def deadBinder : Lowered :=
+  let slot := fun k => via "v" [.field k, .index "Slots<Box<u64>>" 0]
+  { prog := [
+    { locals := [("h", "Shared<Shelves>", .own), ("k", "Box<u64>", .own), ("go", "bool", .own)],
+      nodes := [
+        nd [.init "k" (.leaf (lit (boxed (u 3)))), .init "go" (.leaf (lit (bool false))),
+            .share "h" (.leaf (lit (strct [full [boxed (u 1)], full [boxed (u 2)]]))) "Shelves"] [1],
+        nd [.call 1 [.ref (B "h"), .ref (B "k"), .ref (B "go")] [B "k"] none false] [2],
+        nd [.scopeExit [["h", "k", "go"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Shared<Shelves>", .ref), ("q", "Box<u64>", .ref), ("go", "bool", .ref)],
+      row := [rowReads "p", rowWrites "q", rowReads "go"],
+      locals := [("v", "Shelves", .ref), ("r", "Box<u64>", .ref), ("r2", "Box<u64>", .ref)],
+      nodes := [
+        nd [.atomicBegin "v" (via "p") []] [1],
+        nd [.formRef "r" (slot 0)] [2],
+        nd [.branch (via "go")] [3, 6],
+        nd [.formRef "r" (slot 1)] [4],
+        nd [.scopeExit []] [] (some 2),
+        nd [.formRef "r" ⟨.refParam "q", []⟩] [6],
+        nd [.formRef "r2" (via "r"), .update (via "r") 2 [] []] [7],
+        nd [.atomicEnd "v"] [8],
+        nd [.scopeExit [["v"]]] [9],
+        nd [retUnit] []] },
+    { params := [("old", "Box<u64>", .own)], result := some "Box<u64>",
+      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+#eval expectEq "statement binding invalid, program and run"
+  (let r := checkRun deadBinder
+   (premisesHold deadBinder, premisesMissed deadBinder, r.exit, r.findings)) (true, [], some 0, [])
+#eval expectEq "statement binding invalid, reference into its state valid through a cover"
+  (let l := deadBinder
+   let an := analyzeBody cells (l.pr 1) (l.prog.getD 1 {})
+   ((l.prog.getD 1 {}).openBinder 6, staticValid an 6 "v", staticValid an 6 "r",
+     coveredAt l 1 2 "r"))
+  (some "v", false, true, true)
+
+/-- At node 6 of `deadBinder`, with `window` in place of the state's first
+storage: whether the running frame agrees on entry (`agreesIn`), whether its
+valid references read below the targets their loop heads captured
+(`targetsShared`), whether the row realizes its node, whether the whole state
+is of its type's shape on entry (what `OpenStateShapedOnEntry` says), and the
+names of the statements of block D the row does not meet. The store is
+supplied directly, without asserting that a run reaches it. -/
+private def deadBinderRow (window : Owned) : Option (Bool × Bool × Bool × Bool × List String) := do
+  let l := deadBinder
+  let (m, f, _) ← OwnCounter.stepAt l (1, 6)
+  let (st, _) ← rootFrame m
+  let [o] := st.holding | none
+  let q : Place := ⟨.state o, []⟩
+  let s := m.store.setRoot q.root (some (.owned (strct [window, full [boxed (u 2)]])))
+  let n := { m with store := s }
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 6
+  let target : TargetMap := fun t => if t == (2, "r") then some (.one (q.below [0, Layout.slots, 0])) else none
+  let result := execRow st.reach (l.rowAt (1, 6) f.act) s []
+  return (agreesIn l (1, 6) (fun _ _ => s),
+    targetsShared cells Sym.own s (frameTypes l st.frames s) c.body f.act target a,
+    stepRealizesAt (some (c, a, node)) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 1 s f.act
+      (rowStoreBefore l n st f) st.frames result,
+    holdsFitExcept cells s "Shelves" q [],
+    ((rowFindings cells l [] n st f).map (·.1)).eraseDups)
+
+#eval expectEq "invalid statement binding, slot counted" (deadBinderRow (storage 1 2 0 [some (boxed (u 1)), none]))
+  (some (true, true, true, true, []))
+-- Neither the frame's agreement nor the row's realization excludes this
+-- entry store, and the boundary's occupancy clause fails in it. Only the
+-- shape of the state on entry excludes it.
+#eval expectEq "invalid statement binding, slot outside its window"
+  (deadBinderRow (storage 0 2 0 [some (boxed (u 1)), none]))
+  (some (true, true, true, false, ["BoundaryShaped", "RowBoundarySelected", "RowBindingOccupied"]))
 
 /-- Which physical slots of `w`, a storage of type `t` holding `v`, its
 descriptor counts filled (`slotFilled`), from the slot at offset zero up. -/

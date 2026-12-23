@@ -31,16 +31,12 @@ theorem selectedId_ref (unit : Selection.InUnit u sc) {r : DeclRef}
     subst r
     exact ⟨by rw [Modules.Program.unitModules, unit.formed]; exact home, eq⟩
 
+/-- A bare variant's owner is a PRE-1 enum, never a program declaration. -/
 private theorem selectedOwner {n d} (h : Prelude.variantOwner n = some (id, d)) :
     SelectedId sc id := by
-  have mem : (id, d) ∈ Prelude.decls := List.mem_of_find?_eq_some h
-  cases id with
-  | host | prelude => trivial
-  | program m name =>
-    have fixed : Prelude.decls.all
-        (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
-    have bad : false = true := List.all_eq_true.mp fixed _ mem
-    contradiction
+  obtain ⟨k, _, eq⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨rfl, -⟩ := Prod.mk.inj eq
+  exact True.intro
 
 private theorem pureResult (x : Option CalleeIs) :
     (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
@@ -141,7 +137,7 @@ theorem outer (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc) :
   · let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
     have selected := selectedId_construct (cx := TCtx.of sc inv) unit
       (Selection.written_callee written) found
-    obtain ⟨args, hdr, payload, actual, header, bad⟩ := construction_mismatch encoding read expected wrong
+    obtain ⟨_, hdr, payload, actual, header, bad⟩ := construction_mismatch encoding read expected wrong
     obtain ⟨decl, row⟩ := constructorRow (sc := sc) selected header
     refine ⟨payload, fromCall written ?_⟩
     intro b ls
@@ -154,7 +150,7 @@ theorem outer (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc) :
     split
     · simp only [actual, header, Option.bind_eq_bind, Option.bind_some, bad]
       exact afterStep fun _ => reportOnly
-    · simp only [actual, header, bad]
+    · simp only [actual, header, Option.bind_some, bad]
       exact afterStep fun _ => reportChecked
   · exact (initializer_refusal sc encoding c init).2 id xs ks ⟨⟨v, found⟩, read⟩ expected wrong
 

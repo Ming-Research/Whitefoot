@@ -149,14 +149,15 @@ theorem rangesWellFormed_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {s
   simp only [Bool.and_eq_true] at hE
   exact hE.2
 
-/-- The node a scope exit's row runs is an ordinary one, and has an output state. -/
-theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
-    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent}
-    {ends : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+/-- The node of a row whose control is no jump is an ordinary one, and has an
+input and an output state. -/
+theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty}
+    (res : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n) {fn j : Nat} {b : Body Ty}
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
-    ∃ node o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.outAt fn j = some o := by
+    ∃ node a o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.stateAt fn j = some a ∧
+      R.outAt fn j = some o := by
   obtain ⟨fn', j', pt, hz⟩ := realizes_at reach.1 run
   obtain ⟨fg, ik⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans hn))
   subst fg
@@ -164,7 +165,7 @@ theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine 
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
-  obtain ⟨c, input, node, hat, acts, _⟩ := stepRealizes_ok hz
+  obtain ⟨c, input, node, hat, acts, leaves⟩ := stepRealizes_ok hz
   have formed := nodeFormed_of_programFormed reach.1.2.1 hat
   obtain ⟨b', hb', hi, hnd, rfl⟩ := nodeAt?_some hat
   obtain rfl := Option.some.inj (hb'.symm.trans hb)
@@ -175,10 +176,28 @@ theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine 
       have single := SelfTransfer.singleton reach.1.2.2.2.1 hb hnd formed ht
       simp only [stepActs, Bool.and_eq_true] at acts
       have control := acts.2
-      simp [controlMatches, single, nodeReleases, nodeReleasesFrom, Ev.goesOn, Ev.endsStep] at control
+      unfold controlMatches at control
+      generalize nodeReleases (ctxAt R.tc (R.pr fn') b' j') input node.evs = pair at control
+      obtain ⟨_, _⟩ := pair
+      cases ctl <;> try simp [single] at control
+      case create kind walk value dest n => cases kind <;> simp at control
+      case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
+      case goto n => exact (plain n rfl).elim
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-  exact ⟨node, _, hnd, ordinary, Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
+  exact ⟨node, _, _, hnd, ordinary, Realized.stateAt_of (R := R) hb hi,
+    Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
+
+/-- The node a scope exit's row runs is an ordinary one, and has an output state. -/
+theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent}
+    {ends : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty}
+    (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
+    ∃ node o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.outAt fn j = some o := by
+  obtain ⟨node, _, o, atNode, ordinary, _, out⟩ := row_node reach run res (fun _ h => by cases h) hn hb
+  exact ⟨node, o, atNode, ordinary, out⟩
 
 /-- Whether a waiting call can install its result at a place reads the store
 only under the place's root. -/
@@ -190,6 +209,48 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
   have hde : ∀ path, descriptor s' ⟨d.root, path⟩ = descriptor s ⟨d.root, path⟩ :=
     fun _ => descriptor_same h (q := ⟨d.root, _⟩) hz
   simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde]
+
+/-- A waiting frame keeps ready the places the frame above it saved for its
+return, where the store agrees at every root the strand reads and the states
+those places lie in are held. -/
+theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable id holding) m.store m'.store)
+    (hids : ∀ g ∈ frames, g.act.1 = id)
+    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ExitFacts.stateHeld holding d.root) :
+    ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
+      R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
+  have hframes : ∀ g ∈ frames, ∀ n, Readable id holding (.binding g.act n) :=
+    fun g hg _ => hids g hg
+  intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend⟩
+  refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun d hd => ?_⟩
+  · rw [hSame.root _ (hframes g hg z.name)] at hx
+    exact hfree z hz hinv x hx
+  · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend d hd
+    refine ⟨fa, ja, b', t', h1, h2, h3, ?_⟩
+    have hsub : ∀ x ∈ g :: rest, x ∈ frames := by
+      intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact hg
+      · exact hrest x hx
+    have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
+      stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
+        (fun x hx => hframes x (hsub x hx))
+    have hdz : Readable id holding d.root := by
+      have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
+        have hp2 := hpos
+        simp only [pendingPosition, Bool.and_eq_true] at hp2
+        exact hp2.1
+      rcases typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) htyped with
+        ⟨g', hg', n, hroot⟩ | ⟨c, hroot⟩ | ⟨o, hroot⟩
+      · rw [hroot]
+        exact hframes g' (hsub g' hg') n
+      · rw [hroot]
+        exact trivial
+      · have held := hdests above habove d hd
+        rw [hroot] at held ⊢
+        exact held
+    rw [hrt, pendingPosition_same hSame hdz]
+    exact hpos
 
 end ExitOthers
 
@@ -225,37 +286,7 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
   have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
   have stateF := states C P Ty R m t other reach hend hother
   have hval := val_of_kept (R := R) reach.1 reach.2.2.1 step hother hother' hfr
-  have hP : ∀ g ∈ other.frames, ∀ above ∈ other.frames, ∀ rest holes, (∀ x ∈ rest, x ∈ other.frames) →
-      R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
-    intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend⟩
-    refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun d hd => ?_⟩
-    · rw [hSame.root _ (hframes g hg z.name)] at hx
-      exact hfree z hz hinv x hx
-    · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend d hd
-      refine ⟨fa, ja, b', t', h1, h2, h3, ?_⟩
-      have hsub : ∀ x ∈ g :: rest, x ∈ other.frames := by
-        intro x hx
-        rcases List.mem_cons.mp hx with rfl | hx
-        · exact hg
-        · exact hrest x hx
-      have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
-        stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
-          (fun x hx => hframes x (hsub x hx))
-      have hdz : Readable t other.holding d.root := by
-        have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
-          have hp2 := hpos
-          simp only [pendingPosition, Bool.and_eq_true] at hp2
-          exact hp2.1
-        rcases typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) htyped with ⟨g', hg', n, hroot⟩ | ⟨c, hroot⟩ | ⟨o, hroot⟩
-        · rw [hroot]
-          exact hframes g' (hsub g' hg') n
-        · rw [hroot]
-          exact trivial
-        · have held := (stateF above habove).1 d hd
-          rw [hroot] at held ⊢
-          exact held
-      rw [hrt, ExitOthers.pendingPosition_same hSame hdz]
-      exact hpos
+  have hP := pendingHeld_local (R := R) hSame hids fun above habove => (stateF above habove).1
   refine stackAgrees_local other.frames ?_ ?_ hP old
   · intro g hg holes rel ha
     exact frameAgreesAt_local (holding := other.holding) hSame wf0.2.1 wf1.2.1 hwalk hframes hg
@@ -270,7 +301,7 @@ the store well formed. -/
 theorem otherExitStacksAgree_of_holding (hold : AtomicStackHolds) (states : StateRootsHeld)
     (row : RowEventsAgreeShared) : OtherExitStacksAgree := by
   intro C P Ty _ _ R m m' s st f callers store evs es rs n hstep hp hmode hfr res hend' t other hne hother'
-  obtain ⟨reach, agree, hs, step, share⟩ := hstep
+  obtain ⟨reach, agree, hs, step, share, history⟩ := hstep
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
     exact (stepStrand_next_shape hu).1
@@ -334,7 +365,7 @@ theorem otherExitStacksAgree_of_holding (hold : AtomicStackHolds) (states : Stat
   obtain ⟨node, o, hnode, ordinary, ho⟩ := ExitOthers.scopeExit_node reach run res hn hb
   have shares := Realized.shares_of_running share run hn hb hst
   have rowOut := row C P Ty R m s st f fn j b node a o store evs (.scopeExit es rs n) reach run hn hb
-    hnode ordinary hst ho hagS shares res
+    hnode ordinary hst ho hagS shares history res
   have hrangeNew : rangesWellFormed store = true := ExitOthers.rangesWellFormed_of_frameAgrees rowOut
   have hrange : rangesWellFormed m'.store = rangesWellFormed m.store := by
     rw [hstore, hrangeNew, hrangeOld]

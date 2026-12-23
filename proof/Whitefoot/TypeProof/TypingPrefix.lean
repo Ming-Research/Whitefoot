@@ -113,7 +113,7 @@ theorem Extends.operands (h : Extends cx last) {c : CallW} {ts : List Ty}
   intro x y found
   obtain ⟨m, hm, own⟩ := Option.bind_eq_some_iff.mp found
   cases m with
-  | ref => cases own
+  | ref | unread => cases own
   | owned t =>
     exact Option.bind_eq_some_iff.mpr ⟨.owned t, h.atom hm, own⟩
 

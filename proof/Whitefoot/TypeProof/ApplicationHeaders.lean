@@ -305,23 +305,16 @@ theorem callableHeaders (unit : Selection.InUnit u sc) : CallableHeaders sc := b
     obtain ⟨n, f, _, source, hdr⟩ := sourceHeader unit path lookupOk
     cases Option.some.inj (hdr.symm.trans expected)
     simp only [callableParams, functionParams, lookupOk, scopeOf, source, Option.map_some,
-      Option.getD_some] <;> rfl
+      Option.getD_some] <;> exact (header_eq _).symm
   next name dom cls lookupOk =>
     cases get
     change some (DeclRef.prel name) = some r at ref
     cases ref
-    cases exchange : sc.l3.exchange name with
-    | true =>
-      simp only [functionHeader, exchange, ↓reduceIte, Option.some.injEq] at expected
-      rw [← expected, callableParams, exchange] <;> rfl
-    | false =>
-      cases sig : sc.l3.prelSig name <;>
-        simp only [functionHeader, exchange, Bool.false_eq_true, ↓reduceIte, sig,
-          Option.map_none, Option.map_some] at expected
-      · contradiction
-      · cases expected
-        simp only [callableParams, exchange, Bool.false_eq_true, ↓reduceIte, functionParams,
-          lookupOk, sig, Option.map_some, Option.getD_some]
+    cases sig : sc.l3.prelSig name <;>
+      simp only [functionHeader, sig, Option.map_none, Option.map_some] at expected
+    · contradiction
+    · cases expected
+      simp only [callableParams, functionParams, lookupOk, sig, Option.map_some, Option.getD_some]
   · split at get <;> cases get
     cases ref
   · contradiction

@@ -12,17 +12,27 @@ use crate::ir::{
     IrAnalysisInstruction, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrStep, IrValueId,
 };
 use crate::semantic::entailment::ObligationFamily;
+use crate::semantic::kernel::invariant::identity;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedMeasure};
-use crate::semantic::SemanticRule;
-use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
+use crate::semantic::{RelationPlace, SemanticRule};
+use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 
 /// What one record asks, as this block answers it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RecordKind {
     /// [OP-4] a subscript's offset lies below its base's length.
     Bounds,
+    /// [REL-3, REL-4] the bounds of a subscript a relation of the function
+    /// reads, owed where the relation's place is judged, before the relation:
+    /// a requirement's at the entry after the earlier ones, a local
+    /// invariant's at its point and a loop header invariant's at each input
+    /// of its header. The walk forms no goal of a postcondition's.
+    RelationBounds(RelationPlace),
+    /// [REL-4, PRF-1] the bounds of a subscript a certificate's comparison
+    /// step reads, which the certificate's own judgment answers.
+    CertificateBounds,
     /// [OP-17] an exact integer row's domain.
     IntegerDomain,
     /// [OP-17] an exact conversion's domain.
@@ -41,9 +51,11 @@ pub(crate) enum RecordKind {
     /// exit version carries, owed at each exit as a postcondition after the
     /// written ones.
     CarriedPostcondition,
-    /// [REL-3] a type invariant owed at a formation of a value of its type,
-    /// or at an edge that leaves an atomic block.
+    /// [REL-3] a type invariant owed at a formation of a value of its type.
     Construction,
+    /// [REL-3, SHARE-2] a type invariant of an atomic statement's state, owed
+    /// at an edge that leaves its block.
+    AtomicExit,
     /// [REL-3, STATE-5] a loop header invariant, owed at each input of its
     /// header.
     HeaderInvariant,
@@ -51,6 +63,27 @@ pub(crate) enum RecordKind {
     LocalInvariant,
     /// A kind another block answers: a condition or a separation.
     Other,
+}
+
+impl RecordKind {
+    /// Whether the obligation is that of an invariant a type carries [INV-2],
+    /// whose identity is [`identity::CarriedIdentity`].
+    pub(crate) const fn carried(self) -> bool {
+        match self {
+            Self::CarriedRequirement | Self::CarriedPostcondition | Self::Construction | Self::AtomicExit => true,
+            Self::Bounds
+            | Self::RelationBounds(_)
+            | Self::CertificateBounds
+            | Self::IntegerDomain
+            | Self::ConversionDomain
+            | Self::RangeFormation(_)
+            | Self::CallRequirement
+            | Self::Postcondition
+            | Self::HeaderInvariant
+            | Self::LocalInvariant
+            | Self::Other => false,
+        }
+    }
 }
 
 /// A goal the walk may form with no checker record.
@@ -117,17 +150,22 @@ pub(crate) struct Formed {
 pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> RecordKind {
     match &record.subject {
         ObligationSubject::Source { family, conjunct } => match family {
-            ObligationFamily::Bounds => RecordKind::Bounds,
+            ObligationFamily::Bounds => match &record.owed_in {
+                OwedIn::Body => RecordKind::Bounds,
+                OwedIn::Relation { place, .. } => RecordKind::RelationBounds(*place),
+                OwedIn::CertificateStep => RecordKind::CertificateBounds,
+            },
             ObligationFamily::IntegerDomain => RecordKind::IntegerDomain,
             ObligationFamily::ConversionDomain => RecordKind::ConversionDomain,
             ObligationFamily::RangeFormation => RecordKind::RangeFormation(*conjunct),
             _ => RecordKind::Other,
         },
-        // [TYPE-11] a construction's and an atomic exit's type invariants
-        // are requirements the function owes itself.
+        // [TYPE-11] a construction's type invariants are requirements the
+        // function owes itself.
         ObligationSubject::CallRequirement {
             callee, subject: None, ..
         } if record.rule == SemanticRule::Type11 && *callee == function.id => RecordKind::Construction,
+        ObligationSubject::AtomicExit { .. } => RecordKind::AtomicExit,
         ObligationSubject::CallRequirement { subject: None, .. } => RecordKind::CallRequirement,
         ObligationSubject::CallRequirement { subject: Some(_), .. } => RecordKind::CarriedRequirement,
         ObligationSubject::Postcondition { relation_ordinal } => match function
@@ -185,6 +223,12 @@ fn formed_keys(context: &Context<'_>) -> Result<Vec<ObligationKey>, StateFailure
         .obligations
         .iter()
         .map(|record| {
+            if kind(function, record).carried() {
+                let (node, identity) = identity::of_record(function, context.contracts, record).ok_or_else(|| {
+                    StateFailure(format!("the type invariant of the record at {} is not the unit's", path_text(&record.site)))
+                })?;
+                return identity.key(names, &node);
+            }
             let (node, role, n) = match &record.subject {
                 ObligationSubject::Source { family, conjunct } => {
                     let role = match family {
@@ -198,7 +242,7 @@ fn formed_keys(context: &Context<'_>) -> Result<Vec<ObligationKey>, StateFailure
                 ObligationSubject::CallRequirement {
                     callee,
                     requires_clause,
-                    subject,
+                    ..
                 } => {
                     let callee = names
                         .functions
@@ -208,7 +252,7 @@ fn formed_keys(context: &Context<'_>) -> Result<Vec<ObligationKey>, StateFailure
                     (
                         path_text(&record.site),
                         format!("requires:{callee}:{}", path_text(requires_clause)),
-                        subject.unwrap_or(0),
+                        0,
                     )
                 }
                 ObligationSubject::Postcondition { relation_ordinal } => {
@@ -224,6 +268,7 @@ fn formed_keys(context: &Context<'_>) -> Result<Vec<ObligationKey>, StateFailure
                 }
                 ObligationSubject::Condition
                 | ObligationSubject::LoopInvariant { .. }
+                | ObligationSubject::AtomicExit { .. }
                 | ObligationSubject::SourceProof => (path_text(&record.site), record.rule.id().to_owned(), 0),
             };
             Ok(ObligationKey {
@@ -254,11 +299,16 @@ pub(crate) fn record_goal(
         RecordKind::IntegerDomain => domain_goal(walk, state, point, site, RecordKind::IntegerDomain),
         RecordKind::ConversionDomain => domain_goal(walk, state, point, site, RecordKind::ConversionDomain),
         RecordKind::Bounds => bounds_goal(walk, state, point, site),
+        RecordKind::RelationBounds(RelationPlace::Requirement) => super::contracts::requirement_bounds(walk, state, point, entry),
         RecordKind::RangeFormation(conjunct) => range_goal(walk, state, point, site, conjunct),
         RecordKind::CallRequirement => super::contracts::requirement_goal(walk, state, point, entry),
         RecordKind::CarriedRequirement => crate::semantic::kernel::invariant::boundary::requirement_goal(walk, state, point, entry),
         RecordKind::Construction => crate::semantic::kernel::invariant::boundary::construction_goal(walk, state, point, entry),
-        RecordKind::Postcondition
+        // The state models no edge that leaves an atomic block yet (#477).
+        RecordKind::AtomicExit => Ok(Err(Unsupported::AtomicExit)),
+        RecordKind::RelationBounds(_)
+        | RecordKind::CertificateBounds
+        | RecordKind::Postcondition
         | RecordKind::CarriedPostcondition
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
@@ -455,9 +505,7 @@ fn bounds_goal(
         return Ok(Err(Unsupported::NoValue(described("the length of the subscripted place"))));
     };
     let offset = state.class(offset)?;
-    let Some(goal) = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0)) else {
-        return Ok(Err(Unsupported::OverI128));
-    };
+    let goal = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0));
     let site = match subscripted_read(walk, state, point, index, &site) {
         Some((read, base)) => {
             if measure == CheckedMeasure::Length {
@@ -542,9 +590,6 @@ fn range_goal(
             return Ok(Err(Unsupported::NoValue(described("the length of the place the range selects from"))));
         };
         relation(&sum(&[(end, 1)], 0), Written::LessEqual, &sum(&[(length, 1)], 0))
-    };
-    let Some(goal) = goal else {
-        return Ok(Err(Unsupported::OverI128));
     };
     Ok(Ok(Formed {
         kind: RecordKind::RangeFormation(conjunct),

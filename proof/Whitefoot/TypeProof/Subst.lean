@@ -8,7 +8,7 @@ would leave a parameter in place for the outer substitution to read.
 
 namespace Kernel.L3
 
-variable {n c : Nat} {inv : Inventory} {σ : List Ty} {ρ : List CArg}
+variable {n c : Nat} {inv : Inventory} {σ : List Ty} {ρ : List CArg} {φ : List FnTy}
 
 /-- Row selection distinguishes an omitted capacity from a supplied one.
 Substitution changes only the arguments themselves. -/
@@ -29,59 +29,126 @@ private theorem paramsInList_eq (ts : List Ty) :
     Ty.paramsInList ts = ts.flatMap Ty.paramsIn := by
   induction ts <;> simp [Ty.paramsInList, *]
 
-def Arity (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) : Prop :=
-  ∃ d, inv.find? id = some d ∧ ts.length = d.tparams.length ∧
-    (cs.length = d.cparams ∨ (cs = [] ∧ RuntimeForm id))
+private theorem fnArgsList_eq (ts : List Ty) : Ty.fnArgsList ts = ts.flatMap Ty.fnArgs := by
+  induction ts <;> simp [Ty.fnArgsList, *]
 
-theorem applied_named {id : DeclId} {ts : List Ty} {cs : List CArg} :
-    Applied inv (.named id ts cs) ↔ Arity inv id ts cs ∧ ∀ t ∈ ts, Applied inv t := by
+private theorem fnParamsList_eq (ts : List Ty) : Ty.fnParamsList ts = ts.flatMap Ty.fnParams := by
+  induction ts <;> simp [Ty.fnParamsList, *]
+
+private theorem fnFnParamsList_eq (fs : List FnTy) :
+    FnTy.fnParamsList fs = fs.flatMap FnTy.fnParams := by
+  induction fs <;> simp [FnTy.fnParamsList, *]
+
+theorem appliedTys_iff {ts : List Ty} : AppliedTys inv ts ↔ ∀ t ∈ ts, AppliedIn inv t := by
+  induction ts <;> simp [AppliedTys, *]
+
+theorem appliedFns_iff {fs : List FnTy} : AppliedFns inv fs ↔ ∀ g ∈ fs, AppliedFn inv g := by
+  induction fs <;> simp [AppliedFns, *]
+
+theorem scopedTys_iff {ts : List Ty} : ScopedTys n c ts ↔ ∀ t ∈ ts, ScopedIn n c t := by
+  induction ts <;> simp [ScopedTys, *]
+
+theorem scopedFns_iff {fs : List FnTy} : ScopedFns n c fs ↔ ∀ g ∈ fs, ScopedFn n c g := by
+  induction fs <;> simp [ScopedFns, *]
+
+theorem applied_named {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} :
+    Applied inv (.named id ts cs fs) ↔
+      Arity inv id ts cs fs ∧ (∀ t ∈ ts, Applied inv t) ∧ ∀ g ∈ fs, AppliedFn inv g := by
   simp only [Applied, Inventory.Applies, Ty.namedIn, namedInList_eq, Ty.withArgs, withArgsList_eq,
-    List.mem_cons, List.mem_flatMap]
+    Ty.fnArgs, fnArgsList_eq, List.mem_cons, List.mem_append, List.mem_flatMap]
   constructor
   · intro h
-    refine ⟨h.2.2 id ts cs (.inl rfl), fun t ht => ?_⟩
+    refine ⟨h.2.2.1 id ts cs fs (.inl rfl), fun t ht => ?_, fun g hg => h.2.2.2 g (.inl hg)⟩
     exact ⟨fun x hx => h.1 x (.inr ⟨t, ht, hx⟩),
       fun x hx => h.2.1 x (.inr ⟨t, ht, hx⟩),
-      fun i us ds hu => h.2.2 i us ds (.inr ⟨t, ht, hu⟩)⟩
-  · rintro ⟨arity, args⟩
-    refine ⟨?_, ?_, ?_⟩
+      fun i us ds gs hu => h.2.2.1 i us ds gs (.inr ⟨t, ht, hu⟩),
+      fun g hg => h.2.2.2 g (.inr ⟨t, ht, hg⟩)⟩
+  · rintro ⟨arity, args, fns⟩
+    refine ⟨?_, ?_, ?_, ?_⟩
     · rintro x (rfl | ⟨t, ht, hx⟩)
-      · obtain ⟨d, hd, ht, hc⟩ := arity
+      · obtain ⟨d, hd, ht, hc, _⟩ := arity
         refine ⟨d, hd, ht.symm, ?_⟩
         exact hc.elim Or.inr (fun e => .inl (by simp [e.1]))
       · exact (args t ht).1 x hx
     · rintro x (rfl | ⟨t, ht, hx⟩)
       · trivial
       · exact (args t ht).2.1 x hx
-    · rintro i us ds (e | ⟨t, ht, hx⟩)
+    · rintro i us ds gs (e | ⟨t, ht, hx⟩)
       · cases e
         exact arity
-      · exact (args t ht).2.2 i us ds hx
+      · exact (args t ht).2.2.1 i us ds gs hx
+    · rintro g (hg | ⟨t, ht, hg⟩)
+      · exact fns g hg
+      · exact (args t ht).2.2.2 g hg
 
-theorem scoped_named {id : DeclId} {ts : List Ty} {cs : List CArg} :
-    Scoped n c (.named id ts cs) ↔
-      (∀ t ∈ ts, Scoped n c t) ∧ ∀ a ∈ cs, ConstScoped c a := by
+theorem scoped_named {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} :
+    Scoped n c (.named id ts cs fs) ↔
+      (∀ t ∈ ts, Scoped n c t) ∧ (∀ a ∈ cs, ConstScoped c a) ∧ ∀ g ∈ fs, ScopedFn n c g := by
   simp only [Scoped, Ty.paramsIn, paramsInList_eq, Ty.withArgs, withArgsList_eq,
-    List.mem_cons, List.mem_flatMap]
+    Ty.fnArgs, fnArgsList_eq, List.mem_cons, List.mem_append, List.mem_flatMap]
   constructor
   · intro h
-    refine ⟨fun t ht => ?_, h.2 id ts cs (.inl rfl)⟩
+    refine ⟨fun t ht => ?_, h.2.1 id ts cs fs (.inl rfl), fun g hg => h.2.2 g (.inl hg)⟩
     exact ⟨fun j hj => h.1 j ⟨t, ht, hj⟩,
-      fun i us ds hu => h.2 i us ds (.inr ⟨t, ht, hu⟩)⟩
-  · rintro ⟨args, consts⟩
-    constructor
+      fun i us ds gs hu => h.2.1 i us ds gs (.inr ⟨t, ht, hu⟩),
+      fun g hg => h.2.2 g (.inr ⟨t, ht, hg⟩)⟩
+  · rintro ⟨args, consts, fns⟩
+    refine ⟨?_, ?_, ?_⟩
     · rintro j ⟨t, ht, hj⟩
       exact (args t ht).1 j hj
-    · rintro i us ds (e | ⟨t, ht, hx⟩)
+    · rintro i us ds gs (e | ⟨t, ht, hx⟩)
       · cases e
         exact consts
-      · exact (args t ht).2 i us ds hx
+      · exact (args t ht).2.1 i us ds gs hx
+    · rintro g (hg | ⟨t, ht, hg⟩)
+      · exact fns g hg
+      · exact (args t ht).2.2 g hg
 
 theorem scoped_run {b : Bool} {t : Ty} : Scoped n c (.run b t) ↔ Scoped n c t := by
-  simp [Scoped, Ty.paramsIn, Ty.withArgs]
+  simp [Scoped, Ty.paramsIn, Ty.withArgs, Ty.fnArgs]
 
 theorem applied_run {b : Bool} {t : Ty} : Applied inv (.run b t) ↔ Applied inv t := by
-  simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
+  simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Ty.fnArgs]
+
+theorem applied_in {t : Ty} : AppliedIn inv t ↔ Applied inv t := by
+  induction t using tyInduction with
+  | int | float | unit | param =>
+    simp [AppliedIn, Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Ty.fnArgs]
+  | run b t ih => rw [AppliedIn, applied_run, ih]
+  | named id ts cs fs ih =>
+    rw [AppliedIn, applied_named, appliedTys_iff, appliedFns_iff]
+    exact and_congr_right fun _ => and_congr_left fun _ => forall_congr' fun t => forall_congr' fun ht => ih t ht
+
+theorem scoped_in {t : Ty} : ScopedIn n c t ↔ Scoped n c t := by
+  induction t using tyInduction with
+  | int | float | unit | param =>
+    simp [ScopedIn, Scoped, Ty.paramsIn, Ty.withArgs, Ty.fnArgs]
+  | run b t ih => rw [ScopedIn, scoped_run, ih]
+  | named id ts cs fs ih =>
+    rw [ScopedIn, scoped_named, scopedTys_iff, scopedFns_iff]
+    exact and_congr_left fun _ => forall_congr' fun t => forall_congr' fun ht => ih t ht
+
+theorem applied_fn {r : Modules.DeclRef} {ts : List Ty} {cs : List CArg} {fs : List FnTy} :
+    AppliedFn inv (.fn r ts cs fs) ↔ (∀ t ∈ ts, Applied inv t) ∧ ∀ g ∈ fs, AppliedFn inv g := by
+  rw [AppliedFn, appliedTys_iff, appliedFns_iff]
+  exact and_congr_left fun _ => forall_congr' fun _ => forall_congr' fun _ => applied_in
+
+theorem scoped_fn {r : Modules.DeclRef} {ts : List Ty} {cs : List CArg} {fs : List FnTy} :
+    ScopedFn n c (.fn r ts cs fs) ↔
+      (∀ t ∈ ts, Scoped n c t) ∧ (∀ a ∈ cs, ConstScoped c a) ∧ ∀ g ∈ fs, ScopedFn n c g := by
+  rw [ScopedFn, scopedTys_iff, scopedFns_iff]
+  exact and_congr_left fun _ => forall_congr' fun _ => forall_congr' fun _ => scoped_in
+
+theorem mem_fnParams_named {k : Nat} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} :
+    k ∈ (Ty.named id ts cs fs).fnParams ↔
+      (∃ t ∈ ts, k ∈ t.fnParams) ∨ ∃ g ∈ fs, k ∈ g.fnParams := by
+  simp [Ty.fnParams, fnParamsList_eq, fnFnParamsList_eq]
+
+theorem mem_fnParams_fn {k : Nat} {r : Modules.DeclRef} {ts : List Ty} {cs : List CArg}
+    {fs : List FnTy} :
+    k ∈ (FnTy.fn r ts cs fs).fnParams ↔
+      (∃ t ∈ ts, k ∈ t.fnParams) ∨ ∃ g ∈ fs, k ∈ g.fnParams := by
+  simp [FnTy.fnParams, fnParamsList_eq, fnFnParamsList_eq]
 
 private theorem map_getD {α : Type} (f : α → α) {xs : List α} {j : Nat} (hj : j < xs.length)
     (d : α) : f (xs.getD j d) = (xs.map f).getD j d := by
@@ -111,20 +178,77 @@ theorem constSubst_comp (cs : List CArg) {a : CArg} (h : ConstScoped ρ.length a
     | none => simp [CArg.subst, e]
     | some v => rfl
 
-theorem subst_comp (ts : List Ty) (cs : List CArg) {t : Ty} (h : Scoped σ.length ρ.length t) :
-    (t.subst σ ρ).subst ts cs =
-      t.subst (σ.map (Ty.subst ts cs)) (ρ.map (CArg.subst cs)) := by
-  induction t using tyInduction with
-  | int | float | unit => rfl
-  | param j =>
-    exact map_getD (Ty.subst ts cs) (xs := σ) (h.1 j (by simp [Ty.paramsIn])) (.param j)
-  | run b t ih => simp only [Ty.subst, ih (scoped_run.mp h)]
-  | named d us ds ih =>
-    obtain ⟨args, consts⟩ := scoped_named.mp h
-    simp only [Ty.subst, substList_eq_map, List.map_map]
+private theorem substs_comp (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+    (∀ t : Ty, Scoped σ.length ρ.length t → (∀ k ∈ t.fnParams, k < φ.length) →
+      (t.subst σ ρ φ).subst ts cs fs = t.subst (σ.map (Ty.subst ts cs fs)) (ρ.map (CArg.subst cs))
+        (φ.map (FnTy.subst ts cs fs))) ∧
+    ∀ g : FnTy, ScopedFn σ.length ρ.length g → (∀ k ∈ g.fnParams, k < φ.length) →
+      (g.subst σ ρ φ).subst ts cs fs = g.subst (σ.map (Ty.subst ts cs fs)) (ρ.map (CArg.subst cs))
+        (φ.map (FnTy.subst ts cs fs)) := by
+  apply tyFnInduction
+  case int | float | unit => intros; rfl
+  case param =>
+    intro j h _
+    exact map_getD (Ty.subst ts cs fs) (xs := σ) (h.1 j (by simp [Ty.paramsIn])) (.param j)
+  case fnParam =>
+    intro j _ h
+    exact map_getD (FnTy.subst ts cs fs) (xs := φ) (h j (by simp [FnTy.fnParams])) (.param j)
+  case run =>
+    intro b t ih h k
+    simp only [Ty.subst, ih (scoped_run.mp h) k]
+  case named =>
+    intro d us ds gs iht ihf h k
+    obtain ⟨args, consts, fns⟩ := scoped_named.mp h
+    simp only [Ty.subst, substList_eq_map, fnSubstList_eq_map, List.map_map]
     congr 1
-    · exact List.map_congr_left fun u hu => ih u hu (args u hu)
+    · exact List.map_congr_left fun u hu =>
+        iht u hu (args u hu) fun j hj => k j (mem_fnParams_named.mpr (.inl ⟨u, hu, hj⟩))
     · exact List.map_congr_left fun a ha => constSubst_comp cs (consts a ha)
+    · exact List.map_congr_left fun g hg =>
+        ihf g hg (fns g hg) fun j hj => k j (mem_fnParams_named.mpr (.inr ⟨g, hg, hj⟩))
+  case fn =>
+    intro r us ds gs iht ihf h k
+    obtain ⟨args, consts, fns⟩ := scoped_fn.mp h
+    simp only [FnTy.subst, substList_eq_map, fnSubstList_eq_map, List.map_map]
+    congr 1
+    · exact List.map_congr_left fun u hu =>
+        iht u hu (args u hu) fun j hj => k j (mem_fnParams_fn.mpr (.inl ⟨u, hu, hj⟩))
+    · exact List.map_congr_left fun a ha => constSubst_comp cs (consts a ha)
+    · exact List.map_congr_left fun g hg =>
+        ihf g hg (fns g hg) fun j hj => k j (mem_fnParams_fn.mpr (.inr ⟨g, hg, hj⟩))
+
+theorem subst_comp (ts : List Ty) (cs : List CArg) (fs : List FnTy) {t : Ty}
+    (h : Scoped σ.length ρ.length t) (k : ∀ k ∈ t.fnParams, k < φ.length) :
+    (t.subst σ ρ φ).subst ts cs fs =
+      t.subst (σ.map (Ty.subst ts cs fs)) (ρ.map (CArg.subst cs)) (φ.map (FnTy.subst ts cs fs)) :=
+  (substs_comp ts cs fs).1 t h k
+
+private theorem substs_no_fns (φ ψ : List FnTy) :
+    (∀ t : Ty, (∀ k ∈ t.fnParams, False) → t.subst σ ρ φ = t.subst σ ρ ψ) ∧
+    ∀ g : FnTy, (∀ k ∈ g.fnParams, False) → g.subst σ ρ φ = g.subst σ ρ ψ := by
+  apply tyFnInduction
+  case int | float | unit | param => intros; rfl
+  case fnParam =>
+    intro j none
+    exact (none j (by simp [FnTy.fnParams])).elim
+  case run =>
+    intro b t ih none
+    simp only [Ty.subst, ih none]
+  case named =>
+    intro d us ds gs iht ihf none
+    simp only [Ty.subst, substList_eq_map, fnSubstList_eq_map]
+    rw [List.map_congr_left fun u hu => iht u hu fun k hk => none k (mem_fnParams_named.mpr (.inl ⟨u, hu, hk⟩)),
+      List.map_congr_left fun g hg => ihf g hg fun k hk => none k (mem_fnParams_named.mpr (.inr ⟨g, hg, hk⟩))]
+  case fn =>
+    intro r us ds gs iht ihf none
+    simp only [FnTy.subst, substList_eq_map, fnSubstList_eq_map]
+    rw [List.map_congr_left fun u hu => iht u hu fun k hk => none k (mem_fnParams_fn.mpr (.inl ⟨u, hu, hk⟩)),
+      List.map_congr_left fun g hg => ihf g hg fun k hk => none k (mem_fnParams_fn.mpr (.inr ⟨g, hg, hk⟩))]
+
+/-- A type that names no function parameter takes no function argument. -/
+theorem subst_no_fns (φ ψ : List FnTy) {t : Ty} (none : ∀ k ∈ t.fnParams, False) :
+    t.subst σ ρ φ = t.subst σ ρ ψ :=
+  (substs_no_fns φ ψ).1 t none
 
 theorem ConstScoped.subst {a : CArg} (h : ConstScoped ρ.length a)
     (args : ∀ b ∈ ρ, ConstScoped c b) : ConstScoped c (a.subst ρ) := by
@@ -142,43 +266,118 @@ theorem ConstScoped.subst {a : CArg} (h : ConstScoped ρ.length a)
     repeat' split
     all_goals simp [ConstScoped]
 
-theorem Scoped.subst {t : Ty} (h : Scoped σ.length ρ.length t)
-    (args : ∀ u ∈ σ, Scoped n c u) (consts : ∀ a ∈ ρ, ConstScoped c a) :
-    Scoped n c (t.subst σ ρ) := by
-  induction t using tyInduction with
-  | int | float | unit => simp [Ty.subst, Scoped, Ty.paramsIn, Ty.withArgs]
-  | param j => exact args _ (getD_mem (h.1 j (by simp [Ty.paramsIn])) (.param j))
-  | run b t ih => exact scoped_run.mpr (ih (scoped_run.mp h))
-  | named d us ds ih =>
-    obtain ⟨types, vals⟩ := scoped_named.mp h
-    rw [Ty.subst, substList_eq_map, scoped_named]
-    constructor
+private theorem scoped_substs (args : ∀ u ∈ σ, Scoped n c u) (consts : ∀ a ∈ ρ, ConstScoped c a)
+    (fns : ∀ g ∈ φ, ScopedFn n c g) :
+    (∀ t : Ty, Scoped σ.length ρ.length t → Scoped n c (t.subst σ ρ φ)) ∧
+    ∀ g : FnTy, ScopedFn σ.length ρ.length g → ScopedFn n c (g.subst σ ρ φ) := by
+  apply tyFnInduction
+  case int | float | unit =>
+    intros
+    simp [Ty.subst, Scoped, Ty.paramsIn, Ty.withArgs, Ty.fnArgs]
+  case param =>
+    intro j h
+    exact args _ (getD_mem (h.1 j (by simp [Ty.paramsIn])) (.param j))
+  case fnParam =>
+    intro j _
+    by_cases hj : j < φ.length
+    · exact fns _ (getD_mem hj (.param j))
+    · simp only [FnTy.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt hj),
+        Option.getD_none, ScopedFn]
+  case run =>
+    intro b t ih h
+    exact scoped_run.mpr (ih (scoped_run.mp h))
+  case named =>
+    intro d us ds gs iht ihf h
+    obtain ⟨types, vals, funs⟩ := scoped_named.mp h
+    rw [Ty.subst, substList_eq_map, fnSubstList_eq_map, scoped_named]
+    refine ⟨?_, ?_, ?_⟩
     · rintro u hu
       obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-      exact ih v hv (types v hv)
+      exact iht v hv (types v hv)
     · rintro a ha
       obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
       exact (vals b hb).subst consts
+    · rintro g hg
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hg
+      exact ihf b hb (funs b hb)
+  case fn =>
+    intro r us ds gs iht ihf h
+    obtain ⟨types, vals, funs⟩ := scoped_fn.mp h
+    rw [FnTy.subst, substList_eq_map, fnSubstList_eq_map, scoped_fn]
+    refine ⟨?_, ?_, ?_⟩
+    · rintro u hu
+      obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+      exact iht v hv (types v hv)
+    · rintro a ha
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
+      exact (vals b hb).subst consts
+    · rintro g hg
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hg
+      exact ihf b hb (funs b hb)
 
-theorem Applied.subst {t : Ty} (h : Applied inv t) (args : ∀ u ∈ σ, Applied inv u)
-    (ρ : List CArg) : Applied inv (t.subst σ ρ) := by
-  induction t using tyInduction with
-  | int | float | unit => exact h
-  | param j =>
+theorem Scoped.subst {t : Ty} (h : Scoped σ.length ρ.length t)
+    (args : ∀ u ∈ σ, Scoped n c u) (consts : ∀ a ∈ ρ, ConstScoped c a)
+    (fns : ∀ g ∈ φ, ScopedFn n c g) : Scoped n c (t.subst σ ρ φ) :=
+  (scoped_substs args consts fns).1 t h
+
+theorem ScopedFn.subst {g : FnTy} (h : ScopedFn σ.length ρ.length g)
+    (args : ∀ u ∈ σ, Scoped n c u) (consts : ∀ a ∈ ρ, ConstScoped c a)
+    (fns : ∀ g ∈ φ, ScopedFn n c g) : ScopedFn n c (g.subst σ ρ φ) :=
+  (scoped_substs args consts fns).2 g h
+
+private theorem applied_substs (args : ∀ u ∈ σ, Applied inv u) (ρ : List CArg)
+    (fns : ∀ g ∈ φ, AppliedFn inv g) :
+    (∀ t : Ty, Applied inv t → Applied inv (t.subst σ ρ φ)) ∧
+    ∀ g : FnTy, AppliedFn inv g → AppliedFn inv (g.subst σ ρ φ) := by
+  apply tyFnInduction
+  case int | float | unit => intros; assumption
+  case param =>
+    intro j h
     by_cases hj : j < σ.length
     · exact args _ (getD_mem hj (.param j))
     · simpa only [Ty.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt hj),
         Option.getD_none] using h
-  | run b t ih => exact applied_run.mpr (ih (applied_run.mp h))
-  | named d us ds ih =>
-    obtain ⟨⟨decl, found, types, vals⟩, sub⟩ := applied_named.mp h
-    rw [Ty.subst, substList_eq_map, applied_named]
-    refine ⟨⟨decl, found, by simpa using types, ?_⟩, ?_⟩
+  case fnParam =>
+    intro j h
+    by_cases hj : j < φ.length
+    · exact fns _ (getD_mem hj (.param j))
+    · simpa only [FnTy.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt hj),
+        Option.getD_none] using h
+  case run =>
+    intro b t ih h
+    exact applied_run.mpr (ih (applied_run.mp h))
+  case named =>
+    intro d us ds gs iht ihf h
+    obtain ⟨⟨decl, found, types, vals, funs⟩, sub, fsub⟩ := applied_named.mp h
+    rw [Ty.subst, substList_eq_map, fnSubstList_eq_map, applied_named]
+    refine ⟨⟨decl, found, by simpa using types, ?_, by simpa using funs⟩, ?_, ?_⟩
     · rcases vals with hc | ⟨rfl, runtime⟩
       · exact .inl (by simpa using hc)
       · exact .inr ⟨rfl, runtime⟩
     · rintro u hu
       obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-      exact ih v hv (sub v hv)
+      exact iht v hv (sub v hv)
+    · rintro g hg
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hg
+      exact ihf b hb (fsub b hb)
+  case fn =>
+    intro r us ds gs iht ihf h
+    obtain ⟨sub, fsub⟩ := applied_fn.mp h
+    rw [FnTy.subst, substList_eq_map, fnSubstList_eq_map, applied_fn]
+    constructor
+    · rintro u hu
+      obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+      exact iht v hv (sub v hv)
+    · rintro g hg
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hg
+      exact ihf b hb (fsub b hb)
+
+theorem Applied.subst {t : Ty} (h : Applied inv t) (args : ∀ u ∈ σ, Applied inv u)
+    (ρ : List CArg) (fns : ∀ g ∈ φ, AppliedFn inv g) : Applied inv (t.subst σ ρ φ) :=
+  (applied_substs args ρ fns).1 t h
+
+theorem AppliedFn.subst {g : FnTy} (h : AppliedFn inv g) (args : ∀ u ∈ σ, Applied inv u)
+    (ρ : List CArg) (fns : ∀ g ∈ φ, AppliedFn inv g) : AppliedFn inv (g.subst σ ρ φ) :=
+  (applied_substs args ρ fns).2 g h
 
 end Kernel.L3

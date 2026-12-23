@@ -26,9 +26,9 @@ pub(crate) fn prepared_state(form: &KeptForm) -> Result<State<'_>, StateFailure>
         &Context {
             function: &form.function,
             contracts: &form.contracts,
-            constants: &form.constants,
             names: &form.names,
             vacuity: Vacuity::Unasked,
+            alone: None,
         },
     )?;
     Ok(state)
@@ -46,7 +46,7 @@ impl Derivation for Proofs {
         let Some((Some(low), Some(high))) = derive::interval(state, point, value)? else {
             return Ok(None);
         };
-        Ok(low.exact().narrowed().zip(high.exact().narrowed()))
+        Ok(low.small().zip(high.small()))
     }
 
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {

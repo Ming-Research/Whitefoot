@@ -109,7 +109,7 @@ def placesAt (store : Store) (act : ActId) (referent : String → Option String)
   match referent r with
   | some x =>
     match store.get? (Place.binding act x) with
-    | some (.ref q) => some q
+    | some (.ref q _) => some q
     | _ => none
   | none => some (Place.binding act r)
 

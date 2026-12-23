@@ -358,12 +358,14 @@ pub(super) fn run() -> &'static Run {
 }
 
 /// Every pair the draft's rules judge: those of its shared-state rules, of
-/// its relation formation and of the new checker's answers.
+/// its relation formation, of the new checker's answers and of its limit on
+/// carried invariants.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
         .chain(super::draft_relations::DRAFT_RELATIONS)
         .chain(super::draft_sources::DRAFT_SOURCES)
+        .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
         .chain(std::iter::once(super::draft_sources::over_ceiling()))
 }
 
@@ -487,6 +489,7 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NotAValue => "NotAValue",
         RelationRefusal::NotAnInteger => "NotAnInteger",
         RelationRefusal::NotARelation => "NotARelation",
+        RelationRefusal::BareTruth => "BareTruth",
         RelationRefusal::NoSuchStep => "NoSuchStep",
         RelationRefusal::UnboundRoot => "UnboundRoot",
         RelationRefusal::PendingSpawnResult => "PendingSpawnResult",
@@ -518,8 +521,8 @@ pub(super) fn unreached_reasons(printed: &[String]) -> Vec<&'static str> {
 }
 
 /// Every reason a relation is not formed [REL-5] is printed by a draft pair
-/// that carries out its repair, with the condition it fails; the reasons
-/// checked are every reason the payload can print.
+/// that carries out its repair or pins that it has none, with the condition
+/// it fails; the reasons checked are every reason the payload can print.
 pub(super) fn assert_every_relation_reason_has_a_pair() {
     let labels: Vec<&str> = RelationRefusal::ALL.iter().map(|reason| reason_label(*reason)).collect();
     assert_eq!(labels, relation_refusal_labels(), "the reasons checked are the reasons printed");

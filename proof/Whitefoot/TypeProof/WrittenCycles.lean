@@ -48,7 +48,8 @@ private theorem resolve_path_decl
     p.mayName m n = true := by
   unfold Modules.resolvePath at h
   split at h
-  · exact resolve_name_decl h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact resolve_name_decl h
   · split at h
     · split at h
       · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp h
@@ -143,7 +144,8 @@ private theorem variant_ref (res : LookupExtendsResolve) {u : NameUse} {v : Stri
     · obtain ⟨_, _, hp⟩ := hr
       unfold Modules.resolvePath at hp
       split at hp
-      · exact variant_name hp
+      · obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.mp hp
+        exact variant_name hp
       · split at hp
         · split at hp
           · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hp
@@ -227,21 +229,14 @@ private theorem interface_from {g : Modules.Generic} {isc : NameScope}
 /-! ## The heads of types, calls and constructions -/
 
 private theorem nominal_from (res : LookupExtendsResolve) {k : Nat} {rest : Modules.TyW}
-    {ts : List Ty} {cs : List CArg}
-    (h : elabTy sc pt s (.name q k :: rest) = .ok (.named id ts cs)) :
+    {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (h : shapeTy sc pt s (.name q k :: rest) = .ok (.named id ts cs fs)) :
     TypeFrom sc.p sc.m id := by
-  obtain ⟨found, args, hl, he⟩ := elabTy_name h
+  obtain ⟨found, args, hl, he⟩ := shapeTy_name h
   simp only [namedTy] at he
   repeat' split at he
   all_goals cases he
   all_goals first | exact True.intro | exact type_of_ref (lookup_ref res hl)
-
-private theorem prelude_type {e : Decl} (h : (id, e) ∈ Prelude.decls) : TypeFrom p m id := by
-  have allPre : Prelude.decls.all (fun x => match x.1 with
-    | .prelude _ => true
-    | _ => false) = true := by decide
-  have hpre := List.all_eq_true.mp allPre _ h
-  cases id <;> first | exact True.intro | contradiction
 
 private def CalleeFrom (sc : NameScope) : Option CalleeIs → Prop
   | some (.source n _ _) => Along sc.p sc.m n
@@ -266,8 +261,11 @@ private theorem callee_from (res : LookupExtendsResolve) (cx : TCtx) (pt : Point
       · exact type_of_ref (lookup_ref res hl)
       · exact type_of_ref (variant_ref res hl)
       · split
-        · rename_i hf
-          exact prelude_type (List.mem_of_find?_eq_some hf)
+        · rename_i owner
+          unfold Prelude.variantOwner at owner
+          obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp owner
+          cases eq
+          exact True.intro
         · trivial
       all_goals exact True.intro
   · split
@@ -344,10 +342,10 @@ private theorem forwards_named (sc : NameScope) (gi : Nat) (g : Modules.Generic)
     all_goals cases h
     constructor
 
-private theorem atom_named {t : Ty} (ht : ∀ i ts cs, t ≠ .named i ts cs)
+private theorem atom_named {t : Ty} (ht : ∀ i ts cs fs, t ≠ .named i ts cs fs)
     (ha : typePart a = some t) : Named p m a := by
   cases a <;> simp only [typePart, Option.some.injEq, reduceCtorEq] at ha
-  case nominal => exact False.elim (ht _ _ _ ha.symm)
+  case nominal => exact False.elim (ht _ _ _ _ ha.symm)
   all_goals constructor
 
 private theorem expands_named (res : LookupExtendsResolve) {ws : List Modules.TyW}
@@ -357,7 +355,7 @@ private theorem expands_named (res : LookupExtendsResolve) {ws : List Modules.Ty
   | append _ _ _ _ _ _ _ _ _ ih it => exact ih.append it
   | const => exact ArgsFrom.singleton (.constant _)
   | atom _ _ _ _ _ _ _ _ ht ha => exact ArgsFrom.singleton (atom_named ht ha)
-  | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ he _ ih =>
+  | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ _ he _ ih =>
     exact ArgsFrom.singleton (.nominal (nominal_from res he) ih)
   | formal => exact ArgsFrom.singleton (.fnParam _)
   | function _ _ _ _ _ _ _ _ _ _ ht hr _ _ _ ih =>
@@ -453,7 +451,7 @@ private theorem use_named (res : LookupExtendsResolve) (h : Use sc s a) : Named 
     rw [he] at ht
     exact .nominal ht (expands_named res hx)
 
-private theorem written_from (res : LookupExtendsResolve) (h : Written sc s (.decl n name) xs) :
+theorem written_from (res : LookupExtendsResolve) (h : Written sc s (.decl n name) xs) :
     Along sc.p sc.m n := by
   obtain ⟨a, hu, hf | ⟨_, _, eq, hn⟩⟩ := h
   · cases (use_named res hu).subterm hf with

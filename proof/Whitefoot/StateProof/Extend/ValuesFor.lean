@@ -13,7 +13,9 @@ of a referent (`mapLeg_inv`), its guard (`guardRead_inv`), the two legs with
 the captured length (`mapSelections_inv`) and a choice of targets
 (`mapAlternatives_inv`). The last four take any state and map that keep
 `MapInv` and both values of `activation`, so a call's continuation and a
-loop's next header take them too.
+loop's next header take them too. Only the first maps a name, and to a value
+of the state (`valuesFor_name_isVal`). `valuesFor_empty` says what names read
+with no request add, as a counted loop's header reads its endpoints.
 -/
 
 namespace Kernel
@@ -295,22 +297,23 @@ theorem mapSelections_eq {st : State σ} {m : ReadMap} {x ref : String} {t : Ref
   · exact ⟨rfl, rfl⟩
   · exact ⟨rfl, rfl⟩
 
-theorem mapSelections_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : MapInv st0 (st, m))
+theorem mapSelections_step (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : MapInv st0 (st, m))
     {x ref : String} {t : RefTarget} (ht : TargetOk st t) (href : st.has ref = true)
     (entry : Option (String × String)) (name : String) (activation : Bool)
     (hname : activation = false → Plain name.toList ∧ ∀ e, entry = some e → Plain e.2.toList) :
-    MapInv st0 (st.mapSelections m x ref t entry name activation) := by
+    MapInv st0 (st.mapSelections m x ref t entry name activation) ∧
+      Quiet st (st.mapSelections m x ref t entry name activation).1 := by
   cases hv : st.rootVer t.root with
   | none =>
     unfold State.mapSelections
     rw [hv]
-    exact h
+    exact ⟨h, Quiet.refl st⟩
   | some ver =>
     cases hr : (st.tyOf (st.canon ref)).bind σ.referent with
     | none =>
       unfold State.mapSelections
       rw [hv, hr]
-      exact h
+      exact ⟨h, Quiet.refl st⟩
     | some target =>
       have L1 := mapLeg_inv hl h ht href (x := x) target false activation ver name fun ha => (hname ha).1
       generalize e1 : st.mapLeg m x ref t target false activation ver name = r1 at L1
@@ -360,25 +363,40 @@ theorem mapSelections_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} 
       obtain ⟨q1, q2⟩ := mapSelections_eq hv hr e1 e2 e3 e4 e5 e6
       have hfin : MapInv st0 (g3.1, (st.mapSelections m x ref t entry name activation).2) :=
         G3.inv.step ⟨Quiet.refl _, G3.inv.wf⟩ q2
-      rw [← q1] at hfin
-      exact hfin
+      have hquiet := ((((L1.quiet.trans L2.quiet).trans L3.quiet).trans G1.quiet).trans G2.quiet).trans G3.quiet
+      rw [← q1] at hfin hquiet
+      exact ⟨hfin, hquiet⟩
+
+theorem mapSelections_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : MapInv st0 (st, m))
+    {x ref : String} {t : RefTarget} (ht : TargetOk st t) (href : st.has ref = true)
+    (entry : Option (String × String)) (name : String) (activation : Bool)
+    (hname : activation = false → Plain name.toList ∧ ∀ e, entry = some e → Plain e.2.toList) :
+    MapInv st0 (st.mapSelections m x ref t entry name activation) :=
+  (mapSelections_step hl h ht href entry name activation hname).1
+
+/-- A leg maps no name. -/
+theorem mapLeg_name (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget) (target : σ.Ty)
+    (atEntry activation : Bool) (ver name : String) :
+    (st.mapLeg m x ref t target atEntry activation ver name).2.1.name = m.name := by
+  unfold State.mapLeg
+  dsimp only
+  repeat' split
+  all_goals rfl
+
+/-- The reads of a referent map no name. -/
+theorem mapSelections_name (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
+    (entry : Option (String × String)) (name : String) (activation : Bool) :
+    (st.mapSelections m x ref t entry name activation).2.name = m.name := by
+  unfold State.mapSelections
+  split
+  · next ver target _ _ =>
+    rcases entry with _ | ⟨ev, en⟩
+    · exact mapLeg_name st m x ref t target false activation ver name
+    · exact (mapLeg_name _ _ x ref t target true activation ev en).trans
+        (mapLeg_name st m x ref t target false activation ver name)
+  · rfl
 
 /-! ## A choice of targets -/
-
-/-- One leg of `State.mapAlternatives`. -/
-def alternativeStep (st : State σ) (x ref : String) (entryVers : String → Option String) (ts : List RefTarget)
-    (ty : σ.Ty) (acc : State σ × ReadMap) (atEntry : Bool) : State σ × ReadMap :=
-  let (s, m) := acc
-  let version := if atEntry then entryVers else st.rootVer
-  if (m.requested x atEntry).any List.isEmpty ||
-      !ts.all (fun t => (version t.root).any st.isVer) then acc
-  else
-    let name := s.unused ("observation " ++ ref)
-    let m := { m with inputs := ⟨name, x, atEntry⟩ :: m.inputs }
-    let m := if atEntry then
-        { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
-      else { m with deref := fun y => if y == x then some name else m.deref y }
-    (s.addNode name (.val (.guarded ts none)) ty, m)
 
 /-- The captured length of `State.mapAlternatives`. -/
 def alternativeLength (x ref : String) (ts : List RefTarget) (isRange : Bool) (r : State σ × ReadMap) :
@@ -401,13 +419,13 @@ theorem mapAlternatives_eq (st : State σ) (m : ReadMap) (x ref : String) (entry
         let isRange := ts.all (·.capture != .plain)
         let ty := if isRange then σ.projectionTy ty else ty
         alternativeLength x ref ts isRange
-          ([false, true].foldl (alternativeStep st x ref entryVers ts ty) (st, m)) := rfl
+          ([false, true].foldl (alternativeStep st ts x ref ty entryVers) (st, m)) := rfl
 
 theorem alternativeStep_inv (hl : StateLaws σ) {st0 st s : State σ} {m : ReadMap} (hq : Quiet st s)
     (h : MapInv st0 (s, m)) {x ref : String} {entryVers : String → Option String} {ts : List RefTarget} {ty : σ.Ty}
     (hts : ∀ t ∈ ts, TargetOk st t) (atEntry : Bool) :
-    Quiet st (alternativeStep st x ref entryVers ts ty (s, m) atEntry).1 ∧
-      MapInv st0 (alternativeStep st x ref entryVers ts ty (s, m) atEntry) := by
+    Quiet st (alternativeStep st ts x ref ty entryVers (s, m) atEntry).1 ∧
+      MapInv st0 (alternativeStep st ts x ref ty entryVers (s, m) atEntry) := by
   have w : WF s := h.wf
   have hk := unused_apart s ("observation " ++ ref) []
   have hs := addNode_wf w (name := s.unused ("observation " ++ ref)) (k := .val (.guarded ts none)) (ty := ty)
@@ -432,27 +450,27 @@ theorem alternativeStep_inv (hl : StateLaws σ) {st0 st s : State σ} {m : ReadM
     · exact ⟨hq, h⟩
     · exact ⟨hq.trans hs.1, h.input hs (i := ⟨_, x, true⟩) hk.2.1 (addNode_has s _ _ _) rfl⟩
 
-theorem mapAlternatives_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : MapInv st0 (st, m))
+theorem mapAlternatives_step (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : MapInv st0 (st, m))
     (x : String) {ref : String} (href : st.has ref = true) (entryVers : String → Option String) :
-    MapInv st0 (st.mapAlternatives m x ref entryVers) := by
+    MapInv st0 (st.mapAlternatives m x ref entryVers) ∧ Quiet st (st.mapAlternatives m x ref entryVers).1 := by
   have w : WF st := h.wf
   rw [mapAlternatives_eq]
   split
-  · exact h
+  · exact ⟨h, Quiet.refl st⟩
   · split
-    · exact h
+    · exact ⟨h, Quiet.refl st⟩
     · next ty _ =>
       dsimp only
       have hts := targetsOf_ok w st.nodes.length ref
       generalize st.targetsOf st.nodes.length ref = ts at hts ⊢
       have hf := foldl_inv (fun r : State σ × ReadMap => Quiet st r.1 ∧ MapInv st0 r) [false, true]
-        (g := alternativeStep st x ref entryVers ts
-          (if (ts.all (·.capture != .plain)) = true then σ.projectionTy ty else ty))
+        (g := alternativeStep st ts x ref
+          (if (ts.all (·.capture != .plain)) = true then σ.projectionTy ty else ty) entryVers)
         (fun r b _ hr => by
           obtain ⟨s, m'⟩ := r
           exact alternativeStep_inv hl hr.1 hr.2 hts b) (st, m) ⟨Quiet.refl st, h⟩
-      generalize List.foldl (alternativeStep st x ref entryVers ts
-          (if (ts.all (·.capture != .plain)) = true then σ.projectionTy ty else ty)) (st, m) [false, true] = r at hf ⊢
+      generalize List.foldl (alternativeStep st ts x ref
+          (if (ts.all (·.capture != .plain)) = true then σ.projectionTy ty else ty) entryVers) (st, m) [false, true] = r at hf ⊢
       obtain ⟨s, m'⟩ := r
       obtain ⟨hq, hi⟩ := hf
       have hs' : WF s := hi.wf
@@ -460,7 +478,7 @@ theorem mapAlternatives_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap
       unfold alternativeLength
       dsimp only
       split
-      · exact hi
+      · exact ⟨hi, hq⟩
       · have hs := addNode_wf hs' (name := s.unused ("length " ++ ref)) (k := .val (.extent (s.canon ref)))
           (ty := σ.int 64 false) fun _ => nodeOk_unused hl s []
             (plain_pre (pre := "length ") ⟨by decide, by decide⟩ ref) (fun y hy => by
@@ -471,7 +489,39 @@ theorem mapAlternatives_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap
         have G := guardRead_inv hl (hi.step hs (m' := m') rfl) (ts := ts)
           (src := some (s.unused ("length " ++ ref)))
           (fun t ht => (hts t ht).mono (hq.trans hs.1).adds.kept) (some_has hz)
-        exact G.inv.step ⟨Quiet.refl _, G.inv.wf⟩ rfl
+        exact ⟨G.inv.step ⟨Quiet.refl _, G.inv.wf⟩ rfl, (hq.trans hs.1).trans G.quiet⟩
+
+theorem mapAlternatives_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : MapInv st0 (st, m))
+    (x : String) {ref : String} (href : st.has ref = true) (entryVers : String → Option String) :
+    MapInv st0 (st.mapAlternatives m x ref entryVers) :=
+  (mapAlternatives_step hl h x href entryVers).1
+
+theorem alternativeStep_name (st : State σ) (x ref : String) (entryVers : String → Option String)
+    (ts : List RefTarget) (ty : σ.Ty) (acc : State σ × ReadMap) (atEntry : Bool) :
+    (alternativeStep st ts x ref ty entryVers acc atEntry).2.name = acc.2.name := by
+  obtain ⟨s, m⟩ := acc
+  unfold alternativeStep
+  dsimp only
+  repeat' (first | rfl | split)
+
+theorem alternativeLength_name (x ref : String) (ts : List RefTarget) (isRange : Bool) (r : State σ × ReadMap) :
+    (alternativeLength x ref ts isRange r).2.name = r.2.name := by
+  obtain ⟨s, m⟩ := r
+  unfold alternativeLength
+  dsimp only
+  split <;> rfl
+
+/-- The reads of a choice of targets map no name. -/
+theorem mapAlternatives_name (st : State σ) (m : ReadMap) (x ref : String) (entryVers : String → Option String) :
+    (st.mapAlternatives m x ref entryVers).2.name = m.name := by
+  rw [mapAlternatives_eq]
+  split
+  · rfl
+  · split
+    · rfl
+    · dsimp only
+      rw [alternativeLength_name, List.foldl_cons, List.foldl_cons, List.foldl_nil, alternativeStep_name,
+        alternativeStep_name]
 
 /-! ## Every name -/
 
@@ -511,22 +561,33 @@ theorem whole_isSome {st : State σ} {root ver : String} (hr : st.rootVer root =
   rw [tyOf_of_node? hn]
   rfl
 
+/-- Each name the map gives stands for a value of the state. -/
+def NamesInv (r : State σ × ReadMap) : Prop := ∀ y v, r.2.name y = some v → r.1.isVal v = true
+
+theorem NamesInv.step {st : State σ} {m : ReadMap} {r : State σ × ReadMap} (h : NamesInv (st, m))
+    (hq : Quiet st r.1) (hn : r.2.name = m.name) : NamesInv r := by
+  intro y v hy
+  rw [hn] at hy
+  exact hq.adds.kept.isVal (h y v hy)
+
 theorem nameStep_inv (hl : StateLaws σ) {st0 : State σ} (entryVers : String → Option String)
-    {acc : State σ × ReadMap} (h : MapInv st0 acc) (x : String) : MapInv st0 (nameStep entryVers acc x) := by
+    {acc : State σ × ReadMap} (hacc : MapInv st0 acc ∧ NamesInv acc) (x : String) :
+    MapInv st0 (nameStep entryVers acc x) ∧ NamesInv (nameStep entryVers acc x) := by
   obtain ⟨st, m⟩ := acc
+  obtain ⟨h, hnames⟩ := hacc
   have w : WF st := h.wf
   unfold nameStep
   dsimp only
   cases hx : st.names.lookup x with
-  | none => exact h
+  | none => exact ⟨h, hnames⟩
   | some r =>
     dsimp only
     cases hr : st.rootVer r with
-    | none => exact h
+    | none => exact ⟨h, hnames⟩
     | some ver =>
       dsimp only
       split
-      · exact h
+      · exact ⟨h, hnames⟩
       next hv =>
       have hver : st.isVer ver = true := by
         cases hc : st.isVer ver with
@@ -548,36 +609,28 @@ theorem nameStep_inv (hl : StateLaws σ) {st0 : State σ} (entryVers : String �
       have href := has_of_isVal hval
       have h1 : MapInv st0 (st1, { m with name := fun y => if y == x then some ref else m.name y }) :=
         h.step ⟨R.quiet, R.wf⟩ rfl
+      have n1 : NamesInv (st1, { m with name := fun y => if y == x then some ref else m.name y }) := by
+        intro y v hy
+        have hy' : (if y == x then some ref else m.name y) = some v := hy
+        split at hy'
+        · rw [← Option.some.inj hy']
+          exact hval
+        · exact R.quiet.adds.kept.isVal (hnames y v hy')
       cases hs : st1.singleTarget ref with
-      | none => exact mapAlternatives_inv hl h1 x href entryVers
+      | none =>
+        have h2 := mapAlternatives_step hl h1 x href entryVers
+        exact ⟨h2.1, n1.step h2.2 (mapAlternatives_name st1 _ x ref entryVers)⟩
       | some t =>
         dsimp only
         cases ht : st1.rootVer t.root with
-        | none => exact h1
+        | none => exact ⟨h1, n1⟩
         | some tv =>
-          exact mapSelections_inv hl h1 (singleTarget_ok w1 hs) href _ _ true fun ha => by cases ha
+          have h2 := mapSelections_step hl h1 (x := x) (singleTarget_ok w1 hs) href
+            ((entryVers t.root).map fun ev => (ev, versionReadName ev t.path)) (versionReadName tv t.path) true
+            fun ha => by cases ha
+          exact ⟨h2.1, n1.step h2.2 (mapSelections_name st1 _ x ref t _ _ true)⟩
 
 /-! ## The statements -/
-
-mutual
-theorem term_beq_refl : ∀ t : Term, Term.beq t t = true
-  | .lit .. => by simp [Term.beq]
-  | .name _ => by simp [Term.beq]
-  | .entry t => by simp [Term.beq, term_beq_refl t]
-  | .field t _ => by simp [Term.beq, term_beq_refl t]
-  | .payload t _ _ => by simp [Term.beq, term_beq_refl t]
-  | .deref t => by simp [Term.beq, term_beq_refl t]
-  | .index t i => by simp [Term.beq, term_beq_refl t, term_beq_refl i]
-  | .measure t _ => by simp [Term.beq, term_beq_refl t]
-  | .row _ _ args => by simp [Term.beq, terms_beq_refl args]
-  | .add a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
-  | .sub a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
-  | .mul a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
-
-theorem terms_beq_refl : ∀ ts : Terms, Terms.beq ts ts = true
-  | .nil => rfl
-  | .cons t r => by simp [Terms.beq, term_beq_refl t, terms_beq_refl r]
-end
 
 theorem listSame_refl {α : Type} {eq : α → α → Bool} (h : ∀ a, eq a a = true) :
     ∀ l : List α, State.listSame eq l l = true
@@ -601,11 +654,234 @@ theorem sameFormals_of_known {a b : State σ} (h : a.known = b.known) : a.sameFo
   exact listSame_refl (fun e => by simp [formalReads_same_refl]) b.known
 
 /-- The state and the map `State.valuesFor` gives of a well-formed state. -/
+theorem valuesFor_step (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List String)
+    (entryVers : String → Option String) (requests : Option (List ReadUse)) :
+    MapInv st (st.valuesFor xs entryVers requests) ∧ NamesInv (st.valuesFor xs entryVers requests) := by
+  rw [valuesFor_eq]
+  exact foldl_inv (fun r => MapInv st r ∧ NamesInv r) _ (fun r x _ hr => nameStep_inv hl entryVers hr x) _
+    ⟨MapInv.start w rfl, fun _ _ h => by cases h⟩
+
 theorem valuesFor_inv (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List String)
     (entryVers : String → Option String) (requests : Option (List ReadUse)) :
-    MapInv st (st.valuesFor xs entryVers requests) := by
+    MapInv st (st.valuesFor xs entryVers requests) := (valuesFor_step hl w xs entryVers requests).1
+
+/-- Each name `State.valuesFor` maps stands for a value of the state it
+gives. -/
+theorem valuesFor_name_isVal (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List String)
+    (entryVers : String → Option String) (requests : Option (List ReadUse)) :
+    NamesInv (st.valuesFor xs entryVers requests) := (valuesFor_step hl w xs entryVers requests).2
+
+/-! ## Names read with no request
+
+A counted loop's header reads the names of its endpoints and requests no read
+of a referent. Such a read adds nothing but the values of the names, under
+names of a form `State.madeByTransfer` holds of, so a name of no such form
+that was free stays free. -/
+
+/-- The name is no node and no alias of the state. -/
+structure Unused (st : State σ) (x : String) : Prop where
+  new : st.has x = false
+  free : st.aliases.lookup x = none
+
+theorem has_eq_of_node? {st T : State σ} {x : String} (h : T.node? x = st.node? x) : T.has x = st.has x := by
+  unfold State.has
+  rw [h]
+
+theorem Unused.same {st T : State σ} {x : String} (h : Unused st x) (hn : T.nodes = st.nodes)
+    (ha : T.aliases = st.aliases) : Unused T x := by
+  have hq : T.node? x = st.node? x := by
+    unfold State.node?
+    rw [hn]
+  exact ⟨by rw [has_eq_of_node? hq]; exact h.new, by rw [ha]; exact h.free⟩
+
+theorem Unused.addValue {st : State σ} {x : String} (h : Unused st x) {name : String} (hx : x ≠ name) (sv : SVal)
+    (ty : σ.Ty) : Unused (st.addValue name sv ty) x :=
+  ⟨by rw [has_eq_of_node? (addValue_node?_ne st name sv ty hx)]; exact h.new,
+    by rw [addValue_aliases]; exact h.free⟩
+
+theorem Unused.readVer {st : State σ} {x : String} (h : Unused st x) {name : String} (hx : x ≠ name) (ver : String)
+    (path : SPath) : Unused (st.readVer name ver path) x := by
+  rw [readVer_eq]
+  split
+  · exact h
+  · split
+    · next y _ =>
+      have h1 : Unused (st.alias name y) x := by
+        refine ⟨by rw [has_eq_of_node? (alias_node? st name y x)]; exact h.new, ?_⟩
+        unfold State.alias
+        split
+        · exact h.free
+        · show ((name, st.canon y) :: st.aliases).lookup x = none
+          rw [List.lookup_cons, beq_eq_false_iff_ne.2 hx]
+          exact h.free
+      exact h1.same (addTypeFacts_nodes _ _ _ _) (addTypeFacts_aliases _ _ _ _)
+    · exact h.addValue hx _ _
+
+theorem Unused.readInto {st : State σ} {x : String} (h : Unused st x) {name : String} (hx : x ≠ name) (root : String)
+    (path : SPath) : Unused (st.readInto name root path) x := by
+  unfold State.readInto
+  repeat' split
+  all_goals first
+    | exact h.readVer hx _ _
+    | exact h.addValue hx _ _
+    | exact h
+
+theorem made_of_v {x : String} (h : x.startsWith "v " = true) : State.madeByTransfer x = true := by
+  unfold State.madeByTransfer
+  simp [h]
+
+theorem made_of_alternate {x : String} (h : x.startsWith (State.alternateReadName "v ") = true) :
+    State.madeByTransfer x = true := by
+  unfold State.madeByTransfer
+  simp [h]
+
+/-- The name a read of a version is given has a form a transfer makes. -/
+theorem readKey_made (st : State σ) (ver : String) (p : SPath) : State.madeByTransfer (st.readKey ver p) = true := by
+  unfold State.readKey
+  dsimp only
+  split
+  · apply made_of_alternate
+    rw [String.startsWith_string_iff]
+    generalize hk : versionReadName ver (p.canonical st.canon) = key
+    have hv : key.startsWith "v " = true := by
+      rw [← hk]
+      exact versionReadName_v _ _
+    obtain ⟨t, ht⟩ := String.startsWith_string_iff.1 hv
+    obtain ⟨s, h1⟩ := unused_begins st (State.alternateReadName key) []
+    refine ⟨t ++ s, ?_⟩
+    rw [h1]
+    unfold State.alternateReadName
+    rw [String.toList_append, String.toList_append, ← ht]
+    simp only [List.append_assoc]
+  · exact made_of_v (versionReadName_v _ _)
+
+/-- A map that requests no read, and so names no referent. -/
+structure NoRequest (m : ReadMap) : Prop where
+  requests : m.requests = some []
+  deref : ∀ y, m.deref y = none
+  entryDeref : ∀ y, m.entryDeref y = none
+
+theorem NoRequest.empty {m : ReadMap} (h : NoRequest m) (x : String) (atEntry : Bool) :
+    (m.requested x atEntry).any List.isEmpty = true := by
+  unfold ReadMap.requested
+  rw [h.requests]
+  rfl
+
+theorem mapLeg_none {st : State σ} {m : ReadMap} (h : NoRequest m) (x ref : String) (t : RefTarget) (target : σ.Ty)
+    (atEntry activation : Bool) (ver name : String) :
+    st.mapLeg m x ref t target atEntry activation ver name = (st, m, none) := by
+  unfold State.mapLeg
+  dsimp only
+  rw [ite_eq_left (by rw [h.empty x atEntry, Bool.true_or])]
+
+/-- A step that leaves the state as it is. -/
+structure Idle (st : State σ) (r : State σ × ReadMap) : Prop where
+  state : r.1 = st
+  noRequest : NoRequest r.2
+
+theorem mapSelections_idle {st : State σ} {m : ReadMap} (h : NoRequest m) (x ref : String) (t : RefTarget)
+    (name : String) (activation : Bool) : Idle st (st.mapSelections m x ref t none name activation) := by
+  unfold State.mapSelections
+  split
+  · dsimp only
+    rw [mapLeg_none h]
+    simp only [Option.isNone_none, Bool.and_self, Bool.or_true, ↓reduceIte, guardRead_unread]
+    refine ⟨rfl, h.requests, fun y => ?_, fun y => ?_⟩
+    · show (if (y == x) = true then none else m.deref y) = none
+      split
+      · rfl
+      · exact h.deref y
+    · show (if (y == x) = true then none else m.entryDeref y) = none
+      split
+      · rfl
+      · exact h.entryDeref y
+  · exact ⟨rfl, h⟩
+
+theorem mapAlternatives_idle {st : State σ} {m : ReadMap} (h : NoRequest m) (x ref : String)
+    (entryVers : String → Option String) : Idle st (st.mapAlternatives m x ref entryVers) := by
+  rw [mapAlternatives_eq]
+  split
+  · exact ⟨rfl, h⟩
+  · split
+    · exact ⟨rfl, h⟩
+    · dsimp only
+      have hs : ∀ (ts : List RefTarget) (ty : σ.Ty) (b : Bool),
+          alternativeStep st ts x ref ty entryVers (st, m) b = (st, m) := by
+        intro ts ty b
+        unfold alternativeStep
+        dsimp only
+        rw [ite_eq_left (by rw [h.empty x b, Bool.true_or])]
+      rw [List.foldl_cons, List.foldl_cons, List.foldl_nil, hs, hs]
+      unfold alternativeLength
+      dsimp only
+      rw [ite_eq_left (by rw [h.deref, h.entryDeref]; simp)]
+      exact ⟨rfl, h⟩
+
+/-- What the reads of names with no request keep: a name no transfer makes
+stays free. -/
+structure EmptyInv (st0 : State σ) (r : State σ × ReadMap) : Prop where
+  wf : WF r.1
+  noRequest : NoRequest r.2
+  unused : ∀ x, State.madeByTransfer x = false → Unused st0 x → Unused r.1 x
+
+theorem EmptyInv.idle {st0 st : State σ} {m : ReadMap} (h : EmptyInv st0 (st, m)) {r : State σ × ReadMap}
+    (i : Idle st r) : EmptyInv st0 r := by
+  obtain ⟨s, n⟩ := r
+  have hs : s = st := i.state
+  subst hs
+  exact ⟨h.wf, i.noRequest, h.unused⟩
+
+theorem nameStep_empty (hl : StateLaws σ) {st0 : State σ} {acc : State σ × ReadMap} (h : EmptyInv st0 acc)
+    (x : String) : EmptyInv st0 (nameStep (fun _ => none) acc x) := by
+  obtain ⟨st, m⟩ := acc
+  have w : WF st := h.wf
+  unfold nameStep
+  dsimp only
+  cases hx : st.names.lookup x with
+  | none => exact h
+  | some r =>
+    dsimp only
+    cases hr : st.rootVer r with
+    | none => exact h
+    | some ver =>
+      dsimp only
+      split
+      · exact h
+      next =>
+      have hp : st.projectionOf r = none := by
+        unfold State.projectionOf
+        rw [formal?_of_name hx]
+        rfl
+      have R := readInto_wf hl w (name := st.readKey ver []) (root := r) (path := [])
+        (fun ver' hv' => by
+          rw [hr] at hv'
+          rw [← Option.some.inj hv']
+          exact readKey_name hl w ver []) (Or.inl hp) (fun i hi => by cases hi)
+      have hun : ∀ y, State.madeByTransfer y = false → Unused st y →
+          Unused (st.readInto (st.readKey ver []) r []) y := by
+        intro y hy hu
+        refine hu.readInto (fun he => ?_) r []
+        rw [he, readKey_made] at hy
+        cases hy
+      generalize st.readInto (st.readKey ver []) r [] = st1 at R hun ⊢
+      generalize st1.canon (st.readKey ver []) = ref
+      have h1 : EmptyInv st0 (st1, { m with name := fun y => if y == x then some ref else m.name y }) := by
+        exact ⟨R.wf, ⟨h.noRequest.requests, h.noRequest.deref, h.noRequest.entryDeref⟩,
+          fun y hy hu => hun y hy (h.unused y hy hu)⟩
+      cases hs : st1.singleTarget ref with
+      | none => exact h1.idle (mapAlternatives_idle h1.noRequest x ref _)
+      | some t =>
+        dsimp only
+        cases ht : st1.rootVer t.root with
+        | none => exact h1
+        | some tv => exact h1.idle (mapSelections_idle h1.noRequest x ref t _ true)
+
+/-- The names read with no request, over any well-formed state. -/
+theorem valuesFor_empty (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List String) :
+    EmptyInv st (st.valuesFor xs (fun _ => none) (some [])) := by
   rw [valuesFor_eq]
-  exact foldl_inv (MapInv st) _ (fun r x _ hr => nameStep_inv hl entryVers hr x) _ (MapInv.start w rfl)
+  refine foldl_inv (EmptyInv st) _ (fun r x _ hr => nameStep_empty hl hr x) _ ?_
+  exact ⟨w, ⟨rfl, fun _ => rfl, fun _ => rfl⟩, fun _ _ h => h⟩
 
 end Extend
 end StateProof

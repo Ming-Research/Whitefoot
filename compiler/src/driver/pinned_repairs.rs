@@ -28,6 +28,7 @@ mod collisions_and_killed_facts;
 mod common_syntax;
 mod content_moves;
 mod derived_measures;
+mod draft_carried_limit;
 mod draft_relations;
 mod draft_shared_state;
 mod draft_sources;
@@ -83,11 +84,13 @@ struct RepairPair {
     /// The numbered rule [DIAG-1] must select.
     rule: &'static str,
     /// Exact substrings of the rendered rejection: the disposition where the
-    /// rule carries one, and the repair. An empty list pins the absence of a
-    /// repair; its accepted sources are controls, not advertised alternatives.
+    /// rule carries one, and the repair. A list with no repair line pins the
+    /// absence of a repair, since a printed repair line no sentence pins fails
+    /// the pair; its accepted sources are controls, not advertised
+    /// alternatives.
     sentences: &'static [&'static str],
     /// One program for each alternative the pair carries out, or accepted
-    /// controls when `sentences` pins the absence of a repair.
+    /// controls where `sentences` pins the absence of a repair.
     repaired: &'static [&'static [u8]],
 }
 
@@ -3796,6 +3799,34 @@ fn main() -> status: ExitStatus pure {
 }
 "#],
     },
+    RepairPair {
+        // [REF-2, SHARE-2] the written set is on no path of the reference.
+        name: "ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written.wf",
+        rejected: include_bytes!(
+            "../../../tests/conformance/cases/ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written.wf"
+        ),
+        rule: "REF-2",
+        sentences: &[
+            "\n  event: a key set that selects the entries the reference goes through was written, moved out of or released\n",
+            "\n  mechanical_fix: form the reference again after that event\n",
+        ],
+        repaired: &[br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, i: u64, j: u64) -> result: u64 reads(m), writes(sets) contract {
+  requires i < sets^.len;
+  requires j < sets^.len;
+} {
+  key_set_insert(keys: &sets^[j], key: &names[0_u64..1_u64]);
+  let chosen = &sets^[i];
+  let entries = &m^[chosen^];
+  return entries^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
 ];
 
 #[test]
@@ -3809,14 +3840,14 @@ fn every_rejection_kind_has_a_repair_pair() {
 }
 
 /// Each draft pair is carried out by its programs under the draft's rules
-/// [DIAG-1].
+/// [DIAG-1]; one that pins the absence of a repair has its control accepted.
 #[test]
 fn each_draft_repair_is_carried_out_by_its_programs() {
     harness::assert_draft_pairs_carry_out_their_repairs();
 }
 
 /// Every reason a relation is not formed [REL-5] has a draft pair that
-/// prints it and carries out its repair.
+/// prints it and carries out its repair, or pins that it has none.
 #[test]
 fn every_relation_reason_has_a_repair_pair() {
     harness::assert_every_relation_reason_has_a_pair();

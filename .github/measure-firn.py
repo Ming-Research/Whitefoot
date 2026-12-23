@@ -17,8 +17,8 @@ The programs are a table below: Firn's `firn-test`, Halo's end-to-end program an
 their own repositories and are fetched at the commits `.github/measure-programs.pin` names. Snowghost's has no edits: a
 request for it names only scenarios that edit nothing (`cold-build`, `cold-check`, `none`). Every side builds the same source, read at one path, with
 the compiler of its own commit. The `source` command gives that path to the scripts that are not of this file's two
-measurements and build or check `firn-test` all the same: `measure/compare-firn`, `measure/firn-check-time` and the
-manual workflow `.github/workflows/io-bench.yml`; it reads the pin file of the checkout `$MEASURE_CANDIDATE` names and
+measurements and build or check `firn-test` all the same: `measure/compare-firn`, `measure/firn-check-time`,
+`measure/handoff-latency` and the manual workflow `.github/workflows/io-bench.yml`; it reads the pin file of the checkout `$MEASURE_CANDIDATE` names and
 keeps the fetched copy where `firn-build` keeps it.
 
 `firn-build` times the compiler. A piece is a scenario: a build from nothing (`cold-build`), a check from nothing
@@ -74,12 +74,11 @@ BUILD_SCENARIOS = (
     "edit-doc-body",
     "edit-function-body",
 )
-# What a request that names no scenario of `firn-build` gets: the check from a fresh cache, on the CPUs 0 to 3. The first
-# slice of a request is six rounds of every scenario on three sides, and on the NUC the job of the first slice of
-# `cold-check` took 15 minutes with the compilers kept and 18 with both built, that of `edit-function-body` 34 with both
-# compilers and the kept builds built; a default is held to a first slice of at most 40 minutes, so a default that held
-# both would pass it. Every other scenario is asked for by name, one to a request
-# (`research/experiments/measure-firn-first-run/`).
+# What a request that names no scenario of `firn-build` gets: the check from a fresh cache, on the CPUs 0 to 3. A request
+# is first judged after six rounds of every scenario on three sides, which on the NUC took as one job 15 minutes of
+# `cold-check` with the compilers kept and 18 with both built, and 34 of `edit-function-body` with both compilers and the
+# kept builds built, so a default that held both would cost over three times as much. Every other scenario is asked for
+# by name, several to a request where they fit (`research/experiments/measure-firn-first-run/`).
 DEFAULT_BUILD_SCENARIOS = ("cold-check",)
 DEFAULT_BUILD_CPUS = 4
 BYTES_SCENARIOS = (

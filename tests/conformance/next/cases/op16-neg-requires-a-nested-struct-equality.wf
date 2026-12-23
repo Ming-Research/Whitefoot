@@ -1,0 +1,26 @@
+struct Inner {
+  on: Bool;
+  size: u32;
+}
+
+struct Outer {
+  inner: Inner;
+  code: u8;
+}
+
+fn need(left: Outer, right: Outer) -> r: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn caller(a: Outer, b: Outer) -> r: unit pure {
+  if a != b {
+    need(left: a, right: b);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

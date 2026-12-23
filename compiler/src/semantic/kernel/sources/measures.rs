@@ -2,29 +2,25 @@
 //! reads [CONST-2]: a measure read is the constant its cell fixes; a formed
 //! range's length is its upper endpoint less its lower, once both its
 //! formation records are proved, and an entries view's is its key set's; a
-//! read of a named constant lies between the least and greatest integer the
-//! constant holds at the read's path.
+//! read of a named constant has the bounds its declaration gives.
 
 use super::Walk;
 use super::super::derive::Outcome;
 use super::obligations::RecordKind;
 use super::operations::{relation, sum};
-use crate::ir::{IrPlaceId, IrRootKey, IrStep, IrValueId};
-use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::entailment::integer_value;
+use crate::ir::{IrPlaceId, IrStep, IrValueId};
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
-use crate::semantic::model::{CheckedConst, CheckedConstant, CheckedMeasure, CheckedType, CheckedValue};
+use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, IntegerType};
 
-fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Option<Fact> {
-    relation(&sum(left, 0), written, &sum(right, constant)).map(Fact::Relation)
+fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Fact {
+    Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
 }
 
 /// The facts of the read at `point` of `place` into `result`.
 pub(crate) fn read(
-    walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
     result: IrValueId,
@@ -35,17 +31,7 @@ pub(crate) fn read(
         return Ok(());
     };
     let value = state.class(result)?;
-    let mut facts = Vec::new();
-    if let Some(root) = form.analysis.roots.get(ir_place.base.index())
-        && let IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) = root.key
-        && let Some(constant) = walk.context.constants.get(constant.0 as usize)
-    {
-        let held = held_values(constant, &ir_place.steps);
-        if let [constant @ CheckedValue::Float { .. }] = held.as_slice() {
-            state.note_constant(value, (*constant).clone());
-        }
-        facts.extend(constant_facts(&held, value));
-    }
+    let mut facts = constant_facts(state, value);
     if let Some((IrStep::Measure(measure), prefix)) = ir_place.steps.split_last() {
         facts.extend(measure_facts(state, point, place, prefix.len(), *measure, value)?);
     }
@@ -57,52 +43,18 @@ pub(crate) fn read(
     Ok(())
 }
 
-/// The values the constant holds at `steps`: each subscript selects any
-/// element, and each field step the field it names, a field named as a
-/// measure word included [TYPE-5].
-fn held_values<'c>(constant: &'c CheckedConstant, steps: &[IrStep]) -> Vec<&'c CheckedValue> {
-    let mut held = vec![&constant.value];
-    for step in steps {
-        held = held
-            .into_iter()
-            .flat_map(|value| match (step, value) {
-                (IrStep::Index { .. }, CheckedValue::Array { elements, .. }) => elements.iter().collect(),
-                (IrStep::Field(field), CheckedValue::Struct { fields, .. }) => {
-                    fields.get(*field as usize).into_iter().collect()
-                }
-                _ => Vec::new(),
-            })
-            .collect();
+/// [STATE-2] a read of a named constant lies between the least and greatest
+/// integer its declaration gives at the positions the read may select. The
+/// derivation gives the same bounds of a read a relation makes.
+fn constant_facts(state: &mut State<'_>, value: ValueId) -> Vec<Fact> {
+    match state.declared_bounds(value) {
+        None => Vec::new(),
+        Some((least, greatest)) if least == greatest => vec![holds(&[(value, 1)], Written::Equal, &[], least)],
+        Some((least, greatest)) => vec![
+            Fact::Relation(relation(&sum(&[], least), Written::LessEqual, &sum(&[(value, 1)], 0))),
+            holds(&[(value, 1)], Written::LessEqual, &[], greatest),
+        ],
     }
-    held
-}
-
-/// [CONST-2] a read of a named constant that may select any of `held` lies
-/// between their least and greatest integer.
-fn constant_facts(held: &[&CheckedValue], value: ValueId) -> Vec<Fact> {
-    let integers = held
-        .iter()
-        .map(|value| match value {
-            CheckedValue::Integer { ty, bits } => Some(integer_value(*ty, *bits)),
-            _ => None,
-        })
-        .collect::<Option<Vec<_>>>();
-    let Some(integers) = integers else {
-        return Vec::new();
-    };
-    let (Some(least), Some(greatest)) = (integers.iter().min(), integers.iter().max()) else {
-        return Vec::new();
-    };
-    if least == greatest {
-        return holds(&[(value, 1)], Written::Equal, &[], *least).into_iter().collect();
-    }
-    [
-        relation(&sum(&[], *least), Written::LessEqual, &sum(&[(value, 1)], 0)).map(Fact::Relation),
-        holds(&[(value, 1)], Written::LessEqual, &[], *greatest),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
 }
 
 /// [MSR-1] a measure read of the place's first `keep` steps: the constant
@@ -119,16 +71,15 @@ fn measure_facts(
     let Some(ty) = state.place_type(point, place, keep)? else {
         return Ok(Vec::new());
     };
-    let fact = match fixed_measure_const(ty, measure) {
-        Some(CheckedConst::Value(constant)) => holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)),
+    Ok(match fixed_measure_const(ty, measure) {
+        Some(CheckedConst::Value(constant)) => vec![holds(&[(value, 1)], Written::Equal, &[], i128::from(constant))],
         // At the symbolic instance the argument may name const generics.
         Some(argument) => {
-            let fixed = state.const_argument(argument)?;
-            holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0)
+            let fixed = state.const_argument(argument, IntegerType::U64)?;
+            vec![holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0)]
         }
-        None => None,
-    };
-    Ok(fact.into_iter().collect())
+        None => Vec::new(),
+    })
 }
 
 /// The length of a reference formed at `point` into `result`, a value of the
@@ -163,9 +114,7 @@ pub(crate) fn borrow(
                 return Ok(());
             };
             let (start, end) = (state.class(*start)?, state.class(*end)?);
-            holds(&[(length, 1)], Written::Equal, &[(end, 1), (start, -1)], 0)
-                .into_iter()
-                .collect()
+            vec![holds(&[(length, 1)], Written::Equal, &[(end, 1), (start, -1)], 0)]
         }
         Some(IrStep::Index { offset, .. })
             if form.values.get(offset.index()).cloned().and_then(|ty| state.checked(ty)) == Some(CheckedType::KeySet) =>
@@ -176,9 +125,7 @@ pub(crate) fn borrow(
             let Some(keys) = state.key_set_length(point, *offset)? else {
                 return Ok(());
             };
-            holds(&[(length, 1)], Written::Equal, &[(keys, 1)], 0)
-                .into_iter()
-                .collect()
+            vec![holds(&[(length, 1)], Written::Equal, &[(keys, 1)], 0)]
         }
         _ => return Ok(()),
     };
