@@ -27,6 +27,20 @@ pub(crate) fn add_earlier_requirement(construct: &str, goal: &str) -> String {
     )
 }
 
+/// An unproved bound of a subscript a postcondition reads at the exit `exit`:
+/// a test that reaches it, and each other exit that owes the clause.
+pub(crate) fn establish_before_exits(goal: &str, exit: &str) -> String {
+    format!("establish `{goal}` before `{exit}` and before every other exit that this postcondition covers")
+}
+
+/// The same bound where it reads a parameter's value at entry that the body
+/// has replaced by that exit, which a test after the change does not read.
+pub(crate) fn establish_before_change(goal: &str, exit: &str) -> String {
+    format!(
+        "establish `{goal}` before the body changes a value it reads, on the way to `{exit}` and to every other exit that this postcondition covers: the postcondition reads the values at function entry, and a test after the change reads the later ones"
+    )
+}
+
 /// The same bound, stated by the later requirement `clause`.
 pub(crate) fn move_requirement(clause: &str, construct: &str, goal: &str) -> String {
     format!(

@@ -1,16 +1,15 @@
 //! Under [`crate::RuleSet::Draft`], [`decides`] selects the records whose
 //! answers may decide a function. These cover subscript bounds [OP-4],
-//! in the body or in a requirement or an invariant of the function [REL-6]
-//! or a step of its certificates [PRF-1], operation and
+//! in the body or in a requirement, a postcondition or an invariant of the
+//! function [REL-6] or a step of its certificates [PRF-1], operation and
 //! conversion domains [OP-17], range formation [REF-4],
 //! written call requirements and postconditions, and loop header and local
 //! invariants, a local invariant's certificate included [REL-6, PRF-1,
 //! PRF-2]. These answers do not decide a function with a type invariant's
 //! requirement, a carried record or a range clause, even when the walk
 //! answers every record (decision
-//! `draft-shared-state-rules-run-beside-the-active-ones`), or one whose
-//! postcondition reads a subscript, whose bound the walk does not answer. A
-//! kept rejection of a subscript a relation reads is cited as REL-6 too.
+//! `draft-shared-state-rules-run-beside-the-active-ones`). A kept rejection
+//! of a subscript a relation reads is cited as REL-6 too.
 //!
 //! A function at one of whose positions a type is over the limit on carried
 //! invariants [INV-2, REL-3] is rejected before any of this, whichever
@@ -500,8 +499,8 @@ fn relation_of(record: &ObligationRecord) -> Option<(RelationPlace, NodePath)> {
 
 /// Whether the new checker's answer to a record of `kind` decides it under
 /// the draft's rules: an operation's domain, a subscript's bounds in the
-/// body, in a requirement or an invariant of the function or in a
-/// certificate's step, whose certificate answers it [PRF-1], a range
+/// body, in a requirement, a postcondition or an invariant of the function
+/// or in a certificate's step, whose certificate answers it [PRF-1], a range
 /// formation, a call's written requirement, a written postcondition, a loop
 /// header's invariant [STATE-5] and a local invariant with its certificate
 /// [PRF-1]. A carried record of a type invariant [INV-2], which the walk
@@ -511,7 +510,10 @@ const fn decides(kind: RecordKind) -> bool {
     match kind {
         RecordKind::Bounds
         | RecordKind::RelationBounds(
-            RelationPlace::Requirement | RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant,
+            RelationPlace::Requirement
+            | RelationPlace::Postcondition
+            | RelationPlace::LoopHeaderInvariant
+            | RelationPlace::LocalInvariant,
         )
         | RecordKind::CertificateBounds
         | RecordKind::IntegerDomain
@@ -521,7 +523,7 @@ const fn decides(kind: RecordKind) -> bool {
         | RecordKind::Postcondition
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant => true,
-        RecordKind::RelationBounds(RelationPlace::Postcondition | RelationPlace::TypeInvariant)
+        RecordKind::RelationBounds(RelationPlace::TypeInvariant)
         | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
@@ -543,8 +545,10 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
 /// The failure reported of `function`'s goals the new checker does not prove
 /// [DIAG-4]: the first in the order the walk judged the body's goals in, a
 /// loop header invariant's inputs and a local invariant's certificate
-/// included, and else the first postcondition in source order, as the
-/// active checker reports a body's obligation before its postconditions;
+/// included, and else that of the first postcondition in source order: the
+/// first subscript it reads whose bound fails at an exit, in the order of the
+/// exits, and else its instance [REL-4], as the active checker reports a
+/// body's obligation before its postconditions;
 /// `Some(None)` where every goal is proved, and `None` where a record of
 /// these kinds has no answer.
 fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Option<Option<Failure<'s>>> {
@@ -583,14 +587,29 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
             kind,
             certificate,
         };
-        if kind == RecordKind::Postcondition {
-            exits.push(failure);
-        } else {
-            body.push(failure);
+        // A postcondition's place in its function's list is its place in the
+        // source.
+        let clause = match (&record.subject, &record.owed_in) {
+            (ObligationSubject::Postcondition { relation_ordinal }, _) => Some(*relation_ordinal as usize),
+            (_, OwedIn::Relation { place: RelationPlace::Postcondition, clause }) => Some(
+                function
+                    .postconditions
+                    .iter()
+                    .position(|postcondition| postcondition.selector.block == *clause)?,
+            ),
+            _ => None,
+        };
+        match clause {
+            Some(clause) => exits.push((clause, failure)),
+            None => body.push(failure),
         }
     }
     body.sort_by_key(|failure| failure.answer.order);
-    Some(body.into_iter().next().or_else(|| exits.into_iter().next()))
+    exits.sort_by_key(|(clause, failure)| {
+        let exit = failure.record.exit.as_ref().map(|exit| exit.components().to_vec());
+        (*clause, failure.kind == RecordKind::Postcondition, exit, failure.answer.order)
+    });
+    Some(body.into_iter().next().or_else(|| exits.into_iter().next().map(|(_, failure)| failure)))
 }
 
 /// The rejection of the certificate of the local invariant `record` owes,

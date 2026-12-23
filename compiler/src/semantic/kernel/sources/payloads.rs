@@ -213,7 +213,10 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
 
 /// The routes an unproved goal's repair offers. A requirement's read is
 /// owed before the body, which no guard reaches: an earlier requirement
-/// gives its bound (decision `out-of-order-requirement-is-moved`). For any
+/// gives its bound (decision `out-of-order-requirement-is-moved`). A
+/// postcondition's read is owed at an exit, whose statement no guard can
+/// enclose apart from the clause: its bound is established before the exit,
+/// or by a requirement where one can state it. For any
 /// other goal: a guard always, except for a range clause, which no condition
 /// states and a loop before the construct establishes; a requirement where
 /// every value it reads is a parameter's entry value, spelled as the entry
@@ -265,6 +268,21 @@ fn routes(
     };
     if let Some(requirement) = &requirement {
         routes.push(words::add_requirement(requirement));
+    }
+    if let (RecordKind::RelationBounds(place @ RelationPlace::Postcondition), Some(site)) = (formed.kind, &formed.site) {
+        let exit = super::obligations::exit_statement(state, point)
+            .and_then(|exit| node_text(walk, state, exit))
+            .unwrap_or_else(|| described("the exit that owes the goal"));
+        let replaced = match super::contracts::subscript_at(walk, place, site) {
+            Some(subscript) => super::contracts::reads_replaced_entry(state, point, subscript)?,
+            None => false,
+        };
+        routes.push(if replaced {
+            words::establish_before_change(requirement.as_deref().unwrap_or(obligation), &exit)
+        } else {
+            words::establish_before_exits(obligation, &exit)
+        });
+        return Ok(routes);
     }
     // [DIAG-5] a loop header evaluates nothing a guard could reach, and the
     // relation that fails to be read is the loop's own invariant: the checker
