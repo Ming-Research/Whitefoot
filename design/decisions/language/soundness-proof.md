@@ -1010,3 +1010,8 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 ### decision lean-ownership-and-call-views-agree-by-a-condition
 The Lean model keeps chapter 7's and chapter 9's descriptions of a program apart, and `ViewsAgree` says item by item that they describe the same program.
 - rejected: an agent proposed one shared resolved body from which both views are computed; the architect rejected it for the owner, because it would change both chapters' proofs, fix now how source is read, and wait for unfinished work that dependent items would then wait for too.
+
+### decision safety-premises-are-listed-and-proved-in-separate-items
+One Lean item lists what gives each premise of the safety composition and corrects the premise on overlapped members' ends; seven other parts prove the premises no chapter gives.
+- rejected: an agent proposed doing every part in one item in stages; the architect rejected it for the owner, because the parts would queue, and other items would start from the wrong premise until all of it merged.
+- rejected: an agent proposed two further items, one for ownership, calls, syntax and types and one for facts and concurrency; the architect rejected it for the owner, because unrelated parts would still queue within each and each review would be larger.

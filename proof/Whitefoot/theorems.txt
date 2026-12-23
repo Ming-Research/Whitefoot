@@ -1096,6 +1096,12 @@ FrameFromEvents L12 proved frameFromEvents
 FrameWrites L12 proved frameWrites
 FrameRecords L12 proved frameRecords
 
+# #1873 ConcurrencyProof/StepActs.lean and ConcurrencyProof/StepCounts.lean: what
+# the exchange of two steps (ConcurrencyProof/StepSquare.lean) rests on besides
+# the frame statements
+FrameActivationsExist L12 proved frameActivationsExist
+StepCountsFromEvents L12 proved stepCountsFromEvents
+
 # #827 ConcurrencyProof/Invariants.lean
 MembersJoinedByStarter L12 proved membersJoinedByStarter
 HolderPrefixesMembers L12 proved holderPrefixesMembers
@@ -1124,8 +1130,10 @@ ChapterTwelveRaceFree L12 open
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open
 StepsExchangeDiamond L12 open
-AlikeRespectsSteps L12 open
 OrdersReadBack L12 open
+
+# #778, with part L1's SameRespectsSteps
+AlikeRespectsSteps L12 open
 
 # #833 ConcurrencyProof/Serial.lean
 SerialMatchesInOrder L12 open
@@ -1147,6 +1155,8 @@ NonCompletingIteration L12 open
 MemberPlaceFrame L12 proved memberPlaceFrame
 # #1119 ConcurrencyProof/MemberLineage.lean
 MemberLineage L12 proved memberLineage
+# #1838 ConcurrencyProof/MembersNeverWait.lean, from #1119's history
+MembersNeverWait L12 proved membersNeverWait
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
 MemberPlaceSources L12 proved memberPlaceSources
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
