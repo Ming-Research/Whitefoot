@@ -2950,3 +2950,410 @@ run	job	target	kind	name	key	value
 51318035342	shapes-reslices	shapes	greatest	reslices-8.wf	splits	0
 51318035342	shapes-reslices	shapes	level	reslices-8.wf	0	18
 51318035342	shapes-reslices	shapes	refusal	reslices-8.wf		none
+51323714990	cases	conformance	sum	trials with joins kept		4578
+51323714990	cases	conformance	sum	trials with joins nested		5135
+51323714990	cases	conformance	listed	proved at 2 only where joins nest		1
+51323714990	cases	conformance	entry	proved at 2 only where joins nest	1	range2-pos-helper-append-affine-frame.wf: push_item Relation size=14 cases=0
+51323714990	cases	conformance	listed	record proved only where joins nest		8
+51323714990	cases	conformance	entry	record proved only where joins nest	2	range2-pos-helper-reserve-entry-frame.wf: push_item: NodePath { components: [1, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	conformance	entry	record proved only where joins nest	1	range2-pos-helper-reserve-entry-frame.wf: push_item: NodePath { components: [4, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	conformance	entry	record proved only where joins nest	1	range2-pos-joined-reference-call-keeps-unrelated-facts.wf: push_item: NodePath { components: [1, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	conformance	entry	record proved only where joins nest	1	range2-pos-joined-reference-index-inside-every-member.wf: push_item: NodePath { components: [1, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	conformance	entry	record proved only where joins nest	1	range2-pos-joined-reference-index-inside-every-member.wf: push_item: NodePath { components: [4, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	conformance	entry	record proved only where joins nest	1	range3-neg-postcondition-at-return.wf: push_item: NodePath { components: [4, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	conformance	entry	record proved only where joins nest	1	range3-neg-routed-fact-in-other-arm.wf: push_item: NodePath { components: [4, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	next	sum	trials with joins kept		4723
+51323714990	cases	next	sum	trials with joins nested		5532
+51323714990	cases	next	listed	proved at 2 only where joins nest		1
+51323714990	cases	next	entry	proved at 2 only where joins nest	1	range2-pos-helper-append-affine-frame.wf (draft): push_item Relation size=14 cases=0
+51323714990	cases	next	listed	record proved only where joins nest		6
+51323714990	cases	next	entry	record proved only where joins nest	2	range2-pos-helper-reserve-entry-frame.wf (draft): push_item: NodePath { components: [1, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	next	entry	record proved only where joins nest	1	range2-pos-helper-reserve-entry-frame.wf (draft): push_item: NodePath { components: [4, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	next	entry	record proved only where joins nest	2	range2-pos-operation-iand.wf (draft): push_item: NodePath { components: [1, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	next	entry	record proved only where joins nest	1	range2-pos-operation-iand.wf (draft): push_item: NodePath { components: [4, 0, 9, 0, 0] }: Fn8 CallRequirement answers=1 ["open"]
+51323714990	cases	programs	sum	trials with joins kept		2517
+51323714990	cases	programs	sum	trials with joins nested		2964
+51323714990	halo-0	halo	sum	trials with joins kept		1444
+51323714990	halo-0	halo	sum	trials with joins nested		2102
+51323714990	halo-1	halo	sum	trials with joins kept		1274
+51323714990	halo-1	halo	sum	trials with joins nested		2186
+51323714990	programs-slow	programs	sum	trials with joins kept		14
+51323714990	programs-slow	programs	sum	trials with joins nested		14
+51323714990	snowghost-0	snowghost	sum	trials with joins kept		4602
+51323714990	snowghost-0	snowghost	sum	trials with joins nested		15497
+51323714990	snowghost-0	snowghost	listed	proved at 2 only where joins nest		11
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: insert_afe_at Relation size=14 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: insert_open_at Relation size=14 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_attribute Relation size=14 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_closer Relation size=9 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_index Relation size=9 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_item Relation size=11 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_item Relation size=14 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_node Relation size=14 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_order Relation size=11 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_range Relation size=20 cases=0
+51323714990	snowghost-0	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_within_bytes Relation size=11 cases=0
+51323714990	snowghost-0	snowghost	listed	record proved only where joins nest		57
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: insert_afe_at: afe.wf ``insert_at(window: &state^.afe.inner, index: idx, value: move value)` (line 363)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: insert_open_at: stack.wf ``insert_at(window: &state^.open_elements.inner, index: index, value: elem)` (line 203)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_attribute: dom.wf ``place_back(window: &cells^.inner, value: value)` (line 691)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_closer: serialize.wf ``place_back(window: &closers^.inner, value: packed_entry)` (line 305)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_index: inherited.wf ``place_back(window: &cell^.inner, value: value)` (line 1718)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_item: buffers.wf ``place_back(window: &items^.inner, value: value)` (line 25)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	39	renderer/modules.wfg: push_item: build.wf ``place_back(window: &cell^.inner, value: move value)` (line 159)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	8	renderer/modules.wfg: push_item: build.wf ``place_back(window: &cell^.inner, value: move value)` (line 95)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_node: dom.wf ``place_back(window: &nodes^.inner, value: move node)` (line 622)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_order: types.wf ``place_back(window: &order^.inner, value: value)` (line 156)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_range: reach.wf ``place_back(window: &ranges^.inner, value: packed)` (line 218)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-0	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_within_bytes: bytes.wf ``place_back(window: &cell^.inner, value: value)` (line 33)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-1	snowghost	sum	trials with joins kept		7578
+51323714990	snowghost-1	snowghost	sum	trials with joins nested		9601
+51323714990	snowghost-1	snowghost	listed	proved at 2 only where joins nest		6
+51323714990	snowghost-1	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: emit Relation size=9 cases=0
+51323714990	snowghost-1	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push Relation size=13 cases=0
+51323714990	snowghost-1	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push Relation size=14 cases=0
+51323714990	snowghost-1	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_alt Relation size=11 cases=0
+51323714990	snowghost-1	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_within Relation size=11 cases=0
+51323714990	snowghost-1	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_within_pathspan Relation size=9 cases=0
+51323714990	snowghost-1	snowghost	listed	record proved only where joins nest		10
+51323714990	snowghost-1	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: emit: serialize.wf ``place_back(window: &out^.inner, value: value)` (line 36)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-1	snowghost	entry	record proved only where joins nest	3	renderer/modules.wfg: push: atom.wf ``place_back(window: &cells^.inner, value: value)` (line 333)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-1	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_alt: types.wf ``place_back(window: &alts^.inner, value: value)` (line 99)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-1	snowghost	entry	record proved only where joins nest	4	renderer/modules.wfg: push_within: buffers.wf ``place_back(window: &cell^.inner, value: value)` (line 37)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-1	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_within_pathspan: path.wf ``place_back(window: &cell^.inner, value: value)` (line 113)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	firn-0	firn	sum	trials with joins kept		2442
+51323714990	firn-0	firn	sum	trials with joins nested		4106
+51323714990	firn-0	firn	listed	proved at 2 only where joins nest		1
+51323714990	firn-0	firn	entry	proved at 2 only where joins nest	1	firn/modules.wfg: stream_log_rewritten Relation size=47 cases=9
+51323714990	firn-0	firn	listed	record proved only where joins nest		1
+51323714990	firn-0	firn	entry	record proved only where joins nest	1	firn/modules.wfg: stream_log_rewritten: streams.wf ``invariant log_extent: log^.inner.len >= log_initial_length` (line 1997)`: Inv1 HeaderInvariant answers=1 ["open"]
+51323714990	snowghost-2	snowghost	sum	trials with joins kept		4471
+51323714990	snowghost-2	snowghost	sum	trials with joins nested		7316
+51323714990	snowghost-2	snowghost	listed	proved at 2 only where joins nest		8
+51323714990	snowghost-2	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: add_own Relation size=11 cases=0
+51323714990	snowghost-2	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: append_byte Relation size=9 cases=0
+51323714990	snowghost-2	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: append_group Relation size=9 cases=0
+51323714990	snowghost-2	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_compound Relation size=11 cases=0
+51323714990	snowghost-2	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_instr Relation size=11 cases=0
+51323714990	snowghost-2	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_reach Relation size=10 cases=0
+51323714990	snowghost-2	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: push_within_codepoints Relation size=11 cases=0
+51323714990	snowghost-2	snowghost	entry	proved at 2 only where joins nest	1	renderer/modules.wfg: put Relation size=9 cases=0
+51323714990	snowghost-2	snowghost	listed	record proved only where joins nest		53
+51323714990	snowghost-2	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: add_own: inherited.wf ``place_back(window: &own^.inner, value: made)` (line 734)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-2	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: append_byte: longhands.wf ``place_back(window: &out^.inner, value: value)` (line 600)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-2	snowghost	entry	record proved only where joins nest	26	renderer/modules.wfg: append_group: intern.wf ``place_back(window: &cell^.inner, value: move value)` (line 52)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-2	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_compound: types.wf ``place_back(window: &compounds^.inner, value: value)` (line 68)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-2	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_instr: types.wf ``place_back(window: &instrs^.inner, value: value)` (line 37)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-2	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_reach: reach.wf ``place_back(window: &out^.inner, value: value)` (line 184)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-2	snowghost	entry	record proved only where joins nest	1	renderer/modules.wfg: push_within_codepoints: bytes.wf ``place_back(window: &cell^.inner, value: value)` (line 61)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	snowghost-2	snowghost	entry	record proved only where joins nest	21	renderer/modules.wfg: put: declarations.wf ``place_back(window: &cell^.inner, value: move value)` (line 135)`: Fn8 CallRequirement answers=1 ["open"]
+51323714990	firn-1	firn	sum	trials with joins kept		1614
+51323714990	firn-1	firn	sum	trials with joins nested		2741
+51323714990	firn-1	firn	listed	proved at 2 only where joins nest		3
+51323714990	firn-1	firn	entry	proved at 2 only where joins nest	1	firn/modules.wfg: incr_log Relation size=17 cases=0
+51323714990	firn-1	firn	entry	proved at 2 only where joins nest	1	firn/modules.wfg: record_effects Relation size=22 cases=0
+51323714990	firn-1	firn	entry	proved at 2 only where joins nest	1	firn/modules.wfg: zmpop_meta Relation size=25 cases=0
+51323714990	firn-1	firn	listed	record proved only where joins nest		4
+51323714990	firn-1	firn	entry	record proved only where joins nest	1	firn/modules.wfg: incr_log: NodePath { components: [2442, 0, 1] }: Fn9 Postcondition answers=1 ["open"]
+51323714990	firn-1	firn	entry	record proved only where joins nest	2	firn/modules.wfg: record_effects: NodePath { components: [344, 0, 1] }: Fn9 Postcondition answers=1 ["open"]
+51323714990	firn-1	firn	entry	record proved only where joins nest	1	firn/modules.wfg: zmpop_meta: NodePath { components: [2667, 0, 1] }: Fn9 Postcondition answers=1 ["open"]
+51334800461	firn-2b	firn	sum	trials with joins kept		3594
+51334800461	firn-2b	firn	sum	trials with joins nested		4202
+51334800461	firn-2b	firn	listed	proved at 2 only where joins nest		3
+51334800461	firn-2b	firn	entry	proved at 2 only where joins nest	1	firn/modules.wfg: move_results Relation size=18 cases=0
+51334800461	firn-2b	firn	entry	proved at 2 only where joins nest	1	firn/modules.wfg: set_meta Relation size=50 cases=0
+51334800461	firn-2b	firn	entry	proved at 2 only where joins nest	1	firn/modules.wfg: stream_write_meta Relation size=17 cases=0
+51334800461	firn-2b	firn	listed	record proved only where joins nest		6
+51334800461	firn-2b	firn	entry	record proved only where joins nest	2	firn/modules.wfg: move_results: calls.wf ``[d]` (line 58)`: Op4 Bounds answers=1 ["open"]
+51334800461	firn-2b	firn	entry	record proved only where joins nest	2	firn/modules.wfg: move_results: calls.wf ``dest + i` (line 55)`: Op2 IntegerDomain answers=1 ["open"]
+51334800461	firn-2b	firn	entry	record proved only where joins nest	1	firn/modules.wfg: set_meta: NodePath { components: [2423, 0, 1] }: Fn9 Postcondition answers=1 ["open"]
+51334800461	firn-2b	firn	entry	record proved only where joins nest	1	firn/modules.wfg: stream_write_meta: NodePath { components: [2303, 0, 1] }: Fn9 Postcondition answers=1 ["open"]
+51334800461	join-only	g1-grow-nested-invariant.wf	listed	proved at 2 only where joins nest		1
+51334800461	join-only	g1-grow-nested-invariant.wf	listed	record proved only where joins nest		1
+51334800461	join-only	g1-grow-nested.wf	listed	proved at 2 only where joins nest		1
+51334800461	join-only	g1-grow-nested.wf	listed	record proved only where joins nest		1
+51334800461	halo-2b	halo	sum	trials with joins kept		482
+51334800461	halo-2b	halo	sum	trials with joins nested		789
+51334800461	halo-2b	halo	listed	proved at 2 only where joins nest		1
+51334800461	halo-2b	halo	entry	proved at 2 only where joins nest	1	tests/halo-e2e/modules.wfg: move_results Relation size=18 cases=0
+51334800461	halo-2b	halo	listed	record proved only where joins nest		4
+51334800461	halo-2b	halo	entry	record proved only where joins nest	2	tests/halo-e2e/modules.wfg: move_results: calls.wf ``[d]` (line 58)`: Op4 Bounds answers=1 ["open"]
+51334800461	halo-2b	halo	entry	record proved only where joins nest	2	tests/halo-e2e/modules.wfg: move_results: calls.wf ``dest + i` (line 55)`: Op2 IntegerDomain answers=1 ["open"]
+51350299196	join-only	g4-clamps-if.wf	listed	proved at 2 only where joins nest		1
+51350299196	join-only	g4-clamps-if.wf	listed	record proved only where joins nest		1
+51350299196	join-only	g4-clamps.wf	listed	proved at 2 only where joins nest		1
+51350299196	join-only	g4-clamps.wf	listed	record proved only where joins nest		2
+51350299196	firn-2	firn	listed	record proved only where joins nest		4
+51350299196	firn-2	firn	entry	record proved only where joins nest	2	firn/modules.wfg: move_results: calls.wf ``[d]` (line 58)`: Op4 Bounds answers=1 ["open"]
+51350299196	firn-2	firn	entry	record proved only where joins nest	2	firn/modules.wfg: move_results: calls.wf ``dest + i` (line 55)`: Op2 IntegerDomain answers=1 ["open"]
+51350299196	halo-2	halo	listed	record proved only where joins nest		4
+51350299196	halo-2	halo	entry	record proved only where joins nest	2	tests/halo-e2e/modules.wfg: move_results: calls.wf ``[d]` (line 58)`: Op4 Bounds answers=1 ["open"]
+51350299196	halo-2	halo	entry	record proved only where joins nest	2	tests/halo-e2e/modules.wfg: move_results: calls.wf ``dest + i` (line 55)`: Op2 IntegerDomain answers=1 ["open"]
+51352858638	join-only	files	shape	g1-grow-nested-if.wf		alternative literals=2, alternatives=1, cases=0, inequalities=23, open items=0, relation nodes=3, size=9, splits=0, level 0: 3, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g1-grow-nested-if.wf		g1-grow-nested-if.wf:19:6: error[OP-5]: RedundantCondition
+51352858638	join-only	files	shape	g1-grow-nested-invariant-else.wf		alternative literals=2, alternatives=1, cases=0, inequalities=22, open items=0, relation nodes=3, size=9, splits=0, level 0: 8, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g1-grow-nested-invariant-else.wf		none
+51352858638	join-only	files	shape	g1-grow-nested-invariant-join-only.wf		alternative literals=2, alternatives=1, cases=0, inequalities=22, open items=0, relation nodes=3, size=9, splits=0, level 0: 5, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g1-grow-nested-invariant-join-only.wf		none
+51352858638	join-only	files	shape	g1-grow-nested-invariant-joins.wf		alternative literals=2, alternatives=1, cases=0, inequalities=22, open items=0, relation nodes=3, size=9, splits=0, level 0: 7, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g1-grow-nested-invariant-joins.wf		none
+51352858638	join-only	files	shape	g1-grow-nested-invariant.wf		alternative literals=2, alternatives=1, cases=0, inequalities=22, open items=0, relation nodes=3, size=9, splits=0, level 0: 5, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g1-grow-nested-invariant.wf		none
+51352858638	join-only	files	shape	g1-grow-nested.wf		alternative literals=2, alternatives=1, cases=0, inequalities=22, open items=0, relation nodes=3, size=9, splits=0, level 0: 3, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g1-grow-nested.wf		none
+51352858638	join-only	files	shape	g1-grow-once-if.wf		alternative literals=1, alternatives=1, cases=0, inequalities=15, open items=0, relation nodes=1, size=5, splits=0, level 0: 2, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g1-grow-once-if.wf		g1-grow-once-if.wf:10:6: error[OP-5]: RedundantCondition
+51352858638	join-only	files	shape	g1-grow-once-invariant.wf		alternative literals=1, alternatives=1, cases=0, inequalities=14, open items=0, relation nodes=1, size=5, splits=0, level 0: 3, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g1-grow-once-invariant.wf		none
+51352858638	join-only	files	shape	g1-grow-once.wf		alternative literals=1, alternatives=1, cases=0, inequalities=14, open items=0, relation nodes=1, size=5, splits=0, level 0: 2, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g1-grow-once.wf		none
+51352858638	join-only	files	shape	g2-loop-arms-invariant.wf		alternative literals=1, alternatives=1, cases=0, inequalities=45, open items=0, relation nodes=1, size=19, splits=0, level 0: 8, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g2-loop-arms-invariant.wf		none
+51352858638	join-only	files	shape	g2-loop-arms.wf		alternative literals=1, alternatives=1, cases=0, inequalities=45, open items=0, relation nodes=1, size=19, splits=0, level 0: 5, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g2-loop-arms.wf		none
+51352858638	join-only	files	shape	g3-postcondition-invariant.wf		alternative literals=1, alternatives=1, cases=0, inequalities=38, open items=0, relation nodes=1, size=14, splits=0, level 0: 6, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g3-postcondition-invariant.wf		none
+51352858638	join-only	files	shape	g3-postcondition.wf		alternative literals=1, alternatives=1, cases=0, inequalities=36, open items=0, relation nodes=1, size=14, splits=0, level 0: 3, trials with joins kept=0, trials with joins nested=0 (0s)
+51352858638	join-only	files	refusal	g3-postcondition.wf		none
+51352858638	join-only	files	shape	g4-clamps-if-room.wf		alternative literals=4, alternatives=2, cases=1, inequalities=47, open items=1, relation nodes=5, size=23, splits=1, level 0: 5, level 1: 5, level open: 5, trials with joins kept=14, trials with joins nested=88 (0s)
+51352858638	join-only	files	refusal	g4-clamps-if-room.wf		g4-clamps-if-room.wf:20:12: error[OP-5]: RedundantCondition
+51352858638	join-only		unproved		1	g4-clamps-if.wf: probe: Op2 1
+51352858638	join-only		nested only		1	g4-clamps-if.wf: probe: Op2 IntegerDomain answers=1 ["open"]
+51352858638	join-only	files	shape	g4-clamps-if.wf		alternative literals=4, alternatives=2, cases=1, inequalities=47, open items=1, relation nodes=5, size=25, splits=1, level 0: 5, level 1: 4, level open: 6, trials with joins kept=14, trials with joins nested=88 (0s)
+51352858638	join-only	files	refusal	g4-clamps-if.wf		none
+51352858638	join-only	g4-clamps-if.wf	listed	proved at 2 only where joins nest		1
+51352858638	join-only	g4-clamps-if.wf	listed	record proved only where joins nest		1
+51352858638	join-only	files	shape	g4-clamps-invariant.wf		alternative literals=4, alternatives=2, cases=1, inequalities=47, open items=1, relation nodes=5, size=21, splits=1, level 0: 6, level 1: 5, level open: 5, trials with joins kept=14, trials with joins nested=88 (0s)
+51352858638	join-only	files	refusal	g4-clamps-invariant.wf		none
+51352858638	join-only		unproved		1	g4-clamps.wf: probe: Op2 1
+51352858638	join-only		unproved		1	g4-clamps.wf: probe: Op4 1
+51352858638	join-only		nested only		1	g4-clamps.wf: probe: Op2 IntegerDomain answers=1 ["open"]
+51352858638	join-only		nested only		1	g4-clamps.wf: probe: Op4 Bounds answers=1 ["open"]
+51352858638	join-only	files	shape	g4-clamps.wf		alternative literals=4, alternatives=2, cases=1, inequalities=47, open items=1, relation nodes=5, size=21, splits=1, level 0: 4, level 1: 4, level open: 7, trials with joins kept=14, trials with joins nested=118 (0s)
+51352858638	join-only	files	refusal	g4-clamps.wf		none
+51352858638	join-only	g4-clamps.wf	listed	proved at 2 only where joins nest		1
+51352858638	join-only	g4-clamps.wf	listed	record proved only where joins nest		2
+51352858638	halo-2		unproved		2	tests/halo-e2e/modules.wfg: move_results: Op2 1
+51352858638	halo-2		unproved		2	tests/halo-e2e/modules.wfg: move_results: Op4 1
+51352858638	halo-2		nested only		2	tests/halo-e2e/modules.wfg: move_results: Op2 IntegerDomain answers=1 ["open"]
+51352858638	halo-2		nested only		2	tests/halo-e2e/modules.wfg: move_results: Op4 Bounds answers=1 ["open"]
+51352858638	halo-2	halo	listed	record proved only where joins nest		4
+51352858638	halo-2	halo	entry	record proved only where joins nest	2	tests/halo-e2e/modules.wfg: move_results: calls.wf ``[d]` (line 58)`: Op4 Bounds answers=1 ["open"]
+51352858638	halo-2	halo	entry	record proved only where joins nest	2	tests/halo-e2e/modules.wfg: move_results: calls.wf ``dest + i` (line 55)`: Op2 IntegerDomain answers=1 ["open"]
+51354147963	join-only	files	shape	g1-grow-nested-if.wf		alternative literals=2, alternatives=1, cases=0, inequalities=21, open items=0, relation nodes=3, size=9, splits=0, level 0: 3, trials with joins kept=0, trials with joins nested=0 (0s)
+51354147963	join-only	files	refusal	g1-grow-nested-if.wf		g1-grow-nested-if.wf:19:6: error[OP-5]: RedundantCondition
+51354147963	join-only	files	shape	g1-grow-nested-invariant-else.wf		alternative literals=2, alternatives=1, cases=0, inequalities=20, open items=0, relation nodes=3, size=9, splits=0, level 0: 8, trials with joins kept=0, trials with joins nested=0 (0s)
+51354147963	join-only	files	refusal	g1-grow-nested-invariant-else.wf		none
+51354147963	join-only	files	shape	g1-grow-nested-invariant-join-only.wf		alternative literals=2, alternatives=1, cases=0, inequalities=20, open items=0, relation nodes=3, size=9, splits=0, level 0: 5, trials with joins kept=0, trials with joins nested=0 (0s)
+51354147963	join-only	files	refusal	g1-grow-nested-invariant-join-only.wf		none
+51354147963	join-only	files	shape	g1-grow-nested-invariant-joins.wf		alternative literals=2, alternatives=1, cases=0, inequalities=20, open items=0, relation nodes=3, size=9, splits=0, level 0: 7, trials with joins kept=0, trials with joins nested=0 (0s)
+51354147963	join-only	files	refusal	g1-grow-nested-invariant-joins.wf		none
+51354147963	join-only		nested only		1	g1-grow-nested-invariant.wf: probe: Fn8 CallRequirement answers=1 ["open"]
+51354147963	join-only	files	shape	g1-grow-nested-invariant.wf		alternative literals=2, alternatives=1, cases=0, inequalities=20, open items=0, relation nodes=3, size=9, splits=0, level 0: 4, level open: 1, trials with joins kept=0, trials with joins nested=3 (0s)
+51354147963	join-only	files	refusal	g1-grow-nested-invariant.wf		none
+51354147963	join-only	g1-grow-nested-invariant.wf	listed	proved at 2 only where joins nest		1
+51354147963	join-only	g1-grow-nested-invariant.wf	listed	record proved only where joins nest		1
+51354147963	join-only		nested only		1	g1-grow-nested.wf: probe: Fn8 CallRequirement answers=1 ["open"]
+51354147963	join-only	files	shape	g1-grow-nested.wf		alternative literals=2, alternatives=1, cases=0, inequalities=20, open items=0, relation nodes=3, size=9, splits=0, level 0: 2, level open: 1, trials with joins kept=0, trials with joins nested=3 (0s)
+51354147963	join-only	files	refusal	g1-grow-nested.wf		none
+51354147963	join-only	g1-grow-nested.wf	listed	proved at 2 only where joins nest		1
+51354147963	join-only	g1-grow-nested.wf	listed	record proved only where joins nest		1
+51354147963	join-only	files	shape	g1-grow-once-if.wf		alternative literals=1, alternatives=1, cases=0, inequalities=13, open items=0, relation nodes=1, size=5, splits=0, level 0: 2, trials with joins kept=0, trials with joins nested=0 (0s)
+51354147963	join-only	files	refusal	g1-grow-once-if.wf		g1-grow-once-if.wf:10:6: error[OP-5]: RedundantCondition
+51354147963	join-only	files	shape	g1-grow-once-invariant.wf		alternative literals=1, alternatives=1, cases=0, inequalities=12, open items=0, relation nodes=1, size=5, splits=0, level 0: 3, trials with joins kept=0, trials with joins nested=0 (0s)
+51354147963	join-only	files	refusal	g1-grow-once-invariant.wf		none
+51354147963	join-only	files	shape	g1-grow-once.wf		alternative literals=1, alternatives=1, cases=0, inequalities=12, open items=0, relation nodes=1, size=5, splits=0, level 0: 2, trials with joins kept=0, trials with joins nested=0 (0s)
+51354147963	join-only	files	refusal	g1-grow-once.wf		none
+51354147963	join-only		nested only		1	g2-loop-arms-invariant.wf: probe: Inv1 HeaderInvariant answers=1 ["open"]
+51354147963	join-only	files	shape	g2-loop-arms-invariant.wf		alternative literals=1, alternatives=1, cases=0, inequalities=44, open items=0, relation nodes=1, size=19, splits=0, level 0: 7, level open: 1, trials with joins kept=0, trials with joins nested=3 (0s)
+51354147963	join-only	files	refusal	g2-loop-arms-invariant.wf		none
+51354147963	join-only	g2-loop-arms-invariant.wf	listed	proved at 2 only where joins nest		1
+51354147963	join-only	g2-loop-arms-invariant.wf	listed	record proved only where joins nest		1
+51354147963	join-only		nested only		1	g2-loop-arms.wf: probe: Inv1 HeaderInvariant answers=1 ["open"]
+51354147963	join-only	files	shape	g2-loop-arms.wf		alternative literals=1, alternatives=1, cases=0, inequalities=44, open items=0, relation nodes=1, size=19, splits=0, level 0: 4, level open: 1, trials with joins kept=0, trials with joins nested=3 (0s)
+51354147963	join-only	files	refusal	g2-loop-arms.wf		none
+51354147963	join-only	g2-loop-arms.wf	listed	proved at 2 only where joins nest		1
+51354147963	join-only	g2-loop-arms.wf	listed	record proved only where joins nest		1
+51354147963	join-only	files	shape	g3-postcondition-invariant.wf		alternative literals=1, alternatives=1, cases=0, inequalities=37, open items=0, relation nodes=1, size=14, splits=0, level 0: 6, trials with joins kept=0, trials with joins nested=0 (0s)
+51354147963	join-only	files	refusal	g3-postcondition-invariant.wf		none
+51354147963	join-only		nested only		1	g3-postcondition.wf: probe: Fn9 Postcondition answers=1 ["open"]
+51354147963	join-only	files	shape	g3-postcondition.wf		alternative literals=1, alternatives=1, cases=0, inequalities=34, open items=0, relation nodes=1, size=14, splits=0, level 0: 2, level open: 1, trials with joins kept=0, trials with joins nested=3 (0s)
+51354147963	join-only	files	refusal	g3-postcondition.wf		none
+51354147963	join-only	g3-postcondition.wf	listed	proved at 2 only where joins nest		1
+51354147963	join-only	g3-postcondition.wf	listed	record proved only where joins nest		1
+51354147963	join-only	files	shape	g4-clamps-if-room.wf		alternative literals=4, alternatives=2, cases=1, inequalities=47, open items=1, relation nodes=5, size=23, splits=1, level 0: 5, level 1: 5, level open: 5, trials with joins kept=14, trials with joins nested=88 (0s)
+51354147963	join-only	files	refusal	g4-clamps-if-room.wf		g4-clamps-if-room.wf:20:12: error[OP-5]: RedundantCondition
+51354147963	join-only		nested only		1	g4-clamps-if.wf: probe: Op2 IntegerDomain answers=1 ["open"]
+51354147963	join-only	files	shape	g4-clamps-if.wf		alternative literals=4, alternatives=2, cases=1, inequalities=47, open items=1, relation nodes=5, size=25, splits=1, level 0: 5, level 1: 4, level open: 6, trials with joins kept=14, trials with joins nested=88 (0s)
+51354147963	join-only	files	refusal	g4-clamps-if.wf		none
+51354147963	join-only	g4-clamps-if.wf	listed	proved at 2 only where joins nest		1
+51354147963	join-only	g4-clamps-if.wf	listed	record proved only where joins nest		1
+51354147963	join-only	files	shape	g4-clamps-invariant.wf		alternative literals=4, alternatives=2, cases=1, inequalities=47, open items=1, relation nodes=5, size=21, splits=1, level 0: 6, level 1: 5, level open: 5, trials with joins kept=14, trials with joins nested=88 (0s)
+51354147963	join-only	files	refusal	g4-clamps-invariant.wf		none
+51354147963	join-only		nested only		1	g4-clamps.wf: probe: Op2 IntegerDomain answers=1 ["open"]
+51354147963	join-only		nested only		1	g4-clamps.wf: probe: Op4 Bounds answers=1 ["open"]
+51354147963	join-only	files	shape	g4-clamps.wf		alternative literals=4, alternatives=2, cases=1, inequalities=47, open items=1, relation nodes=5, size=21, splits=1, level 0: 4, level 1: 4, level open: 7, trials with joins kept=14, trials with joins nested=118 (0s)
+51354147963	join-only	files	refusal	g4-clamps.wf		none
+51354147963	join-only	g4-clamps.wf	listed	proved at 2 only where joins nest		1
+51354147963	join-only	g4-clamps.wf	listed	record proved only where joins nest		2
+51358099323	firn-1		named		2	firn/modules.wfg: record_effects obligations=10
+51358099323	firn-1		named		1	firn/modules.wfg: incr_log obligations=4
+51358099323	firn-1		named		1	firn/modules.wfg: zmpop_meta obligations=9
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_node obligations=11
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_attribute obligations=11
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_within_bytes obligations=7
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_item obligations=7
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_range obligations=11
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_order obligations=8
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_index obligations=7
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_closer obligations=7
+51358099323	snowghost-0		named		47	renderer/modules.wfg: push_item obligations=12
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_attribute obligations=3
+51358099323	snowghost-0		named		1	renderer/modules.wfg: insert_afe_at obligations=10
+51358099323	snowghost-0		named		1	renderer/modules.wfg: insert_open_at obligations=10
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_node obligations=8
+51358099323	snowghost-0		named		1	renderer/modules.wfg: push_node obligations=4
+51358099323	firn-0		named		1	firn/modules.wfg: stream_log_rewritten obligations=10
+51358099323	snowghost-2		named		1	renderer/modules.wfg: append_byte obligations=8
+51358099323	snowghost-2		named		1	renderer/modules.wfg: push_within_codepoints obligations=7
+51358099323	snowghost-2		named		1	renderer/modules.wfg: push_reach obligations=7
+51358099323	snowghost-2		named		1	renderer/modules.wfg: push_compound obligations=8
+51358099323	snowghost-2		named		1	renderer/modules.wfg: push_instr obligations=8
+51358099323	snowghost-2		named		21	renderer/modules.wfg: put obligations=7
+51358099323	snowghost-2		named		1	renderer/modules.wfg: append_byte obligations=7
+51358099323	snowghost-2		named		26	renderer/modules.wfg: append_group obligations=7
+51358099323	snowghost-2		named		1	renderer/modules.wfg: add_own obligations=13
+51358099323	snowghost-1		named		3	renderer/modules.wfg: push obligations=12
+51358099323	snowghost-1		named		1	renderer/modules.wfg: push_within_pathspan obligations=7
+51358099323	snowghost-1		named		28	renderer/modules.wfg: push obligations=9
+51358099323	snowghost-1		named		4	renderer/modules.wfg: push_within obligations=7
+51358099323	snowghost-1		named		1	renderer/modules.wfg: push_alt obligations=8
+51358099323	snowghost-1		named		43	renderer/modules.wfg: push obligations=8
+51358099323	snowghost-1		named		1	renderer/modules.wfg: emit obligations=7
+51358099323	snowghost-1		named		1	renderer/modules.wfg: emit obligations=31
+51358099323	firn-2		named		1	firn/modules.wfg: expire_meta obligations=11
+51358099323	firn-2		named		1	firn/modules.wfg: stream_write_meta obligations=5
+51358099323	firn-2		named		1	firn/modules.wfg: getex_meta obligations=12
+51358099323	firn-2		named		1	firn/modules.wfg: set_meta obligations=11
+51358099323	firn-2		named		2	firn/modules.wfg: move_results obligations=16
+51358099323	firn-2		unproved		2	firn/modules.wfg: move_results: Op2 1
+51358099323	firn-2		unproved		2	firn/modules.wfg: move_results: Op4 1
+51358099323	firn-2		nested only		2	firn/modules.wfg: move_results: Op2 IntegerDomain answers=1 ["open"]
+51358099323	firn-2		nested only		2	firn/modules.wfg: move_results: Op4 Bounds answers=1 ["open"]
+51358099323	firn-2	firn	listed	record proved only where joins nest		4
+51358099323	firn-2	firn	entry	record proved only where joins nest	2	firn/modules.wfg: move_results: calls.wf ``[d]` (line 58)`: Op4 Bounds answers=1 ["open"]
+51358099323	firn-2	firn	entry	record proved only where joins nest	2	firn/modules.wfg: move_results: calls.wf ``dest + i` (line 55)`: Op2 IntegerDomain answers=1 ["open"]
+51364519684	cases	conformance	histogram	header back-edge shapes	00000	11
+51364519684	cases	conformance	histogram	header back-edge shapes	00001	24
+51364519684	cases	conformance	histogram	header back-edge shapes	00002	7
+51364519684	cases	conformance	histogram	header described places	00001	42
+51364519684	cases	conformance	histogram	header entering places	00000	11
+51364519684	cases	conformance	histogram	header entering places	00001	31
+51364519684	cases	conformance	histogram	header entering shapes	00000	11
+51364519684	cases	conformance	histogram	header entering shapes	00001	31
+51364519684	cases	conformance	greatest	header back-edge shapes	2	op2-neg-wildcard-cover-is-not-identity.wf: inspect
+51364519684	cases	conformance	greatest	header described places	1	continue-pos-initializer-reference-effects.wf: probe
+51364519684	cases	conformance	greatest	header entering places	1	continue-pos-initializer-reference-effects.wf: probe
+51364519684	cases	conformance	greatest	header entering shapes	1	continue-pos-initializer-reference-effects.wf: probe
+51364519684	cases	conformance	listed	header shapes above 1		7
+51364519684	cases	conformance	entry	header shapes above 1	1	op2-neg-wildcard-cover-is-not-identity.wf: inspect root=1 entering=1 added=2
+51364519684	cases	conformance	entry	header shapes above 1	1	ref1-pos-iterative-owned-link-descent.wf: main root=1 entering=1 added=2
+51364519684	cases	conformance	entry	header shapes above 1	1	ref1-pos-wildcard-alias-content-write.wf: inspect root=1 entering=1 added=2
+51364519684	cases	conformance	entry	header shapes above 1	1	ref1-pos-wildcard-range-descent.wf: inspect root=1 entering=1 added=2
+51364519684	cases	conformance	entry	header shapes above 1	2	ref1-pos-wildcard-three-holder-join.wf: inspect root=3 entering=0 added=2
+51364519684	cases	conformance	entry	header shapes above 1	1	ref1-pos-wildcard-three-holder-join.wf: inspect root=3 entering=1 added=2
+51364519684	cases	conformance	listed	join reference not counted		2
+51364519684	cases	conformance	entry	join reference not counted	1	fn8-neg-guard-through-rebound-atomic-binder.wf: probe holder=6
+51364519684	cases	conformance	entry	join reference not counted	1	hold-pos-joined-held-alias.wf: sample holder=7
+51364519684	cases	conformance	listed	proved at 2 only where joins nest		2
+51364519684	cases	conformance	entry	proved at 2 only where joins nest	1	range5-pos-children-fresh-values.wf: mark Clause size=19 cases=4
+51364519684	cases	conformance	entry	proved at 2 only where joins nest	1	range5-pos-children-fresh-values.wf: mark Clause size=23 cases=5
+51364519684	cases	next	histogram	header back-edge shapes	00000	17
+51364519684	cases	next	histogram	header back-edge shapes	00001	33
+51364519684	cases	next	histogram	header back-edge shapes	00002	8
+51364519684	cases	next	histogram	header back-edge shapes	00003	1
+51364519684	cases	next	histogram	header described places	00001	59
+51364519684	cases	next	histogram	header entering places	00000	15
+51364519684	cases	next	histogram	header entering places	00001	44
+51364519684	cases	next	histogram	header entering shapes	00000	15
+51364519684	cases	next	histogram	header entering shapes	00001	44
+51364519684	cases	next	greatest	header back-edge shapes	3	state5-neg-loop-references-pass-targets-on.wf (draft): rotate
+51364519684	cases	next	greatest	header described places	1	ref2-neg-loop-cover-may-select-a-named-element.wf (draft): probe
+51364519684	cases	next	greatest	header entering places	1	ref2-neg-loop-cover-may-select-a-named-element.wf (draft): probe
+51364519684	cases	next	greatest	header entering shapes	1	ref2-neg-loop-cover-may-select-a-named-element.wf (draft): probe
+51364519684	cases	next	listed	header shapes above 1		9
+51364519684	cases	next	entry	header shapes above 1	1	ref4-pos-loop-cursor-length-kept-across-a-field-write.wf (draft): probe root=1 entering=1 added=2
+51364519684	cases	next	entry	header shapes above 1	1	state5-neg-inner-loop-writes-through-outer-cursor.wf (draft): walk root=1 entering=1 added=2
+51364519684	cases	next	entry	header shapes above 1	2	state5-neg-loop-cursors-in-one-subtree-lose-a-fact.wf (draft): walk root=1 entering=1 added=2
+51364519684	cases	next	entry	header shapes above 1	1	state5-neg-loop-references-pass-targets-on.wf (draft): rotate root=3 entering=1 added=3
+51364519684	cases	next	entry	header shapes above 1	2	state5-pos-loop-cursors-in-separate-fields-keep-a-fact.wf (draft): walk root=1 entering=1 added=2
+51364519684	cases	next	entry	header shapes above 1	1	type11-neg-loop-reference-cover.wf (draft): walk root=4 entering=1 added=2
+51364519684	cases	next	entry	header shapes above 1	1	type11-pos-loop-reference-restored.wf (draft): walk root=4 entering=1 added=2
+51364519684	cases	next	listed	proved at 2 only where joins nest		3
+51364519684	cases	next	entry	proved at 2 only where joins nest	1	der1-pos-a-guarded-range-fact-after-one-arm-writes.wf (draft): step Clause size=6 cases=5
+51364519684	cases	next	entry	proved at 2 only where joins nest	1	range5-pos-children-fresh-values.wf (draft): mark Clause size=19 cases=4
+51364519684	cases	next	entry	proved at 2 only where joins nest	1	range5-pos-children-fresh-values.wf (draft): mark Clause size=23 cases=5
+51364519684	cases	programs	histogram	header back-edge shapes	00002	5
+51364519684	cases	programs	histogram	header back-edge shapes	00003	1
+51364519684	cases	programs	histogram	header described places	00001	6
+51364519684	cases	programs	histogram	header entering places	00001	6
+51364519684	cases	programs	histogram	header entering shapes	00001	6
+51364519684	cases	programs	greatest	header back-edge shapes	3	owned_link_cursors.wf: edge
+51364519684	cases	programs	greatest	header described places	1	owned_link_cursors.wf: sum
+51364519684	cases	programs	greatest	header entering places	1	owned_link_cursors.wf: sum
+51364519684	cases	programs	greatest	header entering shapes	1	owned_link_cursors.wf: sum
+51364519684	cases	programs	listed	header shapes above 1		6
+51364519684	cases	programs	entry	header shapes above 1	1	owned_link_cursors.wf: edge root=1 entering=1 added=3
+51364519684	cases	programs	entry	header shapes above 1	1	owned_link_cursors.wf: raise_values root=1 entering=1 added=2
+51364519684	cases	programs	entry	header shapes above 1	1	owned_link_cursors.wf: remove_even root=1 entering=1 added=2
+51364519684	cases	programs	entry	header shapes above 1	2	owned_link_cursors.wf: repeated_sum root=1 entering=1 added=2
+51364519684	cases	programs	entry	header shapes above 1	1	owned_link_cursors.wf: sum root=1 entering=1 added=2
+51364519684	firn-2	firn	listed	proved at 2 only where joins nest		1
+51364519684	firn-2	firn	entry	proved at 2 only where joins nest	1	firn/modules.wfg: move_results Relation size=18 cases=0
+51364519684	firn-2	firn	listed	record proved only where joins nest		4
+51364519684	firn-2	firn	entry	record proved only where joins nest	2	firn/modules.wfg: move_results: calls.wf ``[d]` (line 58)`: Op4 Bounds answers=1 ["open"]
+51364519684	firn-2	firn	entry	record proved only where joins nest	2	firn/modules.wfg: move_results: calls.wf ``dest + i` (line 55)`: Op2 IntegerDomain answers=1 ["open"]
+51364519684	halo-2	halo	listed	proved at 2 only where joins nest		1
+51364519684	halo-2	halo	entry	proved at 2 only where joins nest	1	tests/halo-e2e/modules.wfg: move_results Relation size=18 cases=0
+51364519684	halo-2	halo	listed	record proved only where joins nest		4
+51364519684	halo-2	halo	entry	record proved only where joins nest	2	tests/halo-e2e/modules.wfg: move_results: calls.wf ``[d]` (line 58)`: Op4 Bounds answers=1 ["open"]
+51364519684	halo-2	halo	entry	record proved only where joins nest	2	tests/halo-e2e/modules.wfg: move_results: calls.wf ``dest + i` (line 55)`: Op2 IntegerDomain answers=1 ["open"]
+51364519684	cases	conformance	listed	header reference not described		0
+51364519684	cases	conformance	listed	function whose rejudge ran out of trials		0
+51364519684	cases	conformance	listed	out of trials with joins nested		0
+51364519684	cases	next	listed	header reference not described		0
+51364519684	cases	next	listed	function whose rejudge ran out of trials		0
+51364519684	cases	next	listed	out of trials with joins nested		0
+51364519684	cases	programs	listed	header reference not described		0
+51364519684	cases	programs	listed	function whose rejudge ran out of trials		0
+51364519684	cases	programs	listed	out of trials with joins nested		0
+51364519684	halo-0	halo	listed	header reference not described		0
+51364519684	halo-0	halo	listed	function whose rejudge ran out of trials		0
+51364519684	halo-0	halo	listed	out of trials with joins nested		0
+51364519684	firn-1	firn	listed	header reference not described		0
+51364519684	firn-1	firn	listed	function whose rejudge ran out of trials		0
+51364519684	firn-1	firn	listed	out of trials with joins nested		0
+51364519684	halo-1	halo	listed	header reference not described		0
+51364519684	halo-1	halo	listed	function whose rejudge ran out of trials		0
+51364519684	halo-1	halo	listed	out of trials with joins nested		0
+51364519684	firn-2	firn	listed	header reference not described		0
+51364519684	firn-2	firn	listed	function whose rejudge ran out of trials		0
+51364519684	firn-2	firn	listed	out of trials with joins nested		0
+51364519684	firn-0	firn	listed	header reference not described		0
+51364519684	firn-0	firn	listed	function whose rejudge ran out of trials		0
+51364519684	firn-0	firn	listed	out of trials with joins nested		0
+51364519684	snowghost-1	snowghost	listed	header reference not described		0
+51364519684	snowghost-1	snowghost	listed	function whose rejudge ran out of trials		0
+51364519684	snowghost-1	snowghost	listed	out of trials with joins nested		0
+51364519684	halo-2	halo	listed	header reference not described		0
+51364519684	halo-2	halo	listed	function whose rejudge ran out of trials		0
+51364519684	halo-2	halo	listed	out of trials with joins nested		0
+51364519684	programs-slow	programs	listed	header reference not described		0
+51364519684	programs-slow	programs	listed	function whose rejudge ran out of trials		0
+51364519684	programs-slow	programs	listed	out of trials with joins nested		0
+51364519684	snowghost-2	snowghost	listed	header reference not described		0
+51364519684	snowghost-2	snowghost	listed	function whose rejudge ran out of trials		0
+51364519684	snowghost-2	snowghost	listed	out of trials with joins nested		0
+51364519684	snowghost-0	snowghost	listed	header reference not described		0
+51364519684	snowghost-0	snowghost	listed	function whose rejudge ran out of trials		0
+51364519684	snowghost-0	snowghost	listed	out of trials with joins nested		0
