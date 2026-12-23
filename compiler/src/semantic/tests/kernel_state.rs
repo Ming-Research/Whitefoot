@@ -2337,6 +2337,42 @@ fn a_loop_of_front_rows_keeps_the_ring_capacity() {
     }
 }
 
+/// [REF-1, STATE-3, STATE-5, OP-17] in a nested loop, a row whose window is a
+/// reference two arms bound changes, of each window it may name, only what the
+/// row's cells do not give unchanged: at the outer header both rings keep their
+/// capacity under a front row, and both cells their length and elements under
+/// a growth, while the other places of both are renewed.
+#[test]
+fn a_nested_loop_through_a_joined_reference_renews_only_what_its_row_changes() {
+    let front = "if cell^.inner.len < cell^.inner.cap {\n        place_front(window: &cell^.inner, value: k);\n      }";
+    let growth = "if cell^.inner.cap <= k {\n        grow(cell: cell, capacity: k);\n      }";
+    for (window, step, grows) in [("Ring", front, false), ("Slots", growth, true)] {
+        let items = format!(
+            "struct Pair {{\n  left: Box<{window}<u64>>;\n  right: Box<{window}<u64>>;\n}}\n\nfn turn(pair: &Pair, flag: Bool, rounds: u64, k: u64) -> result: u64 writes(pair) {{\n  for (round in 0_u64..rounds) {{\n    for (again in 0_u64..rounds) {{\n      let cell = if flag {{\n        give &pair^.left;\n      }} else {{\n        give &pair^.right;\n      }}\n      {step}\n    }}\n  }}\n  return k;\n}}\n"
+        );
+        with_state_of(&items, "turn", |kept, state| {
+            let pair = root(&kept.form, storage(parameter(&kept.function, "pair")));
+            let k = parameter_value(kept, state, "k");
+            let exit = return_point(&kept.form);
+            for field in [0, 1] {
+                for (step, unchanged) in [
+                    (Step::Measure(CheckedMeasure::Capacity), !grows),
+                    (Step::Measure(CheckedMeasure::Length), grows),
+                    (Step::Index(k), grows),
+                ] {
+                    let value = state
+                        .value_at(exit, pair, &[Step::Field(field), Step::Deref, step])
+                        .expect("a value")
+                        .expect("pair holds a value");
+                    let entered = matches!(state.node(value), Node::Entry { .. });
+                    assert_eq!(entered, unchanged, "{window} {field}, {step:?}: {:?}", state.node(value));
+                }
+            }
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+}
+
 /// [REF-1, STATE-1] a reference the loop rebinds names, at its write in the
 /// body, what it named on entry or what the previous iteration rebound it
 /// to: after the loop, both targets' written field may have changed, and
