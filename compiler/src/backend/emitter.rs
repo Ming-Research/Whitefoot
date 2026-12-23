@@ -651,6 +651,9 @@ fn emit_module(
     if cleanup::program_uses_shared(program, &cleanup) {
         text.text("\n");
         text.append(cleanup::shared_runtime_declarations());
+        if program.map_values() {
+            text.append(cleanup::map_value_declarations());
+        }
     }
     // [WAIT-1] a module with no waiting definition names no frame symbol.
     if frames::program_has_frames(program) {
@@ -3052,6 +3055,32 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 wrote,
                 ..
             } => self.emit_table_unlock_entry(result, *nominal, *record, *wrote),
+            IrOperation::MapNew { nominal, capacity } => {
+                self.emit_map_new(result, ty, *nominal, *capacity)
+            }
+            IrOperation::MapOwnEntry {
+                nominal,
+                table,
+                key,
+                access,
+            } => self.emit_map_own_entry(result, *nominal, *table, *key, *access),
+            IrOperation::MapOwnEntries {
+                table, set, access, ..
+            } => self.emit_map_own_entries(result, ty, *table, *set, *access),
+            IrOperation::MapSettle { table } => self.emit_map_settle(result, *table),
+            IrOperation::MapTakeContents { table } => {
+                self.emit_map_take_contents(result, ty, *table)
+            }
+            IrOperation::MapClear { table } => self.emit_map_clear(result, *table),
+            IrOperation::StatementOpen { record } => {
+                self.emit_statement_clears(result, *record, None)
+            }
+            IrOperation::StatementBegin { record } => {
+                self.emit_statement_clears(result, *record, Some("wf__statement_begin"))
+            }
+            IrOperation::StatementEnd { record } => {
+                self.emit_statement_clears(result, *record, Some("wf__statement_end"))
+            }
             IrOperation::TableHeldEntry {
                 nominal,
                 table,

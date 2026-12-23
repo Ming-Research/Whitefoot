@@ -6,7 +6,7 @@ mod atomic;
 mod call_grain;
 mod contexts;
 mod lock_ledger;
-mod map_values;
+mod map_fields;
 mod parameters;
 mod prelude;
 pub(crate) use prelude::layout_ceiling;
@@ -32,9 +32,10 @@ pub(super) use split::{
     keep_captures, operation, payload_family_decline_detail, split_detail, split_line, splitter,
     used_captures,
 };
-pub(super) use atomic::{Root, block_bindings, expression_bindings, statement_bindings};
+pub(super) use atomic::{Below, Root, block_bindings, expression_bindings, statement_bindings};
 pub(super) use contexts::{await_site, context_wrapper, join_description, permission_site};
 pub(super) use lock_ledger::AtomicLedger;
+pub(super) use map_fields::field_maps;
 pub(super) use probe::{Needle, recognize_byte_walk};
 pub(super) use runs::lower_measure;
 pub(super) use wake::{Condition, Operand, WakeScope, callback_captures, guard_condition};
@@ -289,7 +290,6 @@ pub(super) fn lower_program_with(
     };
     let base_nominals = lower_nominals(base_types, &checked.data, &reached.nominals)?;
     let constants = lower_constants(base_types, &checked.data)?;
-    map_values::refuse_map_values(&checked.data, &reached.nominals, emitted())?;
     let mut types = physical_types::PhysicalTypes::new(
         &checked.data,
         &reached,
@@ -376,6 +376,7 @@ pub(super) fn lower_program_with(
             }
         })
         .collect::<Result<Vec<_>, LoweringFailure>>()?;
+    let map_values = checked.data.rule_set == crate::RuleSet::Draft;
     let setup = ProgramSetup {
         data: &checked.data,
         variants: &physical.variants,
@@ -396,6 +397,12 @@ pub(super) fn lower_program_with(
             lock_ledger_sources: &checked.data.lock_ledger_sources,
             target_ledger_sources: &checked.data.target_ledger_sources,
             wait_report_sources: &checked.data.wait_report_sources,
+            map_values,
+            clears_maps: map_values
+                && emitted().any(|source| {
+                    let function = &checked.data.functions[source.0 as usize];
+                    function.body.is_none() && function.name == "map_clear"
+                }),
         },
     };
     let mut functions = lower(&setup)?;
@@ -431,6 +438,16 @@ pub(super) fn lower_program_with(
                 .ok_or(LoweringFailure::InvalidCheckedProgram)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let uses_map_values = map_values
+        && nominals.iter().any(|nominal| {
+            matches!(
+                nominal.kind,
+                IrNominalKind::Shared {
+                    shape: IrShared::Map { .. },
+                    ..
+                }
+            )
+        });
     Ok(IrProgram {
         nominal_ceilings,
         nominals,
@@ -440,6 +457,7 @@ pub(super) fn lower_program_with(
         actualization,
         sequential_compute_refusal,
         recursion_budget,
+        map_values: uses_map_values,
         #[cfg(test)]
         loop_candidate_constructions,
     })
@@ -473,6 +491,12 @@ pub(super) struct LoweringContext<'program> {
     pub(super) lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     pub(super) target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     pub(super) wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
+    /// Whether maps are ordinary values, as under the draft's rules: one its
+    /// owner alone reaches is written without a lock.
+    pub(super) map_values: bool,
+    /// Whether the program clears a map, whose values a statement releases
+    /// when it ends; only asked where maps are ordinary values.
+    pub(super) clears_maps: bool,
 }
 
 pub(super) fn lower_scalar_constant(value: &CheckedValue) -> Result<IrConstant, LoweringFailure> {
@@ -935,6 +959,8 @@ struct IrBuilder<'program> {
     erasure: TypeLowering<'program>,
     nominals: &'program [IrNominal],
     elements: &'program [IrType],
+    /// [`LoweringContext::map_values`].
+    map_values: bool,
     parameters: Vec<(IrValueId, IrType)>,
     readonly_reference_parameters: Vec<IrValueId>,
     whole_read_reference_parameters: Vec<IrValueId>,
@@ -953,6 +979,7 @@ impl<'program> IrBuilder<'program> {
             erasure: context.erasure,
             nominals: context.nominals,
             elements: context.elements,
+            map_values: context.map_values,
             parameters: Vec::new(),
             readonly_reference_parameters: Vec::new(),
             whole_read_reference_parameters: Vec::new(),

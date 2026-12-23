@@ -1158,12 +1158,12 @@ MemberOrdinaryPlaces L12 proved memberOrdinaryPlaces
 MemberObjectPlaces L12 proved memberObjectPlaces
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
 MemberPlacesStable L12 proved memberPlacesStable
-# ConcurrencyProof/MemberRows.lean
-MemberRowTransfers L12 open
+# #1124 ConcurrencyProof/MemberRows.lean
+MemberRowTransfers L12 proved memberRowTransfers
 # #1125 ConcurrencyProof/MemberPending.lean
 MemberPendingTransfers L12 proved memberPendingTransfers
 # #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
-MemberStepTransfers L12 open
+MemberStepTransfers L12 proved memberStepTransfers
 # #1127 ConcurrencyProof/JoinStart.lean
 MemberJoinLaunch L12 proved memberJoinLaunch
 # #1128 ConcurrencyProof/JoinAvailable.lean
@@ -1238,10 +1238,10 @@ MemberFactsRestrict L12 proved memberFactsRestrict
 MemberBirths L12 proved memberBirths
 MemberOtherSteps L12 proved memberOtherSteps
 # #1132 proves the family in ConcurrencyProof/MemberPrefixInduction.lean from
-# the open MemberStepTransfers and MemberJoinTransfers, which the statement
+# MemberStepTransfers and the open MemberJoinTransfers, which the statement
 # takes as premises. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
 MemberPrefixInduction L12 proved memberPrefixInduction
-# These two follow once MemberStepTransfers and MemberJoinTransfers are proved.
+# These two follow once MemberJoinTransfers is proved.
 MemberPrefixPositions L12 open
 MemberPrefixesMatch L12 open
 # #917 ConcurrencyProof/MemberDefined.lean composes the four statements.

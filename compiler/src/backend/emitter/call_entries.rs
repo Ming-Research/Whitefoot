@@ -1281,6 +1281,7 @@ mod tests {
             actualization: Vec::new(),
             sequential_compute_refusal: false,
             recursion_budget: None,
+            map_values: false,
             loop_candidate_constructions: 0,
         };
         let llvm = crate::emit_llvm(&program)
