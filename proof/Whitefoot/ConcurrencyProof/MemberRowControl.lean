@@ -160,7 +160,7 @@ theorem createRuns {o : ObjId} {kind : ObjKind} {walk : Owned → List ObjId} {v
   unfold create at ok
   dsimp only at ok
   have shown := (writeShown (by rw [Machine.emit_record]; exact record) ok).2
-  have here := start.entry _ (same (Shown.after rfl rfl shown))
+  have here := start.entry _ (same (by refine Shown.after ?_ ?_ shown <;> rfl))
   obtain ⟨x, ok', edited⟩ := writeRuns
     (u := ({ u with store := u.store.setRoot (kind.root o) (some (.owned value)),
                     objects := u.objects ++ [(o, { kind, handles := 1 })],
@@ -181,7 +181,7 @@ theorem shareRuns {o : ObjId} {ob : Obj} (look : u.obj? o = some ob) (alive : 0 
   split at ok
   case isFalse => cases ok
   have shown := (writeShown (by rw [Machine.emit_record]; exact record) ok).2
-  have here := same (Shown.after rfl rfl shown)
+  have here := same (by refine Shown.after ?_ ?_ shown <;> rfl)
   obtain ⟨x, ok', edited⟩ := writeRuns
     (u := (u.setObj o { ob with handles := ob.handles + 1 }).emit y [.share o])
     (by rw [Machine.emit_store, Machine.emit_store]; exact here) ok
@@ -463,7 +463,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     case h_2 => cases ok
     rename_i w made
     cases ok
-    obtain ⟨x, made', edited⟩ := createRuns (u := u) record (agree _) made
+    obtain ⟨x, made', edited⟩ := createRuns (u := u) record (fun h => agree _ h) made
     rw [made']
     exact ⟨_, _, rfl, edited⟩
   case share o dest next =>
@@ -474,7 +474,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
     rename_i w made
     cases ok
     obtain ⟨ob, look, alive⟩ := shares o dest next rfl
-    obtain ⟨x, made', edited⟩ := shareRuns look alive record (agree _) made
+    obtain ⟨x, made', edited⟩ := shareRuns look alive record (fun h => agree _ h) made
     rw [made']
     exact ⟨_, _, rfl, edited⟩
   case scopeExit ends rel next =>
@@ -507,7 +507,7 @@ theorem controlRuns (S : Sides a b u v y s t f) (order : ∀ o i, env.overlap o 
         { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 })
       (v := v.setCounts f.origin
         { v.counts f.origin with hostCalls := (v.counts f.origin).hostCalls + 1 })
-      record agree pairs last
+      record (fun q h => agree q h) pairs last
     rw [pairs']
     simp only [last']
     exact ⟨_, _, rfl, edited⟩

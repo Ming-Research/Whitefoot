@@ -34,7 +34,7 @@ theorem agree : PlaceAgrees aggregate keyed slot := by
   refine ⟨by decide, ?_⟩
   rintro ⟨r, path⟩ covers
   obtain ⟨same, d, rest⟩ := ov_covers_iff.mp covers
-  change root = r at same
+  change r = root at same
   change [0] ++ d = path at rest
   subst same rest
   rfl
