@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# The build the fast workflow keeps for each work of the wf-agents engine, on
-# the 14900K, where every runner runs as one user with one home.
+# The fast workflow's test selection, and the build a self-hosted runner kept for
+# each work of the wf-agents engine, where every runner ran as one user with one
+# home. The workflow runs on hosted runners and calls `names`, `select` and
+# `cargo-args`.
 #
 #   fast-state.sh take WORK CHECKOUT
 #   fast-state.sh release

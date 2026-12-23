@@ -130,9 +130,9 @@ completion criterion were refused.
   (the machine-code identity check) with their unit tests. The prototype
   runner is the one frozen at the commit `accept.py` names, reached through
   the retention tag `par-demand-prototype`; it is extracted at run time and
-  never committed. Run on request by `par-default-accept.yml`, whose smoke
-  mode runs on a hosted runner and whose pilot and main modes run only on the
-  i9-14900K; never a gate, and no gate group runs the tools' self-tests. Until
+  never committed. Run on request by `par-default-accept.yml`, a smoke check on
+  a hosted runner that gives no verdict; never a gate, and no gate group runs
+  the tools' self-tests. Until
   the compiler of Whitefoot#468 is on main, a smoke dispatched from main stops
   at the identity step, which reports the sequential and demand images
   differing. No result is recorded yet.

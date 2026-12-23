@@ -187,9 +187,8 @@ python3 -B compare.py reduce --out OUT [--floor "lookup-hit:1000=0.0123,..."]
 sizes and rounds; `raw.tsv`, `memory.tsv`, `hold.tsv`, `tail.tsv` and
 `shrink.tsv` hold every row; `summary.txt` is the reduction. The workflow
 that runs it uploads them with the images.
-On the 14900K the default CPU is 2, one hyperthread of a P core other than
-CPU 0. A hosted runner shares its host, so its runs show the instrument
-working and decide nothing.
+`--cpu` names the CPU the host's timed processes are pinned to. A hosted runner
+shares its host, so its runs show the instrument working and decide nothing.
 
 ## Limits
 
