@@ -733,7 +733,7 @@ theorem filter_kept (life : Life m u) (dead : DeadZero m) {t : Strand P} (owes :
 
 /-- A frozen value or word whose object's life has not ended keeps that fact
 at the earlier machine. Other places are compared on the isolated side. -/
-theorem retained_back (life : Life m u) {k : Machine P} {t : Strand P} {p : Place}
+private theorem retained_back (life : Life m u) {k : Machine P} {t : Strand P} {p : Place}
     (h : MemberRetained u k t p) : MemberRetained m k t p := by
   cases hr : p.root with
   | frozen o =>

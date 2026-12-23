@@ -1157,13 +1157,13 @@ occurrences in the walk, using its permutation of the value's handles from
 `MemberResources`, and `put_count` in `OwnProofs/HandleCount.lean` bounds
 them by what the store holds before the release. `endHandlesOk` then ends
 them by induction, one occurrence at each step. The place can be cleared
-because it holds a value (`StateProof.setAt_of_at`). For an end of life the
+because it exists (`StorePut.putDefined`). For an end of life the
 receiver, walk and root come from `MemberResources`.
 
 The actual side takes one step. If the head is object cleanup, the run
 alone stays. If the head is a program release or a drop, the run alone
 has the same head, and `needs` or the agreement at the member's own
-bindings makes its step the same change. The run alone then takes the
+bindings makes its step the same change (`MemberEdits.Edited`). The run alone then takes the
 cleanup that step may have queued, up to its next program place or an
 empty queue (`settle`). That ends because a cleanup step lowers the weight
 of the live records plus the length of the queue: an end of life clears a
