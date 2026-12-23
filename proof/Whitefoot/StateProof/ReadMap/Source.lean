@@ -590,30 +590,19 @@ theorem substB_var (m : List (String × Term)) (bs : List Binder) :
   rw [List.map_map]
   rfl
 
-/-- The binders a substitution makes have the form, and the renaming reads
-every bound variable of the clause under a name of the clause it makes. -/
-theorem binders_subst {m : List (String × Term)} (hm : ReadImages m) (c : RangeClause) :
+/-- The renaming of a range clause's binders reads every one of them under a
+name of the clause a substitution makes. -/
+theorem renamed_binders {avoid : List String} (c : RangeClause) :
     ∀ (bs : List Binder) (V V' : List String) (ren : List (String × Term)) (used : List String),
-      (∀ b ∈ bs, b ∈ c.binders) → BindersShaped V bs →
-      Renamed (avoidOf m) (usedOf (avoidOf m) c) V V' ren used →
-      BindersShaped V' ((renameBinders (avoidOf m) ren used bs).1.map (substB m)) ∧
-        ∃ used', Renamed (avoidOf m) (usedOf (avoidOf m) c) (bs.map (·.var) ++ V)
-          ((renameBinders (avoidOf m) ren used bs).1.map (·.var) ++ V')
-          (renameBinders (avoidOf m) ren used bs).2 used'
-  | [], V, V', ren, used, _, _, h => ⟨trivial, used, h⟩
-  | b :: bs, V, V', ren, used, hsub, hs, h => by
-    have hbmem : b ∈ c.binders := hsub b List.mem_cons_self
-    obtain ⟨h', -⟩ := h.step (fun w hw => used_avoid hw) (used_var hbmem)
-    obtain ⟨h1, used', h2⟩ := binders_subst hm c bs _ _ _ _
-      (fun b0 hb0 => hsub b0 (List.mem_cons_of_mem _ hb0)) hs.2 h'
+      (∀ b ∈ bs, b ∈ c.binders) → Renamed avoid (usedOf avoid c) V V' ren used →
+      ∃ used', Renamed avoid (usedOf avoid c) (bs.map (·.var) ++ V)
+        ((renameBinders avoid ren used bs).1.map (·.var) ++ V') (renameBinders avoid ren used bs).2 used'
+  | [], V, V', ren, used, _, h => ⟨used, h⟩
+  | b :: bs, V, V', ren, used, hsub, h => by
+    obtain ⟨h', -⟩ := h.step (fun w hw => used_avoid hw) (used_var (hsub b List.mem_cons_self))
+    obtain ⟨used', h2⟩ := renamed_binders c bs _ _ _ _ (fun b0 hb0 => hsub b0 (List.mem_cons_of_mem _ hb0)) h'
     rw [renameBinders_cons]
-    refine ⟨⟨⟨?_, ?_⟩, h1⟩, used', h2.congr (fun x => ?_) (fun x => ?_)⟩
-    · show Shaped V' ((b.lo.substMany ren).substMany m)
-      rw [subst_subst]
-      exact shaped_map b.lo hs.1.1 (fun y hy => img_shaped hm rfl h (used_lo hbmem hy))
-    · show Shaped V' ((b.hi.substMany ren).substMany m)
-      rw [subst_subst]
-      exact shaped_map b.hi hs.1.2 (fun y hy => img_shaped hm rfl h (used_hi hbmem hy))
+    refine ⟨used', h2.congr (fun x => ?_) (fun x => ?_)⟩
     · simp only [List.map_cons, List.cons_append, List.mem_cons, List.mem_append]
       constructor
       · rintro (h1 | h1 | h1)
@@ -635,6 +624,26 @@ theorem binders_subst {m : List (String × Term)} (hm : ReadImages m) (c : Range
         · exact Or.inl h1
         · exact Or.inr (Or.inr h1)
 
+/-- The binders a substitution makes have the form. -/
+theorem binders_subst {m : List (String × Term)} (hm : ReadImages m) (c : RangeClause) :
+    ∀ (bs : List Binder) (V V' : List String) (ren : List (String × Term)) (used : List String),
+      (∀ b ∈ bs, b ∈ c.binders) → BindersShaped V bs →
+      Renamed (avoidOf m) (usedOf (avoidOf m) c) V V' ren used →
+      BindersShaped V' ((renameBinders (avoidOf m) ren used bs).1.map (substB m))
+  | [], _, _, _, _, _, _, _ => trivial
+  | b :: bs, V, V', ren, used, hsub, hs, h => by
+    have hbmem : b ∈ c.binders := hsub b List.mem_cons_self
+    obtain ⟨h', -⟩ := h.step (fun w hw => used_avoid hw) (used_var hbmem)
+    have h1 := binders_subst hm c bs _ _ _ _ (fun b0 hb0 => hsub b0 (List.mem_cons_of_mem _ hb0)) hs.2 h'
+    rw [renameBinders_cons]
+    refine ⟨⟨?_, ?_⟩, h1⟩
+    · show Shaped V' ((b.lo.substMany ren).substMany m)
+      rw [subst_subst]
+      exact shaped_map b.lo hs.1.1 (fun y hy => img_shaped hm rfl h (used_lo hbmem hy))
+    · show Shaped V' ((b.hi.substMany ren).substMany m)
+      rw [subst_subst]
+      exact shaped_map b.hi hs.1.2 (fun y hy => img_shaped hm rfl h (used_hi hbmem hy))
+
 /-- A clause of the form keeps it under a capture-avoiding substitution of
 reads, whatever the size of the clause this makes. -/
 theorem shaped_subst {m : List (String × Term)} (hm : ReadImages m) :
@@ -653,8 +662,9 @@ theorem shaped_subst {m : List (String × Term)} (hm : ReadImages m) :
     show BindersShaped [] (callerClause m c).binders ∧
       ∀ g ∈ (callerClause m c).guards ++ (callerClause m c).concl,
         RelShaped ((callerClause m c).binders.map (·.var)) g
-    obtain ⟨h1, used', h2⟩ := binders_subst hm c c.binders [] [] [] (usedOf (avoidOf m) c) (fun _ hb => hb) h.1
-      (Renamed.start _ _)
+    have h1 := binders_subst hm c c.binders [] [] [] (usedOf (avoidOf m) c) (fun _ hb => hb) h.1 (Renamed.start _ _)
+    obtain ⟨used', h2⟩ := renamed_binders c c.binders [] [] [] (usedOf (avoidOf m) c) (fun _ hb => hb)
+      (Renamed.start (avoidOf m) _)
     rw [callerClause_binders, callerClause_guards, callerClause_concl, substB_var]
     refine ⟨h1, fun g hg => ?_⟩
     have h3 := h2.congr (W := c.binders.map (·.var))
