@@ -1362,6 +1362,8 @@ theorem rowTailSelections : RowTailSelections := by
   have tyAt : (paramTys d.R.prog d.fn)[i]? = some t := by
     simp [paramTys, d.body, param]
   obtain ⟨now, hnow, typedNow⟩ := any_witness (argument_at args _ _ i p t sources hp tyAt)
+  replace hnow : d.snapshot ((d.captures pre).accesses +
+      ((args.take i).flatMap (argAccesses d.widths d.context (d.captures pre).input)).length) = some now := hnow
   obtain ⟨y, hy, ty⟩ := any_witness typedNow
   have nd := fresh_noDeref hy
   have notState : ∀ z, p.root ≠ .state z := place_not_state d.toRowRun callMem (ref_place hmem)

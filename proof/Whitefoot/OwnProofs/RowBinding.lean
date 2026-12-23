@@ -400,7 +400,7 @@ theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
   have he : e ∈ d.node.evs := by simp [events]
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
   obtain ⟨reads, batch, allRead, unique⟩ :=
-    binder_accesses (c := d.context) (a := a.input) (k := a.index) typed member
+    binder_accesses (kw := d.widths) (c := d.context) (a := a.input) (k := a.index) typed member
   have endIndex : stop = start + reads.length + e.boundRefs.length := by
     have h : d.captures (pre ++ [e]) = captureEvent d.context (d.R.val d.m d.f) d.f.act d.snapshot a e := by
       simp [RowRun.captures, capturesThrough, a, List.foldl_append]

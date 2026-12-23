@@ -1235,10 +1235,10 @@ private theorem bound_batch_after_reads (c : Ctx Ty) (a : AState Ty) (k : Nat) (
     | none => simp [h] at ht
     | some t =>
       exact ⟨_, by simp [evAccesses, h, Ev.boundRefs, bindingWrite],
-        direct_resolve c a (p.extend [.range t lo hi])⟩
+        direct_resolve (kw := kw) c a (p.extend [.range t lo hi])⟩
   | selectRef p v bs =>
     exact ⟨_, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindingWrite],
-      direct_resolve c a p⟩
+      direct_resolve (kw := kw) c a p⟩
   | formEntries x m keys i =>
     refine ⟨resolveAccesses kw c a m ++ resolveAccesses kw c a keys ++ [⟨.read, resolve a keys, false, some keys, none⟩],
       by simp [evAccesses, Ev.boundRefs, bindingWrite], ?_⟩

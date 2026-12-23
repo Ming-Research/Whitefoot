@@ -1204,7 +1204,7 @@ private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k 
   | ret s r =>
     simpa only [evAccesses] using leaves ((s.map Src.leaves).getD []) (fun y hy => List.mem_append.mpr (.inl hy))
   | select l _ _ _ | destructure l _ _ =>
-    have h := consumes_leaf (c := c) good l fun x hx => names x (by simp [Ev.names, hx])
+    have h := consumes_leaf (kw := kw) (c := c) good l fun x hx => names x (by simp [Ev.names, hx])
     simp only [evAccesses, targets_append, h, true_and]
     split <;> simp
   | call fn args ws dest tail =>

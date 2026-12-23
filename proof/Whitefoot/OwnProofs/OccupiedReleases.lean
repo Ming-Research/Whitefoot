@@ -1287,7 +1287,7 @@ private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
     refine leaf_full ?_ hl
     intro p hm
     apply parts
-    rw [(event_takes c a k e ho hp).2]
+    rw [(event_takes (kw := kw) c a k e ho hp).2]
     exact List.mem_map_of_mem (move_mem.mpr hm)
   cases e <;> try exact empty
   all_goals try solve | simp [Ordinary, Ev.endsStep] at ho
