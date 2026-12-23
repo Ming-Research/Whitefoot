@@ -11,9 +11,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Unmutated, three runs
+      - name: Unmutated, twenty runs
         run: |
-          for i in 1 2 3; do
+          for i in $(seq 20); do
             perl .github/run-check.pl map-normal make -C compiler concurrent-map-test CC=clang
           done
       - name: Mutants
@@ -43,94 +43,4 @@ jobs:
             grep -E "concurrent-map-test:|Error|error:" "$RUNNER_TEMP/$mutant.log" | head -20
             echo "=== $mutant exit $status"
             git checkout -q -- compiler/src
-          done
-
-  self-tests:
-    name: new tests against the old code
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Run check's tests against main's run-check.pl
-        run: |
-          git show origin/main:.github/run-check.pl > .github/run-check.pl
-          status=0; sh .github/test-run-check.sh > "$RUNNER_TEMP/log" 2>&1 || status=$?
-          tail -30 "$RUNNER_TEMP/log"; echo "exit $status"
-          git checkout -q -- .github
-      - name: The same tests against this commit
-        run: sh .github/test-run-check.sh 2>&1 | tail -5
-
-  lookup:
-    name: a cache that was not saved
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - name: Make a directory to keep
-        run: mkdir kept && echo a > kept/a
-      - uses: ./.github/actions/cache-save
-        with:
-          path: kept
-          key: tmp-w1673-kept-${{ github.sha }}-${{ github.run_id }}
-      - uses: ./.github/actions/cache-save
-        with:
-          path: not-there
-          key: tmp-w1673-absent-${{ github.sha }}-${{ github.run_id }}
-      - name: Show the summary
-        run: echo "done"
-
-  windows:
-    name: Windows handle checks, normal and mutated
-    runs-on: windows-2025
-    timeout-minutes: 30
-    env:
-      WINDOWS_CLANG: clang --target=x86_64-w64-windows-gnu
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install the pinned llvm-mingw
-        run: |
-          set -euo pipefail
-          root=$(bash .github/toolchain/fetch-llvm-mingw.sh .github/toolchain/llvm-assets.json \
-            "$RUNNER_TEMP/llvm-mingw-archives" "$RUNNER_TEMP/llvm-mingw" | tail -n 1)
-          cygpath -w "$root/bin" >> "$GITHUB_PATH"
-      - name: Build the images
-        run: |
-          if ! command -v make > /dev/null; then choco install make --yes --no-progress; fi
-          make -C compiler -j"${NUMBER_OF_PROCESSORS:?}" completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
-            WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion"
-      - name: Unmutated probe
-        run: |
-          probe="$RUNNER_TEMP/completion/windows-ordinary-values-probe.exe"
-          dir="$RUNNER_TEMP/completion/ordinary-values"; mkdir -p "$dir"
-          "$probe" "$dir" text
-          for helpers in 0 2; do
-            for group in file directory tcp; do
-              WF_IO_HELPERS="$helpers" "$probe" "$dir" "$group"
-            done
-          done
-      - name: One handle kept at each open of a file
-        run: |
-          cat > "$RUNNER_TEMP/mutate.py" <<'PY'
-          import re
-          p = 'compiler/src/backend/ordinary_values.c'
-          s = open(p, encoding='utf-8', newline='').read()
-          for name in ('wf__body_open_read', 'wf__body_open_file'):
-              s, n = re.subn(r'(\nvoid %s\([^{]*\{\r?\n    wf_host_operation operation;)' % name,
-                             r'\1\n#if defined(_WIN32)\n    (void)CreateEventW(NULL, 0, 0, NULL);\n#endif', s)
-              assert n == 1, (name, n)
-          open(p, 'w', encoding='utf-8', newline='').write(s)
-          PY
-          python -I "$(cygpath -w "$RUNNER_TEMP/mutate.py")"
-          make -C compiler -j"${NUMBER_OF_PROCESSORS:?}" completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
-            WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion" > /dev/null
-          probe="$RUNNER_TEMP/completion/windows-ordinary-values-probe.exe"
-          dir="$RUNNER_TEMP/completion/ordinary-values-mutant"; mkdir -p "$dir"
-          for group in text file directory; do
-            status=0; "$probe" "$dir" "$group" > "$RUNNER_TEMP/$group.log" 2>&1 || status=$?
-            tail -5 "$RUNNER_TEMP/$group.log"; echo "mutant group $group exit $status"
           done
