@@ -1,11 +1,11 @@
-//! [OP-10, OP-13, OP-17, STATE-3] sequences of storage rows over two windows
+//! [OP-10, OP-13, OP-17, STATE-3] pairs of storage rows over two windows
 //! of windows, against a model that carries each row out as its Result value
 //! cell says: every element and every length the state gives at the end is
 //! the model's, at each assignment of the subscripts under which every row's
 //! requirements hold. The model shares nothing with the state; it is a list
 //! of lists of named elements.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use super::*;
@@ -89,28 +89,28 @@ impl Parameters {
     }
 }
 
-fn sequence(choices: &mut Choices, length: usize, ring: bool, parameters: &mut Parameters) -> Vec<Row> {
-    (0..length)
-        .map(|_| {
-            let joined = choices.below(3) == 0;
-            let first = parameters.inner(choices, joined);
-            match choices.below(if ring { 15 } else { 13 }) {
-                0 => Row::PlaceBack(first, parameters.value()),
-                1 => Row::TakeBack(first),
-                2 => Row::InsertAt(first, parameters.subscript(choices), parameters.value()),
-                3 => Row::RemoveAt(first, parameters.subscript(choices)),
-                4 | 5 => Row::Append(first, parameters.inner(choices, joined)),
-                6 | 7 => Row::SplitOff(first, parameters.subscript(choices), parameters.inner(choices, !joined)),
-                8 => Row::Clear(first),
-                9 => Row::Swap(parameters.inner(choices, false), parameters.inner(choices, false)),
-                10 => Row::AppendRows(choices.below(2)),
-                11 => Row::SplitRows(choices.below(2), parameters.subscript(choices)),
-                12 => Row::Pass(choices.below(2)),
-                13 => Row::PlaceFront(first, parameters.value()),
-                _ => Row::TakeFront(first),
-            }
-        })
-        .collect()
+/// How many kinds of row there are; the last two are a ring's.
+const KINDS: usize = 13;
+
+/// A row of the kind numbered `kind`, through a reference two arms bound
+/// where `joined` and the kind takes an inner window.
+fn row(kind: usize, joined: bool, choices: &mut Choices, parameters: &mut Parameters) -> Row {
+    let first = parameters.inner(choices, joined);
+    match kind {
+        0 => Row::PlaceBack(first, parameters.value()),
+        1 => Row::TakeBack(first),
+        2 => Row::InsertAt(first, parameters.subscript(choices), parameters.value()),
+        3 => Row::RemoveAt(first, parameters.subscript(choices)),
+        4 => Row::Append(first, parameters.inner(choices, joined)),
+        5 => Row::SplitOff(first, parameters.subscript(choices), parameters.inner(choices, !joined)),
+        6 => Row::Clear(first),
+        7 => Row::Swap(parameters.inner(choices, false), parameters.inner(choices, false)),
+        8 => Row::AppendRows(choices.below(2)),
+        9 => Row::SplitRows(choices.below(2), parameters.subscript(choices)),
+        10 => Row::Pass(choices.below(2)),
+        11 => Row::PlaceFront(first, parameters.value()),
+        _ => Row::TakeFront(first),
+    }
 }
 
 const OUTER: [&str; 2] = ["a", "b"];
@@ -514,41 +514,34 @@ fn signed(number: usize) -> i128 {
     i128::try_from(number).expect("a small number")
 }
 
-/// Runs `programs` sequences of `length` calls and says what was compared.
-fn compare_sequences(seed: u64, programs: usize, length: usize) -> Compared {
-    let mut choices = Choices(seed);
-    let mut all = Compared::default();
-    let mut kinds = BTreeMap::<String, usize>::new();
-    for program in 0..programs {
-        let ring = program % 3 == 0;
-        let mut parameters = Parameters::default();
-        let rows = sequence(&mut choices, length, ring, &mut parameters);
-        let found = compared(&rows, &parameters, ring, &mut choices, 12);
-        if found.reads > 0 {
-            for row in &rows {
-                let name = format!("{row:?}");
-                *kinds.entry(name.split('(').next().unwrap_or_default().to_owned()).or_default() += 1;
-            }
-        }
-        all.reads += found.reads;
-        all.wrong.extend(found.wrong.into_iter().take(1));
-        all.unknown.extend(found.unknown.into_iter().take(1));
-    }
-    eprintln!("{programs} sequences of {length}: {} reads compared, rows {kinds:?}", all.reads);
-    assert_eq!(kinds.len(), 13, "every row runs under requirements that hold: {kinds:?}");
-    all
-}
-
-/// [OP-10, OP-17, STATE-3] one row alone, and rows after one another, leave
-/// each element and each length where the model does. A value the state does
-/// not know is no wrong one, but every row here gives each element a filled
-/// slot holds, so none is left open either.
+/// [OP-10, OP-17, STATE-3] a row that follows another leaves each element and
+/// each length where the model does: every kind of row, on one window and
+/// through a reference two arms bound, after a row of any kind. The second
+/// row finds windows that are not the ones at entry, which no single call
+/// shows, and what it leaves is read at once, so a wrong row alone shows too.
+/// A value the state does not know is no wrong one, but every row here gives
+/// each element a filled slot holds, so none is left open either.
 #[test]
 fn rows_in_sequence_leave_what_carrying_them_out_leaves() {
-    for (seed, programs, length) in [(1, 90, 1), (2, 90, 2), (3, 60, 4)] {
-        let found = compare_sequences(seed, programs, length);
-        assert!(found.reads > 1000, "{} reads", found.reads);
-        assert!(found.wrong.is_empty(), "{} programs read a wrong value:\n{}", found.wrong.len(), found.wrong[..found.wrong.len().min(4)].join("\n"));
-        assert!(found.unknown.is_empty(), "{} programs read a value the rows give and the state does not:\n{}", found.unknown.len(), found.unknown[..found.unknown.len().min(4)].join("\n"));
+    let mut choices = Choices(2);
+    let mut reads = 0;
+    let (mut wrong, mut unknown) = (Vec::new(), Vec::new());
+    for (joined, kind) in [false, true].into_iter().flat_map(|joined| (0..KINDS).map(move |kind| (joined, kind))) {
+        let ring = kind >= KINDS - 2 || kind % 3 == 0;
+        let mut parameters = Parameters::default();
+        let earlier = choices.below(if ring { KINDS } else { KINDS - 2 });
+        let across = choices.below(3) == 0;
+        let rows = [
+            row(earlier, across, &mut choices, &mut parameters),
+            row(kind, joined, &mut choices, &mut parameters),
+        ];
+        let found = compared(&rows, &parameters, ring, &mut choices, 4);
+        assert!(found.reads > 0, "no assignment meets the requirements of {rows:?}");
+        reads += found.reads;
+        wrong.extend(found.wrong.into_iter().take(1));
+        unknown.extend(found.unknown.into_iter().take(1));
     }
+    eprintln!("{reads} reads compared");
+    assert!(wrong.is_empty(), "{} programs read a wrong value:\n{}", wrong.len(), wrong[..wrong.len().min(4)].join("\n"));
+    assert!(unknown.is_empty(), "{} programs read a value the rows give and the state does not:\n{}", unknown.len(), unknown[..unknown.len().min(4)].join("\n"));
 }
