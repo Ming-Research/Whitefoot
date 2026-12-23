@@ -1,5 +1,6 @@
-import Fixtures.FirstCaseCorners
 import Fixtures.DeclaredPlaces
+import Fixtures.FirstCaseCorners
+import Fixtures.FirstCaseStates
 import Whitefoot.StateAcceptance
 
 /-!
@@ -126,9 +127,9 @@ private def sharedFailures (what text : String) : List String :=
   | some src =>
     let prm := FirstCaseCorners.releasing [("main", binderName "cell" [0]), ("main", binderName "more" [1])]
     let o := Kernel.run ({ source := src, params := prm } : SourceCodeK) {} 4000
-    let sym := srcCode prm (stateParamsOf prm src) src
+    let sym := Kernel.srcCode prm (Kernel.stateParamsOf prm src) src
     (if FirstCaseCorners.endsWith (some o) 0 then [] else [s!"{what}: {FirstCaseCorners.shown (some o)}"]) ++
-      (incompleteFlow prm src sym (Kernel.statesOf sym firstCaseDerives)).map fun p => s!"{what}: no edge at {reprStr p}"
+      (incompleteFlow prm src sym (Kernel.statesOf sym Kernel.firstCaseDerives)).map fun p => s!"{what}: no edge at {reprStr p}"
 
 #eval show IO Unit from do
   let bad := sharedFailures "control: a share a binding takes" (sharedMain [] ["  let more = shared_share::<u8>(shared: &cell);"]) ++

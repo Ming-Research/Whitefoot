@@ -79,6 +79,7 @@ import Fixtures.DerivationStatementChecks
 import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
+import Fixtures.MissingStepsTesting
 import Fixtures.Modules
 import Fixtures.ModuleStatements
 import Fixtures.ModuleLocality
