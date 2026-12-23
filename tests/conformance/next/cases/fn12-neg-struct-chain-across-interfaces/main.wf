@@ -2,6 +2,6 @@ alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
 fn main() -> status: ExitStatus pure {
-  doc "Each module's Link names the next module's at two types.";
+  doc "Each module's Link names the next module's at seven types.";
   return exit_status(code: 0_u8);
 }

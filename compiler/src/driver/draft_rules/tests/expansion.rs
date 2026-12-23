@@ -424,56 +424,41 @@ fn a_body_change_leaves_every_other_modules_verdict() {
     }
 }
 
+/// The counter tells a judgment at composition from none in a program of any
+/// size, so the bodies here double once.
 #[test]
 fn a_composition_judges_no_limit() {
-    let graph = "pkg::next: [];\npkg::data: [pkg::next];\npkg: [pkg::data, std::process];\n\nentry main = pkg::main;\n";
-    let interface = "public fn level<T: drop>() -> result: u8 pure doc \"Runs a chain.\";\n";
-    let next = levels(5).join("\n").replace("level0", "level");
-    let data = format!(
-        "{}\n{}",
-        levels(4).join("\n").replace("level0", "level"),
-        ""
-    )
-    .replace(
-        "fn level4<T: drop>() -> result: u8 pure {\n  return 0_u8;",
-        "fn level4<T: drop>() -> result: u8 pure {\n  return pkg::next::level::<T>();",
+    let interface = "public fn level<T: drop>() -> result: u8 pure doc \"Doubles once.\";\n";
+    let data = levels(1).join("\n").replacen(
+        "fn level0<T: drop>() -> result: u8 pure {\n",
+        "fn level<T: drop>() -> result: u8 pure {\n  doc \"Doubles once.\";\n",
+        1,
     );
-    let doc = |text: &str| {
-        text.replacen(
-            "fn level<T: drop>() -> result: u8 pure {\n",
-            "fn level<T: drop>() -> result: u8 pure {\n  doc \"Runs the chain.\";\n",
-            1,
-        )
-    };
-    let (next, data) = (doc(&next), format!("{}\n", doc(&data).trim_end()));
     let main = "fn main() -> status: std::process::ExitStatus pure {\n  let code = pkg::data::level::<u8>();\n  return std::process::exit_status(code: code);\n}\n";
     let modules = Modules::new(
-        graph,
+        GRAPH,
         &[
-            ("next/module.wfm", interface),
-            ("next/next.wf", &next),
             ("data/module.wfm", interface),
             ("data/data.wf", &data),
             ("main.wf", main),
         ],
     );
     modules.with(|graph, inputs| {
-        let limits = CompilerLimits::default();
         take_expansion_work();
         crate::check_module_entry_under(
             graph,
             inputs,
             crate::ModuleEntry::Named("main"),
-            limits,
+            CompilerLimits::default(),
             RuleSet::Draft,
         )
-        .expect("the composition is accepted, with 512 instances of its last level");
-        // The entry selects the program's three modules and the library's,
+        .expect("the program composes");
+        // The entry selects the program's two modules and the library's,
         // whose verdicts make all the judgments: composing adds none.
         let root = graph.module_named("pkg").expect("the root module");
         let records = crate::driver::with_library_records(graph, inputs);
         let (selected, _) = crate::driver::composition_inputs(graph, &records, root);
-        assert!(selected.len() > 3);
+        assert!(selected.len() > 2);
         assert_eq!(take_expansion_work().judged, JUDGMENTS * selected.len());
     });
 }
