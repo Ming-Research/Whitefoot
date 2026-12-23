@@ -5057,7 +5057,7 @@ rejection is the only one, and each keeps the form and the consumed
 arguments' apartness. Realization also checks the actual descriptor address
 at formation and at each ordinary write. -/
 
-/-- Whether the analysis rejects program `L` by TYPE-2 at the nodes `at_`
+/-- Whether the analysis rejects program `L` by TYPE-2 at `nodes`
 alone, where the program keeps the other two premises of the judgment. -/
 def writesWordAt (L : Lowered) (nodes : List Nat) : Bool :=
   rejectionsOf L == nodes.map (fun n => s!"TYPE-2 at node {n}") &&
