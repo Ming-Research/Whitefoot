@@ -145,7 +145,7 @@ theorem owed_step (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live :
     · rcases List.mem_cons.mp h with h | h
       · exact here (.inr ⟨w, h.symm⟩)
       · exact .inr ⟨w, List.mem_append_right _ h⟩
-  · unfold Covers at c ⊢
+  · unfold StrandCount.Covers at c ⊢
     rw [frames, pending]
     rcases c with c | c | ⟨c, _⟩
     · exact .inl c
@@ -247,7 +247,7 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live : m
           · split at hr
             · rename_i w hw
               cases hr
-              exact ⟨ob, w, found, rfl, hw, rfl⟩
+              exact ⟨ob, w, found, by cases ob; cases kind; rfl, hw, rfl⟩
             · cases hr
       obtain ⟨ob, w, found, eq, walk_, rfl⟩ := life
       have mv : Moves st.id st.holding [] [] (fun _ => 0) (fun _ => 0) m
@@ -372,7 +372,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
                 (st.reached (Place.binding g.act name)) v = .ok M' := wrote
             rw [Strand.reached_nil redirect, Except.ok.inj joined] at wrote
             have start := Moves.emit (s := st.id) (hs := st.holding) m st.id ([i].map EvKind.join)
-            have put := Moves.write (start.unique unique) wrote (count.out mem start)
+            have put := Moves.write (s := st.id) (start.unique unique) wrote (count.out mem start)
               (fun _ h => ExitSeparate.writeHolding_mem within h) (fun a' x root' _ => by
                 rw [← (Root.binding.inj (root.symm.trans root')).1]
                 exact own)
@@ -591,6 +591,7 @@ theorem start : Count R (fun _ => 0) (Machine.start R.code : Machine P) := by
     cases root
   · rw [storeHandles_start]
     simp [Machine.start, Machine.outstanding, Machine.obj?, hands, part, mark, heldCount, Mode.begun]
+    split <;> rfl
   · rw [state] at h
     cases h
   · rw [List.mem_singleton.mp hy]
