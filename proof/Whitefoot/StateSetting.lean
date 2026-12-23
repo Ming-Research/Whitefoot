@@ -308,12 +308,14 @@ inductive Ver where
   | value (v : String)
   /-- The new version a step that writes a place of an old version gives. -/
   | write (old : String) (place : SPath) (w : WriteKind)
-  /-- Through a captured selection. An empty path is an effect
-  covering the element storage of the entire selection. -/
+  /-- Through a captured selection, at an offset of it or below one. -/
   | slots (old : String) (src : RangeSource) (place : SPath) (w : WriteKind)
-  /-- A row selector can write several disjoint parts of one version.
-  The version has one input for all those parts. -/
-  | region (old : String) (src : RangeSource) (row : RowRegion)
+  /-- What one entry of a call's row writes. The entry's places are those it
+  selects in the version `before`, the root's at the call: a call evaluates
+  every entry before any of them writes [EFF-5]. Each part of `old` at one of
+  the places takes the part there of the version's one input, the root's
+  content after the call. -/
+  | region (old before : String) (src : RangeSource) (row : RowRegion)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
   | cond (c : Cond) (choice : Option TargetChoice) (chosen other : String)

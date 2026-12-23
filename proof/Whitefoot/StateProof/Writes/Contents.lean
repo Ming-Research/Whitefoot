@@ -277,7 +277,7 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
     (ha : rangeAddress σ st v (st.rangeSource root ref) path = some (p, q)) :
     Written q h (contentIn (evalAll σ v st) old) (nodeContent σ u (evalAll σ u S) S.tyOf
       ⟨name, .ver (.slots old (st.rangeSource root ref) path wk), ty⟩) := by
-  obtain ⟨hne, _, _, _, w, _, hw, _, _, hset⟩ := address_parts ha
+  obtain ⟨_, _, _, _, w, _, hw, _, _, hset⟩ := address_parts ha
   have hw' : contentValue (evalAll σ v st) old = some w := by
     have h1 : (st.rootVer root).bind (contentValue (evalAll σ v st)) = some w := hw
     rw [hr] at h1
@@ -298,10 +298,6 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
     intro he
     rw [he] at hs
     cases w <;> simp [Owned.setAt] at hs
-  have hemp : path.isEmpty = false := by
-    cases path with
-    | nil => exact absurd rfl hne
-    | cons _ _ => rfl
   refine Or.inr ⟨w, w', hq, contentValue_some hw', ?_, hs⟩
   have key : ∀ y, y = ownedOf h → (w.setAt q y).map Held.owned = some (.owned w') := by
     rintro _ rfl
@@ -309,14 +305,14 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
     rfl
   cases wk with
   | value x =>
-    simp only [nodeContent, hold', hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.bind_some, ha']
+    simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha']
     exact key _ ((contentValue_eq _ _).trans
       (congrArg ownedOf (show h = contentIn (evalAll σ u S) x from hh).symm))
   | effect =>
-    simp only [nodeContent, hold', hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.bind_some, ha']
+    simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha']
     exact key _ (congrArg ownedOf (show u.own name = h from hh))
   | consumed =>
-    simp only [nodeContent, hold', hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.bind_some, ha']
+    simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha']
     exact key _ (congrArg ownedOf (show h = none from hh).symm)
 
 /-- The version a write of a path of a root makes holds the written content

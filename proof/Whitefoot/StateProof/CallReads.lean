@@ -328,7 +328,7 @@ theorem foldl_indexed {α β : Type} (P : Nat → β → Prop) (g : β → α ×
 
 theorem writeThrough_wrote {site : String} {i : Nat} {st t : State σ} (h : Wrote site i 0 st t)
     (hst : ∀ n ∈ st.nodes, ¬ Prefixed site n.name) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : Option RowRegion) :
+    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : Option (RowRegion × List (String × String))) :
     Wrote site (i + 1) 0 st (t.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine Wrote.mono (foldl_indexed (fun j t => Wrote site i j st t) _ ?_ targets 0 t h)
@@ -349,6 +349,7 @@ theorem callWritten_wrote {st : State σ} (hw : st.WellFormed = true) (info : Ca
     (hst : ∀ n ∈ st.nodes, ¬ Prefixed info.site n.name) :
     ∃ N, Wrote info.site N 0 st (callWritten σ st info) := by
   unfold callWritten
+  dsimp only
   refine ⟨_, foldl_indexed (fun i t => Wrote info.site i 0 st t) _ ?_ _ 0 st (Wrote.refl hw)⟩
   intro i t x h
   obtain ⟨r, row⟩ := x
@@ -672,7 +673,7 @@ theorem formed_of {info : CallInfo σ} {st : State σ} (h : info.formedIn st = t
   rw [Bool.and_eq_true] at h
   have h := h.1
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩, h11⟩, h12⟩, h13⟩, _⟩, h15⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, _⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩, h11⟩, h12⟩, h13⟩, _⟩, h15⟩ := h
   refine ⟨beq_iff_eq.1 h1, of_decide_eq_true h3, beq_iff_eq.1 h4, ?_, ?_, ?_, h12, not_prefixed h13, ?_⟩
   · intro hm
     rw [List.contains_iff_mem.2 hm] at h5
@@ -1940,7 +1941,7 @@ theorem supply_place (v : SValuation) (batch : List (String × Option Held)) : (
 theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
   intro σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep _
   have Fm := formed_of hf
-  obtain ⟨hsame, _, _, _, hsrc, _, hconst⟩ := hret
+  obtain ⟨hsame, _, _, _, _, hsrc, _, hconst⟩ := hret
   obtain ⟨hentry, hplace, htook, _⟩ := hsame
   have hs := reads_wf htr hl hw hf
   obtain ⟨N, hW⟩ := callWritten_wrote hw info Fm.nodes
@@ -2119,10 +2120,13 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
       · exact Or.inl h
       · exact Or.inr (htrue h)
     · exact Or.inr (htrue h)
-  refine ⟨w.supply batch, hcover, fun n hn => ?_, ?_, ?_, ?_⟩
+  refine ⟨w.supply batch, hcover, fun n hn => ?_, ?_, fun n hn => ?_, ?_, ?_⟩
   · rw [hevalSt]
   · rw [hheld]
     exact hresult.content
+  · show (batch.lookup n.name).getD (w.own n.name) = w.own n.name
+    rw [hfresh n hn]
+    rfl
   · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs hresult a'.entry a'.store a'.history
     exact ⟨e, h1, h2.trans hheld.symm, h3.trans hrty.symm⟩
   · intro c hcm _ avoid body hbody

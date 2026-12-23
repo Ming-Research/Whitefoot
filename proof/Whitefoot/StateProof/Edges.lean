@@ -1030,7 +1030,7 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
     | slots old src path wk =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
-    | region old src row =>
+    | region old before src row =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
     | _ => rfl
