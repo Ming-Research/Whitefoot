@@ -231,8 +231,8 @@ theorem Formed.nodup_roots (f : s.Formed) : (s.roots.map (·.1)).Nodup := by
     rw [List.pairwise_map] at nd ⊢
     exact nd.imp fun h e => h (Prod.mk.inj (ObjKind.root_inj e).2).2
   have args : (s.args.reverse.map (·.1)).Nodup := by
-    rw [List.map_reverse, List.nodup_reverse]
-    exact f.args
+    rw [List.map_reverse]
+    exact List.pairwise_reverse.mpr (f.args.imp fun h => Ne.symm h)
   unfold roots
   simp only [List.map_append, List.map_map, Function.comp_def]
   refine List.nodup_append.mpr ⟨own _ _ args, List.nodup_append.mpr ⟨own _ _ f.caller, objs, ?_⟩, ?_⟩
