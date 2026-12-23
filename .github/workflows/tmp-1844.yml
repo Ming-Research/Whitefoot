@@ -1,0 +1,33 @@
+# Temporary (#1844): verdicts and formed addresses of small programs; removed before merge.
+name: tmp-1844
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sh .github/host-toolchain.sh start clang
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc > "$RUNNER_TEMP/b" 2>&1 || { tail -30 "$RUNNER_TEMP/b"; exit 1; }
+          sh .github/host-toolchain.sh wait clang | tail -2
+      - name: Probes
+        run: |
+          set +e
+          wf=compiler/target/gate/whitefootc
+          for n in segment_element range_below_box map_entry_unnamed map_entry_named map_entries_unnamed map_entries_named; do
+            f=research/investigations/reference-formation-loads/$n.wf; o="$RUNNER_TEMP/$n"
+            echo "=== $n"
+            if timeout 120 "$wf" -o "$o" "$f" > "$o.log" 2>&1; then
+              timeout 60 "$o"; echo "ACCEPTED, exit $?"
+              "$wf" --emit-llvm -o "$o.ll" "$f"
+              awk '/^define .*@wf_form\(/{on=1} on{print} on&&/^}/{exit}' "$o.ll" | cut -c1-200
+            else echo REFUSED; head -c 1500 "$o.log"; echo; fi
+          done
+          true
