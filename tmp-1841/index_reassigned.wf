@@ -7,7 +7,7 @@ fn put(x: &Array<u64, 4>, y: &u64, i: u64) -> result: u64 reads(y), writes(x[i])
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let cells = array_fill::<u64, 4>(value: 1_u64);
+  let cells = array_filled::<u64, 4>(value: 1_u64);
   let seen = put(x: &cells, y: &cells[0_u64], i: 1_u64);
   if seen == 1_u64 {
     return std::process::exit_status(code: 0_u8);
