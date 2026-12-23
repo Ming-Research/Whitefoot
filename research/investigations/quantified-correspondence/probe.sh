@@ -28,9 +28,19 @@ zero='requires forall p(k in 0_u64..n^.len): n^[k] == 0_u8;'
 
 h=$(bytes "$zero")
 probe requires-copied accept "$h" "$h" "$ret"
-h=$(bytes "$zero
+val() { printf 'fn f(n: &[u8], m: u64) -> r: u64 pure contract {\n  %s\n}' "$1"; }
+h=$(val "$zero
   ensures forall q(k in 0_u64..n^.len): n^[k] == 0_u8;")
-probe ensures-copied accept "$h" "$h" "$ret"
+probe ensures-copied accept "$h" "$h" '  return m;'
+probe ensures-renamed accept "$h" "$(val 'requires forall p(a in 0_u64..n^.len): n^[a] == 0_u8;
+  ensures forall q(b in 0_u64..n^.len): n^[b] == 0_u8;')" '  return m;'
+routed() { printf 'fn f(n: &[u8]) -> r: Option<u64> pure contract {\n  %s\n}' "$1"; }
+some='  return Some<u64>(value: 0_u64);'
+h=$(routed 'ensures when Some(value: v): forall q(k in 0_u64..v): k < v;')
+probe route-range-copied accept "$h" "$h" "$some"
+probe route-range-renamed accept "$h" "$(routed 'ensures when Some(value: w): forall q(j in 0_u64..w): j < w;')" "$some"
+h=$(bytes 'requires forall p(i in 0_u64..n^.len, j in 0_u64..i): n^[j] <= n^[i];')
+probe dependent-binders-renamed accept "$h" "$(bytes 'requires forall p(a in 0_u64..n^.len, b in 0_u64..a): n^[b] <= n^[a];')" "$ret"
 h=$(bytes 'requires forall p(i in 0_u64..n^.len, j in 0_u64..n^.len) when i < j: n^[i] <= n^[j];')
 probe two-binders-copied accept "$h" "$h" "$ret"
 probe two-binders-renamed accept "$h" "$(bytes 'requires forall p(a in 0_u64..n^.len, b in 0_u64..n^.len) when a < b: n^[a] <= n^[b];')" "$ret"
@@ -68,6 +78,7 @@ pair='public struct Pair {
   public a: u64;
   public b: u64;
 }
+
 '
 h="fn f(s: Pair) $u contract {
   define t = s;
@@ -78,9 +89,3 @@ probe define-field-written-in-place accept "$h" "fn f(s: Pair) $u contract {
   requires s.a < 10_u64;
 }" "$ret" "$pair"
 
-h="fn f<fn g(n: &[u8]) $u contract {
-  $zero
-}>(n: &[u8]) $u contract {
-  $zero
-}"
-probe formal-copied accept "$h" "$h" "$ret"

@@ -61,6 +61,39 @@ jobs:
                                   continue;
                               }
                               self.terminal(terminal, tokens, scope)?;""")
+          sub("""        tokens.push(Token::Open(record.production));
+                  let mut items""", """        if record.production == Production::Place {
+                      let children = self.topology.node_children(node).unwrap_or(&[]);
+                      let prefix = children
+                          .first()
+                          .filter(|_| children.len() > 1)
+                          .filter(|base| {
+                              self.topology.node(**base).is_some_and(|r| r.production == Production::Pbase)
+                                  && self.topology.node_children(**base).is_some_and(|c| c.is_empty())
+                          })
+                          .and_then(|base| self.direct.get(base.index())?.first())
+                          .and_then(|terminal| {
+                              let token = self.classified.tokens().get(*terminal)?.token();
+                              let usage = self.uses.get(&(token.id().source().ordinal(), token.id().start().value()))?;
+                              let ResolvedTarget::Source { declaration, .. } = usage.target() else {
+                                  return None;
+                              };
+                              scope.expansions.get(&declaration)
+                          })
+                          .filter(|expansion| expansion.get(1) == Some(&Token::Open(Production::Place)))
+                          .map(|expansion| expansion[2..expansion.len() - 2].to_vec());
+                      if let Some(prefix) = prefix {
+                          tokens.push(Token::Open(Production::Place));
+                          tokens.extend(prefix);
+                          for child in &children[1..] {
+                              self.walk(*child, false, tokens, scope)?;
+                          }
+                          tokens.push(Token::Close);
+                          return Ok(());
+                      }
+                  }
+                  tokens.push(Token::Open(record.production));
+                  let mut items""")
           p.write_text(s)
           PY
       - name: Build with the trial fix
