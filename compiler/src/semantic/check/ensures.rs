@@ -1523,8 +1523,11 @@ impl<'unit> Checker<'_, 'unit> {
             || symbolic && matches!(ty, CheckedType::Generic(_) | CheckedType::GenericInt(_))
     }
 
+    /// [FN-9, REL-5] `candidate` is a name no declaration live where it is
+    /// written has, under `rule`.
     fn check_postcondition_candidate(
         candidate: &PostconditionCandidateRecord,
+        rule: SemanticRule,
     ) -> Result<(), CheckStop> {
         if candidate
             .paired_field
@@ -1533,7 +1536,7 @@ impl<'unit> Checker<'_, 'unit> {
             || !candidate.live_conflicts.is_empty()
         {
             return Checker::issue_origin(
-                SemanticRule::Fn9,
+                rule,
                 &candidate.origin,
                 SemanticIssueKind::PostconditionCandidateNotFresh {
                     spelling: candidate.spelling.clone(),
@@ -1543,7 +1546,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         if let Some(local) = &candidate.later_local_collision {
             return Checker::issue_origin(
-                SemanticRule::Fn9,
+                rule,
                 local,
                 SemanticIssueKind::PostconditionLocalShadowsResult {
                     spelling: candidate.spelling.clone(),
@@ -2129,7 +2132,7 @@ impl<'unit> DeclarationInventory<'unit> {
         ordinal: u32,
         required_fields: &[String],
     ) -> Result<(), CheckStop> {
-        let candidate = match record.class {
+        let (candidate, rule) = match record.class {
             PostconditionSelectorClass::Plain => {
                 if !matches!(
                     admission,
@@ -2142,10 +2145,11 @@ impl<'unit> DeclarationInventory<'unit> {
                         SemanticIssueKind::invalid_postcondition_selector(),
                     );
                 }
-                record
+                let name = record
                     .result_binders
                     .get(ordinal as usize)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                (name, self.result_name_rule())
             }
             PostconditionSelectorClass::Variant => {
                 if !matches!(
@@ -2181,10 +2185,29 @@ impl<'unit> DeclarationInventory<'unit> {
                         },
                     );
                 }
-                &field.candidate
+                (&field.candidate, SemanticRule::Fn9)
             }
         };
-        Checker::check_postcondition_candidate(candidate)
+        Checker::check_postcondition_candidate(candidate, rule)
+    }
+
+    /// [TYPE-6] every result a signature declares has a name of its own among
+    /// the signature's parameters, its other results and its contract's
+    /// definitions, whether or not a clause names the result.
+    pub(super) fn check_result_names(&self) -> Result<(), CheckStop> {
+        self.resolved
+            .result_names()
+            .iter()
+            .try_for_each(|name| Checker::check_postcondition_candidate(name, self.result_name_rule()))
+    }
+
+    /// The rule a result's name breaks: the active FN-9 judges it as a
+    /// clause's datum, the draft's TYPE-6 as a name of the signature.
+    fn result_name_rule(&self) -> SemanticRule {
+        match self.rule_set() {
+            crate::RuleSet::Active => SemanticRule::Fn9,
+            crate::RuleSet::Draft => SemanticRule::Type6,
+        }
     }
     fn issue_selector<T>(
         &self,

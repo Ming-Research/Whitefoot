@@ -159,6 +159,8 @@ and gives a read below a page selector its value. `ent2-neg-placement-page-writa
 
 #1664 let the new checker decide functions with range clauses. `ent5-neg-grow-nested-old-capacity-range` and
 `ent5-neg-grow-capacity-dependent-range` then reached their targets (run 51233935207) and moved into `t1.jsonl`.
+#1855 let the draft's front end drop the active rules' limit on a counted loop's endpoints [GRAM-13, STATE-5], and the
+three `ent2-neg-*-endpoint` lines moved into `t1.jsonl`.
 
 ### What #796 found
 
@@ -169,7 +171,6 @@ active verdict a function keeps where the new checker does not decide it (`compi
 | --- | --- | --- |
 | `ent1-neg-generic-transitive-callee-postconditions` | reject [OP-4] at `lookup[bounded]`, the active verdict: `select` keeps it because the walk does not answer its subscript's record | C4: the record's goal at that subscript; the target is [REL-6] |
 | `ent2-neg-placement-entries-writable-payload-field` | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write | C4: a write through a reference read back at the written path |
-| `ent2-neg-counted-subscript-endpoint`, `ent2-neg-writable-field-below-subscript-endpoint`, `ent2-neg-element-offset-readonly-field-endpoint` | reject [ENT-2] `InvalidCountedEndpoint`, before any checker | the draft's front end dropping the active endpoint restriction [STATE-5] |
 
 `ent5-neg-grow-then-element-write-invariant` keeps RANGE-3: the function owes a type invariant with a range clause,
 which keeps the active verdict until item 1103.
@@ -199,14 +200,11 @@ and the new `rel2-pos-*` cases; C8 is the redundancy rule ([PRF-1], [DER-3]). Th
 accepting pairs wait for C3 and C4: they are accepted only when the state derives the consumer invariant from the
 joined values.
 
-The existing-case lines that wait (12):
+The existing-case lines that wait (9):
 
 ```jsonl
 {"id": "msr4-pos-shift-quotient-digit-stored-as-byte", "target": {"kind": "reject", "rule": "PRF-1"}, "rules": ["PRF-1", "DER-3", "OP-17", "STATE-2", "REL-3", "REL-6", "STATE-5"], "class": "now-redundant", "why": "The certificate `use 10 times remainder_bound` is a weighted premise of the target `total <= 10 * mask + 9`; the `*` row with a constant operand states `scaled == 10 * remainder` [OP-17], so the facts of the state decide the target by the basis alone [DER-3] and PRF-1 rejects the certificate as redundant. Pair: the same program with the certificate deleted, which keeps the run."}
-{"id": "ent2-neg-counted-subscript-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
 {"id": "ent1-neg-generic-transitive-callee-postconditions", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["FN-2", "REL-6", "CALL-6", "OP-4"], "class": "transfer-keeps-facts", "why": "The postcondition `relay` states holds at the call's continuation whether or not the body derives it [CALL-6], so the subscript in `select` is derived from `<= 7`; the rejection is `relay`'s own return, where `clamp`'s `<= 8` does not derive `<= 7` [REL-6]. The old compiler rejects at the subscript under OP-4."}
-{"id": "ent2-neg-writable-field-below-subscript-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
-{"id": "ent2-neg-element-offset-readonly-field-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
 {"id": "ent5-neg-grow-then-element-write-invariant", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-6", "STATE-3", "OP-10"], "class": "renumbered", "why": "The range postcondition or type invariant is an instance owed at the return [REL-3] and not derived after the write or the capacity replacement [STATE-3], which REL-6 rejects; the old compiler cites RANGE-3, which the map merges into DER-1, a rule that rejects nothing. The verdict stays reject."}
 {"id": "ent2-neg-placement-entries-writable-payload-field", "target": {"kind": "accept"}, "rules": ["STATE-3", "OP-17", "REL-6"], "class": "transfer-keeps-facts", "why": "A write below a subscript gives the root a new version whose read along the same path is the written value [STATE-3]; the writable field read back through a fresh reference is that value, so the addition's domain is derived. The old rule's restriction to readonly fields below a subscript is gone."}
 {"id": "msr3-neg-entry-bare-type-invariant", "target": {"kind": "reject", "rule": "REL-5", "span": {"start": 82, "end": 93}}, "rules": ["MSR-3", "REL-3", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (TYPE-11 -> REL-3); the construct or declaration is refused by its own admission condition, which no fact decides. The rejection the manifest cites as MSR-3 is REL-5's, condition 2: the entry former reads a referent with two versions [MSR-3], which only a postcondition gives, and a type invariant reads its binder at one version; the former is the smallest node whose condition fails, the span the target keeps. MSR-3 states the two versions and rejects nothing."}

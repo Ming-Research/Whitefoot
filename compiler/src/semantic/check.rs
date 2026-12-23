@@ -952,6 +952,7 @@ fn check_semantics_attempt(
             let items = checker.types.declarations.item_declarations()?;
             checker.preflight_postcondition_selectors(&CheckContext::default(), &items)?;
         }
+        declarations.check_result_names()?;
         types.select_view(InventoryView::default());
         types.constants.clear();
         types.checked_constants.clear();
