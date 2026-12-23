@@ -16,7 +16,7 @@ pub(super) const DRAFT_SEPARATIONS: &[RepairPair] = &[
         sentences: &[
             "]: UndischargedCallSeparation\n",
             "\n  source:       bump(first: &values^[chosen^[0_u64]], second: &values^[chosen^[1_u64]]);\n",
-            "\n  residual: values^[‹a computed value with no source spelling›] and values^[‹a computed value with no source spelling›] require their captured indices to be distinct\n",
+            "\n  residual: values^[chosen^[0_u64]] and values^[chosen^[1_u64]] require their captured indices to be distinct\n",
             "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
         ],
         repaired: &[
@@ -280,6 +280,393 @@ fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, i: u64, j: u64) -> r
   let chosen = &sets^[i];
   let entries = &m^[chosen^];
   return entries^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // [EFF-5, OP-11, REF-2] a reference that names either of two elements, one
+    // of them selected by a value read from an element and proved apart: the
+    // rejection names the other, whichever is formed first.
+    RepairPair {
+        name: "draft-joined-argument-with-its-first-element-apart.wf",
+        rejected: br#"fn bump(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {
+  set first^ = 1_u64;
+  set second^ = 2_u64;
+  return unit;
+}
+
+fn probe(values: &Array<u64, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(values) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] != j {
+    let first = &values^[chosen^[0_u64]];
+    if c {
+      set first = &values^[i];
+    }
+    bump(first: first, second: &values^[j]);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &[
+            "]: UndischargedCallSeparation\n",
+            "\n  residual: values^[i] and values^[j] require their captured indices to be distinct\n",
+            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
+        ],
+        repaired: &[br#"fn bump(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {
+  set first^ = 1_u64;
+  set second^ = 2_u64;
+  return unit;
+}
+
+fn probe(values: &Array<u64, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(values) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] != j {
+    if i != j {
+      let first = &values^[chosen^[0_u64]];
+      if c {
+        set first = &values^[i];
+      }
+      bump(first: first, second: &values^[j]);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-joined-argument-with-its-second-element-apart.wf",
+        rejected: br#"fn bump(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {
+  set first^ = 1_u64;
+  set second^ = 2_u64;
+  return unit;
+}
+
+fn probe(values: &Array<u64, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(values) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] != j {
+    let first = &values^[i];
+    if c {
+      set first = &values^[chosen^[0_u64]];
+    }
+    bump(first: first, second: &values^[j]);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &[
+            "]: UndischargedCallSeparation\n",
+            "\n  residual: values^[i] and values^[j] require their captured indices to be distinct\n",
+            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
+        ],
+        repaired: &[br#"fn bump(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {
+  set first^ = 1_u64;
+  set second^ = 2_u64;
+  return unit;
+}
+
+fn probe(values: &Array<u64, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(values) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] != j {
+    if i != j {
+      let first = &values^[i];
+      if c {
+        set first = &values^[chosen^[0_u64]];
+      }
+      bump(first: first, second: &values^[j]);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-swap-of-a-joined-reference-with-its-first-element-apart.wf",
+        rejected: br#"struct Node {
+  value: u64;
+  next: Option<Box<Node>>;
+}
+
+fn exchange(rows: &Array<Node, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(rows) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires j < 4_u64;
+} {
+  if i <= j {
+    if chosen^[0_u64] != j {
+      let parent = &rows^[j];
+      match parent^.next {
+        Some(value: child) => {
+          let first = &rows^[chosen^[0_u64]];
+          if c {
+            set first = &rows^[i];
+          }
+          swap(first: first, second: &child^.inner);
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-11",
+        sentences: &[
+            "]: UndischargedCallSeparation\n",
+            "\n  residual: rows^[i] and rows^[j].next.Some.value.inner require their captured indices to be distinct\n",
+            "\n  mechanical_fix: prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation\n",
+        ],
+        repaired: &[br#"struct Node {
+  value: u64;
+  next: Option<Box<Node>>;
+}
+
+fn exchange(rows: &Array<Node, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(rows) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires j < 4_u64;
+} {
+  if i < j {
+    if chosen^[0_u64] != j {
+      let parent = &rows^[j];
+      match parent^.next {
+        Some(value: child) => {
+          let first = &rows^[chosen^[0_u64]];
+          if c {
+            set first = &rows^[i];
+          }
+          swap(first: first, second: &child^.inner);
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-swap-of-a-joined-reference-with-its-second-element-apart.wf",
+        rejected: br#"struct Node {
+  value: u64;
+  next: Option<Box<Node>>;
+}
+
+fn exchange(rows: &Array<Node, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(rows) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires j < 4_u64;
+} {
+  if i <= j {
+    if chosen^[0_u64] != j {
+      let parent = &rows^[j];
+      match parent^.next {
+        Some(value: child) => {
+          let first = &rows^[i];
+          if c {
+            set first = &rows^[chosen^[0_u64]];
+          }
+          swap(first: first, second: &child^.inner);
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-11",
+        sentences: &[
+            "]: UndischargedCallSeparation\n",
+            "\n  residual: rows^[i] and rows^[j].next.Some.value.inner require their captured indices to be distinct\n",
+            "\n  mechanical_fix: prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation\n",
+        ],
+        repaired: &[br#"struct Node {
+  value: u64;
+  next: Option<Box<Node>>;
+}
+
+fn exchange(rows: &Array<Node, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: unit reads(chosen), writes(rows) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires j < 4_u64;
+} {
+  if i < j {
+    if chosen^[0_u64] != j {
+      let parent = &rows^[j];
+      match parent^.next {
+        Some(value: child) => {
+          let first = &rows^[i];
+          if c {
+            set first = &rows^[chosen^[0_u64]];
+          }
+          swap(first: first, second: &child^.inner);
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-joined-reference-with-its-first-element-apart.wf",
+        rejected: br#"struct Cell {
+  value: u64;
+}
+
+fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] != j {
+    let kept = &cells^[chosen^[0_u64]].value;
+    if c {
+      set kept = &cells^[i].value;
+    }
+    set cells^[j] = Cell(value: 0_u64);
+    return kept^;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REF-2",
+        sentences: &[
+            "]: InvalidReferenceUse\n",
+            "\n  binder: kept\n",
+            "\n  event: a proper prefix of the reference's path was written\n",
+            "\n  mechanical_fix: form the reference again after that event\n",
+        ],
+        repaired: &[br#"struct Cell {
+  value: u64;
+}
+
+fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] != j {
+    set cells^[j] = Cell(value: 0_u64);
+    let kept = &cells^[chosen^[0_u64]].value;
+    if c {
+      set kept = &cells^[i].value;
+    }
+    return kept^;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-joined-reference-with-its-second-element-apart.wf",
+        rejected: br#"struct Cell {
+  value: u64;
+}
+
+fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] != j {
+    let kept = &cells^[i].value;
+    if c {
+      set kept = &cells^[chosen^[0_u64]].value;
+    }
+    set cells^[j] = Cell(value: 0_u64);
+    return kept^;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REF-2",
+        sentences: &[
+            "]: InvalidReferenceUse\n",
+            "\n  binder: kept\n",
+            "\n  event: a proper prefix of the reference's path was written\n",
+            "\n  mechanical_fix: form the reference again after that event\n",
+        ],
+        repaired: &[br#"struct Cell {
+  value: u64;
+}
+
+fn probe(cells: &Array<Cell, 4>, chosen: &Array<u64, 2>, i: u64, j: u64, c: Bool) -> result: u64 reads(chosen), writes(cells) contract {
+  requires chosen^[0_u64] < 4_u64;
+  requires i < 4_u64;
+  requires j < 4_u64;
+} {
+  if chosen^[0_u64] != j {
+    set cells^[j] = Cell(value: 0_u64);
+    let kept = &cells^[i].value;
+    if c {
+      set kept = &cells^[chosen^[0_u64]].value;
+    }
+    return kept^;
+  }
+  return 0_u64;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
