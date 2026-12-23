@@ -126,17 +126,28 @@ def self_test(workflow):
     with tempfile.TemporaryDirectory() as work:
         listing = Path(work) / "list.txt"
         log = Path(work) / "corpus.log"
-        listing.write_bytes(b"programs::one::runs: test\r\nprograms::two::runs: test\r\n")
-        first_passed = b"test programs::one::runs ... ok\r\n"
-        log.write_bytes(first_passed + b"test programs::two::runs ... ok\r\n")
+        names = [f"{prefix}runs" for prefix in filters]
+
+        def write(path, lines):
+            path.write_bytes("".join(f"{line}\r\n" for line in lines).encode())
+
+        write(listing, [f"{name}: test" for name in names])
+        write(log, [f"test {name} ... ok" for name in names])
         check = [sys.executable, "-I", __file__, "check", listing, log]
         subprocess.run(check, check=True)
 
-        log.write_bytes(first_passed)
+        write(log, [f"test {name} ... ok" for name in names[:-1]])
         missing = subprocess.run(check, capture_output=True, text=True)
-        assert missing.returncode == 1 and "programs::two::runs" in missing.stderr, missing
+        assert missing.returncode == 1 and names[-1] in missing.stderr, missing
 
-        listing.write_bytes(b"0 tests, 0 benchmarks\r\n")
+        # A runner that passed Cargo damaged selectors lists and runs only the
+        # groups of the intact ones, so the listing and the log still agree.
+        write(listing, [f"{names[-1]}: test"])
+        write(log, [f"test {names[-1]} ... ok"])
+        narrowed = subprocess.run(check, capture_output=True, text=True)
+        assert narrowed.returncode == 1 and filters[0] in narrowed.stderr, narrowed
+
+        write(listing, ["0 tests, 0 benchmarks"])
         empty = subprocess.run(check, capture_output=True, text=True)
         assert empty.returncode == 1 and "no selected Windows corpus tests" in empty.stderr, empty
     print("windows-corpus: selection and coverage checks passed")
