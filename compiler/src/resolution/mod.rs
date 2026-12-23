@@ -1363,9 +1363,9 @@ pub struct ResolvedSyntaxUnit {
     dependent_declarations: Vec<DependentDeclarationRecord>,
     lexical_uses: Vec<LexicalUseRecord>,
     deferred_uses: Vec<DeferredUseRecord>,
-    postconditions: Vec<PostconditionResolutionRecord>,
-    result_names: Vec<PostconditionCandidateRecord>,
-    interface_functions: Vec<InterfaceFunction>,
+    postconditions: Box<[PostconditionResolutionRecord]>,
+    result_names: Box<[PostconditionCandidateRecord]>,
+    interface_functions: Box<[InterfaceFunction]>,
     by_node: NodeRecords,
     /// The key of each item, by its ordinal among the root's children;
     /// `None` for `program no_heap`, which heads no declaration.

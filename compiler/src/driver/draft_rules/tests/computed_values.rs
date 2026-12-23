@@ -20,7 +20,9 @@ fn probe(contract: &str, body: &str) -> String {
 
 /// Each sum is one value wherever a contract writes it, so the subscript it
 /// is has the length of one element, and it is owed below its base's length
-/// and no less than zero.
+/// and no less than zero. A row a contract applies is no step, so it
+/// publishes none of its result facts [STATE-1] and a mask's bound is
+/// written.
 #[test]
 fn a_contract_reads_the_element_at_a_multiple_and_at_a_difference() {
     let twice = "  define at = i * 2_u64;\n";
@@ -49,12 +51,12 @@ fn a_contract_reads_the_element_at_a_multiple_and_at_a_difference() {
         };
         programs.push((
             format!("{name} masked"),
-            probe(&format!("{define}{masked}  requires 8_u64 <= rows^.len;\n{read}"), ""),
+            probe(&format!("{define}{masked}  requires at < rows^.len;\n{read}"), ""),
             Accepted,
         ));
         programs.push((
             format!("{name} masked, unbounded"),
-            probe(&format!("{define}{masked}  requires 7_u64 <= rows^.len;\n{read}"), ""),
+            probe(&format!("{define}{masked}  requires 8_u64 <= rows^.len;\n{read}"), ""),
             Rejected("REL-6", "[at]"),
         ));
     }
@@ -71,11 +73,11 @@ fn a_body_owes_the_sum_its_contract_reads() {
     let compute = |sum: &str| format!("  let n = {sum};\n");
     let mut programs = Vec::new();
     for sum in ["i * 2_u64", "10_u64 - i"] {
-        let masked = format!("  define sum = {sum};\n  define at = iand(sum, 7_u64);\n  requires 8_u64 <= rows^.len;\n  requires rows^[at].len == 1_u64;\n");
-        programs.push((format!("{sum} masked"), probe(&masked, &compute(sum)), Rejected("OP-17", "")));
+        let masked = |bound: &str| format!("  define sum = {sum};\n  define at = iand(sum, 7_u64);\n{bound}  requires at < rows^.len;\n  requires rows^[at].len == 1_u64;\n");
+        programs.push((format!("{sum} masked"), probe(&masked(""), &compute(sum)), Rejected("OP-17", "")));
         programs.push((
             format!("{sum} masked, its domain required"),
-            probe(&format!("  requires i <= 10_u64;\n{masked}"), &compute(sum)),
+            probe(&masked("  requires i <= 10_u64;\n"), &compute(sum)),
             Accepted,
         ));
     }
@@ -109,12 +111,14 @@ fn a_range_fact_at_a_computed_subscript_reaches_a_call() {
     assert_verdicts(&programs);
 }
 
-/// [REL-6] an unproved bound of a computed subscript names the subscript as
-/// its clause writes it.
+/// [REL-6] a requirement a call does not prove names the subscript as its
+/// clause computes it from the arguments.
 #[test]
 fn an_unproved_computed_subscript_is_spelled_as_written() {
-    for (define, instance) in [("i * 2_u64", "at < rows^.len"), ("10_u64 - i", "at < rows^.len")] {
-        let source = probe(&format!("  define at = {define};\n  requires rows^[at].len == 1_u64;\n"), "") + MAIN;
+    for (define, instance) in [("i * 2_u64", "rows^[i * 2_u64].len == 1_u64"), ("10_u64 - i", "rows^[10_u64 - i].len == 1_u64")] {
+        let source = format!(
+            "fn need({ROWS}) -> r: u64 pure contract {{\n  define at = {define};\n  requires i <= 10_u64;\n  requires at < rows^.len;\n  requires rows^[at].len == 1_u64;\n}} {{\n  return 0_u64;\n}}\n\nfn probe({ROWS}) -> r: u64 pure contract {{\n  requires i <= 10_u64;\n  requires 21_u64 <= rows^.len;\n}} {{\n  return need(rows: rows, i: i);\n}}\n{MAIN}"
+        );
         let failure = decided(&source).expect_err(&source);
         let text = failure.to_string();
         assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
@@ -124,10 +128,10 @@ fn an_unproved_computed_subscript_is_spelled_as_written() {
 
 const NODES: &str = "public struct Node {\n  public readonly count: u64;\n  public tag: u64;\n}\n\n";
 
-/// A loop over `nodes` to `end`, whose body owes `use_of_k`.
-fn looped(bounds: &str, end: &str, body: &str) -> String {
+/// A loop to `end` whose body is `body`, in a function of the row `row`.
+fn looped(row: &str, bounds: &str, end: &str, body: &str) -> String {
     format!(
-        "fn probe(nodes: &[Node], b: &[u8], a: &[Slots<u8, 8>], c: &[Slots<u8, 8>], i: u64) -> r: u64 reads(nodes), reads(b), reads(a) contract {{\n{bounds}}} {{\n  let n = 0_u64;\n  for (k in 0_u64..{end}) {{\n{body}    set n = n +wrap 1_u64;\n  }}\n  return n;\n}}\n"
+        "fn probe(nodes: &[Node], b: &[u8], a: &[Slots<u8, 8>], c: &[Slots<u8, 8>], i: u64) -> r: u64 {row} contract {{\n{bounds}}} {{\n  let n = 0_u64;\n  for (k in 0_u64..{end}) {{\n{body}    set n = n +wrap 1_u64;\n  }}\n  return n;\n}}\n"
     )
 }
 
@@ -139,17 +143,17 @@ fn a_counted_endpoint_is_any_value_under_the_draft_rules() {
     let bounds = "  requires b^.len < nodes^.len;\n  requires b^.len < a^.len;\n  requires i < c^.len;\n  requires i < nodes^.len;\n  requires c^[i].len < a^.len;\n";
     let below = "    let byte = a^[b^.len][k];\n";
     let mut found = Vec::new();
-    for (bounds, end, body, accepted) in [
-        (bounds, "nodes^[b^.len].count", "", true),
-        (bounds, "nodes^[b^.len].tag", "", true),
-        (bounds, "nodes^[i].tag", "", true),
-        (bounds, "a^[b^.len].len", below, true),
-        (bounds, "a^[c^[i].len].len", "", true),
-        ("  requires i < c^.len;\n", "nodes^[b^.len].count", "", false),
-        ("  requires i < c^.len;\n", "a^[c^[i].len].len", "", false),
-        (bounds, "a^[c^[i].len].len", below, false),
+    for (row, bounds, end, body, accepted) in [
+        ("reads(nodes), reads(b.len)", bounds, "nodes^[b^.len].count", "", true),
+        ("reads(nodes), reads(b.len)", bounds, "nodes^[b^.len].tag", "", true),
+        ("reads(nodes[i].tag)", bounds, "nodes^[i].tag", "", true),
+        ("reads(b.len), reads(a)", bounds, "a^[b^.len].len", below, true),
+        ("reads(a), reads(c[i].len)", bounds, "a^[c^[i].len].len", "", true),
+        ("reads(nodes), reads(b.len)", "  requires i < c^.len;\n", "nodes^[b^.len].count", "", false),
+        ("reads(a), reads(c[i].len)", "  requires i < c^.len;\n", "a^[c^[i].len].len", "", false),
+        ("reads(b.len), reads(a), reads(c[i].len)", bounds, "a^[c^[i].len].len", below, false),
     ] {
-        let (verdict, text) = module_verdict_of(NODES, &looped(bounds, end, body));
+        let (verdict, text) = module_verdict_of(NODES, &looped(row, bounds, end, body));
         let right = verdict == accepted && (accepted || (text.starts_with("rejected") && text.contains("Decided") && text.contains("OP-4")));
         if !right {
             found.push(format!("{end} {body} should be {accepted}: {text}"));
@@ -165,17 +169,17 @@ fn a_counted_endpoint_is_any_value_under_the_draft_rules() {
 #[test]
 fn an_active_counted_endpoint_below_a_measure_stops() {
     let bounds = "  requires b^.len < nodes^.len;\n  requires b^.len < a^.len;\n  requires i < c^.len;\n  requires i < nodes^.len;\n  requires c^[i].len < a^.len;\n";
-    for (end, expected) in [
-        ("nodes^[i].count", None),
-        ("a^[i].len", Some("OP-4")),
-        ("nodes^[b^.len].count", Some("")),
-        ("a^[b^.len].len", Some("")),
-        ("nodes^[b^.len].tag", Some("ENT-2")),
-        ("nodes^[i].tag", Some("ENT-2")),
-        ("a^[c^[i].len].len", Some("ENT-2")),
-        ("b^.len", None),
+    for (row, end, expected) in [
+        ("reads(nodes[i].count)", "nodes^[i].count", None),
+        ("reads(a[i].len)", "a^[i].len", Some("OP-4")),
+        ("reads(nodes), reads(b.len)", "nodes^[b^.len].count", Some("")),
+        ("reads(b.len), reads(a)", "a^[b^.len].len", Some("")),
+        ("reads(nodes), reads(b.len)", "nodes^[b^.len].tag", Some("ENT-2")),
+        ("reads(nodes[i].tag)", "nodes^[i].tag", Some("ENT-2")),
+        ("reads(a), reads(c[i].len)", "a^[c^[i].len].len", Some("ENT-2")),
+        ("reads(b.len)", "b^.len", None),
     ] {
-        let verdict = module_judge(NODES, &looped(bounds, end, ""), RuleSet::Active);
+        let verdict = module_judge(NODES, &looped(row, bounds, end, ""), RuleSet::Active);
         match (expected, &verdict) {
             (None, Ok(())) => {}
             (Some(""), Err(failure)) => {
