@@ -13,6 +13,7 @@ Every integer operation row but a conversion gives the value it binds the interv
 - rejected: an agent proposed closed intervals without relations to the operands; the owner rejected it, because five sweep idioms bound a result by another term, such as a clamp to a runtime length (data: `research/investigations/automatic-operation-facts/DESIGN.md`).
 - rejected: an agent proposed the difference interval of every result against every operand; the owner rejected it, because no idiom needs a relation beyond order and offset, and each further relation adds closure work.
 - rejected: an agent proposed exact affine images for wrap forms that cannot wrap, saturating forms that cannot saturate and shifts that lose no bits; the owner rejected it, because the exact row already states that identity, and only it says that no overflow occurs.
+- rejected: an agent proposed letting an operand's interval read facts about every element; the overseer rejected it for the owner, because every interval takes longer to compute and the rule grows, while an `invariant` for each factor is accepted.
 
 ### decision range-endpoints-through-contracts
 A range endpoint reaches the caller only through the callee's ordinary requires and ensures, for Whitefoot bodies and linked definitions alike, by the same contract formation and result routes.
