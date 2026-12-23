@@ -579,6 +579,8 @@ import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
+import Whitefoot.OwnProofs.RowControl
+import Whitefoot.OwnProofs.RowStatements
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
 import Whitefoot.OwnProofs.OpenStateShaped

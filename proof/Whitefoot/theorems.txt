@@ -919,13 +919,23 @@ OtherStepsAgree L4 open
 HostStepsAgree L4 proved hostStepsAgree
 HostStepsShare L4 proved hostStepsShare
 
+# What a step of one strand does to the others. #1514 proves it
+OtherStrandsAgree L4 open
+
 # #1221 the steps that start and join a strand (OwnProofs/Interface.lean)
 StartStepAgrees L4 open
+# #1799 joinStepAgrees_of_obligations (OwnProofs/RowStatements.lean) gives this
+# from OtherStrandsAgree, for every program. #1514 proves the premise, and
+# #1811 closes the row.
 JoinStepAgrees L4 open
 
 # #1223 the steps that share a handle and begin and complete an atomic
 # statement (OwnProofs/Interface.lean)
 ShareStepAgrees L4 open
+# #1799 atomicBeginStepAgrees_of_obligations and
+# atomicEndStepAgrees_of_obligations (OwnProofs/RowStatements.lean) give these
+# from RowEventsAgreeShared and OtherStrandsAgree, for every program. #1514
+# proves the two premises, and #1811 closes the rows.
 AtomicBeginStepAgrees L4 open
 AtomicEndStepAgrees L4 open
 
