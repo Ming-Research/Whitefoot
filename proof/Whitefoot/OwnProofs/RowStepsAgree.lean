@@ -6,8 +6,8 @@ import Whitefoot.OwnProofs.ShareStep
 # The row steps that keep the invariant (#1514)
 
 The statements of `OwnProofs/Interface.lean` about one kind of row step each:
-a step to the next node, a self transfer, a creation and a step that leaves
-scopes. `otherStrandsAgree` gives the frames of every strand but the stepping
+a step to the next node, a self transfer, a creation, a step that leaves
+scopes and a call (`callEntryAgrees_of_obligations`, `CallSteps.lean`). `otherStrandsAgree` gives the frames of every strand but the stepping
 one, and `RowControl.allAgree_of_others` joins them with the stepping strand's.
 Its waiting frames keep their agreement over the row
 (`suspendedFramesAgree`), and `next_agrees` carries its running frame along the
@@ -23,6 +23,11 @@ namespace Kernel
 
 theorem scopeExitStepAgrees : ScopeExitStepAgrees :=
   scopeExitStepAgrees_of_obligations rowEventsAgreeShared suspendedFramesAgree otherExitStacksAgree
+
+/-- A row step that calls a function keeps the frame invariant (#1796). -/
+theorem callEntryAgrees : CallEntryAgrees := by
+  intro C P Ty _ _ R
+  exact callEntryAgrees_of_obligations rowEventsAgreeShared otherStrandsAgree rowBoundarySelected R
 
 namespace RowStepsAgree
 
@@ -286,7 +291,7 @@ private theorem create_row (d : RowContext C P Ty) {callers : List (Frame P)} {m
     hm frames res (suspendedFramesAgree C P Ty d.R d.m d.strand d.st d.f callers d.store d.events _ d.reached
       d.running frames ⟨d.fn, d.j, d.b, d.input, d.point, d.body, d.state, d.agrees⟩ below d.history res)
   have top := created_frame d frames res (WaitingCreate.step_of hfrom d.running frames res)
-    (WaitingCreate.unheld d.reached d.running.2.2.1 d.f.origin) last target after
+    (Hold.unheld d.reached d.running.2.2.1 d.f.origin) last target after
   refine next_agrees hfrom d.running frames left
     ((create_strands made).trans (Machine.afterRow_strands d.m d.strand d.store d.events)) d.point d.body next ?_ rest
   intro a' ha' carried
