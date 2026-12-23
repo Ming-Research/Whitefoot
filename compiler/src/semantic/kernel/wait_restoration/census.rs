@@ -147,8 +147,8 @@ pub(crate) fn assess_annotated(
             || ir.blocks.iter().any(|block| block.instructions.iter().any(|instruction| {
             match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => true,
-                IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => {
-                    applicable(ir.analysis.types[ir.analysis.roots[root.index()].ty.index()])
+                IrInstruction::Analysis(IrAnalysisInstruction::Hold { held, .. }) => {
+                    applicable(ir.analysis.types[ir.analysis.roots[held.root.index()].ty.index()])
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }
                     | IrAnalysisInstruction::ContextStart { call, .. }) if has_obligations(call.callee) => true,

@@ -92,12 +92,14 @@ impl State<'_> {
                 let written = new_contents.iter().map(|write| write.root).collect::<Vec<_>>();
                 self.place_accesses(AccessKind::Write, *place, point, subscripts, &written, &mut accesses)?;
             }
-            IrAnalysisInstruction::Rebind { root, .. } | IrAnalysisInstruction::Hold { root, .. } => {
-                accesses.push(Access {
-                    kind: AccessKind::Write,
-                    place: self.accessed(*root, &[]),
-                    argument: None,
-                });
+            IrAnalysisInstruction::Rebind { .. } | IrAnalysisInstruction::Hold { .. } => {
+                for written in instruction.new_contents() {
+                    accesses.push(Access {
+                        kind: AccessKind::Write,
+                        place: self.accessed(written.root, &[]),
+                        argument: None,
+                    });
+                }
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
             // Naming a referent reads and writes none of it [REF-1], a

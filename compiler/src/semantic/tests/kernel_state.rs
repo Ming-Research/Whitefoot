@@ -1760,6 +1760,68 @@ fn two_key_sets_renew_each_others_entries() {
     map_reads_are_renewed(items, "probe");
 }
 
+/// The value of each read of a state an atomic statement of `name` holds, in
+/// order, its state having passed its own checks.
+fn held_reads(items: &str, name: &str, run: impl FnOnce(&mut State<'_>, Vec<ValueId>)) {
+    let forms = forms_of(items, &[name]);
+    let form = kept(&forms, name);
+    assert_eq!(exercise(&form.form, form.function.id, &form.callees, form.types()), Ok(()), "{name}'s state");
+    let mut state = form.state().expect("the state forms");
+    let all = instructions(&form.form);
+    let held = all
+        .iter()
+        .filter_map(|(_, instruction)| match instruction {
+            IrAnalysisInstruction::Hold { held, .. } => Some(held.root),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut reads = Vec::new();
+    for (point, instruction) in all {
+        let IrAnalysisInstruction::Read { place, .. } = instruction else {
+            continue;
+        };
+        let roots = state.place_roots(point, *place).expect("the roots").unwrap_or_default();
+        if !roots.is_empty() && roots.iter().all(|root| held.contains(root)) {
+            reads.push(state.place_value(point, *place).expect("a value").expect("the held state has a value"));
+        }
+    }
+    run(&mut state, reads);
+}
+
+/// [SHARE-2, STATE-1] an atomic target's binding names the state its
+/// statement holds, a place like any other: two reads with no write between
+/// them are one value, and a read after a write that one arm of a branch
+/// makes is no longer that value.
+#[test]
+fn an_atomic_targets_reads_follow_the_writes_of_the_state_it_holds() {
+    let items = "fn probe(cell: Shared<Counter>, x: u8, flag: Bool) -> result: u8 pure waits {\n  let a = 0_u8;\n  let b = 0_u8;\n  let c = 0_u8;\n  atomic t = &cell {\n    set a = t^.count;\n    set b = t^.count;\n    if flag {\n      set t^.count = x;\n    }\n    set c = t^.count;\n  }\n  return c;\n}\n";
+    held_reads(items, "probe", |state, reads| {
+        let [first, second, after] = reads.as_slice() else {
+            panic!("three reads: {reads:?}");
+        };
+        assert_eq!(first, second);
+        assert_ne!(first, after);
+        let Node::Select { arms, .. } = state.node(*after) else {
+            panic!("the branch's value: {:?}", state.node(*after));
+        };
+        assert!(arms.contains(first), "{arms:?}");
+    });
+}
+
+/// [SHARE-2, STATE-1] two targets of one statement may name one object: a
+/// write through one leaves the other's state a new value.
+#[test]
+fn a_write_through_one_target_renews_another_targets_state() {
+    let items = "fn probe(left: Shared<Counter>, right: Shared<Counter>, x: u8) -> result: u8 pure waits {\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {\n    set a = u^.count;\n    set t^.count = x;\n    set b = u^.count;\n  }\n  return b;\n}\n";
+    held_reads(items, "probe", |state, reads| {
+        let [before, after] = reads.as_slice() else {
+            panic!("two reads: {reads:?}");
+        };
+        assert_ne!(before, after);
+        assert!(is_fresh(state, *after), "{:?}", state.node(*after));
+    });
+}
+
 // Adversarial tests: each checks a value of the table against what the
 // operation or rule it cites makes the program hold, by evaluating the
 // table's conditional values under concrete subscripts.

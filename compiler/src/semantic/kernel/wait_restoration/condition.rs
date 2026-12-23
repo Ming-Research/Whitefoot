@@ -83,14 +83,14 @@ pub(super) fn atomics(state: &mut State<'_>, sites: &[WaitSite]) -> Result<Vec<A
         for (index, (instruction, origin)) in body.instructions.iter().zip(&body.origins).enumerate() {
             let point = Point { block: id, index };
             match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, handle, new_content, .. }) => {
-                    let ty = state.path_type(*root, &[])?.ok_or_else(|| StateFailure("no held state type".to_owned()))?;
+                IrInstruction::Analysis(IrAnalysisInstruction::Hold { handle, held, .. }) => {
+                    let ty = state.path_type(held.root, &[])?.ok_or_else(|| StateFailure("no held state type".to_owned()))?;
                     let exits = sites.iter().copied().filter(|site| {
                         site.kind == WaitSiteKind::AtomicExit { atomic: origin.statement }
                     }).collect();
                     result.push(Atomic {
-                        region: origin.statement, hold: point, root: *root, handle: *handle,
-                        content: *new_content, ty, guard: None, exits,
+                        region: origin.statement, hold: point, root: held.root, handle: *handle,
+                        content: held.content, ty, guard: None, exits,
                     });
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) => {
@@ -130,7 +130,7 @@ pub(super) fn guard_predicate(state: &mut State<'_>, atomic: &Atomic) -> Result<
         if let Node::Fresh { content, .. } = state.node(value)
             && body.instructions[..point.index].iter().zip(&body.origins).any(|(instruction, origin)| {
                 origin.statement == atomic.region
-                    && matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Hold { new_content, .. }) if new_content == content)
+                    && matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Hold { held, .. }) if held.content == *content)
             })
         {
             return None;

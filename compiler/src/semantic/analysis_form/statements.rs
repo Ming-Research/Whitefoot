@@ -1,7 +1,7 @@
 //! Statements: each checked statement is one region of the statement tree,
 //! built into the current block and the blocks it opens.
 
-use super::super::SemanticCompilerFailure;
+use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::super::model::{
     BindingId, CheckedDrop, CheckedEnumType, CheckedExpression, CheckedLoopId,
     CheckedLoopInvariant, CheckedMatchArm, CheckedMatchSelection, CheckedMatchType, CheckedMode,
@@ -900,15 +900,15 @@ impl Builder<'_> {
                 | super::super::model::CheckedTargetKind::MapWhole => None,
             };
             self.offer(&target.node_path)?;
-            let root = self.binding_root(target.binding)?;
-            #[cfg(test)]
-            let root = if self.retain_atomic_state {
-                self.root(IrRootKey::Storage(super::super::CheckedPlaceRoot::Binding(target.binding)))?
-            } else {
-                root
-            };
+            let root = self.root(IrRootKey::Holder(target.binding))?;
             self.introduce(root, target_node);
             let new_content = self.content_value(root)?;
+            let state = self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(target.binding)))?;
+            self.introduce(state, target_node);
+            let held = IrNewContent {
+                root: state,
+                content: self.content_value(state)?,
+            };
             self.emit(
                 target_node,
                 IrAnalysisInstruction::Hold {
@@ -916,24 +916,13 @@ impl Builder<'_> {
                     handle,
                     key,
                     new_content,
+                    held,
                     target: u32::try_from(ordinal).map_err(|_| self.failure)?,
                     kept_by_place: target.kept_by_place,
                 },
             );
             self.set_content(root, new_content);
-            #[cfg(test)]
-            if self.retain_atomic_state && self.is_holder(target.binding) {
-                let state = self.borrow(
-                    super::roots::Parts { base: root, steps: Vec::new(), possible: vec![root] },
-                    target.referent,
-                    target_node,
-                    false,
-                    super::super::CheckedMode::Reference,
-                    None,
-                    Vec::new(),
-                )?;
-                self.rebind(target.binding, state, target_node, true)?;
-            }
+            self.set_content(held.root, held.content);
         }
         if let Some(guard) = guard {
             let guard = self.expression(guard, node)?;

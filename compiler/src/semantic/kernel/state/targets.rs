@@ -24,7 +24,7 @@ use super::values::{Condition, Node, Path, Step, StepKind, TargetPart, ValueId};
 use super::{Point, State, StateFailure};
 use crate::IrOperation;
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrParameterOf, IrPlaceId,
+    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNewContent, IrParameterOf, IrPlaceId,
     IrRootId, IrRootKey, IrStep, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
@@ -390,6 +390,11 @@ impl State<'_> {
                 self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
                     .map(Origin::Storage)
             }
+            // [SHARE-2] an atomic target's binding names the state its
+            // statement holds.
+            Node::Fresh { content, path } if path.is_empty() => {
+                self.held_by(content).map(|held| Origin::Storage(held.root))
+            }
             // A formation names its place as it stood there, and a copy
             // what the variable it reads named there.
             Node::Opaque(formed) => self.formed_naming(formed)?.map(Origin::Formed),
@@ -502,6 +507,20 @@ impl State<'_> {
             }
         }
         Ok(from)
+    }
+
+    /// The state an atomic statement's hold gave its target's binding a path
+    /// to, where `content` is what the hold left the binding.
+    pub(super) fn held_by(&self, content: IrValueId) -> Option<IrNewContent> {
+        let Some(Def::Instruction { block, index }) = self.graph.defs.get(content.index()).copied().flatten() else {
+            return None;
+        };
+        match &self.form.blocks[block].instructions[index] {
+            IrInstruction::Analysis(IrAnalysisInstruction::Hold { new_content, held, .. }) if *new_content == content => {
+                Some(*held)
+            }
+            _ => None,
+        }
     }
 
     /// The place a formation or a copy of a reference variable names.

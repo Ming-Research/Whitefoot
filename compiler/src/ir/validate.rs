@@ -622,6 +622,7 @@ fn new_contents(function: &IrFunction) -> Result<(), IrViolation> {
                     .filter(|reference| reference.written)
                     .flat_map(|reference| reference.roots.iter().copied())
                     .collect(),
+                IrAnalysisInstruction::Hold { root, held, .. } => vec![*root, held.root],
                 _ => continue,
             };
             let reached = reached.into_iter().collect::<HashSet<_>>();

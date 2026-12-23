@@ -861,15 +861,6 @@ impl Builder<'_> {
             returned_borrow_argument: result_borrow.as_ref().map(|borrow| borrow.argument),
         }))
     }
-
-    /// The root a binding's own storage is, for a holder its path.
-    pub(super) fn binding_root(&mut self, binding: super::super::model::BindingId) -> Built<crate::IrRootId> {
-        if self.is_holder(binding) {
-            self.root(IrRootKey::Holder(binding))
-        } else {
-            self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
-        }
-    }
 }
 
 /// Whether a place expression is a checked storage path, or `Box` content or
