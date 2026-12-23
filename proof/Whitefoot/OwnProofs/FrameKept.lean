@@ -1,0 +1,431 @@
+import Whitefoot.OwnProofs.ConsumeKeeps
+import Whitefoot.OwnProofs.ReferenceNames
+import Whitefoot.OwnProofs.RowEditClass
+import Whitefoot.OwnProofs.RowOwners
+import Whitefoot.OwnProofs.StoreEdits
+
+/-!
+# What a chain of edits keeps of a waiting frame
+
+A frame that waits agrees with its state in one store, and a chain of edits
+(`StoreEdits.Chain`) leads to another. `Carries` states what the edits must
+respect for the frame to agree in the second store as well: they keep the live
+bindings, the entry targets its row reaches and what its valid references
+select, and they are in no binding that is not live. `Carries.agrees` is the
+agreement in the second store. The row of an ordinary node and the write a
+return makes to an update's target both go through it.
+-/
+
+namespace Kernel
+namespace WaitingKept
+
+open StoreEdits RowKept RowHeldFit
+
+/-! ## Bindings with machine names -/
+
+section Names
+variable {Ty : Type} [DecidableEq Ty] {s t : Store} {b : Body Ty} {act : ActId}
+
+/-- The stores agree on the entry copies and argument temporaries of `act`. -/
+def SameMachine (s t : Store) (act : ActId) : Prop :=
+  ∀ n, machineName n = true → t.root? (.binding act n) = s.root? (.binding act n)
+
+private theorem SameMachine.at (h : SameMachine s t act) {n : String}
+    (hn : (∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i) :
+    t.root? (.binding act n) = s.root? (.binding act n) := by
+  rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩
+  · exact h _ (Creation.entry_machine y)
+  · exact h _ (Creation.argument_machine i)
+
+theorem rows_same (h : SameMachine s t act) : rowsApartHeld t b act = rowsApartHeld s b act := by
+  simp only [rowsApartHeld]
+  apply own_all_congr
+  intro e _
+  congr 1
+  apply own_all_congr
+  intro e' _
+  congr 1
+  apply own_all_congr
+  rintro ⟨n1, n2⟩ hp
+  have hp' := List.of_mem_zip hp
+  have h1 := h.at (ConsumeKeeps.mem_roots_name hp'.1)
+  have h2 := h.at (ConsumeKeeps.mem_roots_name hp'.2)
+  simp only [h1, h2]
+
+theorem writes_same (h : SameMachine s t act) : writeEntryPlaces t b act = writeEntryPlaces s b act := by
+  unfold writeEntryPlaces
+  congr 1
+  funext e
+  split
+  · apply ConsumeKeeps.flatMap_congr_mem
+    intro x hx
+    show heldRowPlaces e.path (t.root? (.binding act x)) = heldRowPlaces e.path (s.root? (.binding act x))
+    rw [h.at (ConsumeKeeps.mem_roots_name hx)]
+  · rfl
+
+omit [DecidableEq Ty] in
+theorem unprepared_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
+    (empty : noPreparedRefs s act = true) : noPreparedRefs t act = true := by
+  unfold noPreparedRefs at empty ⊢
+  apply List.all_eq_true.mpr
+  rintro ⟨r, v⟩ mem
+  cases r with
+  | binding a n =>
+    by_cases ha : a = act
+    · subst ha
+      cases arg : isArgName n with
+      | false => simp [arg]
+      | true =>
+        have root := h n (Creation.arg_reserved arg)
+        rw [Store.root?_of_mem nd mem] at root
+        have old := List.all_eq_true.mp empty _ (ov_root?_mem root.symm)
+        simpa [arg] using old
+    · simp [ha]
+  | _ => rfl
+
+omit [DecidableEq Ty] in
+theorem passed_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
+    (outside : passedRefsOutside s act = true) : passedRefsOutside t act = true := by
+  unfold passedRefsOutside at outside ⊢
+  apply List.all_eq_true.mpr
+  rintro ⟨r, v⟩ mem
+  cases r with
+  | binding a n =>
+    by_cases ha : a = act
+    · subst ha
+      cases special : machineName n with
+      | false =>
+        obtain ⟨entry, arg⟩ := RowPrefixReferencesProof.name_not_special special
+        simp [passedOutside, entry, arg]
+      | true =>
+        have root := h n special
+        rw [Store.root?_of_mem nd mem] at root
+        exact List.all_eq_true.mp outside _ (ov_root?_mem root.symm)
+    · simp [passedOutside, ha]
+  | _ => rfl
+
+/-- A location rooted at a statement's state selects through a reference the
+statement's binding holds. -/
+theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List Place} {base : Option Place}
+    {x : String} {r : Root} (resolved : Joins.Resolved l) (holds : locHolds tc val s act l ts base = true)
+    (root : l.root = .state x) (sel : ExitHistory.Selects ts base r) :
+    ∃ q, s.root? (.binding act x) = some (.ref q) := by
+  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
+  rw [ov_conc_fold] at encl
+  have atRoot := Joins.enclose_prefix _ _ resolved encl
+  rw [Joins.known_root, root] at atRoot
+  have found : rootSel s act (.state x) ≠ none := by
+    intro empty
+    rw [empty] at atRoot
+    rcases sel with ⟨q, hq, _⟩ | ⟨q, hq, _⟩
+    · obtain ⟨p, hp, _⟩ := atRoot.1 q hq
+      exact ov_mem_none hp
+    · rcases atRoot.2 q hq with ⟨p, hp, _⟩ | ⟨es, eq⟩
+      · exact ov_mem_none hp
+      · cases eq
+  simp only [rootSel] at found
+  split at found
+  · rename_i held
+    exact ⟨_, held⟩
+  · exact (found rfl).elim
+
+end Names
+
+/-! ## The frame -/
+
+variable {Ty : Type} [DecidableEq Ty] {k : Limits} {tc : TypeCells Ty} {val : Valuation}
+  {rt rt' : Root → Option Ty} {s t : Store} {tr tr' : History} {b : Body Ty} {act : ActId} {a : AState Ty}
+  {L L' : List Place}
+
+/-- What a valid reference selected in the first store it selects in the
+second, where the edits are in no binding that may hold a reference. -/
+theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
+    (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
+    (named : ∀ x q, s.root? (.binding act x) = some (.ref q) → ReferenceNames.MayHoldRef b x)
+    {z : Holder Ty} (resolved : ∀ l ∈ z.targets, Joins.Resolved l) {w : RowSelection Ty}
+    (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
+    (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
+  obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+  have here := still _ (.inl ⟨u, decl⟩)
+  have resolved := resolved w.loc known.2.2.1
+  refine chain.known law (fun bad => resolved _ bad rfl) ?_ targets base known
+  intro n hn
+  cases lr : w.loc.root with
+  | binding x =>
+    simp only [lr, readThrough, List.mem_singleton] at hn
+    rw [hn]
+    exact here
+  | constant c =>
+    simp only [lr, readThrough, List.mem_singleton] at hn
+    rw [hn]
+    exact here
+  | refParam x =>
+    simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
+    rcases hn with rfl | rfl
+    · exact here
+    · exact still _ (.inr (.inl ⟨x, rfl⟩))
+  | state x =>
+    simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
+    rcases hn with rfl | rfl
+    · exact here
+    · obtain ⟨_, sel⟩ := ReferenceNames.selects_some known.2.1
+      obtain ⟨q, held⟩ := state_held resolved known.2.2.2.1 lr sel
+      exact still _ (named _ q held)
+
+/-- What a chain of edits from the store `s` to `t` must respect for the
+activation `act` of body `b`, which agrees with its state `a` in `s` but at the
+places `L`, to agree with it in `t` but at `L'`. The declared types of the
+roots are `rt` before and `rt'` after. -/
+structure Carries (k : Limits) (tc : TypeCells Ty) (val : Valuation) (rt rt' : Root → Option Ty) (s t : Store)
+    (tr tr' : History) (b : Body Ty) (act : ActId) (a : AState Ty) (L L' : List Place) : Prop where
+  law : LawfulCells tc
+  chain : Chain k tc rt s t
+  nd : (t.roots.map (·.1)).Nodup
+  ranges : rangesWellFormed t = true
+  unprepared : noPreparedRefs s act = true
+  own : ∀ x ∈ a.live, ∃ u, b.decl? x = some (u, .own)
+  machine : ∀ x, machineName x = true → x ∉ a.live
+  declared : ∀ x u, b.decl? x = some (u, .own) → rt (.binding act x) = some u
+  still : ∀ x, x ∉ a.live → k.still (.binding act x)
+  live : ∀ x ∈ a.live, k.kept (Place.binding act x)
+  entries : ∀ x, b.inRow x = true → ∀ v, s.root? (.binding act (entryName x)) = some v →
+    ∀ z ∈ v.targets.getD [], k.kept z
+  entryTypes : ∀ (i : Nat) (x : String) (u : Ty), b.params[i]? = some (x, u, .ref) →
+    ∀ v, s.root? (.binding act (entryName x)) = some v → ∀ z ∈ v.targets.getD [], rt' z.root = rt z.root
+  resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l
+  named : ∀ x q, s.root? (.binding act x) = some (.ref q) → ReferenceNames.MayHoldRef b x
+  known : ∀ z ∈ a.holders, z.invalid = none → ∃ w : RowSelection Ty, w.Known tc val act s rt b z ∧
+    (∀ q ∈ w.targets, k.kept q ∧ rt' q.root = rt q.root) ∧ ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])
+  valid : ∀ z ∈ a.holders, z.invalid = none → refValid tr (.binding act z.name) = true →
+    refValid tr' (.binding act z.name) = true
+  fit : ∀ z u, k.kept z → typedAt tc s rt u z = true → holdsFitExcept tc s u z L = true →
+    holdsFitExcept tc t u z L' = true
+  temps : ∀ n u, isArgName n = true → holdsFitExcept tc s u (Place.binding act n) L = true →
+    holdsFitExcept tc s u (Place.binding act n) L' = true
+  quiet : ∀ q ∈ L', ∀ x, q.root = .binding act x → ∀ v, t.get? q = some v → v.releaseWork = false
+
+namespace Carries
+
+variable (h : Carries k tc val rt rt' s t tr tr' b act a L L')
+include h
+
+theorem ref_dead {x : String} (ref : ReferenceNames.MayHoldRef b x) : x ∉ a.live := by
+  rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  · intro live
+    obtain ⟨v, own⟩ := h.own _ live
+    rw [decl] at own
+    cases own
+  · exact h.machine _ (Creation.entry_machine y)
+  · exact h.machine _ (Creation.argument_machine i)
+
+theorem same {x : String} (dead : x ∉ a.live) : t.root? (.binding act x) = s.root? (.binding act x) :=
+  h.chain.root (h.still x dead)
+
+theorem sameMachine : SameMachine s t act := fun _ machine => h.same (h.machine _ machine)
+
+/-- A reference to kept places of its type's shape still selects such places. -/
+private theorem sel_fits {x : String} {u : Ty} {v : Held} (root : s.root? (.binding act x) = some v)
+    (typed : bindingTyped tc s rt act u x = true) (kept : ∀ q ∈ v.targets.getD [], k.kept q)
+    (fit : selFitsExcept tc s L u v.sel? = true) : selFitsExcept tc t L' u v.sel? = true := by
+  simp only [bindingTyped, root] at typed
+  cases v with
+  | owned o => simp [Held.sel?, selFitsExcept] at fit
+  | ref q => exact h.fit q u (kept q (by simp [Held.targets])) typed fit
+  | range o es =>
+    simp only [Held.sel?, selFitsExcept] at fit ⊢
+    cases el : tc.rangeElem? u with
+    | none => simp [el] at fit
+    | some e =>
+      simp only [el, List.all_eq_true] at fit ⊢
+      simp only [EntriesTyped.elem_of_rangeElem el, List.all_eq_true] at typed
+      exact fun q hq => h.fit q e (kept q (by simpa [Held.targets] using hq)) (typed q hq) (fit q hq)
+
+private theorem binding_typed {x : String} {u : Ty} (dead : x ∉ a.live)
+    (kept : ∀ v, s.root? (.binding act x) = some v → ∀ q ∈ v.targets.getD [], k.kept q ∧ rt' q.root = rt q.root)
+    (old : bindingTyped tc s rt act u x = true) : bindingTyped tc t rt' act u x = true := by
+  have move : ∀ q e, k.kept q ∧ rt' q.root = rt q.root → typedAt tc s rt e q = true →
+      typedAt tc t rt' e q = true := by
+    intro q e each typed
+    rw [EntriesTyped.typedAt_root each.2]
+    exact h.chain.typed each.1 typed
+  unfold bindingTyped at old ⊢
+  rw [h.same dead]
+  cases root : s.root? (.binding act x) with
+  | none => rfl
+  | some v =>
+    simp only [root] at old
+    have each := kept v root
+    cases v with
+    | owned o => rfl
+    | ref q => exact move q u (each q (by simp [Held.targets])) old
+    | range o es =>
+      cases el : tc.elem u with
+      | none => simp [el] at old
+      | some e =>
+        simp only [el, List.all_eq_true] at old ⊢
+        exact fun q hq => move q e (each q (by simpa [Held.targets] using hq)) (old q hq)
+
+/-- The live bindings, entry targets and argument temporaries keep their shapes. -/
+private theorem fits (entries : entriesTyped tc s rt b act = true) (old : fitsIn tc s b act L a = true) :
+    fitsIn tc t b act L' a = true := by
+  simp only [fitsIn, Bool.and_eq_true] at old ⊢
+  obtain ⟨⟨live, passed⟩, temps⟩ := old
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · refine List.all_eq_true.mpr fun x hx => ?_
+    have was := List.all_eq_true.mp live x hx
+    obtain ⟨u, decl⟩ := h.own x hx
+    simp only [decl] at was ⊢
+    exact h.fit _ u (h.live x hx)
+      (by simp [typedAt, Place.binding, h.declared x u decl, typeUnder, Place.covers]) was
+  · refine List.all_eq_true.mpr ?_
+    rintro ⟨x, u, mode⟩ mem
+    have was := List.all_eq_true.mp passed _ mem
+    cases mode with
+    | own => rfl
+    | ref =>
+      cases row : b.inRow x with
+      | false => simp [row]
+      | true =>
+        have sel : ∀ s : Store, rootSel s act (.refParam x) =
+            (s.root? (.binding act (entryName x))).bind Held.sel? := by
+          intro s
+          simp only [rootSel]
+          cases s.root? (.binding act (entryName x)) with
+          | none => rfl
+          | some v => cases v <;> rfl
+        simp only [row, Bool.not_true, Bool.or_false, sel] at was ⊢
+        rw [h.sameMachine _ (Creation.entry_machine x)]
+        cases root : s.root? (.binding act (entryName x)) with
+        | none => simp [root, selFitsExcept] at was
+        | some v =>
+          rw [root, Option.bind_some] at was
+          rw [Option.bind_some]
+          have was : selFitsExcept tc s L u v.sel? = true := by simpa using was
+          obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
+          have one := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
+          simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at one
+          rw [h.sel_fits root one.1 (h.entries x row v root) was, Bool.or_true]
+  · refine List.all_eq_true.mpr fun x hx => ?_
+    obtain ⟨n, rfl, present⟩ := (StrandLocal.SameOn.mem_activationRoots _ _ _).mp hx
+    cases arg : isArgName n with
+    | false => simp [arg]
+    | true =>
+      have same := h.sameMachine n (Creation.arg_reserved arg)
+      rw [same] at present
+      have was := List.all_eq_true.mp temps _
+        ((StrandLocal.SameOn.mem_activationRoots _ _ _).mpr ⟨n, rfl, present⟩)
+      obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp present
+      cases found : (List.range b.params.length).find? (tempName "arg" · == n) with
+      | none => simp [arg, found, root] at was
+      | some i =>
+        cases v with
+        | owned v =>
+          cases param : b.params[i]? with
+          | none => simp [arg, found, root, param] at was
+          | some pr =>
+            obtain ⟨x, u, mode⟩ := pr
+            cases mode with
+            | ref => simp [arg, found, root, param] at was
+            | own =>
+              have value : holdsFitExcept tc s u (Place.binding act n) L = true := by
+                simpa [arg, found, root, param] using was
+              have value' : holdsFitExcept tc t u (Place.binding act n) L' = true := by
+                have now := h.temps n u arg value
+                have get : t.get? (Place.binding act n) = s.get? (Place.binding act n) := by
+                  simp only [Store.get?, Place.binding, same]
+                unfold holdsFitExcept at now ⊢
+                rw [get]
+                exact now
+              simpa [arg, found, same, root, param] using value'
+        | ref q =>
+          have ok := List.all_eq_true.mp h.unprepared _ (ov_root?_mem root)
+          simp [Held.targets, arg] at ok
+        | range o es =>
+          have ok := List.all_eq_true.mp h.unprepared _ (ov_root?_mem root)
+          simp [Held.targets, arg] at ok
+
+/-- Only live bindings and argument temporaries hold release work, and no
+place written later does. -/
+private theorem owners (old : ownersLive s b act L [] a = true) : ownersLive t b act L' [] a = true := by
+  refine RowOwners.owners_of ?_ h.quiet
+  intro x v root work
+  by_cases live : x ∈ a.live
+  · obtain ⟨u, decl⟩ := h.own x live
+    exact .inl ⟨u, decl, live⟩
+  · rw [h.same live] at root
+    exact RowOwners.seed_cases old root work
+
+private theorem references (old : refsTyped tc s rt b act a = true) : refsTyped tc t rt' b act a = true := by
+  simp only [refsTyped, Bool.and_eq_true] at old ⊢
+  refine ⟨List.all_eq_true.mpr fun i hi => ?_, List.all_eq_true.mpr fun z mem => ?_⟩
+  · have was := List.all_eq_true.mp old.1 i hi
+    cases param : b.params[i]? with
+    | none => rfl
+    | some pr =>
+      obtain ⟨x, u, mode⟩ := pr
+      cases mode with
+      | own => rfl
+      | ref =>
+        have temp := EntriesTyped.temp_unprepared (tc := tc) (rt := rt') (t := u) (k := i)
+          (unprepared_same h.sameMachine h.nd h.unprepared)
+        cases row : b.inRow x with
+        | false => simp [row, temp]
+        | true =>
+          simp only [param, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at was ⊢
+          exact ⟨h.binding_typed (h.machine _ (Creation.entry_machine x)) (fun v root q hq =>
+            ⟨h.entries x row v root q hq, h.entryTypes i x u param v root q hq⟩) was.1, temp⟩
+  · have was := List.all_eq_true.mp old.2 z mem
+    cases valid : z.invalid with
+    | some i => rfl
+    | none =>
+      simp only [valid, Option.isSome_none, Bool.false_or] at was ⊢
+      obtain ⟨w, known, kept, _⟩ := h.known z mem valid
+      obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+      unfold holderTyped at was ⊢
+      simp only [decl] at was ⊢
+      refine h.binding_typed (h.ref_dead (.inl ⟨u, decl⟩)) (fun v root q hq => ?_) was
+      obtain rfl := Option.some.inj (known.1.symm.trans root)
+      exact kept q (by simpa [known.2.1] using hq)
+
+/-- The frame agrees with its state in the second store. -/
+theorem agrees (old : frameAgrees tc val s tr rt b act L [] a = true) :
+    frameAgrees tc val t tr' rt' b act L' [] a = true := by
+  have holder := fun (z : Holder Ty) (mem : z ∈ a.holders) (valid : z.invalid = none) =>
+    holder_of_frameAgrees old mem valid
+  unfold frameAgrees at old ⊢
+  simp only [Bool.and_eq_true] at old ⊢
+  obtain ⟨⟨⟨fit, own⟩, ⟨rows, typed⟩, wf⟩, _⟩ := old
+  have typedParts := typed
+  simp only [refsTyped, Bool.and_eq_true] at typedParts
+  have wf' : heldWellFormed t act = true :=
+    Bool.and_eq_true_iff.mpr ⟨passed_same h.sameMachine h.nd (Bool.and_eq_true_iff.mp wf).1, h.ranges⟩
+  refine ⟨⟨⟨h.fits typedParts.1 fit, h.owners own⟩,
+    ⟨by rw [rows_same h.sameMachine]; exact rows, h.references typed⟩, wf'⟩, ?_⟩
+  refine List.all_eq_true.mpr fun z mem => ?_
+  cases valid : z.invalid with
+  | some i => rfl
+  | none =>
+    obtain ⟨v, ts, root, targets, _, exist, ref, fits⟩ := holder z mem valid
+    obtain ⟨w, known, keptTargets, keptBase⟩ := h.known z mem valid
+    obtain rfl := Option.some.inj (known.1.symm.trans root)
+    obtain rfl := Option.some.inj (known.2.1.symm.trans targets)
+    obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+    have known' := known_after h.law h.chain (fun x ref => h.still x (h.ref_dead ref)) h.named
+      (h.resolved z mem) known (fun q hq => (keptTargets q hq).1) keptBase
+    have typedZ : bindingTyped tc s rt act u z.name = true := by
+      have was := List.all_eq_true.mp typedParts.2 z mem
+      simpa [valid, holderTyped, decl] using was
+    have fits' : selFitsExcept tc t L' u w.held.sel? = true :=
+      h.sel_fits root typedZ (fun q hq => (keptTargets q (by simpa [targets] using hq)).1)
+        (by simpa [heldFits, decl] using fits)
+    simp only [Option.isSome_none, Bool.false_or, known'.1, targets, Bool.and_eq_true]
+    refine ⟨⟨⟨List.any_eq_true.mpr ⟨w.loc, known.2.2.1, known'.2.2.2.1⟩, ?_⟩, h.valid z mem valid ref⟩, ?_⟩
+    · exact List.all_eq_true.mpr fun q hq =>
+        h.chain.existsAt (keptTargets q hq).1 (List.all_eq_true.mp exist q hq)
+    · simp only [heldFits, decl, referentHoles]
+      exact fits'
+
+end Carries
+
+end WaitingKept
+end Kernel
