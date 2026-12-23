@@ -1888,8 +1888,9 @@ two structures. `TakenFaithful` holds the premises of the three simulation
 statements (`ChoiceFaithful` and that the orders cover the execution, which the
 host did not terminate) together with the race freedom `ChapterTwelveRaceFree`
 gives of them; pieces 2 and 3 take it, and piece 1, which speaks of no one
-taken execution, takes `ChoiceFaithful`. `Rearranged c env env' m m₁ m₂` is what piece 2 gives and pieces 1 (b)
-and 3 take: `env'` keeps `env`'s choice and reorders only taken members'
+taken execution, takes `ChoiceFaithful`. `Rearranged c env env' m m₁ m₂` is
+what piece 2 gives and piece 3 takes; piece 1 (b) is applied to its serial
+execution, which reaches `m₁`. In it `env'` keeps `env`'s choice and reorders only taken members'
 places in the orders (`MemberReordering`); a serial execution under `env'`,
 each step of an origin that is not `AfterIncomplete` at the machine it is
 taken from (`SerialReaches`), reaches `m₁`; late steps, each of an origin

@@ -1160,10 +1160,6 @@ theorem Env.Within.trans {a b d : Env} (h : a.Within b) (h' : b.Within d) : a.Wi
     h.hostWrites.trans h'.hostWrites, h.termination.trans h'.termination, h.inputValue.trans h'.inputValue,
     h.maps.trans h'.maps⟩
 
-/-- The environment that overlaps nothing takes no site. -/
-theorem Env.inOrder_within (env : Env) : env.inOrder.Within env :=
-  ⟨fun _ _ h => (Bool.false_ne_true h).elim, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
 theorem ChoiceFaithful.within {C P Q : Type} [Code C P] {c : C} {env env' : Env} {J : Judges Q}
     {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
     (h : ChoiceFaithful (P := P) c env J V den T) (w : env'.Within env) :

@@ -315,9 +315,11 @@ same environment, by one of the permitted choice with the same store, end and
 history. A member that does not return in order may be followed by later
 members when the site is taken, which write their own parts (`stuckMember`):
 PAR-1 promises the in-order values at the end of the members, and
-`NonCompletingIteration` states the other case. Each final execution
-of the permitted choice whose members completed is matched by one that
-overlaps nothing under a member-reordering of its environment
+`NonCompletingIteration` states the other case, as it does for an execution
+another strand ended before a taken site's join (`cutBeforeJoin`). Each final execution
+of the permitted choice that the host did not terminate, that is past the
+join of every taken site and that leaves no strand owing a step
+(`Machine.Settled`) is matched by one that overlaps nothing under a member-reordering of its environment
 (`MemberReordering`): the same host outcomes, input values, trusted base and
 release order, its orders differing only in the relative places of origins of
 different members of one taken site, except the order in which a frozen or

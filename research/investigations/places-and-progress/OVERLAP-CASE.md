@@ -884,7 +884,8 @@ hypotheses.
   member's runs, was not needed.
 - A final machine under orders that block a step is handled by
   `doneOrInnerStepB`. At each machine either every taken member has
-  completed and every member returned, or some strand has a step whose
+  completed, no strand still waits to join one (`sitesJoinedB`) and every
+  member returned, or some strand has a step whose
   effects are all inner. No order blocks such a step, so under no
   environment without exhaustion is that machine final (`stepBy_some_of_inner`,
   `not_final_of_inner`). Every machine of both walks passes it: the case has

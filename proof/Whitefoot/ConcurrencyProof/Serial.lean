@@ -36,11 +36,6 @@ theorem single {s : StepSource} (late : ¬ AfterIncomplete m (m.originOf s.conce
     (step : stepAt c env m s = some n) : SerialReaches c env m n :=
   .step m n n s late step (.refl n)
 
-theorem append (h : Reaches c env a b) (j : Reaches c env b n) : Reaches c env a n := by
-  induction h with
-  | refl => exact j
-  | step m m' m'' s first _ ih => exact .step m m' n s first (ih j)
-
 /-! ## Two choices that agree at a step's origin -/
 
 theorem rowStep_level {g : StrandId → Nat → Bool} {st : Strand P}
