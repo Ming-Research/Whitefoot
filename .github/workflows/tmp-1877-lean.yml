@@ -31,8 +31,6 @@ jobs:
             --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
           [ -n "$id" ] || exit 0
           gh run download "$id" -R "$GITHUB_REPOSITORY" -n tmp-1877-lake -D "$RUNNER_TEMP/own" || exit 0
-          [ "$SECONDS" -gt 30 ] || exit "$status"
-          echo 'keep=yes' >> "$GITHUB_OUTPUT"
           tar --zstd -xf "$RUNNER_TEMP/own/lake.tar.zst" && echo "found=yes" >> "$GITHUB_OUTPUT"
           rm -rf "$RUNNER_TEMP/own"
       - uses: actions/cache/restore@v4
