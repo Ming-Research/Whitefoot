@@ -26,5 +26,5 @@ fn routed(m: u64) -> r: Option<u64> pure contract {
   ensures when Some(value: w): w <= m;
   ensures when Some(value: v): v <= v;
 } {
-  return None<u64>();
+  return Some<u64>(value: 0_u64);
 }
