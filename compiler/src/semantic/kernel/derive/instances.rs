@@ -190,13 +190,10 @@ pub(crate) trait Reads {
     /// Step 2 for the values the instances formed so far name.
     fn define(&mut self) -> Result<(), StateFailure>;
 
-    fn instance_lin(&mut self, template: &Template, values: &[Lin]) -> Result<Lin, StateFailure> {
-        self.instance_lin_in(template, values, &mut HashMap::new())
-    }
-
-    /// [`Self::instance_lin`], with `formed` holding what each shared
-    /// subscript comes to at `values`.
-    fn instance_lin_in(
+    /// What `template` comes to at `values`, with `formed` holding what each
+    /// shared subscript comes to there, so that one instance walks each once
+    /// however many of its literals are over it.
+    fn instance_lin(
         &mut self,
         template: &Template,
         values: &[Lin],
@@ -215,7 +212,7 @@ pub(crate) trait Reads {
                         let value = match formed.get(&subscript.address()) {
                             Some(value) => value.clone(),
                             None => {
-                                let value = self.instance_lin_in(subscript, values, formed)?;
+                                let value = self.instance_lin(subscript, values, formed)?;
                                 formed.insert(subscript.address(), value.clone());
                                 value
                             }
@@ -230,9 +227,14 @@ pub(crate) trait Reads {
         Ok(out)
     }
 
-    fn instance_literal(&mut self, template: &TemplateLiteral, values: &[Lin]) -> Result<Literal, StateFailure> {
+    fn instance_literal(
+        &mut self,
+        template: &TemplateLiteral,
+        values: &[Lin],
+        formed: &mut HashMap<usize, Lin>,
+    ) -> Result<Literal, StateFailure> {
         Ok(Literal {
-            lin: self.instance_lin(&template.lin, values)?,
+            lin: self.instance_lin(&template.lin, values, formed)?,
             rel: template.rel.clone(),
         })
     }
@@ -301,27 +303,28 @@ pub(crate) trait Reads {
     /// the guards hold at the tuple and the reads it depends on are defined.
     /// Its reads are the problem's from now on.
     fn instance(&mut self, clause: &Clause, tuple: &[Lin]) -> Result<Vec<Rule>, StateFailure> {
+        let formed = &mut HashMap::new();
         for read in &clause.cancelled {
-            self.instance_lin(read, tuple)?;
+            self.instance_lin(read, tuple, formed)?;
         }
         let mut premises = Vec::new();
         for (bound, (lower, upper)) in clause.ranges.iter().enumerate() {
             let value = tuple.get(bound).cloned().unwrap_or_default();
-            let lower = self.instance_lin(lower, tuple)?;
-            let upper = self.instance_lin(upper, tuple)?;
+            let lower = self.instance_lin(lower, tuple, formed)?;
+            let upper = self.instance_lin(upper, tuple, formed)?;
             premises.push(Literal::at_most(&lower, &value));
             premises.push(Literal::below(&value, &upper));
         }
         for guard in &clause.guards {
-            premises.push(self.instance_literal(guard, tuple)?);
+            premises.push(self.instance_literal(guard, tuple, formed)?);
         }
         let mut rules = Vec::with_capacity(clause.conclusions.len());
         for conclusion in &clause.conclusions {
             let mut guards = premises.clone();
             for defined in &conclusion.defined {
-                guards.push(self.instance_literal(defined, tuple)?);
+                guards.push(self.instance_literal(defined, tuple, formed)?);
             }
-            let literal = self.instance_literal(&conclusion.literal, tuple)?;
+            let literal = self.instance_literal(&conclusion.literal, tuple, formed)?;
             rules.push(Rule {
                 guards,
                 conclusions: vec![literal],
