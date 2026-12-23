@@ -258,20 +258,26 @@ impl Values {
         self.note_named(id, Named::Value(ty))
     }
 
+    /// A variant's number is an integer, so one constant, or one selection of
+    /// constants, can be the tag of values of several types and an integer
+    /// besides: an integer's type is kept, and of two counts the lesser.
     pub(super) fn note_named(&mut self, id: ValueId, ty: Named) -> Result<(), StateFailure> {
         let slot = &mut self.types[id.index()];
-        match *slot {
-            None => {
-                *slot = Some(ty);
-                Ok(())
+        *slot = Some(match (*slot, ty) {
+            (None, ty) => ty,
+            (Some(known), ty) if known == ty => ty,
+            (Some(integer @ Named::Value(CheckedType::Integer(_))), Named::Tag(_))
+            | (Some(Named::Tag(_)), integer @ Named::Value(CheckedType::Integer(_))) => integer,
+            (Some(Named::Tag(known)), Named::Tag(count)) => Named::Tag(known.min(count)),
+            (Some(known), ty) => {
+                return Err(StateFailure(format!(
+                    "value {} ({:?}) is read at {known:?} and at {ty:?}",
+                    id.0,
+                    self.nodes[id.index()]
+                )));
             }
-            Some(known) if known == ty => Ok(()),
-            Some(known) => Err(StateFailure(format!(
-                "value {} ({:?}) is read at {known:?} and at {ty:?}",
-                id.0,
-                self.nodes[id.index()]
-            ))),
-        }
+        });
+        Ok(())
     }
 
     /// The shared operation, its operands cleared, at `index`.

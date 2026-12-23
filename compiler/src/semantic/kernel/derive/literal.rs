@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::number::Num;
+use super::super::number::Num;
 
 /// One atom of a problem: a value, a join's selector, or a name the
 /// equality solving introduces.

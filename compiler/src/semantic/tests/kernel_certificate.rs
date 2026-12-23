@@ -1002,7 +1002,7 @@ fn the_exact_multiplication_s_domain_is_its_four_corners() {
 #[test]
 fn the_first_atom_not_derived_is_the_residual_s_first_part() {
     let equal = |left: u32, right: u32| {
-        compare(&Sum::term(ValueId(left)), Written::Equal, &Sum::term(ValueId(right))).expect("within i128")
+        compare(&Sum::term(ValueId(left)), Written::Equal, &Sum::term(ValueId(right)))
     };
     let parts = vec![equal(0, 1), equal(2, 3), equal(4, 5)];
     let target = Target {

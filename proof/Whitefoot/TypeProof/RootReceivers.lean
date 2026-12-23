@@ -274,8 +274,8 @@ private theorem expansion (applications : ConstApplications e.pr e.l3 e.p) (ex :
     intro _ _ _
     apply AllTraced.single
     cases a <;> simp [typePart] at part
-    all_goals first | exact (ne _ _ _ part.symm).elim | exact fun _ _ h => nomatch h
-  | nominal sc pt s q n rest items d ts cs args _ ht _ _ ih =>
+    all_goals first | exact (ne _ _ _ _ part.symm).elim | exact fun _ _ h => nomatch h
+  | nominal sc pt s q n rest items d ts cs fs args _ ht _ _ ih =>
     intro src hw pos
     have written : Selection.Written sc.d (.name q n :: rest) := by simpa using hw
     have seen := ih src (written.nested ht) (nested pos ht)

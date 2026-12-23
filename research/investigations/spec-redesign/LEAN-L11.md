@@ -7,7 +7,8 @@ library `Whitefoot` (`proof/Whitefoot/Carried.lean` and
 This note records how the part meets the other parts, the readings it makes
 where the text leaves a choice, and what its checks cover. It serves item
 513, which proves the part's statements, and the parts that read the carried
-set. It is a design record; it is deleted with `spec/next/` at the switch
+set. Item 1105 adds the [limit on carried
+invariants](#the-limit-on-carried-invariants). It is a design record; it is deleted with `spec/next/` at the switch
 (C13).
 
 ## How the part meets the other parts
@@ -105,7 +106,7 @@ corrected one. No rule of the draft changed: INV-2 does not define the walk.
 
 ## The proofs
 
-Item 513 proves the five statements in `proof/Whitefoot/CarriedProofs.lean`;
+Item 513 proves INV-2's five statements in `proof/Whitefoot/CarriedProofs.lean`;
 each uses only Lean's three standard axioms and no other part's open
 statement, only the definitions of parts L3, L4 and L7 and L7's proved read
 lemmas (`RelReads.lean`, `RelProofs.lean`).
@@ -142,6 +143,28 @@ lemmas (`RelReads.lean`, `RelProofs.lean`).
   invariant the part's type carries, lifted from below the part, and its
   instance at a tuple extending the part's tuple is literally that
   invariant's instance over the read of the part.
+
+## The limit on carried invariants
+
+`proof/Whitefoot/CarriedLimit.lean` limits each declared invariant a type
+carries to 16 nonempty paths for each distinct step on a way to it, and gives
+a procedure that decides this. The draft has no such rule yet, so nothing in
+the model reads the limit and `coverage.txt` lists no line for it;
+[LIMIT.md](../carried-invariants/LIMIT.md) records the choice and lists the
+statements. The rule reads only `carried`, `CarryInputs.steps` and
+reachability. The proofs are in the files `CarriedLimit*.lean` that
+`CarriedLimitProofs.lean` joins, and the probes in
+`proof/Fixtures/CarriedLimit.lean`.
+
+The statements take `sameTy` to be equality (`SameTypes`), which holds of
+part L3's types, and the instances to be a finite list closed under steps
+(`Closed`), as `CarriedEnumerates` does. They do not wait for the open
+`PartTypesFinite`.
+
+Observation 5118 said that the model stops a path at every repeated type and
+INV-2 only at a repeated nominal one. The two are one rule:
+`RepeatedPartsAreNominal` proves that a step stopped in part L3's types
+always leads to a nominal type.
 
 ## A gap the draft leaves
 

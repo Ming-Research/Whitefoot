@@ -301,7 +301,7 @@ def suite(name, cases=(), error=None, times=None):
 
 
 def job_results(job, logs, stamped, steps, tests_step,
-                named=(), held=None, cases_log=None, budget_out=None, refused=()):
+                named=(), held=None, cases_log=None, budget_out=None, refused=(), note=""):
     built, ran, first_error = parse(lines_of(logs, stamped))
     # A run of named cases alone runs no binary of the ordinary run.
     ordinary_ran = bool(ran) or not cases_log
@@ -405,6 +405,8 @@ def job_results(job, logs, stamped, steps, tests_step,
         if first_error:
             error += ": " + first_error
         error += "\n" + "\n".join(reasons[1:]) if len(reasons) > 1 else ""
+        if note and ("failure", tests_step) in (tuple(step) for step in steps):
+            error = note + "\n" + error
         suites.append(suite(job, error=error))
     elif not suites:
         suites.append(suite(job))
@@ -566,6 +568,7 @@ def main(argv):
     job.add_argument("--listed", action="append", default=[])
     job.add_argument("--cases-log")
     job.add_argument("--budget-out", type=int)
+    job.add_argument("--note", help="a file whose text leads the error of a failed --tests-step")
     args = parser.parse_args(argv)
     if args.command == "stages":
         if args.when_supported:
@@ -590,8 +593,9 @@ def main(argv):
     named = [name for name in lines_of([args.named], False) if name] if args.named else []
     refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
                if "\t" in line] if args.refused else []
+    note = "\n".join(lines_of([args.note], False)).strip() if args.note else ""
     write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
-                                named, listed(args.listed), args.cases_log, args.budget_out, refused))
+                                named, listed(args.listed), args.cases_log, args.budget_out, refused, note))
     return 0
 
 
@@ -811,6 +815,21 @@ class Tests(unittest.TestCase):
         suites = job_results("unit (ubuntu-24.04)", [log], False,
                              [("success", "unit"), ("failure", "Hold every stage to its time budget")], "unit")
         self.assertIn('message="the step Hold every stage to its time budget failed"', suites[-1])
+
+    def test_a_note_leads_the_error_of_a_failed_tests_step(self):
+        note = self.log("proof-check: lack of memory: proof-build reached its limit\n")
+        with tempfile.TemporaryDirectory() as directory:
+            out = os.path.join(directory, "proof.xml")
+
+            def error(step):
+                self.assertEqual(main(["job", "--job", "proof", "--out", out, "--tests-step", "proof",
+                                       "--step", step, "proof", "--note", note]), 0)
+                found = ET.parse(out).getroot().find(".//error")
+                return None if found is None else (found.get("message"), found.text)
+
+            said = "proof-check: lack of memory: proof-build reached its limit"
+            self.assertEqual(error("failure"), (said, said + "\nthe step proof failed"))
+            self.assertIsNone(error("success"))
 
     def test_a_binary_that_stopped_early_is_not_built(self):
         log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
@@ -1235,6 +1254,15 @@ class Tests(unittest.TestCase):
                              ("sanitized", "unknown"), ("odd", "unknown")]:
             self.assertEqual(suites[name].find("error").get("message"), failed.format(name, result))
         self.assertEqual(text, NEEDS_XML)
+        # A failed job's `note` output leads its error.
+        noted = {"proof": {"result": "failure", "outputs": {"note": "lack of memory: <stopped>"}},
+                 "passed": {"result": "success", "outputs": {"note": "not shown"}}}
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(noted), "RUNNER_TEMP": temp, "LOT_CHECK": ""})
+        with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
+            root = ET.fromstring(handle.read())
+        self.assertEqual([error.get("message") for error in root.iter("error")],
+                         ["lack of memory: <stopped>\n" + failed.format("proof", "failure")])
         receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "proof.yml", "run": 23}
         subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
                        env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp,

@@ -1,10 +1,14 @@
-//! The derivation's integers [DER-1]: exact over every magnitude, an `i128`
-//! while the value fits and the limbs of [`Exact`] once it does not, so no
-//! problem stops on the size of a number.
+//! The integers of relations [REL-1] and of the derivation [DER-1]: exact
+//! over every magnitude, an `i128` while the value fits and the limbs of
+//! [`Exact`] once it does not, so no relation and no problem stops on the
+//! size of a number.
+
+mod exact;
 
 use std::cmp::Ordering;
+use std::fmt;
 
-use super::super::relation::Exact;
+use exact::Exact;
 
 /// One exact integer. A value that fits `i128` is always `Small`, so the
 /// derived equality and hash agree with the value.
@@ -36,7 +40,15 @@ impl Num {
     pub(crate) const ZERO: Self = Self::Small(0);
     pub(crate) const ONE: Self = Self::Small(1);
 
-    pub(crate) fn exact(&self) -> Exact {
+    /// The value as an `i128`, or `None` where it lies outside.
+    pub(crate) const fn small(&self) -> Option<i128> {
+        match self {
+            Self::Small(value) => Some(*value),
+            Self::Big(_) => None,
+        }
+    }
+
+    fn exact(&self) -> Exact {
         match self {
             Self::Small(value) => Exact::from(*value),
             Self::Big(value) => value.clone(),
@@ -172,6 +184,16 @@ impl Ord for Num {
     }
 }
 
+/// The value in decimal.
+impl fmt::Display for Num {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Small(value) => write!(out, "{value}"),
+            Self::Big(value) => write!(out, "{value}"),
+        }
+    }
+}
+
 impl PartialOrd for Num {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
@@ -215,6 +237,18 @@ mod tests {
         assert_eq!(huge.neg().div_floor(&big(129)), Some(Num::from(-3_i128)));
         assert_eq!(huge.div_ceil(&big(129).neg()), Some(Num::from(-2_i128)));
         assert_eq!(Num::from(i128::MIN).div_floor(&Num::from(-1_i128)), Some(big(127)));
+    }
+
+    #[test]
+    fn a_number_past_i128_is_written_in_decimal() {
+        assert_eq!(big(130).to_string(), "1361129467683753853853498429727072845824");
+        assert_eq!(big(130).neg().to_string(), "-1361129467683753853853498429727072845824");
+        let mut power = Num::from(1_i128);
+        for _ in 0..40 {
+            power = power.times(&Num::from(10_i128));
+        }
+        assert_eq!(power.to_string(), format!("1{}", "0".repeat(40)));
+        assert_eq!(Num::from(-7_i128).to_string(), "-7");
     }
 
     #[test]

@@ -1797,6 +1797,17 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
     exact ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz)).outside orig.symm lt
   case start => exact fun z hz => pushed z hz
 
+/-- Only bindings hold references in the store a row leaves, and each selects
+places its activation can reach, a range's base included. This covers every
+entry of the store, also one no lookup reads. -/
+theorem refsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    {r : Root} {v : Held} {ts : List Place} (hv : (r, v) ∈ t.roots) (ht : v.targets = some ts) :
+    ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) := by
+  obtain ⟨a, x, eq, tg, _⟩ := rowRefs h run (reached h).1 res r v hv ts ht
+  exact ⟨a, x, eq, tg⟩
+
 /-- A call allocates the current count of its origin, above all frames
 that already have this origin, including frames on other strands. -/
 theorem counted {m : Machine P} (h : R.Reached m) {x : Strand P} (hx : x ∈ m.strands)

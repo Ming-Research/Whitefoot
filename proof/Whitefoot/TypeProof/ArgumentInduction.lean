@@ -74,7 +74,7 @@ theorem Checked.supplier (h : Checked u sc) (reports : ApplicationReportChecks)
 application projection to justify publication of its interface. -/
 private theorem Supplied.application {src : NameScope} {zs : List Argument}
     (body : Supplied src zs) (loc : scopeOf sc r b = some src) :
-    ∃ app memo, (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo) := by
+    ∃ app memo, (bindingShapes (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo) := by
   have decl : src.d = b := by
     obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
     rfl

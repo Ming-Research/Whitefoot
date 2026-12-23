@@ -4,8 +4,8 @@ import Whitefoot.StateProof.Bounds.Contents
 # The two folds of a join (piece 7 of part L8's proofs)
 
 `join_eq` writes a join as `joinBounds` over the two folds of its definition:
-`vstep` gives each root whose version differs a joined version, and `pstep`
-makes the joined value of each place those roots have.
+`joinVersion` gives each root whose version differs a joined version, and
+`joinPlace` makes the joined value of each place those roots have.
 
 `versions_fold` says what the first fold leaves (`Versions`): each such root
 has its joined version. `places_fold` says what the second records
@@ -21,200 +21,26 @@ namespace Kernel
 namespace StateProof
 namespace Bounds
 
+open JoinStages (versionsOf placesOf mem_joinRemaining joinedVer_inj)
+
 variable {σ : StateSetting}
 
 /-! ## The join, by its stages -/
 
-def allOf (inputs : List (State σ)) : List (Nat × State σ) := inputs.zipIdx.map fun (st, i) => (i, st)
-
-def remOf (σ : StateSetting) (inputs : List (State σ)) : List (Nat × State σ) :=
-  (allOf inputs).filter fun (_, st) => !basisContradictory σ st
-
-def liveOf (σ : StateSetting) (inputs : List (State σ)) : List (Nat × State σ) :=
-  if (remOf σ inputs).isEmpty then allOf inputs else remOf σ inputs
-
-def rootsOf (first : State σ) (live : List (Nat × State σ)) : List (String × String) :=
-  first.roots.filter fun (p : String × String) => live.all fun (_, st) => st.roots.lookup p.1 |>.isSome
-
-def joinedOf (first : State σ) (live : List (Nat × State σ)) : List (String × String) :=
-  (rootsOf first live).filter fun (r, ver) => !(live.all fun (_, st) => st.rootVer r == some ver)
-
-def baseOf (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (first : State σ)
-    (live : List (Nat × State σ)) : State σ :=
-  let commonFact := fun (f : Fact) => live.all fun (_, st) => st.facts.any (·.id == f.id)
-  let commonJoin := fun (e : Cond × String × List Nat) => live.all fun (_, st) => st.joins.any (·.2.1 == e.2.1)
-  { nodes := State.unionNodes fork inputs,
-    roots := rootsOf first live,
-    names := first.names.filter fun p => live.all fun (_, st) => st.names.contains p,
-    aliases := (live.flatMap fun (_, st) => st.aliases).eraseDups,
-    facts := first.facts.filter commonFact ++
-      live.flatMap fun (i, st) =>
-        (st.facts.filter (!commonFact ·)).map fun f => { f with cond := { join := j, input := i } :: f.cond },
-    joins := ([], j, (remOf σ inputs).map (·.1)) :: first.joins.filter commonJoin ++
-      live.flatMap fun (i, st) =>
-        (st.joins.filter (!commonJoin ·)).map fun (c, j', ins) => ({ join := j, input := i } :: c, j', ins),
-    known := fork.known,
-    carried := first.carried.filter fun c => (allOf inputs).all fun (_, st) => st.carried.any (·.id == c.id) }
-
-def vstep (j : String) (inputs : List (State σ)) (st : State σ) (x : String × String) : State σ :=
-  match x with
-  | (r, ver) =>
-    match st.tyOf ver with
-    | some ty =>
-      let jv := j ++ " " ++ r
-      let vers := inputs.map fun s => (s.rootVer r).getD ver
-      (st.addNode jv (.ver (.joined j vers)) ty).setRoot r jv
-    | none => st
-
-abbrev Acc (σ : StateSetting) := State σ × List Bounded × List String
-
-def ostep (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String) (ty : σ.Ty)
-    (st : State σ) (bs : List Bounded) (barred : List String) : Acc σ :=
-  if σ.isInteger ty || σ.sameTy ty σ.truth then
-    let x0 := (fork.rootVer r).bind fork.valueOf
-    let ends := remaining.filterMap fun (i, s) =>
-      ((s.rootVer r).bind s.valueOf).bind fun e => if s.readPlain e then some (i, e) else none
-    if ends.length == remaining.length then
-      let vName := st.unused (j ++ " " ++ r ++ " value")
-      let st := st.readInto vName r []
-      (st, bs ++ [({ x0, v := st.canon vName, ends } : Bounded)], barred)
-    else (st, bs, barred ++ x0.toList)
-  else (st, bs, barred)
-
-def mstep (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
-    (acc : Acc σ) (x : SPath × String) : Acc σ :=
-  match x with
-  | (p, m) =>
-    let atFork := fun (p : SPath) (m : String) => (fork.rootVer r).bind fun fv => fork.measureAt? fv p m
-    let (st, bs, barred) := acc
-    let endsM := remaining.filterMap fun (i, s) =>
-      ((s.rootVer r).bind fun e => s.measureAt? e p m).bind fun y =>
-        if s.readPlain y then some (i, y) else none
-    if endsM.length == remaining.length then
-      let rName := st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")
-      let st := st.readInto rName r p
-      let vm := st.unused (rName ++ "." ++ m)
-      let st := st.measureRead vm rName m
-      (st, bs ++ [({ x0 := atFork p m, v := st.canon vm, ends := endsM } : Bounded)], barred)
-    else (st, bs, barred ++ (atFork p m).toList)
-
-def msOf (remaining : List (Nat × State σ)) (r : String) : List (SPath × String) :=
-  (remaining.flatMap fun (_, s) => ((s.rootVer r).map s.measuresOfVer).getD []).eraseDups
-
-def pstep (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (acc : Acc σ)
-    (x : String × String) : Acc σ :=
-  match x with
-  | (r, ver) =>
-    let (st, bs, barred) := acc
-    match st.tyOf ver with
-    | some ty => (msOf remaining r).foldl (mstep j fork remaining r) (ostep j fork remaining r ty st bs barred)
-    | none => (st, bs, barred)
-
-def versioned (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (first : State σ) :
-    State σ :=
-  (joinedOf first (liveOf σ inputs)).foldl (vstep j inputs) (baseOf σ j fork inputs first (liveOf σ inputs))
-
-def placed (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (first : State σ) : Acc σ :=
-  (joinedOf first (liveOf σ inputs)).foldl (pstep j fork (remOf σ inputs))
-    (versioned σ j fork inputs first, [], [])
-
 theorem join_eq {j : String} {fork : State σ} {inputs : List (State σ)} {i : Nat} {first : State σ}
-    {rest : List (Nat × State σ)} (hl : liveOf σ inputs = (i, first) :: rest)
-    (hne : (remOf σ inputs).isEmpty = false) :
-    join σ j fork inputs = joinBounds σ j fork (remOf σ inputs) (placed σ j fork inputs first).2.1
-      (placed σ j fork inputs first).2.2 (placed σ j fork inputs first).1 := by
-  unfold Kernel.join
-  dsimp only
-  split
-  · rename_i h
-    have h' : liveOf σ inputs = [] := h
-    rw [hl] at h'
-    cases h'
-  · rename_i i' first' rest' h
-    have h' : liveOf σ inputs = (i', first') :: rest' := h
-    rw [hl] at h'
-    cases h'
-    show (if (remOf σ inputs).isEmpty = true then (placed σ j fork inputs first).1
-      else joinBounds σ j fork (remOf σ inputs) (placed σ j fork inputs first).2.1
-        (placed σ j fork inputs first).2.2 (placed σ j fork inputs first).1) = _
-    rw [hne]
-    rfl
+    {rest : List (Nat × State σ)} (hl : liveInputs σ inputs = (i, first) :: rest)
+    (hne : (joinRemaining σ inputs).isEmpty = false) :
+    join σ j fork inputs = joinBounds σ j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
+      (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1 := by
+  simp only [Kernel.join, placesOf, versionsOf, hl, hne, Bool.false_eq_true, ↓reduceIte]
 
 /-! ## The inputs the basis keeps -/
 
-theorem allOf_mem {inputs : List (State σ)} {i : Nat} {s : State σ} (h : (i, s) ∈ allOf inputs) :
-    inputs[i]? = some s := by
-  obtain ⟨⟨s', k⟩, hz, he⟩ := List.mem_map.1 h
-  dsimp only at he
-  cases he
-  exact List.mk_mem_zipIdx_iff_getElem?.1 hz
-
-theorem mem_allOf {inputs : List (State σ)} {i : Nat} {s : State σ} (h : inputs[i]? = some s) :
-    (i, s) ∈ allOf inputs :=
-  List.mem_map.2 ⟨(s, i), List.mk_mem_zipIdx_iff_getElem?.2 h, rfl⟩
-
-theorem remOf_mem {inputs : List (State σ)} {i : Nat} {s : State σ} (h : (i, s) ∈ remOf σ inputs) :
-    inputs[i]? = some s ∧ basisContradictory σ s = false := by
-  obtain ⟨h1, h2⟩ := List.mem_filter.1 h
-  exact ⟨allOf_mem h1, by simpa using h2⟩
-
-theorem mem_remOf {inputs : List (State σ)} {i : Nat} {s : State σ} (h : inputs[i]? = some s)
-    (hb : basisContradictory σ s = false) : (i, s) ∈ remOf σ inputs :=
-  List.mem_filter.2 ⟨mem_allOf h, by simpa using hb⟩
-
-theorem remOf_unique {inputs : List (State σ)} {i : Nat} {s s' : State σ} (h : (i, s) ∈ remOf σ inputs)
-    (h' : (i, s') ∈ remOf σ inputs) : s' = s :=
-  Option.some.inj ((remOf_mem h').1.symm.trans (remOf_mem h).1)
-
-/-! ## The union of the inputs' nodes -/
-
-theorem union_mem (fork : State σ) {n : SNode σ} : ∀ (inputs : List (State σ)) (acc : List (SNode σ)),
-    n ∈ inputs.foldl (fun acc st => st.nodes.filter (fun n => !acc.any (·.name == n.name)) ++ acc) acc →
-      n ∈ acc ∨ ∃ s ∈ inputs, n ∈ s.nodes
-  | [], _, h => Or.inl h
-  | s :: inputs, acc, h => by
-    rcases union_mem fork inputs _ h with h | ⟨t, ht, hn⟩
-    · rcases List.mem_append.1 h with h | h
-      · exact Or.inr ⟨s, List.mem_cons_self, (List.mem_filter.1 h).1⟩
-      · exact Or.inl h
-    · exact Or.inr ⟨t, List.mem_cons_of_mem _ ht, hn⟩
-
-theorem union_acc : ∀ (inputs : List (State σ)) (acc : List (SNode σ)) (n : SNode σ), n ∈ acc →
-    n ∈ inputs.foldl (fun acc st => st.nodes.filter (fun n => !acc.any (·.name == n.name)) ++ acc) acc
-  | [], _, _, h => h
-  | _ :: inputs, _, n, h => union_acc inputs _ n (List.mem_append.2 (Or.inr h))
-
-theorem union_has {s : State σ} {n : SNode σ} (hn : n ∈ s.nodes) :
-    ∀ (inputs : List (State σ)) (acc : List (SNode σ)), s ∈ inputs →
-      ∃ m ∈ inputs.foldl (fun acc st => st.nodes.filter (fun n => !acc.any (·.name == n.name)) ++ acc) acc,
-        m.name = n.name
-  | [], _, h => by cases h
-  | t :: inputs, acc, h => by
-    rcases List.mem_cons.1 h with rfl | h
-    · cases ha : acc.any (·.name == n.name) with
-      | true =>
-        obtain ⟨m, hm, hmn⟩ := List.any_eq_true.1 ha
-        exact ⟨m, union_acc inputs _ m (List.mem_append.2 (Or.inr hm)), by simpa using hmn⟩
-      | false =>
-        exact ⟨n, union_acc inputs _ n (List.mem_append.2 (Or.inl (List.mem_filter.2 ⟨hn, by simp [ha]⟩))), rfl⟩
-    · exact union_has hn inputs _ h
+theorem joinRemaining_unique {inputs : List (State σ)} {i : Nat} {s s' : State σ}
+    (h : (i, s) ∈ joinRemaining σ inputs) (h' : (i, s') ∈ joinRemaining σ inputs) : s' = s :=
+  Option.some.inj ((mem_joinRemaining.1 h').1.symm.trans (mem_joinRemaining.1 h).1)
 
 /-! ## What the bounds leave of a state -/
-
-theorem carry_fields (st : State σ) (id : String) (r : Rel) :
-    (st.carry id r).nodes = st.nodes ∧ (st.carry id r).facts = st.facts := by
-  unfold State.carry
-  split <;> exact ⟨rfl, rfl⟩
-
-theorem joinBounds_nodes (j : String) (fork : State σ) (inputs : List (Nat × State σ))
-    (bs : List Bounded) (barred : List String) (st : State σ) :
-    (joinBounds σ j fork inputs bs barred st).nodes = st.nodes := by
-  unfold Kernel.joinBounds
-  dsimp only
-  rw [foldl_preserves State.nodes]
-  intro st' a
-  obtain ⟨⟨f, c, k⟩, n⟩ := a
-  cases c <;> cases k <;> simp only [(carry_fields _ _ _).1, addFact_nodes]
 
 theorem joinBounds_aliases (j : String) (fork : State σ) (inputs : List (Nat × State σ))
     (bs : List Bounded) (barred : List String) (st : State σ) :
@@ -264,7 +90,7 @@ theorem versions_fold {j : String} {inputs : List (State σ)} {B : State σ}
     (hB : ∀ n ∈ B.nodes, n.name.startsWith (j ++ " ") = false) :
     ∀ (l done : List (String × String)) (T : State σ), ((done ++ l).map (·.1)).Nodup →
       (∀ x ∈ l, x.2.startsWith (j ++ " ") = false) →
-      Versions j inputs B T done → Versions j inputs B (l.foldl (vstep j inputs) T) (done ++ l)
+      Versions j inputs B T done → Versions j inputs B (l.foldl (joinVersion j inputs) T) (done ++ l)
   | [], done, T, _, _, h => by simpa using h
   | (r, ver) :: l, done, T, hn, hv, h => by
     have hvs := hv (r, ver) List.mem_cons_self
@@ -272,8 +98,8 @@ theorem versions_fold {j : String} {inputs : List (State σ)} {B : State σ}
       intro x hx e
       rw [List.map_append, List.nodup_append] at hn
       exact hn.2.2 x.1 (List.mem_map.2 ⟨x, hx, rfl⟩) r (List.mem_map.2 ⟨(r, ver), List.mem_cons_self, rfl⟩) e
-    have hstep : Versions j inputs B (vstep j inputs T (r, ver)) (done ++ [(r, ver)]) := by
-      unfold vstep
+    have hstep : Versions j inputs B (joinVersion j inputs T (r, ver)) (done ++ [(r, ver)]) := by
+      unfold joinVersion joinedVer
       dsimp only
       have hT : T.tyOf ver = B.tyOf ver := h.tys ver hvs
       cases ht : T.tyOf ver with
@@ -300,7 +126,7 @@ theorem versions_fold {j : String} {inputs : List (State σ)} {B : State σ}
             · have h2 := hB n h1
               rw [e, jv_starts] at h2
               cases h2
-            · exact hrd x hx (jv_inj (e'.symm.trans e))
+            · exact hrd x hx (joinedVer_inj (e'.symm.trans e))
         have hnodes := addNode_nodes T (j ++ " " ++ r)
           (.ver (.joined j (inputs.map fun s => (s.rootVer r).getD ver))) ty hfree
         have hfields : ∀ (S : State σ) (k : NodeKind), (S.addNode (j ++ " " ++ r) k ty).names = S.names ∧
@@ -348,7 +174,7 @@ theorem versions_fold {j : String} {inputs : List (State σ)} {B : State σ}
             rw [setRoot_nodes, hnodes]
             exact List.mem_cons_self
     rw [List.foldl_cons]
-    have h2 := versions_fold hB l (done ++ [(r, ver)]) (vstep j inputs T (r, ver))
+    have h2 := versions_fold hB l (done ++ [(r, ver)]) (joinVersion j inputs T (r, ver))
       (by simpa using hn) (fun x hx => hv x (List.mem_cons_of_mem _ hx)) hstep
     simpa using h2
 
@@ -393,7 +219,7 @@ theorem JoinedAt.inj {j : String} {J : State σ} (hJ : J.WellFormed = true) {k k
     obtain ⟨t', h'⟩ := h'
     have e := congrArg SNode.kind (node_unique hJ h h' rfl)
     simp only [NodeKind.val.injEq, SVal.read.injEq] at e
-    rw [jv_inj e.1]
+    rw [joinedVer_inj e.1]
   · obtain ⟨t, h⟩ := h
     obtain ⟨y', t', _, h'⟩ := h'
     have e := congrArg SNode.kind (node_unique hJ h h' rfl)
@@ -411,7 +237,7 @@ theorem JoinedAt.inj {j : String} {J : State σ} (hJ : J.WellFormed = true) {k k
     subst em
     have e := congrArg SNode.kind (node_unique hJ h1 h1' rfl)
     simp only [NodeKind.val.injEq, SVal.read.injEq] at e
-    rw [jv_inj e.1, e.2]
+    rw [joinedVer_inj e.1, e.2]
 
 /-- The places recorded so far, each of a place already passed. -/
 structure Recorded (j : String) (fork : State σ) (rem : List (Nat × State σ)) (roots : List (String × String))
@@ -494,10 +320,10 @@ structure Around (j : String) (fork : State σ) (rem : List (Nat × State σ)) (
   projected : ∀ r, (T.projectionOf r).isSome = true → ∀ i s, (i, s) ∈ rem → ∀ k : Key, k.1 = r → valueAt s k = none
   inputs : ∀ i s, (i, s) ∈ rem → s.WellFormed = true
 
-theorem grown_ostep (j : String) (fork : State σ) (rem : List (Nat × State σ)) (r : String) (ty : σ.Ty)
+theorem grown_bindingPlace (j : String) (fork : State σ) (rem : List (Nat × State σ)) (r : String) (ty : σ.Ty)
     (st : State σ) (bs : List Bounded) (barred : List String) :
-    Grown st (ostep j fork rem r ty st bs barred).1 := by
-  unfold ostep
+    Grown st (bindingPlace j fork rem (st, bs, barred) r ty).1 := by
+  unfold bindingPlace bindingEnds joinedVer
   dsimp only
   split
   · split
@@ -505,30 +331,32 @@ theorem grown_ostep (j : String) (fork : State σ) (rem : List (Nat × State σ)
     · exact Grown.refl _
   · exact Grown.refl _
 
-theorem grown_mstep (j : String) (fork : State σ) (rem : List (Nat × State σ)) (r : String)
-    (acc : Acc σ) (x : SPath × String) : Grown acc.1 (mstep j fork rem r acc x).1 := by
+theorem grown_measurePlace (j : String) (fork : State σ) (rem : List (Nat × State σ)) (r : String)
+    (acc : JoinPlaced σ) (x : SPath × String) : Grown acc.1 (measurePlace j fork rem r acc x).1 := by
   obtain ⟨st, bs, barred⟩ := acc
   obtain ⟨p, m⟩ := x
-  unfold mstep
+  unfold measurePlace measureEnds joinedVer
   dsimp only
   split
   · exact (grown_readInto _ _ _ _).trans (grown_measureRead _ _ _ _)
   · exact Grown.refl _
 
-theorem grown_acc {α : Type} {g : Acc σ → α → Acc σ} (hg : ∀ s a, Grown s.1 (g s a).1) :
-    ∀ (l : List α) (s : Acc σ), Grown s.1 (l.foldl g s).1
+theorem grown_placed {α : Type} {g : JoinPlaced σ → α → JoinPlaced σ} (hg : ∀ s a, Grown s.1 (g s a).1) :
+    ∀ (l : List α) (s : JoinPlaced σ), Grown s.1 (l.foldl g s).1
   | [], s => Grown.refl s.1
-  | a :: l, s => (hg s a).trans (grown_acc hg l (g s a))
+  | a :: l, s => (hg s a).trans (grown_placed hg l (g s a))
 
-theorem grown_pstep (j : String) (fork : State σ) (rem : List (Nat × State σ)) (acc : Acc σ)
-    (x : String × String) : Grown acc.1 (pstep j fork rem acc x).1 := by
+theorem grown_joinPlace (j : String) (fork : State σ) (rem : List (Nat × State σ)) (acc : JoinPlaced σ)
+    (x : String × String) : Grown acc.1 (joinPlace j fork rem acc x).1 := by
   obtain ⟨st, bs, barred⟩ := acc
   obtain ⟨r, ver⟩ := x
-  unfold pstep
+  unfold joinPlace
   dsimp only
   cases st.tyOf ver with
   | none => exact Grown.refl _
-  | some ty => exact (grown_ostep j fork rem r ty st bs barred).trans (grown_acc (grown_mstep j fork rem r) _ _)
+  | some ty =>
+    exact (grown_bindingPlace j fork rem r ty st bs barred).trans
+      (grown_placed (grown_measurePlace j fork rem r) _ _)
 
 /-- A root whose place every input kept has a value of is read by no
 capture. -/
@@ -546,14 +374,14 @@ theorem Around.plain {j : String} {fork : State σ} {rem : List (Nat × State σ
     rw [h.projected k.1 (by rw [hp]; rfl) i s hm k rfl] at he
     cases he
 
-theorem ostep_recorded {j : String} {fork : State σ} {rem : List (Nat × State σ)}
+theorem bindingPlace_recorded {j : String} {fork : State σ} {rem : List (Nat × State σ)}
     {roots : List (String × String)} {T J st : State σ} (h : Around j fork rem roots T J) (hg : Grown T st)
     {r ver : String} (hr : (r, ver) ∈ roots) (ty : σ.Ty) {bs : List Bounded} (barred : List String)
     {D : Key → Prop} (hD : ¬ D (r, none)) (hrec : Recorded j fork rem roots st bs D)
-    (hle : Below (ostep j fork rem r ty st bs barred).1 J) :
-    Recorded j fork rem roots (ostep j fork rem r ty st bs barred).1 (ostep j fork rem r ty st bs barred).2.1
-      fun k => D k ∨ k = (r, none) := by
-  unfold ostep at hle ⊢
+    (hle : Below (bindingPlace j fork rem (st, bs, barred) r ty).1 J) :
+    Recorded j fork rem roots (bindingPlace j fork rem (st, bs, barred) r ty).1
+      (bindingPlace j fork rem (st, bs, barred) r ty).2.1 fun k => D k ∨ k = (r, none) := by
+  unfold bindingPlace bindingEnds joinedVer at hle ⊢
   dsimp only at hle ⊢
   split
   · rename_i hty
@@ -562,7 +390,7 @@ theorem ostep_recorded {j : String} {fork : State σ} {rem : List (Nat × State 
     · rename_i hlen
       rw [if_pos hlen] at hle
       dsimp only at hle ⊢
-      have hends := ends_of h.unique (fun s => (s.rootVer r).bind s.valueOf) (by simpa using hlen)
+      have hends := ends_of h.unique (fun s => (s.rootVer r).bind s.valueOf) (beq_iff_eq.1 hlen)
       obtain ⟨t, ins, _, hrv, hjn, _⟩ := h.made (r, ver) hr
       have hproj : st.projectionOf r = none :=
         h.plain hg (k := (r, none)) fun i s hs => by
@@ -576,22 +404,22 @@ theorem ostep_recorded {j : String} {fork : State σ} {rem : List (Nat × State 
     · exact hrec.weaken (fun _ h => h) fun _ h => Or.inl h
   · exact hrec.weaken (fun _ h => h) fun _ h => Or.inl h
 
-theorem mstep_recorded {j : String} {fork : State σ} {rem : List (Nat × State σ)}
+theorem measurePlace_recorded {j : String} {fork : State σ} {rem : List (Nat × State σ)}
     {roots : List (String × String)} {T J st : State σ} (h : Around j fork rem roots T J) (hg : Grown T st)
     {r ver : String} (hr : (r, ver) ∈ roots) {bs : List Bounded} (barred : List String)
     {p : SPath} {m : String} (hpm : ∃ i s u, (i, s) ∈ rem ∧ s.rootVer r = some u ∧ (p, m) ∈ s.measuresOfVer u)
     (laws : StateLaws σ)
     {D : Key → Prop} (hD : ¬ D (r, some (p, m))) (hrec : Recorded j fork rem roots st bs D)
-    (hle : Below (mstep j fork rem r (st, bs, barred) (p, m)).1 J) :
-    Recorded j fork rem roots (mstep j fork rem r (st, bs, barred) (p, m)).1
-      (mstep j fork rem r (st, bs, barred) (p, m)).2.1 fun k => D k ∨ k = (r, some (p, m)) := by
-  unfold mstep at hle ⊢
+    (hle : Below (measurePlace j fork rem r (st, bs, barred) (p, m)).1 J) :
+    Recorded j fork rem roots (measurePlace j fork rem r (st, bs, barred) (p, m)).1
+      (measurePlace j fork rem r (st, bs, barred) (p, m)).2.1 fun k => D k ∨ k = (r, some (p, m)) := by
+  unfold measurePlace measureEnds joinedVer at hle ⊢
   dsimp only at hle ⊢
   split
   · rename_i hlen
     rw [if_pos hlen] at hle
     dsimp only at hle ⊢
-    have hends := ends_of h.unique (fun s => (s.rootVer r).bind fun e => s.measureAt? e p m) (by simpa using hlen)
+    have hends := ends_of h.unique (fun s => (s.rootVer r).bind fun e => s.measureAt? e p m) (beq_iff_eq.1 hlen)
     obtain ⟨t, ins, _, hrv, hjn, htys⟩ := h.made (r, ver) hr
     have hproj : st.projectionOf r = none :=
       h.plain hg (k := (r, some (p, m))) fun i s hs => by
@@ -630,30 +458,31 @@ theorem mstep_recorded {j : String} {fork : State σ} {rem : List (Nat × State 
       exact hv1
   · exact hrec.weaken (fun _ h => h) fun _ h => Or.inl h
 
-theorem msteps_recorded {j : String} {fork : State σ} {rem : List (Nat × State σ)}
+theorem measurePlaces_recorded {j : String} {fork : State σ} {rem : List (Nat × State σ)}
     {roots : List (String × String)} {T J : State σ} (h : Around j fork rem roots T J) (laws : StateLaws σ)
     {r ver : String} (hr : (r, ver) ∈ roots) :
-    ∀ (ms : List (SPath × String)) (acc : Acc σ) (D : Key → Prop), ms.Nodup →
+    ∀ (ms : List (SPath × String)) (acc : JoinPlaced σ) (D : Key → Prop), ms.Nodup →
       (∀ x ∈ ms, ∃ i s u, (i, s) ∈ rem ∧ s.rootVer r = some u ∧ x ∈ s.measuresOfVer u) →
       (∀ x ∈ ms, ¬ D (r, some x)) → Grown T acc.1 → Recorded j fork rem roots acc.1 acc.2.1 D →
-      Below (ms.foldl (mstep j fork rem r) acc).1 J →
-      Recorded j fork rem roots (ms.foldl (mstep j fork rem r) acc).1 (ms.foldl (mstep j fork rem r) acc).2.1
-        fun k => D k ∨ k.1 = r
+      Below (ms.foldl (measurePlace j fork rem r) acc).1 J →
+      Recorded j fork rem roots (ms.foldl (measurePlace j fork rem r) acc).1
+        (ms.foldl (measurePlace j fork rem r) acc).2.1 fun k => D k ∨ k.1 = r
   | [], acc, D, _, _, _, _, hrec, _ => hrec.weaken (fun _ h => h) fun _ h => Or.inl h
   | (p, m) :: ms, (st, bs, barred), D, hn, hms, hD, hg, hrec, hle => by
     rw [List.foldl_cons] at hle ⊢
     obtain ⟨hx, hn'⟩ := List.nodup_cons.1 hn
-    have hle1 := (grown_acc (grown_mstep j fork rem r) ms (mstep j fork rem r (st, bs, barred) (p, m))).below hle
-    have h1 := mstep_recorded h hg hr barred (hms (p, m) List.mem_cons_self) laws
+    have hle1 := (grown_placed (grown_measurePlace j fork rem r) ms
+      (measurePlace j fork rem r (st, bs, barred) (p, m))).below hle
+    have h1 := measurePlace_recorded h hg hr barred (hms (p, m) List.mem_cons_self) laws
       (hD (p, m) List.mem_cons_self) hrec hle1
-    have h2 := msteps_recorded h laws hr ms (mstep j fork rem r (st, bs, barred) (p, m)) _ hn'
+    have h2 := measurePlaces_recorded h laws hr ms (measurePlace j fork rem r (st, bs, barred) (p, m)) _ hn'
       (fun x hx => hms x (List.mem_cons_of_mem _ hx)) (by
         intro x hx' hd
         rcases hd with hd | hd
         · exact hD x (List.mem_cons_of_mem _ hx') hd
         · simp only [Prod.mk.injEq, Option.some.injEq, true_and] at hd
           exact hx (hd ▸ hx'))
-      (hg.trans (grown_mstep j fork rem r (st, bs, barred) (p, m))) h1 hle
+      (hg.trans (grown_measurePlace j fork rem r (st, bs, barred) (p, m))) h1 hle
     refine h2.weaken (fun _ h => h) fun k hk => ?_
     rcases hk with (hk | hk) | hk
     · exact Or.inl hk
@@ -672,9 +501,10 @@ theorem nodup_erase {α : Type} [BEq α] [LawfulBEq α] : ∀ (n : Nat) (l : Lis
       simp only [List.length_cons] at h
       omega
 
-theorem msOf_mem {rem : List (Nat × State σ)} {r : String} {x : SPath × String} (h : x ∈ msOf rem r) :
+theorem measuredPlaces_mem {rem : List (Nat × State σ)} {r : String} {x : SPath × String}
+    (h : x ∈ measuredPlaces rem r) :
     ∃ i s u, (i, s) ∈ rem ∧ s.rootVer r = some u ∧ x ∈ s.measuresOfVer u := by
-  unfold msOf at h
+  unfold measuredPlaces at h
   rw [List.mem_eraseDups, List.mem_flatMap] at h
   obtain ⟨⟨i, s⟩, hs, hx⟩ := h
   dsimp only at hx
@@ -686,42 +516,45 @@ theorem msOf_mem {rem : List (Nat × State σ)} {r : String} {x : SPath × Strin
 
 theorem places_fold {j : String} {fork : State σ} {rem : List (Nat × State σ)}
     {roots : List (String × String)} {T J : State σ} (h : Around j fork rem roots T J) (laws : StateLaws σ) :
-    ∀ (l : List (String × String)) (acc : Acc σ) (D : Key → Prop), (l.map (·.1)).Nodup →
+    ∀ (l : List (String × String)) (acc : JoinPlaced σ) (D : Key → Prop), (l.map (·.1)).Nodup →
       (∀ x ∈ l, x ∈ roots) → (∀ x ∈ l, ∀ k : Key, k.1 = x.1 → ¬ D k) → Grown T acc.1 →
-      Recorded j fork rem roots acc.1 acc.2.1 D → Below (l.foldl (pstep j fork rem) acc).1 J →
-      ∃ D', Recorded j fork rem roots (l.foldl (pstep j fork rem) acc).1 (l.foldl (pstep j fork rem) acc).2.1 D'
+      Recorded j fork rem roots acc.1 acc.2.1 D → Below (l.foldl (joinPlace j fork rem) acc).1 J →
+      ∃ D', Recorded j fork rem roots (l.foldl (joinPlace j fork rem) acc).1
+        (l.foldl (joinPlace j fork rem) acc).2.1 D'
   | [], _, D, _, _, _, _, hrec, _ => ⟨D, hrec⟩
   | (r, ver) :: l, (st, bs, barred), D, hn, hl, hD, hg, hrec, hle => by
     rw [List.foldl_cons] at hle ⊢
     rw [List.map_cons, List.nodup_cons] at hn
     have hr := hl (r, ver) List.mem_cons_self
-    have hle1 := (grown_acc (grown_pstep j fork rem) l (pstep j fork rem (st, bs, barred) (r, ver))).below hle
-    have hstep : Recorded j fork rem roots (pstep j fork rem (st, bs, barred) (r, ver)).1
-        (pstep j fork rem (st, bs, barred) (r, ver)).2.1 fun k => D k ∨ k.1 = r := by
-      unfold pstep at hle1 ⊢
+    have hle1 := (grown_placed (grown_joinPlace j fork rem) l
+      (joinPlace j fork rem (st, bs, barred) (r, ver))).below hle
+    have hstep : Recorded j fork rem roots (joinPlace j fork rem (st, bs, barred) (r, ver)).1
+        (joinPlace j fork rem (st, bs, barred) (r, ver)).2.1 fun k => D k ∨ k.1 = r := by
+      unfold joinPlace at hle1 ⊢
       dsimp only at hle1 ⊢
       cases ht : st.tyOf ver with
       | none => exact hrec.weaken (fun _ h => h) fun _ h => Or.inl h
       | some ty =>
         rw [ht] at hle1
         dsimp only at hle1 ⊢
-        have hle2 := (grown_acc (grown_mstep j fork rem r) (msOf rem r)
-          (ostep j fork rem r ty st bs barred)).below hle1
-        have h1 := ostep_recorded h hg hr ty barred (hD (r, ver) List.mem_cons_self (r, none) rfl) hrec hle2
-        have h2 := msteps_recorded h laws hr (msOf rem r) (ostep j fork rem r ty st bs barred) _
-          (nodup_erase _ _ (Nat.le_refl _)) (fun x hx => msOf_mem hx) (by
+        have hle2 := (grown_placed (grown_measurePlace j fork rem r) (measuredPlaces rem r)
+          (bindingPlace j fork rem (st, bs, barred) r ty)).below hle1
+        have h1 := bindingPlace_recorded h hg hr ty barred (hD (r, ver) List.mem_cons_self (r, none) rfl) hrec hle2
+        have h2 := measurePlaces_recorded h laws hr (measuredPlaces rem r)
+          (bindingPlace j fork rem (st, bs, barred) r ty) _
+          (nodup_erase _ _ (Nat.le_refl _)) (fun x hx => measuredPlaces_mem hx) (by
             intro x _ hd
             rcases hd with hd | hd
             · exact hD (r, ver) List.mem_cons_self (r, some x) rfl hd
             · simp at hd)
-          (hg.trans (grown_ostep j fork rem r ty st bs barred)) h1 hle1
+          (hg.trans (grown_bindingPlace j fork rem r ty st bs barred)) h1 hle1
         refine h2.weaken (fun _ h => h) fun k hk => ?_
         rcases hk with (hk | hk) | hk
         · exact Or.inl hk
         · exact Or.inr (by rw [hk])
         · exact Or.inr hk
     refine places_fold h laws l _ _ hn.2 (fun x hx => hl x (List.mem_cons_of_mem _ hx)) (fun x hx k hk hd => ?_)
-      (hg.trans (grown_pstep j fork rem (st, bs, barred) (r, ver))) hstep hle
+      (hg.trans (grown_joinPlace j fork rem (st, bs, barred) (r, ver))) hstep hle
     rcases hd with hd | hd
     · exact hD x (List.mem_cons_of_mem _ hx) k hk hd
     · exact hn.1 (List.mem_map.2 ⟨x, hx, hk.symm.trans hd⟩)

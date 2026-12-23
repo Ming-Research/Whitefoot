@@ -26,6 +26,7 @@ use crate::ir::{
     IrRootKey, IrTerminator, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::relation::{Atom, DomainAtom, Linear, Relation, SelectedRow, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum, Selected};
@@ -42,6 +43,7 @@ mod invariants;
 mod one;
 mod soundness;
 mod spawn;
+mod truths;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -366,11 +368,11 @@ fn entry_of(kept: &KeptForm, state: &mut State<'_>, name: &str) -> ValueId {
 
 /// `left written right + constant`, as a fact.
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Fact {
-    Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)).expect("the relation fits"))
+    Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
 }
 
 fn atom(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Relation<ValueId> {
-    relation(&sum(left, 0), written, &sum(right, constant)).expect("the relation fits")
+    relation(&sum(left, 0), written, &sum(right, constant))
 }
 
 fn when(guards: Vec<Relation<ValueId>>, conclusions: Vec<Relation<ValueId>>) -> Fact {
@@ -884,7 +886,7 @@ fn measure_reads_state_their_cells() {
         let facts = state.facts(next(at)).expect("facts");
         let mentions = facts.iter().any(|fact| match fact {
             Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
-                compare.terms().contains(&(n, 1))
+                compare.terms().contains(&(n, Num::ONE))
             }
             _ => false,
         });
@@ -1682,13 +1684,10 @@ fn payloads_spell_values_as_written() {
         },
         operands: vec![
             Linear {
-                terms: vec![(s, -1)],
-                constant: 0,
+                terms: vec![(s, Num::from(-1_i128))],
+                constant: Num::ZERO,
             },
-            Linear {
-                terms: vec![(x, 1)],
-                constant: 0,
-            },
+            Linear::term(x),
         ],
         positive: true,
     }));
