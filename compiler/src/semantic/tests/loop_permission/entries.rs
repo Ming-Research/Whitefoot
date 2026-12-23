@@ -288,3 +288,60 @@ fn main() -> status: std::process::ExitStatus pure {
         .replace("  return unit;\n", "  map_clear::<u8>(map: m);\n  return unit;\n");
     permitted(reading.as_bytes(), "fill");
 }
+
+/// [PAR-2, SHARE-2, OWN-7] one entry selected to write by its key enters the
+/// map as a key set's do, also in a branch and through a second target that
+/// may name the same map. Another map's selections leave the loop its
+/// permission.
+#[test]
+fn only_a_selection_in_the_written_map_enters_it() {
+    let source = |other: &str, row: &str, selection: &str, after: &str| {
+        format!(
+            r#"fn fill(m: &ConcurrentHashMap<u8>, {other}keys: &KeySet, key: &[u8]) -> result: unit reads(keys), reads(key), writes(m){row} {{
+  let entries = &m^[keys^];
+  for (at in 0_u64..entries^.len) {{
+{selection}
+    set entries^[at] = Some<u8>(value: 1_u8);
+  }}
+{after}  return unit;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+        )
+    };
+    for selection in [
+        "    let beside = &m^[key];",
+        "    if at < 3_u64 {\n      let beside = &m^[key];\n    }",
+    ] {
+        let denial = denied(source("", "", selection, "").as_bytes(), "fill", 2);
+        assert!(matches!(denial, LoopDenial::EntersMap { .. }), "{selection}: {denial:?}");
+    }
+    let other = source(
+        "n: &ConcurrentHashMap<u8>, ",
+        ", writes(n)",
+        "    let beside = &n^[key];",
+        "  map_clear::<u8>(map: n);\n",
+    );
+    permitted(other.as_bytes(), "fill");
+
+    let aliased = br#"fn fill(first: &Shared<ConcurrentHashMap<u8>>, second: &Shared<ConcurrentHashMap<u8>>, keys: &KeySet, key: &[u8]) -> result: unit reads(first), reads(second), reads(keys), reads(key) waits {
+  atomic m = &first^, n = &second^ {
+    let entries = &m^[keys^];
+    for (at in 0_u64..entries^.len) {
+      let beside = &n^[key];
+      set entries^[at] = Some<u8>(value: 1_u8);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    let denial = denied(aliased, "fill", 2);
+    assert!(matches!(denial, LoopDenial::EntersMap { .. }), "{denial:?}");
+}

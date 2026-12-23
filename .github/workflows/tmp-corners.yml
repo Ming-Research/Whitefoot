@@ -1,0 +1,69 @@
+name: tmp-corners
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  corners:
+    name: ${{ matrix.part }} ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [fix, base]
+        part: [plain, tsan, forms]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Take the side
+        run: |
+          if [ ${{ matrix.side }} = base ]; then
+            for file in $(git diff --name-only 50fd6e2ab HEAD -- compiler/src | grep -v tests); do git checkout -q 50fd6e2ab -- $file; done
+            sed -i 's/matches!(denial, LoopDenial::EntersMap { .. })/format!("{denial:?}").starts_with("EntersMap")/' compiler/src/semantic/tests/loop_permission/entries.rs
+          fi
+          git diff HEAD --stat | cat
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh start sanitizers
+          sh .github/host-toolchain.sh wait sanitizers > /dev/null
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - name: Plain
+        if: matrix.part == 'plain'
+        run: |
+          perl .github/run-check.pl tmp-plain cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --no-fail-fast --lib --test corpus -- only_a_selection_in a_statement_holds_what split_loops_over_entries a_selection_writes_only 2>&1 | grep -v "^ *Compiling\|^$" | cut -c1-900 | tail -70
+      - name: ThreadSanitizer
+        if: matrix.part == 'tsan'
+        run: |
+          for name in a_statement_holds_what split_loops_over_entries a_selection_writes_only; do
+            make -C compiler test-corpus-tsan SANITIZER_FILTER="$name" SANITIZER_STAGE=programs > "$RUNNER_TEMP/tsan.log" 2>&1 || true
+            grep "^test \|panicked at\|^form\|^handed out\|^locked\|^split:\|deadline\|^  left:\|^ right:\|^error\|must compile" "$RUNNER_TEMP/tsan.log" | cut -c1-700 | head -40
+          done
+      - name: Each program and each entry form alone
+        if: matrix.part == 'forms'
+        run: |
+          perl .github/run-check.pl tmp-bin cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc 2>&1 | tail -3
+          wfc=$(find "$PWD/compiler/target" ${CARGO_TARGET_DIR:+"$CARGO_TARGET_DIR"} -name whitefootc -type f | head -1)
+          cat > "$RUNNER_TEMP/forms.py" <<'P'
+          import re, sys
+          text = open("tests/programs/split_loop_entries.wf").read()
+          names = ["entries_in_branch", "total_nested", "fill_beside_other"]
+          for keep in names:
+              out = text[:text.index("fn main(")]
+              for name in names:
+                  if name != keep:
+                      out = re.sub(r"(?ms)^fn %s\(.*?^}\n\n?" % name, "", out)
+              out += "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
+              open(sys.argv[1] + "/only_" + keep + ".wf", "w").write(out)
+          P
+          python3 "$RUNNER_TEMP/forms.py" "$RUNNER_TEMP"
+          for file in tests/programs/split_loop_first_uses.wf tests/programs/split_loop_entries.wf tests/programs/selection_corners.wf "$RUNNER_TEMP"/only_*.wf; do
+            for flags in "--par --par-call-grain off" ""; do
+              if "$wfc" $flags --emit-llvm -o "$RUNNER_TEMP/out.ll" "$file" > "$RUNNER_TEMP/log" 2>&1; then
+                echo "FORM $(basename $file) [$flags] compiles; splits: $(grep -o "call .*@wf__par_split_[a-z_]*" "$RUNNER_TEMP/out.ll" | grep -o "split_[a-z_]*" | sort | uniq -c | tr '\n' ' ')"
+              else
+                echo "FORM $(basename $file) [$flags] fails: $(tr '\n' ' ' < "$RUNNER_TEMP/log" | cut -c1-900)"
+              fi
+            done
+          done

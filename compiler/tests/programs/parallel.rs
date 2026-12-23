@@ -1077,3 +1077,62 @@ fn a_loop_that_selects_a_held_maps_entries_to_write_runs_in_place() {
     assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
     assert_eq!(split, [("fill", false), ("fill_beside", false)]);
 }
+
+/// Whether the function `name` of `module` takes a lock before its split
+/// loop.
+fn locks_before_split(module: &str, name: &str) -> bool {
+    let (before, _) = definition(module, name)
+        .split_once("@wf__par_split_")
+        .unwrap_or_else(|| panic!("{name}'s loop is split"));
+    ["shared_acquire(", "shared_take(", "table_hold_take(", "atomic_group_acquire(", "atomic_group_take("]
+        .iter()
+        .any(|lock| before.contains(&format!("@wf__{lock}")))
+}
+
+/// [SHARE-3, PAR-2] the lock comes before the split loop also where the loop
+/// writes the object, where an exit may leave the statement before it, and
+/// where the guard reads another object. A key set's entries are held from
+/// the statement's start.
+#[test]
+fn a_statement_holds_what_a_writing_or_guarded_split_loop_first_uses() {
+    let parallel = compile_program_with_overlap("split_loop_first_uses.wf");
+    let failed = failed_forms("split_loop_first_uses.wf", &parallel, 5);
+    let locked = ["write_cells", "after_exit"].map(|name| (name, locks_before_split(&parallel, name)));
+    let split = split_loops(&parallel, ["guarded_gate", "guarded_pair", "key_set_targets"]);
+    assert!(failed.is_empty(), "locked: {locked:?}, split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(locked, [("write_cells", true), ("after_exit", true)]);
+    assert_eq!(split, [("guarded_gate", true), ("guarded_pair", true), ("key_set_targets", true)]);
+}
+
+/// [SHARE-2, SHARE-3, PAR-2] loops over entries: of two entry targets in a
+/// loop in a branch, used again after it; selected by a key set in a loop in
+/// a loop; and of a target that may name the map whose entries the loop
+/// writes, which is not split.
+#[test]
+fn split_loops_over_entries_give_the_sequential_result() {
+    let parallel = compile_program_with_overlap("split_loop_entries.wf");
+    let failed = failed_forms("split_loop_entries.wf", &parallel, 4);
+    let split = split_loops(&parallel, ["entries_in_branch", "total_nested", "fill_beside_other"]);
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(
+        split,
+        [("entries_in_branch", true), ("total_nested", true), ("fill_beside_other", false)]
+    );
+}
+
+/// [PAR-1, SHARE-2] a count of a held map runs beside no selection that
+/// writes, also through a second target that names the same map, and still
+/// runs beside selections for reading calls in a branch, of a function
+/// parameter and of two calls. A selection for a reading call takes no write
+/// from one named before it by the same key set.
+#[test]
+fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
+    let parallel = compile_program_with_overlap("selection_corners.wf");
+    let failed = failed_forms("selection_corners.wf", &parallel, 6);
+    let handed_out = ["beside_alias", "beside_condition", "beside_two"]
+        .map(|name| (name, definition(&parallel, name).matches("@wf__par_acquire_lane(").count()));
+    let split = split_loops(&parallel, ["looked_up_in_rounds"]);
+    assert!(failed.is_empty(), "handed out: {handed_out:?}, split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(handed_out, [("beside_alias", 0), ("beside_condition", 1), ("beside_two", 2)]);
+    assert_eq!(split, [("looked_up_in_rounds", true)]);
+}
