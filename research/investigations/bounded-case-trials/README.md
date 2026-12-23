@@ -174,6 +174,6 @@ the first, and without the first two, and solved every set of at most 30 atoms
 again whole: over the corpus, 165612 of 168000 decisions and 650394 sets, 66578
 of the decisions refuted, with no difference.
 
-The integer point the plan put before the trials is not built: following one
-branch down answers the same problems, since a point that makes every literal
-true ends that branch without a contradiction.
+The integer point the plan put before the trials is not built. It would only
+answer open problems sooner, and in the prototype following one branch down
+already answered 17048 of Snowghost's 17109; the trials decide the rest.
