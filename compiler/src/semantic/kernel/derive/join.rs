@@ -22,6 +22,8 @@
 //! - An arm form is a comparison other than a disequality that a remaining
 //!   input states, the fork's state not stating it, over values that all
 //!   exist at the fork, an integer selection's equality among them.
+//! - The relative forms of a part other than a measure are the comparisons
+//!   that an input states between the value it passes and values at the fork that no join made ([`parts::fork_form`]).
 //!
 //! A form F's supremum in an input is the least c for which the theory step
 //! finds F >= c + 1 contradictory with the input's facts connected to F, the
@@ -88,6 +90,9 @@ struct Place {
     /// The enum value whose payload has the place, by its place among the
     /// join's holders.
     holder: Option<usize>,
+    /// The joined value the place is a part of, `None` for a binding's own
+    /// integer or truth value and a measure, which take no relative form.
+    root: Option<ValueId>,
 }
 
 /// What a candidate form is [STATE-4]; a form that is a state form and also
@@ -98,6 +103,7 @@ enum Kind {
     Transition,
     Interval,
     Arm,
+    Relative,
 }
 
 /// A candidate form `sum <= c`, over values or, for a truth value, its tag.
@@ -583,6 +589,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
                 truth,
                 range,
                 holder: None,
+                root: None,
             }),
         }
     }
@@ -718,6 +725,18 @@ fn candidates(
     for place in places.iter().filter(|place| place.holder.is_some()) {
         push_held(place.holder, vec![(place.value, Num::ONE)], false, Kind::Interval, None);
         push_held(place.holder, vec![(place.value, Num::from(-1))], false, Kind::Interval, None);
+    }
+    // The relative forms, last: a form that is another kind's too is of that
+    // kind, a transition form among them, which a margin reads.
+    for place in places.iter().filter(|place| place.root.is_some()) {
+        for arm in place.holder.map_or(remaining, |holder| holders[holder].remaining.as_slice()) {
+            let held = place.holder.map_or(&[][..], |holder| holding[holder][*arm].as_slice());
+            for (terms, _) in inputs.facts[*arm].iter().chain(held).flat_map(stated) {
+                if let Some(form) = parts::fork_form(state, place, *arm, &terms, at_fork) {
+                    push_held(place.holder, form, false, Kind::Relative, None);
+                }
+            }
+        }
     }
     out
 }

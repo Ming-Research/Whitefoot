@@ -1,4 +1,5 @@
-//! The parts of a joined value a join bounds [STATE-4].
+//! The parts of a joined value a join bounds, and their forms relative to
+//! other values [STATE-4].
 //!
 //! A part is an integer reached from a joined value through struct fields and
 //! at most one enum's payload, or a measure outside a payload. A payload's
@@ -19,7 +20,7 @@ use super::super::super::state::facts::{Fact, Selected};
 use super::super::super::state::values::{Node, Path, Step, ValueId};
 use super::super::super::state::{State, StateFailure};
 use super::super::problem::{integer_range, range_of};
-use super::{Inputs, Place, stated};
+use super::{Inputs, Place, exists_everywhere, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::semantic::model::{CheckedNominalKind, CheckedType};
 
@@ -396,7 +397,8 @@ pub(super) fn places(
                 None => None,
             };
             let measure = matches!(path.last(), Some(Step::Measure(_)));
-            if places.iter().any(|place| place.value == value && place.holder == holder) {
+            let whole = (!measure).then_some(*root);
+            if places.iter().any(|place| place.value == value && place.root == whole && place.holder == holder) {
                 continue;
             }
             let considered = holder.map_or(inputs.remaining, |holder| holders[holder].remaining.as_slice());
@@ -424,6 +426,7 @@ pub(super) fn places(
                 truth: false,
                 range: Some(range),
                 holder,
+                root: whole,
             });
         }
     }
@@ -475,4 +478,45 @@ fn holder_at(
         remaining,
     });
     Ok(Some(holders.len() - 1))
+}
+
+/// A comparison's terms and constant, `terms + constant <= 0`.
+type Terms = [(ValueId, Num)];
+
+/// Whether `value` exists at the fork and is no join's joined value.
+fn plain_at_fork(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> bool {
+    !matches!(state.node(value), Node::Select { .. }) && (at_fork.contains(&value) || exists_everywhere(state, value))
+}
+
+/// The form a comparison an input states gives a part where every other value
+/// it names exists at the fork and is no join's: the part's joined value in
+/// place of the one the input passes.
+pub(super) fn fork_form(
+    state: &State<'_>,
+    place: &Place,
+    arm: usize,
+    terms: &Terms,
+    at_fork: &HashSet<ValueId>,
+) -> Option<Vec<(ValueId, Num)>> {
+    let passed = own_value(place, arm, terms)?;
+    let alone = terms.iter().all(|(value, _)| *value == passed);
+    if alone || !terms.iter().all(|(value, _)| *value == passed || plain_at_fork(state, *value, at_fork)) {
+        return None;
+    }
+    Some(
+        terms
+            .iter()
+            .map(|(value, coefficient)| (if *value == passed { place.value } else { *value }, coefficient.clone()))
+            .collect(),
+    )
+}
+
+/// The value the input `arm` passes for the part, where the comparison names
+/// it with the coefficient 1 or -1.
+fn own_value(place: &Place, arm: usize, terms: &Terms) -> Option<ValueId> {
+    let passed = *place.arms.get(arm)?;
+    terms
+        .iter()
+        .any(|(value, coefficient)| *value == passed && coefficient.is_one_or_minus_one())
+        .then_some(passed)
 }
