@@ -13,13 +13,15 @@
 //! says. A rebinding changes only the reference variable; a hold renews its
 //! root. A join keeps a value every arm gives and selects by arm otherwise,
 //! and a loop header keeps the entry value of a path no write in the loop
-//! may reach.
+//! may reach. A growth row's Result value cell keeps the window's length and
+//! elements, so at a header, as after the row, it writes the capacity alone
+//! (decision growth-keeps-filled-facts).
 
 use super::accesses::{AccessKind, Accessed};
-use super::compare::{Meet, Overlap, compare};
+use super::compare::{Meet, Overlap, compare, may_overlap};
 use super::graph::Def;
 use super::rows::StorageRow;
-use super::targets::{Folded, Naming, Offset, Raw, Target};
+use super::targets::{Folded, Naming, Offset, Placed, Raw, Target};
 use super::types::Named;
 use super::values::{Condition, Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
@@ -29,12 +31,13 @@ use crate::ir::{
     IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, CheckedValue, IntegerType, MeasureCell};
+use crate::semantic::place_graph::PlaceId;
 
 /// The places a construct may name; `None` where they are not known.
 pub(super) type Targets = Option<Vec<Target>>;
 
 /// How the subscripts of a path become values.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Subscripts {
     /// Each subscript's value class.
     Classes,
@@ -56,6 +59,12 @@ pub(super) enum Looked {
 /// The paths a write writes, each with the value it leaves there, or none
 /// where that is a new one.
 type Writes = Vec<(Path, Option<ValueId>)>;
+
+/// The path below a cell that a growth row's Result value cell gives a new
+/// value: the capacity [OP-10, OP-17].
+const fn renewed_by_growth() -> [Step; 2] {
+    [Step::Deref, Step::Measure(CheckedMeasure::Capacity)]
+}
 
 impl State<'_> {
     /// The value class of `value`.
@@ -217,7 +226,7 @@ impl State<'_> {
                 let whole = self.class(*whole)?;
                 let start = self.values.named(whole);
                 let path = match Raw::of(*step) {
-                    Some(step) => self.convert(start, &[step], Subscripts::Classes, None)?,
+                    Some(step) => self.convert(start, &[step], None)?,
                     None => None,
                 };
                 match path {
@@ -533,7 +542,7 @@ impl State<'_> {
             return Ok(None);
         }
         let start = self.root_named(root)?;
-        let Some(written) = self.convert(start, raw, Subscripts::Classes, previous)? else {
+        let Some(written) = self.convert(start, raw, previous)? else {
             return Ok(None);
         };
         let value = self.class(value)?;
@@ -726,7 +735,7 @@ impl State<'_> {
             .and_then(|callee| callee.parameter_writes.get(position))
             .map_or(&[][..], Vec::as_slice);
         Ok(self
-            .row_paths(call, entries, target, Subscripts::Classes, previous)?
+            .row_paths(call, entries, target, previous)?
             .map(|paths| paths.into_iter().map(|written| (written, None)).collect()))
     }
 
@@ -885,8 +894,7 @@ impl State<'_> {
                     }
                     _ => {
                         let mut capacity = window;
-                        capacity.push(Step::Deref);
-                        capacity.push(Step::Measure(CheckedMeasure::Capacity));
+                        capacity.extend(renewed_by_growth());
                         vec![(capacity, None)]
                     }
                 };
@@ -1007,9 +1015,12 @@ impl State<'_> {
         path: &[Step],
     ) -> Result<Looked, StateFailure> {
         let untouched = match self.loop_writes(block, root)? {
-            Some(writes) => writes
-                .iter()
-                .all(|written| compare(path, written) == Overlap::Disjoint),
+            Some(writes) => {
+                let read = self.places.path(root, path);
+                writes
+                    .iter()
+                    .all(|written| !may_overlap(&mut self.places, read, *written))
+            }
             None => false,
         };
         if untouched {
@@ -1032,9 +1043,10 @@ impl State<'_> {
         })))
     }
 
-    /// Every path of `root` an instruction of `header`'s loop writes, its
-    /// subscripts unspecified; `None` where one is not known.
-    fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<Path>>, StateFailure> {
+    /// The places an instruction of `header`'s loop writes through an access
+    /// that may reach `root`, their subscripts unspecified; `None` where one
+    /// is not known.
+    fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         if let Some(writes) = self.loop_written.get(&(header, root)) {
             return Ok(writes.clone());
         }
@@ -1046,7 +1058,7 @@ impl State<'_> {
     /// The write accesses of `root` in `header`'s loop [STATE-5], from each
     /// instruction's accesses: `None` where one is not resolved, or where an
     /// instruction gives the root a new content with no write access there.
-    fn find_loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<Path>>, StateFailure> {
+    fn find_loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         let form = self.form;
         let mut writes = Vec::new();
         for block in self.graph.bodies[header].clone() {
@@ -1068,14 +1080,27 @@ impl State<'_> {
                 {
                     return Ok(None);
                 }
+                let grows = match instruction {
+                    IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => {
+                        self.storage_row(call)?.is_some_and(StorageRow::relocates)
+                    }
+                    _ => false,
+                };
                 let mut reached = false;
                 for access in self.accesses_with(Point::at(block, index)?, Subscripts::Unspecified)? {
                     if access.kind != AccessKind::Write || !access.place.may_reach(root) {
                         continue;
                     }
                     match access.place {
-                        Accessed::Path { path, .. } => {
-                            writes.push(path);
+                        Accessed::Places { mut node, .. } => {
+                            if grows {
+                                node = renewed_by_growth()
+                                    .into_iter()
+                                    .fold(node, |at, step| self.places.step(at, step));
+                            }
+                            if !writes.contains(&node) {
+                                writes.push(node);
+                            }
                             reached = true;
                         }
                         Accessed::Unresolved { .. } => return Ok(None),
@@ -1089,17 +1114,21 @@ impl State<'_> {
         Ok(Some(writes))
     }
 
-    /// The places a place may name at `point`.
-    pub(super) fn resolve_place(&mut self, place: IrPlaceId, point: Point) -> Result<Targets, StateFailure> {
+    /// The places a place may name at `point`, as one node.
+    pub(super) fn resolve_place(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        subscripts: Subscripts,
+    ) -> Result<Option<Placed>, StateFailure> {
         match self.place_naming(place, point, usize::MAX)? {
-            Some(naming) => self.targets(&naming),
+            Some(naming) => self.named_node(&naming, subscripts),
             None => Ok(None),
         }
     }
 
-    /// A path whose subscripts are values: each subscript's class, or the
-    /// one unspecified value; a row's window part against the length the
-    /// window had in `previous`. `None` where `start` names nothing.
+    /// A path whose subscripts are values: each subscript's class; a row's
+    /// window part against the length the window had in `previous`. `None` where `start` names nothing.
     ///
     /// `start` is what the path's root names. The path is walked down it as
     /// it is converted, so that a subscript of a shared map becomes a
@@ -1108,7 +1137,6 @@ impl State<'_> {
         &mut self,
         start: Option<Named>,
         raw: &[Raw],
-        subscripts: Subscripts,
         previous: Option<IrValueId>,
     ) -> Result<Option<Path>, StateFailure> {
         let Some(mut at) = start else {
@@ -1116,46 +1144,58 @@ impl State<'_> {
         };
         let mut path = Vec::with_capacity(raw.len());
         for step in raw {
-            let mut named = None;
-            let step = match *step {
-                Raw::Field(field) => Step::Field(field),
-                Raw::Payload { variant, field } => Step::Payload { variant, field },
-                Raw::Deref => Step::Deref,
-                Raw::Index(offset) => {
-                    let value = self.subscript(offset, subscripts)?;
-                    if self.types.is_map(at) {
-                        named = match offset {
-                            Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
-                            Offset::Carried(offset) => self.values.named(offset),
-                        };
-                        Step::Key(value)
-                    } else {
-                        Step::Index(value)
-                    }
-                }
-                Raw::Page(offset) => Step::Page(self.subscript(offset, subscripts)?),
-                Raw::Range { start, end } => Step::Range {
-                    start: self.subscript(start, subscripts)?,
-                    end: self.subscript(end, subscripts)?,
-                },
-                Raw::All => Step::All,
-                Raw::Measure(measure) => Step::Measure(measure),
-                Raw::Part(part) => {
-                    let length = match (subscripts, previous) {
-                        (Subscripts::Classes, Some(previous)) => Some(self.length(previous, &path)?),
-                        _ => None,
-                    };
-                    Step::Part { part, length }
-                }
-                Raw::Tail(identity) => {
-                    named = self.values.named(identity);
-                    Step::Tail(self.subscript(Offset::Carried(identity), subscripts)?)
-                }
+            let length = match (step, previous) {
+                (Raw::Part(_), Some(previous)) => Some(self.length(previous, &path)?),
+                _ => None,
             };
-            at = self.types.step(at, &step, |_| named)?;
+            let (step, below) = self.convert_step(at, *step, Subscripts::Classes, length)?;
+            at = below;
             path.push(step);
         }
         Ok(Some(path))
+    }
+
+    /// One step below what `at` names, its subscripts as `subscripts` gives
+    /// them, with what it names; `length` is the length a window part stands against.
+    pub(super) fn convert_step(
+        &mut self,
+        at: Named,
+        raw: Raw,
+        subscripts: Subscripts,
+        length: Option<ValueId>,
+    ) -> Result<(Step, Named), StateFailure> {
+        let mut named = None;
+        let step = match raw {
+            Raw::Field(field) => Step::Field(field),
+            Raw::Payload { variant, field } => Step::Payload { variant, field },
+            Raw::Deref => Step::Deref,
+            Raw::Index(offset) => {
+                let value = self.subscript(offset, subscripts)?;
+                if self.types.is_map(at) {
+                    named = match offset {
+                        Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
+                        Offset::Carried(offset) => self.values.named(offset),
+                    };
+                    Step::Key(value)
+                } else {
+                    Step::Index(value)
+                }
+            }
+            Raw::Page(offset) => Step::Page(self.subscript(offset, subscripts)?),
+            Raw::Range { start, end } => Step::Range {
+                start: self.subscript(start, subscripts)?,
+                end: self.subscript(end, subscripts)?,
+            },
+            Raw::All => Step::All,
+            Raw::Measure(measure) => Step::Measure(measure),
+            Raw::Part(part) => Step::Part { part, length },
+            Raw::Tail(identity) => {
+                named = self.values.named(identity);
+                Step::Tail(self.subscript(Offset::Carried(identity), subscripts)?)
+            }
+        };
+        let below = self.types.step(at, &step, |_| named)?;
+        Ok((step, below))
     }
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
@@ -1176,6 +1216,13 @@ impl State<'_> {
                 return Ok(constant);
             }
         }
+        // Joins share their inputs, so the paths to one value can outnumber
+        // the values exponentially: each path below a join is read once.
+        let joined = matches!(self.values.node(value), Node::Select { .. } | Node::Cond { .. })
+            .then(|| (value, path.clone()));
+        if let Some(below) = joined.as_ref().and_then(|key| self.below_joins.get(key)) {
+            return Ok(*below);
+        }
         let named = match (self.values.named(value), path.last()) {
             (Some(start), _) => Some(self.types.walk(start, &path, |value| self.values.named(value))?),
             (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
@@ -1185,7 +1232,28 @@ impl State<'_> {
         if let Some(named) = named {
             self.values.note_named(below, named)?;
         }
+        if let Some(key) = joined {
+            self.below_joins.insert(key, below);
+        }
         Ok(below)
+    }
+
+    /// The number of the variant `value` holds [REL-1].
+    pub(crate) fn tag(&mut self, value: ValueId) -> Result<ValueId, StateFailure> {
+        self.sub(value, vec![Step::Tag])
+    }
+
+    /// The variant number a value of its own form fixes: a constructed
+    /// variant's, and a truth literal's.
+    fn fixed_tag(&self, node: &Node) -> Option<u32> {
+        match node {
+            Node::Construct { variant, .. } => *variant,
+            Node::Operation { row, operands } if operands.is_empty() => match self.values.row_at(*row) {
+                Some(IrOperation::Constant(crate::IrConstant::Bool(truth))) => Some(super::truth_tag(*truth)),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// The constant the measure `step` is where the type of what it measures,
@@ -1197,11 +1265,24 @@ impl State<'_> {
         self.fixed_measure_value(ty, *measure)
     }
 
+    /// How many times a part of a value, a reference's measure or the place a
+    /// reference names were resolved so far.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests count the parts a chain of joins resolves"))]
+    pub(crate) const fn parts_resolved(&self) -> usize {
+        self.parts
+    }
+
     fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
+        self.parts += 1;
         if path.is_empty() {
             return Ok(value);
         }
         let node = self.values.node(value).clone();
+        if path == [Step::Tag]
+            && let Some(tag) = self.fixed_tag(&node)
+        {
+            return Ok(self.values.intern(Node::Constant(i128::from(tag))));
+        }
         let joined = |base: &Path| {
             let mut full = base.clone();
             full.extend_from_slice(&path);
@@ -1233,23 +1314,15 @@ impl State<'_> {
                 Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
-                // Joins share their inputs, so the paths to one value can
-                // outnumber the values exponentially.
-                let key = (value, path);
-                if let Some(known) = self.below_joins.get(&key) {
-                    return Ok(*known);
-                }
                 #[cfg(test)]
                 {
                     self.joined_paths_formed += 1;
                 }
                 let mut below = Vec::with_capacity(arms.len());
                 for arm in arms {
-                    below.push(self.sub(arm, key.1.clone())?);
+                    below.push(self.sub(arm, path.clone())?);
                 }
-                let selected = self.select(join.index(), below)?;
-                self.below_joins.insert(key, selected);
-                Ok(selected)
+                self.select(join.index(), below)
             }
             Node::Construct {
                 variant, fields, ..
@@ -1272,6 +1345,7 @@ impl State<'_> {
             | Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
+            | Node::NamedConst(_)
             | Node::Iteration(_)
             | Node::Target { .. }
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
@@ -1338,7 +1412,7 @@ impl State<'_> {
         measure: CheckedMeasure,
     ) -> Result<Option<ValueId>, StateFailure> {
         fixed_measure_const(ty, measure)
-            .map(|constant| self.const_argument(constant))
+            .map(|constant| self.const_argument(constant, IntegerType::U64))
             .transpose()
     }
 

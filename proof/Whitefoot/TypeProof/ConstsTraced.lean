@@ -189,13 +189,13 @@ theorem substitute_top {xs : List Argument} {a : Argument} {t : CArg} (top : Top
       cases e
     | _ => simp [substitute] at h
 
-theorem atom_top {ty : Ty} {a : Argument} {t : CArg} (notNamed : ∀ d ts cs, ty ≠ .named d ts cs)
+theorem atom_top {ty : Ty} {a : Argument} {t : CArg} (notNamed : ∀ d ts cs fas, ty ≠ .named d ts cs fas)
     (part : typePart a = some ty) (top : Top a t) : False := by
   cases top with
   | self => simp [typePart] at part
   | nominal d xs _ _ _ _ =>
     simp only [typePart, Option.some.injEq] at part
-    exact notNamed _ _ _ part.symm
+    exact notNamed _ _ _ _ part.symm
   | function => simp [typePart] at part
 
 /-! ## Reading prefix items
@@ -625,7 +625,7 @@ theorem expansion (good : Good base) (fmt : SourceFormat base.p)
     intro P _ _ _ x hx t top
     obtain rfl := List.mem_singleton.mp hx
     exact (atom_top notNamed part top).elim
-  | nominal sc pt s q n rest items d ts cs args plain take _ _ ih =>
+  | nominal sc pt s q n rest items d ts cs fas args plain take _ _ ih =>
     intro P adm seats written x hx t top
     obtain rfl := List.mem_singleton.mp hx
     cases top with
@@ -868,6 +868,7 @@ theorem parameter_shape {x : Modules.Param} (h : SourceRecord.parameter x = true
 theorem signature_shape {ps rs : List Modules.Param} (h : SourceRecord.signature ps rs = true)
     {x : Modules.Param} (hx : x ∈ ps ++ rs) : RootShape x.ty := by
   unfold SourceRecord.signature at h
+  replace h := band_right h
   rcases List.mem_append.mp hx with p | r
   · exact parameter_shape (List.all_eq_true.mp (band_left h) x p)
   · exact .inl (band_right (List.all_eq_true.mp (band_right h) x r))

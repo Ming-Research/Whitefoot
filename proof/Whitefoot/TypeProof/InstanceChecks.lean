@@ -6,7 +6,7 @@ import Whitefoot.TypeProof.WrittenUses
 
 Keep the original program for typing, requests and inspection. Only discovery
 sees the program with its entry list cleared. All parts use the same full
-arguments up to the point at which a visit key is compared.
+arguments, and a visit key is the nominal's complete argument list.
 -/
 
 namespace Kernel
@@ -114,7 +114,7 @@ theorem successfulEntryConsts (consts : EntryConstChecks) (functions : EntryFunc
   obtain ⟨ok, fields⟩ := success i reach
   refine ⟨literals, literalInputs, ?_, ?_⟩
   · intro sc selected
-    have eq := ((functions e i reach).2 sc selected).2
+    have eq := ((functions e i reach).2 sc selected).2.2
     have silent := eq.symm.trans ok
     unfold questionsAt at silent
     exact (fn sc selected).1 literalInputs (List.append_eq_nil_iff.mp silent).1
@@ -196,7 +196,7 @@ def Enumerates (ops : RequestOps) (e : EntryCase) : Prop :=
         d.scope.p = q ∧ FieldRequest e.pr e.l3 e.p parent (d.inProgram e.p))) ∧
     ∀ d, Requested e.pr e.l3 q i d ↔ d.scope.p = q ∧ e.requests i (d.inProgram e.p)
 
-/-! ## Recovering the requesting functions and covering the erased keys -/
+/-! ## Recovering the requesting functions and covering the requests -/
 
 abbrev ClosureRows := List (Inst × Option Nat)
 abbrev RowReader := Params → L3Params → Modules.Program → ClosureRows → Nat → Option Instance
@@ -220,26 +220,23 @@ def Recovers (rows : RowReader) (e : EntryCase) (vs : ClosureRows) : Prop :=
 
 abbrev Visits := List (Nat × NominalDemand)
 
-def erasedKeys (ds : Visits) := (visitKeys ds).map Argument.erase
-
 /-- Keep the index and the full demand fixed. Each faithful view supplies
 its own reachable requester at that index, independently of the reader. -/
 def VisitSources (e : EntryCase) (vs : ClosureRows) (ds : Visits) : Prop :=
   ∀ k d, (k, d) ∈ ds → RequestAt e.pr e.l3 e.p e.r vs k d
 
 /-- A schedule only seeds from the recovered representatives. Field
-closure asks for children of retained representatives, not identical
-lists of full children for all requests that share a key. -/
+closure asks for the children of retained requests. -/
 structure VisitClosure (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (ds : Visits) : Prop where
   seeds : ∀ (k : Nat) row, vs[k]? = some row → ∀ i, recovered rows e vs k = some i →
-    ∀ d, DirectRequest e.pr e.l3 e.p i d → d.term.erase ∈ erasedKeys ds
+    ∀ d, DirectRequest e.pr e.l3 e.p i d → d.term ∈ visitKeys ds
   fields : ∀ k parent, (k, parent) ∈ ds → ∀ d, FieldRequest e.pr e.l3 e.p parent d →
-    d.term.erase ∈ erasedKeys ds
+    d.term ∈ visitKeys ds
 
 def SameFaults (e : EntryCase) : Prop :=
   let inv := Inventory.ofProgram e.pr e.l3 e.p
   ∀ i j, e.reaches i → e.reaches j → ∀ d d', e.requests i d → e.requests j d' →
-    d.term.erase = d'.term.erase → nominalFaults inv d = nominalFaults inv d'
+    d.term = d'.term → nominalFaults inv d = nominalFaults inv d'
 
 /-- The two walks have separate completion flags. Only termination needs
 a bound on the set of required nominal instances. -/
@@ -250,7 +247,7 @@ def ScheduleAt (visit : NominalVisits) (rows : RowReader) (e : EntryCase) (fuel 
   ((schedule fuel).2 = true →
     let run := Modules.runEntry e.pr fuel (e.checks visit) e.typed e.r
     (∀ more, fuel ≤ more → schedule more = schedule fuel) ∧
-    (erasedKeys (inspectedNominals run)).Nodup ∧
+    (visitKeys (inspectedNominals run)).Nodup ∧
     VisitSources e vs (inspectedNominals run) ∧
     VisitClosure rows e vs (inspectedNominals run))
 
@@ -276,12 +273,12 @@ def EntryRowsRecovered : Prop :=
 /-- Part 7 uses closure keys in the recovery view and requires only a
 reachable source for each retained demand. The template faults are
 compared before the requesting call is attached. -/
-def ErasedRequestsCovered : Prop :=
+def RequestsCovered : Prop :=
   ∀ e, SameFaults e ∧
     ∀ rows vs, CompleteRows e vs → Recovers rows e vs →
       ∀ ds, VisitClosure rows e vs ds →
         (∀ k d, (k, d) ∈ ds → ∃ i, e.reaches i ∧ e.requests i d) →
-        ∀ a, Needed e.pr e.l3 e.p e.r a → a.erase ∈ erasedKeys ds
+        ∀ a, Needed e.pr e.l3 e.p e.r a → a ∈ visitKeys ds
 
 /-- Part 8 fixes one schedule for the supplied operations. Recovery at
 this entry suffices to establish provenance in every view for the actual
@@ -308,11 +305,11 @@ def EntryReportsExact : Prop :=
 namespace L3
 
 private theorem checkedNominals_of_parts (consts : EntryConstChecks)
-    (erased : ErasedRequestsCovered) (rows : RowReader) (e : EntryCase)
+    (covered : RequestsCovered) (rows : RowReader) (e : EntryCase)
     (inputs : ExternalResults e.pr e.l3 e.p)
     (run : Modules.EntryRun NominalDemand) (complete : CompleteRows e run.functions)
     (lifted : Recovers rows e run.functions)
-    (unique : (erasedKeys (inspectedNominals run)).Nodup)
+    (unique : (visitKeys (inspectedNominals run)).Nodup)
     (sources : VisitSources e run.functions (inspectedNominals run))
     (closed : VisitClosure rows e run.functions (inspectedNominals run)) :
     CheckedNominals e.pr e.l3 e.p e.r run := by
@@ -324,12 +321,11 @@ private theorem checkedNominals_of_parts (consts : EntryConstChecks)
   · intro key
     constructor
     · intro mem
-      obtain ⟨a, ha, eq⟩ := List.mem_map.mp mem
-      obtain ⟨⟨k, d⟩, hd, rfl⟩ := List.mem_map.mp ha
+      obtain ⟨⟨k, d⟩, hd, rfl⟩ := List.mem_map.mp mem
       obtain ⟨i, reach, request⟩ := genuine k d hd
-      exact ⟨d.term, ⟨i, d, reach, request, rfl⟩, eq.symm⟩
-    · rintro ⟨a, needed, rfl⟩
-      exact (erased e).2 rows run.functions complete lifted _ closed genuine a needed
+      exact ⟨i, d, reach, request, rfl⟩
+    · intro needed
+      exact (covered e).2 rows run.functions complete lifted _ closed genuine key needed
   · intro k d mem
     obtain ⟨i, reach, request⟩ := genuine k d mem
     have full := (e.view e.r e.entry i reach).2.2.2.1 d request
@@ -337,7 +333,7 @@ private theorem checkedNominals_of_parts (consts : EntryConstChecks)
 
 /-- Assemble a single entry without choosing a new encoder or schedule. -/
 theorem visitsAt_of_parts (consts : EntryConstChecks) (functions : EntryFunctionChecks)
-    (erased : ErasedRequestsCovered) (reports : EntryReportsExact)
+    (covered : RequestsCovered) (reports : EntryReportsExact)
     (visit : NominalVisits) (rows : RowReader) (e : EntryCase)
     (inputs : ExternalResults e.pr e.l3 e.p)
     (recover : ∀ vs, CompleteRows e vs → Recovers rows e vs)
@@ -355,9 +351,9 @@ theorem visitsAt_of_parts (consts : EntryConstChecks) (functions : EntryFunction
   intro done
   obtain ⟨stable, unique, sources, closed⟩ := finished done
   let run := Modules.runEntry e.pr fuel (e.checks visit) e.typed e.r
-  have nominals := checkedNominals_of_parts consts erased rows e inputs run complete
+  have nominals := checkedNominals_of_parts consts covered rows e inputs run complete
     (recover vs complete) unique sources closed
-  exact ⟨stable, nominals, reports visit e fuel ended complete done checked nominals (erased e).1⟩
+  exact ⟨stable, nominals, reports visit e fuel ended complete done checked nominals (covered e).1⟩
 
 end L3
 
@@ -366,7 +362,7 @@ only after the original program has supplied its typing evidence. -/
 theorem entryChecksExact_of_parts (views : ViewSources)
     (consts : EntryConstChecks) (functions : EntryFunctionChecks)
     (expansion : FullArgumentsRead) (enumeration : EntryRequestsEnumerated)
-    (recovery : EntryRowsRecovered) (erased : ErasedRequestsCovered)
+    (recovery : EntryRowsRecovered) (covered : RequestsCovered)
     (scheduling : EntryVisitsScheduled) (reports : EntryReportsExact) : EntryChecksExact := by
   obtain ⟨read, reads⟩ := expansion
   obtain ⟨build, enumerates⟩ := enumeration
@@ -380,6 +376,6 @@ theorem entryChecksExact_of_parts (views : ViewSources)
   obtain ⟨enc, faithful, view⟩ := views
   let e : EntryCase := ⟨pr, l3, p, r, ⟨sel, u, passed⟩, entry, enc, faithful, view pr l3 sel p u passed inputs⟩
   have lifted := recovers ops sources e inputs
-  exact visitsAt_of_parts consts functions erased reports _ rows e inputs lifted (schedules ops rows sources e lifted)
+  exact visitsAt_of_parts consts functions covered reports _ rows e inputs lifted (schedules ops rows sources e lifted)
 
 end Kernel

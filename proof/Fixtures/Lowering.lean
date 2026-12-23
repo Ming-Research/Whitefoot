@@ -105,6 +105,7 @@ def rows : List TRow := [
   { name := "Shared<Deep>", handle := true, releaseAction := true, state := some "Deep" },
   { name := "Shared<Slots<Box<u64>>>", handle := true, releaseAction := true,
     state := some "Slots<Box<u64>>" },
+  { name := "Shared<Shelves>", handle := true, releaseAction := true, state := some "Shelves" },
   { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, state := some "Ring<Shared>" },
   { name := "Box<u64>", fields := ["u64"], releaseAction := true },
   { name := "Slots<u8>", elem := some "u8", window := true, rangeKind := some .contiguous },
@@ -139,6 +140,7 @@ def rows : List TRow := [
   { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
   { name := "Shelf", fields := ["Slots<u64>"] },
+  { name := "Shelves", fields := ["Slots<Box<u64>>", "Slots<Box<u64>>"] },
   { name := "Slots<Ticket>", dropStatus := .unavailable, elem := some "Ticket", window := true,
     rangeKind := some .contiguous },
   { name := "Chunk", dropStatus := .unavailable, fields := ["Slots<u8>", "Slots<Ticket>"] },
@@ -1278,7 +1280,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       if joinsTakeUnboundStarts m f res then [] else [("JoinsTakeUnboundStarts", here)]
     let grounded := L.facts.all fun (g, query) =>
       match query with
-      | .apart p q => g != fn || apartGround cells (L.pr fn j) b.row (valOf vals f.act) m.store f.act p q
+      | .apart p q => g != fn || apartGround cells (L.pr fn j) b (valOf vals f.act) m.store f.act p q
       | _ => true
     let r1 : List Finding :=
       (if grounded then [] else [("ApartGround", here)]) ++

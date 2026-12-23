@@ -15,6 +15,7 @@ use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedType};
+use crate::semantic::RelationPlace;
 use crate::semantic::obligations::ObligationRecord;
 
 /// What the audit of one function's sources found.
@@ -71,9 +72,14 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             }
             // [STATE-5] a header invariant is answered at its base input
             // first, and at each next-header input the walk reaches.
-            (RecordKind::HeaderInvariant, Some(Slot::Inputs(inputs))) => !inputs.is_empty(),
+            (
+                RecordKind::HeaderInvariant | RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant),
+                Some(Slot::Inputs(inputs)),
+            ) => !inputs.is_empty() && !listed.contains_key(&number),
+            // [PRF-1] a certificate's verdict answers its steps' bounds.
+            (RecordKind::CertificateBounds, Some(Slot::Certified)) => true,
             (RecordKind::Other | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
-            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_)) | None) => {
+            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -136,7 +142,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                     check_claim(state, &answer.goal.claim, &mut audit.defects);
                 }
             }
-            Slot::Unanswered | Slot::Other => {}
+            Slot::Unanswered | Slot::Other | Slot::Certified => {}
         }
     }
     if sources.keys.len() != function.obligations.len() {
@@ -220,9 +226,10 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
         Relation::Atom(Atom::Compare(atom)) => {
             for (value, _) in atom.terms() {
                 // A value of an integer type parameter is an integer of the
-                // type the instance gives it.
+                // type the instance gives it, and one of any other type
+                // parameter is taken as an integer [REL-3].
                 if let Some(ty) = state.type_of(*value)
-                    && !matches!(ty, CheckedType::Integer(_) | CheckedType::GenericInt(_))
+                    && !matches!(ty, CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_))
                 {
                     defects.push(format!("a comparison reads a value of type {ty:?}"));
                 }

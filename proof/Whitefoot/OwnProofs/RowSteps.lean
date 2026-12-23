@@ -645,20 +645,18 @@ theorem RowRun.entry_state (d : RowRun C P Ty) {q : Place} {o : ObjId}
     d.node.beginsAtomic = false ∧
     ∀ sa ∈ nodeAccesses d.context d.input d.node.evs, ∀ l ∈ sa.locs, ∀ x, l.root ≠ .state x := by
   simp only [rowHoles, List.nil_append, List.mem_flatMap] at mem
-  obtain ⟨⟨x, t, mode⟩, _, target⟩ := mem
+  obtain ⟨⟨x, t, mode⟩, param, target⟩ := mem
   change q ∈ (if mode == .ref && d.b.inRow x then
     heldTargets d.m.store (.binding d.f.act (entryName x)) else []) at target
   split at target
   · rename_i reached
-    have row := (Bool.and_eq_true_iff.mp reached).2
-    simp only [Body.inRow, List.any_eq_true, beq_iff_eq] at row
-    obtain ⟨e, he, rfl⟩ := row
-    cases saved : d.m.store.root? (.binding d.f.act (entryName e.path.param)) with
+    obtain rfl : mode = .ref := beq_iff_eq.mp (Bool.and_eq_true_iff.mp reached).1
+    cases saved : d.m.store.root? (.binding d.f.act (entryName x)) with
     | none => simp [heldTargets, saved] at target
     | some v =>
       have atTarget : q ∈ v.targets.getD [] := by simpa [heldTargets, saved] using target
-      exact ⟨atomicSources_entry d.atomic_sources he saved (.inl atTarget) root,
-        atomicSources_noLocalState d.atomic_sources he saved (.inl atTarget) root⟩
+      exact ⟨atomicSources_entry d.atomic_sources param saved (.inl atTarget) root,
+        atomicSources_noLocalState d.atomic_sources param saved (.inl atTarget) root⟩
   · simp at target
 
 /-- The action and result checks with the context and input of this row. -/
@@ -757,9 +755,10 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
 agreement and target sharing, with the same valuation and stack root
 types. Sharing chooses the qualified location. Agreement supplies
 existence, validity, the typed position and the shape with no hole. -/
-private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
+theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     (hin : h ∈ d.input.holders) (hv : h.invalid = none) :
-    ∃ w, RowSelected d.toRowRun h d.m.store [] w := by
+    ∃ w, RowSelected d.toRowRun h d.m.store [] w ∧
+      heldFits d.R.tc d.m.store [] d.b h.name w.held = true := by
   obtain ⟨v, ts, root, targets, _, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
   obtain ⟨G, shared⟩ := d.shares
   have hit := List.all_eq_true.mp shared h hin
@@ -777,7 +776,7 @@ private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     simp only [hv, Option.isSome_none, Bool.false_or] at t
     exact t
   refine ⟨⟨v, ts, loc⟩, RowSelected.intro root targets mem selected existsAt ?_ typed
-    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit) qualified known⟩
+    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit) qualified known, fit⟩
   rw [empty]
   exact valid
 
@@ -796,7 +795,8 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
       d.store d.events d.ctl d.result Q ?_ ?_
     · intro tail he noBind
       have noneHere : ¬ BindsRoot root d.events := by rw [he, List.nil_append]; exact noBind
-      exact selected_on_entry d h (entry C P Ty d h hm hv noneHere) hv
+      obtain ⟨w, selected, _⟩ := selected_on_entry d h (entry C P Ty d h hm hv noneHere) hv
+      exact ⟨w, selected⟩
     · intro row s acc a added next t pre move run ih tail he noLater
       let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
       have survives : x.SurvivesTo h := by

@@ -30,21 +30,30 @@ stage=${stage#--no-build }
 if [ "$stage" = build ]; then
     [ -z "${FAKE_LAKE_BUILD_STATUS:-}" ] || exit "$FAKE_LAKE_BUILD_STATUS"
     echo "✔ [1/3] Built WhitefootProof.Syntax (0.2s)"
-    if [ -n "${FAKE_LAKE_HOG:-}" ]; then
-        # A `lean` that needs FAKE_LAKE_HOG MiB, as a child, as Lake runs it.
-        perl -e 'my $mib = shift; my $held = "x" x ($mib << 20); sleep 1' "$FAKE_LAKE_HOG"
-        code=$?
-        if [ "$code" -gt 128 ]; then
-            echo "✖ [2/3] Building Fixtures.Hog (3s)"
-            echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/Fixtures/Hog.lean --json"
-            echo "error: Lean exited with code $code"
-            echo "Some required targets logged failures:"
-            echo "- Fixtures.Hog"
-            echo "error: build failed"
-            exit 1
-        fi
-        echo "✔ [2/3] Built Fixtures.Hog (3s)"
+fi
+# A process that needs FAKE_LAKE_HOG MiB in the stage FAKE_LAKE_HOG_STAGE, by
+# default the build, where it is a `lean` that Lake runs and reports stopped; in
+# another stage it is the program the stage runs, stopped with nothing of Lake's.
+if [ -n "${FAKE_LAKE_HOG:-}" ] && [ "$stage" = "${FAKE_LAKE_HOG_STAGE:-build}" ]; then
+    perl -e 'my $mib = shift; my $held = "x" x ($mib << 20); sleep 1' "$FAKE_LAKE_HOG"
+    code=$?
+    if [ "$code" -gt 128 ] && [ "$stage" != build ]; then
+        exit "$code"
+    elif [ "$code" -gt 128 ]; then
+        echo "✖ [2/3] Building Fixtures.Hog (3s)"
+        echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/Fixtures/Hog.lean --json"
+        echo "error: Lean exited with code $code"
+        echo "Some required targets logged failures:"
+        echo "- Fixtures.Hog"
+        # With `build` among the failures, another module's proof fails
+        # in the same build, as Lake goes on past the stopped one.
+        case ",$FAKE_LAKE_FAILS," in
+        *,build,*) echo "error: ././././WhitefootProof/Sealing.lean:12:3: unsolved goals" ;;
+        esac
+        echo "error: build failed"
+        exit 1
     fi
+    [ "$stage" != build ] || echo "✔ [2/3] Built Fixtures.Hog (3s)"
 fi
 case ",$FAKE_LAKE_FAILS," in
 *",$stage,"*)
@@ -170,6 +179,18 @@ WHITEFOOT_CHECK_TIMEOUT=900 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" >
 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 || fail "a check with no limit exited non-zero"
 [ "$(limits "$work/limit.txt")" = "proof-coverage=1800 proof-build-unestimated=1800 proof-theorems=1800 proof-conformance=1800 proof-runs=1800 proof-syntax=1800 " ] \
     || fail "a check with no limit set did not keep run-check.pl's default: $(limits "$work/limit.txt")"
+
+# The build stage alone is stopped no earlier than 300 s past its budget: with
+# a budget of 200 s for it and for the theorem table and a limit of 10 s, the
+# build starts with 500 s and the theorem table with 10 s.
+printf '%s\n' 'cpu fast  Test Fast CPU' 'label fast macos windows' \
+    'proof-build-unestimated 200 200 200' 'proof-theorems 200 200 200' > "$work/margin-budgets"
+printf 'model name\t: Test Fast CPU\n' > "$work/margin-cpuinfo"
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_TIME_BUDGET_FILE=$work/margin-budgets WHITEFOOT_CPUINFO=$work/margin-cpuinfo WHITEFOOT_CHECK_TIMEOUT=10 \
+    FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 || fail "a check with a budgeted build exited non-zero"
+[ "$(limits "$work/limit.txt")" = "proof-coverage=10 proof-build-unestimated=500 proof-theorems=10 proof-conformance=10 proof-runs=10 proof-syntax=10 " ] \
+    || fail "the build stage alone was not given its budget's margin: $(limits "$work/limit.txt")"
 
 # The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
 # Lake build directory: the build stage then runs under its own label (here the
@@ -880,6 +901,8 @@ last_line=$(wc -l < "$work/bad.txt")
 [ "$(tail -n 1 "$work/bad.txt")" = "proof check failed in: proof-build-unestimated (exit 1), proof-theorems (exit 1)" ] \
     || fail "the last line of a failed check does not name the failed stages: $(tail -n 1 "$work/bad.txt")"
 [ -s "$work/logs-bad/proof-build-unestimated.log" ] || fail "the build's output was not kept"
+! grep -q 'lack of memory' "$work/bad.txt" || fail "a failed proof was said to be a lack of memory"
+[ ! -e "$work/logs-bad/memory" ] || fail "a failed proof left a memory file"
 # After a build that finished with failures (status 1) no later stage builds
 # again what failed; after one that was stopped, here with the status of a
 # killed process, the later stages finish the build.
@@ -929,12 +952,49 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     grep -q '^✖ \[2/3\] Building Fixtures.Hog' "$work/hog.txt" || fail "the output does not name the stopped module"
     grep -q '^error: Lean exited with code 137$' "$work/hog.txt" || fail "the output does not say Lean was stopped"
     grep -q '^proof-check: proof-build-unestimated reached its memory limit of 128 MiB: ' "$work/hog.txt" || fail "the output does not say the limit was reached"
-    [ "$(tail -n 1 "$work/hog.txt")" = "proof check failed in: proof-build-unestimated (exit 1)" ] || fail "the last line of a check over its memory limit does not name the failed stage"
+    memory="proof-check: lack of memory: proof-build-unestimated reached its memory limit of 128 MiB; the modules Lake reports with exit code 137, and what imports them, were not checked, which says nothing about their proofs"
+    [ "$(tail -n 2 "$work/hog.txt" | head -n 1)" = "proof check failed in: proof-build-unestimated (exit 1)" ] || fail "a check over its memory limit does not name the failed stage"
+    [ "$(tail -n 1 "$work/hog.txt")" = "$memory; no other error was reported" ] || fail "the last line of a check over its memory limit does not say it ran out of memory: $(tail -n 1 "$work/hog.txt")"
+    [ "$(cat "$work/logs-hog/memory")" = "$memory; no other error was reported" ] || fail "the memory file of a check over its memory limit is wrong"
     for label in proof-coverage proof-theorems proof-conformance proof-runs proof-syntax; do
         grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-hog/$label.log" \
             || fail "the stage $label did not say how much of its memory limit it used"
     done
     [ -z "$(leftover)" ] || fail "a cgroup of the check was left: $(leftover)"
+
+    # over_limit FAILS [HOG_STAGE]: the last line of a check with a stage over
+    # its memory limit and the stages FAILS failing.
+    over_limit() {
+        : > "$FAKE_LAKE_LOG"
+        status=0
+        WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 FAKE_LAKE_HOG_STAGE=${2:-build} FAKE_LAKE_FAILS=$1 \
+            bash "$script" "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
+        [ "$status" -eq 1 ] || fail "a check over its memory limit ($1) exited $status, not 1"
+        tail -n 1 "$work/hog.txt"
+    }
+    unbuilt="the later stages build nothing (--no-build), so their failures may only be the modules the build did not finish"
+
+    # Case: a stage before the build that failed is said.
+    said=$(over_limit 'exe coverage') || exit 1
+    [ "$said" = "$memory; errors that are not from memory were reported in proof-coverage: read them" ] \
+        || fail "a check over its memory limit with a failed coverage does not say so: $said"
+
+    # Case: a stage other than the build stopped for memory, with no module of
+    # Lake's stopped, is said to be unfinished.
+    said=$(over_limit '' 'exe runs') || exit 1
+    [ "$said" = "proof-check: lack of memory: proof-runs reached its memory limit of 128 MiB; its check did not finish, so its result is unknown; no other error was reported" ] \
+        || fail "a run stopped for memory is not said to be unfinished: $said"
+
+    # Case: a later stage that failed with --no-build may only lack the modules.
+    said=$(over_limit 'exe theorems') || exit 1
+    [ "$said" = "$memory; $unbuilt" ] \
+        || fail "a check over its memory limit with a failed later stage is wrong: $said"
+
+    # Case: a module stopped for memory and a proof that fails in the same build
+    # are both said.
+    said=$(over_limit 'build,exe theorems') || exit 1
+    [ "$said" = "$memory; errors that are not from memory were reported in proof-build-unestimated: read them; $unbuilt" ] \
+        || fail "a check over its memory limit with another error does not say both: $said"
 
     # A child that fits its limit passes, and its stage says how much it used.
     : > "$FAKE_LAKE_LOG"
@@ -943,6 +1003,8 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     grep -q '^proof-check: proof-build-unestimated used at most [0-9]* MiB of its memory limit of 128 MiB$' "$work/logs-fits/proof-build-unestimated.log" \
         || fail "the build that fits did not say how much it used"
     ! grep -q 'proof check failed' "$work/fits.txt" || fail "a build that fits printed the failed-stages line"
+    ! grep -q 'lack of memory' "$work/fits.txt" || fail "a build that fits said it ran out of memory"
+    [ ! -e "$work/logs-fits/memory" ] || fail "a build that fits left a memory file"
     [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a passing check: $(leftover)"
 
     # The budget row and a failure of a stage that is not the build also hold

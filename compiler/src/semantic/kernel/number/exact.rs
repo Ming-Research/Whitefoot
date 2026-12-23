@@ -1,16 +1,14 @@
-//! Exact integers for forming a relation [REL-1].
+//! Integers of any magnitude, the large form of a [`super::Num`].
 //!
 //! A relation's sides denote mathematical integers, so folding constants and
-//! scaling terms loses nothing. An intermediate value may pass `i128` while
-//! the formed atom fits, as `a * (a * 1) - a * (b * 1)` does for
-//! a = 2^64 - 1 and b = 2^63, or as `2^127 * x <= 2^127 * y` does once its
-//! coefficients are divided by their greatest common divisor; only the final
-//! coefficients and constant are narrowed to `i128`.
+//! scaling terms loses nothing: an intermediate value or a final coefficient
+//! may pass `i128`, as in `2^64 * 2^64 * x <= y`.
 //!
 //! The limb arithmetic is taken from PR 477's range-term normalization, with
 //! division and the greatest common divisor added.
 
 use std::cmp::Ordering;
+use std::fmt;
 
 /// A signed integer of any magnitude: little-endian 64-bit limbs with no
 /// high zero limb, so zero has no limbs and is never negative.
@@ -145,6 +143,33 @@ impl Ord for Exact {
             (false, false) => magnitude_order(&self.limbs, &other.limbs),
             (true, true) => magnitude_order(&other.limbs, &self.limbs),
         }
+    }
+}
+
+/// The value in decimal.
+impl fmt::Display for Exact {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const DIGITS: u128 = 10_u128.pow(19);
+        let mut limbs = self.limbs.clone();
+        let mut groups = Vec::new();
+        while !limbs.is_empty() {
+            let mut remainder = 0_u128;
+            for limb in limbs.iter_mut().rev() {
+                let value = (remainder << 64) | u128::from(*limb);
+                *limb = (value / DIGITS) as u64;
+                remainder = value % DIGITS;
+            }
+            groups.push(remainder);
+            limbs = trimmed(limbs);
+        }
+        if self.negative {
+            out.write_str("-")?;
+        }
+        write!(out, "{}", groups.pop().unwrap_or(0))?;
+        for group in groups.iter().rev() {
+            write!(out, "{group:019}")?;
+        }
+        Ok(())
     }
 }
 

@@ -15,16 +15,18 @@ use crate::ir::{
     IrRootId, IrRootKey, IrStep, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    DomainSide, Exact, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
+    DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
-use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
-use crate::semantic::kernel::state::compare::{Meet, Overlap, SidedOverlap, compare, compare_sides};
+use crate::semantic::kernel::state::accesses::{Access, AccessKind};
+use crate::semantic::kernel::state::compare::{Meet, Overlap, compare, position};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
-use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
+use crate::semantic::place_graph::{Position, counted};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
     SeparationOracle, WindowPart, places_overlap,
@@ -542,6 +544,48 @@ fn a_descent_through_joins_grows_with_its_places() {
     assert!(many.0 <= 10 * few.0, "values: {} at 6 levels, {} at 9", few.0, many.0);
 }
 
+/// A loop that writes through a reference that took one of two fields at each
+/// of `levels` levels before it.
+fn written_descent(levels: usize) -> String {
+    let (types, rest) = descents(levels)
+        .split_once("fn descents")
+        .map(|(types, rest)| (types.to_owned(), rest.to_owned()))
+        .expect("the types come first");
+    let body = rest
+        .split_once(&format!("let q{levels} = root;"))
+        .map(|(_, body)| body.replace("  set q0^ = 5_u64;\n", "  for (i in 0_u64..n) {\n    set q0^ = i;\n  }\n"))
+        .expect("the descent starts at the root");
+    format!("{types}struct Top {{\n  below: T{levels};\n  other: u64;\n}}\n\nfn written_descent(root: &Top, n: u64) -> result: unit writes(root.below) {{\n  let q{levels} = &root^.below;{body}")
+}
+
+/// [STATE-5] finding what a loop writes through a descent formed before it,
+/// and that it leaves a field beside the descent alone, grows with the
+/// descent's levels and not with its paths.
+#[test]
+fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
+    let mut before = None;
+    for levels in [4, 6, 8] {
+        let mut work = 0;
+        with_state_of(&written_descent(levels), "written_descent", |kept, state| {
+            let top = root(&kept.form, storage(parameter(&kept.function, "root")));
+            let at = return_point(&kept.form);
+            counted::take();
+            let resolved = state.parts_resolved();
+            let other = state.value_at(at, top, &[Step::Field(1)]).expect("a value");
+            work = state.parts_resolved() - resolved + counted::take().pairs;
+            assert_eq!(other, state.entry_value(top, &[Step::Field(1)]).expect("a value"), "the loop keeps it");
+            let below = state.value_at(at, top, &vec![Step::Field(0); levels + 1]).expect("a value").expect("held");
+            assert!(matches!(state.node(below), Node::Header { .. }), "the loop writes it: {:?}", state.node(below));
+        });
+        eprintln!("{levels} levels: {work}");
+        assert!(work > 0, "the loop's writes are found at {levels} levels");
+        if let Some(before) = before {
+            assert!(2 * work <= 5 * before, "{work} at {levels} levels, {before} at two fewer");
+        }
+        before = Some(work);
+    }
+}
+
 /// Loops nested deeper settle in rounds that grow with the depth, since an
 /// inner loop is not solved again from its start for each outer round.
 #[test]
@@ -574,8 +618,12 @@ fn unknown_steps_overlap_all_but_what_a_prefix_or_a_suffix_separates() {
     assert_eq!(compare(&[Step::Field(0)], &below(0, one, 0)), certain(Meet::Prefix));
     assert_eq!(compare(&below(0, one, 0), &[Step::Field(0)]), certain(Meet::Below(1)));
     assert_eq!(
-        compare_sides(&below(0, one, 0), &below(0, one, 1), &|_| false),
-        SidedOverlap::Possible,
+        position(Step::Tail(one), Step::Tail(one), &|_| false, |_, _| Err("no condition is asked")),
+        Ok(Position::Meet {
+            surely: false,
+            on: false,
+            over: false
+        }),
         "two iterations' unknown steps are not one place"
     );
 }
@@ -644,8 +692,8 @@ fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
             .find_map(|fact| match fact {
                 Fact::Selection {
                     value,
-                    selected: Selected::Tag(0),
-                } => Some(*value),
+                    selected: Selected::Tag(tag),
+                } if *tag == truth_tag(false) => Some(*value),
                 _ => None,
             })
             .expect("the body continues where step != limit");
@@ -658,8 +706,7 @@ fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
         // entered, and so at its header.
         let limit = parameter_value(kept, state, "limit");
         let bounded = Fact::Relation(
-            relate(&Sum::term(limit), Written::LessEqual, &Sum::constant(Exact::from(100_i128)))
-                .expect("a relation"),
+            relate(&Sum::term(limit), Written::LessEqual, &Sum::constant(Num::from(100_i128)))
         );
         state.add(
             Point {
@@ -760,18 +807,12 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
             vec![
                 Access {
                     kind: AccessKind::Read,
-                    place: Accessed::Path {
-                        root: s,
-                        path: vec![Step::Field(1)],
-                    },
+                    place: state.accessed(s, &[Step::Field(1)]),
                     argument: Some(0),
                 },
                 Access {
                     kind: AccessKind::Write,
-                    place: Accessed::Path {
-                        root: t,
-                        path: vec![Step::Field(0)],
-                    },
+                    place: state.accessed(t, &[Step::Field(0)]),
                     argument: Some(1),
                 },
             ],
@@ -1513,7 +1554,7 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
                 on_c.as_slice(),
                 [Fact::Guarded { excluded, fact, .. }]
                     if excluded.len() == 1
-                        && **fact == Fact::Selection { value: c, selected: Selected::Tag(1) }
+                        && **fact == Fact::Selection { value: c, selected: Selected::Tag(truth_tag(true)) }
             ),
             "the two arms that test c leave one fact, guarded by the third: {facts:?}"
         );
@@ -1930,6 +1971,34 @@ fn growth_keeps_the_length_and_the_elements_and_renews_the_capacity() {
     });
 }
 
+/// A loop whose iterations grow a cell keeps, at its header, the length and
+/// the elements the cell had on entering it, as the row itself keeps them
+/// (decision growth-keeps-filled-facts); another write of the same loop
+/// still renews what it writes.
+#[test]
+fn a_loop_that_grows_a_cell_keeps_what_no_other_write_of_it_reaches() {
+    let push = "    if cell^.inner.len < cell^.inner.cap {\n      place_back(window: &cell^.inner, value: k);\n    }\n";
+    let store = "    if k < cell^.inner.len {\n      set cell^.inner[k] = 7_u64;\n    }\n";
+    for (also, length_kept, element_kept) in [("", true, true), (push, false, false), (store, true, false)] {
+        let items = format!(
+            "fn widen(cell: &Box<Slots<u64>>, capacity: u64, rounds: u64, k: u64) -> result: u64 writes(cell) contract {{\n  requires capacity >= cell^.inner.cap;\n}} {{\n  for (\n    round in 0_u64..rounds,\n    invariant admitted: capacity >= cell^.inner.cap\n  ) {{\n    grow(cell: cell, capacity: capacity);\n{also}  }}\n  return k;\n}}\n"
+        );
+        with_state_of(&items, "widen", |kept, state| {
+            let cell = root(&kept.form, storage(parameter(&kept.function, "cell")));
+            let k = parameter_value(kept, state, "k");
+            let exit = return_point(&kept.form);
+            let mut entered = |step: Step| {
+                let value = state.value_at(exit, cell, &[Step::Deref, step]).expect("a value").expect("cell holds a value");
+                matches!(state.node(value), Node::Entry { .. })
+            };
+            assert_eq!(entered(Step::Measure(CheckedMeasure::Length)), length_kept, "the length after `{also}`");
+            assert_eq!(entered(Step::Index(k)), element_kept, "the element after `{also}`");
+            assert!(!entered(Step::Measure(CheckedMeasure::Capacity)), "the capacity after `{also}`");
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+}
+
 /// [REF-1, STATE-1] a reference the loop rebinds names, at its write in the
 /// body, what it named on entry or what the previous iteration rebound it
 /// to: after the loop, both targets' written field may have changed, and
@@ -2133,4 +2202,92 @@ fn a_length_has_a_capacity_beside_it_only_in_a_window() {
         );
         assert_eq!(state.capacity_beside(m).expect("a value"), None, "cells^.inner.len");
     });
+}
+
+/// How many parts the state of `chain` resolves for the value it returns,
+/// `length` joins long.
+fn parts_of_a_chain(length: usize, chain: impl Fn(usize) -> String) -> usize {
+    let mut parts = 0;
+    with_state_of(&chain(length), "chain", |kept, state| {
+        let points = instructions(&kept.form)
+            .into_iter()
+            .filter_map(|(_, instruction)| match instruction {
+                IrAnalysisInstruction::Read { result, .. } => Some(*result),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        for value in points {
+            state.class(value).expect("the read has a value");
+        }
+        parts = state.parts_resolved();
+    });
+    parts
+}
+
+/// Each joined value of a chain has the two before it as its inputs, so the
+/// paths through the inputs follow the Fibonacci numbers; the parts resolved
+/// for one read of the last grow with the joins [decision
+/// `checking-work-never-grows-exponentially`].
+#[test]
+fn a_part_of_a_chain_of_joins_resolves_each_joined_value_once() {
+    let chain = |length: usize| {
+        let mut text = "fn chain(flag: Bool, a: Slot, b: Slot) -> result: u64 pure {\n  let r0 = a;\n  let r1 = b;\n".to_owned();
+        for join in 2..=length {
+            text.push_str(&format!(
+                "  let r{join} = if flag {{\n    give r{};\n  }} else {{\n    give r{};\n  }}\n",
+                join - 1,
+                join - 2
+            ));
+        }
+        text.push_str(&format!(
+            "  match r{length} {{\n    Empty() => {{\n      return 0_u64;\n    }}\n    Full(value: got) => {{\n      return got;\n    }}\n  }}\n}}\n"
+        ));
+        text
+    };
+    let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
+    assert!(short >= 12, "the chain's payload is read through its joins: {short}");
+    assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
+}
+
+/// The same chain of reference variables, whose last one's length is read.
+#[test]
+fn a_measure_of_a_chain_of_joined_references_resolves_each_reference_once() {
+    let chain = |length: usize| {
+        let mut text =
+            "fn chain(flag: Bool, a: &[u64], b: &[u64]) -> result: u64 reads(a), reads(b) {\n  let r0 = a;\n  let r1 = b;\n".to_owned();
+        for join in 2..=length {
+            text.push_str(&format!(
+                "  let r{join} = r{};\n  if flag {{\n    set r{join} = r{};\n  }}\n",
+                join - 2,
+                join - 1
+            ));
+        }
+        text.push_str(&format!("  let length = r{length}^.len;\n  return length;\n}}\n"));
+        text
+    };
+    let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
+    assert!(short >= 12, "the chain's length is read through its joins: {short}");
+    assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
+}
+
+/// The same chain of reference variables, whose last one's referent is read:
+/// the read's place is each place the reference may name.
+#[test]
+fn the_places_of_a_chain_of_joined_references_resolve_each_reference_once() {
+    let chain = |length: usize| {
+        let mut text =
+            "fn chain(flag: Bool, a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let r0 = a;\n  let r1 = b;\n".to_owned();
+        for join in 2..=length {
+            text.push_str(&format!(
+                "  let r{join} = r{};\n  if flag {{\n    set r{join} = r{};\n  }}\n",
+                join - 2,
+                join - 1
+            ));
+        }
+        text.push_str(&format!("  let read = r{length}^;\n  return read;\n}}\n"));
+        text
+    };
+    let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
+    assert!(short >= 12, "the places are read through the joins: {short}");
+    assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
 }

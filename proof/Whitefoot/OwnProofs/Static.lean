@@ -561,6 +561,14 @@ theorem Within.contribute (h : Within b m ls) (t : Nat × String) {l : Loc Ty} (
   exact ⟨hl.1, Nat.le_trans (Joins.anchor_pre (ls.filter (·.root == l.root))
     l.known.steps).1.length_le hl.2⟩
 
+theorem Fits.covers (hx : Fits b m xs) (j : Nat) (rb : List String) :
+    Fits b m (xs.map (Holder.joinCovers j rb)) := by
+  apply hx.map _ (fun x _ => Holder.joinCovers_name j rb x)
+  intro x h
+  have hl := hx.limits x h
+  exact Joins.joinCovers_inv (I := Within b m) j rb x hl (fun l hm => hl l (List.mem_filter.mp hm).1)
+    (fun _ ha l hm => ha.contribute _ (hl l hm))
+
 theorem Fits.enter (hx : Fits b m xs) (hy : Fits b m ys) (j : Nat) (live : List String) :
     Fits b m (enterHolders j live xs ys) := by
   unfold enterHolders
@@ -603,9 +611,9 @@ theorem input (c : Ctx Ty) {ps : List (AState Ty)}
       exact ha.join (hp u (List.mem_cons_of_mem _ hu))
   unfold passInput
   split
-  · exact ((entry _ _).header _ _).enter hs _ _
+  · exact (((entry _ _).header _ _).covers _ _).enter hs _ _
   split
-  · exact (hj.header _ _).enter hs _ _
+  · exact ((hj.header _ _).covers _ _).enter hs _ _
   · exact hj
 
 /-! ### Growth within a node -/

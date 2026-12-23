@@ -207,6 +207,48 @@ def FactCtx.intTy? (c : FactCtx) : Option IntTy :=
     | _ => none
   | [] => none
 
+/-! ## Operands of one value -/
+
+/-- The operands of types `tys`, the first of them operand `i`, when each is an
+integer whose interval is one value; none otherwise. -/
+def FactCtx.singlesFrom (c : FactCtx) : Nat → List Ty → Option (List Owned)
+  | _, [] => some []
+  | i, .int b s :: tys =>
+    match c.constInt? i, c.singlesFrom (i + 1) tys with
+    | some z, some vs => some (.int b s z :: vs)
+    | _, _ => none
+  | _, _ :: _ => none
+
+/-- r is the integer z, for an integer value z; nothing for another value. -/
+def valueFacts : Owned → List ResultFact
+  | .int b s z =>
+    match IntTy.ofShape? b s with
+    | some t => if t.mem z then itvFacts t z z else []
+    | none => []
+  | _ => []
+
+/-- The facts that a row's value is `v`: of an integer, and on the edge that
+selects `Ok` of the integer payload of a checked row's value. -/
+def resultFacts : Owned → List ResultFact
+  | .agg false 0 (.full z .nil) => (valueFacts z).map ResultFact.onOk
+  | v => valueFacts v
+
+-- spec OP-17 c4dc1cc8b54b74a0
+/-- Where every operand's interval is one value, a row's integer result has
+the row's value at those values, whatever its facts cell says; a row with no
+value there publishes nothing. A row whose value reads the NaN rule gives a
+float, which has no interval. -/
+def ScalarRow.singleFacts (row : ScalarRow) (o : Op) (c : FactCtx) : List ResultFact :=
+  if row.readsNanRule then [] else
+  match c.singlesFrom 0 c.tys with
+  | some vs => ((row.eval .canonical o c.targs vs).map resultFacts).getD []
+  | none => []
+
+/-- The Result facts a row publishes at a step: those of its facts cell, and
+its value at operands of one value. -/
+def ScalarRow.stepFacts (row : ScalarRow) (o : Op) (c : FactCtx) : List ResultFact :=
+  row.facts o c ++ row.singleFacts o c
+
 /-- No accumulation identity. -/
 def noIdentity (_o : Op) (_t : Ty) : Option Owned := none
 

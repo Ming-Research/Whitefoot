@@ -11,9 +11,9 @@ each strand agrees with the analysis's state on entry to its node
 releases its strand owes, and a frame waiting on a call with the state on
 entry to the node it resumes at, but at the places the frames above it write
 on their return (`Frame.dests`). Each waiting frame holds no prepared
-reference arguments. It covers the possible writes of the frame above it
-and protects its valid references, dead bindings and reserved destinations
-(`WaitsHeldAt`).
+reference arguments. It covers the possible writes of the frame above it,
+protects its dead bindings and reserved destinations from them, and protects
+its valid references from the structural ones (`WaitsHeldAt`).
 
 `framesAgree_of_obligations` proves the invariant from one obligation per
 kind of step a realized run takes, each a statement of its own that a block
@@ -429,14 +429,17 @@ def writeEntryPlaces (store : Store) (b : Body Ty) (act : ActId) : List Place :=
     else []
 
 /-- One possible write of the frame above is local to the waiting
-activation, has neither a binding nor a constant root, or is covered by
-its own writes. A write rooted at a named constant is covered only by a
-write of the frame below, and the root frame writes nothing, so no frame
-writes a constant [CONST-2]. -/
-def coverHeld (act : ActId) (writes : List Place) (q : Place) : Bool :=
+activation or is covered by its own writes. In the state of a shared object
+the waiting frame can also have a statement open (`opened`), which holds the
+object: no frame below then reads a state, so nothing further down needs the
+cover. A write rooted at a named constant is covered only by a write of the
+frame below, and the root frame writes nothing, so no frame writes a
+constant [CONST-2]. A root of another kind holds no place a frame names. -/
+def coverHeld (act : ActId) (opened : Bool) (writes : List Place) (q : Place) : Bool :=
   (match q.root with
    | .binding a _ => a == act
    | .constant _ => false
+   | .state _ => opened
    | _ => true) || writes.any (·.covers q)
 
 /-- The selections of the references the waiting frame holds valid. -/
@@ -444,7 +447,7 @@ def waitingRefs (store : Store) (a : AState Ty) (act : ActId) : List Held :=
   a.holders.filterMap fun h =>
     if h.invalid.isSome then none else store.root? (.binding act h.name)
 
-/-- A content write may hit the selected place itself. For a range, even
+/-- A structural write may hit the selected place itself. For a range, even
 an empty one, the base is a proper prefix of its path [REF-2]. -/
 def protectHeld (refs : List Held) (q : Place) : Bool :=
   refs.all fun h =>
@@ -478,19 +481,31 @@ def protectedDest (tc : TypeCells Ty) (b : Body Ty) (act : ActId)
 /-- The part of the waiting frame needed for checking an upper write. -/
 structure WaitingView where
   act : ActId
+  opened : Bool
   writes : List Place
+  /-- The places of its structural `writes` entries (`Body.structuralRow`). -/
+  structural : List Place
   refs : List Held
   live : List String
   dests : List Place
 
+/-- What the waiting frame asks of every possible write of the frame above. -/
 def WaitingView.allows (v : WaitingView) (q : Place) : Bool :=
-  coverHeld v.act v.writes q && protectHeld v.refs q &&
-    liveHeld v.act v.live q && apartFromDest v.dests q
+  coverHeld v.act v.opened v.writes q && liveHeld v.act v.live q && apartFromDest v.dests q
+
+/-- What it asks besides of a structural one. A structural write of the frame
+above the next lies under one of the next frame's, so a frame lower in the
+stack is protected from it by the same clause. A write to a primitive asks no
+prefix question [REF-2]: it can hit storage above another variant's payload,
+whose part has the same index, and changes no tag. -/
+def WaitingView.allowsStructural (v : WaitingView) (q : Place) : Bool :=
+  coverHeld v.act v.opened v.structural q && protectHeld v.refs q
 
 /-- The caller can resume at `r` from a call to `fa`, holds no prepared
-reference arguments, and protects its bindings, references and saved results
-against each possible write of the frame above it. The edge witnesses
-resumption only. The destinations come from the actual pushed frame. -/
+reference arguments, and protects its bindings and saved results against
+each possible write of the frame above it, and its references against each
+structural one. The edge witnesses resumption only. The destinations come
+from the actual pushed frame. -/
 def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
     (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dests : List Place) : Bool :=
   match prog[fn]?, prog[fa]? with
@@ -508,9 +523,11 @@ def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Q
     calls && noPreparedRefs store actg &&
       (match ((analyzeBody tc (pr fn) bg).pass.ins[r]?).bind id with
        | some a =>
-         let v : WaitingView := ⟨actg, writeEntryPlaces store bg actg, waitingRefs store a actg,
+         let v : WaitingView := ⟨actg, (bg.openBinder r).isSome, writeEntryPlaces store bg actg,
+           writeEntryPlaces store (bg.structuralRow tc) actg, waitingRefs store a actg,
            a.live, protectedDest tc bg actg dests⟩
-         (writeEntryPlaces store ba acta).all v.allows
+         (writeEntryPlaces store ba acta).all v.allows &&
+           (writeEntryPlaces store (ba.structuralRow tc) acta).all v.allowsStructural
        | none => false)
   | _, _ => false
 
@@ -821,8 +838,10 @@ def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy frames m.store) b f.act holes releasing a = true
 
 /-- Frame `g` of `m` waits on the call that runs frame `above`, and what
-`above` may write is covered, preserves valid references, avoids dead
-bindings and respects the result places saved in `above.dests` (`waitsHeld`). -/
+`above` may write is covered, avoids dead bindings and respects the result
+places saved in `above.dests`; what it may write at a structural path is also
+covered by `g`'s structural entries and preserves `g`'s valid references
+(`waitsHeld`). -/
 def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
   ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
     waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dests = true
@@ -1671,14 +1690,39 @@ def CoveringSelection (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : 
   (∀ q ∈ x.places, ∃ a ∈ outer.places, a.covers q = true) ∧
   (∀ b ∈ x.base?, outer.base? = some b ∨ ∃ a ∈ outer.places, a.covers b = true)
 
+/-- One of two roots is a reference parameter's referent and the other the
+state an atomic statement of the body opens. -/
+def ParameterBesideState (p q : SRoot) : Prop :=
+  (∃ name binder, p = .refParam name ∧ q = .state binder) ∨
+    ∃ name binder, p = .state binder ∧ q = .refParam name
+
+/-- What the roots of two paths select, each in the store its formation reads
+it from, lies in different storage, the base of a range included. -/
+def RootsBeside (entry now : Store) (act : ActId) (p q : SRoot) : Prop :=
+  ∀ u v, rootSel (formationStore entry now act p) act p = some u →
+    rootSel (formationStore entry now act q) act q = some v →
+    ∀ a, a ∈ u.places ∨ u.base? = some a → ∀ b, b ∈ v.places ∨ v.base? = some b → a.root ≠ b.root
+
+/-- No reference parameter of the body was passed a place in a state that a
+statement binding of the activation names in the store `now` [WAIT-1]. -/
+def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
+  ∀ name t binder o v z, (name, t, .ref) ∈ b.params → binder ∈ b.atomicBinders →
+    now.root? (.binding act binder) = some (.ref ⟨.state o, []⟩) →
+    entry.root? (.binding act (entryName name)) = some v →
+    (z ∈ v.targets.getD [] ∨ v.base = some z) → z.root ≠ .state o
+
 /-- Part 5c4c supplies the two entries for the actual question, in the
-order asked by `judge`, including `separatedBefore`'s cuts. -/
+order asked by `judge`, including `separatedBefore`'s cuts. A reference
+parameter beside the state a statement of the body opens is read from no
+entry: their roots select different storage. -/
 def RowComparisons (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId) : Prop :=
   ∀ p q x y, c.proves (.apart p q) = true →
     AtComparedCut c.tc val entry now act p x → AtComparedCut c.tc val entry now act q y →
-    p.root ≠ q.root ∧ ∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
-      CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
-      (Query.apart r s).holds c.tc val entry act = true
+    p.root ≠ q.root ∧
+      ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
+        CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
+        (Query.apart r s).holds c.tc val entry act = true) ∨
+      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root))
 
 def Sel.missesBase (x y : Sel) : Prop :=
   ∀ w ∈ x.places, ∀ b ∈ y.base?, w.covers b = false
@@ -1734,7 +1778,7 @@ def SharedTargetsApart : Prop :=
     R.Reached m → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
     (∀ q, R.pr fn j q = true → q.holds R.tc (R.val m f) store f.act = true) →
     (∀ u v, R.pr fn j (.apart u v) = true →
-      apartGround R.tc (R.pr fn j) b.row (R.val m f) store f.act u v = true) →
+      apartGround R.tc (R.pr fn j) b (R.val m f) store f.act u v = true) →
     frameAgrees R.tc (R.val m f) store trace rootTy b f.act holes releasing a = true →
     targetsShared R.tc (R.val m f) store rootTy b f.act G a = true →
     stepsTyped R.tc b p = true → layoutTyped R.tc b p = true →
@@ -1888,19 +1932,6 @@ def RowRun.preparedAt (d : RowRun C P Ty) (pre : List (Ev Ty)) (fn : Nat)
   ∃ source prepared, d.snapshot start = some source ∧ d.snapshot stop = some prepared ∧
     preparedRefsMatch d.context (d.R.val d.m d.f) d.f.act args source prepared = true
 
-/-- The two static length accesses after evaluating the address and
-the equality checked at the corresponding machine positions [OP-10]. -/
-def RowRun.takeAddresses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
-    (dest : String) : Prop :=
-  let a := d.captures pre
-  let skip := (resolveAccesses d.context a.input p).length
-  let first := a.accesses + skip
-  let words := (evAccesses d.context a.input a.index (.pop p dest)).drop skip
-  let len := wordRead (resolve a.input p) p Layout.len
-  words[0]? = some len ∧ words[4]? = some { len with kind := .write } ∧
-  ∃ read write, (RowEvent.accesses d.events)[first]? = some read ∧
-    (RowEvent.accesses d.events)[first + 4]? = some write ∧ read.place = write.place
-
 /-- The binding written at offset `i` of the final batch. Every binder
 uses the incoming snapshot, even after a write to the same name. -/
 def RowAccess.sourceAt {d : RowRun C P Ty} (x : RowAccess d) (pre : List (Ev Ty))
@@ -1974,8 +2005,7 @@ def RowPrefixPositions : Prop :=
     (∀ x : RowAccess d.toRowRun, (∃ pre e sa, x.atEvent pre e sa) ∧
       ∀ pre e sa, x.atEvent pre e sa → x.positionFacts sa) ∧
     (∀ pre fn args writes dest post, d.node.evs = pre ++ .call fn args writes dest true :: post →
-      d.preparedAt pre fn args writes dest) ∧
-    (∀ pre p dest post, d.node.evs = pre ++ .pop p dest :: post → d.takeAddresses pre p dest)
+      d.preparedAt pre fn args writes dest)
 
 /-- Part 5c4c2. Include the lookup before a name's first binding. -/
 def RowPrefixBindings : Prop :=
@@ -1997,6 +2027,21 @@ def RowPrefixReferences : Prop :=
       heldWellFormed x.before d.f.act = true) ∧
     (∀ name, rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
     heldWellFormed d.store d.f.act = true
+
+/-- At a defined step of a running frame, a path below a reference parameter
+and a path below the state an atomic statement of the function opens select
+storage apart, whether or not the row reaches the parameter [OWN-7]: nothing
+passed to the function names a state it opens [SHARE-2, WAIT-1]. The answer
+`Query.apart` gives of them is true in the store the step starts from, in
+either order. The reading of a step says so (`atomicSources`); no answer of
+the judgment is taken for it. -/
+def ParameterStateApart : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowRun C P Ty) (name : String) (t : Ty)
+    (binder : String) (p q : RPlace Ty),
+    (name, t, .ref) ∈ d.b.params → binder ∈ d.b.atomicBinders →
+    p.root = .refParam name → q.root = .state binder → p.hasDeref = false → q.hasDeref = false →
+    (Query.apart p q).holds d.R.tc (d.R.val d.m d.f) d.m.store d.f.act = true ∧
+      (Query.apart q p).holds d.R.tc (d.R.val d.m d.f) d.m.store d.f.act = true
 
 /-- Part 5c4c4. Compare in each intermediate store and after the row. -/
 def RowPrefixWindows : Prop :=
@@ -2151,8 +2196,8 @@ each earlier access:
   every descriptor word the selection reads as it was, because the holder of
   the written place survived them [SET-1, REF-2];
 - an end take's last-slot consumption and length write are `RowPopShares`'s,
-  which asks no such selection: their address is the one the take's first
-  read saved at the event boundary (`takeAddresses`);
+  which asks no such selection: both are at the window the take's first
+  length read resolved at the event boundary (`RowPrefixWindows`);
 - an exchange's second write: both reads leave the store as it is, and the
   argument premise (`exchangeKept`, the part of [OP-11]'s exclusion of a
   possible ancestor that a run needs) keeps valid across the first write the
@@ -2198,7 +2243,7 @@ range base. Separation from the filled slots alone only protects against the
 consumption. The proof needs to connect the static survival answer to these
 stronger protections without using `RowInvalidationSound`. Both accesses are
 at the window the take's first length read resolved at the event boundary
-(`takeAddresses`), so the statement asks no selection of the access's own
+(`RowPrefixWindows`), so the statement asks no selection of the access's own
 location in the store before it. The result binding is written after the
 length, so a window under that binding is shortened before it is replaced. -/
 def RowPopShares : Prop :=
@@ -2238,14 +2283,15 @@ selection (`keepsTests`). -/
 def RowCoversApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
-    ¬ BindsRoot (.binding d.f.act h.name) x.added →
     RowSelected d.toRowRun h x.before x.prior w → x.SharesCover h →
     keepsTests d.strand (d.m.originOf d.strand) x.access w = true
 
 /-- The comparison needed by the waiting frame at a call or update.
 The argument binding comes from the machine's call. Compare each
 substituted write against every alternative before choosing witnesses.
-A primitive store asks no prefix question [REF-2]. -/
+Only a structural write is compared: a store to a primitive asks no prefix
+question [REF-2], and the place it selects can be a proper prefix of a
+holder's selection through another variant's payload. -/
 def RowCallApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (e : Ev Ty)
     (fn off i : Nat) (cb : Body Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
@@ -2263,9 +2309,9 @@ def RowCallApart : Prop :=
     r ∈ cb.row → r.cat = .writes → (i, r.cat, r.path.subst p) ∈ substRow cb args off →
     h ∈ a.holders → h ∈ (evStep c a e).1.holders → h.invalid = none →
     d.store.root? (.binding d.f.act h.name) = some held →
-    (((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
-      ∀ l ∈ resolve a p, ∀ t ∈ h.targets,
-        mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
+    ((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
+    (∀ l ∈ resolve a p, ∀ t ∈ h.targets,
+      mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
     ∀ q ∈ heldRowPlaces r.path (some v), (∀ y ∈ held.targets.getD [],
       machineRel.properPrefix q y = false) ∧ ∀ b ∈ held.base, q.covers b = false
 
@@ -2368,9 +2414,9 @@ storage's filled slots. So is each place of `rowEntryTargets` strictly inside
 a place it selects outside the activation, which its shape there exempts
 [REF-1, REF-2, REF-4, WIN-1, OP-4]. A holder the node's last event
 invalidates is included at the boundary before that event, where a call still
-passes the reference it holds. Item 1575 proves it, carrying part 4c's
-selection and occupancy at the last binding through each later access by
-parts 5b and 6; the row's end is its last boundary. -/
+passes the reference it holds. `rowBoundarySelected_of` proves it from
+`RowSelectionKept` and `OpenStateShapedOnEntry`; the row's end is its last
+boundary. -/
 def RowBoundarySelected : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ pre s prior, d.boundary pre s prior →
@@ -2536,10 +2582,17 @@ keeps the frames that wait on calls in agreement, but at the place the
 step's control writes later. What the step writes to another activation's binding is
 under a place a `writes` entry of the running frame's row selects
 (`WritesUnderRow`), which lies, frame by frame down the stack, in a waiting
-frame's activation or under one of its own `writes` entries' places, is no
-proper prefix of a place a reference it holds valid selects, and is in no
-binding it holds dead (`waitsHeld`); and the written place is a part of the
-writer's parameter's type in every value that contains it (`refsTyped`). The
+frame's activation, in the state of an object it has a statement open on, or
+under one of its own `writes` entries' places, and is in no binding it holds
+dead (`waitsHeld`). A structural write is also under a
+structural entry of each frame's (`structuralWritesCovered`, `waitsHeld`), and
+is no proper prefix of a place a reference the waiting frame holds valid
+selects. `waitsHeld` says no such thing of a write to a primitive, which keeps
+the references because no typed place lies below the one written. And the
+written place is a part of the writer's parameter's type in every value that
+contains it (`refsTyped`). A descriptor word on the way to a held target is
+told apart from such a write by the storage types the second invariant gives
+(`Realized.AllShare`). The
 frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
 waits keeps every symbol's value across the step (`CapturesKept`). -/
 def SuspendedFramesAgree : Prop :=
@@ -2547,7 +2600,7 @@ def SuspendedFramesAgree : Prop :=
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
-    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers →
+    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers → R.AllShare m →
     R.result m st f = .ok store evs ctl →
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest f callers
 
@@ -2558,7 +2611,7 @@ state root and the handle's binding `d` of the running frame's activation,
 which the agreement just after the row exempts (`SuspendedFramesAgree`, whose
 conclusion is the premise here). The frames are judged with the stack of the
 step's machine and valued as at it (`Realized.valuedAt`). `CreateStepAgrees`
-takes it for the frames that wait. -/
+takes it for the frames that wait. `createKeepsSuspended` proves it. -/
 def CreateKeepsSuspended : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)

@@ -209,6 +209,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val .own => []
   | .val (.lit _) => []
   | .val (.row _ args) => args
+  | .val (.construct _ fields) => fields.map (·.2)
   | .val (.read ver path) => ver :: path.subscripts
   | .val (.refRead reads _) => reads.flatMap RefRead.operands
   | .val (.slot ver src path) => ver :: src.ref :: (src.projection.toList ++ path.subscripts)
@@ -280,6 +281,11 @@ def SValuation.holds (v : SValuation) (c : Cond) : Bool :=
 one slot for each element of the capture in logical order. -/
 def ownedAt (s : Store) (p : Place) : Option Owned :=
   match s.get? p with
+  | some (.owned w) => some w
+  | _ => none
+
+/-- The owned value a content is, where it is one. -/
+def ownedOf : Option Held → Option Owned
   | some (.owned w) => some w
   | _ => none
 
@@ -356,13 +362,13 @@ def overlayPart (o h : Owned) (i : Nat) (k : Owned → Owned → Owned) : Owned 
   | some a, some b => (o.setAt [i] (some (k a b))).getD o
   | _, b => (o.setAt [i] b).getD o
 
--- spec STATE-5 76fa11ce9f035fe6
+-- spec STATE-5 7a055cad74eb2259
 /-- The content `o` with the parts at or below the places a pattern names
 taken from `h`: along a path at or below the pattern's place, `h`'s; along a
 path above it, the value whose parts these cases give; along every other
-path, `o`'s. A subscript of the pattern stands for any of its values, so it
-names every element in the slot aggregate, whose tag and number of parts are
-`h`'s, and the comparison uses no fact [STATE-5]. -/
+path, `o`'s. A subscript of the pattern, a constant one included, stands for
+any offset, so it names every element in the slot aggregate, whose tag and
+number of parts are `h`'s, and the comparison uses no fact [STATE-5]. -/
 def overlayAt (σ : StateSetting) (projected : Bool) : Owned → Owned → σ.Ty → SPath → Owned
   | _, h, _, [] => h
   | o, h, ty, .field f :: rest =>
@@ -407,7 +413,9 @@ def RangeSource.relative (src : RangeSource) (base : Option Place)
     return [i]
 
 /-- Resolve an offset once, before walking the suffix in the requested
-version. The two paths end in the same suffix. -/
+version. The two paths end in the same suffix. As a walked path does
+(`walkPath`), the version's path names a part the version has, which may
+hold no value. -/
 def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
     (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
     (version : Option Owned) (path : SPath) : Option (Place × Path) := do
@@ -419,7 +427,9 @@ def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String �
   let q ← src.relative base parent p
   let el ← (ty.bind σ.referent).bind σ.element
   let w ← version
-  if rest.isEmpty then return (p, q)
+  if rest.isEmpty then
+    guard (w.setAt q none).isSome
+    return (p, q)
   let child ← w.at? q
   let (tail, _) ← walkPath σ idx child el rest
   return (⟨p.root, p.path ++ tail⟩, q ++ tail)
@@ -536,7 +546,6 @@ def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationP
   steps r.path ++ (match r.selection with
     | .whole => []
     | .measure m => [.measure m]
-    | .all => [.every]
     | sel => [.group sel]) ++ steps r.suffix
 
 /-- A terminal content or measure, or the support of a selection.
@@ -569,8 +578,48 @@ def SameLayout (σ : StateSetting) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) 
   layoutPaths σ ty a q = layoutPaths σ ty b q ∧
     match q with
     | .slot z => σ.slot ty a z = σ.slot ty b z
-    | .offsets sel => ∀ idx, σ.rowOffsets ty a sel idx = σ.rowOffsets ty b sel idx
+    | .rowSlots sel => ∀ idx, σ.rowSlots ty a sel idx = σ.rowSlots ty b sel idx
     | .measure m => σ.measurePath ty a m = σ.measurePath ty b m ∧ σ.measure ty m a = σ.measure ty m b
+
+/-- The part one step of an observation reaches in a value, and its type: a
+field its declared part, a payload field its part where the value holds the
+variant, an element the part of its slot. -/
+def ObservationStep.part (σ : StateSetting) (a : Owned) (ty : σ.Ty) : ObservationStep → Option (Path × σ.Ty)
+  | .field f => (σ.field ty f).map fun e => ([e.1], e.2)
+  | .payload vn f =>
+    match σ.variants ty, σ.payloadField ty vn f with
+    | some vs, some (i, el) => if a.tag?.isSome && indexIn vn vs == a.tag? then some ([i], el) else none
+    | _, _ => none
+  | .index z =>
+    match σ.element ty, σ.slot ty a z with
+    | some el, some k => some (σ.toRelSetting.slotPath ty k, el)
+    | _, _ => none
+  | _ => none
+
+/-- Whether neither path is the other or below it. -/
+def pathsApart (p q : Path) : Bool := !p.isPrefixOf q && !q.isPrefixOf p
+
+/-- What a layout keeps apart in one value of a type: two steps reach the
+same part, of one type, or parts apart; no step reaches a descriptor of the
+layout, a part of one or a value that holds one; and a type with elements
+has neither fields nor payloads. -/
+def layoutApart (σ : StateSetting) (a : Owned) (ty : σ.Ty) (s t : ObservationStep) (q : LayoutQuery) : Bool :=
+  match s.part σ a ty with
+  | none => true
+  | some (p, el) =>
+    ((t.part σ a ty).all fun e => (p == e.1 && σ.sameTy el e.2) || pathsApart p e.1) &&
+      (layoutPaths σ ty a q).all (pathsApart p) &&
+      ((σ.element ty).isNone || match s with
+        | .index _ => true
+        | _ => false)
+
+/-- Whether each slot a row's selector names lies apart from the words of the
+layout. A row may name a slot no subscript selects, of which `layoutApart`
+says nothing. -/
+def slotsApart (σ : StateSetting) (a : Owned) (ty : σ.Ty) (sel : SRowSelection) (idx : String → Option Int)
+    (q : LayoutQuery) : Bool :=
+  (σ.rowSlots ty a sel idx).all fun ks => ks.all fun k =>
+    (layoutPaths σ ty a q).all (pathsApart (σ.toRelSetting.slotPath ty k))
 
 def observePath (σ : StateSetting) (idx : String → Option Int) :
     ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
@@ -594,17 +643,24 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         if projected then [] else
           (layoutPaths σ ty a q).map fun p =>
             ({ path := path ++ p, value := a.at? p, support := true, descriptor := true } : ObservedPart)
+    let atSlot := fun (slot : Option Nat) (el : σ.Ty) =>
+      match slot with
+      | some i => { absent with number := some (Int.ofNat i) } ::
+          under (if projected then [i] else σ.toRelSetting.slotPath ty i) el
+      | none => [absent]
     let atIndex := fun (z : Int) =>
       match w, σ.element ty with
       | some a, some el =>
         let slot := if projected then
             if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none
           else σ.slot ty a z
-        dependencies (.slot z) ++ (match slot with
-        | some i => { absent with number := some (Int.ofNat i) } ::
-            under (if projected then [i] else σ.toRelSetting.slotPath ty i) el
-        | none => [absent])
+        dependencies (.slot z) ++ atSlot slot el
       | _, _ => [absent]
+    let atStored := fun (i : Nat) =>
+      match σ.element ty with
+      | none => [absent]
+      | some el =>
+        atSlot (w.bind fun a => if projected then (if i < a.partCount then some i else none) else some i) el
     match step with
     | .missing => [{ absent with typed := false }]
     | .field f =>
@@ -638,13 +694,15 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
           let l ← idx lo
           let h ← idx hi
           if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
-        | _ => σ.rowOffsets (if projected then σ.projectionTy ty else ty) a sel idx
+        | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
       let deps := match sel with
         | .interval .. => []
-        | _ => dependencies (.offsets sel)
+        | _ => dependencies (.rowSlots sel)
       deps ++ (match positions with
       | none => [{ absent with typed := false }]
-      | some offsets => absent :: offsets.flatMap fun i => atIndex (Int.ofNat i))
+      | some positions => absent :: positions.flatMap fun i => match sel with
+        | .interval .. => atIndex (Int.ofNat i)
+        | _ => atStored i)
 
 /-- Resolve the logical slot before appending its physical suffix.
 A range's own length and offset bounds depend only on its capture. -/
@@ -703,7 +761,7 @@ def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRe
 -- spec STATE-3 28ff4a67a73d3d95
 -- spec STATE-3 079f469e2396537b
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-5 76fa11ce9f035fe6
+-- spec STATE-5 7a055cad74eb2259
 /-- The contents of a version along a resolved path. -/
 def readContent (σ : StateSetting) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held :=
@@ -717,6 +775,7 @@ def readContent (σ : StateSetting) (memo : List (String × Option Held))
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
 of its own the valuation's, a row's result its Result value at its operands,
+a construction the aggregate of its fields' values,
 a read the part of its version's content its path selects, the content
 itself along no path, a reference included, a measure the
 measure's value, a reference the path of the target whose condition holds.
@@ -724,7 +783,8 @@ A version's content is the content the root holds: a version with no cases
 the valuation's; a written version, by STATE-3's cases over where a path
 meets the written place, the old content with the written place holding the
 written value, a value of its own for an effect write, or no value for a
-consumption; a conditional version the new or the old by its condition; a
+consumption, and no value too where a range's element is written a content
+that is no owned value, as `projectSlots` holds none for it; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may write holding the header's
 own content, or that own content itself where either is no owned value, a
@@ -735,6 +795,8 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .val .own => v.own n.name
   | .val (.lit w) => some (.owned w)
   | .val (.row r args) => ((args.mapM (contentValue memo)).bind (σ.apply r)).map Held.owned
+  | .val (.construct tag fields) =>
+    ((fields.map (·.2)).mapM (contentValue memo)).map fun ws => .owned (.agg false tag (Parts.ofList (ws.map some)))
   | .val (.read ver path) => readContent σ memo tyOf ver path
   | .val (.refRead reads selection) =>
     match reads.filter (RefRead.selected (selection.origin v.took) v memo) with
@@ -802,13 +864,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     let parent := src.projection.bind (contentIn memo)
     let cap := contentIn memo src.ref
     let w ← contentValue memo old
-    let put : Option Owned ← match wk with
-      | .consumed => some none
-      | .value x => (contentValue memo x).map some
-      | .effect => match v.own n.name with
-        | some (.owned y) => some (some y)
-        | none => some none
-        | _ => none
+    let put : Option Owned := match wk with
+      | .consumed => none
+      | .value x => contentValue memo x
+      | .effect => ownedOf (v.own n.name)
     if path.isEmpty then
       (src.replace (v.place src.root) parent cap (some w) put).map Held.owned
     else
@@ -987,11 +1046,19 @@ def captureContents (s : Store) : Held → Option Owned
   | .range _ es => some (projectRange s es)
   | _ => none
 
+/-- Whether no place of a list is another's or lies within another. -/
+def placesApart : List Place → Bool
+  | [] => true
+  | p :: ps => ps.all (fun q => !p.overlaps q) && placesApart ps
+
+/-- Whether a reference's value is one captured at a place, with values of
+the type there. The elements of a range lie apart, as the slots of one run
+do (L4), so a write within one leaves every other as it was. -/
 def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
     (s : Store) (p : Place) : Held → Bool
   | .ref q => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
   | .range b es =>
-    mode.isSome && p == b && decide es.Nodup && (σ.element ty).any fun el =>
+    mode.isSome && p == b && placesApart es && (σ.element ty).any fun el =>
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
 
@@ -1010,6 +1077,12 @@ def observed {σ : StateSetting} (st : State σ) (d : FormalReads)
     (w : Option Owned) (includeEntry : Bool := false) : List ObservedPart :=
   (observedEach st d memo entry ty w includeEntry).flatten
 
+/-- Whether a formal's version agrees with the store at the point: the
+snapshot is the store at entry, and the version is observed as the store is.
+An observation below a selection that fails tells no content from another, so
+the version of a range also has the range's length. Any other referent the
+formal observes has a content in the version where the store has one, and each
+lies in its type's range. -/
 def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
     (memo : List (String × Option Held)) (entry now : Store) (root ver : String) (p : Place) : Bool :=
   let e := entryVerName root
@@ -1024,7 +1097,9 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
       decide (contentValue memo e = captureContents entry h) &&
       (match h with
        | .range _ es => version.any fun w => w.partCount == es.length
-       | _ => true) &&
+       | _ => parts.isEmpty || (version.isSome == actual.isSome &&
+           version.all (fun w => inTypeRange σ (.owned w) current) &&
+           actual.all (fun w => inTypeRange σ (.owned w) current))) &&
       parts.all (·.all (·.typed)) && decide (parts = observedEach st d memo entry ty version)
   | _, _, _ => false
 

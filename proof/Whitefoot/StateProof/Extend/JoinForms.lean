@@ -79,35 +79,34 @@ theorem lin_stable {τ : RelSetting} : ∀ (t : Term) (l : Lin), Term.lin τ t =
   | .measure .., l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
   | .row .., l, h, hs => atom_stable (by simpa only [Term.lin] using h) hs
 
+theorem cmpBounds_stable {τ : RelSetting} {op : Cmp} {a b : Term} {l : Lin} (h : l ∈ op.asBounds τ a b)
+    (hsa : a.stable = true) (hsb : b.stable = true) : ∀ p ∈ l.terms, p.1.stable = true := by
+  simp only [Cmp.asBounds] at h
+  cases ha : Term.lin τ a with
+  | none => rw [ha] at h; cases h
+  | some x =>
+    cases hb : Term.lin τ b with
+    | none => rw [ha, hb] at h; cases h
+    | some y =>
+      rw [ha, hb] at h
+      have hd : ∀ p ∈ (x.plus (Lin.scale (-1) y)).terms, p.1.stable = true :=
+        plus_stable (Bounds.lin_shape a x ha).1 (lin_stable a x ha hsa) (scale_stable (lin_stable b y hb hsb))
+      have hn : ∀ p ∈ (Lin.scale (-1) (x.plus (Lin.scale (-1) y))).terms, p.1.stable = true := scale_stable hd
+      cases op with
+      | ne => cases h
+      | eq =>
+        rcases List.mem_cons.1 h with e | h
+        · rw [e]; exact hd
+        · rw [List.mem_singleton.1 h]; exact hn
+      | lt => rw [List.mem_singleton.1 h]; exact hd
+      | le => rw [List.mem_singleton.1 h]; exact hd
+      | gt => rw [List.mem_singleton.1 h]; exact hn
+      | ge => rw [List.mem_singleton.1 h]; exact hn
+
 theorem asBounds_stable {τ : RelSetting} {r : Rel} {l : Lin} (h : l ∈ r.asBounds τ) (hs : r.stable = true) :
     ∀ p ∈ l.terms, p.1.stable = true := by
-  cases r with
-  | cmp op a b =>
-    have hs' : (a.stable && b.stable) = true := hs
-    rw [Bool.and_eq_true] at hs'
-    simp only [Rel.asBounds] at h
-    cases ha : Term.lin τ a with
-    | none => rw [ha] at h; cases h
-    | some x =>
-      cases hb : Term.lin τ b with
-      | none => rw [ha, hb] at h; cases h
-      | some y =>
-        rw [ha, hb] at h
-        have hd : ∀ p ∈ (x.plus (Lin.scale (-1) y)).terms, p.1.stable = true :=
-          plus_stable (Bounds.lin_shape a x ha).1 (lin_stable a x ha hs'.1)
-            (scale_stable (lin_stable b y hb hs'.2))
-        have hn : ∀ p ∈ (Lin.scale (-1) (x.plus (Lin.scale (-1) y))).terms, p.1.stable = true := scale_stable hd
-        cases op with
-        | ne => cases h
-        | eq =>
-          rcases List.mem_cons.1 h with e | h
-          · rw [e]; exact hd
-          · rw [List.mem_singleton.1 h]; exact hn
-        | lt => rw [List.mem_singleton.1 h]; exact hd
-        | le => rw [List.mem_singleton.1 h]; exact hd
-        | gt => rw [List.mem_singleton.1 h]; exact hn
-        | ge => rw [List.mem_singleton.1 h]; exact hn
-  | _ => cases h
+  obtain ⟨op, a, b, hl, _, hab, _⟩ := Bounds.boundsWhere_from r true l h
+  exact cmpBounds_stable hl (hab hs).1 (hab hs).2
 
 theorem toTerm_stable {l : Lin} (h : ∀ p ∈ l.terms, p.1.stable = true) : l.toTerm.stable = true := by
   have go : ∀ (L : List (Term × Int)) (acc : Term), acc.stable = true → (∀ p ∈ L, p.1.stable = true) →

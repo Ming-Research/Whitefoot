@@ -13,7 +13,7 @@ pub(crate) mod boundary;
 pub(crate) mod header;
 pub(crate) mod local;
 
-use super::relation::{Application, DomainSide, Formed, Linear, OverI128, RangeClause, Read, Root, Step, Version};
+use super::relation::{Application, DomainSide, Formed, Linear, RangeClause, Read, Root, Step, Version};
 use super::sources::contracts::{Contract, ContractTable};
 use super::state::Types;
 use crate::semantic::model::{CheckedNominalKind, CheckedType, NominalId};
@@ -162,10 +162,7 @@ fn bound(position: u32) -> Read {
 /// no owned part.
 fn owned_parts(ty: CheckedType, subscripts: usize, types: Types<'_>) -> Vec<(Step, CheckedType)> {
     let subscript = || {
-        Step::Index(Linear {
-            terms: vec![(bound(u32::try_from(subscripts).unwrap_or(u32::MAX)), 1)],
-            constant: 0,
-        })
+        Step::Index(Linear::term(bound(u32::try_from(subscripts).unwrap_or(u32::MAX))))
     };
     match ty {
         CheckedType::Nominal(nominal) => match types.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind) {
@@ -211,10 +208,10 @@ fn owned_parts(ty: CheckedType, subscripts: usize, types: Types<'_>) -> Vec<(Ste
 /// for each subscript over the subscript type's values, every read of it
 /// holding where it is defined, so a payload read's definedness carries its
 /// variant [DER-1]; any other path gives the invariant as formed.
-pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed<Read>, String>, OverI128> {
+pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>, String> {
     let formed = match &carried.invariant.formed {
         Ok(formed) => formed,
-        Err(why) => return Ok(Err(why.clone())),
+        Err(why) => return Err(why.clone()),
     };
     let subscripts = carried.subscripts();
     let clause = subscripts > 0 || carried.through_payload();
@@ -224,15 +221,9 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed
         shift: u32::try_from(subscripts).unwrap_or(u32::MAX),
         clause,
     };
-    let mut map = |read: &Read| -> Linear<Read> {
-        Linear {
-            terms: vec![(lifting.read(read), 1)],
-            constant: 0,
-        }
-    };
-    let lifted = formed.map_keys(&mut map)?;
+    let lifted = formed.map_keys(&mut |read| Linear::term(lifting.read(read)));
     if !clause {
-        return Ok(Ok(lifted));
+        return Ok(lifted);
     }
     let path_binders = (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
     // INV-2 conditions the whole invariant on the carrying path. Reading
@@ -243,7 +234,7 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed
         version: Version::AtPoint,
         domain: DomainSide::HoldsWhereDefined,
     })];
-    Ok(Ok(Formed::Forall(match lifted {
+    Ok(Formed::Forall(match lifted {
         Formed::Plain(relation) => RangeClause {
             binders: path_binders.collect(),
             endpoints: Vec::new(),
@@ -264,7 +255,7 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed
                 ..own
             }
         }
-    })))
+    }))
 }
 
 /// How one lift rewrites a read.
@@ -327,12 +318,12 @@ impl Lifting<'_> {
         let mut terms = linear
             .terms
             .iter()
-            .map(|(read, coefficient)| (self.read(read), *coefficient))
+            .map(|(read, coefficient)| (self.read(read), coefficient.clone()))
             .collect::<Vec<_>>();
         terms.sort_by(|left, right| left.0.cmp(&right.0));
         Linear {
             terms,
-            constant: linear.constant,
+            constant: linear.constant.clone(),
         }
     }
 }

@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::literal::{AtomId, Lin, Literal, Rel};
-use super::number::Num;
+use super::super::number::Num;
 use super::search::{Problem, Rule};
 use super::theory::AtomKind;
 

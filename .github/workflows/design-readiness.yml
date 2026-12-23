@@ -137,6 +137,9 @@ jobs:
               out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
               if failed:
                   text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  note = ((value or {}).get("outputs") or {}).get("note")
+                  if note:
+                      text = f"{note}\n{text}"
                   out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
               out.append("  </testsuite>")
           out.append("</testsuites>")

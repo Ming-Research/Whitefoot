@@ -27,6 +27,7 @@ pub(crate) mod measures;
 pub(crate) mod obligations;
 pub(crate) mod operations;
 pub(crate) mod payloads;
+mod respell;
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +44,8 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, CheckedValue, FunctionId};
+use crate::semantic::RelationPlace;
+use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
 use super::derive::search::Work;
@@ -141,6 +143,10 @@ pub(crate) enum Slot {
     /// base input's first, then each next-header input's as the walk
     /// reaches it [STATE-5].
     Inputs(Vec<(Point, Answer)>),
+    /// A bound of a certificate's step, judged with the certificate: the
+    /// certificate's verdict, of the local invariant's record, covers it
+    /// [PRF-1].
+    Certified,
 }
 
 /// Why a record of this block's kinds is not answered: a compiler limit,
@@ -157,13 +163,13 @@ pub(crate) enum Unsupported {
     NoContract,
     /// The clause's relation was not formed: why.
     Unformed(String),
-    /// The goal's relation does not fit i128.
-    OverI128,
     /// No reachable block holds the record's instruction.
     Unreached,
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
+    /// A computed value equality whose parts are not listed.
+    EqualityParts,
     /// A range goal or fact the derivation cannot express.
     RangeClause,
     /// A local invariant with a written certificate the certificate checker
@@ -214,7 +220,9 @@ pub(crate) struct Sources {
     pub(crate) unrecorded: Vec<Drafted>,
     /// Each draft-only goal the walk formed [`obligations::DRAFT_ONLY_KINDS`].
     pub(crate) draft_only: Vec<Drafted>,
-    /// Each postcondition record no exit selects [REL-5].
+    /// Each record of a written postcondition or an unrouted type invariant
+    /// postcondition no exit selects, where the entry state is not
+    /// contradictory: condition 7 of [REL-5] fails for each.
     pub(crate) unselected: Vec<u32>,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
@@ -293,7 +301,6 @@ impl Names {
 pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
     pub(crate) contracts: &'c ContractTable,
-    pub(crate) constants: &'c [CheckedConstant],
     pub(crate) names: &'c Names,
     pub(crate) vacuity: Vacuity,
 }
@@ -363,12 +370,12 @@ pub(crate) fn judged<'f>(
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
         contracts: inputs.contracts,
-        constants: inputs.constants,
         names: &names,
         vacuity,
     };
@@ -454,7 +461,7 @@ pub(crate) struct Walk<'c> {
     /// [`invariant::boundary`].
     pub(crate) carried: HashSet<(usize, usize, usize)>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
-    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch>>,
+    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
     #[cfg(test)]
     atomic_guard_facts: bool,
 }
@@ -464,10 +471,11 @@ impl<'c> Walk<'c> {
         for block in state.order().to_vec() {
             self.block(state, derivation, block)?;
         }
-        self.finish(state)
+        self.finish(state, derivation)
     }
 
-    fn new(state: &State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
+    fn new(state: &mut State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
+        state.note_sources();
         let function = context.function;
         // A record owes an answer at each reachable exit, the exits the walk
         // visits.
@@ -582,7 +590,7 @@ impl<'c> Walk<'c> {
                 if payloads::has_own_node(state, *place) {
                     self.note_origin(state, point, *result, Some(*place))?;
                 }
-                measures::read(self, state, point, *result, *place)
+                measures::read(state, point, *result, *place)
             }
             IrAnalysisInstruction::Literal { result, value: literal } => {
                 let value = state.class(*result)?;
@@ -620,8 +628,7 @@ impl<'c> Walk<'c> {
             #[cfg(test)]
             IrAnalysisInstruction::Await { guard } if self.atomic_guard_facts => {
                 let value = state.class(*guard)?;
-                let mut facts = branches::truth(state, value, true)?;
-                facts.push(Fact::Selection { value, selected: super::state::facts::Selected::Tag(1) });
+                let facts = super::truth::facts(state, value, true)?;
                 let after = Point { index: point.index + 1, ..point };
                 Self::publish(state, after, facts);
                 Ok(())
@@ -679,6 +686,11 @@ impl<'c> Walk<'c> {
         {
             // The header's batch answers it as the walk enters the header.
             Some(RecordKind::HeaderInvariant) => return Ok(()),
+            // The relation that reads the subscript answers its bound.
+            Some(
+                RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
+                | RecordKind::CertificateBounds,
+            ) => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
             _ => {}
         }
@@ -713,6 +725,32 @@ impl<'c> Walk<'c> {
             }
         }
         Ok(())
+    }
+
+    /// The answer to the record `record`, whose goal is `formed` at `point`;
+    /// `None`, the record listed with why, where the goal is not formed or
+    /// the derivation declines it.
+    pub(crate) fn answered(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        record: u32,
+        formed: Result<obligations::Formed, Unsupported>,
+    ) -> Result<Option<Answer>, StateFailure> {
+        let formed = match formed {
+            Ok(formed) => formed,
+            Err(unsupported) => {
+                self.stop(record, unsupported);
+                return Ok(None);
+            }
+        };
+        let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+            self.stop(record, Unsupported::RangeClause);
+            return Ok(None);
+        };
+        let payload = payloads::payload(self, state, point, &formed, &judged)?;
+        self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Some)
     }
 
     /// The next place in the order the walk judges goals in.
@@ -972,6 +1010,14 @@ impl<'c> Walk<'c> {
                 let result = state.class(result)?;
                 operations::reinterpret_facts(source, destination, operand, result, interval)
             }
+            IrOperation::ValueEquality { .. } => {
+                // What it states is read where its truth is.
+                let result = state.class(result)?;
+                if *super::truth::stated(state, result)? == super::truth::Stated::Unlisted {
+                    self.sources.unformed.push(Unsupported::EqualityParts);
+                }
+                return Ok(());
+            }
             IrOperation::NumericConversion {
                 mode: IrConversionMode::Wrap,
                 source_type,
@@ -1072,7 +1118,46 @@ impl<'c> Walk<'c> {
     }
 
     /// The sources, each record of this block's kinds answered or listed.
-    fn finish(mut self, state: &State<'_>) -> Result<Sources, StateFailure> {
+    fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
+        self.collect(state)?;
+        if !self.sources.unselected.is_empty() && Self::uninhabited(state, derivation)? {
+            self.sources.unselected.clear();
+        }
+        Ok(self.sources)
+    }
+
+    /// Whether the state at the function's entry, with every requirement
+    /// added, is contradictory [STATE-1].
+    fn uninhabited(state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<bool, StateFailure> {
+        let Some(entry) = state.order().first().copied() else {
+            return Ok(false);
+        };
+        let Some(block) = state.form().blocks.get(entry) else {
+            return Ok(false);
+        };
+        let point = Point::at(entry, invariant::boundary::entry_index(block))?;
+        derivation.contradictory(state, point)
+    }
+
+    /// Lists each record left unanswered, and each postcondition record no
+    /// exit selects that condition 7 of [REL-5] asks an exit for: a routed
+    /// postcondition of a type invariant [INV-2] may have none. Every return
+    /// owes every postcondition, so one owed nowhere is that of a body no
+    /// return of which is reachable, and no exit selects it either.
+    fn collect(&mut self, state: &State<'_>) -> Result<(), StateFailure> {
+        let function = self.context.function;
+        let vacuous = |record: u32| {
+            function
+                .obligations
+                .get(record as usize)
+                .and_then(|entry| match entry.subject {
+                    ObligationSubject::Postcondition { relation_ordinal } => {
+                        function.postconditions.get(relation_ordinal as usize)
+                    }
+                    _ => None,
+                })
+                .is_some_and(|postcondition| postcondition.selector.vacuous_when_unselected())
+        };
         let form = state.form();
         let origin_of = |point: Point| -> Option<&NodePath> {
             let node = form
@@ -1100,13 +1185,22 @@ impl<'c> Walk<'c> {
                     if exits.len() < owed {
                         let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
                         self.sources.unanswered.push((record, why));
-                    } else if owed > 0 && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. })) {
+                    } else if !vacuous(record)
+                        && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. }))
+                    {
                         self.sources.unselected.push(record);
                     }
                 }
-                Slot::Other | Slot::One(_) | Slot::Inputs(_) => {}
+                // An input whose goal was not formed or not judged leaves
+                // the record unanswered, whatever its other inputs gave.
+                Slot::Inputs(_) => {
+                    if let Some(why) = self.stops.remove(&record) {
+                        self.sources.unanswered.push((record, why));
+                    }
+                }
+                Slot::Other | Slot::One(_) | Slot::Certified => {}
             }
         }
-        Ok(self.sources)
+        Ok(())
     }
 }

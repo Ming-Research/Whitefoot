@@ -786,12 +786,14 @@ theorem Stage.write (S : Stage b z v q current u w m n) (V : View b z v current 
 
 theorem lifecycle_extends {s : StrandId} {hs : List ObjId} {p : Place} {h : Held}
     (ok : lifecycleWrite m s hs p h = .ok m') : m.trace.toList <+: m'.trace.toList := by
-  obtain ⟨es, tr, _⟩ := (ReplaySides.Adds.refl m).write ok
+  obtain ⟨es, tr, _⟩ := (ReplaySides.Adds.refl (R := fun _ => True) m).write ok
+    (fun _ _ => trivial) (fun _ => trivial)
   exact ⟨es, tr.symm⟩
 
 theorem writes_extends {s : StrandId} {hs : List ObjId} {pairs : List (Place × Held)}
     (ok : writePairs m s hs pairs = .ok m') : m.trace.toList <+: m'.trace.toList := by
-  obtain ⟨es, tr, _⟩ := (ReplaySides.Adds.refl m).writes ok
+  obtain ⟨es, tr, _⟩ := (ReplaySides.Adds.refl (R := fun _ => True) m).writes ok
+    (fun _ _ => trivial) (fun _ _ _ => trivial)
   exact ⟨es, tr.symm⟩
 
 theorem Stage.writes (V : View b z v current u) {s s₂ : StrandId} {hs hs₂ : List ObjId}
