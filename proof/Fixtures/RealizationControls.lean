@@ -1,4 +1,5 @@
 import Fixtures.Examples
+import Fixtures.OwnershipCounterexamples
 import Whitefoot.OverlapCase
 import Whitefoot.OwnProofs.Common
 
@@ -168,3 +169,27 @@ end
 #guard firstRefused plain three 8 (Machine.start plain) == none
 
 end Probe.RealizationControls
+
+namespace OwnCounter
+
+open Kernel OwnFixture
+
+/-- `main` calls a function that has a signature and no node, as a host
+module's is, passing `&out`, which its row writes, and binding its result; it
+then returns. The call's node says nothing of whether its callee has a body. -/
+def callsBodyless (writes : List (RPlace T)) : Lowered := { prog := [
+  { locals := [("out", "u64", .own), ("got", "u64", .own)],
+    nodes := [
+      nd [.init "out" (.leaf (lit (u 0)))] [1],
+      nd [.call 1 [.ref (B "out")] writes (some "got") false] [2],
+      nd [.scopeExit [["out", "got"]]] [3],
+      nd [.ret (some (.agg false 0 [lit (.int 8 false 0)])) none] []] },
+  { params := [("target", "u64", .ref)], row := [rowWrites "target"], result := some "u64" }] }
+
+-- Chapter 7's judgments of the program alone take such a callee as they take
+-- any other: its signature is all they read. They still refuse the call when
+-- it leaves out a path the callee's row writes.
+#guard premisesHold (callsBodyless [B "out"])
+#guard missesOnly (callsBodyless []) ["writesFromRows"]
+
+end OwnCounter
