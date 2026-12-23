@@ -36,7 +36,7 @@ one. With #1754 merged into `e0f3b521f` Snowghost has 16 not proved
 | A bound left after `x != 0` or a growth | `push`, `push_node`, `push_attribute`, `push_item`, `classify_n_text`, `reconstruct_*` | `12-double-one`, `12-double-zero`, `12-previous-wrap` accepted on #1664's branch (run 51292610971) | #1664 |
 | A step multiplied by a named constant is redundant under PRF-1 | Snowghost `match_all` | `12-const-multiplicity` refused, `12-const-no-step` accepted under the draft | the switch: delete the step |
 | `move_results` clamps with `if` and states no relation | Halo and Firn, 2 each | `09-*` | the program: see below |
-| An arm whose inputs contradict each other is counted at a join (STATE-4) | no downstream obligation | Fixed: a join leaves such an input out; `11-one-value-pos` was refused by the new checker (run 51309941515) and is accepted (run 51312275702) | #1704 |
+| An arm whose inputs contradict each other is counted at a join (STATE-4) | no downstream obligation | Fixed: a join leaves such an input out; `11-one-value-pos` was refused by the new checker (run 51309941515) and is accepted (run 51327000824) | #1704 |
 | Two objects in one `atomic` (SHARE-2 allows one) | Firn `run_exists`, `run_msetnx`, `run_del`, `run_copy` and others of the form `atomic slots = &store^.keys[keys], m = &store^.meta` | Appear once the 89 are answered (run 51320958353), named below | the program, at the switch |
 
 The obligations still not proved, by cause:
@@ -157,7 +157,7 @@ Three walks repeated shared work before #1704:
   for sums of 6, 12, 18 and 24 terms (`05-sum-*`, run 51292611463); each sum's terms
   are now computed once.
 - `entry_held` in `semantic/kernel/sources/payloads.rs`: 131,071 reads for a value
-  of 16 shared levels (run 51309941515), now 17 (run 51312275702).
+  of 16 shared levels (run 51309941515), now 17 (run 51327000824).
 - The facts of a checked operation were published again at every branch that could
   see it. They are now published once, where the operation stands, under the
   condition that its result holds `Ok`.
