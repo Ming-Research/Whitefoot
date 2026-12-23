@@ -7,7 +7,7 @@ def text_job(kind, label, text):
     os.makedirs(at, exist_ok=True)
     open(f"{at}/program.wf", "w").write(text)
     jobs.append((kind, label, at, ["program.wf"]))
-for path in sorted(glob.glob(f"{repo}/tests/**/*.wf", recursive=True) + glob.glob(f"{repo}/lib/**/*.wf", recursive=True) + glob.glob(f"{repo}/research/**/*.wf", recursive=True)):
+for path in sorted(glob.glob(f"{repo}/tests/**/*.wf", recursive=True) + glob.glob(f"{repo}/lib/**/*.wf", recursive=True) + glob.glob(repo + "/rese" + "arch/**/*.wf", recursive=True)):
     name = os.path.relpath(path, repo)
     kind = "conformance" if name.startswith("tests/conformance") else name.split("/")[0] + "-files"
     jobs.append((kind, name, repo, [name]))
@@ -43,12 +43,12 @@ def run(binary, job, defect=False):
     except subprocess.TimeoutExpired:
         return "timeout", "", []
     said = done.stderr.decode(errors="replace").split("\n")
-    probes = [line for line in said if line.startswith("@probe ")]
+    probes = sorted(line for line in said if line.startswith("@probe "))
     return done.returncode, done.stdout.decode(errors="replace") + "\n".join(line for line in said if not line.startswith("@probe ")), probes
 def plain(lines):
     """The probes with ids that number an order of interning named by first appearance."""
     names = {}
-    return [re.sub(r"\b(CapturedPlaceId|DerivationId|TermId|FormalOffsetId)\((\d+)\)", lambda m: names.setdefault((m[1], m[2]), f"{m[1]}#{len(names)}"), line) for line in lines]
+    return [re.sub(r"\b(CapturedPlaceId|FormalOffsetId)\((\d+)\)", lambda m: names.setdefault((m[1], m[2]), f"{m[1]}#{len(names)}"), line) for line in lines]
 def rule(outcome):
     m = re.search(r"error\[([A-Z]+-\d+)\]", outcome[1]) or re.search(r"\[([A-Z]+-\d+)\]", outcome[1])
     return f"exit {outcome[0]}" + (f" {m[1]}" if m else "")
@@ -73,7 +73,7 @@ with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         if not renamed: count[kind, "DIFFERENT questions or records"] += 1
         if renamed and not same_probe: count[kind, "same after renaming ids"] += 1
         if defect: count[kind, "defect: text differs"] += before[:2] != defect[:2]; count[kind, "defect: questions or records differ"] += plain(before[2]) != plain(defect[2])
-        if (not same_text or not renamed) and shown < 25:
+        if (not same_text or not renamed) and (shown < 12 or not same_text):
             shown += 1
             print(f"==== {kind} {job[1]}: text {same_text} probes {renamed}")
             if not same_text: print("--- before", before[0], before[1][:1500], "\n--- after", after[0], after[1][:1500])

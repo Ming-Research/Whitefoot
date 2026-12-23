@@ -1,6 +1,6 @@
 """Temporary (#1765): random programs whose references name several joined places, one family for each rule."""
 import os, random, sys
-from pairs import CELL, RESET, PUT, NODE, OBSERVE, MAIN
+from pairs import BUMP, CELL, RESET, PUT, NODE, OBSERVE, MAIN
 
 class Arena:
     """A random nest of structs and arrays over a leaf."""
@@ -78,7 +78,7 @@ def ref2(rng):
     return CELL + a.text() + RESET + function(f"root: &{a.top[0]}", "writes(root)", requires(rng), looped(rng, make))
 def eff2(rng):
     a = Arena(rng, "Cell", rng.choice([1, 2, 2, 3]))
-    def make(pad, extra): return descent(rng, "q", "root^", a.top, pad, extra, ".a") + f"{pad}set q^ = 1_u64;\n"
+    def make(pad, extra): return descent(rng, "q", "root^", a.top, pad, extra, ".a") + (f"{pad}set q^ = 1_u64;\n" if rng.random() < 0.3 else f"{pad}bump(value: q);\n")
     entries = set()
     for f in range(3):
         node, text = a.top[1][1][f], f"root.f{f}"
@@ -91,7 +91,7 @@ def eff2(rng):
                 if rng.random() < 0.7: entries.add(f"{text}[p{g}]")
         else: entries.add(text)
     row = ", ".join(f"writes({e})" for e in sorted(entries)) or "pure"
-    return CELL + a.text() + function(f"root: &{a.top[0]}", row, requires(rng), looped(rng, make))
+    return CELL + a.text() + BUMP + function(f"root: &{a.top[0]}", row, requires(rng), looped(rng, make))
 def eff5(rng):
     a = Arena(rng, "Cell", rng.choice([1, 2, 2, 3]))
     def make(pad, extra):

@@ -195,7 +195,7 @@ fn an_exchange_of_joined_references_grows_with_their_levels() {
     let shape = |levels| {
         let more = format!("  let p{levels} = root;\n{}", field_steps(levels, "p"));
         let exchange = "  swap(first: &p0^.x, second: &q0^.y);\n";
-        let pair = "struct Pair {\n  x: u64;\n  y: u64;\n}\n\n";
+        let pair = "struct Pair {\n  x: Box<u64>;\n  y: Box<u64>;\n}\n\n";
         format!("{pair}{}", fields(levels, "Pair", &format!("{more}{exchange}")))
     };
     grows_with_the_levels("exchange", shape);

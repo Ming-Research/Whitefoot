@@ -3,12 +3,13 @@ import sys, os
 CELL = "struct Cell {\n  a: u64;\n  b: u64;\n}\n\n"
 ROW = CELL + "struct Row {\n  left: Cell;\n  right: Cell;\n  other: Cell;\n}\n\n"
 RESET = "fn reset(cell: &Cell) -> result: unit writes(cell) {\n  set cell^.a = 0_u64;\n  return unit;\n}\n\n"
+BUMP = "fn bump(value: &u64) -> result: unit writes(value) {\n  set value^ = 1_u64;\n  return unit;\n}\n\n"
 PUT = "fn put(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {\n  set first^ = 1_u64;\n  set second^ = 2_u64;\n  return unit;\n}\n\n"
 OBSERVE = "fn observe(value: &u64) -> result: u64 reads(value) contract {\n  requires held(value);\n} {\n  return value^;\n}\n\n"
 NODE = "struct Node {\n  value: u64;\n  next: Option<Box<Node>>;\n}\n\n"
 MAIN = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
 def pick(first, second, pad="  "):
-    return f"{pad}let chosen = {first};\n{pad}if n > 0_u64 {{\n{pad}  set chosen = {second};\n{pad}}}\n"
+    return f"{pad}let chosen = {first};\n{pad}let other = {second};\n{pad}if n > 0_u64 {{\n{pad}  set chosen = other;\n{pad}}}\n"
 def fn(name, params, row, requires, body):
     c = " contract {\n" + "".join(f"  requires {r};\n" for r in requires) + "}" if requires else ""
     return f"fn {name}({params}) -> result: unit {row}{c} {{\n{body}  return unit;\n}}\n"
@@ -23,8 +24,8 @@ pair("ref2-indices", lambda r: CELL + RESET + fn("keep", "cells: &Array<Cell, 4>
      pick("&cells^[i].a", "&cells^[j].a") + "  reset(cell: &cells^[k]);\n  set chosen^ = 1_u64;\n"), ["i != k", "j != k"], ["i != k"])
 pair("op10-window", lambda b: fn("shrink", "window: &Slots<u64, 8>, n: u64, i: u64, j: u64", "writes(window)", ["1_u64 < window^.len", "i < 1_u64", f"j < {b}_u64"],
      pick("&window^[i]", "&window^[j]") + "  let last = take_back(window: window);\n  set chosen^ = last;\n"), 1, 2)
-pair("eff2-row", lambda r: ROW + fn("store", "row: &Row, n: u64", r, [],
-     pick("&row^.left.a", "&row^.right.a") + "  set chosen^ = 1_u64;\n"), "writes(row.left), writes(row.right)", "writes(row.left)")
+pair("eff2-row", lambda r: ROW + BUMP + fn("store", "row: &Row, n: u64", r, [],
+     pick("&row^.left.a", "&row^.right.a") + "  bump(value: chosen);\n"), "writes(row.left), writes(row.right)", "writes(row.left)")
 pair("eff5-fields", lambda f: ROW + PUT + fn("both", "row: &Row, n: u64", "writes(row)", [],
      pick("&row^.left.a", "&row^.right.a") + f"  put(first: chosen, second: &row^.{f}.a);\n"), "other", "right")
 pair("eff5-indices", lambda r: PUT + fn("both", "cells: &Array<u64, 4>, n: u64, i: u64, j: u64, k: u64", "writes(cells)", B + r,
