@@ -125,10 +125,16 @@ def mayExchangeB (last : Bool) (x y : DrainedLabel) : Bool :=
 
 /-! ## The clauses -/
 
+/-- The step of source `s` from `d` followed by `dr`, which is a drain but in
+the guards that show what the forms reject, with its label. -/
+def steppedFrom (dr : Machine P → Machine P) (c : C) (u : Env) (d : Machine P) (s : StepSource) :
+    Option (DrainedLabel × Machine P) :=
+  (stepAt c u d s).bind fun d' =>
+    if d'.ended.isNone then some (drainedLabelOf d d' s, dr d') else none
+
 /-- The drained step of source `s` from `d`, with its label. -/
 def drainedFrom (c : C) (u : Env) (d : Machine P) (s : StepSource) : Option (DrainedLabel × Machine P) :=
-  (stepAt c u d s).bind fun d' =>
-    if d'.ended.isNone then some (drainedLabelOf d d' s, d'.drain) else none
+  steppedFrom Machine.drain c u d s
 
 /-- The drained steps from `d`. -/
 def drainedSteps (c : C) (u : Env) (d : Machine P) : List (DrainedLabel × Machine P) :=
@@ -150,33 +156,33 @@ def quietB (m m₁ : Machine P) : Bool :=
     m.strands.all fun st => (m₁.strand? st.id).map (·.completed) == some st.completed
 
 /-- `CleanupExpands` at one machine, from its own drained form. -/
-def expandsAt (c : C) (u : Env) (m : Machine P) : Bool :=
-  (drainedSteps c u m.drain).all fun (l, d') =>
+def expandsAt (dr : Machine P → Machine P) (c : C) (u : Env) (m : Machine P) : Bool :=
+  ((Probe.Determinism.sources m).filterMap (steppedFrom dr c u (dr m))).all fun (l, d') =>
     let m₁ := cleanedBy c u l.source.concerns 60 m
     quietB m m₁ &&
-      match drainedFrom c u m₁ l.source with
+      match steppedFrom dr c u m₁ l.source with
       | some (l', d'') => drainedLabelAlikeB l' l && alikeButCleanupB d'' d'
       | none => false
 
 /-- `CleanupFinishes` at one machine. -/
-def finishesAt (c : C) (u : Env) (m : Machine P) : Bool :=
-  let d := m.drain
+def finishesAt (dr : Machine P → Machine P) (c : C) (u : Env) (m : Machine P) : Bool :=
+  let d := dr m
   !d.strands.all (·.pending.isEmpty) ||
     let m₁ := m.strands.foldl (fun x st => cleanedBy c u st.id 60 x) m
     quietB m m₁ && m₁.strands.all (·.pending.isEmpty) && alikeButCleanupB d m₁
 
 /-- `CleanupProjects` at one machine. -/
-def projectsAt (c : C) (u : Env) (m : Machine P) : Bool :=
-  let d := m.drain
+def projectsAt (dr : Machine P → Machine P) (c : C) (u : Env) (m : Machine P) : Bool :=
+  let d := dr m
   (stepsFrom c u m).all fun (s, m') =>
     if m'.ended.isSome then
       match stepAt c u d s with
       | some d' => heldSame d'.ended m'.ended && eventsAlikeB (stepEvents d d') (stepEvents m m')
       | none => false
-    else if m.sourceCleans s then alikeButCleanupB d m'.drain
+    else if m.sourceCleans s then alikeButCleanupB d (dr m')
     else
-      match drainedFrom c u d s with
-      | some (l, d') => drainedLabelAlikeB l (drainedLabelOf m m' s) && alikeButCleanupB m'.drain d'
+      match steppedFrom dr c u d s with
+      | some (l, d') => drainedLabelAlikeB l (drainedLabelOf m m' s) && alikeButCleanupB (dr m') d'
       | none => false
 
 /-- `DrainedStepsRespect` at two equivalent machines. -/
@@ -208,7 +214,7 @@ def cleanupTransfersHold (c : C) (env : Env) : Bool :=
   let u := env.unordered
   cleanupPremisesB c env && (openStates c env).all fun m =>
     m.ended.isSome ||
-      (expandsAt c u m && finishesAt c u m && projectsAt c u m &&
+      (expandsAt Machine.drain c u m && finishesAt Machine.drain c u m && projectsAt Machine.drain c u m &&
         drainedExchangesAt (mayExchangeB true) alikeButCleanupB c u m)
 
 /-- Whether some two drained steps of `c` exchange that `ok` tells apart from
@@ -346,14 +352,132 @@ def exchangeOver (ok : DrainedLabel → DrainedLabel → Bool) (alike : Machine 
 #guard (openStates racyRead {}).any fun m => races m.trace
 #guard !exchangeOver (mayExchangeB true) alikeButCleanupB racyRead {}
 
+/-- Not a drain: the owed cleanup is taken off the queues and never done. -/
+def forgets (m : Machine Pt) : Machine Pt :=
+  { m with strands := m.strands.map fun st =>
+      { st with pending := st.pending.filter fun p => !m.cleanupEntry p } }
+
+-- With it the first three clauses fail, and the fourth form tells it from the
+-- drained machine.
+#guard (openStates flatRelease takeAll).any fun m =>
+  m.ended.isNone && !expandsAt forgets flatRelease takeAll.unordered m
+#guard (openStates flatRelease takeAll).any fun m =>
+  m.ended.isNone && !finishesAt forgets flatRelease takeAll.unordered m
+#guard (openStates flatRelease takeAll).any fun m =>
+  m.ended.isNone && !projectsAt forgets flatRelease takeAll.unordered m
+#guard (openStates flatRelease takeAll).any fun m =>
+  m.ended.isNone && !drainedRespectsAt flatRelease takeAll.unordered m.drain (forgets m)
+
+/-! ## The serial order of a taken site's members
+
+`Confluence.Exchanges.rearrange` moves a step only past one that may be taken
+in the other order. So the drained steps of an execution are brought to the
+order in which each member takes its steps after the members before it, and
+the late steps come last, exactly where the order of the steps that may not
+exchange leaves room for it. -/
+
+/-- A step of an execution: the strand it concerns, its number among that
+strand's steps, and its label. -/
+abbrev Taken := StrandId × Nat × DrainedLabel
+
+/-- The drained steps of an execution, last first, with each pair, earlier
+first, that may not exchange. -/
+structure Ordered where
+  last : Machine Pt
+  steps : List Taken := []
+  kept : List ((StrandId × Nat) × (StrandId × Nat)) := []
+
+/-- `r` with one more step. -/
+def Ordered.add (ok : DrainedLabel → DrainedLabel → Bool) (r : Ordered) (l : DrainedLabel)
+    (d : Machine Pt) : Ordered :=
+  let s := l.source.concerns
+  let n := (r.steps.filter (·.1 == s)).length
+  { last := d, steps := (s, n, l) :: r.steps,
+    kept := (r.steps.filter fun x => !ok x.2.2 l).map (fun x => ((x.1, x.2.1), (s, n))) ++ r.kept }
+
+/-- Two executions took the same steps and keep the same pairs in order, so
+exchanges bring one to the other. -/
+def Ordered.same (r t : Ordered) : Bool :=
+  r.steps.length == t.steps.length && r.kept.length == t.kept.length &&
+    r.steps.all (fun x => t.steps.any fun y => x.1 == y.1 && x.2.1 == y.2.1) && r.kept.all t.kept.contains
+
+/-- The executions of drained steps from those of `level`, one of each class
+of `Ordered.same`; `none` when one takes more than `fuel` steps. -/
+def orderedFrom (ok : DrainedLabel → DrainedLabel → Bool) (c : Script) (u : Env) :
+    Nat → List Ordered → Option (List Ordered)
+  | _, [] => some []
+  | 0, _ => none
+  | n + 1, level =>
+    let next := level.flatMap fun r => (drainedSteps c u r.last).map fun (l, d) => r.add ok l d
+    (orderedFrom ok c u n (next.foldl (fun acc r => if acc.any r.same then acc else r :: acc) [])).map (level ++ ·)
+
+/-- Whether the serial order takes a step of `p` before one of `q` at `m`:
+they execute for an earlier and a later member of one taken site, or `q`'s is
+late and `p`'s is not. -/
+def serialBefore (m : Machine Pt) (p q : StrandId) : Bool :=
+  (m.members.any fun (y, k) => k.taken && y.isPrefixOf p && m.members.any fun (z, l) =>
+      l.origin == k.origin && l.site == k.site && k.index < l.index && z.isPrefixOf q) ||
+    (!afterIncompleteB m p && afterIncompleteB m q)
+
+/-- Whether some order of the steps `left` keeps each pair of `kept` and the
+serial order: a step none of the rest must precede is taken off in turn. -/
+def sorts (m : Machine Pt) (kept : List ((StrandId × Nat) × (StrandId × Nat))) :
+    Nat → List (StrandId × Nat) → Bool
+  | _, [] => true
+  | 0, _ => false
+  | n + 1, left =>
+    match left.find? fun q => left.all fun p => p == q ||
+        (!kept.contains (p, q) && !serialBefore m p.1 q.1) with
+    | some q => sorts m kept n (left.filter (· != q))
+    | none => false
+
+/-- Every execution of drained steps of `c`, wherever it is cut short, is
+brought to the serial order by the exchanges `ok` allows. -/
+def serialByExchanges (ok : DrainedLabel → DrainedLabel → Bool) (c : Script) (env : Env := takeAll) : Bool :=
+  match orderedFrom ok c env.unordered 60 [{ last := (Machine.start c).drain }] with
+  | some rs => rs.all fun r => sorts r.last r.kept (r.steps.length + 1) (r.steps.map fun x => (x.1, x.2.1))
+  | none => false
+
+#guard [flatRelease, nestedRelease, hostAfter, besideFlat, besideNested, cutBeforeFirst, cutBeforeJoin,
+  cutInCleanup, cutBeside, sharesInside, sharesInsideStuck, sharesBesideStatement, sharedFirst, localWrite,
+  reduction, nestedAccumulation, siteInStatement, stuckMember].all fun c => serialByExchanges (mayExchangeB true) c
+#guard serialByExchanges (mayExchangeB true) twoHosts { secondFirstCovered with overlap := fun _ _ => true }
+#guard serialByExchanges (mayExchangeB true) hostBetween betweenCovered
+#guard serialByExchanges (mayExchangeB true) hostAccumulate accumulateCovered
+-- The scripts `MembersEndNoOutsideShared` excludes: the second member's end
+-- comes before the first's, which is the last. No exchange brings those back.
+#guard [closesSee, nestedStuck].all fun c => !serialByExchanges (mayExchangeB true) c
+
+/-- `StepLabel.Independent` as a relation of drained labels. -/
+def onlyIndependent (a b : DrainedLabel) : Bool := independentB a.toStepLabel b.toStepLabel
+
+/-- As `mayExchangeB`, where two steps that use one object exchange only when
+both of any two of their events that use it add a handle, or both end one. -/
+def onlyEnds (a b : DrainedLabel) : Bool :=
+  mayExchangeB true a b && a.events.all fun e => b.events.all fun e' =>
+    match e.kind, e'.kind with
+    | .handleEnd _, .handleEnd _ => true
+    | k, k' =>
+      match k.objectUse, k'.objectUse with
+      | some (o, x), some (o', y) => o != o' || (x && y)
+      | _, _ => true
+
+-- Independent steps alone do not give the serial order of two members that
+-- end handles of one object. The ends' exchanges give it, but not where the
+-- members take further handles of it beside a close or a statement.
+#guard [flatRelease, nestedRelease, sharesInside].all fun c => !serialByExchanges onlyIndependent c
+#guard [flatRelease, nestedRelease, besideFlat].all fun c => serialByExchanges onlyEnds c
+#guard [sharesInside, sharesBesideStatement].all fun c => !serialByExchanges onlyEnds c
+
 /-! ## A drained machine no execution reaches -/
 
 /-- Context `[0]` ended the last handles of both objects and owes the shared
 one's cleanup before the frozen one's. -/
 def sharedStandsFirst (m : Machine Pt) : Bool :=
-  match (m.strand? [0]).map (·.pending) with
-  | some [.endOfLife o _, .endOfLife o' _] => o == inner && o' == outer
-  | _ => false
+  (m.strand? [0]).any fun st =>
+    match st.pending with
+    | [.endOfLife o _, .endOfLife o' _] => o == inner && o' == outer
+    | _ => false
 
 -- Draining does the frozen object's cleanup and leaves the shared one's,
 -- which no execution does with that strand's steps, and the clauses hold
