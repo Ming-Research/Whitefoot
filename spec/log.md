@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-23 permissions of overlapped layers are taken together only on grounds free of either's earlier members
+
+Rules: changed PAR-1, PAR-2
+
+Summary: PAR-1 judged two statements, and PAR-2 two iterations, each from its own state, and said nothing of one lying inside the other. An outer loop's certificate could then rest on what an inner loop's invariant or an earlier call's `ensures` says, while the inner loop or the statements around that call overlapped as well: an inner access ran before what separates it held, and ThreadSanitizer reported a race in two such programs (#1827, run 51318255099). PAR-1 now takes the permissions of layers that lie in one another together only where every Goal, certificate and path disjointness they rest on is derived without a fact that a member before any of the overlapped ones establishes. Which layer then keeps its permission is the implementation's choice, and no program is rejected for it. PAR-2 loses the condition on the separations between two statements of the body: the new sentence covers them, and the loop keeps its permission where those statements do not overlap. The owner chose option 1 of `nested-overlap-facts` (#1767) for the redesigned draft and had the active rules say the same; the alternatives were to keep the inner layer, or never to let an outer certificate use a fact of an inner one.
+
 ## 2026-12-22 one iteration's certificate and permission use no fact of the iterations before it
 
 Rules: changed RANGE-5, PAR-2
