@@ -695,7 +695,8 @@ theorem launched_mem :
 theorem launched_child (no : m.strand? child = none) (ne : child ≠ st.id) :
     (launched m st f callers k child entry args dest next walk).strand? child =
       some (begunStrand child entry dest walk) := by
-  refine (strand?_setStrand_other _ ne).trans ?_
+  refine (strand?_setStrand_other (st := { st with frames :=
+    { f with point := next, children := f.children ++ [child] } :: callers }) _ ne).trans ?_
   show ((begunBase m f k child entry args dest walk).emit st.id
         (.start child :: bindEvents (child, 0) args)).strands.find? (·.id == child) = _
   rw [Machine.emit_strands]
@@ -716,8 +717,8 @@ theorem Pair.launched {Z : Place → Prop} {A : ActId → Prop} {ks : List EvKin
   have q := (p.silent (p.agree.setCounts { k with started := k.started + 1 }) rfl rfl).emit (y := st.id) rfl
     (.start child :: bindEvents (child, 0) args)
   refine q.setStrand _ rfl ?_
-  show ((begunBase m f k child entry args dest walk).emit st.id
-        (.start child :: bindEvents (child, 0) args)).strands.find? (·.id == st.id) |>.isSome = true
+  show (((begunBase m f k child entry args dest walk).emit st.id
+        (.start child :: bindEvents (child, 0) args)).strands.find? (·.id == st.id)).isSome = true
   rw [Machine.emit_strands]
   obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp here
   show ((m.strands ++ [begunStrand child entry dest walk]).find? (·.id == st.id)).isSome = true
