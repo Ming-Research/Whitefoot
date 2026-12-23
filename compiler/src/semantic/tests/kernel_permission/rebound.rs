@@ -39,3 +39,31 @@ fn iterations_that_rebind_an_outer_reference_are_not_apart() {
         "own",
     );
 }
+
+/// [PAR-1, REF-1] a member that rebinds the name on one path, or uses it in a
+/// loop, a branch or a subscript inside it, still writes or reads the variable.
+#[test]
+fn a_rebinding_or_a_use_inside_a_nested_statement_is_an_access_of_the_member() {
+    let functions = concrete(
+        "fn chosen(a: &u64, b: &u64, flag: u64) -> result: unit writes(a), writes(b) {\n  let p = &a^;\n  if flag == 0_u64 {\n    set p = &b^;\n  }\n  set p^ = 1_u64;\n  return unit;\n}\n\nfn looped(v: &[u64], w: &[u64], out: &[u64]) -> result: unit reads(v), reads(w), writes(out) contract {\n  requires 4_u64 <= v^.len;\n  requires 4_u64 <= w^.len;\n  requires 4_u64 <= out^.len;\n} {\n  let r = &v^[0_u64..4_u64];\n  set r = &w^[0_u64..4_u64];\n  for (i in 0_u64..4_u64) {\n    set out^[i] = r^[i];\n  }\n  return unit;\n}\n",
+    );
+    for (name, first, second) in [
+        ("chosen", "if flag == 0_u64", "set p^ = 1_u64"),
+        ("looped", "set r = &w^[0_u64..4_u64]", "for (i in 0_u64..4_u64)"),
+    ] {
+        assert!(!grants(&functions, name, first, second), "{first} and {second}: {}", report(&functions, name));
+    }
+}
+
+/// [PAR-2] a reference variable that an outer iteration declares is its own:
+/// rebinding it in an inner loop leaves the outer iterations apart and orders
+/// the inner ones.
+#[test]
+fn an_inner_loop_rebinding_the_outer_iterations_reference_orders_the_inner_one_only() {
+    let functions = concrete(
+        "fn last(v: &[u64], out: &[u64]) -> result: unit reads(v), writes(out) contract {\n  requires v^.len == out^.len;\n} {\n  let n = v^.len;\n  for (i in 0_u64..n) {\n    let p = &v^[i];\n    for (j in 0_u64..n) {\n      let seen = p^;\n      set p = &v^[j];\n    }\n    let kept = p^;\n    set out^[i] = kept;\n  }\n  return unit;\n}\n",
+    );
+    let (_, permissions) = super::function(&functions, "last");
+    let granted = permissions.loops.iter().map(|counted| kind(&counted.verdict) == "granted").collect::<Vec<_>>();
+    assert_eq!(granted, [true, false], "{}", report(&functions, "last"));
+}

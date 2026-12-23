@@ -785,3 +785,86 @@ fn what_cannot_be_formed_denies_only_where_the_body_owes_it() {
         }
     }
 }
+
+/// `y` stays within `data` by the middle loop's `kept`, which its next round
+/// owes from what `low` gives once the innermost loop has ended.
+const KEPT_BETWEEN: &str = r#"fn held(count: u64, steps: u64, seen: &[u64], data: &[u64]) -> result: u64 reads(seen), reads(data) contract {
+  requires 1_u64 <= steps;
+  requires steps <= seen^.len;
+  requires 5_u64 <= data^.len;
+} {
+  for (k in 0_u64..count) {
+    let y = 0_u64;
+    for (
+      i in 0_u64..3_u64,
+      invariant kept: y <= 4_u64
+    ) {
+      for (
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+      ) {
+        let v = data^[y];
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      set y = seen^[0_u64];
+    }
+  }
+  return 0_u64;
+}
+"#;
+
+/// [PAR-1] a fact that a loop in order between two permitted ones carries
+/// from its round before is one of the state before the innermost loop's first
+/// iteration, established inside the one outer iteration: it takes no
+/// permission from either, as it takes none without the outer loop.
+#[test]
+fn a_fact_of_the_state_before_the_innermost_loop_denies_no_permission() {
+    let alone = replaced(KEPT_BETWEEN, "  for (k in 0_u64..count) {", "  if 0_u64 < count {");
+    assert_granted(&alone, "held", &[false, true]);
+    assert_granted(KEPT_BETWEEN, "held", &[true, false, true]);
+}
+
+/// [STATE-5, PAR-1, PAR-3] the inner loop's body never completes, so in order
+/// it writes at `base` alone, and overlapped anywhere in its range. Stated at
+/// its header, `j == 0` separates the outer iterations and is no fact of the
+/// inner ones, so the outer loop alone is permitted. Unstated it separates
+/// nothing, and a range within the outer iteration's four elements does.
+#[test]
+fn an_inner_loop_that_never_completes_is_apart_for_every_binder_or_not_overlapped() {
+    let source = |header: &str| {
+        format!(
+            "fn placed(count: u64, n: u64, out: &[u64]) -> result: u64 writes(out) contract {{\n  requires count <= 1000_u64;\n  requires n <= 1000_u64;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(a, b) {{\n    }}\n  ) {{\n    let base = k * 4_u64;\n    for ({header}) {{\n      let at = base + j;\n      if at < out^.len {{\n        set out^[at] = k;\n      }}\n      loop @spin {{\n        let idle = 0_u64;\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
+        )
+    };
+    assert_granted(&source("\n      j in 0_u64..n,\n      invariant first: j == 0_u64\n    "), "placed", &[true, false]);
+    assert_granted(&source("j in 0_u64..n"), "placed", &[false, true]);
+    assert_granted(&source("j in 0_u64..4_u64"), "placed", &[true, true]);
+}
+
+/// [PAR-1, PRF-1] a written step that names the loop's header invariant is no
+/// ground of the iteration's own: the local invariant it proves rests on the
+/// iterations before. One the range gives rests on none.
+#[test]
+fn a_local_step_naming_the_loops_header_invariant_rests_on_the_iterations_before() {
+    let source = "fn stepped(count: u64) -> result: u64 pure contract {\n  requires count <= 1000_u64;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done <= k\n  ) {\n    invariant scaled: 3_u64 * done <= 3_u64 * k {\n      use 3 times counted;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+    assert_rests(source, "stepped", "a local invariant");
+    let own = replaced(source, "    invariant scaled: 3_u64 * done <= 3_u64 * k {\n      use 3 times counted;\n    }\n", "    invariant scaled: 3_u64 * k <= 3_u64 * count;\n");
+    assert_granted(&own, "stepped", &[true]);
+}
+
+/// [PAR-1] the outer certificate rests on the first inner loop's `small` after
+/// that loop has ended; the second inner loop, judged after both are
+/// permitted, takes nothing from it.
+#[test]
+fn a_later_sibling_takes_no_fact_an_ended_loop_left_the_outer_certificate() {
+    assert_granted(
+        "fn twice(count: u64, out: &[u64]) -> result: u64 writes(out) contract {\n  requires count <= 1000_u64;\n} {\n  for (\n    k in 0_u64..count,\n    apart(a, b) {\n    }\n  ) {\n    let base = k * 8_u64;\n    let y = 0_u64;\n    for (\n      r in 0_u64..4_u64,\n      invariant small: y <= r\n    ) {\n      set y = y +wrap 1_u64;\n    }\n    let at = base +wrap y;\n    if at < out^.len {\n      set out^[at] = k;\n    }\n    let t = 0_u64;\n    for (\n      s in 0_u64..4_u64,\n      invariant tiny: t <= s\n    ) {\n      set t = t +wrap 1_u64;\n    }\n  }\n  return 0_u64;\n}\n",
+        "twice",
+        &[true, true, true],
+    );
+}
