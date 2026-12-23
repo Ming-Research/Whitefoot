@@ -89,7 +89,7 @@ natively on what it must refuse. -/
 def levelSizes (c : SourceCodeK) : Nat → List (LevelEntry SourcePt) → List Nat
   | 0, _ | _, [] => []
   | n + 1, ls =>
-    ls.length :: levelSizes c n (nextLevel c ({} : Env).unordered
+    ls.length :: levelSizes c n (levelAfter c ({} : Env).unordered
       (Machine.fixUp (atomicHeaderAt c.params c.source) Owned.handles) Machine.sameKeyB ls)
 
 -- Each of the 828 distinct machines is kept once, in 46 levels. A change of
@@ -117,7 +117,15 @@ def relayZeroCode : SourceCodeK :=
 -- it refuses: the program is read, and its levels end.
 #guard !(relayLevelsB relayZeroCode (fun m => envFree relayZeroCode m && childKeptAt relayZeroCode m) 100)
 #guard relayLevelsB relayZeroCode (envFree relayZeroCode) 100
-#guard (levelSizes relayZeroCode 100 (startLevel relayZeroCode)).length > 20
+
+-- What the check refuses is that write: on the relay case's schedule it writes
+-- the state while the started context waits, touches none of that context's
+-- bindings, and leaves the guard false.
+#guard match stepsAlong relayZeroCode firstCaseEnv relayMetSchedule (Machine.start relayZeroCode) with
+  | some m => (stepBy relayZeroCode firstCaseEnv m []).any fun m' =>
+      writesStateB (stepEvents m m') firstCaseObject && bindingsApart m m' (childFrames m) &&
+        guardValue m' [0] == some false && !childKeptStep m m' (childFrames m) firstCaseObject
+  | none => false
 
 -- The met step: the started context has `consume`'s frame above `relay`'s,
 -- its running activation holds handles of the two objects, and the step

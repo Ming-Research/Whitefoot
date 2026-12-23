@@ -56,10 +56,10 @@ variable [Code C P] {c : C} {env : Env} {node : Machine P → Bool} {fix : Machi
 
 /-- The level after one that holds `m` holds each machine a strand's step
 leads to from `m`, up to projection. -/
-theorem nextLevel_step (hsame : ∀ x y, same x y = true → fix x = fix y) {ls : List (LevelEntry P)}
+theorem levelAfter_step (hsame : ∀ x y, same x y = true → fix x = fix y) {ls : List (LevelEntry P)}
     {l : LevelEntry P} (hl : l ∈ ls) {s : StrandId} {x : Machine P}
     (hs : stepBy c env (fix l.m) s = some x) :
-    ∃ l' ∈ nextLevel c env fix same ls, fix l'.m = fix x.forget := by
+    ∃ l' ∈ levelAfter c env fix same ls, fix l'.m = fix x.forget := by
   refine addDistinct_keeps hsame _ []
     (.of (if s.isEmpty then l.rootSteps + 1 else l.rootSteps) x.forget)
     (.inr (List.mem_flatMap.mpr ⟨l, hl, ?_⟩))
@@ -91,7 +91,7 @@ theorem envFree_forget (m : Machine P) : envFree c m.forget = envFree c m := by
 theorem levels_cons {n : Nat} {l : LevelEntry P} {ls : List (LevelEntry P)} :
     levels c env node fix same (n + 1) (l :: ls) =
       (((l :: ls).all fun l => node (fix l.m)) &&
-        levels c env node fix same n (nextLevel c env fix same (l :: ls))) := rfl
+        levels c env node fix same n (levelAfter c env fix same (l :: ls))) := rfl
 
 theorem levels_zero {l : LevelEntry P} {ls : List (LevelEntry P)} :
     levels c env node fix same 0 (l :: ls) = false := rfl
@@ -100,7 +100,7 @@ theorem levels_zero {l : LevelEntry P} {ls : List (LevelEntry P)} :
 left. -/
 private theorem levels_parts {n : Nat} {ls : List (LevelEntry P)}
     (h : levels c env node fix same n ls = true) {l : LevelEntry P} (hl : l ∈ ls) :
-    ∃ k, node (fix l.m) = true ∧ levels c env node fix same k (nextLevel c env fix same ls) = true := by
+    ∃ k, node (fix l.m) = true ∧ levels c env node fix same k (levelAfter c env fix same ls) = true := by
   cases ls with
   | nil => cases hl
   | cons a ls =>
@@ -142,7 +142,7 @@ private theorem levels_from (hnode : ∀ x, node x = true → envFree c x = true
       simp only [stepAt] at hs
       obtain ⟨x, hx, hxu, _⟩ :=
         stepBy_forget_events (fun _ _ => rfl) (stepBy_empty (readsEnv_free free s) hs)
-      obtain ⟨l', hl', he'⟩ := nextLevel_step (env := ({} : Env).unordered) (x := x) (s := s)
+      obtain ⟨l', hl', he'⟩ := levelAfter_step (env := ({} : Env).unordered) (x := x) (s := s)
         hsame hl (by rw [he]; exact hx)
       exact ih k _ hnext hu ⟨l', hl', by rw [he', hxu, hfix u hu]⟩
     | host s =>

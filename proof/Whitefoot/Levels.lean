@@ -79,7 +79,7 @@ def addDistinct (same : Machine P → Machine P → Bool) (S : List (LevelEntry 
   if S.any (fun y => y.meets x && same y.m x.m) then S else x :: S
 
 /-- The level after `ls`. -/
-def nextLevel (c : C) (env : Env) (fix : Machine P → Machine P) (same : Machine P → Machine P → Bool)
+def levelAfter (c : C) (env : Env) (fix : Machine P → Machine P) (same : Machine P → Machine P → Bool)
     (ls : List (LevelEntry P)) : List (LevelEntry P) :=
   (ls.flatMap (LevelEntry.next c env fix)).foldl (addDistinct same) []
 
@@ -89,7 +89,7 @@ def levels (c : C) (env : Env) (node : Machine P → Bool) (fix : Machine P → 
     (same : Machine P → Machine P → Bool) : Nat → List (LevelEntry P) → Bool
   | _, [] => true
   | 0, _ :: _ => false
-  | n + 1, ls => (ls.all fun l => node (fix l.m)) && levels c env node fix same n (nextLevel c env fix same ls)
+  | n + 1, ls => (ls.all fun l => node (fix l.m)) && levels c env node fix same n (levelAfter c env fix same ls)
 
 /-- The first level: the start of `c`. -/
 def startLevel (c : C) : List (LevelEntry P) := [.of 0 (Machine.start c).forget]
