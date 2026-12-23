@@ -240,6 +240,25 @@ def FrameRecords : Prop :=
     (∀ x, x ≠ m.originOf s.concerns → m'.counts x = m.counts x) ∧
     ∀ y ∈ m.members, y ∈ m'.members
 
+/-- At every machine an execution reaches, the activation of each frame of
+each strand exists. -/
+def FrameActivationsExist : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) (st : Strand P),
+    Reaches c env (Machine.start c) m → m.strand? s = some st → ∀ f ∈ st.frames, f.act ∈ m.store.acts
+
+/-- A step advances the machine's counts of ordered effects by its events:
+from a machine an execution reaches, a source's step adds to the count of
+shared effects the number of shared events it makes (`Event.shared`), to the
+count of host effects the number of its host events (`Event.host`), and to
+the count of ends the number of its events that end the execution
+(`Event.ending`). -/
+def StepCountsFromEvents : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StepSource),
+    Reaches c env (Machine.start c) m → stepAt c env m s = some m' →
+    m'.shared = m.shared + (stepEvents m m').countP Event.shared ∧
+      m'.hostDone = m.hostDone + (stepEvents m m').countP Event.host ∧
+      m'.ends = m.ends + (stepEvents m m').countP Event.ending
+
 /-- An event with the roots a scope's end names left out. -/
 def Event.key (e : Event) : Event :=
   match e.kind with
