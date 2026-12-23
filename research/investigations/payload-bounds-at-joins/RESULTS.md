@@ -438,7 +438,8 @@ value once, which does not help here, since the joined values all differ. That
 went against decision `checking-work-never-grows-exponentially`.
 
 STATE-4 now bounds only the first 512 integers and measures of a joined value's
-type, which ends that growth.
+type, which ends that growth. The overseer chose this ceiling for the owner
+(#1754, `parts-ceiling`).
 `semantic::tests::kernel_derive::a_join_bounds_no_more_parts_than_the_ceiling`
 judges the family with the ceiling lowered to 8: 12 bounds at 3 declarations and
 at most 16 at 4, where 28 are recorded without it. The places are counted for
