@@ -247,10 +247,12 @@ theorem tail_keys_apart (d : RowContext C P Ty) (tail : d.node.evs.any Ev.isTail
       have check := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
         (Realized.ins_of_stateAt d.body d.state) events
       simp only [called, Bool.and_eq_true] at check
+      have within' := within
+      rw [(d.toRowRun.capturePositions pre).2.2.1] at within'
       have under : underRow d.context.tc d.context.proves d.b.row true
           (l.extend (e.path.steps.map RowStep.toStepR)) = true :=
         List.all_eq_true.mp (List.all_eq_true.mp check.1.2 _ written) _
-          (by rw [← (d.toRowRun.capturePositions pre).2.2.1]; exact within)
+          within'
       have place := writes_of_rows recorded (List.mem_of_getElem? d.body) (List.mem_of_getElem? d.atNode) mem
         called written
       exact entry_missed shared.2.2 noBegin cut under
