@@ -10,7 +10,13 @@
 
 mod adversarial;
 mod invariants;
+mod listed_reads;
 mod probes;
+mod read_arms;
+mod read_exchanges;
+mod read_growth;
+mod read_values;
+mod reads;
 pub(crate) mod redundancy;
 mod truths;
 
@@ -40,13 +46,12 @@ fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
     let source = format!("{items}{MAIN}");
     let states = Recording::keeping(&[name]);
     let relations = Relations::start();
-    with_semantics(source.as_bytes(), |_| ());
+    let outcome = with_semantics(source.as_bytes(), |outcome| format!("{outcome:?}"));
     let records = relations.finish();
     let (_, kept) = states.finish();
-    let kept = kept
-        .into_iter()
-        .find(|form| form.function.name == name)
-        .unwrap_or_else(|| panic!("{name} builds an analysis phase"));
+    let kept = kept.into_iter().find(|form| form.function.name == name).unwrap_or_else(|| {
+        panic!("{name} builds an analysis phase: {}\n{items}", outcome.chars().take(2000).collect::<String>())
+    });
     (kept, records)
 }
 

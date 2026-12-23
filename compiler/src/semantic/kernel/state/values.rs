@@ -129,6 +129,7 @@ pub(crate) enum StepKind {
     All,
     Measure(CheckedMeasure),
     Part(WindowPart),
+    Tag,
     Tail,
 }
 
@@ -147,6 +148,51 @@ pub(crate) enum TargetPart {
         kinds: Vec<StepKind>,
         endpoint: usize,
     },
+}
+
+/// A read of the place a reference names, where it may be one of several
+/// [STATE-3]: what decides the value it gives.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct Reading {
+    /// The value of the reference that selects the place, a join's or a loop
+    /// header's.
+    pub(crate) reference: ValueId,
+    /// The steps below the place the reference names.
+    pub(crate) path: Path,
+    /// The content read of each root the place may lie in, in root order: the
+    /// newest one that may hold another value there than the one before it.
+    pub(crate) contents: Vec<(IrRootId, IrValueId)>,
+}
+
+/// Which element a storage row takes from its window.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Taken {
+    First,
+    Last,
+    At(ValueId),
+}
+
+/// A value whose definition names more values than a problem holds atoms
+/// [DER-2].
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Unread {
+    Place(Reading),
+    /// The part at `below` of the element a storage row takes from the
+    /// window read.
+    Element { window: Reading, taken: Taken, below: Path },
+    /// What a content holds at a path.
+    Leaf { content: IrValueId, path: Path },
+}
+
+impl Unread {
+    /// The paths whose subscripts decide which value it is.
+    pub(crate) fn paths(&self) -> Vec<&[Step]> {
+        match self {
+            Self::Place(read) => vec![&read.path],
+            Self::Element { window, below, .. } => vec![&window.path, below],
+            Self::Leaf { path, .. } => vec![path],
+        }
+    }
 }
 
 /// What one state value is.
@@ -188,6 +234,22 @@ pub(crate) enum Node {
     /// The value the arm a join was reached by gives, one per arm, numbered
     /// as `Graph::arms` orders the join's arms.
     Select { join: IrBlockId, arms: Vec<ValueId> },
+    /// What a read finds that the last write of the place it reads wrote
+    /// through the same reference, whichever place that is: a value of its
+    /// own, defined as equal to `written`. A judgment that opens no
+    /// definition reads the two as different values. So does a rule that reads
+    /// an interval, for a row's result fact or for the domain of `*` [OP-17,
+    /// OP-18]: it sees nothing of what bounds the written value, or a read
+    /// that would be one with this one if every place were read by itself,
+    /// and an ordinary product may stay unproved. The value is one more atom
+    /// of a problem that opens it [DER-2], beside the written value.
+    ReadBack { read: Reading, written: ValueId },
+    /// A value whose definition would put every problem that opens it over
+    /// the atoms' ceiling [DER-2], so none is formed. Such a value is counted
+    /// before equal values become one, so it may stand where a definition
+    /// formed in full would have been within the ceiling, and two of them
+    /// may be one value with nothing saying so.
+    OverCeiling(Unread),
     /// The integer `constant + sum coefficient * value`, exact whatever its
     /// size: an element's slot in the base of a slice [REF-4], the slot a
     /// storage row's Result value cell names, or a range clause's subscript.

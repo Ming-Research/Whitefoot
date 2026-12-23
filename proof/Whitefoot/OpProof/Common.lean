@@ -354,6 +354,27 @@ section Meaning
 
 variable {inv : Inventory} {ctx : List Bound} {n : NanRule} {lay : Layouts}
 
+/-- A read of a name in an environment's frame: the name's root, holding its
+value. -/
+theorem readAt_name_of {env : FactEnv} {x : String} {w : Owned} {t : Ty}
+    (hx : List.lookup x env = some (w, t)) (b : Bool) :
+    readAt (factSetting inv ctx n lay) (factFrame inv ctx n lay env) b (.name x) =
+      some (.held (.binding ([], 0) x) (.owned w), t, false) := by
+  have hl := factFrame_lookup (inv := inv) (ctx := ctx) (n := n) (lay := lay) x env
+  rw [hx] at hl
+  have hb : List.lookup x (factFrame inv ctx n lay env).bound = none := by
+    first | rfl | simp [factFrame_bound]
+  have hl' : (factFrame inv ctx n lay env).lookup x =
+      some ({ name := x, root := .binding ([], 0) x, held := .owned w, ty := t } :
+        RootEntry (factSetting inv ctx n lay)) := hl
+  -- The two sides agree up to the setting's type of types, which `rfl`
+  -- unfolds.
+  first
+  | (simp only [readAt, hb, hl']; done)
+  | (simp only [readAt, hb, hl']; rfl)
+  | (simp [readAt, hb, hl']; done)
+  | (rw [readAt]; simp [hb, hl']; rfl)
+
 /-- A name's value in an environment's frame. -/
 theorem evalVal_name (env : FactEnv) (x : String) :
     evalVal (factSetting inv ctx n lay) (factFrame inv ctx n lay env) (.name x) =

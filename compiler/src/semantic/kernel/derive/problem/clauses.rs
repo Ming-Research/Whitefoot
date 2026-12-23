@@ -26,7 +26,7 @@ use super::super::super::relation::{
     Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Relation, Root, Step as ReadStep,
 };
 use super::super::super::state::facts::{ClauseRoots, Instance};
-use super::super::super::state::values::{Node, ValueId};
+use super::super::super::state::values::{Node, Step, ValueId};
 use super::super::super::state::{Point, StateFailure};
 use super::super::instances::{Clause, Conclusion, Key, Reads, SelectionKey, Template, TemplateLiteral};
 use super::super::search::Problem;
@@ -577,6 +577,19 @@ impl Former<'_, '_> {
                     pending.extend(arms.into_iter().rev());
                     continue;
                 }
+                Node::ReadBack { read, written } => {
+                    varies |= self.places_in(&read.path, &places)?;
+                    pending.push(written);
+                    continue;
+                }
+                // It names no read, and a problem that opens it is over the
+                // atoms' ceiling [DER-2].
+                Node::OverCeiling(unread) => {
+                    for path in unread.paths() {
+                        varies |= self.places_in(path, &places)?;
+                    }
+                    continue;
+                }
                 _ => {}
             }
             let Some((base, indexes)) = self.read_base(self.copy, value)? else {
@@ -597,7 +610,10 @@ impl Former<'_, '_> {
         if !varies {
             return Ok(Placed::Fixed(value));
         }
-        let direct = !matches!(self.state.node(value), Node::Cond { .. } | Node::Select { .. });
+        let direct = !matches!(
+            self.state.node(value),
+            Node::Cond { .. } | Node::Select { .. } | Node::ReadBack { .. } | Node::OverCeiling(_)
+        );
         Ok(Placed::Read(ClauseRead {
             read: read.clone(),
             at,
@@ -607,6 +623,17 @@ impl Former<'_, '_> {
             direct,
             forms,
         }))
+    }
+
+    /// Whether a subscript of `path` is one of `places`, or a fixed distance
+    /// from one.
+    fn places_in(&mut self, path: &[Step], places: &[ValueId]) -> Result<bool, StateFailure> {
+        for value in path.iter().flat_map(Step::values) {
+            if self.place_in(value, places)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Which of `places` `index` is, and what it adds to it.

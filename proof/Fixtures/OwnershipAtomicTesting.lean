@@ -35,7 +35,8 @@ draft's rules and the construct table, not against the model's own output.
 - Accepted with no finding (`walksClean`): a callee that writes the state
   through a reference parameter it is passed inside the block, typed by the
   caller's statement binding [SHARE-2, REF-1]; a callee's statement on a
-  handle it is passed by reference; a statement run twice by a loop.
+  handle it is passed by reference; a statement run twice by a loop; an
+  update of the whole state while another strand waits for the object.
 - Refused by the premise named: a further handle written over a live handle
   (`resultsLandDead`); a further handle and a begin on a moved handle (the
   analysis); a further handle of another handle type, and a statement binding
@@ -249,6 +250,39 @@ def branchAndLoopInBlock : Lowered := { prog := [
 
 #eval expectNone "a branch and a loop inside a block"
   (walksClean "branch and loop in a block" branchAndLoopInBlock)
+
+/-- The starter updates the whole state in place, `set v^ = keep(move v^)`,
+between the begin and the effect of the started strand's statement on the same
+object in some interleavings [OP-12, SHARE-3]: the taking of the update's first
+argument is a write of the state, so the waiting statement's binding stays
+valid. -/
+def updateWhileWaiting : Lowered := { prog := [
+  { locals := [("h", "Shared<Outer>", .own), ("g", "Shared<Outer>", .own), ("v", "Outer", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+      nd [.handle "g" (B "h")] [2],
+      nd [.start 1 [mv (B "g")] none] [3],
+      nd [.atomicBegin "v" (B "h") []] [4],
+      nd [.update (via "v") 2 [] []] [5],
+      nd [.atomicEnd "v"] [6],
+      nd [.scopeExit [["v"]]] [7],
+      nd [.join] [8],
+      nd [.scopeExit [["h", "g"]]] [9],
+      nd [retStatus 0] []] },
+  { params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref)], result := some "unit",
+    nodes := [
+      nd [.atomicBegin "v" (B "h") []] [1],
+      nd [.atomicEnd "v"] [2],
+      nd [.scopeExit [["v"]]] [3],
+      nd [.scopeExit [["h"]]] [4],
+      nd [retUnit] []] },
+  { params := [("old", "Outer", .own)], result := some "Outer",
+    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+#eval expectNone "an update of the whole state while a strand waits"
+  (walksClean "update while waiting" updateWhileWaiting ++
+    let r := checkWalk updateWhileWaiting
+    problem (r.atomic && r.holding && r.twoLive && decide (1 < r.paths)) s!"the walk meets no wait: {r.text}")
 
 /-! ## Refused -/
 

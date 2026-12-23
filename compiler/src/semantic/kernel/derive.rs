@@ -317,11 +317,12 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>,
     };
     let compared = negated.iter().chain(held.iter().flatten()).cloned().collect::<Vec<_>>();
     former.open_with(if held.is_some() { &compared } else { &[] })?;
-    let over = |problem: &Problem| problem.size() > ATOMS;
+    let most_atoms = former.state.ceiling();
+    let over = |problem: &Problem| problem.size() > most_atoms;
     let mut affirmed = former.problem;
     let mut negation = affirmed.clone();
     hold(&mut negation, negated.clone(), true);
-    if over(&negation) {
+    if former.over_atoms || over(&negation) {
         return Ok(Some(Formed::Over(Ceiling::Atoms)));
     }
     if former.over_instances {
@@ -350,6 +351,7 @@ fn close_ranged(
     clauses: &[Clause],
     instances: &[(Clause, Vec<Lin>)],
 ) -> Result<Option<Formed>, StateFailure> {
+    let most_atoms = former.state.ceiling();
     let mut negation = former.fork();
     hold_written(&mut negation, instances)?;
     let negated = match &closing {
@@ -380,7 +382,10 @@ fn close_ranged(
     };
     negation.open_families(&compared)?;
     negation.hold(negated.clone(), true);
-    let ceiling = negation.ceiling(clauses)?;
+    let ceiling = negation.ceiling(clauses, most_atoms)?;
+    if negation.over_atoms {
+        return Ok(Some(Formed::Over(Ceiling::Atoms)));
+    }
     if let Some(ceiling) = ceiling.or(negation.over_instances.then_some(Ceiling::Instances)) {
         return Ok(Some(Formed::Over(ceiling)));
     }
@@ -399,19 +404,19 @@ fn close_ranged(
         Closing::Alone => None,
         Closing::Sides((_, held)) => {
             former.hold(held, true);
-            former.ceiling(clauses)?
+            former.ceiling(clauses, most_atoms)?
         }
         Closing::Instance(clause, tuple) => {
             former.hold_instance(&clause, &tuple)?;
-            former.ceiling(clauses)?
+            former.ceiling(clauses, most_atoms)?
         }
         Closing::Clause(clause) => {
             let clauses = clauses.iter().cloned().chain([clause]).collect::<Vec<_>>();
-            former.ceiling(&clauses)?
+            former.ceiling(&clauses, most_atoms)?
         }
     };
     // One over the ceiling refutes nothing.
-    let affirmed = if ceiling.is_none() {
+    let affirmed = if ceiling.is_none() && !former.over_atoms {
         former.bypasses()?;
         Some(former.problem)
     } else {

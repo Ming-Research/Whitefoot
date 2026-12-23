@@ -209,6 +209,7 @@ fn at_arms(state: &State<'_>, mut value: ValueId, arms: &[(IrBlockId, usize)]) -
                 Some(arm) => passed[arm],
                 None => return value,
             },
+            Node::ReadBack { written, .. } => *written,
             _ => return value,
         };
     }

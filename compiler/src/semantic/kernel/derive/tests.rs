@@ -778,7 +778,7 @@ impl Reads for Versions<'_> {
 
 /// The ceiling `problem` exceeds once step 1 forms the clauses' instances.
 fn ceiling(problem: &mut Problem, clauses: &[Clause]) -> Option<Ceiling> {
-    Versions(problem).ceiling(clauses).expect("the instances form")
+    Versions(problem).ceiling(clauses, ATOMS).expect("the instances form")
 }
 
 /// A read of the version 0 at the bound variable plus `offset`.
@@ -868,7 +868,7 @@ fn instances_are_formed_in_two_rounds_and_no_third() {
         defined: Vec::new(),
     }]);
     let mut problem = reads(1, 0);
-    assert_eq!(Versions(&mut problem).instantiate(&[ascending]).expect("the instances form"), Ok(2));
+    assert_eq!(Versions(&mut problem).instantiate(&[ascending], ATOMS).expect("the instances form"), Ok(2));
     let read = |at: i128| AtomKind::Read {
         base: 0,
         subscripts: vec![c(at)],

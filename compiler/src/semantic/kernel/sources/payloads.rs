@@ -855,6 +855,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         {
             "the value at the place a reference names".to_owned()
         }
+        Node::ReadBack { .. } | Node::OverCeiling(_) => "the value at the place a reference names".to_owned(),
         Node::Cond { .. } => "the value a storage row hands over".to_owned(),
         Node::Sum { .. } => "the slot an element is at".to_owned(),
         Node::Operation { .. } => "the result of an operation the program applies".to_owned(),

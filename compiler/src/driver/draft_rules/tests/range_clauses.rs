@@ -710,3 +710,36 @@ fn a_range_requirement_reads_joined_slices_and_changed_ends() {
         ("one value is left", excluded("6_u64"), false),
     ]);
 }
+
+/// [STATE-3, REF-4] An array written whole through a reference two arms bind
+/// apart is read back through it, element by element and through a slice: the
+/// requirement holds of the elements the written array has.
+#[test]
+fn a_range_requirement_reads_back_an_array_written_through_a_joined_reference() {
+    let written = |limit: &str, body: &str| {
+        let head = probe(
+            "a: &Array<u64, 4>, b: &Array<u64, 4>, w: Array<u64, 4>, given: Bool",
+            "writes(a, b)",
+            &format!("  requires forall low(k in 0_u64..4_u64): w[k] < {limit};"),
+            &format!("  let chosen = &a^;\n  if given {{\n    set chosen = &b^;\n  }}\n  set chosen^ = w;\n{body}"),
+        );
+        format!(
+            "fn need_array(v: &Array<u64, 4>) -> result: unit pure contract {{
+  requires forall small(k in 0_u64..4_u64): v^[k] < 4_u64;
+}} {{
+  return unit;
+}}
+
+{head}"
+        )
+    };
+    let slice = "  need(v: &chosen^[1_u64..3_u64]);";
+    assert_verdicts(&[
+        ("the array read back, small", written("4_u64", "  need_array(v: chosen);"), true),
+        ("the array read back, one value too large", written("5_u64", "  need_array(v: chosen);"), false),
+        ("a slice of it, small", written("4_u64", slice), true),
+        ("a slice of it, one value too large", written("5_u64", slice), false),
+        ("a slice after a write beside it", written("4_u64", &format!("  set chosen^[3_u64] = 9_u64;\n{slice}")), true),
+        ("a slice after a write inside it", written("4_u64", &format!("  set chosen^[2_u64] = 9_u64;\n{slice}")), false),
+    ]);
+}

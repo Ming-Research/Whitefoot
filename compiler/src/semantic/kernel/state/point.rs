@@ -6,7 +6,8 @@ use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
 use super::super::sources::operations;
 use super::facts::{ClauseRoot, ClauseRoots};
 use super::table::Subscripts;
-use super::targets::{Folded, Naming};
+use super::targets::{Naming, Sought};
+use super::types::Named;
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
@@ -178,7 +179,7 @@ impl State<'_> {
     }
 
     /// The named constant whose storage `root` is.
-    fn constant_root(&self, root: IrRootId) -> Option<CheckedConstantId> {
+    pub(super) fn constant_root(&self, root: IrRootId) -> Option<CheckedConstantId> {
         match self.form.analysis.roots.get(root.index())?.key {
             IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) => Some(constant),
             _ => None,
@@ -308,21 +309,25 @@ impl State<'_> {
         steps: &[ReadStep],
         subscripts: &[ValueId],
     ) -> Result<Option<ValueId>, StateFailure> {
-        self.fold(vec![naming], Folded::Read, &mut |state, targets| {
-            let [target] = targets else {
-                return Ok(None);
-            };
-            let Some(path) = state.target_path(target)? else {
-                return Ok(None);
-            };
-            let base = ReadBase::Root {
-                root: target.0,
-                path,
-                entry: false,
-                at,
-            };
-            state.read_from(base, steps, subscripts)
-        })
+        match self.sought(&naming)? {
+            None => Ok(None),
+            Some(Sought::Place(target)) => {
+                let Some(path) = self.target_path(&target)? else {
+                    return Ok(None);
+                };
+                let base = ReadBase::Root {
+                    root: target.0,
+                    path,
+                    entry: false,
+                    at,
+                };
+                self.read_from(base, steps, subscripts)
+            }
+            Some(Sought::Several(asked)) => match self.steps_below(asked.named, steps, subscripts)? {
+                Some(below) => self.held(naming, at, &below),
+                None => Ok(None),
+            },
+        }
     }
 
     /// The value a read's `steps` select below the referent of the reference
@@ -382,8 +387,7 @@ impl State<'_> {
         steps: &[ReadStep],
         subscripts: &[ValueId],
     ) -> Result<Option<ValueId>, StateFailure> {
-        let mut subscripts = subscripts.iter().copied();
-        let (mut at, mut path) = match &base {
+        let (at, mut path) = match &base {
             ReadBase::Value(value) => match self.values.named(*value) {
                 Some(named) => (named, Vec::new()),
                 None if steps.is_empty() => return Ok(Some(*value)),
@@ -396,7 +400,28 @@ impl State<'_> {
                 (self.types.walk(named, path, |value| self.values.named(value))?, path.clone())
             }
         };
-        let below = path.len();
+        let Some(below) = self.steps_below(at, steps, subscripts)? else {
+            return Ok(None);
+        };
+        match base {
+            ReadBase::Value(value) => Ok(Some(self.sub(value, below)?)),
+            ReadBase::Root { root, entry, at: point, .. } => {
+                path.extend(below);
+                if entry {
+                    self.entry_value(root, &path)
+                } else {
+                    self.value_at(point, root, &path)
+                }
+            }
+        }
+    }
+
+    /// The steps a read's `steps` take below what `at` names, `subscripts`
+    /// holding the value of each of its subscripts in order; `None` where one
+    /// names no value here.
+    fn steps_below(&self, mut at: Named, steps: &[ReadStep], subscripts: &[ValueId]) -> Result<Option<Path>, StateFailure> {
+        let mut subscripts = subscripts.iter().copied();
+        let mut path = Vec::with_capacity(steps.len());
         let mut written = steps.iter();
         while let Some(step) = written.next() {
             let step = match step {
@@ -435,13 +460,7 @@ impl State<'_> {
             at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);
         }
-        match base {
-            ReadBase::Value(value) => Ok(Some(self.sub(value, path[below..].to_vec())?)),
-            ReadBase::Root {
-                root, entry: true, ..
-            } => self.entry_value(root, &path),
-            ReadBase::Root { root, at: point, .. } => self.value_at(point, root, &path),
-        }
+        Ok(Some(path))
     }
 
     /// A subscript of unknown value: the value a range clause's subscripts
