@@ -786,7 +786,7 @@ theorem terminateTally {env : Env} (hr : a.record = true) (ok : terminateStep en
   refine ⟨_, rfl, rfl, rfl, rfl, rfl,
     [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }], ?_, rfl, rfl, rfl⟩
   show (if a.record then a.trace.push _ else a.trace).toList = _
-  rw [FrameStep.ite_eq_left hr, Array.toList_push]
+  rw [ite_eq_left hr, Array.toList_push]
 
 end StepCounts
 
