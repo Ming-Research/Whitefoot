@@ -6,6 +6,11 @@ use super::{assert_accepted, judge, rejected};
 use crate::semantic::take_expansion_work;
 use crate::{CompilationFailure, CompilerLimits, DiagnosticFormat, RuleSet, SourceInput};
 
+/// How often one check judges the limit: before the preflight of the
+/// postcondition selectors, which forms nominals and signatures and runs in
+/// every unit since the prelude has postconditions, and before the unit's own.
+const JUDGMENTS: usize = 2;
+
 const MAIN: &str = "
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
@@ -212,8 +217,8 @@ fn work_does_not_grow_with_a_terms_written_size() {
         // level and under 1,024 below them, over arguments of at most five
         // nodes.
         let work = take_expansion_work();
-        assert_eq!(work.judged, 1);
-        assert!(work.nodes < 97 * (96 + 1024) * 5, "{work:?}");
+        assert_eq!(work.judged, JUDGMENTS);
+        assert!(work.nodes < JUDGMENTS * 97 * (96 + 1024) * 5, "{work:?}");
     }
 }
 
@@ -302,11 +307,9 @@ fn place(failure: &CompilationFailure) -> (Option<&str>, String, Vec<Vec<usize>>
 
 #[test]
 fn an_interface_beyond_the_limit_is_one_verdict_for_every_reader() {
-    // The second program's root record has a postcondition, whose selectors
-    // are checked first: those checks form nominals and signatures, so they
-    // judge the written applications too, before the unit's checks do.
+    // The second program's root record has a postcondition of its own.
     let checked = "fn same(value: u8) -> result: u8 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n";
-    for (extra, judgments) in [("", 1), (checked, 2)] {
+    for extra in ["", checked] {
         let interface = structs(9).trim_end().to_owned() + "\n";
         let main = format!("{extra}{MAIN}").trim_start().to_owned();
         let modules = Modules::new(
@@ -325,7 +328,7 @@ fn an_interface_beyond_the_limit_is_one_verdict_for_every_reader() {
             .module("pkg", false)
             .expect_err("a reader refuses the interface");
         let work = take_expansion_work();
-        assert_eq!((work.judged, work.instances), (judgments, 0));
+        assert_eq!((work.judged, work.instances), (JUDGMENTS, 0));
         assert_eq!(place(&reader), place(&owner));
         assert_eq!(place(&alone), place(&owner));
         beyond(&reader, "pkg::data::S9", 288, 18);
@@ -457,9 +460,6 @@ fn a_composition_judges_no_limit() {
     modules.with(|graph, inputs| {
         let limits = CompilerLimits::default();
         take_expansion_work();
-        crate::check_module_program_under(graph, inputs, limits, RuleSet::Draft)
-            .expect("each module is within the limit");
-        let modules = take_expansion_work().judged;
         crate::check_module_entry_under(
             graph,
             inputs,
@@ -468,11 +468,13 @@ fn a_composition_judges_no_limit() {
             RuleSet::Draft,
         )
         .expect("the composition is accepted, with 512 instances of its last level");
-        let entry = take_expansion_work().judged;
-        assert!(modules >= 3 && entry >= 3, "{modules} {entry}");
         // The entry selects the program's three modules and the library's,
-        // whose verdicts are all the judgments: composing adds none.
-        assert_eq!(entry, modules);
+        // whose verdicts make all the judgments: composing adds none.
+        let root = graph.module_named("pkg").expect("the root module");
+        let records = crate::driver::with_library_records(graph, inputs);
+        let (selected, _) = crate::driver::composition_inputs(graph, &records, root);
+        assert!(selected.len() > 3);
+        assert_eq!(take_expansion_work().judged, JUDGMENTS * selected.len());
     });
 }
 
@@ -489,7 +491,7 @@ fn a_bundle_reads_no_library_body() {
     let failure = judge(&bundle, RuleSet::Draft).expect_err("nine levels pass the limit");
     beyond(&failure, "level9", 288, 18);
     let work = take_expansion_work();
-    assert_eq!((work.judged, work.foreign_bodies), (1, 0));
+    assert_eq!((work.judged, work.foreign_bodies), (JUDGMENTS, 0));
     let modules = Modules::new(
         "pkg: [std::collections::hash_map, std::process];\n\nentry main = pkg::main;\n",
         &[("main.wf", &bundle)],
@@ -521,7 +523,7 @@ fn a_cycle_is_reported_before_the_limit() {
 /// written applications, so both rules report before such an issue.
 #[test]
 fn the_limit_keeps_the_cycles_order_beside_a_delayed_name() {
-    let delayed = "\nfn give() -> result: u8 pure contract {\n  ensures result == missing;\n} {\n  return 0_u8;\n}\n";
+    let delayed = "\nfn one() -> result: u8 pure contract {\n  ensures result == missing;\n} {\n  return 0_u8;\n}\n";
     let deepen = "fn deepen<G: drop>() -> result: u8 pure {\n  return deepen::<Option<G>>();\n}\n"
         .to_owned();
     let nine = levels(9).join("\n");
