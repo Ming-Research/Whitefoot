@@ -2508,8 +2508,10 @@ call (`callWritten`), and then gives each window the call is passed what the
 row gives there (`Ver.stored`). The call's result is what the row gives too
 (`SVal.handed`, chosen by `callResult`). Both evaluate one function,
 `StateSetting.rowStored`, at the operands as the state before the call has
-them. L5's `WindowRow.eval` is that function. Where it gives nothing, the
-written places and the result keep values of their own. A call of a function
+them. L5's `WindowRow.eval` is that function, and it gives a window's head too:
+after `place_front` and `take_front` the head is the one their Result value
+cells state, not only within the range of their Result facts. Where it gives
+nothing, the written places and the result keep values of their own. A call of a function
 of the source has no `rowOp` and takes `callWritten` alone.
 
 The model takes the row's own function rather than a list of kept places for
