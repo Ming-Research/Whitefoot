@@ -71,9 +71,9 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
   have hid : st.id = s := (strandAt_some (xs := m.strands) hs).2
   have hshape := hsh.2.2 st hmem
   -- a step that leaves the strand in a mode that is not a host's
-  have quiet : ∀ {y : Strand P} {ys : List (Strand P)}, y.id = st.id → ¬ y.atHost →
-      (∀ z ∈ ys, z.atHost → z ∈ m.strands) → m₂.strands = setL ys y → x ∈ m.strands ∧ x.id ≠ s := by
-    intro y ys idy off old eq
+  have quiet : ∀ {y : Strand P} {ys : List (Strand P)}, m₂.strands = setL ys y → y.id = st.id → ¬ y.atHost →
+      (∀ z ∈ ys, z.atHost → z ∈ m.strands) → x ∈ m.strands ∧ x.id ≠ s := by
+    intro y ys eq idy off old
     rw [eq] at hx2
     rcases mem_setL hx2 with rfl | ⟨mem, ne⟩
     · exact absurd hh off
@@ -97,7 +97,7 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hss
         cases hss
-        exact .inl (quiet (ys := m₃.strands) rfl off (by rw [release_strands hr]; exact same) rfl)
+        exact .inl (quiet (setStrand_strands _ _) rfl off (by rw [release_strands hr]; exact same))
     | endOfLife o recv =>
       cases hr : endOfLife m st.id o recv with
       | error err => simp [pendingStep, hr] at hss
@@ -105,13 +105,13 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hss
         cases hss
-        exact .inl (quiet (ys := m₃.strands) rfl off (by rw [endOfLife_strands hr]; exact same) rfl)
+        exact .inl (quiet (setStrand_strands _ _) rfl off (by rw [endOfLife_strands hr]; exact same))
     | drop act =>
       simp only [pendingStep] at hss
       split at hss
       · cases hss
       · cases hss
-        refine .inl (quiet (ys := _) rfl off ?_ (setStrand_strands _ _))
+        refine .inl (quiet (setStrand_strands _ _) rfl off ?_)
         simp only [Machine.dropActivation, Machine.dropActivations, Machine.emit_strands]
         exact same
   | nil =>
@@ -148,11 +148,11 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
             exact same
           have here : ∀ {y : Strand P}, y.mode = st.mode → ¬ y.atHost := fun h => running (h.trans hmode)
           cases ctl with
-          | goto n => exact .inl (quiet rfl (here rfl) keep (goto_strands hss))
+          | goto n => exact .inl (quiet (goto_strands hss) rfl (here rfl) keep)
           | scopeExit es rs n =>
             obtain ⟨ps, h2⟩ := scopeExit_strands hss
-            exact .inl (quiet rfl (here rfl) keep h2)
-          | call entry args dests resume => exact .inl (quiet rfl (here rfl) keep (call_strands hss))
+            exact .inl (quiet h2 rfl (here rfl) keep)
+          | call entry args dests resume => exact .inl (quiet (call_strands hss) rfl (here rfl) keep)
           | ret r =>
             rcases ret_strands hss with h2 | ⟨_, res, _, h2⟩ | ⟨_, _, _, h2⟩ | ⟨g, rest, _, h2⟩
             · rw [h2, hM1s] at hx2
@@ -161,40 +161,40 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
               rw [e, hs] at found
               rw [← Option.some.inj found] at hh
               exact running hmode hh
-            · exact .inl (quiet rfl (here rfl) keep h2)
-            · exact .inl (quiet rfl (here rfl) keep h2)
-            · exact .inl (quiet rfl (here rfl) keep h2)
-          | create kind walk value dest n => exact .inl (quiet rfl (here rfl) keep (ctlCreate_strands hss))
+            · exact .inl (quiet h2 rfl (here rfl) keep)
+            · exact .inl (quiet h2 rfl (here rfl) keep)
+            · exact .inl (quiet h2 rfl (here rfl) keep)
+          | create kind walk value dest n => exact .inl (quiet (ctlCreate_strands hss) rfl (here rfl) keep)
           | start entry args dest n walk =>
             obtain ⟨S, h2, _, _, _, hSm, _⟩ := start_strands hss
-            refine .inl (quiet rfl (here rfl) ?_ h2)
+            refine .inl (quiet h2 rfl (here rfl) ?_)
             intro z hz hzh
             rcases List.mem_append.mp hz with hz | hz
             · exact keep z hz hzh
             · rw [List.mem_singleton.mp hz] at hzh
               exact absurd hzh (running hSm)
           | join n =>
-            refine .inl (quiet rfl ?_ keep (join_strands hss))
+            refine .inl (quiet (join_strands hss) rfl ?_ keep)
             rintro ⟨_, _, _, _, _, h⟩
             cases h
           | joinOne dest n =>
             obtain ⟨i, y, _, _, _, h2⟩ := joinOne_strands hss
-            refine .inl (quiet rfl ?_ keep h2)
+            refine .inl (quiet h2 rfl ?_ keep)
             rintro ⟨_, _, _, _, _, h⟩
             cases h
-          | share o dest n => exact .inl (quiet rfl (here rfl) keep (ctlShare_strands hss))
+          | share o dest n => exact .inl (quiet (ctlShare_strands hss) rfl (here rfl) keep)
           | atomicBegin o hd n =>
-            refine .inl (quiet rfl ?_ keep (ctlAtomicBegin_strands hss).2)
+            refine .inl (quiet (ctlAtomicBegin_strands hss).2 rfl ?_ keep)
             rintro ⟨_, _, _, _, _, h⟩
             cases h
           | atomicEnd n =>
             obtain ⟨ps, h2⟩ := ctlAtomicEnd_strands hss
-            exact .inl (quiet rfl (here rfl) keep h2)
-          | input dest n => exact .inl (quiet rfl (here rfl) keep (ctlInput_strands hss))
+            exact .inl (quiet h2 rfl (here rfl) keep)
+          | input dest n => exact .inl (quiet (ctlInput_strands hss) rfl (here rfl) keep)
           | host name args waits dest writes n =>
             obtain ⟨mode, h2, hm⟩ := ctlHost_strands hss
             rcases hm with ⟨_, rfl⟩ | ⟨rfl, rfl⟩
-            · exact .inl (quiet rfl (here rfl) keep h2)
+            · exact .inl (quiet h2 rfl (here rfl) keep)
             · rw [h2] at hx2
               rcases mem_setL hx2 with eq | ⟨mem, ne⟩
               · refine .inr ⟨st, f, callers, store, evs, name, args, dest, writes, n,
@@ -211,16 +211,16 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
             exact running hmode hh
           | _ => simp [Control.realizable, Control.concurrent] at ok
     · obtain ⟨st', h2, id', _, _, _, _, _, _, hmd, _⟩ := joining_strands hend hs hcomp hexh hp hmode hfr hss
-      exact .inl (quiet id' (running hmd) same h2)
+      exact .inl (quiet h2 id' (running hmd) same)
     · obtain ⟨st', h2, id', _, _, _, _, _, hcase⟩ := atomic_strands hend hs hcomp hexh hp hmode hfr hss
-      refine .inl (quiet id' ?_ same h2)
+      refine .inl (quiet h2 id' ?_ same)
       rcases hcase with ⟨_, _, _, hmd⟩ | ⟨_, hmd, _⟩
       · rintro ⟨_, _, _, _, _, h⟩
         rw [hmd] at h
         cases h
       · exact running hmd
     · have h2 := resume_strands hend hs hcomp hexh hp hmode hss
-      refine .inl (quiet ?_ (running ?_) same h2)
+      refine .inl (quiet h2 ?_ (running ?_) same)
       · unfold Strand.goto
         split <;> rfl
       · unfold Strand.goto
@@ -353,7 +353,10 @@ theorem resume_step {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId} {st 
     ∃ v m₁, produced = some v ∧
       lifecycleWrite (m.emit s [.hostResume k]) s st.writes (st.reached dest) v = .ok m₁ ∧
       m₂ = m₁.setStrand (Strand.goto { { st with steps := st.steps + 1 } with mode := .run } next) := by
-  simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
+  cases st
+  dsimp only at hc hp hm
+  subst hc hp hm
+  simp only [stepStrand, hend, hs, hx, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · cases h
   · split at h

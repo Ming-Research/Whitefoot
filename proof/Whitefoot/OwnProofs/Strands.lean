@@ -970,8 +970,10 @@ theorem ctlEnd_strands {name : String} {args : List Owned} {status : Held}
     (h : applyControl env m1 st f callers (.endExecution name args status) accs eff = .next m₂ e) :
     m₂.strands = m1.strands := by
   simp only [applyControl] at h
-  cases h
-  simp only [Machine.emit_strands, setCounts_strands]
+  split at h
+  · cases h
+  · cases h
+    simp only [Machine.emit_strands, setCounts_strands]
 
 theorem join_strands {n : P} (h : applyControl env m1 st f callers (.join n) accs eff = .next m₂ e) :
     m₂.strands = setL m1.strands
@@ -1102,13 +1104,16 @@ theorem resume_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machi
     (h : stepStrand c env m s = .next m₂ e) :
     m₂.strands = setL m.strands
       (Strand.goto { { st with steps := st.steps + 1 } with mode := .run } next) := by
-  simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
+  cases st
+  dsimp only at hc hp hm
+  subst hc hp hm
+  simp only [stepStrand, hend, hs, hx, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · cases h
   · split at h
     · rename_i hw
       cases h
-      rw [setStrand_strands, lifecycleWrite_strands hw, Machine.emit_strands]
+      (rw [setStrand_strands, lifecycleWrite_strands hw, Machine.emit_strands]) <;> rfl
     · cases h
 
 /-- What the host's production of an outcome does: the strand waits for one,
@@ -1120,8 +1125,8 @@ theorem stepAt_host {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
       st.mode = .host k dest writes next none ∧
       produce m s st.writes k (env.inputs.hostOutcome st.origin k)
         ((writes.map st.reached).zip (env.inputs.hostWrites st.origin k)) = .ok n ∧
-      m' = commit (n.setStrand { st with mode := .host k dest writes next
-        (some (env.inputs.hostOutcome st.origin k)) }) [.host] := by
+      m' = commit (n.setStrand
+        { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) }) [.host] := by
   simp only [stepAt] at h
   split at h
   · rename_i may
@@ -1273,7 +1278,12 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
           Machine.emit_strands]
         by_cases done : (st.frames.isEmpty && rest.isEmpty) = true
         · have empty := List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp done).1
-          have mode : st.mode = .run := by simpa [empty] using hshape.mode
+          have mode : st.mode = .run := by
+            rcases hshape.mode with h | ⟨_, _, _, _, hf, _⟩ | ⟨_, _, _, _, _, _, hf, _⟩ | ⟨_, _, _, _, _, _, hf, _⟩
+            · exact h
+            all_goals
+              rw [empty] at hf
+              cases hf
           refine hsh'.finish hst hmem rfl rfl rfl rfl rfl empty mode ?_
           intro _ _ _ fit
           refine ⟨?_, fit.2⟩
@@ -1630,16 +1640,11 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
           · exact hshape.children g' (by rw [hfr]; exact List.mem_cons_of_mem _ hg') i hi
     · -- A strand the host has produced an outcome for resumes where it stands.
       have h2 := resume_strands hend hs hcomp hexh hp hmode hss
-      unfold StrandsShape; rw [h2]
-      have point : ({ g with point := g.point } : Frame P) = g := rfl
-      refine hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl ?_ ?_ (.inl rfl) ?_
-      · simp only [Strand.goto, hfr, point]
-      · simp only [Strand.goto, hfr, point]
-        rw [← hfr]
-        exact hshape.frames
-      · simp only [Strand.goto, hfr, point]
-        rw [← hfr]
-        exact hshape.children
+      have h3 : m₂.strands = setL m.strands { st with steps := st.steps + 1, mode := .run } := by
+        rw [h2]
+        simp only [Strand.goto, hfr] <;> rfl
+      unfold StrandsShape; rw [h3]
+      exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames (.inl rfl) hshape.children
 
 end Strands
 
