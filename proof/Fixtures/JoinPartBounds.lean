@@ -216,10 +216,12 @@ namespace Ceiling
 joined value's type. -/
 def upTo (k : Nat) : StateSetting := { px with partCeiling := k }
 
-def atFork (k : Nat) : State (upTo k) :=
-  (stateAtEntry (upTo k) { fn := "f", params := [("i", u64, false)],
-    contract := { params := ["i"], result := "result", requires := [], ensures := [] }, ctx := {} }).applyAll
-    [.read "vi" "i" []]
+def sig (k : Nat) : EntrySig (upTo k) :=
+  { fn := "f", params := [("i", u64, false)],
+    contract := { params := ["i"], result := "result", requires := [], ensures := [] },
+    ctx := {} }
+
+def atFork (k : Nat) : State (upTo k) := (stateAtEntry (upTo k) (sig k)).applyAll [.read "vi" "i" []]
 
 /-- An input whose `s` has its first two fields read, and whose `g` has the
 length of its row at `i` read, each with a bound. -/

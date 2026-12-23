@@ -913,16 +913,16 @@ fn mixed_constants(depth: usize) -> String {
     let mut items = format!("struct {} {{\n  left: u64;\n  right: u64;\n}}\n\n", ty(0));
     for level in 1..depth {
         let below = ty(level - 1);
-        let _ = write!(items, "struct {} {{\n  left: {below};\n  right: {below};\n}}\n\n", ty(level));
+        let _ = writeln!(items, "struct {} {{\n  left: {below};\n  right: {below};\n}}\n", ty(level));
     }
     let top = depth - 1;
     let flags = (1..depth).map(|input| format!("flag{input}: Bool")).collect::<Vec<_>>().join(", ");
-    let _ = write!(items, "fn nested({flags}) -> r: {} pure {{\n", ty(top));
+    let _ = writeln!(items, "fn nested({flags}) -> r: {} pure {{", ty(top));
     for (name, value) in [("one", 1), ("two", 2)] {
-        let _ = write!(items, "  let {name}0 = {}(left: {value}_u64, right: {value}_u64);\n", ty(0));
+        let _ = writeln!(items, "  let {name}0 = {}(left: {value}_u64, right: {value}_u64);", ty(0));
         for level in 1..depth.saturating_sub(1) {
             let below = level - 1;
-            let _ = write!(items, "  let {name}{level} = {}(left: {name}{below}, right: {name}{below});\n", ty(level));
+            let _ = writeln!(items, "  let {name}{level} = {}(left: {name}{below}, right: {name}{below});", ty(level));
         }
     }
     for input in 0..depth {
@@ -930,25 +930,25 @@ fn mixed_constants(depth: usize) -> String {
             0 => ("1_u64".to_owned(), "2_u64".to_owned()),
             _ => (format!("one{}", input - 1), format!("two{}", input - 1)),
         };
-        let _ = write!(items, "  let split{input}at{input} = {}(left: {left}, right: {right});\n", ty(input));
+        let _ = writeln!(items, "  let split{input}at{input} = {}(left: {left}, right: {right});", ty(input));
         for level in input + 1..depth {
             let below = level - 1;
-            let _ = write!(
+            let _ = writeln!(
                 items,
-                "  let split{input}at{level} = {}(left: split{input}at{below}, right: split{input}at{below});\n",
+                "  let split{input}at{level} = {}(left: split{input}at{below}, right: split{input}at{below});",
                 ty(level)
             );
         }
     }
-    let _ = write!(items, "  let kept0 = split0at{top};\n");
+    let _ = writeln!(items, "  let kept0 = split0at{top};");
     for input in 1..depth {
-        let _ = write!(
+        let _ = writeln!(
             items,
-            "  let kept{input} = if flag{input} {{\n    give split{input}at{top};\n  }} else {{\n    give kept{};\n  }}\n",
+            "  let kept{input} = if flag{input} {{\n    give split{input}at{top};\n  }} else {{\n    give kept{};\n  }}",
             input - 1
         );
     }
-    let _ = write!(items, "  return kept{top};\n}}\n");
+    let _ = writeln!(items, "  return kept{top};\n}}");
     items
 }
 

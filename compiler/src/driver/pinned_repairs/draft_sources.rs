@@ -878,7 +878,7 @@ fn many() -> String {
 /// order `fields` gives, and multiplies `last` by 1000 after `body`.
 fn wide_value(fields: &str, body: &str) -> String {
     format!(
-        "{}struct Wide {{\n{fields}}}\n\nfn scaled(flag: Bool, given: Wide) -> result: u64 pure {{\n  let value = given;\n{body}}}\n{MAIN}",
+        "{}struct Wide {{\n{fields}}}\n\nfn small(seed: u64) -> result: u64 pure contract {{\n  ensures result <= 7_u64;\n}} {{\n  if seed <= 7_u64 {{\n    return seed;\n  }}\n  return 7_u64;\n}}\n\nfn scaled(flag: Bool, given: Wide) -> result: u64 pure {{\n  let value = given;\n{body}}}\n{MAIN}",
         many()
     )
 }
@@ -893,7 +893,7 @@ pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
         let leak = |body: &str| -> &'static [u8] {
             Box::leak(wide_value("  many: Manyi;\n  last: u64;\n", body).into_boxed_str()).as_bytes()
         };
-        let set = "  if flag {\n    set value.last = 3_u64;\n  } else {\n    set value.last = 7_u64;\n  }\n";
+        let set = "  if flag {\n    set value.last = small(seed: 3_u64);\n  } else {\n    set value.last = small(seed: 9_u64);\n  }\n";
         RepairPair {
             name: "draft-source-past-the-bounded-parts.wf",
             rejected: leak(&format!("{set}  let product = value.last * 1000_u64;\n  return product;\n")),
@@ -910,7 +910,7 @@ pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
                         "{set}  if value.last *defined 1000_u64 {{\n    let product = value.last * 1000_u64;\n    return product;\n  }}\n  return 0_u64;\n"
                     )),
                     leak(
-                        "  let last = if flag {\n    give 3_u64;\n  } else {\n    give 7_u64;\n  }\n  set value.last = last;\n  let product = last * 1000_u64;\n  return product;\n",
+                        "  let last = if flag {\n    give small(seed: 3_u64);\n  } else {\n    give small(seed: 9_u64);\n  }\n  set value.last = last;\n  let product = last * 1000_u64;\n  return product;\n",
                     ),
                 ]
                 .into_boxed_slice(),
