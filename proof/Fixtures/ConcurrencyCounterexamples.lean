@@ -996,4 +996,150 @@ def memberReturn : Option (Machine Pt) :=
     let st ← s.strand? []
     some ((childAccessesB s m).all (correctedHeldB s [0] st.reach.holding))) == some true
 
+/-! ## A member that branches on its cell and never returns (`SerialMatchesInOrder` (b)) -/
+
+/-- A site that lists `C`, which holds 5, as a cell of `addCodes`; its first
+member's rows are `body` and its second returns at once. The execution exits
+with `C`. -/
+def besideCell (body : List (ActId → Row Pt)) : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 5)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [])]
+      [{ cell := v a "C", family := .op (u8 0) addCodes }] (0, 2)),
+    fun a => exitWith (v a "C") ],
+  body,
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The first member reads the cell, makes the host call `zero` where it reads
+0 and `other` where it does not, and then reads a binding that does not
+exist. -/
+def divergentCell : Script := besideCell
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .read p fun x =>
+        .finish (.host (if renderHeld x == renderHeld (.owned (u8 0)) then "zero" else "other") []
+          false (v a "y") [] (1, 1))
+      | _ => .outside "not a reference",
+    fun a => .read (v a "missing") fun _ => .finish (.ret []) ]
+
+def addJudges : Judges Path' := pathJudges (identities := ["add"])
+
+/-- The first member's host effect, then the end of the execution, each site
+taken. -/
+def firstHost : Env :=
+  { inputs := { hostOrder := [[0], []], firstEnd := [[]] }, overlap := fun _ _ => true }
+
+/-- The histories, as they show, of every machine an execution passes
+through. -/
+def historiesOf (c : Script) (env : Env) : List (List (StrandId × EvKind)) :=
+  (machinesOf c env).map fun m => (history m.trace).map Event.proj
+
+/-- What `Cell.reductionAccesses` asks of the join's accesses at the site the
+root reaches after `n` steps: whether each is defined there. -/
+def targetsDefinedB (c : Script) (n : Nat) (cl : Cell) : Option Bool := do
+  let m ← afterSteps c takeAll (List.replicate n [])
+  let st ← m.strand? []
+  some ((cl.reductionAccesses st.reach).all fun a =>
+    a.defined m.store (if a.writes then st.writes else st.reach.holding))
+
+/-- The history of the first member's run alone from the launch after `n`
+steps of the root, its copy of cell 0 holding `x`. -/
+def aloneFrom (c : Script) (n : Nat) (x : Owned) : Option (List (StrandId × EvKind)) :=
+  (afterSteps c takeAll (List.replicate n [])).map fun m =>
+    let start := { m with store := m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned x)) }
+    (history (runStrand c takeAll.solo [0] 20 start).trace).map Event.proj
+
+-- The judgment permits the site, and the premises the pieces take of the
+-- execution hold of every final the host's effects cover, with no race.
+#guard addJudges.runPermits [accumulatorView, accumulatorView]
+#guard premisesHold addJudges (oneSite [accumulatorView, accumulatorView]) divergentCell firstHost
+#guard (explore divergentCell firstHost 80 (Machine.start divergentCell)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => Probe.Determinism.covers firstHost m && !races m.trace) == some true
+-- No member that reads the cell returns, so `CellsAccumulate`, which speaks of
+-- members that return, asks nothing of this code.
+#guard (explore divergentCell firstHost.inOrder 80 (Machine.start divergentCell)).map
+  (fun ms => !ms.isEmpty && ms.all fun m => !membersReturnedB m) == some true
+-- Taken, the member reads its copy, which starts at the identity, and calls
+-- `zero`; in order it reads 5 and calls `other`. No machine an execution in
+-- order passes through has the taken history, and none of the taken effects is
+-- late: piece 1 (b), `HostEffectsFollowSharedState` and
+-- `NonCompletingIteration` do not hold of it.
+#guard (finals divergentCell firstHost).all fun s => s.history.length == 1
+#guard (explore divergentCell firstHost 80 (Machine.start divergentCell)).map (fun ms => ms.all fun m =>
+    !(historiesOf divergentCell firstHost.inOrder).contains ((history m.trace).map Event.proj) &&
+      (history m.trace).all fun e => !afterIncompleteB m e.origin) == some true
+-- `MemberSite.Contributions`, which compares the runs alone from two starts of
+-- the copy at every prefix, is false of it.
+#guard (aloneFrom divergentCell 2 (u8 0)).isSome
+#guard aloneFrom divergentCell 2 (u8 0) != aloneFrom divergentCell 2 (u8 5)
+
+/-! ## A member that names its copy (`SerialMatchesInOrder`) -/
+
+/-- The first member reads the binding its copy of the cell has, and makes a
+host call. -/
+def copyRead : Script := besideCell
+  [ fun a => .read (v a (copyPrefix ++ "0")) fun _ =>
+      .finish (.host "write" [] false (v a "y") [] (1, 1)),
+    fun _ => .finish (.ret []) ]
+
+-- Taken, every member completes and the execution ends with the host effect;
+-- in order the binding does not exist, the member's first step is not defined,
+-- and no execution has the effect: piece 1 (b) and `PermissionKeepsInOrder`
+-- (b) do not hold of it.
+#guard premisesHold addJudges (oneSite [accumulatorView, accumulatorView]) copyRead firstHost
+#guard (explore copyRead firstHost 80 (Machine.start copyRead)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => m.ended.isSome && (history m.trace).any (·.origin == [0]) &&
+      Probe.Determinism.covers firstHost m && !races m.trace) == some true
+#guard (finals copyRead firstHost.inOrder).map (·.ended) == [none]
+#guard (historiesOf copyRead firstHost.inOrder).all (·.isEmpty)
+-- `CopyNamesApart` is false of it.
+#guard (machinesOf copyRead firstHost).any fun m => !copyNamesAt copyRead m
+
+/-- The first member writes 5 to the binding its copy of the cell has. -/
+def copyWrite : Script := besideCell
+  [ fun a => .write (v a (copyPrefix ++ "0")) (.owned (u8 5)) (.finish (.goto (1, 1))),
+    fun _ => .finish (.ret []) ]
+
+-- In order the write is of a binding of the member's own and the cell keeps
+-- its value, as a contribution of 0 leaves it; taken, the join adds 5. Every
+-- member returns in both: neither direction of piece 1 holds of it.
+#guard premisesHold addJudges (oneSite [accumulatorView, accumulatorView]) copyWrite {}
+#guard premisesHold addJudges (oneSite [accumulatorView, accumulatorView]) copyWrite takeAll
+#guard (explore copyWrite {} 80 (Machine.start copyWrite)).map
+  (fun ms => !ms.isEmpty && ms.all membersReturnedB) == some true
+#guard (finals copyWrite {}).map (·.ended) == [some (renderHeld (status 5))]
+#guard (finals copyWrite takeAll).map (·.ended) == [some (renderHeld (status 10))]
+#guard (machinesOf copyWrite takeAll).any fun m => !copyNamesAt copyWrite m
+
+/-! ## A listed cell the starter may not write (`SerialMatchesInOrder` (a)) -/
+
+/-- The place of the frozen value `frozenTarget` lists. -/
+def frozenCell : Cell := { cell := ⟨.frozen ([], 0), []⟩, family := .op (u8 0) addCodes }
+
+/-- A site that lists a frozen value as a cell, which no member touches. -/
+def frozenTarget : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "f") (0, 1)),
+    fun _ => .finish (.overlap [((1, 0), []), ((1, 0), [])] [frozenCell] (0, 2)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The views' place `C` stands for the frozen value. -/
+def frozenSites : Sites :=
+  { oneSite [accumulatorView, accumulatorView] with
+    place := fun _ _ _ q => if q == ["C"] then some frozenCell.cell else rootPlace q }
+
+-- In order the execution ends with every member returned; taken, the join
+-- writes the frozen value, which is not defined, and nothing ends: piece 1 (a)
+-- and `PermissionKeepsInOrder` (a) do not hold of it.
+#guard premisesHold addJudges frozenSites frozenTarget {}
+#guard (explore frozenTarget {} 80 (Machine.start frozenTarget)).map
+  (fun ms => !ms.isEmpty && ms.all membersReturnedB) == some true
+#guard (finals frozenTarget {}).map (·.ended) == [some (renderHeld (status 0))]
+#guard (finals frozenTarget takeAll).map (·.ended) == [none]
+-- `MemberSite.Targets`, which asks that the starter may make the join's
+-- accesses, is false of it, and true of the cell `besideCell` lists.
+#guard targetsDefinedB frozenTarget 1 frozenCell == some false
+#guard targetsDefinedB copyWrite 1 { cell := v ([], 0) "C", family := .op (u8 0) addCodes } == some true
+
 end Probe.ConcurrencyCounterexamples
