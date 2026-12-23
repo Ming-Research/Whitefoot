@@ -1,0 +1,83 @@
+# Paths entering a loop header
+
+[REF-1] of the draft keeps, for each reference a loop may rebind and each root,
+the set of path shapes that enter the header. The set doubles with each two-way
+choice before the loop. The question: how many shapes do existing programs
+bring there, and which programs change when more than a fixed number K becomes
+one cover, `R.**` below the longest common prefix R?
+
+A K is rejected if an existing program brings more than K shapes of one root.
+
+## Existing programs (preliminary count)
+
+A counter in a scratch build of the structural checker, at the point that forms
+a header's description. It counts distinct shapes of one root, after captured
+offsets have become the header's identities. One row counts distinct
+descriptions, not visits. Run 51277883774, commit `9af065107`; the counter is
+not on main.
+
+| Programs | Descriptions | Most shapes of one root |
+| --- | --- | --- |
+| `.wf` files of `tests`, `lib` and `docs`, each checked alone | 31, of which 3 hold a cover | 1 |
+| the corpus target, conformance and whole programs | 31, of which 3 hold a cover | 1 |
+| Firn, Halo and Snowghost at `.github/measure-programs.pin` | 0 | - |
+
+The corpus target ran without its three deadlock-report tests, which passed
+their time limit on the runner. Paths at joins without a loop were not counted.
+#1751 counts again with its own instrument, and its result decides K.
+
+## The counter counts, and the program that changes
+
+Run 51282223127, commit `0d66f6eb1`. `n` levels of a two-way choice precede a
+loop that writes through the reference and rebinds it. The counter read 4, 16
+and 64 shapes at n = 2, 4 and 6, and one more with the extra arm below. This is
+n = 2 with the extra arm, 5 shapes:
+
+```wf
+struct T1 {
+  a: Box<u64>;
+  b: Box<u64>;
+}
+
+struct T2 {
+  a: T1;
+  b: T1;
+}
+
+struct Top {
+  a: T2;
+  c: Box<u64>;
+  d: Box<u64>;
+}
+
+struct Root {
+  top: Top;
+}
+
+fn probe(root: &Root, n: u64) -> result: u64 writes(root) {
+  let kept = &root^.top.c.inner;
+  let q2 = &root^.top.a;
+  let q1 = &q2^.a;
+  if n > 1_u64 {
+    set q1 = &q2^.b;
+  }
+  let q0 = &q1^.a;
+  if n > 0_u64 {
+    set q0 = &q1^.b;
+  }
+  if n > 90_u64 {
+    set q0 = &root^.top.d;
+  }
+  for (i in 0_u64..2_u64) {
+    set q0^ = box_new::<u64>(value: 5_u64);
+    set q0 = &q1^.a;
+  }
+  return kept^;
+}
+```
+
+Without a limit it is accepted at every n tried. Above the limit `q0` is
+`root^.top.**` at the header, the write may replace `root^.top.c`, and the read
+of `kept^` is refused at [REF-2]. Forming `kept` again after the loop would be
+accepted (inferred, not run). With `kept` below `root^.top.d`, one of the
+places `q0` may name, the program is refused today, as it should be.
