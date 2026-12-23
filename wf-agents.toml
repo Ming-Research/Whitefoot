@@ -336,7 +336,7 @@ runners = ["nuc"]
 cores = 4
 # A slice runs 2 rounds, so that several scenarios fit the job's hour. The
 # slices' total holds the first 6 rounds of the largest request such slices
-# carry, about 9,960 s by estimate
+# carry, about 9,980 s by estimate
 # (`research/experiments/measure-firn-first-run/`).
 slice_rounds = 2
 too_long = "3h"
