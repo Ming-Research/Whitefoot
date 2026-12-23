@@ -320,7 +320,7 @@ the rewritten program.
 | declares a binding whose release at the branch's end does work, such as a box or a shared handle | `a_kept_branch_whose_block_releases_a_cell_is_listed_and_left` | move the statements out and call `release` where the branch ended |
 | starts a call with a binding that no later statement of the branch names, so that the branch's end, or the delivery of a value `if`, joins it | `a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left`, `a_strand_joined_only_because_the_kept_branch_delivers_is_listed_and_left` | move the statements out and name the binding where the branch ended |
 | (any kept branch) the statement that holds the test joins a call started before it, and with the test deleted no longer does, or does after the kept branch's first statement: only the test or a dead branch names the call's binding or returns, or the kept branch does so in a later statement | `a_test_whose_branches_join_an_earlier_strand_is_listed_and_left`, `a_kept_branch_that_joins_an_earlier_strand_later_is_listed_and_left`, `a_test_inside_the_joining_statement_is_judged_by_what_stays_in_it` | name the binding in front of that statement |
-| (any kept branch) the condition calls a function, whose writes, waits and postconditions the deletion would remove; no judgment of today decides such a condition, since the stand-in relates only integer comparisons | `a_decided_condition_that_calls_a_function_is_listed_and_left` | bind the call's result in front of the test, and test the binding |
+| (any kept branch) the condition calls a function, whose writes, waits and postconditions the deletion would remove; no judgment of today decides such a condition, since the stand-in relates only integer comparisons | `a_decided_condition_that_calls_a_function_is_listed_and_left` | bind the call's result in front of the test |
 
 The last four kinds change what a program does, not only when memory is freed.
 In the conformance case `stor3-run-a-handle-is-released-where-its-block-ends`,
@@ -348,6 +348,13 @@ Two tests may each join a call while the other stands. Each alone is then
 redundant, and deleting one makes the other decided, so a round of the request
 deletes one test of the unit's functions that start a call under a binding
 (`of_two_tests_that_each_keep_a_join_one_is_deleted`).
+
+A test can be decided for several of these reasons at once. The repair then has
+a step for each, in an order that keeps the calls, releases and joins in the
+order the program had them
+(`the_repair_of_a_test_decided_for_several_reasons_makes_up_for_each`). A call
+bound in front of the test can itself move an earlier call's join past it, so
+that join is then named first.
 
 ## Rerun
 

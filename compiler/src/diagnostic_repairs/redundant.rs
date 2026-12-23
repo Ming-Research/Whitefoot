@@ -13,6 +13,8 @@
     )
 )]
 
+use crate::semantic::kernel::redundancy::Change;
+
 /// What a redundant rejection's repair deletes, with the source spellings
 /// its words name.
 #[derive(Clone, Copy, Debug)]
@@ -22,21 +24,18 @@ pub(crate) enum RedundantWords<'a> {
     Test { condition: &'a str, keep: bool, later: bool },
     /// The test of a value `if` link decided `keep`.
     ValueIf { condition: &'a str, keep: bool },
-    /// The test of a decided value `if` link whose kept branch leaves the
-    /// `let` no form it can take.
-    SeveralDeliveries { condition: &'a str, keep: bool },
-    /// The test of a decided link whose kept branch's block, at its end,
-    /// releases a binding whose release does work or joins a strand it
-    /// started; `value` for a value `if`.
-    DelayedBlockEnd { condition: &'a str, keep: bool, value: bool },
-    /// The test of a decided link whose condition calls a function; `later`
-    /// for a link after the first of its chain, `value` for a value chain's
-    /// first link.
-    LostCall { condition: &'a str, keep: bool, later: bool, value: bool },
-    /// The test of a decided link without which the joining statement of a
-    /// call started before the statement that holds the test would come
-    /// later; `value` for a value chain's first link.
-    EarlierJoin { condition: &'a str, keep: bool, value: bool },
+    /// The test of a decided link, which `changes` and `several` say why no
+    /// deletion alone repairs, all of them: `several` where the kept branch
+    /// leaves the `let` no form it can take. `later` for a link after the
+    /// first of its chain, `value` for a value chain's first link.
+    Decided {
+        condition: &'a str,
+        keep: bool,
+        later: bool,
+        value: bool,
+        several: bool,
+        changes: &'a [Change],
+    },
     /// An effect-row entry, covered by `covering` or exhibited by no access.
     RowEntry { entry: &'a str, covering: Option<&'a str> },
 }
@@ -78,51 +77,14 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
                 if keep { "always holds" } else { "never holds" }
             )
         }
-        RedundantWords::SeveralDeliveries { condition, keep } => {
-            let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
-            format!(
-                "`{condition}` {} here, and deleting the test alone leaves the `let` no form to take: end the {kept} branch in one statement that delivers on every path, such as a `give`, a `match`, or an `if` whose `else` holds the statements that now follow it; then delete the test and its {dead} branch, move the {kept} branch's other statements in front of the `let`, and bind the `let` to that statement",
-                if keep { "always holds" } else { "never holds" }
-            )
-        }
-        RedundantWords::DelayedBlockEnd { condition, keep, value } => {
-            let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
-            let (moved, rest) = if value {
-                (
-                    "other statements in front of the `let`",
-                    ", with the delivered value bound first where it reads one of them, and bind the `let` to what the branch delivers",
-                )
-            } else {
-                ("statements in front of the `if`", "")
-            };
-            format!(
-                "`{condition}` {} here, and deleting the test alone would delay the releases and joins at the {kept} branch's end: move the {kept} branch's {moved}, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`{rest}; then delete the test and its {dead} branch",
-                if keep { "always holds" } else { "never holds" }
-            )
-        }
-        RedundantWords::LostCall { condition, keep, later, value } => format!(
-            "`{condition}` {} here, and deleting the test alone would delete its call: {}, as `let answer = {condition};`, and test `answer` instead; that test can then be deleted alone",
-            if keep { "always holds" } else { "never holds" },
-            if later {
-                "write this `else if` as an `else` block whose first statement binds the call's result"
-            } else if value {
-                "bind the call's result in front of the `let`"
-            } else {
-                "bind the call's result in front of the `if`"
-            }
-        ),
-        RedundantWords::EarlierJoin { condition, keep, value } => {
-            let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
-            let rest = if value {
-                format!(", moving the {kept} branch's other statements in front of the `let` and binding the `let` to what the branch delivers")
-            } else {
-                String::new()
-            };
-            format!(
-                "`{condition}` {} here, and deleting the test alone would delay the join of a call started before it: in front of the statement that joins the call, name the call's binding, as `let done = seen;` names `seen`; then delete the test and its {dead} branch{rest}",
-                if keep { "always holds" } else { "never holds" }
-            )
-        }
+        RedundantWords::Decided {
+            condition,
+            keep,
+            later,
+            value,
+            several,
+            changes,
+        } => decided_fix(condition, keep, later, value, several, changes),
         RedundantWords::RowEntry {
             entry,
             covering: Some(covering),
@@ -138,11 +100,7 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         RedundantWords::Test { .. } | RedundantWords::ValueIf { .. } => format!(
             "{deletion}; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`"
         ),
-        RedundantWords::SeveralDeliveries { .. }
-        | RedundantWords::DelayedBlockEnd { .. }
-        | RedundantWords::LostCall { .. }
-        | RedundantWords::EarlierJoin { .. }
-        | RedundantWords::RowEntry { .. } => deletion,
+        RedundantWords::Decided { .. } | RedundantWords::RowEntry { .. } => deletion,
     };
     if unreachable.is_empty() {
         deletion
@@ -156,4 +114,75 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
                 .join(", ")
         )
     }
+}
+
+/// The words of a decided condition: what deleting its test alone would do,
+/// then a step for each, in the order that leaves the earlier join in front of
+/// the condition's call and both in front of the kept branch's statements, and
+/// the deletion last.
+fn decided_fix(condition: &str, keep: bool, later: bool, value: bool, several: bool, changes: &[Change]) -> String {
+    let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
+    let form = if value { "let" } else { "if" };
+    let other = if value { "other " } else { "" };
+    let mut losses = Vec::new();
+    let mut steps = Vec::new();
+    if changes.contains(&Change::EarlierJoin) {
+        losses.push("delay the join of a call started before it".to_owned());
+        steps.push(
+            "in front of the statement that joins that call, name its binding, as `let done = seen;` names `seen`"
+                .to_owned(),
+        );
+    }
+    let calls = changes.contains(&Change::LostCall);
+    if calls {
+        losses.push("lose the call the condition makes".to_owned());
+        steps.push(if later {
+            format!(
+                "write this `else if` as an `else` block that first binds the result of the condition's call, as `let answer = {condition};`, and then tests `answer` in an `if` with this link's branches"
+            )
+        } else {
+            format!("directly in front of the `{form}`, bind the result of the condition's call, as `let answer = {condition};`")
+        });
+    }
+    if several {
+        losses.push("leave the `let` no form to take".to_owned());
+        steps.push(format!(
+            "end the {kept} branch in one statement that delivers on every path, such as a `give`, a `match`, or an `if` whose `else` holds the statements that now follow it"
+        ));
+    }
+    let ends = changes.contains(&Change::BlockEnd);
+    if ends {
+        losses.push(format!("delay the releases and joins at the {kept} branch's end"));
+        steps.push(format!(
+            "move the {kept} branch's {other}statements in front of the `{form}`{}, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`{}",
+            if calls { ", after that binding" } else { "" },
+            if value {
+                ", with the delivered value bound first where it reads one of them"
+            } else {
+                ""
+            }
+        ));
+    }
+    let bound = if several { "that statement" } else { "what the branch delivers" };
+    steps.push(format!(
+        "delete the test and its {dead} branch{}",
+        match (value, ends) {
+            (false, _) => String::new(),
+            (true, true) => format!(", and bind the `let` to {bound}"),
+            (true, false) => {
+                format!(", move the {kept} branch's other statements in front of the `let`, and bind the `let` to {bound}")
+            }
+        }
+    ));
+    let last = losses.pop().unwrap_or_default();
+    let losses = if losses.is_empty() {
+        last
+    } else {
+        format!("{} and {last}", losses.join(", "))
+    };
+    format!(
+        "`{condition}` {} here, and deleting the test alone would {losses}: {}",
+        if keep { "always holds" } else { "never holds" },
+        steps.join("; then ")
+    )
 }

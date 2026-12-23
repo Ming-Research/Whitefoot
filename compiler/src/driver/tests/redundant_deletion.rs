@@ -22,7 +22,7 @@ use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::driver::redundant_deletion::{Carried, Judgment, Outcome, Span, apply, delete_redundant};
 use crate::driver::{CompilationFailure, canonical_syntax};
 use crate::semantic::kernel::certificate::rejection::Alternative;
-use crate::semantic::kernel::redundancy::{self, Deletion, Repair, entry_deletion};
+use crate::semantic::kernel::redundancy::{self, Change, Deletion, Repair, entry_deletion};
 use crate::semantic::kernel::state::recording::Recording;
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
 use crate::syntax::NodeId;
@@ -129,7 +129,7 @@ fn test_repair(inputs: &[SourceInput<'_>], check: Check<'_>, site: Span, keep: b
                     .map(|path| span_of(&view, path))
                     .collect(),
                 one_a_round: !form.function.waiting.context_awaits.is_empty(),
-                change: redundancy::change(&mut state, &form.form, &form.function, &condition, keep)
+                changes: redundancy::changes(&mut state, &form.form, &form.function, &condition, keep)
                     .expect("the released types are declared"),
             };
         }
@@ -227,7 +227,7 @@ fn entry_like(deletion: Deletion<Span>) -> Repair<Span> {
     Repair {
         deletion,
         then_unreachable: Vec::new(),
-        change: None,
+        changes: Vec::new(),
         one_a_round: false,
     }
 }
@@ -809,14 +809,26 @@ fn left_listed(name: &str, source: &str) {
     assert_eq!(text(&outcome.sources[0]), source, "{name}");
 }
 
+/// The words of a first link decided true, whose deletion makes `changes`.
+fn decided<'a>(condition: &'a str, value: bool, several: bool, changes: &'a [Change]) -> RedundantWords<'a> {
+    RedundantWords::Decided {
+        condition,
+        keep: true,
+        later: false,
+        value,
+        several,
+        changes,
+    }
+}
+
 /// [OP-5, DIAG-5] the repairs of a decided condition: of a kept branch that
 /// delivers through an `if` with no `else` before its `give`, of one that
 /// delivers below two `if`s, and of a kept branch whose block releases a cell
 /// at its end, as a statement and as a value.
 #[test]
 fn the_decided_condition_repairs_are_pinned() {
-    let several = |condition: &str| redundant_fix(RedundantWords::SeveralDeliveries { condition, keep: true }, &[]);
-    let words = "`x < 9_u64` always holds here, and deleting the test alone leaves the `let` no form to take: end the then branch in one statement that delivers on every path, such as a `give`, a `match`, or an `if` whose `else` holds the statements that now follow it; then delete the test and its else branch, move the then branch's other statements in front of the `let`, and bind the `let` to that statement";
+    let several = |condition: &str| redundant_fix(decided(condition, true, true, &[]), &[]);
+    let words = "`x < 9_u64` always holds here, and deleting the test alone would leave the `let` no form to take: end the then branch in one statement that delivers on every path, such as a `give`, a `match`, or an `if` whose `else` holds the statements that now follow it; then delete the test and its else branch, move the then branch's other statements in front of the `let`, and bind the `let` to that statement";
     pin_decided("before-give.wf", BEFORE_GIVE, several, words, "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if y < 4_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  return selected;\n}\n");
     pin_decided(
         "below-an-if.wf",
@@ -828,33 +840,15 @@ fn the_decided_condition_repairs_are_pinned() {
     pin_decided(
         "releases.wf",
         RELEASES,
-        |condition| {
-            redundant_fix(
-                RedundantWords::DelayedBlockEnd {
-                    condition,
-                    keep: true,
-                    value: false,
-                },
-                &[],
-            )
-        },
+        |condition| redundant_fix(decided(condition, false, false, &[Change::BlockEnd]), &[]),
         "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's statements in front of the `if`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`; then delete the test and its else branch",
         "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let cell = box_new::<u64>(value: x);\n  let seen = cell.inner;\n  release::<Box<u64>>(value: move cell);\n  return x;\n}\n",
     );
     pin_decided(
         "releases-value.wf",
         RELEASES_VALUE,
-        |condition| {
-            redundant_fix(
-                RedundantWords::DelayedBlockEnd {
-                    condition,
-                    keep: true,
-                    value: true,
-                },
-                &[],
-            )
-        },
-        "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's other statements in front of the `let`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`, with the delivered value bound first where it reads one of them, and bind the `let` to what the branch delivers; then delete the test and its else branch",
+        |condition| redundant_fix(decided(condition, true, false, &[Change::BlockEnd]), &[]),
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's other statements in front of the `let`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`, with the delivered value bound first where it reads one of them; then delete the test and its else branch, and bind the `let` to what the branch delivers",
         "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let cell = box_new::<u64>(value: x);\n  let seen = cell.inner;\n  release::<Box<u64>>(value: move cell);\n  let selected = seen;\n  return selected;\n}\n",
     );
 }

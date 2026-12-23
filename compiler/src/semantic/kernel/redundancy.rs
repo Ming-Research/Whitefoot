@@ -140,9 +140,11 @@ pub(crate) struct Repair<S> {
     /// order: the repair's words direct deleting them, and the request lists
     /// them and deletes none.
     pub(crate) then_unreachable: Vec<S>,
-    /// What the deletion would lose or delay. The condition is then decided and not
-    /// redundant [OP-5]: the request carries nothing out and lists the test.
-    pub(crate) change: Option<Change>,
+    /// Everything the deletion would lose or delay, in the order the repair's
+    /// steps make up for it. Where there is any, the condition is decided and
+    /// not redundant [OP-5]: the request carries nothing out and lists the
+    /// test.
+    pub(crate) changes: Vec<Change>,
     /// Whether the condition stands in a function that starts a call under a
     /// binding, where deleting one test can make another decided: two tests
     /// may each keep a strand's join in place only while the other stands. A
@@ -201,7 +203,7 @@ impl<S> Repair<S> {
                 Deletion::RemoveRowEntry { entry } => Deletion::RemoveRowEntry { entry: site(entry) },
             },
             then_unreachable: self.then_unreachable.into_iter().map(site).collect(),
-            change: self.change,
+            changes: self.changes,
             one_a_round: self.one_a_round,
         }
     }
@@ -304,7 +306,7 @@ pub(crate) fn condition(
                 repair: Repair {
                     deletion,
                     then_unreachable: then_unreachable(form, at, keep),
-                    change: change(state, form, function, at, keep)?,
+                    changes: changes(state, form, function, at, keep)?,
                     one_a_round: !function.waiting.context_awaits.is_empty(),
                 },
             })));
@@ -342,7 +344,7 @@ pub(crate) fn certificate(
                     invariant: invariant.clone(),
                 },
                 then_unreachable: Vec::new(),
-                change: None,
+                changes: Vec::new(),
                 one_a_round: false,
             },
         })),
@@ -370,7 +372,7 @@ pub(crate) fn entry_deletion<S: Clone>(entry: S, covering: Option<String>) -> Re
         repair: Repair {
             deletion: Deletion::RemoveRowEntry { entry },
             then_unreachable: Vec::new(),
-            change: None,
+            changes: Vec::new(),
             one_a_round: false,
         },
     }
@@ -461,35 +463,43 @@ fn earlier_link(form: &IrFunction, link: usize) -> Option<(usize, IrBlockId)> {
 }
 
 /// [OP-5, STOR-3, TYPE-12, WAIT-3] what deleting the test of the condition
-/// and keeping its `keep` branch changes, if anything: it loses a call the
-/// condition makes, or delays a join the checker's
-/// join plan says it moves ([`crate::semantic::model::CheckedMovedJoin`]), or
+/// and keeping its `keep` branch changes: it loses a call the condition makes,
+/// or delays a join the checker's join plan says it moves
+/// ([`crate::semantic::model::CheckedMovedJoin`]), or
 /// a release that does work, where the deletion leaves the branch's
 /// statements in the enclosing block and an edge from the branch to what
 /// follows the whole statement releases a binding the branch's own block
 /// declares. A later link keeps its branch as a block of its chain, and a
-/// branch that returns, or leaves for a loop, releases where it does today.
-pub(crate) fn change(
+/// branch that returns, or leaves for a loop, releases where it does today. A
+/// condition that calls a function delays a join also where its call, left as
+/// a statement in front of the kept branch's, would run before the join.
+pub(crate) fn changes(
     state: &mut State<'_>,
     form: &IrFunction,
     function: &CheckedFunction,
     at: &Condition,
     keep: bool,
-) -> Result<Option<Change>, StateFailure> {
-    if calls(form, at) {
-        return Ok(Some(Change::LostCall));
-    }
+) -> Result<Vec<Change>, StateFailure> {
+    let calls = calls(form, at);
     let moved = |earlier: bool| {
-        function
-            .waiting
-            .moved_joins
-            .iter()
-            .any(|moved| moved.link == at.link && moved.keep == keep && moved.earlier == earlier)
+        function.waiting.moved_joins.iter().any(|moved| {
+            moved.link == at.link
+                && moved.keep == keep
+                && moved.earlier == earlier
+                && moved.condition_stays == calls
+        })
     };
-    if moved(false) || delays_release(state, form, at, keep)? {
-        return Ok(Some(Change::BlockEnd));
+    let mut changes = Vec::new();
+    if moved(true) {
+        changes.push(Change::EarlierJoin);
     }
-    Ok(moved(true).then_some(Change::EarlierJoin))
+    if calls {
+        changes.push(Change::LostCall);
+    }
+    if moved(false) || delays_release(state, form, at, keep)? {
+        changes.push(Change::BlockEnd);
+    }
+    Ok(changes)
 }
 
 /// Whether evaluating the condition calls a function: an instruction of its

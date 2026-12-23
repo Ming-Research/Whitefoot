@@ -3275,6 +3275,9 @@ pub(crate) struct CheckedMovedJoin {
     /// Whether the start stands before the statement that holds the test,
     /// and not in the kept branch's own block.
     pub(crate) earlier: bool,
+    /// Whether the condition is evaluated in a statement of its own in front
+    /// of what is left, as a repair leaves one that calls a function.
+    pub(crate) condition_stays: bool,
 }
 
 /// [WAIT-3] where one bound context start is joined.

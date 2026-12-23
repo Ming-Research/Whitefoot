@@ -343,15 +343,19 @@ impl DeclarationInventory<'_> {
                 },
             };
             if delayed {
-                moved.push(CheckedMovedJoin {
-                    link: self.link_path(block)?,
-                    keep: self
-                        .tree
-                        .conditional_blocks(block)?
-                        .then_statements
-                        .contains(&wrapper),
-                    earlier: false,
-                });
+                let keep = self
+                    .tree
+                    .conditional_blocks(block)?
+                    .then_statements
+                    .contains(&wrapper);
+                for condition_stays in [false, true] {
+                    moved.push(CheckedMovedJoin {
+                        link: self.link_path(block)?,
+                        keep,
+                        earlier: false,
+                        condition_stays,
+                    });
+                }
             }
         }
         // The deletion takes away what makes a later statement of the
@@ -388,8 +392,12 @@ impl DeclarationInventory<'_> {
                 ConditionalAlternative::Chain(nested) => vec![nested],
             };
             let replaces_joined = self.replaced_statement(link)? == Some(joined);
+            let condition = self
+                .tree
+                .first_child_with(link, Production::Expr)?
+                .ok_or(invalid)?;
             for (keep, kept) in [(true, blocks.then_statements), (false, alternative)] {
-                let delayed = if replaces_joined {
+                let without_condition = if replaces_joined {
                     let mut first = None;
                     for &statement in &kept {
                         if self.is_executable(statement)? {
@@ -412,12 +420,21 @@ impl DeclarationInventory<'_> {
                             .sum::<usize>()
                         == 0
                 };
-                if delayed {
-                    moved.push(CheckedMovedJoin {
-                        link: self.link_path(link)?,
-                        keep,
-                        earlier: true,
-                    });
+                // Left as a statement, the condition stands before the kept
+                // branch's statements.
+                let with_condition =
+                    count(condition) == 0 && (replaces_joined || without_condition);
+                for (condition_stays, delayed) in
+                    [(false, without_condition), (true, with_condition)]
+                {
+                    if delayed {
+                        moved.push(CheckedMovedJoin {
+                            link: self.link_path(link)?,
+                            keep,
+                            earlier: true,
+                            condition_stays,
+                        });
+                    }
                 }
             }
         }

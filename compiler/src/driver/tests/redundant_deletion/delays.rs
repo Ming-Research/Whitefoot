@@ -6,8 +6,9 @@
 //! nothing else [DIAG-3], and a block's end joins its bound started strands
 //! and then releases its bindings [WAIT-3, STOR-3].
 
-use super::{Judgment, Outcome, SourceInput, canonical, checker_unit, delete_redundant, limits, one, pin_decided, program, span_of, text, with_main};
-use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
+use super::{Judgment, Outcome, SourceInput, canonical, checker_unit, decided, delete_redundant, limits, one, pin_decided, program, span_of, text, with_main};
+use crate::diagnostic_repairs::redundant::redundant_fix;
+use crate::semantic::kernel::redundancy::Change;
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
 use crate::syntax::views::SyntaxView;
 
@@ -131,14 +132,7 @@ fn delivers_after_a_start(last: &str) -> String {
 }
 
 fn delayed(condition: &str, value: bool) -> String {
-    redundant_fix(
-        RedundantWords::DelayedBlockEnd {
-            condition,
-            keep: true,
-            value,
-        },
-        &[],
-    )
+    redundant_fix(decided(condition, value, false, &[Change::BlockEnd]), &[])
 }
 
 /// The request deletes the one test of `items`, which leaves `expected`.
@@ -186,7 +180,7 @@ fn a_strand_joined_only_because_the_kept_branch_delivers_is_listed_and_left() {
         "gives.wf",
         &delivers_after_a_start("    give 1_u64;\n"),
         |condition| delayed(condition, true),
-        "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's other statements in front of the `let`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`, with the delivered value bound first where it reads one of them, and bind the `let` to what the branch delivers; then delete the test and its else branch",
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's other statements in front of the `let`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`, with the delivered value bound first where it reads one of them; then delete the test and its else branch, and bind the `let` to what the branch delivers",
         &closes_after("  let seen = spawn hold(handle: move second);\n  let done = seen;\n  let chosen = 1_u64;\n"),
     );
     listed(
@@ -362,20 +356,20 @@ fn a_join_no_statement_comes_before_is_not_moved() {
 /// statement and as a value.
 #[test]
 fn the_repairs_of_a_test_an_earlier_join_rests_on_are_pinned() {
-    let words = |value: bool| move |condition: &str| redundant_fix(RedundantWords::EarlierJoin { condition, keep: true, value }, &[]);
+    let words = |value: bool| move |condition: &str| redundant_fix(decided(condition, value, false, &[Change::EarlierJoin]), &[]);
     let started = "  let seen = spawn hold(handle: move second);\n  let y = x;\n";
     pin_decided(
         "earlier.wf",
         &closes_after(&format!("{started}  if x < 9_u64 {{\n    set y = 3_u64;\n  }} else {{\n    return False();\n  }}\n")),
         words(false),
-        "`x < 9_u64` always holds here, and deleting the test alone would delay the join of a call started before it: in front of the statement that joins the call, name the call's binding, as `let done = seen;` names `seen`; then delete the test and its else branch",
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the join of a call started before it: in front of the statement that joins that call, name its binding, as `let done = seen;` names `seen`; then delete the test and its else branch",
         &closes_after(&format!("{started}  let done = seen;\n  set y = 3_u64;\n")),
     );
     pin_decided(
         "earlier-value.wf",
         &closes_after(&format!("{started}  let chosen = if x < 9_u64 {{\n    set y = 3_u64;\n    give 1_u64;\n  }} else {{\n    give seen;\n  }}\n")),
         words(true),
-        "`x < 9_u64` always holds here, and deleting the test alone would delay the join of a call started before it: in front of the statement that joins the call, name the call's binding, as `let done = seen;` names `seen`; then delete the test and its else branch, moving the then branch's other statements in front of the `let` and binding the `let` to what the branch delivers",
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the join of a call started before it: in front of the statement that joins that call, name its binding, as `let done = seen;` names `seen`; then delete the test and its else branch, move the then branch's other statements in front of the `let`, and bind the `let` to what the branch delivers",
         &closes_after(&format!("{started}  let done = seen;\n  set y = 3_u64;\n  let chosen = 1_u64;\n")),
     );
 }

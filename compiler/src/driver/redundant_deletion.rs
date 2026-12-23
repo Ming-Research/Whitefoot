@@ -263,7 +263,7 @@ pub(crate) fn apply(
         if repair.one_a_round && carried_one {
             continue;
         }
-        let deletion = if repair.change.is_some() {
+        let deletion = if !repair.changes.is_empty() {
             None
         } else {
             sources.deletion(&repair.deletion)?
