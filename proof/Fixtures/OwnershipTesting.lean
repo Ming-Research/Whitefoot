@@ -2866,7 +2866,8 @@ def nestedReturn (L : Lowered) (path : List Nat) :
   (some ((4, true, false, []), true, []))
 
 /-- The saved place moved to its parent `z.0`, which is strictly above the
-entry target of `g` and is what `c` was passed. -/
+entry target of `g` and is what `c` was passed. `g`'s row does not cover it,
+so the actions of `g`'s step do not match its node. -/
 def returnAbove : Lowered :=
   { returnNested with
     patch := [((2, 0), patchRow (fun _ v => v) fun
@@ -2875,7 +2876,7 @@ def returnAbove : Lowered :=
 
 #eval expectEq "the frame whose entry target the moved write removes"
   ((nestedReturn returnAbove [0]).map fun r => r.2.2.contains ("FrameAgrees", "function 2 node 1")) (some true)
-#eval expectEq "the moved place is not the update's"
-  (firstUnrealized returnAbove) (some "function 2 node 0: what it leaves")
+#eval expectEq "the moved place is outside the row of g"
+  (firstUnrealized returnAbove) (some "function 2 node 0")
 
 end OwnTesting
