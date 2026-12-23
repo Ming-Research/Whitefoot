@@ -22,6 +22,7 @@
 pub(crate) mod accesses;
 pub(crate) mod compare;
 pub(crate) mod constants;
+mod dependencies;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -31,6 +32,7 @@ pub(crate) mod recording;
 mod reading;
 mod references;
 pub(crate) mod rows;
+mod sums;
 mod table;
 mod targets;
 pub(crate) mod types;
@@ -379,6 +381,12 @@ impl<'f> State<'f> {
     /// Whether `block` lies inside some loop.
     pub(crate) fn in_loop(&self, block: IrBlockId) -> bool {
         self.graph.in_loop(block.index())
+    }
+
+    /// The blocks of the innermost loop `block` is in, none where it is in
+    /// no loop.
+    pub(crate) fn innermost_loop(&self, block: IrBlockId) -> &[usize] {
+        self.graph.innermost_loop(block.index())
     }
 
     /// The checked type a value is read at, where the table records one.

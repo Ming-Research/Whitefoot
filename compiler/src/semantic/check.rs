@@ -709,6 +709,9 @@ struct BodyChecker {
     /// Resolved origins established by this structural function attempt.
     /// Every retry starts fresh; only its complete final walk is published.
     reference_origins: Vec<Places>,
+    /// [SHARE-2] the key sets each holder depends on, gathered with its
+    /// origins.
+    reference_key_sets: Vec<Places>,
     /// [SHARE-2] how many atomic statements enclose the construct being
     /// checked: inside one, a waiting call or another atomic statement is
     /// refused.
@@ -1447,7 +1450,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             function.body_disposition = function.entailment.body_disposition;
         }
         let baseline_functions = functions.iter().collect::<Vec<_>>();
-        let ranges = super::range_judgment::judge_program(
+        let mut ranges = super::range_judgment::judge_program(
             &baseline_functions,
             &self.types.nominals,
             &self.types.elements,
@@ -1458,6 +1461,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         );
         #[cfg(test)]
         self.record_apart_verdicts(&functions, &ranges);
+        self.types.drop_decided_range_issues(&baseline_functions, &mut ranges);
         if self.reject_entailment {
             let mut rejections = Vec::new();
             let mut rejected = vec![false; baseline_functions.len()];
@@ -1474,8 +1478,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     .types
                     .entailment_rejection_after_range(
                         function,
-                        &ranges[index].discharged,
-                        &ranges[index].inconclusive,
+                        &baseline_functions,
+                        &ranges[index],
                     )
                     .map_err(|stop| {
                         self.explain_summary_stop(
@@ -1992,8 +1996,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .ok_or(SemanticCompilerFailure::CounterOverflow)?;
             let local = self.types.parameter_local(parameter, binding)?;
             if let Some(reference) = &local.reference {
-                self.body
-                    .record_reference_origins(binding, &reference.paths);
+                self.body.record_reference(binding, reference);
             }
             bindings.insert(parameter.declaration, local);
             parameters.push(CheckedParameter {
@@ -2433,6 +2436,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
+            reference_key_sets: std::mem::take(&mut self.body.reference_key_sets),
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
             call_separations: {
                 let open = std::mem::take(&mut self.body.open_pairs);

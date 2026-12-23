@@ -34,23 +34,24 @@ their time limit on the runner. Paths at joins without a loop were not counted.
 rejected if more than one shape of one root enters a header there, or if a
 program accepted before is refused.
 
-## #1751's first count
+## #1751's count, before this rule
 
-Run 51318035342, commit `20d124af7` of #1751's branch, before #1664. In the
-conformance cases, the draft's cases and the whole programs, a reference enters
-a header with at most 1 place of one root. Firn, Halo and Snowghost have no
-such reference.
+Runs 51360788309 and 51364519684, commits `f3a1a7ecc` and `a59854c3e`, before
+#1664 (`research/investigations/checker-case-counts/RESULTS.md`, "Paths at a
+loop's header"). In the conformance cases, the draft's cases and the whole
+programs, at most 1 shape of one root enters a header. Firn, Halo and
+Snowghost carry no reference through a header that they rebind.
 
-The same count gives 2 shapes of one root at two headers of the conformance
-cases, and names `inspect` in `ref1-pos-wildcard-three-holder-join`. These do
-not enter: for a root that no entering path has, the instrument counts the
-shapes the loop's own rebindings add. By reading, the two are `a` and `b`,
-which enter at `first`; the loop gives each `second` and then places below it.
-The draft made one cover of these before the rule changed, too.
+The loop's own back edges carry 2 shapes of one root at 20 descriptions and 3
+at 2, five functions of `tests/programs/owned_link_cursors.wf` among them.
+These do not enter, and the draft made one cover of them before the rule
+changed, too.
 
-That case is accepted, and `ref2-neg-wildcard-three-holder-join` is refused at
-[REF-2], under the active and the draft's rules alike, with the rule (run
-51321817972) and with the headers as they were before it (run 51321824543).
+`ref1-pos-wildcard-three-holder-join`, one of these programs, is accepted, and
+`ref2-neg-wildcard-three-holder-join` is refused at [REF-2], under the active
+and the draft's rules alike, with the rule (run 51321817972) and with the
+headers as they were before it (run 51321824543). The others are to be
+compared in the same way.
 
 The count is to be run once more on this rule's branch after #1664 merges.
 

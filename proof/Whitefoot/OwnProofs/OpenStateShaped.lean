@@ -3,7 +3,6 @@ import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.RowShape
 import Whitefoot.OwnProofs.Suspended
-import Whitefoot.OwnProofs.WaitingCreate
 
 /-!
 # The state of an open statement on entry to a row
@@ -486,7 +485,7 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
       refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self fun _ _ _ _ h => nomatch h))
       intro same
       have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-      have fresh := WaitingCreate.unheld reach (strand?_of_nodup nd hy) f.origin
+      have fresh := Hold.unheld reach (strand?_of_nodup nd hy) f.origin
       have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
       rw [S.hM1c] at eq
       exact fresh (eq ▸ ho)

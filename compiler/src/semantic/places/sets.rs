@@ -98,6 +98,7 @@ impl Kept {
                 step: match kept.step {
                     PlaceStep::Index(value) => PlaceStep::Index(one_index(value)),
                     PlaceStep::Page(value) => PlaceStep::Page(one_index(value)),
+                    PlaceStep::Entries(value) => PlaceStep::Entries(one_value(value)),
                     PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
                         start: one_value(range.start),
                         end: one_value(range.end),
