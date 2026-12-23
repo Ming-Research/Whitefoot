@@ -1077,7 +1077,6 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent}
 
-omit [DecidableEq Ty] in
 /-- The activations of a stack's frames decrease. -/
 private theorem StackBelow.order : ∀ {now : Store} {n : Nat} {frames : List (Frame P)}, StackBelow R now n frames →
     frames.Pairwise (fun f g => g.act.2 < f.act.2)
