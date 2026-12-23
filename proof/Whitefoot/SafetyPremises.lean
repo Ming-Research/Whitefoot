@@ -121,8 +121,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   nothing of its state, a result no binding receives owns nothing, and their
   edges leave no owner to a return or a scope's end. Each is decided on
   the bodies and is of the form the construct table gives them (part L2,
-  #762); `states` also needs chapter 12's judgment of those statements read on
-  these bodies (#1877).
+  #762), but for two: `states` also needs chapter 12's judgment of those
+  statements read on these bodies (#1877), and `results` needs the table's
+  `expr_stmt` row to give a dropped result that is not primitive a binding and
+  its release, where it gives the call no destination (#1225).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
