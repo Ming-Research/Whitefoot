@@ -146,6 +146,27 @@ def morePositives : List (String × Both) :=
 
 #eval expectNone "views that should agree" (morePositives.flatMap fun (n, x) => x.failures.map fun f => s!"{n}: {f}")
 
+/-- A program whose functions require nothing is within the limit on
+parameters: there is no requirement for the row to stand without. -/
+theorem rowAlone (x : Both) (h : (x.prog.all fun f => f.boundary.requires.isEmpty) = true) :
+    RowAloneSeparates x.prog x.states := by
+  intro f hf i p q apart
+  have none : f.boundary.requires = [] := List.isEmpty_iff.mp (List.all_eq_true.mp h f hf)
+  have same : ({ f.boundary with requires := [] } : Boundary T Clause) = f.boundary := by
+    cases hb : f.boundary
+    rw [hb] at none
+    dsimp only at none
+    subst none
+    rfl
+  rw [same]
+  exact apart
+
+theorem positives_within : ∀ x ∈ positives ++ morePositives, RowAloneSeparates x.2.prog x.2.states := by
+  intro x hx
+  have all : ((positives ++ morePositives).all fun x =>
+      x.2.prog.all fun f => f.boundary.requires.isEmpty) = true := by decide
+  exact rowAlone x.2 (List.all_eq_true.mp all x hx)
+
 -- The loop's reference is known only below `t^` where the body writes it.
 #guard match (carried.low.prog[1]?).bind fun b => ((analyzeBody cells (carried.pr 1) b).pass.ins[5]?).bind id with
   | some st => (resolve st (via "cur" [.field 1])) == [.cover ⟨.refParam "t", []⟩ (2, "cur") [.field 1]]
