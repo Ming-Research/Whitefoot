@@ -275,13 +275,14 @@ private theorem selected_targets (d : RowContext C P Ty) {x : RowAccess d.toRowR
 
 /-- After the last binding of a reference variable, each place its
 selection holds that qualifies is a filled slot in the store the binding
-leaves, where the event boundaries satisfy `BoundaryOccupied` and
-`EntryInnerFilled`. The access need not be one a valid holder survives. -/
+leaves, where the event boundaries no later than the binding satisfy
+`BoundaryOccupied` and `EntryInnerFilled`. The access need not be one a valid holder survives. -/
 theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Holder Ty}
     {w : RowSelection Ty}
     (binds : BindsRoot (.binding d.f.act h.name) x.added)
     (selected : RowSelected d.toRowRun h x.after (x.prior ++ x.added) w)
     (boundaries : ∀ pre s prior, d.boundary pre s prior →
+      (RowEvent.accesses prior).length ≤ (RowEvent.accesses x.prior).length →
       BoundaryOccupied d pre s ∧ EntryInnerFilled d s) :
     ∀ q ∈ w.targets, Qualifies d q →
       slotFilled d.R.tc x.after (d.R.rootTy d.st.frames x.after) q = true := by
@@ -316,7 +317,10 @@ theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) 
       (d.position_of_boundary pre s prior before).2.2.2.1
     have eqs : s' = s := Option.some.inj (snap.symm.trans startStore)
     subst s'
-    obtain ⟨occ, inner⟩ := boundaries pre s prior before
+    have atCut : (RowEvent.accesses prior).length = (d.captures pre).accesses := by
+      rw [(d.capturePositions pre).2.1]
+      exact before.2.1
+    obtain ⟨occ, inner⟩ := boundaries pre s prior before (by omega)
     have filled := formed_filled d split before bound capture occ inner q
       (by rw [← targets]; exact hq) qual
     obtain ⟨u, later, after⟩ := d.boundary_exists (pre ++ [e]) ⟨post, by simp [split]⟩
@@ -347,7 +351,7 @@ theorem rowBindingOccupied_of_boundaries
       BoundaryOccupied d pre s ∧ EntryInnerFilled d s) :
     RowBindingOccupied := by
   intro C P Ty instCode instEq d x h w _ _ binds selected q hq qual
-  exact occupied_of_boundary d x binds selected (boundaries C P Ty d) q hq qual
+  exact occupied_of_boundary d x binds selected (fun pre s prior cut _ => boundaries C P Ty d pre s prior cut) q hq qual
 
 end Occupancy
 
