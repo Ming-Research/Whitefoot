@@ -663,3 +663,48 @@ fn a_restatement_in_a_public_caller_does_not_redeclare_a_route_binder_of_its_int
         returns,
     ));
 }
+
+/// [TYPE-6] a `doc` text declares no name.
+#[test]
+fn a_restatement_beside_a_doc_that_names_a_definition_is_offered() {
+    repaired(restate(
+        &sum_callee(),
+        SIGNATURE,
+        &[],
+        &format!("  doc \"Callers define d3, and the invariant small holds.\";\n{CALL}"),
+    ));
+}
+
+/// The callee whose clause reads `bound`, and a caller that assigns a field
+/// the clause does not read, passing `argument`: the requirement offered
+/// names the unchanged field and is accepted [REL-6].
+#[track_caller]
+fn required_beside_an_assigned_field(parameter: &str, bound: &str, argument: &str) {
+    let callee = format!(
+        "struct Limits {{\n  limit: u64;\n  other: u64;\n}}\n\nfn need(v: &[u64], {parameter}) -> out: unit pure contract {{\n  requires forall small(k in 0_u64..v^.len): v^[k] < {bound};\n}} {{\n  return unit;\n}}\n\n"
+    );
+    let body = format!("  set s.other = 1_u64;\n  need(v: v, {argument});\n");
+    let signature = "s: Limits, v: &[u64]) -> result: unit pure";
+    let rejection = said(&format!("{callee}{}{MAIN}", relay(signature, &[], &body)));
+    let written = "requires forall small(k in 0_u64..v^.len): v^[k] < s.limit;";
+    assert!(
+        rejection.contains(&format!("add `{written}` to the function")),
+        "{rejection}"
+    );
+    let applied = relay(signature, &[written.to_owned()], &body);
+    assert_eq!(
+        said(&format!("{callee}{applied}{MAIN}")),
+        "accepted",
+        "{rejection}"
+    );
+}
+
+#[test]
+fn a_requirement_over_a_field_passed_beside_an_assigned_field_is_offered() {
+    required_beside_an_assigned_field("n: u64", "n", "n: s.limit");
+}
+
+#[test]
+fn a_requirement_over_a_field_of_a_passed_struct_beside_an_assigned_field_is_offered() {
+    required_beside_an_assigned_field("t: Limits", "t.limit", "t: s");
+}
