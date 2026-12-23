@@ -13,6 +13,7 @@ mod invariants;
 mod joined_values;
 mod listed_reads;
 mod probes;
+mod random_joins;
 mod read_arms;
 mod read_exchanges;
 mod read_growth;
