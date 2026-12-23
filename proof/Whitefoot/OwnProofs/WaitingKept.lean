@@ -44,6 +44,7 @@ open StoreEdits RowEdits WaitingWrites RowKept RowHeldFit StrandLocal
 section Names
 variable {Ty : Type} [DecidableEq Ty] {s t : Store} {b : Body Ty} {act : ActId}
 
+omit [DecidableEq Ty] in
 /-- Where no argument temporary holds a reference, each place the activation
 may write is one an entry selects below its parameter's target. -/
 theorem written_entry {q : Place} (empty : noPreparedRefs s act = true) (hq : q ∈ writeEntryPlaces s b act) :
@@ -355,6 +356,7 @@ theorem targets_mem {v : Held} {z : Place} (hz : z ∈ v.targets.getD []) : ∃ 
   | none => simp [ht] at hz
   | some ts => exact ⟨ts, rfl, by simpa [ht] using hz⟩
 
+omit [Code C P] in
 /-- A place under one the frame above may write, or in a root the frames from
 `g` down do not name, is in no binding of `g` that is not live. -/
 theorem dead_apart {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m g above fn r b a)

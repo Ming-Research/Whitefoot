@@ -62,6 +62,7 @@ omit [DecidableEq Ty] in
 theorem still_around {r : Root} (ne : q.root ≠ r) : (around q).still r :=
   .inl (ov_overlaps_of_root ne)
 
+omit [DecidableEq Ty] in
 /-- No step of a storage's type ends at its slots component. -/
 theorem slots_untyped {o : Place} {T A : Ty} (storage : RowEdit.storageAt tc s rt o = some T)
     (address : RowEdit.addressTy tc s rt (o.below [Layout.slots]) = some A) : False := by
@@ -488,7 +489,7 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
       have out := h.outside (dest_foot d.reached d.running h.suffix hp typed)
       have eq : d.R.rootTy callers y.store p.root = d.R.rootTy (g :: rest) y.store p.root := by
         rw [k.types out.own, Realized.rootTy_store k.sequential (g :: rest) y.store d.m.store] at *
-        exact suffix_root d.reached h.strand h.suf typed
+        exact suffix_root d.reached (Here.strand (d := d)) h.suf typed
       have safe := (settled' p (List.mem_append_right _ hp)).1
       refine Bool.and_eq_true_iff.mpr ⟨k.write.chain.typed safe typed, ?_⟩
       rw [← filled_root eq, k.write.chain.filled safe, filled_root eq]
@@ -532,6 +533,7 @@ theorem source_dead (wf : heldWellFormed d.m.store g.act = true) {x : String} (o
   · rw [root] at root'
     cases root'
 
+omit h in
 /-- No entry target the caller's row reaches lies strictly inside the place
 written. -/
 theorem source_entries (apart : rowsApartHeld d.m.store b g.act = true)
@@ -705,7 +707,7 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
   refine h.resumeVal hs installed
     ⟨_, _, _, _, here.waits.point, here.waits.body, here.waits.state, ?_⟩ ?_
   · exact after.frame here share dead
-      (fun _ row _ root _ hz => after.source_entries here src parts.1 parts.2 row root hz)
+      (fun _ row _ root _ hz => after.source_entries src parts.1 parts.2 row root hz)
       (fun z mem valid w root => by simpa using clear z mem valid w root) (fun _ mem => by cases mem) agreeY
   · exact after.below fs [] g ((List.suffix_cons f _).trans (by rw [← hs]; exact List.suffix_refl _))
       (After.source_apart here src fun o eq => by
