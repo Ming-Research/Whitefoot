@@ -940,6 +940,7 @@ import Whitefoot.ViewsProof.Order
 import Whitefoot.ViewsProof.Program
 import Whitefoot.ViewsProof.Pairs
 import Whitefoot.ViewsProof.Arguments
+import Whitefoot.ViewsProof.Consumed
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
