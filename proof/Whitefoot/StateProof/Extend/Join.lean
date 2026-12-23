@@ -625,8 +625,9 @@ theorem verParts_wf (hl : StateLaws σ) {st : State σ} (w : WF st) (fork : Stat
   unfold verParts
   split
   · exact ⟨Quiet.refl st, w⟩
-  · have h := foldl_placePart_wf hl ver.1 _ (st, []) w
-    exact h.trans (factsWF_foldl h.2 _ fun s _ ws b _ => addPart_wf ws ver.1 b).quiet
+  · have h : QuietWF st (verPlaced remaining st ver).1 := foldl_placePart_wf hl ver.1 _ (st, []) w
+    exact h.trans (factsWF_foldl (g := addPart ver.1) h.2
+      (verBounds σ fork remaining ver (verPlaced remaining st ver)).zipIdx fun s _ ws b _ => addPart_wf ws ver.1 b).quiet
 
 theorem foldl_verParts_wf (hl : StateLaws σ) (fork : State σ) (remaining : List (Nat × State σ)) :
     ∀ (l : List (JoinedVer σ)) (st : State σ), WF st → QuietWF st (l.foldl (verParts σ fork remaining) st)
