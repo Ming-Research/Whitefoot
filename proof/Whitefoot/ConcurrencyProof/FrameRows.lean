@@ -48,7 +48,7 @@ theorem writes (h : Pair Z A T o a b ks m n) (hy : T y) {hs : List ObjId} {ps : 
     ∃ n', writePairs n y hs ps = .ok n' ∧
       Pair Z A T o a b (ks ++ ps.flatMap fun x => written x.1 x.2) m' n' ∧
       m'.strands = m.strands ∧ m'.members = m.members ∧ n'.members = n.members := by
-  obtain ⟨t, u, rfl, right, ta, ua, keep⟩ := writesAlike ps (fun x hx => h.agree.places x.1 (hp x hx)) ok
+  obtain ⟨t, u, rfl, right, ta, ua, keep⟩ := FrameReads.writesAlike ps (fun x hx => h.agree.places x.1 (hp x hx)) ok
   exact ⟨_, right, (h.silent (h.agree.stores ta ua keep) rfl rfl).emit hy _, Machine.emit_strands _ _ _,
     emit_members _ _ _, emit_members _ _ _⟩
 
@@ -153,18 +153,18 @@ theorem write_keep (pre : a.trace.toList <+: m.trace.toList) (hr : m.record = tr
 theorem writes_named (pre : a.trace.toList <+: m.trace.toList) (hr : m.record = true) {hs : List ObjId}
     {ps : List (Place × Held)} (ok : writePairs m y hs ps = .ok m') {x : Place × Held} (hx : x ∈ ps) :
     EvKind.access { kind := .write, place := x.1 } ∈ (stepEvents a m').map (·.kind) := by
-  obtain ⟨t, _, rfl, _⟩ := writesAlike (n := m) ps (fun _ _ => reads_refl _ _) ok
+  obtain ⟨t, _, rfl, _⟩ := FrameReads.writesAlike (n := m) ps (fun _ _ => reads_refl _ _) ok
   exact kind_emit (m := { m with store := t }) pre hr
     (List.mem_flatMap.mpr ⟨x, hx, access_mem_ofWrite _ _ _⟩)
 
 theorem writes_grow (pre : a.trace.toList <+: m.trace.toList) (hr : m.record = true) {hs : List ObjId}
     {ps : List (Place × Held)} (ok : writePairs m y hs ps = .ok m') : a.trace.toList <+: m'.trace.toList := by
-  obtain ⟨t, _, rfl, _⟩ := writesAlike (n := m) ps (fun _ _ => reads_refl _ _) ok
+  obtain ⟨t, _, rfl, _⟩ := FrameReads.writesAlike (n := m) ps (fun _ _ => reads_refl _ _) ok
   exact pre.trans (emit_grows (m := { m with store := t }) hr _ _)
 
 theorem writes_record (hr : m.record = true) {hs : List ObjId} {ps : List (Place × Held)}
     (ok : writePairs m y hs ps = .ok m') : m'.record = true := by
-  obtain ⟨t, _, rfl, _⟩ := writesAlike (n := m) ps (fun _ _ => reads_refl _ _) ok
+  obtain ⟨t, _, rfl, _⟩ := FrameReads.writesAlike (n := m) ps (fun _ _ => reads_refl _ _) ok
   rw [emit_eq _ _ _ (show ({ m with store := t } : Machine P).record = true from hr)]
   exact hr
 
@@ -214,7 +214,8 @@ theorem heldAlike {act : ActId} (h : SameAct m n act) (um : (m.store.roots.map (
       subst hz
       exact mem_of_root ((h.roots name).symm.trans (Store.root?_of_mem um mem))
     | _ => simp at eq
-  exact Bool.eq_iff_iff.mpr ⟨one h um, one ⟨h.live.symm, fun x => (h.roots x).symm, fun x => (h.ended x).symm⟩ un⟩
+  exact Bool.eq_iff_iff.mpr ⟨one h um,
+    one ⟨h.live.symm, fun x => (h.roots x).symm, fun x => (h.ended x).symm⟩ un⟩
 
 /-! ## The control of a row -/
 
@@ -234,6 +235,13 @@ theorem lastReturn_members (m : Machine P) (y : StrandId) (act : ActId) :
     (m.lastReturn y act).members = m.members := by
   rcases Machine.lastReturn_cases m y act with ⟨_, e⟩ | ⟨_, e⟩ <;> rw [e]
   exact emit_members _ _ _
+
+/-- An `if` that gives `z` gives it by one of its branches. -/
+theorem of_ite {α : Sort _} {p : Prop} [Decidable p] {x y z : α} (h : (if p then x else y) = z) :
+    (p ∧ x = z) ∨ (¬p ∧ y = z) := by
+  by_cases c : p
+  · exact .inl ⟨c, (ite_eq_left c).symm.trans h⟩
+  · exact .inr ⟨c, (ite_eq_right c).symm.trans h⟩
 
 section Control
 
@@ -270,41 +278,34 @@ theorem retAlike {results : List Owned} (h : Pair Z A (· = st.id) f.origin a b 
   cases callers with
   | nil =>
     simp only [applyControl] at ok
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨c0, ok⟩
     · cases ok
-    rename_i c0
-    split at ok
-    · rename_i c1
-      cases ok
+    rcases of_ite ok with ⟨c1, ok⟩ | ⟨c1, ok⟩
+    · cases ok
       exact ending _ (by
         simp only [applyControl]
         rw [ite_eq_right c0, ite_eq_left c1])
-    rename_i c1
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨c2, ok⟩
     · cases ok
-    rename_i c2
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨c3, ok⟩
     · cases ok
-    rename_i c3
-    split at ok
-    · rename_i c4
-      split at ok
+    rcases of_ite ok with ⟨c4, ok⟩ | ⟨c4, ok⟩
+    · rcases of_ite ok with ⟨_, ok⟩ | ⟨c5, ok⟩
       · cases ok
-      rename_i c5
-      split at ok
-      · rename_i c6
-        split at ok
+      rcases of_ite ok with ⟨c6, ok⟩ | ⟨_, ok⟩
+      · split at ok
         · rename_i walk rt rr
           split at ok
           · rename_i m₂ w
             cases ok
-            obtain ⟨n₂, okn, q, str, ml, mr⟩ :=
-              h.write rfl (places _ (write_named h.preL h.agree.recordL w)) w
-            refine ⟨_, _, ?_, q.setStrand { st with
+            have named := write_named h.preL h.agree.recordL w
+            obtain ⟨n₂, okn, q, str, ml, mr⟩ := h.write (p := discardedResultPlace f.act) rfl
+              (places { kind := .write, place := discardedResultPlace f.act } named) w
+            have q := q.setStrand { st with
                 frames := []
                 resultRelease := none
-                pending := [.release (discardedResultPlace f.act) walk, .drop f.act] } rfl (here_of str here),
-              ml, mr, fun k hk => written_plain hk⟩
+                pending := [.release (discardedResultPlace f.act) walk, .drop f.act] } rfl (here_of str here)
+            refine ⟨_, _, ?_, q, ml, mr, fun k hk => written_plain hk⟩
             simp only [applyControl]
             rw [ite_eq_right c0, ite_eq_right c1, ite_eq_right c2, ← held, ite_eq_right c3, ite_eq_left c4,
               ite_eq_right c5, ite_eq_left c6]
@@ -312,54 +313,48 @@ theorem retAlike {results : List Owned} (h : Pair Z A (· = st.id) f.origin a b 
           · cases ok
         · cases ok
       · cases ok
-    · rename_i c4
-      cases ok
+    · cases ok
       obtain ⟨new, q, plain⟩ := h.lastReturn (y := st.id) rfl ha um un
-      refine ⟨new, _, ?_, q.setStrand { st with
+      have q := q.setStrand { st with
           completed := true
           frames := []
-          result := if (!(if (([] : List (Frame P)).isEmpty) = true then st.resultTo.toList else f.dests).isEmpty) = true
+          result := if (!(if (([] : List (Frame P)).isEmpty) = true then st.resultTo.toList
+              else f.dests).isEmpty) = true
             then results.head?.map Held.owned else none } rfl
-          (here_of (Machine.lastReturn_strands _ _ _) here),
-        lastReturn_members _ _ _, lastReturn_members _ _ _, plain⟩
+          (here_of (Machine.lastReturn_strands _ _ _) here)
+      refine ⟨new, _, ?_, q, lastReturn_members _ _ _, lastReturn_members _ _ _, plain⟩
       simp only [applyControl]
       rw [ite_eq_right c0, ite_eq_right c1, ite_eq_right c2, ← held, ite_eq_right c3, ite_eq_right c4]
   | cons g rest =>
     simp only [applyControl] at ok
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨c0, ok⟩
     · cases ok
-    rename_i c0
-    split at ok
-    · rename_i c1
-      cases ok
+    rcases of_ite ok with ⟨c1, ok⟩ | ⟨c1, ok⟩
+    · cases ok
       exact ending _ (by
         simp only [applyControl]
         rw [ite_eq_right c0, ite_eq_left c1])
-    rename_i c1
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨c2, ok⟩
     · cases ok
-    rename_i c2
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨c3, ok⟩
     · cases ok
-    rename_i c3
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨c4, ok⟩
     · cases ok
-    rename_i c4
+    generalize dests : (if _ then List.zip _ _ else ([] : List (Place × Held))) = ps at ok
     split at ok
     · rename_i m₂ w
       cases ok
       have p := (h.emitAlike (y := st.id) rfl (activationEnd_alike sa um un)).drop f.act
-      obtain ⟨n₂, okn, q, str, ml, mr⟩ :=
-        p.writes rfl (fun x hx => places _ (writes_named p.preL p.agree.recordL w hx)) w
-      refine ⟨activationEnd m f.act ++ _, _, ?_, by
-          rw [← List.append_assoc]
-          exact q.setStrand { st with frames := g :: rest } rfl
-            (here_of (str.trans (Machine.emit_strands _ _ _)) here),
-        ml.trans (emit_members _ _ _), mr.trans (emit_members _ _ _),
+      have named := fun (x : Place × Held) (hx : x ∈ ps) => writes_named p.preL p.agree.recordL w hx
+      obtain ⟨n₂, okn, q, str, ml, mr⟩ := p.writes rfl
+        (fun x hx => places { kind := .write, place := x.1 } (named x hx)) w
+      have q := q.setStrand { st with frames := g :: rest } rfl
+        (here_of (str.trans (Machine.emit_strands _ _ _)) here)
+      rw [List.append_assoc] at q
+      refine ⟨_, _, ?_, q, ml.trans (emit_members _ _ _), mr.trans (emit_members _ _ _),
         plain_append (fun k hk => ?_) fun k hk => writes_plain hk⟩
       · simp only [applyControl]
-        rw [ite_eq_right c0, ite_eq_right c1, ite_eq_right c2, ← held, ite_eq_right c3, ite_eq_right c4]
-        simp only [okn]
+        rw [ite_eq_right c0, ite_eq_right c1, ite_eq_right c2, ← held, ite_eq_right c3, ite_eq_right c4, dests, okn]
       · obtain ⟨_, rfl⟩ := activationEnd_scope hk
         exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
     · cases ok
@@ -399,15 +394,17 @@ theorem hostAlike {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place
         (((writes.map st.reached).zip
           (env.inputs.hostWrites f.origin (m.counts f.origin).hostCalls)).map Prod.snd) accs]
       have pre := writes_grow p.preL p.agree.recordL w
-      have named := fun x hx => writes_named p.preL p.agree.recordL w (x := x) hx
+      have named := fun (x : Place × Held) hx => write_keep pre (writes_record p.agree.recordL w) wd
+        (writes_named p.preL p.agree.recordL w (x := x) hx)
       obtain ⟨n₂, okn, q, str, ml, mr⟩ := p.writes rfl
-        (fun x hx => places _ (write_keep pre (writes_record p.agree.recordL w) wd (named x hx))) w
-      obtain ⟨n₃, okd, r, str', ml', mr'⟩ := q.write rfl (places _ (write_named q.preL q.agree.recordL wd)) wd
-      refine ⟨[_] ++ (_ ++ _), _, ?_, by
-          rw [← List.append_assoc, ← List.append_assoc]
-          exact r.setStrand { st with frames := { f with point := next } :: callers } rfl
-            (here_of (str'.trans (str.trans (Machine.emit_strands _ _ _))) here),
-        ml'.trans (ml.trans (emit_members _ _ _)), mr'.trans (mr.trans (emit_members _ _ _)),
+        (fun x hx => places { kind := .write, place := x.1 } (named x hx)) w
+      have last := write_named q.preL q.agree.recordL wd
+      obtain ⟨n₃, okd, r, str', ml', mr'⟩ := q.write (p := st.reached dest) rfl
+        (places { kind := .write, place := st.reached dest } last) wd
+      have r := r.setStrand { st with frames := { f with point := next } :: callers } rfl
+        (here_of (str'.trans (str.trans (Machine.emit_strands _ _ _))) here)
+      rw [List.append_assoc, List.append_assoc] at r
+      refine ⟨_, _, ?_, r, ml'.trans (ml.trans (emit_members _ _ _)), mr'.trans (mr.trans (emit_members _ _ _)),
         plain_append (fun k hk => ?_) (plain_append (fun k hk => writes_plain hk) fun k hk => written_plain hk)⟩
       · simp only [applyControl]
         rw [← same, ite_eq_right cw]
@@ -457,12 +454,12 @@ theorem controlAlike {ctl : Control P} (h : Pair Z A (· = st.id) f.origin a b k
       (bindEvents (f.origin, (m.counts f.origin).acts) args))) args) rfl rfl).emit (y := st.id) rfl
       (bindEvents (f.origin, (m.counts f.origin).acts) args)).setCounts
       { m.counts f.origin with acts := (m.counts f.origin).acts + 1 }
-    refine ⟨_, _, ?_, p.setStrand { st with
+    have q := p.setStrand { st with
         frames := { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
                     origin := f.origin } :: callers
         pending := st.pending ++ (rel.map fun (p, w) => (st.reached p, w)).map (fun (p, w) => Pending.release p w) ++
-          [Pending.drop f.act] } rfl (here_of (Machine.emit_strands _ _ _) here),
-      emit_members _ _ _, emit_members _ _ _, fun k hk => bind_plain hk⟩
+          [Pending.drop f.act] } rfl (here_of (Machine.emit_strands _ _ _) here)
+    refine ⟨_, _, ?_, q, emit_members _ _ _, emit_members _ _ _, fun k hk => bind_plain hk⟩
     simp only [applyControl]
     rw [ite_eq_right c0, ite_eq_right c1, ← same]
   | host fn args waits dest writes next => exact hostAlike h here ok places
@@ -471,10 +468,12 @@ theorem controlAlike {ctl : Control P} (h : Pair Z A (· = st.id) f.origin a b k
     split at ok
     · rename_i m₂ w
       cases ok
-      obtain ⟨n₂, okn, q, str, ml, mr⟩ := h.write rfl (places _ (write_named h.preL h.agree.recordL w)) w
-      refine ⟨_, _, ?_, (q.setCounts { m.counts f.origin with inputs := (m.counts f.origin).inputs + 1 }).setStrand
-          { st with frames := { f with point := next } :: callers } rfl (here_of str here),
-        ml, mr, fun k hk => written_plain hk⟩
+      have named := write_named h.preL h.agree.recordL w
+      obtain ⟨n₂, okn, q, str, ml, mr⟩ := h.write (p := st.reached dest) rfl
+        (places { kind := .write, place := st.reached dest } named) w
+      have q := (q.setCounts { m.counts f.origin with inputs := (m.counts f.origin).inputs + 1 }).setStrand
+        { st with frames := { f with point := next } :: callers } rfl (here_of str here)
+      refine ⟨_, _, ?_, q, ml, mr, fun k hk => written_plain hk⟩
       simp only [applyControl]
       rw [← same]
       simp only [okn]
@@ -521,19 +520,19 @@ theorem ret_leaves {results : List Owned} (here : (m.strand? st.id).isSome = tru
   cases callers with
   | nil =>
     simp only [applyControl] at ok
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
       simp only [over, Bool.false_and]
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
-    split at ok
-    · split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
+    · rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
       · cases ok
-      split at ok
+      rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
       · split at ok
         · split at ok
           · rename_i w
@@ -546,17 +545,18 @@ theorem ret_leaves {results : List Owned} (here : (m.strand? st.id).isSome = tru
       exact empty (Machine.lastReturn_strands _ _ _) rfl rfl
   | cons g rest =>
     simp only [applyControl] at ok
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
       simp only [over, Bool.false_and]
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
-    split at ok
+    rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
+    generalize (if _ then List.zip _ _ else ([] : List (Place × Held))) = ps at ok
     split at ok
     · rename_i m₂ w
       cases ok
@@ -656,12 +656,10 @@ theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
       unfold Machine.stepActs
       refine List.mem_append_right _ ?_
       simp only [hs, owes, mode, top]
-      have gone : ((commit m₁ e).ended.isNone && (commit m₁ e).store.acts.contains f.act &&
-          match (commit m₁ e).strand? st.id with
-          | some st' => st'.frames.any (·.act == f.act)
-          | none => false) = false := gone
-      rw [gone]
-      exact List.mem_singleton.mpr rfl)
+      have out : ∀ x : Bool, x = false → f.act ∈ (if x = true then [] else [f.act]) := by
+        rintro _ rfl
+        exact List.mem_singleton.mpr rfl
+      exact out _ gone)
   refine Pair.repeats (s := st.id) q ho (stepAt_of ((stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes
     mode top run').trans cn) turn) (ml.trans (afterRow_members _ _ _ _)) (mr.trans (afterRow_members _ _ _ _))
     (fun x hx => ?_) fun x hx => ?_
@@ -712,8 +710,9 @@ theorem resumeRepeats {k : Nat} {dest : Place} {ws : List Place} {next : P} {v :
     rw [w] at hn
     obtain ⟨rfl, rfl⟩ := StrandStep.next.inj hn
     have p := (Pair.start im inn ag).emit (y := st.id) rfl [.hostResume k]
-    obtain ⟨n₂, okn, q, str, ml, mr⟩ := p.write rfl
-      (named_of rfl (write_named p.preL p.agree.recordL w)) w
+    have named := write_named p.preL p.agree.recordL w
+    obtain ⟨n₂, okn, q, str, ml, mr⟩ := p.write (p := st.reached dest) rfl
+      (named_of (x := { kind := .write, place := st.reached dest }) rfl named) w
     have q := q.setStrand (Strand.goto { st with steps := st.steps + 1, mode := .run } next)
       (StepWalk.goto_id _ _) (by
         rw [StepWalk.goto_id]
@@ -763,7 +762,8 @@ theorem strandRepeats (rm : Reaches c env.unordered (Machine.start c) m)
         · rename_i t evs ctl hrow
           have row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl := hrow
           simp only [owes, mode, top, row] at rows
-          exact rowRepeats rm rn hs active going owes mode top row rows run turn' ag
+          rw [stepRow going hs active owes mode top row] at hn
+          exact rowRepeats rm rn hs active going owes mode top row rows hn turn' ag
     | joining ids cells next => simp [owes, mode] at rows
     | host k dest ws next produced =>
       cases produced with
@@ -927,14 +927,12 @@ theorem terminateRepeats (rm : Reaches c env.unordered (Machine.start c) m)
       endedByHost := true
       trace := if n.record then n.trace.push (terminated status) else n.trace })
     ⟨⟨p.recordL, p.recordR, rfl, p.counts, p.strands, p.places, fun act ha =>
-      ⟨(p.acts act ha).live, (p.acts act ha).roots, (p.acts act ha).ended⟩⟩, ⟨_, tl.symm⟩, ⟨_, tr.symm⟩, ?_, ?_⟩
+      ⟨(p.acts act ha).live, (p.acts act ha).roots, (p.acts act ha).ended⟩⟩,
+      ⟨_, tl.symm⟩, ⟨_, tr.symm⟩, ?_, ?_⟩
     rfl ?_ rfl rfl (fun x hx => by cases List.mem_singleton.mp hx) fun x hx => by cases List.mem_singleton.mp hx
-  · show EventsAlike (stepEvents m (commit _ [.host, .ending])) (stepEvents n (commit _ [.host, .ending]))
-    rw [evl, evr]
-    exact .refl _
-  · show (stepEvents m (commit _ [.host, .ending])).map (·.kind) = _
-    rw [evl]
-    rfl
+  · have alike : ∀ l l' : List Event, l = l' → EventsAlike l l' := fun l _ e => e ▸ .refl l
+    exact alike _ _ (evl.trans evr.symm)
+  · exact congrArg (List.map (·.kind)) evl
   · show (if n.hostMay env.unordered = true then terminateStep env.unordered n else none) = _
     rw [ite_eq_left (hostMay_of ag.ended may)]
     simp only [terminateStep, due]
