@@ -176,3 +176,6 @@ import Fixtures.DeclaredPlacesTesting
 import Fixtures.HeaderChanges
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
+import Fixtures.StatementStepsTesting
+import Fixtures.StartedCalls
+import Fixtures.StartedCallsTesting
