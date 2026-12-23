@@ -444,6 +444,45 @@ fn a_match_whose_arm_the_earlier_calls_ensures_separates_begins_a_run() {
     );
 }
 
+/// `check` reads what `near` defines, so no run holds it and the call before
+/// it: they may overlap only as a pair, which is a layer as a run is.
+#[test]
+fn a_pair_no_run_holds_yields_to_the_certificate_that_needs_its_call() {
+    let source = called(
+        "        if check(value: near) {
+          invariant small: at < 4_u64;
+          let v = out^[p];
+        }
+",
+    )
+    .replace(
+        "        let one = settled",
+        "        let near = base;\n        let one = settled",
+    );
+    assert!(source.contains("let near"), "{source}");
+    let judged = permissions(
+        &format!(
+            "fn check(value: u64) -> result: Bool pure {{
+  let small = value < 10_u64;
+  return small;
+}}
+
+{source}"
+        ),
+        "spread",
+    );
+    assert_eq!(loops(&judged), [true], "{judged:?}");
+    assert!(!together(&judged, ["settled", "check"]), "{judged:?}");
+    let denied = verdict(&judged, "settled", "check");
+    assert!(
+        matches!(
+            denied,
+            PermissionVerdict::Denied(Denial::SeparatesOuterIterations { .. })
+        ),
+        "{denied:?}"
+    );
+}
+
 /// What a call in an arm of an earlier member ensures is withheld as well.
 #[test]
 fn ensures_from_an_arm_of_an_earlier_member_is_withheld() {
@@ -518,6 +557,29 @@ fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) con
     let judged = permissions(&source(""), "split");
     assert!(together(&judged, ["ordered", "sort_n"]), "{judged:?}");
     let denied = verdict(&judged, "stamp", "stamp");
+    assert!(
+        matches!(
+            denied,
+            PermissionVerdict::Denied(Denial::SeparationRestsOnMember { .. })
+        ),
+        "{denied:?}"
+    );
+    // Where the match reads `near`, it overlaps the call only as a pair.
+    let paired = permissions(
+        &source("")
+            .replace(
+                "  let first = ordered",
+                "  let near = a;\n  let first = ordered",
+            )
+            .replace("match sort_n(n: a)", "match sort_n(n: near)"),
+        "split",
+    );
+    assert!(!together(&paired, ["ordered", "sort_n"]), "{paired:?}");
+    assert!(
+        verdict(&paired, "ordered", "sort_n").is_eligible(),
+        "{paired:?}"
+    );
+    let denied = verdict(&paired, "stamp", "stamp");
     assert!(
         matches!(
             denied,
@@ -670,6 +732,103 @@ fn of_two_loops_beside_each_other_only_the_one_the_certificate_needs_yields() {
     );
     assert_eq!(loops(&judged), [true, true, false], "{judged:?}");
     assert!(yields(&judged, 2), "{judged:?}");
+}
+
+/// `count` loops, beside each other or each inside the one before, whose
+/// reads only their own invariants keep in the outer iteration's elements,
+/// around or before `rest`.
+fn needed_loops(count: usize, nested: bool, rest: &str) -> String {
+    let mut open = String::new();
+    let mut close = String::new();
+    for index in 1..=count {
+        let end = "    }\n";
+        open.push_str(&format!(
+            "    for (
+      j{index} in 0_u64..steps,
+      invariant few{index}: j{index} <= 3_u64
+    ) {{
+      let p{index} = base +wrap j{index};
+      if p{index} < out^.len {{
+        let v{index} = out^[p{index}];
+      }}
+      if 3_u64 <= j{index} {{
+        loop @spin{index} {{
+          let idle{index} = 0_u64;
+        }}
+      }}
+"
+        ));
+        let place = if nested { &mut close } else { &mut open };
+        place.push_str(end);
+    }
+    format!("{open}{rest}{close}")
+}
+
+const CALM: &str = "    for (
+      m in 0_u64..steps,
+      invariant calm: m <= steps
+    ) {
+      for (
+        n in 0_u64..steps,
+        invariant still: n <= steps
+      ) {
+        let idle = n;
+      }
+    }
+";
+
+/// The certificate needs all the loops but the last two, which hold no access
+/// it compares. One judgment tells that, however many the others take.
+#[test]
+fn loops_without_an_access_keep_their_permission_when_the_judgments_are_used_up() {
+    for (count, nested) in [(4, false), (6, true)] {
+        let source = spread("", &needed_loops(count, nested, CALM));
+        let judged = permissions(&source, "spread");
+        let mut expected = vec![true];
+        expected.extend(vec![false; count]);
+        expected.extend([true, true]);
+        assert_eq!(loops(&judged), expected, "{source}\n{judged:?}");
+    }
+}
+
+/// The ledger names no single invariant as the cause, since all of a loop's
+/// are withheld at once, and says where a loop yields without a judgment.
+#[test]
+fn the_ledger_tells_what_a_certificate_was_judged_without() {
+    let source = format!(
+        "{}
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+",
+        spread("", &needed_loops(6, true, ""))
+    );
+    let (_, ledger) = crate::compile_with_permission_ledger(
+        &[crate::SourceInput::new("test.wf", source.as_bytes())],
+        crate::CompilerLimits::default(),
+        crate::OverlapLowering::On,
+    )
+    .expect("the program compiles");
+    let told = |reason: &str| {
+        ledger
+            .iter()
+            .filter(|line| line.starts_with("PAR loop") && line.contains(reason))
+            .count()
+    };
+    assert_eq!(
+        told(
+            "condition 6: apart(a, b) of a permitted loop around it is not proved without what this loop's header invariants say"
+        ),
+        4,
+        "{ledger:#?}"
+    );
+    assert_eq!(
+        told(
+            "condition 6: it is not known whether apart(a, b) of a permitted loop around it is proved without what this loop's header invariants say"
+        ),
+        2,
+        "{ledger:#?}"
+    );
 }
 
 /// The permissions of `spread` in the accepted program `source`, where `ask`
