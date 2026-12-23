@@ -81,7 +81,7 @@ condition of acceptance.
 | `faithful`, `covered` | `CoveredIn`: `EffectCover` (L4, proved) for the writes, the map between the views, and the read half | #1882, from #508's read half |
 | `faithful`, `sites` | `SitesFaithfulIn`: the rows of an overlapped run and their sites | #1882 |
 | `faithful`, `stayLocal` | `RowsStayLocalIn`: no row names a place its frame may not name | #1882 |
-| `faithful`, `counted` | `HandlesCountedIn` at each machine passed | #1798 |
+| `faithful`, `counted` | `HandlesCountedIn` at each machine passed. `countHandles` (`OwnProofs/CountSteps.lean`, #1798) proves it for every realized program from the agreement of the machines its run reaches and from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | #1798, proved; #814: the agreement; #1225: the three premises on rows |
 | `faithful`, `firstFrame` | `FirstFrameTailsIn`: PAR-1 lets no member with a tail transfer overlap | #1882 |
 | `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
 | `stops`, every other reason of chapter 12's | that contexts are joined, that statements begin on live objects, and that no row gives one of these texts of its own | #1882 |
@@ -93,7 +93,7 @@ condition of acceptance.
 | `form` | L2's recognition and L13's names, for each row | #1879 |
 | `typing` | L3's typing of each operand | #1879 |
 | `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason: #1834, #1843, #1848 and #762, and #1872 for what #1848 leaves |
-| `named` | the texts of the operations and outcomes the reader supplies (`Params`) | #762 |
+| `named` | the texts of the operations and outcomes the reader supplies (`RowParams`) | #762 |
 
 A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So
 every `stops` premise, `form` and `typing` also says that no row outside the
