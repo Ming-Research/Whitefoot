@@ -1346,9 +1346,8 @@ def Node.exitsAlone (node : Node Ty) (x : String) : Bool :=
 or `none` where the event cannot stand there: a begin opens its statement
 where none is open, an end completes the open statement, whose binding it
 names [SHARE-3], and a return or a transfer leaves the activation where none
-is open. SHARE-2 ends the binding's scope on every edge that ends the block,
-and the construct table gives no code for an edge that leaves a block before
-its end (`leavingAtomic`). -/
+is open. An edge that leaves the block before its end has an end of its own,
+followed as any other by the binding's scope exit [SHARE-2]. -/
 def Ev.openAfter (o : Option String) : Ev Ty → Option (Option String)
   | .atomicBegin x _ _ => if o.isNone then some (some x) else none
   | .atomicEnd x => if o == some x then some none else none

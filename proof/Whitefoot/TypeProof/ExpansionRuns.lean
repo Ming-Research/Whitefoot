@@ -780,6 +780,9 @@ theorem expansions (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Suppl
     · exact args_agree look fmt sp kb none c.site (init_cov fmt kb hc)
   shapes := fun n f d h pt w s hx => shape_onto look fmt (sc := NameScope.of pr l3 p n f d)
     ⟨n, f, d, h, rfl⟩ pt s (kept_items fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ pt w s hx)
+  suffixes := fun n f d h pt w s hx j => args_onto look fmt (sc := NameScope.of pr l3 p n f d)
+    ⟨n, f, d, h, rfl⟩ pt s false 1 fun t ht =>
+      kept_items fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ pt w s hx t (List.mem_of_mem_drop ht)
 
 end Kernel.L3.ModuleInput
 
