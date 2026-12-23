@@ -37,12 +37,19 @@ fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), wri
     }
   ) {
     let base = k * 4_u64;
+    let mixed = k;
+    if 1_u64 <= k {
+      for (r in 0_u64..3000_u64) {
+        let turned = mixed *wrap 31_u64;
+        set mixed = turned +wrap r;
+      }
+    }
     if base < out^.len {
-      set out^[base] = k;
+      set out^[base] = mixed;
     }
     if k < 1_u64 {
       let at = seen^[1_u64];
-      if at < 1000000_u64 {
+      if at < 4000000_u64 {
         let p = base + at;
         if p < out^.len {
           let one = settled(value: at);
@@ -58,7 +65,7 @@ fn spread(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), wri
 
 fn main() -> status: std::process::ExitStatus pure {
   let n = 1000000_u64;
-  let seen = box_array_filled::<u64>(count: n, value: 999996_u64);
+  let seen = box_array_filled::<u64>(count: n, value: 3999996_u64);
   let out = box_array_filled::<u64>(count: 4000000_u64, value: 0_u64);
   set seen.inner[0_u64] = 1_u64;
   let done = spread(count: n, seen: &seen.inner[0_u64..n], out: &out.inner[0_u64..4000000_u64]);
