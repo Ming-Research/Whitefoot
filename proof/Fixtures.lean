@@ -181,5 +181,6 @@ import Fixtures.PartEdgesTesting
 import Fixtures.StuckOwners
 import Fixtures.SafetyControls
 import Fixtures.StatementStepsTesting
+import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
 import Fixtures.StartedCallsTesting
