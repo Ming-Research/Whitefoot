@@ -33,7 +33,7 @@
 //! consistent that the theory step then need not be asked of
 //! ([`super::points`]).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use super::super::number::Num;
@@ -633,9 +633,12 @@ impl<'p> Run<'p> {
         let problem = self.problem;
         let mut changed = false;
         let mut concluded = Vec::new();
-        // The guards the literals leave open, which the instances of one fact
-        // share: none is asked again until a literal is added.
-        let mut open = HashSet::new();
+        // What the literals say of each guard, which the instances of one
+        // fact share, and the guards the theory step answered. All are added
+        // at the end, in one theory step: a guard they leave open is asked
+        // again only after that.
+        let mut asked: HashMap<Literal, Option<(bool, Tags)>> = HashMap::new();
+        let mut found = Vec::new();
         'rules: for (index, rule) in problem.rules.iter().enumerate() {
             if branch.closed[index] {
                 continue;
@@ -657,26 +660,32 @@ impl<'p> Run<'p> {
             let mut because = branch.live[index].clone().unwrap_or_default();
             let mut all = true;
             for guard in &rule.guards {
-                if open.contains(guard) {
-                    all = false;
-                    continue;
-                }
-                let Some(known) = self.follows(branch, guard, true) else {
-                    open.insert(guard);
+                let answer = match asked.get(guard) {
+                    Some(answer) => answer.clone(),
+                    None => {
+                        let answer = self.follows(branch, guard, true);
+                        if let Some(known) = &answer {
+                            let other = guard.complement();
+                            if known.new {
+                                let literal = if known.holds { guard.clone() } else { other.clone() };
+                                found.push((literal, known.tags.clone()));
+                            }
+                            asked.insert(other, Some((!known.holds, known.tags.clone())));
+                        }
+                        let answer = answer.map(|known| (known.holds, known.tags));
+                        asked.insert(guard.clone(), answer.clone());
+                        answer
+                    }
+                };
+                let Some((holds, tags)) = answer else {
                     all = false;
                     continue;
                 };
-                if known.new {
-                    open.clear();
-                    let literal = if known.holds { guard.clone() } else { guard.complement() };
-                    branch.add(&[literal], &known.tags, &mut self.work)?;
-                    changed = true;
-                }
-                if !known.holds {
+                if !holds {
                     branch.closed[index] = true;
                     continue 'rules;
                 }
-                because.union(&known.tags);
+                because.union(&tags);
             }
             if all {
                 branch.closed[index] = true;
@@ -684,10 +693,14 @@ impl<'p> Run<'p> {
                 changed = true;
             }
         }
-        // The conclusions of one pass in one theory step: one instance's are
-        // as many as the parts of its element.
-        branch.add_all(&concluded, &mut self.work)?;
-        Ok(changed)
+        // One instance's conclusions are as many as the parts of its element.
+        let mut sets = found
+            .iter()
+            .map(|(literal, tags)| (std::slice::from_ref(literal), tags.clone()))
+            .collect::<Vec<_>>();
+        sets.append(&mut concluded);
+        branch.add_all(&sets, &mut self.work)?;
+        Ok(changed || !found.is_empty())
     }
 
     /// Probes the near joins' choices, newest first: adds the first one left
