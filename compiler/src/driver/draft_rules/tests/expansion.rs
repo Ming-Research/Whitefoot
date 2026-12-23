@@ -224,6 +224,43 @@ fn work_does_not_grow_with_a_terms_written_size() {
     }
 }
 
+/// Sixteen bindings that each name the one before twice in their member's
+/// arguments, used by `main` beside a chain that passes the limit, so that no
+/// instance is formed. Written out, the last binding holds 2^16 functions.
+#[test]
+fn work_does_not_grow_with_a_nested_bindings_written_size() {
+    const DEPTH: usize = 16;
+    let mut items = vec![
+        "interface Work<A: drop> {\n  fn run() -> result: u8 pure;\n}\n".to_owned(),
+        "fn zero() -> result: u8 pure {\n  return 0_u8;\n}\n".to_owned(),
+        "fn mix<interface Work<P>, interface Work<Q>>() -> result: u8 pure {\n  return 0_u8;\n}\n"
+            .to_owned(),
+        "binding B0 : Work<u8> {\n  run = zero;\n}\n".to_owned(),
+    ];
+    items.extend((1..=DEPTH).map(|at| {
+        let before = at - 1;
+        format!("binding B{at} : Work<u8> {{\n  run = mix::<B{before}, B{before}>;\n}}\n")
+    }));
+    items.extend(levels(9));
+    let source = program(&items).replace(
+        "  return std::process",
+        &format!("  let mixed = mix::<B{DEPTH}, B{DEPTH}>();\n  return std::process"),
+    );
+    take_expansion_work();
+    let (failure, cited) = rejected(&source, RuleSet::Draft);
+    assert!(cited.starts_with("fn level0<"), "{cited}");
+    beyond(&failure, "level9", 288, 18);
+    // `main` applies `mix` at each depth, with four arguments each time, and
+    // each of those applications is turned into rows once more where the
+    // binding above names it. The chain writes 18 arguments of two nodes.
+    let work = take_expansion_work();
+    assert_eq!(work.judged, JUDGMENTS);
+    assert!(
+        work.arguments <= JUDGMENTS * (2 * 4 * (DEPTH + 1) + 2 * 18),
+        "{work:?}"
+    );
+}
+
 /// A module program's records by path, whose graph is `graph`.
 struct Modules {
     graph: String,

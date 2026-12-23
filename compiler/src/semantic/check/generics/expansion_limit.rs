@@ -35,6 +35,9 @@ pub(crate) struct ExpansionWork {
     pub(crate) judged: usize,
     /// The nodes of written arguments that substitution visited.
     pub(crate) nodes: usize,
+    /// The written arguments, and those they name through bindings, that
+    /// were turned into rows.
+    pub(crate) arguments: usize,
     /// The other modules' declarations that a judgment of the target's own
     /// declarations reached, by module and name.
     pub(crate) foreign: std::collections::BTreeSet<(usize, String)>,
@@ -597,6 +600,8 @@ impl<'unit> TypeContext<'unit> {
         names: &Names,
         argument: &Argument,
     ) -> Result<Row, CheckStop> {
+        #[cfg(test)]
+        count(|work| work.arguments += 1);
         match argument {
             Argument::Forward { key, node } => {
                 let term = names.term(*key, *node);
