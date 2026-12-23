@@ -199,3 +199,48 @@ fn an_arm_the_held_state_s_invariant_contradicts_is_left_out() {
         );
     }
 }
+
+/// The start of a body in which `r` names `a`, and `b` only where the input
+/// left out is taken.
+const REBOUND: &str = "  let r = &a;\n  if q >= 7_u64 {\n    let never = stop(x: q);\n    set r = &b;\n  }\n";
+
+/// [STATE-4, REF-1, OP-17] a window operation through such a reference
+/// changes the length of the one window it names.
+#[test]
+fn a_window_operation_through_a_reference_rebound_in_the_input_left_out_keeps_the_other_window() {
+    only_where_it_stops(
+        &format!("fn probe(q: u64) -> result: unit pure {{\n  let a = slots_new::<u64, 4>();\n  let b = slots_new::<u64, 4>();\n{REBOUND}  place_back(window: r, value: 1_u64);\n  invariant grown: a.len == 1_u64;\n  invariant kept: b.len == 0_u64;\n  return unit;\n}}\n"),
+        &["grown", "kept"],
+    );
+}
+
+/// [STATE-4, REF-1, OP-17] an exchange through such a reference exchanges the
+/// place it names with the other operand's.
+#[test]
+fn an_exchange_through_a_reference_rebound_in_the_input_left_out_keeps_the_other_place() {
+    only_where_it_stops(
+        &format!("fn probe(q: u64) -> result: unit pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n{REBOUND}  swap(first: r, second: &c);\n  invariant given: a == 3_u64;\n  invariant taken: c == 1_u64;\n  invariant kept: b == 2_u64;\n  return unit;\n}}\n"),
+        &["given", "taken", "kept"],
+    );
+}
+
+/// [STATE-3, EFF-5] a call that writes through two references renews what
+/// each names: the place such a reference no longer names is kept, and
+/// neither of the two written ones is.
+#[test]
+fn a_call_through_two_references_renews_both_places_it_names() {
+    answers(
+        &format!("fn renew(p: &u64, o: &u64, v: u64) -> result: unit writes(p), writes(o) {{\n  set p^ = v;\n  set o^ = v;\n  return unit;\n}}\n\nfn probe(q: u64, v: u64) -> result: unit pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n{REBOUND}  renew(p: r, o: &c, v: v);\n  invariant kept: b == 2_u64;\n  invariant first: a == 1_u64;\n  invariant second: c == 3_u64;\n  return unit;\n}}\n"),
+        &[("kept", true), ("first", false), ("second", false)],
+    );
+}
+
+/// [STATE-4, REF-1] the two places may be elements of one array: the write
+/// reaches the one element the reference names.
+#[test]
+fn a_write_through_a_reference_rebound_in_the_input_left_out_keeps_the_other_element() {
+    only_where_it_stops(
+        "fn probe(q: u64) -> result: unit pure {\n  let xs = array_filled::<u64, 2>(value: 2_u64);\n  let r = &xs[0_u64];\n  if q >= 7_u64 {\n    let never = stop(x: q);\n    set r = &xs[1_u64];\n  }\n  set r^ = 3_u64;\n  invariant written: xs[0_u64] == 3_u64;\n  invariant kept: xs[1_u64] == 2_u64;\n  return unit;\n}\n",
+        &["written", "kept"],
+    );
+}
