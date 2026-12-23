@@ -49,12 +49,25 @@ fn laid_out(body: &str) -> String {
 /// The function `probe` with these `requires` clauses and this body; `SPIN`
 /// in the body stands for a loop that never ends.
 fn probe(requires: &[&str], body: &str) -> String {
-    let requires = requires
-        .iter()
-        .map(|relation| format!("  requires {relation};\n"))
-        .collect::<String>();
+    let contract = if requires.is_empty() {
+        String::new()
+    } else {
+        let clauses = requires
+            .iter()
+            .map(|relation| format!("  requires {relation};\n"))
+            .collect::<String>();
+        format!(" contract {{\n{clauses}}}")
+    };
+    // [EFF-2] the row states exactly what the body reads and writes.
+    let reads = body.contains("= data^[") || body.contains("at_most(");
+    let row = match (reads, body.contains("set out^[")) {
+        (true, true) => "reads(data), writes(out)",
+        (true, false) => "reads(data)",
+        (false, true) => "writes(out)",
+        (false, false) => "pure",
+    };
     format!(
-        "fn probe(low: u64, count: u64, data: &[u64], out: &[u64]) -> result: u64 reads(data), writes(out) contract {{\n{requires}}} {{\n{}  return 0_u64;\n}}\n{REST}",
+        "fn probe(low: u64, count: u64, data: &[u64], out: &[u64]) -> result: u64 {row}{contract} {{\n{}  return 0_u64;\n}}\n{REST}",
         laid_out(&body.replace("SPIN", SPIN))
     )
 }
