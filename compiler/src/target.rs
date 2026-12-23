@@ -783,7 +783,6 @@ pub(crate) fn is_union_enum(
 /// zero-length array or zero-capacity window holds no element at all, so none
 /// of them holds one inline.
 pub(crate) fn holds_union_inline(
-
     nominals: &[IrNominal],
     elements: &[IrType],
     ty: IrType,
