@@ -392,8 +392,41 @@ struct Compared {
     unknown: Vec<String>,
 }
 
-/// Compares every read of the end of `rows` at up to `wanted` assignments.
-fn compared(rows: &[Row], parameters: &Parameters, ring: bool, choices: &mut Choices, wanted: usize) -> Compared {
+/// The subscripts, the arm, the lengths of the inner windows at entry, and
+/// what the model holds after the calls.
+struct Assignment {
+    x: Vec<usize>,
+    flag: bool,
+    lengths: [Vec<usize>; 2],
+    last: Model,
+}
+
+/// Up to `wanted` assignments under which every requirement of `rows` holds;
+/// none where no small one does, as where a row needs an element of a window
+/// the one before it empties.
+fn assignments(rows: &[Row], subscripts: usize, choices: &mut Choices, wanted: usize) -> Vec<Assignment> {
+    let drawn = (0..4000).filter_map(|_| {
+        let x = (0..subscripts).map(|_| choices.below(4)).collect::<Vec<_>>();
+        let flag = choices.below(2) == 0;
+        let lengths = [0, 1].map(|_| {
+            let count = choices.below(4) + 1;
+            (0..count).map(|_| choices.below(4)).collect::<Vec<_>>()
+        });
+        let start: Model = [0, 1].map(|outer| {
+            lengths[outer]
+                .iter()
+                .enumerate()
+                .map(|(at, length)| (0..*length).map(|slot| Element::Entry(outer, signed(at), signed(slot))).collect())
+                .collect()
+        });
+        let last = run(start, rows, &x, flag)?;
+        Some(Assignment { x, flag, lengths, last })
+    });
+    drawn.take(wanted).collect()
+}
+
+/// Compares every read of the end of `rows` at each of `assignments`.
+fn compared(rows: &[Row], parameters: &Parameters, ring: bool, assignments: &[Assignment]) -> Compared {
     let inner = if ring { "Ring<u64, 8>" } else { "Slots<u64, 8>" };
     let mut head = String::new();
     for at in 0..parameters.subscripts {
@@ -425,30 +458,9 @@ fn compared(rows: &[Row], parameters: &Parameters, ring: bool, choices: &mut Cho
         assert_eq!(state.validate(), Ok(()), "{body}");
         let state = &*state;
         let mut said: [Compared; 2] = Default::default();
-        let mut assignments = 0;
-        for _ in 0..4000 {
-            if assignments == wanted {
-                break;
-            }
-            let x = (0..parameters.subscripts).map(|_| choices.below(4)).collect::<Vec<_>>();
-            let flag = choices.below(2) == 0;
-            let lengths = [0, 1].map(|_| {
-                let count = choices.below(4) + 1;
-                (0..count).map(|_| choices.below(4)).collect::<Vec<_>>()
-            });
-            let start: Model = [0, 1].map(|outer| {
-                lengths[outer]
-                    .iter()
-                    .enumerate()
-                    .map(|(at, length)| (0..*length).map(|slot| Element::Entry(outer, signed(at), signed(slot))).collect())
-                    .collect()
-            });
-            let Some(last) = run(start, rows, &x, flag) else {
-                continue;
-            };
-            assignments += 1;
+        for Assignment { x, flag, lengths, last } in assignments {
             for (which, said) in said.iter_mut().enumerate() {
-                let arm = usize::from(flag) ^ which;
+                let arm = usize::from(*flag) ^ which;
                 let mut compare = |numbers: &[(ValueId, i128)], what: String, value: ValueId, expected: Result<usize, Element>| {
                     let mut reader = Reader {
                         state,
@@ -476,7 +488,7 @@ fn compared(rows: &[Row], parameters: &Parameters, ring: bool, choices: &mut Cho
                         lines.push(line);
                     }
                 };
-                let mut numbers = subscripts.iter().zip(&x).map(|(value, x)| (*value, signed(*x))).collect::<Vec<_>>();
+                let mut numbers = subscripts.iter().zip(x).map(|(value, x)| (*value, signed(*x))).collect::<Vec<_>>();
                 numbers.extend([(r, 0), (k, 0)]);
                 let (at_r, at_k) = (numbers.len() - 2, numbers.len() - 1);
                 for outer in 0..2 {
@@ -516,7 +528,7 @@ fn signed(number: usize) -> i128 {
 
 /// [OP-10, OP-17, STATE-3] a row that follows another leaves each element and
 /// each length where the model does: every kind of row, on one window and
-/// through a reference two arms bound, after a row of any kind. The second
+/// through a reference two arms bound, after a row that lets it run. The second
 /// row finds windows that are not the ones at entry, which no single call
 /// shows, and what it leaves is read at once, so a wrong row alone shows too.
 /// A value the state does not know is no wrong one, but every row here gives
@@ -528,15 +540,21 @@ fn rows_in_sequence_leave_what_carrying_them_out_leaves() {
     let (mut wrong, mut unknown) = (Vec::new(), Vec::new());
     for (joined, kind) in [false, true].into_iter().flat_map(|joined| (0..KINDS).map(move |kind| (joined, kind))) {
         let ring = kind >= KINDS - 2 || kind % 3 == 0;
-        let mut parameters = Parameters::default();
-        let earlier = choices.below(if ring { KINDS } else { KINDS - 2 });
-        let across = choices.below(3) == 0;
-        let rows = [
-            row(earlier, across, &mut choices, &mut parameters),
-            row(kind, joined, &mut choices, &mut parameters),
-        ];
-        let found = compared(&rows, &parameters, ring, &mut choices, 4);
-        assert!(found.reads > 0, "no assignment meets the requirements of {rows:?}");
+        let (rows, parameters, assignments) = std::iter::repeat_with(|| {
+            let mut parameters = Parameters::default();
+            let earlier = choices.below(if ring { KINDS } else { KINDS - 2 });
+            let across = choices.below(3) == 0;
+            let rows = [
+                row(earlier, across, &mut choices, &mut parameters),
+                row(kind, joined, &mut choices, &mut parameters),
+            ];
+            let assignments = assignments(&rows, parameters.subscripts, &mut choices, 4);
+            (rows, parameters, assignments)
+        })
+        .take(20)
+        .find(|(.., assignments)| assignments.len() == 4)
+        .expect("a pair of rows whose requirements hold");
+        let found = compared(&rows, &parameters, ring, &assignments);
         reads += found.reads;
         wrong.extend(found.wrong.into_iter().take(1));
         unknown.extend(found.unknown.into_iter().take(1));
