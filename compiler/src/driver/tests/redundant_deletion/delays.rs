@@ -114,39 +114,101 @@ fn a_kept_else_and_a_branch_that_may_return_still_delay_their_release() {
     );
 }
 
+/// A function that starts a strand holding a second handle of an object in
+/// `body`, and then closes the first handle in a statement of its own, which
+/// gives the state only where the strand was joined before it.
+fn closes_after(body: &str) -> String {
+    format!(
+        "fn hold(handle: Shared<u64>) -> r: u64 pure waits {{\n  let seen = 0_u64;\n  atomic count = &handle {{\n    set seen = count^;\n  }}\n  return seen;\n}}\n\nfn choose(x: u64) -> last: Bool pure waits contract {{\n  requires x < 8_u64;\n}} {{\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n{body}  let closed = shared_close::<u64>(shared: move kept);\n  match closed {{\n    Some(value: state) => {{\n      return True();\n    }}\n    None() => {{\n      return False();\n    }}\n  }}\n}}\n"
+    )
+}
+
+/// A value `if` whose then branch starts the strand and ends by `last`.
+fn delivers_after_a_start(last: &str) -> String {
+    closes_after(&format!(
+        "  let chosen = if x < 9_u64 {{\n    let seen = spawn hold(handle: move second);\n{last}  }} else {{\n    release::<Shared<u64>>(value: move second);\n    give 2_u64;\n  }}\n"
+    ))
+}
+
+fn delayed(condition: &str, value: bool) -> String {
+    redundant_fix(
+        RedundantWords::DelayedBlockEnd {
+            condition,
+            keep: true,
+            value,
+        },
+        &[],
+    )
+}
+
+/// The request deletes the one test of `items`, which leaves `expected`.
+fn deleted(name: &str, items: &str, expected: &str) {
+    let source = canonical(&with_main(items));
+    let outcome = one(name, source.as_bytes());
+    assert_eq!(text(&outcome.sources[0]), canonical(&with_main(expected)), "{name}");
+    assert!(outcome.undeleted.is_empty(), "{name}: {:?}", outcome.undeleted);
+}
+
 /// [OP-5, WAIT-3] a strand a binding statement of the kept branch starts, whose
-/// binding no later statement names, is joined at that block's end. With the
-/// test deleted it is joined at the `return`, after the close below it, which
-/// then may find the strand's handle still held and give `None`: the deletion
-/// does not do what the program did, so the test is no redundant one
+/// binding no later statement names, is joined at that block's end, before the
+/// close below it. With the test deleted it is joined at the `match`, the
+/// first later statement that leaves the block, after the close, which then
+/// may find the strand's handle still held and give `None`
 /// (`wait3-run-a-bound-spawn-is-joined-where-its-block-ends`).
 #[test]
 fn a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left() {
-    let joins = "fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  if x < 9_u64 {\n    let seen = spawn hold(handle: move second);\n  } else {\n    release::<Shared<u64>>(value: move second);\n  }\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n";
-    listed("joins.wf", joins, "if x < 9_u64");
-    // The repair joins the strand where the branch ended.
+    let branch = |rest: &str| {
+        closes_after(&format!(
+            "  if x < 9_u64 {{\n    let seen = spawn hold(handle: move second);\n{rest}  }} else {{\n    release::<Shared<u64>>(value: move second);\n  }}\n"
+        ))
+    };
+    let joined = closes_after("  let seen = spawn hold(handle: move second);\n  let done = seen;\n");
     pin_decided(
         "joins.wf",
-        joins,
-        |condition| {
-            redundant_fix(
-                RedundantWords::DelayedBlockEnd {
-                    condition,
-                    keep: true,
-                    value: false,
-                },
-                &[],
-            )
-        },
+        &branch(""),
+        |condition| delayed(condition, false),
         "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's statements in front of the `if`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`; then delete the test and its else branch",
-        "fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  let seen = spawn hold(handle: move second);\n  let done = seen;\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n",
+        &joined,
     );
-    // A strand joined before the branch's last statement is joined there with
+    // A strand joined where a statement names its binding is joined there with
     // the test deleted too.
-    let named = canonical(&with_main("fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  if x < 9_u64 {\n    let seen = spawn hold(handle: move second);\n    let done = seen;\n  } else {\n    release::<Shared<u64>>(value: move second);\n  }\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n"));
-    let outcome = one("joined.wf", named.as_bytes());
-    assert_eq!(text(&outcome.sources[0]), canonical(&with_main("fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  let seen = spawn hold(handle: move second);\n  let done = seen;\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n")));
-    assert!(outcome.undeleted.is_empty(), "{:?}", outcome.undeleted);
+    deleted("joined.wf", &branch("    let done = seen;\n"), &joined);
+}
+
+/// [OP-5, WAIT-3, GIVE-1] a statement that delivers leaves the kept branch's
+/// block, so the strand is joined before it. With the test deleted the
+/// statement is the binding's value and leaves no block, and the strand is
+/// joined after the close. A statement that names the started call's binding,
+/// or that also returns, joins it in both.
+#[test]
+fn a_strand_joined_only_because_the_kept_branch_delivers_is_listed_and_left() {
+    pin_decided(
+        "gives.wf",
+        &delivers_after_a_start("    give 1_u64;\n"),
+        |condition| delayed(condition, true),
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's other statements in front of the `let`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`, with the delivered value bound first where it reads one of them, and bind the `let` to what the branch delivers; then delete the test and its else branch",
+        &closes_after("  let seen = spawn hold(handle: move second);\n  let done = seen;\n  let chosen = 1_u64;\n"),
+    );
+    listed(
+        "gives-in-an-if.wf",
+        &delivers_after_a_start("    if x < 2_u64 {\n      give 1_u64;\n    } else {\n      give 3_u64;\n    }\n"),
+        "if x < 9_u64",
+    );
+    listed(
+        "gives-in-a-match.wf",
+        &delivers_after_a_start("    let other = x;\n    match other {\n      0_u64 => {\n        give 1_u64;\n      }\n      else => {\n        give 3_u64;\n      }\n    }\n"),
+        "if x < 9_u64",
+    );
+    deleted(
+        "gives-the-result.wf",
+        &delivers_after_a_start("    give seen;\n"),
+        &closes_after("  let seen = spawn hold(handle: move second);\n  let chosen = seen;\n"),
+    );
+    deleted(
+        "gives-or-returns.wf",
+        &delivers_after_a_start("    if x < 2_u64 {\n      return True();\n    } else {\n      give 3_u64;\n    }\n"),
+        &closes_after("  let seen = spawn hold(handle: move second);\n  let chosen = if x < 2_u64 {\n    return True();\n  } else {\n    give 3_u64;\n  }\n"),
+    );
 }
 
 /// [DIAG-3] a decided test stops no deletion: the request deletes the

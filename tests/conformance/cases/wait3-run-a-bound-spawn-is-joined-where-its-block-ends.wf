@@ -17,7 +17,8 @@ fn last_after_block(flag: Bool, rounds: u64) -> last: Bool pure waits {
   } else {
     release::<Shared<u64>>(value: move second);
   }
-  match shared_close::<u64>(shared: move kept) {
+  let closed = shared_close::<u64>(shared: move kept);
+  match closed {
     Some(value: state) => {
       return True();
     }
