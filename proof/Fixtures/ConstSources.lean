@@ -3028,32 +3028,36 @@ example : ¬ Kernel.L3.ConstructionKnown mainScope := by
   rw [noHeader] at h
   cases h
 
--- With a const argument, `let s = Run<3>::v();` leaves an application
+-- With a const argument, `let x = Run<3>::V();` leaves an application
 -- whose head declares no parameter to receive it (#1385). The control
 -- names a variant of an enum with a const parameter.
-private def constCall (name : String) : CallW :=
-  { call with callee := here name, bare := [[.const three]] }
-
 private def chosen : DeclView :=
-  { kind := .enum, name := "Chosen", generic := true, site := cat 1 20,
+  { kind := .enum, name := "Chosen", generic := true, site := cat 21 22,
     header := { generics := [{ kind := "const", name := "k", ty := tyP "u64" }] },
-    variants := ["v"] }
+    variants := ["V"] }
 
-private def constProg (name : String) : Program :=
-  constructed [.decl chosen, .decl (mainCalling [stmt (.letE "s" (.call (constCall name))) (cat 40 51)])]
+private def constProg (name : String) (arg : TyW := [.const three]) : Program :=
+  CallHeads.program { callW (here name) (cat 50 75) (member := some "V") with bare := [arg] } [] [chosen]
 
-private def constReads (name : String) (receiver : Option Kernel.Ty) : Bool :=
-  let p := constProg name
-  VerdictInputs.sourceRecords p && VerdictInputs.clean fixtureParams l3Fixture p &&
+private def constReads (name : String) (arg : TyW) (value : Kernel.CArg) (receiver : Option Kernel.Ty) : Bool :=
+  let p := constProg name arg
   (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
     let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
-    (match Kernel.L3.FullArguments.read sc (some 0) (cat 40 50) [[.const three]] with
-     | some [.constant (.lit 3)] => true
+    d.name == "f" &&
+    (match Kernel.L3.FullArguments.read sc (some 0) (cat 50 75) [arg] with
+     | some [.constant c] => c == value
      | _ => false) &&
     (d.constSlots sc).map (fun a => (a.head, a.position, a.receiver)) == [(0, 0, receiver)]
 
-#guard constReads "Chosen" (some Kernel.Ty.u64)
-#guard constReads "Run" none
+#guard VerdictInputs.sourceRecords (constProg "Chosen")
+#guard VerdictInputs.clean fixtureParams l3Fixture (constProg "Chosen")
+#guard constReads "Chosen" [.const three] (.lit 3) (some Kernel.Ty.u64)
+#guard VerdictInputs.sourceRecords (constProg "Run")
+#guard VerdictInputs.clean fixtureParams l3Fixture (constProg "Run")
+#guard constReads "Run" [.const three] (.lit 3) none
+#guard VerdictInputs.sourceRecords (constProg "Run" CallHeads.symbolic)
+#guard VerdictInputs.clean fixtureParams l3Fixture (constProg "Run" CallHeads.symbolic)
+#guard constReads "Run" CallHeads.symbolic (.param 0) none
 
 example (d : DeclView) (j : Nat) (ty : Kernel.Ty) :
     ¬ Kernel.L3.ReceivesConst
