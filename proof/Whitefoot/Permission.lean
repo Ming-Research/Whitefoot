@@ -110,7 +110,7 @@ inductive Serves where
   | certificate
   deriving DecidableEq, Repr
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 e84fc0fd704c5e17
 /-- A node of a call's declared boundary, judged at the call's concrete
 substitution: a type, or a callable's boundary. -/
 inductive BNode where
@@ -129,12 +129,12 @@ structure FootAccess (Q : Type) where
   own : Bool := false
 
 -- spec PAR-1 44ff073201bbe715
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 e84fc0fd704c5e17
 /-- A member as the judgment reads it: one statement of a block or one
 iteration of a counted loop, with its accesses, the construct-table rows'
 parallel-footprint column with its operand evaluations and each call's
 declared effect row with the actual paths substituted, a consumption counting
-as a write; whether it may wait [WAIT-1]; the boundaries of its calls; and
+as a write; whether it contains a waiting step [WAIT-1]; the boundaries of its calls; and
 whether a construct-table row in it has, in its control column, an edge that
 leaves the member other than by its normal continuation [GRAM-13]. -/
 structure Member (Q : Type) where
@@ -216,7 +216,7 @@ structure Judges (Q : Type) where
 
 variable {Q : Type}
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 e84fc0fd704c5e17
 /-- The nodes a list of boundaries reaches, each visited once: every round
 adds the nodes the ones found so far reach next, and no chain of new nodes is
 longer than the graph has nodes. No implementation body is read. -/
@@ -232,9 +232,9 @@ def Judges.reachesWord (J : Judges Q) (calls : List BNode) : Bool :=
     | .type t => J.oneWord t
     | .callable _ => false
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 e84fc0fd704c5e17
 -- spec PAR-1 7c89a09ef20c9fc2
-/-- Whether a member has no permission at all: it may wait, a call's boundary
+/-- Whether a member has no permission at all: it contains a waiting step, a call's boundary
 reaches a one-word cell, a row leaves it other than by its normal
 continuation, or one of its obligations is not derived with no fact a member
 before it establishes. -/

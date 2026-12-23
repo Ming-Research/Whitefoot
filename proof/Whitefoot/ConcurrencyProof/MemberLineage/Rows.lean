@@ -69,7 +69,7 @@ theorem Turn.contextOfWait (d : Turn c env last m n st) (facts : MemberFacts c e
     rw [site, origin] at barred
     simp [Member.barred, barred] at ok
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 e84fc0fd704c5e17
 /-- A taken member's self-tail transfer is not from its first frame: the
 transfer's owed drop is of the activation it leaves, so the member's first
 activation `(y, 0)`, whose bindings hold the copies of the cells it

@@ -657,7 +657,7 @@ referent, so without the signatures its cell was never asked.
   | `type9-neg-map-type-argument-in-a-result` | reject EFF-2; rules TYPE-9, FN-2, EFF-2 | the cell admits `Option<ConcurrentHashMap<u8>>` as the instance's result, and `nothing_of` declares `reads(handle)` that its body never exhibits |
 - At 53c4d9326, 164 copy records were the runtime-capacity `Array<T>`s:
   OWN-1 gives an `Array` of either capacity form its element's capabilities,
-  as the draft's row does, and the active copy walk answers false. Giving the
+  as the draft's row then did, and the active copy walk answers false. Giving the
   walk the element's copy (700f41ab9) admits a copy-bounded parameter taking
   an `Array<u8>` only as a referent, as the rules do, but it also accepts a
   runtime-capacity value bound to a name, a place TYPE-9 refuses it:
@@ -668,12 +668,10 @@ referent, so without the signatures its cell was never asked.
   active checker judges TYPE-9's homes only at written types, at type
   arguments and at a move out of a cell, so the walk's false is what keeps a
   copy of a cell's runtime-capacity content out of a binding. The change was
-  taken back. The owner chose to keep the active answer until the switch, and
-  the comparison excuses exactly these records: its entry "a runtime-capacity
-  Array's copy" predicts no copy only for a runtime-capacity `Array<T>` whose
-  Copy the table gives as its element's, so a wrong cell or resolution still
-  disagrees (decision
-  `active-copy-walk-keeps-runtime-arrays-out-of-bindings`).
+  taken back. The draft's row now holds `no` in its Copy column (item 1781,
+  [SPEC-GAPS.md](../spec-redesign/SPEC-GAPS.md)), so the table and the active
+  walk give one answer and the comparison excuses none of these records
+  (decision `a-runtime-capacity-array-has-no-copy`).
 - At 8c8a787a4 one guard record answered otherwise, from
   `share-neg-guard-reads-clock-in-key-set-entries`: the
   active walk reads `Entries<Stamp>` through its entries, and the block's first

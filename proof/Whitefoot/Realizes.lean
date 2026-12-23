@@ -1022,7 +1022,7 @@ has the window's element type. A starting
 call passes one argument for each parameter of its callee, every one a value
 parameter; its binding, for a binding statement, is an own-mode binding of
 its callee's result type; and, as a whole statement, its callee's result type
-has the drop property [WAIT-3]. Whether the callee may wait [WAIT-1] is
+has the drop property [WAIT-3]. Whether it is a waiting call [WAIT-1] is
 part L6's. What an initialization, an assignment or a creation writes is a
 value of its destination's declared type (`srcTyped`) [TYPE-5, SET-1,
 EXEC-2], where the destination has one: a declared binding, or a place whose
@@ -2395,7 +2395,7 @@ def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
     | _ => inherited p
   | _, _ => []
 
--- spec PRE-1 ceeb7ea59a9e33a2
+-- spec PRE-1 34a18f7ba1f0eb72
 /-- Resolve the selecting set in the same snapshot as the map. The
 capture symbol must encode exactly the keys at the recorded read. -/
 def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)

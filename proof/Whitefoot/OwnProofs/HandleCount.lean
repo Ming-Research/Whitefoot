@@ -142,11 +142,25 @@ private theorem after_handles {t : Ty} {len cap : Int} :
   | .full (.agg ..) (.vacant _), h => by simp [afterSlots] at h
   | .full (.agg ..) (.full ..), h => by simp [afterSlots] at h
 
+private theorem exists_cons {α : Type} (a : α) (l : List α) (p : α → Prop) :
+    (∃ x, x ∈ a :: l ∧ p x) ↔ p a ∨ ∃ x, x ∈ l ∧ p x := by
+  constructor
+  · intro ⟨x, hx, hp⟩
+    cases List.mem_cons.mp hx with
+    | inl h => exact .inl (h ▸ hp)
+    | inr h => exact .inr ⟨x, h, hp⟩
+  · intro h
+    cases h with
+    | inl h => exact ⟨a, List.mem_cons.mpr (.inl rfl), h⟩
+    | inr h => exact h.elim fun x hx => ⟨x, List.mem_cons.mpr (.inr hx.1), hx.2⟩
+
 private theorem walk_keyed (ih : ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v)
     (e : Ty) (o : ObjId) : ∀ (s : Sparse) (start : Nat),
     Sparse.fits (fitsF tc n e) [] s start = true →
-      (o ∈ Sparse.walk (walkF tc n e) s ↔ o ∈ s.handles)
-  | .nil, _, _ => Iff.rfl
+      ((∃ c ∈ s.cells start, o ∈ (match c.2 with
+        | .nil => []
+        | _ => walkF tc n e (.agg false 1 c.2))) ↔ o ∈ s.handles)
+  | .nil, _, _ => by simp [Sparse.cells, Sparse.handles]
   | .cell k ps tail, start, h => by
     simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
       show ([] : List Path).contains [] = false from rfl, Bool.false_or,
@@ -156,8 +170,16 @@ private theorem walk_keyed (ih : ∀ t v, fitsF tc n t v [] = true → Visits (w
     | nil => cases h.1
     | full v rest | vacant rest =>
       have hp := ih e _ h.1 o
-      simp only [Sparse.walk, Sparse.handles, List.mem_append, ht]
-      exact or_congr hp Iff.rfl
+      simp only [Sparse.handles, List.mem_append]
+      exact (exists_cons _ _ _).trans (or_congr hp ht)
+
+/-- The order of the entries does not change what a release of a map visits. -/
+private theorem walk_ordered (ih : ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v)
+    (order : EntryOrder) (e : Ty) (o : ObjId) (s : Sparse)
+    (h : Sparse.fits (fitsF tc n e) [] s 0 = true) :
+    o ∈ Sparse.walk order (walkF tc n e) s ↔ o ∈ s.handles := by
+  rw [← walk_keyed ih e o s 0 h]
+  simp only [Sparse.walk, List.mem_flatMap, (order.perm _).mem_iff]
 
 private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
     ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v := by
@@ -201,7 +223,7 @@ private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
           split at shape <;> try contradiction
           have hf := (Bool.and_eq_true_iff.mp shape).2
           simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
-            using walk_keyed ih e o _ 0 hf
+            using walk_ordered ih tc.entryOrder e o _ hf
         | false =>
           simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
           obtain ⟨hw, hs⟩ := shape

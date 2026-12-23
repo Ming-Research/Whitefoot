@@ -358,12 +358,14 @@ pub(super) fn run() -> &'static Run {
 }
 
 /// Every pair the draft's rules judge: those of its shared-state rules, of
-/// its relation formation and of the new checker's answers.
+/// its relation formation, of the new checker's answers and of a type that
+/// contains itself.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
         .chain(super::draft_relations::DRAFT_RELATIONS)
         .chain(super::draft_sources::DRAFT_SOURCES)
+        .chain(super::draft_types::DRAFT_TYPES)
         .chain(std::iter::once(super::draft_sources::over_ceiling()))
 }
 

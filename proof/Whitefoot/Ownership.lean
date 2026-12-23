@@ -573,7 +573,7 @@ def coveredRejection (c : Ctx Ty) (fieldTys : List Ty) (covered : List Nat) : Op
   if covered.all fun i => ((fieldTys[i]?).map c.tc.drop).getD true then none
   else some (c.reject "PROV-7" "a field the final `..` covers lacks drop")
 
--- spec LIV-1 ddde3634ee7a8a02
+-- spec LIV-1 8dd3b60b30eab29b
 -- spec LIV-1 b5b793a4dc9c1699
 -- spec LIV-1 c43a1c895b4d86f0
 -- spec LIV-1 7add84ee2791dfd7
@@ -596,7 +596,7 @@ def joinLive (c : Ctx Ty) : List (AState Ty) → AState Ty × List OwnRejection
 -- spec OWN-11 a55154ef65bfe818
 -- spec OWN-11 19d688a22dae7886
 -- spec OWN-11 31919d2276e7753e
--- spec OWN-11 93a65f3c8382f605
+-- spec OWN-11 06abca845c9a5dec
 -- spec OWN-11 c824b74256fb2f27
 -- spec OWN-11 fbeef76b0cb21fc6
 -- spec LIV-1 7ee9441a7c7de27c

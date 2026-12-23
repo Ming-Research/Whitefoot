@@ -254,6 +254,12 @@ def cells : Sparse → Nat → List (Nat × Parts)
 
 end Sparse
 
+/-- An order for the entries of a map, given the entries it holds: some
+arrangement of them, each once. -/
+structure EntryOrder where
+  arrange : List (Nat × Parts) → List (Nat × Parts) := id
+  perm : ∀ l, (arrange l).Perm l := by exact fun l => List.Perm.refl l
+
 -- spec WIN-1 a625e3ddc04d3723
 /-- The model's layout of a storage value: `len` is a runtime number stored
 as the value's part 0, beside `cap` and `head`, and the slots are its part 3
