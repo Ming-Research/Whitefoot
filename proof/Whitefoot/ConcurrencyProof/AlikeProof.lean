@@ -297,8 +297,8 @@ theorem Like.emits (h : Like ta tb a b) (x : StrandId) {ks ks' : List EvKind} (g
     · unfold emitted
       rw [List.map_append, List.map_append, he, h.origin, g.shapes]
   · have hb : ¬ b.record = true := fun e => ha (h.record.trans e)
-    have ea : a.emit x ks = a.noteBindings ks := if_neg ha
-    have eb : b.emit x ks' = b.noteBindings ks' := if_neg hb
+    have ea : a.emit x ks = a.noteBindings ks := ite_eq_right ha
+    have eb : b.emit x ks' = b.noteBindings ks' := ite_eq_right hb
     rw [ea, eb]
     exact hn
 
@@ -448,8 +448,8 @@ theorem Like.terminate (h : Like ta tb a b) (env : Env) :
         | false => exact ⟨ea, eb, ht, hu, he⟩
         | true =>
           refine ⟨ea ++ [e], eb ++ [e], ?_, ?_, by rw [List.map_append, List.map_append, he]⟩
-          · rw [if_pos rfl, Array.toList_push, ht, List.append_assoc]
-          · rw [if_pos rfl, Array.toList_push, hu, List.append_assoc]
+          · rw [ite_eq_left rfl, Array.toList_push, ht, List.append_assoc]
+          · rw [ite_eq_left rfl, Array.toList_push, hu, List.append_assoc]
       exact { h with ended := rfl, trace := trace }
     · exact .inl ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩

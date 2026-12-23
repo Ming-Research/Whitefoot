@@ -57,7 +57,7 @@ theorem Grown.emit (h : Grown s false a m) (ks : List EvKind) : Grown s false a 
       · exact hs e old
       · obtain ⟨k, _, rfl⟩ := List.mem_map.mp new
         exact ⟨rfl, rfl⟩
-  · have eq : m.emit s ks = m.noteBindings ks := if_neg hr
+  · have eq : m.emit s ks = m.noteBindings ks := ite_eq_right hr
     rw [eq]
     exact { h with }
 
@@ -215,7 +215,7 @@ theorem terminate_shape {env : Env} (step : terminateStep env m = some n) :
       | false => exact ⟨[], (List.append_nil _).symm, fun _ h => by cases h⟩
       | true =>
         refine ⟨[e], ?_, fun x hx => ?_⟩
-        · rw [if_pos rfl, Array.toList_push]
+        · rw [ite_eq_left rfl, Array.toList_push]
         · rw [List.mem_singleton.mp hx]
           exact ⟨rfl, rfl⟩
     · cases step

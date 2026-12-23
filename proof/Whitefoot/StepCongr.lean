@@ -386,9 +386,9 @@ theorem Congr.share (h : R a b) (hs : List ObjId) (o : ObjId) (d : Place) :
     Write R (Kernel.share a s hs o d) (Kernel.share b s hs o d) := by
   simp only [Kernel.share, c.obj h]
   split
-  · rename_i found
+  · rename_i ob found
     split
-    · exact c.write (c.emit (c.setObj h found _ (Nat.le_refl _)) _) _ _ _
+    · exact c.write (c.emit (c.setObj h found { ob with handles := ob.handles + 1 } (Nat.le_refl _)) _) _ _ _
     · exact .error _
   · exact .error _
 
@@ -396,9 +396,9 @@ theorem Congr.beginAtomic (h : R a b) (o : ObjId) :
     Write R (beginStatement a s o) (beginStatement b s o) := by
   simp only [beginStatement, c.obj h]
   split
-  · rename_i found
+  · rename_i ob found
     split
-    · exact .ok (c.emit (c.setObj h found _ (Nat.le_refl _)) _)
+    · exact .ok (c.emit (c.setObj h found { ob with handles := ob.handles + 1 } (Nat.le_refl _)) _)
     · exact .error _
   · exact .error _
 
@@ -945,11 +945,12 @@ theorem produceStep_of {env : Env} {m : Machine P} {x : Strand P} {call : Nat} {
 omit c in
 theorem produceStep_none {env : Env} {m : Machine P} {x : Strand P} (hs : m.strand? s = some x)
     (hm : ∀ call d ws next, x.mode ≠ .host call d ws next none) : produceStep env m s = none := by
-  simp only [produceStep, hs]
-  split
-  · rename_i heq
-    exact absurd heq (hm _ _ _ _)
-  · rfl
+  cases mode : x.mode with
+  | host call d ws next given =>
+    cases given with
+    | none => exact absurd mode (hm _ _ _ _)
+    | some => simp only [produceStep, hs, mode]
+  | _ => simp only [produceStep, hs, mode]
 
 /-- From two related machines the host produces the outcome of a strand's
 call in both or in neither, to machines that end the same way: from related
@@ -971,8 +972,8 @@ theorem Congr.production (h : R a b) (env : Env) :
       have pb := produceStep_of (env := env) hb hm
       rw [c.inTurn h] at pa
       by_cases ht : (!st.completed && stepInTurn env b s [.host]) = true
-      · have pa := pa.trans (if_pos ht)
-        have pb := pb.trans (if_pos ht)
+      · have pa := pa.trans (ite_eq_left ht)
+        have pb := pb.trans (ite_eq_left ht)
         rcases (c.writePairs (c.emit h [.hostProduce call (env.inputs.hostOutcome st.origin call)
             (((ws.map st.reached).zip (env.inputs.hostWrites st.origin call)).map Prod.snd)]) st.writes
             ((ws.map st.reached).zip (env.inputs.hostWrites st.origin call))).out with
@@ -982,7 +983,7 @@ theorem Congr.production (h : R a b) (env : Env) :
         · exact .inr ⟨m, n, st, k, _, he, hk, hb,
             pa.trans (congrArg (hostGives a { st with steps := k } _) hl),
             pb.trans (congrArg (hostGives b st _) hr)⟩
-      · exact .inl ⟨pa.trans (if_neg ht), pb.trans (if_neg ht)⟩
+      · exact .inl ⟨pa.trans (ite_eq_right ht), pb.trans (ite_eq_right ht)⟩
     · have hm : ∀ call d ws next, st.mode ≠ .host call d ws next none :=
         fun call d ws next e => hm ⟨call, d, ws, next, e⟩
       exact .inl ⟨produceStep_none ha hm, produceStep_none hb hm⟩
