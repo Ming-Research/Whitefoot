@@ -434,9 +434,9 @@ impl State<'_> {
 
     /// What `content`'s definition says of `path`.
     fn look(&mut self, content: IrValueId, path: &[Step]) -> Result<Looked, StateFailure> {
-        // A freed binder is one iteration's value, as a loop header's binder
-        // is, and not the value the entry binds [PAR-2].
-        if self.freed_binder == Some(content) {
+        // A counted loop's binder at its header is a value of its own, and not
+        // the value the entry passes, also where no backedge returns [STATE-5].
+        if self.graph.binders.contains(&content) {
             return Ok(Looked::Value(self.header_value(content, path)?));
         }
         let form = self.form;

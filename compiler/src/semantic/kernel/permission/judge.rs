@@ -71,39 +71,21 @@ pub(crate) fn permissions(
         let Some(node) = tree.node(region) else {
             return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
         };
-        // A loop no backedge returns to is judged in a state of its own that
-        // frees its binder, so each iteration's binder is its own [PAR-2].
-        let mut freed = None;
-        let counted = match state.counted_loop(region)? {
-            Iterations::Unreached => continue,
-            Iterations::Counted(counted) => counted,
-            Iterations::Once => {
-                let mut free = State::new(form, body.function.id, program.callees, program.types)?;
-                free.free_binder(region)?;
-                let Iterations::Counted(counted) = free.counted_loop(region)? else {
-                    return Err(StateFailure(format!(
-                        "the counted loop of region {} has no two iterations with its binder freed",
-                        region.0
-                    )));
-                };
-                freed = Some(free);
-                counted
-            }
+        let Iterations::Counted(counted) = state.counted_loop(region)? else {
+            continue;
         };
-        let was_freed = freed.is_some();
-        let state = freed.as_mut().unwrap_or(&mut state);
         let points = tree.iteration(region);
-        let member = mets(state, &points)?;
-        let own = iteration_roots(state, &points);
-        let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
+        let member = mets(&mut state, &points)?;
+        let own = iteration_roots(&state, &points);
+        let tags = accumulating(&mut state, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
         let cells = cells(&tree, &member, &own, &tags);
-        let apart = super::apart::judge(program, body, &tree, Loop { id, region, freed: was_freed });
+        let apart = super::apart::judge(program, body, &tree, Loop { id, region });
         // A certificate that holds has established the disjointness [PAR-2]
         // asks for [PAR-3], so the loop's pairs are not judged again.
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
             None if apart == Some(Apart::Holds) => Verdict::Granted,
-            None => pairs(state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
+            None => pairs(&mut state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
         permissions.loops.push(LoopPermission {
             node,

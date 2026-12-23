@@ -47,8 +47,6 @@ use crate::semantic::range_facts::CheckedApart;
 pub(super) struct Loop {
     pub(super) id: CheckedLoopId,
     pub(super) region: IrRegionId,
-    /// Whether the permission's state freed the loop's binder [PAR-2].
-    pub(super) freed: bool,
 }
 
 /// The verdict of the certificate the loop `at` carries, if it carries one. A
@@ -57,7 +55,7 @@ pub(super) struct Loop {
 /// verdicts.
 pub(super) fn judge(program: &Program<'_>, body: &Body, tree: &Tree<'_>, at: Loop) -> Option<Apart> {
     let certificate = body.function.range_facts.loops.get(&at.id)?.apart.as_ref()?;
-    Some(contained(attempt(program, body, tree, (at.region, at.freed), certificate)))
+    Some(contained(attempt(program, body, tree, at.region, certificate)))
 }
 
 /// The verdict of a certificate from the result of judging it in
@@ -84,7 +82,7 @@ fn attempt(
     program: &Program<'_>,
     body: &Body,
     tree: &Tree<'_>,
-    (region, freed): (IrRegionId, bool),
+    region: IrRegionId,
     certificate: &CheckedApart,
 ) -> Result<Apart, StateFailure> {
     let function = &body.function;
@@ -113,9 +111,6 @@ fn attempt(
     let (mut withheld, mut unformed) = (Vec::new(), Vec::new());
     let mut state = loop {
         let mut state = State::new(&body.form, function.id, program.callees, program.types)?;
-        if freed {
-            state.free_binder(region)?;
-        }
         let context = Context {
             function,
             contracts: &read.contracts,
