@@ -85,6 +85,8 @@ struct Counted {
 /// beside `probe`, and `probe`'s last statements, where `CHOSEN` is a
 /// reference a join at every level formed and `OTHER` the path of a place
 /// apart from each it may name.
+/// The statements read no value through `CHOSEN` after the judgment: such a
+/// read asks what each place it may name holds, which is no judgment's work.
 struct Growing {
     name: &'static str,
     leaf: &'static str,
@@ -109,15 +111,15 @@ const GROWING: &[Growing] = &[
         beside: "",
         parameters: "",
         row: "",
-        last: "  let kept = &CHOSEN^.value;\n  set OTHER = L0(value: 0_u64);\n  return kept^;\n",
+        last: "  let kept = &CHOSEN^.value;\n  set OTHER = L0(value: 0_u64);\n  let again = &kept^;\n  return 0_u64;\n",
     },
     Growing {
         name: "the places of an exchange [OP-11]",
-        leaf: "value: u64;",
+        leaf: "value: u64;\n  next: Option<Box<L0>>;",
         beside: "",
         parameters: "",
         row: "",
-        last: "  swap(first: CHOSEN, second: &OTHER);\n  return 0_u64;\n",
+        last: "  let parent = &OTHER;\n  match parent^.next {\n    Some(value: child) => {\n      swap(first: CHOSEN, second: &child^.inner);\n    }\n    None() => {\n    }\n  }\n  return 0_u64;\n",
     },
     Growing {
         name: "entries after a write of a key set [REF-2, SHARE-2]",
@@ -133,7 +135,7 @@ const GROWING: &[Growing] = &[
         beside: "fn add(window: &Paged<u64>, run: &[u64]) -> result: unit reads(run), writes(window.next), writes(window.len) contract {\n  requires window^.len < window^.cap;\n} {\n  if run^.len > 0_u64 {\n    let value = run^[0_u64];\n    place_back(window: window, value: value);\n  }\n  return unit;\n}\n",
         parameters: "",
         row: "",
-        last: "  if CHOSEN^.window.inner.pages.len > 0_u64 {\n    if OTHER.window.inner.len < OTHER.window.inner.cap {\n      let page = &CHOSEN^.window.inner.pages[0_u64];\n      add(window: &OTHER.window.inner, run: page);\n      return page^.len;\n    }\n  }\n  return 0_u64;\n",
+        last: "  if CHOSEN^.window.inner.pages.len > 0_u64 {\n    if OTHER.window.inner.len < OTHER.window.inner.cap {\n      let page = &CHOSEN^.window.inner.pages[0_u64];\n      add(window: &OTHER.window.inner, run: page);\n    }\n  }\n  return 0_u64;\n",
     },
 ];
 
