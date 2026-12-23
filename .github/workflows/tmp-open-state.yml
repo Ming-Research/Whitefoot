@@ -45,7 +45,7 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: 2700
         run: |
           status=0
-          perl ../.github/run-check.pl proof-build-unestimated lake build Whitefoot Fixtures.OpenStatesFit \
+          perl ../.github/run-check.pl proof-build-unestimated lake build +Whitefoot +Fixtures.OpenStatesFit \
             > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
           # The errors with their goals; the warnings and built modules are left out.
           awk '/^(✔|⚠|ℹ|✖|warning:|info:|trace:|==)/ { show = 0 } /^✖/ || /^error:/ { show = 1 } show' "$RUNNER_TEMP/build.log"

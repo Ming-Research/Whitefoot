@@ -17,7 +17,8 @@ node's last event the row's end gives the shape (`rowLiveFit`,
 `rowEntryTargetsFit`, `openStateFit`).
 
 `rowShapeStart_of_openState` gives the first boundary its shape from the
-frame's agreement on entry and `OpenStateShapedOnEntry`.
+frame's agreement on entry and `OpenStateShapedOnEntry`, which
+`OpenStateShaped.lean` proves.
 -/
 
 namespace Kernel.RowShape

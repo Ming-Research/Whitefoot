@@ -605,9 +605,9 @@ RowLastBinding L4 open
 # The places a source binding records exist at its access. #1611's
 # OwnProofs/RowFormed.lean derives it from RowFormedStep, which is proved, and
 # every event boundary shaped and selected
-# (RowFormed.rowFormedPlacesPresent_of_boundaries). The boundary clauses are
-# what remains: BoundaryShaped, whose step is proved and whose start rests on
-# OpenStateShapedOnEntry, and BoundarySelected (#1575).
+# (RowFormed.rowFormedPlacesPresent_of_boundaries). BoundaryShaped's start and
+# step are proved; what remains is BoundarySelected (#1575) and the induction
+# over the boundaries.
 RowFormedPlacesPresent L4 open
 # #1611 OwnProofs/RowFormed.lean states the steps the boundary induction
 # (#1575) uses at each binding: the shape at each event boundary
@@ -617,10 +617,12 @@ RowFormedPlacesPresent L4 open
 # (boundaryHoles). #1637 OwnProofs/RowShape.lean proves the step, with the
 # lemmas of FitEdit.lean, RowReads.lean and RowKeeps.lean, and the start from
 # OpenStateShapedOnEntry (RowShape.rowShapeStart_of_openState): that a state a
-# statement has open on the row's entry fits its type, which the statement's
-# entry has to establish and the rows in it have to keep.
-OpenStateShapedOnEntry L4 open
-RowShapeStart L4 open
+# statement has open on the row's entry fits its type. #1708
+# OwnProofs/OpenStateShaped.lean proves it by an induction over the run before
+# the row (Realized.AgreedRun), at every frame inside a statement, but at the
+# places the frames above it write on their return (OpenStates.openFit).
+OpenStateShapedOnEntry L4 proved openStateShapedOnEntry
+RowShapeStart L4 proved rowShapeStart
 RowShapeStep L4 proved RowShape.rowShapeStep
 # #1638 OwnProofs/RowFormedStep.lean, with the walk of a formation's steps in
 # OwnProofs/FormedFit.lean: the formed places' conclusion at each access of an

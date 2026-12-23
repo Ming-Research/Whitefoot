@@ -17,7 +17,8 @@ boundary's own holes).
 The statements here speak of one event boundary, so that the boundary
 induction can use them at every binding. `RowShapeStep` is proved in
 `RowShape.lean`, which also proves `RowShapeStart` from
-`OpenStateShapedOnEntry`, still open; `RowFormedStep` (#1638) is proved in
+`OpenStateShapedOnEntry`; `OpenStateShaped.lean` (#1708) proves that one from
+the run before the row. `RowFormedStep` (#1638) is proved in
 `RowFormedStep.lean` and `EntryOccupancyKept` (#1636) in `EntryOccupancy.lean`.
 `rowFormedPlacesPresent_of_boundaries` checks that `RowFormedStep` and the
 boundary clauses give `RowFormedPlacesPresent`.
@@ -78,8 +79,8 @@ end Boundaries
 
 /-- The row's first boundary is shaped: the frame's agreement on entry gives
 the live bindings' and the reached entry targets' fits (`fitsIn`), and
-`OpenStateShapedOnEntry` the open statement's state's, from which
-`RowShape.rowShapeStart_of_openState` proves it. -/
+`OpenStateShapedOnEntry` the open statement's state's
+(`RowShape.rowShapeStart_of_openState`). `rowShapeStart` proves it. -/
 def RowShapeStart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (s : Store) (prior : List RowEvent),
     d.boundary [] s prior → BoundaryShaped d [] s
@@ -87,8 +88,9 @@ def RowShapeStart : Prop :=
 /-- On entry to a row the state of the statement open there has the shape of
 the type its binding declares, every part filled [SHARE-2, WIN-1]. The
 frame's agreement tells it only of a binding that is still a valid holder,
-and an ending statement's edge can invalidate it. `RowShapeStart` follows
-(`RowShape.rowShapeStart_of_openState`). -/
+and an ending statement's edge can invalidate it. A callee may have written
+the state at an earlier step, so `openStateShapedOnEntry` proves it by an
+induction over the run before the row (`RowContext.history`). -/
 def OpenStateShapedOnEntry : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : String) (t : Ty) (q : Place),
     d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
