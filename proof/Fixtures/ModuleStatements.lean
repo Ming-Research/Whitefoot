@@ -12,6 +12,7 @@ Each table here meets the weaker premises and fails the conclusion.
 namespace Kernel.Modules.Fixtures.StatementPremises
 
 open Kernel.Modules
+open Kernel.Modules.Reader (stdDir)
 
 /-! ## A name of a module whose interface is no record of it -/
 
@@ -40,9 +41,8 @@ theorem inventory_alone_is_ambiguous :
     intro x hx
     rw [empty] at hx
     cases hx
-  all_goals
-    unfold Declares
-    decide +kernel
+  · exact ⟨List.mem_cons_self, rfl, rfl⟩
+  · exact ⟨List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl⟩
 
 -- The build reads no such module: its directory is absent [BUILD-1].
 #guard match boundUnit ghostInterface with
