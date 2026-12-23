@@ -3,8 +3,9 @@
 Question: what does DER-1 step 4 cost, and what does it still prove, when each
 open item's cases are tried at most k levels deep instead of split in full?
 These are counts and profiles of a prototype on 2026-12-22 and 2026-12-23,
-never merged. The levels and paths of every program are counted by #1751;
-its counts, not these, fix k.
+never merged, but for the last two sections, which are of the rule as the draft
+and the new checker have it. The levels and paths of every program are counted
+by #1751; its counts, not these, fix k.
 
 ## The prototype
 
@@ -129,3 +130,50 @@ problem anew 31% of the whole, and copying the point's facts 25%, most of it
 (17%) looking for a fact in the list of all of them. Both grow with invariants times facts, so this is
 quadratic; the 434 GB of #1105 at 1024 invariants fits that and was not
 profiled itself.
+
+## The rule as built, against the prototype
+
+The draft's DER-1 differs from the prototype in four ways.
+
+- Every disjunction, every conjunction nested in one and every exclusive or is
+  one truth value of the problem, so a contract's combinations are never
+  multiplied out. The conjunction of n `bor` groups and the `bxor` nested n
+  deep now grow with n; the count tests in
+  `compiler/src/semantic/tests/kernel_derive/combinations.rs` hold them, and
+  an equality of two truth values with them.
+- A `bxor` states its parity wherever it stands, computed or in a contract.
+- Every conclusion of every instance is an item, not only a range fact's.
+- Settling asks the theory step of each case of a definition as well, where the
+  prototype dropped one only where the solutions fix one of its literals false.
+
+The last was chosen by counts over the conformance cases and state corpus, run
+51328810395 (commit bcbe6ff58), 140210 problems with the same outcomes both
+ways:
+
+| Dropping a definition's case | By the solutions | By the theory step |
+| --- | --- | --- |
+| theory calls | 1026428 | 622292 |
+| literals read | 31330142 | 15005618 |
+| cases tried | 30014 | 12398 |
+| cases asked of the theory step at settling | 68154 | 211020 |
+| refuted at level 0, 1, 2 | 43204, 3254, 16 | 46210, 258, 6 |
+| theory calls of the largest decision | 194959 | 33485 |
+
+Asking at settling costs calls and saves more: most trials only found out what
+one theory step finds. It moves no work bound, since each case is asked once in
+each round of settling, and it takes three thousand problems from level 1 to
+level 0.
+
+## What answers sooner, checked against what it leaves out
+
+Following one branch down first, leaving out an item one of whose cases holds,
+and adding literals to a solved set in place of solving all of them again are
+each only a faster way to the same answer. Run 51345047732 (commit eb330b1b1)
+decided each problem of at most 30 atoms and 16 choices and rules again without
+the first, and without the first two, and solved every set of at most 30 atoms
+again whole: over the corpus, 165612 of 168000 decisions and 650394 sets, 66578
+of the decisions refuted, with no difference.
+
+The integer point the plan put before the trials is not built: following one
+branch down answers the same problems, since a point that makes every literal
+true ends that branch without a contradiction.

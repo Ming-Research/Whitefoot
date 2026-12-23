@@ -200,27 +200,30 @@ fn nodes(relation: &Relation<Read>) -> usize {
     }
 }
 
-/// [REL-1] an exclusive or holds each of its sides once, so one nested n
-/// deep is formed in nodes that grow with n.
+/// [REL-1] an exclusive or holds each of its sides once, and so does the
+/// equality of two truth values, its negation: one nested n deep is formed
+/// in nodes that grow with n.
 #[test]
-fn an_exclusive_or_nested_deeper_forms_its_sides_once() {
-    let formed = [8, 16, 32].map(|depth| {
-        let mut defines = "  define all0 = x == 1_u64;\n".to_owned();
-        for at in 1..=depth {
-            let below = at - 1;
-            write!(defines, "  define side{at} = x == {at}_u64;\n  define all{at} = bxor(all{below}, side{at});\n").expect("written");
-        }
-        let items = format!(
-            "fn probe(x: u64) -> result: u64 pure contract {{\n{defines}  requires all{depth};\n}} {{\n  let same = x + 0_u64;\n  return same;\n}}\n"
-        );
-        let (_, records) = checked(&items, "probe");
-        let most = records.iter().filter_map(|record| match &record.new {
-            Ok(Formed::Plain(relation)) => Some(nodes(relation)),
-            _ => None,
+fn a_nested_exclusive_or_and_a_truth_equality_form_their_sides_once() {
+    for combined in ["bxor(allBELOW, sideAT)", "allBELOW == sideAT"] {
+        let formed = [8, 16, 32].map(|depth| {
+            let mut defines = "  define all0 = x == 1_u64;\n".to_owned();
+            for at in 1..=depth {
+                let whole = combined.replace("BELOW", &(at - 1).to_string()).replace("AT", &at.to_string());
+                write!(defines, "  define side{at} = x == {at}_u64;\n  define all{at} = {whole};\n").expect("written");
+            }
+            let items = format!(
+                "fn probe(x: u64) -> result: u64 pure contract {{\n{defines}  requires all{depth};\n}} {{\n  let same = x + 0_u64;\n  return same;\n}}\n"
+            );
+            let (_, records) = checked(&items, "probe");
+            let most = records.iter().filter_map(|record| match &record.new {
+                Ok(Formed::Plain(relation)) => Some(nodes(relation)),
+                _ => None,
+            });
+            let most = most.max().expect("the requirement is formed");
+            assert!(most > depth, "{depth} deep in {most} nodes");
+            most
         });
-        let most = most.max().expect("the requirement is formed");
-        assert!(most > depth, "{depth} deep in {most} nodes");
-        most
-    });
-    five_fold("nodes", &formed);
+        five_fold(combined, &formed);
+    }
 }

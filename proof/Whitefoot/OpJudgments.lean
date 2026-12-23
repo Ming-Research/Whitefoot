@@ -196,8 +196,8 @@ def searchMax (p : Int → Bool) : Nat → Int → Int → Int
 
 -- spec OP-18 dffc836a03b17c5e
 /-- lo, the greatest integer c for which the facts together with v <= c - 1
-are contradictory by the theory step of the one derivation with no branch
-split (`refutes`, part L9). -/
+are contradictory by the theory step of the one derivation with no case
+tried (`refutes`, part L9). -/
 def IsIntervalLo (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (lo : Int) : Prop :=
   refutes (facts ++ [rLe v (tK (lo - 1))]) = true ∧
     ∀ c, lo < c → refutes (facts ++ [rLe v (tK (c - 1))]) = false

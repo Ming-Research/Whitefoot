@@ -33,7 +33,7 @@ The theory solves a set's equalities over the integers, by integer changes of va
 - rejected: an agent proposed solving equalities over the rationals with each literal tightened in the problem's own atoms; the owner rejected it, because it loses refutations such as `i == 2k, j == 2m + 1, i == j`.
 
 ### decision split-on-any-open-item
-A branch is split on any open item into all of its cases, two reads kept from being one element split over their differing positions, so the verdict is the same in every split order.
+In the active specification's range judgment a branch is split on any open item into all of its cases, two reads over their differing positions, so no split order changes the verdict.
 - replaced: leaving unsplit a pair kept apart at two positions was on main; the owner changed it, because a refutation was found for a pair differing at one position and not at two, and a pair at strided indices was split again without end.
 - rejected: an agent proposed a split order stated in the specification; the owner rejected it, because it would fix the checker's search and keep these differences.
 

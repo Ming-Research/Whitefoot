@@ -7,6 +7,12 @@ Automatic derivation uses fixed families that always run to completion, and a ha
 - rejected: an agent proposed SMT-backed acceptance; the owner rejected it, because acceptance must not depend on solver state, time, machine speed or a work budget.
 - rejected: an agent proposed limiting the certificate language to what the automatic families can already prove; the owner rejected it, because a certificate that can only restate an automatic proof adds no proof.
 
+### decision cases-are-tried-two-deep
+In the draft, its Lean model and the new derivation, open items' cases are tried in trials nested at most two deep; a refuted case is dropped and the last one left is added.
+- replaced: splitting every open item into all its cases until each branch closed was on main; the overseer changed it for the owner, because each undecided `Bool` about doubled the branches, exponential work (data: `research/investigations/bounded-case-trials/README.md`).
+- rejected: an agent proposed trials one level deep; the overseer rejected it for the owner, because more existing programs would be refused, and not even `bxor(f, g)` and `bxor(g, f)` could be proved equal.
+- rejected: an agent proposed trying every combination of cases while a problem has at most a fixed number of open items; the overseer rejected it for the owner, because measured problems have up to 55, and one unrelated fact more could refuse an accepted program.
+
 ### decision domains-only-from-proof
 A partial operation is admitted only where the specification's fixed proof system proves its domain from types, declarations, control-flow edges, verified contracts and checked invariants.
 - rejected: an agent proposed writer assertions or runtime traps as a source of a domain; the owner rejected it, because an unproved domain cannot authorize a partial operation.
