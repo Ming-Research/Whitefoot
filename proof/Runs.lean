@@ -1666,7 +1666,7 @@ def callAtLoopEndProblems : List String :=
    ("bound before the loop", "  let h = &c;\n", ["    bump(slot: h);"])].flatMap fun (what, before, last) =>
     monitoredRunProblems s!"call at a loop's end, its reference {what}," <|
       "fn bump(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 3_u64;\n}\n\n" ++
-      matchProbeMain (["  let c = 1_u64;\n" ++ before ++ "  loop (", "    invariant small: c <= 9_u64;", "  ) {",
+      matchProbeMain (["  let c = 1_u64;\n" ++ before ++ "  loop (", "    invariant small: c <= 9_u64", "  ) {",
         "    if c == 9_u64 {", "      break;", "    }"] ++ last ++ ["  }"])
 
 /-- The places a run evaluates, as a report names them. -/
