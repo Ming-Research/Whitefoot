@@ -239,6 +239,25 @@ def FrameRecords : Prop :=
     (∀ x, x ≠ m.originOf s.concerns → m'.counts x = m.counts x) ∧
     ∀ y ∈ m.members, y ∈ m'.members
 
+/-- At every machine an execution reaches, the activation of each frame of
+each strand exists. -/
+def FrameActivationsExist : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) (st : Strand P),
+    Reaches c env (Machine.start c) m → m.strand? s = some st → ∀ f ∈ st.frames, f.act ∈ m.store.acts
+
+/-- A step advances the machine's counts of ordered effects by its events:
+from a machine an execution reaches, a source's step adds to the count of
+shared effects the number of shared events it makes (`Event.shared`), to the
+count of host effects the number of its host events (`Event.host`), and to
+the count of ends the number of its events that end the execution
+(`Event.ending`). -/
+def StepCountsFromEvents : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StepSource),
+    Reaches c env (Machine.start c) m → stepAt c env m s = some m' →
+    m'.shared = m.shared + (stepEvents m m').countP Event.shared ∧
+      m'.hostDone = m.hostDone + (stepEvents m m').countP Event.host ∧
+      m'.ends = m.ends + (stepEvents m m').countP Event.ending
+
 /-- An event with the roots a scope's end names left out. -/
 def Event.key (e : Event) : Event :=
   match e.kind with
@@ -762,34 +781,46 @@ theorem StepLabel.Independent.congr {x x' y y' : StepLabel} (hx : x.Alike x') (h
       · simp [t', EvKind.objectUse] at hu
     exact ho e he f hf o b b' (use ale ub) (use alf ub')
 
-/-- Under the environment with every order open: the second of two steps
-that do not depend on each other, taken one after the other, is taken first,
-the first then follows, each with alike events, to a machine alike the one
-the two reached. -/
+/-- Under the environment with every order open, from a machine an execution
+reaches: the second of two steps that do not depend on each other, taken one
+after the other, is taken first, the first then follows, each with a label
+alike its own, to a machine alike the one the two reached. The code may have
+another execution with a stuck strand or a race. -/
 def StepsExchange : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m₁ m₂ : Machine P) (a b : StepSource),
-    Good c env m → stepAt c env.unordered m a = some m₁ → stepAt c env.unordered m₁ b = some m₂ →
+    Reaches c env.unordered (Machine.start c) m →
+    stepAt c env.unordered m a = some m₁ → stepAt c env.unordered m₁ b = some m₂ →
     (stepLabelOf m m₁ a).Independent (stepLabelOf m₁ m₂ b) →
     ∃ m₁' m₂', stepAt c env.unordered m b = some m₁' ∧ stepAt c env.unordered m₁' a = some m₂' ∧
       (stepLabelOf m m₁' b).Alike (stepLabelOf m₁ m₂ b) ∧ (stepLabelOf m₁' m₂' a).Alike (stepLabelOf m m₁ a) ∧
       Machine.Alike m₂ m₂'
 
-/-- Under the environment with every order open: two steps of one machine
-that do not depend on each other are taken in either order, each with alike
-events, to alike machines. -/
+/-- Under the environment with every order open, from a machine an execution
+reaches: two steps of one machine that do not depend on each other are taken
+in either order, each with a label alike its own, to alike machines, where
+the host's termination has come at none of the places of the order of host
+effects that the two steps together take (`terminatesBy`). Each step alone
+takes the first of those places. Where the termination has come at a later
+one, the step taken second makes no host effect [HOST-2], and their labels do
+not show it. -/
 def StepsExchangeDiamond : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m ma mb : Machine P) (a b : StepSource),
-    Good c env m → stepAt c env.unordered m a = some ma → stepAt c env.unordered m b = some mb →
+    Reaches c env.unordered (Machine.start c) m →
+    stepAt c env.unordered m a = some ma → stepAt c env.unordered m b = some mb →
+    (∀ i, i < ((stepEvents m ma).filter Event.host).length + ((stepEvents m mb).filter Event.host).length →
+      terminatesBy env (m.hostDone + i) = false) →
     (stepLabelOf m ma a).Independent (stepLabelOf m mb b) →
     ∃ mab mba, stepAt c env.unordered ma b = some mab ∧ stepAt c env.unordered mb a = some mba ∧
       (stepLabelOf ma mab b).Alike (stepLabelOf m mb b) ∧ (stepLabelOf mb mba a).Alike (stepLabelOf m ma a) ∧
       Machine.Alike mab mba
 
-/-- Steps respect `Machine.Alike`: a step from a good machine is taken from
-every alike good machine, with alike events, to an alike machine. -/
+/-- Steps respect `Machine.Alike`: a step from a machine an execution reaches
+is taken from every alike machine an execution reaches, with a label alike
+its own, to an alike machine. -/
 def AlikeRespectsSteps : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource),
-    Good c env m → Good c env m' → Machine.Alike m m' → stepAt c env.unordered m s = some n →
+    Reaches c env.unordered (Machine.start c) m → Reaches c env.unordered (Machine.start c) m' →
+    Machine.Alike m m' → stepAt c env.unordered m s = some n →
     ∃ n', stepAt c env.unordered m' s = some n' ∧ (stepLabelOf m' n' s).Alike (stepLabelOf m n s) ∧
       Machine.Alike n n'
 
@@ -849,18 +880,19 @@ theorem labeledStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {l : S
 
 /-- The exchange statements give the hypotheses of the rearrangement
 (`Confluence.Exchanges`): a state is a machine an execution with every order
-open reaches from the start of safe code (`Good`), a label a step's label, two
+open reaches from the start, a label a step's label, two
 labels independent as `StepLabel.Independent` says, and two states
 equivalent when they are alike. -/
 theorem exchanges_of (hEx : StepsExchange) (hResp : AlikeRespectsSteps) [Code C P] (c : C) (env : Env) :
-    Confluence.Exchanges (labeledStep c env) Machine.Alike (Good c env) StepLabel.Independent := {
+    Confluence.Exchanges (labeledStep c env) Machine.Alike (Reaches c env.unordered (Machine.start c))
+      StepLabel.Independent := {
   refl := Machine.Alike.refl
   trans := fun _ _ _ h₁ h₂ => h₁.trans h₂
   bisim := fun m m' n l g g' e h => by
     obtain ⟨hs, hl⟩ := labeledStep_some.mp h
     obtain ⟨n', hs', hl', e'⟩ := hResp C P c env m m' n l.source g g' e hs
     exact ⟨n', labeledStep_some.mpr ⟨hs', hl'.trans hl⟩, e'⟩
-  goodStep := fun _ _ _ g h => ⟨g.safe, g.reached.tail (labeledStep_some.mp h).1⟩
+  goodStep := fun _ _ _ g h => g.tail (labeledStep_some.mp h).1
   exchange := fun m m₁ m₂ la lb g hind h₁ h₂ => by
     obtain ⟨hs₁, hl₁⟩ := labeledStep_some.mp h₁
     obtain ⟨hs₂, hl₂⟩ := labeledStep_some.mp h₂
