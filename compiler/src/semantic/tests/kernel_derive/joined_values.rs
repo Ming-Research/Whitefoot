@@ -6,13 +6,14 @@ use std::fmt::Write as _;
 
 use crate::ir::{IrRegionId, IrRegionKind};
 use crate::semantic::kernel::derive::instances::ATOMS;
-use crate::semantic::kernel::derive::{Outcome, judge};
+use crate::semantic::kernel::derive::{Outcome, Shortcuts, judge};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, Relation};
 use crate::semantic::kernel::state::Trial;
 use crate::semantic::kernel::state::loops::Iterations;
 use crate::semantic::kernel::state::values::{Node, Unread, ValueId};
 
+use super::invariants::walk;
 use super::only_value;
 use super::read_values::{OVER, is_over, judged};
 use super::reads::{Posed, formed_with_work};
@@ -388,6 +389,7 @@ fn a_clause_over_joined_elements_leaves_other_goals_alone() {
     for (ceiling, element) in [(ATOMS, Outcome::Proved), (8, OVER)] {
         let outcomes = ["other", "element"].map(|name| {
             let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+            walk(&posed.kept, &mut state, Shortcuts::On);
             let (point, goal) = posed.goal(&mut state, name);
             judge(&mut state, point, &goal).expect("judged").outcome
         });
@@ -400,15 +402,16 @@ fn a_clause_over_joined_elements_leaves_other_goals_alone() {
 /// and not where it was formed before the loop, wherever it is read.
 #[test]
 fn a_value_past_the_ceiling_varies_where_the_loop_forms_it() {
-    let read = |from: &str, name: &str| {
-        format!("  let whole_{name} = {from}.b;\n  let {name} = whole_{name}.g;\n  invariant {name}: {name} <= 5_u64;\n  let {name}_part = {from}.a.f;\n  invariant {name}_part: {name}_part <= 5_u64;\n")
+    let read = |indent: &str, from: &str, name: &str| {
+        let lines = format!("  let whole_{name} = {from}.b;\n  let {name} = whole_{name}.g;\n  invariant {name}: {name} <= 5_u64;\n  let {name}_part = {from}.a.f;\n  invariant {name}_part: {name}_part <= 5_u64;\n");
+        lines.replace("  ", indent)
     };
     let items = function(&format!(
         "  let v = w.a;\n  if n > 1_u64 {{\n    set v = w.b;\n  }}\n  let last = w.a;\n{}  for (i in 0_u64..3_u64) {{\n{}    let u = w.a;\n    if i > 1_u64 {{\n      set u = w.b;\n    }}\n{}    set last = u;\n  }}\n  if n > 2_u64 {{\n    set last = w.b;\n  }}\n{}",
-        read("v", "before"),
-        read("v", "within"),
-        read("u", "inside"),
-        read("last", "after"),
+        read("  ", "v", "before"),
+        read("    ", "v", "within"),
+        read("    ", "u", "inside"),
+        read("  ", "last", "after"),
     ));
     let posed = Posed::of(&items, "probe");
     let region = (posed.kept.form.analysis.regions.iter())
