@@ -2310,7 +2310,10 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
       simp only [same] at call
       by_cases noOp : (k.callee.single?.isSome &&
           ⟪sc⟫.l3.opNames.contains (k.callee.comps.getLast?.getD "")) = true
-      · rw [ite_eq_left noOp] at call
+      · change (Id.run (StateT.run (@ite (TM (Option CalleeIs))
+          ((k.callee.single?.isSome && ⟪sc⟫.l3.opNames.contains (k.callee.comps.getLast?.getD "")) = true)
+          (instDecidableEqBool _ _) _ _) {})).1 = none at call
+        rw [ite_eq_left noOp] at call
         cases call
       · cases rej : missRejection
             { path := k.callee, domain := .lexical, admits := [.function, .fnParam],
