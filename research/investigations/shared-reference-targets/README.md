@@ -244,7 +244,8 @@ growing number of levels or definitions, one run each on hosted runners (runs
   it in the active flow and about 3% in the structural checker.
 
 Three of the five places were changed. The same programs afterwards (run
-51334461792, one run each), and the counts of the tests that hold them there
+51334461792, one run each; the copied value's counts from runs 51383130412 and
+51388562073), and the counts of the tests that hold them there
 (`correspondence.rs`, `kernel_derive/joined_values.rs` and
 `suggested_rows.rs`; before from runs 51331443874 and 51333110426):
 
@@ -252,7 +253,7 @@ Three of the five places were changed. The same programs afterwards (run
 |---|---|---|---|
 | Copied value, units of work | 4, 6, 8, 10, 12 levels | 103, 475, 1,999, 8,131, 32,695 | the same |
 | | 14, 16, 20 levels | 130,987, 524,191, not run | 98,236, 163,792, 294,928 |
-| The same with a ceiling of 64 atoms | 8, 10, 12, 14 levels | 1,999, 8,131, 32,695, 130,987 | 1,502, 2,562, 3,654, 4,778 |
+| The same with a ceiling of 64 atoms | 8, 10, 12, 14 levels | 1,999, 8,131, 32,695, 130,987 | 1,504, 2,548, 3,600, 4,660 |
 | Text of an EFF-2 rejection of a read | 4, 6, 8, 10, 11 levels | 1,545, 5,721, 24,729, 109,978, 231,834 bytes | 1,540, 5,716, 451, 452, 452 bytes |
 | Paths listed for a suggested row | 7, 9, 11 levels | 128 at 7 | 1, 1, 1 |
 | The same for a recursion that passes its root on | 7, 9, 11 levels | 258 at 7 | 5, 5, 5 |
