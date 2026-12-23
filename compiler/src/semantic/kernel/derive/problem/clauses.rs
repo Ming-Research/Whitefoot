@@ -115,11 +115,8 @@ impl Former<'_, '_> {
                 return Ok(None);
             };
             if let Some(route) = fact.route {
-                let Some((alternatives, _)) = self.plain(&route)? else {
+                let Some((selection, _)) = self.stated(&route)? else {
                     return Err(StateFailure("a routed range clause needs a result selection".to_owned()));
-                };
-                let [selection] = alternatives.as_slice() else {
-                    return Err(StateFailure("a result selection must name one variant".to_owned()));
                 };
                 clause.guards.extend(selection.iter().map(literal_template));
             }

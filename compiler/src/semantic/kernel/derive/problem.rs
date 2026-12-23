@@ -690,28 +690,24 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where
-    /// `guard` holds, under the conditions of the joins in `guards`, one
-    /// instance for each way `guard` can hold.
+    /// `guard` holds, under the conditions of the joins in `guards`.
     fn when(&mut self, guards: &[(IrBlockId, Vec<usize>)], guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
-        let (Some((premises, _)), Some((conclusions, _))) = (self.plain(guard)?, self.stated(fact)?) else {
+        let (Some((premises, _)), Some((conclusions, _))) = (self.stated(guard)?, self.stated(fact)?) else {
             return Ok(());
         };
         let condition = self.join_premises(guards)?;
         let named = premises
             .iter()
-            .flatten()
             .chain(&conclusions)
             .flat_map(Literal::atoms)
             .collect::<Vec<_>>();
         self.name_at_joins(guards, &named);
-        for premise in premises {
-            self.problem.rules.push(Rule {
-                condition: condition.clone(),
-                guards: premise,
-                conclusions: conclusions.clone(),
-                reaches: guards.is_empty(),
-            });
-        }
+        self.problem.rules.push(Rule {
+            condition,
+            guards: premises,
+            conclusions,
+            reaches: guards.is_empty(),
+        });
         Ok(())
     }
 
