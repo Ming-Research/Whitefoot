@@ -15,8 +15,9 @@ read of a place, its subscript offsets first, field and payload steps being
 steps of its path, a consuming read, a reference's
 formation, an operation row named by its spelling with the type arguments its
 call writes, and a construction from its fields' values. A place reached through a
-reference binding whose referent root the code knows reads that root, and a
-write of it is a write through the reference.
+reference binding whose referent root the code knows reads that root. Through
+any other reference it is read, and referred to again, by the reference's
+value. A write of either is a write through the reference (`Act.through`).
 -/
 
 namespace Kernel
@@ -48,6 +49,9 @@ structure SourceStateParams (σ : StateSetting) where
   stateOf : σ.Ty → Option σ.Ty
   headerInvariants : SourceFn → SPos → List HeaderInvariant
   localInvariant : SourceFn → SPos → Option LocalInvariant
+  /-- The exchange's declaration at the type of the two places it exchanges
+  [OP-11], none where the setting gives none. -/
+  exchange : σ.Ty → Option (DeclaredFn σ) := fun _ => none
 
 /-! ## Rows by their names -/
 
@@ -134,7 +138,8 @@ def wildPath (steps : List Tree) : Option SPath := steps.mapM wildStep
 
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
-value's name: a literal; a borrow, the formation of a reference to its place;
+value's name: a literal; a borrow, the formation of a reference to its place,
+below another reference where that is how it is reached;
 a `move`'s read, which then leaves its binding without a value; a place's
 read. A `move` out of a proper part of a binding has none here: a read and a
 consumption of the part leave the root, at the next arrival, a value with a
@@ -153,9 +158,11 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
     | [.node "borrow_expr" [_, p]] =>
       do
         let (as, q) ← placeActs rd name fuel p
-        let root ← q.root
         let ty ← rd.exprTy (.node "expr" [a])
-        return (as ++ [.form name root q.path ty none], name)
+        let form ← match q.root with
+          | some root => some (Act.form (σ := σ) name root q.path ty none)
+          | none => q.through.map fun ref => Act.refPart name ref q.path ty
+        return (as ++ [form], name)
     | [.node "borrow_expr" _] => none
     | [.leaf _, p] =>
       (placeActs rd name fuel p).bind fun (as, q) =>
@@ -253,7 +260,8 @@ construction over its atoms as written, each field then read at its own step
 of the type [GRAM-8]. A truth application's result is a truth value
 of type `truth`. A call of a function a declaration names is a call, whose
 result is a value of its own [CALL-6], and has no acts here, even where the
-rows carry it out as an operation (`declaredCall?`). -/
+rows carry it out where it stands (`declaredCall?`). An object a prelude
+function makes is no row's value either and has none. -/
 def exprActs {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (truth : σ.Ty) (fuel : Nat) (name : String) (e : Tree) : Option (List (Act σ) × String) :=
   let spelled := fun (n : Tree) => String.join (n.tokens.map (·.text))
@@ -294,14 +302,15 @@ def exprActs {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src
   | _ => none
 
 /-- The write a `set` target makes of the value `v`: of its root along its
-path, or through the reference it is reached through. -/
+path, or through the reference it is reached through, whose value gives the
+root [STATE-3]. -/
 def targetActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name v : String) (p : Tree) : Option (List (Act σ)) :=
   do
     let (as, q) ← placeActs rd name fuel p
-    let root ← q.root
-    return as ++ [match q.through with
-      | some r => Act.through r q.path (.value v) name
-      | none => Act.write root q.path (.value v) name]
+    let act ← match q.through with
+      | some r => some (Act.through (σ := σ) r q.path (.value v) name)
+      | none => q.root.map fun root => Act.write root q.path (.value v) name
+    return as ++ [act]
 
 /-! ## Calls -/
 
@@ -316,9 +325,11 @@ structure DeclaredCall (σ : StateSetting) where
 
 /-- The declared function an expression calls without a marker, with its
 named arguments: a function of the source, or a function a declaration names
-that the rows carry out as an operation [CALL-6]. -/
-def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (e : Tree) :
-    Option (DeclaredCall σ) :=
+that the rows carry out where the call stands [CALL-6], an operation or the
+exchange, whose type argument is the referent of its first operand's type,
+which `exprTy` gives [OP-11]. -/
+def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
+    (exprTy : Tree → Option σ.Ty) (e : Tree) : Option (DeclaredCall σ) :=
   match callOf prm src e with
   | some (g, as) =>
     (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as, enters := true } : DeclaredCall σ)
@@ -327,12 +338,14 @@ def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ)
     | [.node "call" ck] =>
       if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
       else
-        match resolveCall prm src (.node "call" ck) with
-        | .operation row =>
-          (sp.declared row).map fun d =>
-            ({ callee := row, decl := d, enters := false,
-               args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
-        | _ => none
+        let inPlace := fun (name : String) (d : DeclaredFn σ) =>
+          ({ callee := name, decl := d, enters := false,
+             args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
+        match resolveCall prm src (.node "call" ck), callArgs ck with
+        | .operation row, _ => (sp.declared row).map (inPlace row)
+        | .exchange, (_, a) :: _ =>
+          (((exprTy (.node "expr" [a])).bind σ.referent).bind sp.exchange).map (inPlace "swap")
+        | _, _ => none
     | _ => none
 
 /-- What a declared call is given, each argument evaluated by `value` under
@@ -366,12 +379,14 @@ def updateActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : Declare
     (nm : String → String) (result site ver : String) : Option (List (Act σ) × CallInfo σ × Act σ) := do
   let old := nm s!"argument {u.param}"
   let (as, q) ← placeActs rd old fuel u.place
-  let root ← q.root
+  let (take, put) ← match q.root, q.through with
+    | some root, none => some (Act.read (σ := σ) old root q.path, Act.write root q.path (.value result) ver)
+    | some root, some r => some (.read old root q.path, .through r q.path (.value result) ver)
+    | none, some r => some (.readThrough old r q.path, .through r q.path (.value result) ver)
+    | none, none => none
   let (acts, info) ← callInfoBy (fun name a =>
-    if name == old then some (as ++ [.read old root q.path], old) else atomActs rd name fuel a) dc nm result site
-  return (acts, info, match q.through with
-    | some r => .through r q.path (.value result) ver
-    | none => .write root q.path (.value result) ver)
+    if name == old then some (as ++ [take], old) else atomActs rd name fuel a) dc nm result site
+  return (acts, info, put)
 
 /-! ## Roots the code knows -/
 
@@ -493,5 +508,18 @@ def releasedRoots (prm : Params) (pt : SourcePt) (gone : List String) : List Str
     match p.root, p.path with
     | .binding _ r, [] => some r
     | _, _ => none
+
+/-- The phase at which an activation goes on once the row at `pt`, a
+return's, a failed propagation's or the join of the calls the activation
+started (phase 9), has the value it returns: to that join where the function
+starts a call as a whole statement [WAIT-3], then to phase 4 where the return
+releases a value [STOR-3]. It is none where the row returns at once, and
+inside an atomic block, which the rows do not leave by a return
+(`leavingAtomic`). -/
+def leavesVia (prm : Params) (f : SourceFn) (pt : SourcePt) : Option Nat :=
+  if (atomicAround f.body pt.pos).isSome then none
+  else if startsWhole f.body && pt.phase != 9 then some 9
+  else if (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).isEmpty then none
+  else some 4
 
 end Kernel

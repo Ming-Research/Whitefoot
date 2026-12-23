@@ -411,9 +411,7 @@ theorem call (names : SourceNames c.body) (ha : Good a)
         (fun u h p _ => (writes_live c u p).trans h)
     let out := (windowChanges c writes).foldl (fun u (x, ty, k) =>
       endWindowRefs c u x ty fun xl t =>
-        match k with
-        | .removes => false
-        | .inserts => ((windowBound xl t).map c.after).getD false) w
+        callKeeps c u k xl t) w
     have hout : out.live = s.live := by
       unfold out
       apply Joins.fold_inv (fun u : AState Ty => u.live = s.live) hwrites

@@ -1,0 +1,200 @@
+fn is_the_nan32(value: f32) -> result: Bool pure {
+  doc "Whether value reads as the one NaN: positive as a sign operand, and with its fixed bits.";
+  let sign = fcopysign(1.0_f32, value);
+  if flt(sign, 0.0_f32) {
+    return False();
+  }
+  let bits = reinterpret::<f32, u32>(value);
+  return bits == 2143289344_u32;
+}
+
+fn nans32(one: f32) -> result: u8 pure {
+  doc "Zero, or the number of the first NaN that does not read as the one NaN.";
+  let infinity = finf::<f32>();
+  let run_infinity = fmul.strict(infinity, one);
+  let run_zero = fdiv.strict(one, infinity);
+  let run_negative = fneg(one);
+  let made = reinterpret::<u32, f32>(2143289908_u32);
+  let made_negative = reinterpret::<u32, f32>(4290772993_u32);
+  let run_difference = fsub.strict(run_infinity, run_infinity);
+  let run_difference_reads = is_the_nan32(value: run_difference);
+  if bnot(run_difference_reads) {
+    return 1_u8;
+  }
+  let constant_difference = fsub.strict(infinity, infinity);
+  let constant_difference_reads = is_the_nan32(value: constant_difference);
+  if bnot(constant_difference_reads) {
+    return 2_u8;
+  }
+  let run_product = fmul.strict(run_zero, run_infinity);
+  let run_product_reads = is_the_nan32(value: run_product);
+  if bnot(run_product_reads) {
+    return 3_u8;
+  }
+  let run_quotient = fdiv.strict(run_zero, run_zero);
+  let run_quotient_reads = is_the_nan32(value: run_quotient);
+  if bnot(run_quotient_reads) {
+    return 4_u8;
+  }
+  let run_root = fsqrt.strict(run_negative);
+  let run_root_reads = is_the_nan32(value: run_root);
+  if bnot(run_root_reads) {
+    return 5_u8;
+  }
+  let run_sum = fadd.strict(made, one);
+  let run_sum_reads = is_the_nan32(value: run_sum);
+  if bnot(run_sum_reads) {
+    return 6_u8;
+  }
+  let run_minimum = fmin(made_negative, one);
+  let run_minimum_reads = is_the_nan32(value: run_minimum);
+  if bnot(run_minimum_reads) {
+    return 7_u8;
+  }
+  let run_remainder = frem(one, run_zero);
+  let run_remainder_reads = is_the_nan32(value: run_remainder);
+  if bnot(run_remainder_reads) {
+    return 8_u8;
+  }
+  let run_infinite_remainder = frem(run_infinity, one);
+  let run_infinite_remainder_reads = is_the_nan32(value: run_infinite_remainder);
+  if bnot(run_infinite_remainder_reads) {
+    return 9_u8;
+  }
+  let run_floor = ffloor(made_negative);
+  let run_floor_reads = is_the_nan32(value: run_floor);
+  if bnot(run_floor_reads) {
+    return 10_u8;
+  }
+  let run_fused = ffma.strict(run_infinity, run_zero, one);
+  let run_fused_reads = is_the_nan32(value: run_fused);
+  if bnot(run_fused_reads) {
+    return 11_u8;
+  }
+  let negated = fneg(run_difference);
+  let negated_reads = is_the_nan32(value: negated);
+  if bnot(negated_reads) {
+    return 12_u8;
+  }
+  let signed = fcopysign(run_difference, run_negative);
+  let signed_reads = is_the_nan32(value: signed);
+  if bnot(signed_reads) {
+    return 13_u8;
+  }
+  let made_negative_reads = is_the_nan32(value: made_negative);
+  if bnot(made_negative_reads) {
+    return 14_u8;
+  }
+  return 0_u8;
+}
+
+fn is_the_nan64(value: f64) -> result: Bool pure {
+  doc "Whether value reads as the one NaN: positive as a sign operand, and with its fixed bits.";
+  let sign = fcopysign(1.0_f64, value);
+  if flt(sign, 0.0_f64) {
+    return False();
+  }
+  let bits = reinterpret::<f64, u64>(value);
+  return bits == 9221120237041090560_u64;
+}
+
+fn nans64(one: f64) -> result: u8 pure {
+  doc "Zero, or the number of the first NaN that does not read as the one NaN.";
+  let infinity = finf::<f64>();
+  let run_infinity = fmul.strict(infinity, one);
+  let run_zero = fdiv.strict(one, infinity);
+  let run_negative = fneg(one);
+  let made = reinterpret::<u64, f64>(9221120237041095220_u64);
+  let made_negative = reinterpret::<u64, f64>(18444492273895866369_u64);
+  let run_difference = fsub.strict(run_infinity, run_infinity);
+  let run_difference_reads = is_the_nan64(value: run_difference);
+  if bnot(run_difference_reads) {
+    return 1_u8;
+  }
+  let constant_difference = fsub.strict(infinity, infinity);
+  let constant_difference_reads = is_the_nan64(value: constant_difference);
+  if bnot(constant_difference_reads) {
+    return 2_u8;
+  }
+  let run_product = fmul.strict(run_zero, run_infinity);
+  let run_product_reads = is_the_nan64(value: run_product);
+  if bnot(run_product_reads) {
+    return 3_u8;
+  }
+  let run_quotient = fdiv.strict(run_zero, run_zero);
+  let run_quotient_reads = is_the_nan64(value: run_quotient);
+  if bnot(run_quotient_reads) {
+    return 4_u8;
+  }
+  let run_root = fsqrt.strict(run_negative);
+  let run_root_reads = is_the_nan64(value: run_root);
+  if bnot(run_root_reads) {
+    return 5_u8;
+  }
+  let run_sum = fadd.strict(made, one);
+  let run_sum_reads = is_the_nan64(value: run_sum);
+  if bnot(run_sum_reads) {
+    return 6_u8;
+  }
+  let run_minimum = fmin(made_negative, one);
+  let run_minimum_reads = is_the_nan64(value: run_minimum);
+  if bnot(run_minimum_reads) {
+    return 7_u8;
+  }
+  let run_remainder = frem(one, run_zero);
+  let run_remainder_reads = is_the_nan64(value: run_remainder);
+  if bnot(run_remainder_reads) {
+    return 8_u8;
+  }
+  let run_infinite_remainder = frem(run_infinity, one);
+  let run_infinite_remainder_reads = is_the_nan64(value: run_infinite_remainder);
+  if bnot(run_infinite_remainder_reads) {
+    return 9_u8;
+  }
+  let run_floor = ffloor(made_negative);
+  let run_floor_reads = is_the_nan64(value: run_floor);
+  if bnot(run_floor_reads) {
+    return 10_u8;
+  }
+  let run_fused = ffma.strict(run_infinity, run_zero, one);
+  let run_fused_reads = is_the_nan64(value: run_fused);
+  if bnot(run_fused_reads) {
+    return 11_u8;
+  }
+  let negated = fneg(run_difference);
+  let negated_reads = is_the_nan64(value: negated);
+  if bnot(negated_reads) {
+    return 12_u8;
+  }
+  let signed = fcopysign(run_difference, run_negative);
+  let signed_reads = is_the_nan64(value: signed);
+  if bnot(signed_reads) {
+    return 13_u8;
+  }
+  let made_negative_reads = is_the_nan64(value: made_negative);
+  if bnot(made_negative_reads) {
+    return 14_u8;
+  }
+  return 0_u8;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "Every NaN, whether arithmetic made it at run time or from constants or its bits were written, reads as one positive NaN with fixed bits. The exit status names the first one that does not, 1 to 14 for f32 and 101 to 114 for f64. The run-time operands are computed from the argument count, which is one here. The program never compares the count with one, which would let the optimizer compute them.";
+  let count = std::text::args_count(args: &inputs.args);
+  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let one32 = cvt.nearest::<u64, f32>(count);
+  let code32 = nans32(one: one32);
+  if code32 != 0_u8 {
+    return std::process::exit_status(code: code32);
+  }
+  let one64 = cvt.nearest::<u64, f64>(count);
+  let code64 = nans64(one: one64);
+  if code64 != 0_u8 {
+    let failed64 = code64 +wrap 100_u8;
+    return std::process::exit_status(code: failed64);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

@@ -7,7 +7,7 @@
 
 use super::facts::Fact;
 use super::graph::Def;
-use super::values::{Condition, Node, ValueId};
+use super::values::{Condition, Node, Taken, Unread, ValueId};
 use super::{State, StateFailure};
 use crate::ir::IrValueId;
 use crate::semantic::model::CheckedType;
@@ -172,14 +172,36 @@ impl State<'_> {
                 self.anchors(*otherwise, anchors);
             }
             Node::Target { content, .. } => anchors.push(Anchor::Value(*content)),
+            Node::ReadBack { read, .. }
+            | Node::OverCeiling(Unread::Place(read) | Unread::Element { window: read, .. }) => {
+                self.anchors(read.reference, anchors);
+                path_anchors(&read.path, anchors);
+                anchors.extend(read.contents.iter().map(|(_, content)| Anchor::Value(*content)));
+                if let Node::OverCeiling(Unread::Element { taken, below, .. }) = self.values.node(value) {
+                    path_anchors(below, anchors);
+                    if let Taken::At(index) = taken {
+                        self.anchors(*index, anchors);
+                    }
+                }
+            }
+            Node::OverCeiling(Unread::Leaf { content, path }) => {
+                anchors.push(Anchor::Value(*content));
+                path_anchors(path, anchors);
+            }
             Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
-            Node::Offset { value, .. } => self.anchors(*value, anchors),
+            Node::Sum { terms, .. } => {
+                for (value, _) in terms {
+                    self.anchors(*value, anchors);
+                }
+            }
+            Node::InIteration { value, .. } => self.anchors(*value, anchors),
             Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Unspecified
-            | Node::Iteration(_) => {}
+            | Node::Iteration(_)
+            | Node::Binder(_) => {}
             #[cfg(test)]
             Node::WaitParameter(_) => {}
         }
