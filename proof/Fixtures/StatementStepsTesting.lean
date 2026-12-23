@@ -295,7 +295,7 @@ private def made (what : String) (decls : String) (body : List String) (handles 
     text := decls ++ "fn main() -> status: std::process::ExitStatus pure {\n  let k = 3_u64;\n" ++
       String.join (body.map ("  " ++ · ++ "\n")) ++ "  return std::process::exit_status(code: 0_u8);\n}\n" }
 
-private def Made.params (t : Made) : Params := FirstCaseCorners.releasing t.handles
+private def Made.params (t : Made) : RowParams := FirstCaseCorners.releasing t.handles
 
 private def Made.sym (t : Made) (src : Source) : SrcCode firstCaseStateSetting :=
   srcCode t.params (stateParamsOf t.params src) src

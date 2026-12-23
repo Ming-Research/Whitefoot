@@ -166,7 +166,7 @@ def commonPosPrefix : List SPos → SPos
 /-- The point where a join's inputs fork: the innermost statement that holds
 every input's source, at the phase where it tests its value for a conditional
 or a `match` (`testPhase`). -/
-def forkOf (prm : Params) (src : Source) (f : SourceFn) (srcs : List SourcePt) : Option SPt :=
+def forkOf (prm : RowParams) (src : Source) (f : SourceFn) (srcs : List SourcePt) : Option SPt :=
   let pre := commonPosPrefix (srcs.map (·.pos))
   let pos := if pre.length % 2 == 1 then pre else pre.dropLast
   if pos.isEmpty then srcs.head?.map SPt.of
@@ -222,7 +222,7 @@ private def writtenPlace (f : SourceFn) (pos : SPos) (p : Tree) : Option (String
 /-- The places the statement at `pos` itself writes: the target of a `set`,
 and both places of an exchange its row evaluates [OP-11]. An exchange of
 other operands than two references, which no call has, may write anywhere. -/
-private def stmtWrites (prm : Params) (src : Source) (f : SourceFn) (pos : SPos) : List (Option (String × SPath)) :=
+private def stmtWrites (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : List (Option (String × SPath)) :=
   match (stmtAt f.body pos).map (·.stmt) with
   | some s =>
     let target := if s.prod == "set_stmt" then (s.kids.find? (·.prod == "place")).toList else []
@@ -244,7 +244,7 @@ next-header input, writes nothing for the header [STATE-5]. A statement the
 symbolic code has no edge for, such as one inside a `match` that has an arm
 it gives no edge, has no path to follow, so it is taken to write at the
 header. A call with no edge is one `missingCalls` reports. -/
-private def writesIn {σ : StateSetting} (prm : Params) (src : Source) (f : SourceFn) (q : SPos) (head : SourcePt)
+private def writesIn {σ : StateSetting} (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) (head : SourcePt)
     (edges : List (SymEdge σ)) : List (Option (String × SPath)) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   let (body, back) := headerReach q head edges
@@ -280,7 +280,7 @@ place the code does not know may be to any of `referentRoots`. A counted
 binder starts at the lower capture and takes the update's sum on each
 next-header input [STATE-5]. It gives no summary for a reference variable the
 loop rebinds, so the header's state has no path for that variable [REF-1]. -/
-def headerOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q : SPos)
+def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q : SPos)
     (head : SourcePt) (edges : List (SymEdge σ)) : Option HeaderInfo :=
   match stmtAt f.body q with
   | some s0 =>
@@ -320,7 +320,7 @@ structure FnCode (σ : StateSetting) where
 arises, its headers' next-header inputs, how an arrival over each edge from a
 point its runs reach sets the valuation, its join points and each machine
 point's predecessors. -/
-def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
+def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
     FnCode σ :=
   match sp.entry f with
   | none => {}
@@ -436,7 +436,7 @@ def topo {σ : StateSetting} (table : List (SPt × Into σ SPt)) : List SPt :=
 
 /-- The symbolic code of a source, under the rows' parameters and what the
 parts that type and judge it give. -/
-def srcCode {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) : SrcCode σ :=
+def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) : SrcCode σ :=
   let parts := src.fns.map (buildFn prm sp src)
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),

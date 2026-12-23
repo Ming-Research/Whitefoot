@@ -239,7 +239,7 @@ start and makes no shared access gives no step taken there one.
   - L12's `MemberReordering` also keeps the host's writes and termination,
     and its fixtures' explorer tries the host's steps too.
 - **L2.** L2 merged first, and L6 aligned with its rows: L2's forwarding
-  row is `propagateCont` over its parameter `Params.outcome`, L6's
+  row is `propagateCont` over its parameter `RowParams.outcome`, L6's
   `forwardOutcome`; its rows name the stuck reasons `Interpreter.lean`
   defines; and `NodeRealized` takes the forms L2's rows have. A return, the
   forwarding construct and a match evaluate their operand by any form
@@ -434,9 +434,9 @@ against the host's production of an outcome:
     owner for that statement, for instance that what the execution observed
     before the termination is a prefix of what some execution in order
     observes, with `terminatedLocal` and `terminatedHosts` as its witnesses.
-- L4's `ReleasedExactlyOnce` requires all handles to have ended only when
-  the root returns a status holding no handle. Its end clause
-  (`AllHandlesEnded`) and `Report.releasedOnce` both exclude traces with a
+- L4's `ReleasedExactlyOnce` requires each handle to have ended, or to be in
+  the state of an object with a handle left, only when the root returns a
+  status holding no handle. Its end clause (`HandlesEndedOrKept`) and `Report.releasedOnce` both exclude traces with a
   `hostTermination` event. In `Fixtures/OwnershipCounterexamples.lean`,
   `terminatedAfterShare` shows why. The host ends the execution just after
   creation with one handle given and none ended. `ReleaseTrace.of_reaches`
