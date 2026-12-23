@@ -2962,7 +2962,7 @@ private theorem valid_reached (row : RowEventsAgree) (frames : R.ReachableFrames
         hexh hp mode hfr hn hb hj hl hxt hk hss
     · obtain ⟨fn, j, b, node, hn, hb, hj, ⟨k, hk, _⟩, _, _, _, hl⟩ := wait
       simp only [stepStrand, hend, hs, hcomp, hexh, hp, mode, Bool.false_eq_true, ↓reduceIte] at hss
-      refine atomic_keeps old ?_ ?_ ?_ hn hb hj hl rfl hk hss
+      refine atomic_keeps (callers := rest) old ?_ ?_ ?_ hn hb hj hl rfl hk hss
       · exact ⟨owes (by simp [SafePending, hp]), mine.to, mine.stack⟩
       · simp [hp]
       · exact hfr
