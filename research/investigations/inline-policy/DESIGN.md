@@ -539,3 +539,64 @@ library):
   1.69 times slower at 10,000 and 1,000,000 (2.06 at 1,000, not counted), as
   in round 3, and lookup-hit at 1,000,000 is 1.0045 [1.0025, 1.0323]; pair 1
   judges that cell no change, so the hint does not carry it.
+
+## Round 6: the implemented hint on the main of 2026-12-22 (NUC and hosted runners)
+
+The branch at `3fd296eff` against its merge base `5f13021c4`; the compilers
+differ only by `inlinehint` in attribute group #0. The library now shrinks on
+both sides, and Firn compiles with both compilers, so the measurements
+declared in `wf-agents.toml` replace round 5's experiment release. The NUC is
+an Intel Core i7-6770HQ (Skylake). Intervals are 95%, in percent of the base.
+
+- **Hash-map cells** (`compiler-compare`,
+  [run 51126810372](https://github.com/Ming-Research/Whitefoot/actions/runs/51126810372)
+  and its later slices): remove-insert -8.3 to -6.2, -6.5 to -5.1 and -6.2 to
+  -4.7 at 1,000, 10,000 and 1,000,000 pairs; remove faster at all three; fib
+  -8.0 to -7.8; CoreMark within 2%. Slower: iterate at 10,000 (+3.8 to +7.5)
+  and 1,000,000 (+9.6 to +10.1), insert-growing at 10,000 (+0.3 to +2.6) and
+  lookup-hit at 10,000 (+0.04 to +1.3). The cause of the last two was not
+  looked for.
+- **Against the library before shrinking** (trial commit `63d6ad053`, base
+  side over the hash map of `9f5d3cb7c^1`,
+  [run 51131218183](https://github.com/Ming-Research/Whitefoot/actions/runs/51131218183)):
+  remove-insert -4.5 to -2.7, -1.3 to +0.3 and -1.5 to -0.04. Draining is
+  1.36 to 1.89 times slower, shrinking's own work as in round 3.
+- **Iterate's slowdown is the Skylake jump erratum.** On a hosted runner's
+  image the hot loop has the same instructions on both sides, apart from
+  register names; the hint only moves the loop into `run_timed`, where one
+  conditional jump ends on a 32-byte boundary
+  ([run 51149250163](https://github.com/Ming-Research/Whitefoot/actions/runs/51149250163)).
+  On the NUC's own images the count of such jumps in the loop is 0 for the
+  base and 1 for the hint, with iterate at +3.3 to +8.4 and +9.1 to +10.1
+  (trial `74ece727b`,
+  [run 51162528081](https://github.com/Ming-Research/Whitefoot/actions/runs/51162528081)).
+  The hint compiled with `-mbranches-within-32B-boundaries` has none, and
+  iterate is -18.0 to -15.9 at 10,000 and -2.7 to -1.7 at 1,000,000 (trial
+  `62a579ae3`,
+  [run 51161860908](https://github.com/Ming-Research/Whitefoot/actions/runs/51161860908)).
+  The padding slowed iterate at 1,000 by 1.4 to 10.1 and is not adopted: the
+  design tree already rejects it, and nothing else was measured with it.
+  Processors without the erratum showed no slowdown: the hint made iterate
+  7 to 25% faster on the i9-14900K (round 5) and faster at every size in
+  three alternating launches on that hosted run's Xeon 6975P-C.
+- **Firn** (`compare-firn`, trial `3c8cbc24f`, which lets the measurement name
+  every test of redis-benchmark's default suite and fills the keys the pop and
+  range tests read; one server CPU): all 19 distinct tests at pipeline depths
+  1 and 16 (the twentieth line of the default suite repeats LPUSH), 38 pieces.
+  No `rps` interval lies wholly below the base; nine lie wholly above it.
+  Thirteen pieces ran out of time before the 2% resolution, and `lrange_500` at depth 1 without a conclusion because its
+  twin was off, so a small loss there is not excluded. Runs
+  [51120476404](https://github.com/Ming-Research/Whitefoot/actions/runs/51120476404),
+  [51156892622](https://github.com/Ming-Research/Whitefoot/actions/runs/51156892622) and
+  [51152360623](https://github.com/Ming-Research/Whitefoot/actions/runs/51152360623)
+  with their later slices.
+- **Compute kernels** (`compute-regression`,
+  [run 51193861813](https://github.com/Ming-Research/Whitefoot/actions/runs/51193861813)):
+  none of the 15 pieces is slower.
+- **Size and compile time** (hosted, EPYC 7763, six alternating pairs, trial
+  `6e4f05e83`,
+  [run 51113416106](https://github.com/Ming-Research/Whitefoot/actions/runs/51113416106),
+  cancelled after these pairs and before the corpus): text Halo 1.0516, v2h
+  1.0161, bench 1.0074; median compile time Halo 1.023, v2h 0.992. Corpus text
+  1.0003 over 102 programs (run 51149250163; six `raw_deflate` programs do not
+  build standalone with the base compiler either).
