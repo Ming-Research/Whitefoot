@@ -356,17 +356,19 @@ theorem row (h : Pair Z A T o m n [] m n) (hy : T y) {r : StrandReach} {code : R
 
 /-- The whole conclusion of the frame of reads, from two steps built side by
 side that create no object. -/
-theorem repeats [Code C P] {c : C} {env : Env} {m₁ n₁ : Machine P} {e : List Effect}
+theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} {m₁ n₁ : Machine P}
+    {e : List Effect}
     (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) (· = s) o m n ks m₁ n₁)
-    (ho : m.originOf s = o) (step : stepAt c env.unordered n (.strand s) = some (commit n₁ e))
+    (ho : m.originOf s = o) (step : stepAt c env.unordered n src = some (commit n₁ e))
     (ml : m₁.members = m.members) (mr : n₁.members = n.members) (made : ∀ x, EvKind.create x ∉ ks)
-    (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t) :
-    Repeats c env m (commit m₁ e) n (.strand s) := by
+    (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t)
+    (source : src.concerns = s := by rfl) : Repeats c env m (commit m₁ e) n src := by
+  subst source
   have kind : ∀ ev ∈ stepEvents m (commit m₁ e), ev.kind ∈ ks := fun ev hv => by
     rw [← h.kinds]
     exact List.mem_map.mpr ⟨ev, hv, rfl⟩
-  refine ⟨commit n₁ e, step, h.events.symm, (h.agree.strands s rfl).symm, ?_, h.agree.ended.symm, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [show m.originOf (StepSource.concerns (.strand s)) = o from ho]
+  refine ⟨commit n₁ e, step, h.events.symm, (h.agree.strands _ rfl).symm, ?_, h.agree.ended.symm, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [show m.originOf src.concerns = o from ho]
     exact h.agree.counts.symm
   · rintro q ⟨ev, hv, x, k, _, cov⟩
     obtain ⟨root, d, path⟩ := ov_covers_iff.mp cov
