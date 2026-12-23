@@ -768,7 +768,7 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
   have wf := wellFormed_iff.1 hw
   obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped⟩ := hact
   simp only [Act.formedIn, Bool.and_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, hrooted⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, hrooted⟩, _⟩ := hf
   have hrefh : st.has (st.canon ref) = true := has_of_isVal h1
   have hplace : ∀ i ∈ (place.canonical st.canon).subscripts, st.has i = true := by
     have h6 := List.all_eq_true.1 h4 t htm

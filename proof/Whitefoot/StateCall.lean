@@ -270,7 +270,7 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
     info.ctx.params.all (fun (x, ty) => arg x ty) &&
     info.valueAccesses.all (fun e => (info.values.lookup e.argument).isSome &&
       st.capturePath e.root e.path) &&
-    info.refs.all (fun (_, r) => (st.targetsOf st.nodes.length r).all fun t =>
+    info.refs.all (fun (_, r) => st.placesKnown r && (st.targetsOf st.nodes.length r).all fun t =>
       st.capturePath t.root t.path) &&
     (σ.rowWrites info.callee).all (fun w => (info.actualWrite st.canon w).any fun (ref, row) =>
       let ts := st.targetsOf st.nodes.length ref

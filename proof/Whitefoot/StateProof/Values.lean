@@ -706,7 +706,7 @@ theorem readThrough_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : Sta
   obtain ⟨rfl, _, _, t, p, h, _, _, _, hcont⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
-  have hfr : st.fresh name = true := hf'.1
+  have hfr : st.fresh name = true := hf'.1.1
   have hsome : (contentIn (evalAll σ v (st.readThrough name ref path))
       ((st.readThrough name ref path).canon name)).isSome = true := by
     rw [hcont]
@@ -1370,7 +1370,7 @@ theorem refPart_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State �
   obtain ⟨rfl, hn, _⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
-  have hfr : st.fresh name = true := hf'.1.1.1.1
+  have hfr : st.fresh name = true := hf'.1.1.1.1.1
   obtain ⟨sv, hp⟩ : ∃ sv, st.perform (.refPart name ref path ty) = st.addValue name sv ty := ⟨_, rfl⟩
   have hw' := (perform_wf hT hl hw hf).2
   refine ⟨v, ?_, ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩

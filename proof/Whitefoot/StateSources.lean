@@ -818,6 +818,12 @@ def bindingsApart (st : State σ) (xs : List String) : Bool :=
     | .name x => (σ.constant x).isNone
     | _ => true
 
+/-- Whether each reference that a clause may read through has a known place.
+Its reads would otherwise speak of the join inputs that have one alone. -/
+def namedPlacesKnown (st : State σ) (xs : List String) : Bool :=
+  xs.all fun x => ((st.names.lookup x).bind st.rootVer).all fun ver =>
+    ((st.tyOf ver).bind σ.referent).isNone || st.placesKnown ver
+
 /-- The reads a transfer that adds clauses over the names a point reads
 makes: the names `valuesFor` reads of those the clauses read, and each
 clause's reads of roots, a selected referent's among them. -/
@@ -1385,7 +1391,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       (st.formal? root).all fun d => d.mode.isNone || match path with
         | .index _ :: _ => true
         | _ => false
-  | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome
+  | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome && st.placesKnown ref
   | .row name r args _ => st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)
   | .construct name _ fields _ => st.fresh name && fields.all fun f => st.readsVal f.2
   | .measure name x _ => st.fresh name && st.readsVal x
@@ -1407,8 +1413,8 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       | _ => true
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
-    st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && targets.all fun t =>
-      t.capture == .plain && st.referencePath t.root (t.path ++ path) ty
+    st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty &&
+      targets.all (fun t => t.capture == .plain && st.referencePath t.root (t.path ++ path) ty) && st.placesKnown ref
   | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&
@@ -1424,7 +1430,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         (t.capture == .plain || (match place with | .index _ :: _ => true | _ => false))) &&
       ((List.range targets.length).all fun i =>
         st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)) &&
-      st.formalsRooted
+      st.formalsRooted && st.placesKnown ref
   | .branch c _ _ => st.readsVal c
   | .arm s arms _ _ =>
     st.readsVal s && arms.all fun p =>

@@ -1663,14 +1663,17 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
       | some fs, some sts => joinFormed j fs sts
       | _, _ => true
   | .header e acts h =>
+    let names := (h.stated.flatMap Stated.names).eraseDups
     ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
-      (headerValues σ derives (st.applyAll acts) h).bindingsApart (h.stated.flatMap Stated.names).eraseDups).getD true
+      (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
+      (headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown names)).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&
         (callContinuation σ (st.applyAll before) info).actsFormed after).getD true
   | .invariant p acts inv _ => ((lookup p).map fun st =>
-    st.actsFormed acts && (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names).getD true
+    st.actsFormed acts && (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names &&
+      (st.applyAll acts).namedPlacesKnown (Stated.rel inv.rel).names).getD true
 
 /-- A back edge contributes its own acts before the input to a header.
 It is checked with the completed table, outside the forward order. -/

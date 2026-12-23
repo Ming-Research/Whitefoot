@@ -1555,6 +1555,25 @@ def targetsVia (st : State σ) (holds : Cond → Bool) : Nat → String → List
 def targetsOf (st : State σ) : Nat → String → List RefTarget :=
   st.targetsVia (fun _ => true)
 
+/-- Whether a reference value has a known place whichever join inputs an
+arrival took. An input without one adds no path to `targetsOf`, so the paths
+alone do not show that it may be the value [REF-1, STATE-4]. -/
+def targetsKnown (st : State σ) : Nat → String → Bool
+  | 0, _ => false
+  | n + 1, x =>
+    match st.node? (st.canon x) with
+    | none => false
+    | some node =>
+      match node.kind with
+      | .val (.summary ts) | .val (.ref ts) => !ts.isEmpty
+      | .val (.read y []) | .ver (.value y) | .ver (.write _ [] (.value y)) => st.targetsKnown n y
+      | .ver (.joined _ ins) => !ins.isEmpty && ins.all fun y => st.targetsKnown n y
+      | _ => false
+
+/-- Whether every path to the point gives a reference value a known place. -/
+def placesKnown (st : State σ) (ref : String) : Bool :=
+  st.targetsKnown st.nodes.length ref
+
 -- spec STATE-3 74b4aaf5481d107f
 /-- STATE-3's first bullet: two values are one without a proof exactly when
 they are one name, the results of one row at operands that are one, the

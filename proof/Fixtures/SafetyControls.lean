@@ -311,6 +311,8 @@ theorem zeroDivision_states :
         zeroDivisionCode.source (codeSym zeroDivisionCode)).isEmpty &&
       (unformedCalls (codeSym zeroDivisionCode)
         (statesOf (codeSym zeroDivisionCode) firstCaseDerives)).isEmpty &&
+      (unformedSteps (codeSym zeroDivisionCode) firstCaseDerives
+        (statesOf (codeSym zeroDivisionCode) firstCaseDerives)).isEmpty &&
       headersPass (codeSym zeroDivisionCode) firstCaseDerives &&
       (callRejections (codeSym zeroDivisionCode) firstCaseDerives).isEmpty &&
       (sourceRejections firstCaseParams zeroDivisionCode.source firstCaseTyping).isEmpty) = true := by
@@ -319,7 +321,7 @@ theorem zeroDivision_states :
 theorem zeroDivision_accepted : (reader zeroDivisionCode).Accepts program := by
   have states := zeroDivision_states
   simp only [Bool.and_eq_true, List.isEmpty_iff] at states
-  obtain ⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, headers⟩, requirements⟩, contexts⟩ := states
+  obtain ⟨⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, steps⟩, headers⟩, requirements⟩, contexts⟩ := states
   have record := zeroDivision_record
   simp only [Bool.and_eq_true, List.isEmpty_iff] at record
   exact {
@@ -335,7 +337,7 @@ theorem zeroDivision_accepted : (reader zeroDivisionCode).Accepts program := by
     calls := by
       intro f mem
       exact absurd mem List.not_mem_nil
-    complete := ⟨flow, missing, unformed⟩
+    complete := ⟨flow, missing, unformed, steps⟩
     headers := headersAccepted headers
     requirements := requirements
     states := rfl

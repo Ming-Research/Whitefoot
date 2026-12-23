@@ -912,7 +912,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     exact ⟨R.quiet.adds, R.wf⟩
   | readThrough name ref path =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact (readThrough_wf hl w (fresh_name hf.1)).addsWF
+    exact (readThrough_wf hl w (fresh_name hf.1.1)).addsWF
   | row name r args ty =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     exact (applyRow_wf hl w (fresh_name hf.1.1) (List.all_eq_true.1 hf.1.2) hf.2).addsWF
@@ -953,7 +953,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     exact (formRange_wf w (fresh_name h1) (fresh_name h2) (bne_iff_ne.1 h3) h4.1 h5 (termReads_ok h6)).addsWF
   | refPart name ref path ty =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact (refPart_wf w (fresh_name hf.1.1.1.1) hf.1.1.2).addsWF
+    exact (refPart_wf w (fresh_name hf.1.1.1.1.1) hf.1.1.1.2).addsWF
   | declare x root v ver =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     exact declare_wf hl w (fresh_name hf.1.1) hf.1.2 hf.2
@@ -966,7 +966,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     exact h4
   | through ref place wk ver =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, _⟩ := hf
+    obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, _⟩, _⟩ := hf
     have hsub : place.subscripts.all st.readsVal = true := by
       cases hts : st.targetsOf st.nodes.length ref with
       | nil =>
