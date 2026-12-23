@@ -423,18 +423,24 @@ fn the_objects_lock_is_taken_and_released_by_its_place_and_its_writes() {
 }
 
 /// A write below an entry's payload tells the runtime nothing, so the release
-/// of a map held whole says whether the statement may have written it. After
-/// a false guard it has not.
+/// of a map held whole says whether the statement may have written it, and so
+/// does that of an entry held alone. After a false guard it has not.
 #[test]
-fn a_whole_hold_that_may_have_written_says_so_at_its_release() {
-    let releases = |guard, body| {
+fn a_map_that_may_have_been_written_is_released_as_written() {
+    let calls = |guard, body, names: [&str; 2]| {
         let text = module(&Statement { guard, body, ..PLAIN });
         let (_, function) = text
             .split_once("@wf_lock_run(")
             .expect("the module defines the function");
         let function = function.split_once("\n}").expect("the function ends").0;
-        let calls = |name: &str| function.matches(&format!("call void @{name}(")).count() != 0;
-        (calls("wf__table_hold_release_written"), calls("wf__table_hold_release"))
+        names.map(|name| function.contains(&format!("call void @{name}(")))
+    };
+    let releases = |guard, body| {
+        calls(
+            guard,
+            body,
+            ["wf__table_hold_release_written", "wf__table_hold_release"],
+        )
     };
     let below = "    match &s^.left[a] {
       Some(value: v) => {
@@ -451,15 +457,24 @@ fn a_whole_hold_that_may_have_written_says_so_at_its_release() {
       }
     }
 ";
-    assert_eq!(releases("", below), (true, false));
+    assert_eq!(releases("", below), [true, false]);
     assert_eq!(
         releases(" when filled(slot: &s^.left[a], count: 0_u64)", below),
-        (true, true)
+        [true, true]
     );
     assert_eq!(
         releases("", "    let counted = map_count::<u64>(map: &s^.left);\n    set seen = counted;\n"),
-        (false, true)
+        [false, true]
     );
+    let unlocks = |body| {
+        calls(
+            " when filled(slot: &s^.left[a], count: 0_u64)",
+            body,
+            ["wf__table_unlock_entry", "wf__table_unlock_entry_unwritten"],
+        )
+    };
+    assert_eq!(unlocks("    put(slot: &s^.left[a]);\n"), [true, true]);
+    assert_eq!(unlocks("    set seen = 1_u64;\n"), [false, true]);
 }
 
 /// Releasing a cleared map's values can take long, and may take locks of its

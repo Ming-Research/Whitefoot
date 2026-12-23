@@ -205,7 +205,7 @@ void wf__keyed_table_free(void *table) {
 }
 
 /* The table's watches stay with it: a statement that holds a whole and
- * swaps writes it, which its hold's release reports (wf_cmap_hold_release). */
+ * swaps writes it, and releases it as written. */
 void wf__keyed_table_swap(void *a, void *b, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
     wf_cmap_swap((wf_cmap *)a, (wf_cmap *)b, tag_offset, tag_width, none_tag);
 }
@@ -226,17 +226,27 @@ void *wf__table_lock_entry(void *table, const unsigned char *key, uint64_t lengt
     return wf_cmap_lock_entry(u, key, length, held, &entry->inner);
 }
 
-/* A read writes nothing, whatever `present` says. */
-void wf__table_unlock_entry(wf_table_entry *entry, uint32_t present) {
+/* Ends an entry's lock and answers whether it held a cell a write could
+ * have reached. A read writes nothing, whatever `present` says. */
+static int unlock_entry(wf_table_entry *entry, uint32_t present) {
     wf_cmap_user *u = entry->user;
     if (entry->read) {
         wf_cmap_unread_entry(u, &entry->inner, (int)entry->held);
-        return;
+        return 0;
     }
     int had_cell = entry->inner.cell != NULL;
     wf_cmap_unlock_entry(u, &entry->inner, (int)entry->held, present != 0u);
-    if (had_cell)
-        table_written(u->map);
+    return had_cell;
+}
+
+void wf__table_unlock_entry(wf_table_entry *entry, uint32_t present) {
+    wf_cmap *map = entry->user->map;
+    if (unlock_entry(entry, present))
+        table_written(map);
+}
+
+void wf__table_unlock_entry_unwritten(wf_table_entry *entry, uint32_t present) {
+    (void)unlock_entry(entry, present);
 }
 
 void wf__table_hold_begin(void *hold, void *table) { wf_cmap_hold_begin((wf_cmap_holding *)hold, (wf_cmap *)table); }
@@ -279,13 +289,17 @@ void *wf__table_entries_slot(void *base, uint64_t first, const wf_key_set *set, 
     return slot != NULL ? slot : map->none;
 }
 
+/* Gives up a hold, waking the table's watches when the statement may have
+ * written the table. The hold's own keys do not say so: a guarded read holds
+ * its entry too, and a write below an entry only looked up adds no key. */
 static void hold_release(void *hold, int written, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
     wf_cmap_holding *h = (wf_cmap_holding *)hold;
     wf_cmap *map = h->map;
     /* Taken while the hold still keeps every other clear out. */
     wf_cmap *cleared = h->user != NULL && h->whole && !h->read && map->whole_hold == h
                            ? wf_cmap_take_cleared(map) : NULL;
-    if (wf_cmap_hold_release(h, tag_offset, tag_width, none_tag) || written)
+    wf_cmap_hold_release(h, tag_offset, tag_width, none_tag);
+    if (written)
         table_written(map);
     wf_cmap_release_cleared(cleared);
 }
@@ -302,7 +316,7 @@ void wf__watch_table(void *watch, void *table) { wf__watch_unit(watch, &((wf_cma
 
 /* One type group, sorted by object identity before any of its objects is
  * held. Equal map handles combine their keys before taking the map once.
- * `wrote` says whether the statement may write an ordinary object; it
+ * `wrote` says whether the statement may write the object or map; it
  * travels with its target through the sort. */
 typedef struct wf_atomic_target {
     void *object;
@@ -390,18 +404,16 @@ void wf__atomic_group_release(void *record, uint64_t count, uint64_t tag_offset,
     while (count != 0) {
         uint64_t first = count - 1;
         while (first != 0 && targets[first - 1].object == targets[count - 1].object) --first;
-        if (targets[first].hold != NULL) {
-            wf__table_hold_release(targets[first].hold, tag_offset, tag_width, none_tag);
-        } else {
-            /* An object several targets name is written if any may write
-             * it; one none may write starts no sweep of its watches. */
-            uint32_t wrote = 0;
-            for (uint64_t i = first; i < count; ++i) wrote |= targets[i].wrote;
-            if (wrote)
-                wf__shared_unlock(targets[first].object, 1);
-            else
-                wf__shared_unlock_unwritten(targets[first].object, 1);
-        }
+        /* An object several targets name is written if any may write it;
+         * one none may write starts no sweep of its watches. */
+        uint32_t wrote = 0;
+        for (uint64_t i = first; i < count; ++i) wrote |= targets[i].wrote;
+        if (targets[first].hold != NULL)
+            hold_release(targets[first].hold, wrote != 0, tag_offset, tag_width, none_tag);
+        else if (wrote)
+            wf__shared_unlock(targets[first].object, 1);
+        else
+            wf__shared_unlock_unwritten(targets[first].object, 1);
         count = first;
     }
 }

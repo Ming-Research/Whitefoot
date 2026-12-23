@@ -538,7 +538,10 @@ void wf__statement_end(void **cleared);
 
 /* One key: locks the entry, or reads it beside other readers when `read`
  * is nonzero, and returns its `Option<V>` slot, filled with zeros, `None`,
- * when the entry was absent; the unlock keeps the entry when `present`. */
+ * when the entry was absent; the unlock keeps the entry when `present`. The
+ * unlock wakes the table's watches unless it held no cell; a statement that
+ * writes nothing through the entry, as one whose guard alone reads it, uses
+ * the unwritten one, which wakes none. */
 void *wf__table_lock_entry(
     void *table,
     const unsigned char *key,
@@ -547,6 +550,7 @@ void *wf__table_lock_entry(
     struct wf_table_entry *entry
 );
 void wf__table_unlock_entry(struct wf_table_entry *entry, uint32_t present);
+void wf__table_unlock_entry_unwritten(struct wf_table_entry *entry, uint32_t present);
 
 /* Several keys, or the whole table: begin, ask for the whole table or add
  * keys, each answering its position (a set's key i at the answer plus i),
@@ -567,9 +571,10 @@ void wf__atomic_group_take(void *record, uint64_t count);
 int wf__atomic_group_acquire(void *record, uint64_t count, void *frame);
 /* Each group has one entry layout; object-only groups consume no metadata.
  * A record's target is its object, its table hold or null, and a 32-bit
- * flag saying whether the statement may write that ordinary object; the
+ * flag saying whether the statement may write that object or map; the
  * release gives up an object no target may write as
- * `wf__shared_unlock_unwritten` does. */
+ * `wf__shared_unlock_unwritten` does, and a map as `wf__table_hold_release`
+ * does. */
 void wf__atomic_group_release(void *record, uint64_t count, uint64_t tag_offset,
                               uint32_t tag_width, uint64_t none_tag);
 void wf__table_hold_read(void *hold);
@@ -593,12 +598,10 @@ uint64_t wf__table_hold_key(void *hold, const unsigned char *key, uint64_t lengt
 uint64_t wf__table_hold_keys(void *hold, const struct wf_key_set *set);
 void wf__table_hold_take(void *hold);
 void *wf__table_hold_slot(void *hold, uint64_t position);
-/* Gives up a hold and wakes the table's watches when the hold recorded a
- * write: an entry it selected to write, or a swap. */
+/* Gives up a hold and wakes no watch: its statement wrote nothing. */
 void wf__table_hold_release(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
-/* The same for a statement that may have written the table without such a
- * record, by wf__map_own_entry or below an entry it only looked up: it always
- * wakes them. */
+/* The same for a statement that may have written the table: it wakes the
+ * table's watches. */
 void wf__table_hold_release_written(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
 
 /* A guard that reads a table [SHARE-2, SHARE-3]: after it reads false, its

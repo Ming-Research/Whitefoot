@@ -205,7 +205,7 @@ impl FunctionEmitter<'_, '_> {
         let bare = self.bare(result);
         let storage = record_storage(record.kind());
         writeln!(self.output,"  %{bare}.object = getelementptr {storage}, ptr {}, i64 0, i32 {index}, i32 0\n  store ptr {}, ptr %{bare}.object, align 8\n  %{bare}.hold = getelementptr {storage}, ptr {}, i64 0, i32 {index}, i32 1\n  store ptr {}, ptr %{bare}.hold, align 8",record_name(record),self.value_name(object),record_name(record),hold.map(record_name).unwrap_or_else(||"null".to_owned())).map_err(|_|BackendFailure::TextEmission)?;
-        // Whether the group's release gives the object up as written.
+        // Whether the group's release gives the object or map up as written.
         writeln!(
             self.output,
             "  %{bare}.wrote = getelementptr {storage}, ptr {}, i64 0, i32 {index}, i32 2\n  store i32 {}, ptr %{bare}.wrote, align 8",
@@ -899,16 +899,22 @@ impl FunctionEmitter<'_, '_> {
         result: IrValueId,
         nominal: IrNominalId,
         record: IrRecord,
+        wrote: bool,
     ) -> Result<(), BackendFailure> {
         let tag_ty = format!("i{}", self.entry_tag_width(nominal)?);
         if record.kind() != IrRecordKind::TableEntry {
             return Err(BackendFailure::InvalidIr);
         }
         let bare = self.bare(result);
-        self.names(&["wf__table_unlock_entry"]);
+        let entry = if wrote {
+            "wf__table_unlock_entry"
+        } else {
+            "wf__table_unlock_entry_unwritten"
+        };
+        self.names(&[entry]);
         writeln!(
             self.output,
-            "  %{bare}.slot = load ptr, ptr {word}\n  %{bare}.tag = load {tag_ty}, ptr %{bare}.slot\n  %{bare}.some = icmp ne {tag_ty} %{bare}.tag, 0\n  %{bare}.present = zext i1 %{bare}.some to i32\n  call void @wf__table_unlock_entry(ptr {record}, i32 %{bare}.present)",
+            "  %{bare}.slot = load ptr, ptr {word}\n  %{bare}.tag = load {tag_ty}, ptr %{bare}.slot\n  %{bare}.some = icmp ne {tag_ty} %{bare}.tag, 0\n  %{bare}.present = zext i1 %{bare}.some to i32\n  call void @{entry}(ptr {record}, i32 %{bare}.present)",
             word = record_slot_name(record),
             record = record_name(record),
         )
@@ -1017,9 +1023,9 @@ impl FunctionEmitter<'_, '_> {
         .map_err(|_| BackendFailure::TextEmission)
     }
 
-    /// Gives up a hold, waking the map's guards whatever the hold recorded
-    /// when `wrote`: the runtime reads each entry's count-sized tag at
-    /// offset 0 whose `None` is 0, to keep or remove it.
+    /// Gives up a hold, waking the map's guards when `wrote`: the runtime
+    /// reads each entry's count-sized tag at offset 0 whose `None` is 0, to
+    /// keep or remove it.
     pub(super) fn emit_table_hold_release(
         &mut self,
         result: IrValueId,

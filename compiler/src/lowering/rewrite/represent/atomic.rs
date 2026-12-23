@@ -416,15 +416,15 @@ impl Representation<'_, '_> {
                 };
                 if let Some(table) = self.table(*unit) {
                     let nominal = table.map;
+                    let wrote = *wrote && !watched;
                     let operation = match table.take {
-                        IrTableTake::Entry { record, read, .. } => IrOperation::TableUnlockEntry { nominal, record, read },
-                        // The active rules' holds record the entries they
-                        // write; an exclusive write records none.
-                        IrTableTake::Hold { record, .. } => IrOperation::TableHoldRelease {
+                        IrTableTake::Entry { record, read, .. } => IrOperation::TableUnlockEntry {
                             nominal,
                             record,
-                            wrote: self.context.map_values && *wrote && !watched,
+                            read,
+                            wrote,
                         },
+                        IrTableTake::Hold { record, .. } => IrOperation::TableHoldRelease { nominal, record, wrote },
                     };
                     self.define(out, IrType::Unit, operation)?;
                     return Ok(());

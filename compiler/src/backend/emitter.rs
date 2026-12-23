@@ -3031,8 +3031,11 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.emit_table_entry_slot(result, *nominal, *record)
             }
             IrOperation::TableUnlockEntry {
-                nominal, record, ..
-            } => self.emit_table_unlock_entry(result, *nominal, *record),
+                nominal,
+                record,
+                wrote,
+                ..
+            } => self.emit_table_unlock_entry(result, *nominal, *record, *wrote),
             IrOperation::MapNew { nominal, capacity } => {
                 self.emit_map_new(result, ty, *nominal, *capacity)
             }

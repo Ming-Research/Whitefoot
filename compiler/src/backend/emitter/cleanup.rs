@@ -267,7 +267,7 @@ pub(super) fn program_uses_shared(program: &IrProgram, cleanup: &CleanupPlan) ->
 /// The runtime's shared-object entries (`completion/bridge.h`).
 pub(super) fn shared_runtime_declarations() -> Module {
     let mut module = Module::default();
-    let declarations: [(&str, &str, &[&str]); 52] = [
+    let declarations: [(&str, &str, &[&str]); 54] = [
         ("wf__frozen_new", "ptr", &["i64"]),
         ("wf__frozen_share", "void", &["ptr"]),
         ("wf__frozen_release", "i32", &["ptr"]),
@@ -321,6 +321,7 @@ pub(super) fn shared_runtime_declarations() -> Module {
             &["ptr", "ptr", "i64", "i32", "ptr"],
         ),
         ("wf__table_unlock_entry", "void", &["ptr", "i32"]),
+        ("wf__table_unlock_entry_unwritten", "void", &["ptr", "i32"]),
         ("wf__atomic_group_take", "void", &["ptr", "i64"]),
         ("wf__atomic_group_acquire", "i32", &["ptr", "i64", "ptr"]),
         (
@@ -348,6 +349,11 @@ pub(super) fn shared_runtime_declarations() -> Module {
         ("wf__table_hold_slot", "ptr", &["ptr", "i64"]),
         (
             "wf__table_hold_release",
+            "void",
+            &["ptr", "i64", "i32", "i64"],
+        ),
+        (
+            "wf__table_hold_release_written",
             "void",
             &["ptr", "i64", "i32", "i64"],
         ),
@@ -380,11 +386,6 @@ pub(super) fn map_value_declarations() -> Module {
             ("wf__map_own_entry", "ptr", &["ptr", "ptr", "i64", "i32"]),
             ("wf__map_own_entries", "void", &["ptr", "ptr", "i32"]),
             ("wf__map_settle", "void", &["ptr"]),
-            (
-                "wf__table_hold_release_written",
-                "void",
-                &["ptr", "i64", "i32", "i64"],
-            ),
             ("wf__map_take_contents", "ptr", &["ptr"]),
             ("wf__map_clear", "void", &["ptr", "ptr"]),
             ("wf__statement_begin", "void", &["ptr"]),
