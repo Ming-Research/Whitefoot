@@ -165,12 +165,16 @@ def probeRangeRowPop : Lowered := {
   facts := [(0, .le 0 2), (0, .leLen 2 (B "outer"))] }
 #eval expectVerdict "ref2-neg-element-reference-after-range-row-pop" probeRangeRowPop (some "REF-2")
 
-/-- `observed = &w[0]`, with `0 < w.len` proved before and after, then a call
-whose row is that of `take_back` (`w.last` and `w.len`) or of `remove_at`
-(`w.filled` and `w.len`): an end take or a removal at an index ends the
-reference whatever bound still holds, as `pop` does. -/
-def probeRowRemoves (atIndex : Bool) : Lowered := {
+/-- `observed = &w[0]`, then a call whose row is that of `take_back` (`w.last`
+and `w.len`) or of `remove_at` (`w.filled` and `w.len`). With `direct` the call
+applies the window row itself, which ends the reference whatever bound still
+holds, as `pop` does. Otherwise it calls a function that declares the row,
+which keeps the reference exactly where `0 < w.len` is proved after the call,
+as in `ref2-pos-slot-reference-after-user-length-ensures` and
+`ref2-neg-reference-after-user-remove` [OP-10]. -/
+def probeRowRemoves (atIndex direct proved : Bool) : Lowered := {
   prog := [{
+      rowCalls := if direct then [2] else []
       locals := [("w", "Slots<u64>", .own), ("observed", "u64", .ref), ("got", "u64", .own), ("seen", "u64", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (storage 3 4 0 [some (u 1), some (u 2), some (u 3), none])))] [1],
@@ -182,11 +186,19 @@ def probeRowRemoves (atIndex : Bool) : Lowered := {
         nd [.scopeExit [["w", "observed", "got", "seen"]]] [5],
         nd [retStatus 0] []] },
     { params := [("window", "Slots<u64>", .ref)], nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }],
-  facts := [(0, .ltLen 0 (B "w"))] }
-#eval expectVerdict "an end take through a row ends a reference whose bound still holds" (probeRowRemoves false)
-  (some "REF-2")
-#eval expectVerdict "a removal at an index through a row ends a reference whose bound still holds"
-  (probeRowRemoves true) (some "REF-2")
+  facts := if proved then [(0, .ltLen 0 (B "w"))] else [] }
+#eval expectVerdict "an end take ends a reference whose bound still holds"
+  (probeRowRemoves false true true) (some "REF-2")
+#eval expectVerdict "a removal at an index ends a reference whose bound still holds"
+  (probeRowRemoves true true true) (some "REF-2")
+#eval expectVerdict "a function that may take back keeps a reference whose bound is proved"
+  (probeRowRemoves false false true) none
+#eval expectVerdict "a function that may remove keeps a reference whose bound is proved"
+  (probeRowRemoves true false true) none
+#eval expectVerdict "a function that may take back ends a reference whose bound is not proved"
+  (probeRowRemoves false false false) (some "REF-2")
+#eval expectVerdict "a function that may remove ends a reference whose bound is not proved"
+  (probeRowRemoves true false false) (some "REF-2")
 
 /-- A callee of `insert_at`'s row. -/
 def insertFn : Body T := {
