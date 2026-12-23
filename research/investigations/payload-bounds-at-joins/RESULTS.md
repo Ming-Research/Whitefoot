@@ -309,9 +309,10 @@ of the seconds.
 
 Arm Own is built in the new checker, in `derive/join.rs` and
 `derive/join/parts.rs`. The numbers here are of [run
-51350125602](https://github.com/Ming-Research/Whitefoot/actions/runs/51350125602),
-scratch commit `66dae9484` over `5f133bcb1`, unless another run is named. The
-scratch commits alone have the switches named here.
+51383513047](https://github.com/Ming-Research/Whitefoot/actions/runs/51383513047),
+scratch commit `fe495811d` over `d1617f83b`, unless another run is named. The
+scratch commits alone have the switches named here. The build bounds the first
+512 integers and measures of each joined value's type, as STATE-4 now says.
 
 One process ran each program with main's bounds, with the lengths STATE-4 already
 bounds, and with every layer. Main gained the lengths of parts that a fact names
@@ -319,17 +320,19 @@ with the range clauses (#1664), so its bounds are more than in the runs above:
 
 | | Literals: main, lengths, all | Seconds: main, lengths, all | All over main | All over lengths, seconds |
 | --- | --- | --- | --- | --- |
-| Firn | 1,565,479, 1,591,005, 1,623,281 | 11.95, 12.30, 12.44 | literals +3.7%, seconds +4.1% | +1.2% |
-| Halo | 926,253, 937,676, 958,070 | 8.39, 8.52, 8.61 | literals +3.4%, seconds +2.6% | +1.0% |
-| Snowghost | 2,985,744, 3,080,833, 3,143,340 | 6.28, 6.62, 6.74 | literals +5.3%, seconds +7.2% | +1.8% |
+| Firn | 1,565,479, 1,591,005, 1,623,281 | 13.16, 13.53, 13.75 | literals +3.7%, seconds +4.5% | +1.6% |
+| Halo | 926,253, 937,676, 958,070 | 10.19, 10.44, 10.54 | literals +3.4%, seconds +3.5% | +1.0% |
+| Snowghost | 2,985,744, 3,080,833, 3,143,340 | 5.62, 5.91, 6.02 | literals +5.3%, seconds +7.2% | +1.8% |
 
-In this run Snowghost's `stack_flow` has 0.19 of the 0.45 further seconds, and
-the other 3,842 functions together take 4.5% more.
+In this run Snowghost's `stack_flow` has 0.17 of the 0.40 further seconds, and
+the other 3,842 functions together take 4.5% more. The build before the ceiling
+gave the same literals, and +4.1%, +2.6% and +7.2% of the seconds (run
+51350125602).
 
 Before #1664 every layer added 2.5%, 8.2% and 12.4% of the seconds over no bound
-of a part (run 51317212391). Snowghost then exceeded the 10% first set for all
-layers together. The limit for it is now 15%, and 10% for its functions other
-than `stack_flow`, because STATE-4 prescribes the lengths that cost most of it.
+of a part (run 51317212391). The limits are 10% over main's bounds on each
+program, and 5% for the layers beyond the lengths over the lengths alone. Both
+are met.
 
 A run before #1664 split Snowghost's seconds by phase and by function ([run
 51307883785](https://github.com/Ming-Research/Whitefoot/actions/runs/51307883785),
@@ -367,10 +370,12 @@ A part is formed only where the search finds it, and then only where some input
 says more of it than its type. To test both steps, the scratch commit lists
 every integer and measure below each joined value from its type, takes a measure
 where STATE-4 does, where some input reads it, leaves nothing out, and compares
-the recorded and carried bounds. They are the same at all 10,534 joins of the
-three programs, at the 1,060 of the ledger walk, and at the 28,899 of
-`kernel_corpus`, the chains and the other suites below. No type reached the
-listing's limit of 600 parts. Running the search twice also gives the same
+the recorded and carried bounds, under the same ceiling. They are the same at all
+10,534 joins of the three programs, at the 1,070 of the ledger walk, and at the
+28,851 of `kernel_corpus`, the chains and the other suites below. The bounds of
+each join are also computed with no ceiling: they are the same at every join of
+the three programs, and differ at 1 join of the ledger walk, the one of the
+case past the ceiling, and at 3 of the suites. Running the search twice also gives the same
 bounds. The three tests of nested structs are left out here, since the listing
 itself takes work exponential in their declarations.
 
@@ -428,12 +433,18 @@ the inputs joined one after another (run 51359325163, scratch commit
 The bounds are `2^(n+1) - 4`. A larger size was not reached, because the whole
 check, which the test runs first and which runs the active checker, took too
 long. What in it takes the time was not measured here. The search enters each joined
-value once, which does not help here, since the joined values all differ. This
-goes against decision `checking-work-never-grows-exponentially`, and only a
-narrower rule of which parts a join bounds can remove it.
+value once, which does not help here, since the joined values all differ. That
+went against decision `checking-work-never-grows-exponentially`.
 
-A ceiling on the parts of one joined value ends that growth. How large it can be
-follows from [DER-2]: every fact at a point is in the problem of each obligation
+STATE-4 now bounds only the first 512 integers and measures of a joined value's
+type, which ends that growth.
+`semantic::tests::kernel_derive::a_join_bounds_no_more_parts_than_the_ceiling`
+judges the family with the ceiling lowered to 8: 12 bounds at 3 declarations and
+at most 16 at 4, where 28 are recorded without it. The places are counted for
+each type once, so a type with `2^40` integers costs a few times one with `2^20`
+(`finding_the_bounded_parts_grows_at_most_five_fold_when_the_declarations_double`
+in `state/type_parts.rs`). Both fail with the ceiling removed. How large the
+ceiling can be follows from [DER-2]: every fact at a point is in the problem of each obligation
 there, so each part that a join bounds is one atom of every later problem, once
 for each join, whether or not the obligation has to do with it. The probe is a
 flat struct of 1,024 `u64` fields, chosen by one `if` after another, each input
@@ -467,24 +478,32 @@ The same run gives the greatest counts in the programs:
 An earlier run of these counts, 51366115360, read the atoms of problems with a
 range clause alone and is not used.
 
-Defects put in the checker one at a time, over the 68 cases kept. The last row is
-of run 51321808863, before the search was rewritten:
+A build with the ceiling removed fails each of the five tests made for it, and
+main's compiler refuses the case at place 512 and accepts the row's (run
+51383509886).
+
+Defects put in the checker one at a time, over the 72 cases kept. The row of the
+input built as another variant is of run 51321808863, before the search was
+rewritten:
 
 | Defect | Cases that catch it |
 | --- | --- |
-| the least of the inputs' suprema in place of the greatest | 14 reject cases |
+| the least of the inputs' suprema in place of the greatest | 15 reject cases |
 | a payload's bound recorded without its variant | 1 reject case, `state4-neg-a-payload-bound-says-nothing-without-its-variant` |
 | an input with no supremum skipped | 3 reject cases |
 | a relative form's other value taken from another comparison | 7 reject cases |
 | a container's own lengths without the relative forms | 10 accept cases |
 | the lengths of a delivered container not formed | 2 accept cases |
 | a value at the fork counted only where a fact there names it or a binding holds it | 3 accept cases |
-| the parts of a written value and a loop header's not searched | 3 accept cases |
+| the parts of a written value and a loop header's not searched | 4 accept cases |
 | each input's facts searched only for the value it passes | 1 accept case |
 | an input built as another variant not left out | 2 accept cases |
+| no ceiling | 1 reject case, `state4-neg-the-first-integer-past-the-bounded-ones` |
+| a ceiling of 511 | 1 accept case, `state4-pos-the-last-bounded-integer-of-a-wide-value` |
+| no measure below a subscript | 1 accept case, `state4-pos-a-row-s-length-is-kept-over-two-joins` |
 
 Without a defect no case is caught. `kernel_corpus`, `redundancy_corpus`,
-`relation_formation`, `driver::draft_rules` and `semantic::` pass (2,905 tests),
+`relation_formation`, `driver::draft_rules` and `semantic::` pass (2,926 tests),
 and so does the ledger walk.
 
 The first build counted a value as one of the fork only where a fact there named
@@ -500,6 +519,10 @@ field passes the five-fold test.
 - A part bounded by a value that a join itself made, such as a count chosen by
   an `if`, gets no such bound at the next join: `joined-count-two-joins` is
   accepted by the active rules and refused by the draft's in every arm run.
+- An integer or a measure after the first 512 of its joined value's type. The
+  active rules accept `state4-neg-the-first-integer-past-the-bounded-ones`, and
+  the draft's refuse it. No joined value of the three programs has so many. A
+  binding of its own given its value in each branch is bounded.
 - Truth values in payloads and fields get no bound. Not run.
 - Integers bound by another value through two joins,
   `relative-integers-two-joined-inputs`, stay refused, as they are today.

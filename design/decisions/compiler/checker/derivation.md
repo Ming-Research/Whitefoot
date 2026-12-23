@@ -29,7 +29,7 @@ A join takes state forms only from comparisons its fork's facts state under no c
 - rejected: an agent proposed also using facts under such a condition, each bound recorded under it; the overseer rejected it for the owner, because rule and checker would need a bound with conditions, more of them at each join, and the checking cost would have to be measured again.
 
 ### decision joins-bound-the-parts-of-a-value
-A join bounds the integers and lengths in a value, its fields, `Box` contents and a payload, by constants, by values no join made and by other parts of it; a plain integer gets no such relation.
+A join bounds the first 512 integers and lengths in a value, its fields, `Box` contents and a payload, by constants, values no join made and other parts of it; a plain integer gets no such relation.
 - replaced: bounding no integer in a payload or field was on main; the owner changed it, because a payload's bound was lost over two joins and a product of two fields after one, so programs accepted today would be refused after the switch.
 - rejected: an agent proposed bounding payload integers alone, by constants; the owner rejected it, because products of struct fields after one join and `at < count` after two would be refused after the switch.
 - rejected: an agent proposed bounding payload and field integers by constants alone; the owner rejected it, because `at < count` after two joins would be refused after the switch.

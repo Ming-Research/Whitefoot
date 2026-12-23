@@ -874,29 +874,31 @@ fn many() -> String {
     text
 }
 
-/// A program that joins a struct of 512 integers and `last`, declared in the
-/// order `fields` gives, and multiplies `last` by 1000 after `body`.
-fn wide_value(fields: &str, body: &str) -> String {
-    format!(
-        "{}struct Wide {{\n{fields}}}\n\nfn small(seed: u64) -> result: u64 pure contract {{\n  ensures result <= 7_u64;\n}} {{\n  if seed <= 7_u64 {{\n    return seed;\n  }}\n  return 7_u64;\n}}\n\nfn scaled(flag: Bool, given: Wide) -> result: u64 pure {{\n  let value = given;\n{body}}}\n{MAIN}",
-        many()
-    )
+/// A program whose `Wide` is a struct of 512 integers and `last`, declared in
+/// the order `fields` gives, and whose `scaled` is `function` after its name.
+fn wide_value(fields: &str, function: &str) -> String {
+    format!("{}struct Wide {{\n{fields}}}\n\nfn scaled({function}}}\n{MAIN}", many())
 }
 
 /// An integer after the first 512 of a joined value has no bound [STATE-4], so
-/// the product of one that each branch sets to at most 7 is open. The repair
+/// the product of one that is at most 7 in each input is open. The repair
 /// names it and says why; bound to a binding of its own before the branches
-/// join, its product is accepted.
+/// join, its product is accepted. The inputs are elements of two arrays, since
+/// the active checker, which decides the guard's redundancy, bounds the
+/// product of a value built or written in the branches.
 pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
     static PAIR: OnceLock<RepairPair> = OnceLock::new();
     PAIR.get_or_init(|| {
-        let leak = |body: &str| -> &'static [u8] {
-            Box::leak(wide_value("  many: Manyi;\n  last: u64;\n", body).into_boxed_str()).as_bytes()
+        let leak = |joined: &str, body: &str| -> &'static [u8] {
+            let function = format!(
+                "flag: Bool, left: &Array<Wide, 2>, right: &Array<Wide, 2>, index: u64) -> result: u64 reads(left), reads(right) contract {{\n  requires index < 2_u64;\n}} {{\n  if left^[index].last > 7_u64 {{\n    return 0_u64;\n  }}\n  if right^[index].last > 7_u64 {{\n    return 0_u64;\n  }}\n  let {joined} = if flag {{\n    give left^[index]{field};\n  }} else {{\n    give right^[index]{field};\n  }}\n{body}",
+                field = if joined == "last" { ".last" } else { "" },
+            );
+            Box::leak(wide_value("  many: Manyi;\n  last: u64;\n", &function).into_boxed_str()).as_bytes()
         };
-        let set = "  if flag {\n    set value.last = small(seed: 3_u64);\n  } else {\n    set value.last = small(seed: 9_u64);\n  }\n";
         RepairPair {
             name: "draft-source-past-the-bounded-parts.wf",
-            rejected: leak(&format!("{set}  let product = value.last * 1000_u64;\n  return product;\n")),
+            rejected: leak("value", "  let product = value.last * 1000_u64;\n  return product;\n"),
             rule: "OP-17",
             sentences: &[
                 "]: UnprovedObligation\n",
@@ -906,12 +908,11 @@ pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
             ],
             repaired: Box::leak(
                 vec![
-                    leak(&format!(
-                        "{set}  if value.last *defined 1000_u64 {{\n    let product = value.last * 1000_u64;\n    return product;\n  }}\n  return 0_u64;\n"
-                    )),
                     leak(
-                        "  let last = if flag {\n    give small(seed: 3_u64);\n  } else {\n    give small(seed: 9_u64);\n  }\n  set value.last = last;\n  let product = last * 1000_u64;\n  return product;\n",
+                        "value",
+                        "  if value.last *defined 1000_u64 {\n    let product = value.last * 1000_u64;\n    return product;\n  }\n  return 0_u64;\n",
                     ),
+                    leak("last", "  let product = last * 1000_u64;\n  return product;\n"),
                 ]
                 .into_boxed_slice(),
             ),
@@ -926,7 +927,8 @@ pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
 #[test]
 fn only_an_integer_past_the_bounded_parts_is_repaired_by_a_binding() {
     let fix = |fields: &str, body: &str| {
-        let source = wide_value(fields, body);
+        let function = format!("flag: Bool, given: Wide) -> result: u64 pure {{\n  let value = given;\n{body}");
+        let source = wide_value(fields, &function);
         let failure = check_under(
             &[SourceInput::new("wide-value.wf", source.as_bytes())],
             CompilerLimits::default(),
