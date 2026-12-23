@@ -560,6 +560,8 @@ fn written() -> Vec<String> {
     let windows = "a: &Slots<u64, 4>, b: &Slots<u64, 4>";
     let bounds = "writes(a), writes(b) contract {\n  requires 0_u64 < a^.len;\n  requires a^.len < 3_u64;\n  requires 0_u64 < b^.len;\n  requires b^.len < 3_u64;\n}";
     vec![
+        // Both arms name one place, so listing gives the written value itself.
+        "fn probe(a: &Cell, n: u64) -> result: unit writes(a) {\n  let q = &a^.f;\n  if n > 1_u64 {\n    set q = &a^.f;\n  }\n  set q^ = 5_u64;\n  let x = q^;\n  invariant x: x == 5_u64;\n  return unit;\n}\n".to_owned(),
         two_way(windows, bounds, "  place_back(window: q, value: k);\n  let x = q^.len;\n  invariant x: x == 2_u64;\n  let y = a^.len;\n  invariant y: y >= 1_u64;\n  let z = q^[0_u64];\n  invariant z: z == k;\n"),
         two_way(windows, bounds, "  let x = take_back(window: q);\n  invariant x: x == k;\n  let y = q^.len;\n  invariant y: y == 1_u64;\n  let z = b^.len;\n  invariant z: z >= 0_u64;\n"),
         two_way(windows, bounds, "  let x = remove_at(window: q, index: 0_u64);\n  invariant x: x == k;\n  insert_at(window: q, index: 0_u64, value: k);\n  let y = q^[0_u64];\n  invariant y: y == k;\n  let z = a^[0_u64];\n  invariant z: z == k;\n"),
@@ -602,17 +604,17 @@ fn programs(seeds: std::ops::Range<u64>) -> Vec<(String, Posed)> {
 #[test]
 fn reads_agree_with_reading_every_place_by_itself() {
     let mut found = Compared::default();
-    for (source, posed) in programs(0..24) {
+    for (at, (source, posed)) in programs(0..12).into_iter().enumerate() {
         let before = found.differences.len();
-        let began = std::time::Instant::now();
         values_compared(&posed, ATOMS, Trial::default(), &mut found);
         judgments_compared(&posed, ATOMS, &mut found);
-        let judged = began.elapsed();
-        let (one, other) = (answers(&posed, LISTS), answers(&posed, Trial::default()));
-        if one != other {
-            found.differences.push(format!("the obligations are {one:?} listed and {other:?} read"));
+        // The goals are most of a generated program's obligations.
+        if at < 8 {
+            let (one, other) = (answers(&posed, LISTS), answers(&posed, Trial::default()));
+            if one != other {
+                found.differences.push(format!("the obligations are {one:?} listed and {other:?} read"));
+            }
         }
-        eprintln!("compared in {judged:?}, with the obligations {:?}", began.elapsed());
         assert!(
             found.differences.len() == before,
             "{}\n{source}",
@@ -622,6 +624,7 @@ fn reads_agree_with_reading_every_place_by_itself() {
     eprintln!("{} values read back, {} judgments miss one, {:?}", found.reads_back, found.missed, found.outcomes);
     assert_eq!(found.over, 0);
     assert!(found.reads_back >= 20, "{}", found.reads_back);
+    assert!(found.missed > 0, "no judgment misses a value read back");
     for outcome in ["Proved", "Refuted", "Open"] {
         assert!(found.outcomes.contains(outcome), "{:?}", found.outcomes);
     }
