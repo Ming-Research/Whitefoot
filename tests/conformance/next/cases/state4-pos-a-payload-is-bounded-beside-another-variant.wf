@@ -17,12 +17,12 @@ fn probe(flag: Bool, other: Bool) -> result: Slot pure contract {
   let first = if flag {
     give seven(index: 1_u64);
   } else {
-    give seven(index: 2_u64);
+    give Slot::Absent();
   }
   let selected = if other {
     give first;
   } else {
-    give Slot::Absent();
+    give seven(index: 3_u64);
   }
   return selected;
 }
