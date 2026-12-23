@@ -1,13 +1,13 @@
 struct S {
-  tag: u64;
+  c: Box<u64>;
   pad: Array<u64, @N@>;
 }
 
 fn make(value: u64) -> result: S pure {
+  let leaf = box_new::<u64>(value: value);
   let pad = array_filled::<u64, @N@>(value: value);
-  return S(tag: value, pad: move pad);
+  return S(c: move leaf, pad: pad);
 }
-
 
 fn main() -> status: std::process::ExitStatus pure {
   let s = make(value: 1_u64);
