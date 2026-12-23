@@ -33,7 +33,8 @@ use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRootId, IrValueId};
 use crate::semantic::model::CheckedMeasure;
 use crate::semantic::place_graph::PlaceId;
 
-/// The content of each root a read reads, in root order.
+/// The content of each root a read reads, in root order; a named constant's
+/// root holds one version at every point and has none here.
 type Contents = Vec<(IrRootId, IrValueId)>;
 
 /// One of the distinct values a definition formed through references names.
@@ -439,13 +440,14 @@ impl State<'_> {
             .ok_or_else(|| StateFailure(format!("the read {:?} has no value at {path:?}", asked.path)))
     }
 
-    /// The content at `at` of each root a place of `asked` may lie in; `None`
-    /// where one has none.
+    /// The content at `at` of each root a place of `asked` may lie in but the
+    /// named constants'; `None` where one has none.
     fn contents_at(&self, asked: &Asked, at: Point) -> Option<Contents> {
         let mut contents = self
             .places
             .roots(asked.node)
             .into_iter()
+            .filter(|root| self.constant_root(*root).is_none())
             .map(|root| self.content_at(root, at).map(|content| (root, content)))
             .collect::<Option<Contents>>()?;
         contents.sort_unstable_by_key(|(root, _)| root.0);
@@ -545,6 +547,17 @@ impl State<'_> {
         for arm in arms {
             let held = match self.sought(&arm)? {
                 None => return Ok(unknown),
+                Some(Sought::Place(target)) if let Some(constant) = self.constant_root(target.0) => {
+                    let (None, Some(path)) = (taken, self.target_path(&target)?) else {
+                        return Ok(unknown);
+                    };
+                    let version = self.named_constant(constant)?;
+                    let place = self.places.path(target.0, &path);
+                    Held {
+                        value: Some(self.sub(version, path)?),
+                        tally: Tally::of(Formed::Place(place)),
+                    }
+                }
                 Some(Sought::Place(target)) => {
                     let content = contents.iter().find(|(root, _)| *root == target.0).map(|(_, content)| *content);
                     let (Some(content), Some(mut path)) = (content, self.target_path(&target)?) else {

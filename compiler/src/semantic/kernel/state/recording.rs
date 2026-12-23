@@ -104,7 +104,6 @@ impl KeptForm {
         Context {
             function: &self.function,
             contracts: &self.contracts,
-            constants: &self.constants,
             names: &self.names,
             vacuity: Vacuity::Unasked,
         }
@@ -137,6 +136,7 @@ impl KeptForm {
             nominals: &self.nominals,
             elements: &self.elements,
             derived_consts: &self.derived_consts,
+            constants: &self.constants,
         }
     }
 }
@@ -364,6 +364,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     if waits {
         if census {
@@ -578,12 +579,12 @@ fn audit_sources(
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
         contracts: inputs.contracts,
-        constants: inputs.constants,
         names,
         vacuity: Vacuity::Unasked,
     };

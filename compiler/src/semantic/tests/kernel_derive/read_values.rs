@@ -232,6 +232,20 @@ fn a_length_is_read_back_from_the_written_window() {
     assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
 }
 
+/// [STATE-2, STATE-3] where one of the places is a named constant, the read
+/// gives there what the constant's declaration gives.
+#[test]
+fn a_named_constant_is_read_through_a_joined_reference() {
+    let items = "const fixed: u64 = 7_u64;\n\nfn probe(n: u64) -> result: unit pure {\n  let a = 3_u64;\n  let q = &fixed;\n  if n > 1_u64 {\n    set q = &a;\n  }\n  let x = q^;\n  invariant most: x <= 7_u64;\n  invariant least: x >= 3_u64;\n  return unit;\n}\n";
+    let posed = Posed::of(items, "probe");
+    let mut state = posed.kept.state().expect("the state forms");
+    for name in ["most", "least"] {
+        let (value, outcome) = judged(&posed, &mut state, name);
+        assert_eq!(outcome, Outcome::Proved, "{name}: {:?}", state.node(value));
+    }
+    assert_eq!(state.validate(), Ok(()));
+}
+
 /// [DER-2] past the ceiling, a window's length, an element of it and the
 /// elements `take_back` and `remove_at` hand over from it are values of
 /// their own, each over the ceiling.

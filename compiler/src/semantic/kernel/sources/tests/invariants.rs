@@ -981,7 +981,7 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
                 }
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
-                    let guard = words::add_guard(&payload.construct, &payload.obligation);
+                    let guard = words::add_guard(&payload.construct, &payload.obligation, &payload.obligation);
                     let requirement = words::add_requirement(&payload.obligation);
                     assert!(payload.repairs.contains(&guard), "{:?}", payload.repairs);
                     assert!(payload.repairs.contains(&requirement), "t is computed from entry values");

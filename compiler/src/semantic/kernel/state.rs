@@ -21,6 +21,7 @@
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
+pub(crate) mod constants;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -53,7 +54,7 @@ use values::{Node, Path, Step, ValueId};
 use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, FunctionId, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId, FunctionId, IntegerType,
 };
 use crate::DeclarationId;
 use crate::ir::{
@@ -170,9 +171,12 @@ pub(crate) struct State<'f> {
     truths: HashMap<ValueId, Rc<Stated>>,
     /// Whether the fact sources publish into this state [`State::note_sources`].
     sourced: bool,
-    /// The one constant each value a declaration or a literal gives is,
-    /// where no operation row states it [CONST-2, FORM-5].
+    /// The one constant each value a literal gives is,
+    /// where no operation row states it [FORM-5].
     constants: HashMap<ValueId, CheckedValue>,
+    /// The bounds the declarations give each read of a named constant asked
+    /// for [`State::declared_bounds`].
+    declared_bounds: HashMap<ValueId, Option<(i128, i128)>>,
 }
 
 impl<'f> State<'f> {
@@ -225,6 +229,7 @@ impl<'f> State<'f> {
             truths: HashMap::new(),
             sourced: false,
             constants: HashMap::new(),
+            declared_bounds: HashMap::new(),
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -421,7 +426,6 @@ impl<'f> State<'f> {
     /// The name of the variant `tag` selects of a value of `ty`, and whether
     /// it has no fields: `True` and `False` for `Bool`, an enum's declared
     /// variant; none for any other type.
-    #[cfg_attr(not(test), expect(dead_code, reason = "only the redundancy judgments spell a selected variant, and only the compiler's tests reach them"))]
     pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
         match ty {
             CheckedType::Bool => Some(((if tag == truth_tag(true) { "True" } else { "False" }).to_owned(), true)),
@@ -559,7 +563,7 @@ impl<'f> State<'f> {
             (Some(IrOperation::Constant(IrConstant::Float { bits, .. })), Some(CheckedType::Float(ty))) => {
                 Some(CheckedValue::Float { ty, bits: *bits })
             }
-            _ => self.constants.get(&value).cloned(),
+            _ => self.constants.get(&value).cloned().or_else(|| self.declared_float(value)),
         }
     }
 
@@ -571,18 +575,25 @@ impl<'f> State<'f> {
         Ok(value)
     }
 
-    /// The value of a type's const argument: a written constant, or at the
+    /// The value the const expression `id` over const generics is, `ty` being
+    /// the type its terms are declared with: one value wherever it is read,
+    /// two of them one value exactly when their operation and ordered terms
+    /// are the same [CONST-1].
+    pub(crate) fn derived_const(&mut self, id: DerivedConstId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        let value = self.values.intern(Node::DerivedConst(id));
+        self.values.note_type(value, CheckedType::Integer(ty))?;
+        Ok(value)
+    }
+
+    /// The value of a const argument or of a term of one, `ty` being the type
+    /// the argument's terms are declared with: a written constant, or at the
     /// symbolic instance the one value its const generic or its const
     /// expression over const generics is [CONST-1, MSR-6].
-    pub(crate) fn const_argument(&mut self, argument: CheckedConst) -> Result<ValueId, StateFailure> {
+    pub(crate) fn const_argument(&mut self, argument: CheckedConst, ty: IntegerType) -> Result<ValueId, StateFailure> {
         match argument {
             CheckedConst::Value(constant) => Ok(self.values.intern(Node::Constant(i128::from(constant)))),
-            CheckedConst::Parameter(declaration) => self.const_generic(declaration, IntegerType::U64),
-            CheckedConst::Derived(id) => {
-                let value = self.values.intern(Node::DerivedConst(id));
-                self.values.note_type(value, CheckedType::Integer(IntegerType::U64))?;
-                Ok(value)
-            }
+            CheckedConst::Parameter(declaration) => self.const_generic(declaration, ty),
+            CheckedConst::Derived(id) => self.derived_const(id, ty),
         }
     }
 
@@ -629,6 +640,12 @@ impl<'f> State<'f> {
             Some(graph::Def::Parameter { .. }) => true,
             None => false,
         }
+    }
+
+    /// The source node of the instruction at `point`.
+    pub(crate) fn site(&self, point: Point) -> Option<crate::NodePath> {
+        let node = self.form.blocks.get(point.block.index())?.origins.get(point.index)?.node;
+        self.form.analysis.nodes.get(node.index()).cloned()
     }
 
     /// Where `value` is defined: its block and, for an instruction, its index.
