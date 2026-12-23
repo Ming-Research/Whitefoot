@@ -190,19 +190,18 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",
      .exact "array_filled takes an element type and a count, and one value",
-     -- `return musttail f(..)`, whose row no item owes; a call of a function
-     -- whose definition the build or the host supplies gives this reason too.
+     -- `return musttail f(..)`, and a call of a function whose definition the
+     -- build or the host supplies (#1848).
      .exact "a function call outside a call position",
      -- Such a call, by what its arguments, its results or its name are taken
-     -- for. No item owes its row.
+     -- for (#1848).
      .exact "an operation on a reference",
      .around "" " is called through its record",
      .around "" " names no row of the operation table",
-     -- Such a call, or a starting call, bound to a result list. No item owes
-     -- its row.
+     -- Such a call, or a starting call, bound to a result list (#1848).
      .exact "a result list bound from no function",
-     -- `return f(..), b`, and an object made as a whole statement or in such
-     -- a list. No item owes their rows.
+     -- `return f(..), b` (#1848), and an object made as a whole statement or
+     -- in such a list (#1872).
      .exact "a result list holding a call waits for part L13",
      .exact "an object's creation or share whose handle no binding, assignment, delivery or return takes"])]
 
