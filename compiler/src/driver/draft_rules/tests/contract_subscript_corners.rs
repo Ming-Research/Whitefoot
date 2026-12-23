@@ -292,7 +292,9 @@ fn a_nested_requirement_follows_a_range_requirement() {
 
 /// [EFF-5, OWN-7] the inner read of a nested requirement is a read of its own
 /// row alone, at the position the call gives, so a write of another row is
-/// apart from it and a write of that row is not.
+/// apart from it and a write of that row is not. The active checker still
+/// answers the pair of two computed rows, and proves them apart by their
+/// order.
 #[test]
 fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
     let types = "struct Cursor {\n  slot: u64;\n}\n\n";
@@ -309,7 +311,7 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
             "  place_back(window: row, value: 0_u8);\n  return 0_u64;\n",
         );
         let call = format!("  if rows^[{row}].len < 8_u64 {{\n    return mark(a: a, b: rows, {name}: {given}, row: &rows^[{row}]);\n  }}\n");
-        let body = if tested { format!("  if {offset} != 5_u64 {{\n{}  }}\n", indented(&call)) } else { call };
+        let body = if tested { format!("  if {offset} < 5_u64 {{\n{}  }}\n", indented(&call)) } else { call };
         let of_rows = |offset: &str| format!("  requires {};\n", read.replace("b^", "rows^").replace("OFFSET", offset));
         let probe = function(
             "probe",
