@@ -583,11 +583,13 @@ impl Former<'_, '_> {
                     continue;
                 }
                 // It names no read, and a problem that opens it is over the
-                // atoms' ceiling [DER-2].
+                // atoms' ceiling [DER-2]. It varies where what it is formed
+                // of does.
                 Node::OverCeiling(unread) => {
                     for path in unread.paths() {
                         varies |= self.places_in(path, &places)?;
                     }
+                    pending.extend_from_slice(unread.values());
                     continue;
                 }
                 _ => {}

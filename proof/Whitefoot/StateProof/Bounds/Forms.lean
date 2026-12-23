@@ -420,13 +420,13 @@ theorem margin_go {g : RelFrame τ} {F : Lin} (hd : Distinct F.terms) {recorded 
           have hboth : (evalInt τ g (.name b.v)).isSome = true ∧ (evalInt τ g (.name x)).isSome = true ∧
               F.coeffOf b.v * (intOf τ g (.name b.v) - intOf τ g (.name x)) ≤ d := by
             rcases h2 with e | e
-            · rw [e, if_pos (by decide)] at hL
+            · rw [e, ite_eq_left (by decide)] at hL
               subst hL
               refine ⟨hint (.name b.v, 1) (by simp), hint (.name x, -1) (by simp), ?_⟩
               simp only [linVal, sumL] at hle
               rw [e]
               omega
-            · rw [e, if_neg (by decide)] at hL
+            · rw [e, ite_eq_right (by decide)] at hL
               subst hL
               refine ⟨hint (.name b.v, -1) (by simp), hint (.name x, 1) (by simp), ?_⟩
               simp only [linVal, sumL] at hle

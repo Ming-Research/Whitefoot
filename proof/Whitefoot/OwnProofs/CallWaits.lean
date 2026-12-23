@@ -2129,6 +2129,7 @@ def PassedReady (d : RowContext C P Ty) (e : Ev Ty) (before : Store) (G : Target
       else before.placeExists q = true ∧ (before.holds q = true ∨
         slotFilled d.R.tc before (d.R.rootTy d.st.frames before) q = true)
 
+omit [DecidableEq Ty] in
 /-- The place of a consumed argument is one the call names. -/
 private theorem consumed_place {q : RPlace Ty} (callee : e.callee = some (fa, ws))
     (member : Arg.own (.use q .move) ∈ callActuals e) : q ∈ e.places := by
@@ -2987,18 +2988,21 @@ private theorem exempt_free {q : Place} {holes : List Place}
     cases hq
   · cases hf
 
+omit [DecidableEq Ty] in
 private theorem holdsFitExcept_congr {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
     {holes holes' : List Place} (h : exemptUnder q holes = exemptUnder q holes') :
     holdsFitExcept tc s t q holes = holdsFitExcept tc s t q holes' := by
   unfold holdsFitExcept
   rw [h]
 
+omit [DecidableEq Ty] in
 private theorem holdsFitExcept_root {tc : TypeCells Ty} {s s' : Store} {t : Ty} {q : Place}
     {holes : List Place} (same : s.root? q.root = s'.root? q.root) :
     holdsFitExcept tc s t q holes = holdsFitExcept tc s' t q holes := by
   unfold holdsFitExcept
   rw [StateProof.get?_of_same_root q same]
 
+omit [DecidableEq Ty] in
 /-- A hole neither above nor below the place exempts nothing there. -/
 private theorem holdsFitExcept_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {q H : Place}
     {holes : List Place} (outer : q.covers H = false) (inner : H.covers q = false) :
@@ -3006,6 +3010,7 @@ private theorem holdsFitExcept_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {q 
   apply holdsFitExcept_congr
   simp only [exemptUnder, List.filterMap_cons, outer, inner, Bool.false_eq_true, ↓reduceIte]
 
+omit [DecidableEq Ty] in
 private theorem read_fit {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
     (h : holdsFitExcept tc s t q [] = true) :
     ∃ w, s.get? q = some (.owned w) ∧ fitsTy tc t w = true := by
@@ -3013,6 +3018,7 @@ private theorem read_fit {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
   refine ⟨w, get, ?_⟩
   simpa [holdsFitExcept, exemptUnder, get, fitsTy, fitsTyExcept] using h
 
+omit [DecidableEq Ty] in
 /-- A place no hole covers holds an owned value where it fits. -/
 private theorem read_of_free {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place} {holes : List Place}
     (h : holdsFitExcept tc s t q holes = true) (free : (exemptUnder q holes).contains [] = false) :
@@ -3260,7 +3266,7 @@ theorem RowContext.passedReady (d : RowContext C P Ty)
   have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
   cases hout : outsideAct d.f.act q with
   | false =>
-    rw [if_neg (by simp [hout])]
+    rw [ite_eq_right (by simp)]
     exact ⟨present, .inr (occ q qw (.inl hout))⟩
   | true =>
     have allOut : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true := by
@@ -3325,10 +3331,10 @@ theorem RowContext.passedReady (d : RowContext C P Ty)
             · exact .inr (occ q qw (.inr ⟨E, hole, cover, eq⟩))
           cases hr : q.root with
           | constant _ =>
-            rw [if_neg (by simp [Root.isConstant])]
+            rw [ite_eq_right (by simp [Root.isConstant])]
             exact ⟨present, last⟩
           | _ =>
-            rw [if_pos (by simp [Root.isConstant])]
+            rw [ite_eq_left (by simp [Root.isConstant])]
             have addrE := CallFill.address_prefix
               (fun _ eq => nomatch (rootE.symm.trans hr).symm.trans eq) typedE cover addr
             have full := TargetAt.of_fit bound addrE fitE
@@ -3343,10 +3349,10 @@ theorem RowContext.passedReady (d : RowContext C P Ty)
           obtain ⟨v, get⟩ := read_of_free fitq (exempt_free apartAll)
           cases hr : q.root with
           | constant _ =>
-            rw [if_neg (by simp [Root.isConstant])]
+            rw [ite_eq_right (by simp [Root.isConstant])]
             exact ⟨present, .inl (by simp [Store.holds, get])⟩
           | _ =>
-            rw [if_pos (by simp [Root.isConstant])]
+            rw [ite_eq_left (by simp [Root.isConstant])]
             have here := EntriesTyped.typed_of_address addr ⟨_, get⟩
             refine fillNested (fun _ eq => nomatch hr.symm.trans eq) here addr _ apartAll ?_ fitq
             intro H hH inner

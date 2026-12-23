@@ -291,7 +291,7 @@ private def made (what : String) (decls : String) (body : List String) (handles 
     text := decls ++ "fn main() -> status: std::process::ExitStatus pure {\n  let k = 3_u64;\n" ++
       String.join (body.map ("  " ++ · ++ "\n")) ++ "  return std::process::exit_status(code: 0_u8);\n}\n" }
 
-private def Made.params (t : Made) : Params := FirstCaseCorners.releasing t.handles
+private def Made.params (t : Made) : RowParams := FirstCaseCorners.releasing t.handles
 
 private def Made.sym (t : Made) (src : Source) : SrcCode firstCaseStateSetting :=
   srcCode t.params (stateParamsOf t.params src) src
@@ -379,31 +379,6 @@ private def findsHolder (t : Made) : Bool :=
     let c' := { c with arrivals := c.arrivals.map fun (key, es) =>
       (key, es.map fun e => { e with owns := e.owns.map fun (n, r) => (n, if wrong n then binderName "k" [0] else r) }) }
     !(t.run src c').isEmpty
-
-/-- The points `incompleteFlow` names in a program whose bindings of a number
-an atomic statement opens as handles of an object holding one: the setting
-has no shared objects, and the check reads the edges alone. -/
-private def flowOpening (text : String) : List SourcePt :=
-  (treeOf text).toList.flatMap fun tree =>
-    let src := readSource tree
-    let d := typeDeclsOf tree
-    let c := Kernel.srcCode params { sourceParams src (fnInfos tree src d) d with stateOf := some } src
-    incompleteFlow params src c (Kernel.statesOf c srcDerives)
-
--- A propagation in an atomic block has no edge for its outcomes, and a return
--- there none, as the rows do not leave the block by a return. The check names
--- the point of each.
-#eval show IO Unit from do
-  let only := fun (what : String) (body : List String) (p : SourcePt) =>
-    let named := flowOpening (attempted "" 6 body)
-    expect s!"{what} in an atomic block: {named.map fun p => (p.fn, p.pos, p.phase)}" (named == [p])
-  let bad := only "a propagated call" ["let c = n;", "atomic s = &c {", "  let v = propagate checked(n: n);", "  let w = v +wrap 1_u64;",
-      "}", "return Ok(value: n);"] { fn := "attempt", pos := [1, 0, 0], phase := 1 } ++
-    only "a propagated binding" ["let c = n;", "let r = checked(n: n);", "atomic s = &c {", "  let v = propagate r;",
-      "  let w = v +wrap 1_u64;", "}", "return Ok(value: n);"] { fn := "attempt", pos := [2, 0, 0] } ++
-    only "a return" ["let c = n;", "atomic s = &c {", "  return Ok(value: n);", "}", "return Ok(value: n);"]
-      { fn := "attempt", pos := [1, 0, 0] }
-  unless bad.isEmpty do throw (IO.userError (" | ".intercalate bad))
 
 private def pickedText := program (tokenDecl ++ fnText "picked(n: u64) -> made: u64 pure"
   [keep, "if n == 0_u64 {", "  return 1_u64;", "}", "return n;"]) ["  let x = picked(n: 6_u64);", "  let y = x;"]

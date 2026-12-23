@@ -504,8 +504,8 @@ theorem obs_group (sel : SRowSelection) (a : Owned) :
       groupDeps σ ty vp a sel ++
         groupParts vp (selectedParts σ idx rest vp ty (some a) false sel) (groupAt σ idx ty a sel) := by
   cases hg : groupAt σ idx ty a sel <;> cases sel <;> dsimp only [groupAt] at hg <;>
-    simp only [observePath, depParts, groupDeps, groupParts, selectedParts, storedParts, absentPart, hg,
-      Bool.false_eq_true, ↓reduceIte, Option.bind_some] <;> rfl
+    simp only [observePath, depParts, groupDeps, groupParts, hg, Bool.false_eq_true, ↓reduceIte,
+      Option.bind_some] <;> rfl
 
 /-- An observation of a place with no value lists the place itself. -/
 theorem observe_none (step : ObservationStep) :
@@ -842,8 +842,7 @@ theorem pobs_group (sel : SRowSelection) (a : Owned) :
       groupParts [] (selectedParts σ idx rest [] ty (some a) true sel)
         (groupAt σ idx (σ.projectionTy ty) a sel) := by
   cases hg : groupAt σ idx (σ.projectionTy ty) a sel <;> cases sel <;> dsimp only [groupAt] at hg <;>
-    simp only [observePath, groupParts, selectedParts, storedParts, absentPart, hg, ↓reduceIte,
-      Option.bind_some] <;> rfl
+    simp only [observePath, groupParts, hg, ↓reduceIte, Option.bind_some] <;> rfl
 
 end Projected
 
@@ -1173,9 +1172,12 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
   cases kind with
   | val sv =>
     cases sv with
+    | refRead reads selection =>
+      exact refRead_place (v := v) (v' := { v with place := g }) rfl nm ty reads selection memo tyOf fun r hr src hs =>
+        hg src.root (ne src.root (List.mem_flatMap.2 ⟨r, hr, by simp [hs]⟩))
     | slot ver src path =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
-      simp only [nodeContent, h]
+      simp only [nodeContent, RangeSource.read, h]
     | projection ver src =>
       have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
@@ -1904,6 +1906,14 @@ theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFr
     cases sv with
     | summary ts => exact targets ts h' hm
     | ref ts => exact targets ts h' hm
+    | refRead reads _ =>
+      obtain ⟨r, hr, hs⟩ := List.mem_flatMap.1 hm
+      have h := List.all_eq_true.1 h' r hr
+      cases hsrc : r.source with
+      | none => simp [hsrc] at hs
+      | some src =>
+        rw [hsrc] at h hs
+        exact source src.root h hs
     | slot _ src _ => exact source src.root h' hm
     | projection _ src => exact source src.root h' hm
     | _ => cases hm
