@@ -17,7 +17,7 @@ use super::super::derive::{self, search::Work};
 use super::super::relation::{Atom, RangeClause, Read, Relation, Root, Version};
 use super::values::{Step, ValueId};
 use super::{EdgeId, Point, State, StateFailure};
-use crate::ir::{IrBlockId, IrRootId, IrRootKey, IrValueId};
+use crate::ir::{IrBlockId, IrParameterOf, IrRootId, IrRootKey, IrValueId};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedMeasure, CheckedType};
 
@@ -488,6 +488,26 @@ impl State<'_> {
             .map(|body| body.parameters.iter().map(|(value, _)| *value).collect::<Vec<_>>())
             .unwrap_or_default();
         parameters.into_iter().map(|value| self.class(value)).collect()
+    }
+
+    /// Whether each parameter of `block` is a reference: the content of a
+    /// reference variable, or a delivered value formed as one.
+    pub(crate) fn parameter_references(&mut self, block: IrBlockId) -> Result<Vec<bool>, StateFailure> {
+        let form = self.form;
+        let Some(body) = form.blocks.get(block.index()) else {
+            return Ok(Vec::new());
+        };
+        let mut found = HashMap::new();
+        let mut references = Vec::with_capacity(body.parameters.len());
+        for ((value, _), role) in body.parameters.iter().zip(&body.parameter_roles) {
+            references.push(match role.of {
+                IrParameterOf::Content(root) => {
+                    matches!(form.analysis.roots.get(root.index()).map(|root| root.key), Some(IrRootKey::Holder(_)))
+                }
+                IrParameterOf::Delivered => self.reference_named(*value, &mut found)?.is_some(),
+            });
+        }
+        Ok(references)
     }
 
     /// The roots that hold a binding's storage.

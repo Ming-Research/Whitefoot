@@ -4,8 +4,9 @@
 //! An input is left out where the basis finds its facts contradictory
 //! [DER-3]. The bounded places are the bindings whose remaining inputs pass
 //! different integer or truth values, each measure some input reads of a
-//! container binding whose inputs pass different values of it, and the
-//! values the inputs pass along their edges.
+//! container binding whose inputs pass different values of it, the values the
+//! inputs pass along their edges, and the measures reached from these joined
+//! values ([`parts`]).
 //!
 //! The candidate forms:
 //! - A state form is a comparison that a fact at the fork other than a
@@ -37,7 +38,9 @@
 //! the join carries its bound where c is at most k. A truth value's bound is
 //! over its tag, recorded as the selection of the variant it pins.
 
-use std::collections::{BTreeSet, HashSet};
+mod parts;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
@@ -62,6 +65,14 @@ const MEASURES: [CheckedMeasure; 5] = [
     CheckedMeasure::Pages,
     CheckedMeasure::Bytes,
 ];
+
+/// The facts each input ends with, in arm order, and the inputs that remain.
+#[derive(Clone, Copy)]
+struct Inputs<'a> {
+    join: IrBlockId,
+    facts: &'a [Vec<Fact>],
+    remaining: &'a [usize],
+}
 
 /// A bounded place: its joined value, the value each input passes, its
 /// value where the inputs fork, and its integer type's range.
@@ -138,24 +149,25 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
     if remaining.is_empty() {
         return Ok(joined);
     }
-    let Bounded {
-        places,
-        fork_facts,
-        at_fork,
-    } = bounded(state, join, inputs, &remaining)?;
+    let inputs = Inputs {
+        join,
+        facts: inputs,
+        remaining: &remaining,
+    };
+    let bounded = bounded(state, &inputs)?;
+    let places = &bounded.places;
     joined.read_for = places
         .iter()
         .filter(|place| !place.truth)
         .filter_map(|place| place.x0)
         .collect();
     joined.read = state.carried_at(&joined.read_for, state.fork(join));
-    let candidates = candidates(state, &places, &fork_facts, &joined.read, inputs, &remaining, &at_fork);
+    let candidates = candidates(state, &bounded, &joined.read, &inputs);
     let mut theory_work = TheoryWork::default();
     let over = Over {
         sources: &sources,
-        inputs,
-        remaining: &remaining,
-        places: &places,
+        inputs: &inputs,
+        places,
         candidates: &candidates,
     };
     // The transition forms first, which the state forms' margins read.
@@ -169,15 +181,15 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
         if candidate.kind == Kind::Transition {
             continue;
         }
-        match (&candidate.source, margin(state, &places, &candidates, &suprema, candidate)) {
+        match (&candidate.source, margin(state, places, &candidates, &suprema, candidate)) {
             (Some(source), Some(margin)) if !margin.is_positive() => {
                 // A form naming only joined values: a later supremum reaches
                 // its x0 through no fact but this join's bounds, which it
                 // does not follow, so this records what it reads instead.
                 if candidate.form.iter().all(|(value, _)| places.iter().any(|place| place.value == *value))
-                    && let Some(fact) = record(state, &places, candidate, &source.bound.plus(&margin))
+                    && let Some(fact) = record(state, &bounded, candidate, &source.bound.plus(&margin))
                     && !joined.facts.contains(&fact)
-                    && !kept(inputs, &fact)
+                    && !kept(inputs.facts, &fact)
                 {
                     joined.facts.push(fact);
                 }
@@ -203,9 +215,9 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
         let Some(supremum) = supremum else {
             continue;
         };
-        if let Some(fact) = record(state, &places, candidate, supremum)
+        if let Some(fact) = record(state, &bounded, candidate, supremum)
             && !joined.facts.contains(&fact)
-            && !kept(inputs, &fact)
+            && !kept(inputs.facts, &fact)
         {
             joined.facts.push(fact);
         }
@@ -227,8 +239,7 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
 /// What the suprema of a join's forms are computed over.
 struct Over<'a> {
     sources: &'a [IrBlockId],
-    inputs: &'a [Vec<Fact>],
-    remaining: &'a [usize],
+    inputs: &'a Inputs<'a>,
     places: &'a [Place],
     candidates: &'a [Candidate],
 }
@@ -239,15 +250,16 @@ impl Over<'_> {
     fn suprema(&self, state: &mut State<'_>, wanted: &[bool], work: &mut TheoryWork) -> Result<Vec<Option<Num>>, StateFailure> {
         let mut greatest: Vec<Option<Num>> = vec![None; self.candidates.len()];
         let mut bounded = wanted.to_vec();
-        for arm in self.remaining {
+        for arm in self.inputs.remaining {
             if !bounded.iter().any(|bounded| *bounded) {
                 break;
             }
             let point = state.end(self.sources[*arm]);
             let mut former = Former::new(state, point);
-            for fact in &self.inputs[*arm] {
+            for fact in &self.inputs.facts[*arm] {
                 former.fact(fact)?;
             }
+            let mut lone = Lone::default();
             for (index, candidate) in self.candidates.iter().enumerate() {
                 if !bounded[index] {
                     continue;
@@ -275,6 +287,15 @@ impl Over<'_> {
                     None => None,
                 };
                 former.ranges_and_equalities()?;
+                if own.is_none()
+                    && !candidate.tag
+                    && let [(value, _)] = candidate.form.as_slice()
+                    && let Some(range) = self.places.iter().find(|place| place.value == *value).and_then(|place| place.range.as_ref())
+                    && lone.is_free(&former.problem.given, &form, range)
+                {
+                    bounded[index] = false;
+                    continue;
+                }
                 let units = connected(&former.problem.given, own.as_ref(), &former.problem.atoms, &form);
                 let theory = Theory {
                     atoms: &former.problem.atoms,
@@ -299,6 +320,46 @@ impl Over<'_> {
             .zip(bounded)
             .map(|(greatest, bounded)| greatest.filter(|_| bounded))
             .collect())
+    }
+}
+
+/// Which atoms an input's literals name beside the range of their type, read
+/// as the input's literals grow.
+#[derive(Default)]
+struct Lone {
+    seen: usize,
+    named: HashSet<AtomId>,
+    ends: HashMap<AtomId, Vec<Literal>>,
+}
+
+impl Lone {
+    /// Whether the form is one value that no literal names but its type's
+    /// range `range`. Its supremum is then the range's end, below which no
+    /// other input can bring the greatest supremum, so the join records no
+    /// bound of the form and the theory step is spared.
+    fn is_free(&mut self, given: &[Given], form: &Lin, range: &(Num, Num)) -> bool {
+        for given in &given[self.seen..] {
+            let mut atoms = given.literal.atoms();
+            match (atoms.next(), atoms.next()) {
+                (Some(one), None) if !given.reaches => self.ends.entry(one).or_default().push(given.literal.clone()),
+                _ => self.named.extend(given.literal.atoms()),
+            }
+        }
+        self.seen = given.len();
+        let mut atoms = form.atoms();
+        let (Some(atom), None) = (atoms.next(), atoms.next()) else {
+            return false;
+        };
+        let value = Lin::atom(atom);
+        if *form != value && *form != value.scaled(&Num::from(-1)) {
+            return false;
+        }
+        let sides = [
+            Literal::at_most(&Lin::constant(range.0.clone()), &value),
+            Literal::at_most(&value, &Lin::constant(range.1.clone())),
+        ];
+        !self.named.contains(&atom)
+            && self.ends.get(&atom).is_none_or(|ends| ends.iter().all(|end| sides.contains(end)))
     }
 }
 
@@ -368,7 +429,12 @@ pub(crate) fn bounded_places(state: &mut State<'_>, join: IrBlockId) -> Result<V
         inputs.push(state.facts(end)?);
     }
     let remaining = (0..inputs.len()).collect::<Vec<_>>();
-    Ok(bounded(state, join, &inputs, &remaining)?
+    let inputs = Inputs {
+        join,
+        facts: &inputs,
+        remaining: &remaining,
+    };
+    Ok(bounded(state, &inputs)?
         .places
         .into_iter()
         .map(|place| place.value)
@@ -384,12 +450,8 @@ struct Bounded {
 }
 
 /// The join's bounded places over its remaining inputs [STATE-4].
-fn bounded(
-    state: &mut State<'_>,
-    join: IrBlockId,
-    inputs: &[Vec<Fact>],
-    remaining: &[usize],
-) -> Result<Bounded, StateFailure> {
+fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateFailure> {
+    let Inputs { join, facts, remaining } = *inputs;
     let fork_end = state.fork(join).map(|fork| state.end(fork));
     let fork_facts = match fork_end {
         Some(end) => state.facts(end)?,
@@ -402,6 +464,7 @@ fn bounded(
     // measure of a binding that holds a container, with its value at the
     // fork; and each value the inputs pass along their edges.
     let mut joined = Vec::new();
+    let mut wholes = Vec::new();
     for root in state.binding_roots() {
         let x0 = match fork_end {
             Some(end) => state.value_at(end, root, &[])?,
@@ -412,6 +475,7 @@ fn bounded(
             continue;
         };
         joined.push((value, x0, false));
+        wholes.push((value, x0));
         for measure in state.root_measures(root, &MEASURES)? {
             let path = [Step::Measure(measure)];
             let x0 = match fork_end {
@@ -424,8 +488,14 @@ fn bounded(
             }
         }
     }
-    for value in state.parameter_values(join)? {
+    // A reference passed along an edge has no parts, whatever type its
+    // referent has.
+    let references = state.parameter_references(join)?;
+    for (value, reference) in state.parameter_values(join)?.into_iter().zip(references) {
         joined.push((value, None, false));
+        if !reference {
+            wholes.push((value, None));
+        }
     }
     for (value, x0, measure) in joined {
         let Node::Select { join: selected, arms } = state.node(value).clone() else {
@@ -438,7 +508,7 @@ fn bounded(
         if measure
             && !remaining.iter().any(|arm| {
                 arms.get(*arm)
-                    .is_some_and(|passed| inputs[*arm].iter().any(|fact| fact.values().contains(passed)))
+                    .is_some_and(|passed| facts[*arm].iter().any(|fact| fact.values().contains(passed)))
             })
         {
             continue;
@@ -466,6 +536,7 @@ fn bounded(
             }),
         }
     }
+    parts::places(state, inputs, &wholes, &mut places)?;
     Ok(Bounded {
         places,
         fork_facts,
@@ -477,13 +548,16 @@ fn bounded(
 /// form before any other.
 fn candidates(
     state: &State<'_>,
-    places: &[Place],
-    fork_facts: &[Fact],
+    bounded: &Bounded,
     read: &[Carried],
-    inputs: &[Vec<Fact>],
-    remaining: &[usize],
-    at_fork: &HashSet<ValueId>,
+    inputs: &Inputs<'_>,
 ) -> Vec<Candidate> {
+    let Bounded {
+        places,
+        fork_facts,
+        at_fork,
+    } = bounded;
+    let remaining = inputs.remaining;
     let mut out: Vec<Candidate> = Vec::new();
     let mut push = |form: Vec<(ValueId, Num)>, tag: bool, kind: Kind, source: Option<Carried>| {
         let form = merged(form);
@@ -572,7 +646,7 @@ fn candidates(
     // remaining input the fork's state does not hold states over values that
     // all exist at the fork.
     for arm in remaining {
-        for fact in &inputs[*arm] {
+        for fact in &inputs.facts[*arm] {
             if fork_facts.contains(fact) {
                 continue;
             }
@@ -792,7 +866,7 @@ fn connected(given: &[Given], own: Option<&Literal>, atoms: &[AtomKind], form: &
 /// The fact a bound `form <= c` records: a relation where c is below what
 /// the type ranges of the form's values give it; a truth value's, the
 /// selection of the variant it pins, where it pins one.
-fn record(state: &State<'_>, places: &[Place], candidate: &Candidate, c: &Num) -> Option<Fact> {
+fn record(state: &State<'_>, bounded: &Bounded, candidate: &Candidate, c: &Num) -> Option<Fact> {
     if candidate.tag {
         let [(value, coefficient)] = candidate.form.as_slice() else {
             return None;
@@ -809,7 +883,7 @@ fn record(state: &State<'_>, places: &[Place], candidate: &Candidate, c: &Num) -
             selected: Selected::Tag(tag),
         });
     }
-    recorded(state, places, candidate, c)?;
+    recorded(state, &bounded.places, candidate, c)?;
     let mut sum = Sum::constant(Num::ZERO);
     for (value, coefficient) in &candidate.form {
         sum.add_term(*value, coefficient);
