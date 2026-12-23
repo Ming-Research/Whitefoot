@@ -372,6 +372,7 @@ import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.StepActs
 import Whitefoot.ConcurrencyProof.StepCounts
+import Whitefoot.ConcurrencyProof.StepOrders
 import Whitefoot.ConcurrencyProof.StepSquare
 import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ReadyArrivalsProof

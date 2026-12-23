@@ -1123,7 +1123,7 @@ ChapterTwelveRaceFree L12 open
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open
 StepsExchangeDiamond L12 open
-OrdersReadBack L12 open
+OrdersReadBack L12 proved ordersReadBack
 
 # #778, with part L1's SameRespectsSteps
 AlikeRespectsSteps L12 open
