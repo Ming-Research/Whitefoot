@@ -1,7 +1,7 @@
 import Whitefoot.StateStatements
 import Whitefoot.RelSubstitution
 import Whitefoot.OwnProofs.Store
-import Whitefoot.OpProof.WindowFacts
+import Whitefoot.PartUpdates
 
 /-!
 # What part L8's proof pieces share
@@ -289,6 +289,21 @@ theorem address_congr {idx idx' : String → Option Int} (src : RangeSource)
       simp only [RangeSource.address, hx, hw]
     | _ => rfl
 
+/-- A range's address and the part its version's path ends at. -/
+theorem rangeAddress_spec {st : State σ} {v : SValuation} {src : RangeSource} {path : SPath} {p : Place} {q : Path}
+    (h : rangeAddress σ st v src path = some (p, q)) :
+    src.address σ (contentIndex (evalAll σ v st)) (v.place src.root) (src.projection.bind (contentIn (evalAll σ v st)))
+        (contentIn (evalAll σ v st) src.ref) (st.tyOf src.ref)
+        ((st.rootVer src.root).bind (contentValue (evalAll σ v st))) path = some (p, q) ∧
+      ((st.rootVer src.root).bind (contentValue (evalAll σ v st))).any (·.partAt q) = true := by
+  unfold rangeAddress at h
+  obtain ⟨r, h1, h2⟩ := Option.bind_eq_some_iff.1 h
+  split at h2
+  · next hp =>
+    cases h2
+    exact ⟨h1, hp⟩
+  · cases h2
+
 theorem parent_congr {memo memo' : List (String × Option Held)} (p : Option String)
     (h : ∀ x ∈ p.toList, contentIn memo x = contentIn memo' x) :
     p.bind (contentIn memo) = p.bind (contentIn memo') := by
@@ -514,19 +529,20 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         have h4 := hv x (Or.inr (Or.inr (Or.inr List.mem_cons_self)))
         simp only [nodeContent, h1, h2, h3, h4, hp, ha]
       | effect | consumed => simp only [nodeContent, h1, h2, h3, hp, ha]
-    | region old src row =>
+    | region old before src row =>
       simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv hi
       have h1 := hv old (Or.inl rfl)
-      have h2 := hm src.ref (Or.inr (Or.inl rfl))
-      have h3 := ht src.ref (Or.inr (Or.inl rfl))
+      have h4 := hv before (Or.inr (Or.inl rfl))
+      have h2 := hm src.ref (Or.inr (Or.inr (Or.inl rfl)))
+      have h3 := ht src.ref (Or.inr (Or.inr (Or.inl rfl)))
       have hp := parent_congr (memo := memo) (memo' := memo') src.projection
-        (fun x hx => hm x (Or.inr (Or.inr (Or.inl hx))))
+        (fun x hx => hm x (Or.inr (Or.inr (Or.inr (Or.inl hx)))))
       have ha : (row.positions.map fun x => (x, contentIndex memo x)) =
           (row.positions.map fun x => (x, contentIndex memo' x)) := by
         apply List.map_congr_left
         intro x hx
-        rw [hi x (Or.inr (Or.inr (Or.inr hx)))]
-      simp only [nodeContent, h1, h2, h3, hp, ha]
+        rw [hi x (Or.inr (Or.inr (Or.inr (Or.inr hx))))]
+      simp only [nodeContent, h1, h2, h3, h4, hp, ha]
     | cond c choice chosen other =>
       have hr : (⟨nm, .ver (.cond c choice chosen other), ty⟩ : SNode σ).reads =
           chosen :: other :: choiceReads choice := rfl
@@ -1845,60 +1861,8 @@ optional content. No other path changes if neither path prefixes the other. -/
 theorem setAt_reads : ∀ (rest : Path) (i : Nat) (w w' : Owned) (x : Option Owned),
     w.setAt (i :: rest) x = some w' →
     w'.at? (i :: rest) = x ∧ ∀ q : Path, ¬ (i :: rest) <+: q → ¬ q <+: (i :: rest) →
-      w'.at? q = w.at? q := by
-  intro rest
-  induction rest with
-  | nil =>
-    intro i w w' x h
-    cases w
-    case agg hp tg ps =>
-      simp only [Owned.setAt] at h
-      obtain ⟨ps', hps, rfl⟩ := WinFacts.map_some h
-      constructor
-      · rw [Owned.at?, WinFacts.get?_set?_self ps i x ps' hps]
-        cases x <;> rfl
-      · intro q h1 h2
-        cases q with
-        | nil => exact False.elim (h2 ⟨[i], rfl⟩)
-        | cons j tail =>
-          have hji : j ≠ i := by
-            intro he
-            subst j
-            exact h1 ⟨tail, rfl⟩
-          simp only [Owned.at?, WinFacts.get?_set?_ne ps i x ps' j hps hji]
-    all_goals simp [Owned.setAt] at h
-  | cons k ks ih =>
-    intro i w w' x h
-    cases w
-    case agg hp tg ps =>
-      simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
-      split at h
-      next child hchild =>
-        split at h
-        next changed hchanged =>
-          obtain ⟨ps', hps, rfl⟩ := WinFacts.map_some h
-          obtain ⟨hself, hapart⟩ := ih k child changed x hchanged
-          have hnew := WinFacts.get?_set?_self ps i (some changed) ps' hps
-          constructor
-          · simp only [Owned.at?, hnew, hself]
-          · intro q h1 h2
-            cases q with
-            | nil => exact False.elim (h2 ⟨i :: k :: ks, rfl⟩)
-            | cons j tail =>
-              by_cases he : j = i
-              · subst j
-                have htail : child.at? tail = changed.at? tail := by
-                  symm
-                  apply hapart
-                  · rintro ⟨s, hs⟩
-                    exact h1 ⟨s, by rw [List.cons_append, hs]⟩
-                  · rintro ⟨s, hs⟩
-                    exact h2 ⟨s, by rw [List.cons_append, hs]⟩
-                simp only [Owned.at?, hnew, hchild, htail]
-              · simp only [Owned.at?, WinFacts.get?_set?_ne ps i _ ps' j hps he]
-        next => cases h
-      next => cases h
-    all_goals simp [Owned.setAt] at h
+      w'.at? q = w.at? q :=
+  Owned.setAt_reads
 
 /-- Intra-root writes use precisely the part update used by a version.
 A successful non-root write cannot install a reference. -/
@@ -1974,7 +1938,7 @@ theorem get?_put_apart {s t : Store} {p q : Place} {h : Option Held}
         simp only [Store.get?, Store.root?_setRoot_self, hr, hq]
     · exact Store.get?_setRoot_other _ _ he
 
-private theorem parts_set_length (i : Nat) (ps ps' : Parts) (x : Option Owned)
+theorem parts_set_length (i : Nat) (ps ps' : Parts) (x : Option Owned)
     (h : ps.set? i x = some ps') : ps.length = ps'.length := by
   induction i generalizing ps ps' with
   | zero =>
@@ -2013,31 +1977,55 @@ theorem setAt_shape {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned}
           exact ⟨rfl, parts_set_length i ps ys (some changed) hy⟩
         next => cases h
       next => cases h
+  case keyed s =>
+    simp only [Owned.setAt] at h
+    repeat' split at h
+    all_goals
+      first
+      | contradiction
+      | obtain ⟨_, rfl, _⟩ := Sparse.set_spec h
+        exact ⟨rfl, rfl⟩
   all_goals simp [Owned.setAt] at h
+
+/-- Two values of one variant, or two key-set or map contents. A type's range
+tells neither pair apart. -/
+def SameVariant (a b : Owned) : Prop :=
+  (∃ t, a.tag? = some t ∧ b.tag? = some t) ∨ ∃ m n, a = .keyed m ∧ b = .keyed n
 
 /-- A value one of whose parts is set keeps its variant. -/
 theorem setAt_tag {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned} (h : a.setAt (i :: rest) x = some b) :
-    ∃ t, a.tag? = some t ∧ b.tag? = some t := by
+    SameVariant a b := by
   have h1 := (setAt_shape h).1
   cases a
-  case agg hp tg ps => exact ⟨tg, rfl, h1.symm⟩
+  case agg hp tg ps => exact Or.inl ⟨tg, rfl, h1.symm⟩
+  case keyed s =>
+    simp only [Owned.setAt] at h
+    repeat' split at h
+    all_goals
+      first
+      | contradiction
+      | obtain ⟨_, rfl, _⟩ := Sparse.set_spec h
+        exact Or.inr ⟨_, _, rfl, rfl⟩
   all_goals simp [Owned.setAt] at h
 
 /-- The range of a type tells no two values of one variant apart. -/
-theorem inRange_tag {σ : StateSetting} (ty : σ.Ty) {a b : Owned} {t : Nat} (ha : a.tag? = some t)
-    (hb : b.tag? = some t) : inTypeRange σ (.owned a) ty = inTypeRange σ (.owned b) ty := by
-  cases a
-  case agg _ ta _ =>
-    cases b
-    case agg _ tb _ =>
-      have h1 : ta = t := Option.some.inj ha
-      have h2 : tb = t := Option.some.inj hb
-      subst h1
-      subst h2
-      unfold inTypeRange
-      rcases σ.range ty with _ | ⟨lo, hi⟩ <;> rcases σ.variants ty with _ | (_ | ⟨_, _⟩) <;> rfl
-    all_goals simp [Owned.tag?] at hb
-  all_goals simp [Owned.tag?] at ha
+theorem inRange_tag {σ : StateSetting} (ty : σ.Ty) {a b : Owned} (h : SameVariant a b) :
+    inTypeRange σ (.owned a) ty = inTypeRange σ (.owned b) ty := by
+  rcases h with ⟨t, ha, hb⟩ | ⟨m, n, rfl, rfl⟩
+  · cases a
+    case agg _ ta _ =>
+      cases b
+      case agg _ tb _ =>
+        have h1 : ta = t := Option.some.inj ha
+        have h2 : tb = t := Option.some.inj hb
+        subst h1
+        subst h2
+        unfold inTypeRange
+        rcases σ.range ty with _ | ⟨lo, hi⟩ <;> rcases σ.variants ty with _ | (_ | ⟨_, _⟩) <;> rfl
+      all_goals simp [Owned.tag?] at hb
+    all_goals simp [Owned.tag?] at ha
+  · unfold inTypeRange
+    rcases σ.range ty with _ | ⟨lo, hi⟩ <;> rcases σ.variants ty with _ | (_ | ⟨_, _⟩) <;> rfl
 
 /-- What `formalAgreement` asks of the contents of a referent that is no
 range. -/
@@ -2078,12 +2066,59 @@ theorem get?_lt : ∀ (ps : Parts) (i : Nat) (x : Option Owned), ps.get? i = som
     simp only [Parts.length]
     omega
 
-/-- A part can be set exactly where the value above it has the part, which
-may hold no value. -/
+/-- A write into an aggregate keeps its kind, its tag and its number of parts. -/
+theorem setAt_agg {hp : Bool} {tg i : Nat} {ps : Parts} {rest : Path} {y : Option Owned} {b : Owned}
+    (h : (Owned.agg hp tg ps).setAt (i :: rest) y = some b) :
+    ∃ qs, b = .agg hp tg qs ∧ ps.length = qs.length := by
+  cases rest with
+  | nil =>
+    rw [Owned.setAt] at h
+    obtain ⟨ys, hy, rfl⟩ := WinFacts.map_some h
+    exact ⟨ys, rfl, parts_set_length i ps ys y hy⟩
+  | cons k ks =>
+    simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
+    split at h
+    next child hchild =>
+      split at h
+      next changed hchanged =>
+        obtain ⟨ys, hy, rfl⟩ := WinFacts.map_some h
+        exact ⟨ys, rfl, parts_set_length i ps ys (some changed) hy⟩
+      next => cases h
+    next => cases h
+
+/-- A map's entry stays an entry after a write below it, so the map takes it. -/
+theorem entry_set {s : Sparse} {k i : Nat} {rest : Path} {c d : Owned} {y : Option Owned} (hg : s.get k = some c)
+    (hs : c.setAt (i :: rest) y = some d) : (s.set? k (some d)).isSome = true := by
+  have some_entry : ∀ ps : Parts, 0 < ps.length → c = .agg false 1 ps → (s.set? k (some d)).isSome = true := by
+    intro ps hl hc
+    rw [hc] at hs
+    obtain ⟨qs, hd, hq⟩ := setAt_agg hs
+    rw [hd]
+    cases qs with
+    | nil =>
+      rw [hq] at hl
+      exact absurd hl (by simp [Parts.length])
+    | vacant r => simp [Sparse.set?, Sparse.pack]
+    | full v r => simp [Sparse.set?, Sparse.pack]
+  cases hf : s.find? k with
+  | none =>
+    simp only [Sparse.get, hf, Sparse.unpack, Option.some.injEq] at hg
+    rw [← hg] at hs
+    cases rest <;> simp [Owned.setAt, Parts.set?, Parts.get?] at hs
+  | some ps =>
+    cases ps with
+    | nil => simp [Sparse.get, hf, Sparse.unpack] at hg
+    | vacant r =>
+      simp only [Sparse.get, hf, Sparse.unpack, Option.some.injEq] at hg
+      exact some_entry (.vacant r) (by simp [Parts.length]) hg.symm
+    | full v r =>
+      simp only [Sparse.get, hf, Sparse.unpack, Option.some.injEq] at hg
+      exact some_entry (.full v r) (by simp [Parts.length]) hg.symm
+
+/-- A part can be set exactly where the value above it takes it. -/
 theorem setAt_isSome : ∀ (q : Path) (w : Owned) (i : Nat) (y : Option Owned),
-    (w.setAt (q ++ [i]) y).isSome = true ↔ ∃ c, w.at? q = some c ∧ i < c.partCount
-  | [], w, i, y => by
-    cases w <;> simp [Owned.setAt, Owned.at?, Owned.partCount, set?_isSome]
+    (w.setAt (q ++ [i]) y).isSome = true ↔ ∃ c, w.at? q = some c ∧ (c.setAt [i] y).isSome = true
+  | [], w, i, y => by simp [Owned.at?]
   | k :: q, w, i, y => by
     have hne : (q ++ [i]).isEmpty = false := by cases q <;> rfl
     cases w
@@ -2102,37 +2137,67 @@ theorem setAt_isSome : ∀ (q : Path) (w : Owned) (i : Nat) (y : Option Owned),
           | some c' =>
             simp only [Option.isSome_map, Option.isSome_some, iff_true]
             exact (set?_isSome ps k (some c')).2 (get?_lt ps k _ hg)
+    case keyed s =>
+      simp only [List.cons_append, Owned.setAt, hne, Bool.false_eq_true, ↓reduceIte, Owned.at?]
+      cases hg : s.get k with
+      | none => simp
+      | some c =>
+        dsimp only
+        rw [← setAt_isSome q c i y]
+        cases hs : c.setAt (q ++ [i]) y with
+        | none => simp
+        | some c' =>
+          simp only [Option.isSome_some, iff_true]
+          obtain ⟨j, r, he⟩ : ∃ j r, q ++ [i] = j :: r := by cases q <;> exact ⟨_, _, rfl⟩
+          rw [he] at hs
+          exact entry_set hg hs
     all_goals simp [Owned.setAt, Owned.at?]
+
+/-- A part of an aggregate takes any content, and none. -/
+theorem setAt_lt {c : Owned} {i : Nat} (h : i < c.partCount) (y : Option Owned) : (c.setAt [i] y).isSome = true := by
+  cases c
+  case agg hp tg ps => simpa [Owned.setAt, Owned.partCount, set?_isSome] using h
+  all_goals simp [Owned.partCount] at h
 
 theorem snoc_of_ne {q : Path} (h : q ≠ []) : ∃ q' i, q = q' ++ [i] :=
   ⟨q.dropLast, q.getLast h, (List.dropLast_concat_getLast h).symm⟩
 
-/-- A part that holds a value can be set. -/
-theorem setAt_of_at {w c : Owned} {q : Path} (hq : q ≠ []) (h : w.at? q = some c) (y : Option Owned) :
-    (w.setAt q y).isSome = true := by
+/-- A part or an entry that holds a value can be left with none. -/
+theorem setAt_of_at {w c : Owned} {q : Path} (hq : q ≠ []) (h : w.at? q = some c) :
+    (w.setAt q none).isSome = true := by
   obtain ⟨q', i, rfl⟩ := snoc_of_ne hq
   rw [rel_at?_append] at h
   cases h1 : w.at? q' with
   | none => rw [h1] at h; cases h
   | some b =>
     rw [h1, Option.bind_some] at h
-    refine (setAt_isSome q' w i y).2 ⟨b, h1, ?_⟩
+    refine (setAt_isSome q' w i none).2 ⟨b, h1, ?_⟩
     cases b
     case agg hp tg ps =>
       simp only [Owned.at?] at h
       cases hg : ps.get? i with
       | none => rw [hg] at h; cases h
-      | some x => exact get?_lt ps i x hg
+      | some x => exact setAt_lt (c := .agg hp tg ps) (get?_lt ps i x hg) none
+    case keyed s => simp [Owned.setAt, Sparse.set?, Sparse.pack]
     all_goals simp [Owned.at?] at h
 
-theorem setAt_any {w : Owned} {q : Path} {x : Option Owned} (h : (w.setAt q x).isSome = true) (y : Option Owned) :
-    (w.setAt q y).isSome = true := by
+/-- Where a path ends at a part of an aggregate, one content fits as another
+does. -/
+theorem setAt_any {w : Owned} {q : Path} {x : Option Owned} (hp : w.partAt q = true)
+    (h : (w.setAt q x).isSome = true) (y : Option Owned) : (w.setAt q y).isSome = true := by
   cases q with
   | nil => cases w <;> simp [Owned.setAt] at h
   | cons k q =>
     obtain ⟨q', i, he⟩ := snoc_of_ne (List.cons_ne_nil k q)
-    rw [he] at h ⊢
-    exact (setAt_isSome q' w i y).2 ((setAt_isSome q' w i x).1 h)
+    rw [he] at hp h ⊢
+    obtain ⟨c, h1, h2⟩ := (setAt_isSome q' w i x).1 h
+    refine (setAt_isSome q' w i y).2 ⟨c, h1, ?_⟩
+    unfold Owned.partAt at hp
+    rw [List.dropLast_concat, h1] at hp
+    cases c
+    case agg hp' tg ps =>
+      exact setAt_lt (c := .agg hp' tg ps) (by simpa [Owned.setAt, Owned.partCount, set?_isSome] using h2) y
+    all_goals simp at hp
 
 theorem setAt_below {w c : Owned} {p t : Path} {y : Option Owned} (h : w.at? p = some c)
     (hs : (c.setAt t y).isSome = true) : (w.setAt (p ++ t) y).isSome = true := by
@@ -2146,13 +2211,14 @@ theorem setAt_below {w c : Owned} {p t : Path} {y : Option Owned} (h : w.at? p =
     refine (setAt_isSome (p ++ t') w i y).2 ⟨b, ?_, h2⟩
     rw [rel_at?_append, h, Option.bind_some, h1]
 
-/-- A write can fill the part a walked path names. -/
+/-- A walked path names a part a write can leave with no value. -/
 theorem walk_part {idx : String → Option Int} : ∀ (path : SPath) (w : Owned) (ty : σ.Ty) (q : Path) (t : σ.Ty),
-    path ≠ [] → walkPath σ idx w ty path = some (q, t) → ∀ y, (w.setAt q y).isSome = true
-  | [], _, _, _, _, h, _, _ => absurd rfl h
-  | s :: rest, w, ty, q, t, _, hw, y => by
+    path ≠ [] → walkPath σ idx w ty path = some (q, t) → (w.setAt q none).isSome = true
+  | [], _, _, _, _, h, _ => absurd rfl h
+  | s :: rest, w, ty, q, t, _, hw => by
     have hstep : ∀ (p : Path) (w' : Owned) (el : σ.Ty), p ≠ [] → w.at? p = some w' →
-        (walkPath σ idx w' el rest).map (fun x => (p ++ x.1, x.2)) = some (q, t) → (w.setAt q y).isSome = true := by
+        (walkPath σ idx w' el rest).map (fun x => (p ++ x.1, x.2)) = some (q, t) →
+          (w.setAt q none).isSome = true := by
       intro p w' el hp hat hm
       obtain ⟨⟨r, t1⟩, h1, h2⟩ := Option.map_eq_some_iff.1 hm
       cases h2
@@ -2160,16 +2226,16 @@ theorem walk_part {idx : String → Option Int} : ∀ (path : SPath) (w : Owned)
       | nil =>
         simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at h1
         rw [← h1.1, List.append_nil]
-        exact setAt_of_at hp hat y
-      | cons s' rest => exact setAt_below hat (walk_part (s' :: rest) w' el r t1 (List.cons_ne_nil _ _) h1 y)
+        exact setAt_of_at hp hat
+      | cons s' rest => exact setAt_below hat (walk_part (s' :: rest) w' el r t1 (List.cons_ne_nil _ _) h1)
     have hlast : ∀ (i : Nat) (el : σ.Ty),
         (if rest.isEmpty && decide (i < w.partCount) then some ([i], el) else none) = some (q, t) →
-          (w.setAt q y).isSome = true := by
+          (w.setAt q none).isSome = true := by
       intro i el hm
       split at hm
       · next hc =>
         cases hm
-        exact (setAt_isSome [] w i y).2 ⟨w, by simp [Owned.at?], by simpa using (Bool.and_eq_true_iff.1 hc).2⟩
+        exact setAt_lt (by simpa using (Bool.and_eq_true_iff.1 hc).2) none
       · cases hm
     cases s with
     | field f =>
@@ -2226,7 +2292,7 @@ theorem walk_part {idx : String → Option Int} : ∀ (path : SPath) (w : Owned)
                 | none => rw [hb] at h1; cases h1
                 | some b =>
                   rw [hb] at h1
-                  exact (setAt_isSome _ w k y).2 ⟨b, hb, by simpa using h1⟩
+                  exact (setAt_isSome _ w k none).2 ⟨b, hb, setAt_lt (by simpa using h1) none⟩
               · cases hw
             | some w' =>
               rw [ha] at hw
@@ -3601,8 +3667,6 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
     (h : frameReads σ (pointFrame σ st v a) (st.valueReads xs) = true) : HeldAt σ st a xs := by
   obtain ⟨_, hplace, _, hroots, _⟩ := hc
   have hbound : (pointFrame σ st v a).bound = [] := rfl
-  have hnow : (pointFrame σ st v a).now = a.store := rfl
-  have hhist : (pointFrame σ st v a).history = a.history := rfl
   have hall : ∀ t ∈ st.valueReads xs, readHolds σ.toRelSetting (pointFrame σ st v a) t = true :=
     List.all_eq_true.1 h
   unfold HeldAt heldAt
@@ -3621,8 +3685,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
       have hvp : v.place r = some p := by rw [hplace]; exact hpa'
       have hm : Term.name x ∈ st.valueReads xs := by
         apply valueReads_of_mem hx
-        cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) <;>
-          simp [State.valueReads, hl, hv, hsg]
+        simp [State.valueReads, hl, hv]
       cases hs : a.store.get? p with
       | none =>
         exfalso
@@ -3631,35 +3694,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
         have hpe : pointEntry σ st v x = none := by simp [pointEntry, hl, hv, hvp, hco]
         have hRl : (pointFrame σ st v a).lookup x = none := pointFrame_lookup_none hpe
         simp [readHolds, readAt, evalVal, constRead, hbound, hRl, hk x hm] at hnx
-      | some hd =>
-        cases hsg : (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) with
-        | false => simp [hv, hpa', hs, hsg]
-        | true =>
-          cases hd with
-          | ref q =>
-            have hco : contentIn (evalAll σ v st) ver = some (.ref q) := hst.symm.trans hs
-            obtain ⟨ty, hty⟩ := tyOf_of_node (node_of_content hco)
-            have hpe : pointEntry σ st v x = some { name := x, root := p.root, held := .ref q, ty } := by
-              simp [pointEntry, hl, hv, hvp, hco, hty]
-            have hRl := pointFrame_lookup_of (a := a) hl hpe
-            have hnd : readHolds σ.toRelSetting (pointFrame σ st v a) (.deref (.name x)) = true := by
-              apply hall
-              apply valueReads_of_mem hx
-              simp [State.valueReads, hl, hv, hsg]
-            have hq : (a.store.get? q).isSome = true := by
-              cases hrt : σ.referent ty with
-              | none =>
-                simp [readHolds, readAt, evalVal, stepDeref, hbound, hRl, hrt] at hnd
-              | some ty' =>
-                cases hrv : σ.refValid a.history p.root with
-                | false =>
-                  simp [readHolds, readAt, evalVal, stepDeref, hbound, hhist, hRl, hrt, hrv] at hnd
-                | true =>
-                  simpa [readHolds, readAt, stepDeref, derefStep, hbound, hnow, hhist, hRl, List.lookup, hrt,
-                    hrv] using hnd
-            simp [hv, hpa', hs, hsg, hq]
-          | owned w => simp [hv, hpa', hs, hsg]
-          | range b es => simp [hv, hpa', hs, hsg]
+      | some hd => simp [hv, hpa', hs]
 
 /-! ## Part L7's derivation over part L8's states -/
 

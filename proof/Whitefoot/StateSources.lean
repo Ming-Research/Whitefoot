@@ -157,13 +157,14 @@ def formRange (st : State σ) (name length root : String) (path : SPath)
     st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
 
 -- spec STATE-3 711c05229c6e3288
-/-- The referent of a payload binder that a selection binds through a
-reference: the read of the scrutinee's version along the scrutinee's path
-followed by the arm's payload step, as each path of the scrutinee
-reference names it. -/
-def payloadRef (st : State σ) (name scrutinee variant field : String) (ty : σ.Ty) : State σ :=
-  let ts := (st.targetsOf st.nodes.length scrutinee).filterMap fun t =>
-    (st.rootVer t.root).map fun ver => { t with ver := ver, path := t.path ++ [.payload variant field] }
+/-- A reference to the place `path` below what the reference value `ref`
+refers to, each of whose paths it extends [REF-1]. The referent of a payload
+binder that a selection binds through a reference is one: the read of the
+scrutinee's version along the scrutinee's path followed by the arm's payload
+step [STATE-3]. -/
+def refPart (st : State σ) (name ref : String) (path : SPath) (ty : σ.Ty) : State σ :=
+  let ts := (st.targetsOf st.nodes.length ref).filterMap fun t =>
+    (st.rootVer t.root).map fun ver => { t with ver := ver, path := t.path ++ path.canonical st.canon }
   st.addValue name (.ref ts) ty
 
 /-- A binding comes to exist holding a value: its root, named `root`, gets
@@ -798,17 +799,15 @@ namespace State
 
 variable {σ : StateSetting}
 
-/-- The reads `valuesFor` makes of names in scope, as reads of the names a
-point reads: each name whose root has a version, and the referent it selects
-where its value is a reference of one path. -/
+/-- The names `valuesFor` reads: each name in scope whose root has a
+version. What a clause reads of a name's referent is among the clause's own
+reads (`Stated.rootReads`). -/
 def valueReads (st : State σ) (xs : List String) : List Term :=
   xs.flatMap fun x =>
     match st.names.lookup x with
     | some r =>
       match st.rootVer r with
-      | some ver =>
-        if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then [.name x, .deref (.name x)]
-        else [.name x]
+      | some _ => [.name x]
       | none => []
     | none => []
 
@@ -820,39 +819,28 @@ def bindingsApart (st : State σ) (xs : List String) : Bool :=
     | _ => true
 
 /-- The reads a transfer that adds clauses over the names a point reads
-makes: those `valuesFor` makes of the names the clauses read, and each
-clause's reads of roots. -/
+makes: the names `valuesFor` reads of those the clauses read, and each
+clause's reads of roots, a selected referent's among them. -/
 def readsFor (st : State σ) (ss : List Stated) : List Term :=
   st.valueReads (ss.flatMap Stated.names).eraseDups ++ ss.flatMap Stated.rootReads
 
 end State
 
-/-- Whether the reads `valuesFor` makes of names hold values at an arrival,
-over its store and no valuation: each name in scope whose root has a version
-has a root whose place holds a content, and where `valuesFor` reads the
-name's referent, the place the
-reference held there names holds one. -/
+/-- Whether the names `valuesFor` reads hold values at an arrival, over its
+store and no valuation: each name in scope whose root has a version has a
+root whose place holds a content. -/
 def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Bool :=
   xs.all fun x =>
     match st.names.lookup x with
     | some r =>
       match st.rootVer r, a.place r with
-      | some ver, some p =>
-        match a.store.get? p with
-        | some h =>
-          if (st.readInto (st.readKey ver []) r []).readsTarget (st.readKey ver []) then
-            match h with
-            | .ref q => (a.store.get? q).isSome
-            | _ => true
-          else true
-        | none => false
+      | some _, some p => (a.store.get? p).isSome
       | some _, none => false
       | none, _ => true
     | none => true
 
-/-- The reads `valuesFor` makes of names hold values at an arrival
-(`heldAt`): a consumed place is read nowhere [OWN-17], which part L4
-gives. -/
+/-- The names `valuesFor` reads hold values at an arrival (`heldAt`): a
+consumed place is read nowhere [OWN-17], which part L4 gives. -/
 def HeldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List String) : Prop :=
   heldAt σ st a xs = true
 
@@ -940,6 +928,16 @@ def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
   ((invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)).map fun (x, c, _) =>
     (σ.carriedClause c).2.substMany [((σ.carriedClause c).1,
       if sig.params.any fun (y, _, r) => y == x && r then Term.deref (.name x) else .name x)]
+
+-- spec REL-3 35503342afb4244a
+/-- What a call of the function owes for the type invariants REL-3 gives its
+parameters as requirements: each clause the entry state adds
+(`entryInvariants`), with the arguments' values before the call for the
+parameters as in a written requirement's instance (`owedAtCall`), which these
+follow. -/
+def invariantsOwedAtCall (σ : StateSetting) (sig : EntrySig σ) (args : List Term) : List Obligation :=
+  (entryInvariants σ sig).zipIdx.map fun (s, i) =>
+    Obligation.holds .typeInvariant i (s.substMany (sig.contract.params.zip args)) none
 
 /-- The clauses the entry state adds as facts. -/
 def entryClauses (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
@@ -1063,7 +1061,7 @@ inductive Act (σ : StateSetting) where
   | own (name : String) (ty : σ.Ty)
   | form (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term)
   | formRange (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture) (extent : Term)
-  | payloadRef (name scrutinee variant field : String) (ty : σ.Ty)
+  | refPart (name ref : String) (path : SPath) (ty : σ.Ty)
   | declare (x root v ver : String)
   | write (root : String) (place : SPath) (w : WriteKind) (ver : String)
   | through (ref : String) (place : SPath) (w : WriteKind) (ver : String)
@@ -1234,7 +1232,7 @@ def perform (st : State σ) : Act σ → State σ
   | .own name ty => st.addValue name .own ty
   | .form name root path ty extent => st.formRef name root path ty extent
   | .formRange name len root path ty sel e => st.formRange name len root path ty sel e
-  | .payloadRef name s v f ty => st.payloadRef name s v f ty
+  | .refPart name ref path ty => st.refPart name ref path ty
   | .declare x root v ver => st.declare x root v ver
   | .write root place w ver => st.write root (place.canonical st.canon) (st.canonWrite w) ver
   | .through ref place w ver =>
@@ -1299,7 +1297,7 @@ def placementFresh (st : State σ) (root : String) : Bool :=
       match n.kind with
       | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
       | .val (.slot _ src _) | .val (.projection _ src)
-      | .ver (.slots _ src _ _) | .ver (.region _ src _) => src.root != root
+      | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => src.root != root
       | _ => true
 
 def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
@@ -1381,10 +1379,10 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         !ts.isEmpty && ts.all fun t =>
           t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
       | _ => true
-  | .payloadRef name s variant field ty =>
-    let targets := st.targetsOf st.nodes.length s
-    st.fresh name && st.readsVal s && !targets.isEmpty && targets.all fun t =>
-      t.capture == .plain && st.referencePath t.root (t.path ++ [.payload variant field]) ty
+  | .refPart name ref path ty =>
+    let targets := st.targetsOf st.nodes.length ref
+    st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && targets.all fun t =>
+      t.capture == .plain && st.referencePath t.root (t.path ++ path) ty
   | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&

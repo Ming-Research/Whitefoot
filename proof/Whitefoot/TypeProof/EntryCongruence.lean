@@ -669,6 +669,15 @@ private theorem checkOperandsEq (pt : Point) (args : List (String × AtomW)) :
     checkOperands (inContext es cx) pt args = checkOperands cx pt args := by
   simp only [checkOperands, atomEq]
 
+private theorem inferredEq (pt : Point) (c : CallW) (n : String) :
+    Prelude.inferredArgs (inContext es cx) pt c n = Prelude.inferredArgs cx pt c n := by
+  simp only [Prelude.inferredArgs, atomEq, checkOperandsEq]
+
+private theorem callArgsEq (pt : Point) (c : CallW) (n : String) (ps : List XParam) :
+    Prelude.callArgs (inContext es cx) pt c n ps = Prelude.callArgs cx pt c n ps := by
+  simp only [Prelude.callArgs, Prelude.writtenArgs, inferredEq, boundFaultsEq, cxScope, mismatchEq,
+    writtenBoundsEq, expandedEq, writtenFnsEq, checkOperandsEq]
+
 private theorem operandsEq (pt : Point) (c : CallW) :
     operandTypes (inContext es cx) pt c = operandTypes cx pt c := by
   simp only [operandTypes, atomEq]
@@ -722,7 +731,7 @@ private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
     formalEq, scPr, scProgram, ofEq, paramsEq, writtenBoundsEq, sourceSigEq, expandedEq,
-    kindsEq, mismatchEq, writtenFnsEq, checkOperandsEq, operandsEq]
+    kindsEq, mismatchEq, writtenFnsEq, checkOperandsEq, callArgsEq, operandsEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
     exprTy (inContext es cx) pt e = exprTy cx pt e := by
@@ -849,8 +858,7 @@ private theorem resultTemplatesEq (callee : Option CalleeIs) :
     cases k with
     | source =>
       simp only [resultTemplates, cxScope, scPr, scL3, scProgram, ofEq, paramEq]
-    | prelude =>
-      simp only [resultTemplates, cxScope, scPr, scL3]
+    | prelude => rfl
     | member r iface name =>
       simp only [resultTemplates, cxScope, scopeOfEq]
       cases scopeOf cx.sc r iface with

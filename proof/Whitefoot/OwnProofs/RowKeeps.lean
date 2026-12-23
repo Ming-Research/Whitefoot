@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.OccupiedReleases
+import Whitefoot.OwnProofs.RowKeySets
 
 /-!
 # What a row's writes keep (part L4, block D, part 4c)
@@ -273,7 +274,7 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
     (hv : RowFormedStep.placeTy d.R.tc tp sel = some v) {l : Place} (hl : l ∈ sel.places)
     (fit : holdsFitExcept d.R.tc s v l [] = true) (nc : ∀ c, l.root ≠ .constant c) : Whole d s v l := by
   refine ⟨fit, .inr ⟨?_, nc⟩⟩
-  have saved := rootSel_param hs
+  obtain ⟨ks, saved⟩ := rootSel_param hs
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
@@ -307,6 +308,44 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
   · rw [← eq]
     exact before
   · exact edit.typed (EntriesTyped.protected_write d row saved (target _ saved) start x wr nc') before
+
+/-- The key sets the reference parameters were passed with stay held from one
+boundary of the row to another: no access of the row writes over one
+(`RowKeySets.entry_apart`) or writes the binding that holds it [PRE-1,
+EFF-5]. -/
+theorem entry_keys_kept {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEvent}
+    (cut : d.boundary pre s prior) (cut' : d.boundary pre' u prior') (keys : EntryKeySetsHeld d s) :
+    EntryKeySetsHeld d u := by
+  obtain ⟨_, shared⟩ := d.shared
+  have fixed {pre1 : List (Ev Ty)} {v : Store} {prior1 : List RowEvent} (c : d.boundary pre1 v prior1) :
+      (∀ name, v.root? (.binding d.f.act (entryName name)) =
+        d.m.store.root? (.binding d.f.act (entryName name))) ∧
+      ∀ q, EntryKey d.m.store d.b d.f.act q →
+        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q) := by
+    refine d.toRowRun.boundary_invariant (Q := fun v =>
+      (∀ name, v.root? (.binding d.f.act (entryName name)) =
+        d.m.store.root? (.binding d.f.act (entryName name))) ∧
+      ∀ q, EntryKey d.m.store d.b d.f.act q →
+        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q))
+      ⟨fun _ => rfl, fun _ _ => rfl⟩
+      (fun x before => ⟨fun name => (RowPrefixReferencesProof.entry_binding d x name).trans (before.1 name),
+        fun q entry => ?_⟩) c
+    refine Eq.trans ?_ (before.2 q entry)
+    rcases RowKept.edit_of_advance x.advance with eq | ⟨wr, edit, _⟩
+    · rw [eq]
+    · have apart := RowKeySets.entry_apart d shared.2.2 x wr entry
+      exact (edit.head (by rw [apart]; exact Bool.false_ne_true)).backed_eq
+  obtain ⟨rootsS, backS⟩ := fixed cut
+  obtain ⟨rootsU, backU⟩ := fixed cut'
+  intro p hp held root
+  have start := (rootsU p.1).symm.trans root
+  have here := keys p hp held ((rootsS p.1).trans start)
+  refine ⟨?_, here.2⟩
+  show (held.selectors.all fun q => selectorBacked (u.get? q)) = true
+  refine List.all_eq_true.mpr fun q hq => ?_
+  have entry : EntryKey d.m.store d.b d.f.act q := ⟨p, hp, held, start, hq⟩
+  rw [backU q entry, ← backS q entry]
+  exact List.all_eq_true.mp here.1 q hq
 
 /-- The boundary after an event that is not the node's last is shaped where
 each binding live there fits or was whole before, and the event keeps the
@@ -674,6 +713,25 @@ theorem Here.formRef {r : String} {p : RPlace Ty} (H : Here d pre (.formRef r p)
   · rename_i hd _
     simp [Body.isRef, hd]
   · cases h
+
+theorem Here.formEntries {r : String} {m ks : RPlace Ty} {i : Sym}
+    (H : Here d pre (.formEntries r m ks i) post s prior) (next : post ≠ []) {u : Store} {prior' : List RowEvent}
+    (cut' : d.boundary (pre ++ [.formEntries r m ks i]) u prior') :
+    BoundaryShaped d (pre ++ [.formEntries r m ks i]) u := by
+  have reads : RowEditEvents.AllRead (resolveAccesses d.context (d.captures pre).input m ++
+      resolveAccesses d.context (d.captures pre).input ks ++
+      [(⟨.read, resolve (d.captures pre).input ks, false, some ks⟩ : SAccess Ty)]) :=
+    .append (.append (RowEditEvents.allRead_resolveAccesses _ _ m) (RowEditEvents.allRead_resolveAccesses _ _ ks))
+      fun a ha => by rw [List.mem_singleton.mp ha]
+  refine H.refs next [r] reads ?_ rfl rfl (fun n hn => ?_) cut'
+  · simp [evAccesses, bindWrite]
+  · obtain rfl := List.mem_singleton.mp hn
+    have h := H.typed
+    simp only [evTyped] at h
+    split at h
+    · rename_i hd _ _
+      simp [Body.isRef, hd]
+    · cases h
 
 theorem Here.formRange {r : String} {b : RPlace Ty} {lo hi : Sym} (H : Here d pre (.formRange r b lo hi) post s prior)
     (next : post ≠ []) {u : Store} {prior' : List RowEvent}

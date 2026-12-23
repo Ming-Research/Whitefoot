@@ -186,7 +186,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
     {x : String} (slot : Slot part e x) {held : Held} {ts : List Place}
     (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act x) = some held)
     (record : transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
-      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts held.base = true)
+      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts held.support = true)
     {q : Place} (hq : q ∈ ovPlaces (rowSels e.path.steps held.sel?)) : Under chosen q := by
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
     Bool.true_and] at record
@@ -208,7 +208,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
     | own => simp [arg] at loc
     | ref p =>
       simp only [arg] at loc
-      obtain ⟨l, member, checks⟩ := List.any_eq_true.mp loc
+      obtain ⟨l, member, checks⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp loc).2
       obtain ⟨pre, fn, writes, dest, post, events, state⟩ := RowPrefixReferencesProof.first_tail first
       have mem : Ev.call fn args writes dest true ∈ d.node.evs := by simp [events]
       obtain ⟨_, _, _, typed, tails, rows, _⟩ := d.reached.1
@@ -222,7 +222,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
       rw [state] at member
       have tail := ReleaseOwners.check_at (R := d.R) _ tails d.body d.atNode d.state events
       have app := List.all_eq_true.mp tail (.ref p) (List.mem_of_getElem? arg)
-      have fromEntry := List.all_eq_true.mp app l member
+      have fromEntry := List.all_eq_true.mp (Bool.and_eq_true_iff.mp app).1 l member
       have fromParam : ∃ y, l.known.root = .refParam y := by
         cases l with
         | path path | cover path _ _ => cases path with
@@ -262,16 +262,14 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
 
 /-! ## The row that installs a reference -/
 
-private theorem ordinary (d : RowRun C P Ty) {part : Body Ty} (of : Part d.R.tc d.b part)
-    (old : Within chosen part d.f.act d.m.store) {e : RowEntry} (he : e ∈ part.row) (hw : e.cat = .writes)
-    {x : String} (slot : Slot part e x) {held : Held} {ts : List Place}
-    (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act x) = some held)
-    (bind : RowEvent.refBind (.binding d.f.act x) ts held.base ∈ d.events)
-    {q : Place} (hq : q ∈ ovPlaces (rowSels e.path.steps held.sel?)) : Under chosen q := by
-  have reserved : machineName x = true := by
-    rcases slot with rfl | ⟨i, _, _, rfl⟩
-    · exact Creation.entry_machine _
-    · exact Creation.argument_machine i
+/-- At an ordinary node a reference recorded for a reserved name was prepared
+as a self-tail argument: a source binding and an atomic statement's binding
+have source names. -/
+private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Place} {support : RefSupport}
+    (reserved : machineName x = true)
+    (bind : RowEvent.refBind (.binding d.f.act x) ts support ∈ d.events) :
+    transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
+      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts support = true := by
   have recs := (stepLeaves_parts d.stepChecks.2).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at recs
   rcases matchRefRecords_origin recs.2 bind with ⟨cap, hc, eq, _⟩ | other
@@ -279,13 +277,36 @@ private theorem ordinary (d : RowRun C P Ty) {part : Body Ty} (of : Part d.R.tc 
     rw [← (Root.binding.inj eq).2, reserved] at written
     contradiction
   · rcases Bool.or_eq_true_iff.mp other with tr | atm
-    · exact prepared (d := d) of old he hw slot ht root tr hq
+    · exact tr
     · obtain ⟨y, p, g, last, eq⟩ := atomicBindMatches_root atm
       obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
       have hy : machineName y = false := ReleaseOwners.event_names names (List.mem_of_getElem? d.body)
         _ (List.mem_of_getElem? d.atNode) _ (Ev.mem_of_getLast? last) y (by simp [Ev.names])
       rw [← (Root.binding.inj eq).2, reserved] at hy
       contradiction
+
+/-- An ordinary node prepares arguments and forms source references, so it
+records no reference for an entry name. -/
+private theorem entry_kept (d : RowRun C P Ty) (x : String) {ts : List Place} {support : RefSupport}
+    (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts support ∈ d.events) : False := by
+  have record := reserved_record d (Creation.entry_machine x) bind
+  simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
+    Bool.true_and] at record
+  split at record <;> try contradiction
+  obtain ⟨i, _, both⟩ := List.any_eq_true.mp record
+  exact entry_ne_argument _ _ (beq_iff_eq.mp (Bool.and_eq_true_iff.mp both).1)
+
+private theorem ordinary (d : RowRun C P Ty) {part : Body Ty} (of : Part d.R.tc d.b part)
+    (old : Within chosen part d.f.act d.m.store) {e : RowEntry} (he : e ∈ part.row) (hw : e.cat = .writes)
+    {x : String} (slot : Slot part e x) {held : Held} {ts : List Place}
+    (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act x) = some held)
+    (bind : RowEvent.refBind (.binding d.f.act x) ts held.support ∈ d.events)
+    {q : Place} (hq : q ∈ ovPlaces (rowSels e.path.steps held.sel?)) : Under chosen q := by
+  have reserved : machineName x = true := by
+    rcases slot with rfl | ⟨i, _, _, rfl⟩
+    · exact Creation.entry_machine _
+    · exact Creation.argument_machine i
+  exact prepared (d := d) of old he hw slot ht root (reserved_record d reserved bind) hq
 
 omit [Code C P] in
 private theorem transfer {R : Realized C P Ty} {fn : Nat} {t : Store} {c : Ctx Ty} {part : Body Ty}
@@ -326,6 +347,43 @@ private theorem transfer {R : Realized C P Ty} {fn : Nat} {t : Store} {c : Ctx T
 variable {R : Realized C P Ty} {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
   {t : Store} {evs : List RowEvent} {ctl : Control P} {fn : Nat}
 
+/-- A reference the store holds after a row was there before it, or the row
+installed it in a binding of its own activation. -/
+theorem row_reference (reach : R.Reached m) (run : RunningFrame R.code R.env m sid st f)
+    (res : R.result m st f = .ok t evs ctl) {r : Root} {held : Held} {ts : List Place}
+    (hr : t.root? r = some held) (ht : held.targets = some ts) :
+    m.store.root? r = some held ∨
+      (∃ x, r = .binding f.act x) ∧ RowEvent.refBind r ts held.support ∈ evs := by
+  obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
+  unfold Realized.result at res
+  rw [res] at hz
+  obtain ⟨_, _, _, _, hx, hl⟩ := stepRealizes_ok hz
+  have path : ∃ row, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row t evs := by
+    refine execRow_induction _ _ _ _ _ _ res (fun s acc => ∃ row,
+      RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row s acc) ⟨_, .entry⟩ ?_
+    exact fun path step _ _ => ⟨_, .step path step⟩
+  obtain ⟨row, path⟩ := path
+  have claims a value (mem : RowEvent.access a value ∈ evs) (hc : a.claim = true) :
+      (value.bind Held.targets).isNone = true := by
+    simp only [stepActs, Bool.and_eq_true] at hx
+    have all := List.all_eq_true.mp hx.1.1.1 _ mem
+    simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
+    exact all.1
+  rcases path.reference_origin claims hr ht with prior | bind
+  · exact .inl prior
+  refine .inr ⟨?_, bind⟩
+  have recs := (stepLeaves_parts hl).refBindsMatch
+  simp only [refBindsMatch, Bool.and_eq_true] at recs
+  rcases matchRefRecords_origin recs.2 bind with ⟨_, _, eq, _⟩ | other
+  · exact ⟨_, eq⟩
+  rcases Bool.or_eq_true_iff.mp other with tr | atm
+  · cases r with
+    | binding a x =>
+      exact ⟨x, congrArg (Root.binding · x) (beq_iff_eq.mp (Bool.and_eq_true_iff.mp tr).1)⟩
+    | _ => exact absurd tr (by simp [transferBindMatches])
+  · obtain ⟨x, _, _, _, eq⟩ := atomicBindMatches_root atm
+    exact ⟨x, eq⟩
+
 /-- A surviving reference at a different activation cannot have been
 installed by this row. At this activation a transfer changes the whole
 entry set together, and an ordinary node can only prepare arguments. -/
@@ -337,31 +395,12 @@ theorem Within.row {part : Body Ty} (of : Part R.tc b part) (old : Within chosen
   have ok := res
   unfold Realized.result at ok
   rw [ok] at hz
-  obtain ⟨c, input, node, hat, hx, hl⟩ := stepRealizes_ok hz
-  have path : ∃ row, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row t evs := by
-    refine execRow_induction _ _ _ _ _ _ ok (fun s acc => ∃ row,
-      RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row s acc) ⟨_, .entry⟩ ?_
-    exact fun path step _ _ => ⟨_, .step path step⟩
-  obtain ⟨row, path⟩ := path
-  have claims a value (mem : RowEvent.access a value ∈ evs) (hc : a.claim = true) :
-      (value.bind Held.targets).isNone = true := by
-    simp only [stepActs, Bool.and_eq_true] at hx
-    have all := List.all_eq_true.mp hx.1.1.1 _ mem
-    simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
-    exact all.1
+  obtain ⟨c, input, node, hat, _, hl⟩ := stepRealizes_ok hz
   intro e he hw x slot h hr q hq
   obtain ⟨ts, ht⟩ := has_targets hq
-  rcases path.reference_origin claims hr ht with prior | bind
+  rcases row_reference reach run res hr ht with prior | ⟨⟨y, root⟩, bind⟩
   · exact old e he hw x slot h prior q hq
-  have eq : f.act = act := by
-    have recs := (stepLeaves_parts hl).refBindsMatch
-    simp only [refBindsMatch, Bool.and_eq_true] at recs
-    rcases matchRefRecords_origin recs.2 bind with ⟨_, _, eq, _⟩ | other
-    · exact (Root.binding.inj eq).1.symm
-    rcases Bool.or_eq_true_iff.mp other with tr | atm
-    · exact (beq_iff_eq.mp (Bool.and_eq_true_iff.mp tr).1).symm
-    · obtain ⟨_, _, _, _, eq⟩ := atomicBindMatches_root atm
-      exact (Root.binding.inj eq).1.symm
+  have eq : f.act = act := (Root.binding.inj root).1.symm
   obtain ⟨k, point⟩ := here eq
   subst act
   rw [hn] at point
@@ -390,26 +429,32 @@ theorem Within.row {part : Body Ty} (of : Part R.tc b part) (old : Within chosen
     rw [single] at ent copy empty
     exact transfer (R := R) of old hb reach.1.2.1 rfl ent copy empty e he hw x slot h hr q hq
 
-omit [DecidableEq Ty] in
-private theorem Within.plain (old : Within chosen b act s) (steps : StackOrder.Plain s t) :
-    Within chosen b act t := by
+/-- The store changes of the machine controls install no reference, so one
+held after them was there before. -/
+theorem plain_reference {s t : Store} (steps : StackOrder.Plain s t) {a : ActId} {x : String} {held : Held}
+    {ts : List Place} (hr : t.root? (.binding a x) = some held) (ht : held.targets = some ts) :
+    s.root? (.binding a x) = some held := by
   induction steps with
-  | refl => exact old
+  | refl => exact hr
   | put_plain _ put plain ih =>
-    intro e he hw x slot h hr q hq
-    obtain ⟨ts, ht⟩ := has_targets hq
     rcases reference_after_put put hr ht with prior | ⟨_, eq⟩
-    · exact ih e he hw x slot h prior q hq
-    · rw [plain h eq] at ht
+    · exact ih prior
+    · rw [plain held eq] at ht
       contradiction
-  | drop _ a ih =>
-    intro e he hw x slot h hr
-    by_cases eq : act = a
-    · subst a
+  | drop _ b ih =>
+    by_cases eq : a = b
+    · subst b
       rw [FrameStep.root?_drop_self] at hr
       contradiction
     · rw [FrameStep.root?_drop_other _ _ (fun _ he => eq (Root.binding.inj he).1)] at hr
-      exact ih e he hw x slot h hr
+      exact ih hr
+
+omit [DecidableEq Ty] in
+private theorem Within.plain (old : Within chosen b act s) (steps : StackOrder.Plain s t) :
+    Within chosen b act t := by
+  intro e he hw x slot h hr q hq
+  obtain ⟨ts, ht⟩ := has_targets hq
+  exact old e he hw x slot h (plain_reference steps hr ht) q hq
 
 omit [DecidableEq Ty] in
 theorem Within.bind (old : Within chosen b act s) {a : ActId} (ne : act ≠ a)
@@ -417,6 +462,72 @@ theorem Within.bind (old : Within chosen b act s) {a : ActId} (ne : act ≠ a)
   intro e he hw x slot h hr
   rw [(FrameStep.bindArgs_roots s a args).2 _ (fun _ he => ne (Root.binding.inj he).1)] at hr
   exact old e he hw x slot h hr
+
+/-! ## The entry references of a waiting activation -/
+
+/-- Each reference an entry binding of `a` holds in `t` was the one it held in
+`s`. -/
+def EntriesFrom (s t : Store) (a : ActId) : Prop :=
+  ∀ x w ts, t.root? (.binding a (entryName x)) = some w → w.targets = some ts →
+    s.root? (.binding a (entryName x)) = some w
+
+theorem EntriesFrom.trans {s t u : Store} {a : ActId} (h : EntriesFrom s t a) (h' : EntriesFrom t u a) :
+    EntriesFrom s u a :=
+  fun x w ts hr ht => h x w ts (h' x w ts hr ht) ht
+
+theorem EntriesFrom.plain {s t : Store} (steps : StackOrder.Plain s t) (a : ActId) : EntriesFrom s t a :=
+  fun _ _ _ hr ht => plain_reference steps hr ht
+
+theorem EntriesFrom.bind {s : Store} {a fresh : ActId} (ne : a ≠ fresh) (args : List (String × Held)) :
+    EntriesFrom s (bindArgs s fresh args) a := by
+  intro x w ts hr _
+  rwa [(FrameStep.bindArgs_roots s fresh args).2 _ (fun _ he => ne (Root.binding.inj he).1)] at hr
+
+/-- A row installs no reference in a binding of another activation. -/
+theorem EntriesFrom.row (reach : R.Reached m) (run : RunningFrame R.code R.env m sid st f)
+    (res : R.result m st f = .ok t evs ctl) {a : ActId} (ne : a ≠ f.act) : EntriesFrom m.store t a := by
+  intro x w ts hr ht
+  rcases row_reference reach run res hr ht with prior | ⟨⟨_, eq⟩, _⟩
+  · exact prior
+  · exact (ne (Root.binding.inj eq).1).elim
+
+/-- A row that calls installs no reference in an entry binding: only a
+transfer writes those. -/
+theorem EntriesFrom.calls (reach : R.Reached m) (run : RunningFrame R.code R.env m sid st f)
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (res : R.result m st f = .ok t evs (.call entry args dests resume)) : EntriesFrom m.store t f.act := by
+  intro x w ts hr ht
+  rcases row_reference reach run res hr ht with prior | ⟨_, bind⟩
+  · exact prior
+  obtain ⟨g, j, hn, hz⟩ := realizes_at reach.1 run
+  have ok := res
+  unfold Realized.result at ok
+  rw [ok] at hz
+  obtain ⟨c, input, node, hat, hx, _⟩ := stepRealizes_ok hz
+  obtain ⟨body, hb, hi, hnd, rfl⟩ := nodeAt?_some hat
+  have ordinary : node.transfers = false := by
+    cases htr : node.transfers with
+    | false => rfl
+    | true =>
+      have formed := nodeFormed_of_programFormed reach.1.2.1 hat
+      have single := SelfTransfer.singleton reach.1.2.2.2.1 hb hnd formed htr
+      simp only [stepActs, Bool.and_eq_true] at hx
+      have control := hx.2
+      rw [single] at control
+      unfold controlMatches at control
+      generalize nodeReleases (ctxAt R.tc (R.pr g) body j) input [.transfer g body.params.length] = z at control
+      obtain ⟨rels, ends⟩ := z
+      simp at control
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
+  exact (entry_kept
+    { R := R, m := m, strand := sid, st := st, f := f, fn := g, j := j, b := body
+      node := node, input := input, output := _, store := t, events := evs
+      ctl := .call entry args dests resume
+      reached := reach, running := run, point := hn, body := hb, atNode := hnd, ordinary := ordinary
+      state := Realized.stateAt_of hb hi
+      out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+      result := res } x bind).elim
 
 /-! ## The frame above the original caller -/
 

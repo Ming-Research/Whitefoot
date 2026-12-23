@@ -328,7 +328,7 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
     constructor
     · intro g hg hinv
       exact ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv),
-        fun _ _ _ _ _ => rfl⟩
+        fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
     · intro g hg hinv hr
       exact absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv)
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -407,7 +407,7 @@ theorem runPremises_of_walk {node : Machine P → Bool} {carry : α → Machine 
     rw [hclean] at this
     cases this
   refine ⟨hreal env, ?_, hr, ?_, ?_, hconst⟩
-  · intro _ _ _ _ fn j _ _ q hq
+  · intro _ _ _ _ fn j _ _ _ _ q hq
     rw [hpr fn j q] at hq
     cases hq
   · rcases reaches_empty hw hfree (reaches_unordered hr) with hm | ⟨x, hx, ht⟩

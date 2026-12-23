@@ -140,6 +140,19 @@ inductive ObjectOp where
   | create (kind : ObjKind) (walk : Owned → List ObjId)
   | share
 
+/-- The same object operation can write a binding directly or the result
+slot of a supplied definition. The argument has already been evaluated. -/
+def ObjectOp.apply {P : Type} (op : ObjectOp) (h : Held) (dest : Place) (next : P) : Row P :=
+  match op, h with
+  | .create kind walk, .owned v => .finish (.create kind walk v dest next)
+  | .create .., _ => .outside "an object's value that is a reference"
+  | .share, .ref q _ =>
+    .read q fun x =>
+      match x with
+      | .owned (.handle o) => .finish (.share o dest next)
+      | _ => .outside "a share of a place that holds no handle"
+  | .share, _ => .outside "a share of a value that is no reference to a handle"
+
 /-- What a callee resolves to: a function of the source, a row of the
 operation table, a struct or variant with its tag (0 for a struct) and its
 declared fields in order, the exchange, or a prelude function that makes an
@@ -783,7 +796,10 @@ past the arm's end. A value initializer's entry to its branch has yet
 to establish the receiver. The delivery establishes it in the initializer's
 block, after the inner bindings in release order [GIVE-1, STOR-3]. At a
 phase-zero destination the statement has yet to establish its own bindings,
-even when a loop reenters their declaration. -/
+even when a loop reenters their declaration. An edge to the statement's own
+phase 1 leaves no scope: what the statement's end leaves, and a delivery's
+receiver where it goes with the scope around it, leave on the edge from
+there (`stmtContinuation`). -/
 def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase : Nat)
     (toPos : SPos) (toPhase : Nat) (established : List String := []) : List String :=
   let here := pointScopeBy info f fromPos fromPhase
@@ -807,7 +823,10 @@ def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase
         i.here.filter fun b => !entering.contains b
       | none => rootsBefore f toPos
     else pointScopeBy info f toPos toPhase
-  (established ++ outgoing).filter fun b => !there.contains b
+  let leaving :=
+    if toPos == fromPos && fromPhase == 0 && toPhase == 1 then established
+    else established ++ outgoing
+  leaving.filter fun b => !there.contains b
 
 /-- The bindings in scope at a point, as `scopeOfPoint` gives them, from the
 memo. -/
@@ -1140,11 +1159,11 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
     | [.leaf _] =>
       .read p fun h =>
         match h, rest with
-        | .ref _, _ =>
+        | .ref _ _, _ =>
           match derefStep h .whole with
           | some (.inl q) => withSteps prm src act scope fuel q rest k
           | _ => .outside "a referent step of a value that is no reference"
-        | .range _ _, s' :: more =>
+        | .range _ _ _, s' :: more =>
           -- A range reference's referent is reached only as the base of a
           -- subscript, which selects the element at its offset [REF-4].
           match s'.kids with
@@ -1160,7 +1179,7 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
                   | _ => .outside "a subscript past the elements of a range reference"
                 | _ => .outside "a subscript offset that is no u64"
           | _ => .outside "a range reference's referent read by a step other than a subscript"
-        | .range _ _, [] => .outside "a range reference's referent read whole"
+        | .range _ _ _, [] => .outside "a range reference's referent read whole"
         | .owned _, _ => .outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then .outside "a run of elements waits for part L4"
@@ -1228,7 +1247,7 @@ def withExpr {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Lis
     | .exchange =>
       withAtoms prm src act scope fuel (args.map (·.2)) fun hs =>
         match hs with
-        | [.ref a, .ref b] => .consume a fun va => .consume b fun vb => .write a vb (.write b va (k (.owned .unit)))
+        | [.ref a _, .ref b _] => .exchange a b (k (.owned .unit))
         | _ => .outside "the exchange takes two references"
     | .function _ => .outside "a function call outside a call position"
     | .object _ => .outside "an object's creation or share outside a binding's right side"
@@ -1256,11 +1275,19 @@ def callOf (prm : Params) (src : Source) (e : Tree) : Option (SourceFn × List (
       | _ => none
   | _ => none
 
+/-- Whether a statement tests a value with a conditional, `if_stmt`, or a
+`match`, `match_stmt`, the value forms of either among them. -/
+def testKind? (s : Tree) : Option String :=
+  match ((valueForm? s).getD s).prod with
+  | "if_stmt" | "value_if" => some "if_stmt"
+  | "match_stmt" | "value_match" => some "match_stmt"
+  | _ => none
+
 /-- The phase at which the conditional or `match` statement `s` tests its
 value: at 1, once a function its expression calls has returned; else at the
 second row, where it moves a part; else at 0. -/
 def testPhase (prm : Params) (src : Source) (scope : List (String × String)) (s : Tree) : Nat :=
-  if ((s.kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome then 1
+  if ((((valueForm? s).getD s).kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome then 1
   else if (partMove? scope s).isSome then afterPartMove
   else 0
 
@@ -1504,7 +1531,7 @@ def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Exc
 -- spec TABLE.construct 2fd344c066e51b46
 -- spec TABLE.construct a1be938cb615c5b0
 -- spec TABLE.construct 356180dc6f2d1859
--- spec TABLE.construct a9367952dde79975
+-- spec TABLE.construct 2a433c58686fd39b
 -- spec TABLE.construct bed7feaa29436862
 -- spec TABLE.construct 0c7b996e49c83ae3
 -- spec GRAM-13 4157197529794437
@@ -1624,23 +1651,10 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
           .finish (.start (mk e passed) args dest r walk)
         | none => .outside whyNormalExit
   let makeObject : ObjectOp → List Tree → Place → Row Q := fun op as dest =>
-    match op, as, next with
-    | .create kind walk, [a], some n =>
-      withAtom prm src act scope fuel a fun h =>
-        match h with
-        | .owned v => .finish (.create kind walk v dest (resumePoint n))
-        | _ => .outside "an object's value that is a reference"
-    | .share, [a], some n =>
-      withAtom prm src act scope fuel a fun h =>
-        match h with
-        | .ref q =>
-          .read q fun x =>
-            match x with
-            | .owned (.handle o) => .finish (.share o dest (resumePoint n))
-            | _ => .outside "a share of a place that holds no handle"
-        | _ => .outside "a share of a value that is no reference to a handle"
-    | _, _, none => .outside whyNormalExit
-    | _, _, _ => .outside "an object's creation or share with other than one argument"
+    match as, next with
+    | [a], some n => withAtom prm src act scope fuel a fun h => op.apply h dest (resumePoint n)
+    | _, none => .outside whyNormalExit
+    | _, _ => .outside "an object's creation or share with other than one argument"
   -- The join site of the starting call a binding statement binds:
   -- the starting calls joined there, in order, and where control goes
   -- once they are joined [WAIT-3].

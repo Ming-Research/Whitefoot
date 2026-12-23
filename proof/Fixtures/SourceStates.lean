@@ -97,7 +97,7 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
     rowPaths := fun f x => if ((d.reads.lookup f).getD []).contains x then [{ path := [] }] else []
-    rowWrites := fun f => ((d.writes.lookup f).getD []).map fun x => (x, { path := [] })
+    rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra (fragmentSettingOf d)

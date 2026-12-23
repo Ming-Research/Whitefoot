@@ -123,8 +123,8 @@ private theorem fnArgNameStages (sc : NameScope) (q : Modules.Path) (pt : Point)
   unfold fnArgNameFaults
   repeat' stage_step
 
-private theorem entryArgStages (sc : NameScope) (e : Modules.BindEntry) :
-    Stages (entryArgumentFaults sc e) := by
+private theorem entryArgStages (sc : NameScope) (inv : Inventory) (e : Modules.BindEntry) :
+    Stages (entryArgumentFaults sc inv e) := by
   unfold entryArgumentFaults
   repeat' first | with_reducible exact fnArgNameStages _ _ _ _ _ _ _ | stage_step
 
@@ -132,9 +132,9 @@ private theorem entryStages (sc : NameScope) (d : DeclView) : Stages (entryFault
   unfold entryFaults
   repeat' stage_step
 
-private theorem rawStages (sc : NameScope) (pt : Point) (s : Modules.Site)
+private theorem rawStages (sc : NameScope) (inv : Inventory) (pt : Point) (s : Modules.Site)
     (q : Modules.Path) (k a : Nat) (ts : Modules.TyW) (qual : Option Modules.Site) :
-    Stages (rawArgFaults sc pt s q k a ts qual) := by
+    Stages (rawArgFaults sc inv pt s q k a ts qual) := by
   unfold rawArgFaults
   repeat' first | with_reducible exact fnArgNameStages _ _ _ _ _ _ _ | stage_step
 
@@ -154,10 +154,10 @@ private theorem nestedRefinementStages (sc : NameScope) (pt : Point) (ordinal : 
   unfold nestedArgRefinement
   repeat' first | with_reducible exact refineArgumentsStages _ _ _ _ | stage_step
 
-private theorem rawAll (sc : NameScope) (d : DeclView) : Stages (rawArgsOf sc d) := by
+private theorem rawAll (sc : NameScope) (inv : Inventory) (d : DeclView) : Stages (rawArgsOf sc inv d) := by
   unfold rawArgsOf
   repeat' first
-    | with_reducible exact rawStages _ _ _ _ _ _ _ _
+    | with_reducible exact rawStages _ _ _ _ _ _ _ _ _
     | with_reducible exact refinementStages _ _ _
     | with_reducible exact nestedRefinementStages _ _ _ _ _ _ _ _
     | stage_step
@@ -201,10 +201,10 @@ private theorem argumentStages (sc : NameScope) (inv : Inventory) (typed : List 
     | with_reducible exact groupStages _ _
     | with_reducible exact applicationStages _ _
     | with_reducible exact boundStages _ _ _
-    | with_reducible exact entryArgStages _ _
+    | with_reducible exact entryArgStages _ _ _
     | with_reducible exact bindingStages _ _
     | with_reducible exact entryStages _ _
-    | with_reducible exact rawAll _ _
+    | with_reducible exact rawAll _ _ _
     | with_reducible exact initializerStages _ _
     | with_reducible exact writtenStages _ _
     | stage_step

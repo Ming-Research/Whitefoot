@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.CallEntry
 import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.ExitActs
 import Whitefoot.OwnProofs.ExitBinderSet
+import Whitefoot.OwnProofs.FrameKept
 import Whitefoot.OwnProofs.RowDests
 import Whitefoot.OwnProofs.RowEstablished
 import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.StatementBindingsTyped
+import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.WaitingWrites
 
 /-!
@@ -26,9 +28,12 @@ the entry copies, the argument temporaries and every reference variable are
 such bindings.
 
 `protectHeld` says that no place a structural entry of the frame above selects
-is a proper ancestor of what a valid reference selects (`Here.protects`). It
+is a proper ancestor of what a valid reference selects or covers a key set it
+depends on (`Here.protects`). It
 is asked of structural entries only, since a write at a primitive type has no
-place below it. A place the row's control writes later can have such a type:
+place below it and is at no key set. A key set the frame's own arguments were
+passed with is kept by the condition its call began under (`entryKeysApart`,
+`Here.key_kept`) [EFF-5, PRE-1]. A place the row's control writes later can have such a type:
 that no valid reference selects a place inside it follows from the values the
 store holds (`RowEdits.dest_above`, `Here.selects_no_dest`).
 -/
@@ -42,84 +47,6 @@ open StoreEdits RowEdits WaitingWrites RowKept RowHeldFit StrandLocal
 
 section Names
 variable {Ty : Type} [DecidableEq Ty] {s t : Store} {b : Body Ty} {act : ActId}
-
-/-- The stores agree on the entry copies and argument temporaries of `act`. -/
-def SameMachine (s t : Store) (act : ActId) : Prop :=
-  ∀ n, machineName n = true → t.root? (.binding act n) = s.root? (.binding act n)
-
-private theorem SameMachine.at (h : SameMachine s t act) {n : String}
-    (hn : (∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i) :
-    t.root? (.binding act n) = s.root? (.binding act n) := by
-  rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩
-  · exact h _ (Creation.entry_machine y)
-  · exact h _ (Creation.argument_machine i)
-
-theorem rows_same (h : SameMachine s t act) : rowsApartHeld t b act = rowsApartHeld s b act := by
-  simp only [rowsApartHeld]
-  apply own_all_congr
-  intro e _
-  congr 1
-  apply own_all_congr
-  intro e' _
-  congr 1
-  apply own_all_congr
-  rintro ⟨n1, n2⟩ hp
-  have hp' := List.of_mem_zip hp
-  have h1 := h.at (ConsumeKeeps.mem_roots_name hp'.1)
-  have h2 := h.at (ConsumeKeeps.mem_roots_name hp'.2)
-  simp only [h1, h2]
-
-theorem writes_same (h : SameMachine s t act) : writeEntryPlaces t b act = writeEntryPlaces s b act := by
-  unfold writeEntryPlaces
-  congr 1
-  funext e
-  split
-  · apply ConsumeKeeps.flatMap_congr_mem
-    intro x hx
-    show heldRowPlaces e.path (t.root? (.binding act x)) = heldRowPlaces e.path (s.root? (.binding act x))
-    rw [h.at (ConsumeKeeps.mem_roots_name hx)]
-  · rfl
-
-omit [DecidableEq Ty] in
-theorem unprepared_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
-    (empty : noPreparedRefs s act = true) : noPreparedRefs t act = true := by
-  unfold noPreparedRefs at empty ⊢
-  apply List.all_eq_true.mpr
-  rintro ⟨r, v⟩ mem
-  cases r with
-  | binding a n =>
-    by_cases ha : a = act
-    · subst ha
-      cases arg : isArgName n with
-      | false => simp [arg]
-      | true =>
-        have root := h n (Creation.arg_reserved arg)
-        rw [Store.root?_of_mem nd mem] at root
-        have old := List.all_eq_true.mp empty _ (ov_root?_mem root.symm)
-        simpa [arg] using old
-    · simp [ha]
-  | _ => rfl
-
-omit [DecidableEq Ty] in
-theorem passed_same (h : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
-    (outside : passedRefsOutside s act = true) : passedRefsOutside t act = true := by
-  unfold passedRefsOutside at outside ⊢
-  apply List.all_eq_true.mpr
-  rintro ⟨r, v⟩ mem
-  cases r with
-  | binding a n =>
-    by_cases ha : a = act
-    · subst ha
-      cases special : machineName n with
-      | false =>
-        obtain ⟨entry, arg⟩ := RowPrefixReferencesProof.name_not_special special
-        simp [passedOutside, entry, arg]
-      | true =>
-        have root := h n special
-        rw [Store.root?_of_mem nd mem] at root
-        exact List.all_eq_true.mp outside _ (ov_root?_mem root.symm)
-    · simp [passedOutside, ha]
-  | _ => rfl
 
 /-- Where no argument temporary holds a reference, each place the activation
 may write is one an entry selects below its parameter's target. -/
@@ -149,31 +76,6 @@ theorem written_entry {q : Place} (empty : noPreparedRefs s act = true) (hq : q 
         | ref q => simp [Held.targets, Creation.argument_name] at ok
         | range o es => simp [Held.targets, Creation.argument_name] at ok
   · simp [hw] at hm
-
-/-- A location rooted at a statement's state selects through a reference the
-statement's binding holds. -/
-theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List Place} {base : Option Place}
-    {x : String} {r : Root} (resolved : Joins.Resolved l) (holds : locHolds tc val s act l ts base = true)
-    (root : l.root = .state x) (sel : ExitHistory.Selects ts base r) :
-    ∃ q, s.root? (.binding act x) = some (.ref q) := by
-  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
-  rw [ov_conc_fold] at encl
-  have atRoot := Joins.enclose_prefix _ _ resolved encl
-  rw [Joins.known_root, root] at atRoot
-  have found : rootSel s act (.state x) ≠ none := by
-    intro empty
-    rw [empty] at atRoot
-    rcases sel with ⟨q, hq, _⟩ | ⟨q, hq, _⟩
-    · obtain ⟨p, hp, _⟩ := atRoot.1 q hq
-      exact ov_mem_none hp
-    · rcases atRoot.2 q hq with ⟨p, hp, _⟩ | ⟨es, eq⟩
-      · exact ov_mem_none hp
-      · cases eq
-  simp only [rootSel] at found
-  split at found
-  · rename_i held
-    exact ⟨_, held⟩
-  · exact (found rfl).elim
 
 omit [DecidableEq Ty] in
 /-- A value of a primitive type's shape that no hole covers has no release
@@ -424,7 +326,7 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
 /-- Of a place typed by the lower frames the whole stack gives the same type
 of its root. -/
 theorem suffix_root (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+ st.frames) {tc : TypeCells Ty}
-    {t : Ty} {q : Place} (typed : typedAt tc m.store (R.rootTy gs m.store) t q = true) :
+    {u : Store} {t : Ty} {q : Place} (typed : typedAt tc u (R.rootTy gs m.store) t q = true) :
     R.rootTy st.frames m.store q.root = R.rootTy gs m.store q.root := by
   by_cases const : ∃ c, q.root = .constant c
   · obtain ⟨c, root⟩ := const
@@ -442,6 +344,74 @@ theorem filled_root {tc : TypeCells Ty} {u : Store} {rt rt' : Root → Option Ty
   · exact EntryOccupancy.slotFilled_same (EntryOccupancy.storageAt_root (q := p) h) fun _ _ => rfl
 
 end Types
+
+/-! ## The entry targets of a waiting frame -/
+
+section EntryTargets
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+  {s : StrandId} {st : Strand P} {f above g : Frame P} {rest : List (Frame P)}
+
+omit [Code C P] [DecidableEq Ty] in
+theorem targets_mem {v : Held} {z : Place} (hz : z ∈ v.targets.getD []) : ∃ ts, v.targets = some ts ∧ z ∈ ts := by
+  cases ht : v.targets with
+  | none => simp [ht] at hz
+  | some ts => exact ⟨ts, rfl, by simpa [ht] using hz⟩
+
+/-- A place under one the frame above may write, or in a root the frames from
+`g` down do not name, is in no binding of `g` that is not live. -/
+theorem dead_apart {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m g above fn r b a)
+    {p : Place} (place : WaitingWrites.Apart R m id above (g :: rest) p) {x : String} (dead : x ∉ a.live) :
+    p.root ≠ .binding g.act x := by
+  intro root
+  rcases place with ⟨w, hw, cover⟩ | off
+  · have live := (waits.allows w hw).2.1
+    have eq : w.root = .binding g.act x := (ov_covers_iff.mp cover).1.symm.trans root
+    simp only [liveHeld, eq, bne_self_eq_false, Bool.false_or] at live
+    exact dead (List.contains_iff_mem.mp live)
+  · exact off (by rw [root]; exact Foot.own x)
+
+/-- No target a parameter the function's row reaches was passed lies strictly
+inside a place that is under one the frame above may write, or in a root the
+frames from `g` down do not name. -/
+theorem entry_protects {fn r : Nat} {b : Body Ty} {a : AState Ty} (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (suf : (g :: rest) <:+ st.frames) (order : Order R (g :: rest))
+    (waits : Waits R m g above fn r b a) {p : Place} (place : WaitingWrites.Apart R m id above (g :: rest) p)
+    (apart : rowsApartHeld m.store b g.act = true) (wf : heldWellFormed m.store g.act = true)
+    {x : String} (row : b.inRow x = true) {v : Held}
+    (root : m.store.root? (.binding g.act (entryName x)) = some v) {z : Place} (hz : z ∈ v.targets.getD []) :
+    Protected p z := by
+  obtain ⟨ts, ht, mem⟩ := targets_mem hz
+  have foot := entry_foot reach run suf root ht mem
+  by_cases same : p.root = z.root
+  · rcases place with ⟨w, hw, cover⟩ | off
+    · have wroot : w.root = z.root := (ov_covers_iff.mp cover).1.symm.trans same
+      have cov := (waits.allows w hw).1
+      unfold coverHeld at cov
+      rcases Bool.or_eq_true_iff.mp cov with own | covered
+      · exfalso
+        cases hr : w.root with
+        | binding act n =>
+          simp only [hr, beq_iff_eq] at own
+          subst own
+          exact ov_entry_outside (Bool.and_eq_true_iff.mp wf).1 x root z hz n (wroot.symm.trans hr)
+        | state o =>
+          simp only [hr] at own
+          obtain ⟨y, label⟩ := label_of_binder own
+          obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ v ts root ht
+          obtain ⟨u, hu, opened⟩ := named_open reach run suf (o := o)
+            (.inl ⟨x, k, ts, v.support, last, .inl (.inl ⟨z, mem, wroot.symm.trans hr⟩)⟩)
+          exact (List.pairwise_cons.mp order.opened).1 u hu
+            ⟨fn, r, b, y, waits.point, waits.body, label⟩ opened
+        | constant c => simp [hr] at own
+        | frozen o => rw [← wroot, hr] at foot; exact foot
+        | word o => rw [← wroot, hr] at foot; exact foot
+      · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered
+        obtain ⟨e, he, writes, selected⟩ := written_entry waits.unprepared hq
+        exact EntriesTyped.entry_protected apart wf row root hz he writes selected (ov_covers_trans hc cover)
+    · exact (off (by rw [same]; exact foot)).elim
+  · exact EntriesTyped.protect_apart same
+
+end EntryTargets
 
 /-! ## The edits of the row -/
 
@@ -490,68 +460,28 @@ theorem Left.typed (h : Left d q) : ∃ t, typedAt d.R.tc d.store (startTy d) t 
   obtain ⟨kept, ⟨t, typed⟩, _⟩ := h
   exact ⟨t, (chain d).typed kept typed⟩
 
-/-- A reference to kept places of its type's shape still selects such places. -/
-theorem sel_fits {act : ActId} {x : String} {t : Ty} {v : Held} (left : ∀ q ∈ L, Left d q)
-    (root : d.m.store.root? (.binding act x) = some v)
-    (typed : bindingTyped d.R.tc d.m.store (startTy d) act t x = true)
-    (kept : ∀ q ∈ v.targets.getD [], (limits d).kept q)
-    (fit : selFitsExcept d.R.tc d.m.store L t v.sel? = true) :
-    selFitsExcept d.R.tc d.store (d.ctl.pendingDest ++ L) t v.sel? = true := by
-  have holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d) t q = true := fun q hq => (left q hq).typed
-  simp only [bindingTyped, root] at typed
-  cases v with
-  | owned o => simp [Held.sel?, selFitsExcept] at fit
-  | ref q =>
-    exact kept_fit (respects d) (fun _ mem => mem) (kept q (by simp [Held.targets])) typed fit holes
-  | range o es =>
-    simp only [Held.sel?, selFitsExcept] at fit ⊢
-    cases el : d.R.tc.rangeElem? t with
-    | none => simp [el] at fit
-    | some e =>
-      simp only [el, List.all_eq_true] at fit ⊢
-      simp only [EntriesTyped.elem_of_rangeElem el, List.all_eq_true] at typed
-      exact fun q hq => kept_fit (respects d) (fun _ mem => mem) (kept q (by simpa [Held.targets] using hq))
-        (typed q hq) (fit q hq) holes
-
-/-- A kept place keeps its typed position under the types the row leaves. -/
-theorem typed_end {t : Ty} (kept : (limits d).kept q) (state : ∀ o, q.root = .state o → d.node.beginsAtomic = false)
-    (old : typedAt d.R.tc d.m.store (startTy d) t q = true) :
-    typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t q = true := by
-  have same : d.R.rootTy d.st.frames d.store q.root = startTy d q.root := by
-    cases root : q.root with
-    | state o => exact congrFun (RowShares.boundary_types d (state o root) d.finalBoundary) _
-    | _ => exact RowShares.rootTy_off_state d.R d.st.frames d.m.store d.store (fun _ h => by cases h)
-  rw [EntriesTyped.typedAt_root same]
-  exact (chain d).typed kept old
-
-theorem binding_typed {act : ActId} {x : String} {t : Ty}
-    (same : d.store.root? (.binding act x) = d.m.store.root? (.binding act x))
-    (kept : ∀ v, d.m.store.root? (.binding act x) = some v → ∀ q ∈ v.targets.getD [],
-      (limits d).kept q ∧ ∀ o, q.root = .state o → d.node.beginsAtomic = false)
-    (old : bindingTyped d.R.tc d.m.store (startTy d) act t x = true) :
-    bindingTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) act t x = true := by
-  unfold bindingTyped at old ⊢
-  rw [same]
-  cases root : d.m.store.root? (.binding act x) with
-  | none => rfl
-  | some v =>
-    simp only [root] at old
-    have each := kept v root
-    cases v with
-    | owned o => rfl
-    | ref q =>
-      obtain ⟨k, st⟩ := each q (by simp [Held.targets])
-      exact typed_end k st old
-    | range o es =>
-      cases el : d.R.tc.elem t with
-      | none => simp [el] at old
-      | some e =>
-        simp only [el, List.all_eq_true] at old ⊢
-        intro q hq
-        obtain ⟨k, st⟩ := each q (by simpa [Held.targets] using hq)
-        exact typed_end k st (old q hq)
+/-- A root has the same declared type when the row ends, where the row begins no
+statement on a state. -/
+theorem end_types {x : Root} (state : ∀ o, x = .state o → d.node.beginsAtomic = false) :
+    d.R.rootTy d.st.frames d.store x = startTy d x := by
+  cases root : x with
+  | state o => exact congrFun (RowShares.boundary_types d (state o root) d.finalBoundary) _
+  | _ => exact RowShares.rootTy_off_state d.R d.st.frames d.m.store d.store (fun _ h => by cases h)
 
 /-! ## A frame that waits below the running one -/
+
+/-- The locations of the state on entry to a node have no referent step in
+their known paths or below their targets. -/
+theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    (reach : R.Reached m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
+    ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved := by
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  have ins := Realized.ins_of_stateAt body state
+  have inside := (TargetIdentities.analysis_input ins).1
+  rw [(pass.atNode inside).before] at ins
+  have here := (pass.goodAt inside).1
+  rw [Option.some.inj (Option.some.inj ins)] at here
+  exact fun z mem l hl => ⟨(here.holders.paths z mem l hl).known, (here.holders.paths z mem l hl).suffix⟩
 
 /-- Frame `g`, at node `r` of body `b` in state `a`, waits below the frame
 `above`, and each place an entry of the running row covers is under one
@@ -564,6 +494,14 @@ structure Here (d : RowContext C P Ty) (callers : List (Frame P)) (above g : Fra
   waits : Waits d.R d.m g above fn r b a
   apart : ∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above (g :: rest) p
   structural : ∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) p
+
+/-- A place shorter than a key set's slots that covers them covers the set. -/
+private theorem above_slots {x y : Place} (cover : x.covers (y.below [Layout.slots]) = true)
+    (lt : x.path.length < (y.below [Layout.slots]).path.length) : x.covers y = true := by
+  rcases EntryOccupancy.cover_one cover with over | eq
+  · exact over
+  · rw [eq] at lt
+    exact (Nat.lt_irrefl _ lt).elim
 
 namespace Here
 
@@ -623,14 +561,8 @@ theorem ref_dead {x : String} (ref : ReferenceNames.MayHoldRef b x) : x ∉ a.li
 
 /-- No edit of the row is in a binding of the frame that is not live. -/
 theorem still {x : String} (dead : x ∉ a.live) : (limits d).still (.binding g.act x) := by
-  refine .inl ⟨h.outside (Foot.own x), fun p entry _ => ov_overlaps_of_root fun same => ?_⟩
-  have root : p.root = .binding g.act x := same
-  rcases h.apart p entry with ⟨w, hw, cover⟩ | off
-  · have live := (h.waits.allows w hw).2.1
-    have eq : w.root = .binding g.act x := (ov_covers_iff.mp cover).1.symm.trans root
-    simp only [liveHeld, eq, bne_self_eq_false, Bool.false_or] at live
-    exact dead (List.contains_iff_mem.mp live)
-  · exact off (by rw [root]; exact Foot.own x)
+  exact .inl ⟨h.outside (Foot.own x), fun p entry _ =>
+    ov_overlaps_of_root (dead_apart h.waits (h.apart p entry) dead)⟩
 
 theorem same {x : String} (dead : x ∉ a.live) :
     d.store.root? (.binding g.act x) = d.m.store.root? (.binding g.act x) := (chain d).root (h.still dead)
@@ -638,56 +570,30 @@ theorem same {x : String} (dead : x ∉ a.live) :
 theorem machine : SameMachine d.m.store d.store g.act := fun _ machine => h.same (h.machine_dead machine)
 
 /-- No place a structural entry of the frame above selects is a proper
-ancestor of a place a valid reference selects, or covers its range's base. -/
+ancestor of a place a valid reference selects, or covers its range's base or
+a key set it depends on. -/
 theorem protects {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
     (root : d.m.store.root? (.binding g.act z.name) = some v) {w : Place}
     (hw : Writes d.R d.m (parts d.R) above w) :
-    (∀ q ∈ v.targets.getD [], machineRel.properPrefix w q = false) ∧ ∀ o, v.base = some o → w.covers o = false := by
+    (∀ q ∈ v.targets.getD [], machineRel.properPrefix w q = false) ∧ (∀ o, v.base = some o → w.covers o = false) ∧
+      ∀ y ∈ v.selectors, w.covers y = false := by
   have all := List.all_eq_true.mp (h.waits.structural w hw).2 v
     (List.mem_filterMap.mpr ⟨z, mem, by simp [valid, root]⟩)
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at all
-  refine ⟨all.1, fun o base => ?_⟩
-  simpa [base] using all.2
+  refine ⟨all.1.1, fun o base => by simpa [base] using all.1.2, fun y hy => ?_⟩
+  refine Bool.eq_false_iff.mpr fun hit => ?_
+  have some_ := List.any_eq_true.mpr ⟨y, hy, hit⟩
+  rw [all.2] at some_
+  cases some_
 
 /-- The target a parameter the function's row reaches was passed is kept. -/
 theorem entry_kept (apart : rowsApartHeld d.m.store b g.act = true) (wf : heldWellFormed d.m.store g.act = true)
     {x : String} (row : b.inRow x = true) {v : Held}
     (root : d.m.store.root? (.binding g.act (entryName x)) = some v) {z : Place} (hz : z ∈ v.targets.getD []) :
     (limits d).kept z := by
-  obtain ⟨ts, ht, mem⟩ : ∃ ts, v.targets = some ts ∧ z ∈ ts := by
-    cases ht : v.targets with
-    | none => simp [ht] at hz
-    | some ts => exact ⟨ts, rfl, by simpa [ht] using hz⟩
-  have foot := entry_foot d.reached d.running h.suf root ht mem
-  refine ⟨h.outside foot, .inl fun p entry nc => ?_⟩
-  by_cases same : p.root = z.root
-  · rcases h.apart p entry with ⟨w, hw, cover⟩ | off
-    · have wroot : w.root = z.root := (ov_covers_iff.mp cover).1.symm.trans same
-      have cov := (h.waits.allows w hw).1
-      unfold coverHeld at cov
-      rcases Bool.or_eq_true_iff.mp cov with own | covered
-      · exfalso
-        cases hr : w.root with
-        | binding act n =>
-          simp only [hr, beq_iff_eq] at own
-          subst own
-          exact ov_entry_outside (Bool.and_eq_true_iff.mp wf).1 x root z hz n (wroot.symm.trans hr)
-        | state o =>
-          simp only [hr] at own
-          obtain ⟨y, label⟩ := label_of_binder own
-          obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt d.reached _ v ts root ht
-          obtain ⟨u, hu, opened⟩ := named_open d.reached d.running h.suf (o := o)
-            (.inl ⟨x, k, ts, v.base, last, .inl ⟨z, mem, wroot.symm.trans hr⟩⟩)
-          exact (List.pairwise_cons.mp h.order.opened).1 u hu
-            ⟨fn, r, b, y, h.waits.point, h.waits.body, label⟩ opened
-        | constant c => simp [hr] at own
-        | frozen o => rw [← wroot, hr] at foot; exact foot
-        | word o => rw [← wroot, hr] at foot; exact foot
-      · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered
-        obtain ⟨e, he, writes, selected⟩ := written_entry h.waits.unprepared hq
-        exact EntriesTyped.entry_protected apart wf row root hz he writes selected (ov_covers_trans hc cover)
-    · exact (off (by rw [same]; exact foot)).elim
-  · exact EntriesTyped.protect_apart same
+  obtain ⟨ts, ht, mem⟩ := targets_mem hz
+  exact ⟨h.outside (entry_foot d.reached d.running h.suf root ht mem), .inl fun p entry _ =>
+    entry_protects d.reached d.running h.suf h.order h.waits (h.apart p entry) apart wf row root hz⟩
 
 /-- What a valid reference of the frame selects is kept, and so are the slots
 of its range's base. -/
@@ -697,7 +603,7 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
   obtain ⟨root, targets, _, _, qualified, _⟩ := known
   obtain ⟨types, base⟩ := RowEditAccess.targets_typed targets qualified
   have foot : ∀ x, ExitHistory.Selects w.targets w.held.base x → Foot d.R (g :: rest) x := fun x sel =>
-    holder_foot d.reached d.running h.suf h.waits.point h.waits.body h.waits.state mem valid root targets sel
+    holder_foot d.reached d.running h.suf h.waits.point h.waits.body h.waits.state mem valid root targets (.inl sel)
   constructor
   · intro q hq
     have named := foot q.root (.inl ⟨q, hq, rfl⟩)
@@ -713,17 +619,81 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
   · intro q hq
     have named := foot q.root (.inr ⟨q, hq, rfl⟩)
     obtain ⟨t, storage⟩ := base q hq
-    refine ⟨h.outside named, .inr ⟨.inr ⟨q, t, rfl, storage⟩, fun p entry _ x cover lt hit => ?_⟩⟩
+    refine ⟨h.outside named, .inr ⟨.inr (.inl ⟨q, t, rfl, storage⟩), fun p entry _ x cover lt hit => ?_⟩⟩
     have over : x.covers q = true := by
       rcases EntryOccupancy.cover_one cover with over | eq
       · exact over
       · rw [eq] at lt
         exact (Nat.lt_irrefl _ lt).elim
     rcases h.structural p entry with ⟨o, ho, top⟩ | off
-    · have no := (h.protects mem valid root ho).2 q hq
+    · have no := (h.protects mem valid root ho).2.1 q hq
       rw [ov_covers_trans top (ov_covers_trans hit over)] at no
       cases no
     · exact off (by rw [← (ov_covers_iff.mp (ov_covers_trans hit over)).1]; exact named)
+
+/-- A key set an argument of the frame was passed with is kept [PRE-1]: it is
+apart from what the frame may write, and so from what the running row does. -/
+theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
+    (foot : Foot d.R (g :: rest) y.root) : (limits d).kept (y.below [Layout.slots]) := by
+  obtain ⟨away, clear⟩ := passed y entry
+  refine ⟨h.outside foot, .inl fun p covered _ x cover lt hit => ?_⟩
+  have top := ov_covers_trans hit (above_slots cover lt)
+  rcases h.apart p covered with ⟨w, hw, over⟩ | off
+  · have wy := ov_covers_trans over top
+    have wroot : y.root = w.root := (ov_covers_iff.mp wy).1
+    have cov := (h.waits.allows w hw).1
+    unfold coverHeld at cov
+    rcases Bool.or_eq_true_iff.mp cov with own | under
+    · cases hr : w.root with
+      | binding act n =>
+        simp only [hr, beq_iff_eq] at own
+        subst own
+        simp [outsideAct, wroot, hr] at away
+      | state o =>
+        simp only [hr] at own
+        obtain ⟨n, label⟩ := label_of_binder own
+        obtain ⟨x', _, e, saved, he⟩ := entry
+        obtain ⟨ts', targets⟩ : ∃ ts', e.targets = some ts' := by
+          cases e with
+          | owned o => simp [Held.selectors] at he
+          | ref | range => exact ⟨_, rfl⟩
+        obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt d.reached _ e ts' saved targets
+        obtain ⟨u, hu, opened⟩ := named_open d.reached d.running h.suf (o := o)
+          (.inl ⟨x'.1, k, ts', e.support, last, .inr ⟨y, he, wroot.trans hr⟩⟩)
+        exact (List.pairwise_cons.mp h.order.opened).1 u hu
+          ⟨fn, r, b, n, h.waits.point, h.waits.body, label⟩ opened
+      | constant c => simp [hr] at own
+      | frozen o => rw [wroot, hr] at foot; exact foot
+      | word o => rw [wroot, hr] at foot; exact foot
+    · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp under
+      obtain ⟨e, he, writes, selected⟩ := written_entry h.waits.unprepared hq
+      have no := clear e he writes q selected
+      rw [ov_covers_trans hc wy] at no
+      cases no
+  · exact off (by rw [← (ov_covers_iff.mp top).1]; exact foot)
+
+/-- Each key set a valid reference of the frame depends on is kept [PRE-1]. One
+its own arguments were passed with is apart from what the frame may write; one
+a dependency of the variable selects has a key set's type, and no place the
+frame above writes structurally covers it. -/
+theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held} {ts : List Place}
+    (root : d.m.store.root? (.binding g.act z.name) = some v) (ht : v.targets = some ts) {G : TargetMap}
+    (share : frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a) {y : Place}
+    (hy : y ∈ v.selectors) : (limits d).kept (y.below [Layout.slots]) := by
+  obtain ⟨_, keys, passed⟩ := share
+  have foot : Foot d.R (g :: rest) y.root :=
+    holder_foot d.reached d.running h.suf h.waits.point h.waits.body h.waits.state mem valid root ht (.inr ⟨y, hy, rfl⟩)
+  have out : Outside d (y.below [Layout.slots]).root := h.outside foot
+  rcases keys z mem valid v root y hy with entry | ⟨dep, _, _, val, _, reads⟩
+  · exact h.entry_key_kept entry passed foot
+  · obtain ⟨t, typed, key⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
+    refine ⟨out, .inr ⟨.inr (.inr ⟨y, t, rfl, typed, key⟩), fun p entry _ x cover lt hit => ?_⟩⟩
+    have top := ov_covers_trans hit (above_slots cover lt)
+    rcases h.structural p entry with ⟨o, ho, over⟩ | off
+    · have no := (h.protects mem valid root ho).2.2 y hy
+      rw [ov_covers_trans over top] at no
+      cases no
+    · exact off (by rw [← (ov_covers_iff.mp top).1]; exact foot)
 
 /-- A binding declared for a value has its declared type on the stack. -/
 theorem own_type {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) :
@@ -734,6 +704,24 @@ theorem own_type {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) :
 theorem own_typed {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) (s : Store) :
     typedAt d.R.tc s (startTy d) t (Place.binding g.act x) = true := by
   simp [typedAt, Place.binding, h.own_type decl, typeUnder, Place.covers]
+
+/-- A binding declared for a value of a primitive type has no typed place
+strictly inside it. -/
+theorem primitive_whole {x : String} {u t : Ty} (decl : b.decl? x = some (u, .own))
+    (prim : d.R.tc.primitive u = true) (root : q.root = .binding g.act x) {s : Store}
+    (typed : typedAt d.R.tc s (startTy d) t q = true) : q = Place.binding g.act x := by
+  have address := CallFill.address_of_typed (fun c eq => by rw [root] at eq; cases eq) typed
+  have whole := CallFill.address_of_typed (fun c eq => by cases eq) (h.own_typed decl s)
+  have no := RowEditAccess.primitive_no_proper prim whole address
+  obtain ⟨r, path⟩ := q
+  have root : r = .binding g.act x := root
+  subst root
+  cases path with
+  | nil => rfl
+  | cons i l =>
+    rw [RowEditClass.proper_of_prefix (a := Place.binding g.act x) (q := ⟨.binding g.act x, i :: l⟩) rfl
+      (Nat.zero_lt_succ _) List.nil_prefix] at no
+    cases no
 
 /-- A place the frame above saves for its return is left ready. -/
 theorem dest_left (hq : q ∈ above.dests) {t : Ty}
@@ -770,17 +758,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
     obtain ⟨t', fit, typedO⟩ := entry_end d mem
     have addressO := CallFill.address_of_typed (fun c eq => by rw [oroot] at eq; cases eq) typedO
     have addressQ := CallFill.address_of_typed (fun c eq => by cases eq) (h.own_typed decl d.store)
-    have same : o = Place.binding g.act x := by
-      have no := RowEditAccess.primitive_no_proper prim addressQ addressO
-      obtain ⟨root, path⟩ := o
-      have oroot : root = .binding g.act x := oroot
-      subst oroot
-      cases path with
-      | nil => rfl
-      | cons i l =>
-        rw [RowEditClass.proper_of_prefix (a := Place.binding g.act x) (q := ⟨.binding g.act x, i :: l⟩) rfl
-          (Nat.zero_lt_succ _) List.nil_prefix] at no
-        cases no
+    have same : o = Place.binding g.act x := h.primitive_whole decl prim oroot typedO
     rw [same] at addressO fit
     obtain rfl := Option.some.inj (addressO.symm.trans addressQ)
     have law := lawful d.toRowRun
@@ -854,243 +832,126 @@ theorem entry_no_begin {k : Nat} {x : String} {t : Ty} (param : b.params[k]? = s
   cases no
 
 theorem holder_no_begin {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
-    (root : d.m.store.root? (.binding g.act z.name) = some v) (hq : q ∈ v.targets.getD []) {o : ObjId}
+    (root : d.m.store.root? (.binding g.act z.name) = some v)
+    (hq : q ∈ v.targets.getD [] ∨ v.base = some q) {o : ObjId}
     (state : q.root = .state o) : d.node.beginsAtomic = false := by
   refine Bool.eq_false_iff.mpr fun begins => ?_
   have all := (Bool.and_eq_true_iff.mp (h.outside_state begins)).2
   have one := List.all_eq_true.mp all z mem
   simp only [valid, Option.isSome_none, Bool.false_or, root, Option.all_some] at one
-  have no : false = true := Held.allStates_at one (.inl hq) state
+  have no : false = true := Held.allStates_at one hq state
   cases no
 
-/-- The live bindings, entry targets and argument temporaries keep their shapes. -/
-theorem fits (left : ∀ q ∈ L, Left d q) (apart : rowsApartHeld d.m.store b g.act = true)
-    (wf : heldWellFormed d.m.store g.act = true)
-    (entries : entriesTyped d.R.tc d.m.store (startTy d) b g.act = true)
-    (old : fitsIn d.R.tc d.m.store b g.act L a = true) :
-    fitsIn d.R.tc d.store b g.act (d.ctl.pendingDest ++ L) a = true := by
+/-- A valid holder's location has no referent step in its known path or
+below its target. -/
+theorem paths {z : Holder Ty} (mem : z ∈ a.holders) {l : Loc Ty} (hl : l ∈ z.targets) :
+    Joins.Resolved l ∧ l.suffixResolved := state_paths d.reached h.waits.body h.waits.state z mem l hl
+
+/-- No edit of the row is in a binding a valid reference of the frame is read
+through. -/
+theorem still_read {z : Holder Ty} (mem : z ∈ a.holders) {w : RowSelection Ty}
+    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d) b z) :
+    ∀ n ∈ readThrough z.name w.loc.root, (limits d).still (.binding g.act n) :=
+  WaitingKept.still_read (fun _ ref => h.still (h.ref_dead ref))
+    (fun _ q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
+    (h.paths mem known.2.2.1).1 known
+
+/-- No location of a reference of the frame reads through a reference. -/
+theorem resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l :=
+  fun _ mem _ hl => (h.paths mem hl).1
+
+/-- What a valid reference of the frame selects it selects after the row as
+well. -/
+theorem known_after (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
+    {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : ∃ w : RowSelection Ty,
+      w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d) b z ∧
+        w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d) b z := by
+  obtain ⟨G, share⟩ := share
+  obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
+  obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
+  exact ⟨w, known, WaitingKept.known_after (lawful d.toRowRun) (chain d) (fun x ref => h.still (h.ref_dead ref))
+    (fun x q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
+    (h.resolved z mem) known keptTargets keptBase⟩
+
+/-- The edits of the row respect what the frame must keep. -/
+theorem carries (left : ∀ q ∈ L, Left d q)
+    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a)
+    (nd : (d.store.roots.map (·.1)).Nodup)
+    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true) :
+    Carries (limits d) d.R.tc (d.R.val d.m g) (startTy d) (d.R.rootTy d.st.frames d.store) d.m.store d.store
+      d.m.trace (d.m.afterRow d.strand d.store d.events).trace b g.act a L (d.ctl.pendingDest ++ L) := by
+  obtain ⟨G, full⟩ := share
+  have share := full.1
+  unfold frameAgrees at old
+  simp only [Bool.and_eq_true] at old
+  obtain ⟨⟨⟨_, own⟩, ⟨rows, _⟩, wf⟩, _⟩ := old
   have holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d) t q = true := fun q hq => (left q hq).typed
-  simp only [fitsIn, Bool.and_eq_true] at old ⊢
-  obtain ⟨⟨live, passed⟩, temps⟩ := old
-  refine ⟨⟨?_, ?_⟩, ?_⟩
-  · refine List.all_eq_true.mpr fun x hx => ?_
-    have was := List.all_eq_true.mp live x hx
-    obtain ⟨t, decl⟩ := h.live_own hx
-    simp only [decl] at was ⊢
-    exact kept_fit (respects d) (fun _ mem => mem) (whole_kept (h.outside (Foot.own x)))
-      (h.own_typed decl d.m.store) was holes
-  · refine List.all_eq_true.mpr ?_
-    rintro ⟨x, t, mode⟩ mem
-    have was := List.all_eq_true.mp passed _ mem
-    cases mode with
-    | own => rfl
-    | ref =>
-      cases row : b.inRow x with
-      | false => simp [row]
-      | true =>
-        have sel : ∀ s : Store, rootSel s g.act (.refParam x) =
-            (s.root? (.binding g.act (entryName x))).bind Held.sel? := by
-          intro s
-          simp only [rootSel]
-          cases s.root? (.binding g.act (entryName x)) with
-          | none => rfl
-          | some v => cases v <;> rfl
-        simp only [row, Bool.not_true, Bool.or_false, sel] at was ⊢
-        rw [h.machine _ (Creation.entry_machine x)]
-        cases root : d.m.store.root? (.binding g.act (entryName x)) with
-        | none => simp [root, selFitsExcept] at was
-        | some v =>
-          rw [root, Option.bind_some] at was
-          rw [Option.bind_some]
-          have was : selFitsExcept d.R.tc d.m.store L t v.sel? = true := by simpa using was
-          obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp mem
-          have one := List.all_eq_true.mp entries k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hk).1)
-          simp only [hk, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at one
-          rw [sel_fits left root one.1 (fun q hq => h.entry_kept apart wf row root hq) was, Bool.or_true]
-  · refine List.all_eq_true.mpr fun x hx => ?_
-    obtain ⟨n, rfl, present⟩ := (SameOn.mem_activationRoots _ _ _).mp hx
-    cases arg : isArgName n with
-    | false => simp [arg]
-    | true =>
-      have same := h.machine n (Creation.arg_reserved arg)
-      rw [same] at present
-      have was := List.all_eq_true.mp temps _ ((SameOn.mem_activationRoots _ _ _).mpr ⟨n, rfl, present⟩)
-      obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp present
-      cases found : (List.range b.params.length).find? (tempName "arg" · == n) with
-      | none => simp [arg, found, root] at was
-      | some i =>
-        have name : tempName "arg" i = n := by simpa using List.find?_some found
-        cases v with
-        | owned v =>
-          cases param : b.params[i]? with
-          | none => simp [arg, found, root, param] at was
-          | some pr =>
-            obtain ⟨x, t, mode⟩ := pr
-            cases mode with
-            | ref => simp [arg, found, root, param] at was
-            | own =>
-              have value : holdsFitExcept d.R.tc d.m.store t (Place.binding g.act n) L = true := by
-                simpa [arg, found, root, param] using was
-              have value' : holdsFitExcept d.R.tc d.store t (Place.binding g.act n) L = true := by
-                have get : d.store.get? (Place.binding g.act n) = d.m.store.get? (Place.binding g.act n) := by
-                  simp only [Store.get?, Place.binding, same]
-                unfold holdsFitExcept at value ⊢
-                rw [get]
-                exact value
-              simpa [arg, found, same, root, param] using
-                holdsFit_mono (L' := d.ctl.pendingDest ++ L) (fun _ mem => List.mem_append_right _ mem) value'
-        | ref q =>
-          have ok := List.all_eq_true.mp h.waits.unprepared _ (ov_root?_mem root)
-          simp [Held.targets, arg] at ok
-        | range o es =>
-          have ok := List.all_eq_true.mp h.waits.unprepared _ (ov_root?_mem root)
-          simp [Held.targets, arg] at ok
-
-/-- Only live bindings and argument temporaries hold release work, and no
-place written later does. -/
-theorem owners (left : ∀ q ∈ L, Left d q) (old : ownersLive d.m.store b g.act L [] a = true) :
-    ownersLive d.store b g.act (d.ctl.pendingDest ++ L) [] a = true := by
-  refine RowOwners.owners_of ?_ ?_
-  · intro x v root work
-    by_cases live : x ∈ a.live
-    · obtain ⟨t, decl⟩ := h.live_own live
-      exact .inl ⟨t, decl, live⟩
-    · rw [h.same live] at root
-      exact RowOwners.seed_cases old root work
-  · intro q hq x root v value
-    have out : ∀ y, q ≠ Place.binding d.f.act y := fun y eq =>
-      (h.outside (Foot.own (R := d.R) (rest := rest) x)).own y (root.symm.trans (congrArg Place.root eq))
-    rcases List.mem_append.mp hq with pending | hole
-    · cases v with
-      | ref | range => rfl
-      | owned v =>
-        rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
-        · exact (out y own).elim
-        · rw [empty] at value
-          cases value
-        · exact RowOwners.primitive_quiet (lawful d.toRowRun) prim (shape v value)
-    · rcases (left q hole).2.2 with apart | quiet
-      · rw [(chain d).value apart] at value
-        have was := List.all_eq_true.mp (Bool.and_eq_true_iff.mp old).2 q hole
-        simpa [root, value] using was
-      · exact quiet v value
-
-theorem references (apart : rowsApartHeld d.m.store b g.act = true) (wf : heldWellFormed d.m.store g.act = true)
-    {G : TargetMap} (share : targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
-    (old : refsTyped d.R.tc d.m.store (startTy d) b g.act a = true)
-    (nd : (d.store.roots.map (·.1)).Nodup) :
-    refsTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) b g.act a = true := by
-  simp only [refsTyped, Bool.and_eq_true] at old ⊢
-  refine ⟨List.all_eq_true.mpr fun k hk => ?_, List.all_eq_true.mpr fun z mem => ?_⟩
-  · have was := List.all_eq_true.mp old.1 k hk
-    cases param : b.params[k]? with
-    | none => rfl
-    | some pr =>
-      obtain ⟨x, t, mode⟩ := pr
-      cases mode with
-      | own => rfl
-      | ref =>
-        have temp := EntriesTyped.temp_unprepared (tc := d.R.tc) (rt := d.R.rootTy d.st.frames d.store) (t := t)
-          (k := k) (unprepared_same h.machine nd h.waits.unprepared)
-        cases row : b.inRow x with
-        | false => simp [row, temp]
-        | true =>
-          simp only [param, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at was ⊢
-          exact ⟨binding_typed (h.machine _ (Creation.entry_machine x)) (fun v root q hq =>
-            ⟨h.entry_kept apart wf row root hq, fun o state => h.entry_no_begin param root hq state⟩) was.1, temp⟩
-  · have was := List.all_eq_true.mp old.2 z mem
-    cases valid : z.invalid with
-    | some i => rfl
-    | none =>
-      simp only [valid, Option.isSome_none, Bool.false_or] at was ⊢
+  exact {
+    law := lawful d.toRowRun
+    chain := chain d
+    nd
+    ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
+    unprepared := h.waits.unprepared
+    own := fun x live => h.live_own live
+    machine := fun x machine => h.machine_dead machine
+    declared := fun x u decl => h.own_type decl
+    still := fun x dead => h.still dead
+    live := fun x _ => whole_kept (h.outside (Foot.own x))
+    entries := fun x row v root z hz => h.entry_kept rows wf row root hz
+    entryTypes := fun i x u param v root z hz =>
+      end_types fun o state => h.entry_no_begin param root hz state
+    resolved := h.resolved
+    named := fun x q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body
+      (ts := [q]) root rfl
+    known := by
+      intro z mem valid
       obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
-      obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-      unfold holderTyped at was ⊢
-      simp only [decl] at was ⊢
-      refine binding_typed (h.same (h.ref_dead (.inl ⟨t, decl⟩))) (fun v root q hq => ?_) was
+      obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
+      exact ⟨w, known, fun q hq => ⟨keptTargets q hq, end_types fun o state =>
+        h.holder_no_begin mem valid known.1 (.inl (by simpa [known.2.1] using hq)) state⟩, keptBase⟩
+    keys := by
+      intro z mem valid v root y hy
+      obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
       obtain rfl := Option.some.inj (known.1.symm.trans root)
-      exact ⟨(h.holder_kept mem valid known).1 q (by simpa [known.2.1] using hq),
-        fun o state => h.holder_no_begin mem valid root hq state⟩
+      exact h.key_kept mem valid known.1 known.2.1 full hy
+    valid := by
+      intro z mem valid ref
+      obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
+      obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
+      obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+      obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt d.reached _ _ _ known.1 known.2.1
+      exact row_valid (respects d) (h.still (h.ref_dead (.inl ⟨t, decl⟩))) keptTargets keptBase
+        (fun _ hy => h.key_kept mem valid known.1 known.2.1 full hy) last ref
+    fit := fun z u kept typed fits => kept_fit (respects d) (fun _ mem => mem) kept typed fits holes
+    temps := fun n u _ fits => holdsFit_mono (fun _ mem => List.mem_append_right _ mem) fits
+    quiet := by
+      intro q hq x root v value
+      have out : ∀ y, q ≠ Place.binding d.f.act y := fun y eq =>
+        (h.outside (Foot.own (R := d.R) (rest := rest) x)).own y (root.symm.trans (congrArg Place.root eq))
+      rcases List.mem_append.mp hq with pending | hole
+      · cases v with
+        | ref | range => rfl
+        | owned v =>
+          rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
+          · exact (out y own).elim
+          · rw [empty] at value
+            cases value
+          · exact RowOwners.primitive_quiet (lawful d.toRowRun) prim (shape v value)
+      · rcases (left q hole).2.2 with apart | quiet
+        · rw [(chain d).value apart] at value
+          have was := List.all_eq_true.mp (Bool.and_eq_true_iff.mp own).2 q hole
+          simpa [root, value] using was
+        · exact quiet v value }
 
 /-- The frame agrees with its state after the row, but at the places written
 later. -/
 theorem agrees (left : ∀ q ∈ L, Left d q)
-    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
+    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup)
     (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store (d.m.afterRow d.strand d.store d.events).trace
-      (d.R.rootTy d.st.frames d.store) b g.act (d.ctl.pendingDest ++ L) [] a = true := by
-  obtain ⟨G, share⟩ := share
-  have holder := fun (z : Holder Ty) (mem : z ∈ a.holders) (valid : z.invalid = none) =>
-    holder_of_frameAgrees old mem valid
-  unfold frameAgrees at old ⊢
-  simp only [Bool.and_eq_true] at old ⊢
-  obtain ⟨⟨⟨fit, own⟩, ⟨rows, typed⟩, wf⟩, _⟩ := old
-  have typedParts := typed
-  simp only [refsTyped, Bool.and_eq_true] at typedParts
-  have wf' : heldWellFormed d.store g.act = true := by
-    have parts := Bool.and_eq_true_iff.mp wf
-    exact Bool.and_eq_true_iff.mpr ⟨passed_same h.machine nd parts.1,
-      (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2⟩
-  refine ⟨⟨⟨h.fits left rows wf typedParts.1 fit, h.owners left own⟩,
-    ⟨by rw [rows_same h.machine]; exact rows, h.references rows wf share typed nd⟩, wf'⟩, ?_⟩
-  refine List.all_eq_true.mpr fun z mem => ?_
-  cases valid : z.invalid with
-  | some i => rfl
-  | none =>
-    obtain ⟨v, ts, root, targets, _, exist, ref, fits⟩ := holder z mem valid
-    obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
-    obtain rfl := Option.some.inj (known.1.symm.trans root)
-    obtain rfl := Option.some.inj (known.2.1.symm.trans targets)
-    obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
-    obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-    have still := h.still (h.ref_dead (.inl ⟨t, decl⟩))
-    have good : ∀ l ∈ z.targets, Joins.Resolved l := by
-      obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 h.waits.body
-      have ins := Realized.ins_of_stateAt h.waits.body h.waits.state
-      rw [(pass.atNode h.waits.inside).before] at ins
-      have here := (pass.goodAt h.waits.inside).1
-      rw [Option.some.inj (Option.some.inj ins)] at here
-      exact fun l hl => (here.holders.paths z mem l hl).known
-    have resolved := good w.loc known.2.2.1
-    have known' : w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d) b z := by
-      refine (chain d).known (lawful d.toRowRun) (fun bad => resolved _ bad rfl) ?_ keptTargets keptBase known
-      intro n hn
-      cases lr : w.loc.root with
-      | binding x =>
-        simp only [lr, readThrough, List.mem_singleton] at hn
-        rw [hn]
-        exact still
-      | constant c =>
-        simp only [lr, readThrough, List.mem_singleton] at hn
-        rw [hn]
-        exact still
-      | refParam x =>
-        simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
-        rcases hn with rfl | rfl
-        · exact still
-        · exact h.still (h.machine_dead (Creation.entry_machine x))
-      | state x =>
-        simp only [lr, readThrough, List.mem_cons, List.not_mem_nil, or_false] at hn
-        rcases hn with rfl | rfl
-        · exact still
-        · obtain ⟨_, sel⟩ := ReferenceNames.selects_some known.2.1
-          obtain ⟨q, held⟩ := state_held resolved known.2.2.2.1 lr sel
-          exact h.still (h.ref_dead (reference_name d.reached d.running h.suf h.waits.point h.waits.body
-            (ts := [q]) held rfl))
-    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt d.reached _ _ _ root targets
-    have typedZ : bindingTyped d.R.tc d.m.store (startTy d) g.act t z.name = true := by
-      have was := List.all_eq_true.mp typedParts.2 z mem
-      simpa [valid, holderTyped, decl] using was
-    have fits' : selFitsExcept d.R.tc d.store (d.ctl.pendingDest ++ L) t w.held.sel? = true :=
-      sel_fits left root typedZ (fun q hq => keptTargets q (by simpa [targets] using hq))
-        (by simpa [heldFits, decl] using fits)
-    simp only [Option.isSome_none, Bool.false_or, known'.1, targets, Bool.and_eq_true]
-    refine ⟨⟨⟨List.any_eq_true.mpr ⟨w.loc, known.2.2.1, known'.2.2.2.1⟩, ?_⟩, ?_⟩, ?_⟩
-    · exact List.all_eq_true.mpr fun q hq => (chain d).existsAt (keptTargets q hq) (List.all_eq_true.mp exist q hq)
-    · exact row_valid (respects d) still keptTargets keptBase last ref
-    · simp only [heldFits, decl, referentHoles]
-      exact fits'
+      (d.R.rootTy d.st.frames d.store) b g.act (d.ctl.pendingDest ++ L) [] a = true :=
+  (h.carries left share nd old).agrees old
 
 /-! ### The places written later -/
 
@@ -1107,7 +968,7 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
     intro x cover sel
     rw [← (ov_covers_iff.mp cover).1]
     exact h.outside (holder_foot d.reached d.running h.suf h.waits.point h.waits.body h.waits.state mem valid
-      root targets sel)
+      root targets (.inl sel))
   refine Bool.eq_false_iff.mpr fun inside => ?_
   cases held : w.held with
   | owned o =>

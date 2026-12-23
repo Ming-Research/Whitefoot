@@ -344,12 +344,17 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>,
         }
     };
     hold(&mut negation, negated.clone(), true);
-    match negation.ceiling(&clauses) {
+    let most_atoms = former.state.ceiling();
+    match negation.ceiling(&clauses, most_atoms) {
+        _ if former.over_atoms => return Ok(Some(Formed::Over(Ceiling::Atoms))),
         Some(ceiling) => return Ok(Some(Formed::Over(ceiling))),
         None if over_instances => return Ok(Some(Formed::Over(Ceiling::Instances))),
         None => {}
     }
     former.open_reads(&mut negation)?;
+    if former.over_atoms {
+        return Ok(Some(Formed::Over(Ceiling::Atoms)));
+    }
     // The goal's own literals select other reads, so the problem where it
     // holds forms its own instances; one over the ceiling refutes nothing.
     let mut affirmed = match closing {
@@ -367,9 +372,12 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>,
             Some(base)
         }
     }
-    .and_then(|mut problem| problem.ceiling(&clauses).is_none().then_some(problem));
+    .and_then(|mut problem| problem.ceiling(&clauses, most_atoms).is_none().then_some(problem));
     if let Some(problem) = &mut affirmed {
         former.open_reads(problem)?;
+        if former.over_atoms {
+            affirmed = None;
+        }
     }
     Ok(Some(Formed::Problems(Box::new(Problems {
         negation,
