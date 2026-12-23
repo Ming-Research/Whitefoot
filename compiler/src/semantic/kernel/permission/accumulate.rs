@@ -26,7 +26,7 @@
 //! Through a call, a reference argument's accesses accumulate where the
 //! callee's body accesses that parameter's referent only by accesses that
 //! accumulate with one row or one mark and by reads of measures no such write
-//! reaches, the chain of such calls acyclic: a summary per callee and
+//! reaches, written there or in the row of a call, the chain of such calls acyclic: a summary per callee and
 //! parameter, read from the callee's analysis phase in the same inventory. A
 //! write reaches no measure where the type of the value it writes, and every
 //! part of it, has none: a row's value is a number or a truth value, and a
@@ -43,7 +43,7 @@ use super::judge::iteration_roots;
 use super::{Accumulation, Marked, Program};
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrBooleanOperation, IrFunction, IrInstruction, IrIntegerOperation, IrPlaceId,
-    IrRootId, IrRootKey, IrStep, IrValueId,
+    IrRootId, IrRootKey, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedType, CheckedValue};
@@ -169,7 +169,7 @@ impl<'a, 'p> Summaries<'a, 'p> {
                     let passed = self.summary(callee, argument as usize)?;
                     reads_measure |= passed.is_some_and(|passed| passed.reads_measure);
                 }
-            } else if reads_a_measure(form, met) {
+            } else if met.access.kind == AccessKind::Read && state.in_measure(&met.access.place) {
                 reads_measure = true;
             } else {
                 return Ok(None);
@@ -196,16 +196,6 @@ fn called(instruction: &IrInstruction) -> Option<u32> {
         ) => Some(call.callee.0),
         _ => None,
     }
-}
-
-/// Whether the access `met` is a read of a measure.
-fn reads_a_measure(form: &IrFunction, met: &Met) -> bool {
-    met.access.kind == AccessKind::Read
-        && matches!(
-            &form.blocks[met.point.block.index()].instructions[met.point.index],
-            IrInstruction::Analysis(IrAnalysisInstruction::Read { place, .. })
-                if matches!(form.analysis.places[place.index()].steps.last(), Some(IrStep::Measure(_)))
-        )
 }
 
 /// Whether the type of a constant, or of a part of it, has a measure

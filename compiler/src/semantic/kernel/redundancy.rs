@@ -10,8 +10,8 @@
 //! deletion the request that deletes redundant source carries out [DIAG-3],
 //! the statements the deletion leaves unreachable [FN-11], which the
 //! repair's words direct deleting too and the request lists for a person,
-//! and whether the deletion delays a release, which makes a condition
-//! decided. Whether the kept branch leaves a form its binding can take is
+//! and whether the deletion delays a release or a join, which makes a
+//! condition decided. Whether the kept branch leaves a form its binding can take is
 //! read off the source where the deletion is carried out. A condition's
 //! carries the facts that decide it, spelled as source.
 //!
@@ -139,10 +139,10 @@ pub(crate) struct Repair<S> {
     /// them and deletes none.
     pub(crate) then_unreachable: Vec<S>,
     /// Whether the deletion delays, to the end of the enclosing block, a
-    /// release that does work and that the kept branch's block makes at its
-    /// end. The condition is then decided and not redundant [OP-5]: the
+    /// release that does work or a join of a started strand, which the kept
+    /// branch's block makes at its end. The condition is then decided and not redundant [OP-5]: the
     /// request carries nothing out and lists the test.
-    pub(crate) delays_release: bool,
+    pub(crate) delays_block_end: bool,
 }
 
 /// The one deletion a redundant rejection's repair makes.
@@ -180,7 +180,7 @@ impl<S> Repair<S> {
                 Deletion::RemoveRowEntry { entry } => Deletion::RemoveRowEntry { entry: site(entry) },
             },
             then_unreachable: self.then_unreachable.into_iter().map(site).collect(),
-            delays_release: self.delays_release,
+            delays_block_end: self.delays_block_end,
         }
     }
 }
@@ -282,7 +282,7 @@ pub(crate) fn condition(
                 repair: Repair {
                     deletion,
                     then_unreachable: then_unreachable(form, at, keep),
-                    delays_release: delays_release(state, form, at, keep)?,
+                    delays_block_end: delays_block_end(state, form, at, keep)?,
                 },
             })));
         }
@@ -319,7 +319,7 @@ pub(crate) fn certificate(
                     invariant: invariant.clone(),
                 },
                 then_unreachable: Vec::new(),
-                delays_release: false,
+                delays_block_end: false,
             },
         })),
         Certificate::Rejected(Rejection::Prf1(Prf1 {
@@ -346,7 +346,7 @@ pub(crate) fn entry_deletion<S: Clone>(entry: S, covering: Option<String>) -> Re
         repair: Repair {
             deletion: Deletion::RemoveRowEntry { entry },
             then_unreachable: Vec::new(),
-            delays_release: false,
+            delays_block_end: false,
         },
     }
 }
@@ -435,14 +435,48 @@ fn earlier_link(form: &IrFunction, link: usize) -> Option<(usize, IrBlockId)> {
         .then_some((outer, fork))
 }
 
-/// [OP-5, STOR-3, TYPE-12] whether deleting the test of the condition and
-/// keeping its `keep` branch delays a release that does work: the deletion
-/// leaves the branch's statements in the enclosing block, and an edge from
-/// the branch to what follows the whole statement releases a binding the
-/// branch's own block declares. A later link keeps its branch as a block of
-/// its chain, and a branch that returns, or leaves for a loop, releases where
-/// it does today.
-pub(crate) fn delays_release(
+/// Whether `block`, which leaves the arm `kept`, ends by joining a strand that
+/// a statement of the arm's own block started [WAIT-3]. The await stands in
+/// the starting statement's region, with the binding of its result, and what
+/// follows it at the block's end is releases, proofs and other such awaits.
+fn joins_at_end(form: &IrFunction, block: IrBlockId, kept: usize) -> bool {
+    let source = &form.blocks[block.index()];
+    let awaited = source
+        .instructions
+        .iter()
+        .zip(&source.origins)
+        .filter(|(instruction, origin)| {
+            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { .. }))
+                && form.analysis.regions[origin.statement.index()].parent.map(|parent| parent.index()) == Some(kept)
+        })
+        .map(|(_, origin)| origin.statement)
+        .collect::<Vec<_>>();
+    source
+        .instructions
+        .iter()
+        .zip(&source.origins)
+        .rev()
+        .take_while(|(instruction, origin)| {
+            awaited.contains(&origin.statement)
+                || matches!(
+                    instruction,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Release { .. } | IrAnalysisInstruction::Proof(_))
+                )
+        })
+        .any(|(instruction, _)| {
+            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { .. }))
+        })
+}
+
+/// [OP-5, STOR-3, TYPE-12, WAIT-3] whether deleting the test of the condition
+/// and keeping its `keep` branch delays a release that does work or a join:
+/// the deletion leaves the branch's statements in the enclosing block, and an
+/// edge from the branch to what follows the whole statement releases a
+/// binding the branch's own block declares, or joins, after that block's last
+/// statement, a strand the block started. A later link keeps its branch as a
+/// block of its chain, and a branch that returns, or leaves for a loop,
+/// releases and joins where it does today.
+pub(crate) fn delays_block_end(
     state: &mut State<'_>,
     form: &IrFunction,
     at: &Condition,
@@ -475,6 +509,9 @@ pub(crate) fn delays_release(
         }
     }
     for block in continuing(form, at.region, kept) {
+        if joins_at_end(form, block, kept) {
+            return Ok(true);
+        }
         for (index, instruction) in form.blocks[block.index()].instructions.iter().enumerate() {
             let IrInstruction::Analysis(IrAnalysisInstruction::Release { place }) = instruction else {
                 continue;

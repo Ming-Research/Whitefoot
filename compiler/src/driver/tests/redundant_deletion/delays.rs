@@ -6,7 +6,8 @@
 //! nothing else [DIAG-3], and a block's end joins its bound started strands
 //! and then releases its bindings [WAIT-3, STOR-3].
 
-use super::{Judgment, Outcome, SourceInput, canonical, checker_unit, delete_redundant, limits, one, program, span_of, text, with_main};
+use super::{Judgment, Outcome, SourceInput, canonical, checker_unit, delete_redundant, limits, one, pin_decided, program, span_of, text, with_main};
+use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
 use crate::syntax::views::SyntaxView;
 
@@ -121,11 +122,31 @@ fn a_kept_else_and_a_branch_that_may_return_still_delay_their_release() {
 /// (`wait3-run-a-bound-spawn-is-joined-where-its-block-ends`).
 #[test]
 fn a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left() {
-    listed(
+    let joins = "fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  if x < 9_u64 {\n    let seen = spawn hold(handle: move second);\n  } else {\n    release::<Shared<u64>>(value: move second);\n  }\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n";
+    listed("joins.wf", joins, "if x < 9_u64");
+    // The repair joins the strand where the branch ended.
+    pin_decided(
         "joins.wf",
-        "fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  if x < 9_u64 {\n    let seen = spawn hold(handle: move second);\n  } else {\n    release::<Shared<u64>>(value: move second);\n  }\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n",
-        "if x < 9_u64",
+        joins,
+        |condition| {
+            redundant_fix(
+                RedundantWords::DelayedBlockEnd {
+                    condition,
+                    keep: true,
+                    value: false,
+                },
+                &[],
+            )
+        },
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's statements in front of the `if`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`; then delete the test and its else branch",
+        "fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  let seen = spawn hold(handle: move second);\n  let done = seen;\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n",
     );
+    // A strand joined before the branch's last statement is joined there with
+    // the test deleted too.
+    let named = canonical(&with_main("fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  if x < 9_u64 {\n    let seen = spawn hold(handle: move second);\n    let done = seen;\n  } else {\n    release::<Shared<u64>>(value: move second);\n  }\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n"));
+    let outcome = one("joined.wf", named.as_bytes());
+    assert_eq!(text(&outcome.sources[0]), canonical(&with_main("fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  let seen = spawn hold(handle: move second);\n  let done = seen;\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n")));
+    assert!(outcome.undeleted.is_empty(), "{:?}", outcome.undeleted);
 }
 
 /// [DIAG-3] a decided test stops no deletion: the request deletes the

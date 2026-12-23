@@ -63,6 +63,17 @@ pub(crate) struct Access {
 }
 
 impl State<'_> {
+    /// Whether every path of `place` ends in a measure [TYPE-12].
+    pub(crate) fn in_measure(&self, place: &Accessed) -> bool {
+        let Accessed::Places { node, .. } = place else {
+            return false;
+        };
+        self.places
+            .arms(*node)
+            .into_iter()
+            .all(|arm| matches!(self.places.last(arm), Some((_, Step::Measure(_)))))
+    }
+
     /// The accesses of the instruction at `point`, each subscript its value
     /// class; none for an instruction outside the analysis phase.
     pub(crate) fn accesses(&mut self, point: Point) -> Result<Vec<Access>, StateFailure> {

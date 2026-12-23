@@ -307,7 +307,7 @@ OP-5 gives a condition its basis decides one of two dispositions. It is
 `redundant` where deleting the test and the dead branch leaves an admitted form
 that does what the program did, and `decided` otherwise. The deletion request
 [DIAG-3] carries out the first and lists the second, which a person rewrites
-by the rejection's repair. It never writes source. Three kinds are listed;
+by the rejection's repair. It never writes source. Four kinds are listed;
 in each, `requires x < 8_u64` lets the basis decide `x < 9_u64` true. The
 tests are in `compiler/src/driver/tests/redundant_deletion.rs`, and
 `the_decided_condition_repairs_are_pinned` checks the repair's words against
@@ -318,13 +318,17 @@ the rewritten program.
 | delivers inside an `if` with no `else` before its last `give`, so the `let` would need an added `else` | `a_kept_branch_that_delivers_before_its_give_is_listed_and_left` | end the branch in one statement that delivers on every path |
 | delivers two levels down, in a loop or in an atomic block, before its last `give`, so no form the `let` can take is left | `a_kept_branch_with_no_value_form_is_listed_and_left`, `a_kept_branch_that_delivers_in_a_loop_before_its_give_is_listed_and_left` | the same |
 | declares a binding whose release at the branch's end does work, such as a box or a shared handle | `a_kept_branch_whose_block_releases_a_cell_is_listed_and_left` | move the statements out and call `release` where the branch ended |
+| starts a call with a binding that no later statement of the branch names, so that the branch's end joins it | `a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left` | move the statements out and name the binding where the branch ended |
 
-The third kind changes what a program does, not only when memory is freed.
+The last two kinds change what a program does, not only when memory is freed.
 In the conformance case `stor3-run-a-handle-is-released-where-its-block-ends`,
 `shared_close` receives the object's value when the other handle was held by an
 inner block that has ended, and `None` when the enclosing block still holds it.
+The strand of `wait3-run-a-bound-spawn-is-joined-where-its-block-ends` holds
+such a handle until its join.
 
-A kept branch stays deletable where its bindings are released with no work, are
+A kept branch stays deletable where it joins no started call at its end and its
+bindings are released with no work, are
 moved away or released in the branch, or where the branch returns; so does a
 later link of a chain, whose branch remains a block
 (`a_kept_branch_that_delays_no_working_release_loses_its_test`).

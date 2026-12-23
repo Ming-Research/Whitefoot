@@ -126,7 +126,7 @@ fn test_repair(inputs: &[SourceInput<'_>], check: Check<'_>, site: Span, keep: b
                     .iter()
                     .map(|path| span_of(&view, path))
                     .collect(),
-                delays_release: redundancy::delays_release(&mut state, &form.form, &condition, keep)
+                delays_block_end: redundancy::delays_block_end(&mut state, &form.form, &condition, keep)
                     .expect("the released types are declared"),
             };
         }
@@ -224,7 +224,7 @@ fn entry_like(deletion: Deletion<Span>) -> Repair<Span> {
     Repair {
         deletion,
         then_unreachable: Vec::new(),
-        delays_release: false,
+        delays_block_end: false,
     }
 }
 
@@ -826,7 +826,7 @@ fn the_decided_condition_repairs_are_pinned() {
         RELEASES,
         |condition| {
             redundant_fix(
-                RedundantWords::WorkingRelease {
+                RedundantWords::DelayedBlockEnd {
                     condition,
                     keep: true,
                     value: false,
@@ -834,7 +834,7 @@ fn the_decided_condition_repairs_are_pinned() {
                 &[],
             )
         },
-        "`x < 9_u64` always holds here, and deleting the test alone would release later what the then branch releases at its end: move the then branch's statements in front of the `if`, call `release` on each owned binding they declare and still hold where the branch ended; then delete the test and its else branch",
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's statements in front of the `if`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`; then delete the test and its else branch",
         "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let cell = box_new::<u64>(value: x);\n  let seen = cell.inner;\n  release::<Box<u64>>(value: move cell);\n  return x;\n}\n",
     );
     pin_decided(
@@ -842,7 +842,7 @@ fn the_decided_condition_repairs_are_pinned() {
         RELEASES_VALUE,
         |condition| {
             redundant_fix(
-                RedundantWords::WorkingRelease {
+                RedundantWords::DelayedBlockEnd {
                     condition,
                     keep: true,
                     value: true,
@@ -850,7 +850,7 @@ fn the_decided_condition_repairs_are_pinned() {
                 &[],
             )
         },
-        "`x < 9_u64` always holds here, and deleting the test alone would release later what the then branch releases at its end: move the then branch's other statements in front of the `let`, call `release` on each owned binding they declare and still hold where the branch ended, with the delivered value bound first where it reads one of them, and bind the `let` to what the branch delivers; then delete the test and its else branch",
+        "`x < 9_u64` always holds here, and deleting the test alone would delay the releases and joins at the then branch's end: move the then branch's other statements in front of the `let`, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`, with the delivered value bound first where it reads one of them, and bind the `let` to what the branch delivers; then delete the test and its else branch",
         "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let cell = box_new::<u64>(value: x);\n  let seen = cell.inner;\n  release::<Box<u64>>(value: move cell);\n  let selected = seen;\n  return selected;\n}\n",
     );
 }

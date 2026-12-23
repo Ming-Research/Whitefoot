@@ -77,7 +77,7 @@ fn an_element_that_reaches_a_subscript_a_test_or_the_result_is_refused() {
 /// a caller that marks, and the array may lie inside a struct.
 #[test]
 fn a_mark_with_a_measure_and_a_length_read_in_two_functions_of_one_chain_is_refused() {
-    let items = "struct Row {\n  values: Array<u64, 2>;\n  tag: u64;\n}\n\nconst blank: Row = Row(values: [0_u64, 0_u64], tag: 0_u64);\n\nfn wipe(cells: &Array<Row, 2>) -> result: unit writes(cells) {\n  set cells^[0_u64] = blank;\n  return unit;\n}\n";
+    let items = "struct Row {\n  values: Array<u64, 2>;\n  tag: u64;\n}\n\nconst blank: Row = Row(values:[0_u64, 0_u64], tag: 0_u64);\n\nfn wipe(cells: &Array<Row, 2>) -> result: unit writes(cells) {\n  set cells^[0_u64] = blank;\n  return unit;\n}\n";
     granted(items, "Array<Row, 2>", "    wipe(cells: cells);\n");
     let above = format!("{items}\nfn outer(cells: &Array<Row, 2>) -> result: unit writes(cells) {{\n  let width = cells^[0_u64].values.len;\n  wipe(cells: cells);\n  return unit;\n}}\n");
     refused(&above, "Array<Row, 2>", "    outer(cells: cells);\n");

@@ -25,9 +25,10 @@ pub(crate) enum RedundantWords<'a> {
     /// The test of a decided value `if` link whose kept branch leaves the
     /// `let` no form it can take.
     SeveralDeliveries { condition: &'a str, keep: bool },
-    /// The test of a decided link whose kept branch's block releases, at its
-    /// end, a binding whose release does work; `value` for a value `if`.
-    WorkingRelease { condition: &'a str, keep: bool, value: bool },
+    /// The test of a decided link whose kept branch's block, at its end,
+    /// releases a binding whose release does work or joins a strand it
+    /// started; `value` for a value `if`.
+    DelayedBlockEnd { condition: &'a str, keep: bool, value: bool },
     /// An effect-row entry, covered by `covering` or exhibited by no access.
     RowEntry { entry: &'a str, covering: Option<&'a str> },
 }
@@ -76,7 +77,7 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
                 if keep { "always holds" } else { "never holds" }
             )
         }
-        RedundantWords::WorkingRelease { condition, keep, value } => {
+        RedundantWords::DelayedBlockEnd { condition, keep, value } => {
             let (kept, dead) = if keep { ("then", "else") } else { ("else", "then") };
             let (moved, rest) = if value {
                 (
@@ -87,7 +88,7 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
                 ("statements in front of the `if`", "")
             };
             format!(
-                "`{condition}` {} here, and deleting the test alone would release later what the {kept} branch releases at its end: move the {kept} branch's {moved}, call `release` on each owned binding they declare and still hold where the branch ended{rest}; then delete the test and its {dead} branch",
+                "`{condition}` {} here, and deleting the test alone would delay the releases and joins at the {kept} branch's end: move the {kept} branch's {moved}, and where the branch ended call `release` on each owned binding they declare and still hold and name each other binding of a call they started, as `let done = seen;` names `seen`{rest}; then delete the test and its {dead} branch",
                 if keep { "always holds" } else { "never holds" }
             )
         }
@@ -106,7 +107,7 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         RedundantWords::Test { .. } | RedundantWords::ValueIf { .. } => format!(
             "{deletion}; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`"
         ),
-        RedundantWords::SeveralDeliveries { .. } | RedundantWords::WorkingRelease { .. } | RedundantWords::RowEntry { .. } => {
+        RedundantWords::SeveralDeliveries { .. } | RedundantWords::DelayedBlockEnd { .. } | RedundantWords::RowEntry { .. } => {
             deletion
         }
     };
