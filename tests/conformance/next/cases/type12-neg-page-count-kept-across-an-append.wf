@@ -1,0 +1,20 @@
+fn same(left: u64, right: u64) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn probe(p: &Paged<u64>) -> result: unit writes(p) contract {
+  requires p^.len == 0_u64;
+  requires p^.len < p^.cap;
+} {
+  let before = p^.pages.len;
+  place_back(window: p, value: 1_u64);
+  let after = p^.pages.len;
+  same(left: before, right: after);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,147 @@
+//! [OP-5, DIAG-3, STOR-3, WAIT-3] what a deletion of a decided test would
+//! delay to the end of the enclosing block, for each way the kept branch's
+//! block declares what its end releases or joins. The reference is the draft
+//! specification: a condition is redundant only where the deletion "leaves an
+//! admitted form that does what the program did" [OP-5], a request deletes
+//! nothing else [DIAG-3], and a block's end joins its bound started strands
+//! and then releases its bindings [WAIT-3, STOR-3].
+
+use super::{Judgment, Outcome, SourceInput, canonical, checker_unit, delete_redundant, limits, one, program, span_of, text, with_main};
+use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
+use crate::syntax::views::SyntaxView;
+
+/// `body` after `requires x < 8_u64`, as the body of a function that ends by
+/// returning `x`.
+fn choose(body: &str) -> String {
+    format!("fn choose(x: u64) -> r: u64 pure contract {{\n  requires x < 8_u64;\n}} {{\n{body}  return x;\n}}\n")
+}
+
+/// The active checker rejects `items` at OP-5, and the request lists the test
+/// `test` and writes nothing.
+fn listed(name: &str, items: &str, test: &str) {
+    let source = canonical(&with_main(items));
+    let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
+    assert_eq!(first.rule_id(), Some("OP-5"), "{name}: {first}");
+    let outcome = one(name, source.as_bytes());
+    assert_eq!(text(&outcome.sources[0]), source, "{name}: nothing is deleted");
+    assert_eq!(outcome.rounds, 0, "{name}");
+    assert_eq!(outcome.undeleted, vec![format!("{name}: {test}")]);
+}
+
+/// Runs the request with the new checker's redundancy judgment of every
+/// function at once [DIAG-3].
+fn request_all(name: &str, source: &str) -> Outcome {
+    delete_redundant(&[SourceInput::new(name, source.as_bytes())], limits(), &mut |current| {
+        let judged = judge_unit(|| {
+            let _ = program(current);
+        })
+        .expect("the states form");
+        assert!(judged.stopped.is_empty(), "{judged:?}");
+        let unit = checker_unit(current);
+        let view = SyntaxView::new(&unit).expect("a view");
+        Judgment {
+            redundant: judged
+                .redundant
+                .iter()
+                .map(|(_, found)| found.repair.clone().map(|path| span_of(&view, &path)))
+                .collect(),
+            other: None,
+        }
+    })
+    .expect("the request runs")
+}
+
+/// [OP-5, STOR-3] a cell bound from a value `if` or a value `match` is a
+/// binding of the block its `let` stands in, whichever arm delivered it.
+#[test]
+fn a_cell_delivered_by_an_inner_value_form_is_released_where_its_let_stands() {
+    listed(
+        "value-if.wf",
+        &choose("  if x < 9_u64 {\n    let cell = if x < 2_u64 {\n      let low = box_new::<u64>(value: 1_u64);\n      give move low;\n    } else {\n      let high = box_new::<u64>(value: 2_u64);\n      give move high;\n    }\n    let seen = cell.inner;\n  }\n"),
+        "if x < 9_u64",
+    );
+    listed(
+        "value-match.wf",
+        &choose("  if x < 9_u64 {\n    let cell = match x {\n      0_u64 => {\n        let low = box_new::<u64>(value: 1_u64);\n        give move low;\n      }\n      else => {\n        let high = box_new::<u64>(value: 2_u64);\n        give move high;\n      }\n    }\n    let seen = cell.inner;\n  }\n"),
+        "if x < 9_u64",
+    );
+}
+
+/// [OP-5, OWN-13, TYPE-12] a cell a destructuring binds, a cell inside a
+/// struct, and a storage whose elements are cells: each is released with work
+/// at the block's end.
+#[test]
+fn a_cell_bound_by_a_destructuring_or_held_in_parts_is_released_at_the_block_end() {
+    let pair = "struct Pair {\n  first: Box<u64>;\n  second: u64;\n}\n\n";
+    listed(
+        "destructured.wf",
+        &format!(
+            "{pair}{}",
+            choose("  if x < 9_u64 {\n    let made = box_new::<u64>(value: x);\n    let pair = Pair(first: move made, second: x);\n    let Pair(first: cell, second: rest) = move pair;\n    let seen = cell.inner;\n  }\n")
+        ),
+        "if x < 9_u64",
+    );
+    listed(
+        "held-in-a-struct.wf",
+        &format!(
+            "{pair}{}",
+            choose("  if x < 9_u64 {\n    let made = box_new::<u64>(value: x);\n    let pair = Pair(first: move made, second: x);\n    let seen = pair.second;\n  }\n")
+        ),
+        "if x < 9_u64",
+    );
+    listed(
+        "held-in-a-window.wf",
+        &choose("  if x < 9_u64 {\n    let window = slots_new::<Box<u64>, 2>();\n    let made = box_new::<u64>(value: x);\n    place_back(window: &window, value: move made);\n  }\n"),
+        "if x < 9_u64",
+    );
+}
+
+/// [OP-5, STOR-3] the kept branch may be the `else`, and the block may end in
+/// one path that returns and one that goes on: the path that goes on still
+/// releases the cell at the block's end.
+#[test]
+fn a_kept_else_and_a_branch_that_may_return_still_delay_their_release() {
+    listed(
+        "kept-else.wf",
+        &choose("  if x >= 9_u64 {\n    let low = x;\n  } else {\n    let cell = box_new::<u64>(value: x);\n    let seen = cell.inner;\n  }\n"),
+        "if x >= 9_u64",
+    );
+    listed(
+        "may-return.wf",
+        &choose("  if x < 9_u64 {\n    let cell = box_new::<u64>(value: x);\n    if x < 2_u64 {\n      return cell.inner;\n    }\n  }\n"),
+        "if x < 9_u64",
+    );
+}
+
+/// [OP-5, WAIT-3] a strand a binding statement of the kept branch starts, whose
+/// binding no later statement names, is joined at that block's end. With the
+/// test deleted it is joined at the `return`, after the close below it, which
+/// then may find the strand's handle still held and give `None`: the deletion
+/// does not do what the program did, so the test is no redundant one
+/// (`wait3-run-a-bound-spawn-is-joined-where-its-block-ends`).
+#[test]
+fn a_kept_branch_whose_block_joins_a_started_strand_is_listed_and_left() {
+    listed(
+        "joins.wf",
+        "fn hold(handle: Shared<u64>) -> r: u64 pure waits {\n  let seen = 0_u64;\n  atomic count = &handle {\n    set seen = count^;\n  }\n  return seen;\n}\n\nfn choose(x: u64) -> last: Bool pure waits contract {\n  requires x < 8_u64;\n} {\n  let kept = shared_new::<u64>(value: 0_u64);\n  let second = shared_share::<u64>(shared: &kept);\n  if x < 9_u64 {\n    let seen = spawn hold(handle: move second);\n  } else {\n    release::<Shared<u64>>(value: move second);\n  }\n  match shared_close::<u64>(shared: move kept) {\n    Some(value: state) => {\n      return True();\n    }\n    None() => {\n      return False();\n    }\n  }\n}\n",
+        "if x < 9_u64",
+    );
+}
+
+/// [DIAG-3] a decided test stops no deletion: the request deletes the
+/// redundant ones of the same unit, after it and around it, and lists the
+/// decided one once.
+#[test]
+fn a_decided_test_beside_and_inside_redundant_ones_is_the_one_left() {
+    let decided = "  if x < 9_u64 {\n    let cell = box_new::<u64>(value: x);\n    let seen = cell.inner;\n  }\n";
+    let beside = canonical(&with_main(&choose(&format!("  let y = x;\n{decided}  if x < 10_u64 {{\n    set y = 1_u64;\n  }}\n"))));
+    let expected = canonical(&with_main(&choose(&format!("  let y = x;\n{decided}  set y = 1_u64;\n"))));
+    let outcome = request_all("beside.wf", &beside);
+    assert_eq!(text(&outcome.sources[0]), expected);
+    assert_eq!(outcome.undeleted, vec!["beside.wf: if x < 9_u64".to_owned()]);
+    let around = canonical(&with_main(&choose(&format!("  if x < 10_u64 {{\n{decided}  }}\n"))));
+    let expected = canonical(&with_main(&choose(decided)));
+    let outcome = request_all("around.wf", &around);
+    assert_eq!(text(&outcome.sources[0]), expected);
+    assert_eq!(outcome.undeleted, vec!["around.wf: if x < 9_u64".to_owned()]);
+}

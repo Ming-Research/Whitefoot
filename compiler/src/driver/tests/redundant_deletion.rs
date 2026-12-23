@@ -30,6 +30,8 @@ use crate::syntax::grammar::Production;
 use crate::syntax::views::SyntaxView;
 use crate::{CanonicalSyntaxUnit, NodePath, RuleSet, SourceBundle, SourceInput};
 
+mod delays;
+
 type Check<'c> = &'c dyn Fn(&[SourceInput<'_>]) -> Result<(), CompilationFailure>;
 
 fn limits() -> CompilerLimits {
