@@ -324,8 +324,8 @@ private def discardedReport (empty : Bool) : Option Nat × List Finding × Bool 
 
 /- `controlMatches` accepts a start with either walk, no result being there to
 compare them at. The empty one loses the handle, which no state holds. -/
-#eval expectEq "a discarded result under its type's walk" (discardedReport false) (some 0, [], true, 1, 1, 0)
-#eval expectEq "a discarded result under an empty walk" (discardedReport true)
+#eval OwnFixture.expectEq "a discarded result under its type's walk" (discardedReport false) (some 0, [], true, 1, 1, 0)
+#eval OwnFixture.expectEq "a discarded result under an empty walk" (discardedReport true)
   (some 0, [("StartsWalkTheirType", "function 1 node 1")], false, 1, 0, 0)
 
 /-- The premise refuses the empty walk. -/
