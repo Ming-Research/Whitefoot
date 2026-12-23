@@ -110,6 +110,7 @@ def St.named (st : St) : List Atom :=
   direct ++ (st.reads.filter (fun r => direct.contains r.atom)).flatMap (fun r => pathAtoms r.path)
 
 -- spec DER-2 1764f4b4b716f848
+-- spec DER-2 98324f19fef84cb4
 /-- DER-2's count of a problem's atoms: its distinct atoms, and for each
 exclusion its expression atom and one atom for each distinct member of its
 set. -/

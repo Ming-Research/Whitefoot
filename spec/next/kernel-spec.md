@@ -2010,6 +2010,7 @@ The outcome is over a ceiling when the problem exceeds one [DER-2]; otherwise pr
 Rejection: none.
 
 [DER-2] A problem of the one derivation holds at most 4096 atoms, counted after step 2 adds every definition, each exclusion counting its expression atom and one atom for each distinct member of its set, and step 1 forms at most 256 instances of one fact; these are the derivation's only ceilings.
+- An atom is a distinct integer value that the problem's literals, definitions and instances name, a variant tag and a join's selector among them.
 - They are ceilings of the problem, not of the derivation's work, and a problem that exceeds one has the outcome over a ceiling, which names the atoms' ceiling where both are exceeded.
 - A join's bound [STATE-4] is computed over its forms alone and is subject to neither ceiling.
 - An outcome over a ceiling is not proved: a required obligation over a ceiling rejects under its own rule with the disposition over a ceiling [DIAG-1], a separation certificate over a ceiling fails [PAR-3], and a permission over a ceiling is not granted [PAR-1].
