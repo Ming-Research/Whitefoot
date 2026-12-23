@@ -400,6 +400,11 @@ The ordinary and join statements keep the member's launch through steps and nest
 The Lean model's isolated run of a member (`Env.solo`) does not stop at the host's termination, whose count of host effects includes those of strands that take no step in it.
 - rejected: an agent proposed keeping the termination there and also protecting the places of an isolated step that is defined but not in turn; the architect rejected it for the owner, because that shared statement would change and the merged proofs of access sources and object places be redone.
 
+### decision a-guard-waits-while-its-whole-cells-are-unwritten
+The Lean statement that a waiting guard changes only by writes assumes that the step writes no part of a one-word cell the guard has read.
+- replaced: assuming only that the step's writes overlap no place the guard read was on main; the architect changed it for the owner, because the draft's text is right, a real one-word cell has one word, and the counterexample arises only in the model.
+- rejected: an agent proposed counting claims for each part of a cell in the Lean machine; the architect rejected it for the owner, because the model would grow for a case the language does not have and finished proofs would change.
+
 ### decision second-whole-program-is-a-written-subscript-program
 The Lean model's second whole program is `op4-pos-subscript-bound-by-caller-requirement`, whose subscript through a reference needs the callee's requirement.
 - rejected: an agent proposed `tests/programs/ipv4_checksum.wf`; the architect rejected it for the owner, because the model stops at its first statement and needs constants, ranges and two window functions (data: `research/investigations/places-and-progress/SECOND-CASE.md`).
