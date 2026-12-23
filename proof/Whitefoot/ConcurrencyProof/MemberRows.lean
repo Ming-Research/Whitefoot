@@ -46,7 +46,7 @@ theorem rowObject {o : ObjId} {ob : Obj} (look : m.obj? o = some ob) :
       ob'.handles = ob.handles := by
   have h := ReplayKeep.claims_life (RowEvent.accesses evs)
     (({ m with store } : Machine P).emit s (evs.map RowEvent.toEvKind)) o
-  rw [SoloHeld.obj?_emit] at h
+  rw [HeldLive.obj?_emit] at h
   have here : ({ m with store } : Machine P).obj? o = some ob := look
   rw [here] at h
   obtain ⟨ob', found, eq⟩ := Option.map_eq_some_iff.mp h
@@ -293,7 +293,7 @@ theorem takenMove {u : Machine P} {s : Strand P} {members : List (P × List (Str
   refine ⟨out.1.setStrand { s with mode := .joining out.2 cells next }, out.2, ?_, ?_⟩
   · simp only [applyControl, choice, ↓reduceIte] <;> rfl
   · refine FrameStep.strand?_setStrand_self _ (y := st) rfl ?_
-    exact SoloHeld.launch_keeps _ _ _ _ _ members base 0 look
+    exact HeldLive.launch_keeps _ _ _ _ _ members base 0 look
 
 /-- At a taken site the actual starter waits for its new members, and the
 isolated run stays before its row. -/
