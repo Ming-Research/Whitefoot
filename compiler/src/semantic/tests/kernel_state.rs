@@ -586,6 +586,42 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
     }
 }
 
+/// A loop that writes one field of the elements of a slice that was sliced
+/// again, or not, at each of `levels` branches before it.
+fn sliced_again(levels: usize) -> String {
+    let slices = (0..levels)
+        .map(|level| format!("  if n > {level}_u64 {{\n    set r = &r^[0_u64..r^.len];\n  }}\n"))
+        .collect::<String>();
+    format!("fn sliced_again(items: &[Counter], n: u64) -> result: unit writes(items) {{\n  let r = &items^[0_u64..items^.len];\n{slices}  for (i in 0_u64..r^.len) {{\n    set r^[i].count = 1_u8;\n  }}\n  return unit;\n}}\n")
+}
+
+/// [STATE-5, REF-4] finding which elements of the base a loop writes through
+/// a slice that may be sliced again at each branch before it grows with the
+/// branches and not with the choices they make together, and the elements'
+/// other field keeps its value.
+#[test]
+fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
+    let [few, many] = [4, 8].map(|levels| {
+        let mut work = 0;
+        with_state_of(&sliced_again(levels), "sliced_again", |kept, state| {
+            let items = root(&kept.form, storage(parameter(&kept.function, "items")));
+            let at = return_point(&kept.form);
+            let n = parameter_value(kept, state, "n");
+            let field = |field: u32| [Step::Index(n), Step::Field(field)];
+            counted::take();
+            let other = state.value_at(at, items, &field(1)).expect("a value");
+            work = counted::take().pairs;
+            assert_eq!(other, state.entry_value(items, &field(1)).expect("a value"), "the loop keeps it");
+            let count = state.value_at(at, items, &field(0)).expect("a value").expect("held");
+            assert!(matches!(state.node(count), Node::Header { .. }), "the loop writes it: {:?}", state.node(count));
+        });
+        work
+    });
+    eprintln!("{few} at 4 branches, {many} at 8");
+    assert!(few >= 4, "the slices are passed: {few}");
+    assert!(many <= 5 * few, "{few} at 4 branches, {many} at 8");
+}
+
 /// Loops nested deeper settle in rounds that grow with the depth, since an
 /// inner loop is not solved again from its start for each outer round.
 #[test]

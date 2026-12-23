@@ -352,7 +352,8 @@ impl<J: Judge> Walk<'_, J> {
 pub(crate) mod counted {
     use std::cell::Cell;
 
-    /// The pairs of nodes met, and the problems posed to the derivation on
+    /// The pairs of nodes met, with the nodes passed to name a slice's
+    /// elements in its base, and the problems posed to the derivation on
     /// whether two places meet.
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub(crate) struct Work {
