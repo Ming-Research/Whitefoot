@@ -1427,6 +1427,41 @@ theorem witness_on {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {
   exact witness_root after resolved suffix (fun z hz => rooted z (root.symm.trans hz))
     fun q hq => (types q hq).trans (inside q hq).symm
 
+/-- What a reference selects, in a store that agrees at every typed root and at
+the activation's bindings, under root types that agree where it selects. -/
+theorem known_moved {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (hw : w.Known tc val act s rt b h) (nd : .deref ∉ w.loc.known.steps) (wf : rangesWellFormed s = true)
+    (agree : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → rt' q.root = rt q.root)
+    (same : ∀ r, (rt' r).isSome = true → u.root? r = s.root? r)
+    (own : ∀ x, u.root? (.binding act x) = s.root? (.binding act x)) : w.Known tc val act u rt' b h := by
+  obtain ⟨stored, targets, member, holds, qualified, known⟩ := hw
+  obtain ⟨q0, hq0⟩ : ∃ q, q ∈ w.targets ∨ w.held.base = some q := by
+    cases hh : w.held with
+    | owned v => rw [hh] at targets; cases targets
+    | ref p =>
+      rw [hh] at targets
+      exact ⟨p, .inl (by rw [← Option.some.inj targets]; exact List.mem_singleton_self _)⟩
+    | range b' es => exact ⟨b', .inr rfl⟩
+  have root : rootSel u act w.loc.known.root = rootSel s act w.loc.known.root := by
+    cases w.loc.known.root <;> simp only [rootSel, own]
+  rw [← knownTyped_root (rt' := rt') nd (fun _ hz => start_rooted wf hz) holds hq0 (agree q0 hq0)] at known
+  obtain ⟨known', holds'⟩ := RowBinding.known_eq same root nd known holds
+  refine ⟨by rw [own]; exact stored, targets, member, holds', ?_, known'⟩
+  rw [qualified_congr (u := u) (s := s) (rt' := rt') (rt := rt) fun t z hz => ?_]
+  · exact qualified
+  · rw [RowBinding.selection_type_eq same z t]
+    refine selectionTyped_rt ?_ t
+    cases hh : w.held with
+    | owned v => rw [hh] at hz; cases hz
+    | ref p =>
+      rw [hh] at hz targets
+      cases hz
+      exact agree p (.inl (by rw [← Option.some.inj targets]; exact List.mem_singleton_self _))
+    | range b' es =>
+      rw [hh] at hz
+      cases hz
+      exact agree b' (.inr (by rw [hh]; rfl))
+
 /-- A witness of a reference that selects no state, carried to a store that
 changes only the binding `n` of its activation, a binding no root type
 covers, under root types that agree but at state roots. -/

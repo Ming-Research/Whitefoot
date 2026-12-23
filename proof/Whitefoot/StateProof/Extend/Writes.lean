@@ -77,6 +77,11 @@ theorem WriteReads.mono {st T : State σ} (h : NodesKept st T) {place : SPath} {
     (hw : WriteReads st place wk) : WriteReads T place wk :=
   ⟨fun i hi => h.has (hw.1 i hi), fun x hx => h.has (hw.2 x hx)⟩
 
+/-- What an entry of a call's row reads: its positions, and the versions its
+places resolve in. -/
+def RowReads (st : State σ) (e : RowRegion × List (String × String)) : Prop :=
+  (∀ p ∈ e.1.positions, st.has p = true) ∧ ∀ rv ∈ e.2, st.has rv.2 = true
+
 /-- The value a write reads. -/
 def writtenValue : WriteKind → List String
   | .value x => [x]
@@ -172,16 +177,16 @@ theorem write_wf {st : State σ} (w : WF st) {root ver : String} {place : SPath}
         exact newVersion_wf w hn h1 h2
 
 /-- The version that holds a target's new content. -/
-def throughVersion (ref : String) (place : SPath) (wk : WriteKind) (region : Option RowRegion) (st : State σ)
+def throughVersion (ref : String) (place : SPath) (wk : WriteKind) (region : Option (RowRegion × List (String × String))) (st : State σ)
     (t : RefTarget) (old : String) : Ver :=
   match region with
-  | some row => Ver.region old (st.rangeSource t.root ref) row
+  | some (row, roots) => Ver.region old ((roots.lookup t.root).getD old) (st.rangeSource t.root ref) row
   | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) wk
     else Ver.slots old (st.rangeSource t.root ref) place wk
 
 /-- One target's part of a write through a reference: the version that holds
 its new content, and the version that chooses between it and the old one. -/
-def throughStep (ref : String) (place : SPath) (wk : WriteKind) (ver : String) (region : Option RowRegion)
+def throughStep (ref : String) (place : SPath) (wk : WriteKind) (ver : String) (region : Option (RowRegion × List (String × String)))
     (st : State σ) : RefTarget × Nat → State σ
   | (t, i) =>
     match st.rootVer t.root with
@@ -196,7 +201,7 @@ def throughStep (ref : String) (place : SPath) (wk : WriteKind) (ver : String) (
     | none => st
 
 theorem writeThrough_eq (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (wk : WriteKind)
-    (ver : String) (region : Option RowRegion) :
+    (ver : String) (region : Option (RowRegion × List (String × String))) :
     st.writeThrough ref targets place wk ver region =
       targets.zipIdx.foldl (throughStep ref place wk ver region) st := rfl
 
@@ -235,10 +240,10 @@ theorem addNode_version_inv {st s : State σ} (h : ThroughInv st s) {name : Stri
     · exact Or.inr (h1.1.adds.kept.isVer h')
 
 theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {place : SPath} {wk : WriteKind}
-    {ver : String} {region : Option RowRegion} {t : RefTarget} {i : Nat} (ht : TargetOk s t)
+    {ver : String} {region : Option (RowRegion × List (String × String))} {t : RefTarget} {i : Nat} (ht : TargetOk s t)
     (hf : VersionName st (State.writtenVersion ver i)) (hc : VersionName st (ver ++ "?" ++ toString i))
     (href : st.has (st.canon ref) = true) (hw : WriteReads st place wk)
-    (hrow : ∀ row, region = some row → ∀ p ∈ row.positions, st.has p = true) :
+    (hrow : ∀ e, region = some e → RowReads st e) :
     ThroughInv st (throughStep ref place wk ver region s (t, i)) := by
   have kept := h.rooted.adds.kept
   unfold throughStep
@@ -267,19 +272,25 @@ theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {
           kindOk s ⟨State.writtenVersion ver i, .ver (throughVersion ref place wk region s t old), ty⟩ = true := by
         unfold throughVersion
         cases region with
-        | some row =>
+        | some e =>
+          obtain ⟨row, roots⟩ := e
           refine ⟨fun y hy => ?_, rfl⟩
           have hs := rangeSource_has h.wf t.root href'
-          have hy' : y ∈ old :: (s.rangeSource t.root ref).ref :: ((s.rangeSource t.root ref).projection.toList ++
-              row.positions) := hy
+          have hy' : y ∈ old :: (roots.lookup t.root).getD old :: (s.rangeSource t.root ref).ref ::
+              ((s.rangeSource t.root ref).projection.toList ++ row.positions) := hy
           rcases List.mem_cons.1 hy' with hy' | hy'
           · rw [hy']
             exact hold
           rcases List.mem_cons.1 hy' with hy' | hy'
+          · rw [hy']
+            cases hl : roots.lookup t.root with
+            | none => exact hold
+            | some b => exact kept.has ((hrow _ rfl).2 (t.root, b) (mem_of_lookup _ hl))
+          rcases List.mem_cons.1 hy' with hy' | hy'
           · exact hs y (by rw [hy']; exact List.mem_cons_self)
           rcases List.mem_append.1 hy' with hy' | hy'
           · exact hs y (List.mem_cons_of_mem _ hy')
-          · exact kept.has (hrow row rfl y hy')
+          · exact kept.has ((hrow _ rfl).1 y hy')
         | none =>
           dsimp only
           split
@@ -299,7 +310,7 @@ theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {
       exact ⟨h2.rooted.trans (setRoot_rooted _ t.root _), (setRoot_wf h2.wf t.root v2).2, h2.new⟩
 
 /-- One target's part of a write keeps every node under its name. -/
-theorem throughStep_kept (ref : String) (place : SPath) (wk : WriteKind) (ver : String) (region : Option RowRegion)
+theorem throughStep_kept (ref : String) (place : SPath) (wk : WriteKind) (ver : String) (region : Option (RowRegion × List (String × String)))
     (s : State σ) (a : RefTarget × Nat) : NodesKept s (throughStep ref place wk ver region s a) := by
   obtain ⟨t, i⟩ := a
   unfold throughStep
@@ -315,11 +326,11 @@ theorem throughStep_kept (ref : String) (place : SPath) (wk : WriteKind) (ver : 
 /-- A write through a reference keeps the state well formed, where each
 target's two versions have names new to the state. -/
 theorem writeThrough_wf {st : State σ} (w : WF st) {ref : String} {targets : List RefTarget} {place : SPath}
-    {wk : WriteKind} {ver : String} {region : Option RowRegion} (ht : ∀ t ∈ targets, TargetOk st t)
+    {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))} (ht : ∀ t ∈ targets, TargetOk st t)
     (hn : ∀ i, i < targets.length → VersionName st (State.writtenVersion ver i) ∧
       VersionName st (ver ++ "?" ++ toString i))
     (href : targets ≠ [] → st.has (st.canon ref) = true) (hw : WriteReads st place wk)
-    (hrow : ∀ row, region = some row → ∀ p ∈ row.positions, st.has p = true) :
+    (hrow : ∀ e, region = some e → RowReads st e) :
     Rooted st (st.writeThrough ref targets place wk ver region) ∧
       WF (st.writeThrough ref targets place wk ver region) := by
   rw [writeThrough_eq]

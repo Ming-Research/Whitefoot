@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.WaitingCreate
 
