@@ -302,12 +302,13 @@ def probeCoverRange : Lowered := {
 
 /-- The shape of `op11-neg-wildcard-ancestor-exchange`: a cursor descends
 nodes from `root.inner`, so around the loop it is a cover of `root.inner`, and
-`swap(&root.inner, cursor)` exchanges a place with one that may lie below it.
-Chapter 7 alone accepts the body: it judges both operands in the state before
-the exchange. The exchange's first write ends the cursor before the second
-write goes through it, which the argument premise (`argumentsApart`) refuses
-and [OP-11] rejects. -/
-def probeAncestorExchange : Lowered := {
+`swap(&root.inner, cursor)` exchanges a place with one that may lie below it,
+as `swap(cursor, &root.inner)` does with the operands turned round
+(`cursorFirst`). Chapter 7 alone accepts the body: it judges both operands in
+the state before the exchange. [OP-11] rejects it in either order, because the
+pair may be a place and a proper ancestor of it, and the argument premise
+requires the same of the pair (`exchangeTargetsApart`). -/
+def probeAncestorExchange (cursorFirst : Bool) : Lowered := {
   prog := [{
       locals := [("root", "Box<Node>", .own), ("go", "bool", .own), ("cursor", "Node", .ref)],
       nodes := [
@@ -315,12 +316,17 @@ def probeAncestorExchange : Lowered := {
         nd [.init "go" (.leaf (lit (bool false))), .formRef "cursor" (at_ "root" [.field 0])] [2],
         nd [.branch (B "go")] [3, 4],
         nd [.formRef "cursor" (via "cursor" [.field 1, .field 0])] [] (some 2),
-        nd [.swap (at_ "root" [.field 0]) (via "cursor"), .scopeExit []] [5],
+        nd [if cursorFirst then .swap (via "cursor") (at_ "root" [.field 0])
+            else .swap (at_ "root" [.field 0]) (via "cursor"), .scopeExit []] [5],
         nd [.scopeExit [["root", "go", "cursor"]]] [6],
         nd [retStatus 0] []] }] }
 
-#eval expectVerdict "an exchange of a possible ancestor is chapter 7's to accept" probeAncestorExchange none
-#guard !programArgsApart pcells probeAncestorExchange.pr probeAncestorExchange.prog
+#eval expectVerdict "an exchange with a possible descendant is chapter 7's to accept" (probeAncestorExchange false) none
+#eval expectVerdict "an exchange with a possible ancestor is chapter 7's to accept" (probeAncestorExchange true) none
+#eval expectNone "exchanges through a cursor the argument premise does not refuse"
+  ([false, true].filterMap fun first =>
+    let L := probeAncestorExchange first
+    if programArgsApart pcells L.pr L.prog then some s!"cursor first: {first}" else none)
 
 /-! ## A reference below a cursor, at a loop that rebinds neither [REF-1, REF-2] -/
 

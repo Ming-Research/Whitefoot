@@ -6570,8 +6570,11 @@ def boxBeforeUpdate : Lowered :=
 Two backedges bind `r` to different fields. With the referent step they
 contribute a cover of `slots`. Without it they contribute a cover of
 `pair`, the reference variable. The run takes the exit on the first
-visit, with `r` still naming field 0. As for `headSwap`, supply the row
-for the exchange. Vary only the destination of its first write. -/
+visit, with `r` still naming field 0. The exchange is with `z`, another
+binding: a cover of `slots` may equal or hold `slots.1`, so an exchange with
+that field would miss the argument premise too [OP-11]. As for `headSwap`,
+supply the row for the exchange. Vary only the destination of its first
+write. -/
 
 def swapThroughCover (throughRef writeBinding : Bool) : Lowered :=
   let field := fun i => if throughRef then via "pair" [.field i] else at_ "pair" [.field i]

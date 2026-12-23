@@ -481,7 +481,6 @@ private theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Sto
   exact ⟨old, ks, by rw [stored, written], oldSel,
     mapped w.loc below paths.known (by rw [places, base]; exact holds), paths.suffix⟩
 
-omit [DecidableEq Ty] in
 /-- A fresh resolution through a reference walks the steps written after its
 referent step from what the reference's binding selects. -/
 private theorem held_fold {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty}
@@ -1764,7 +1763,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         have member := List.mem_of_find?_eq_some found
         have named : h.name = r := by simpa using List.find?_some found
         obtain ⟨steps, shape, ref⟩ := RowBinding.holder_shape hr
-        refine ⟨h, found, member, valid, by simp [refWrites, Ev.boundRefs], fun _ _ he => by cases he,
+        refine ⟨h, found, member, valid, by simp [refWrites, Ev.boundRefs], fun _ _ he => (by cases he),
           fun j hj y hy _ l' hl' => ?_⟩
         rw [inside0, List.getElem?_append_left hj, hl] at hy
         rcases before_last hy with hy | rfl | rfl | ⟨rfl, rfl⟩
@@ -1775,12 +1774,12 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         · exact answers_read rfl l' hl' _
         · refine ⟨fun _ => .inr (.inl ⟨steps, ?_, fun l mem => ?_⟩), fun w => by simp at w⟩
           · have reached := read_reaches (h := h) (steps := steps) events
-              (sa := ⟨.read, resolve (d.captures pre).input q, false, some q⟩)
+              (sa := ⟨.read, resolve (d.captures pre).input q0, false, some q0⟩)
               (left := (resolveAccesses d.context (d.captures pre).input p ++
-                resolveAccesses d.context (d.captures pre).input q) ++
+                resolveAccesses d.context (d.captures pre).input q0) ++
                   [⟨.read, resolve (d.captures pre).input p, false, some p⟩])
               (right := [⟨.write, resolve (d.captures pre).input p, false, some p⟩,
-                ⟨.write, resolve (d.captures pre).input q, false, some q⟩])
+                ⟨.write, resolve (d.captures pre).input q0, false, some q0⟩])
               (by simp only [evAccesses, List.append_assoc, List.cons_append, List.nil_append]) rfl rfl
               (by rw [named]; exact shape) (by rw [named]; exact ref)
             rw [List.length_append] at reached

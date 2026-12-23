@@ -1,0 +1,46 @@
+# Runs W1471's exchange checks on the model of its merge base, where they must
+# fail. Removed before W1471 merges.
+name: tmp-1471-before
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  before:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f771919ba59f81211d2a3c4ab2291d932fdb77c4
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: work-files
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Run the new checks on the merge base's model
+        run: |
+          cp work-files/proof/Fixtures/ExchangeRuns.lean work-files/proof/Fixtures/OwnershipProbes.lean proof/Fixtures/
+          rm -rf work-files
+          cd proof
+          status=0
+          for m in ExchangeRuns OwnershipProbes; do
+            perl ../.github/run-check.pl "before-$m" lake build "Fixtures.$m" > "$RUNNER_TEMP/$m" 2>&1 || status=1
+            echo "=== $m"
+            grep -n -A12 "Fixtures/$m.lean" "$RUNNER_TEMP/$m" | cut -c1-3000 || true
+            tail -4 "$RUNNER_TEMP/$m"
+          done
+          exit "$status"

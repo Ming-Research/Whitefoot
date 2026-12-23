@@ -2083,13 +2083,17 @@ private def exchangeAddresses (L : Lowered) : Option (Bool × Bool) := do
       store events ctl,
     eventSelectionsMatch c Sym.own f.act (stepStoreBefore L m) (RowEvent.accesses events) a 0 0 node.evs)
 
+/-- For the exchange at node 1: whether the program misses its equal types and
+its targets' exclusion of ancestry, both of which OP-11 needs, and nothing
+else; whether the second operand is read and written at one address; and its
+`exchangeAddresses`. -/
 private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool × Bool) := do
   let (_, _, .ok _ events _) ← stepAt L (0, 1) | none
   let [p, q, w, x] := (RowEvent.accesses events).drop 2 | none
   guard (p.kind == .read && q.kind == .read && w.kind == .write && x.kind == .write && p.place == w.place)
   return (premisesMissed L == ["callsTyped"] && !programArgsApart cells L.pr L.prog, q.place == x.place, (← exchangeAddresses L))
 
-#eval expectEq "exchange: premises but the equal types, second operand at the same address, selected addresses, saved addresses"
+#eval expectEq "exchange: premises but the equal types and the targets' relation, second operand at the same address, selected addresses, saved addresses"
   ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
   [some (true, true, true, true), some (true, true, false, true), some (true, false, true, false)]
 
