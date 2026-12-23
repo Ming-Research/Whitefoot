@@ -6,28 +6,30 @@ that of arm Pairs.
 
 ## Answer
 
-Arm Paths accepts every probe the active checker accepts but one,
+Arm Own accepts every probe the active checker accepts but one,
 `joined-count-two-joins`, passes every suite, and proves nine obligations of
 Firn that are open without it. It bounds the integers and lengths a joined value
-holds through struct fields, `Box` contents and at most one enum's payload, the
-payload's under the condition that the value holds the variant: by constants, by
-values that no join made, and by other parts of the same joined value. It is
-over criterion 5 on one program: Snowghost's derivation takes 7.1% longer, where
-5% is allowed.
+holds, itself or through struct fields, `Box` contents and at most one enum's
+payload, the payload's under the condition that the value holds the variant: by
+constants, by values that no join made, and by other parts of the same joined
+value. It is over the 5% of criterion 5 on two programs: the derivation takes
+7.0% longer on Snowghost and 5.2% longer on Halo.
 
-That cost is of lengths outside payloads, which STATE-4 already bounds and the
-checker does not. Arm Measured, Paths without payload lengths and `Box`
-integers, costs the same. Arm Early, which has no length below a joined value,
-meets the whole criterion and refuses eight programs the active checker accepts.
-All, Fields and Fixed accept fewer programs. Forms and Parts fail criterion 4,
-and Pairs, which has Early's bounds and more places, exceeds the 5% of
-criterion 5 on Firn in one run of two.
+Most of that is of lengths outside payloads, which STATE-4 already bounds and
+the checker does not. Arm Narrow, which has those lengths as STATE-4 states them
+and payload integers by constants, takes 6.0% and 4.5% longer, and proves the
+same nine obligations. Arm Early, which has no length below a joined value, meets
+the whole criterion and refuses eight programs the active checker accepts. All,
+Fields and Fixed accept fewer programs. Forms and Parts fail criterion 4, and
+Pairs, which has Early's bounds and more places, exceeds the 5% of criterion 5
+on Firn in one run of two.
 
 The owner chose bounds of payload integers by constants (#1654), which is arm
 All. The overseer chose Fixed's wider range for the owner (#1754,
-`bounds-scope`); the owner has not agreed to it. The relations between two
-parts go beyond both choices. So do payload lengths and `Box` integers. The lengths outside
-payloads need no choice: STATE-4 states them.
+`bounds-scope`); the owner has not agreed to it. That option speaks of integers
+alone. So the relations between two parts, payload lengths, `Box` integers, and
+the bounds of a length by another value or part go beyond both choices. The
+other bounds of lengths outside payloads need no choice: STATE-4 states them.
 
 ## Runs
 
@@ -43,6 +45,8 @@ payloads need no choice: STATE-4 states them.
 | [51212070273](https://github.com/Ming-Research/Whitefoot/actions/runs/51212070273) | `3767e762f` | Paths corrected, and Flat; one ledger entry and two tests failed |
 | [51215793433](https://github.com/Ming-Research/Whitefoot/actions/runs/51215793433) | `a6dc754c9` | answers nothing: no arm formed a part |
 | [51217916591](https://github.com/Ming-Research/Whitefoot/actions/runs/51217916591) | `52e2b5d28` | Measured, Paths, Flat; every job passed |
+| [51220745544](https://github.com/Ming-Research/Whitefoot/actions/runs/51220745544) | `a788dbd3a` | Narrow, Paths, Own; the chains did not build and one place was not formed |
+| [51222805637](https://github.com/Ming-Research/Whitefoot/actions/runs/51222805637) | `35f037ba7` | Narrow, Paths, Own corrected; every job passed |
 
 The prototypes are on no branch. The probe verdicts of the first two runs are
 not used: the prototype kept its arm per thread while the checker judges
@@ -240,6 +244,64 @@ Paths finds its parts from what the inputs' facts name and what their
 constructions build. It also keeps a part that one input relates to another
 value while another input knows only its type, which Early dropped, and the
 parts of a named constant.
+
+## A container's own length, and the narrow scope
+
+The eleventh and twelfth runs. Every number here is of the twelfth, on main at
+`2093f7496`.
+
+The eleventh run refused `own-measure-below-parameter-two-joins` in Own too. The
+container there is delivered by a value `if`, so no binding holds it at the
+join, and the prototype took parts only of values of a declared type. The
+twelfth forms that place in Narrow, Paths and Own, and the probe is accepted.
+Main has the same gap: it refuses even a constant bound of such a length.
+
+| Probe | Active | Off | Narrow | Paths | Own |
+| --- | --- | --- | --- | --- | --- |
+| `own-measure-below-constant-two-joins` | yes | REL-6 | yes | yes | yes |
+| `own-measure-below-parameter-two-joins` | yes | REL-6 | REL-6 | REL-6 | yes |
+| `own-measure-not-shrunk-by-branches` | yes | yes | yes | yes | yes |
+| `neg-own-measure-one-wider`, `neg-own-measure-one-past-parameter` | FN-9 | REL-6 | REL-6 | REL-6 | REL-6 |
+| `measure-struct-field-two-joins`, `measure-box-two-joins`, `measure-not-shrunk-by-branches` | yes | REL-6 | yes | yes | yes |
+| `measure-index-below-length-two-joins`, `measure-payload-two-joins`, `box-integer-two-joins` | yes | REL-6 | REL-6 | yes | yes |
+
+Own answers every other probe as Paths does, and no arm accepts a `neg-*` probe.
+
+The suites pass with Narrow and with Own as the default: `semantic::` (2,496),
+`driver::draft_rules` (140), the ledger walk (5) and the corpus groups (37).
+
+The literals' greatest growth per doubling:
+
+| Chain | Off | Narrow | Paths | Own |
+| --- | --- | --- | --- | --- |
+| `q-own` | 3.89 | 3.86 | 3.86 | 3.51 |
+| `q-own-ladder` | 2.77 | 2.74 | 2.74 | 3.48 |
+| `q-own-steps` | 3.81 | 3.81 | 3.81 | 3.91 |
+| `q-box` | 3.89 | 3.88 | 3.52 | 3.52 |
+| `q-box-ladder` | 2.77 | 2.76 | 3.51 | 3.51 |
+| `q-box-steps` | 3.73 | 3.81 | 3.90 | 3.90 |
+
+Over all chains it is 3.96 with Own, on `q-pair-wide`. Own proves the goal of
+`q-own-ladder`, which Paths leaves open.
+
+| Over Off | Narrow | Paths | Own |
+| --- | --- | --- | --- |
+| Firn, literals | -23.3% | -22.3% | -21.9% |
+| Firn, seconds | -0.9% | -0.5% | -0.4% |
+| Halo, literals | -1.6% | -0.1% | +0.4% |
+| Halo, seconds | +4.5% | +4.8% | **+5.2%** |
+| Snowghost, literals | +2.6% | +3.3% | +3.3% |
+| Snowghost, seconds | **+6.0%** | **+7.0%** | **+7.0%** |
+| Firn, obligations proved (Off 10,703 of 10,719) | 10,712 | 10,712 | 10,712 |
+
+Over Paths, Own adds at most 0.5% of the literals and 0.3% of the seconds, and
+changes no answer. So Own keeps to its criterion and is taken: a container's own
+length gets the forms every other length gets.
+
+The nine obligations Narrow proves are the nine listed above, by name. So the
+scope chosen in #1654 with the lengths STATE-4 already bounds is enough for
+Firn. All that Own has beyond Narrow costs at most 2.0% of the literals and 0.9%
+of the seconds.
 
 ## What stays without a bound
 
