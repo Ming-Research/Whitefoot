@@ -40,7 +40,7 @@ fn answer(condition: &Condition) -> Answer {
 }
 
 fn steps(left: Step, right: Step) -> Position {
-    position(left, right, &same, |condition, _| {
+    position(left, right, [None, None], &same, |condition, _| {
         Ok::<_, Infallible>(answer(&condition))
     })
     .unwrap_or_else(|never| match never {})
@@ -571,7 +571,7 @@ impl Judge for Valued<'_> {
     }
 
     fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
-        position(left, right, &same, |condition, left_first| {
+        position(left, right, [None, None], &same, |condition, left_first| {
             let held = self
                 .facts
                 .iter()

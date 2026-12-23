@@ -197,7 +197,6 @@ pub(crate) fn kind(function: &CheckedFunction, record: &ObligationRecord) -> Rec
             ObligationFamily::ExchangeSeparation(_) => RecordKind::ExchangeSeparation,
             ObligationFamily::ReferencePreservation(_) => RecordKind::ReferencePreservation,
             ObligationFamily::AtomicTargetSeparation(_) => RecordKind::AtomicTargets,
-            _ => RecordKind::Condition,
         },
         // [TYPE-11] a construction's type invariants are requirements the
         // function owes itself.

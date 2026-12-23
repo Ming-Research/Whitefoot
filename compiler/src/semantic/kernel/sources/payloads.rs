@@ -165,6 +165,8 @@ pub(crate) fn payload(
             None => written_clause(formed),
         },
         Claim::Instance(_) => written_clause(formed),
+        // Its records are reported by the paths they compare.
+        Claim::Separation(_) => described("the places stay apart"),
     };
     let first_not_derived = match (contract, &judged.endpoint, judged.residual.first()) {
         (false, _, _) => None,
@@ -255,7 +257,7 @@ fn routes(
         }
         Claim::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
         Claim::Instance(instance) => instance.named(),
-        Claim::Defined(_) => Vec::new(),
+        Claim::Defined(_) | Claim::Separation(_) => Vec::new(),
     };
     let range = matches!(formed.goal.claim, Claim::Clause { .. } | Claim::Instance(_));
     let requirement = match &formed.goal.claim {

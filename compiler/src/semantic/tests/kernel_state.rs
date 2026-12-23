@@ -23,6 +23,7 @@ use crate::semantic::kernel::state::accesses::{Access, AccessKind};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare, position};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
+use crate::semantic::kernel::state::sides::Through;
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
