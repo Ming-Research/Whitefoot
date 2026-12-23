@@ -123,6 +123,18 @@ importers are the three not built, and the record of the failed build left
 exactly three out. Choosing the start took 7.5 and 10.5 s, of which fetching
 the history was 6.1 and 7.6 s.
 
+[Run 51409188610](https://github.com/Ming-Research/Whitefoot/actions/runs/51409188610)
+kept a failed build and resumed from it. With one definition added to
+`OwnershipCases` and a wrong proof in `ScopeExitResearch`, a Xeon 6975P-C built
+31 modules in 122.69 s and failed at the wrong proof. The next
+commit corrected the proof. Its check, on an EPYC 9V74, chose the failed build
+(estimated at 89 s) over main's (690 s) and built 8 modules in 30.62 s:
+`ScopeExitResearch`, its importers `StateRootsHeld`, `Fixtures` and `Runs`,
+and the four roots that wait for `Whitefoot:shared`, which the failed build
+had not relinked. No module that the failed build finished was built again.
+The choices of this run took 10.8, 0.8, 1.0 and 3.0 s. Fetching the history
+was 8.1 s of the first, and the others already had it.
+
 ## Room for the entries
 
 An entry is 815 MB. GitHub keeps 10 GB for the repository and evicts the

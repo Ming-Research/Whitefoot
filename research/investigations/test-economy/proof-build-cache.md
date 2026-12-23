@@ -847,7 +847,9 @@ last took the least time, or from one of main's history where it has none.
 before a merge included. `fast.yml` keeps its cold and wide builds, and of a
 failed one the modules it finished. Formal checks start only from builds of
 `proof.yml`. The repository's cache limit is 30 GB, raised from GitHub's free
-10 GB on 2026-12-23. The policies in the sections above and below are the
+10 GB on 2026-12-23. It needs a budget for the space above 10 GB, since GitHub
+makes the cache read-only once the budget is spent. The organization's Actions
+budget is 5 USD a month and stops use beyond it. The policies in the sections above and below are the
 earlier ones.
 
 ## A fast build shared within one work
