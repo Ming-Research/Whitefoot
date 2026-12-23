@@ -48,7 +48,7 @@ theorem newInputs_mem {st T : State σ} {input : String → Option Held} {x : St
     simp at h
   | false =>
     rw [hh] at h
-    simp only [Bool.false_eq_true, if_false] at h
+    simp only [Bool.false_eq_true, ↓reduceIte] at h
     split at h
     · next old before src row hk =>
       cases h
@@ -204,7 +204,6 @@ theorem shown_parts {st : State σ} {info : CallInfo σ} {u : SValuation} {a a' 
   rw [hany, hcap, hty] at h1
   have h2 := List.all_eq_true.1 (show (observed st d (a.inputs d) a.entry ty (captureContents a'.store c)).all _ = true
     from h1) part hp
-  dsimp only at h2
   rw [physical_placeOf, hz, Option.all_some, Bool.or_eq_true] at h2
   rcases h2 with h2 | h2
   · obtain ⟨⟨r', y⟩, hy, h3⟩ := List.any_eq_true.1 h2
@@ -511,7 +510,8 @@ theorem callWritesCovered : CallWritesCovered := by
   have hcu : CoversUnder σ st a u := by
     rw [hu]
     exact coversUnder_supply _ newInputs_fresh hc
-  have R : Returned st info u a a' := returned_of he (congrArg SValuation.place hu) (congrArg SValuation.took hu) hret
+  have R : Returned st info u a a' := returned_of he (Eq.trans (congrArg SValuation.place hu) rfl)
+    (Eq.trans (congrArg SValuation.took hu) rfl) hret
   have hinputs : ∀ n ∈ T.nodes, st.has n.name = false → ∀ old before src row,
       n.kind = .ver (.region old before src row) → u.own n.name = rootContent st a' src.root := by
     intro n hn hs old before src row hk

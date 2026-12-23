@@ -239,10 +239,10 @@ theorem protected_parts {st : State σ} {b : ArrivalAt σ} {d : FormalReads} {ve
   unfold PartApart
   split
   · rename_i hpre
-    rw [if_pos hpre] at h3
+    rw [ite_eq_left hpre] at h3
     simpa using h3
   · rename_i hpre
-    rw [if_neg hpre] at h3
+    rw [ite_eq_right hpre] at h3
     rw [overlaps_comm]
     simpa using h3
 
