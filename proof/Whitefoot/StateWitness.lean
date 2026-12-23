@@ -10,7 +10,7 @@ the library's checks read, from a source's symbolic code (`SrcCode`): at each
 arrival over an edge of the code (`SrcCode.arrive`), each value of its own
 the edge makes, a version with no cases among them, holds what the store
 holds at the place of the root that holds it (`witnessOver`), what a call
-wrote at a place holds the store's content there (`witnessWrites`), and a
+wrote at a place holds the store's content there (`witnessArrive`), and a
 parameter's version at entry holds what the activation's entry store holds
 (`entryBaseOf`). An activation's witness (`Wit`) keeps those contents from
 one arrival to the next.
@@ -63,7 +63,10 @@ def witnessOver {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive σ) (p
 takes it: the store's content at the place the reference value selects, given
 to the version of the path taken among the value's paths [STATE-3, CALL-6].
 The place is read from the store, since the root's own new version has no
-content before this value is known. -/
+content before this value is known. `st` is the state after the call
+(`Arrive.called`): the point the arrival reaches need not have the reference
+value, as where the edge passes a loop's header, whose state is built from the
+entering one. -/
 def writtenHeld {σ : StateSetting} (st : State σ) (v : SValuation) (store : Store)
     (writes : List (String × String × SPath)) : List (String × Option Held) :=
   match writes with
@@ -80,16 +83,27 @@ def writtenHeld {σ : StateSetting} (st : State σ) (v : SValuation) (store : St
       (st.targetsOf st.nodes.length r).zipIdx.map fun (t, i) =>
         (State.writtenVersion ver i, if t.selected v memo then held else none)
 
-/-- The witness with what an edge's call wrote (`writtenHeld`). -/
-def witnessWrites {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive σ) (v : Wit → SValuation)
-    (store : Store) : Wit :=
+/-- The witness after an edge of the code, `state` giving the state of each
+point and `st` that of the point it reaches: the values the edge makes, then
+what its call wrote (`writtenHeld`), then the header's own values
+(`Arrive.headerStart`), since an offset in the call's reference reads the
+header's versions of the iteration that made the call. -/
+def witnessArrive {σ : StateSetting} (state : SPt → Option (State σ)) (st : State σ) (w : Wit) (x : Arrive σ)
+    (place : String → Option Place) (v : Wit → SValuation) (store : Store) : Wit :=
   match x.writes with
-  | [] => w
-  | ws => (writtenHeld st (v w) store ws).foldl (fun w (n, held) =>
+  | [] => witnessOver st w x place store
+  | ws =>
+    let n := x.headerStart.getD x.owns.length
+    let w := witnessOver st w { x with owns := x.owns.take n } place store
+    let written := match x.called.bind state with
+      | some after => writtenHeld after (v w) store ws
+      | none => []
+    let w := written.foldl (fun (w : Wit) (n, held) =>
       let own := w.own.filter (·.1 != n)
       { w with own := match held with
           | some h => (n, h) :: own
           | none => own }) w
+    witnessOver st w { x with owns := x.owns.drop n } place store
 
 /-- The valuation an arrival of activation `act` at `pt` reads under the
 witness `w`: a parameter's version at entry from the activation's entry store

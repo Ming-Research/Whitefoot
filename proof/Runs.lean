@@ -913,7 +913,9 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
           let place := placesAt store act c.referent
           -- The call's result and the values the edge makes hold before the
           -- relations on the way are read; the header's own values only after
-          -- its batch, read in the state at the end of the incoming edge; and
+          -- its batch, read in the state at the end of the incoming edge. What
+          -- the call wrote is found in the state after the call, since the
+          -- point reached need not have the call's reference; and
           -- the join's input once every read on the way is made.
           let (edgeOwns, headerOwns) := match x.headerStart with
             | some i => (x.owns.take i, x.owns.drop i)
@@ -924,10 +926,10 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
           let setOwn : Witness → String × String → Witness := fun w (n, r) =>
             w.set (isBase n) n (heldAt store place r)
           let w := edgeOwns.foldl setOwn w
-          let w := match x.writes, hop.target with
-            | _ :: _, some t =>
+          let w := match x.writes, x.called.bind (c.targets[·]?) with
+            | _ :: _, some after =>
               let (_, v) := w.atPoint c act dst store entry
-              (writtenHeld t.state v store x.writes).foldl (fun w (n, h) => w.set false n h) w
+              (writtenHeld after.state v store x.writes).foldl (fun w (n, h) => w.set false n h) w
             | _, _ => w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
           let w := headerOwns.foldl setOwn w
@@ -1653,6 +1655,20 @@ def joinProbeProblems : List String :=
         else [s!"the join under {what} probe: {w.cover.arrivals} arrivals decided, the machine reports {w.seen}"])
     | _ => []
 
+/-- A loop whose last statement calls a function that writes `c`, which the
+loop's invariant reads: the call's arrival passes the header to the body's
+first point, whose state comes from the one that entered the loop and has
+nothing of the call [STATE-5]. The reference is formed in the call, bound in
+the body, or bound before the loop. -/
+def callAtLoopEndProblems : List String :=
+  [("formed in the call", "", ["    bump(slot: &c);"]),
+   ("bound in the body", "", ["    let h = &c;", "    bump(slot: h);"]),
+   ("bound before the loop", "  let h = &c;\n", ["    bump(slot: h);"])].flatMap fun (what, before, last) =>
+    monitoredRunProblems s!"call at a loop's end, its reference {what}," <|
+      "fn bump(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 3_u64;\n}\n\n" ++
+      matchProbeMain (["  let c = 1_u64;\n" ++ before ++ "  loop (", "    invariant small: c <= 9_u64;", "  ) {",
+        "    if c == 9_u64 {", "      break;", "    }"] ++ last ++ ["  }"])
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1867,7 +1883,8 @@ def main : IO UInt32 := do
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
   problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
     matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray ++ payloadValueProblems.toArray ++
-    referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray
+    referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray ++
+    callAtLoopEndProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0

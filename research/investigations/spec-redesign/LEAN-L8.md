@@ -3675,9 +3675,8 @@ makes its steps:
   creates or `shared_share` shares (a value of its own), and of a starting
   call, whose arguments the start evaluates and whose result its join point
   (phase 5) binds as a value of its own;
-- `set` of a binding, of an element and through a reference whose referent
-  root the code knows: a reference parameter's `x^`, or an atomic
-  statement's state;
+- `set` of a binding, of a part of one, and of a place reached through any
+  reference, whether or not the code knows the root it refers to;
 - an expression statement, a conditional, an ordinary loop, `break`,
   `continue` and an invariant statement;
 - a return of any expression whose activation goes on to phase 4, with the
@@ -3741,7 +3740,11 @@ written (`Fixtures/FirstCaseStates.lean`, the first control).
 Each arrival (`Arrive`) records the join input and the returned result.
 `Arrive.writes` records each place the edge's call writes by the reference
 value the callee writes through and the path below it, and the arrival reads
-what the store holds there (`writtenHeld`). A call that writes a run of
+what the store holds there (`writtenHeld`). It finds that place in the state
+just after the call (`Arrive.called`), before the header's own values change.
+The state of the point the edge reaches need not have the reference, as where
+a loop ends in the call and the edge passes the loop's header
+(`callAtLoopEndProblems` in `Runs.lean`). A call that writes a run of
 elements has no such record, and `unformedCalls` lists it.
 `Arrive.owns` pairs each other value the edge makes, including each
 version with no cases, with its root. These include an object's handle, a

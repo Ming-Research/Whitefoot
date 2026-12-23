@@ -35,6 +35,9 @@ structure SPt where
 /-- The machine point of the symbolic code at a point of the rows. -/
 def SPt.of (pt : SourcePt) : SPt := { fn := pt.fn, pos := pt.pos, phase := pt.phase }
 
+/-- The point after an edge's call, from which the edge's walk goes on. -/
+def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }
+
 /-- The invariant statements a walk passes from `start`, each a point of its
 own, up to a loop's header if it passes one: the points, the last one with
 the acts still to make, and the loop and what the walk passes after its
@@ -101,6 +104,9 @@ structure Arrive (σ : StateSetting) where
   /-- Each place the edge's call writes [CALL-6]: the version's name, the
   reference value the callee writes through and the path below it. -/
   writes : List (String × String × SPath) := []
+  /-- The point after the edge's call, before anything else the edge passes.
+  Its state has each reference value `writes` names. -/
+  called : Option SPt := none
   reads : List (ReadSite σ) := []
   afterHeader : List (ReadSite σ) := []
 
@@ -312,7 +318,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
         let (pts0, start) : List (SPt × Into σ SPt) × (SPt × List (Act σ)) :=
           match e.call with
           | some c =>
-            let cp : SPt := { s with tag := s!"call {e.k}" }
+            let cp := e.callPoint
             let (leaves, after) := c.after.partition fun
               | .leave _ => !e.passed.isEmpty
               | _ => false
@@ -376,7 +382,8 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
           owns := e.owns,
           writes := e.call.toList.flatMap fun c =>
             (callWrites σ c.info).zipIdx.filterMap fun ((ref, row), i) =>
-              if row.selection == .whole then some (c.info.writeName i, ref, row.path ++ row.suffix) else none }
+              if row.selection == .whole then some (c.info.writeName i, ref, row.path ++ row.suffix) else none,
+          called := e.call.map fun _ => e.callPoint }
       ((e.src, e.dst), a.withHeader last hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1),

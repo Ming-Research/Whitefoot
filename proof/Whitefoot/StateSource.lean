@@ -15,8 +15,9 @@ read of a place, its subscript offsets first, field and payload steps being
 steps of its path, a consuming read, a reference's
 formation, an operation row named by its spelling with the type arguments its
 call writes, and a construction from its fields' values. A place reached through a
-reference binding whose referent root the code knows reads that root, and a
-write of it is a write through the reference.
+reference binding whose referent root the code knows reads that root. Through
+any other reference it is read, and referred to again, by the reference's
+value. A write of either is a write through the reference (`Act.through`).
 -/
 
 namespace Kernel
