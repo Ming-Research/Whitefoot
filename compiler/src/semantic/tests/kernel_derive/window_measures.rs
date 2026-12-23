@@ -9,6 +9,7 @@ use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRootKey, IrTerminator};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::derive::instances::ATOMS;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis_with};
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Sum, Written, compare};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
@@ -62,7 +63,7 @@ fn a_length_a_row_leaves_keeps_the_bounds_of_a_read() {
             let [length, capacity] = [CheckedMeasure::Length, CheckedMeasure::Capacity]
                 .map(|measure| held(&kept, &mut state, after, window, &[Step::Deref, Step::Measure(measure)]));
             for (what, goal) in [
-                ("0 <= len", compare(&Sum::constant(0), Written::LessEqual, &Sum::term(length))),
+                ("0 <= len", compare(&Sum::constant(Num::ZERO), Written::LessEqual, &Sum::term(length))),
                 ("len <= cap", compare(&Sum::term(length), Written::LessEqual, &Sum::term(capacity))),
             ] {
                 let (decided, _) = basis_with(&mut state, after, &given, Some(&goal)).expect("judged");
