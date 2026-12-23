@@ -25,14 +25,14 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 /-- An event whose control writes its result to binding `y` after the row. -/
 def ResultEv (e : Ev Ty) (y : String) : Prop :=
   (∃ f args ws, e = .call f args ws (some y) false) ∨ (∃ src t, e = .share y src t) ∨
-    (∃ g, e = .handle y g) ∨ e = .joinOne y
+    (∃ g, e = .handle y g) ∨ e = .joinOne y ∨ ∃ t, e = .input y t
 
 omit [DecidableEq Ty] in
 theorem ResultEv.valueWrites {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
-  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl <;> simp [Ev.valueWrites]
+  rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl | ⟨t, rfl⟩ <;> simp [Ev.valueWrites]
 
 /-- The event a pending destination comes from: the binding a call's, a creation's, a
-further handle's or a join's result goes to, or the one place the target of an update
+further handle's, a join's or an input's result goes to, or the one place the target of an update
 selects. -/
 theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
@@ -41,10 +41,21 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     (hq : q ∈ ctl.pendingDest) :
     (∃ e y, evs.getLast? = some e ∧ ResultEv e y ∧ q = Place.binding act y) ∨
     (∃ p f args ws, evs.getLast? = some (.update p f args ws) ∧ ctl.pendingDest = [q]) := by
-  unfold controlMatches at hc
-  generalize nodeReleases c st0 evs = pair at hc
-  obtain ⟨rels, ends⟩ := pair
   cases ctl
+  case input dest n =>
+    simp only [Control.pendingDest, List.mem_singleton] at hq
+    obtain ⟨x, t, hl, eq, _⟩ := controlMatches_input hc
+    exact .inl ⟨_, x, hl, .inr (.inr (.inr (.inr ⟨t, rfl⟩))), hq.trans eq⟩
+  case host name args waits dest writes n =>
+    simp only [Control.pendingDest, List.mem_singleton] at hq ⊢
+    obtain ⟨_, last⟩ := controlMatches_host hc
+    rcases last with ⟨g, actual, ws, x, hl, _, eq⟩ | ⟨p, g, actual, ws, hl, _, _⟩
+    · exact .inl ⟨_, x, hl, .inl ⟨g, actual, ws, rfl⟩, hq.trans eq⟩
+    · exact .inr ⟨p, g, actual, ws, hl, by rw [hq]⟩
+  all_goals
+    unfold controlMatches at hc
+    generalize nodeReleases c st0 evs = pair at hc
+    obtain ⟨rels, ends⟩ := pair
   case call entry args dests resume =>
     simp only [Control.pendingDest] at hq ⊢
     have h := (Bool.and_eq_true_iff.mp hc).2
@@ -98,7 +109,7 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     split at h
     · rename_i x hl
       simp only [Bool.and_eq_true, beq_iff_eq] at h
-      exact .inl ⟨_, x, hl, .inr (.inr (.inr rfl)), h.1⟩
+      exact .inl ⟨_, x, hl, .inr (.inr (.inr (.inl rfl))), h.1⟩
     · contradiction
   all_goals simp [Control.pendingDest] at hq
 

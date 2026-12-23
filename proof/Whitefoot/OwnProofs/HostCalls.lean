@@ -379,6 +379,70 @@ theorem produce_step {m n : Machine P} {s : StrandId} {holding : List ObjId} {k 
     simp only [hw, Except.map, Except.ok.injEq] at h
     exact ⟨u, rfl, h.symm⟩
 
+omit [DecidableEq Ty] [Code C P] in
+/-- Marking events as the host's keeps their kinds. -/
+theorem mark_kinds (m : Machine P) (n : Nat) :
+    (m.markHost n).trace.toList.map Event.kind = m.trace.toList.map Event.kind := by
+  unfold Machine.markHost
+  simp only [Array.toList_append, Array.toList_map, Array.toList_extract, List.extract_eq_take_drop,
+    List.drop_zero, Nat.sub_zero, List.map_append, List.map_map]
+  have whole : List.take (m.trace.size - n) (List.drop n m.trace.toList) = List.drop n m.trace.toList := by
+    apply List.take_of_length_le
+    rw [List.length_drop, Array.length_toList]
+    exact Nat.le_refl _
+  rw [whole]
+  have same : (Event.kind ∘ fun e : Event => { e with byHost := true }) = Event.kind := rfl
+  rw [same, ← List.map_append, List.take_append_drop]
+
+omit [DecidableEq Ty] [Code C P] in
+/-- The last binding of a root is read from the kinds of the events alone. -/
+theorem lastBind_kinds {t t' : History} (h : t'.toList.map Event.kind = t.toList.map Event.kind) (r : Root) :
+    lastBind t' r = lastBind t r := by
+  have size : t'.size = t.size := by
+    have := congrArg List.length h
+    rwa [List.length_map, List.length_map, Array.length_toList, Array.length_toList] at this
+  have kinds : ∀ i : Nat, (t'[i]?).map Event.kind = (t[i]?).map Event.kind := by
+    intro i
+    have := congrArg (fun l : List EvKind => l[i]?) h
+    simpa only [List.getElem?_map, Array.getElem?_toList] using this
+  unfold lastBind
+  rw [size]
+  congr 1
+  funext acc i
+  have k := kinds i
+  cases h1 : t'[i]? with
+  | none =>
+    cases h2 : t[i]? with
+    | none => rfl
+    | some b =>
+      rw [h1, h2] at k
+      cases k
+  | some a =>
+    cases h2 : t[i]? with
+    | none =>
+      rw [h1, h2] at k
+      cases k
+    | some b =>
+      rw [h1, h2] at k
+      have k : a.kind = b.kind := Option.some.inj k
+      dsimp only
+      rw [k]
+
+omit [DecidableEq Ty] in
+/-- The host's production of an outcome changes the strand that waits for it
+in its mode alone. -/
+theorem produced_strands {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
+    (step : stepAt c env m (.host s) = some m') :
+    ∃ st k dest writes next, m.ended = none ∧ m.strand? s = some st ∧ st ∈ m.strands ∧ st.id = s ∧
+      st.completed = false ∧ st.mode = .host k dest writes next none ∧
+      m'.strands = setL m.strands
+        { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) } := by
+  obtain ⟨st, k, dest, writes, next, n, live, hs, hc, hm, hn, rfl⟩ := stepAt_host step
+  refine ⟨st, k, dest, writes, next, live, hs, List.mem_of_find?_eq_some hs,
+    (strandAt_some (xs := m.strands) hs).2, hc, hm, ?_⟩
+  show (n.setStrand _).strands = _
+  rw [setStrand_strands, produce_strands hn]
+
 /-! ## What a host call passes, writes and is given -/
 
 omit [DecidableEq Ty] in
@@ -397,8 +461,9 @@ theorem ownedFits_owned {tc : TypeCells Ty} {t : Ty} {v : Held} (h : ownedFits t
 
 /-- The event a host call ends its node with: a call or an update of a host
 function `cb` of its name that waits or not as it does, the values `hs` it
-passes, and the places it lets the host write, those `cb`'s row selects of
-them [HOST-2]. -/
+passes, each owned or one its argument forms, and the places it lets the host
+write, those `cb`'s row selects of them, each holding a value of its type
+[HOST-2]. -/
 theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store}
     {act : ActId} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
@@ -407,7 +472,20 @@ theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
     (passed : callArgsMatch c prog val store act st0 evs rows (.host name args waits dest writes n) = true) :
     ∃ e x cb hs, evs.getLast? = some e ∧ e.callee = some x ∧ prog[x.1]? = some cb ∧
       cb.host = some ⟨name, waits⟩ ∧ hostPassed c val store act e args = some hs ∧
-      writes = (hostWriteTargets c.tc cb hs).map (·.1) := by
+      writes = (hostWriteTargets c.tc cb hs).map (·.1) ∧
+      (∀ y ∈ hostWriteTargets c.tc cb hs, ∃ t v,
+        y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true) ∧
+      ∀ v ∈ hs, (∃ w, v = .owned w) ∨ ∃ tys eargs vs, v ∈ vs ∧
+        argsMatch c val store act (stateBeforeLast c st0 evs) tys eargs vs = true := by
+  have written : ∀ {f cb hs}, prog[f]? = some cb → hostWritesMatch c.tc prog store f hs writes = true →
+      writes = (hostWriteTargets c.tc cb hs).map (·.1) ∧ ∀ y ∈ hostWriteTargets c.tc cb hs, ∃ t v,
+        y.2 = some t ∧ store.get? y.1 = some (.owned v) ∧ fitsTy c.tc t v = true := fun hb h => by
+    simp only [hostWritesMatch, hb, Bool.and_eq_true, beq_iff_eq] at h
+    refine ⟨h.1, fun y hy => ?_⟩
+    obtain ⟨t, ty, some'⟩ := option_any (List.all_eq_true.mp h.2 y hy)
+    obtain ⟨w, held, fits⟩ := option_any some'
+    obtain ⟨v, rfl, fit⟩ := ownedFits_owned fits
+    exact ⟨t, v, ty, held, fit⟩
   obtain ⟨_, last⟩ := controlMatches_host matched
   have callee : ∀ {f}, hostCallee prog f name waits = true →
       ∃ cb, prog[f]? = some cb ∧ cb.host = some ⟨name, waits⟩ := fun h => by
@@ -417,9 +495,10 @@ theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
   · obtain ⟨cb, hb, host⟩ := callee hc
     simp only [callArgsMatch, hl] at passed
     obtain ⟨hs, given, both⟩ := option_any passed
-    have places := (Bool.and_eq_true_iff.mp both).2
-    simp only [hostWritesMatch, hb, beq_iff_eq] at places
-    exact ⟨_, (f, ws), cb, hs, hl, rfl, hb, host, given, places⟩
+    obtain ⟨formed, places⟩ := Bool.and_eq_true_iff.mp both
+    obtain ⟨places, fits⟩ := written hb places
+    exact ⟨_, (f, ws), cb, hs, hl, rfl, hb, host, given, places, fits,
+      fun v hv => .inr ⟨_, _, _, hv, formed⟩⟩
   · obtain ⟨cb, hb, host⟩ := callee hc
     simp only [callArgsMatch, hl, Bool.and_eq_true] at passed
     have inner := passed.1
@@ -431,10 +510,13 @@ theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P �
       | cons v rest =>
         simp only [tys, Bool.and_eq_true] at inner
         obtain ⟨hs, given, both⟩ := option_any inner.2
-        have places := (Bool.and_eq_true_iff.mp both).2
-        simp only [hostWritesMatch, hb, beq_iff_eq] at places
-        exact ⟨_, (f, ws), cb, .owned v :: hs, hl, rfl, hb, host, by simp only [hostPassed, given, Option.map_some],
-          places⟩
+        obtain ⟨formed, places⟩ := Bool.and_eq_true_iff.mp both
+        obtain ⟨places, fits⟩ := written hb places
+        refine ⟨_, (f, ws), cb, .owned v :: hs, hl, rfl, hb, host,
+          by simp only [hostPassed, given, Option.map_some], places, fits, fun z hz => ?_⟩
+        rcases List.mem_cons.mp hz with rfl | hz
+        · exact .inl ⟨_, rfl⟩
+        · exact .inr ⟨_, _, _, hz, formed⟩
 
 /-- What the environment gives the control a row ends with holds no reference
 [HOST-3, EXEC-7, REF-3]. -/
@@ -442,6 +524,21 @@ def supplied (env : Env) (m : Machine P) (o : StrandId) : Control P → Prop
   | .input _ _ => (env.inputs.inputValue o (m.counts o).inputs).targets = none
   | .host _ _ _ _ writes _ => env.inputs.hostValues o (m.counts o).hostCalls writes = true
   | _ => True
+
+omit [DecidableEq Ty] [Code C P] in
+/-- What the environment gives is read from the counts of the machine. -/
+theorem supplied_counts {env : Env} {m m' : Machine P} (h : m'.counts = m.counts) {o : StrandId}
+    {ctl : Control P} (k : supplied env m o ctl) : supplied env m' o ctl := by
+  cases ctl
+  case input =>
+    show (env.inputs.inputValue o (m'.counts o).inputs).targets = none
+    rw [h]
+    exact k
+  case host =>
+    show env.inputs.hostValues o (m'.counts o).hostCalls _ = true
+    rw [h]
+    exact k
+  all_goals exact trivial
 
 /-- Every value the environment gives a step of a realized run holds no
 reference (`HostValuesFit`). -/
@@ -470,7 +567,7 @@ theorem supplied_at {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat �
     rw [eq]
     rfl
   | host name args waits dest writes n =>
-    obtain ⟨e, x, cb, hs, hl, called, body, _, given, places⟩ := host_event matched passed
+    obtain ⟨e, x, cb, hs, hl, called, body, _, given, places, _⟩ := host_event matched passed
     simp only [controlValuesFit, hl, called, Option.bind_some, body, given, Bool.and_eq_true] at fit
     obtain ⟨outcome, values⟩ := fit
     obtain ⟨t, _, fits⟩ := option_any outcome
@@ -488,6 +585,29 @@ theorem supplied_at {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat �
     rw [eq]
     rfl
   | _ => exact trivial
+
+/-- Each place a row's call to the host lets the host write holds a value in
+the store the row leaves [HOST-2]. -/
+theorem written_value {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {n : P} (run : RunningFrame c env m s st f)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store evs (.host name args waits dest writes n)) :
+    ∀ q ∈ writes, ∃ v, store.get? q = some (.owned v) := by
+  obtain ⟨fn, j, _, hz⟩ := realizes_at hreal run
+  rw [row] at hz
+  obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hz
+  unfold stepActs at hacts
+  simp only [Bool.and_eq_true] at hacts
+  obtain ⟨_, _, _, _, _, _, _, _, _, places, fits, _⟩ :=
+    host_event hacts.2 (stepLeaves_parts hleaves).callArgsMatch
+  intro q hq
+  rw [places] at hq
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+  obtain ⟨_, v, _, held, _⟩ := fits y hy
+  exact ⟨v, held⟩
 
 /-- The outcome and the values the host writes for a strand that waits on it
 hold no reference. -/

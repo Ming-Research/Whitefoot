@@ -2389,6 +2389,14 @@ theorem plain_landing (d : RowRun C P Ty) (tin : TrackedIn d)
     · rename_i heq
       exact absurd (Ev.mem_of_getLast? heq) (ne _)
     · contradiction
+  case endExecution => trivial
+  case host name args waits dest writes n =>
+    have last := (Bool.and_eq_true_iff.mp control).2
+    split at last
+    · exact follow n (Bool.and_eq_true_iff.mp last).2
+    · simp only [Bool.and_eq_true] at last
+      exact follow n last.1.2
+    · contradiction
   all_goals
     first
     | contradiction

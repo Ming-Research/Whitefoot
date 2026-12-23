@@ -673,6 +673,11 @@ theorem waitEntryCannotDropDuty (view : Judgment Probe.Pt)
   exact refuse _ agreement (scriptStep _ 1 (by decide +kernel) (by decide +kernel))
     (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
+/-- The point a row's waiting host call resumes at. -/
+private def waitResumesAt : RowResult Probe.Pt → Option Probe.Pt
+  | .ok _ _ (.host _ _ true _ _ next) => some next
+  | _ => none
+
 /-- A waiting host call's row that consumes the place of a duty its point
 owes: the step goes on along the call's edge, which carries the duty and so
 keeps its place. -/
@@ -690,9 +695,19 @@ theorem hostWaitEntryCannotDropDuty (view : Judgment Probe.Pt)
   have lookup : before.strand? [] = some st := by rfl
   obtain ⟨st', f', lookup', head', act', point'⟩ :=
     frameAtRootLocation after ([], 0) (0, 2) (by decide +kernel)
-  obtain ⟨store, events, ran⟩ : ∃ store events,
+  have resumes : waitResumesAt
+      (execRow st.reach (Code.rowAt (consumesBeforeWait false) f.point f.act) before.store []) =
+        some (0, 2) := by decide +kernel
+  obtain ⟨store, events, name, args, dest, writes, ran⟩ : ∃ store events name args dest writes,
       execRow st.reach (Code.rowAt (consumesBeforeWait false) f.point f.act) before.store [] =
-        .ok store events (.host "clock" [] true (.binding ([], 0) "got") [] (0, 2)) := ⟨_, _, rfl⟩
+        .ok store events (.host name args true dest writes (0, 2)) := by
+    generalize execRow st.reach (Code.rowAt (consumesBeforeWait false) f.point f.act) before.store [] =
+      result at resumes
+    unfold waitResumesAt at resumes
+    split at resumes
+    · cases resumes
+      exact ⟨_, _, _, _, _, _, rfl⟩
+    · cases resumes
   obtain ⟨b, action, edge, matched⟩ := agreement.rows firstCaseEnv before reached st
     (List.mem_of_find?_eq_some lookup) rfl rfl rfl f rfl store events _ ran
   have next : b = (0, 2) := matched.2.1.1

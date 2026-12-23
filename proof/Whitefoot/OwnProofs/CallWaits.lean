@@ -3124,6 +3124,9 @@ private theorem RowContext.entryTargetAt (d : RowContext C P Ty) (row : RowEvent
       · rename_i control
         rw [control]
         exact RowShape.mem_of_guard hz
+      · rename_i control
+        rw [control]
+        exact RowShape.mem_of_guard hz
       · cases hz
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
     d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary

@@ -514,7 +514,10 @@ theorem frameStateOrigins_of_landing : StateOriginsLanding → FrameStateOrigins
       · obtain ⟨_, k⟩ := ready.2.1.mem f (List.mem_cons_of_mem _ below)
         exact originsAt_of_trackedAt (tracked_reheld
           (closed f (List.mem_cons_of_mem _ below) fn j b · pt hb) (k fn j b a pt hb ha))
-  | host => simp only [mode] at ready
+  | host k' dest writes p produced =>
+    simp only [mode] at ready
+    obtain ⟨_, k⟩ := ready.2.mem f hf
+    exact originsAt_of_trackedAt (k fn j b a pt hb ha)
 
 /-- Block L4 (#1642): the origins of the states every frame uses, from the
 step of one row (#1641). -/

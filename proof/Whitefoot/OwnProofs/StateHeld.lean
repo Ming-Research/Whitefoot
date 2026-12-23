@@ -571,7 +571,10 @@ theorem named_held (H : AtomicStackHolds) (reach : R.Reached m) (live : m.ended 
       · exact ((show NamesHeld R _ _ _ _ from ready.2.2) o named).1
       · obtain ⟨_, k⟩ := (ready.2.1.2.reheld [] fun x hx => closed x (List.mem_cons_of_mem _ hx)).mem g below
         exact ((show NamesHeld R _ _ _ _ from k) o named).1
-  | host => simp only [mode] at ready
+  | host k' dest writes p produced =>
+    simp only [mode] at ready
+    obtain ⟨_, k⟩ := ready.2.mem g hg
+    exact ((show NamesHeld R _ _ _ _ from k) o named).1
 
 /-- The place a strand waits for the host's outcome at is in no state but one
 the strand holds. -/

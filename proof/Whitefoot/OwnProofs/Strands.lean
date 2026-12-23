@@ -1116,6 +1116,21 @@ theorem resume_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machi
       (rw [setStrand_strands, lifecycleWrite_strands hw, Machine.emit_strands]) <;> rfl
     · cases h
 
+/-- The same step where the waiting strand's running frame stands at the point
+the call goes on at, as it does in every machine a realized run reaches. -/
+theorem resumed_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
+    {st : Strand P} {e : List Effect} {k : Nat} {dest : Place} {writes : List Place} {g : Frame P}
+    {rest : List (Frame P)} {produced : Option Held} (hend : m.ended = none) (hs : m.strand? s = some st)
+    (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
+    (hfr : st.frames = g :: rest) (hm : st.mode = .host k dest writes g.point produced)
+    (h : stepStrand c env m s = .next m₂ e) :
+    m₂.strands = setL m.strands { st with steps := st.steps + 1, mode := .run } := by
+  rw [resume_strands hend hs hc hx hp hm h]
+  cases st
+  dsimp only at hfr
+  subst hfr
+  rfl
+
 /-- What the host's production of an outcome does: the strand waits for one,
 and the machine after it is `produce`'s with the outcome recorded at the
 strand [HOST-2]. -/

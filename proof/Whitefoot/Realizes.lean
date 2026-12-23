@@ -2813,13 +2813,23 @@ def hostPassed (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (e :
   | .update _ _ eargs _, v :: args => (hostArgs c val store act eargs args).map (Held.owned v :: ·)
   | _, _ => none
 
+/-- Whether a value a place holds, or one the host or the
+execution's inputs give, is owned and of type `t`'s shape. -/
+def ownedFits (tc : TypeCells Ty) (t : Ty) : Held → Bool
+  | .owned v => fitsTy tc t v
+  | _ => false
+
 /-- Whether a host call of function `f` that passes `passed` writes the places
 `writes`, those its row's `writes` entries select, in their order
-(`hostWriteTargets`). -/
-def hostWritesMatch (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (passed : List Held)
+(`hostWriteTargets`), and each holds, in the store `store` the row leaves, an
+owned value of the type of what it takes: the host writes over a value, never
+over a reference or a place that holds none [HOST-2]. -/
+def hostWritesMatch (tc : TypeCells Ty) (prog : OwnProgram Ty) (store : Store) (f : Nat) (passed : List Held)
     (writes : List Place) : Bool :=
   match prog[f]? with
-  | some cb => writes == (hostWriteTargets tc cb passed).map (·.1)
+  | some cb =>
+    writes == (hostWriteTargets tc cb passed).map (·.1) &&
+      (hostWriteTargets tc cb passed).all fun (q, t) => t.any fun t => (store.get? q).any (ownedFits tc t)
   | none => false
 
 /-- Whether a call or update that resumes enters its callee and
@@ -2831,7 +2841,8 @@ call passes the strand it starts an owned value of each parameter's type's
 shape, one for each, every parameter being a value parameter [WAIT-3]; and
 whether a host call passes its event's arguments (`hostPassed`) under the
 same judgment, an update's first its target's value, and names the places its
-row lets the host write (`hostWritesMatch`) [HOST-2]. A host call that ends
+row lets the host write, each of which holds a value of its type
+(`hostWritesMatch`) [HOST-2]. A host call that ends
 the execution writes nothing. Any other control passes nothing; that a step's
 control is the one its node's last event gives, a call's included, is
 `controlMatches`'s. An update saves
@@ -2865,13 +2876,13 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuatio
     (hostArgs c val store act eargs args).any fun hs => argsMatch c val store act sa (paramTys prog f) eargs hs
   | .host _ args _ _ writes _, some (.call f eargs _ _ false) =>
     (hostArgs c val store act eargs args).any fun hs =>
-      argsMatch c val store act sa (paramTys prog f) eargs hs && hostWritesMatch c.tc prog f hs writes
+      argsMatch c val store act sa (paramTys prog f) eargs hs && hostWritesMatch c.tc prog store f hs writes
   | .host _ args _ dest writes _, some (.update p f eargs _) =>
     (match paramTys prog f, args with
      | t :: ts, v :: args =>
        fitsTy c.tc t v && updateMatches c val store act st0 sa evs rows p [dest] v &&
          (hostArgs c val store act eargs args).any fun hs =>
-           argsMatch c val store act sa ts eargs hs && hostWritesMatch c.tc prog f (.owned v :: hs) writes
+           argsMatch c val store act sa ts eargs hs && hostWritesMatch c.tc prog store f (.owned v :: hs) writes
      | _, _ => false) &&
       variantsProved (fun q => q.holds c.tc val store act) p
   | _, _ => true
@@ -3588,12 +3599,6 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
     ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
       nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
-
-/-- Whether a value the host or the execution's inputs give is owned and of
-type `t`'s shape. -/
-def ownedFits (tc : TypeCells Ty) (t : Ty) : Held → Bool
-  | .owned v => fitsTy tc t v
-  | _ => false
 
 /-- Whether what the environment gives the control a node ends with is of its
 declared type's shape: the value of the next input of the frame's context is

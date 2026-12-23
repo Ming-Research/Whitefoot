@@ -65,6 +65,7 @@ private theorem row_below (reach : R.Reached m) (run : RunningFrame R.code R.env
     cases kind
     · exact old edge.1
     all_goals exact edge.elim
+  case endExecution => exact old edge
   all_goals first
     | exact old edge.1
     | exact edge.elim
@@ -111,6 +112,9 @@ def belowTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
     case share => exact to edge.2
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
+    case input => exact to edge.2
+    case host => exact to edge.2
+    case endExecution => exact True.intro
     all_goals exact edge.elim
   call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
     rw [hN]

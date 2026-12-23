@@ -153,6 +153,7 @@ structure StartArgs (entry : P) (args : List (String × Held)) (fa : Nat) (cb : 
   body : d.R.prog[fa]? = some cb
   own : ∀ p ∈ cb.params, p.2.2 = .own
   bound : cb.boundNames = cb.params.map (·.1)
+  host : cb.host = none
   names : args.map Prod.fst = cb.params.map (·.1)
   values : ∀ (k : Nat) (h : Held), (args.map Prod.snd)[k]? = some h →
     ∃ x t v, cb.params[k]? = some (x, t, BindMode.own) ∧ h = .owned v ∧ fitsTy d.R.tc t v = true
@@ -185,7 +186,14 @@ theorem start_args (ctl : d.ctl = .start entry args dest n walk) :
       obtain ⟨rels, ends⟩ := r
       simp only [last, Bool.and_eq_true, beq_iff_eq] at matched
       exact matched.2.1.1.2.1
-    refine ⟨fa, cb, point, found, own, bound, ?_, ?_⟩
+    have host : cb.host = none := by
+      have formed : hostsFormed d.R.prog = true := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
+        (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).2).2
+      have body := List.all_eq_true.mp formed d.b (List.mem_of_getElem? d.body)
+      have event := List.all_eq_true.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 d.node
+        (List.mem_of_getElem? d.atNode)) _ (Ev.mem_of_getLast? last)
+      simpa [found] using event
+    refine ⟨fa, cb, point, found, own, bound, host, ?_, ?_⟩
     · rw [names, found]
       exact bound
     · intro k h here
@@ -272,14 +280,14 @@ theorem bindings (h : StartArgs d entry args fa cb)
     have mode : m = .own := h.own _ (List.of_mem_zip hz).1
     subst mode
     rfl
-  show (((args.drop cb.params.length).map (·.2)).length ==
+  show (cb.host.isNone && (((args.drop cb.params.length).map (·.2)).length ==
       ((cb.params.zip (args.take cb.params.length)).filterMap
         (fun (p, (_, w)) => if p.2.2 == BindMode.ref then some w else none)).length &&
     (((args.drop cb.params.length).map (·.2)).zip
       ((cb.params.zip (args.take cb.params.length)).filterMap
         (fun (p, (_, w)) => if p.2.2 == BindMode.ref then some w else none))).all
-      fun (a, b) => a.sameRef b) = true
-  rw [rest, want]
+      fun (a, b) => a.sameRef b)) = true
+  rw [rest, want, h.host]
   rfl
 
 end StartArgs

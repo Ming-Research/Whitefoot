@@ -53,7 +53,7 @@ omit [Code C P] in
 private theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' s frames)
     (others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
       R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames)
-    (ha : R.StackAgrees m' [] frames) : R.AllAgree m' := by
+    (ha : R.StackAgrees m' [] [] frames) : R.AllAgree m' := by
   obtain ⟨hr, x, found, hp, mode, hx⟩ := hi
   refine ⟨hr, fun live t y hy => ?_⟩
   by_cases same : t = s
@@ -192,7 +192,7 @@ theorem Realized.StepFrom.resumeVal (h : R.StepFrom m s st m') (hseq : R.prog.se
     (hs : st.frames = f :: g :: fs) (hi : Installed m' s (g :: fs))
     (ha : (R.valuedAt m).FrameAgreesAt m' (g :: fs) g [] [])
     (hw : (R.valuedAt m).SuspendedAgree m' (g :: fs) [] g fs) : R.AllAgree m' := by
-  refine hi.agree (fun _ _ _ ne found => (ne (h.alone hseq hi found)).elim) ?_
+  refine Installed.agree hi (fun _ _ _ ne found => (ne (h.alone hseq hi found)).elim) ?_
   constructor
   · obtain ⟨_, t, hst, _, _, hf⟩ := hi
     obtain ⟨fn, j, b, a, hn, hb, hu, hg⟩ := ha
@@ -487,7 +487,7 @@ private theorem Realized.StepFrom.callVal (h : R.StepFrom m s st m')
   have hrest : ∀ x ∈ fs, R.val m' x = R.val m x := by
     intro x hx
     exact h.waitingVal hs hi hx (List.mem_cons_of_mem _ hx) rfl
-  apply hi.agree others
+  apply Installed.agree hi others
   refine ⟨head, ⟨fn, k, b, a, hk, hb, hu, caller⟩, waits, pending, ?_⟩
   exact (Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m')
     (frames := callee :: g :: fs) rfl rfl callee.dests g fs hrest).mp older
