@@ -2227,7 +2227,7 @@ theorem createStepAgrees_of_obligations
   obtain ⟨extra, pass⟩ := Joins.final_pass real.1 real.2.1 hb
   have hj := (List.getElem?_eq_some_iff.mp hn).1
   have out := Realized.outAt_of (R := R) hb (pass.atNode hj).after
-  have rest := suspended C P Ty R m s st f callers store es _ hf.1 run hfr before.1 before.2 res
+  have rest := suspended C P Ty R m s st f callers store es _ hf.1 run hfr before.1 before.2 hf.2.2.2.2 res
   have kept := waiting C P Ty R m m' s st f callers store es w x _ n hf hp hm hfr res rest
   obtain ⟨fn', j', b', a', p', bdy, inp, hag⟩ := before.1
   obtain ⟨ef, ej⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans p'))
