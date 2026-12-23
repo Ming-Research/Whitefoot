@@ -87,7 +87,7 @@ A range postcondition may conclude `P unchanged` for an element projection roote
 `unchanged` is equality of whole-selection reads: the active judgment proves none after a write in the selection, the draft one assigned its entry value whole, but none after a write to a part of it.
 - rejected: an agent proposed comparing every field value; the owner rejected it, because the version derivation can then certify that no overlapping write happened without a new theory.
 - rejected: an agent proposed having the active judgment treat restored equal contents as untouched storage; the owner rejected it, because an element written and then restored must stay unproved.
-- replaced: counting any write as a change, for the draft too, even where the content is restored, was on main; the overseer changed it for the owner, because it needs a rule of its own to tell a write from a change and refuses safe programs whose contents are equal.
+- replaced: counting any write as a change, for the draft too, an array copied and assigned back included, was on main; the owner changed it, because it needs a rule of its own to tell a write from a change and refuses safe programs whose contents are equal.
 
 ### decision caller-expands-unchanged-lazily
 At the caller, an imported `unchanged` conclusion defines only the existing reads of its exit selection, within the two instantiation rounds and shared ceilings.

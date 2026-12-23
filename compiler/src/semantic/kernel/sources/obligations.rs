@@ -81,6 +81,7 @@ impl RecordKind {
             | Self::ConversionDomain
             | Self::RangeFormation(_)
             | Self::CallRequirement
+            | Self::RangeEndpoints
             | Self::Postcondition
             | Self::HeaderInvariant
             | Self::LocalInvariant
