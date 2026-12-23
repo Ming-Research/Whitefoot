@@ -18,7 +18,10 @@ import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowPrefixes
+import Whitefoot.OwnProofs.SlotOfFit
+import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.Store
+import Whitefoot.OwnProofs.StructuralRow
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.RelProofs
 
@@ -35,6 +38,7 @@ the settled pass of block E.
 namespace Kernel
 
 open CallAccess (callActuals earlierAccesses argumentStart)
+open StructuralRow (param_decl split_last single_not_range)
 
 variable {C P Ty : Type}
 
@@ -286,28 +290,6 @@ private theorem entry_reference [DecidableEq Ty] (tc : TypeCells Ty) (val : Valu
         Loc.boundedAt, Loc.known, boundedIn, shapedAlong]
 
 /-! ## The bindings of the new frame -/
-
-private theorem param_decl {b : Body Ty} {x : String} {t : Ty} {mode : BindMode}
-    (hd : b.boundNames.Nodup) (hp : (x, t, mode) ∈ b.params) :
-    b.decl? x = some (t, mode) := by
-  unfold Body.boundNames at hd
-  have hn : (b.params.map Prod.fst).Nodup := (List.nodup_append.mp hd).1
-  unfold Body.decl?
-  clear hd
-  generalize b.params = ps at hn hp ⊢
-  induction ps with
-  | nil => cases hp
-  | cons p ps ih =>
-    rw [List.map_cons, List.nodup_cons] at hn
-    rcases List.mem_cons.mp hp with he | hm
-    · subst p
-      simp
-    · have hne : p.1 ≠ x := by
-        intro he
-        apply hn.1
-        rw [he]
-        exact List.mem_map_of_mem hm
-      simpa [List.find?, hne] using ih hn.2 hm
 
 private theorem entry_holder {b : Body Ty} {h : Holder Ty}
     (hh : h ∈ (entryState b).holders) :
@@ -877,33 +859,6 @@ private theorem resolvePlace_of_formation {p : RPlace Ty} {sel : Sel}
         rw [ite_eq_right hx]
         exact direct h
 
-private theorem split_last {α : Type} {es : List α} {e : α} (he : es.getLast? = some e) :
-    es = es.dropLast ++ [e] := by
-  induction es with
-  | nil => cases he
-  | cons x xs ih =>
-    cases xs with
-    | nil => simp at he; subst e; rfl
-    | cons y ys =>
-      rw [List.getLast?_cons_cons] at he
-      exact congrArg (List.cons x) (ih he)
-
-/-- A one-place selection cannot be the result of a range-forming step.
-This applies to both a written prefix and the argument passed. -/
-private theorem single_not_range {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}
-    (hc : concretize tc val store act p = some (.one q)) (hr : p.formsRange = true) : False := by
-  obtain ⟨r, steps⟩ := p
-  simp only [RPlace.formsRange] at hr
-  cases hl : steps.getLast? with
-  | none => rw [hl] at hr; cases hr
-  | some s =>
-    rw [hl] at hr
-    rw [split_last hl, ov_conc_snoc] at hc
-    obtain ⟨sel, _, hs⟩ := Option.bind_eq_some_iff.mp hc
-    cases s <;> simp at hr
-    all_goals cases sel <;> simp [selStep, Option.map_eq_some_iff] at hs
-    all_goals split at hs <;> simp [Option.map_eq_some_iff] at hs
-
 private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {rt : Root → Option Ty}
     (hv : ReferenceAt c.tc store rt u v) (h : ArgumentWalk c val store act p v)
     (ht : tyAgrees c.tc p u t = true) : ReferenceAt c.tc store rt t v := by
@@ -1267,76 +1222,6 @@ private theorem occupied_fit {e : Ty} {ps : Parts} {k i : Nat} {v : Owned}
     | vacant r => exact ih (ps := r) (k := k + 1) hf hg
     | full w r => exact ih (ps := r) (k := k + 1) (Bool.and_eq_true_iff.mp hf).2 hg
 
-omit [DecidableEq Ty] in
-/-- A part that no exemption names holds a value that fits its type but
-at the exemptions under it. -/
-private theorem field_at_except {ex : List Path} {ts : List Ty} {ps : Parts} {k i : Nat} {u : Ty}
-    (hf : partsFitF (fitsF tc n) ex k ts ps = true) (hi : ts[i]? = some u)
-    (kept : (pathsUnder ex (k + i)).contains [] = false) :
-    ∃ w, ps.get? i = some (some w) ∧ fitsF tc n u w (pathsUnder ex (k + i)) = true := by
-  induction ts generalizing ps k i with
-  | nil => simp at hi
-  | cons t ts ih =>
-    cases i with
-    | zero =>
-      have eq : t = u := by simpa using hi
-      subst u
-      simp only [Nat.add_zero] at kept ⊢
-      cases ps with
-      | nil => simp [partsFitF] at hf
-      | vacant r =>
-        have nm : [] ∉ pathsUnder ex k := fun mem => by simp at kept; exact kept mem
-        simp [partsFitF, nm] at hf
-      | full w r =>
-        simp only [partsFitF, kept, Bool.false_or, Bool.and_eq_true] at hf
-        exact ⟨w, rfl, hf.1⟩
-    | succ i =>
-      have idx : k + 1 + i = k + (i + 1) := by omega
-      have hi' : ts[i]? = some u := by simpa using hi
-      cases ps with
-      | nil => simp [partsFitF] at hf
-      | vacant r =>
-        simp only [partsFitF, Bool.and_eq_true] at hf
-        obtain ⟨w, hw, fw⟩ := ih (ps := r) (k := k + 1) (i := i) hf.2 hi' (by rw [idx]; exact kept)
-        exact ⟨w, by simpa [Parts.get?] using hw, by rw [← idx]; exact fw⟩
-      | full x r =>
-        simp only [partsFitF, Bool.and_eq_true] at hf
-        obtain ⟨w, hw, fw⟩ := ih (ps := r) (k := k + 1) (i := i) hf.2 hi' (by rw [idx]; exact kept)
-        exact ⟨w, by simpa [Parts.get?] using hw, by rw [← idx]; exact fw⟩
-
-omit [DecidableEq Ty] in
-/-- An occupied slot that no exemption names holds a value that fits the
-element type but at the exemptions under it. -/
-private theorem slot_at_except {e : Ty} {sl : List Path} {ps : Parts} {k i : Nat} {w : Owned}
-    (hf : slotsFitF (fitsF tc n e) sl k ps = true) (hg : ps.get? i = some (some w))
-    (kept : (pathsUnder sl (k + i)).contains [] = false) :
-    fitsF tc n e w (pathsUnder sl (k + i)) = true := by
-  induction i generalizing ps k with
-  | zero =>
-    simp only [Nat.add_zero] at kept ⊢
-    cases ps with
-    | nil => simp [Parts.get?] at hg
-    | vacant r => simp [Parts.get?] at hg
-    | full x r =>
-      have eq : x = w := by simpa [Parts.get?] using hg
-      subst eq
-      simp only [slotsFitF, kept, Bool.false_or, Bool.and_eq_true] at hf
-      exact hf.1
-  | succ i ih =>
-    have idx : k + 1 + i = k + (i + 1) := by omega
-    cases ps with
-    | nil => simp [Parts.get?] at hg
-    | vacant r =>
-      simp only [slotsFitF] at hf
-      have fit := ih (ps := r) (k := k + 1) hf (by simpa [Parts.get?] using hg) (by rw [idx]; exact kept)
-      rw [idx] at fit
-      exact fit
-    | full x r =>
-      simp only [slotsFitF, Bool.and_eq_true] at hf
-      have fit := ih (ps := r) (k := k + 1) hf.2 (by simpa [Parts.get?] using hg) (by rw [idx]; exact kept)
-      rw [idx] at fit
-      exact fit
-
 end
 
 section
@@ -1382,57 +1267,6 @@ private theorem storage_fit (hf : fitsTy tc t (.agg heap tag ps) = true) (he : t
       have eq : a = w := Option.some.inj ha
       subst w
       exact occupied_fit hs hg
-    · cases ha
-  · cases hs
-
-omit [DecidableEq Ty] in
-/-- `aggregate_field_fit` for a value that fits but at the relative paths
-`ex`, at a field that none of them names. -/
-private theorem part_fit_except {n : Nat} {ex : List Path}
-    (hf : fitsF tc (n + 1) t (.agg heap tag ps) ex = true) (top : ex.contains [] = false)
-    (he : tc.elem t = none) (hi : partTy tc t (.agg heap tag ps) i = some u)
-    (kept : (pathsUnder ex i).contains [] = false) :
-    ∃ w, (Owned.agg heap tag ps).at? [i] = some w ∧ fitsF tc n u w (pathsUnder ex i) = true := by
-  simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he] at hf
-  have hb := hf.2
-  cases hv : tc.variants t with
-  | nil =>
-    simp only [partTy, hv] at hi
-    simp only [hv] at hb
-    obtain ⟨w, hget, hfit⟩ := field_at_except (k := 0) hb hi (by simpa using kept)
-    exact ⟨w, by simp [Owned.at?, hget], by simpa using hfit⟩
-  | cons fs rest =>
-    cases ht : (fs :: rest)[tag]? with
-    | none => simp [hv, ht] at hb
-    | some fields =>
-      simp only [partTy, hv, ht, Option.getD_some] at hi
-      simp only [hv, ht] at hb
-      obtain ⟨w, hget, hfit⟩ := field_at_except (k := 0) hb hi (by simpa using kept)
-      exact ⟨w, by simp [Owned.at?, hget], by simpa using hfit⟩
-
-omit [DecidableEq Ty] in
-/-- `storage_fit` for a value that fits but at the relative paths `ex`:
-the window exempts exactly the slots `ex` names, and a slot none of them
-names fits the element type but at the exemptions under it. -/
-private theorem storage_fit_except {n : Nat} {ex : List Path}
-    (hf : fitsF tc (n + 1) t (.agg heap tag ps) ex = true) (top : ex.contains [] = false)
-    (he : tc.elem t = some e) :
-    windowShapedExcept tc t (.agg heap tag ps)
-        (fun j => (pathsUnder (pathsUnder ex Layout.slots) j).contains []) = true ∧
-    ∀ j w, (Owned.agg heap tag ps).at? [Layout.slots, j] = some w →
-      (pathsUnder (pathsUnder ex Layout.slots) j).contains [] = false →
-      fitsF tc n e w (pathsUnder (pathsUnder ex Layout.slots) j) = true := by
-  simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he] at hf
-  obtain ⟨hw, hs⟩ := hf.2
-  refine ⟨hw, ?_⟩
-  intro j w ha kept
-  split at hs
-  · simp only [Layout.slots, Owned.at?, Parts.get?] at ha
-    split at ha
-    · rename_i a hg
-      have eq : a = w := Option.some.inj ha
-      subst w
-      simpa using slot_at_except (k := 0) hs hg (by simpa using kept)
     · cases ha
   · cases hs
 
@@ -1558,34 +1392,6 @@ private theorem TargetAt.slot {len head cap k : Nat} (h : TargetAt tc store rt t
   exact h.project hg hget (fit _ w hget) (by simp [typeAtPath, steps, he])
 
 omit [DecidableEq Ty] in
-/-- In a storage whose window exempts the slots `free` names, a read of a
-slot it does not exempt witnesses membership in the current window. No
-inference like this is valid at an exempt slot. -/
-private theorem occupied_slot_except {j : Nat} {free : Nat → Bool}
-    (base : RowEdit.storageAt tc store rt q = some t)
-    (get : store.get? q = some (.owned v)) (shape : windowShapedExcept tc t v free = true)
-    (kept : free j = false) (read : v.at? [Layout.slots, j] = some w) :
-    slotFilled tc store rt (q.below [Layout.slots, j]) = true := by
-  have self : (⟨q.root, q.path⟩ : Place) = q := by cases q; rfl
-  simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.cons_append, List.reverse_reverse,
-    show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base]
-  unfold windowShapedExcept at shape
-  split at shape
-  · simp only [Layout.slots, Owned.at?, Parts.get?] at read
-    split at read
-    · rename_i x hx
-      simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at shape
-      have bound := rel_parts_get?_lt _ _ _ hx
-      rw [shape.1.1.1] at bound
-      have hit := shape.2 j (List.mem_range.mpr bound)
-      rw [kept, Bool.false_or, hx] at hit
-      simpa [descriptor, wordAt, ov_get_below get, Layout.len, Layout.head, Layout.cap,
-        Owned.at?, Parts.get?] using hit
-    · contradiction
-  · contradiction
-
-omit [DecidableEq Ty] in
 /-- In a full storage, a read witnesses membership in the current
 window. -/
 private theorem occupied_slot {j : Nat} (base : RowEdit.storageAt tc store rt q = some t)
@@ -1627,116 +1433,6 @@ private theorem TargetAt.inheritedSlot {j : Nat} (h : TargetAt tc store rt t q)
     obtain ⟨k, mem, eq⟩ := List.mem_map.mp (List.contains_iff_mem.mp filled)
     subst j
     exact h.slot law el hd (mem_offsets.mp mem).2
-
-omit [DecidableEq Ty] in
-/-- Follow a physical address down a value that fits but at the relative
-paths `ex`, none of which is a prefix of the address of a slot. The window
-of the slot's storage counts the slot filled once it holds a value: an
-exemption frees only the parts it names. -/
-private theorem slotOfFit {j : Nat} : ∀ (l : Path) {q : Place} {t : Ty} {n : Nat} {v : Owned}
-    {ex : List Path},
-    store.get? q = some (.owned v) → fitsF tc n t v ex = true →
-    (∀ p ∈ ex, ¬ p <+: l ++ [Layout.slots, j]) →
-    RowEdit.addressTy tc store rt q = some t → RowEdit.route tc store q t l = some u →
-    RowEdit.storageAt tc store rt (q.below l) = some u →
-    (v.at? (l ++ [Layout.slots, j])).isSome = true →
-    slotFilled tc store rt (q.below (l ++ [Layout.slots, j])) = true
-  | [], q, t, n, v, ex, get, fit, free, _, route, base, read => by
-    have eq : t = u := Option.some.inj route
-    subst u
-    have hb : RowEdit.storageAt tc store rt q = some t := by simpa [Place.below] using base
-    obtain ⟨_, outer, e, el⟩ := RowEdit.storage_facts hb
-    obtain ⟨hp, hh⟩ := Bool.or_eq_false_iff.mp outer
-    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp read
-    have top : ex.contains [] = false :=
-      Bool.eq_false_iff.mpr fun mem => free [] (List.contains_iff_mem.mp mem) ⟨_, rfl⟩
-    cases n with
-    | zero => simp [fitsF] at fit
-    | succ n =>
-      cases v with
-      | agg heap tag ps =>
-        have kept : (pathsUnder (pathsUnder ex Layout.slots) j).contains [] = false :=
-          Bool.eq_false_iff.mpr fun mem =>
-            free _ (mem_pathsUnder.mp (mem_pathsUnder.mp (List.contains_iff_mem.mp mem)))
-              (List.prefix_refl _)
-        simpa [Place.below] using
-          occupied_slot_except hb get (storage_fit_except fit top el).1 kept (by simpa using hw)
-      | _ => simp [fitsF, hp, hh, show ([] : Path) ∉ ex from fun mem => free [] mem ⟨_, rfl⟩] at fit
-  | i :: rest, q, t, n, v, ex, get, fit, free, addr, route, base, read => by
-    have top : ex.contains [] = false :=
-      Bool.eq_false_iff.mpr fun mem => free [] (List.contains_iff_mem.mp mem) ⟨_, rfl⟩
-    rw [RowEdit.route] at route
-    split at route
-    · contradiction
-    rename_i data
-    have outer := Bool.eq_false_iff.mpr data
-    obtain ⟨hp, hh⟩ := Bool.or_eq_false_iff.mp outer
-    cases n with
-    | zero => simp [fitsF] at fit
-    | succ n =>
-      cases v with
-      | agg heap tag ps =>
-        cases el : tc.elem t with
-        | none =>
-          simp only [el, get] at route
-          obtain ⟨a, field, tail⟩ := Option.bind_eq_some_iff.mp route
-          have step : RowEdit.route tc store q t [i] = some a := by
-            simp [RowEdit.route, outer, el, get, field]
-          have kept : (pathsUnder ex i).contains [] = false :=
-            Bool.eq_false_iff.mpr fun mem =>
-              free _ (mem_pathsUnder.mp (List.contains_iff_mem.mp mem)) ⟨rest ++ [Layout.slots, j], rfl⟩
-          obtain ⟨w, hw, fw⟩ := part_fit_except fit top el field kept
-          have child : store.get? (q.below [i]) = some (.owned w) := by
-            rw [CallFill.below get [i], hw] <;> rfl
-          have sub : ∀ p ∈ pathsUnder ex i, ¬ p <+: rest ++ [Layout.slots, j] := by
-            intro p mem pre
-            obtain ⟨t', ht⟩ := pre
-            exact free _ (mem_pathsUnder.mp mem) ⟨t', by simp [ht]⟩
-          have deeper : (w.at? (rest ++ [Layout.slots, j])).isSome = true := by
-            rw [show i :: rest ++ [Layout.slots, j] = [i] ++ (rest ++ [Layout.slots, j]) from rfl,
-              ov_at?_append, hw] at read
-            exact read
-          have result := slotOfFit rest child fw sub (CallFill.descend addr step) tail
-            (by simpa [Place.below] using base) deeper
-          simpa [Place.below] using result
-        | some e =>
-          cases rest with
-          | nil => simp [el] at route
-          | cons k tail =>
-            have eq : i = Layout.slots := by
-              by_cases same : i = Layout.slots
-              · exact same
-              · simp [el, same] at route
-            subst i
-            simp only [el, beq_self_eq_true, ↓reduceIte] at route
-            have step : RowEdit.route tc store q t [Layout.slots, k] = some e := by
-              simp [RowEdit.route, outer, el]
-            rw [show Layout.slots :: k :: tail ++ [Layout.slots, j] =
-                [Layout.slots, k] ++ (tail ++ [Layout.slots, j]) from rfl, ov_at?_append] at read
-            cases hw : (Owned.agg heap tag ps).at? [Layout.slots, k] with
-            | none =>
-              rw [hw] at read
-              cases read
-            | some w =>
-              have deeper : (w.at? (tail ++ [Layout.slots, j])).isSome = true := by
-                rw [hw] at read
-                exact read
-              have kept : (pathsUnder (pathsUnder ex Layout.slots) k).contains [] = false :=
-                Bool.eq_false_iff.mpr fun mem =>
-                  free _ (mem_pathsUnder.mp (mem_pathsUnder.mp (List.contains_iff_mem.mp mem)))
-                    ⟨tail ++ [Layout.slots, j], rfl⟩
-              have fw := (storage_fit_except fit top el).2 k w hw kept
-              have child : store.get? (q.below [Layout.slots, k]) = some (.owned w) := by
-                rw [CallFill.below get [Layout.slots, k], hw] <;> rfl
-              have sub : ∀ p ∈ pathsUnder (pathsUnder ex Layout.slots) k,
-                  ¬ p <+: tail ++ [Layout.slots, j] := by
-                intro p mem pre
-                obtain ⟨t', ht⟩ := pre
-                exact free _ (mem_pathsUnder.mp (mem_pathsUnder.mp mem)) ⟨t', by simp [ht]⟩
-              have result := slotOfFit tail child fw sub (CallFill.descend addr step) route
-                (by simpa [Place.below] using base) deeper
-              simpa [Place.below] using result
-      | _ => simp [fitsF, hp, hh, show ([] : Path) ∉ ex from fun mem => free [] mem ⟨_, rfl⟩] at fit
 
 /-- A captured place may end at an unexamined slot. All earlier slots
 hold parents of the place. The last one needs either a read or the
@@ -3256,90 +2952,16 @@ private theorem CheckedCall.writeActual (h : CheckedCall c val st store act sa b
       args[i + off]? = some (e.path.param, v) :=
   h.writeActualIn rfl (fun _ he => he) hb href hw hq
 
-omit [DecidableEq Ty] in
-private theorem placeTy_extend {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty} {t : Ty}
-    (h : b.placeTy tc p = some t) (ss : List (StepR Ty)) :
-    b.placeTy tc (p.extend ss) = stepsTy tc t ss := by
-  have aux (root : Option Ty) (xs : List (StepR Ty))
-      (h : root.bind (fun a => stepsTy tc a xs) = some t) :
-      root.bind (fun a => stepsTy tc a (xs ++ ss)) = stepsTy tc t ss := by
-    cases root with
-    | none => cases h
-    | some a =>
-      change stepsTy tc a xs = some t at h
-      change stepsTy tc a (xs ++ ss) = stepsTy tc t ss
-      unfold stepsTy at h ⊢
-      rw [List.foldl_append, h]
-  unfold Body.placeTy at h
-  exact aux _ p.steps h
-
-omit [DecidableEq Ty] in
-/-- A range is formed from an aggregate, whose type the range keeps. -/
-private theorem range_base {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty} {u : Ty}
-    (layout : argumentLayoutTyped tc b p = true) (type : b.placeTy tc p = some u)
-    (range : p.formsRange = true) : tc.primitive u = false := by
-  unfold argumentLayoutTyped at layout
-  simp only [RPlace.formsRange] at range
-  cases last : p.steps.getLast? with
-  | none => rw [last] at range; cases range
-  | some s =>
-    rw [last] at range
-    have atLast : p.steps[p.steps.length - 1]? = some s := by
-      rw [← List.getLast?_eq_getElem?]
-      exact last
-    have check := List.all_eq_true.mp layout _
-      (List.mem_range.mpr (List.getElem?_eq_some_iff.mp atLast).1)
-    have shape : p = (p.take (p.steps.length - 1)).extend [s] := by
-      have eq := split_last last
-      rw [List.dropLast_eq_take] at eq
-      exact congrArg (fun xs => (⟨p.root, xs⟩ : RPlace Ty)) eq
-    cases s <;> simp at range
-    all_goals
-      simp only [atLast] at check
-      obtain ⟨t, ht, ok⟩ := any_witness check
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at ok
-      rw [shape, placeTy_extend ht] at type
-      have eq : t = u := Option.some.inj type
-      rw [← eq]
-      exact ok.1
-
 /-- A structural entry of the callee's row stays structural when a call
-substitutes an actual that gives it a place to write. The argument and the
-parameter have one type, except at a range, which gives no place below its
-elements and is formed from an aggregate. -/
+substitutes an actual that gives it a place to write (`StructuralRow`). -/
 private theorem RowActual.structural {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held} {q : Place}
     (a : RowActual c val st store act sa b written off e i p v) (names : b.boundNames.Nodup)
     (hq : q ∈ heldRowPlaces e.path (some v)) (parts : b.structural c.tc e.path.place = true) :
     c.body.structural c.tc (e.path.subst p) = true := by
   obtain ⟨t, hp, typed⟩ := a.param
-  have decl := param_decl names (List.mem_of_getElem? hp)
   obtain ⟨u, hu, agrees⟩ := typed.result
-  have below : c.body.placeTy c.tc (e.path.subst p) =
-      stepsTy c.tc u (e.path.steps.map RowStep.toStepR) := placeTy_extend hu _
-  have here : b.placeTy c.tc e.path.place = stepsTy c.tc t (e.path.steps.map RowStep.toStepR) := by
-    simp [Body.placeTy, RowPath.place, decl]
-  unfold Body.structural at parts ⊢
-  rw [below]
-  rw [here] at parts
-  by_cases range : p.formsRange = true
-  · have none : e.path.steps = [] := by
-      obtain ⟨sel, held, conc⟩ := a.selection.walk.concrete
-      cases v with
-      | owned => cases held
-      | ref x =>
-        have eq : Sel.one x = sel := Option.some.inj held
-        rw [← eq] at conc
-        exact (single_not_range conc range).elim
-      | range base es =>
-        rw [heldRowPlaces_range] at hq
-        cases steps : e.path.steps with
-        | nil => rfl
-        | cons s ss => simp [steps] at hq
-    rw [none]
-    simp [stepsTy, range_base typed.layout hu range]
-  · simp only [tyAgrees, ite_eq_right range, beq_iff_eq] at agrees
-    rw [agrees]
-    exact parts
+  obtain ⟨sel, held, conc⟩ := a.selection.walk.concrete
+  exact StructuralRow.substituted names (List.mem_of_getElem? hp) typed.layout hu agrees held conc hq parts
 
 omit [DecidableEq Ty] in
 /-- An argument uses the holder found by the analysis before the
@@ -4105,7 +3727,7 @@ theorem Realized.StepFrom.waitingAfterRow {rest : List (Frame P)} {ctl : Control
     (R.valuedAt m).SuspendedAgree (m.afterRow st.id store evs) st.frames ctl.pendingDest f rest := by
   obtain ⟨ha, hb⟩ := h.beforeRow hp hm hs
   rw [h.strandId]
-  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb hr
+  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb h.2.2.2.2 hr
 
 /-- Realization at the actual running frame of this step needs only the
 reached machine and the step, including when no race premise is available. -/
@@ -7011,7 +6633,7 @@ theorem Realized.StepFrom.callResume (h : R.StepFrom m s st m')
 
 /-- Read the shared event check at the call. The state used by the
 comparison must be the one after the preceding events of this node. -/
-private theorem atLastEvent {fn j : Nat} {b : Body Ty} {node : Node Ty}
+theorem atLastEvent {fn j : Nat} {b : Body Ty} {node : Node Ty}
     {a : AState Ty} {e : Ev Ty}
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool}
     (hg : programEvsAll R.tc R.pr R.prog ok = true) (hb : R.prog[fn]? = some b)
@@ -7170,11 +6792,11 @@ private theorem Realized.Reached.attributedStructural (h : R.Reached m)
   simp only [write, structural, Bool.not_true, Bool.false_or] at hu
   exact List.all_eq_true.mp hu l hl
 
-/-- A write is covered where the waiting activation's entries cover each one
-outside it. -/
-private theorem coverHeld_outside {act : ActId} {ws : List Place} {q : Place}
-    (h : OutsideActivation act q ∨ (∃ c, q.root = .constant c) → ∃ p ∈ ws, p.covers q = true) :
-    coverHeld act ws q = true := by
+/-- A write in no object's state is covered where the waiting activation's
+entries cover each one outside it. -/
+private theorem coverHeld_outside {act : ActId} {opened : Bool} {ws : List Place} {q : Place}
+    (h : OutsideActivation act q ∨ (∃ c, q.root = .constant c) → ∃ p ∈ ws, p.covers q = true)
+    (state : ∀ o, q.root ≠ .state o) : coverHeld act opened ws q = true := by
   unfold coverHeld
   cases eq : q.root with
   | binding a x =>
@@ -7182,7 +6804,9 @@ private theorem coverHeld_outside {act : ActId} {ws : List Place} {q : Place}
     · simp [hx]
     · exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr (h (.inl ⟨a, x, eq, hx⟩))))
   | constant c => exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr (h (.inr ⟨c, eq⟩))))
-  | _ => rfl
+  | state o => exact (state o eq).elim
+  | frozen o => rfl
+  | word o => rfl
 
 /-- The actual node and resume edge witness the call link. The caller's
 write entries and valid holders are read in the row's store. Only the
@@ -7200,6 +6824,7 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     (hcov : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
       OutsideActivation act q ∨ (∃ c, q.root = .constant c) →
         ∃ p ∈ writeEntryPlaces store b act, p.covers q = true)
+    (hstate : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh, ∀ o, q.root ≠ .state o)
     (hstr : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) (cb.structuralRow R.tc) fresh,
       OutsideActivation act q ∨ (∃ c, q.root = .constant c) →
         ∃ p ∈ writeEntryPlaces store (b.structuralRow R.tc) act, p.covers q = true)
@@ -7227,7 +6852,7 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     | _ => cases hcall
   · intro q hq
     simp only [WaitingView.allows, liveHeld, Bool.and_eq_true]
-    refine ⟨⟨coverHeld_outside (hcov q hq), ?_⟩, List.all_eq_true.mp sep q hq⟩
+    refine ⟨⟨coverHeld_outside (hcov q hq) (hstate q hq), ?_⟩, List.all_eq_true.mp sep q hq⟩
     cases eq : q.root with
     | binding a x =>
       by_cases hx : a = act
@@ -7237,7 +6862,7 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     | _ => rfl
   · intro q hq
     simp only [WaitingView.allowsStructural, protectHeld, Bool.and_eq_true]
-    refine ⟨coverHeld_outside (hstr q hq), ?_⟩
+    refine ⟨coverHeld_outside (hstr q hq) (hstate q (structural_writes hq)), ?_⟩
     apply List.all_eq_true.mpr
     intro w hw
     obtain ⟨z, hz, hx⟩ := List.mem_filterMap.mp hw
@@ -9588,7 +9213,7 @@ lost the suffix that justified the test. -/
 private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a u : AState Ty} {e : Ev Ty} {ws : List (RPlace Ty)}
     {written : List (Arg Ty)} {off : Nat} {fresh : ActId}
-    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
@@ -9637,6 +9262,16 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
     obtain ⟨d, i, p, v, l, _, _, sel, hx, _, under, _⟩ := call.writeActual bind params attr hq
     obtain ⟨w, hw, cat, z, hz, covers⟩ := attributedCover sel.holds hx under outside
     exact ⟨z, entryWrite hw cat hz, covers⟩
+  have stateless : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh, ∀ o, q.root ≠ .state o := by
+    intro q hq o root
+    obtain ⟨d, i, p, v, l, _, _, _, hx, _, _, bound⟩ := call.writeActual bind params attr hq
+    obtain ⟨x, target, rfl⟩ := heldRowPlaces_target hx
+    cases ht : v.targets with
+    | none => simp [ht] at target
+    | some ts =>
+      rw [ht] at target
+      exact StateHeld.call_stateless hseq h.1 (h.running hp hm hs) hs hr (List.mem_of_getElem? bound) ht
+        x target o root
   -- A structural entry of the callee substitutes to a structural path,
   -- which a structural entry of the caller covers.
   have structuralWrite : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) (cb.structuralRow R.tc) fresh,
@@ -9684,7 +9319,7 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
       he hc pass sel.resolved localName initial)⟩
   have sep := h.callDestination hp hm hs hr hfn hb hn ha he hc hcb hen ctrl updates bound pushed
     (fun q hq name root => (localLive q hq name root).1)
-  refine waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep cover coverStructural ?_
+  refine waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep cover stateless coverStructural ?_
     (fun q hq name root => (localLive q hq name root).2)
   · intro q hq z hz valid w hw
     obtain ⟨d, i, p, v, l, hd, cat, sel, hx, mem, bound, structural⟩ := structuralWrite q hq
@@ -11211,7 +10846,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
   obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
-  have waits := h.waitsForCall hp hm hs hr hfn hb hn ha hed hu he hc hcb
+  have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
     (fun u => updateEntryApart_of_sequential boundaries hseq u) hst pushed rfl sub bind params call tr hag
     (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.liveBeforeLast hb hn ha)
@@ -11327,7 +10962,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     bind outside (CheckedCall.entryApart (d := ctx) call boundaries he hc hcb sub bind)
   obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
-  have waits := h.waitsForCall hp hm hs hr hfn hb hn ha hed hu he hc hcb
+  have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
     (fun u => updateEntryApart_of_sequential boundaries hseq u) hst pushed rfl sub bind params call tr hag
     (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.liveBeforeLast hb hn ha)
