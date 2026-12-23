@@ -26,10 +26,19 @@ holding the array are a `store T zeroinitializer` before construction and a
 programs (parameter, result, assignment, box, `Option`, loop) stayed under
 0.2 s at 4096 although some hold whole-value loads that clang discards.
 
-Trial change (commit c41f3066e, `prototype.patch`; run 51347891886): treat an
+Trial change (commit c41f3066e; run 51347891886): treat an
 inline array longer than 16 elements as address-only, as a union-laid-out enum
 already is, and clear such a value with `llvm.memset`. No probe program then
 has a whole-value operation on such a value; `box_field.wf` compiles in under
 0.05 s at 4096, 16384 and 100000, and every program runs and exits 0. The two
 whole-value forms were removed together, so their separate shares of the time
 are not measured. The trial did not run the test suites.
+
+## The adopted change
+
+The compiler treats a stored aggregate of more than 128 bytes of target layout,
+of whatever shape, as address-only; the length bound of the trial was not
+kept. `compiler/src/backend/tests/large_values.rs` guards it by the number of
+instructions in clang's assembly at lengths 8192 and 16384. Before the change
+the reported program's counts were 16,698 and 33,082, and the program of other
+moves 16,715 and 33,099 (run 51354672553).
