@@ -465,6 +465,7 @@ import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitPending
 import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.ExitLanding
+import Whitefoot.OwnProofs.FrameKept
 import Whitefoot.OwnProofs.FrameSteps
 import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
