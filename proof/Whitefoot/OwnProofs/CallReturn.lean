@@ -924,7 +924,7 @@ private theorem wholeTargets_of_no_inner {a : AState Ty} {act : ActId} {name : S
     Creation.WholeTargets tc val u act a name := by
   intro z hz hv l hl
   obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
-  refine ⟨nd, by rw [Joins.known_root]; exact root, ?_⟩
+  refine ⟨nd, by rw [Joins.known_root]; exact root name, ?_⟩
   intro same x ts hx ht hit
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
   have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
@@ -992,7 +992,7 @@ theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node Ty} {b : 
     exact before.1.2.2.1
   rw [Place.binding, Store.put_root] at put
   have install : Creation.Installed o g.act name y.store m'.store y.trace v :=
-    ⟨.inl (Option.some.inj put).symm, track, outside, recv.user⟩
+    ⟨(Option.some.inj put).symm, track, outside, recv.user⟩
   have inner : ¬ ∃ (z : Holder Ty) (x : Held), z ∈ a.holders ∧ z.invalid = none ∧
       y.store.root? (.binding g.act z.name) = some x ∧ SelectsInside (.binding g.act name) x := by
     rintro ⟨z, x, hz, valid, hx, sel⟩
@@ -1011,7 +1011,7 @@ theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node Ty} {b : 
     (h.localReturnBelow hseq hw hp hm hs hr hd rfl recv.user)
   exact install.agrees recv fit
     (wholeTargets_of_no_inner good (fun z hz valid x hx sel => inner ⟨z, x, hz, valid, hx, sel⟩))
-    before st.id (ended.originOf st.id) (.inr written)
+    before st.id (ended.originOf st.id) written
 
 /-- A call without a destination resumes immediately after the pop,
 whether the returned value is absent or discarded. -/

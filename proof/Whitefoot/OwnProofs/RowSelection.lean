@@ -299,7 +299,7 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
       intro root
       apply RowKept.selector_not_covered tests wr hq
       rw [place]
-      exact ov_covers_iff.mpr ⟨root.symm, List.nil_prefix⟩
+      exact ov_covers_iff.mpr ⟨root, List.nil_prefix⟩
     have fit := before.fits out
     have places := before.places
     cases hh : w.held with

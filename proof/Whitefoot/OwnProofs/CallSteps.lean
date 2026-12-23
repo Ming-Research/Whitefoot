@@ -298,11 +298,11 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
     exact hw.1.2.2.1
   have inst : Creation.Installed o0 f.act name store
       (store.setRoot (.binding f.act name) (some (.owned .unit))) (m.afterRow st.id store evs).trace .unit :=
-    ⟨.inl rfl, track, outside, recv.user⟩
+    ⟨rfl, track, outside, recv.user⟩
   have off' : Creation.OffState l.known.root := by
     rw [Joins.known_root]
     exact off
-  obtain ⟨_, prot⟩ := inst.location resolved off' whole' sel
+  obtain ⟨_, prot⟩ := inst.location resolved (off' name) whole' sel
   cases x with
   | owned => cases ht
   | ref q =>
