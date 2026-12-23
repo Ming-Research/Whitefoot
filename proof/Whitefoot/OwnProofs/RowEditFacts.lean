@@ -84,7 +84,8 @@ theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
       have mem := List.mem_of_find?_eq_some hfind
       have eq := List.find?_some hfind
       have hx' : entry.1 = x := by simpa using eq
-      have inl : x ∈ ((d.b.params ++ d.b.locals).map (·.1) ++ d.b.syms.map (·.2) ++
+      have inl : x ∈ ((d.b.params ++ d.b.locals).map (·.1) ++
+          (d.b.syms.map (·.2) ++ d.b.nodes.flatMap (·.evs.flatMap Ev.headNames)) ++
           d.b.nodes.flatMap (·.evs.flatMap Ev.names)) :=
         List.mem_append.mpr (.inl (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨entry, mem, hx'⟩))))
       have := List.all_eq_true.mp names x inl

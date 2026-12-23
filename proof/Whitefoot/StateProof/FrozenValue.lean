@@ -131,16 +131,16 @@ def Gone (o : Option (ReadSoFar σ.toRelSetting)) : Prop :=
 
 /-- A range's elements in two stores, which the rest of the read lists alike. -/
 def Thr (rest : ObservationPath) (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
-  ∃ (s s' : Store) (b : Place) (es : List Place) (ty el : σ.Ty) (e1 e2 : Bool),
-    o1 = some (.through s (.range b es), ty, e1) ∧ o2 = some (.through s' (.range b es), ty, e2) ∧
+  ∃ (s s' : Store) (b : Place) (es ks : List Place) (ty el : σ.Ty) (e1 e2 : Bool),
+    o1 = some (.through s (.range b es ks), ty, e1) ∧ o2 = some (.through s' (.range b es ks), ty, e2) ∧
     σ.element ty = some el ∧ (∀ p ∈ es, (ownedAt s' p).isSome = true) ∧
     observePath σ (fun _ => none) rest [] ty (some (projectRange s es)) true =
       observePath σ (fun _ => none) rest [] ty (some (projectRange s' es)) true
 
 /-- A range's elements in one store. -/
 def ThrSame (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
-  ∃ (s : Store) (b : Place) (es : List Place) (ty : σ.Ty) (e1 e2 : Bool),
-    o1 = some (.through s (.range b es), ty, e1) ∧ o2 = some (.through s (.range b es), ty, e2)
+  ∃ (s : Store) (b : Place) (es ks : List Place) (ty : σ.Ty) (e1 e2 : Bool),
+    o1 = some (.through s (.range b es ks), ty, e1) ∧ o2 = some (.through s (.range b es ks), ty, e2)
 
 /-- The read at the point and the read in the frame of the arguments, with
 `rest` still to be read. -/
@@ -178,11 +178,11 @@ theorem rl_part {rest rest' : ObservationPath} {parents : σ.Ty → Path}
     exact Or.inl gone_none
   · exact Or.inr (Or.inl (vRel_partStep h))
   · exact Or.inr (Or.inr (Or.inl (hobs path ty h)))
-  · obtain ⟨s, s', b, es, ty, el, e1, e2, rfl, _⟩ := h
+  · obtain ⟨s, s', b, es, ks, ty, el, e1, e2, rfl, _⟩ := h
     refine Or.inl ?_
     rw [Option.bind_some, partStep_dead (through_part s _) ty e1]
     exact gone_none
-  · obtain ⟨s, b, es, ty, e1, e2, rfl, _⟩ := h
+  · obtain ⟨s, b, es, ks, ty, e1, e2, rfl, _⟩ := h
     refine Or.inl ?_
     rw [Option.bind_some, partStep_dead (through_part s _) ty e1]
     exact gone_none
@@ -204,17 +204,17 @@ theorem rl_payload {v f : String} {rest : ObservationPath} {o1 o2 : Option (Read
   exact rl_part h hobs
 
 /-- A subscript of a range's referent reads the place the capture lists. -/
-theorem stepIndex_range {z : Int} (s : Store) (b : Place) (es : List Place) {ty el : σ.Ty}
+theorem stepIndex_range {z : Int} (s : Store) (b : Place) (es ks : List Place) {ty el : σ.Ty}
     (he : σ.element ty = some el) (e : Bool) :
-    stepIndex σ.toRelSetting z (.through s (.range b es), ty, e) =
+    stepIndex σ.toRelSetting z (.through s (.range b es ks), ty, e) =
       (es[z.toNat]?).bind fun q =>
         if (decide (0 ≤ z) && (s.get? q).isSome) = true then some (.place s q, el, e) else none := by
   simp only [stepIndex, he, derefStep]
   cases es[z.toNat]? <;> rfl
 
-theorem stepIndex_range_none {z : Int} (s : Store) (b : Place) (es : List Place) {ty : σ.Ty}
+theorem stepIndex_range_none {z : Int} (s : Store) (b : Place) (es ks : List Place) {ty : σ.Ty}
     (he : σ.element ty = none) (e : Bool) :
-    stepIndex σ.toRelSetting z (.through s (.range b es), ty, e) = none := by
+    stepIndex σ.toRelSetting z (.through s (.range b es ks), ty, e) = none := by
   simp only [stepIndex, he]
 
 theorem place_value (s : Store) (q : Place) : (Cursor.place s q).value? = ownedAt s q := by
@@ -261,8 +261,8 @@ theorem rl_index {z : Int} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar �
     exact Or.inl gone_none
   · exact Or.inr (Or.inl (vRel_index z h))
   · exact Or.inr (Or.inr (Or.inl (obs_index h)))
-  · obtain ⟨s, s', b, es, ty, el, e1, e2, rfl, rfl, he, htyped, hobs⟩ := h
-    rw [Option.bind_some, Option.bind_some, stepIndex_range s b es he e1, stepIndex_range s' b es he e2]
+  · obtain ⟨s, s', b, es, ks, ty, el, e1, e2, rfl, rfl, he, htyped, hobs⟩ := h
+    rw [Option.bind_some, Option.bind_some, stepIndex_range s b es ks he e1, stepIndex_range s' b es ks he e2]
     cases hq : es[z.toNat]? with
     | none => exact Or.inl gone_none
     | some q =>
@@ -296,14 +296,14 @@ theorem rl_index {z : Int} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar �
       · refine Or.inl ?_
         rw [decide_eq_false h0, Bool.false_and, ite_eq_right Bool.false_ne_true]
         exact gone_none
-  · obtain ⟨s, b, es, ty, e1, e2, rfl, rfl⟩ := h
+  · obtain ⟨s, b, es, ks, ty, e1, e2, rfl, rfl⟩ := h
     rw [Option.bind_some, Option.bind_some]
     cases he : σ.element ty with
     | none =>
-      rw [stepIndex_range_none s b es he e1]
+      rw [stepIndex_range_none s b es ks he e1]
       exact Or.inl gone_none
     | some el =>
-      rw [stepIndex_range s b es he e1, stepIndex_range s b es he e2]
+      rw [stepIndex_range s b es ks he e1, stepIndex_range s b es ks he e2]
       cases hq : es[z.toNat]? with
       | none => exact Or.inl gone_none
       | some q =>
@@ -333,9 +333,9 @@ theorem rl_measure {m : String} {rest : ObservationPath} {o1 o2 : Option (ReadSo
     exact hv
   · rw [form, ← obs_measure h, ← form]
     exact hv
-  · obtain ⟨s, s', b, es, ty, el, e1, e2, rfl, rfl, _⟩ := h
+  · obtain ⟨s, s', b, es, ks, ty, el, e1, e2, rfl, rfl, _⟩ := h
     exact hv
-  · obtain ⟨s, b, es, ty, e1, e2, rfl, rfl⟩ := h
+  · obtain ⟨s, b, es, ks, ty, e1, e2, rfl, rfl⟩ := h
     exact hv
 
 theorem rl_value {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Rl [] o1 o2) {v : Val}
@@ -353,9 +353,9 @@ theorem rl_value {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Rl [] o1 o2) 
     exact hv
   · rw [form, ← (obs_end h).1, ← form]
     exact hv
-  · obtain ⟨s, s', b, es, ty, el, e1, e2, rfl, _⟩ := h
+  · obtain ⟨s, s', b, es, ks, ty, el, e1, e2, rfl, _⟩ := h
     cases hv
-  · obtain ⟨s, b, es, ty, e1, e2, rfl, _⟩ := h
+  · obtain ⟨s, b, es, ks, ty, e1, e2, rfl, _⟩ := h
     cases hv
 
 /-! ## Reads that select no referent -/
@@ -373,7 +373,7 @@ theorem part_noHeld {c c' : Cursor} {i : Nat} {pre : Path} (h : c.part i pre = s
       | none => rw [hv] at h; cases h
       | some u => rw [hv] at h; cases h
     | ref p => cases h
-    | range b es => cases h
+    | range b es ks => cases h
   | value v =>
     simp only [Cursor.part] at h
     cases hv : v.at? (pre ++ [i]) with
@@ -508,9 +508,9 @@ at entry along its list. -/
 def RefGood (u : ReadUse) : Prop :=
   ∀ e ty, E.lookup u.root = some e → σ.referent e.ty = some ty →
     ∃ (k : Term → Bool) (i : String → Option Int),
-      (∀ p, e.held = .ref p → ∃ W', ownedAt E.entry p = some W' ∧
+      (∀ p ks, e.held = .ref p ks → ∃ W', ownedAt E.entry p = some W' ∧
         Listed σ i (u.term.observation (posR F k)) [] ty (ownedAt E.now p) (some W') false) ∧
-      ∀ b es, e.held = .range b es → (σ.element ty).isSome = true ∧
+      ∀ b es ks, e.held = .range b es ks → (σ.element ty).isSome = true ∧
         (∀ p ∈ es, (ownedAt E.entry p).isSome = true) ∧
         Listed σ i (u.term.observation (posR F k)) [] ty (some (projectRange E.now es))
           (some (projectRange E.entry es)) true
@@ -728,8 +728,8 @@ theorem deref_rel (laws : StateLaws σ) (S : Stores E F) {u : ReadUse} (hx : Nam
         have hP := obs_plain (posR F k) (posR_plain k) u.term
         cases hh : e.held with
         | owned w => exact Or.inl gone_none
-        | ref p =>
-          obtain ⟨W', hW', hl⟩ := hplain p hh
+        | ref p ks =>
+          obtain ⟨W', hW', hl⟩ := hplain p ks hh
           show Rl rest (some (.place E.now p, ty, false)) (some (.place E.entry p, ty, false))
           cases hW : ownedAt E.now p with
           | none => exact Or.inl (gone_place hW ty false)
@@ -738,10 +738,10 @@ theorem deref_rel (laws : StateLaws σ) (S : Stores E F) {u : ReadUse} (hx : Nam
             rw [cvo_place, cvo_place, hW, hW']
             rw [hW] at hl
             exact (refine laws i (hle k) hP [] ty _ _ false hl).1
-        | range b es =>
-          obtain ⟨hel, htyped, hl⟩ := hrange b es hh
+        | range b es ks =>
+          obtain ⟨hel, htyped, hl⟩ := hrange b es ks hh
           obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 hel
-          exact Or.inr (Or.inr (Or.inr (Or.inl ⟨E.now, E.entry, b, es, ty, el, false, false, rfl, rfl, hel, htyped,
+          exact Or.inr (Or.inr (Or.inr (Or.inl ⟨E.now, E.entry, b, es, ks, ty, el, false, false, rfl, rfl, hel, htyped,
             (refine laws i (hle k) hP [] ty _ _ true hl).1⟩)))
 
 /-- The read of a referent at entry is one read in the two frames. -/
@@ -796,8 +796,8 @@ theorem deref_entry_rel (S : Stores E F) {y : String} (hx : NameGood E F y) (res
         | ref p =>
           exact Or.inr (Or.inl (Or.inr ⟨_, _, ty, true, true, rfl, rfl, rfl, partless_place _ _,
             partless_place _ _, place_noThrough _ _, place_noThrough _ _⟩))
-        | range b es =>
-          exact Or.inr (Or.inr (Or.inr (Or.inr ⟨E.entry, b, es, ty, true, true, rfl, rfl⟩)))
+        | range b es ks =>
+          exact Or.inr (Or.inr (Or.inr (Or.inr ⟨E.entry, b, es, ks, ty, true, true, rfl, rfl⟩)))
 
 /-! ## An expression, step by step -/
 

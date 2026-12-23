@@ -247,11 +247,11 @@ theorem foot_outside (d : RowContext C P Ty) (stack : d.st.frames = d.f :: calle
     have order := StackOrder.activationOrder d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
     rw [stack] at order
     exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt le ((List.pairwise_cons.mp order).1 x hx).2)
-  statement y binder o bound root := by
+  statement y binder o ks bound root := by
     rw [root] at foot
     obtain ⟨x, hx, opened⟩ := foot
     exact OpenBelow.callers_closed d.reached d.running stack d.point d.body binder
-      ⟨_, [⟨.state o, []⟩], bound, rfl, .inl ⟨_, List.mem_singleton_self _, rfl⟩⟩ x hx opened
+      ⟨_, [⟨.state o, []⟩], bound, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ x hx opened
 
 /-- A place under one that entries of the running row select is under one
 those entries of the running frame select. -/
@@ -291,7 +291,7 @@ theorem reference_name (reach : R.Reached m) (run : RunningFrame R.code R.env m 
     (List.mem_of_find?_eq_some run.2.2.1)
   have names : ReferenceNames.NamesAt R m.store g := stack_at (ready.running run.2.2.2.2.1) suf
   obtain ⟨r, sel⟩ := ReferenceNames.selects_some ht
-  exact names fn j b point body x r ⟨v, ts, root, ht, sel⟩
+  exact names fn j b point body x r ⟨v, ts, root, ht, .inl sel⟩
 
 /-- The entry target of a parameter lies in a root the frame names. -/
 theorem entry_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
@@ -301,22 +301,23 @@ theorem entry_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st
   refine Foot.accessible ((StackOrder.targetsAt reach root ht).1 q hq) fun o eq => ?_
   obtain ⟨k, _, last, _⟩ := recordedAt reach _ v ts root ht
   obtain ⟨y, hy, opened⟩ := named_open reach run suf (o := o)
-    (.inl ⟨x, k, ts, v.base, last, .inl ⟨q, hq, eq⟩⟩)
+    (.inl ⟨x, k, ts, v.support, last, .inl (.inl ⟨q, hq, eq⟩)⟩)
   exact ⟨y, List.mem_cons_of_mem _ hy, opened⟩
 
-/-- What a reference the frame's state holds valid selects lies in a root the
-frame names. -/
+/-- What a reference the frame's state holds valid selects, and each key set it
+depends on [PRE-1], lies in a root the frame names. -/
 theorem holder_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (suf : (g :: rest) <:+ st.frames) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a)
     {h : Holder Ty} (mem : h ∈ a.holders) (valid : h.invalid = none) {v : Held} {ts : List Place}
     (root : m.store.root? (.binding g.act h.name) = some v) (ht : v.targets = some ts) {r : Root}
-    (sel : ExitHistory.Selects ts v.base r) : Foot R (g :: rest) r := by
+    (sel : ExitHistory.Selects ts v.base r ∨ ∃ q ∈ v.selectors, q.root = r) : Foot R (g :: rest) r := by
   have acc := StackOrder.targetsAt reach root ht
   refine Foot.accessible ?_ fun o eq => ?_
-  · rcases sel with ⟨q, hq, rfl⟩ | ⟨q, hq, rfl⟩
+  · rcases sel with (⟨q, hq, rfl⟩ | ⟨q, hq, rfl⟩) | ⟨q, hq, rfl⟩
     · exact acc.1 q hq
-    · exact acc.2 q hq
+    · exact acc.2 q (by simp [RefSupport.places, Held.support, hq])
+    · exact acc.2 q (by simp [RefSupport.places, Held.support, hq])
   subst eq
   have here : g ∈ st.frames := suf.subset List.mem_cons_self
   rcases frameStateOrigins atomicStackHolds C P Ty R m s st reach run.2.1 run.2.2.1 g here fn j b a

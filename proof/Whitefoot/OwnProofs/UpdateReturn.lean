@@ -11,11 +11,14 @@ that place (`Realized.StepFrom.afterDrop`). The write is one edit, a chain of
 length one (`StoreEdits.Chain`), so `WaitingKept.Carries` gives each frame's
 agreement after it, and `CallFill.fill` closes the hole.
 
-A frame asks two facts of the place: it is in no binding of the frame that is
-not live, and it is no proper ancestor of an entry target the frame's row
-reaches. The caller has them from its own row (`Source`), and each
+A frame asks three facts of the place: it is in no binding of the frame that is
+not live, it is no proper ancestor of an entry target the frame's row
+reaches, and it covers no key set a valid reference of the frame depends on.
+The caller has the first two from its own row (`Source`), and each
 frame below from the condition it waits under, passed down the stack
-(`WaitingWrites.Apart`).
+(`WaitingWrites.Apart`). The third holds of every frame: the place holds no
+release work until the write (`hole_quiet`), and a key set that selects is
+live and owns its storage (`selector_work`).
 -/
 
 namespace Kernel
@@ -45,7 +48,7 @@ structure Write (tc : TypeCells Ty) (rt : Root → Option Ty) (s t : Store) (tr 
   fit : fitsTy tc ty v = true
   ranges : rangesWellFormed s = true
   nd : (t.roots.map (·.1)).Nodup
-  recorded : ∀ r w ts, s.root? r = some w → w.targets = some ts → ∃ i, lastBind tr r = some (i, ts, w.base)
+  recorded : ∀ r w ts, s.root? r = some w → w.targets = some ts → ∃ i, lastBind tr r = some (i, ts, w.support)
   trace : ∃ x a, tr' = tr.push ⟨x, Creation.written q, a, false⟩
 
 omit [DecidableEq Ty] in
@@ -76,6 +79,58 @@ theorem slots_untyped {o : Place} {T A : Ty} (storage : RowEdit.storageAt tc s r
       simpa [Place.below, top] using address
     have bad := RowEdit.route_cut short long
     simp [RowEdit.route, elem] at bad
+
+/-- A place that covers a live key set holds release work: the set's own
+storage. -/
+theorem selector_work {y : Place} (live : selectorBacked (s.get? y) = true) (cover : q.covers y = true) :
+    ∃ w, s.get? q = some w ∧ w.releaseWork = true := by
+  obtain ⟨ps, get⟩ : ∃ ps, s.get? y = some (.owned (.agg true 0 ps)) := by
+    unfold selectorBacked at live
+    split at live
+    · exact ⟨_, by assumption⟩
+    · cases live
+  have work : (Owned.agg true 0 ps).releaseWork = true := by
+    cases h : (Owned.agg true 0 ps).releaseWork with
+    | true => rfl
+    | false => cases (RowOwners.empty_agg.mp h).1
+  have above : ∀ {u w : Owned} {l : Path}, u.at? l = some w → w.releaseWork = true → u.releaseWork = true := by
+    intro u w l part full
+    cases h : u.releaseWork with
+    | true => rfl
+    | false =>
+      rw [RowOwners.empty_at h part] at full
+      cases full
+  obtain ⟨same, rest, path⟩ := ov_covers_iff.mp cover
+  obtain ⟨qr, qp⟩ := q
+  obtain ⟨yr, yp⟩ := y
+  dsimp only at same path
+  subst same
+  subst path
+  cases rest with
+  | nil =>
+    rw [List.append_nil] at get
+    exact ⟨_, get, work⟩
+  | cons i l =>
+    cases root : s.root? yr with
+    | none => cases qp <;> simp [Store.get?, root] at get
+    | some h =>
+      cases h with
+      | owned v =>
+        cases qp with
+        | nil =>
+          refine ⟨.owned v, root, ?_⟩
+          simp only [Store.get?, root, List.nil_append] at get
+          obtain ⟨w, part, eq⟩ := Option.map_eq_some_iff.mp get
+          cases eq
+          exact above part work
+        | cons j m =>
+          simp only [Store.get?, root, List.cons_append] at get
+          obtain ⟨w, part, eq⟩ := Option.map_eq_some_iff.mp get
+          cases eq
+          rw [← List.cons_append, ov_at?_append] at part
+          obtain ⟨u, found, part⟩ := Option.bind_eq_some_iff.mp part
+          exact ⟨.owned u, by simp [Store.get?, root, found], above part work⟩
+      | _ => cases qp <;> simp [Store.get?, root] at get
 
 /-- A reference that selects nothing strictly inside a typed place selects
 places a write there keeps. -/
@@ -162,9 +217,11 @@ theorem fits {u : Ty} {L : List Place} (kept : Protected q z) (typed : typedAt t
   refine CallFill.address_of_typed (fun c eq => h.fixed c ?_) typed
   exact (ov_covers_iff.mp cover).1.trans eq
 
-/-- A reference stays valid where the write is above none of what it selects. -/
+/-- A reference stays valid where the write is above none of what it selects
+and covers no key set it depends on. -/
 theorem valid {r : Root} {w : Held} {ts : List Place} (held : s.root? r = some w) (targets : w.targets = some ts)
-    (kept : ∀ x ∈ ts, Protected q x) (base : ∀ o ∈ w.base, q.covers o = false) (old : refValid tr r = true) :
+    (kept : ∀ x ∈ ts, Protected q x) (base : ∀ o ∈ w.base, q.covers o = false)
+    (keys : ∀ o ∈ w.selectors, q.covers o = false) (old : refValid tr r = true) :
     refValid tr' r = true := by
   obtain ⟨i, last⟩ := h.recorded r w ts held targets
   obtain ⟨x, a, rfl⟩ := h.trace
@@ -176,27 +233,35 @@ theorem valid {r : Root} {w : Held} {ts : List Place} (held : s.root? r = some w
   · simp only [invalidates, machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
       List.isPrefixOf_iff_prefix] at hit
     exact kept y hy q (ov_covers_iff.mpr ⟨hit.1.1.symm, hit.2⟩) hit.1.2 (ov_covers_refl q)
-  · cases hb : w.base with
-    | none => rfl
-    | some o =>
-      have no := base o hb
+  · change w.support.places.any (rangePathEnds (.write q)) = false
+    refine List.any_eq_false.mpr fun o ho hit => ?_
+    have no : q.covers o = false := by
+      rcases List.mem_append.mp ho with range | key
+      · exact base o (Option.mem_toList.mp range)
+      · exact keys o key
+    have off : rangePathEnds (.write q : InvEv Place Root) o = false := by
       simpa [rangePathEnds, invalidates, rangePathRel] using no
+    rw [off] at hit
+    cases hit
 
 /-- What a frame that agrees but at `q` keeps across the write, where `q` is in
 none of its bindings that is not live and no proper ancestor of an entry target
-it reaches or of what a valid reference of its selects. -/
+it reaches or of what a valid reference of its selects, and covers no key set
+such a reference depends on. -/
 theorem carries {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty} {L : List Place}
     (unprepared : noPreparedRefs s act = true) (own : ∀ x ∈ a.live, ∃ u, b.decl? x = some (u, .own))
     (machine : ∀ x, machineName x = true → x ∉ a.live)
     (declared : ∀ x u, b.decl? x = some (u, .own) → rt (.binding act x) = some u)
     (resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l)
-    (named : ∀ x p, s.root? (.binding act x) = some (.ref p) → ReferenceNames.MayHoldRef b x)
+    (named : ∀ x p ks, s.root? (.binding act x) = some (.ref p ks) → ReferenceNames.MayHoldRef b x)
     (dead : ∀ x, x ∉ a.live → q.root ≠ .binding act x)
     (entries : ∀ x, b.inRow x = true → ∀ w, s.root? (.binding act (entryName x)) = some w →
       ∀ z ∈ w.targets.getD [], Protected q z)
     (known : ∀ z ∈ a.holders, z.invalid = none → ∃ w : RowSelection Ty, w.Known tc val act s rt b z)
     (clear : ∀ z ∈ a.holders, z.invalid = none → ∀ w, s.root? (.binding act z.name) = some w →
       w.selectsInside q = false)
+    (keys : ∀ z ∈ a.holders, z.invalid = none → ∀ w, s.root? (.binding act z.name) = some w →
+      ∀ o ∈ w.selectors, q.covers o = false)
     (quiet : ∀ p ∈ L, ∀ x, p.root = .binding act x → ∀ w, t.get? p = some w → w.releaseWork = false) :
     WaitingKept.Carries (around q) tc val rt rt s t tr tr' b act a (q :: L) L where
   law := h.law
@@ -217,10 +282,16 @@ theorem carries {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty} {L
     obtain ⟨w, known⟩ := known z mem valid
     obtain ⟨kept, base, _⟩ := clear_targets h.ranges known h.address (clear z mem valid _ known.1)
     exact ⟨w, known, fun x hx => ⟨kept x hx, rfl⟩, base⟩
+  keys z mem valid w root o ho := protect fun cover => by
+    rcases EntryOccupancy.cover_one cover with above | here
+    · rw [keys z mem valid w root o ho] at above
+      cases above
+    · rw [here]
+      exact Nat.le_refl _
   valid z mem valid ref := by
     obtain ⟨w, known⟩ := known z mem valid
     obtain ⟨kept, _, base⟩ := clear_targets h.ranges known h.address (clear z mem valid _ known.1)
-    exact h.valid known.1 known.2.1 kept base ref
+    exact h.valid known.1 known.2.1 kept base (keys z mem valid _ known.1) ref
   fit _ _ kept typed old := h.fits kept typed old
   temps n u arg old := by
     have ne : q.root ≠ (Place.binding act n).root := dead n (machine n (Creation.arg_reserved arg))
@@ -248,9 +319,46 @@ theorem callers_here (stack : d.st.frames = d.f :: callers)
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
       (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true) ∧
       ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true :=
-  Suspended.here_at d stack callers [] d.f (by rw [stack]; exact List.suffix_refl _)
-    (fun _ entry => .inl (entry_writes (view := id) entry))
-    (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) before (by rw [← stack]; exact suffix)
+  let ⟨fn, r, b, a, here, share, agree⟩ :=
+    Suspended.here_at d stack callers [] d.f (by rw [stack]; exact List.suffix_refl _)
+      (fun _ entry => .inl (entry_writes (view := id) entry))
+      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) before (by rw [← stack]; exact suffix)
+  ⟨fn, r, b, a, here, share.imp fun _ held => held.1, agree⟩
+
+/-! ### The place before the write -/
+
+/-- A place a control writes later, in a binding of a frame that agrees, holds
+no release work. -/
+theorem hole_owned {tc : TypeCells Ty} {val : Valuation} {s : Store} {tr : History} {rt : Root → Option Ty}
+    {act : ActId} {releasing : List Place} {x : String} {w : Held}
+    (agree : frameAgrees tc val s tr rt b act L releasing a = true) (hole : q ∈ L) (root : q.root = .binding act x)
+    (value : s.get? q = some w) : w.releaseWork = false := by
+  unfold frameAgrees at agree
+  simp only [Bool.and_eq_true] at agree
+  have was := List.all_eq_true.mp (Bool.and_eq_true_iff.mp agree.1.1.2).2 q hole
+  simpa [root, value] using was
+
+/-- And so of each waiting frame, whose agreement leaves out the place. -/
+theorem hole_quiet {R : Realized C P Ty} {frames : List (Frame P)} {x : String} {w : Held} :
+    ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), q ∈ holes →
+      R.SuspendedAgree y frames holes above rest → ∀ k ∈ rest, q.root = .binding k.act x →
+      y.store.get? q = some w → w.releaseWork = false
+  | [], _, _, _, _, _, mem, _, _ => by cases mem
+  | g :: rest, holes, above, hole, old, k, mem, root, value => by
+    simp only [Realized.SuspendedAgree] at old
+    rcases List.mem_cons.mp mem with eq | mem
+    · obtain ⟨_, _, _, _, _, _, _, agree⟩ := old.1
+      rw [eq] at root
+      exact hole_owned agree (List.mem_append_left _ hole) root value
+    · exact hole_quiet rest _ g (List.mem_append_left _ hole) old.2.2.2 k mem root value
+
+/-- A stack gives a binding a type only where one of its frames declares it. -/
+theorem declaring {R : Realized C P Ty} {frames : List (Frame P)} {s : Store} {act : ActId} {x : String} {u : Ty}
+    (typed : R.rootTy frames s (.binding act x) = some u) : ∃ k ∈ frames, k.act = act := by
+  simp only [Realized.rootTy, stackRootTy] at typed
+  cases found : frames.find? (·.act == act) with
+  | none => simp [found] at typed
+  | some k => exact ⟨k, List.mem_of_find?_eq_some found, by simpa using List.find?_some found⟩
 
 /-- The machine `y` after the callee's activation has ended, and `m'` with the
 result `v` written to `q`. -/
@@ -261,6 +369,7 @@ structure After (d : RowContext C P Ty) (callers : List (Frame P)) (y m' : Machi
   before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers
   store : y.store = d.store.dropActivation d.f.act
   nd : (y.store.roots.map (·.1)).Nodup
+  empty : ∀ w, y.store.get? q = some w → w.releaseWork = false
   write : Write d.R.tc (d.R.rootTy callers y.store) y.store m'.store y.trace m'.trace q ty v
 
 /-- The place `p` a frame saves for its own return is still ready for it: the
@@ -325,7 +434,8 @@ theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
       w.Known d.R.tc (d.R.val d.m g) g.act y.store (d.R.rootTy callers y.store) b z := by
   obtain ⟨w, before, after⟩ := h.known_after share mem valid
   have foot : ∀ x, ExitHistory.Selects w.targets w.held.base x → Foot d.R (g :: rest) x := fun x sel =>
-    holder_foot d.reached d.running h.suf h.waits.point h.waits.body h.waits.state mem valid before.1 before.2.1 sel
+    holder_foot d.reached d.running h.suf h.waits.point h.waits.body h.waits.state mem valid before.1 before.2.1
+      (.inl sel)
   refine ⟨w, RowShares.known_moved after (fun bad => h.resolved z mem w.loc after.2.2.1 _ bad rfl)
     (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2 ?_ ?_ (k.binding h)⟩
   · intro x hx
@@ -338,12 +448,32 @@ theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
     rw [eq, k.untyped n] at typed
     cases typed
 
-theorem named (x : String) (p : Place) (held : y.store.root? (.binding g.act x) = some (.ref p)) :
+theorem named (x : String) (p : Place) (ks : List Place)
+    (held : y.store.root? (.binding g.act x) = some (.ref p ks)) :
     ReferenceNames.MayHoldRef b x := by
   rw [k.binding h] at held
   rcases CallScope.row_reference d.reached d.running d.result held rfl with prior | ⟨⟨n, eq⟩, _⟩
   · exact reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [p]) prior rfl
   · exact ((h.outside (Foot.own x)).own n eq).elim
+
+/-- The place written covers no key set a valid reference of the frame depends
+on: it holds no release work, and a live key set does. -/
+theorem keys_apart {holes : List Place}
+    (old : frameAgrees d.R.tc (d.R.val d.m g) y.store y.trace (d.R.rootTy callers y.store) b g.act holes [] a = true) :
+    ∀ z ∈ a.holders, z.invalid = none → ∀ w, y.store.root? (.binding g.act z.name) = some w →
+      ∀ o ∈ w.selectors, q.covers o = false := by
+  intro z mem valid w root o ho
+  obtain ⟨v, _, root', _, _, _, _, fits⟩ := holder_of_frameAgrees old mem valid
+  obtain rfl := Option.some.inj (root.symm.trans root')
+  have live : selectorRootsLive y.store w = true := by
+    unfold heldFits at fits
+    split at fits
+    · exact (Bool.and_eq_true_iff.mp fits).2
+    · cases fits
+  refine Bool.eq_false_iff.mpr fun cover => ?_
+  obtain ⟨u, value, work⟩ := selector_work (List.all_eq_true.mp live o ho) cover
+  rw [k.empty u value] at work
+  cases work
 
 /-- The frame agrees after the write, where the place written is in none of its
 bindings that is not live and no proper ancestor of an entry target it
@@ -367,7 +497,7 @@ theorem frame (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
     (fun x special => h.machine_dead special)
     (fun x u decl => (k.types (h.outside (Foot.own x)).own _).trans (h.own_type decl)) h.resolved (k.named h) dead
     (fun x row w root z hz => entries x row w ?_ z hz) (fun z mem valid => k.known h share mem valid) clear
-    ?_).agrees old
+    (k.keys_apart h old) ?_).agrees old
   · rw [← root]
     exact (k.machine h _ (Creation.entry_machine x)).symm
   · intro p hp x root w value
@@ -605,7 +735,7 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
   let d : RowContext C P Ty :=
     { R, m, strand := s, st, f, fn, j, b := cb, node := node', input, output, store, events := evs
       ctl := .ret [v], reached := reach, running := run, point := hfn, body := hcb, atNode, ordinary, state, out
-      result := hr, agrees, shares := Realized.shares_of_running h.2.2.2.2.1 run hfn hcb state
+      result := hr, agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run hfn hcb state
       history := h.2.2.2.2.2 }
   let ended := (m.afterRow st.id store evs).emit st.id (activationEnd (m.afterRow st.id store evs) f.act)
   let y := { ended with store := store.dropActivation f.act }
@@ -683,12 +813,24 @@ theorem _root_.Kernel.Realized.StepFrom.updateReturn {j fi k next fa : Nat} {cb 
       true := agreeY
   have recOn : ended.record = true := by
     simp [ended, Machine.emit, afterRow_record h.2.1.1]
+  have empty : ∀ w, y.store.get? q' = some w → w.releaseWork = false := by
+    intro w value
+    obtain ⟨i, x, root⟩ := binding
+    obtain ⟨u, declared, _⟩ := typed_binding root typed
+    rw [root] at declared
+    obtain ⟨k, mem, act⟩ := declaring declared
+    rw [← act] at root
+    rcases List.mem_cons.mp mem with eq | mem
+    · rw [eq] at root
+      exact hole_owned agreeY (List.mem_singleton_self _) root value
+    · exact hole_quiet fs [q'] g (List.mem_singleton_self _) older k mem root value
   have after : After d (g :: fs) y n q' t v :=
     { sequential := hseq
       stack := hs
       before := before.2
       store := rfl
       nd := (clean.drop f.act).1
+      empty
       write :=
         { law := RowEdits.lawful d.toRowRun
           put

@@ -754,9 +754,9 @@ inductive SelRoot (m : ReadMap) (f g : RelFrame σ.toRelSetting) (x : String) (a
       (hrel : RangeRel rest ty (readAt σ.toRelSetting f false (selTerm x a)) (readAt σ.toRelSetting g false (.name y)))
       (hty : typeOf σ.toRelSetting f.tyOf (selTerm x a) = some ty)
       (hty' : typeOf σ.toRelSetting g.tyOf (.name y) = some (σ.projectionTy ty))
-  | len (t : Term) (z : String) (ty : σ.Ty) (s : Store) (b : Place) (es : List Place)
+  | len (t : Term) (z : String) (ty : σ.Ty) (s : Store) (b : Place) (es ks : List Place)
       (hwhole : whole = .measure (.deref t) "len") (hlen : m.length x = some z)
-      (hread : readAt σ.toRelSetting f false (selTerm x a) = some (.through s (.range b es), ty, a))
+      (hread : readAt σ.toRelSetting f false (selTerm x a) = some (.through s (.range b es ks), ty, a))
       (hty : typeOf σ.toRelSetting f.tyOf (selTerm x a) = some ty) (hm : σ.hasMeasure ty "len" = true)
       (hval : evalVal σ.toRelSetting g (.name z) = some (.int es.length))
       (hread' : ∃ r t, readAt σ.toRelSetting g false (.name z) =
@@ -822,10 +822,10 @@ theorem sel_root (hL : StateLaws σ) {x : String} {a : Bool} {whole : Term} {res
         rfl
       rw [c1, c2]
       exact hobs'
-  | range b es =>
+  | range b es ks =>
     rw [hh] at hsel hr
     obtain ⟨-, hown, hel, hlen, hrest⟩ := hsel
-    have hr1 : readAt σ.toRelSetting (fr F fb) false (selTerm x a) = some (.through S (.range b es), ty, a) := by
+    have hr1 : readAt σ.toRelSetting (fr F fb) false (selTerm x a) = some (.through S (.range b es ks), ty, a) := by
       rw [hr]
       simp [derefHeld, hrf, derefStep, relFlag]
     obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 hel
@@ -844,7 +844,7 @@ theorem sel_root (hL : StateLaws σ) {x : String} {a : Bool} {whole : Term} {res
         · simp [Term.belowSlot] at h1
       subst hyn
       obtain ⟨ht1, ht2⟩ := hrest
-      refine .len t y ty S b es rfl hn hr1 hty (hL.element_len ty el hel) ?_ ⟨_, _, by rw [hr', ht2]⟩
+      refine .len t y ty S b es ks rfl hn hr1 hty (hL.element_len ty el hel) ?_ ⟨_, _, by rw [hr', ht2]⟩
         (by rw [hty', ht1])
       rw [hval, hr', ht2]
       rfl
@@ -865,7 +865,7 @@ theorem sel_root (hL : StateLaws σ) {x : String} {a : Bool} {whole : Term} {res
           observePath σ (fun _ => none) (whole.observation (posOf (fr F fb))) [] ty
             (some (.agg false 0 ps)) true := (hreach _ hsame).2
       rw [hobs] at hobs'
-      refine .slot y ty hbelow hd ⟨S, b, es, ps, e'.root, a, false, el, hr1, ?_, hel, hpl, hown, hobs'⟩ hty
+      refine .slot y ty hbelow hd ⟨S, b, es, ks, ps, e'.root, a, false, el, hr1, ?_, hel, hpl, hown, hobs'⟩ hty
         (by rw [hty', ht1])
       rw [hr', hps, ht1]
 
@@ -988,7 +988,7 @@ theorem spine_sel (hL : StateLaws σ) (hφ : Rename V φ) {x : String} {a : Bool
   rw [sel_obs, List.nil_append] at hobs
   have hb : (selTerm x a).belowSlot = false := by cases a <;> rfl
   rcases sel_root hL (hu _ sel_uses) hobs with
-    ⟨y, ty, hlen, hsel, hrel, -, hty, hty', -⟩ | ⟨y, ty, hbelow, hsel, hrel, hty, hty'⟩ | ⟨t, z, ty, s, b, es, hw, -⟩
+    ⟨y, ty, hlen, hsel, hrel, -, hty, hty', -⟩ | ⟨y, ty, hbelow, hsel, hrel, hty, hty'⟩ | ⟨t, z, ty, s, b, es, ks, hw, -⟩
   · left
     rw [tv_sel (hφ.keep x hx), hsel]
     refine ⟨Or.inr ⟨[], ty, hrel⟩, hty.trans hty'.symm, fun x' a' he => ?_⟩
@@ -1119,7 +1119,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
           typeOf σ.toRelSetting (fr G gb).tyOf (.index (tv m bd φ t) (tv m bd φ i)) := by
       intro rest' h
       simp only [typeOf]
-      rcases h with h | ⟨-, ty, ⟨_, _, _, _, _, _, _, el, -, -, hel, -⟩, h1, h2⟩
+      rcases h with h | ⟨-, ty, ⟨_, _, _, _, _, _, _, _, el, -, -, hel, -⟩, h1, h2⟩
       · rw [h.type]
       · rw [h1, h2]
         exact hel.trans (hL.projection_slots ty el hel).1.symm
@@ -1203,7 +1203,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
           show _ ∈ Term.usesIn bs _ (selTerm x a)
           exact sel_uses)) hw with
         ⟨y, ty, hlen, hsel, hrel, -, hty, hty', -⟩ | ⟨y, ty, hbelow, -⟩ |
-          ⟨t, z, ty, s, b, es, -, hlen, hread, hty, hm, hval, hread', hty'⟩
+          ⟨t, z, ty, s, b, es, ks, -, hlen, hread, hty, hm, hval, hread', hty'⟩
       · have htv := tv_measure_plain (m := m) (bd := bd) (t := selTerm x a) hφ hg (fun x' a' h' => by
           have : x = x' := by
             cases a <;> cases a' <;> simp [selTerm] at h' <;> exact h'
@@ -1257,7 +1257,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
         (readAt σ.toRelSetting (fr F fb) false (selTerm x a)).isSome := by
       cases a <;> exact definedIn_step _ _ rfl rfl
     rcases sel_root hL (hu _ sel_uses) (sel_obs x a _) with
-      ⟨y, ty, hlen, hsel, hrel, hsome, hty, hty', hval⟩ | ⟨y, ty, hbelow, -⟩ | ⟨t, z, ty, s, b, es, hw, -⟩
+      ⟨y, ty, hlen, hsel, hrel, hsome, hty, hty', hval⟩ | ⟨y, ty, hbelow, -⟩ | ⟨t, z, ty, s, b, es, ks, hw, -⟩
     · have hy : tv m bd φ (selTerm x a) = .name y := by
         rw [tv_sel (hφ.keep x hx), hsel]
         rfl

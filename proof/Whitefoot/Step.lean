@@ -155,6 +155,11 @@ inductive Row (P : Type) where
   | outside (why : String)
   | finish (c : Control P)
 
+/-- OP-11 captures both old values in the same step. In particular neither
+access leaves a hole when both arguments reached the same slot. -/
+def Row.exchange {P : Type} (p q : Place) (next : Row P) : Row P :=
+  .read p fun a => .read q fun b => .write p b (.write q a next)
+
 /-- A program's code: its entry point, the row at each point for an
 activation, and the value of each named constant, which the store holds from
 the start (`Machine.start`). The row does not see the store. A const item is
@@ -181,19 +186,19 @@ def Access.defined (a : Access) (s : Store) (holding : List ObjId) : Bool :=
 
 /-- What a row's execution records, in order: each access it makes, and,
 after a write that puts a reference into a whole root, the places that
-reference selects [REF-1] and a range's base, which the trace keeps so that a
-reference's validity is read from it [REF-2]. For realization the row
+reference selects [REF-1], its range base and the key sets it depends on. A
+reference's validity is read from the trace [REF-2]. For realization the row
 keeps the value taken by a marked consumption [OP-12] or the value a
 claim wrote, if any [SHARE-3]. The trace keeps the access alone. -/
 inductive RowEvent where
   | access (a : Access) (value : Option Held)
-  | refBind (r : Root) (targets : List Place) (base : Option Place)
+  | refBind (r : Root) (targets : List Place) (support : RefSupport)
 
 /-- The record of a write of `v` to place `p`: the access, then the places a
 reference written to a whole root selects, with a range's base. -/
 def RowEvent.ofWrite (a : Access) (p : Place) (v : Held) : List RowEvent :=
   match p.path, v.targets with
-  | [], some ts => [.access a none, .refBind p.root ts v.base]
+  | [], some ts => [.access a none, .refBind p.root ts v.support]
   | _, _ => [.access a none]
 
 /-- The accesses among a row's records. -/

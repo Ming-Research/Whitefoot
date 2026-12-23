@@ -356,6 +356,7 @@ theorem no_take (d : RowContext C P Ty) {p : Place} {l : Path} (below : l ≠ []
   | statement y binder o root bound =>
     have apart := (d.toRowRun.entry_state he root).1.1
     have no := List.all_eq_true.mp apart y binder
+    obtain ⟨ks, bound⟩ := bound
     simp [bound] at no
 
 /-- A word of a storage that is not its slots is written by nothing but the

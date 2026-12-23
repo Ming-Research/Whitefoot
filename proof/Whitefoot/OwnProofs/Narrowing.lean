@@ -188,7 +188,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
     {x : String} (slot : Slot part e x) {held : Held} {ts : List Place}
     (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act x) = some held)
     (record : transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
-      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts held.base = true)
+      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts held.support = true)
     {q : Place} (hq : q ∈ ovPlaces (rowSels e.path.steps held.sel?)) : Under chosen q := by
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
     Bool.true_and] at record
@@ -210,7 +210,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
     | own => simp [arg] at loc
     | ref p =>
       simp only [arg] at loc
-      obtain ⟨l, member, checks⟩ := List.any_eq_true.mp loc
+      obtain ⟨l, member, checks⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp loc).2
       obtain ⟨pre, fn, writes, dest, post, events, state⟩ := RowPrefixReferencesProof.first_tail first
       have mem : Ev.call fn args writes dest true ∈ d.node.evs := by simp [events]
       obtain ⟨_, _, _, typed, tails, rows, _⟩ := d.reached.1
@@ -224,7 +224,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
       rw [state] at member
       have tail := ReleaseOwners.check_at (R := d.R) _ tails d.body d.atNode d.state events
       have app := List.all_eq_true.mp tail (.ref p) (List.mem_of_getElem? arg)
-      have fromEntry := List.all_eq_true.mp app l member
+      have fromEntry := List.all_eq_true.mp (Bool.and_eq_true_iff.mp app).1 l member
       have fromParam : ∃ y, l.known.root = .refParam y := by
         cases l with
         | path path | cover path _ _ => cases path with
@@ -267,11 +267,11 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
 /-- At an ordinary node a reference recorded for a reserved name was prepared
 as a self-tail argument: a source binding and an atomic statement's binding
 have source names. -/
-private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Place} {base : Option Place}
+private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Place} {support : RefSupport}
     (reserved : machineName x = true)
-    (bind : RowEvent.refBind (.binding d.f.act x) ts base ∈ d.events) :
+    (bind : RowEvent.refBind (.binding d.f.act x) ts support ∈ d.events) :
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
-      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts base = true := by
+      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts support = true := by
   have recs := (stepLeaves_parts d.stepChecks.2).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at recs
   rcases matchRefRecords_origin recs.2 bind with ⟨cap, hc, eq, _⟩ | other
@@ -289,8 +289,8 @@ private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Plac
 
 /-- An ordinary node prepares arguments and forms source references, so it
 records no reference for an entry name. -/
-private theorem entry_kept (d : RowRun C P Ty) (x : String) {ts : List Place} {base : Option Place}
-    (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts base ∈ d.events) : False := by
+private theorem entry_kept (d : RowRun C P Ty) (x : String) {ts : List Place} {support : RefSupport}
+    (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts support ∈ d.events) : False := by
   have record := reserved_record d (Creation.entry_machine x) bind
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
     Bool.true_and] at record
@@ -302,7 +302,7 @@ private theorem ordinary (d : RowRun C P Ty) {part : Body Ty} (of : Part d.R.tc 
     (old : Within chosen part d.f.act d.m.store) {e : RowEntry} (he : e ∈ part.row) (hw : e.cat = .writes)
     {x : String} (slot : Slot part e x) {held : Held} {ts : List Place}
     (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act x) = some held)
-    (bind : RowEvent.refBind (.binding d.f.act x) ts held.base ∈ d.events)
+    (bind : RowEvent.refBind (.binding d.f.act x) ts held.support ∈ d.events)
     {q : Place} (hq : q ∈ ovPlaces (rowSels e.path.steps held.sel?)) : Under chosen q := by
   have reserved : machineName x = true := by
     rcases slot with rfl | ⟨i, _, _, rfl⟩
@@ -355,7 +355,7 @@ theorem row_reference (reach : R.Reached m) (run : RunningFrame R.code R.env m s
     (res : R.result m st f = .ok t evs ctl) {r : Root} {held : Held} {ts : List Place}
     (hr : t.root? r = some held) (ht : held.targets = some ts) :
     m.store.root? r = some held ∨
-      (∃ x, r = .binding f.act x) ∧ RowEvent.refBind r ts held.base ∈ evs := by
+      (∃ x, r = .binding f.act x) ∧ RowEvent.refBind r ts held.support ∈ evs := by
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
   rw [res] at hz

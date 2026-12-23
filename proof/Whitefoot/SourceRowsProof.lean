@@ -164,7 +164,7 @@ theorem of_withExpr {e : Tree} {k : Held → Row P} (hk : ∀ h, RowFinishes Q (
     | exact hk _
     | exact of_withAtom hk
     | exact of_fromResult hk
-    | exact .consume _ _ fun _ => .consume _ _ fun _ => .write _ _ _ (.write _ _ _ (hk _))
+    | exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (hk _))
     | (apply of_withAtoms; intro)
     | split
 
@@ -343,7 +343,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
     RowFinishes (fun c => Control.FromStmt mk prm src pt act pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
       (stmtRow mk prm src info pt act f pi) := by
-  simp only [stmtRow, callRow, updateRow]
+  simp only [stmtRow, callRow, updateRow, ObjectOp.apply]
   -- Follow the row constructors. At a start, splitting the ownedAll
   -- test gives its success equation. Reduce a value initializer's
   -- selected continuation at the value read before splitting its match.

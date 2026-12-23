@@ -168,6 +168,10 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     split
     · exact .append (rooted_resolve _ _ _) (.cons (fun _ => binder r) .nil)
     · exact .nil
+  | formEntries r m ks i =>
+    simp only [evAccesses]
+    exact .append (.append (rooted_resolve _ _ _) (rooted_resolve _ _ _))
+      (.cons (fun h => absurd rfl h) (.cons (fun _ => binder r) .nil))
   | read p | test p v | branch p | handle x p =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) .nil)
@@ -251,7 +255,7 @@ inductive OriginIn (d : RowRun C P Ty) (row : List RowEntry) (p : Place) : Prop
       (cover : q.covers p = true) : OriginIn d row p
   | own (y : String) (root : p.root = .binding d.f.act y) : OriginIn d row p
   | statement (y : String) (binder : y ∈ d.b.atomicBinders) (o : ObjId) (root : p.root = .state o)
-      (bound : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩)) : OriginIn d row p
+      (bound : ∃ ks, d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks)) : OriginIn d row p
 
 /-- An origin among all the entries of the activation's row. -/
 abbrev Origin (d : RowRun C P Ty) (p : Place) : Prop := OriginIn d d.b.row p
@@ -279,7 +283,7 @@ theorem location_source (d : RowRun C P Ty) {row : List RowEntry} {st : Store} {
         q.covers p = true) ∨
     (∃ y, l.known.root = .binding y ∧ p.root = .binding d.f.act y) ∨
     ∃ y o, l.known.root = .state y ∧ p.root = .state o ∧
-      st.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩) := by
+      ∃ ks, st.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) := by
   have nd : l.known.hasDeref = false := by
     have h := under
     unfold underRow at h
@@ -314,9 +318,9 @@ theorem location_source (d : RowRun C P Ty) {row : List RowEntry} {st : Store} {
     rw [root] at hr
     simp only [rootSel] at hr
     split at hr
-    · rename_i o held
+    · rename_i o ks held
       have eq : r = ⟨.state o, []⟩ := ov_mem_one.mp hr
-      exact .inr (.inr ⟨y, o, rfl, same.trans (congrArg Place.root eq), held⟩)
+      exact .inr (.inr ⟨y, o, rfl, same.trans (congrArg Place.root eq), ks, held⟩)
     · exact absurd hr ov_mem_none
 
 /-- A reference the binding holds is the one it held when the row started. -/
@@ -367,8 +371,8 @@ no statement is the one it held when the row started. -/
 theorem binder_start (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b.atomicBinders)
     (noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs)
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) {q : Place}
-    (get : s.root? (.binding d.f.act y) = some (.ref q)) :
-    d.m.store.root? (.binding d.f.act y) = some (.ref q) :=
+    {ks : List Place} (get : s.root? (.binding d.f.act y) = some (.ref q ks)) :
+    d.m.store.root? (.binding d.f.act y) = some (.ref q ks) :=
   d.boundary_invariant (Q := BinderKept d y) (fun _ _ old _ => old) (binder_step d binder noBegin) cut _ _ get rfl
 
 /-- The place of an access that is no read has an origin among entries that
@@ -398,7 +402,8 @@ private theorem access_origin (d : RowContext C P Ty) {row : List RowEntry} (x :
       exact Nat.le_of_lt (List.getElem?_eq_some_iff.mp static).1
     have kept := d.toRowRun.prefix_invariant (Q := BinderKept d.toRowRun y) (fun _ _ get _ => get)
       (binder_step d.toRowRun binder noBegin) _ le x.path rfl
-    exact .statement y binder o proot (kept _ _ bound rfl)
+    obtain ⟨ks, bound⟩ := bound
+    exact .statement y binder o proot ⟨ks, kept _ _ bound rfl⟩
 
 /-- Each write of a row has an origin. -/
 theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes : x.access.writes = true) :
@@ -458,7 +463,8 @@ private theorem window_origin (d : RowContext C P Ty) {row : List RowEntry} {pre
       simp at here
     have kept := d.toRowRun.boundary_invariant (Q := BinderKept d.toRowRun y) (fun _ _ get _ => get)
       (binder_step d.toRowRun binder noBegin) boundary
-    exact .statement y binder o proot (kept _ _ bound rfl)
+    obtain ⟨ks, bound⟩ := bound
+    exact .statement y binder o proot ⟨ks, kept _ _ bound rfl⟩
 
 /-- The window of an end take of the row has an origin. -/
 theorem take_origin (d : RowContext C P Ty) {pre post : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store}
@@ -733,6 +739,10 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
     exact .append (.append (taken_resolve c a _ a p) (taken_resolve c a _ a q))
       (.cons (taken_other (by simp)) (.cons (taken_other (by simp)) (.cons (taken_other (by simp))
         (.cons (taken_other (by simp)) .nil))))
+  | formEntries r m ks i =>
+    simp only [evAccesses]
+    exact .append (.append (taken_resolve c a _ a m) (taken_resolve c a _ a ks))
+      (.cons (taken_other (by simp)) (.cons (taken_other (by simp)) .nil))
   | formRange r b lo hi =>
     simp only [evAccesses]
     split

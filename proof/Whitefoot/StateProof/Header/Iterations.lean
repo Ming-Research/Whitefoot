@@ -646,8 +646,7 @@ theorem setAt_inRange (o : Owned) (i : Nat) (rest : Path) (y : Option Owned) (t 
   cases hs : o.setAt (i :: rest) y with
   | none => rfl
   | some b =>
-    obtain ⟨tg, h1, h2⟩ := setAt_tag hs
-    exact inRange_tag t h2 h1
+    exact (inRange_tag t (setAt_tag hs)).symm
 
 theorem overlayPart_inRange (o x : Owned) (i : Nat) (k : Owned → Owned → Owned) (t : σ.Ty) :
     inTypeRange σ (.owned (overlayPart o x i k)) t = inTypeRange σ (.owned o) t := by
@@ -683,7 +682,7 @@ theorem overlayAt_inRange {t : σ.Ty} (projected : Bool) (o x : Owned) (ty : σ.
           rw [List.isEmpty_iff.1 hempty] at hxp
           simp only [Owned.at?, Option.some.injEq] at hxp
           rw [hxp] at hx
-          exact (inRange_tag t rfl rfl).trans hx
+          exact Eq.trans (inRange_tag t (Or.inl ⟨_, rfl, rfl⟩)) hx
         · rename_i hne
           obtain ⟨j, tail, hcons⟩ := List.exists_cons_of_ne_nil (l := pre) fun hnil => hne (by rw [hnil]; rfl)
           rw [hcons]
@@ -729,8 +728,8 @@ structure FormalParts (st : State σ) (d : FormalReads) (memo : List (String × 
   parameter : contentIn memo (entryVerName d.parameter) = some c
   held : captureTyped σ ty d.mode entry p c = true
   snapshot : contentValue memo (entryVerName root) = captureContents entry c
-  count : ∀ b es, c = .range b es → ∃ w, contentValue memo ver = some w ∧ w.partCount = es.length
-  plain : (∀ b es, c ≠ .range b es) → observedEach st d memo entry ty (captureContents now c) ≠ [] →
+  count : ∀ b es ks, c = .range b es ks → ∃ w, contentValue memo ver = some w ∧ w.partCount = es.length
+  plain : (∀ b es ks, c ≠ .range b es ks) → observedEach st d memo entry ty (captureContents now c) ≠ [] →
     (contentValue memo ver).isSome = (captureContents now c).isSome ∧
     (contentValue memo ver).all (fun w => inTypeRange σ (.owned w) ty) = true ∧
     (captureContents now c).all (fun w => inTypeRange σ (.owned w) ty) = true
@@ -751,7 +750,7 @@ theorem formalParts_of (hl : StateLaws σ) {st : State σ} {d : FormalReads} {me
     have hct : ty = cur := hl.same_ty _ _ hsame
     subst hct
     refine ⟨c, ty, hh, hty, hcur, hie, hiv, (sameHeld_eq hpar).symm, hcap, hsnap, ?_, ?_, htyped, hobs⟩
-    · rintro b es rfl
+    · rintro b es ks rfl
       dsimp only at hlen
       cases hv : contentValue memo ver with
       | none => rw [hv] at hlen; cases hlen
@@ -761,7 +760,7 @@ theorem formalParts_of (hl : StateLaws σ) {st : State σ} {d : FormalReads} {me
         exact ⟨w, rfl, beq_iff_eq.1 h1⟩
     · intro hnr
       cases c with
-      | range b es => exact absurd rfl (hnr b es)
+      | range b es ks => exact absurd rfl (hnr b es ks)
       | ref _ => exact plainClause_iff.1 hlen
       | owned _ => exact plainClause_iff.1 hlen
   · cases h
@@ -782,12 +781,12 @@ theorem FormalParts.agreement (hl : StateLaws σ) {st : State σ} {d : FormalRea
     cases hc : c with
     | owned _ =>
       rw [hc] at hplain
-      exact plainClause_iff.2 (hplain fun _ _ h => nomatch h)
+      exact plainClause_iff.2 (hplain fun _ _ _ h => nomatch h)
     | ref _ =>
       rw [hc] at hplain
-      exact plainClause_iff.2 (hplain fun _ _ h => nomatch h)
-    | range b es =>
-      obtain ⟨w, h1, h2⟩ := F.count b es hc
+      exact plainClause_iff.2 (hplain fun _ _ _ h => nomatch h)
+    | range b es ks =>
+      obtain ⟨w, h1, h2⟩ := F.count b es ks hc
       dsimp only
       rw [h1]
       exact beq_iff_eq.2 h2
@@ -795,15 +794,15 @@ theorem FormalParts.agreement (hl : StateLaws σ) {st : State σ} {d : FormalRea
 /-- A captured range has a type with elements. -/
 theorem range_of_mode {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Place} {c : Held}
     (h : captureTyped σ ty mode s p c = true) (hm : mode.isSome = true) :
-    ∃ b es, c = .range b es ∧ (σ.element ty).isSome = true := by
+    ∃ b es ks, c = .range b es ks ∧ (σ.element ty).isSome = true := by
   cases c with
   | owned _ => simp [captureTyped] at h
   | ref q =>
     cases mode with
     | none => cases hm
     | some _ => simp [captureTyped] at h
-  | range b es =>
-    refine ⟨b, es, rfl, ?_⟩
+  | range b es ks =>
+    refine ⟨b, es, ks, rfl, ?_⟩
     simp only [captureTyped, Bool.and_eq_true] at h
     cases he : σ.element ty with
     | none => rw [he] at h; cases h.2
@@ -1112,25 +1111,25 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
     have hentHas : entering.has (entryVerName r.1) = true := has_of_tyOf FE.entryTy
     have hcapHas : entering.has d.capture = true := has_of_content FE.capture
     rw [F.entry] at FI
-    have hactual : (∀ b es, c' ≠ .range b es) → seen entering a0 d tyI (captureContents a.store c') ≠ [] →
+    have hactual : (∀ b es ks, c' ≠ .range b es ks) → seen entering a0 d tyI (captureContents a.store c') ≠ [] →
         (captureContents a.store c').all (fun w => inTypeRange σ (.owned w) tyI) = true := fun hnr hne =>
       (FI.plain hnr fun h0 => hne ((observedEach_of_index hiI _ _).symm.trans h0)).2.2
-    have hfirst := fun (hnr : ∀ b es, c' ≠ .range b es)
+    have hfirst := fun (hnr : ∀ b es ks, c' ≠ .range b es ks)
         (hne : seen entering a0 d tyI (captureContents a.store c') ≠ []) =>
       FE.plain hnr fun h0 => hne (observedEach_nil ((observedEach_of_index hiE _ _).symm.trans h0))
     have hcurrent : seen entering a0 d tyI (captureContents a.store c') =
           seen entering a0 d tyI (contentValue (evalAll σ w (headerSummaries entering h)) r.2) ∧
-        (∀ b es, c' = .range b es → ∃ x, contentValue (evalAll σ w (headerSummaries entering h)) r.2 = some x ∧
+        (∀ b es ks, c' = .range b es ks → ∃ x, contentValue (evalAll σ w (headerSummaries entering h)) r.2 = some x ∧
           x.partCount = es.length) ∧
-        ((∀ b es, c' ≠ .range b es) → seen entering a0 d tyI (captureContents a.store c') ≠ [] →
+        ((∀ b es ks, c' ≠ .range b es ks) → seen entering a0 d tyI (captureContents a.store c') ≠ [] →
           (contentValue (evalAll σ w (headerSummaries entering h)) r.2).isSome =
             (captureContents a.store c').isSome ∧
           (contentValue (evalAll σ w (headerSummaries entering h)) r.2).all
             (fun w => inTypeRange σ (.owned w) tyI) = true ∧
           (captureContents a.store c').all (fun w => inTypeRange σ (.owned w) tyI) = true) := by
-      have hnowCount : ∀ b es, c' = .range b es → ∃ x, captureContents a.store c' = some x ∧
+      have hnowCount : ∀ b es ks, c' = .range b es ks → ∃ x, captureContents a.store c' = some x ∧
           x.partCount = es.length := by
-        rintro b es rfl
+        rintro b es ks rfl
         exact ⟨_, rfl, projectSlots_length a.store es⟩
       rcases hcase with ⟨he, hpat⟩ | ⟨he, hover, hrv, ty', ht', hn⟩
       · rw [he, hvalue ev (Or.inl hevHas)]
@@ -1163,9 +1162,9 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
                 intro x hx'
                 simp [hown, hx] at hx'
               rw [contentValue_map ((header_own hwS w hn (Or.inr (Or.inr hno))).trans hown), hx]
-              refine ⟨rfl, fun b es he' => ?_, fun _ _ => ⟨rfl, rfl, rfl⟩⟩
+              refine ⟨rfl, fun b es ks he' => ?_, fun _ _ => ⟨rfl, rfl, rfl⟩⟩
               rw [← hx]
-              exact hnowCount b es he'
+              exact hnowCount b es ks he'
             | some x =>
               have hc0 : contentValue (evalAll σ v0 entering) ev = some o := by
                 rw [← hvalue ev (Or.inl hevHas)]
@@ -1178,8 +1177,8 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
               obtain ⟨x0, hx0⟩ := Option.isSome_iff_exists.1 hpresent
               have hmode : d.mode.isSome = true → (σ.element tyI).isSome = true ∧ o.partCount = x0.partCount := by
                 intro hm
-                obtain ⟨b, es, hr', hel⟩ := range_of_mode FE.held hm
-                obtain ⟨o1, h1, h2⟩ := FE.count b es hr'
+                obtain ⟨b, es, ks, hr', hel⟩ := range_of_mode FE.held hm
+                obtain ⟨o1, h1, h2⟩ := FE.count b es ks hr'
                 rw [hc0] at h1
                 cases h1
                 refine ⟨hel, h2.trans ?_⟩
@@ -1199,17 +1198,17 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
                 contentValue_of (header_over hwS w hn hany hc
                   ((tyOf_cases hw hwS hsub (Or.inl hevHas)).trans hty) (hown.trans (by simp only [hx, Option.map_some])))
               rw [hval]
-              refine ⟨hstep.symm, fun b es he' => ⟨_, rfl, ?_⟩, fun hnr hne => ?_⟩
+              refine ⟨hstep.symm, fun b es ks he' => ⟨_, rfl, ?_⟩, fun hnr hne => ?_⟩
               case refine_2 =>
                 have h1 := hactual hnr (by rw [hx]; exact hne)
                 obtain ⟨_, h2, _⟩ := hfirst hnr (by rw [hx]; exact hne)
                 rw [hx] at h1
                 rw [hc0] at h2
                 exact ⟨rfl, headerOverlay_inRange _ x tyI h1 _ o h2, h1⟩
-              obtain ⟨o1, h1, h2⟩ := FE.count b es he'
+              obtain ⟨o1, h1, h2⟩ := FE.count b es ks he'
               rw [hc0] at h1
               cases h1
-              obtain ⟨x1, h3, h4⟩ := hnowCount b es he'
+              obtain ⟨x1, h3, h4⟩ := hnowCount b es ks he'
               rw [hx] at h3
               cases h3
               exact headerOverlay_count _ x tyI h4 _ o h2

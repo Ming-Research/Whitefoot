@@ -24,28 +24,32 @@ variable {Z : Root → Prop} {s s' : Store}
 
 /-! ## The references a frame names select roots it reads -/
 
-theorem rootsOf_mono {ts : List Place} {base : Option Place} {A B : Root → Prop}
+theorem rootsOf_mono {ts : List Place} {base : RefSupport} {A B : Root → Prop}
     (h : ExitFacts.rootsOf ts base A) (hab : ∀ r, A r → B r) : ExitFacts.rootsOf ts base B :=
   ⟨fun q hq => hab _ (h.1 q hq), fun q hb => hab _ (h.2 q hb)⟩
 
-theorem rootsOf_and {ts : List Place} {base : Option Place} {A B : Root → Prop}
+theorem rootsOf_and {ts : List Place} {base : RefSupport} {A B : Root → Prop}
     (hA : ExitFacts.rootsOf ts base A) (hB : ExitFacts.rootsOf ts base B)
     (hz : ∀ r, A r → B r → Z r) : ExitFacts.rootsOf ts base Z :=
   ⟨fun q hq => hz _ (hA.1 q hq) (hB.1 q hq), fun q hb => hz _ (hA.2 q hb) (hB.2 q hb)⟩
 
 theorem heldIn_of_rootsOf {held : Held}
-    (h : ∀ ts, held.targets = some ts → ExitFacts.rootsOf ts held.base Z) : HeldIn Z held := by
+    (h : ∀ ts, held.targets = some ts → ExitFacts.rootsOf ts held.support Z) : HeldIn Z held := by
   cases held with
   | owned v => exact trivial
-  | ref p => exact (h [p] rfl).1 p (List.mem_singleton_self p)
-  | range b es => exact ⟨(h es rfl).2 b rfl, (h es rfl).1⟩
+  | ref p ks =>
+    exact ⟨(h [p] rfl).1 p (List.mem_singleton_self p), fun q hq => (h [p] rfl).2 q
+      (by simpa [Held.support, RefSupport.places, Held.base, Held.selectors] using hq)⟩
+  | range b es ks =>
+    exact ⟨⟨(h es rfl).2 b (by simp [Held.support, RefSupport.places, Held.base]), (h es rfl).1⟩,
+      fun q hq => (h es rfl).2 q (by simp [Held.support, RefSupport.places, Held.base, Held.selectors, hq])⟩
 
 /-- A binding whose selection is accessible from its activation and lies in
 held states selects under the roots `Z` names, where `Z` holds of what is both. -/
 theorem namedIn_of {A : Root → Prop} {store : Store} {act : ActId} {x : String} {objects : List ObjId}
     (hz : ∀ r, A r → ExitFacts.stateHeld objects r → Z r)
     (hacc : ∀ held ts, store.root? (.binding act x) = some held → held.targets = some ts →
-      ExitFacts.rootsOf ts held.base A)
+      ExitFacts.rootsOf ts held.support A)
     (hheld : ExitFacts.selectionHeld store objects act x) : NamedIn Z store act x := by
   intro held hr
   exact heldIn_of_rootsOf fun ts ht => rootsOf_and (hacc held ts hr ht) (hheld held ts hr ht) hz
@@ -63,8 +67,8 @@ theorem readable_of_accessible {id : StrandId} {holding : List ObjId} {act : Act
 
 /-! ## The store's shape under the roots a strand reads -/
 
-theorem range_roots {st : Store} (h : rangesWellFormed st = true) {r : Root} {b : Place} {es : List Place}
-    (hr : st.root? r = some (.range b es)) : ∀ e ∈ es, e.root = b.root := by
+theorem range_roots {st : Store} (h : rangesWellFormed st = true) {r : Root} {b : Place} {es ks : List Place}
+    (hr : st.root? r = some (.range b es ks)) : ∀ e ∈ es, e.root = b.root := by
   obtain ⟨hs, _⟩ := ov_root_range h hr
   intro e he
   obtain ⟨k, hk⟩ := hs e he
@@ -87,7 +91,7 @@ bindings hold references, each selects places its activation can reach, and
 `Z` names, with a binding, each binding its activation can reach. -/
 theorem walkFacts_of_closed {store : Store}
     (refs : ∀ r v ts, store.root? r = some v → v.targets = some ts →
-      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.base (ExitFacts.accessible a))
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a))
     (closed : ∀ a x q, Z (.binding a x) → ExitFacts.accessible a q → Z q ∨ NB q)
     (hrange : rangesWellFormed store = true) : WalkFacts Z store where
   refs := by
@@ -103,8 +107,8 @@ theorem walkFacts_of_closed {store : Store}
       exact closed a x _ hz (hacc.1 p (List.mem_singleton_self p))
     | range b es =>
       obtain ⟨a, x, rfl, hacc⟩ := refs r _ es hr rfl
-      exact closed a x _ hz (hacc.2 b rfl)
-  ranges := fun r b es hr => range_roots hrange hr
+      exact closed a x _ hz (hacc.2 b (by simp [Held.support, RefSupport.places, Held.base]))
+  ranges := fun r b es ks hr => range_roots hrange hr
 
 /-- A store gives a walk through the roots a strand reads what it needs where
 only bindings hold references and each selects places its activation can
@@ -112,7 +116,7 @@ reach: what a binding of the strand holds selects under its roots, constants
 or states, and a range's elements lie under its base's root. -/
 theorem walkFacts_of_refs {store : Store}
     (refs : ∀ r v ts, store.root? r = some v → v.targets = some ts →
-      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.base (ExitFacts.accessible a))
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a))
     (id : StrandId) (holding : List ObjId) (hrange : rangesWellFormed store = true) :
     WalkFacts (Readable id holding) store :=
   walkFacts_of_closed refs (fun _ _ _ hz hq => readable_or_nb hz hq) hrange
@@ -203,7 +207,7 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
     intro gg hgg hinv held ts hr ht hv
     obtain ⟨_, hr2⟩ := hrec gg hgg hinv
     obtain ⟨⟨i, _, hlast, _⟩, hacc⟩ := hr2 held ts hr ht
-    have hroots : ExitFacts.rootsOf ts held.base Z :=
+    have hroots : ExitFacts.rootsOf ts held.support Z :=
       rootsOf_and hacc (hhold gg hgg hinv held ts hr ht) hz
     obtain ⟨new0, new1, heq, h0, h1⟩ := hnew
     obtain ⟨hl1, hv1⟩ := valid_extend hroots.1 hroots.2 (hact gg.name) new0 hlast hv h0

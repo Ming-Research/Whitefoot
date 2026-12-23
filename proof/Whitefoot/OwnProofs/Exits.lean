@@ -185,12 +185,12 @@ end Node
 section Trace
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- Ending bindings that none of a reference's targets or base is rooted at
-leaves it valid. -/
-theorem scopeEnd_misses {ends : List Root} {ts : List Place} {base : Option Place}
+/-- Ending bindings that none of a reference's targets, base or selecting key
+sets is rooted at leaves it valid. -/
+theorem scopeEnd_misses {ends : List Root} {ts : List Place} {base : RefSupport}
     (h : ExitFacts.rootsOf ts base (· ∉ ends)) :
     ts.any (invalidates machineRel (.scopeEnd ends)) = false ∧
-      base.any (rangePathEnds (.scopeEnd ends)) = false := by
+      base.endedBy (.scopeEnd ends) = false := by
   refine ⟨List.any_eq_false.mpr ?_, ?_⟩
   · intro q hq
     have hq' : q.root ∉ ends := h.1 q hq
@@ -200,20 +200,15 @@ theorem scopeEnd_misses {ends : List Root} {ts : List Place} {base : Option Plac
          simp only [invalidates, machineRel, List.any_eq_true, beq_iff_eq] at hh
          obtain ⟨x, hx, hqx⟩ := hh
          exact hq' (by rw [hqx]; exact hx))
-  · cases base with
-    | none => rfl
-    | some q =>
-      have hq' : q.root ∉ ends := h.2 q rfl
-      show rangePathEnds (InvEv.scopeEnd ends) q = false
-      cases hh : rangePathEnds (InvEv.scopeEnd ends) q with
-      | false => rfl
-      | true =>
-        exfalso
-        simp [rangePathEnds, invalidates, rangePathRel] at hh
-        first
-          | exact hq' hh
-          | (obtain ⟨x, hx, hqx⟩ := hh
-             exact hq' (by rw [hqx]; exact hx))
+  · show base.places.any (rangePathEnds (InvEv.scopeEnd ends)) = false
+    apply List.any_eq_false.mpr
+    intro q hq hh
+    have hq' : q.root ∉ ends := h.2 q hq
+    simp [rangePathEnds, invalidates, rangePathRel] at hh
+    first
+      | exact hq' hh
+      | (obtain ⟨x, hx, hqx⟩ := hh
+         exact hq' (by rw [hqx]; exact hx))
 
 /-- A frame agrees with the state after an event that ends bindings none of
 the state's valid references names, which `records` says of the trace the

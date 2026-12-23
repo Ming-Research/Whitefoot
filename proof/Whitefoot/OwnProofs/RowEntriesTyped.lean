@@ -229,17 +229,17 @@ theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b 
   | ref q =>
     simp only [Held.sel?, Option.some.injEq] at held
     subst held
-    simp only [param, selFitsExcept, Held.sel?] at ok
+    simp only [param, selFitsExcept, Held.sel?, Bool.and_eq_true] at ok
     simp only [RowEdit.selectionTyped, beq_iff_eq] at typed
-    exact typed_of_address typed (occupied ok)
+    exact typed_of_address typed (occupied ok.1)
   | range base es =>
     simp only [Held.sel?, Option.some.injEq] at held
     subst held
     obtain ⟨_, e, _, _, he, _, addr⟩ := RowEdit.range_types typed
-    simp only [param, selFitsExcept, Held.sel?, he] at ok
+    simp only [param, selFitsExcept, Held.sel?, he, Bool.and_eq_true] at ok
     simp only [elem_of_rangeElem he]
     exact List.all_eq_true.mpr fun q hq =>
-      typed_of_address (addr q hq) (occupied (List.all_eq_true.mp ok q hq))
+      typed_of_address (addr q hq) (occupied (List.all_eq_true.mp ok.1 q hq))
 
 /-- With no prepared reference, an argument temporary selects nothing. -/
 theorem temp_unprepared {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {act : ActId} {t : Ty}

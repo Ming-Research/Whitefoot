@@ -17,29 +17,6 @@ including work introduced earlier in this row.
 
 namespace Kernel.RowOwners
 
-private def EmptyParts (ps : Parts) : Prop := ps.handles = [] ∧ ps.allocations = 0
-
-private theorem empty_agg {h t ps} :
-    (Owned.agg h t ps).releaseWork = false ↔ h = false ∧ EmptyParts ps := by
-  cases h <;> simp [Owned.releaseWork, Owned.handles, Owned.allocations, EmptyParts]
-
-private theorem empty_full {v ps} :
-    EmptyParts (.full v ps) ↔ v.releaseWork = false ∧ EmptyParts ps := by
-  simp [EmptyParts, Parts.handles, Parts.allocations, Owned.releaseWork, and_assoc,
-    and_left_comm, and_comm]
-
-private theorem empty_get {ps : Parts} {i : Nat} {v : Owned}
-    (he : EmptyParts ps) (hg : ps.get? i = some (some v)) : v.releaseWork = false := by
-  induction i generalizing ps with
-  | zero =>
-    cases ps <;> cases hg
-    exact (empty_full.mp he).1
-  | succ i ih =>
-    cases ps with
-    | nil => cases hg
-    | vacant ps => exact ih (ps := ps) he hg
-    | full _ ps => exact ih (empty_full.mp he).2 hg
-
 private theorem empty_set {ps qs : Parts} {i : Nat} {w : Option Owned}
     (he : EmptyParts ps) (hw : w.any Owned.releaseWork = false)
     (hs : ps.set? i w = some qs) : EmptyParts qs := by
@@ -69,13 +46,76 @@ private theorem empty_set {ps qs : Parts} {i : Nat} {w : Option Owned}
       obtain ⟨_, h, rfl⟩ := Option.map_eq_some_iff.mp hs
       exact empty_full.mpr ⟨hv, ih ht h⟩
 
-private theorem nested {v w : Owned} {i j : Nat} {tail : Path}
-    (hs : v.setAt (i :: j :: tail) none = some w) :
-    ∃ h tag ps qs x y, v = .agg h tag ps ∧ w = .agg h tag qs ∧
-      ps.get? i = some (some x) ∧ x.setAt (j :: tail) none = some y ∧
-      ps.set? i (some y) = some qs := by
+private theorem empty_skip {n : Nat} {s : Sparse} (he : EmptySparse s) : EmptySparse (Sparse.skip n s) := by
+  cases s with
+  | nil => exact he
+  | cell k ps tail => exact empty_cell.mpr (empty_cell.mp he)
+
+private theorem empty_put {w : Option Parts} (hw : ∀ ps, w = some ps → EmptyParts ps) :
+    ∀ {s : Sparse} {i : Nat}, EmptySparse s → EmptySparse (s.put i w)
+  | .nil, i, he => by
+    simp only [Sparse.put]
+    cases w with
+    | none => exact he
+    | some ps => exact empty_cell.mpr ⟨hw ps rfl, he⟩
+  | .cell k qs tail, i, he => by
+    obtain ⟨hq, ht⟩ := empty_cell.mp he
+    simp only [Sparse.put]
+    split
+    · cases w with
+      | none => exact he
+      | some ps => exact empty_cell.mpr ⟨hw ps rfl, empty_cell.mpr ⟨hq, ht⟩⟩
+    · split
+      · cases w with
+        | none => exact empty_skip ht
+        | some ps => exact empty_cell.mpr ⟨hw ps rfl, ht⟩
+      · exact empty_cell.mpr ⟨hq, empty_put hw ht⟩
+
+/-- Installing a value with no release work, or a vacancy, keeps a map's
+entries free of it. -/
+private theorem empty_keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned}
+    (he : EmptySparse s) (hw : w.any Owned.releaseWork = false) (hs : s.set? i w = some v) :
+    v.releaseWork = false := by
+  obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp hs
+  refine empty_keyed.mpr (empty_put ?_ he)
+  intro ps hp
+  subst hp
+  have back := Sparse.unpack_pack hu
+  cases ps with
+  | nil => simp [EmptyParts, Parts.handles, Parts.allocations]
+  | vacant r =>
+    subst back
+    change (Owned.agg false 1 (.vacant r)).releaseWork = false at hw
+    exact (empty_agg.mp hw).2
+  | full x r =>
+    subst back
+    change (Owned.agg false 1 (.full x r)).releaseWork = false at hw
+    exact (empty_agg.mp hw).2
+
+/-- Removing one part of an aggregate or one entry of a map. -/
+private theorem remove_one {v w : Owned} {i : Nat} (hs : v.setAt [i] none = some w) :
+    (∃ h tag ps qs, v = .agg h tag ps ∧ ps.set? i none = some qs ∧ w = .agg h tag qs) ∨
+    (∃ e, v = .keyed e ∧ e.set? i none = some w) := by
   cases v
   case agg h tag ps =>
+    obtain ⟨qs, hq, rfl⟩ := WinFacts.setAt_one_agg hs
+    exact .inl ⟨h, tag, ps, qs, rfl, hq, rfl⟩
+  case keyed e =>
+    right
+    refine ⟨e, rfl, ?_⟩
+    simpa [Owned.setAt] using hs
+  all_goals simp [Owned.setAt] at hs
+
+private theorem nested {v w : Owned} {i j : Nat} {tail : Path}
+    (hs : v.setAt (i :: j :: tail) none = some w) :
+    (∃ h tag ps qs x y, v = .agg h tag ps ∧ w = .agg h tag qs ∧
+      ps.get? i = some (some x) ∧ x.setAt (j :: tail) none = some y ∧
+      ps.set? i (some y) = some qs) ∨
+    (∃ e x y, v = .keyed e ∧ e.get i = some x ∧ x.setAt (j :: tail) none = some y ∧
+      e.set? i (some y) = some w) := by
+  cases v
+  case agg h tag ps =>
+    left
     rw [Owned.setAt] at hs
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hs
     split at hs <;> try contradiction
@@ -84,19 +124,31 @@ private theorem nested {v w : Owned} {i j : Nat} {tail : Path}
     rename_i y hy
     obtain ⟨qs, hq, rfl⟩ := Option.map_eq_some_iff.mp hs
     exact ⟨h, tag, ps, qs, x, y, rfl, rfl, hx, hy, hq⟩
+  case keyed e =>
+    right
+    rw [Owned.setAt] at hs
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hs
+    split at hs <;> try contradiction
+    rename_i x hx
+    split at hs <;> try contradiction
+    rename_i y hy
+    exact ⟨e, x, y, rfl, hx, hy, hs⟩
   all_goals simp [Owned.setAt] at hs
 
 private theorem empty_remove {v w : Owned} {i : Nat} {rest : Path} (hv : v.releaseWork = false)
     (hs : v.setAt (i :: rest) none = some w) : w.releaseWork = false := by
   induction rest generalizing v w i with
   | nil =>
-    obtain ⟨_, _, _, _, rfl, h, rfl⟩ := WinFacts.setAt_one hs
-    obtain ⟨rfl, he⟩ := empty_agg.mp hv
-    exact empty_agg.mpr ⟨rfl, empty_set (w := none) he rfl h⟩
+    rcases remove_one hs with ⟨_, _, _, _, rfl, h, rfl⟩ | ⟨e, rfl, h⟩
+    · obtain ⟨rfl, he⟩ := empty_agg.mp hv
+      exact empty_agg.mpr ⟨rfl, empty_set (w := none) he rfl h⟩
+    · exact empty_keyed_set (empty_keyed.mp hv) rfl h
   | cons j tail ih =>
-    obtain ⟨_, _, _, _, _, y, rfl, rfl, hx, hy, h⟩ := nested hs
-    obtain ⟨rfl, he⟩ := empty_agg.mp hv
-    exact empty_agg.mpr ⟨rfl, empty_set (w := some y) he (ih (empty_get he hx) hy) h⟩
+    rcases nested hs with ⟨_, _, _, _, _, y, rfl, rfl, hx, hy, h⟩ | ⟨e, x, y, rfl, hx, hy, h⟩
+    · obtain ⟨rfl, he⟩ := empty_agg.mp hv
+      exact empty_agg.mpr ⟨rfl, empty_set (w := some y) he (ih (empty_get he hx) hy) h⟩
+    · have he := empty_keyed.mp hv
+      exact empty_keyed_set he (by simpa only [Option.any_some] using ih (empty_entry he hx) hy) h
 
 /-- Removing a part leaves that part vacant and cannot fill another vacancy. -/
 private theorem vacant_part {v w : Owned} {i : Nat} {rest q : Path}
@@ -104,17 +156,42 @@ private theorem vacant_part {v w : Owned} {i : Nat} {rest q : Path}
     w.at? q = none := by
   induction rest generalizing v w i q with
   | nil =>
-    obtain ⟨_, _, ps, qs, rfl, h, rfl⟩ := WinFacts.setAt_one hs
-    cases q with
-    | nil => simp [Owned.at?] at hq
-    | cons k path =>
-      by_cases hk : k = i
-      · subst k
-        simp [Owned.at?, WinFacts.get?_set?_self ps i none qs h]
-      · have ho := hq.resolve_left (fun e => hk (List.cons.inj e).1)
-        simpa only [Owned.at?, WinFacts.get?_set?_ne ps i none qs k h hk] using ho
+    rcases remove_one hs with ⟨_, _, ps, qs, rfl, h, rfl⟩ | ⟨e, rfl, h⟩
+    · cases q with
+      | nil => simp [Owned.at?] at hq
+      | cons k path =>
+        by_cases hk : k = i
+        · subst k
+          simp [Owned.at?, WinFacts.get?_set?_self ps i none qs h]
+        · have ho := hq.resolve_left (fun e => hk (List.cons.inj e).1)
+          simpa only [Owned.at?, WinFacts.get?_set?_ne ps i none qs k h hk] using ho
+    · obtain ⟨e', rfl, get⟩ := Sparse.set_spec h
+      cases q with
+      | nil => simp [Owned.at?] at hq
+      | cons k path =>
+        by_cases hk : k = i
+        · subst k
+          have gi : e'.get i = none := by rw [get]; simp
+          simp [Owned.at?, gi]
+        · have ho := hq.resolve_left (fun eq => hk (List.cons.inj eq).1)
+          have gk : e'.get k = e.get k := by rw [get, ite_eq_right hk]
+          simpa only [Owned.at?, gk] using ho
   | cons j tail ih =>
-    obtain ⟨_, _, ps, qs, x, y, rfl, rfl, hx, hy, h⟩ := nested hs
+    rcases nested hs with ⟨_, _, ps, qs, x, y, rfl, rfl, hx, hy, h⟩ | ⟨e, x, y, rfl, hx, hy, h⟩
+    rotate_left
+    · obtain ⟨e', rfl, get⟩ := Sparse.set_spec h
+      cases q with
+      | nil => simp [Owned.at?] at hq
+      | cons k path =>
+        by_cases hk : k = i
+        · subst k
+          have gi : e'.get i = some y := by rw [get]; simp
+          simp only [Owned.at?, gi]
+          apply ih hy
+          simpa only [Owned.at?, hx, List.cons.injEq, true_and] using hq
+        · have ho := hq.resolve_left (fun eq => hk (List.cons.inj eq).1)
+          have gk : e'.get k = e.get k := by rw [get, ite_eq_right hk]
+          simpa only [Owned.at?, gk] using ho
     cases q with
     | nil => simp [Owned.at?] at hq
     | cons k path =>
@@ -805,7 +882,7 @@ theorem root_ok_formation {now : Store} (hpass : passedRefsOutside entry act = t
     change x ∈ ovPlaces (rootSel now act (.state n)) at hx
     simp only [rootSel] at hx
     split at hx
-    · rename_i o _
+    · rename_i o _ _
       rw [ov_mem_one.mp hx]
       exact ⟨o, rfl⟩
     · exact absurd hx ov_mem_none
@@ -1159,6 +1236,12 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
     exact ⟨fun hy => .inl (leaves_sub c a args hy), fun hy => leaves_keep c a args hy⟩
   | formRef r p =>
     simp only [evStep, formRef]
+    refine ⟨fun hy => ?_, fun hy => ?_⟩
+    · split at hy <;> exact .inl hy
+    · left
+      split <;> exact hy
+  | formEntries r m keys i =>
+    simp only [evStep]
     refine ⟨fun hy => ?_, fun hy => ?_⟩
     · split at hy <;> exact .inl hy
     · left
@@ -1528,6 +1611,17 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
       obtain rfl := List.mem_singleton.mp hl
       obtain rfl := binding_root hy
       exact .inr (.inr (.inl (List.mem_append_left _ (List.mem_singleton_self _))))
+  | formEntries r m keys i =>
+    rcases List.mem_append.mp hsa with h | h
+    · rcases List.mem_append.mp h with h | h
+      · exact absurd hk (noWrites_resolve c a m sa h)
+      · exact absurd hk (noWrites_resolve c a keys sa h)
+    · rcases List.mem_cons.mp h with rfl | h
+      · cases hk
+      · obtain rfl := List.mem_singleton.mp h
+        obtain rfl := List.mem_singleton.mp hl
+        obtain rfl := binding_root hy
+        exact .inr (.inr (.inl (List.mem_append_left _ (List.mem_singleton_self _))))
   | formRange r b lo hi =>
     cases hpt : c.body.placeTy c.tc b with
     | none => simp [evAccesses, hpt] at hsa

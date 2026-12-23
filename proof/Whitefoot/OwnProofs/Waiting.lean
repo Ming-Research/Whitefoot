@@ -40,9 +40,9 @@ theorem coverHeld_of_cover {act : ActId} {opened : Bool} {ws : List Place} (h : 
 theorem protectHeld_of_cover {refs : List Held} (h : p.covers q = true)
     (hc : protectHeld refs p = true) : protectHeld refs q = true := by
   refine List.all_eq_true.mpr fun x hx => ?_
-  obtain ⟨ht, hb⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp hc x hx)
-  apply Bool.and_eq_true_iff.mpr
-  constructor
+  obtain ⟨hs, hk⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp hc x hx)
+  obtain ⟨ht, hb⟩ := Bool.and_eq_true_iff.mp hs
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, ?_⟩
   · refine List.all_eq_true.mpr fun t mem => ?_
     have old := List.all_eq_true.mp ht t mem
     cases e : machineRel.properPrefix q t with
@@ -55,6 +55,14 @@ theorem protectHeld_of_cover {refs : List Held} (h : p.covers q = true)
       cases eq : q.covers b with
       | false => rfl
       | true => simp [e, ov_covers_trans h eq] at hb
+  · simp only [Bool.not_eq_true', List.any_eq_false, Bool.not_eq_true] at hk ⊢
+    intro k mem
+    cases eq : q.covers k with
+    | false => rfl
+    | true =>
+      have old := hk k mem
+      rw [ov_covers_trans h eq] at old
+      cases old
 
 theorem liveHeld_of_cover {act : ActId} {live : List String} (h : p.covers q = true)
     (hc : liveHeld act live p = true) : liveHeld act live q = true := by
@@ -260,7 +268,7 @@ theorem updateEntryApart_of_push (u : UpdatePush R)
     exact ov_apart_of_covers (apart sep) (ov_covers_refl _) cov
   · rename_i copy
     obtain ⟨r, hr, apart⟩ := sel
-    have h := checked.1
+    have h := checked.1.2
     simp only [copyTargetApart, Bool.or_eq_true] at h
     have cmp := List.all_eq_true.mp (List.all_eq_true.mp (h.resolve_left copy) l hl)
       (i, .writes, path) entry

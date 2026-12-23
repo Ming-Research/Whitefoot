@@ -99,7 +99,7 @@ theorem RowPrefix.prefix_of_le {r : StrandReach} {start row row' : Row P}
 
 /-- A record of a source binding names the access that writes it. -/
 theorem RowAccess.sourceAt_parts {d : RowRun C P Ty} {x : RowAccess d} {pre : List (Ev Ty)}
-    {e : Ev Ty} {i : Nat} {name : String} {ts : List Place} {base : Option Place}
+    {e : Ev Ty} {i : Nat} {name : String} {ts : List Place} {base : RefSupport}
     (h : x.sourceAt pre e i name ts base) :
     (d.captures pre).accesses + e.boundRefs.length ≤ (d.captures (pre ++ [e])).accesses ∧
     (RowEvent.accesses x.prior).length = (d.captures (pre ++ [e])).accesses - e.boundRefs.length + i ∧
@@ -145,7 +145,7 @@ theorem accesses_length_cons (a : Access) (v : Option Held) (tail : List RowEven
   simp [RowEvent.accesses]
 
 /-- A reference the trace binds last is valid right after its binding. -/
-theorem refValid_push_bind (t : History) (e : Event) {r : Root} {ts : List Place} {base : Option Place}
+theorem refValid_push_bind (t : History) (e : Event) {r : Root} {ts : List Place} {base : RefSupport}
     (kind : e.kind = .refBind r ts base) : refValid (t.push e) r = true := by
   have hl : lastBind (t.push e) r = some (t.size, ts, base) := by
     rw [Creation.last_push, kind]
@@ -160,7 +160,7 @@ theorem refValid_push_bind (t : History) (e : Event) {r : Root} {ts : List Place
 
 /-- The trace after the access that writes a binding's record holds the binding valid. -/
 theorem RowAccess.valid_at_bind {d : RowRun C P Ty} (x : RowAccess d) {r : Root} {ts : List Place}
-    {base : Option Place} (record : RowEvent.refBind r ts base ∈ x.added) :
+    {base : RefSupport} (record : RowEvent.refBind r ts base ∈ x.added) :
     refValid (d.m.afterRow d.strand x.after (x.prior ++ x.added)).trace r = true := by
   obtain ⟨_, _, form⟩ := x.advance.binding_write record
   rw [RowKept.trace_after _ (ExitHistory.recording d.reached), form, List.map_append,
@@ -197,7 +197,7 @@ theorem atomic_right_nil {L : List (SAccess Ty)} {r w sa : SAccess Ty} {left rig
 
 theorem RowAccess.atomic_last {d : RowRun C P Ty} (x : RowAccess d) (matched : x.Matched)
     {z : String} {q : RPlace Ty} {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin z q g])
-    {ts : List Place} {base : Option Place}
+    {ts : List Place} {base : RefSupport}
     (record : RowEvent.refBind (.binding d.f.act z) ts base ∈ x.added) :
     (RowEvent.accesses x.prior).length + 1 = (RowEvent.accesses d.events).length := by
   obtain ⟨pre, e, post, left, sa, right, hsplit, inside, count, matchedAcc, _⟩ := matched
@@ -344,25 +344,40 @@ theorem selFitsExcept_congr {tc : TypeCells Ty} {u s : Store} {t : Ty} {holes : 
         fun h q hq => by rw [each q hq]; exact h q hq⟩
 
 omit [DecidableEq Ty] in
-/-- The fit of a held selection reads only the values at its places. -/
+/-- The fit of a held selection reads only the values at its places and at
+the key sets it depends on. -/
 theorem heldFits_congr {tc : TypeCells Ty} {u s : Store} {holes : List Place} {b : Body Ty}
-    {x : String} {sel : Sel} (same : ∀ q ∈ sel.places, u.get? q = s.get? q) :
-    heldFits tc u holes b x (RowBinding.heldOf sel) = heldFits tc s holes b x (RowBinding.heldOf sel) := by
-  have hs : (RowBinding.heldOf sel).sel? = some sel := by cases sel <;> rfl
+    {x : String} {sel : Sel} {ks : List Place} (same : ∀ q ∈ sel.places, u.get? q = s.get? q)
+    (sameKeys : ∀ q ∈ ks, u.get? q = s.get? q) :
+    heldFits tc u holes b x (sel.capture ks) = heldFits tc s holes b x (sel.capture ks) := by
+  have hs : (sel.capture ks).sel? = some sel := by cases sel <;> rfl
+  have hk : (sel.capture ks).selectors = ks := by cases sel <;> rfl
+  have live : selectorRootsLive u (sel.capture ks) = selectorRootsLive s (sel.capture ks) := by
+    unfold selectorRootsLive
+    rw [hk, Bool.eq_iff_iff]
+    simp only [List.all_eq_true]
+    exact ⟨fun h q hq => by rw [← sameKeys q hq]; exact h q hq,
+      fun h q hq => by rw [sameKeys q hq]; exact h q hq⟩
   unfold heldFits
-  rw [hs]
+  rw [hs, live]
   cases hd : b.decl? x with
   | none => rfl
   | some p =>
     rcases p with ⟨t, m⟩
     cases m
     · rfl
-    · exact selFitsExcept_congr same
+    · show (selFitsExcept tc u holes t (some sel) && selectorRootsLive s (sel.capture ks)) =
+        (selFitsExcept tc s holes t (some sel) && selectorRootsLive s (sel.capture ks))
+      rw [selFitsExcept_congr same]
 
-/-- What a record of a reference tells of the held selection. -/
-theorem heldOf_record {ts : List Place} {base : Option Place} {sel : Sel}
-    (h : recordSel ts base = some sel) :
-    (RowBinding.heldOf sel).targets = some ts ∧ (RowBinding.heldOf sel).base = base ∧ sel.places = ts := by
+/-- What a record of a reference tells of the reference it writes. -/
+theorem capture_record {ts : List Place} {support : RefSupport} {sel : Sel}
+    (h : recordSel ts support.base = some sel) :
+    (sel.capture support.selectors).targets = some ts ∧ (sel.capture support.selectors).support = support ∧
+      sel.places = ts := by
+  obtain ⟨base, ks⟩ := support
+  change recordSel ts base = some sel at h
+  show (sel.capture ks).targets = some ts ∧ (sel.capture ks).support = ⟨base, ks⟩ ∧ sel.places = ts
   cases base with
   | none =>
     cases ts with
@@ -372,15 +387,15 @@ theorem heldOf_record {ts : List Place} {base : Option Place} {sel : Sel}
       | nil =>
         simp only [recordSel, Option.some.injEq] at h
         subst h
-        simp [RowBinding.heldOf, Held.targets, Held.base, Sel.places]
+        simp [Sel.capture, Held.targets, Held.support, Held.base, Held.selectors, Sel.places]
       | cons _ _ => simp [recordSel] at h
   | some b =>
     simp only [recordSel, Option.some.injEq] at h
     subst h
-    simp [RowBinding.heldOf, Held.targets, Held.base, Sel.places]
+    simp [Sel.capture, Held.targets, Held.support, Held.base, Held.selectors, Sel.places]
 
-theorem heldOf_targets_getD (sel : Sel) :
-    (RowBinding.heldOf sel).targets.getD [] = sel.places := by
+theorem capture_targets_getD (sel : Sel) (ks : List Place) :
+    (sel.capture ks).targets.getD [] = sel.places := by
   cases sel <;> rfl
 
 theorem below_below (q : Place) (a b : List Nat) : (q.below a).below b = q.below (a ++ b) := by
@@ -738,7 +753,8 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
       first
       | simp only [ex, Bool.true_or]
       | simp [ex]
-    simp only [heldFits, decl, Held.sel?, selFitsExcept]
+    simp only [heldFits, decl, Held.sel?, selFitsExcept, selectorRootsLive, Held.selectors, List.all_nil,
+      Bool.and_true]
     exact fit
   · have eqn : h.name = name := by simpa using root
     subst eqn
@@ -813,30 +829,35 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
     have member := EntryHolder.earlier_of_unbound d.context post' free hvalid hmem'
     obtain ⟨sel, l, pick, mem, write, roots, wit⟩ :=
       RowBinding.binding_witness_at (d := d) x before after forms records shared member bound slot source unique
-    obtain ⟨ht, hb, hp⟩ := heldOf_record pick
-    have pres := present h.name ts base (RowBinding.heldOf sel)
+    obtain ⟨ht, hb, hp⟩ := capture_record pick
+    have pres := present h.name ts base (sel.capture base.selectors)
       (List.mem_flatMap.mpr ⟨e, he, bound⟩) record ht hb
     have exist : sel.places.all x.after.placeExists = true := by
       apply List.all_eq_true.mpr
       intro q hq
       rw [write, placeExists_setRoot_other _ _ _ (roots q hq)]
       exact List.all_eq_true.mp pres.1 q (hp ▸ hq)
-    have exist' : ((RowBinding.heldOf sel).targets.getD []).all x.after.placeExists = true := by
-      rw [heldOf_targets_getD]
+    have exist' : ((sel.capture base.selectors).targets.getD []).all x.after.placeExists = true := by
+      rw [capture_targets_getD]
       exact exist
-    refine ⟨⟨RowBinding.heldOf sel, sel.places, l⟩,
+    refine ⟨⟨sel.capture base.selectors, sel.places, l⟩,
       RowSelected.intro (d := d.toRowRun) wit.1.1 wit.1.2.1 wit.1.2.2.1 wit.1.2.2.2.1 exist
         (x.valid_at_bind record) (holderTyped_of_held wit.1.1 wit.1.2.2.2.2.1 exist') ?_
         wit.1.2.2.2.2.1 wit.1.2.2.2.2.2⟩
     intro outside
-    have outside' : (ts.all (outsideAct d.f.act) && base.all (outsideAct d.f.act)) = true := by
-      rw [← hp, ← hb]
+    have base' : (sel.capture base.selectors).base = base.base := congrArg RefSupport.base hb
+    have outside' : (ts.all (outsideAct d.f.act) && base.base.all (outsideAct d.f.act)) = true := by
+      rw [← hp, ← base']
       exact outside
     have same : ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
       intro q hq
       rw [write]
       exact get?_setRoot_other _ _ _ (roots q hq)
-    exact (heldFits_congr same).trans (pres.2 outside')
+    have sameKeys : ∀ q ∈ base.selectors, x.after.get? q = x.before.get? q := by
+      intro q hq
+      rw [write]
+      exact get?_setRoot_other _ _ _ (pres.2.1 q hq)
+    exact (heldFits_congr same sameKeys).trans (pres.2.2 outside')
 
 /-- The last binding of a holder valid at a later event boundary selects a
 valid, existing, typed place at the cut just after its write, from the induction on the row's

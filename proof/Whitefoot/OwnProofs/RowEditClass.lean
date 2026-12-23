@@ -199,6 +199,31 @@ theorem ownRoot_root {c : Ctx Ty} {p : RPlace Ty} {y : String} (h : ownRoot c p 
   | constant x => simp [hr] at h
   | state x => simp [hr] at h
 
+/-- A place of a primitive type covers no key set: it holds nothing below
+itself, and a key set's type is not primitive [PRE-1]. -/
+theorem primitive_no_keySet {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty}
+    {a q : Place} {t tq : Ty} (prim : tc.primitive t = true) (ha : RowEdit.addressTy tc s rt a = some t)
+    (typed : RowEdit.addressTy tc s rt q = some tq) (key : tc.keySet tq = true) : a.covers q = false := by
+  cases hit : a.covers q with
+  | false => rfl
+  | true =>
+    obtain ⟨root, pre⟩ := ov_covers_iff.mp hit
+    have notProper := RowEditAccess.primitive_no_proper prim ha typed
+    have le := pre.length_le
+    rcases Nat.lt_or_ge a.path.length q.path.length with lt | ge
+    · rw [proper_of_prefix root.symm lt pre] at notProper
+      cases notProper
+    · have path : a.path = q.path := pre.eq_of_length (Nat.le_antisymm le ge)
+      have same : a = q := by
+        cases a
+        cases q
+        simp only at root path
+        rw [root, path]
+      rw [same, typed] at ha
+      cases ha
+      rw [law.primitive_not_keySet _ prim] at key
+      cases key
+
 /-- A binding's location selects the binding's place. -/
 theorem bindingLoc_selects (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : ActId)
     (G : TargetMap) (y : String) :

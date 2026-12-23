@@ -209,15 +209,33 @@ theorem word_fits (law : LawfulCells tc) {q : Place} {S : Ty} {i m : Nat} {v w :
   cases m with
   | zero => simp [fitsF] at fit
   | succ m =>
+    have prim : tc.primitive tc.word = true := law.word_primitive
+    have bound : i < 3 := hi
+    refine ⟨1, ?_⟩
     simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-      Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit
-    obtain ⟨hp', tag', b1, s1, len, b2, s2, cap, b3, s3, head, sh, st', xs, rest, eq⟩ := window_form fit.2.1
+      Bool.and_eq_true, he] at fit
+    have body := fit.2
+    cases hk : tc.keyed S with
+    | true =>
+      -- a map's descriptor: no value but the capacity
+      simp only [hk, ↓reduceIte] at body
+      have words : ∃ cap s, ps = .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil))) := by
+        split at body
+        · exact ⟨_, _, rfl⟩
+        · cases body
+      obtain ⟨cap, s, rfl⟩ := words
+      have hat := hw
+      rw [ov_get_path hv] at hat
+      rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl <;>
+        · simp only [Owned.at?, Parts.get?, Option.map_some, Option.some.injEq, Held.owned.injEq] at hat
+          subst hat
+          simp [fitsF, prim]
+    | false =>
+    simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, pathsUnder, List.filterMap_nil] at body
+    obtain ⟨hp', tag', b1, s1, len, b2, s2, cap, b3, s3, head, sh, st', xs, rest, eq⟩ := window_form body.1
     rw [eq] at hv
     have hat := hw
     rw [ov_get_path hv] at hat
-    have prim : tc.primitive tc.word = true := law.2.2.2.2.2.2.1
-    have bound : i < 3 := hi
-    refine ⟨1, ?_⟩
     rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl <;>
       · simp only [Owned.at?, Parts.get?, Option.map_some, Option.some.injEq, Held.owned.injEq] at hat
         subst hat
@@ -446,7 +464,7 @@ theorem Here.holder (H : Here d pre e post s prior) {g : Holder Ty} (gm : g ∈ 
       RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t x = true ∧
       ((x.places.all (outsideAct d.f.act) && x.base?.all (outsideAct d.f.act)) = true →
         selFitsExcept d.R.tc s (rowEntryTargets d.m.store d.b d.f.act d.j) t (some x) = true) := by
-  obtain ⟨w, chosen, fits⟩ := H.selected g gm valid
+  obtain ⟨w, chosen, _, fits⟩ := H.selected g gm valid
   obtain ⟨t, x, hd, hs, ty⟩ := RowLastBinding.qualified_parts chosen.2.1
   refine ⟨t, x, hd, by rw [chosen.root]; exact hs, ty, fun outs => ?_⟩
   obtain ⟨ht, hb⟩ := RowFormedStep.held_parts hs
@@ -454,7 +472,8 @@ theorem Here.holder (H : Here d pre e post s prior) {g : Holder Ty} (gm : g ∈ 
   rw [RowFormedStep.holes_eq d H.split H.before.noBegin, targets, hb] at fits
   have f := fits outs
   unfold heldFits at f
-  simpa only [hd, hs] using f
+  simp only [hd, hs, Bool.and_eq_true] at f
+  exact f.1
 
 /-- An access's reference records agree with what its store holds. -/
 theorem access_lookup (x : RowAccess d.toRowRun) {name : String} {sel : Sel}
@@ -462,7 +481,7 @@ theorem access_lookup (x : RowAccess d.toRowRun) {name : String} {sel : Sel}
     (boundSoFar d.f.act x.prior).lookup name = none ∨
       (boundSoFar d.f.act x.prior).lookup name = some (some sel) := by
   obtain ⟨v, get, selects⟩ := Option.bind_eq_some_iff.mp held
-  have eq : v = RowBinding.heldOf sel := by
+  have eq : v = sel.capture v.selectors := by
     cases v <;> simp [Held.sel?] at selects
     all_goals subst sel; rfl
   rw [eq] at get

@@ -220,9 +220,9 @@ private theorem RowContext.updateClear (d : RowContext C P Ty) (boundaries : Row
     obtain ⟨l, hl, left, mem, chosen⟩ := CallAccess.selectedTarget (d := d)
       (split_last last) cut good shared (updateReady ok) pending selected matched
     obtain ⟨r, hr, right, held, other⟩ := RowComparison.holder good shared live hv
-    have test := (RowComparison.compare facts chosen other).1 (passed (by
+    have test := (RowComparison.compare facts chosen other).1 ((passed (by
       change ((d.b.placeTy d.R.tc p).map d.R.tc.primitive).getD false = false
-      simp [ty, prim]) l hl r hr)
+      simp [ty, prim]) l hl).1 r hr)
     have callee : (Ev.update p fa actuals writes).callee = some (fa, writes) := rfl
     cases sel : x.sel? with
     | none => cases x <;> simp [Held.sel?, Held.selectsInside] at sel ⊢
@@ -500,7 +500,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
       (fun H hH out => by rw [dests H hH] at out; cases out)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
     (h.1.targetsBeforeLast hb hn ha) facts shared passed
-  have values := CheckedCall.valuesAtCall (d := ctx) call hseq he hc hcb cut good shared facts bind roots
+  have values := CheckedCall.valuesAtCall (d := ctx) call boundaries selected hseq he hc hcb cut good shared facts bind roots
   have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
     bind outside (CheckedCall.entryApart (d := ctx) call boundaries he hc hcb sub bind)
   obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
@@ -509,7 +509,8 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
     (fun u => updateEntryApart_of_sequential boundaries hseq u) hst pushed rfl sub bind params call tr hag
-    (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.liveBeforeLast hb hn ha)
+    (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
+    (h.liveBeforeLast hb hn ha)
   have pending := h.pendingCall hseq hp hm hs hr hfn hb hn hed he hk hu ho hcb hen ctrl
     (ctx.qualifiedAfter boundaries) hag
   exact h.callBelow hseq hw edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hag head waits pending
@@ -617,7 +618,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
       exact ⟨(e.path.param, u, .ref), decl, by simpa [inRow, heldTargets, hr] using hy⟩
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
     (h.1.targetsBeforeLast hb hn ha) facts shared passed
-  have values := CheckedCall.valuesAtCall (d := ctx) call hseq he hc hcb cut good shared facts bind roots
+  have values := CheckedCall.valuesAtCall (d := ctx) call boundaries selected hseq he hc hcb cut good shared facts bind roots
   have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
     bind outside (CheckedCall.entryApart (d := ctx) call boundaries he hc hcb sub bind)
   obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
@@ -625,7 +626,8 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
     (fun u => updateEntryApart_of_sequential boundaries hseq u) hst pushed rfl sub bind params call tr hag
-    (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.liveBeforeLast hb hn ha)
+    (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
+    (h.liveBeforeLast hb hn ha)
   have addr : RowEdit.addressTy R.tc store (R.rootTy st.frames store) dest = some t :=
     CallFill.typed_address droot (Bool.and_eq_true_iff.mp position).1
   have clear := ctx.updateClear boundaries he rfl ok type addr pend sel matched

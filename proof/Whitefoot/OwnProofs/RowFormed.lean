@@ -12,7 +12,7 @@ the reached entry targets and the open statement's state have their declared
 shapes (`BoundaryShaped`), which event typing keeps from event to event
 (`srcTyped`), and every valid reference of the event's state has a selection
 (`BoundarySelected`, the holder clause of `RowBoundarySelected` with the
-boundary's own holes).
+boundary's own holes and its key sets).
 
 The statements here speak of one event boundary, so that the boundary
 induction can use them at every binding. `RowShapeStep` is proved in
@@ -20,8 +20,9 @@ induction can use them at every binding. `RowShapeStep` is proved in
 `OpenStateShapedOnEntry`; `OpenStateShaped.lean` (#1708) proves that one from
 the run before the row. `RowFormedStep` (#1638) is proved in
 `RowFormedStep.lean` and `EntryOccupancyKept` (#1636) in `EntryOccupancy.lean`.
-`RowBoundary.lean` (#1575) proves the boundary clauses together and derives
-`RowFormedPlacesPresent` from them and `RowFormedStep`.
+`RowBoundary.lean` (#1575) proves the boundary clauses together, and
+`EntryKeySets.lean` derives `RowFormedPlacesPresent` from them and
+`RowFormedStep`.
 -/
 
 namespace Kernel
@@ -38,6 +39,18 @@ it empties the destination, so before it the destination holds its value
 def boundaryHoles (d : RowContext C P Ty) (pre : List (Ev Ty)) : List Place :=
   if pre.length < d.node.evs.length then [] else d.ctl.pendingDest
 
+/-- The key sets a reference of the activation depends on are held in store
+`s`, whatever the reference selects, and none lies in a reference variable of
+the activation [PRE-1]. A formation through the reference records them again. -/
+def KeySetsHeld (d : RowContext C P Ty) (s : Store) (held : Held) : Prop :=
+  selectorRootsLive s held = true ∧
+  ∀ q ∈ held.selectors, ∀ y t, d.b.decl? y = some (t, .ref) → q.root ≠ .binding d.f.act y
+
+/-- The key sets each reference parameter of the running body was passed with
+are held in store `s` [PRE-1]. -/
+def EntryKeySetsHeld (d : RowContext C P Ty) (s : Store) : Prop :=
+  ∀ p ∈ d.b.params, ∀ held, s.root? (.binding d.f.act (entryName p.1)) = some held → KeySetsHeld d s held
+
 /-- At the event boundary `pre`, in store `s`, apart from the row's pending
 destination after the node's last event (`boundaryHoles`): each live own-mode
 binding of the state there has its declared shape (`liveFit`), each entry
@@ -49,9 +62,9 @@ the boundary reaches outside a valid reference's own fit, which
 def BoundaryShaped (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop :=
   liveFit d.R.tc s d.b d.f.act (boundaryHoles d pre) (d.captures pre).input = true ∧
   entryTargetsFit d.R.tc s d.b d.f.act (boundaryHoles d pre) = true ∧
-  ∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
+  (∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
     d.b.openState d.j d.m.store d.f.act = some q →
-    holdsFitExcept d.R.tc s t q (boundaryHoles d pre) = true
+    holdsFitExcept d.R.tc s t q (boundaryHoles d pre) = true)
 
 /-- What the fit of a selection outside the activation leaves alone at the
 event boundary `pre`: the places `selectionHoles` exempts, the row's pending
@@ -66,12 +79,13 @@ def boundarySelectionHoles (d : RowContext C P Ty) (pre : List (Ev Ty)) (name : 
 /-- At the event boundary `pre`, in store `s` after the records `prior`, each
 reference variable the state there holds valid has a selection (`RowSelected`),
 which fits outside the activation but at the holes of the boundary
-(`boundarySelectionHoles`) [REF-1, REF-2]. The first part is the holder clause
-of `RowBoundarySelected`; after the node's last event it gives the second. -/
+(`boundarySelectionHoles`), and whose key sets are held [REF-1, REF-2, PRE-1].
+The first part is the holder clause of `RowBoundarySelected`; after the node's
+last event it gives the fit. -/
 def BoundarySelected (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
     Prop :=
   ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
-    ∃ w, RowSelected d.toRowRun h s prior w ∧
+    ∃ w, RowSelected d.toRowRun h s prior w ∧ KeySetsHeld d s w.held ∧
       ((w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
         heldFits d.R.tc s (boundarySelectionHoles d pre h.name) d.b h.name w.held = true)
 
@@ -111,8 +125,8 @@ def RowShapeStep : Prop :=
     BoundaryShaped d pre s → BoundarySelected d pre s prior → RowOccupied.BoundaryOccupied d pre s →
     BoundaryShaped d (pre ++ [e]) s'
 
-/-- Where the boundary before an event is shaped and its valid references
-selected, `RowFormedPlacesPresent`'s conclusion holds at each access of the
+/-- Where the boundary before an event is shaped, its valid references
+selected and the parameters' key sets held, `RowFormedPlacesPresent`'s conclusion holds at each access of the
 event (`FormedPlacesPresentAt`): a place a formation selects exists, from the
 fit and typed path of what it starts at, and fits outside the activation
 [REF-1, REF-4, OP-4, WIN-1]. `RowFormedStep.rowFormedStep` proves it. -/
@@ -120,7 +134,7 @@ def RowFormedStep : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
     d.node.evs = pre ++ e :: post → d.boundary pre s prior →
-    BoundaryShaped d pre s → BoundarySelected d pre s prior →
+    BoundaryShaped d pre s → EntryKeySetsHeld d s → BoundarySelected d pre s prior →
     ∀ x : RowAccess d.toRowRun,
       (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length →
       (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses →
@@ -155,6 +169,10 @@ theorem boundRef_name {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e
     subst h
     simp [Ev.names]
   | formRange r b lo hi =>
+    simp only [Ev.boundRefs, List.mem_singleton] at h
+    subst h
+    simp [Ev.names]
+  | formEntries r m ks i =>
     simp only [Ev.boundRefs, List.mem_singleton] at h
     subst h
     simp [Ev.names]

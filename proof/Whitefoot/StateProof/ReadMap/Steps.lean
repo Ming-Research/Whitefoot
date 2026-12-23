@@ -543,8 +543,8 @@ theorem op_index_proj {z : Int} {rest : ObservationPath} {ty el : σ.Ty} {a b : 
 vector at the rewrite, whose projected observations along `L` agree: the
 elements the store holds at the range's places are owned values or nothing. -/
 def RangeRel (L : ObservationPath) (ty : σ.Ty) (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
-  ∃ (s : Store) (b : Place) (es : List Place) (ps : Parts) (r : Root) (e1 e2 : Bool) (el : σ.Ty),
-    o1 = some (.through s (.range b es), ty, e1) ∧
+  ∃ (s : Store) (b : Place) (es ks : List Place) (ps : Parts) (r : Root) (e1 e2 : Bool) (el : σ.Ty),
+    o1 = some (.through s (.range b es ks), ty, e1) ∧
     o2 = some (.held r (.owned (.agg false 0 ps)), σ.projectionTy ty, e2) ∧
     σ.element ty = some el ∧ ps.length = es.length ∧
     (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
@@ -558,7 +558,7 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
     {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : RangeRel (.index z :: rest) ty o1 o2) :
     ∃ path ty', ObsRel rest path ty' (o1.bind (stepIndex σ.toRelSetting z))
       (o2.bind (stepIndex σ.toRelSetting z)) := by
-  obtain ⟨s, b, es, ps, r, e1, e2, el, rfl, rfl, he, hlen, hown, hobs⟩ := h
+  obtain ⟨s, b, es, ks, ps, r, e1, e2, el, rfl, rfl, he, hlen, hown, hobs⟩ := h
   obtain ⟨hpe, -, -, hslot⟩ := hL.projection_slots ty el he
   -- The rewrite's subscript of the private vector.
   have hS := hslot ps z
@@ -595,7 +595,7 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
       rw [ite_eq_right hz']
       simp [hk]
   -- The source's subscript of the range's referent.
-  have src : stepIndex σ.toRelSetting z (.through s (.range b es), ty, e1) =
+  have src : stepIndex σ.toRelSetting z (.through s (.range b es ks), ty, e1) =
       if 0 ≤ z ∧ z.toNat < es.length then
         (ownedAt s (es[z.toNat]?.getD b)).map fun w => (Cursor.place s (es[z.toNat]?.getD b), el, e1)
       else none := by

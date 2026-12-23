@@ -104,8 +104,8 @@ def whyReturnRef : String := "a return of a reference"
 /-- Whether a held value's release does work. -/
 def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
-  | .ref _ => false
-  | .range _ _ => false
+  | .ref _ _ => false
+  | .range _ _ _ => false
 
 /-- The store with an activation begun and its parameters bound. -/
 def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Store :=
@@ -132,7 +132,7 @@ def produce (m : Machine P) (s : StrandId) (holding : List ObjId) (call : Nat) (
 /-- The events of binding an activation's parameters: for each reference
 argument, the places its parameter selects [REF-1]. -/
 def bindEvents (act : ActId) (args : List (String × Held)) : List EvKind :=
-  args.filterMap fun (n, v) => v.targets.map fun ts => EvKind.refBind (.binding act n) ts v.base
+  args.filterMap fun (n, v) => v.targets.map fun ts => EvKind.refBind (.binding act n) ts v.support
 
 /-- Record the remaining bindings leaving an activation at return or join
 [REF-2]. A binding without release work can still occupy storage after its

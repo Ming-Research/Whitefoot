@@ -383,7 +383,7 @@ private theorem reached_scope (passed : ModulesPass pr l3 sel p u)
   exact mem
 
 private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr l3 sel p u)
-    (inputs : ExternalResults pr l3 p) (interfaces : RowsInDomain pr l3)
+    (inputs : ExternalResults pr l3 p) (interfaces : RowsInDomain l3)
     (finite : FiniteInstances pr l3 p) (view : ViewOf enc pr l3 p)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
     {t : Ty} (ht : TypeRoot pr l3 p i t) :
