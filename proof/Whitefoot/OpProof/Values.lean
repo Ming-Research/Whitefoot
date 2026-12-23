@@ -198,8 +198,10 @@ theorem prelude_bool : Prelude.decls.find? (fun x => x.1 == DeclId.prelude "Bool
 and `True` at 1, at every program's inventory. -/
 theorem variantNames_bool (own : List (String × Decl)) :
     (Inventory.of own).variantNames Ty.bool = some ["False", "True"] := by
-  show ((Inventory.of own).find? (.prelude "Bool")).map _ = _
-  rw [Inventory.of_find?_prelude own prelude_bool]
+  have h : ∀ inv : Inventory, inv.variantNames Ty.bool =
+      (inv.find? (.prelude "Bool")).map fun d => (d.variantsByTag (.prelude "Bool")).map (·.name) :=
+    fun _ => rfl
+  rw [h, Inventory.of_find?_prelude own prelude_bool]
   rfl
 
 theorem prelude_result : Prelude.decls.find? (fun x => x.1 == DeclId.prelude "Result") =
