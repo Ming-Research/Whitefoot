@@ -346,12 +346,11 @@ Item #832 asked for seven changes before block X could be proved:
 | 6. Missing conclusions | Adopted, in `FrameRepeatsFor` and `FrameFromEvents` | |
 | 7. Activations and the guard's reads in the label | Adopted, but two scope ends of one root stay independent where neither step's activations hold it | Adding a root to the set of ended bindings commutes |
 
-Three things are left to #1873. After one of two host effects the host may
-terminate, so the other is not allowed and `StepsExchangeDiamond` is false
-there (`oneHostEffect`); the statement needs a premise on the host's
-termination. The counts `shared`, `hostDone` and `ends` are in no conclusion
-of the frame statements. And where two members each write another element of
-one array, the conclusions do not give the value of the whole array.
+Three things were left to #1873, and section 6 says what it made of them: the
+host's termination after one of two host effects, where `StepsExchangeDiamond`
+was false (`oneHostEffect`); the counts `shared`, `hostDone` and `ends`, which
+are in no conclusion of the frame statements; and the value of a whole array
+of which two members each write one element.
 
 ## 4. A gap in PAR-1 itself
 
@@ -1216,9 +1215,10 @@ tests. Words were first kept by their confinement at the isolated machine;
 prospective selection. In the fixture `afterPosition` uses the same
 candidate. The separate `protectedLive` check rules out a difference
 at a protected live frozen value even without a current selection.
-The row and pending proofs will need to show that creation installs the
-same root, a dead record persists and cleanup of a dead root changes
-nothing still compared.
+`Cleaned.agrees` in `ReplayCleanup.lean` shows that cleanup of a dead root
+changes nothing still compared, and `OtherStep.Life` that a dead record
+persists. The row proof will need to show that creation installs the same
+root.
 
 In `ConcurrencyProof/MemberHandles.lean`, `selectedHandleOfReads` follows
 concrete reads by induction on `SelectsHandle`, from a binding or held
@@ -1232,27 +1232,33 @@ at a source gives an actual stored handle under the same root by
 frozen link. For `shareSource` the selection uses the whole row's reads.
 The place proofs of section 7 supply protection against outside writes.
 
-**Obligations for the pending proof after #1033.** A release can end
-several handles of one object. Count occurrences in the walk, using its
-permutation of the value's handles. The store contribution to the count suffices before
-the release. The `put_count` lemma in `OwnProofs/HandleCount.lean` relates
-that contribution to clearing a place. Its `release_account` takes a
-successful release, so it cannot prove success. Prove success by
-induction on `endHandles`, subtracting one occurrence at each step.
-For an end of life use the head's receiver, walk and root facts from
-`MemberResources`. Keep program releases in order even when only one
-execution queues object cleanup.
+**The pending proof (#1125).** `memberPendingTransfers` in
+`ConcurrencyProof/MemberPending.lean` proves `MemberPendingTransfers`. A
+release can end several handles of one object. `walkBound` counts the
+occurrences in the walk, using its permutation of the value's handles from
+`MemberResources`, and `put_count` in `OwnProofs/HandleCount.lean` bounds
+them by what the store holds before the release. `endHandlesOk` then ends
+them by induction, one occurrence at each step. The place can be cleared
+because it exists (`StorePut.putDefined`). For an end of life the
+receiver, walk and root come from `MemberResources`.
 
-On the solo side try induction on the lexicographic pair of the number
-of live object records and the number of pending releases. A successful
-end of life clears a live flag and may queue a release. A release adds
-only ends of life. Advance only until the next program release or an
-empty queue. On the actual side process a single pending step. Verify
-that neither side's cleanup can consume the state a member holds and
-that changing a live flag cannot reclassify a pending program release.
-The actual prefix count includes the holder. `StepsAlone` starts at a
-taken launch, so an invariant requiring reachability from entry under
-the solo choices needs a separate argument here.
+The actual side takes one step. If the head is object cleanup, the run
+alone stays. If the head is a program release or a drop, the run alone
+has the same head, and `needs` or the agreement at the member's own
+bindings makes its step the same change (`MemberEdits.Edited`). The run alone then takes the
+cleanup that step may have queued, up to its next program place or an
+empty queue (`settle`). That ends because a cleanup step lowers the weight
+of the live records plus the length of the queue: an end of life clears a
+live flag and may queue one release, and a release queues only ends of
+life. The cleanup step itself is `cleanupStep` in `ReplayCleanup.lean`,
+which `memberReplayCleanup_of` uses too.
+
+Neither side's cleanup reaches a place still compared, since it changes
+only the root of a dead object. Nor does it reclassify a pending program
+release: an object the member's statement writes counts its holder's
+handle, so it stays live (`filterTail`). `soloHeld` gives that count in
+the run alone: a holder there is the member itself or a strand it inherited
+the object from at its start (`SoloHeld.keptAlong`).
 
 ### A field inside a second cell (#1034)
 
@@ -1945,10 +1951,10 @@ the inputs order are never both in turn, and `Machine.Same` holds the two
 external histories equal, so the exchange of two members' host effects is
 neither a pair of steps of one environment nor an equality of
 `Machine.Same`. The exchange lemma is therefore stated under the environment
-with every order open (`Env.unordered`, which part L1's `Good` uses; an
-order with no entry left gives every strand its turn, `namesNext`), with an
-equivalence that holds the same state and relates the two histories by the
-one exchange `HostOrderAdmits` allows. It has two forms: two steps of
+with every order open (`Env.unordered`; an order with no entry left gives
+every strand its turn, `namesNext`), with an equivalence that holds the same
+state and each strand's events, and says nothing of the order of the events
+of different strands. It has two forms: two steps of
 different strands that do not depend on each other, both allowed at one
 machine, reach equivalent machines in either order; and the second of two
 such steps taken one after the other is allowed before the first, to an
@@ -1975,7 +1981,7 @@ unless each only adds a handle, neither changes what the other's guard read or
 names a binding of an activation in the other's `acts`, and neither begins a new
 lifetime of a binding whose scope the other ends, and no guard read a binding
 of an activation in the other's `acts` (section 3). The equivalence is `Machine.Alike`: the same value at each
-root, the same activations, objects, walks, strands, counts and members, the
+root, the same activations, bindings out of scope, objects, walks, strands, counts and members, the
 same end and counts of ordered effects, and each strand's events alike
 (`EventsAlike`: the same events, the roots a scope's end names in any order,
 since the order a store lists an activation's roots follows the order they
@@ -1985,6 +1991,46 @@ changes only by `Swaps` of adjacent independent labels. Block M2 shows that
 the serial order needs only exchanges that move a taken member's step past an
 adjacent step outside that member, which `HostOrderAdmits` allows when their
 accesses do not conflict (inferred, no proof written).
+
+The statements ask of a machine that an execution with every order open
+reaches it, and not that the code is safe (`Good`): nothing in the exchange
+reads the code's other executions. `Fixtures/ExchangeUnsafe.lean` decides
+them at every state of eight scripts that have an execution with a stuck
+strand or a race. Six of the eight have independent steps. `stuckMember` and
+`lateRelease` have none, so they are no evidence for the exchange. These are
+enumerations within a bound and no proof.
+
+The first form also asks that the host's termination has come at none of the
+places of the order of host effects that the two steps together take. Each
+step alone takes the first of those places; after the first of two host
+effects the host may have terminated, and the second is then not allowed
+[HOST-2]. The labels do not show it, since a step's events do not say at which
+count of host effects it was taken (`oneHostEffect` is the witness, and
+`twoHostEffects` has a pair the premise admits). The second form needs no such
+premise: both steps were taken, one after the other.
+
+The proof of one square of steps is `StepSquare.commute`
+(`ConcurrencyProof/StepSquare.lean`): of two independent steps of one reached
+machine that each read alike after the other (`ReadsAgree`), from
+`FrameRepeats` and `EventsStayWithTheirStrand`, both taken as premises. It
+rests on four facts of the machine:
+
+- No two strands of a reached machine run in one origin
+  (`StrandOrigins.originsApart`), so two steps of different strands raise the
+  counts of different origins and begin different activations and strands.
+- The activation of every frame exists (`FrameActivationsExist`), and each
+  activation a step's counts number exists after it or is one the step
+  compares (`StepActs.born_compared`). So a step taken alike from two machines
+  compares the same activations (`StepActs.stepActs_same`).
+- A step adds to each of `shared`, `hostDone` and `ends` the number of its
+  events of that kind (`StepCountsFromEvents`), so `FrameRepeats` needs no
+  conclusion on them.
+- What a step shows at a place none of its events writes stays, its shape
+  included (`PlaceFrame.Progress.observes`). Two values of one root with one
+  shape at every place are equal (`PlaceFrame.lookup_of_shapes`). So the value
+  of an array of which each step writes one element follows from the values
+  `FrameRepeats` gives under each written place, and needs no other
+  conclusion.
 
 `StepsCommute` does not follow from the first form alone. Beyond it, it needs
 (inferred, no proof written): that two steps of different strands both allowed
@@ -2067,7 +2113,9 @@ names and leaves `X` open (section 8).
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` and `FrozenNeverChanges` are proved | no (inferred) |
-| X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `AlikeRespectsSteps`, `OrdersReadBack` | the frame statements, `FrameFromEvents` among them, the invariants | no (inferred) |
+| E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), which the last of F1 to F3 deletes if none of them uses it | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
+| X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `OrdersReadBack` | the frame statements, `FrameFromEvents` among them, `EventsStayWithTheirStrand`; the theorems of E | no (inferred) |
+| Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
 | M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statement of reads by `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and the five parts of #1031 below, with their premises proved by then | no |
@@ -2237,10 +2285,10 @@ one `MemberStepResult`. When its effects are in turn, `MemberAdvance`
 keeps the input launch through that very step, as required by the
 prefix proof below. The endpoint proof still uses unconditional definedness.
 
-| Open statement | Separate proof after #1033 | Case |
+| Statement | Separate proof after #1033 | Case |
 | --- | --- | --- |
 | `MemberRowTransfers` | `MemberRows.lean` | Empty list. Execute the row, including a call, return, nested launch or the scheduling of releases. |
-| `MemberPendingTransfers` | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
+| `MemberPendingTransfers`, proved | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
 
 In `Interpreter.lean`, `stepStrand` dispatches on that list before the
 mode. `MemberControl` already requires the running mode. Filtering the
@@ -2249,8 +2297,8 @@ even though the actual strand must release the frozen root. Splitting
 the unfiltered list suffices for `memberStepTransfers_of` in #1033.
 Neither branch needs a successful actual step or the prefix induction
 as an input. The two proofs can proceed independently after #1033.
-The conditional composition leaves all three rows open until their
-exact statements have proofs.
+#1125 proved the second. `MemberRowTransfers` stays open, and with it
+`MemberStepTransfers`, which the composition gives from both.
 
 **The six parts of #1126.** The architect chose this division for the
 owner. #1034 keeps the field witness of section 4, corrects the shared
