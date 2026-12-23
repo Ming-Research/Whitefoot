@@ -23,7 +23,99 @@ pub(crate) enum StorageRow {
     GrowPaged,
 }
 
+/// What a row's Result cells build a measure from, by argument position.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Term {
+    /// The length the window of this argument had before the call.
+    Length(usize),
+    /// A scalar argument.
+    Argument(usize),
+}
+
+/// The value a row's Result cells give a measure of a window it writes: the
+/// sum of `terms` and `constant` [OP-17].
+#[derive(Clone, Copy, Debug)]
+pub(super) struct MeasureAfter {
+    /// The argument that names the window, or the cell that holds it.
+    pub(super) window: usize,
+    /// The window's place below what the argument names.
+    pub(super) below: &'static [Step],
+    pub(super) measure: CheckedMeasure,
+    pub(super) terms: &'static [(Term, i8)],
+    pub(super) constant: i8,
+}
+
+/// The elements a row moves from one window to the end of another.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Moves {
+    pub(super) to: usize,
+    pub(super) from: usize,
+    /// The argument that is the index of the first one; 0 where there is
+    /// none.
+    pub(super) first: Option<usize>,
+}
+
+const fn length(window: usize, terms: &'static [(Term, i8)], constant: i8) -> MeasureAfter {
+    MeasureAfter {
+        window,
+        below: &[],
+        measure: CheckedMeasure::Length,
+        terms,
+        constant,
+    }
+}
+
 impl StorageRow {
+    /// The measures the row's Result cells give a value other than the one
+    /// before the call, the one statement of them. A ring's head, which is no
+    /// sum, is [`super::State::turned_head`].
+    pub(super) const fn measures(self) -> &'static [MeasureAfter] {
+        const ONE_MORE: &[MeasureAfter] = &[length(0, &[(Term::Length(0), 1)], 1)];
+        const ONE_LESS: &[MeasureAfter] = &[length(0, &[(Term::Length(0), 1)], -1)];
+        const APPENDED: &[MeasureAfter] = &[
+            length(0, &[(Term::Length(0), 1), (Term::Length(1), 1)], 0),
+            length(1, &[], 0),
+        ];
+        const SPLIT: &[MeasureAfter] = &[
+            length(0, &[(Term::Argument(1), 1)], 0),
+            length(2, &[(Term::Length(2), 1), (Term::Length(0), 1), (Term::Argument(1), -1)], 0),
+        ];
+        const CLEARED: &[MeasureAfter] = &[length(0, &[], 0)];
+        const GROWN: &[MeasureAfter] = &[MeasureAfter {
+            window: 0,
+            below: &[Step::Deref],
+            measure: CheckedMeasure::Capacity,
+            terms: &[(Term::Argument(1), 1)],
+            constant: 0,
+        }];
+        match self {
+            Self::Exchange => &[],
+            Self::PlaceBack | Self::PlaceFront | Self::InsertAt => ONE_MORE,
+            Self::TakeBack | Self::TakeFront | Self::RemoveAt => ONE_LESS,
+            Self::Append => APPENDED,
+            Self::SplitOff => SPLIT,
+            Self::Clear => CLEARED,
+            Self::Grow | Self::GrowPaged => GROWN,
+        }
+    }
+
+    /// The elements the row moves from one window to another.
+    pub(super) const fn moves(self) -> Option<Moves> {
+        match self {
+            Self::Append => Some(Moves {
+                to: 0,
+                from: 1,
+                first: None,
+            }),
+            Self::SplitOff => Some(Moves {
+                to: 2,
+                from: 0,
+                first: Some(1),
+            }),
+            _ => None,
+        }
+    }
+
     /// The row a callee named `name` is, where it is the prelude's own
     /// declaration of that name; `is_prelude` is asked only for the name of
     /// a row.

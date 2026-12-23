@@ -1,0 +1,14 @@
+fn join(destination: &Slots<Slots<u64, 4>, 8>, source: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(destination.free), writes(destination.len), writes(source.filled), writes(source.len) contract {
+  requires destination^.len == 3_u64;
+  requires source^.len == 2_u64;
+  requires source^[1_u64].len == 1_u64;
+} {
+  doc "The appending row puts the source's row 0 at the destination's row 3, and nothing says how long that row is.";
+  append(destination: destination, source: source);
+  invariant moved: destination^[3_u64].len == 1_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
