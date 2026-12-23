@@ -288,7 +288,8 @@ impl<'unit> Checker<'_, 'unit> {
                 )?,
             );
         }
-        for member in place.resolved.members.covering() {
+        let mut read_only = None;
+        for (at, member) in place.resolved.members.covering_in_order() {
             // [DIAG-1] a move through `^` is OWN-1's and an element take
             // WIN-3's; SHARE-1 owns the remaining explicit non-copy consumes.
             if options.explicit_move
@@ -302,10 +303,21 @@ impl<'unit> Checker<'_, 'unit> {
             {
                 return self.frozen_consume_issue(node);
             }
-            if options.explicit_move {
-                self.types
-                    .reject_shared_read_write(node, &member, bindings)?;
+            if options.explicit_move
+                && let Err(stop) = self.types.reject_shared_read_write(node, &member, bindings)
+            {
+                read_only = Some((at, stop));
+                break;
             }
+        }
+        // A rejection is of the first place either judgment refuses, by the
+        // read-only state where both refuse it.
+        if let Some((at, stop)) = read_only
+            && self
+                .first_spent(&place.resolved.members)
+                .is_none_or(|spent| at <= spent)
+        {
+            return Err(stop);
         }
         self.check_commit_places_live(&place.resolved.members, use_node)?;
         // [OP-15, MSR-1] a measure is a read-only `own u64` member of the

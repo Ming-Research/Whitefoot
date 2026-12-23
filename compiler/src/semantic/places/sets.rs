@@ -601,17 +601,39 @@ impl Places {
     /// [`ResolvedPlace::contains`]. This is not a question of overlap: no
     /// step's values separate a place from itself.
     pub(crate) fn contains(&self, other: &Self) -> bool {
+        self.containing(other, false, |pairing| !pairing.ends().is_empty())
+    }
+
+    /// Where the first place of this set that some place of `other` contains
+    /// stands in this set's order.
+    pub(crate) fn first_contained_by(&self, other: &Self) -> Option<Vec<u32>> {
+        other.containing(self, None, |pairing| {
+            let mut found = None;
+            let _ = pairing.chains(Side::Right, None, &|()| true, &mut |chain| {
+                found = Some(chain.order);
+                ControlFlow::Break(())
+            });
+            found
+        })
+    }
+
+    fn containing<T>(
+        &self,
+        other: &Self,
+        empty: T,
+        walk: impl FnOnce(&mut Pairing<'_, Containment<'_>>) -> T,
+    ) -> T {
         let (Some((sets, left)), Some((_, right))) = (&self.0, &other.0) else {
-            return false;
+            return empty;
         };
         let kept = sets.kept();
         let fold = Containment {
             aliases: &kept.aliases,
         };
         let mut pairing = Pairing::new(&kept.graph, &fold, *left, *right);
-        let contained = !pairing.ends().is_empty();
+        let answer = walk(&mut pairing);
         counted::pairs(pairing.met());
-        contained
+        answer
     }
 
     /// The first place of `outer`'s set, in its order, that stands with some

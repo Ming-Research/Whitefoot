@@ -434,7 +434,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     let mut random = Lcg(1765);
     let mut told = std::collections::BTreeMap::<&str, [usize; 4]>::new();
     let mut whole = 0;
-    let (mut contained, mut not_contained, mut separated) = (0, 0, 0);
+    let (mut contained, mut not_contained, mut separated, mut later) = (0, 0, 0, 0);
     for case in 0..6000 {
         let sets = Arc::new(PlaceSets::default());
         let [(left, one), (right, other)] = references(&mut random, &sets);
@@ -599,6 +599,21 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
                 one.list,
                 other.list
             );
+            // Where the first contained place stands, beside the places a
+            // judgment of one place at a time reads.
+            let first = other.set.first_contained_by(&one.set);
+            let expected = other
+                .list
+                .iter()
+                .position(|other| one.list.iter().any(|one| one.contains(other)));
+            assert_eq!(first.is_some(), expected.is_some(), "case {case}");
+            if let (Some(first), Some(expected)) = (first, expected) {
+                for (at, place) in other.set.covering_in_order() {
+                    let listed = other.list.iter().position(|one| *one == place);
+                    assert_eq!(at <= first, listed <= Some(expected), "case {case}");
+                    later += usize::from(at < first);
+                }
+            }
             contained += usize::from(!pairs.is_empty());
             not_contained += usize::from(pairs.is_empty());
             separated += usize::from(
@@ -628,8 +643,10 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         );
         assert!(name == "window boundary" || open >= 100, "{name}: {open}");
     }
-    eprintln!("contained {contained}, not {not_contained}, only in a separate pair {separated}");
-    assert!(contained >= 100 && not_contained >= 100 && separated >= 20);
+    eprintln!(
+        "contained {contained}, not {not_contained}, only in a separate pair {separated}, places before the first {later}"
+    );
+    assert!(contained >= 100 && not_contained >= 100 && separated >= 20 && later >= 100);
     assert!(whole > 0, "a depth in whole levels is told apart");
 }
 

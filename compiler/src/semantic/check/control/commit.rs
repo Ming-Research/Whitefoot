@@ -53,6 +53,16 @@ pub(in crate::semantic::check) struct CommitReadOut {
 }
 
 impl<'unit> Checker<'_, 'unit> {
+    /// Where the first of `places` that a read-out of this statement spent
+    /// stands in their order [OP-12].
+    pub(in crate::semantic::check) fn first_spent(&self, places: &Places) -> Option<Vec<u32>> {
+        let targets = self.body.commit_read_outs.iter();
+        targets
+            .filter(|target| target.read_out)
+            .filter_map(|target| places.first_contained_by(&target.place.members))
+            .min()
+    }
+
     /// [OP-12] a read-out spends the target for the rest of the right-hand
     /// side, including later scalar reads or references of its descendants. A
     /// measure reads only its descriptor, so reading an enclosing run's
