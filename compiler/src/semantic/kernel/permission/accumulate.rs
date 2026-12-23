@@ -365,7 +365,7 @@ fn storage_free(
         Node::Construct { fields, .. } => fields
             .iter()
             .all(|field| storage_free(state, *field, seen)),
-        Node::Offset { value, .. } => storage_free(state, *value, seen),
+        Node::Sum { terms, .. } => terms.iter().all(|(value, _)| storage_free(state, *value, seen)),
         Node::Opaque(defined) => literal(state, *defined).is_some(),
         _ => false,
     };
@@ -491,7 +491,8 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
             operands.extend(conditions.iter().flat_map(|condition| condition.operands()));
         }
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
-        Node::Offset { value, .. } => operands.push(*value),
+        Node::Sum { terms, .. } => operands.extend(terms.iter().map(|(value, _)| *value)),
+        Node::InIteration { value, .. } => operands.push(*value),
         Node::ReadBack { read, written } => {
             operands.extend([*written, read.reference]);
             operands.extend(read.path.iter().flat_map(|step| step.values()));
@@ -505,6 +506,7 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         | Node::NamedConst(_)
         | Node::Unspecified
         | Node::Iteration(_)
+        | Node::Binder(_)
         | Node::Target { .. } => {}
         #[cfg(test)]
         Node::WaitParameter(_) => {}

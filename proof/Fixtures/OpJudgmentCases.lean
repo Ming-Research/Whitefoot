@@ -51,7 +51,7 @@ def genericCvt (d : Ty) (consts : List (Option Owned) := []) : Occurrence :=
   | _ => false
 
 /-- The relation language's setting with the table's rows, T bounded. -/
-def settingT : RelSetting := factSetting inv0 intBound NanRule.canonical Layouts.machine
+def settingT : RelSetting := factSetting inv0 intBound Layouts.machine
 
 -- `cvt::<T, T>` is always at every pair, so a relation may name its value;
 -- `cvt::<T, i8>` is not.
@@ -101,7 +101,7 @@ def mixedSigns : FactCtx := { tys := [i32t, i32t], itvs := [some ⟨-5, 5⟩, so
 /-! ## Windows of two shapes (OP-10) -/
 
 /-- The relation language's setting with the machine's layout. -/
-def setting0 : RelSetting := factSetting inv0 [] NanRule.canonical Layouts.machine
+def setting0 : RelSetting := factSetting inv0 [] Layouts.machine
 
 -- A `Slots` window has no head measure; a `Ring` has one.
 #guard !setting0.hasMeasure WindowVectors.slotsTy "head"
@@ -118,7 +118,7 @@ def factFails (what : String) (row : WindowRow) (tys : List Ty) (vs : Option (Li
     | some res =>
       (row.facts tys).filterMap fun r =>
         let env := winEnv row tys vs res
-        if evalRel setting0 (factFrame inv0 [] NanRule.canonical Layouts.machine env) r == some true then none
+        if evalRel setting0 (factFrame inv0 [] Layouts.machine env) r == some true then none
         else some s!"{what}: a fact does not hold"
 
 /-- `append` and `split_off` between a `Slots` and a `Ring`, each way. -/

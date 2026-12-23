@@ -149,7 +149,7 @@ input: a case probing later drops still counts toward its nearness. -/
 def openChoice (jn : Join) (a : Atom) (cases : List (List Lit)) : Choice :=
   ⟨jn.id, jn.sel, a, jn.names ++ (casesAtoms cases).filter (fun x => x != jn.sel && x != a), cases⟩
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 071a9aaaaa86a3cf
 /-- Opens one read the problem reaches by its version's definition: a
 written version by STATE-3's cases over where the read's path meets the
 written place, and a joined version as a choice among the version each case
@@ -192,7 +192,7 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
         | none => (acc.1 ++ [conds], acc.2)) ([], st)
       { st with choices := st.choices ++ [openChoice jn r.atom cases] }
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 071a9aaaaa86a3cf
 /-- The choice a joined value opens: one case for each case of its join,
 its selector equality, conditions and the value it passes. -/
 def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
@@ -202,7 +202,7 @@ def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
       | some x => [.eq (Affine.var a - x)]
       | none => [])))
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 071a9aaaaa86a3cf
 /-- The definition a computed truth value opens: it holds `True` and the
 relation it states holds, or it holds `False` and that relation's negation
 does. -/
@@ -232,7 +232,7 @@ atoms, so while the problem holds at most 4096 atoms its progress is at most
 8192. -/
 def St.room (st : St) : Nat := 8193 - st.progress
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 071a9aaaaa86a3cf
 -- spec DER-2 1764f4b4b716f848
 /-- Step 2: passes until one opens nothing, or until the problem holds more
 than 4096 atoms, which puts it over DER-2's atoms' ceiling; every pass that
@@ -451,7 +451,7 @@ def St.allLits (st : St) : List Lit :=
     implLits st.facts ++ implLits st.insts
 
 -- spec DER-1 8dcea450081a8a95
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 071a9aaaaa86a3cf
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
 definitions, the second round at the reads of the first round's instances,
 and definitions. The second round forms the tuples every bound variable of

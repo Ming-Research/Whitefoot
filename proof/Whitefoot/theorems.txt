@@ -1286,7 +1286,6 @@ ShiftPowerBounds L5 proved shiftPowerBounds
 DomainQueriesAgree L5 proved domainQueriesAgree
 CheckedRowsAgree L5 proved checkedRowsAgree
 NearestAgreesWithExact L5 proved nearestAgreesWithExact
-TableFixedNanBits L5 proved tableFixedNanBits
 ResolutionUnique L5 proved resolutionUnique
 ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
 
@@ -1306,7 +1305,6 @@ ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
 ResultsInResultType L5 proved resultsInResultType
-NanRuleAffectsOnlyNanBits L5 proved nanRuleAffectsOnlyNanBits
 
 # #859 OpProof/Rounding.lean
 RoundIsRounding L5 proved roundIsRounding

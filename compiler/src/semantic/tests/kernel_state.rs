@@ -587,6 +587,43 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
     }
 }
 
+/// A loop that writes one field of the elements of a slice that was sliced
+/// again, or not, at each of `levels` branches before it.
+fn sliced_again(levels: usize) -> String {
+    let slices = (0..levels)
+        .map(|level| format!("  if n > {level}_u64 {{\n    set r = &r^[0_u64..r^.len];\n  }}\n"))
+        .collect::<String>();
+    format!("fn sliced_again(items: &[Counter], n: u64) -> result: unit writes(items) {{\n  let r = &items^[0_u64..items^.len];\n{slices}  for (i in 0_u64..r^.len) {{\n    set r^[i].count = 1_u8;\n  }}\n  return unit;\n}}\n")
+}
+
+/// [STATE-5, REF-4] finding which elements of the base a loop writes through
+/// a slice that may be sliced again at each branch before it grows with the
+/// branches and not with the choices they make together, and the elements'
+/// other field keeps its value. The active checker's own time bounds how many
+/// branches the test can take: it grows with the choices.
+#[test]
+fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
+    let [few, many] = [3, 6].map(|levels| {
+        let mut work = 0;
+        with_state_of(&sliced_again(levels), "sliced_again", |kept, state| {
+            let items = root(&kept.form, storage(parameter(&kept.function, "items")));
+            let at = return_point(&kept.form);
+            let n = parameter_value(kept, state, "n");
+            let field = |field: u32| [Step::Index(n), Step::Field(field)];
+            counted::take();
+            let other = state.value_at(at, items, &field(1)).expect("a value");
+            work = counted::take().pairs;
+            assert_eq!(other, state.entry_value(items, &field(1)).expect("a value"), "the loop keeps it");
+            let count = state.value_at(at, items, &field(0)).expect("a value").expect("held");
+            assert!(matches!(state.node(count), Node::Header { .. }), "the loop writes it: {:?}", state.node(count));
+        });
+        work
+    });
+    eprintln!("{few} at 3 branches, {many} at 6");
+    assert!(few >= 3, "the slices are passed: {few}");
+    assert!(many <= 5 * few, "{few} at 3 branches, {many} at 6");
+}
+
 /// Loops nested deeper settle in rounds that grow with the depth, since an
 /// inner loop is not solved again from its start for each outer round.
 #[test]
@@ -1185,9 +1222,14 @@ fn an_end_place_and_an_end_take_change_one_slot() {
     let [Step::Index(last)] = path.as_slice() else {
         panic!("taken: {path:?}");
     };
-    let Node::Offset { value: length, by: -1 } = state.node(*last).clone() else {
+    let Node::Sum { terms, constant } = state.node(*last).clone() else {
         panic!("the last slot: {:?}", state.node(*last));
     };
+    assert_eq!(constant, Num::from(-1), "one below the length");
+    let [(length, Num::ONE)] = terms.as_slice() else {
+        panic!("the length alone: {terms:?}");
+    };
+    let length = *length;
     assert!(
         matches!(state.node(length), Node::Entry { root, path } if *root == row && path == &[Step::Measure(CheckedMeasure::Length)]),
         "{:?}",
@@ -1765,14 +1807,20 @@ fn two_key_sets_renew_each_others_entries() {
 // table's conditional values under concrete subscripts.
 
 /// The integer an index value of a test is where the test's subscripts are
-/// `env`: a subscript, a constant or an offset from one.
+/// `env`: a subscript, a constant or a sum of them.
 fn evaluate(state: &State<'_>, value: ValueId, env: &[(ValueId, i128)]) -> i128 {
     if let Some((_, number)) = env.iter().find(|(known, _)| *known == value) {
         return *number;
     }
     match state.node(value) {
-        Node::Offset { value, by } => evaluate(state, *value, env) + i128::from(*by),
-        Node::Constant(constant) => *constant,
+        Node::Sum { terms, constant } => terms
+            .iter()
+            .map(|(value, coefficient)| {
+                evaluate(state, *value, env) * coefficient.small().expect("a small coefficient")
+            })
+            .sum::<i128>()
+            + constant.small().expect("a small constant"),
+        _ if state.integer(value).is_some() => state.integer(value).and_then(|integer| integer.small()).expect("a small constant"),
         other => panic!("value {value:?} is no subscript of the test: {other:?}"),
     }
 }
