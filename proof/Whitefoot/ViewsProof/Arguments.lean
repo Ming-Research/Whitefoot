@@ -54,7 +54,7 @@ theorem node_at (va : ViewsAgree tc pr bodies prog states vm) {fn j : Nat} {b : 
   obtain ⟨mem, name⟩ := fn_name hf
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
   have num := functionsAll_at (clauses va.program).numbered hb hf
-  dsimp only at num
+  try dsimp only at num
   rw [hv] at num
   have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp num).2 j (List.mem_range.mpr hj)
   refine ⟨mem, name, hv, of_decide_eq_true (Bool.and_eq_true_iff.mp here).1, rfl, by rw [name], va.cells fn j, ?_⟩
@@ -66,8 +66,8 @@ structure CallAt (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K) (s
     (vm : ViewMap) (fn j : Nat) (st : AState T) (e : Ev T) (args : List (Arg T)) (off : Nat) (f : Fn T K)
     (v : BodyView T) (n : Nat) (o : OverlapAt T) (site : CallSite) (callee : Boundary T K) : Prop where
   view : viewAt prog states vm fn j = some (f, v, n, o)
-  site : (v.node n).callSite? = some site
-  callee : boundaryOf prog site.callee = some callee
+  makes : (v.node n).callSite? = some site
+  calls : boundaryOf prog site.callee = some callee
   count : args.length = site.args.length
   same : ∀ i a, args[i]? = some a → ∃ x, site.args[i]? = some x ∧ o.sameArg st a x = true
   selectors : o.sameSelectors st args site = true
@@ -105,7 +105,7 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
         · intro i a ha
           obtain ⟨hi, _⟩ := List.getElem?_eq_some_iff.mp ha
           have here := List.all_eq_true.mp same i (List.mem_range.mpr hi)
-          dsimp only at here
+          try dsimp only at here
           rw [ha] at here
           cases hx : site.args[i]? with
           | none => rw [hx] at here; cases here
@@ -126,10 +126,10 @@ theorem coarse_at (h : coarseCallsOk prog states = true) {f : Fn T K} (hf : f �
       wholeCallOk callee ((states f.name n).withRow f.boundary) site = true := by
   unfold coarseCallsOk callsAll at h
   have one := List.all_eq_true.mp h f hf
-  dsimp only at one
+  try dsimp only at one
   rw [hv] at one
   have two := List.all_eq_true.mp one n (List.mem_range.mpr hn)
-  dsimp only at two
+  try dsimp only at two
   rw [hs] at two
   dsimp only at two
   rw [hc] at two
@@ -183,7 +183,7 @@ theorem selector_of {o : OverlapAt T} {st : AState T} {args : List (Arg T)} {sit
   unfold OverlapAt.sameSelectors at h
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hq).1)
-  dsimp only at one
+  try dsimp only at one
   rw [hq] at one
   obtain ⟨s, hs, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp one d hd)
   obtain ⟨index, same⟩ := Bool.and_eq_true_iff.mp eq
@@ -197,7 +197,7 @@ theorem effect_of {o : OverlapAt T} {st : AState T} {off : Nat} {effects : List 
     ∃ x ∈ effects, x.arg = i + off ∧ x.access.write = (k == .writes) ∧ o.resolve x.access.path = some l := by
   unfold OverlapAt.sameEffects at h
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 (i, k, p) hs
-  dsimp only at one
+  try dsimp only at one
   obtain ⟨x, hx, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp one l hl)
   obtain ⟨eq, same⟩ := Bool.and_eq_true_iff.mp eq
   obtain ⟨arg, write⟩ := Bool.and_eq_true_iff.mp eq
@@ -227,8 +227,8 @@ theorem ref_path {callee : Boundary T K} {site : CallSite} {i : Nat} {paths : Li
 omit [DecidableEq T] in
 /-- The reference arguments of a call and the ones its event lists. -/
 theorem listed_ref {c : Ctx T} {e : Ev T} {g off : Nat} {args : List (Arg T)}
-    (hm : e.madeCall c = some (g, args, off)) {q : RPlace T} (hq : q ∈ e.refArgs) : ∃ i, args[i]? = some (.ref q) := by
-  have pick : ∀ {l : List (Arg T)}, q ∈ l.filterMap (fun | .ref p => some p | .own _ => none) → Arg.ref q ∈ l := by
+    (hm : e.madeCall c = some (g, args, off)) {q : RPlace T} (hq : q ∈ e.refArgs) : ∃ i : Nat, args[i]? = some (.ref q) := by
+  have pick : ∀ {l : List (Arg T)}, q ∈ l.filterMap (fun (a : Arg T) => match a with | .ref p => some p | .own _ => none) → Arg.ref q ∈ l := by
     intro l h
     obtain ⟨a, ha, eq⟩ := List.mem_filterMap.mp h
     cases a with
@@ -245,9 +245,9 @@ omit [DecidableEq T] in
 /-- The consumed places of a call and the arguments that consume them. -/
 theorem consumed_arg {c : Ctx T} {e : Ev T} {g off : Nat} {args : List (Arg T)}
     (hm : e.madeCall c = some (g, args, off)) {p : RPlace T} (hp : (true, p) ∈ e.argPlaces c) :
-    ∃ i sp, args[i]? = some (.own (.use p sp)) ∧ (sp == .move) = true := by
-  have pick : ∀ {l : List (Arg T)}, (true, p) ∈ l.filterMap (fun
-      | .own (.use q sp) => some (sp == .move, q)
+    ∃ (i : Nat) (sp : Spell), args[i]? = some (.own (.use p sp)) ∧ (sp == .move) = true := by
+  have pick : ∀ {l : List (Arg T)}, (true, p) ∈ l.filterMap (fun (a : Arg T) => match a with
+      | .own (.use q sp) => some (sp == Spell.move, q)
       | .ref q => some (false, q)
       | .own (.lit _) => none) → ∃ sp, Arg.own (.use p sp) ∈ l ∧ (sp == .move) = true := by
     intro l h
@@ -263,7 +263,7 @@ theorem consumed_arg {c : Ctx T} {e : Ev T} {g off : Nat} {args : List (Arg T)}
         obtain ⟨moved, rfl⟩ := pair
         exact ⟨sp, ha, moved⟩
   have index : ∀ {l : List (Arg T)}, (∃ sp, Arg.own (.use p sp) ∈ l ∧ (sp == .move) = true) →
-      ∃ i sp, l[i]? = some (.own (.use p sp)) ∧ (sp == .move) = true := by
+      ∃ (i : Nat) (sp : Spell), l[i]? = some (.own (.use p sp)) ∧ (sp == .move) = true := by
     rintro l ⟨sp, h, moved⟩
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp h
     exact ⟨i, sp, hi, moved⟩
@@ -314,9 +314,10 @@ theorem rooted_args {self : Boundary T K} {site : CallSite} {facts : TailFacts} 
       dsimp only at no
       rw [Bool.not_eq_true, Bool.or_eq_false_iff] at no
       obtain ⟨all, sel⟩ := no
-      refine ⟨fun a ha => root (List.all_eq_true.mp (Bool.not_eq_false'.mp all) a ha), fun s hs eq => ?_⟩
+      have all : (paths.all _) = true := by simpa only [Bool.not_eq_false'] using all
+      refine ⟨fun a ha => root (List.all_eq_true.mp all a ha), fun s hs eq => ?_⟩
       have one := List.any_eq_false.mp sel s hs
-      dsimp only at one
+      try dsimp only at one
       rw [eq, beq_self_eq_true, Bool.true_and] at one
       exact root (by simpa using one)
 
@@ -348,10 +349,10 @@ theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body 
     sameNode vm fn (v.node n) e = true := by
   obtain ⟨hf, hbody, rfl, rfl⟩ := viewAt_some hv
   have one := functionsAll_at h hb hf
-  dsimp only at one
+  try dsimp only at one
   rw [hbody] at one
   have two := List.all_eq_true.mp one j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
-  dsimp only at two
+  try dsimp only at two
   rw [hn] at two
   exact List.all_eq_true.mp two e he
 
@@ -376,7 +377,7 @@ theorem tailArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (accepts
       have at' := node_at va hb hn ca.view
       have node' := same_node cl.nodes hb hn he ca.view
       obtain ⟨facts, isTail⟩ : ∃ facts, v.node n = .tail site facts := by
-        have hs := ca.site
+        have hs := ca.makes
         cases hx : v.node n with
         | tail s facts =>
           rw [hx] at hs
@@ -429,7 +430,7 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
       | _ => cases hr
     obtain ⟨f, v, n, o, site, callee, ca⟩ := call_at arg hm
     have at' := node_at va hb hn ca.view
-    have cut := (coarse_at limit at'.listed at'.body at'.bound ca.site ca.callee).1
+    have cut := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).1
     rw [← at'.answers] at cut
     unfold cutCallOk at cut
     have eff := ca.effects sub ws hr
@@ -506,7 +507,7 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
           rw [show (ctxAt tc (pr fn) b j).node = j from rfl, ca.view] at acc
           have target := List.all_eq_true.mp (Bool.and_eq_true_iff.mp acc).2 l hl
           have named := (Bool.and_eq_true_iff.mp target).2
-          rw [ca.site, Option.bind_some] at named
+          rw [ca.makes, Option.bind_some] at named
           cases hx : site.args[0]? with
           | none => rw [hx] at named; cases named
           | some x =>

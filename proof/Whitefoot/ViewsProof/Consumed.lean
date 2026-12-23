@@ -17,10 +17,10 @@ namespace ViewsProof
 /-- Two elements of a filtered list come from two elements of the list. -/
 theorem picked_two {α β : Type} {f : α → Option β} : ∀ {l : List α} {i j : Nat} {x y : β}, i ≠ j →
     (l.filterMap f)[i]? = some x → (l.filterMap f)[j]? = some y →
-    ∃ i' j' a b, i' ≠ j' ∧ l[i']? = some a ∧ f a = some x ∧ l[j']? = some b ∧ f b = some y
+    ∃ (i' j' : Nat) (a b : α), i' ≠ j' ∧ l[i']? = some a ∧ f a = some x ∧ l[j']? = some b ∧ f b = some y
   | [], i, j, x, y, _, hx, _ => by simp at hx
   | a :: l, i, j, x, y, ne, hx, hy => by
-    have tail : ∀ {k : Nat} {z : β}, (l.filterMap f)[k]? = some z → ∃ k' c, l[k']? = some c ∧ f c = some z := by
+    have tail : ∀ {k : Nat} {z : β}, (l.filterMap f)[k]? = some z → ∃ (k' : Nat) (c : α), l[k']? = some c ∧ f c = some z := by
       intro k z hz
       obtain ⟨c, hc, eq⟩ := List.mem_filterMap.mp (List.mem_of_getElem? hz)
       obtain ⟨k', hk⟩ := List.mem_iff_getElem?.mp hc
@@ -93,8 +93,8 @@ def placeOf : Arg T → Option (Bool × RPlace T)
 theorem argPlaces_made (c : Ctx T) (e : Ev T) :
     e.argPlaces c = [] ∨ ∃ g args off, e.madeCall c = some (g, args, off) ∧ e.argPlaces c = args.filterMap placeOf ∧
       e.isStart = false := by
-  have same : ∀ args : List (Arg T), (args.filterMap fun
-      | .own (.use q sp) => some (sp == .move, q)
+  have same : ∀ args : List (Arg T), (args.filterMap fun (a : Arg T) => match a with
+      | .own (.use q sp) => some (sp == Spell.move, q)
       | .ref q => some (false, q)
       | .own (.lit _) => none) = args.filterMap placeOf := by
     intro args
@@ -127,7 +127,7 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
     (callee.params.map (·.name)).Nodup ∧ ∃ p, callee.params[i]? = some p ∧ p.mode ≠ .owned := by
   have cl := clauses va.program
   have node' := same_node cl.nodes hb hn he ca.view
-  have hs := ca.site
+  have hs := ca.makes
   have typed' := (callsTyped_at typed hb (List.mem_of_getElem? hn) he).1
   -- the callee's body and the mode of the parameter there
   obtain ⟨cb, hcb, name, x, tk, hp⟩ : ∃ cb, bodies[g]? = some cb ∧ site.callee = vm.name g ∧
@@ -138,7 +138,7 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
       unfold argsTyped at ok
       have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 i
         (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-      dsimp only at one
+      try dsimp only at one
       rw [hi] at one
       split at one
       · rename_i x tk _ hp
@@ -200,7 +200,7 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
     | start f' as dest => cases ordinary
     | _ => cases hm
   -- chapter 9's boundary of the same function
-  have hc := ca.callee
+  have hc := ca.calls
   rw [name] at hc
   unfold boundaryOf at hc
   cases hf : prog.fn? (vm.name g) with
@@ -252,7 +252,7 @@ theorem arguments_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : c
     obtain ⟨i', k', a, a', ne', ha, fa, ha', fa'⟩ := picked_two ne hi hk
     obtain ⟨f, v, n, o, site, callee, ca⟩ := call_at arg hm
     have at' := node_at va hb hn ca.view
-    have whole := (coarse_at limit at'.listed at'.body at'.bound ca.site ca.callee).2
+    have whole := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).2
     rw [← at'.answers] at whole
     unfold wholeCallOk at whole
     have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by

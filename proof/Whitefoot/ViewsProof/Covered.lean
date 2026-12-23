@@ -336,19 +336,19 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
       have contributed : z.access ∈ nodeContributes prog v' n' := by
         unfold nodeContributes
         refine List.mem_append_right _ ?_
-        have hs := ca.site
+        have hs := ca.makes
         cases hx : v'.node n' with
         | call s dests =>
           rw [hx] at hs
           cases hs
           dsimp only
-          rw [ca.callee]
+          rw [ca.calls]
           exact List.mem_map.mpr ⟨z, row_accesses hz, rfl⟩
         | tail s facts =>
           rw [hx] at hs
           cases hs
           dsimp only
-          rw [ca.callee]
+          rw [ca.calls]
           exact List.mem_map.mpr ⟨z, row_accesses hz, rfl⟩
         | _ => rw [hx] at hs; cases hs
       have ypath : y.access.path = { q with steps := q.steps ++ staticSteps e₁.steps } := by
@@ -371,7 +371,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
             have ok : constArgsOk prog site = true := by
               have one := List.all_eq_true.mp constArgs f' at'.listed
               rw [at'.body] at one
-              have hs := ca.site
+              have hs := ca.makes
               unfold BodyView.node at hs
               have bound := at'.bound
               have two := List.all_eq_true.mp one (v'.nodes[n']'bound) (List.getElem_mem bound)
@@ -381,11 +381,11 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
               | tail s facts => rw [hx] at two hs; cases hs; exact two
               | _ => rw [hx] at hs; cases hs
             unfold constArgsOk at ok
-            rw [ca.callee] at ok
+            rw [ca.calls] at ok
             have param := List.findIdx?_eq_some_iff_getElem.mp hi'
             obtain ⟨len, named, _⟩ := param
             have three := List.all_eq_true.mp ok i' (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hp).1)
-            dsimp only at three
+            try dsimp only at three
             rw [hp, List.getElem?_eq_getElem (show i' < callee.params.length from len)] at three
             dsimp only at three
             have yes : (paths.any fun x => match x.root with
@@ -432,7 +432,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
       have eqv := ca.view.symm.trans hv
       simp only [Option.some.injEq, Prod.mk.injEq] at eqv
       obtain ⟨rfl, rfl, rfl, rfl⟩ := eqv
-      rw [ca.site, Option.bind_some] at named
+      rw [ca.makes, Option.bind_some] at named
       cases hx : site.args[0]? with
       | none => rw [hx] at named; cases named
       | some x =>
@@ -449,7 +449,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
           have mem : u ∈ nodeContributes prog v' n' := List.mem_append_left _ hu
           have lroot := stepwise_root (ca.paths _ (value_path hx ha)).1 res
           have constant := List.all_eq_true.mp keptTarget l hl
-          dsimp only at constant
+          try dsimp only at constant
           cases root : l.root with
           | constant c => rw [root] at constant; cases constant
           | refParam x => exact direct u mem true (fun _ => write) l x (lroot.symm.trans root) res
@@ -478,7 +478,7 @@ theorem rowsCover_of_views [TypeSys T] (va : ViewsAgree tc pr bodies prog states
         (!b.structural tc p || ls.all (underRow tc (pr fn j) (b.structuralRow tc).row true)) = true := by
       intro p ls mem under
       have here := List.all_eq_true.mp parts (p, ls) mem
-      dsimp only at here
+      try dsimp only at here
       cases s : b.structural tc p with
       | false => rfl
       | true =>
