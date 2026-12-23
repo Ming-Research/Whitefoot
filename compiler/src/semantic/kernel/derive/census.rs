@@ -127,15 +127,16 @@ thread_local! {
     static COUNTS: RefCell<Option<Counts>> = const { RefCell::new(None) };
     static INEQUALITIES: Cell<usize> = const { Cell::new(0) };
     static NESTING_JOINS: Cell<bool> = const { Cell::new(false) };
-    static NESTED_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+    static NESTED_LIMIT: Cell<usize> = const { Cell::new(TRIALS) };
     static NESTED_OUT_OF_TRIALS: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Runs `work` with this thread's verdicts also taking a proof that nests a
 /// join's choice (setting B), which a study compares with the checker's own.
-/// Gives also how many of those proofs ran out of trials, each counted as no
-/// proof.
-pub(crate) fn nesting_joins<T>(work: impl FnOnce() -> T) -> (T, usize) {
+/// Each such proof may make `trials` case trials, the run's limit where none
+/// is given. Gives also how many ran out of them, each counted as no proof.
+pub(crate) fn nesting_joins<T>(trials: Option<usize>, work: impl FnOnce() -> T) -> (T, usize) {
+    NESTED_LIMIT.set(trials.unwrap_or_else(|| TRIAL_LIMIT.load(Ordering::Relaxed)));
     let kept = NESTING_JOINS.replace(true);
     NESTED_OUT_OF_TRIALS.set(0);
     let result = work();
@@ -143,19 +144,13 @@ pub(crate) fn nesting_joins<T>(work: impl FnOnce() -> T) -> (T, usize) {
     (result, NESTED_OUT_OF_TRIALS.get())
 }
 
-/// Lowers the case trials of this thread's [`nesting_joins`] proofs, which a
-/// test does to run them out; `None` restores the run's limit.
-pub(crate) fn limit_nested_trials(trials: Option<usize>) {
-    NESTED_LIMIT.set(trials);
-}
 
 /// Whether [`nesting_joins`] proves a problem the full search leaves open.
 pub(crate) fn proved_nesting_joins(problem: &Problem) -> bool {
     if !(NESTING_JOINS.get() && problem.has_join_choice()) {
         return false;
     }
-    let limit = NESTED_LIMIT.get().unwrap_or_else(|| TRIAL_LIMIT.load(Ordering::Relaxed));
-    let answer = problem.contradictory_within(PROBE_LEVEL, true, limit);
+    let answer = problem.contradictory_within(PROBE_LEVEL, true, NESTED_LIMIT.get());
     if answer.is_none() {
         NESTED_OUT_OF_TRIALS.set(NESTED_OUT_OF_TRIALS.get() + 1);
     }

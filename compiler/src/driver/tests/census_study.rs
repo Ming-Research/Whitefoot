@@ -53,6 +53,9 @@ struct Tally {
     /// spelled once the unit's check ends: the function, the node and what
     /// is asked there.
     flipped: Vec<(String, NodePath, String)>,
+    /// The case trials of each proof with joins nested, where a test lowers
+    /// the run's limit to run them out.
+    nested_trials: Option<usize>,
 }
 
 /// The bucket of a count: each number to 16, then powers of two.
@@ -327,7 +330,8 @@ fn visit(
     let flipped = match &judged {
         Ok(kept) if unproved(kept) => {
             println!("CENSUS rejudge start {unit}: {}", function.name);
-            let (nested, out_of_trials) = census::nesting_joins(judge);
+            let trials = tally.lock().unwrap_or_else(PoisonError::into_inner).nested_trials;
+            let (nested, out_of_trials) = census::nesting_joins(trials, judge);
             if out_of_trials > 0 {
                 println!("CENSUS nested out of trials: {unit}: {}: {out_of_trials}", function.name);
                 let mut tally = tally.lock().unwrap_or_else(PoisonError::into_inner);

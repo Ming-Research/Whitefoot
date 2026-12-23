@@ -5,7 +5,11 @@ use super::*;
 
 /// The counts of one program's functions, which must be judged.
 fn counted(source: String) -> Tally {
-    let tally = Arc::new(Mutex::new(Tally::default()));
+    counted_into(Tally::default(), source)
+}
+
+fn counted_into(tally: Tally, source: String) -> Tally {
+    let tally = Arc::new(Mutex::new(tally));
     let refusal = count_unit(&tally, &Unit::Text("counted.wf".to_owned(), source), None);
     let tally = std::mem::take(&mut *tally.lock().unwrap_or_else(PoisonError::into_inner));
     assert!(tally.names.contains("probe"), "probe is judged: {:?} {:?} rejected: {refusal:?}", tally.names, tally.unsupported);
@@ -154,9 +158,13 @@ fn a_rejudge_out_of_trials_is_listed() {
     let source = format!(
         "{CLAMPS}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
     );
-    census::limit_nested_trials(Some(0));
-    let tally = counted(source);
-    census::limit_nested_trials(None);
+    let tally = counted_into(
+        Tally {
+            nested_trials: Some(0),
+            ..Tally::default()
+        },
+        source,
+    );
     let listed = tally.listed.get("function whose rejudge ran out of trials").cloned().unwrap_or_default();
     assert!(listed.iter().any(|function| function.contains("probe")), "{:?}", tally.rows("test"));
 }
