@@ -1,3 +1,4 @@
+import Whitefoot.Modules.ScopedReads
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.ModuleLookups
 
@@ -7,9 +8,10 @@ import Whitefoot.TypeProof.ModuleLookups
 `Agree q p m` lists what the judgments of chapter 5 on module `m` read of a
 program: the module's records and their views, its row, the packages its
 paths can start in, and the interface records of the modules it may name.
-Two programs that agree give every judgment the same rejections. A module
-verdict's scope, the standard library's part of a program and a change of
-entries each give that agreement.
+Two programs that agree give every judgment the same rejections, as a
+change of entries does. A module verdict's scope and the standard library's
+part of a program hold of each record only its reader's typing results.
+They give `ScopedAgree`, which is enough for the same rejections.
 -/
 
 namespace Kernel.Modules
@@ -387,25 +389,115 @@ theorem Agree.ofGraph {q p : Program} {m : ModId} (g : SameGraphData q p)
   bindings := g.bindings m.pkg
   others := fun n hn => named n (List.mem_cons_of_mem _ hn)
 
-theorem Agree.ofView {scope : Program → ModId → List ModId} {q p : Program} {m : ModId}
+/-! ## Agreement on one module's scope -/
+
+/-- Two programs that a module's judgments cannot tell apart: they agree
+after erasure, and the module's own records hold the same results for it. -/
+structure ScopedAgree (q p : Program) (m : ModId) : Prop where
+  erased : Agree q.untyped p.untyped m
+  own : ∀ f ∈ p.recordsOf m, (q.view f).forModule m = (p.view f).forModule m
+
+namespace ScopedAgree
+variable {q p : Program} {m : ModId} (a : ScopedAgree q p m)
+include a
+
+private theorem recordsEq : q.recordsOf m = p.recordsOf m := a.erased.records
+
+private theorem stdEq : q.stdRoot = p.stdRoot := a.erased.std
+
+private theorem mod5Eq : mod5 q m = mod5 p m := by
+  unfold mod5
+  rw [a.recordsEq]
+  refine flatMap_agree fun f hf => ?_
+  have hv := a.erased.views f hf
+  have als : (q.view f).aliases = (p.view f).aliases := by
+    have h := congrArg RecordView.aliases hv
+    rwa [ReportModules.view, ReportModules.view, ReportModules.aliases, ReportModules.aliases] at h
+  have use : mod5Use q m f = mod5Use p m f := funext fun u =>
+    (Erased.mod5UseEq q m f u).symm.trans ((a.erased.mod5UseEq hv u).trans (Erased.mod5UseEq p m f u))
+  rw [als, uses_agree (a.own f hf), use]
+  congr 2
+  funext x
+  have t := a.erased.aliasTargetEq hv x
+  rw [ReportModules.target, ReportModules.target] at t
+  revert t
+  cases aliasTarget q m f x <;> cases aliasTarget p m f x <;> intro t <;>
+    first
+      | rfl
+      | (injection t with e; subst e; rfl)
+      | (injection t)
+
+private theorem mod10Eq : mod10StdPrefix q m = mod10StdPrefix p m := by
+  unfold mod10StdPrefix
+  rw [a.recordsEq, a.stdEq]
+  congr 1
+  refine flatMap_agree fun f hf => ?_
+  dsimp only
+  rw [sites_agree (a.own f hf)]
+
+private theorem prog5Eq (pr : Params) : prog5 pr q m = prog5 pr p m := by
+  have heap : q.heapFree m = p.heapFree m := by
+    rw [← Erased.heapFreeEq q m, ← Erased.heapFreeEq p m]
+    unfold Program.heapFree
+    rw [a.erased.bundle, a.erased.heapItemsEq]
+  unfold prog5
+  rw [heap, a.recordsEq]
+  congr 1
+  refine flatMap_agree fun f hf => decls_agree (a.own f hf) fun d => ?_
+  dsimp only
+  rw [typing_own]
+
+/-- Every judgment of chapter 5 gives the same rejections, in one order. -/
+theorem chapter5 (pr : Params) : ∀ j ∈ chapter5Judgments pr, j.judge q m = j.judge p m := by
+  have erase {f : Program → List Rejection} (h : ∀ x : Program, f x.untyped = f x)
+      (same : f q.untyped = f p.untyped) : f q = f p := (h q).symm.trans (same.trans (h p))
+  intro j hj
+  simp only [chapter5Judgments, List.mem_cons, List.not_mem_nil, or_false] at hj
+  rcases hj with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact erase (f := (prog4Bundle · m)) (Erased.prog4BundleEq · m) a.erased.prog4BundleEq
+  · exact erase (f := (prog4Modules · m)) (Erased.prog4ModulesEq · m) a.erased.prog4ModulesEq
+  · exact erase (f := (mod12 · m)) (Erased.mod12Eq · m) a.erased.mod12Eq
+  · exact erase (f := (mod6 · m)) (Erased.mod6Eq · m) a.erased.mod6Eq
+  · exact erase (f := (mod7 · m)) (ReportModules.mod7 · m) a.erased.mod7Eq
+  · exact erase (f := (mod3 · m)) (Erased.mod3Eq · m) a.erased.mod3Eq
+  · exact erase (f := (mod4 pr · m)) (Erased.mod4Eq · m pr) (a.erased.mod4Eq pr)
+  · exact a.mod5Eq
+  · exact a.mod10Eq
+  · exact erase (f := (mod13 false · m)) (Erased.mod13Eq · m false) (a.erased.mod13Eq false)
+  · exact erase (f := (mod13 true · m)) (Erased.mod13Eq · m true) (a.erased.mod13Eq true)
+  · exact erase (f := (mod14 pr · m)) (Erased.mod14Eq · m pr) (a.erased.mod14Eq pr)
+  · exact erase (f := (mod15 pr · m)) (ReportModules.mod15 pr · m) (a.erased.mod15Eq pr)
+  · exact a.prog5Eq pr
+
+end ScopedAgree
+
+theorem ScopedAgree.ofView {scope : Program → ModId → List ModId} {q p : Program} {m : ModId}
     (named : ∀ n ∈ namedScope p m, n ∈ scope p m)
-    (h : ScopeView.of scope q m = ScopeView.of scope p m) : Agree q p m := by
-  have g : SameGraphData q p := L3.ModuleInput.sameGraphOf (congrArg ScopeView.host h)
+    (h : ScopeView.of scope q m = ScopeView.of scope p m) : ScopedAgree q p m := by
+  have g : SameGraphData q.untyped p.untyped := L3.ModuleInput.sameGraphOf (congrArg ScopeView.host h)
     (congrArg ScopeView.stdRoot h) (congrArg ScopeView.main h) (congrArg ScopeView.graphs h)
-  have records : (p.recordsOf m).map (fun f => (f, p.records.lookup f)) =
-      (q.recordsOf m).map (fun f => (f, q.records.lookup f)) := (congrArg ScopeView.records h).symm
-  have faces : (scope p m).map (fun n => (n, p.records.lookup n.interfaceFile)) =
-      (scope q m).map (fun n => (n, q.records.lookup n.interfaceFile)) :=
+  have records : (p.recordsOf m).map (fun f => (f, (p.records.lookup f).map (·.forModule m))) =
+      (q.recordsOf m).map (fun f => (f, (q.records.lookup f).map (·.forModule m))) :=
+    (congrArg ScopeView.records h).symm
+  have faces : (scope p m).map (fun n => (n, (p.records.lookup n.interfaceFile).map (·.forModule n))) =
+      (scope q m).map (fun n => (n, (q.records.lookup n.interfaceFile).map (·.forModule n))) :=
     (congrArg ScopeView.interfaces h).symm
-  refine .ofGraph g (fun f hf => ?_) fun n hn => ?_
-  · simp only [Program.view, L3.ModuleInput.mapPairs records f hf]
-  · simp only [Program.view,
-      L3.ModuleInput.mapPairs (a := fun n : ModId => p.records.lookup n.interfaceFile)
-        (b := fun n : ModId => q.records.lookup n.interfaceFile) faces n (named n hn)]
+  have own : ∀ f ∈ p.recordsOf m, (q.view f).forModule m = (p.view f).forModule m := by
+    intro f hf
+    have e : (p.records.lookup f).map (·.forModule m) = (q.records.lookup f).map (·.forModule m) :=
+      L3.ModuleInput.mapPairs (a := fun f => (p.records.lookup f).map (·.forModule m))
+        (b := fun f => (q.records.lookup f).map (·.forModule m)) records f hf
+    rw [view_forModule, view_forModule, e]
+  refine ⟨.ofGraph g (fun f hf => erased_view (own f hf)) fun n hn => ?_, own⟩
+  have e : (p.records.lookup n.interfaceFile).map (·.forModule n) =
+      (q.records.lookup n.interfaceFile).map (·.forModule n) :=
+    L3.ModuleInput.mapPairs (a := fun n : ModId => (p.records.lookup n.interfaceFile).map (·.forModule n))
+      (b := fun n : ModId => (q.records.lookup n.interfaceFile).map (·.forModule n)) faces n (named n hn)
+  exact erased_view (m := n) (by rw [view_forModule, view_forModule, e])
 
 theorem ch5JudgmentsReadNamedInterfaces : Ch5JudgmentsReadNamedInterfaces := by
   intro pr j hj p p' m h
-  rw [(Agree.ofView (fun _ hn => hn) h).chapter5 pr j hj]
+  rw [(ScopedAgree.ofView (fun _ hn => hn) h).chapter5 pr j hj]
 
 /-! ## Verdicts -/
 
@@ -417,17 +509,18 @@ private theorem tagged_perm {js : List ModuleJudgment} {q p : Program} {m : ModI
     exact ((h j List.mem_cons_self).map _).append (ih fun k hk => h k (List.mem_cons_of_mem _ hk))
 
 private theorem verdict_agree {pr : Params} {sel : Select} {others : List ModuleJudgment} {q p : Program}
-    {m : ModId} (hs : SelectsByContent sel) (a : Agree q p m)
+    {m : ModId} (hs : SelectsByContent sel)
+    (own : ∀ j ∈ chapter5Judgments pr, j.judge q m = j.judge p m)
     (ho : ∀ j ∈ others, List.Perm (j.judge q m) (j.judge p m)) :
     moduleVerdict pr sel others q m = moduleVerdict pr sel others p m := by
   refine hs.1 _ _ (tagged_perm fun j hj => ?_)
   rcases List.mem_append.mp hj with hj | hj
-  · rw [a.chapter5 pr j hj]
+  · rw [own j hj]
   · exact ho j hj
 
 theorem moduleVerdictReadsOnlyInterfaces : ModuleVerdictReadsOnlyInterfaces := by
   intro pr sel others hs ho p p' m h
-  refine verdict_agree hs (Agree.ofView (fun n hn => ?_) h) fun j hj => ho j hj p p' m h
+  refine verdict_agree hs ((ScopedAgree.ofView (fun n hn => ?_) h).chapter5 pr) fun j hj => ho j hj p p' m h
   rcases List.mem_cons.mp hn with rfl | hn
   · exact L3.ModuleInput.reach_seen p' _ _ _ _ List.mem_cons_self
   · exact L3.ModuleInput.deps_reach p' hn
@@ -486,24 +579,18 @@ private theorem library_root {p : Program} (bare : (p.graphAt p.stdRoot).binding
 
 private theorem library_agree {q p : Program} {m : ModId} (hm : m.pkg = p.stdRoot)
     (np : p.stdRoot ≠ p.ownRoot) (nq : q.stdRoot ≠ q.ownRoot)
-    (bare : (p.graphAt p.stdRoot).bindings = []) (h : stdPart q = stdPart p) : Agree q p m := by
+    (bare : (p.graphAt p.stdRoot).bindings = []) (std : q.stdRoot = p.stdRoot)
+    (graph : q.graphs.lookup q.stdRoot = p.graphs.lookup p.stdRoot)
+    (files : (q.host.files.filter fun f => q.stdRoot.isPrefixOf f.1) =
+      p.host.files.filter fun f => p.stdRoot.isPrefixOf f.1)
+    (records : (q.records.filter fun r => q.stdRoot.isPrefixOf r.1.1) =
+      p.records.filter fun r => p.stdRoot.isPrefixOf r.1.1) : Agree q p m := by
   obtain ⟨dir, path⟩ := m
   cases (show dir = p.stdRoot from hm)
-  have std : q.stdRoot = p.stdRoot := congrArg StdPart.root h
   have graph : q.graphAt p.stdRoot = p.graphAt p.stdRoot := by
-    have g : q.graphs.lookup q.stdRoot = p.graphs.lookup p.stdRoot := congrArg StdPart.graph h
-    rw [std] at g
-    simp only [Program.graphAt, g]
-  have files : (q.host.files.filter fun f => p.stdRoot.isPrefixOf f.1) =
-      p.host.files.filter fun f => p.stdRoot.isPrefixOf f.1 := by
-    have f : (q.host.files.filter fun f => q.stdRoot.isPrefixOf f.1) = _ := congrArg StdPart.files h
-    rw [std] at f
-    exact f
-  have records : (q.records.filter fun r => p.stdRoot.isPrefixOf r.1.1) =
-      p.records.filter fun r => p.stdRoot.isPrefixOf r.1.1 := by
-    have f : (q.records.filter fun r => q.stdRoot.isPrefixOf r.1.1) = _ := congrArg StdPart.records h
-    rw [std] at f
-    exact f
+    rw [std] at graph
+    simp only [Program.graphAt, graph]
+  rw [std] at files records
   have below (cs : List String) : p.stdRoot.isPrefixOf (p.stdRoot ++ cs) = true :=
     List.isPrefixOf_iff_prefix.mpr (List.prefix_append _ _)
   have view (cs : List String) (n : String) : q.view (p.stdRoot ++ cs, n) = p.view (p.stdRoot ++ cs, n) := by
@@ -573,10 +660,68 @@ private theorem library_agree {q p : Program} {m : ModId} (hm : m.pkg = p.stdRoo
     obtain ⟨cs, rfl⟩ := k
     exact view cs _
 
+/-- Erasing the library's part leaves what erasing the program leaves of it. -/
+private theorem erased_library (p : Program) :
+    (p.untyped.records.filter fun r => p.stdRoot.isPrefixOf r.1.1) =
+      (stdPart p).records.map fun x => (x.1, x.2.untyped) := by
+  unfold stdPart Program.untyped
+  dsimp only
+  rw [List.filter_map, List.map_map]
+  exact List.map_congr_left fun x _ => by
+    obtain ⟨f, r⟩ := x
+    exact congrArg (Prod.mk f)
+      (L3.ModuleInput.untyped_forModule r ⟨p.stdRoot, f.1.drop p.stdRoot.length⟩).symm
+
+private theorem lookup_project (g : FileId → RecordView → RecordView) (rs : List (FileId × RecordView))
+    (f : FileId) : (rs.map fun (k, r) => (k, g k r)).lookup f = (rs.lookup f).map (g f) := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    obtain ⟨k, r⟩ := r
+    by_cases e : f = k
+    · subst e
+      simp
+    · have ne : (f == k) = false := by simp [e]
+      rw [List.map_cons, List.lookup_cons, List.lookup_cons, ne]
+      exact ih
+
+private theorem lookup_library (p : Program) {f : FileId} (below : p.stdRoot.isPrefixOf f.1 = true) :
+    (stdPart p).records.lookup f =
+      (p.records.lookup f).map (·.forModule ⟨p.stdRoot, f.1.drop p.stdRoot.length⟩) := by
+  rw [← lookup_filter (d := f) (P := fun r => p.stdRoot.isPrefixOf r.1.1) (fun _ => below) p.records]
+  exact lookup_project (fun k r => r.forModule ⟨p.stdRoot, k.1.drop p.stdRoot.length⟩) _ f
+
+private theorem record_dir {p : Program} {m : ModId} (lib : p.isBundleModule m = false) {f : FileId}
+    (hf : f ∈ p.recordsOf m) : f.1 = m.dir := by
+  simp only [Program.recordsOf, lib, Bool.false_eq_true, ↓reduceIte] at hf
+  rcases List.mem_append.mp hf with hf | hf
+  · split at hf
+    · rw [List.mem_singleton.mp hf]; rfl
+    · cases hf
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hf
+    rfl
+
+private theorem library_scoped {q p : Program} {m : ModId} (hm : m.pkg = p.stdRoot)
+    (np : p.stdRoot ≠ p.ownRoot) (nq : q.stdRoot ≠ q.ownRoot)
+    (bare : (p.graphAt p.stdRoot).bindings = []) (h : stdPart q = stdPart p) : ScopedAgree q p m := by
+  have std : q.stdRoot = p.stdRoot := congrArg StdPart.root h
+  refine ⟨library_agree (q := q.untyped) (p := p.untyped) hm np nq bare std (congrArg StdPart.graph h)
+    (congrArg StdPart.files h) ((erased_library q).trans ((congrArg (fun s : StdPart =>
+      s.records.map fun x => (x.1, x.2.untyped)) h).trans (erased_library p).symm)), fun f hf => ?_⟩
+  have dir : f.1 = p.stdRoot ++ m.path := (record_dir (library_module hm np) hf).trans (by rw [ModId.dir, hm])
+  have below : p.stdRoot.isPrefixOf f.1 = true := by
+    rw [dir]
+    exact List.isPrefixOf_iff_prefix.mpr (List.prefix_append _ _)
+  have reader : (⟨p.stdRoot, f.1.drop p.stdRoot.length⟩ : ModId) = m := by
+    rw [dir, List.drop_left, ← hm]
+  have e := lookup_library q (f := f) (by rw [std]; exact below)
+  rw [h, lookup_library p below, std, reader] at e
+  rw [view_forModule, view_forModule, e]
+
 theorem stdVerdictIndependentOfProgram : StdVerdictIndependentOfProgram := by
   intro pr sel others hs ho p p' m hm np nq bare h
   have std : p'.stdRoot = p.stdRoot := (congrArg StdPart.root h).symm
-  exact (verdict_agree hs (library_agree hm np nq bare h.symm) fun j hj =>
+  exact (verdict_agree hs ((library_scoped hm np nq bare h.symm).chapter5 pr) fun j hj =>
     (ho j hj p p' m hm np nq h).symm).symm
 
 end Kernel.Modules
