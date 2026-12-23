@@ -1093,7 +1093,8 @@ private theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.e
     Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
   intro u v t turn mode pending run
-  exact turn.row facts (Lineage.controls c env openEnd) mode pending run
+  exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
+    (Lineage.controls c env openEnd) mode pending run
 
 /-- Every redirect list of an unfinished strand consists of the copy layers
 its launches added, outermost last. -/
@@ -1420,7 +1421,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
     cases wait : ctl.waits with
     | false => rfl
     | true =>
-      have ctx := turn.contextOfWait facts mode pending frames row wait
+      have ctx := turn.contextOfWait facts.faithful.sites facts.permitted mode pending frames row wait
       rw [member] at ctx
       cases ctx
   · intro o r ps hp
