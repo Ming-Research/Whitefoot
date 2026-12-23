@@ -66,6 +66,35 @@ def whole : ChangedPlace := { path := [] }
 -- The record of the row writes the whole cell all the same [OP-10].
 #guard cells.rowWrites "grows" == [("cell", { path := [] })]
 
+/-! ## The places a call gives a header
+
+The setting's own list says nothing of a header until a call's edge
+substitutes the actual path (`SymEdge.changes`), which `headerOf` reads. -/
+
+def rows : StateSetting :=
+  { cells with
+    rowOp := fun f => if f == "grows" then some "grow" else if f == "fronts" then some "place_front" else none
+    rowWrites := fun _ => [("formal", { path := [] })] }
+
+/-- An edge that calls `callee` with a reference to the place `path` of `r`. -/
+def calling (callee : String) (path : SPath) : SymEdge rows :=
+  { src := { fn := "f", pos := [0] }, k := 0, dst := { fn := "f", pos := [1] }, passed := [],
+    acts := [.form "ref" "r" path T.pair none],
+    call := some {
+      info := {
+        callee, values := [], refs := [("formal", "ref")], result := "out", resultTy := T.pair, site := "s",
+        contract := { params := ["formal"], result := "result", requires := [], ensures := [] } },
+      after := [] } }
+
+#guard (calling "grows" [.field "left"]).changes default ==
+  [some ("r", { path := [.field "left", .field "inner"], word := some "cap" })]
+#guard (calling "fronts" [.field "inner"]).changes default ==
+  [some ("r", { path := [.field "inner"], word := some "len" }),
+   some ("r", { path := [.field "inner"], word := some "head" }),
+   some ("r", { path := [.field "inner", .index "*"] })]
+-- A function that is no table row changes all it writes, whatever its body calls.
+#guard (calling "rewrites" [.field "inner"]).changes default == [some ("r", { path := [.field "inner"] })]
+
 /-! ## The header version -/
 
 def entering : State cells :=

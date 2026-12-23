@@ -1,0 +1,17 @@
+fn turn(cell: &Box<Ring<u64>>, other: &Box<Ring<u64>>, rounds: u64, value: u64) -> result: unit writes(cell), writes(other) contract {
+  requires cell^.inner.cap == 4_u64;
+} {
+  doc "The row that places at the front keeps the ring's capacity, but the exchange in the same loop gives the cell another ring, so the header gives the capacity a value of its own.";
+  for (round in 0_u64..rounds) {
+    if cell^.inner.len < cell^.inner.cap {
+      place_front(window: &cell^.inner, value: value);
+    }
+    swap(first: cell, second: other);
+  }
+  invariant entered: cell^.inner.cap == 4_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
