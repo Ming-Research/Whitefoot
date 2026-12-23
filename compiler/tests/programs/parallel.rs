@@ -1042,19 +1042,33 @@ fn a_whole_map_read_runs_beside_no_selection_that_writes() {
     );
 }
 
+/// The functions `names` of the module `parallel`, each with whether it hands
+/// a loop of its own out in parts.
+fn split_loops<const N: usize>(parallel: &str, names: [&'static str; N]) -> [(&'static str, bool); N] {
+    names.map(|name| (name, definition(parallel, name).contains("@wf__par_split_")))
+}
+
 /// [PAR-2, SHARE-2] a loop that selects a held map's entries by a key set in
-/// every round runs in parts where it only reads them, also in a function
-/// that writes the map elsewhere, and in place where it writes the map, since
-/// each selection to write notes its keys in the statement's one record.
+/// every round and only reads them runs in parts, also in a function that
+/// writes the map after the loop: the parts select without a write.
 #[test]
-fn a_loop_that_selects_a_held_maps_entries_is_split_only_to_read_them() {
+fn a_loop_that_reads_a_held_maps_entries_by_a_key_set_is_split() {
     let parallel = compile_program_with_overlap("key_set_loops.wf");
-    let failed = failed_forms("key_set_loops.wf", &parallel, 4);
-    let split = ["fill", "fill_beside", "total", "total_and_clear"]
-        .map(|name| (name, definition(&parallel, name).contains("@wf__par_split_")));
+    let failed = failed_forms("key_set_loops.wf", &parallel, 2);
+    let split = split_loops(&parallel, ["total", "total_and_clear"]);
     assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
-    assert_eq!(
-        split,
-        [("fill", false), ("fill_beside", false), ("total", true), ("total_and_clear", true)]
-    );
+    assert_eq!(split, [("total", true), ("total_and_clear", true)]);
+}
+
+/// [PAR-2, SHARE-2] a loop that selects entries in every round and writes the
+/// map runs in place, since each selection to write notes its keys in the
+/// statement's one record, also where it writes only entries selected before
+/// the loop.
+#[test]
+fn a_loop_that_selects_a_held_maps_entries_to_write_runs_in_place() {
+    let parallel = compile_program_with_overlap("key_set_writes.wf");
+    let failed = failed_forms("key_set_writes.wf", &parallel, 2);
+    let split = split_loops(&parallel, ["fill", "fill_beside"]);
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(split, [("fill", false), ("fill_beside", false)]);
 }
