@@ -195,7 +195,8 @@ theorem grown_produce {env : Env} (step : produceStep env m s = some n) : Grown 
     cases step
   · rw [ok] at step
     cases step
-    exact (h.2.mark.set (st := { st with mode := md }) (StepCongr.found_id found)).commits _
+    exact (h.2.mark.set (st := { st with mode := md }) 
+      (show st.id = s from StepCongr.found_id found)).commits _
 
 /-- The host's termination leaves every strand's record. -/
 theorem terminate_shape {env : Env} (step : terminateStep env m = some n) :
@@ -279,10 +280,25 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
         obtain ⟨_, _, e⟩ := List.mem_map.mp mem
         cases e
     have row : rowStep c env m { st with steps := st.steps + 1 } = .next n' es := by
-      simp only [stepStrand, live, found, active, room, owes, mode, Bool.false_eq_true, ↓reduceIte] at raw
-      exact raw
-    unfold rowStep at row
-    simp only [frames, changeSteps_reach, exec] at row
+      rw [← raw]
+      simp only [stepStrand, live, found, active, room, owes, mode, Bool.false_eq_true, ↓reduceIte]
+    have row : applyControl env
+        ((({ m with store := store } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
+          (RowEvent.accesses evs))
+        { st with steps := st.steps + 1 } f callers ctl (RowEvent.accesses evs)
+        (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next n' es := by
+      unfold rowStep at row
+      split at row
+      · rename_i e
+        cases frames.symm.trans e
+      · rename_i e
+        cases frames.symm.trans e
+        split at row
+        · rename_i e
+          cases exec.symm.trans e
+        · rename_i e
+          cases exec.symm.trans e
+          exact row
     have more : ∀ eff rest : List Effect, es = eff ++ .host :: rest → m.hostDone < (commit n' es).hostDone := by
       intro eff rest e
       show m.hostDone < n'.hostDone + es.count .host
@@ -301,7 +317,7 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
           show (Machine.noteClaims _ _).strands = _
           rw [Machine.noteClaims_strands, Machine.emit_strands]
         · rename_i no
-          exact absurd (by rw [hid, hs]; rfl) no
+          exact absurd (show (st.id.isEmpty && ([] : List (Frame P)).isEmpty) = true by rw [hid, hs]; rfl) no
     · simp only [applyControl] at row
       split at row
       · cases row
