@@ -63,6 +63,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -169,6 +173,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -279,6 +287,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -291,7 +303,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z1;
   let v2 = v1;
   let v3 = &r^.arr.inner[0_u64..0_u64];
-  for (i4 in 0_u64..4_u64) {
+  for (k4 in 0_u64..4_u64) {
     let v5 = &q^.n.inner;
     set v1 = v1;
     let z2 = touch(x: v2, seed: 4_u64);
@@ -301,7 +313,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let z4 = touch(x: v2, seed: 4_u64);
   set total = total +wrap z4;
-  for (i6 in 0_u64..3_u64) {
+  for (k6 in 0_u64..3_u64) {
     let z5 = touch(x: v2, seed: 4_u64);
     set total = total +wrap z5;
     let v7 = &q^.arr.inner[1_u64..2_u64];
@@ -400,6 +412,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -408,7 +424,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
   let total = 0_u64;
   let v1 = &r^.arr.inner[0_u64..1_u64];
   set w^.n = move fresh;
-  for (i2 in 0_u64..2_u64) {
+  for (k2 in 0_u64..2_u64) {
     let v3 = &r^.n.inner;
     let z1 = touch_run(x: v1);
     set total = total +wrap z1;
@@ -416,7 +432,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
   let v4 = &q^.n.inner;
   let z2 = touch_run(x: v1);
   set total = total +wrap z2;
-  for (i5 in 0_u64..1_u64) {
+  for (k5 in 0_u64..1_u64) {
     let v6 = &v4^.v[2_u64..3_u64];
   }
   return total;
@@ -506,6 +522,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -614,6 +634,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -729,6 +753,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -736,7 +764,7 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
   let total = 0_u64;
   let v1 = &r^.n.inner.c.inner;
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let v2 = &q^.arr.inner[5_u64];
   } else {
     let z1 = touch(x: v1, seed: 4_u64);
@@ -745,22 +773,22 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     set total = total +wrap z2;
   }
   set w^.n = move fresh;
-  for (i3 in 0_u64..1_u64) {
+  for (k3 in 0_u64..1_u64) {
     let v4 = &r^.arr.inner[5_u64];
-    if i3 == 0_u64 {
+    if is(x: k3, n: 0_u64) {
       let z3 = touch(x: v4, seed: 4_u64);
       set total = total +wrap z3;
     } else {
       let v5 = &q^.n.inner.c.inner;
     }
-    if i3 == 1_u64 {
+    if is(x: k3, n: 1_u64) {
       set v1 = v1;
     } else {
       let v6 = &q^.b.inner;
     }
   }
-  if c == 2_u64 {
-    if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
+    if is(x: c, n: 2_u64) {
       let z4 = read(x: v1);
       set total = total +wrap z4;
     } else {
@@ -863,6 +891,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -872,10 +904,10 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v1 = &q^.a;
   set v1 = v1;
   let v2 = &q^.n.inner;
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let v3 = &q^.a;
   } else {
-    for (i4 in 0_u64..2_u64) {
+    for (k4 in 0_u64..2_u64) {
       let z1 = touch_inner(x: v2);
       set total = total +wrap z1;
     }
@@ -885,7 +917,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z3 = read(x: v1);
   set total = total +wrap z3;
   set w^.n = move fresh;
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let z4 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z4;
     let v5 = &q^.a;
@@ -894,10 +926,10 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let z5 = touch(x: v6, seed: 4_u64);
     set total = total +wrap z5;
   }
-  for (i7 in 0_u64..4_u64) {
+  for (k7 in 0_u64..4_u64) {
     let z6 = read(x: v1);
     set total = total +wrap z6;
-    if i7 == 1_u64 {
+    if is(x: k7, n: 1_u64) {
       let z7 = touch_inner(x: v2);
       set total = total +wrap z7;
       let z8 = touch_inner(x: v2);
@@ -909,7 +941,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     }
   }
   let v9 = v2;
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let z10 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z10;
     let z11 = touch_inner(x: v2);
@@ -1010,6 +1042,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -1017,9 +1053,9 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
   let total = 0_u64;
   let v1 = &q^.b.inner;
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let v2 = &r^.arr.inner[1_u64..1_u64];
-    if c == 2_u64 {
+    if is(x: c, n: 2_u64) {
       let z1 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z1;
     } else {
@@ -1028,7 +1064,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
       set v1 = &r^.b.inner;
     }
   } else {
-    if c == 1_u64 {
+    if is(x: c, n: 1_u64) {
     } else {
       let v3 = &r^.arr.inner[1_u64..2_u64];
     }
@@ -1133,6 +1169,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -1240,6 +1280,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -1250,7 +1294,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z1 = touch_run(x: v1);
   set total = total +wrap z1;
   set w^.n = move fresh;
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let v2 = &q^.arr.inner[0_u64..1_u64];
     let v3 = &r^.n.inner.c.inner;
   } else {
@@ -1260,11 +1304,11 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z3 = touch_run(x: v1);
   set total = total +wrap z3;
   set v1 = v1;
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let z4 = touch_run(x: v1);
     set total = total +wrap z4;
     let v4 = &r^.n.inner.c.inner;
-    for (i5 in 0_u64..3_u64) {
+    for (k5 in 0_u64..3_u64) {
       let z5 = touch(x: v4, seed: 4_u64);
       set total = total +wrap z5;
     }
@@ -1363,6 +1407,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -1372,14 +1420,14 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v1 = &r^.a;
   let z1 = touch(x: v1, seed: 4_u64);
   set total = total +wrap z1;
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let z2 = read(x: v1);
     set total = total +wrap z2;
     let z3 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z3;
     set v1 = &r^.b.inner;
   } else {
-    for (i2 in 0_u64..2_u64) {
+    for (k2 in 0_u64..2_u64) {
       let z4 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z4;
       let v3 = &q^.n.inner.c.inner;
@@ -1482,6 +1530,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -1493,7 +1545,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z1;
   let z2 = touch_inner(x: v1);
   set total = total +wrap z2;
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let z3 = touch_inner(x: v1);
     set total = total +wrap z3;
   } else {
@@ -1506,13 +1558,13 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z5;
   let z6 = touch(x: v2, seed: 4_u64);
   set total = total +wrap z6;
-  if c == 2_u64 {
-    for (i4 in 0_u64..4_u64) {
+  if is(x: c, n: 2_u64) {
+    for (k4 in 0_u64..4_u64) {
       let z7 = read(x: v2);
       set total = total +wrap z7;
       let v5 = v2;
     }
-    for (i6 in 0_u64..4_u64) {
+    for (k6 in 0_u64..4_u64) {
       let v7 = &r^.n.inner;
       let v8 = &r^.n.inner;
       let z8 = sum(x: v3);
@@ -1524,7 +1576,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let z10 = touch(x: v2, seed: 4_u64);
   set total = total +wrap z10;
-  if c == 1_u64 {
+  if is(x: c, n: 1_u64) {
     let z11 = read_inner(x: v1);
     set total = total +wrap z11;
     let v9 = &q^.b.inner;
@@ -1533,8 +1585,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let v11 = &v1^.v[2_u64];
     let v12 = &v1^.c.inner;
   }
-  for (i13 in 0_u64..3_u64) {
-    for (i14 in 0_u64..2_u64) {
+  for (k13 in 0_u64..3_u64) {
+    for (k14 in 0_u64..2_u64) {
       set v3 = v3;
       set v2 = &r^.arr.inner[5_u64];
       let z12 = touch_inner(x: v1);
@@ -1634,6 +1686,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -1647,7 +1703,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z1 = count(x: v2);
   set total = total +wrap z1;
   set w^.n = move fresh;
-  if c == 1_u64 {
+  if is(x: c, n: 1_u64) {
     let v3 = &r^.arr.inner[2_u64..2_u64];
     set v1 = &r^.a;
   } else {
@@ -1656,7 +1712,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let z3 = sum(x: v2);
     set total = total +wrap z3;
   }
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let z4 = read(x: v1);
     set total = total +wrap z4;
   } else {
@@ -1753,6 +1809,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -1761,7 +1821,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   set w^.n = move fresh;
   let v1 = &q^.arr.inner[0_u64..0_u64];
-  for (i2 in 0_u64..2_u64) {
+  for (k2 in 0_u64..2_u64) {
     let v3 = &r^.arr.inner[5_u64];
     let z1 = touch(x: v3, seed: 4_u64);
     set total = total +wrap z1;
@@ -1773,11 +1833,11 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z4 = touch_run(x: v1);
   set total = total +wrap z4;
   let v4 = v1;
-  for (i5 in 0_u64..1_u64) {
+  for (k5 in 0_u64..1_u64) {
     let v6 = &r^.arr.inner[0_u64..0_u64];
   }
   let v7 = &r^.b.inner;
-  if c == 1_u64 {
+  if is(x: c, n: 1_u64) {
     set v4 = v1;
     let z5 = sum(x: v1);
     set total = total +wrap z5;
@@ -1873,6 +1933,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -1977,6 +2041,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -1984,7 +2052,7 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
   let total = 0_u64;
   let v1 = &q^.arr.inner[3_u64..4_u64];
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let v2 = &q^.arr.inner[2_u64..3_u64];
     set v2 = v2;
   } else {
@@ -2095,6 +2163,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -2111,7 +2183,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
   let v3 = &q^.arr.inner[3_u64..3_u64];
   let z3 = touch(x: v2, seed: 4_u64);
   set total = total +wrap z3;
-  for (i4 in 0_u64..3_u64) {
+  for (k4 in 0_u64..3_u64) {
     let z4 = touch(x: v2, seed: 4_u64);
     set total = total +wrap z4;
     let v5 = &q^.b.inner;
@@ -2205,6 +2277,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -2319,6 +2395,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -2429,6 +2509,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -2436,8 +2520,8 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
   let total = 0_u64;
   let v1 = &q^.n.inner.c.inner;
-  for (i2 in 0_u64..1_u64) {
-    for (i3 in 0_u64..4_u64) {
+  for (k2 in 0_u64..1_u64) {
+    for (k3 in 0_u64..4_u64) {
       let v4 = &r^.n.inner;
       let v5 = &v4^.v[2_u64];
     }
@@ -2540,6 +2624,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -2547,7 +2635,7 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), writes(w) {
   let total = 0_u64;
   let v1 = &r^.n.inner;
-  for (i2 in 0_u64..1_u64) {
+  for (k2 in 0_u64..1_u64) {
     let z1 = touch_inner(x: v1);
     set total = total +wrap z1;
     let z2 = touch_inner(x: v1);
@@ -2660,6 +2748,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -2668,18 +2760,18 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &q^.n.inner.c.inner;
   set w^.n = move fresh;
-  for (i2 in 0_u64..1_u64) {
+  for (k2 in 0_u64..1_u64) {
     let v3 = v1;
   }
-  for (i4 in 0_u64..1_u64) {
+  for (k4 in 0_u64..1_u64) {
     let v5 = &r^.n.inner;
     let z1 = read_inner(x: v5);
     set total = total +wrap z1;
     set v1 = &q^.arr.inner[5_u64];
     set v5 = &q^.n.inner;
   }
-  for (i6 in 0_u64..1_u64) {
-    if c == 1_u64 {
+  for (k6 in 0_u64..1_u64) {
+    if is(x: c, n: 1_u64) {
       let v7 = v1;
     } else {
       set v1 = &r^.b.inner;
@@ -2688,7 +2780,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     }
     let z3 = read(x: v1);
     set total = total +wrap z3;
-    if i6 == 0_u64 {
+    if is(x: k6, n: 0_u64) {
       let v8 = &q^.arr.inner[5_u64];
       let v9 = &q^.n.inner;
     } else {
@@ -2787,6 +2879,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -2893,6 +2989,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -2907,15 +3007,15 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z2;
   let z3 = touch(x: v1, seed: 4_u64);
   set total = total +wrap z3;
-  for (i3 in 0_u64..2_u64) {
-    if c == 1_u64 {
+  for (k3 in 0_u64..2_u64) {
+    if is(x: c, n: 1_u64) {
       set v1 = &r^.n.inner.c.inner;
     } else {
       let v4 = &r^.b.inner;
       let z4 = touch(x: v4, seed: 4_u64);
       set total = total +wrap z4;
     }
-    if i3 == 1_u64 {
+    if is(x: k3, n: 1_u64) {
       let z5 = read(x: v1);
       set total = total +wrap z5;
       let z6 = count(x: v2);
@@ -2929,15 +3029,15 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let v7 = &q^.arr.inner[0_u64..3_u64];
   let v8 = &q^.n.inner.c.inner;
-  for (i9 in 0_u64..2_u64) {
-    for (i10 in 0_u64..3_u64) {
+  for (k9 in 0_u64..2_u64) {
+    for (k10 in 0_u64..3_u64) {
       let z8 = touch(x: v8, seed: 4_u64);
       set total = total +wrap z8;
       let v11 = &r^.n.inner.c.inner;
       let v12 = &q^.n.inner.c.inner;
     }
     let v13 = &q^.a;
-    for (i14 in 0_u64..4_u64) {
+    for (k14 in 0_u64..4_u64) {
     }
   }
   let v15 = v1;
@@ -3031,6 +3131,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -3043,8 +3147,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z1;
   let v2 = v1;
   set v2 = v2;
-  if c == 2_u64 {
-    if c == 1_u64 {
+  if is(x: c, n: 2_u64) {
+    if is(x: c, n: 1_u64) {
       let z2 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z2;
     } else {
@@ -3055,11 +3159,11 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     }
   } else {
     set v2 = &r^.b.inner;
-    for (i4 in 0_u64..3_u64) {
+    for (k4 in 0_u64..3_u64) {
       set v2 = v1;
       let v5 = &q^.a;
     }
-    for (i6 in 0_u64..1_u64) {
+    for (k6 in 0_u64..1_u64) {
       let z4 = touch(x: v2, seed: 4_u64);
       set total = total +wrap z4;
       let z5 = touch(x: v2, seed: 4_u64);
@@ -3157,6 +3261,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -3263,6 +3371,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -3275,12 +3387,12 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set w^.n = move fresh;
   let z2 = touch(x: v1, seed: 4_u64);
   set total = total +wrap z2;
-  for (i2 in 0_u64..1_u64) {
+  for (k2 in 0_u64..1_u64) {
     set v1 = v1;
   }
   let v3 = &r^.n.inner;
-  for (i4 in 0_u64..4_u64) {
-    if c == 2_u64 {
+  for (k4 in 0_u64..4_u64) {
+    if is(x: c, n: 2_u64) {
       let v5 = &r^.n.inner.c.inner;
       let z3 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z3;
@@ -3296,8 +3408,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     set total = total +wrap z5;
   }
   let v9 = &v3^.v[2_u64..2_u64];
-  for (i10 in 0_u64..3_u64) {
-    for (i11 in 0_u64..2_u64) {
+  for (k10 in 0_u64..3_u64) {
+    for (k11 in 0_u64..2_u64) {
       let v12 = v9;
       let z6 = sum(x: v12);
       set total = total +wrap z6;
@@ -3305,7 +3417,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let v13 = v1;
     let z7 = read(x: v13);
     set total = total +wrap z7;
-    if i10 == 2_u64 {
+    if is(x: k10, n: 2_u64) {
       let z8 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z8;
       let z9 = touch(x: v13, seed: 4_u64);
@@ -3407,6 +3519,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -3420,7 +3536,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set v1 = &q^.arr.inner[3_u64..3_u64];
   let z2 = touch_run(x: v1);
   set total = total +wrap z2;
-  if c == 1_u64 {
+  if is(x: c, n: 1_u64) {
     let v2 = &r^.a;
     let z3 = touch(x: v2, seed: 4_u64);
     set total = total +wrap z3;
@@ -3428,7 +3544,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let z4 = touch_run(x: v1);
     set total = total +wrap z4;
     let v3 = &r^.n.inner;
-    for (i4 in 0_u64..1_u64) {
+    for (k4 in 0_u64..1_u64) {
       let z5 = read_inner(x: v3);
       set total = total +wrap z5;
     }
@@ -3522,6 +3638,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -3532,7 +3652,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v1 = &r^.n.inner;
   set v1 = v1;
   set v1 = v1;
-  for (i2 in 0_u64..1_u64) {
+  for (k2 in 0_u64..1_u64) {
     let v3 = &v1^.v[2_u64];
   }
   let z1 = read_inner(x: v1);
@@ -3624,6 +3744,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -3740,6 +3864,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -3747,12 +3875,12 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 writes(w) {
   let total = 0_u64;
   let v1 = &r^.n.inner;
-  for (i2 in 0_u64..3_u64) {
+  for (k2 in 0_u64..3_u64) {
     let z1 = touch_inner(x: v1);
     set total = total +wrap z1;
     set v1 = &r^.n.inner;
   }
-  for (i3 in 0_u64..4_u64) {
+  for (k3 in 0_u64..4_u64) {
     set v1 = &q^.n.inner;
     let v4 = &q^.n.inner.c.inner;
   }
@@ -3849,6 +3977,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -3864,9 +3996,9 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z2;
   let z3 = touch_inner(x: v2);
   set total = total +wrap z3;
-  for (i3 in 0_u64..3_u64) {
+  for (k3 in 0_u64..3_u64) {
     let v4 = &v2^.v[2_u64];
-    for (i5 in 0_u64..2_u64) {
+    for (k5 in 0_u64..2_u64) {
       let z4 = touch_inner(x: v2);
       set total = total +wrap z4;
       let v6 = &r^.arr.inner[1_u64..4_u64];
@@ -3874,8 +4006,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let z5 = sum(x: v1);
   set total = total +wrap z5;
-  if c == 0_u64 {
-    if c == 1_u64 {
+  if is(x: c, n: 0_u64) {
+    if is(x: c, n: 1_u64) {
     } else {
       let z6 = touch_inner(x: v2);
       set total = total +wrap z6;
@@ -3978,6 +4110,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -3987,19 +4123,20 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v1 = &r^.n.inner.c.inner;
   let z1 = touch(x: v1, seed: 4_u64);
   set total = total +wrap z1;
-  if c == 0_u64 {
-    if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
+    if is(x: c, n: 0_u64) {
       let z2 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z2;
     } else {
       let v2 = v1;
     }
     let v3 = &q^.arr.inner[0_u64..4_u64];
-    for (i4 in 0_u64..4_u64) {
+    for (k4 in 0_u64..4_u64) {
       let v5 = &r^.n.inner;
     }
   } else {
-    if c == 1_u64 {
+    set total = total +wrap 0_u64;
+    if is(x: c, n: 1_u64) {
       let z3 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z3;
     } else {
@@ -4011,18 +4148,18 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z5;
   let z6 = touch(x: v1, seed: 4_u64);
   set total = total +wrap z6;
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let v6 = &r^.n.inner;
     let v7 = v6;
   } else {
     let v8 = &q^.arr.inner[1_u64..2_u64];
     set v1 = &q^.arr.inner[5_u64];
   }
-  for (i9 in 0_u64..3_u64) {
+  for (k9 in 0_u64..3_u64) {
     set v1 = &q^.arr.inner[5_u64];
   }
   set w^.n = move fresh;
-  for (i10 in 0_u64..1_u64) {
+  for (k10 in 0_u64..1_u64) {
     let z7 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z7;
     let z8 = touch(x: v1, seed: 4_u64);
@@ -4034,7 +4171,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v12 = &q^.arr.inner[2_u64..3_u64];
   let v13 = &q^.arr.inner[1_u64..2_u64];
   set v12 = &r^.arr.inner[2_u64..4_u64];
-  for (i14 in 0_u64..4_u64) {
+  for (k14 in 0_u64..4_u64) {
     let z10 = count(x: v12);
     set total = total +wrap z10;
   }
@@ -4127,6 +4264,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -4135,7 +4276,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &q^.b.inner;
   set w^.n = move fresh;
-  for (i2 in 0_u64..3_u64) {
+  for (k2 in 0_u64..3_u64) {
     let v3 = v1;
   }
   let z1 = read(x: v1);
@@ -4150,11 +4291,11 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v6 = &r^.arr.inner[0_u64..3_u64];
   let z4 = touch(x: v4, seed: 4_u64);
   set total = total +wrap z4;
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let z5 = sum(x: v6);
     set total = total +wrap z5;
     let v7 = &q^.arr.inner[2_u64..2_u64];
-    if c == 1_u64 {
+    if is(x: c, n: 1_u64) {
     } else {
       set v1 = &r^.b.inner;
     }
@@ -4249,6 +4390,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -4355,6 +4500,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -4362,15 +4511,15 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
   let total = 0_u64;
   let v1 = &q^.arr.inner[3_u64..3_u64];
-  for (i2 in 0_u64..3_u64) {
+  for (k2 in 0_u64..3_u64) {
     let z1 = sum(x: v1);
     set total = total +wrap z1;
     let v3 = &q^.n.inner.c.inner;
   }
   set v1 = &r^.arr.inner[3_u64..4_u64];
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let v4 = &q^.arr.inner[2_u64..2_u64];
-    for (i5 in 0_u64..1_u64) {
+    for (k5 in 0_u64..1_u64) {
       let z2 = sum(x: v4);
       set total = total +wrap z2;
       let v6 = &r^.a;
@@ -4382,7 +4531,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v8 = &r^.arr.inner[1_u64..1_u64];
   set w^.n = move fresh;
   set v8 = &r^.arr.inner[3_u64..4_u64];
-  if c == 1_u64 {
+  if is(x: c, n: 1_u64) {
     let z3 = sum(x: v1);
     set total = total +wrap z3;
   } else {
@@ -4392,7 +4541,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     set total = total +wrap z5;
     let v9 = &r^.b.inner;
   }
-  for (i10 in 0_u64..2_u64) {
+  for (k10 in 0_u64..2_u64) {
     let z6 = touch_run(x: v1);
     set total = total +wrap z6;
     let v11 = &q^.a;
@@ -4490,6 +4639,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -4502,7 +4655,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z1;
   let v3 = &v1^.v[0_u64..3_u64];
   set w^.n = move fresh;
-  for (i4 in 0_u64..4_u64) {
+  for (k4 in 0_u64..4_u64) {
     let z2 = read_inner(x: v1);
     set total = total +wrap z2;
     let v5 = &v1^.v[2_u64];
@@ -4598,6 +4751,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -4606,14 +4763,14 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &q^.arr.inner[5_u64];
   set w^.n = move fresh;
-  for (i2 in 0_u64..2_u64) {
+  for (k2 in 0_u64..2_u64) {
     let z1 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z1;
     let v3 = &r^.b.inner;
     let z2 = touch(x: v3, seed: 4_u64);
     set total = total +wrap z2;
   }
-  for (i4 in 0_u64..1_u64) {
+  for (k4 in 0_u64..1_u64) {
     let z3 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z3;
     set v1 = &r^.n.inner.c.inner;
@@ -4715,6 +4872,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -4726,11 +4887,11 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
   let v2 = &q^.n.inner;
   let v3 = v2;
   let v4 = &q^.n.inner;
-  for (i5 in 0_u64..3_u64) {
+  for (k5 in 0_u64..3_u64) {
     let z1 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z1;
   }
-  for (i6 in 0_u64..4_u64) {
+  for (k6 in 0_u64..4_u64) {
     set v4 = &r^.n.inner;
     let v7 = &q^.arr.inner[1_u64..4_u64];
   }
@@ -4822,6 +4983,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -4924,6 +5089,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -5031,6 +5200,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -5038,19 +5211,19 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
   let total = 0_u64;
   let v1 = &q^.a;
-  for (i2 in 0_u64..3_u64) {
+  for (k2 in 0_u64..3_u64) {
     let v3 = v1;
-    for (i4 in 0_u64..2_u64) {
+    for (k4 in 0_u64..2_u64) {
       set v3 = v3;
       let z1 = touch(x: v3, seed: 4_u64);
       set total = total +wrap z1;
     }
-    if c == 1_u64 {
+    if is(x: c, n: 1_u64) {
       let z2 = touch(x: v3, seed: 4_u64);
       set total = total +wrap z2;
       set v1 = v3;
     }
-    if c == 2_u64 {
+    if is(x: c, n: 2_u64) {
       let v5 = &r^.n.inner;
     } else {
       let z3 = touch(x: v1, seed: 4_u64);
@@ -5155,6 +5328,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -5167,8 +5344,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z1;
   let v2 = &r^.arr.inner[2_u64..4_u64];
   let v3 = &q^.n.inner;
-  for (i4 in 0_u64..3_u64) {
-    if i4 == 1_u64 {
+  for (k4 in 0_u64..3_u64) {
+    if is(x: k4, n: 1_u64) {
       let z2 = read(x: v1);
       set total = total +wrap z2;
       let z3 = touch_run(x: v2);
@@ -5176,7 +5353,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     } else {
       let v5 = v2;
     }
-    for (i6 in 0_u64..4_u64) {
+    for (k6 in 0_u64..4_u64) {
       let z4 = touch(x: v1, seed: 4_u64);
       set total = total +wrap z4;
       set v1 = v1;
@@ -5190,8 +5367,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z6 = read_inner(x: v3);
   set total = total +wrap z6;
   let v9 = &r^.a;
-  for (i10 in 0_u64..3_u64) {
-    for (i11 in 0_u64..3_u64) {
+  for (k10 in 0_u64..3_u64) {
+    for (k11 in 0_u64..3_u64) {
       let v12 = &r^.n.inner.c.inner;
     }
     let z7 = touch_inner(x: v8);
@@ -5286,6 +5463,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -5298,8 +5479,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z2 = touch_run(x: v1);
   set total = total +wrap z2;
   set w^.n = move fresh;
-  if c == 0_u64 {
-    if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
+    if is(x: c, n: 0_u64) {
       let v2 = &r^.arr.inner[3_u64..3_u64];
       let v3 = &q^.arr.inner[0_u64..3_u64];
     } else {
@@ -5314,7 +5495,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let v6 = &q^.arr.inner[3_u64..4_u64];
   }
   set v1 = &q^.arr.inner[2_u64..3_u64];
-  for (i7 in 0_u64..1_u64) {
+  for (k7 in 0_u64..1_u64) {
     let v8 = &q^.n.inner.c.inner;
   }
   return total;
@@ -5406,6 +5587,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -5418,9 +5603,9 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
   let z1 = touch_inner(x: v1);
   set total = total +wrap z1;
   let v3 = &q^.n.inner.c.inner;
-  for (i4 in 0_u64..4_u64) {
+  for (k4 in 0_u64..4_u64) {
     let v5 = &r^.b.inner;
-    if c == 2_u64 {
+    if is(x: c, n: 2_u64) {
       let v6 = v5;
       let v7 = &r^.arr.inner[0_u64..3_u64];
       set v1 = v1;
@@ -5516,6 +5701,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -5623,6 +5812,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -5738,6 +5931,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -5757,7 +5954,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v5 = &q^.b.inner;
   let z3 = touch(x: v4, seed: 4_u64);
   set total = total +wrap z3;
-  if c == 1_u64 {
+  if is(x: c, n: 1_u64) {
     let v6 = v3;
     let z4 = read(x: v3);
     set total = total +wrap z4;
@@ -5766,13 +5963,13 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   } else {
     let z6 = read(x: v4);
     set total = total +wrap z6;
-    for (i7 in 0_u64..4_u64) {
+    for (k7 in 0_u64..4_u64) {
       let z7 = touch_run(x: v2);
       set total = total +wrap z7;
       let v8 = &r^.arr.inner[3_u64..4_u64];
     }
   }
-  for (i9 in 0_u64..4_u64) {
+  for (k9 in 0_u64..4_u64) {
     let z8 = count(x: v2);
     set total = total +wrap z8;
     let v10 = v4;
@@ -5870,6 +6067,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -5882,10 +6083,10 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set w^.n = move fresh;
   let z1 = touch(x: v3, seed: 4_u64);
   set total = total +wrap z1;
-  for (i4 in 0_u64..4_u64) {
+  for (k4 in 0_u64..4_u64) {
     let z2 = count(x: v1);
     set total = total +wrap z2;
-    if i4 == 2_u64 {
+    if is(x: k4, n: 2_u64) {
       set v2 = &r^.n.inner.c.inner;
       let v5 = &q^.a;
     } else {
@@ -5982,6 +6183,10 @@ fn sum(x: &[u64]) -> result: u64 reads(x) {
 
 fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
+}
+
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
 }
 
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
@@ -6088,6 +6293,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -6095,14 +6304,14 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(r), reads(q), writes(w) {
   let total = 0_u64;
   let v1 = &r^.b.inner;
-  for (i2 in 0_u64..2_u64) {
-    for (i3 in 0_u64..1_u64) {
+  for (k2 in 0_u64..2_u64) {
+    for (k3 in 0_u64..1_u64) {
       let v4 = &r^.n.inner.c.inner;
       let v5 = v4;
       set v4 = &q^.b.inner;
     }
   }
-  for (i6 in 0_u64..4_u64) {
+  for (k6 in 0_u64..4_u64) {
     let z1 = touch(x: v1, seed: 4_u64);
     set total = total +wrap z1;
     let v7 = &r^.n.inner;
@@ -6118,8 +6327,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z4;
   let v10 = &q^.b.inner;
   set v10 = &r^.arr.inner[5_u64];
-  for (i11 in 0_u64..4_u64) {
-    for (i12 in 0_u64..1_u64) {
+  for (k11 in 0_u64..4_u64) {
+    for (k12 in 0_u64..1_u64) {
       let z5 = count(x: v8);
       set total = total +wrap z5;
     }
@@ -6214,6 +6423,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -6223,13 +6436,13 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let v1 = &q^.n.inner;
   let v2 = &r^.arr.inner[3_u64..4_u64];
   set w^.n = move fresh;
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let z1 = touch_run(x: v2);
     set total = total +wrap z1;
-    for (i3 in 0_u64..1_u64) {
+    for (k3 in 0_u64..1_u64) {
       set v1 = &q^.n.inner;
     }
-    if c == 0_u64 {
+    if is(x: c, n: 0_u64) {
       let v4 = &q^.b.inner;
     } else {
       let z2 = touch_run(x: v2);
@@ -6240,7 +6453,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     set v1 = &r^.n.inner;
     let z3 = read_inner(x: v1);
     set total = total +wrap z3;
-    if c == 0_u64 {
+    if is(x: c, n: 0_u64) {
       let v6 = &q^.b.inner;
     } else {
       let z4 = touch_inner(x: v1);
@@ -6249,8 +6462,8 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     }
   }
   let v8 = v2;
-  for (i9 in 0_u64..4_u64) {
-    if i9 == 1_u64 {
+  for (k9 in 0_u64..4_u64) {
+    if is(x: k9, n: 1_u64) {
       let v10 = &v1^.v[2_u64];
       let v11 = v8;
       let z5 = touch(x: v10, seed: 4_u64);
@@ -6260,7 +6473,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
       let v12 = &v1^.c.inner;
     }
     let v13 = &q^.b.inner;
-    if c == 2_u64 {
+    if is(x: c, n: 2_u64) {
       let z6 = sum(x: v2);
       set total = total +wrap z6;
     } else {
@@ -6366,6 +6579,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -6377,9 +6594,9 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set w^.n = move fresh;
   let v3 = &v1^.c.inner;
   set v1 = &r^.n.inner;
-  if c == 1_u64 {
+  if is(x: c, n: 1_u64) {
     let v4 = v2;
-    for (i5 in 0_u64..3_u64) {
+    for (k5 in 0_u64..3_u64) {
       let v6 = &r^.arr.inner[5_u64];
       let z1 = touch_inner(x: v1);
       set total = total +wrap z1;
@@ -6394,7 +6611,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let v9 = &r^.a;
   set v3 = &v1^.c.inner;
-  for (i10 in 0_u64..3_u64) {
+  for (k10 in 0_u64..3_u64) {
     let z4 = touch_run(x: v2);
     set total = total +wrap z4;
     let z5 = touch_inner(x: v1);
@@ -6490,6 +6707,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -6500,13 +6721,13 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z1 = touch_run(x: v1);
   set total = total +wrap z1;
   set w^.n = move fresh;
-  for (i2 in 0_u64..3_u64) {
+  for (k2 in 0_u64..3_u64) {
     let z2 = touch_run(x: v1);
     set total = total +wrap z2;
     let z3 = touch_run(x: v1);
     set total = total +wrap z3;
   }
-  for (i3 in 0_u64..1_u64) {
+  for (k3 in 0_u64..1_u64) {
     let z4 = touch_run(x: v1);
     set total = total +wrap z4;
   }
@@ -6520,7 +6741,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z7;
   let z8 = read_inner(x: v5);
   set total = total +wrap z8;
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let v6 = &r^.a;
     let z9 = count(x: v1);
     set total = total +wrap z9;
@@ -6617,6 +6838,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -6624,8 +6849,8 @@ fn count(x: &[u64]) -> result: u64 reads(x.len) {
 fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 reads(q), writes(w) {
   let total = 0_u64;
   let v1 = &q^.arr.inner[5_u64];
-  if c == 0_u64 {
-    for (i2 in 0_u64..4_u64) {
+  if is(x: c, n: 0_u64) {
+    for (k2 in 0_u64..4_u64) {
       let z1 = read(x: v1);
       set total = total +wrap z1;
     }
@@ -6638,7 +6863,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   }
   let v5 = &r^.arr.inner[3_u64..3_u64];
   set v1 = v1;
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let v6 = &r^.arr.inner[5_u64];
     let z3 = touch_run(x: v5);
     set total = total +wrap z3;
@@ -6651,19 +6876,19 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set v1 = v1;
   let z4 = touch(x: v1, seed: 4_u64);
   set total = total +wrap z4;
-  for (i8 in 0_u64..2_u64) {
+  for (k8 in 0_u64..2_u64) {
     let z5 = read(x: v1);
     set total = total +wrap z5;
     set v5 = &r^.arr.inner[0_u64..0_u64];
   }
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let v9 = v1;
     let z6 = touch_run(x: v5);
     set total = total +wrap z6;
   } else {
     let z7 = touch_run(x: v5);
     set total = total +wrap z7;
-    if c == 1_u64 {
+    if is(x: c, n: 1_u64) {
       let z8 = touch_run(x: v5);
       set total = total +wrap z8;
       let v10 = v1;
@@ -6763,6 +6988,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -6771,11 +7000,11 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let total = 0_u64;
   let v1 = &r^.arr.inner[1_u64..2_u64];
   let v2 = &r^.arr.inner[5_u64];
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let v3 = &q^.arr.inner[0_u64..4_u64];
     set v2 = v2;
   } else {
-    if c == 1_u64 {
+    if is(x: c, n: 1_u64) {
       let v4 = &r^.b.inner;
       let z1 = touch_run(x: v1);
       set total = total +wrap z1;
@@ -6791,7 +7020,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     let z5 = count(x: v1);
     set total = total +wrap z5;
   }
-  for (i5 in 0_u64..1_u64) {
+  for (k5 in 0_u64..1_u64) {
     let v6 = &r^.arr.inner[5_u64];
   }
   let v7 = v1;
@@ -6885,6 +7114,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -6900,7 +7133,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
   let v5 = &q^.b.inner;
   let v6 = &q^.a;
   set w^.n = move fresh;
-  for (i7 in 0_u64..3_u64) {
+  for (k7 in 0_u64..3_u64) {
     let z2 = touch(x: v5, seed: 4_u64);
     set total = total +wrap z2;
   }
@@ -6993,6 +7226,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -7006,7 +7243,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 wri
   let z2 = touch_inner(x: v1);
   set total = total +wrap z2;
   set w^.n = move fresh;
-  for (i2 in 0_u64..4_u64) {
+  for (k2 in 0_u64..4_u64) {
     let v3 = &v1^.v[2_u64];
     let v4 = &r^.arr.inner[1_u64..2_u64];
     let v5 = v3;
@@ -7102,6 +7339,10 @@ fn read_inner(x: &Inner) -> result: u64 reads(x) {
   return x^.c.inner +wrap x^.v[1_u64];
 }
 
+fn is(x: u64, n: u64) -> result: Bool pure {
+  return x == n;
+}
+
 fn count(x: &[u64]) -> result: u64 reads(x.len) {
   return x^.len;
 }
@@ -7113,10 +7354,10 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   let z1 = touch_run(x: v1);
   set total = total +wrap z1;
   set w^.n = move fresh;
-  if c == 2_u64 {
+  if is(x: c, n: 2_u64) {
     let v3 = &r^.n.inner;
   } else {
-    for (i4 in 0_u64..3_u64) {
+    for (k4 in 0_u64..3_u64) {
       let z2 = read(x: v2);
       set total = total +wrap z2;
       let z3 = touch_run(x: v1);
@@ -7129,13 +7370,13 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
   set total = total +wrap z5;
   let v5 = v2;
   let v6 = &q^.arr.inner[0_u64..0_u64];
-  if c == 0_u64 {
+  if is(x: c, n: 0_u64) {
     let z6 = sum(x: v1);
     set total = total +wrap z6;
     let v7 = v5;
     set v6 = &q^.arr.inner[3_u64..3_u64];
   } else {
-    if c == 1_u64 {
+    if is(x: c, n: 1_u64) {
       let v8 = v2;
       set v6 = &q^.arr.inner[0_u64..3_u64];
       let z7 = touch(x: v8, seed: 4_u64);
@@ -7148,7 +7389,7 @@ fn f(r: &Node, q: &Node, w: &Node, fresh: Box<Inner>, c: u64) -> result: u64 rea
     }
     let z9 = sum(x: v1);
     set total = total +wrap z9;
-    if c == 0_u64 {
+    if is(x: c, n: 0_u64) {
       let z10 = touch(x: v2, seed: 4_u64);
       set total = total +wrap z10;
     } else {

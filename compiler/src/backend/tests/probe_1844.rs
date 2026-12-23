@@ -49,6 +49,24 @@ fn hand_a() {
     panic!("{}", lines.join("\n"));
 }
 
+#[test]
+fn texts() {
+    let mut out = String::new();
+    for (overlap, functions) in [(OverlapLowering::Off, &["tail", "branch", "carried", "nested"][..]), (OverlapLowering::On, &["guarded", "nested"][..])] {
+        let module = crate::compile_with_overlap(&[SourceInput::new("t.wf", include_bytes!("probe_1844/routes.wf"))], crate::CompilerLimits::default(), overlap)
+            .unwrap_or_else(|failure| panic!("{failure}")).into_string();
+        for function in functions {
+            out.push_str(super::emitted_function(&module, function));
+            out.push('\n');
+        }
+        for line in module.lines().filter(|line| line.starts_with("define ")) {
+            out.push_str(&line.chars().take(150).collect::<String>());
+            out.push('\n');
+        }
+    }
+    panic!("{out}");
+}
+
 /// Every clang of the child process adds the sanitizer.
 #[test]
 fn hand_sanitized() {
@@ -58,7 +76,10 @@ fn hand_sanitized() {
         .bounded_output()
         .expect("run the child");
     let text = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    let kept = text.lines().map(|line| format!("> {}", line.chars().take(260).collect::<String>())).collect::<Vec<_>>();
+    let kept = text.lines()
+        .filter(|line| line.starts_with("h_") || line.contains("rror") || line.contains("anitizer") || line.contains("cannot") || line.contains("panicked"))
+        .take(150)
+        .map(|line| format!("> {}", line.chars().take(260).collect::<String>())).collect::<Vec<_>>();
     panic!("{}", kept.join("\n"));
 }
 
