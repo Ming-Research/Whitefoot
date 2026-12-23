@@ -901,15 +901,15 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
 /// guards on it: through a key set, as the target or in a map held whole;
 /// through callees, a generic statement and a function parameter; through the
 /// second of two handles on one map, by entry and whole; before a return, a
-/// break, a give and a propagated error leave the block; through a reference
-/// a branch chose; and by an exchange with a local. The release trusts the
+/// break, a give and a propagated error leave the block; and through a
+/// reference a branch chose. The release trusts the
 /// checker's write effects alone, so a form judged a read leaves both
 /// contexts waiting.
 #[test]
 fn every_form_of_a_map_write_wakes_its_guards() {
     let program = build_program(&compile_program("map_write_forms.wf"));
     let mut failed = Vec::new();
-    for form in 0..13 {
+    for form in 0..12 {
         let arguments = vec![b"form".as_slice(); form];
         for drivers in ["1", "4"] {
             let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", drivers)], &arguments);

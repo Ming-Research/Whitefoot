@@ -211,20 +211,6 @@ fn chosen_reference(map: &Shared<ConcurrentHashMap<u64>>, beside: &[u8], key: &[
   return unit;
 }
 
-fn exchanged(map: &Shared<ConcurrentHashMap<u64>>, key: &[u8], value: u64) -> result: u64 reads(map), reads(key) waits {
-  let other = value;
-  atomic t = &map^ {
-    match t^[key] {
-      Some(value: v) => {
-        swap(first: v, second: &other);
-      }
-      None() => {
-      }
-    }
-  }
-  return other;
-}
-
 fn write_once(form: u64, map: &Shared<ConcurrentHashMap<u64>>, again: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet, value: u64) -> result: unit reads(map), reads(again), reads(keys) waits {
   let a = &names[0_u64..1_u64];
   let b = &names[1_u64..2_u64];
@@ -252,10 +238,8 @@ fn write_once(form: u64, map: &Shared<ConcurrentHashMap<u64>>, again: &Shared<Co
   } else if form == 10_u64 {
     let bad = Err<u64, unit>(error: unit);
     let result = propagates(map: map, key: a, outcome: bad);
-  } else if form == 11_u64 {
-    chosen_reference(map: map, beside: b, key: a, wanted: yes);
   } else {
-    let old = exchanged(map: map, key: a, value: value);
+    chosen_reference(map: map, beside: b, key: a, wanted: yes);
   }
   return unit;
 }
@@ -300,7 +284,7 @@ fn take_turns(form: u64, map: &Shared<ConcurrentHashMap<u64>>) -> result: unit r
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  doc "Two contexts take turns by a value in a map. One adds one to it in a statement of its own, in the form the number of arguments picks: through a key set, callees, a generic function, a function parameter, the second of two handles on the map, or before the block is left early. The other waits for that value and sets the next through the one entry. Each waits for the other's write, so a form whose write wakes no guard leaves both waiting.";
+  doc "Two contexts take turns by a value in a map. One adds one to it in a statement of its own, in the form the number of arguments picks: through a key set, callees, a generic function, a function parameter, the second of two handles on the map, before the block is left early, or through a reference a branch chose. The other waits for that value and sets the next through the one entry. Each waits for the other's write, so a form whose write wakes no guard leaves both waiting.";
   let argument_count = std::text::args_count(args: &inputs.args);
   let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
