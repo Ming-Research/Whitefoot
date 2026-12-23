@@ -110,7 +110,8 @@ fn padded(levels: usize) -> String {
 /// [STATE-3, DER-2] where each arm of a choice reads back a place of its own,
 /// the places are counted as the arms are asked: the read is the written
 /// value's part up to the ceiling, and past it the work stops, though the
-/// parts hold two values in all.
+/// parts hold two values in all. The rest of the compiler takes about six
+/// times as long on this program at each level more, so it stays at five.
 #[test]
 fn a_read_back_found_arm_by_arm_stops_at_the_ceiling() {
     let small = Posed::of(&padded(2), "probe");
@@ -124,19 +125,17 @@ fn a_read_back_found_arm_by_arm_stops_at_the_ceiling() {
     let mut state = small.kept.state().expect("the state forms");
     assert_eq!(judged(&small, &mut state, "same").1, Outcome::Proved);
 
-    let mut works = Vec::new();
-    let mut outcomes = Vec::new();
-    for levels in [4, 6, 8] {
+    let works = [3, 5].map(|levels| {
         let posed = Posed::of(&padded(levels), "probe");
-        let mut state = posed.kept.state().expect("the state forms").tried(32, Trial::default());
+        let mut state = posed.kept.state().expect("the state forms").tried(4, Trial::default());
         let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
-        works.push(work);
-        outcomes.push(judge(&mut state, point, &goal).expect("judged").outcome);
+        assert!(is_over(&state, only_value(&goal)), "{levels} levels");
+        assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, OVER, "{levels} levels");
         assert_eq!(state.validate(), Ok(()));
-    }
-    eprintln!("4, 6 and 8 levels: {works:?}, {outcomes:?}");
-    assert!(2 * works[2] <= 5 * works[1], "{works:?}");
-    assert_eq!(outcomes, [Outcome::Proved, OVER, OVER]);
+        work
+    });
+    eprintln!("3 and 5 levels: {works:?}");
+    assert!(2 * works[1] <= 5 * works[0], "{works:?}");
 }
 
 /// A function over `parameters` whose body is `body`.

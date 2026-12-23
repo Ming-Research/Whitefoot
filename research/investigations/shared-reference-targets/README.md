@@ -126,6 +126,12 @@ prototype: the write is decided by the arm the read has already taken.
   | write, then one fixed place, before | 110 | 362 | - |
   | write, then one fixed place, now | 132 | 226 | 344 |
 
+- Where each choice is made in a branch that also writes the same root, what
+  was written is found arm by arm, one part for each place the reference may
+  name. The parts are counted as they are found and the work stops at the same
+  ceiling. With it lowered to 8, such a read took 317, 385 and 453 at n=4, 6
+  and 8 (run 51273213654), and 318, 1282 and 5462 before the parts were
+  counted (run 51273213814).
 - Any other read still takes one value per place, and stops once it names more
   than the 4,096 atoms of a problem. With the ceiling lowered to 32, writing
   through one descent and reading through another took 134 and 174 at n=6 and
