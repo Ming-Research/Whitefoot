@@ -147,7 +147,7 @@ fn a_chain_of_subscripts_is_evaluated_once_per_define() {
         let parameters = "grid: &Array<Array<Cell, 4>, 4>, n: u64";
         let need = function("need", parameters, &format!("{defines}  requires d{last} < 4_u64;\n"), "");
         let relay = function("relay", parameters, "", "  need(grid: grid, n: n);\n");
-        format!("struct Cell {{\n  next: u64;\n}}\n\n{need}{relay}{MAIN}")
+        format!("struct Cell {{\n  readonly next: u64;\n}}\n\n{need}{relay}{MAIN}")
     };
     let said = grows_with_the_chain(&[Tally::Define, Tally::Term], program);
     for said in said {
