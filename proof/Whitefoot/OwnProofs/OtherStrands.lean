@@ -444,13 +444,13 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
       st.id _ (bind_kind (args := args) un.called)
     exact bound.same rfl rfl rfl
   case ret => exact h.returned straight un ok
-  case create kind walk value dest next =>
+  case create obj walk value dest next =>
     simp only [applyControl] at ok
     split at ok
     · rename_i made
       cases ok
       rw [Strand.reached_nil straight] at made
-      exact (h.created made (un.state kind) (un.created _ _ _ _ _ rfl)).same rfl rfl rfl
+      exact (h.created made (un.state obj) (un.created _ _ _ _ _ rfl)).same rfl rfl rfl
     · cases ok
   case start entry args dest next walk =>
     simp only [applyControl] at ok
@@ -603,7 +603,7 @@ private theorem row_ranges (hfrom : R.StepFrom m s st m') (run : RunningFrame R.
     have ranges : rangesWellFormed store = true :=
       ExitOthers.rangesWellFormed_of_frameAgrees
         (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode kind
-          state d.out agrees d.shares history res)
+          state d.out agrees d.shared history res)
     refine ⟨ranges, fun entry args dests n eq => RowContext.argumentRanges d eq ranges, ?_⟩
     rintro entry args dest n walk eq ⟨x, v⟩ mem r
     have plain := StackOrder.arguments d.toRowRun
@@ -836,7 +836,8 @@ private theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending 
       | ok store evs ctl =>
         obtain ⟨un, kind⟩ := unread hfrom run frames res ne hother
         simp only [frames, res] at step
-        exact (row_quiet hfrom run frames res ne hother).control kind shape.redirect un step
+        exact Quiet.control (st := { st with frames := f :: callers, steps := st.steps + 1 })
+          (row_quiet hfrom run frames res ne hother) kind shape.redirect un step
   · exact joining_quiet reach found mode frames pending joins ne hother busy step
   · simp only [stepStrand, live, found, going, supplied, pending, mode, Bool.false_eq_true, ↓reduceIte] at step
     exact (Quiet.refl (ExitHistory.recording reach)).guarded step
