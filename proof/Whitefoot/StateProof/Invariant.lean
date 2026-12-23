@@ -116,7 +116,7 @@ private theorem join_contradictory (hT : TransfersExtend) (laws : StateLaws σ) 
 /-! ## The reads of a local invariant -/
 
 /-- A valuation supplied with fresh inputs finds the same read sources. -/
-private theorem readSources_supply {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+theorem readSources_supply {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     {us us' : List ReadUse} (batch : List (String × Option Held))
     (hfresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (hsub : ∀ u ∈ us', u ∈ us)
     (h : ReadSources σ st v a us) : ReadSources σ st (v.supply batch) a us' := by

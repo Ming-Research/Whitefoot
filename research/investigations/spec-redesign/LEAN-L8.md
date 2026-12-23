@@ -211,9 +211,10 @@ read premise of `DerivesSound`.
   element a range captures is another or lies within another, wherever a
   range is formed or passed at an entry. L4 owes it from the slots of one run
   ("A write through a reference", below).
-- **Part L4 supplies the reads.** `HeldAt` asks for the contents read by
-  `valuesFor` in the arrival's store. `ReadsHeld` asks for the reads in
-  every covering valuation's point frame. For symbolic target selection,
+- **Part L4 supplies the reads.** `HeldAt` asks that each name
+  `valuesFor` reads holds a content in the arrival's store. `ReadsHeld` asks
+  for a clause's reads, a referent's among them, in every covering
+  valuation's point frame. For symbolic target selection,
   `ReadsAvailable` uses a covering valuation with `FromHeader` at a
   header or the preceding acts' output constraint at a local invariant.
   Both keep choices made by an enclosing loop.
@@ -373,8 +374,9 @@ Proved are `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 `ValuesForExtends`, `HeaderExtends`, `CallExtends`, `LocalInvariantExtends`
 and `JoinExtends` (`StateProof/Extend/`), `TransfersExtend`
 (`StateProof/Extend.lean`), and `HeaderOverlayObserved`,
-`HeaderIterationsKept`, `HeaderSummariesAgree` and `HeaderBinderCovered`
-(`Observed.lean`, `Iterations.lean`, `Summaries.lean` and `Binder.lean` in
+`HeaderIterationsKept`, `HeaderSummariesAgree`, `HeaderBinderCovered` and
+`HeaderInvariantsCovered` (`Observed.lean`, `Iterations.lean`,
+`Summaries.lean`, `Binder.lean` and `Invariants.lean` in
 `StateProof/Header/`); the others are open. `theorems.txt` groups the rows by
 the item that marks them proved.
 
@@ -639,7 +641,8 @@ holds of every state and step the transfers make.
    invariants read the same roots in each next-header input. No rule
    changes: STATE-5 says each. "The header's corrections before its parts
    (item 1685)" adds what it asks of the counted binder, a summarized root
-   and a formal's parameters.
+   and a formal's parameters, and "How (e) is proved (item 1746)" the type
+   it asks of the binder's root.
 9. **The code** (`StateCode.lean` `SymCode.Ordered`, `orderedOn`,
    `SymCode.formedAt`, `CodeFormed`, `Order` and `PartialOrder`). An order
    starts from all entries and closes under each individual incoming edge.
@@ -3462,8 +3465,8 @@ proof of `HeaderExtends`, so its row in `theorems.txt` is `proved`.
 | (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Proved (`headerOverlayObserved`) in two halves, "The overlay's observations (item 1742)": the overlay is a `Mix` of the two contents (`overlayAt_mix`), and every `Mix` is observed as they are (`observe_mix`) | 1,229, measured |
 | (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | Proved from its premises by `headerIterationsKept_of` ("Part (b) as built" below) | 1,143, measured |
 | (c) | `HeaderSummariesAgree`, `StateProof/Header/Summaries.lean` | `HeaderExtends` | The valuation is `HeaderInfo.atArrival` of `SummaryInputs`, whose supplied names `HeaderInfo.formedIn` keeps new: `evalAll_supply`, `supply_own`. Each summarized root's version holds the summary's value, the stored reference, by `summaryAgreement`. The facts added are type facts: `typeFacts_hold`. The summaries and their inputs are nodes by the folds of `headerBases` and `headerSummaries` | 600 to 900 |
-| (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | none: proved outright (`headerBinderCovered`) | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state (`headerCounts`). The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 1,099, measured |
-| (e) | `HeaderInvariantsCovered`, `StateProof/Header/Invariants.lean` | `HeaderExtends`, `ValuesForCovered` on `headerValues`, `ReadMapMeans` | `headerRejection … = none` gives each batch derived in `baseBatchState` or `nextBatchState`; `DerivesSound` and `coversUnder_models` make it true in the arrival's point frame; `ReadMapMeans` moves it to the header's values. `ReadsAvailable` is applied at the given `FromHeader`. `header` applies `valuesFor` once and adds the clauses | 400 to 700 |
+| (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | none: proved outright (`headerBinderCovered`) | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state (`headerCounts`). The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 1,034, measured |
+| (e) | `HeaderInvariantsCovered`, `StateProof/Header/Invariants.lean` | none: proved outright (`headerInvariantsCovered`) from the proofs of `HeaderExtends`, `ValuesForCovered` on `headerValues` and `ReadMapMeans` | `headerRejection … = none` gives each batch derived in `baseBatchState` or `nextBatchState`; `DerivesSound` and `coversUnder_models` make it true in the arrival's point frame; `ReadMapMeans` moves it to the header's values. `ReadsAvailable` is applied at the given `FromHeader`. `header` applies `valuesFor` once and adds the clauses. "How (e) is proved" below | 953, measured |
 
 **The overlay's observations (item 1742).** Item 1685 planned (a) as one
 induction over the observation's path and the written pattern. Two facts
@@ -3541,20 +3544,45 @@ it. Three steps the route above does not show:
   `HeaderExtends` (`headerSummaries_made`, `headerValues_wf`,
   `valuesFor_empty`), which give the names the header adds as well.
 
-**A premise (e) cannot always meet.** `ValuesForCovered` takes `HeldAt` in
-`headerValues`. `HeldAt` does not know which reads were requested: where the
-state reads a reference's target, it asks that the target holds a value now,
-even for a clause that reads it only at entry. `HeaderArrival`'s `ReadsHeld`
-gives that for the state of the incoming edge, whose version of the
-reference may have no target, so an entry-only read can leave `HeldAt`
-unproved. This refutes neither (e) nor `HeaderCoversEveryIteration`. With no
-current read requested, `mapLeg` and `mapAlternatives` make no current leg,
-and `header` passes no entry versions, so there is no entry leg: the clause
-does not map and adds no fact. The premise asks more than the conclusion
-needs. All of this was read from the definitions and not run. Two ways are
-open to the item of (e): weaken `HeldAt` in `ValuesForCovered` to the
-requested legs, together with item 1689, which proves it, or prove the case
-inside (e) without `ValuesForCovered`.
+**How (e) is proved (item 1746).** `headerInvariantsCovered` has the type
+`HeaderInvariantsCovered` itself. It uses the proofs of `HeaderExtends`,
+`ValuesForCovered` and `ReadMapMeans`. The route is the table's. Four things
+it does not show:
+
+- `HeldAt` and `valueReads` asked more than the reads need. Where a name's
+  root held a reference of one path, both asked that its target hold a value
+  now, even for a clause that reads the target only at entry. The incoming
+  edge's `ReadsHeld` need not give that, since that edge's version of the
+  reference may name no one target. Both now ask only about each name's own
+  root. The referents a clause reads are among its own reads
+  (`Stated.rootReads`), which `readsFor` holds, and `ValuesForCovered` takes
+  them from `ReadSources`. `EntryReferent` has a consumed target and a clause
+  that reads it at entry alone. Its guards on `heldAt` and `frameReads`
+  failed with the old definitions
+  ([run 51212351946](https://github.com/Ming-Research/Whitefoot/actions/runs/51212351946))
+  and pass with the new ones
+  ([run 51212348444](https://github.com/Ming-Research/Whitefoot/actions/runs/51212348444)).
+  A clause that reads the target now is still refused there.
+- The statement failed for a counted binder at a root the entering state
+  already has with another type. The header gives that root a version of the
+  endpoints' type, so another name that reads it changes type, and an
+  invariant derived with the old type need not hold with the new one
+  (`BinderRootType`, whose setting is not shown to meet `StateLaws`).
+  `HeaderInfo.formedIn` now asks that a version the entering state gives the
+  binder's root has the endpoints' type. Without that condition the header
+  was formed and its fact failed
+  ([run 51217521027](https://github.com/Ming-Research/Whitefoot/actions/runs/51217521027));
+  with it the header is refused
+  ([run 51217515741](https://github.com/Ming-Research/Whitefoot/actions/runs/51217515741)).
+- The batch's frame and the header's give the binder one content at two
+  places: the batch reads the lower endpoint or the next value, the header
+  the binder's own root. No clause tells them apart, because the content is
+  an integer and selects no referent (`Meets`). `reroot` moves the batch's
+  frame to the header's places before `DerivesSound` is applied, which
+  `Models` allows, since it does not read them.
+- A name whose root the entering state does not have is a constant in both
+  frames: the base batch read it at the arrival on entering the loop
+  (`headerArrival_constant`).
 
 ## What the checks cover
 
