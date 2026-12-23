@@ -2426,9 +2426,9 @@ storage's filled slots. So is each place of `rowEntryTargets` strictly inside
 a place it selects outside the activation, which its shape there exempts
 [REF-1, REF-2, REF-4, WIN-1, OP-4]. A holder the node's last event
 invalidates is included at the boundary before that event, where a call still
-passes the reference it holds. Item 1575 proves it, carrying part 4c's
-selection and occupancy at the last binding through each later access by
-parts 5b and 6; the row's end is its last boundary. -/
+passes the reference it holds. `rowBoundarySelected_of` proves it from
+`RowSelectionKept` and `OpenStateShapedOnEntry`; the row's end is its last
+boundary. -/
 def RowBoundarySelected : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ pre s prior, d.boundary pre s prior →
