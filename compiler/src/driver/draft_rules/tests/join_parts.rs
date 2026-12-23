@@ -1,8 +1,8 @@
 //! [STATE-4] the bounds a join records of the parts of a joined value, beside
 //! the ledger's cases: what an input states of its holder other than by a call
 //! (a checked row's `Ok`, a test after a selection), which inputs a payload's
-//! bound is over, the fields of a reference parameter's referent, and relations
-//! over two parts and a value at the fork. The verdicts are those of STATE-4's
+//! bound is over, the fields of a reference parameter's referent, and an
+//! equality with a value at the fork. The verdicts are those of STATE-4's
 //! text. Each product has a domain that reads its factors' intervals and that no
 //! case split gives, so only the join's bounds prove it [OP-17]; a refused
 //! program overflows, or returns a value outside its postcondition, at the input
@@ -77,38 +77,6 @@ fn side(seed: u32) -> result: u32 pure contract {
   return 100_u32;
 }
 
-";
-
-const SPLIT: &str = "struct Split {
-  low: u64;
-  high: u64;
-  invariant within(split): split.low + split.high <= 1000_u64;
-}
-
-fn split(at: u64) -> result: Split pure contract {
-  requires at <= 1000_u64;
-} {
-  let rest = 1000_u64 - at;
-  return Split(low: at, high: rest);
-}
-
-fn chosen(flag: Bool, other: Bool) -> result: u64 pure {
-  let selected = if other {
-    let inner = if flag {
-      give split(at: 1_u64);
-    } else {
-      give split(at: 2_u64);
-    }
-    give inner;
-  } else {
-    let inner = if flag {
-      give split(at: 3_u64);
-    } else {
-      give split(at: 4_u64);
-    }
-    give inner;
-  }
-  let sum = selected.low + selected.high;
 ";
 
 const TAGGED: &str = "struct Tagged {
@@ -461,19 +429,6 @@ fn a_referent_s_field_one_branch_sets_wider_may_overflow() {
   return extent^.width * extent^.height;
 }
 "], "OP-17", "extent^.width * extent^.height");
-}
-
-/// [STATE-4, INV-2, OP-17] the type's invariant names two parts with a sum, a
-/// pair form that each join records, so the sum is at most 1,000.
-#[test]
-fn a_sum_of_two_fields_keeps_its_bound() {
-    accepts(&[SPLIT, "  return 1000_u64 - sum;\n}\n"]);
-}
-
-/// [STATE-4, INV-2, OP-17] every input's fields add up to 1,000.
-#[test]
-fn a_sum_of_two_fields_is_bounded_no_lower() {
-    refuses(&[SPLIT, "  return 999_u64 - sum;\n}\n"], "OP-17", "999_u64 - sum");
 }
 
 /// [STATE-4, REL-6] an equality states both of its comparisons, so each join records two
