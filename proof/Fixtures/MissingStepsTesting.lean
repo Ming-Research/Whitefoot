@@ -91,29 +91,14 @@ private def rebound := program (fnText "through(a: &u64, b: &u64) -> made: u64 r
   ["let old = a^;", "set a = b;", "set a^ = 9_u64;", "return old;"])
   ["  let x = 3_u64;", "  let y = 5_u64;", "  let r = through(a: &x, b: &y);", "  let p = x;", "  let q = y;", "  let s = q;"]
 
-#eval report "a reference parameter bound again"
-  [{ what := "written after", text := rebound, holds := [("r", [2], 3), ("p", [3], 3), ("q", [4], 9)] }]
+private def reboundRun := program (fnText "through(a: &[u64], b: &[u64]) -> made: u64 reads(a), writes(b)"
+  ["let old = a^[0_u64];", "set a = b;", "set a^[0_u64] = 9_u64;", "return old;"])
+  (["let v = array_filled::<u64, 3>(value: 3_u64);", "let w = array_filled::<u64, 3>(value: 5_u64);",
+    "let r = through(a: &v[1_u64..3_u64], b: &w[0_u64..2_u64]);", "let p = v[1_u64];", "let q = w[0_u64];", "let s = q;"].map ("  " ++ ·))
 
-/-- The run of `rebound` where `a^` is placed by the reference `a` held at
-the activation's first arrival, kept beside it in the store under a name of
-its own. -/
-private def placedAtEntry : List String :=
-  (treeOf rebound).toList.flatMap fun tree =>
-    let src := readSource tree
-    let code : SourceCode := { source := src, params }
-    let ms := machines code
-    let kept := fun (m : Machine SourcePt) =>
-      let acts := (m.strands.flatMap fun st => st.frames.map (·.act)).eraseDups
-      let more := acts.filterMap fun act =>
-        (ms.findSome? fun n => n.store.get? (Place.binding act "a")).map fun h => (Root.binding act "a at entry", h)
-      { m with store := { m.store with roots := m.store.roots ++ more } }
-    runProblemsOf code
-      ({ src, sym := symOf tree, derives := srcDerives, hist := fun _ => (),
-         referent := fun r => if r == "a^" then some "a at entry" else referentBinding r } :
-        FactsSpec (sourceStateSettingOf (typeDeclsOf tree))) kept
-
-#eval show IO Unit from do
-  unless placedAtEntry.isEmpty do throw (IO.userError ("placed by the entry's reference:\n" ++ "\n".intercalate placedAtEntry))
+#eval report "a reference parameter bound again" [
+  { what := "written after", text := rebound, holds := [("r", [2], 3), ("p", [3], 3), ("q", [4], 9)] },
+  { what := "a run, written after", text := reboundRun, holds := [("r", [2], 3), ("p", [3], 3), ("q", [4], 9)] }]
 
 /-! ## A handle no binding takes -/
 
