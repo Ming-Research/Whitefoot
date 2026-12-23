@@ -514,6 +514,13 @@ impl<'s, 'f> Former<'s, 'f> {
     /// A relation's disjunctive normal form, or its negation's: the
     /// alternatives, one of which holds, each a conjunction.
     pub(crate) fn alternatives(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
+        let out = self.alternatives_of(relation, positive)?;
+        #[cfg(test)]
+        super::census::expansion(relation, out.len(), out.iter().map(Vec::len).sum());
+        Ok(out)
+    }
+
+    fn alternatives_of(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
         Ok(match relation {
             Relation::True => {
                 if positive {
@@ -529,7 +536,7 @@ impl<'s, 'f> Former<'s, 'f> {
                     vec![Vec::new()]
                 }
             }
-            Relation::Not(inner) => self.alternatives(inner, !positive)?,
+            Relation::Not(inner) => self.alternatives_of(inner, !positive)?,
             Relation::Atom(Atom::Domain(atom)) => vec![vec![self.domain(atom, positive)?]],
             Relation::Atom(Atom::Compare(atom)) => {
                 let lin = self.sum(atom.terms(), atom.constant())?;
@@ -551,7 +558,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 let product = matches!(relation, Relation::And(_)) == positive;
                 let mut out = if product { vec![Vec::new()] } else { Vec::new() };
                 for part in parts {
-                    let part = self.alternatives(part, positive)?;
+                    let part = self.alternatives_of(part, positive)?;
                     if product {
                         out = out
                             .iter()
