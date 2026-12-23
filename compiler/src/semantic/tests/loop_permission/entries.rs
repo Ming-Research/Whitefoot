@@ -1,5 +1,6 @@
 //! PAR-2 writes of map entries selected by key sets [SHARE-2]: positions name
-//! distinct entries within one selection only.
+//! distinct entries within one selection only, and only where every iteration
+//! writes through the same one. A range's positions follow the same rule.
 
 use super::*;
 
@@ -66,4 +67,49 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     denied(source, "both", 2);
+}
+
+/// [PAR-2, OWN-7, SHARE-2] the same with no read of the entries' length in
+/// the body: the written root alone must tell the iterations' selections
+/// apart, since two of them may hold one key at different positions.
+#[test]
+fn a_selection_formed_in_the_body_is_no_fixed_element_root() {
+    let source = br#"fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: unit reads(sets), writes(m) {
+  for (at in 0_u64..sets^.len) {
+    let own = &sets^[at];
+    let entries = &m^[own^];
+    if at < own^.len {
+      set entries^[at] = Some<u8>(value: 1_u8);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    denied(source, "spread", 2);
+}
+
+/// [PAR-2, OWN-7] each iteration's range starts elsewhere, so every
+/// iteration writes `xs[m]` although each uses its own position.
+#[test]
+fn a_range_formed_in_the_body_is_no_fixed_element_root() {
+    let source = br#"fn gather(xs: &[u8], m: u64) -> result: unit writes(xs) contract {
+  requires m < xs^.len;
+} {
+  for (at in 0_u64..m) {
+    let start = m - at;
+    let tail = &xs^[start..xs^.len];
+    set tail^[at] = 1_u8;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    denied(source, "gather", 2);
 }
