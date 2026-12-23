@@ -241,7 +241,7 @@ def oneNode (accs : List PathAccess) : BodyView FTy :=
 -- EFF-1, the canonical order, no conformance case: the same entries as
 -- `reads(x), writes(y)` are well formed, and reads follow argument order.
 #guard eff1Check [refP "y", refP "x"] [ent .reads "x" [], ent .writes "y" []] == none
-#guard eff1Check [refP "y", refP "x"] [ent .reads "x" [], ent .reads "y" []] == some ⟨0, .notCanonical⟩
+#guard eff1Check [refP "y", refP "x"] [ent .reads "x" [], ent .reads "y" []] == some ⟨1, .notCanonical⟩
 #guard eff1Check [refP "y", refP "x"] [ent .reads "y" [], ent .reads "x" []] == none
 
 /-! ## EFF-1 over part L3's types -/

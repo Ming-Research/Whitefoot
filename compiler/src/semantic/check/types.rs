@@ -46,6 +46,8 @@ const OPTION_TARGS_EXPECTED: &str = "Option with its type argument written: as a
 const EFF1_CATEGORY_ORDER: &str =
     "a row is written in the canonical order, every `reads` entry before every `writes` entry";
 const EFF1_CATEGORY_ORDER_FIX: &str = "write every `reads` entry before the first `writes` entry, and delete each entry whose path is a `writes` entry's path or lies below it, which that `writes` already covers";
+const EFF1_ENTRY_ORDER: &str = "a row writes the entries of one category in the order of the parameters at their roots, and those of one parameter in the byte order of their paths";
+const EFF1_ENTRY_ORDER_FIX: &str = "reorder the entries: every `reads` entry before the first `writes` entry, within each category the entries of an earlier parameter first, and those of one parameter by the bytes of their paths, as `rows.len` before `rows.next`";
 const EFF1_REPEATED_PATH: &str =
     "a row lists each path at most once per category, and this entry repeats one";
 const EFF1_REPEATED_PATH_FIX: &str = "delete the repeated entry";
@@ -2360,6 +2362,9 @@ impl<'unit> TypeContext<'unit> {
         let mut previous = None;
         let mut declared = EffectSet::NONE;
         let mut written = [Vec::new(), Vec::new()];
+        // The last entry of each category: its parameter's place in the
+        // signature and its path's text.
+        let mut placed: [Option<(Option<usize>, String)>; 2] = [None, None];
         // Every entry in written order with its category and `effect` node,
         // for the subsumption judgment once the whole row is read.
         let mut entries = Vec::new();
@@ -2394,6 +2399,31 @@ impl<'unit> TypeContext<'unit> {
             }
             previous = Some(ordinal);
             for path in self.effect_paths(check_context, effect, parameters)? {
+                // [EFF-1] the draft's canonical order within a category. The
+                // active rule text names an argument order too, which no
+                // rejection line of it states.
+                if self.declarations.rule_set() == crate::RuleSet::Draft {
+                    let parameter = parameters
+                        .iter()
+                        .position(|parameter| parameter.declaration == path.root);
+                    let written_path = self
+                        .declarations
+                        .tree
+                        .first_child_with(effect, Production::EffectPath)?
+                        .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+                    let place = Some((parameter, self.declarations.tree.source_spelling(written_path)?));
+                    if placed[ordinal] > place {
+                        return self.declarations.issue_node(
+                            SemanticRule::Eff1,
+                            node,
+                            SemanticIssueKind::InvalidEffectRow {
+                                reason: EFF1_ENTRY_ORDER,
+                                mechanical_fix: EFF1_ENTRY_ORDER_FIX.to_owned(),
+                            },
+                        );
+                    }
+                    placed[ordinal] = place;
+                }
                 // [EFF-1] "A row lists each path at most once per category,
                 // and a repeated entry is an EFF-1 rejection at that
                 // `effect`."

@@ -1,5 +1,6 @@
 //! The repairs the new checker's answers print under the draft's rules
-//! [`crate::RuleSet::Draft`]: an operation's domain [OP-17], a subscript's
+//! [`crate::RuleSet::Draft`]: an effect row's order [EFF-1], an operation's
+//! domain [OP-17], a subscript's
 //! bounds [OP-4], a requirement's own subscript and a contract's instance
 //! [REL-6] not derived, refuted, unproved or over a ceiling of the derivation [DER-2], each route of its
 //! repair (decisions `repair-routes-follow-the-goal` and
@@ -22,6 +23,47 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
 
 pub(super) const DRAFT_SOURCES: &[RepairPair] = &[
+    RepairPair {
+        name: "draft-source-effect-entries-out-of-order.wf",
+        rejected: br#"struct Span {
+  low: u64;
+  high: u64;
+}
+
+fn clear(span: &Span, count: &u64) -> result: unit writes(count), writes(span.low), writes(span.high) {
+  set span^.low = 0_u64;
+  set span^.high = 0_u64;
+  set count^ = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a row writes the entries of one category in the order of the parameters at their roots, and those of one parameter in the byte order of their paths\n",
+            "\n  mechanical_fix: reorder the entries: every `reads` entry before the first `writes` entry, within each category the entries of an earlier parameter first, and those of one parameter by the bytes of their paths, as `rows.len` before `rows.next`\n",
+        ],
+        repaired: &[br#"struct Span {
+  low: u64;
+  high: u64;
+}
+
+fn clear(span: &Span, count: &u64) -> result: unit writes(span.high), writes(span.low), writes(count) {
+  set span^.low = 0_u64;
+  set span^.high = 0_u64;
+  set count^ = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     RepairPair {
         name: "draft-source-domain-unproved.wf",
         rejected: br#"fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {

@@ -1,4 +1,4 @@
-fn again(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn again(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
 } {
   let old = take_back(window: window);

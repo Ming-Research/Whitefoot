@@ -835,6 +835,11 @@ impl SourceBundle {
             return Err(SourceBundleError::EmptySourceSequence);
         }
         let mut complete = inputs.to_vec();
+        if rule_set == crate::RuleSet::Draft {
+            for input in &mut complete {
+                *input = crate::library::under_the_draft(*input);
+            }
+        }
         complete.extend(
             crate::prelude::declarations(rule_set)
                 .map(|(path, _, text)| SourceInput::new(path, text.as_bytes())),

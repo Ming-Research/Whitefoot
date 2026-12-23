@@ -1,0 +1,18 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn push(values: &Slots<u64, 4>, value: u64) -> result: unit writes(values.len), writes(values.next) contract {
+  requires values^.len < values^.cap;
+  ensures values^.len == values^.len + 1_u64;
+} {
+  doc "Two occurrences of the same measure of a written reference parameter, values^.len, neither written as an entry term, denote the same exit term [MSR-3], so the declared equation states that one term is one greater than itself.";
+  place_back(window: values, value: value);
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "The impossible equation is a contradictory declared relation, not an entry/exit transition, and CALL-6 rejects the set at the declaration that publishes it [FN-9].";
+  let values = slots_new::<u64, 4>();
+  push(values: &values, value: 7_u64);
+  return exit_status(code: 0_u8);
+}

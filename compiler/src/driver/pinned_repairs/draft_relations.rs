@@ -355,7 +355,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "draft-relation-no-two-versions.wf",
-        rejected: br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.next), writes(window.len) contract {
+        rejected: br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len == 0_u64;
   requires forall kept(k in 0_u64..window^.len): window^[k] unchanged;
 } {
@@ -374,7 +374,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  reason: NoTwoVersions\n",
             "\n  mechanical_fix: write `entry` and `unchanged` only in an `ensures`, over a place below a reference parameter whose effect row writes it\n",
         ],
-        repaired: &[br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.next), writes(window.len) contract {
+        repaired: &[br#"fn append_one(window: &Slots<u64, 1>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len == 0_u64;
   ensures forall kept(k in 0_u64..window^.len): window^[k] unchanged;
 } {

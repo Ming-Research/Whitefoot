@@ -587,10 +587,11 @@ against the host's production of an outcome:
   execution reaches. No statement of parts L1 or L12 yet says that code
   that starts no overlapped run gives no strand a copy.
 - **EFF-1's order of conditions.** The rule judges each entry in written
-  order: a read entry stands after no write entry, then its root, its steps
-  and a repeated path. The entries another entry covers come after every entry
-  has passed those. A read entry after a write entry is rejected at the
-  complete row.
+  order: a read entry stands after no write entry, then its root, its steps,
+  its place in the order of its category (`Entry.after`) and a repeated path.
+  The entries another entry covers come after every entry has passed those. A
+  read entry after a write entry, and an entry out of its category's order,
+  are rejected at the complete row.
 - **EFF-1's steps by type.** Each field named below an effect path's root is
   a deferred use EFF-1 judges by its owner's type, and a path continues only
   through the steps its root's type supplies, so a row naming `values.cap` of

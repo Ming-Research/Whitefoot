@@ -954,13 +954,23 @@ def fences_of(lines):
     return result
 
 
+ENTRIES = re.compile(r"(?:reads|writes)\([^()]*\)(?:, (?:reads|writes)\([^()]*\))*")
+
+
+def without_entry_order(record):
+    """A record with each effect row's entries in one order. The library's rows
+    are the active specification's text until the switch, and the draft's EFF-1
+    orders the entries of a category."""
+    return ENTRIES.sub(lambda row: ", ".join(sorted(row[0].split(", "))), record)
+
+
 def host_errors(root, core, appendix):
     """Appendix B against the library, and the core against appendix B (README).
 
     Appendix B's first fence is the host modules' graph rows, each a row of
     lib/std/modules.wfg. Each module of those rows, in their order, has its
-    marker line, then its record's fence, which equals its lib/std record byte
-    for byte, then a table with one row per opaque struct the record declares.
+    marker line, then its record's fence, which equals its lib/std record but
+    for the order of an effect row's entries, then a table with one row per opaque struct the record declares.
     The core names none of the records' declarations outside the rows of the
     naming tables name_errors exempts and grammar fences: in prose and in
     another table's row inside backticks, in any other fence as an identifier.
@@ -1016,7 +1026,7 @@ def host_errors(root, core, appendix):
         path = LIBRARY / module / "module.wfm"
         if not (root / path).is_file():
             errors.append(f"{where(at)}: std::{module} has no record {path}")
-        elif record[1] != (root / path).read_text():
+        elif without_entry_order(record[1]) != without_entry_order((root / path).read_text()):
             errors.append(f"{where(record[0])}: the record of std::{module} differs from {path}")
         opaque = set()
         for line in record[1].splitlines():
@@ -1708,6 +1718,17 @@ def self_test():
             errors, _ = check(root)
             if not any(message in error for error in errors):
                 failures.append(f"{fault}: expected a failure naming '{message}', got {errors}")
+        # A host record whose effect row differs from the library's in the
+        # order of its entries alone, which the draft's EFF-1 reorders.
+        root = Path(scratch) / "entry-order"
+        write_fixture(root)
+        for path, row in ((LIBRARY / "clock/module.wfm", "writes(tick.b), writes(tick.a);"),
+                          (APPENDIX, "writes(tick.a), writes(tick.b);")):
+            text = (root / path).read_text()
+            (root / path).write_text(text.replace("writes(tick);", row))
+        errors, _ = check(root)
+        if errors:
+            failures.append(f"a host record with its effect entries reordered: got {errors}")
         # A map file with the header of the map before parts.
         root = Path(scratch) / "old-header"
         write_fixture(root)

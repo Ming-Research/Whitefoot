@@ -185,7 +185,10 @@ of the standard library's graph. For each module of those rows, in their
 order, it has:
 
 - the marker line ``std::<m>`, the record `<m>/module.wfm`:``;
-- the record's fence, equal byte for byte to `lib/std/<m>/module.wfm`;
+- the record's fence, equal byte for byte to `lib/std/<m>/module.wfm`, but for
+  the order of an effect row's entries, which the active specification's text
+  of the same records does not follow; the switch writes the draft's order in
+  `lib/std`;
 - the module's host calls, each stated as the outcomes the host may produce and
   the histories of chapter 9's host execution events the module permits;
 - a table headed `| Opaque struct | Changes by itself |` with one row
@@ -197,8 +200,8 @@ The check holds:
 
 - Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
   graph rows' modules, in their order.
-- Each record's fence equals its `lib/std` record, so the compiler's own check
-  of the library's records judges the appendix's text.
+- Each record's fence equals its `lib/std` record but for that order, so the
+  compiler's own check of the library's records judges the appendix's text.
 - Each opaque struct of a record has exactly one row in its module's table,
   every row names one, and its cell is `yes` or `no`.
 - Outside the three tables and the grammar, `kernel-spec.md` names no struct,

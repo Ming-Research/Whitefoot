@@ -241,6 +241,39 @@ pub(crate) fn records(
         .collect()
 }
 
+/// The effect rows of host module records that the active specification's
+/// text writes out of the draft's order of entries [EFF-1], each with that
+/// order. The switch to the draft (#480) writes them in `lib/std` and removes
+/// this table.
+const DRAFT_ROWS: [(&str, &str); 2] = [
+    ("reads(cancel), reads(source)", "reads(source), reads(cancel)"),
+    ("reads(cancel), reads(address)", "reads(address), reads(cancel)"),
+];
+
+/// The library records that differ under the draft's rules, each with its
+/// path and both texts.
+static DRAFT_RECORDS: std::sync::LazyLock<Vec<(&str, &str, String)>> = std::sync::LazyLock::new(|| {
+    RECORDS
+        .iter()
+        .map(|&(path, text)| {
+            let draft = DRAFT_ROWS
+                .iter()
+                .fold(text.to_owned(), |text, (active, draft)| text.replace(active, draft));
+            (path, text, draft)
+        })
+        .filter(|(_, active, draft)| draft != active)
+        .collect()
+});
+
+/// `input` as the draft's rules read it: a record this compiler carries in
+/// the draft's text, and any other as it is.
+pub(crate) fn under_the_draft(input: crate::SourceInput<'_>) -> crate::SourceInput<'_> {
+    DRAFT_RECORDS
+        .iter()
+        .find(|(path, active, _)| *path == input.logical_path() && active.as_bytes() == input.bytes())
+        .map_or(input, |(_, _, draft)| input.with_bytes(draft.as_bytes()))
+}
+
 /// The host modules [PRE-2], by their paths below the standard library: the
 /// modules whose functions have no Whitefoot definition, the build supplying
 /// each from the runtime units.
@@ -508,6 +541,26 @@ mod tests {
                 .and_then(|rest| rest.split("```\n").next())
                 .expect("PRE-2 states every host module's record");
             assert_eq!(stated, *text, "{path} is the PRE-2 text");
+        }
+    }
+
+    /// [PRE-2] under the draft's rules each host module's record is the text
+    /// of the draft's appendix B, and no other record changes.
+    #[test]
+    fn the_host_modules_are_the_drafts_text_under_its_rules() {
+        let appendix = include_str!("../../spec/next/kernel-appendix.md");
+        for (path, text) in RECORDS {
+            let input = crate::SourceInput::new(path, text.as_bytes());
+            let read = super::under_the_draft(input).bytes();
+            let host = HOST_MODULES
+                .iter()
+                .any(|module| *path == format!("std/{module}/module.wfm"));
+            if host {
+                let read = std::str::from_utf8(read).expect("text");
+                assert!(appendix.contains(&format!("```\n{read}```\n")), "{path} is the draft's text");
+            } else {
+                assert_eq!(read, text.as_bytes(), "{path} has one text");
+            }
         }
     }
 

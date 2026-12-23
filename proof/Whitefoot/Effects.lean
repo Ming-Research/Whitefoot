@@ -60,16 +60,28 @@ path has no dereference step. -/
 def Entry.spell (e : Entry) : WrittenEntry :=
   { cat := e.cat, base := e.root, suffixes := e.steps.flatMap RStep.spell }
 
--- spec EFF-1 956fd565ed070f69
-/-- A row's canonical order: every read entry before every write entry, each
-in written argument order, the order of their roots among the parameters.
-A category may appear more than once, and the empty row has the one spelling
-`pure`. -/
-def EffRow.canonical (params : List String) (row : EffRow) : EffRow :=
-  let rank := fun (e : Entry) => params.findIdx (· == e.root)
-  let byParam := fun (es : EffRow) => (List.range params.length).flatMap fun (i : Nat) =>
-    es.filter fun e => rank e == i
-  byParam (row.filter (·.cat == .reads)) ++ byParam (row.filter (·.cat == .writes))
+/-- A step as it is written [FORM-2]. -/
+def EffStep.text : EffStep → String
+  | .dot x => "." ++ x
+  | .payload v f => "." ++ v ++ "." ++ f
+  | .index x => "[" ++ x ++ "]"
+  | .range lo hi => "[" ++ lo ++ ".." ++ hi ++ "]"
+
+/-- An entry's path as it is written. -/
+def Entry.text (e : Entry) : String :=
+  String.join (e.spell.base :: e.spell.suffixes.map EffStep.text)
+
+-- spec EFF-1 63f73e752f12b7ad
+/-- Whether `o` comes after `e` in a row's canonical order, for two entries of
+one category over the reference parameters `params`: `o`'s parameter comes
+after `e`'s, or both have one parameter and `o`'s path has the greater bytes.
+A path's bytes are its characters, since every token of one is ASCII
+[FORM-3]. Every read entry stands before every write entry, which
+`eff1Check` judges on its own; a category may appear more than once, and the
+empty row has the one spelling `pure`. -/
+def Entry.after (params : List String) (o e : Entry) : Bool :=
+  let rank := fun (x : Entry) => params.findIdx (· == x.root)
+  decide (rank e < rank o) || (rank e == rank o && decide (e.text < o.text))
 
 -- spec EFF-1 0c781a2e5bb7928f
 -- spec EFF-1 beb8217f267ada17
@@ -109,13 +121,13 @@ inductive Eff1Why where
   /-- Covered by the entry of this place in written order, redundant
   [DIAG-1], repaired by deleting the covered entry [DIAG-5]. -/
   | covered (coverer : Nat)
-  /-- A read entry after a write entry, or an entry that differs from the
-  canonical row's entry at that place (`EffRow.canonical`). The rejection's
-  site is the complete row; the entry is the first out of order. -/
+  /-- A read entry after a write entry, or an entry that an earlier one of its
+  category comes after (`Entry.after`). The rejection's site is the complete
+  row; the entry is the first out of order. -/
   | notCanonical
   deriving DecidableEq, Repr
 
--- spec EFF-1 3032e3771f59cd1b
+-- spec EFF-1 a4a3329bef29e594
 /-- An EFF-1 rejection, at the entry of this place in written order, and for
 one out of order at the complete row. -/
 structure Eff1Fail where
@@ -134,14 +146,14 @@ def firstUnsupplied {T : Type} [TypeSys T] : T → List RStep → Nat → Option
     | none => some k
 
 -- spec EFF-1 faadb09654cc7c89
--- spec EFF-1 6601a5d101c502ea
+-- spec EFF-1 9ca02c676835e36e
 /-- EFF-1's judgment of a row over the callable's parameters `params`: each
 entry in written order stands after no write entry where it is a read entry,
 names a path rooted at a reference parameter of the same callable, continues
-only through steps its type supplies (`firstUnsupplied`) and appears once in
-its category; then no entry in written order is covered by another entry of
-the row, reported with the first covering entry in written order; then the
-row is the one spelling of its entries, their canonical order. -/
+only through steps its type supplies (`firstUnsupplied`), has no earlier entry
+of its category that comes after it (`Entry.after`) and appears once in its
+category; then no entry in written order is covered by another entry of the
+row, reported with the first covering entry in written order. -/
 def eff1Check {T : Type} [TypeSys T] (params : List (Param T)) (row : EffRow) : Option Eff1Fail :=
   let refParams := (params.filter fun p => p.mode != .owned).map (·.name)
   let idx := List.range row.length
@@ -153,6 +165,7 @@ def eff1Check {T : Type} [TypeSys T] (params : List (Param T)) (row : EffRow) : 
       else if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
       else if let some k := (params.find? (·.name == e.root)).bind (fun p => firstUnsupplied p.type e.steps 0) then
         some ⟨i, .stepNotSupplied k⟩
+      else if (row.take i).any (fun o => o.cat == e.cat && o.after refParams e) then some ⟨i, .notCanonical⟩
       else if (idx.filter fun (j : Nat) => decide (j < i) && (row[j]? : Option Entry) == some e).length > 0 then
         some ⟨i, .repeated⟩
       else none
@@ -160,12 +173,7 @@ def eff1Check {T : Type} [TypeSys T] (params : List (Param T)) (row : EffRow) : 
     (idx.find? fun (j : Nat) => j != i && (match (row[i]? : Option Entry), (row[j]? : Option Entry) with
       | some e, some o => e.coveredBy o && o != e
       | _, _ => false)).map fun j => ⟨i, .covered j⟩
-  match (fails ++ covers).head? with
-  | some x => some x
-  | none =>
-    let canon := EffRow.canonical refParams row
-    (idx.find? fun (i : Nat) => (row[i]? : Option Entry) != (canon[i]? : Option Entry)).map
-      fun i => ⟨i, .notCanonical⟩
+  (fails ++ covers).head?
 
 -- spec EFF-2 eecb334e8b6a26fc
 -- spec EFF-2 4640612369e2eed7
