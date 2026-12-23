@@ -9,8 +9,10 @@
 //! the relations the new formation formed, and the test asks the state.
 
 mod adversarial;
+mod invariants;
 mod probes;
 pub(crate) mod redundancy;
+mod truths;
 
 use std::collections::BTreeMap;
 
@@ -18,15 +20,15 @@ use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrProof};
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::derive::join::{bounded_places, bounds};
-use crate::semantic::kernel::derive::number::Num;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis, interval, judge, judge_with};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
-use crate::semantic::kernel::relation::{Atom, CompareOp, Exact, Formed, Linear, Read, Relation, Sum, Written, compare};
+use crate::semantic::kernel::relation::{Atom, CompareOp, Formed, Linear, Read, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, ValueId};
-use crate::semantic::kernel::stand_in;
 use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::model::CheckedType;
 
 use super::with_semantics;
 
@@ -71,17 +73,14 @@ fn formed<'r>(records: &'r [FormationRecord], site: Site, node: &NodePath) -> &'
 /// A relation over the values its reads name at `point`.
 fn over_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -> Relation<ValueId> {
     relation
-        .map_keys(&mut |read| Linear {
-            terms: vec![(
+        .map_keys(&mut |read| {
+            Linear::term(
                 state
                     .value_of(point, read)
                     .expect("a read")
                     .unwrap_or_else(|| panic!("the state names {read:?}")),
-                1,
-            )],
-            constant: 0,
+            )
         })
-        .expect("within i128")
 }
 
 fn block_id(block: usize) -> IrBlockId {
@@ -116,8 +115,7 @@ fn the_first_concurrent_program_refutes_a_zero_trip_loop() {
         };
         // Only the first test sees the lower endpoint as the binder. The
         // same source exit is reachable after the loop body has run.
-        let zero_trips = compare(&Sum::term(counted.lower), Written::GreaterEqual, &Sum::term(counted.upper))
-            .expect("the two endpoints form a comparison");
+        let zero_trips = compare(&Sum::term(counted.lower), Written::GreaterEqual, &Sum::term(counted.upper));
         let result = judge(&mut state, counted.entry, &zero_trips).expect("the comparison is judged");
         assert_eq!(result.outcome, expected);
     }
@@ -125,7 +123,7 @@ fn the_first_concurrent_program_refutes_a_zero_trip_loop() {
 
 #[test]
 fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
-    use crate::semantic::kernel::{sources::branches, wait_restoration::prepared_state};
+    use crate::semantic::kernel::{truth, wait_restoration::prepared_state};
 
     let source = include_bytes!("../../../../tests/programs/bound_context_block_end.wf");
     let recording = Recording::keeping(&["wait_until_set"]);
@@ -152,7 +150,7 @@ fn the_first_concurrent_program_has_its_guard_at_atomic_body_entry() {
         .expect("the program has an atomic guard");
     let mut state = prepared_state(kept).expect("the state and facts form");
     let guard = state.class(guard).expect("the guard has a value");
-    let facts = branches::truth(&mut state, guard, true).expect("the guard forms a relation");
+    let facts = truth::facts(&mut state, guard, true).expect("the guard forms a relation");
     let [Fact::Relation(condition)] = facts.as_slice() else {
         panic!("one condition for the guard: {facts:?}");
     };
@@ -199,17 +197,27 @@ fn wait_restoration_reads_the_checked_bound_join_locations() {
         let exit = sites.iter().find(|site| matches!(site.kind, WaitSiteKind::AtomicExit { .. })).expect("an atomic exit");
         assert_eq!(start.region, join.region);
         assert_eq!(join.block, exit.block);
+        // [WAIT-3] The join is this start's own delivery. Its instructions
+        // carry the starting statement's region, and the first instruction
+        // after them is the one the plan joins before.
+        let launch = &kept.form.blocks[start.block.index()].instructions[start.index];
+        let body = &kept.form.blocks[join.block.index()];
+        assert!(matches!((launch, body.instructions.get(join.index)), (
+            IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start: launched, .. }),
+            Some(IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start: awaited, .. })),
+        ) if launched == awaited), "the join site is the start's delivery");
+        let after = (join.index..body.instructions.len())
+            .find(|&index| body.origins[index].statement != join.region)
+            .expect("an instruction follows the delivery");
         if statement == Some(2) {
-            let body = &kept.form.blocks[join.block.index()];
             let read = body.instructions.iter().zip(&body.origins).position(|(instruction, origin)| {
                 matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Read { .. }))
                     && kept.names.nodes[origin.node.index()].as_deref() == Some("pending")
             }).expect("the first use reads pending");
-            assert_eq!(join.index, read, "join before the first read of pending");
+            assert_eq!(after, read, "join before the first read of pending");
         } else {
-            let body = &kept.form.blocks[join.block.index()];
             assert_eq!(join.index, exit.index);
-            assert!(matches!(body.instructions.get(join.index), Some(IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))));
+            assert!(matches!(body.instructions.get(after), Some(IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))));
         }
     }
 }
@@ -420,21 +428,34 @@ fn an_add_after_a_join_does_not_recompute_it() {
     assert!(seen);
 }
 
-/// The point of the local invariant `name` in `form`.
-fn invariant_point(form: &IrFunction, name: &str) -> (Point, NodePath) {
-    for (block, body) in form.blocks.iter().enumerate() {
-        for (index, instruction) in body.instructions.iter().enumerate() {
-            if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) = instruction
-                && proof.name == name
-            {
-                return (
-                    Point {
-                        block: block_id(block),
-                        index,
-                    },
-                    proof.node_path.clone(),
-                );
+/// The point where the local invariant `name` of `kept` is owed, its
+/// record's [REL-3], with its node: the state there holds the invariant only
+/// where earlier facts give it, the walk publishing it from the next point
+/// on once derived.
+fn invariant_point(kept: &KeptForm, name: &str) -> (Point, NodePath) {
+    for (block, body) in kept.form.blocks.iter().enumerate() {
+        for instruction in &body.instructions {
+            let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) = instruction else {
+                continue;
+            };
+            if proof.name != name {
+                continue;
             }
+            let owed = body.instructions.iter().position(|instruction| {
+                matches!(
+                    instruction,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record }))
+                        if kept.function.obligations.get(*record as usize).is_some_and(|record| record.site == proof.node_path)
+                )
+            });
+            let index = owed.unwrap_or_else(|| panic!("{name}'s record is owed in its block"));
+            return (
+                Point {
+                    block: block_id(block),
+                    index,
+                },
+                proof.node_path.clone(),
+            );
         }
     }
     panic!("{name} is a local invariant of the form");
@@ -447,14 +468,14 @@ fn invariant_point(form: &IrFunction, name: &str) -> (Point, NodePath) {
 /// form gives it; the join records `v - x - y <= 1`, the other input's `-y`
 /// bounded by the requirement `y >= 1`, and the basis decides
 /// `v - y <= x + 1` with no join probed.
-/// The `+` rows' results are the stand-in's facts.
+/// The `+` rows' results are the operation table's facts.
 #[test]
 fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
     let items = "fn step(x: u64, y: u64, flag: Bool) -> r: u64 pure contract {\n  requires x <= 100_u64;\n  requires y >= 1_u64;\n  requires y <= 10_u64;\n} {\n  let v = x;\n  if flag {\n    let t = v + y;\n    set v = t + 1_u64;\n  }\n  invariant sum: v - y <= x + 1_u64;\n  return v;\n}\n";
     let (kept, records) = checked(items, "step");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
-    let (point, node) = invariant_point(&kept.form, "sum");
+    invariants::walk(&kept, &mut state, Shortcuts::On);
+    let (point, node) = invariant_point(&kept, "sum");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
 }
@@ -463,14 +484,14 @@ fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
 /// container its inputs leave at different values: after `swap` in one arm
 /// `first.len` is `second`'s old length, each at most 3 by a branch, so the
 /// join records `first.len <= 3` and the basis decides it with no join
-/// probed. The branch conditions are the stand-in's facts.
+/// probed. The branch conditions are the fact sources'.
 #[test]
 fn a_join_bounds_a_measure_its_inputs_change() {
     let items = "fn trade(flag: Bool) -> r: u64 pure {\n  let first = ring_new::<u64, 4>();\n  let second = ring_new::<u64, 4>();\n  let a = first.len;\n  let b = second.len;\n  if a <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if b <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if flag {\n    swap(first: &first, second: &second);\n  }\n  invariant small: first.len <= 3_u64;\n  return a;\n}\n";
     let (kept, records) = checked(items, "trade");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
-    let (point, node) = invariant_point(&kept.form, "small");
+    invariants::walk(&kept, &mut state, Shortcuts::On);
+    let (point, node) = invariant_point(&kept, "small");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
     let join = the_join(&kept.form, &state);
@@ -485,7 +506,7 @@ fn a_measure_read_only_after_a_join_is_no_place_of_it() {
     let items = "fn trade(flag: Bool) -> r: u64 pure {\n  let first = ring_new::<u64, 4>();\n  let second = ring_new::<u64, 4>();\n  if flag {\n    swap(first: &first, second: &second);\n  }\n  invariant small: first.len <= 3_u64;\n  return 0_u64;\n}\n";
     let (kept, records) = checked(items, "trade");
     let mut state = kept.state().expect("the state forms");
-    let (point, node) = invariant_point(&kept.form, "small");
+    let (point, node) = invariant_point(&kept, "small");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     let length = only_value(&goal);
     assert!(matches!(state.node(length), Node::Select { .. }), "{:?}", state.node(length));
@@ -513,11 +534,11 @@ fn values_of(goal: &Relation<ValueId>) -> Vec<ValueId> {
 
 /// `left <= right` over values and integers.
 fn at_most(left: &Sum<ValueId>, right: &Sum<ValueId>) -> Relation<ValueId> {
-    compare(left, Written::LessEqual, right).expect("within i128")
+    compare(left, Written::LessEqual, right)
 }
 
 fn constant(value: i128) -> Sum<ValueId> {
-    Sum::constant(Exact::from(value))
+    Sum::constant(Num::from(value))
 }
 
 /// [STATE-4] an arm form is a comparison an input states over values that
@@ -525,14 +546,14 @@ fn constant(value: i128) -> Sum<ValueId> {
 /// one input passes `m` gives the form `m - n`, which the other input does
 /// not bound, and no form over the joined `x`, so the basis does not decide
 /// `x <= n`. Probing the join's choice proves it. The branch conditions are
-/// the stand-in's facts.
+/// the fact sources'.
 #[test]
 fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
     let items = "fn chosen(m: u64, n: u64, flag: Bool) -> r: u64 pure {\n  let x = 0_u64;\n  if flag {\n    if m <= n {\n      set x = m;\n    } else {\n      return 0_u64;\n    }\n  } else {\n    set x = n;\n  }\n  invariant below: x <= n;\n  return x;\n}\n";
     let (kept, records) = checked(items, "chosen");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
-    let (point, node) = invariant_point(&kept.form, "below");
+    invariants::walk(&kept, &mut state, Shortcuts::On);
+    let (point, node) = invariant_point(&kept, "below");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
     assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
@@ -546,7 +567,7 @@ fn an_integer_selection_is_an_arm_form() {
     let items = "fn chosen(t: u64) -> r: u64 pure {\n  let x = 0_u64;\n  match t {\n    3_u64 => {\n      set x = 1_u64;\n    }\n    4_u64 => {\n      set x = 2_u64;\n    }\n    else => {\n      return 0_u64;\n    }\n  }\n  invariant top: t <= 4_u64;\n  return x;\n}\n";
     let (kept, records) = checked(items, "chosen");
     let mut state = kept.state().expect("the state forms");
-    let (point, node) = invariant_point(&kept.form, "top");
+    let (point, node) = invariant_point(&kept, "top");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
 }
@@ -563,10 +584,10 @@ fn states(fact: &Fact, terms: &[(ValueId, i128)], constant: i128) -> bool {
         return false;
     };
     let mut held = atom.terms().to_vec();
-    held.sort_unstable();
-    let mut wanted = terms.to_vec();
-    wanted.sort_unstable();
-    held == wanted && atom.constant() == constant && atom.op() == CompareOp::Le
+    held.sort_unstable_by_key(|(value, _)| *value);
+    let mut wanted = terms.iter().map(|(value, c)| (*value, Num::from(*c))).collect::<Vec<_>>();
+    wanted.sort_unstable_by_key(|(value, _)| *value);
+    held == wanted && *atom.constant() == Num::from(constant) && atom.op() == CompareOp::Le
 }
 
 /// [STATE-4, DER-3] a join leaves out an input only where the basis finds
@@ -602,7 +623,7 @@ fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
         let split = vec![
             Fact::Relation(at_most(&Sum::term(m), &constant(4))),
             Fact::Relation(at_most(&constant(4), &Sum::term(m))),
-            Fact::Relation(compare(&Sum::term(m), Written::NotEqual, &constant(4)).expect("within i128")),
+            Fact::Relation(compare(&Sum::term(m), Written::NotEqual, &constant(4))),
         ];
         let four = at_most(&Sum::term(n), &constant(4));
         let records_four = |state: &mut State<'_>, left: Vec<Fact>| {
@@ -638,7 +659,7 @@ fn an_arm_form_comes_from_a_fact_the_fork_does_not_hold() {
         let m = *second.iter().find(|value| **value != n).expect("m");
         let join = the_join(form, state);
         let mut sum = Sum::term(n);
-        sum.add_term(m, &Exact::from(1));
+        sum.add_term(m, &Num::from(1));
         let shared = Fact::Relation(at_most(&sum, &constant(4)));
         let inputs = vec![
             vec![
@@ -662,6 +683,44 @@ fn an_arm_form_comes_from_a_fact_the_fork_does_not_hold() {
     assert!(checked_join);
 }
 
+/// [STATE-4] a join records no bound of an enum's tag that its variants
+/// already give: with one input stating `tag <= 0` and the other `tag == 1`,
+/// the join of a function over a two-variant enum records no `tag <= 1`, and
+/// over a three-variant one records it.
+#[test]
+fn a_join_records_no_bound_the_variants_of_an_enum_give() {
+    for (variants, narrower) in [("Low();\n  High();", false), ("Low();\n  High();\n  Top();", true)] {
+        let items = format!(
+            "enum Level {{\n  {variants}\n}}\n\nfn probe(level: Level, flag: Bool) -> r: u64 pure {{\n  let x = 0_u64;\n  if flag {{\n    set x = 1_u64;\n  }}\n  return x;\n}}\n"
+        );
+        let (kept, _) = checked(&items, "probe");
+        let mut state = kept.state().expect("the state forms");
+        let join = the_join(&kept.form, &state);
+        let mut tags = Vec::new();
+        for root in state.binding_roots() {
+            let value = state.value_at(Point { block: join, index: 0 }, root, &[]).expect("a value");
+            if let Some(value) = value
+                && matches!(state.type_of(value), Some(CheckedType::Nominal(_)))
+            {
+                tags.push(state.tag(value).expect("a tag"));
+            }
+        }
+        let [tag] = tags[..] else {
+            panic!("one enum value: {tags:?}");
+        };
+        let inputs = [
+            vec![Fact::Relation(at_most(&Sum::term(tag), &constant(0)))],
+            vec![
+                Fact::Relation(at_most(&Sum::term(tag), &constant(1))),
+                Fact::Relation(at_most(&constant(1), &Sum::term(tag))),
+            ],
+        ];
+        let recorded = bounds(&mut state, join, &inputs).expect("bounds").facts;
+        let named = recorded.iter().any(|fact| states(fact, &[(tag, 1)], -1));
+        assert_eq!(named, narrower, "{variants}: {recorded:?}");
+    }
+}
+
 /// [STATE-4] a join reads another join's bound where it names a connected
 /// value and follows it no further, and reads the type ranges of the values
 /// connected. In `reach`, the first join records `x - x0 <= 1` and the fact
@@ -676,15 +735,15 @@ fn a_join_reads_another_join_s_bound_without_following_it_and_reads_type_ranges(
     let items = "fn reach(x0: u64, flag: Bool, other: Bool) -> r: u64 pure contract {\n  requires x0 <= 1000_u64;\n} {\n  let x = x0;\n  if flag {\n    set x = x + 1_u64;\n  }\n  if x0 <= 10_u64 {\n    let y = if other {\n      give x;\n    } else {\n      give 0_u64;\n    }\n    invariant small: y <= 11_u64;\n    return y;\n  }\n  return 0_u64;\n}\n";
     let (kept, records) = checked(items, "reach");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
-    let (point, node) = invariant_point(&kept.form, "small");
+    invariants::walk(&kept, &mut state, Shortcuts::On);
+    let (point, node) = invariant_point(&kept, "small");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
     let items = "fn diff(a: u64, b: u64, flag: Bool) -> r: u64 pure contract {\n  requires b <= a;\n} {\n  let x = a;\n  if flag {\n    set x = a - b;\n  }\n  invariant below: x <= a;\n  return x;\n}\n";
     let (kept, records) = checked(items, "diff");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
-    let (point, node) = invariant_point(&kept.form, "below");
+    invariants::walk(&kept, &mut state, Shortcuts::On);
+    let (point, node) = invariant_point(&kept, "below");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     let facts = state.facts(point).expect("facts");
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{facts:?}");
@@ -710,8 +769,8 @@ fn a_kept_state_form_is_carried_and_read_by_the_next_join() {
     let items = "fn down(x0: u64, flag: Bool, other: Bool) -> r: u64 pure contract {\n  requires x0 >= 1_u64;\n  requires x0 <= 10_u64;\n} {\n  let x = x0;\n  if flag {\n    set x = x - 1_u64;\n  }\n  if other {\n    set x = x + 1_u64;\n  }\n  invariant below: x <= 11_u64;\n  return x;\n}\n";
     let (kept, records) = checked(items, "down");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
-    let (point, node) = invariant_point(&kept.form, "below");
+    invariants::walk(&kept, &mut state, Shortcuts::On);
+    let (point, node) = invariant_point(&kept, "below");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     let facts = state.facts(point).expect("facts");
     let x2 = values_of(&goal)[0];
@@ -752,9 +811,9 @@ fn at_the_gap(beside: impl Fn(ValueId) -> Fact, run: impl Fn(&mut State<'_>, Poi
         }
         let (x, y, z) = (values["ox"], values["oy"], values["oz"]);
         let mut difference = Sum::term(x);
-        difference.add_term(y, &Exact::from(-1_i128));
+        difference.add_term(y, &Num::from(-1_i128));
         state.add(point, Fact::Relation(at_most(&difference, &constant(3))));
-        let apart = compare(&difference, Written::NotEqual, &constant(3)).expect("within i128");
+        let apart = compare(&difference, Written::NotEqual, &constant(3));
         state.add(point, Fact::Relation(apart));
         state.add(point, beside(z));
         run(state, point, goal);
@@ -824,7 +883,7 @@ type FactsAtClose = dyn Fn(ValueId, ValueId, ValueId) -> Vec<Fact>;
 /// `x - y` over the values x and y.
 fn difference(x: ValueId, y: ValueId) -> Sum<ValueId> {
     let mut difference = Sum::term(x);
-    difference.add_term(y, &Exact::from(-1_i128));
+    difference.add_term(y, &Num::from(-1_i128));
     difference
 }
 
@@ -841,7 +900,7 @@ fn difference(x: ValueId, y: ValueId) -> Sum<ValueId> {
 fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
     let either = |x: ValueId, y: ValueId, _: ValueId| {
         let low = at_most(&difference(x, y), &constant(1));
-        let two = compare(&difference(x, y), Written::Equal, &constant(2)).expect("within i128");
+        let two = compare(&difference(x, y), Written::Equal, &constant(2));
         vec![Fact::Relation(Relation::Or(vec![low, two]))]
     };
     let far = |x: ValueId, y: ValueId, _: ValueId| vec![Fact::Relation(at_most(&constant(5), &difference(x, y)))];

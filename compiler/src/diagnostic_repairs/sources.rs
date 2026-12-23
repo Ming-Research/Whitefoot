@@ -1,8 +1,11 @@
 //! The words of the repairs the new checker's goals carry [DIAG-5]: a
 //! refuted goal's changes what reaches the construct; an unproved goal's
 //! offers the routes what it reads admits (decision
-//! `repair-routes-follow-the-goal`). The construct and the goal are spelled
-//! by the caller, each value as written or described in words.
+//! `repair-routes-follow-the-goal`); a goal over a ceiling of the derivation
+//! moves the computation that reaches it out (decision
+//! `over-ceiling-goal-moves-its-computation-out`). The construct and the
+//! goal are spelled by the caller, each value as written or described in
+//! words.
 
 /// A refuted goal's repair: what reaches the construct changes.
 pub(crate) fn change_what_reaches(construct: &str, goal: &str) -> String {
@@ -16,6 +19,21 @@ pub(crate) fn add_requirement(goal: &str) -> String {
     format!("add `requires {goal};` to the function, so that each caller establishes it")
 }
 
+/// An unproved bound of a subscript a requirement reads: a requirement
+/// before it, since each is judged after the earlier ones alone.
+pub(crate) fn add_earlier_requirement(construct: &str, goal: &str) -> String {
+    format!(
+        "add `requires {goal};` to the contract ahead of the requirement that reads `{construct}`, so that each caller establishes it"
+    )
+}
+
+/// The same bound, stated by the later requirement `clause`.
+pub(crate) fn move_requirement(clause: &str, construct: &str, goal: &str) -> String {
+    format!(
+        "move `requires {clause};`, with any `define` it needs, ahead of the requirement that reads `{construct}`: it already gives `{goal}`"
+    )
+}
+
 /// An unproved goal inside a loop: a loop invariant.
 pub(crate) fn add_loop_invariant(goal: &str) -> String {
     format!("add an invariant that gives `{goal}` to the enclosing loop, so that each iteration establishes it")
@@ -27,7 +45,30 @@ pub(crate) fn add_callee_ensures(callee: &str, goal: &str) -> String {
 }
 
 /// An unproved goal: a guard that reaches the construct only where it
-/// holds.
-pub(crate) fn add_guard(construct: &str, goal: &str) -> String {
-    format!("guard `{construct}` with `if {goal} {{ ... }}`, so that it is reached only where `{goal}` holds")
+/// holds, which `condition` tests.
+pub(crate) fn add_guard(construct: &str, condition: &str, goal: &str) -> String {
+    format!("guard `{construct}` with `if {condition} {{ ... }}`, so that it is reached only where `{goal}` holds")
+}
+
+/// An unproved goal that names an enum's variant, which no `if` tests: the
+/// construct moves into the arms of a `match` where the goal holds.
+pub(crate) fn add_match(construct: &str, goal: &str) -> String {
+    format!("move `{construct}` into the arms of a `match` where `{goal}` holds, so that it is reached only there")
+}
+
+/// An unproved range clause, which no condition states [REL-1]: a loop
+/// before the construct establishes it.
+pub(crate) fn add_range_loop(construct: &str, clause: &str) -> String {
+    format!(
+        "establish `{clause}` before `{construct}` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another"
+    )
+}
+
+/// A goal over a ceiling of the derivation [DER-2]: the computation that
+/// reaches the construct moves into a function of its own, whose `ensures`
+/// hands over only what the goal reads, so that fewer facts reach it.
+pub(crate) fn move_computation_out(construct: &str, goal: &str) -> String {
+    format!(
+        "move the computation whose values reach `{construct}` into a function of its own whose `ensures` gives only what `{goal}` reads of its result, and call that function in its place, so that fewer facts reach the goal"
+    )
 }

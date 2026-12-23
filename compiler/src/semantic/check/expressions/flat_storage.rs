@@ -24,6 +24,7 @@ use super::super::references::RequiredReferent;
 /// [WIN-3] the restructuring a move out of a window slot or an array element
 /// names.
 const WIN3_NO_SLOT_MOVE: &str = "use take_back, remove_at, or swap [OP-10, OP-11]";
+use super::super::write_admission::WriteAdmission;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
 use super::{MutationTarget, PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
@@ -1449,15 +1450,16 @@ impl<'unit> Checker<'_, 'unit> {
                 bindings,
                 loop_depth,
             )?;
+            let mut admissions = Vec::with_capacity(container.resolved.members.len());
             for member in &container.resolved.members {
-                self.reject_unwritable_reference_target(context, node, member, bindings)?;
+                admissions.push(self.admit_element_write(context, node, member, bindings)?);
             }
             self.types
                 .check_mutation_target_class(check_context, node, container.root.ty)?;
             let mut effects = container.offsets.effects;
-            for member in &container.resolved.members {
+            for (member, admission) in container.resolved.members.iter().zip(&admissions) {
                 for path in self.effect_paths_for_place(node, member, bindings)? {
-                    effects.add_write(path);
+                    effects.add_write(path, admission);
                 }
             }
             let Some(declaration) = container.declaration else {
@@ -1470,6 +1472,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(MutationTarget {
                 declaration,
                 place: container.resolved,
+                admissions,
                 through_reference: None,
                 element: true,
                 target: CheckedSetTarget::Storage(container.root),
@@ -1543,16 +1546,6 @@ impl<'unit> Checker<'_, 'unit> {
             }
             CheckedIndexedPlace::Range(range) => {
                 effects = effects.union(range.offsets.effects);
-                for member in &range.resolved.members {
-                    let mut member = member.clone();
-                    member.path.push(PlaceStep::Index(offset_place));
-                    member
-                        .path
-                        .extend(range_path.iter().map(CheckedPlaceStep::place_step));
-                    for path in self.effect_paths_for_place(node, &member, bindings)? {
-                        effects.add_write(path);
-                    }
-                }
                 (
                     range.declaration,
                     range.resolved.clone(),
@@ -1579,12 +1572,18 @@ impl<'unit> Checker<'_, 'unit> {
         for step in range_path.iter().map(CheckedPlaceStep::place_step) {
             place.append_step(step);
         }
+        let mut admissions = Vec::with_capacity(place.members.len());
         for member in &place.members {
-            self.reject_unwritable_reference_target(context, node, member, bindings)?;
+            let admission = self.admit_element_write(context, node, member, bindings)?;
+            for path in self.effect_paths_for_place(node, member, bindings)? {
+                effects.add_write(path, &admission);
+            }
+            admissions.push(admission);
         }
         Ok(MutationTarget {
             declaration,
             place,
+            admissions,
             through_reference: None,
             element: true,
             target,
@@ -1605,30 +1604,31 @@ impl<'unit> Checker<'_, 'unit> {
     /// "a write is admitted only where ordinary ownership already admits it
     /// [SET-1]" -- so this refusal precedes the row comparison rather than
     /// following it.
-    fn reject_unwritable_reference_target(
+    fn admit_element_write(
         &self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
         place: &ResolvedPlace,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
+    ) -> Result<WriteAdmission, CheckStop> {
         let FunctionContext {
             check_context,
             function,
         } = context;
-        self.types
-            .reject_readonly_resolved_write(check_context, node, place, bindings)?;
+        let admission = self
+            .types
+            .admit_write(check_context, node, place, bindings)?;
         let PlaceRoot::Binding(binding) = place.root else {
-            return Ok(());
+            return Ok(admission);
         };
         if !bindings
             .values()
             .any(|local| local.binding == binding && local.mode.is_reference())
         {
-            return Ok(());
+            return Ok(admission);
         }
         if self.reference_row_writes(function, place, bindings)? {
-            return Ok(());
+            return Ok(admission);
         }
         self.types.declarations.issue_node(
             SemanticRule::Set1,

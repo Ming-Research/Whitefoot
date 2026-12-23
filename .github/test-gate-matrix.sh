@@ -22,7 +22,7 @@ fail() {
     exit 1
 }
 
-# output PLATFORMS -- the script's two lines for the platforms, in $work/out.
+# output PLATFORMS -- the script's output for the platforms, in $work/out.
 output() {
     sh "$script" "$1" > "$work/out" || fail "the script failed for $1"
     matrix=$(sed -n 's/^matrix=//p' "$work/out")
@@ -75,6 +75,165 @@ has "$matrix" "map(.group) == ($inventory | map(.group) | reduce .[] as \$g ([];
 output "$both"
 has "$jobs" 'map(select(endswith("(macos-15)"))) | length >= 1' 'a run asking for macOS has no macOS job'
 
+# A Lean proof change leaves the compiler and native tests' inputs alone.
+# The static group checks the repository, and proof.yml checks the proof.
+printf '%s\n' proof/Whitefoot.lean \
+    | sh "$script" "$linux" --changed > "$work/out" || fail 'could not scope a proof change'
+matrix=$(sed -n 's/^matrix=//p' "$work/out")
+jobs=$(sed -n 's/^jobs=//p' "$work/out")
+has "$matrix" 'map(.group) == ["static"]' 'a Lean proof change should run only static in the gate'
+has "$jobs" '. == ["static (ubuntu-24.04)"]' 'the gate verdict should require only the selected static job'
+
+scoped() {
+    printf '%s\n' "$@" | sh "$script" "$linux" --changed > "$work/out" || fail 'could not scope the matrix'
+    matrix=$(sed -n 's/^matrix=//p' "$work/out")
+}
+scoped docs/manual/01-program.md proof/Whitefoot.lean
+has "$matrix" 'map(.group) | unique == ["corpus","static"]' 'a manual edit needs the corpus'
+has "$matrix" 'map(select(.group == "corpus") | .shard) | sort == ["receipts","rest","walk-1/3","walk-2/3","walk-3/3"]' 'scoping lost a corpus part'
+for path in tests/conformance/manifest.jsonl .github/workflows/gate.yml unforeseen/input.txt; do
+    scoped proof/Whitefoot.lean "$path"
+    has "$matrix" "map(del(.os)) == $inventory" "$path did not keep the whole inventory"
+done
+
+# Use the same merge-base and net-diff path as an engine check. A reverted
+# compiler edit in a batch needs no compiler tests. A later move across the
+# boundary still includes the old compiler path, even if the last commit
+# only changes proof.
+repo=$work/batch
+git init -q -b main "$repo"
+batch_git() { git -C "$repo" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
+batch_commit() {
+    batch_git add -A
+    batch_git commit -qm "$1"
+}
+mkdir "$repo/proof" "$repo/compiler"
+printf 'source\n' > "$repo/compiler/example.rs"
+batch_commit main
+base=$(batch_git rev-parse HEAD)
+batch_git update-ref refs/remotes/origin/main "$base"
+printf 'temporary edit\n' >> "$repo/compiler/example.rs"
+batch_commit edit
+batch_git checkout -q "$base" -- compiler/example.rs
+printf 'proof\n' > "$repo/proof/Whitefoot.lean"
+batch_commit proof
+selected_base=$(cd "$repo" && GITHUB_ACTIONS=true sh "$here/merge-base.sh")
+[ "$selected_base" = "$base" ] || fail 'the batch scope did not start at main'
+batch_matrix() {
+    (cd "$repo" && sh "$script" "$linux" --changed "$1") > "$work/out"
+    matrix=$(sed -n 's/^matrix=//p' "$work/out")
+}
+batch_matrix "$selected_base"
+has "$matrix" 'map(.group) == ["static"]' 'a reverted compiler edit counted in the net change'
+# gate.yml chooses between the groups a change needs and every group by the
+# run's context: an engine candidate and an automatic pull request or branch
+# check select, and an author's manual run, a push to main, the weekly run (a
+# dispatch of main), a run asking for macOS and a head equal to its base take the full inventory.
+# The batch above changes only proof, so each answer is static alone or whole.
+tip=$(batch_git rev-parse HEAD)
+context() { # context PLATFORMS HEAD BASE EVENT REF WORKFLOW [CALL]
+    (cd "$repo" && env -u GATE_CALL -u GITHUB_WORKFLOW -u GITHUB_REF -u GITHUB_EVENT_NAME \
+        ${7:+GATE_CALL=$7} GITHUB_EVENT_NAME=$4 GITHUB_REF=$5 GITHUB_WORKFLOW=$6 \
+        sh "$script" "$1" --run "$2" "$3") > "$work/out" || fail "could not select for $4 on $5"
+    matrix=$(sed -n 's/^matrix=//p' "$work/out")
+}
+selects_static() { # selects_static EVENT REF WORKFLOW [CALL]
+    context "$linux" "$tip" "$selected_base" "$@"
+    has "$matrix" 'map(.group) == ["static"]' "$* did not select only the static group"
+}
+selects_all() { # selects_all EVENT REF WORKFLOW [CALL]
+    context "$linux" "$tip" "$selected_base" "$@"
+    has "$matrix" "map(del(.os)) == $inventory" "$* did not select the whole inventory"
+}
+selects_static workflow_dispatch refs/heads/main gate batch-call
+selects_static pull_request refs/pull/5/merge gate
+selects_static push refs/heads/feature gate
+# The engine's candidate on a branch ref selects as a pull request does.
+selects_static workflow_dispatch refs/heads/feature gate engine-call
+selects_all workflow_dispatch refs/heads/feature gate
+selects_all push refs/heads/main gate
+selects_all workflow_dispatch refs/heads/main weekly
+# weekly.yml's called gate takes every group only through the dispatch rule: its
+# event is the caller's workflow_dispatch on main and it passes no call. A copy
+# of the script without that rule must select static alone for that context,
+# which shows the context assertion above fails when the rule is lost.
+mutant=$work/mutant
+mkdir -p "$mutant/.github"
+cp "$here/../Makefile" "$mutant/Makefile"
+cp "$here/change-scope.sh" "$mutant/.github/change-scope.sh"
+sed 's/^    elif \[ -z "\$full" \] && \[ -z "\${GATE_CALL:-}" \] &&$/    elif false \&\&/' "$script" > "$mutant/.github/gate-matrix.sh"
+cmp -s "$script" "$mutant/.github/gate-matrix.sh" && fail 'the dispatch rule was not found in the script'
+(cd "$repo" && env -u GATE_CALL GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main GITHUB_WORKFLOW=weekly \
+    sh "$mutant/.github/gate-matrix.sh" "$linux" --run "$tip" "$selected_base") > "$work/out" || fail 'the script without the dispatch rule failed'
+matrix=$(sed -n 's/^matrix=//p' "$work/out")
+has "$matrix" 'map(.group) == ["static"]' 'without the dispatch rule the weekly context should select only static'
+context "$linux" "$tip" "$tip" workflow_dispatch refs/heads/main gate batch-call
+has "$matrix" "map(del(.os)) == $inventory" 'a head equal to its base did not select the whole inventory'
+context "$both" "$tip" "$selected_base" workflow_dispatch refs/heads/main gate batch-call
+has "$matrix" "map(select(.os == \"ubuntu-24.04\") | del(.os)) == $inventory and (map(select(.os == \"macos-15\")) | length) > 0" \
+    'a run asking for macOS did not select every group on both platforms'
+grep -q '^reason=This run requires the full inventory: the run asks for macOS' "$work/out" || fail 'the macOS run did not say why it is full'
+context "$linux" "$tip" "$selected_base" pull_request refs/pull/5/merge gate
+grep -q '^selected=\["static"\]$' "$work/out" || fail 'the selection did not name the selected groups'
+grep -q '^skipped=\["corpus","runtime","unit"\]$' "$work/out" || fail 'the selection did not name the skipped groups'
+if (cd "$repo" && sh "$script" "$linux" --run onlyone) > "$work/out" 2> "$work/err"; then
+    fail '--run accepted a missing base'
+fi
+# The head named on the command line is the commit whose changes are read: the
+# script diffs the checkout's HEAD, so a head that is not the checked-out commit
+# would select groups for a revision other than the one named. The first job
+# names the checked-out commit, and a mismatch is a wrong input, not a choice.
+earlier=$(batch_git rev-parse "$tip^")
+[ "$earlier" != "$tip" ] || fail 'the mismatch fixture has no earlier commit'
+if (cd "$repo" && env -u GATE_CALL GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/5/merge GITHUB_WORKFLOW=gate \
+    sh "$script" "$linux" --run "$earlier" "$selected_base") > "$work/out" 2> "$work/err"; then
+    fail '--run read the changes of the checked-out commit for a head that is not the checked-out commit'
+fi
+[ ! -s "$work/out" ] || fail '--run printed a matrix for a head that is not the checked-out commit'
+
+batch_git mv compiler/example.rs proof/example.rs
+batch_commit move
+printf 'proof edit\n' >> "$repo/proof/Whitefoot.lean"
+batch_commit proof-edit
+batch_matrix "$selected_base"
+has "$matrix" "map(del(.os)) == $inventory" 'moving a compiler input into proof lost its readers'
+if (cd "$repo" && sh "$script" "$linux" --changed missing-base) > "$work/out" 2> "$work/err"; then
+    fail 'an unreadable diff produced a matrix'
+fi
+[ ! -s "$work/out" ] && grep -q 'bad revision' "$work/err" || fail 'an unreadable diff failed for an unexpected reason'
+
+# A change to the manual and a proof file, read through the same net diff as a
+# real run, selects static and every part of the corpus group and nothing else.
+docs_repo=$work/docs-change
+git init -q -b main "$docs_repo"
+docs_git() { git -C "$docs_repo" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
+mkdir -p "$docs_repo/compiler" "$docs_repo/docs/manual" "$docs_repo/proof"
+printf 'source\n' > "$docs_repo/compiler/example.rs"
+printf 'manual\n' > "$docs_repo/docs/manual/a.md"
+docs_git add -A
+docs_git commit -qm base
+docs_base=$(docs_git rev-parse HEAD)
+printf 'edited\n' >> "$docs_repo/docs/manual/a.md"
+printf 'proof\n' > "$docs_repo/proof/Whitefoot.lean"
+docs_git add -A
+docs_git commit -qm docs
+docs_tip=$(docs_git rev-parse HEAD)
+(cd "$docs_repo" && env -u GATE_CALL GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/5/merge GITHUB_WORKFLOW=gate \
+    sh "$script" "$linux" --run "$docs_tip" "$docs_base") > "$work/out" || fail 'could not select a manual change by its net diff'
+matrix=$(sed -n 's/^matrix=//p' "$work/out")
+has "$matrix" 'map(.group) | unique == ["corpus","static"]' 'a manual and proof change by its net diff needs static and the corpus'
+has "$matrix" 'map(select(.group == "corpus") | .shard) | sort == ["receipts","rest","walk-1/3","walk-2/3","walk-3/3"]' 'the net diff lost a corpus part'
+grep -q '^skipped=\["runtime","unit"\]$' "$work/out" || fail 'the net diff did not name the skipped groups'
+# The same edit made in a compiler file next to it needs everything.
+printf 'edited\n' >> "$docs_repo/compiler/example.rs"
+docs_git add -A
+docs_git commit -qm compiler
+docs_tip=$(docs_git rev-parse HEAD)
+(cd "$docs_repo" && env -u GATE_CALL GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/5/merge GITHUB_WORKFLOW=gate \
+    sh "$script" "$linux" --run "$docs_tip" "$docs_base") > "$work/out" || fail 'could not select a compiler change by its net diff'
+matrix=$(sed -n 's/^matrix=//p' "$work/out")
+has "$matrix" "map(del(.os)) == $inventory" 'a compiler change beside a manual change did not select the whole inventory'
+
 # A stand-in inventory with one split group between two whole groups, so the
 # order and the one-whole-run-per-group rule do not depend on today's groups.
 mkdir "$work/bin"
@@ -95,6 +254,9 @@ standin "$both"
 has "$matrix" 'map(select(.os == "macos-15")) | map(.shard) == ["all","all","all"]' 'stand-in: macOS ran a part'
 standin "$macos"
 [ "$jobs" = '["a (macos-15)","b (macos-15)","c (macos-15)"]' ] || fail "stand-in macOS: wrong jobs $jobs"
+printf '%s\n' proof/Whitefoot.lean | PATH=$work/bin:$PATH sh "$script" "$macos" --changed > "$work/out"
+[ "$(sed -n 's/^jobs=//p' "$work/out")" = "$jobs" ] || fail 'unmapped groups did not trigger the full inventory'
+grep -qF 'groups with unmapped dependencies: ["a","b","c"]' "$work/out" || fail 'the matrix did not explain the unmapped groups'
 
 # An empty inventory is no gate: the script must not print an empty matrix.
 cat > "$work/bin/make" <<'STANDIN'
@@ -163,6 +325,19 @@ gate_make check-group GROUP=corpus SHARD=walk-2/3 || fail 'check-group corpus wa
 [ "$(sed -n '1s/ .*//p' "$work/make.out")" = check/corpus-walk ] || fail "a walk part runs under $(sed -n '1p' "$work/make.out")"
 grep -q 'SHARD=walk-2/3' "$work/make.out" || fail 'check-group does not hand its part to the group recipe'
 
+# Observe the whole corpus recipe's environment at its stage runner.
+# An ambient shard must never reduce the cases of a whole-group check.
+cat > "$work/corpus-environment" <<'STANDIN'
+#!/bin/sh
+printf '%s\n' "${WHITEFOOT_CONFORMANCE_SHARD-unset}"
+STANDIN
+chmod +x "$work/corpus-environment"
+WHITEFOOT_CONFORMANCE_SHARD=1/3 make -s -C "$root/compiler" --no-print-directory test-corpus \
+    SHARD=all CHECK_RUN="$work/corpus-environment" NO_CORE_DUMPS= > "$work/corpus-environment.out" \
+    || fail 'could not read the whole corpus environment'
+[ "$(cat "$work/corpus-environment.out")" = unset ] \
+    || fail "the whole corpus inherited WHITEFOOT_CONFORMANCE_SHARD=$(cat "$work/corpus-environment.out")"
+
 # A part the group does not have, a list of parts, an empty part and a group
 # with no parts are refused before any stage starts and print no label.
 for pair in 'unit 0/4' 'unit 5/4' 'unit walk-1/3' 'unit receipts' 'unit 1/3' 'corpus 1/4' 'corpus walk-4/3' 'corpus walk-1/4' \
@@ -186,12 +361,12 @@ fi
 # exact run share the second submake, and must use the build's Cargo profile.
 cat > "$work/profile" <<'PROFILE'
 #!/bin/sh
-printf '%s %s\n' "$3" "${CARGO_PROFILE_GATE_LTO-unset}"
+printf '%s %s %s\n' "$3" "${CARGO_PROFILE_GATE_LTO-unset}" "${CARGO_PROFILE_GATE_OPT_LEVEL-unset}"
 PROFILE
 chmod +x "$work/profile"
 unit_profile() (
     group=$1 shard=$2 environment=$3 os=$4 expected=$5
-    unset CARGO_PROFILE_GATE_LTO GITHUB_ACTIONS RUNNER_OS RUNNER_ENVIRONMENT
+    unset CARGO_PROFILE_GATE_LTO CARGO_PROFILE_GATE_OPT_LEVEL GITHUB_ACTIONS RUNNER_OS RUNNER_ENVIRONMENT
     if [ -n "$environment" ]; then
         export GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=$environment RUNNER_OS=$os
     fi
@@ -199,15 +374,20 @@ unit_profile() (
         "_check-$group" SHARD="$shard" MAKE="$work/profile" > "$work/profile.out" \
         || fail "could not read the profile for $group $shard"
     [ "$(cat "$work/profile.out")" = "test-build-$group $expected
-test-$group $expected" ] || fail "unexpected local LTO for $group $shard on $environment/$os: $(cat "$work/profile.out")"
+test-$group $expected" ] || fail "unexpected gate profile for $group $shard on $environment/$os: $(cat "$work/profile.out")"
 )
-unit_profile unit 2/4 github-hosted Linux off
-unit_profile unit 2/4 self-hosted Linux unset
-unit_profile unit 2/4 '' Linux unset
-unit_profile unit all github-hosted Linux unset
-unit_profile unit all github-hosted macOS unset
-unit_profile unit 2/4 github-hosted macOS unset
-unit_profile corpus walk-2/3 github-hosted Linux unset
+unit_profile unit 1/4 github-hosted Linux 'off s'
+for shard in 2/4 3/4 4/4; do
+    unit_profile unit "$shard" github-hosted Linux 'off unset'
+done
+for shard in 1/4 2/4; do
+    unit_profile unit "$shard" self-hosted Linux 'unset unset'
+    unit_profile unit "$shard" '' Linux 'unset unset'
+    unit_profile unit "$shard" github-hosted macOS 'unset unset'
+done
+unit_profile unit all github-hosted Linux 'unset unset'
+unit_profile unit all github-hosted macOS 'unset unset'
+unit_profile corpus walk-2/3 github-hosted Linux 'unset unset'
 
 # The toolchain wait runs where a group's tests begin if the group compiles
 # first, and before its stage starts otherwise. The build comes
@@ -335,18 +515,26 @@ check_ubuntu_apt "$here/workflows/compiler-release.yml" build compiler-release/b
 [ "$apt_failed" = 0 ] || fail 'hosted Ubuntu tool setup does not select only Ubuntu sources'
 ! grep -qE 'matrix\.stage|GATE_GROUPS|GATE_PLATFORMS' "$workflow" "$here/gate-both-platforms.sh" || fail 'the workflow or the final job script still reads the group x platform inputs'
 
-# The two tests that the corpus parts name in full exist under those names in
-# the conformance adapter, and the walk reads the variable the helper sets:
-# a rename fails here and not in the first gate run that lists the tests.
-for variable in walk receipts; do
+# The corpus selections resolve to test functions. The walks use the
+# selector that reads the same variable as the runner sets.
+for variable in walk receipts ledger path_coverage; do
     name=$(sed -n "s/^my \\\$$variable = '\\(.*\\)';\$/\\1/p" "$here/shard-tests.pl")
     [ -n "$name" ] || fail "shard-tests.pl names no $variable test"
     function=${name##*::}
-    [ "${name%::*}" = conformance::adapter ] || fail "shard-tests.pl's $variable test is not in conformance::adapter: $name"
-    [ "$(grep -c "^fn $function()" "$root/compiler/tests/conformance/adapter.rs")" = 1 ] || fail "the adapter has no single test $function"
-    grep -B1 "^fn $function()" "$root/compiler/tests/conformance/adapter.rs" | grep -qx '#\[test\]' || fail "$function is not a test"
+    case "${name%::*}:$variable" in
+        conformance::adapter:walk|conformance::adapter:receipts) source=conformance/adapter.rs ;;
+        conformance::adapter::ledger:ledger) source=conformance/adapter/ledger.rs ;;
+        receipt_coverage:path_coverage) source=receipt_coverage/mod.rs ;;
+        *) fail "shard-tests.pl's $variable test is in an unexpected module: $name" ;;
+    esac
+    [ "$(grep -c "^fn $function()" "$root/compiler/tests/$source")" = 1 ] || fail "$source has no single test $function"
+    grep -B1 "^fn $function()" "$root/compiler/tests/$source" | grep -qx '#\[test\]' || fail "$function is not a test"
 done
-grep -qF 'std::env::var("WHITEFOOT_CONFORMANCE_SHARD")' "$root/compiler/tests/conformance/adapter.rs" || fail 'the adapter does not read WHITEFOOT_CONFORMANCE_SHARD'
+for source in conformance/adapter.rs conformance/adapter/ledger.rs receipt_coverage/mod.rs; do
+    grep -qF 'corpus::shard(' "$root/compiler/tests/$source" || fail "$source does not use the corpus shard selector"
+done
+grep -qF 'const SHARD_VARIABLE: &str = "WHITEFOOT_CONFORMANCE_SHARD";' "$root/compiler/tests/conformance/corpus.rs" || fail 'the corpus shard variable has changed'
+grep -qF 'std::env::var(SHARD_VARIABLE)' "$root/compiler/tests/conformance/corpus.rs" || fail 'the corpus shard selector does not read its environment variable'
 grep -qF 'ENV{WHITEFOOT_CONFORMANCE_SHARD} = $walk_shard' "$here/shard-tests.pl" || fail 'shard-tests.pl does not set WHITEFOOT_CONFORMANCE_SHARD'
 
 echo 'test-gate-matrix: ok'

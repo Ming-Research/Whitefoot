@@ -63,9 +63,7 @@ fn reference_step(
 
 fn has_measures(program: &IrProgram, ty: IrType) -> Result<bool, BackendFailure> {
     match ty {
-        IrType::Buffer { .. } | IrType::Window { .. } | IrType::KeySet | IrType::Entries { .. } => {
-            Ok(true)
-        }
+        IrType::Buffer { .. } | IrType::Window { .. } | IrType::KeySet => Ok(true),
         IrType::Array { element, length } => Ok(length != 0
             && has_measures(
                 program,
@@ -108,10 +106,9 @@ impl FunctionEmitter<'_, '_> {
         if !has_measures(self.program, ty)? {
             return Ok(());
         }
-        if matches!(ty, IrType::KeySet | IrType::Entries { .. }) {
-            let field = if ty == IrType::KeySet { 0 } else { 2 };
-            let from = self.aggregate_field_pointer(ty, source, field)?;
-            let to = self.aggregate_field_pointer(ty, destination, field)?;
+        if ty == IrType::KeySet {
+            let from = self.aggregate_field_pointer(ty, source, 0)?;
+            let to = self.aggregate_field_pointer(ty, destination, 0)?;
             writeln!(
                 self.output,
                 "  %{prefix}.count = load i64, ptr {from}\n  store i64 %{prefix}.count, ptr {to}"

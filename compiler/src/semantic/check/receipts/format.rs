@@ -93,8 +93,9 @@ pub(in crate::semantic::check) enum ReceiptCapture {
     LoopHeader {
         loop_id: CheckedLoopId,
         holder: BindingId,
-        path: u32,
+        /// The function's own number for the position, as a binding's is.
         position: u32,
+        endpoint: u32,
     },
     ValueDetermined,
     SpellingDetermined,
@@ -117,7 +118,7 @@ impl ReceiptCapture {
 }
 
 impl ProofReceipt {
-    pub(in crate::semantic::check) const HEADER: &'static [u8] = b"proof-receipt 4\n";
+    pub(in crate::semantic::check) const HEADER: &'static [u8] = b"proof-receipt 5\n";
 
     /// Every node path the receipt names.
     fn paths(&self) -> impl Iterator<Item = &ReceiptNodePath> {
@@ -446,14 +447,14 @@ impl ReceiptWriter {
             ReceiptCapture::LoopHeader {
                 loop_id,
                 holder,
-                path,
                 position,
+                endpoint,
             } => {
                 self.bytes.push(2);
                 self.u32(loop_id.0);
                 self.u32(holder.0);
-                self.u32(*path);
                 self.u32(*position);
+                self.u32(*endpoint);
             }
             ReceiptCapture::ValueDetermined => self.bytes.push(3),
             ReceiptCapture::SpellingDetermined => self.bytes.push(4),
@@ -542,8 +543,8 @@ impl<'a> ReceiptReader<'a> {
             2 => ReceiptCapture::LoopHeader {
                 loop_id: CheckedLoopId(self.u32()?),
                 holder: BindingId(self.u32()?),
-                path: self.u32()?,
                 position: self.u32()?,
+                endpoint: self.u32()?,
             },
             3 => ReceiptCapture::ValueDetermined,
             4 => ReceiptCapture::SpellingDetermined,
@@ -632,8 +633,8 @@ mod tests {
                         partition(ReceiptCapture::LoopHeader {
                             loop_id: CheckedLoopId(1),
                             holder: BindingId(4),
-                            path: 0,
                             position: 2,
+                            endpoint: 1,
                         }),
                         partition(ReceiptCapture::ValueDetermined),
                         partition(ReceiptCapture::SpellingDetermined),
@@ -688,7 +689,7 @@ mod tests {
                 "{spelling} is written once"
             );
         }
-        assert!(ProofReceipt::decode(b"proof-receipt 3\n\0\0\0\0\0").is_none());
+        assert!(ProofReceipt::decode(b"proof-receipt 4\n\0\0\0\0\0").is_none());
         for end in 0..bytes.len() {
             assert!(ProofReceipt::decode(&bytes[..end]).is_none());
         }

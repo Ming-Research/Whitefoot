@@ -1,0 +1,173 @@
+Run 50567403995, extract job 156031289360, 53c441c515dc0b71fddf9b72f5ffdd4053519cfc
+
+## Recorded inputs
+input	refusal	forms	calls	roots	V	E	D	uses	productive	direct	zero_calls	answers	proved	not_proved	unformed	skipped	conflicts	cache_saving	walk_prefixes
+derived-split	False	4	15	7	24	20	3	15	15	0	6	1	1	0	4	0	False	60	93
+derived	False	4	9	5	22	20	3	9	15	0	6	1	1	0	4	0	False	56	87
+fixture-choice	False	3	12	6	6	2	1	12	6	2	4	0	0	0	2	0	False	17	26
+fixture-look	False	4	8	6	10	6	1	8	2	1	5	0	0	0	0	0	False	10	26
+fixture-mend	True	4	26	6	7	3	1	26	0	10	16	0	0	0	0	0	False	49	58
+fixture-need	True	4	14	6	7	5	2	14	12	4	6	3	3	0	0	0	False	29	42
+fixture-nested	False	3	10	6	6	3	2	10	4	6	4	2	2	0	0	0	False	14	24
+fixture-twice	False	3	5	5	8	6	3	5	4	0	4	0	0	0	0	0	False	0	12
+fork-split	False	4	15	6	11	7	1	15	16	0	7	8	8	0	0	0	False	57	79
+fork-whole	False	4	11	5	10	7	1	11	16	0	7	8	8	0	0	0	False	54	75
+need-split	True	4	18	7	8	5	2	18	12	4	6	3	3	0	0	0	False	32	46
+pilot	False	9	25	7	11	8	1	25	17	0	15	6	3	3	1	0	False	48	66
+range-dispatch	False	4	29	5	9	6	2	29	0	16	21	0	0	0	3	0	False	66	77
+range-paged	False	3	9	7	14	9	1	9	0	2	7	0	0	0	1	0	False	11	30
+shapes	False	9	27	11	26	28	5	27	12	6	14	4	4	0	0	0	False	29	76
+sharing	False	4	14	5	7	3	1	14	14	0	7	8	6	2	0	0	False	33	42
+twice-split	False	3	6	6	9	6	3	6	4	0	4	0	0	0	0	0	False	0	13
+indexed-store	False	406	8715	363	702	1116	0	8715	0	0	8715	0	0	0	266	257	False	75557	78651
+halo-e2e	False	1395	76449	330	344	847	0	76449	0	0	76449	0	0	0	17	2096	False	10571082	10578018
+firn-test	False	2876	101994	1097	1553	2738	1	101994	0	13	101981	0	0	0	575	6062	False	7346451	7363219
+snowghost	False	2656	77958	964	1001	2683	0	77958	0	0	77958	0	0	0	27	2566	False	3484224	3516674
+
+## Declaration pairs in observed root graphs
+derived-split declaration pairs: formed and selected=3 formed and inactive=0 failed formation=[]
+derived declaration pairs: formed and selected=3 formed and inactive=0 failed formation=[]
+fixture-choice declaration pairs: formed and selected=1 formed and inactive=0 failed formation=[]
+fixture-look declaration pairs: formed and selected=1 formed and inactive=0 failed formation=[]
+fixture-mend declaration pairs: formed and selected=1 formed and inactive=0 failed formation=[]
+fixture-need declaration pairs: formed and selected=2 formed and inactive=0 failed formation=[]
+fixture-nested declaration pairs: formed and selected=2 formed and inactive=0 failed formation=[]
+fixture-twice declaration pairs: formed and selected=3 formed and inactive=0 failed formation=[]
+fork-split declaration pairs: formed and selected=1 formed and inactive=0 failed formation=[]
+fork-whole declaration pairs: formed and selected=1 formed and inactive=0 failed formation=[]
+need-split declaration pairs: formed and selected=2 formed and inactive=0 failed formation=[]
+pilot declaration pairs: formed and selected=1 formed and inactive=0 failed formation=[]
+range-dispatch declaration pairs: formed and selected=2 formed and inactive=0 failed formation=[]
+range-paged declaration pairs: formed and selected=1 formed and inactive=0 failed formation=[]
+shapes declaration pairs: formed and selected=5 formed and inactive=0 failed formation=[]
+sharing declaration pairs: formed and selected=1 formed and inactive=0 failed formation=[]
+twice-split declaration pairs: formed and selected=3 formed and inactive=0 failed formation=[]
+indexed-store declaration pairs: formed and selected=0 formed and inactive=0 failed formation=[]
+halo-e2e declaration pairs: formed and selected=0 formed and inactive=0 failed formation=[]
+firn-test declaration pairs: formed and selected=1 formed and inactive=0 failed formation=[]
+snowghost declaration pairs: formed and selected=0 formed and inactive=0 failed formation=[]
+
+## Additional comparisons with Lean and all prefix differences
+graph	items	model_prefixes	inv2_prefixes	agree
+g_array_of_nodes	1	3	4	True
+g_shapes_root7	1	4	5	True
+g_fork_split_root1	2	9	9	True
+g_fork_split_root7	2	9	9	True
+g_fork_whole_root1	4	17	17	True
+g_need_split_root1	2	5	5	True
+g_need_split_root4	1	2	2	True
+g_need_split_root5	1	3	3	True
+g_twice_split_root1	2	5	5	True
+g_twice_split_root4	2	4	4	True
+
+## Two-field boundaries and controls
+boundary-00-minimal groups=['00'] minK=(2, 2, 2) bytes=276 sha256=5fed6358eb8551d7eda49a3766c33ad85842af49f56e8da835baec8e799c42b8
+boundary-00-minimal need prefixes=6 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-00-whole groups=['00'] minK=(2, 2, 2) bytes=450 sha256=f060afa8bda8986354471cd789dafd0c214f0cbcba110deca3a64d1de6415286
+boundary-00-whole need prefixes=6 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-00-whole good prefixes=12 answers=['proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 2, literals: 8 } }
+boundary-00-whole last_bad prefixes=12 answers=['proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 19 } }
+boundary-00-split groups=['0', '0'] minK=(1, 1, 1) bytes=524 sha256=93c9f4bf15006c0bf3311177ab3b4ab5ebebc54ad99ba9f5e2d8a505ac7518e4
+boundary-00-split need prefixes=7 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-00-split good prefixes=14 answers=['proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 2, literals: 8 } }
+boundary-00-split last_bad prefixes=14 answers=['proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 19 } }
+boundary-01-minimal groups=['01'] minK=(2, 1, 1) bytes=347 sha256=c79482746d62caa421e4288415b03a0d4a322e161784328a28a92973f9bbbbbb
+boundary-01-minimal need prefixes=6 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-01-whole groups=['01'] minK=(2, 1, 1) bytes=521 sha256=f7b5e54cb4d982e0fefc9730539b2b60e5757811e880f74924afc7233025c207
+boundary-01-whole need prefixes=6 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-01-whole good prefixes=12 answers=['proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 2, literals: 8 } }
+boundary-01-whole last_bad prefixes=12 answers=['proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 19 } }
+boundary-01-split groups=['0', '1'] minK=(1, 1, 1) bytes=595 sha256=dab69fca43aea7e7cebafdf3611fe1a82d8593936a707a9389bfaaeb3586dc8b
+boundary-01-split need prefixes=7 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-01-split good prefixes=14 answers=['proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 2, literals: 8 } }
+boundary-01-split last_bad prefixes=14 answers=['proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 19 } }
+ValueError: boundary-00-whole need [('field f1', [1], 'Leaf0', 0), ('field f1', [1], 'Leaf0', 0)] expected [('field f0', [0], 'Leaf0', 0), ('field f1', [1], 'Leaf0', 0)]
+
+## Owner trials, SHA-256 of the fork generator, added files and recorded graphs
+c0d241af09257d77fbed400847f1d809e3dd60e407c591c0f878d6f211855906  research/experiments/carried-invariants/extract.rs
+a29bbdcc1296b577a2501ca9d6d0a0f914e08d9d2ef7fd8ad06dc8d03cbcbb8b  research/experiments/carried-invariants/inputs/fork-split.wf
+91939f8a77c508ddee4f9749b9d05c9dacec4ab00beebc71b84477a89cefe27b  research/experiments/carried-invariants/inputs/need-split.wf
+c9f6346c10cd56d9b66d067ee10700e088b03ea946679ef0aa501d483e473c1a  research/experiments/carried-invariants/inputs/twice-split.wf
+2fc91a1ee2fe5faf3b934dbbec7e3430f5bb33236660bc38bd0300624b7bf30c  fixture-need.jsonl
+36a202844dc469cde8cf113602b5ca514bf9cd85a43ae5c835e7b591660dbbf2  fixture-twice.jsonl
+897b15c333ad42927d0e57fd701e4b86b1249ecb37b27bf5a32a178ac1bda092  fork-split.jsonl
+a1d0d0dd25741f2b06ad5e819a899778d7f9d4457d3357a68d55635a8e12e701  fork-whole.jsonl
+7e6fc071838f52e53a89409b50411f1b41f4d80ce48a8bec1e6530f1d4622b4e  need-split.jsonl
+f781490e4065d41f9b7de6fb87cf85cf679a0b8203db45752ca99d4aca66f323  twice-split.jsonl
+
+## Extracted orders and comparison control
+fixture-need written records: {'implementation': {'files': 1, 'bytes': 624, 'nodes': 162}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fixture-need sites={('need', 'entry'): [3, 1], ('caller', 'entry'): [3, 1], ('caller', 'launch'): [3, 1, 3, 1]} answers={'need': ('[]', []), 'caller': ('[]', [(2, 'proved', None), (3, 'proved', None), (4, 'proved', None)])}
+fixture-need ('need', 'entry') paths=[(['field mid'], 'Mid', 0, 'mid.pad <= 4_u64'), (['field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field mid', 'field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), ([], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fixture-need ('caller', 'entry') paths=[(['field mid'], 'Mid', 0, 'mid.pad <= 4_u64'), (['field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field mid', 'field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), ([], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fixture-need ('caller', 'launch') paths=[(['field mid'], 'Mid', 0, 'mid.pad <= 4_u64'), (['field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field mid', 'field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), ([], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field mid'], 'Mid', 0, 'mid.pad <= 4_u64'), (['field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field mid', 'field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), ([], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fixture-need root 1 Top#17: V=4 E=5 D=2 M=3 Dr=2 max_m=2 K_A=3 K_B=2 K_C=2 sites=4
+fixture-twice written records: {'implementation': {'files': 1, 'bytes': 615, 'nodes': 135}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fixture-twice sites={('hold', 'entry'): [4]} answers={'hold': ('[]', [])}
+fixture-twice ('hold', 'entry') paths=[(['payload Left.one'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['payload Right.two'], 'Twice', 0, 't.a <= 3_u64'), (['payload Right.two'], 'Twice', 1, 't.b <= 5_u64'), (['payload Right.three'], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fixture-twice root 1 Either#17: V=4 E=6 D=3 M=4 Dr=3 max_m=2 K_A=4 K_B=2 K_C=2 sites=1
+fork-split written records: {'implementation': {'files': 1, 'bytes': 513, 'nodes': 131}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fork-split sites={('need', 'entry'): [2, 2], ('pass', 'entry'): [2, 2], ('pass', 'launch'): [2, 2, 2, 2]} answers={'need': ('[]', []), 'pass': ('[]', [(1, 'proved', None), (2, 'proved', None), (3, 'proved', None), (4, 'proved', None), (5, 'proved', None), (6, 'proved', None), (7, 'proved', None), (8, 'proved', None)])}
+fork-split ('need', 'entry') paths=[(['field left', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fork-split ('pass', 'entry') paths=[(['field left', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fork-split ('pass', 'launch') paths=[(['field left', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fork-split root 1 LeftHalf#19: V=6 E=6 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=4
+fork-split root 7 RightHalf#24: V=6 E=6 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=4
+fork-whole written records: {'implementation': {'files': 1, 'bytes': 392, 'nodes': 109}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fork-whole sites={('need', 'entry'): [4], ('pass', 'entry'): [4], ('pass', 'launch'): [4, 4]} answers={'need': ('[]', []), 'pass': ('[]', [(1, 'proved', None), (2, 'proved', None), (3, 'proved', None), (4, 'proved', None), (5, 'proved', None), (6, 'proved', None), (7, 'proved', None), (8, 'proved', None)])}
+fork-whole ('need', 'entry') paths=[(['field left', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fork-whole ('pass', 'entry') paths=[(['field left', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fork-whole ('pass', 'launch') paths=[(['field left', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field left', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field left', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field right', 'inner', 'field right', 'inner'], 'Leaf', 0, 'leaf.v <= 9_u64')]
+fork-whole root 1 Fork<instance:22>#22: V=6 E=7 D=1 M=4 Dr=1 max_m=4 K_A=4 K_B=4 K_C=4 sites=4
+need-split written records: {'implementation': {'files': 1, 'bytes': 649, 'nodes': 162}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+need-split sites={('need', 'entry'): [2, 1, 1], ('caller', 'entry'): [2, 1, 1], ('caller', 'launch'): [2, 1, 1, 2, 1, 1]} answers={'need': ('[]', []), 'caller': ('[]', [(2, 'proved', None), (3, 'proved', None), (4, 'proved', None)])}
+need-split ('need', 'entry') paths=[(['field mid'], 'Mid', 0, 'mid.pad <= 4_u64'), (['field mid', 'field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), ([], 'Leaf', 0, 'leaf.v <= 9_u64')]
+need-split ('caller', 'entry') paths=[(['field mid'], 'Mid', 0, 'mid.pad <= 4_u64'), (['field mid', 'field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), ([], 'Leaf', 0, 'leaf.v <= 9_u64')]
+need-split ('caller', 'launch') paths=[(['field mid'], 'Mid', 0, 'mid.pad <= 4_u64'), (['field mid', 'field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), ([], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field mid'], 'Mid', 0, 'mid.pad <= 4_u64'), (['field mid', 'field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['field leaf'], 'Leaf', 0, 'leaf.v <= 9_u64'), ([], 'Leaf', 0, 'leaf.v <= 9_u64')]
+need-split root 1 WithMid#17: V=4 E=4 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=4
+need-split root 5 WithLeaf#20: V=3 E=2 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=4
+twice-split written records: {'implementation': {'files': 1, 'bytes': 471, 'nodes': 104}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+twice-split sites={('hold', 'entry'): [2, 2]} answers={'hold': ('[]', [])}
+twice-split ('hold', 'entry') paths=[(['payload Left.one'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['payload Right.three'], 'Leaf', 0, 'leaf.v <= 9_u64'), (['payload Right.two'], 'Twice', 0, 't.a <= 3_u64'), (['payload Right.two'], 'Twice', 1, 't.b <= 5_u64')]
+twice-split root 1 WhichLeaf#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=1
+twice-split root 4 WhichTwice#19: V=3 E=3 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=1
+altered field exit=1
+FAIL fork-whole paths or answers changed
+
+## Work for each replay
+checking fixture-twice (fixture)
+replay hold Reverse hits=0 prefixes=9 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay hold Cached hits=0 prefixes=9 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay hold Grouped hits=0 prefixes=9 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+checking fixture-need (fixture)
+replay need Reverse hits=0 prefixes=10 work=Work { probes_root: 2, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 34 } }
+replay need Cached hits=0 prefixes=10 work=Work { probes_root: 2, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 34 } }
+replay need Grouped hits=0 prefixes=10 work=Work { probes_root: 2, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 34 } }
+replay caller Reverse hits=0 prefixes=29 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+replay caller Cached hits=5 prefixes=10 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+replay caller Grouped hits=0 prefixes=29 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+checking fork-whole (fixture)
+replay need Reverse hits=0 prefixes=18 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay need Cached hits=0 prefixes=18 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay need Grouped hits=0 prefixes=18 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay pass Reverse hits=0 prefixes=54 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 8, theory: TheoryWork { calls: 8, literals: 32 } }
+replay pass Cached hits=4 prefixes=18 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 8, theory: TheoryWork { calls: 8, literals: 32 } }
+replay pass Grouped hits=0 prefixes=54 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 8, theory: TheoryWork { calls: 8, literals: 32 } }
+checking fork-split (files)
+replay need Reverse hits=0 prefixes=19 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay need Cached hits=0 prefixes=19 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay need Grouped hits=0 prefixes=19 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay pass Reverse hits=0 prefixes=57 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 8, theory: TheoryWork { calls: 8, literals: 32 } }
+replay pass Cached hits=6 prefixes=19 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 8, theory: TheoryWork { calls: 8, literals: 32 } }
+replay pass Grouped hits=0 prefixes=57 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 8, theory: TheoryWork { calls: 8, literals: 32 } }
+checking need-split (files)
+replay need Reverse hits=0 prefixes=11 work=Work { probes_root: 2, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 34 } }
+replay need Cached hits=0 prefixes=11 work=Work { probes_root: 2, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 34 } }
+replay need Grouped hits=0 prefixes=11 work=Work { probes_root: 2, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 34 } }
+replay caller Reverse hits=0 prefixes=32 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+replay caller Cached hits=7 prefixes=11 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+replay caller Grouped hits=0 prefixes=32 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+checking twice-split (files)
+replay hold Reverse hits=0 prefixes=10 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay hold Cached hits=0 prefixes=10 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+replay hold Grouped hits=0 prefixes=10 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }

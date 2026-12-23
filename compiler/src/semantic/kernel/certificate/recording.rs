@@ -1,10 +1,13 @@
-//! A recorder of each certificate the active checker meets, as written, for
-//! the compiler's tests: the steps after every local invariant, each step's
-//! comparison or values formed by the relation formation in the local
-//! invariant's environment [PRF-1], the range fact its name's lexical lookup
-//! finds, the struct its first value's type instantiates, its
-//! multiplicity's resolution, and the name of every type invariant by the
-//! struct that declares it, for a named step's type lookup [PRF-2].
+//! Each certificate the active checker meets, as written: the steps after
+//! every local invariant, each step's comparison or values formed by the
+//! relation formation in the local invariant's environment [PRF-1], the
+//! range fact its name's lexical lookup finds, the struct its first value's
+//! type instantiates, its multiplicity's resolution, and the name of every
+//! type invariant by the struct that declares it, for a named step's type
+//! lookup [PRF-2]. The unit's contract table keeps them for the new
+//! checker's sources wherever the relation formation runs
+//! (`sources::contracts`), and a recording keeps them for the compiler's
+//! tests.
 //!
 //! Recording is off unless a test starts it on its thread; the active
 //! checker then records each certificate before it judges the invariant and
@@ -16,8 +19,9 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
-use super::super::relation::{FormationFailure, Formed, Operand, Read, WrittenComparison};
-use super::{Multiplicity, Named, Premise, Step};
+use super::super::relation::{Arguments, FormationFailure, Formed, Read, Subscript, WrittenComparison};
+use super::{Multiplicity, Named, Premise, Step, TypeInvariant};
+use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
 
 /// One local invariant's certificate, as written.
@@ -27,6 +31,10 @@ pub(crate) struct WrittenCertificate {
     pub(crate) invariant: NodePath,
     /// The local invariant's name.
     pub(crate) name: String,
+    /// Whether the function is a concrete instance of its type parameters,
+    /// where a step whose form its values' types do not admit is inactive
+    /// [REL-3, PRF-1]; at the symbolic instance such a form is refused.
+    pub(crate) concrete: bool,
     pub(crate) steps: Vec<WrittenStep>,
 }
 
@@ -48,15 +56,16 @@ pub(crate) enum WrittenPremise {
         /// The operator as written and, for integer sides, the comparison
         /// as DER-1 writes it.
         shape: Result<WrittenComparison<Read>, FormationFailure>,
+        /// Each subscript the comparison reads [REL-4].
+        subscripts: Vec<Subscript>,
     },
     Named {
         name: String,
-        values: Result<Vec<Operand>, FormationFailure>,
+        arguments: Result<Arguments, FormationFailure>,
         /// The node of the range fact the lexical lookup found.
         lexical: Option<NodePath>,
-        /// The struct the first value's type instantiates, where that type
-        /// is a struct's instance [FN-2].
-        first_type: Option<DeclarationId>,
+        /// The first value's struct declaration and its instance [FN-2].
+        first_type: Option<(DeclarationId, NominalId)>,
     },
     Retired(Retired),
     /// A step the recorder could not read, and why: the compiler's gap.
@@ -82,6 +91,144 @@ pub(crate) struct TypeInvariantName {
     pub(crate) declaration: DeclarationId,
     pub(crate) name: String,
     pub(crate) node: NodePath,
+}
+
+/// Why a range fact the lexical lookup found has no relation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NoFact {
+    /// Its form fails a condition of [REL-5]; at a concrete instance the
+    /// fact is inactive [REL-3].
+    Refused,
+    /// The formation stopped at a limit, or kept nothing: the compiler's
+    /// gap.
+    Unformed,
+}
+
+impl NoFact {
+    /// Why the formation gave no relation.
+    pub(crate) const fn of(failure: &FormationFailure) -> Self {
+        match failure {
+            FormationFailure::Refused { .. } => Self::Refused,
+            _ => Self::Unformed,
+        }
+    }
+}
+
+/// What a named step's lookups find of its name [PRF-2].
+pub(crate) trait Lookups {
+    /// The relation formed at `node`, the node of a range fact the lexical
+    /// lookup resolves the name to.
+    fn range_fact(&self, node: &NodePath) -> Result<Formed<Read>, NoFact>;
+
+    /// The invariant named `name` that the struct `declaration` declares,
+    /// formed over its binder as the parameter 0, or why it is not formed;
+    /// `None` where it declares none of that name.
+    fn type_invariant(
+        &self,
+        name: &str,
+        declaration: DeclarationId,
+        nominal: NominalId,
+    ) -> Option<Result<TypeInvariant, String>>;
+}
+
+impl WrittenCertificate {
+    /// The steps of the certificate, with each named step's lookups
+    /// [PRF-2] as `lookups` finds them, each step inactive at the instance
+    /// kept as [`Premise::Inactive`].
+    pub(crate) fn steps(&self, lookups: &dyn Lookups) -> Result<Vec<Step>, NotPosed> {
+        self.steps
+            .iter()
+            .map(|step| {
+                let premise = match &step.premise {
+                    WrittenPremise::Retired(retired) => return Err(NotPosed::Retired(*retired)),
+                    WrittenPremise::Unread(why) => Premise::Unread(why.clone()),
+                    premise if self.concrete && inactive(premise, lookups) => Premise::Inactive,
+                    WrittenPremise::Comparison { formed, shape, subscripts } => Premise::Comparison {
+                        relation: match formed {
+                            Ok(Formed::Plain(relation)) => Ok(relation.clone()),
+                            Ok(Formed::Forall(_)) => Err(FormationFailure::Malformed {
+                                node: step.node.clone(),
+                            }),
+                            Err(failure) => Err(failure.clone()),
+                        },
+                        shape: shape.as_ref().ok().cloned(),
+                        multiplicity: step.multiplicity.clone(),
+                        subscripts: subscripts.clone(),
+                    },
+                    WrittenPremise::Named {
+                        name,
+                        arguments,
+                        lexical,
+                        first_type,
+                    } => Premise::Named(Named {
+                        name: name.clone(),
+                        arguments: arguments.clone(),
+                        lexical: lexical.as_ref().map(|node| {
+                            lookups
+                                .range_fact(node)
+                                .ok()
+                                .filter(|formed| matches!(formed, Formed::Forall(_)))
+                                .map(|formed| (node.clone(), formed))
+                                .ok_or_else(|| "the new formation formed no range fact for the name".to_owned())
+                        }),
+                        by_type: first_type.and_then(|(declaration, nominal)| {
+                            lookups.type_invariant(name, declaration, nominal)
+                        }),
+                    }),
+                };
+                Ok(Step {
+                    node: step.node.clone(),
+                    spelling: step.spelling.clone(),
+                    premise,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Whether a step's instance is inactive at a concrete instance, a value's
+/// type being one its use does not admit [REL-3]: a comparison or a written
+/// value refused there, a named range fact refused there, or a value that is
+/// no integer in the place of a range fact's bound variable. The symbolic
+/// instance formed the same step, so no other refusal reaches here; a limit
+/// or a read a spawn has not delivered is no inactivity.
+fn inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
+    match premise {
+        WrittenPremise::Comparison { formed, .. } => matches!(formed, Err(FormationFailure::Refused { .. })),
+        WrittenPremise::Named { arguments, lexical, .. } => {
+            let unfit = match arguments {
+                Ok(arguments) => arguments.non_integer(usize::from(lexical.is_none())).is_some(),
+                Err(failure) => matches!(failure, FormationFailure::Refused { .. }),
+            };
+            unfit
+                || lexical
+                    .as_ref()
+                    .is_some_and(|node| lookups.range_fact(node).err() == Some(NoFact::Refused))
+        }
+        WrittenPremise::Retired(_) | WrittenPremise::Unread(_) => false,
+    }
+}
+
+/// A recording's lookups: the relations the new formation formed, and the
+/// type invariants' names.
+struct Recorded<'r> {
+    records: &'r Records,
+    relations: &'r [FormationRecord],
+}
+
+impl Lookups for Recorded<'_> {
+    fn range_fact(&self, node: &NodePath) -> Result<Formed<Read>, NoFact> {
+        formed(self.relations, &[Site::Requires, Site::HeaderInvariant], node)
+    }
+
+    fn type_invariant(
+        &self,
+        name: &str,
+        declaration: DeclarationId,
+        _nominal: NominalId,
+    ) -> Option<Result<TypeInvariant, String>> {
+        self.records.type_lookup(name, Some(declaration), self.relations)
+    }
 }
 
 /// What one recording holds.
@@ -158,14 +305,6 @@ pub(crate) fn record_type_invariant(name: TypeInvariantName) {
     with_sink(|records| records.type_invariants.push(name));
 }
 
-/// `read` over the records of this thread's recording, where a test
-/// records.
-pub(crate) fn with_records<T>(read: impl FnOnce(&Records) -> T) -> Option<T> {
-    let Sink(records) = current()?;
-    let records = records.lock().unwrap_or_else(PoisonError::into_inner);
-    Some(read(&records))
-}
-
 /// Why a certificate is not posed to the new checker.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum NotPosed {
@@ -188,47 +327,10 @@ impl Records {
         let Some(certificate) = self.certificate(invariant) else {
             return Ok(Vec::new());
         };
-        certificate
-            .steps
-            .iter()
-            .map(|step| {
-                let premise = match &step.premise {
-                    WrittenPremise::Retired(retired) => return Err(NotPosed::Retired(*retired)),
-                    WrittenPremise::Unread(why) => Premise::Unread(why.clone()),
-                    WrittenPremise::Comparison { formed, shape } => Premise::Comparison {
-                        relation: match formed {
-                            Ok(Formed::Plain(relation)) => Ok(relation.clone()),
-                            Ok(Formed::Forall(_)) => Err(FormationFailure::Malformed {
-                                node: step.node.clone(),
-                            }),
-                            Err(failure) => Err(failure.clone()),
-                        },
-                        shape: shape.as_ref().ok().cloned(),
-                        multiplicity: step.multiplicity.clone(),
-                    },
-                    WrittenPremise::Named {
-                        name,
-                        values,
-                        lexical,
-                        first_type,
-                    } => Premise::Named(Named {
-                        name: name.clone(),
-                        values: values.clone(),
-                        lexical: lexical.as_ref().map(|node| {
-                            formed(relations, &[Site::Requires, Site::HeaderInvariant], node)
-                                .filter(|formed| matches!(formed, Formed::Forall(_)))
-                                .ok_or_else(|| "the new formation formed no range fact for the name".to_owned())
-                        }),
-                        by_type: self.type_lookup(name, *first_type, relations),
-                    }),
-                };
-                Ok(Step {
-                    node: step.node.clone(),
-                    spelling: step.spelling.clone(),
-                    premise,
-                })
-            })
-            .collect()
+        certificate.steps(&Recorded {
+            records: self,
+            relations,
+        })
     }
 
     /// The invariant named `name` that the type of the first written value
@@ -240,24 +342,31 @@ impl Records {
         name: &str,
         first_type: Option<DeclarationId>,
         relations: &[FormationRecord],
-    ) -> Option<Result<Formed<Read>, String>> {
+    ) -> Option<Result<TypeInvariant, String>> {
         let first_type = first_type?;
         let declared = self
             .type_invariants
             .iter()
             .find(|declared| declared.declaration == first_type && declared.name == name)?;
         Some(
-            formed(relations, &[Site::TypeInvariant], &declared.node)
+            relations
+                .iter()
+                .rev()
+                .find(|record| record.site == Site::TypeInvariant && record.node.as_ref() == Some(&declared.node))
+                .and_then(|record| record.new.clone().ok().map(|formed| TypeInvariant {
+                    formed: Box::new(formed),
+                    bound: record.type_bound.clone(),
+                }))
                 .ok_or_else(|| "the new formation formed no invariant for the name".to_owned()),
         )
     }
 }
 
 /// What the new formation formed at one of `sites` at `node`.
-fn formed(relations: &[FormationRecord], sites: &[Site], node: &NodePath) -> Option<Formed<Read>> {
+fn formed(relations: &[FormationRecord], sites: &[Site], node: &NodePath) -> Result<Formed<Read>, NoFact> {
     relations
         .iter()
         .rev()
         .find(|record| sites.contains(&record.site) && record.node.as_ref() == Some(node))
-        .and_then(|record| record.new.clone().ok())
+        .map_or(Err(NoFact::Unformed), |record| record.new.clone().map_err(|failure| NoFact::of(&failure)))
 }

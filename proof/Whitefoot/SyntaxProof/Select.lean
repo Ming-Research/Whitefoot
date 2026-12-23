@@ -1827,18 +1827,26 @@ theorem laAt_mid (pre Ys las : List (List Nat)) (k : Nat) :
 def armMatches (sats : Array (List Nat)) (p : Nat) (x : List ISym × Array Nat) : Bool :=
   (laAt sats p).any fun i => (x.2.getD i 0 &&& maskOf (laAt sats (p + 1))) != 0
 
-theorem chooseArm_of {sats : Array (List Nat)} {a p : Nat} {rhs0 : List ISym}
-    (hfind : ((arms.getD a []).find? (armMatches sats p)).map (·.1) = some rhs0)
-    (hsingle : ∀ rhs sel, arms.getD a [] = [(rhs, sel)] → rhs = rhs0) :
-    chooseArm sats a p = some rhs0 := by
-  unfold chooseArm
-  generalize arms.getD a [] = xs at hfind hsingle ⊢
+private theorem chooseWith_of
+    {A : Array (List (List ISym × Array Nat))} {sats : Array (List Nat)} {a p : Nat} {rhs0 : List ISym}
+    (hfind : ((A.getD a []).find? (armMatches sats p)).map (·.1) = some rhs0)
+    (hsingle : ∀ rhs sel, A.getD a [] = [(rhs, sel)] → rhs = rhs0) :
+    chooseArmWith A sats a p = some rhs0 := by
+  dsimp only [chooseArmWith]
+  generalize A.getD a [] = xs at hfind hsingle ⊢
   rcases xs with _ | ⟨⟨rhs1, sel1⟩, _ | ⟨e2, t⟩⟩
   · simp at hfind
   · have := hsingle rhs1 sel1 rfl
     subst this
     rfl
   · exact hfind
+
+theorem chooseArm_of {sats : Array (List Nat)} {a p : Nat} {rhs0 : List ISym}
+    (hfind : ((arms.getD a []).find? (armMatches sats p)).map (·.1) = some rhs0)
+    (hsingle : ∀ rhs sel, arms.getD a [] = [(rhs, sel)] → rhs = rhs0) :
+    chooseArm sats a p = some rhs0 := by
+  rw [show chooseArm = chooseArmWith arms from rfl]
+  exact chooseWith_of (A := arms) (sats := sats) (a := a) (p := p) hfind hsingle
 
 theorem arms_fold_getD : ∀ (L : List (Nat × List ISym)) (acc : Array (List (List ISym × Array Nat))) (A : Nat),
     A < acc.size → (L.foldl astep acc).getD A [] =

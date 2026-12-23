@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Handles
+import Whitefoot.Sparse
 
 /-!
 # Part L4, block H, part 4 (#1039) — handles at termination
@@ -66,6 +67,14 @@ private theorem parts_set {n : Nat} {w : Option Owned} (ps : Parts) (i : Nat) {p
       obtain ⟨t, ht, rfl⟩ := h
       exact below_append.mpr ⟨(below_append.mp hb).1, ih r (below_append.mp hb).2 ht⟩
 
+private theorem sparse_set {n i : Nat} {w : Option Owned} {s : Sparse} {v : Owned}
+    (hb : Below n s.handles) (hw : ∀ x, w = some x → Below n x.handles)
+    (h : s.set? i w = some v) : Below n v.handles := by
+  intro o ho
+  rcases Sparse.set_mem h ho with old | ⟨x, hx, new⟩
+  · exact hb o old
+  · exact hw x hx o new
+
 private theorem set_at {n : Nat} {w : Option Owned} (path : Path) {v v' : Owned}
     (hb : Below n v.handles) (hw : ∀ x, w = some x → Below n x.handles)
     (h : v.setAt path w = some v') : Below n v'.handles := by
@@ -73,6 +82,16 @@ private theorem set_at {n : Nat} {w : Option Owned} (path : Path) {v v' : Owned}
   | nil => cases v <;> simp [Owned.setAt] at h
   | cons i path ih =>
     cases v <;> simp only [Owned.setAt] at h <;> try contradiction
+    case keyed s =>
+      split at h
+      · exact sparse_set hb hw h
+      · split at h <;> try contradiction
+        rename_i c hc
+        split at h <;> try contradiction
+        rename_i c' hc'
+        have lower : Below n c.handles := fun o ho => hb o (Sparse.get_mem s i hc ho)
+        exact sparse_set (s := s) (w := some c') hb
+          (fun _ he => by cases he; exact ih lower hc') h
     rename_i heap tag ps
     split at h
     · simp only [Option.map_eq_some_iff] at h
@@ -312,7 +331,7 @@ private theorem Safe.emit (h : Safe m fs ps extra) (ks : List EvKind) :
     rcases he with he | ⟨k, _, rfl⟩
     · exact h.solo e he
     · rfl
-  · exact h
+  · exact ⟨h.running, h.one, h.solo, h.origins, h.jobs, h.table, h.older, h.roots, h.below⟩
 
 private theorem Safe.replace {o : ObjId} {ob : Obj} (h : Safe m fs ps extra)
     (_ho : m.obj? o = some ob) (v : Obj) (hv : SoundObj v) (hs : Unreceived more)
@@ -708,7 +727,7 @@ private theorem Safe.install {st : Strand P} (h : Safe m st.frames st.pending) (
     h.table, h.older, h.roots, h.below⟩
 
 private theorem Safe.pendingDrop {a : ActId} (h : Safe m fs (.drop a :: ps)) :
-    Safe {m with store := m.store.dropActivation a} fs ps := by
+    Safe (m.dropActivation a) fs ps := by
   have roots : Roots (Retained m ps) fs m.store :=
     h.roots.mono (fun _ hq => by simpa [Retained, Owed] using hq) (fun _ ha => ha)
   refine ⟨h.running, h.one, h.solo, h.origins, fun i r hr => h.jobs i r (List.mem_cons_of_mem _ hr),
@@ -731,7 +750,7 @@ private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : 
     split at he
     · cases he
     · cases he
-      exact Safe.install (h.emit (activationEnd m.store act)).pendingDrop
+      exact Safe.install (h.emit (activationEnd m act)).pendingDrop
         ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
   | release q w =>
     cases hr : release w m st.id q with
@@ -808,7 +827,7 @@ private theorem Safe.call (h : Safe m fs []) (g : Frame P) (hg : g.origin = [])
   · exact h.origins _ hf
 
 private theorem Safe.drop {f : Frame P} (h : Safe m (f :: fs) []) :
-    Safe {m with store := m.store.dropActivation f.act} fs [] := by
+    Safe (m.dropActivation f.act) fs [] := by
   have tail (a : ActId) (hm : a ∈ (f :: fs).map Frame.act) (hne : a ≠ f.act) :
       a ∈ fs.map Frame.act := (List.mem_cons.mp hm).resolve_left hne
   refine ⟨h.running, h.one, h.solo, fun g hg => h.origins g (List.mem_cons_of_mem _ hg),
@@ -908,7 +927,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       · cases he
         exact h.finish (clear _ rfl) _
     | cons g rest =>
-      have hd := (h.emit (activationEnd m.store f.act)).drop
+      have hd := (h.emit (activationEnd m f.act)).drop
       have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
                     else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by
         cases f.dests <;> rfl

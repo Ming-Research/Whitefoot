@@ -114,13 +114,39 @@ private theorem Agree.append (h : Agree a b) (es : Array Event) :
 
 private theorem Agree.emit (h : Agree a b) (s : StrandId) (ks : List EvKind) :
     Agree (a.emit s ks) (b.emit s ks) := by
+  have hn : Agree (a.noteBindings ks) (b.noteBindings ks) := h.view (·.noteBindings ks)
   have hr : a.record = b.record := h.view Machine.record
   simp only [Machine.emit, h.origin]
   by_cases ha : a.record = true
   · rw [ite_eq_left ha, ite_eq_left (hr.symm.trans ha)]
-    exact h.append _
+    exact hn.append _
   · rw [ite_eq_right ha, ite_eq_right (fun hb : b.record = true => ha (hr.trans hb))]
+    exact hn
+
+private theorem Agree.emitActivationEnds (h : Agree a b) (s : StrandId) (acts : List ActId) :
+    Agree (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b))) := by
+  have hs : a.endedBindings = b.endedBindings := h.view Machine.endedBindings
+  have same : activationEnd a = activationEnd b := by
+    funext act
+    simp only [activationEnd, h.store, hs]
+  rw [same]
+  exact h.emit s _
+
+private theorem Agree.emitActivationEnd (h : Agree a b) (s : StrandId) (act : ActId) :
+    Agree (a.emit s (activationEnd a act)) (b.emit s (activationEnd b act)) := by
+  simpa using h.emitActivationEnds s [act]
+
+private theorem Agree.dropActivations (h : Agree a b) (acts : List ActId) :
+    Agree (a.dropActivations acts) (b.dropActivations acts) :=
+  h.view (·.dropActivations acts)
+
+private theorem Agree.lastReturn (h : Agree a b) (s : StrandId) (act : ActId) :
+    Agree (a.lastReturn s act) (b.lastReturn s act) := by
+  by_cases hc : act = (s, 0)
+  · rw [Machine.lastReturn_first hc, Machine.lastReturn_first hc]
     exact h
+  · rw [Machine.lastReturn_replaced hc, Machine.lastReturn_replaced hc]
+    exact (h.emitActivationEnd s act).dropActivations [act]
 
 private theorem Agree.claims (h : Agree a b) (xs : List Access) :
     Agree (a.noteClaims xs) (b.noteClaims xs) := by
@@ -464,6 +490,7 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
       repeat' split
       all_goals first
         | exact (((h.withStore b.store).finish _).emit _ _).next _
+        | exact (h.lastReturn _ _).install rfl
         | exact h.install rfl
         | (rename_i hx _ _ hy; exact ((h.write _ _ _ _).ok_ok hx hy).install rfl)
         | (rename_i hx _ _ hy; exact ((h.write _ _ _ _).ok_error hx hy).elim)
@@ -471,9 +498,9 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
         | (rename_i hx _ _ hy; obtain rfl := (h.write _ _ _ _).error_error hx hy; rfl)
         | rfl
     | cons g rest =>
-      have he := h.emit st.id (activationEnd b.store f.act)
-      have hd := he.withStore ((b.emit st.id (activationEnd b.store f.act)).store.dropActivation f.act)
-      simp only [applyControl, h.store, he.store, List.isEmpty_cons, Bool.and_false,
+      have he := h.emitActivationEnd st.id f.act
+      have hd := he.dropActivations [f.act]
+      simp only [applyControl, h.store, List.isEmpty_cons, Bool.and_false,
         Bool.false_eq_true, ↓reduceIte]
       repeat' split
       all_goals first
@@ -616,11 +643,11 @@ private theorem Agree.pending (h : Agree a b) (st : Strand P) (k : Nat) (p : Pen
     · rfl
     · exact he.install rfl
   | drop act =>
-    have he := h.emit st.id (activationEnd b.store act)
-    simp only [pendingStep, h.store, he.store]
+    have he := h.emitActivationEnd st.id act
+    simp only [pendingStep, h.store]
     split
     · rfl
-    · exact (he.withStore _).install rfl
+    · exact (he.dropActivations [act]).install rfl
 
 private theorem Agree.busy (h : Agree a b) (s : StrandId) (o : ObjId) :
     (a.strands.any fun x => x.id != s && x.holding.contains o) =
@@ -681,9 +708,8 @@ private theorem Agree.step [Code C P] (h : Agree a b) (c : C) (env : Env) (s : S
                 rcases (hr.results s st.reach ids).out with
                   ⟨_, hm, hn⟩ | ⟨m, n, hj, hm, hn⟩ <;> simp only [hm, hn]
                 · rfl
-                · have he := hj.emit s ((ids.map fun i => (i, 0)).flatMap (activationEnd n.store))
-                  simp only [hj.store, he.store]
-                  exact (he.withStore _).install (goto_unstep rfl)
+                · have he := hj.emitActivationEnds s (ids.map fun i => (i, 0))
+                  exact (he.dropActivations _).install (goto_unstep rfl)
           · rename_i call dest _ p produced _
             cases produced with
             | none => rfl

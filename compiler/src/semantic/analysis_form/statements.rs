@@ -36,13 +36,76 @@ struct Branch<'s> {
     arms: &'s [CheckedMatchArm],
 }
 
+/// A result to define at the join chosen for this lexical block [WAIT-3].
+struct Delivery {
+    start: IrValueId,
+    binding: BindingId,
+    ty: CheckedType,
+    node: IrNodeId,
+    region: crate::IrRegionId,
+}
+
 impl Builder<'_> {
     pub(super) fn statements(&mut self, statements: &[CheckedStatement]) -> Built<()> {
-        for statement in statements {
+        let mut due = std::collections::BTreeMap::<usize, Vec<Delivery>>::new();
+        for (index, statement) in statements.iter().enumerate() {
             if self.current.is_none() {
-                break;
+                return Ok(());
             }
-            self.statement(statement)?;
+            if let Some(deliveries) = due.remove(&index) {
+                self.deliver(deliveries)?;
+            }
+            let waiting = &self.function.waiting;
+            let (node_path, value, binding, drops) = match statement {
+                CheckedStatement::Let { node_path, value, binding } => (node_path, value, Some(*binding), &[][..]),
+                CheckedStatement::Evaluate { node_path, value } => (node_path, value, None, &[][..]),
+                CheckedStatement::DropExpression { node_path, value, drops } => (node_path, value, None, drops.as_slice()),
+                _ => {
+                    self.statement(statement)?;
+                    continue;
+                }
+            };
+            if !waiting.context_starts.contains(node_path) {
+                self.statement(statement)?;
+                continue;
+            }
+            let outer = self.enter(IrRegionKind::Statement, Some(node_path))?;
+            let node = self.node(node_path)?;
+            let carrier = self.expression_node(value, node)?;
+            let call = self.call_parts(value, carrier)?;
+            let start = self.value(CheckedType::Unit)?;
+            self.emit(carrier, IrAnalysisInstruction::ContextStart {
+                start,
+                call,
+                bound: binding.is_some(),
+                drops: drops.to_vec(),
+            });
+            self.offer(node_path)?;
+            if let Some(binding) = binding {
+                let plan = waiting.context_awaits.iter().find(|plan| plan.statement == *node_path).ok_or(self.failure)?;
+                due.entry(plan.proof_index(index, statements)).or_default().push(Delivery {
+                    start,
+                    binding,
+                    ty: value.ty(),
+                    node,
+                    region: self.region,
+                });
+            }
+            self.leave(outer)?;
+        }
+        if self.current.is_some() && let Some(deliveries) = due.remove(&statements.len()) {
+            self.deliver(deliveries)?;
+        }
+        Ok(())
+    }
+
+    fn deliver(&mut self, deliveries: Vec<Delivery>) -> Built<()> {
+        for Delivery { start, binding, ty, node, region } in deliveries {
+            let outer = std::mem::replace(&mut self.region, region);
+            let result = self.value(ty)?;
+            self.emit(node, IrAnalysisInstruction::ContextAwait { result, start, statement: node });
+            self.bind(binding, result, node)?;
+            self.region = outer;
         }
         Ok(())
     }
@@ -317,6 +380,7 @@ impl Builder<'_> {
                 self.offer(node_path)?;
                 self.release(drops, node)?;
                 let frame = self.loop_frame(*target)?;
+                self.next_input(self.loops[frame].header, Some(node))?;
                 // [FN-1] its next-iteration edge: a counted loop's update,
                 // or an ordinary loop's header.
                 if self.loops[frame].continues.is_some() {
@@ -663,6 +727,13 @@ impl Builder<'_> {
         Ok(())
     }
 
+    fn next_input(&mut self, header: crate::IrBlockId, site: Option<IrNodeId>) -> Built<()> {
+        let block = self.current.ok_or(self.failure)?;
+        let inputs = self.tables.loops.get_mut(&header.0).ok_or(self.failure)?;
+        inputs.next.push((block, site));
+        Ok(())
+    }
+
     fn ordinary_loop(
         &mut self,
         id: CheckedLoopId,
@@ -674,7 +745,7 @@ impl Builder<'_> {
         let outer = self.enter(IrRegionKind::Loop(id), Some(node_path))?;
         let node = self.node(node_path)?;
         self.offer(node_path)?;
-        let (header, carried) = self.loop_header(body)?;
+        let (header, carried) = self.loop_header(body, id, None)?;
         self.loop_invariants(id, invariants)?;
         self.loops.push(LoopFrame {
             id,
@@ -686,6 +757,7 @@ impl Builder<'_> {
         self.statements(body)?;
         if self.current.is_some() {
             self.release(backedge_drops, node)?;
+            self.next_input(header, None)?;
             self.backedge(header, &carried)?;
         }
         let frame = self.loops.pop().ok_or(self.failure)?;
@@ -712,7 +784,7 @@ impl Builder<'_> {
         self.offer(node_path)?;
         let counter = self.binder_type(binder)?;
         self.bind(binder, lower, node)?;
-        let (header, carried) = self.loop_header(body)?;
+        let (header, carried) = self.loop_header(body, id, Some(binder))?;
         self.loop_invariants(id, invariants)?;
         let binder_place = self.binding_parts(binder, None)?;
         let current = self.read(binder_place.clone(), counter, node, false)?;
@@ -756,6 +828,7 @@ impl Builder<'_> {
         let mut updates = Vec::new();
         if self.current.is_some() {
             self.release(backedge_drops, node)?;
+            self.next_input(header, None)?;
             updates.extend(self.edge(None));
         }
         let frame = self.loops.pop().ok_or(self.failure)?;
@@ -874,4 +947,3 @@ impl Builder<'_> {
         self.leave(outer)
     }
 }
-

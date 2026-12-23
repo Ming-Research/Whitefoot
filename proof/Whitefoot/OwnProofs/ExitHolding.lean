@@ -1,0 +1,174 @@
+import Whitefoot.OwnProofs.ExitHoldEnd
+import Whitefoot.OwnProofs.ExitHoldCall
+import Whitefoot.OwnProofs.ExitHoldWait
+import Whitefoot.OwnProofs.ExitExclusive
+import Whitefoot.OwnProofs.ExitStacks
+
+/-!
+# What an atomic statement holds, and what excludes it (#1584)
+
+`HoldInv` holds of every machine a realized run reaches: the strand's frames read at the
+labels of their nodes hold what the strand holds, the binding of every statement open at
+a frame or awaited by a strand keeps the reference to its object, and no place a frame
+saves is such a binding. The start of a run has one strand with one frame at the first
+node of the program; a step of any strand keeps the invariant (`hold_step`), whether it
+owes a release, waits at a join or a guard, or runs the row of its head frame and takes
+its control.
+
+`atomicStackHolds` follows with the strands' exclusion and the modes' holdings, which
+`ExitExclusive` proves.
+-/
+
+namespace Kernel
+namespace Hold
+
+open ExitFacts BinderSet Pr Strands ControlSame
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+
+/-! ## The start of a run -/
+
+/-- The first function of a realized program has a body: its first node is where the
+start's one frame runs. -/
+theorem start_body (h : R.Reached m) : ∃ b, R.prog[0]? = some b := by
+  have hrun : RunningFrame R.code R.env (Machine.start R.code : Machine P) []
+      { id := [], frames := [{ point := Code.entry R.code, act := ([], 0), origin := [] }] }
+      { point := Code.entry R.code, act := ([], 0), origin := [] } :=
+    ⟨Reaches.refl _, rfl, by first | rfl | simp [Machine.strand?, Machine.start], rfl, rfl,
+      [], rfl⟩
+  obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 hrun
+  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.2.1
+  have e3 : (fn, j) = (0, 0) := Option.some.inj (hn.symm.trans hentry)
+  have efn : fn = 0 := (Prod.mk.inj e3).1
+  have ej : j = 0 := (Prod.mk.inj e3).2
+  rw [efn, ej] at hz
+  unfold stepRealizes at hz
+  cases hat : nodeAt? R.tc R.prog R.pr 0 0 with
+  | none => rw [hat] at hz; simp [stepRealizesAt] at hz
+  | some t =>
+    obtain ⟨c, st0, node⟩ := t
+    obtain ⟨b, hb, _⟩ := nodeAt?_some hat
+    exact ⟨b, hb⟩
+
+/-- The start of a run holds the invariant: its one frame is at the first node of the
+first function, closed on entry, and no statement is open or awaited. -/
+theorem hold_start (h : R.Reached m) : HoldInv R (Machine.start R.code : Machine P) := by
+  obtain ⟨b, hb⟩ := start_body h
+  have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := h.1.2.2.2.2.2.2.2.2.2.2.1
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro y hy
+    simp only [Machine.start, List.mem_singleton] at hy
+    subst hy
+    exact sh_single (c := { point := Code.entry R.code, act := ([], 0), origin := [] }) hentry hb
+  · intro y hy
+    simp only [Machine.start, List.mem_singleton] at hy
+    subst hy
+    exact wr_run rfl
+  · intro y hy
+    simp only [Machine.start, List.mem_singleton] at hy
+    subst hy
+    exact wl_run rfl
+  · intro y hy
+    simp only [Machine.start, List.mem_singleton] at hy
+    subst hy
+    exact pn_nil rfl
+  · intro y hy f hf d hd
+    simp only [Machine.start, List.mem_singleton] at hy
+    subst hy
+    simp only [List.mem_singleton] at hf
+    subst hf
+    simp at hd
+
+/-! ## A step -/
+
+/-- A step of any strand from a machine a realized run reaches keeps the invariant. -/
+theorem hold_step (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {m₂ : Machine P}
+    {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) : HoldInv R m₂ := by
+  obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
+  have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have hshape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st hmem
+  cases hp : st.pending with
+  | cons p rest =>
+    rw [stepStrand_pending hend hs hcomp hexh hp] at hss
+    exact pending_inv reach hinv hs hp hss
+  | nil =>
+    rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+    · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
+      have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+      unfold rowStep at hss
+      rw [hreach] at hss
+      cases hfr : st.frames with
+      | nil => simp [hfr] at hss
+      | cons f callers =>
+        have hrun : RunningFrame R.code R.env m s st f :=
+          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
+        cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+        | stuck why => simp [hfr, hex] at hss
+        | ok store evs ctl =>
+          have res : R.result m st f = .ok store evs ctl := hex
+          simp only [hfr, hex] at hss
+          obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
+              M1.store = store ∧
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
+                callers ctl accs eff = .next m₂ e :=
+            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+              by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
+          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach hrun res
+          have S : RowStep R m st f callers store ctl M1 fn j b node :=
+            ⟨hmem, hfr, hmode, hshape.redirect, hp, rf,
+              fun a x hpr => row_roots reach hinv hrun res rf hfr hpr, hM1s, hM1t, hM1c⟩
+          cases ctl with
+          | goto n => exact goto_inv hinv S hss
+          | scopeExit es rs n => exact scopeExit_inv reach hinv hrun res S hss
+          | call entry args dests resume => exact call_inv reach hinv S hss
+          | ret r => exact ret_inv reach hinv S hss
+          | create kind w v dest n => exact create_inv hinv S hss
+          | start entry args dest n walk => exact start_inv reach hinv S hss
+          | join n => exact join_inv hinv S hss
+          | joinOne dest n => exact joinOne_inv hinv S hss
+          | share o dest n => exact share_inv hinv S hss
+          | atomicBegin o hd n => exact atomicBegin_inv reach hinv S hss
+          | atomicEnd n => exact atomicEnd_inv hinv S hss
+          | _ => exact False.elim S.rf.edge
+    · exact joining_inv reach hinv hend hs hcomp hexh hp hmode hfr hjoin hss
+    · exact atomic_inv reach hinv hend hs hcomp hexh hp hmode hfr hh0 hwait hss
+
+/-- Every machine a realized run reaches holds the invariant. -/
+theorem hold_inv (h : R.Reached m) : HoldInv R m := by
+  refine reaches_invariant (c := R.code) (env := R.env) (fun m => HoldInv R m) (hold_start h) ?_
+    h.2.2.1
+  intro m₁ m₂ src hrm inv step
+  have hr : R.Reached m₁ := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
+  cases src with
+  | strand s =>
+    have hstep : stepBy R.code R.env m₁ s = some m₂ := step
+    obtain ⟨u, e, hu⟩ := stepBy_next hstep
+    have eq : m₂ = commit u e := by
+      unfold stepBy at hstep
+      simp only [hu] at hstep
+      split at hstep
+      · exact (Option.some.inj hstep).symm
+      · cases hstep
+    rw [eq]
+    exact store_inv (hold_step hr inv hu) rfl (fun a x _ => RootKept.Same.of_eq rfl)
+  | host s => exact (Strands.StrandsShape.no_production (reached_strands h.1 hrm) step).elim
+  | terminate =>
+    obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
+    exact store_inv inv hs (fun a x _ => RootKept.Same.of_eq hst)
+
+end Hold
+
+/-- A strand's frames read at the labels of their nodes hold what the strand holds, with
+the binding of each open statement still referencing its object; a strand waiting at a
+guard holds nothing; and two strands hold no object in common. -/
+theorem atomicStackHolds : AtomicStackHolds := by
+  intro C P Ty _ _ R m s st hr _ hs
+  have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  exact ⟨(Hold.hold_inv hr).sh st hmem,
+    fun o h seen next hm => atomicModeHoldsNothing hr hmem hm,
+    fun t other hne ht => holdingsDisjoint hr hne hs ht⟩
+
+end Kernel

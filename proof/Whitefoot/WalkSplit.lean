@@ -85,9 +85,9 @@ theorem walk_of_split {done : List (List Nat)} {n : Nat} :
     simp only [Bool.and_eq_true]
     refine ⟨hn, ?_⟩
     by_cases he : (nextMachines c env m).isEmpty = true
-    · rw [if_pos he] at hrest ⊢
+    · rw [ite_eq_left he] at hrest ⊢
       exact hrest
-    · rw [if_neg he] at hrest ⊢
+    · rw [ite_eq_right he] at hrest ⊢
       rw [List.all_eq_true] at hrest ⊢
       intro m' hm'
       obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm'

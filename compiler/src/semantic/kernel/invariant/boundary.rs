@@ -15,12 +15,14 @@
 //! carried invariant the site owes is a draft-only goal
 //! ([`DraftKind::CarriedInvariant`]).
 
-use super::super::relation::{Formed as FormedRelation, OverI128, Read, Root, Step, Version};
+use super::super::relation::{Formed as FormedRelation, Read, Relation, Root, Step, Version};
+use super::super::sources::branches::where_variant;
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{DraftKind, Formed, RecordKind};
 use super::super::sources::{Claim, Goal, Unsupported, Walk};
 use super::super::state::facts::{Fact, Selected};
+use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::{Carried, Subject, carried, lift};
 use crate::NodePath;
@@ -64,17 +66,7 @@ fn referent_type(
     call: &IrAnalysisCall,
     position: usize,
 ) -> Result<Option<CheckedType>, StateFailure> {
-    match state.window(call, position)? {
-        Some((root, path)) => state.path_type(root, &path),
-        None => Ok(None),
-    }
-}
-
-/// The source node of the instruction at `point`.
-fn site_at(state: &State<'_>, point: Point) -> Option<NodePath> {
-    let form = state.form();
-    let node = form.blocks.get(point.block.index())?.origins.get(point.index)?.node;
-    form.analysis.nodes.get(node.index()).cloned()
+    state.argument_type(call, position)
 }
 
 /// Whether one of two nodes is at or below the other: a record names an
@@ -87,11 +79,7 @@ fn nested(node: &NodePath, other: &NodePath) -> bool {
 /// The relation `owed` asserts, its invariant lifted to its path below its
 /// subject.
 fn lifted(owed: &Owed) -> Result<FormedRelation<Read>, Unsupported> {
-    match lift(&owed.carried, &owed.subject) {
-        Ok(Ok(formed)) => Ok(formed),
-        Ok(Err(why)) => Err(Unsupported::Unformed(why)),
-        Err(OverI128) => Err(Unsupported::OverI128),
-    }
+    lift(&owed.carried, &owed.subject).map_err(Unsupported::Unformed)
 }
 
 /// The claim `owed` poses under `binder`.
@@ -107,18 +95,85 @@ fn claim(state: &mut State<'_>, owed: &Owed, binder: &Binder<'_>) -> Result<Resu
     })
 }
 
-/// The fact `owed` gives under `binder`, holding from `at`.
+/// The one variant a lifted invariant is owed under, with the read of the
+/// value that holds it: where its path has exactly one payload step and no
+/// subscript, and the invariant no binder or guard of its own. Any other
+/// clause carries its conditions in the definedness of its reads.
+fn carrying_variant(lifted: &FormedRelation<Read>) -> Option<(Read, u32)> {
+    let FormedRelation::Forall(clause) = lifted else {
+        return None;
+    };
+    let ([read], [], []) = (clause.path_reads.as_slice(), clause.binders.as_slice(), clause.guards.as_slice()) else {
+        return None;
+    };
+    let mut found = None;
+    for (position, step) in read.steps.iter().enumerate() {
+        match step {
+            Step::Index(_) => return None,
+            Step::Payload { variant, .. } => {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some((position, *variant));
+            }
+            _ => {}
+        }
+    }
+    let (position, variant) = found?;
+    let holder = Read {
+        steps: read.steps[..position].to_vec(),
+        ..read.clone()
+    };
+    Some((holder, variant))
+}
+
+/// [REL-6] what an exit's goal of a value that is `variant` assumes: the
+/// variant, and what holds of the value where it holds it.
+fn where_carried(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId, variant: u32) -> Result<Vec<Fact>, StateFailure> {
+    let mut assuming = vec![Fact::Selection {
+        value,
+        selected: Selected::Tag(variant),
+    }];
+    assuming.extend(where_variant(walk, state, point, value, variant)?);
+    Ok(assuming)
+}
+
+/// The fact `owed` gives under `binder`, holding from `at`: where one
+/// variant carries the invariant, its relation while the value holds that
+/// variant, the form a routed postcondition's fact has, which a join of the
+/// value reads of each input [CALL-6, DER-1].
 fn fact(
     state: &mut State<'_>,
     owed: &Owed,
     binder: &Binder<'_>,
     at: Point,
 ) -> Result<Result<Fact, Unsupported>, StateFailure> {
-    Ok(match lifted(owed) {
-        Err(unsupported) => Err(unsupported),
-        Ok(FormedRelation::Plain(relation)) => binder.instance(state, &relation)?.map(Fact::Relation),
-        Ok(FormedRelation::Forall(clause)) => {
-            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { clause, at, roots })
+    let lifted = match lifted(owed) {
+        Ok(lifted) => lifted,
+        Err(unsupported) => return Ok(Err(unsupported)),
+    };
+    if let Some((holder, variant)) = carrying_variant(&lifted)
+        && let FormedRelation::Forall(clause) = &lifted
+    {
+        let Some(value) = binder.resolve(state, &holder)? else {
+            return Ok(Err(Unsupported::NoValue(format!("{holder:?}"))));
+        };
+        let relation = match clause.conclusions.as_slice() {
+            [only] => only.clone(),
+            several => Relation::And(several.to_vec()),
+        };
+        return Ok(binder.instance(state, &relation)?.map(|relation| Fact::When {
+            guard: Box::new(Fact::Selection {
+                value,
+                selected: Selected::Tag(variant),
+            }),
+            fact: Box::new(Fact::Relation(relation)),
+        }));
+    }
+    Ok(match lifted {
+        FormedRelation::Plain(relation) => binder.instance(state, &relation)?.map(Fact::Relation),
+        FormedRelation::Forall(clause) => {
+            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { lexical: None, clause, at, roots })
         }
     })
 }
@@ -165,14 +220,20 @@ fn draft_unclaimed(
     binder: &Binder<'_>,
 ) -> Result<(), StateFailure> {
     let (block, index) = site.key;
-    let node = site_at(state, site.point);
+    let node = state.site(site.point);
     for (position, owed) in owed.iter().enumerate() {
         if walk.carried.contains(&(block, index, position)) {
             continue;
         }
         let guarded = (site.kind == RecordKind::CarriedRequirement).then_some(site.key);
         match formed(state, owed, binder, site.kind, node.clone(), guarded)? {
-            Ok(formed) => {
+            Ok(mut formed) => {
+                if site.kind == RecordKind::CarriedPostcondition
+                    && let Some((holder, variant)) = lifted(owed).ok().as_ref().and_then(carrying_variant)
+                    && let Some(value) = binder.resolve(state, &holder)?
+                {
+                    formed.goal.assuming = where_carried(walk, state, site.point, value, variant)?;
+                }
                 walk.draft(state, derivation, site.point, DraftKind::CarriedInvariant, formed)?;
             }
             Err(unsupported) => walk.sources.unformed.push(unsupported),
@@ -361,16 +422,47 @@ pub(crate) fn requirement_goal(
     )
 }
 
+/// Whether [`deliver`] gives a carried invariant after `call`, whose result
+/// is `result`.
+pub(crate) fn guarantees(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    call: &IrAnalysisCall,
+    result: IrValueId,
+) -> Result<bool, StateFailure> {
+    Ok(!walk.context.names.supplied.contains(&call.callee) && !call_postconditions(walk, state, call, result)?.is_empty())
+}
+
+/// The goal of each invariant `call` owes as a requirement under `binder`,
+/// or why one is not formed.
+pub(crate) fn requirement_goals(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    call: &IrAnalysisCall,
+    binder: &Binder<'_>,
+) -> Result<Result<Vec<Goal>, Unsupported>, StateFailure> {
+    let mut goals = Vec::new();
+    for owed in call_requirements(walk, state, call)? {
+        match claim(state, &owed, binder)? {
+            Ok(claim) => goals.push(Goal {
+                claim,
+                assuming: Vec::new(),
+            }),
+            Err(unsupported) => return Ok(Err(unsupported)),
+        }
+    }
+    Ok(Ok(goals))
+}
+
 /// [REL-3, CALL-6] at a call, each carried requirement no record answered
 /// is a draft-only goal before the call; after it, unless the build
 /// supplies the callee's definition, each carried postcondition holds of
 /// the call's result and of the new versions of the referents it writes.
-pub(crate) fn call(
+pub(crate) fn launch(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     point: Point,
-    result: IrValueId,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     let after = Point {
@@ -389,14 +481,26 @@ pub(crate) fn call(
         key: (point.block.index(), point.index),
         kind: RecordKind::CarriedRequirement,
     };
-    draft_unclaimed(walk, state, derivation, &site, &owed, &before)?;
+    draft_unclaimed(walk, state, derivation, &site, &owed, &before)
+}
+
+/// [INV-2, CALL-6] A result carries its invariants from delivery on.
+pub(crate) fn deliver(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    before: Point,
+    point: Point,
+    result: IrValueId,
+    call: &IrAnalysisCall,
+) -> Result<(), StateFailure> {
+    let after = Point { index: point.index + 1, ..point };
     if walk.context.names.supplied.contains(&call.callee) {
         return Ok(());
     }
     let value = state.class(result)?;
     let binder = Binder::Call {
         call,
-        before: point,
+        before,
         after,
         results: Some(Results {
             value,
@@ -411,7 +515,8 @@ pub(crate) fn call(
             Err(unsupported) => walk.sources.unformed.push(unsupported),
         }
     }
-    Walk::publish(state, derivation, point, after, facts)
+    Walk::publish(state, after, facts);
+    Ok(())
 }
 
 /// The invariants the function's exits owe as postconditions: each its
@@ -536,10 +641,7 @@ pub(crate) fn exit_goal(
             if !may_hold(state, point, routed, route.tag)? {
                 return Ok(Ok(None));
             }
-            vec![Fact::Selection {
-                value: routed,
-                selected: Selected::Tag(route.tag),
-            }]
+            where_carried(walk, state, point, routed, route.tag)?
         }
         (None, _) => Vec::new(),
     };
@@ -670,7 +772,7 @@ pub(crate) fn construction_goal(
             block: point.block,
             index,
         };
-        if !site_at(state, at).is_some_and(|node| nested(&node, &record.site)) {
+        if !state.site(at).is_some_and(|node| nested(&node, &record.site)) {
             continue;
         }
         let owed = formed_value(walk, state, *nominal);

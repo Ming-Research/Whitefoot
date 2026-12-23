@@ -1,0 +1,15 @@
+fn need(flag: Bool) -> r: unit pure contract {
+  requires flag;
+} {
+  return unit;
+}
+
+fn caller() -> r: unit pure {
+  let flag = False();
+  need(flag: flag);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

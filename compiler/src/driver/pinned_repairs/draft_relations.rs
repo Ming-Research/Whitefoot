@@ -10,6 +10,19 @@ use super::RepairPair;
 
 pub(super) const DRAFT_RELATIONS: &[RepairPair] = &[
     RepairPair {
+        name: "draft-pending-spawn-result.wf",
+        rejected: super::proof_place_spellings::PENDING.rejected,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  condition: 1\n",
+            "\n  reason: PendingSpawnResult\n",
+            "\n  binding: pending\n",
+            "\n  mechanical_fix: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there\n",
+        ],
+        repaired: super::proof_place_spellings::PENDING.repaired,
+    },
+    RepairPair {
         name: "draft-relation-product.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/range1-neg-define-nonlinear-requirement-index.wf"
@@ -133,6 +146,41 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         ],
+    },
+    // No repair: the accepted form writes `is True`, which the active grammar
+    // does not admit in a clause. The accepted program is a control, a
+    // definition that names a comparison. The switch (#480) adds the repair,
+    // and this pair then carries it out.
+    RepairPair {
+        name: "draft-relation-bare-truth.wf",
+        rejected: br#"fn guarded(flag: Bool) -> result: unit pure contract {
+  requires flag;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  condition: 1\n",
+            "\n  reason: BareTruth\n",
+            "\n  form: flag\n",
+        ],
+        repaired: &[br#"fn guarded(low: u64, high: u64) -> result: unit pure contract {
+  define ordered = low < high;
+  requires ordered;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
     },
     RepairPair {
         name: "draft-relation-not-a-relation.wf",

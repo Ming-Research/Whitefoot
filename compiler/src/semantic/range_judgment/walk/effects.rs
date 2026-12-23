@@ -209,8 +209,8 @@ impl Walker<'_> {
                 }
                 (CheckedEffectStep::Deref, CheckedType::Nominal(nominal)) => {
                     match self.nominals[nominal.0 as usize].kind {
-                        CheckedNominalKind::Box { referent, .. } => {
-                            Some((Step::BoxContent, referent))
+                        CheckedNominalKind::Box { content, .. } => {
+                            Some((Step::BoxContent, content.read()))
                         }
                         _ => None,
                     }

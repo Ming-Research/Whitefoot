@@ -1,0 +1,43 @@
+fn written(n: u64) -> result: u64 pure {
+  let a = 1_u64;
+  let b = 2_u64;
+  let q = &a;
+  for (i in 0_u64..n) {
+    if i > 3_u64 {
+      set q = &b;
+    }
+  }
+  set q^ = 5_u64;
+  return 10_u64 / a;
+}
+
+fn read(n: u64) -> result: u64 pure {
+  let a = 1_u64;
+  let b = 2_u64;
+  let q = &a;
+  for (i in 0_u64..n) {
+    if i > 3_u64 {
+      set q = &b;
+    }
+  }
+  return 10_u64 / q^;
+}
+
+fn guarded(n: u64, a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {
+  let q = &a^;
+  for (i in 0_u64..n) {
+    if i > 3_u64 {
+      set q = &b^;
+    }
+  }
+  if a^ != 0_u64 {
+    if b^ != 0_u64 {
+      return 10_u64 / q^;
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

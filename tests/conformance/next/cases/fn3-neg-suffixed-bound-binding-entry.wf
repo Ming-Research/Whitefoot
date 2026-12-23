@@ -1,0 +1,32 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn f() -> result: unit pure {
+  return unit;
+}
+
+fn helper<T>() -> result: unit pure {
+  return unit;
+}
+
+interface Source {
+  fn first() -> result: unit pure;
+  fn m() -> result: unit pure;
+}
+
+binding A : Source {
+  first = f;
+  m = helper::<u8>;
+}
+
+interface I {
+  fn m() -> result: unit pure;
+}
+
+binding B : I {
+  m = A::m::<u16>;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

@@ -176,14 +176,15 @@ structure ConstW where
 
 /-- A token of a written type in prefix order [GRAM-3]: a primitive type's
 keyword; a type name or type path with how many type arguments follow it; a
-const argument; a function argument, `fn callee` with how many type
-arguments follow it; or the brackets of a contiguous run, `[T]`, followed by
+const argument; a function argument with the counts of the trailing and
+qualifying arguments, the qualifier's items appearing first; or the
+brackets of a contiguous run, `[T]`, followed by
 its element type, which a reference parameter writes after its marker. -/
 inductive WTok where
   | prim (kw : String)
   | name (q : Path) (arity : Nat)
   | const (c : ConstW)
-  | fnArg (q : Path) (arity : Nat)
+  | fnArg (q : Path) (arity : Nat) (qualifierArity : Nat := 0)
   | run
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -215,17 +216,33 @@ def nameTok (gens : List String) (q : Path) (k : Nat) : STok :=
   | some n => if k == 0 && gens.contains n then .binder n else .path q
   | none => .path q
 
+/-- A function parameter `n` among the binders a signature is read with. No
+name starts with `#`, so a type name or a value of the same spelling is not
+this binder. -/
+def functionBinder (n : String) : String := "#" ++ n
+
+/-- A function argument's callable: a name written alone that is one of the
+function parameters among `gens` is that binder, and any other callable is a
+path. -/
+def callableTok (gens : List String) (q : Path) : STok :=
+  match q.single? with
+  | some n => if gens.contains (functionBinder n) then .binder (functionBinder n) else .path q
+  | none => .path q
+
 /-- A written type's tokens as MOD-15 compares them: a name written alone
 that is one of the generic binders in scope, `gens`, is that binder, so that
-two signatures that rename a type parameter consistently correspond; every
-other name or path is a path, and a primitive keyword is itself. A type
+two signatures that rename a type, const or function parameter consistently
+correspond; every other name or path is a path, and a primitive keyword is
+itself. A type
 with arguments carries their number, so the prefix order stays readable. -/
 def TyW.toks (gens : List String) (t : TyW) : List STok :=
   t.flatMap fun
     | .prim kw => [.lit kw]
     | .name q k => nameTok gens q k :: (if k == 0 then [] else [.lit s!"<{k}>"])
     | .const c => c.toks gens
-    | .fnArg q k => .lit "fn" :: .path q :: (if k == 0 then [] else [.lit s!"<{k}>"])
+    | .fnArg q k a => [.lit "fn", callableTok gens q] ++
+        (if a == 0 then [] else [.lit s!"qualifier<{a}>"]) ++
+        (if k == 0 then [] else [.lit s!"<{k}>"])
     | .run => [.lit "[]"]
 
 /-- A parameter: its name, its kind (`""` for value mode, `"&"` for a
@@ -298,6 +315,63 @@ structure FieldView where
 /-- Whether a field is a payload field of a variant. -/
 def FieldView.payload (f : FieldView) : Bool := f.variant.isSome
 
+/-- A declaration's identity: its module and its name, or a prelude
+declaration's name. -/
+inductive DeclRef where
+  | decl (m : ModId) (name : String)
+  | prel (name : String)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-! Lean's derived `BEq` compares a constructor's fields as
+`a1 == b1 && (a2 == b2 && ...)`, one field as `a1 == b1`, and two different
+constructors as `false`. -/
+
+theorem modId_eq_of_beq {a b : ModId} (h : (a == b) = true) : a = b := by
+  rcases a with ⟨p1, q1⟩
+  rcases b with ⟨p2, q2⟩
+  have h2 : (p1 == p2 && q1 == q2) = true := h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h2
+  rw [h2.1, h2.2]
+
+theorem modId_beq_refl (a : ModId) : (a == a) = true := by
+  rcases a with ⟨p1, q1⟩
+  exact (show (p1 == p1 && q1 == q1) = true by simp)
+
+instance : LawfulBEq ModId where
+  eq_of_beq h := modId_eq_of_beq h
+  rfl := modId_beq_refl _
+
+theorem declRef_eq_of_beq {a b : DeclRef} (h : (a == b) = true) : a = b := by
+  cases a with
+  | decl m1 n1 =>
+    cases b with
+    | decl m2 n2 =>
+      have h2 : (m1 == m2 && n1 == n2) = true := h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h2
+      rw [h2.1, h2.2]
+    | prel n2 =>
+      have h2 : (DeclRef.decl m1 n1 == DeclRef.prel n2) = false := rfl
+      rw [h2] at h
+      cases h
+  | prel n1 =>
+    cases b with
+    | decl m2 n2 =>
+      have h2 : (DeclRef.prel n1 == DeclRef.decl m2 n2) = false := rfl
+      rw [h2] at h
+      cases h
+    | prel n2 =>
+      have h2 : (n1 == n2) = true := h
+      rw [eq_of_beq h2]
+
+theorem declRef_beq_refl (a : DeclRef) : (a == a) = true := by
+  cases a with
+  | decl m n => exact (show (m == m && n == n) = true by simp)
+  | prel n => exact (show (n == n) = true by simp)
+
+instance : LawfulBEq DeclRef where
+  eq_of_beq h := declRef_eq_of_beq h
+  rfl := declRef_beq_refl _
+
 /-- A part of a type as typing gives it: a type parameter of the enclosing
 function, by position, or a type former, named by its identity, with how many
 arguments follow it in prefix order. -/
@@ -307,6 +381,17 @@ inductive TyTok where
   /-- A const argument's value, which a const parameter's position takes in
   an instance as a type parameter's position takes a type. -/
   | const (n : Nat)
+  /-- A const argument that is no value yet: a const item's name, with no
+  argument, or an operation, followed by its two operands. -/
+  | constTerm (name : String) (args : Nat)
+  /-- A function argument inside a nominal type that is a function parameter
+  of the enclosing declaration, counted among its function parameters alone. -/
+  | fnParam (k : Nat)
+  /-- A function argument inside a nominal type: a function, how many type and
+  const arguments follow it, its types first, and how many function arguments
+  follow those. A declaration's identity stands here rather than its text, so
+  no other head can equal it. -/
+  | fn (r : DeclRef) (tys fns : Nat)
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A type in prefix order. The type `Box<T>` written in a function with one
@@ -315,13 +400,6 @@ parameters are numbered in one sequence, its type parameters first and then
 its const parameters, so an instance's actuals are its type arguments and
 then its const arguments. -/
 abbrev TyRef := List TyTok
-
-/-- A declaration's identity: its module and its name, or a prelude
-declaration's name. -/
-inductive DeclRef where
-  | decl (m : ModId) (name : String)
-  | prel (name : String)
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A function-kind argument: a function-kind formal of the enclosing
 function, by position; or a function with its type arguments, type then
@@ -437,12 +515,14 @@ inductive CVTok where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- An entry of a binding, `fn_bind` [GRAM-2]: the member it binds, the
-function it selects and that function's type arguments. -/
+function it selects, and the arguments to the function and its qualifier. -/
 structure BindEntry where
   member : String
   fn : Path
   targs : List TyW := []
   site : Site
+  qualifier : List TyW := []
+  qualifierSite : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A member of an interface: its name, its signature and its site. -/
@@ -623,6 +703,9 @@ structure DeclView where
   application and initializer constructors in that order. A token
   sharing its item's site omits it. -/
   rawArgSites : List (Nat × Site) := []
+  /-- The application in a raw function argument's member qualifier,
+  indexed by the same raw token ordinal as `rawArgSites`. -/
+  rawQualifierSites : List (Nat × Site) := []
   /-- Written application or type number in `constRoots`, then token
   offset in prefix order. A separately stored application head occupies
   offset zero. Only spans equal to the enclosing span may be omitted. -/
@@ -686,6 +769,13 @@ def isTypeId (s : String) : Bool :=
   match s.toList.head? with
   | some c => c.isUpper
   | none => false
+
+/-- GRAM-5 writes a member after the TYPEID of its group. A module path
+ending in an ordinary function has no such qualifier. -/
+def Path.memberQualifier? (q : Path) : Option Path :=
+  if q.comps.length < 2 then none
+  else if q.comps.dropLast.getLast?.any isTypeId then some { q with comps := q.comps.dropLast }
+  else none
 
 /-- The sort and domain of a group introduction's binder. The binder is
 written for one header parameter of the interface: a type binder for a type
@@ -833,9 +923,6 @@ structure Program where
 /-- What the module judgments take from other parts, fixed before any
 program. -/
 structure Params where
-  /-- The prelude's declarations [PRE-1], each with its domain. PRE-1 is
-  `pending PRE-1 L13`, so its names are an input until it is modeled. -/
-  prel : List (String × Domain)
   /-- Whether a type's own storage is on the heap: its row of the type
   property table [TYPE-12] (part L3). -/
   ownStorageOnHeap : TyRef → Bool

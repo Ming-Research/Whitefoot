@@ -17,8 +17,9 @@ call it makes has returned, 2 and 3 for the header and the update of a
 counted loop, 4 for a return whose releases have been made, 5 and 6 for the
 join point of a starting call a binding statement binds and the edge after
 its join site's joins [WAIT-3], 7 and 8 for an atomic statement's end and
-the edge after it, and 9 for a return after the joins of the contexts its
-activation started.
+the edge after it, 9 for a return after the joins of the contexts its
+activation started, and `afterPartMove` for a statement that moves a part
+once the binding it ends is released [WIN-3].
 
 What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
@@ -139,6 +140,19 @@ inductive ObjectOp where
   | create (kind : ObjKind) (walk : Owned → List ObjId)
   | share
 
+/-- The same object operation can write a binding directly or the result
+slot of a supplied definition. The argument has already been evaluated. -/
+def ObjectOp.apply {P : Type} (op : ObjectOp) (h : Held) (dest : Place) (next : P) : Row P :=
+  match op, h with
+  | .create kind walk, .owned v => .finish (.create kind walk v dest next)
+  | .create .., _ => .outside "an object's value that is a reference"
+  | .share, .ref q _ =>
+    .read q fun x =>
+      match x with
+      | .owned (.handle o) => .finish (.share o dest next)
+      | _ => .outside "a share of a place that holds no handle"
+  | .share, _ => .outside "a share of a value that is no reference to a handle"
+
 /-- What a callee resolves to: a function of the source, a row of the
 operation table, a struct or variant with its tag (0 for a struct) and its
 declared fields in order, the exchange, or a prelude function that makes an
@@ -189,6 +203,11 @@ structure Params where
   `edgeReleasesFor` gives them from part L4's analysis at the edge
   (`Interface/Constructs.lean`). -/
   release : SourcePt → ActId → List String → List (Place × (Owned → List ObjId))
+  /-- Part L4, moves of a part [WIN-3]: at a statement of activation `act`
+  that moves parts out of the bindings `ended`, what is left of each, by the
+  place that holds it, with the walk of its release; none, which the row
+  reports, until that part gives it. -/
+  remaining : SourcePt → ActId → List String → Option (List (Place × (Owned → List ObjId))) := fun _ _ _ => none
   /-- The derived release walk of a whole-statement start's result, from
   the callee's result type at the call [WAIT-3, STOR-3]. -/
   resultRelease : SourcePt → SourceFn → Option (Owned → List ObjId) := fun _ _ => none
@@ -395,6 +414,12 @@ def bindsIn (s : Tree) (k : Nat) : List String :=
   else if s.prod == "atomic_stmt" then (atomicTargets s).map (·.1)
   else ((armsOf s)[k]?.map fun a => (armBinders a).map (·.2)).getD []
 
+/-- What a statement binds inside its block `k`, which stands at `blk`, by
+source name, newest first: the order in which the block's end releases them
+[STOR-3]. -/
+def boundIn (s : Tree) (k : Nat) (blk : SPos) : List (String × String) :=
+  (bindsIn s k).reverse.map fun x => (x, binderName x blk)
+
 /-- The bindings the statements before index `i` of a block bind, newest
 first, onto `env`. -/
 def letsBefore : List Tree → SPos → Nat → Nat → List (String × String) → List (String × String)
@@ -412,7 +437,7 @@ def scopeIn : List Tree → SPos → SPos → List (String × String) → List (
     match ss[i]? with
     | some s =>
       let blk := b ++ [i, k]
-      let env := (bindsIn s k).map (fun x => (x, binderName x blk)) ++ env
+      let env := boundIn s k blk ++ env
       match (blocksOf s)[k]? with
       | some ss' => scopeIn ss' blk rest env
       | none => env
@@ -443,8 +468,8 @@ def scopeOfPoint (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
   let own : List String := match stmtAt f.body pos with
     | some s =>
       if s.stmt.prod == "for_stmt" && phase ≥ 2 then
-        (bindsIn s 0).map (binderName · (pos ++ [0])) ++ countedCaptures pos
-      else if s.stmt.prod == "atomic_stmt" && phase ≥ 2 then (bindsIn s 0).map (binderName · (pos ++ [0]))
+        (boundIn s 0 (pos ++ [0])).map (·.2) ++ countedCaptures pos
+      else if s.stmt.prod == "atomic_stmt" && phase ≥ 2 then (boundIn s 0 (pos ++ [0])).map (·.2)
       else (bindsAfter s).reverse.map (binderName · pos)
     | none => []
   own ++ rootsBefore f pos
@@ -764,10 +789,29 @@ def pointScopeBy (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) : 
   | none => scopeOfPoint f pos phase
 
 /-- Bindings that leave on an edge [REF-2]. The source includes bindings
-established by the row. At a phase-zero destination the statement has yet
-to establish its own bindings, even when a loop reenters their declaration. -/
+established by the row. Those the edge itself establishes, `established`, the
+payload binders of the arm it enters, are newer than every binding at its
+source; they leave on it where the arm holds no statement, since it then goes
+past the arm's end. A value initializer's entry to its branch has yet
+to establish the receiver. The delivery establishes it in the initializer's
+block, after the inner bindings in release order [GIVE-1, STOR-3]. At a
+phase-zero destination the statement has yet to establish its own bindings,
+even when a loop reenters their declaration. -/
 def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase : Nat)
-    (toPos : SPos) (toPhase : Nat) : List String :=
+    (toPos : SPos) (toPhase : Nat) (established : List String := []) : List String :=
+  let here := pointScopeBy info f fromPos fromPhase
+  let outgoing := match info f fromPos with
+    | some i =>
+      if (valueForm? i.stmt).isSome then here.drop (bindsAfter i.stmt).length
+      else if i.stmt.prod == "give_stmt" then
+        match enclosingInit f.body fromPos with
+        | some (init, name) =>
+          let outer := rootsBefore f init
+          let inner := here.takeWhile fun root => !outer.contains root
+          inner ++ (binderName name init :: here.drop inner.length)
+        | none => here
+      else here
+    | none => here
   let there :=
     if toPhase == 0 then
       match info f toPos with
@@ -776,7 +820,7 @@ def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase
         i.here.filter fun b => !entering.contains b
       | none => rootsBefore f toPos
     else pointScopeBy info f toPos toPhase
-  (pointScopeBy info f fromPos fromPhase).filter fun b => !there.contains b
+  (established ++ outgoing).filter fun b => !there.contains b
 
 /-- The bindings in scope at a point, as `scopeOfPoint` gives them, from the
 memo. -/
@@ -836,6 +880,173 @@ def callArgs (kids : List Tree) : List (Option String × Tree) :=
       | [.leaf n, _, a] => some (some n.text, a)
       | _ => none
   | _ => []
+
+/-! ## Moves of a part [WIN-3]
+
+A move of a field or a payload field out of a binding ends the whole binding,
+and its other parts are released [WIN-3]. The machine makes the releases a
+row owes after the row, so a statement with such a move takes two rows: the
+first evaluates the operands and releases what is left of each owner, and the
+second is the statement's own row over the values the first one holds. -/
+
+/-- Whether a place step selects a reference's referent: a step of one
+token [GRAM-13], as `withSteps` reads it. -/
+def isReferentStep (s : Tree) : Bool :=
+  match s.kids with
+  | [.leaf _] => true
+  | _ => false
+
+/-- The source name of the binding an atom moves a proper part out of, one
+no reference is stepped through to reach. -/
+def movedPart? (a : Tree) : Option String :=
+  match a.kids with
+  | [.leaf _, .node _ (.node "pbase" [.leaf x] :: steps)] =>
+    if steps.isEmpty || steps.any isReferentStep then none else some x.text
+  | _ => none
+
+/-- The operand atoms of an expression, in the order `withExpr` and
+`callOf` evaluate them. -/
+def operandsOf (e : Tree) : List Tree :=
+  match e.kids with
+  | [a, .node "infix_tail" [_, b]] => [a, b]
+  | [.node "atom" ak] => [.node "atom" ak]
+  | [.node "truth_apply" (_ :: rest)] => rest.filter (·.prod == "atom")
+  | [.node "call" ck] => (callArgs ck).map (·.2)
+  | _ => []
+
+/-- A list with the members `is` accepts replaced, in order, by those of
+another list while it lasts. -/
+def refill (is : Tree → Bool) : List Tree → List Tree → List Tree
+  | k :: ks, n :: ns => if is k then n :: refill is ks ns else k :: refill is ks (n :: ns)
+  | ks, _ => ks
+
+/-- An expression with other operand atoms, in the order `operandsOf` gives
+them. -/
+def withOperands (e : Tree) (ops : List Tree) : Tree :=
+  .node e.prod <| match e.kids, ops with
+    | [_, .node "infix_tail" [op, _]], [a, b] => [a, .node "infix_tail" [op, b]]
+    | [.node "atom" _], [a] => [a]
+    | [.node "truth_apply" (row :: rest)], _ => [.node "truth_apply" (row :: refill (·.prod == "atom") rest ops)]
+    | [.node "call" ck], _ =>
+      [.node "call" (ck.map fun k =>
+        if k.prod == "atom_list" then .node k.prod (refill (·.prod == "atom") k.kids ops)
+        else if k.prod == "fieldinit_list" then
+          let inits := ((k.kids.filter (·.prod == "fieldinit")).zip ops).map fun (i, a) =>
+            Tree.node i.prod (i.kids.dropLast ++ [a])
+          .node k.prod (refill (·.prod == "fieldinit") k.kids inits)
+        else k)]
+    | ks, _ => ks
+
+/-- The right sides of a `let` that hold its expression. -/
+def letRights : List String := ["ordinary_let_rhs", "propagate_let_rhs", "value_match", "value_if"]
+
+/-- The word `w` as a leaf of a tree that no source text holds. -/
+def wordLeaf (w : String) : Tree := .leaf { shape := .lower, text := w, start := 0, stop := 0 }
+
+/-- The expressions the row of a statement evaluates at phase 0, a call that
+stands alone as an expression of its own, and so the `move` of the place a
+destructuring takes apart, which it writes with no expression [GRAM-4]. A
+statement whose row evaluates no operand that can move a value has none. -/
+def rowExprs (s : Tree) : List Tree :=
+  match s.prod with
+  | "return_stmt" => s.kids.filter (·.prod == "expr")
+  | "set_stmt" | "give_stmt" | "if_stmt" | "match_stmt" | "value_if" => (s.kids.find? (·.prod == "expr")).toList
+  | "expr_stmt" => (s.kids.head?.map fun c => Tree.node "expr" [c]).toList
+  | "let_stmt" =>
+    (s.kids.findSome? fun k =>
+      if k.prod == "call" then some (.node "expr" [k])
+      else if letRights.contains k.prod then k.kids.find? (·.prod == "expr")
+      else if k.prod == "place" && hasLeaf s.kids "move" then some (.node "expr" [.node "atom" [wordLeaf "move", k]])
+      else none).toList
+  | _ => []
+
+/-- A statement with other expressions, in the order `rowExprs` gives them. -/
+def withRowExprs (s : Tree) (es : List Tree) : Tree :=
+  .node s.prod <| match s.prod with
+    | "expr_stmt" => refill (fun _ => true) s.kids (es.flatMap Tree.kids)
+    | "let_stmt" => s.kids.map fun k =>
+        if k.prod == "call" then (es.flatMap Tree.kids).headD k
+        else if letRights.contains k.prod then .node k.prod (refill (·.prod == "expr") k.kids es)
+        else if k.prod == "place" then (((es.flatMap Tree.kids).flatMap Tree.kids).find? (·.prod == "place")).getD k
+        else k
+    | _ => refill (·.prod == "expr") s.kids es
+
+/-- How many of a statement's first operands move a part without ending its
+owner: the first of an in-place update, whose result fills the part it took
+[OP-12]. -/
+def updateOperands (s : Tree) : Nat := if isInPlaceUpdate s.kids then 1 else 0
+
+/-- The bindings a statement moves a part out of, each once. -/
+def endedOwners (scope : List (String × String)) (s : Tree) : List String :=
+  ((((rowExprs s).flatMap operandsOf |>.drop (updateOperands s)).filterMap movedPart?).filterMap
+    (List.lookup · scope)).eraseDups
+
+/-- A `move` of the binding `x` as an atom. -/
+def moveOf (x : String) : Tree :=
+  .node "atom" [wordLeaf "move", .node "place" [.node "pbase" [wordLeaf x]]]
+
+/-- Whether an operand's value is the same after the owners `ended` are
+released: a literal, or a whole binding that is none of them. -/
+def outlives (scope : List (String × String)) (ended : List String) (a : Tree) : Bool :=
+  let apart := fun (x : Tok) => !((List.lookup x.text scope).any ended.contains)
+  match a.kids with
+  | [.leaf _] => true
+  | [.node "place" [.node "pbase" [.leaf x]]] | [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => apart x
+  | _ => false
+
+/-- An atom as the second row reads it, onto the held atoms: itself where it
+`outlives` the release, else a move of the binding that holds its value. -/
+def holdAtom (scope : List (String × String)) (ended : List String) (held : List (String × Tree)) (a : Tree) :
+    Tree × List (String × Tree) :=
+  if outlives scope ended a then (a, held)
+  else
+    let x := s!"%held{held.length}"
+    (moveOf x, held ++ [(x, a)])
+
+/-- An operand as the second row reads it, onto the held atoms: a borrow names
+its place still, with each offset an atom of the second row. -/
+def holdOperand (scope : List (String × String)) (ended : List String) (held : List (String × Tree)) (a : Tree) :
+    Tree × List (String × Tree) :=
+  match a.kids with
+  | [.node "borrow_expr" [amp, .node "place" (base :: steps)]] =>
+    let (steps, held) := steps.foldl (init := (([] : List Tree), held)) fun (done, held) step =>
+      match step.kids with
+      | bracket :: .node "atom" ks :: rest =>
+        let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+        (done ++ [.node step.prod (bracket :: offset :: rest)], held)
+      | _ => (done ++ [step], held)
+    (.node "atom" [.node "borrow_expr" [amp, .node "place" (base :: steps)]], held)
+  | _ => holdAtom scope ended held a
+
+/-- A statement that moves a part out of a binding: the bindings it ends,
+the atoms its first row evaluates, each with the name of the binding that
+holds its value, and the statement its second row carries out. -/
+structure PartMove where
+  ended : List String
+  held : List (String × Tree)
+  stmt : Tree
+
+/-- How a statement moves a part out of a binding, if it does. -/
+def partMove? (scope : List (String × String)) (s : Tree) : Option PartMove :=
+  match endedOwners scope s with
+  | [] => none
+  | ended =>
+    let second := (rowExprs s).foldl (init := (([] : List Tree), ([] : List (String × Tree))))
+      fun (done, held) e =>
+        let ops := operandsOf e
+        let (ops', held) := (ops.drop (updateOperands s)).foldl (init := (ops.take (updateOperands s), held))
+          fun (done, held) a =>
+            let (a', held) := holdOperand scope ended held a
+            (done ++ [a'], held)
+        (done ++ [withOperands e ops'], held)
+    some { ended, held := second.2, stmt := .node s.prod (withRowExprs s second.1).kids }
+
+/-- The bindings that hold a part move's values at a position, by name. -/
+def PartMove.names (m : PartMove) (pos : SPos) : List (String × String) :=
+  m.held.map fun (x, _) => (x, binderName x pos)
+
+/-- The phase of the second row of a statement that moves a part. -/
+def afterPartMove : Nat := 11
 
 /-- What a call node's callee resolves to. -/
 def resolveCall (prm : Params) (src : Source) (call : Tree) : Callee :=
@@ -942,11 +1153,11 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
     | [.leaf _] =>
       .read p fun h =>
         match h, rest with
-        | .ref _, _ =>
+        | .ref _ _, _ =>
           match derefStep h .whole with
           | some (.inl q) => withSteps prm src act scope fuel q rest k
           | _ => .outside "a referent step of a value that is no reference"
-        | .range _ _, s' :: more =>
+        | .range _ _ _, s' :: more =>
           -- A range reference's referent is reached only as the base of a
           -- subscript, which selects the element at its offset [REF-4].
           match s'.kids with
@@ -962,7 +1173,7 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
                   | _ => .outside "a subscript past the elements of a range reference"
                 | _ => .outside "a subscript offset that is no u64"
           | _ => .outside "a range reference's referent read by a step other than a subscript"
-        | .range _ _, [] => .outside "a range reference's referent read whole"
+        | .range _ _ _, [] => .outside "a range reference's referent read whole"
         | .owned _, _ => .outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then .outside "a run of elements waits for part L4"
@@ -1030,7 +1241,7 @@ def withExpr {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Lis
     | .exchange =>
       withAtoms prm src act scope fuel (args.map (·.2)) fun hs =>
         match hs with
-        | [.ref a, .ref b] => .consume a fun va => .consume b fun vb => .write a vb (.write b va (k (.owned .unit)))
+        | [.ref a _, .ref b _] => .exchange a b (k (.owned .unit))
         | _ => .outside "the exchange takes two references"
     | .function _ => .outside "a function call outside a call position"
     | .object _ => .outside "an object's creation or share outside a binding's right side"
@@ -1057,6 +1268,14 @@ def callOf (prm : Params) (src : Source) (e : Tree) : Option (SourceFn × List (
           (g, (args.zip g.params).map fun ((n, a), p) => (n.getD p, a))
       | _ => none
   | _ => none
+
+/-- The phase at which the conditional or `match` statement `s` tests its
+value: at 1, once a function its expression calls has returned; else at the
+second row, where it moves a part; else at 0. -/
+def testPhase (prm : Params) (src : Source) (scope : List (String × String)) (s : Tree) : Nat :=
+  if ((s.kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome then 1
+  else if (partMove? scope s).isSome then afterPartMove
+  else 0
 
 /-- The function a starting call calls, with its named arguments: an
 expression that is a call marked `spawn` whose callee resolves to a function
@@ -1108,8 +1327,62 @@ def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
       .finish (.call (mk e passed) args dest.toList r)
     | none => .outside whyNormalExit
 
-/-- Where to resume after a call, a run of calls or an object operation.
-When the statement's normal edge ends bindings, phase 1 takes it after
+/-- The place a scrutinee selects through a reference, one the scrutinee
+forms or one its place steps through: a match on it binds references to the
+payloads and leaves the value where it is [OWN-13]. -/
+def scrutineeThrough? (e : Tree) : Option Tree :=
+  match e.kids with
+  | [.node "atom" [.node "borrow_expr" [_, p]]] => some p
+  | [.node "atom" [p]] => if p.prod == "place" && p.kids.tail.any isReferentStep then some p else none
+  | _ => none
+
+/-- The expression whose value a match dispatches on: for a scrutinee that is
+a reference, the place it names, whose storage holds the tag [OWN-13]. -/
+def dispatchedExpr (e : Tree) : Tree :=
+  match scrutineeThrough? e with
+  | some p => .node "expr" [.node "atom" [p]]
+  | none => e
+
+/-- An in-place update by a function of the source [OP-12]: the function, its
+first parameter, the updated place, whether the first argument moves the
+place's value or reads it, and the other arguments. -/
+structure UpdateCall where
+  fn : SourceFn
+  param : String
+  place : Tree
+  moves : Bool
+  rest : List (String × Tree)
+
+/-- The in-place update a `set` statement makes, when its right side calls a
+function of the source with the target as its first argument. -/
+def updateOf (prm : Params) (src : Source) (s : Tree) : Option UpdateCall :=
+  match (s.kids.find? (·.prod == "expr")).bind (callOf prm src) with
+  | some (g, (x, a) :: rest) =>
+    if isInPlaceUpdate s.kids then
+      match a.kids with
+      | [.leaf _, p] => some { fn := g, param := x, place := p, moves := true, rest }
+      | [p] => some { fn := g, param := x, place := p, moves := false, rest }
+      | _ => none
+    else none
+  | _ => none
+
+/-- Locate the updated place once, take its value and evaluate the other
+arguments, then enter the callee, whose return writes its result at that
+place [OP-12]. -/
+def updateRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source)
+    (act : ActId) (scope : List (String × String)) (fuel : Nat) (u : UpdateCall) (resume : Option Q) : Row Q :=
+  withPlace prm src act scope fuel u.place fun q =>
+    let enter : Held → Row Q := fun v =>
+      withArgs prm src act scope fuel u.rest fun args =>
+        match resume with
+        | some r =>
+          let (e, passed) := entryWith u.fn
+          .finish (.call (mk e passed) ((u.param, v) :: args) [q] r)
+        | none => .outside whyNormalExit
+    if u.moves then .consume q enter true else .read q enter
+
+/-- Where to resume after a call, a run of calls, a whole-statement start or
+an object operation. When the edge ends bindings, phase 1 takes it after
 the operation has finished writing any result. -/
 def stmtContinuation (info : PosLookup) (f : SourceFn) (pos : SPos) (target : Arrival) : Arrival :=
   if (leavingRootsBy info f pos 0 target.1.1 target.1.2).isEmpty then target
@@ -1140,17 +1413,18 @@ def leavingAtomic : String :=
 /-- An edge of an activation from a position to a point: the bindings whose
 scope it leaves, which leave scope there [REF-2], and the releases of their
 values, which part L4 gives, then the point, which `mk` makes from the point
-and what the walk to it passes [STOR-3, GRAM-13]. An edge that leaves an
+and what the walk to it passes [STOR-3, GRAM-13]. `established` are the
+bindings the edge itself establishes, newest first (`leavingRootsBy`). An edge that leaves an
 atomic block other than at its end ends outside the model
 (`leavingAtomic`). -/
 def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (info : PosLookup) (f : SourceFn) (act : ActId)
-    (fromPos : SPos) (fromPhase : Nat) (target : Option Arrival) : Row Q :=
+    (fromPos : SPos) (fromPhase : Nat) (established : List String) (target : Option Arrival) : Row Q :=
   match target with
   | none => .outside whyNormalExit
   | some ((q, ph), passed) =>
     if leavesAtomic f.body fromPos q ph then .outside leavingAtomic
     else
-      let gone := leavingRootsBy info f fromPos fromPhase q ph
+      let gone := leavingRootsBy info f fromPos fromPhase q ph established
       let next := mk { fn := f.name, pos := q, phase := ph } passed
       let ends := gone.map (Root.binding act)
       match ends, prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
@@ -1243,7 +1517,7 @@ def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Exc
 -- spec TABLE.construct 2fd344c066e51b46
 -- spec TABLE.construct a1be938cb615c5b0
 -- spec TABLE.construct 356180dc6f2d1859
--- spec TABLE.construct a9367952dde79975
+-- spec TABLE.construct 2a433c58686fd39b
 -- spec TABLE.construct bed7feaa29436862
 -- spec TABLE.construct 0c7b996e49c83ae3
 -- spec GRAM-13 4157197529794437
@@ -1251,22 +1525,25 @@ def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Exc
 -- spec GIVE-1 a7f3b0c9b59ab4c6
 -- spec GRAM-12 2ca4eea02d24bb49
 -- spec WAIT-3 108e59243bc084eb
-/-- The construct table's row of the statement at an ordinary source point
-[GRAM-13]. A member entry first needs its site to select the saved caller
-and redirect the successor. A call to a source function enters the
+/-- The construct table's row of the statement `pi` gives at a point of `f`
+[GRAM-13]. A call to a source function enters the
 callee with its named arguments and
 goes on at phase 1 to use a result or to take the statement's scope exit.
+An in-place update's call writes its result at the target as it returns, so
+its phase 1 only takes the scope exit [OP-12].
 A counted loop evaluates both endpoints into hidden captures and
 sets its binder in its preheader, compares at its header (phase 2) and adds
 one at its update (phase 3). A delivery evaluates its operand, consuming a moved
 place and copying a read one, writes the binding of its nearest enclosing
 value initializer and takes that binding's successor [GIVE-1]. A statement
 conditional or match produces no value. A match evaluates its scrutinee
-once and enters the arm `selectArm` gives [GRAM-12]. A starting call
+once and enters the arm `selectArm` gives [GRAM-12]; through a reference it
+reads the value where it is and binds references to its payloads [OWN-13].
+A starting call
 evaluates its arguments and moves or copies each into the call [WAIT-3].
 A reference argument leaves that row undefined. The call starts a context
-at its callee's entry and continues at its statement's successor. A binding
-statement's call is joined at its join point (phase 5), which writes the
+at its callee's entry and takes its statement's edge to the successor.
+A binding statement's call is joined at its join point (phase 5), which writes the
 binding, and the site's edge follows
 (phase 6), so at a block's end the join comes before the releases of its
 scope exit; a function that starts a call as a whole statement joins every
@@ -1276,6 +1553,356 @@ object or a further handle [EXEC-2]. An atomic statement reads its handle,
 binds the reference to the object's state and begins; its block's end
 completes it (phase 7) and its edge follows (phase 8) [SHARE-2, SHARE-3]. A
 `musttail` call waits for the machine's tail transfer. -/
+def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
+    (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Row Q :=
+  let s := pi.stmt
+  let scope := pi.scope
+  let fuel := pi.fuel
+  let tmp := Place.binding act "%result"
+  let point := fun (q : Arrival) => mk { fn := pt.fn, pos := q.1.1, phase := q.1.2 } q.2
+  let resumePoint := point ∘ stmtContinuation info f pt.pos
+  let jump := edge mk prm info f act pt.pos pt.phase []
+  let next := pi.next
+  let again : Q := mk { pt with phase := 1 } []
+  let expr? : Tree → Option Tree := fun n => n.kids.find? (·.prod == "expr")
+  let callTo := callRow mk prm src act scope fuel
+  -- Evaluate an expression, entering a function through phase 1.
+  let evalThen : Tree → (Held → Row Q) → Row Q := fun e k =>
+    match callOf prm src e with
+    | some (g, as) => callTo g as (some tmp) (some again)
+    | none => withExpr prm src act scope fuel e k
+  let resumed : (Held → Row Q) → Row Q := fun k => .consume tmp k
+  let branch : Nat → Held → Row Q := fun blocks h =>
+    match h with
+    | .owned (.agg false 1 .nil) => jump (enterWith f.body pt.pos 0)
+    | .owned (.agg false 0 .nil) => if blocks ≥ 2 then jump (enterWith f.body pt.pos 1) else jump next
+    | _ => .outside "a condition that is no Bool"
+  -- The value of a match enters its arm, which binds each payload it
+  -- names: its value, or a reference to its place where the value
+  -- stays at `through`, selected through a reference [OWN-13].
+  let dispatch : Option Place → Held → Row Q := fun through h =>
+    match h with
+    | .owned v =>
+      let arms := armsOf s
+      match selectArm prm src arms v with
+      | .error why => .outside why
+      | .ok k =>
+        let binders : List (Place × Held) := match arms[k]?, (arms[k]?.bind fun a => firstLeaf? a.kids) with
+          | some a, some t =>
+            match prm.callee src [t.text] with
+            | .construction _ fields =>
+              (armBinders a).filterMap fun (fld, b) =>
+                (fields.findIdx? (· == fld)).bind fun i =>
+                  ((partsOf v)[i]?.bind id).map fun pv =>
+                    (Place.binding act (binderName b (pt.pos ++ [k])), match through with
+                      | some q => Held.ref { q with path := q.path ++ [i] }
+                      | none => Held.owned pv)
+            | _ => []
+          | _, _ => []
+        writeAll binders (edge mk prm info f act pt.pos pt.phase ((boundIn s k (pt.pos ++ [k])).map (·.2))
+          (enterWith f.body pt.pos k))
+    | _ => .outside "a scrutinee that is a reference its expression does not form"
+  let matchOn : Tree → Row Q := fun e =>
+    match scrutineeThrough? e with
+    | some p => withPlace prm src act scope fuel p fun q => .read q (dispatch (some q))
+    | none => evalThen e (dispatch none)
+  -- A return releases the values of the bindings in scope; they leave
+  -- scope at the return itself, which records it [REF-2].
+  let returnRest : Held → Row Q := fun h =>
+    match prm.release pt act (pointScopeBy info f pt.pos pt.phase) with
+    | [] =>
+      (match h with
+       | .owned v => .finish (.ret [v])
+       | _ => .outside whyReturnRef)
+    | rel => .write (Place.binding act "%ret") h (.finish (.scopeExit [] rel (mk { pt with phase := 4 } [])))
+  -- A function that starts a call as a whole statement joins every
+  -- context its activation started before it returns, by any edge
+  -- [WAIT-3]. A return or propagation inside an atomic block leaves
+  -- that block (`leavingAtomic`).
+  let returnWith : Held → Row Q := fun h =>
+    if (atomicAround f.body pt.pos).isSome then .outside leavingAtomic
+    else if startsWhole f.body then
+      .write (Place.binding act "%ret") h (.finish (.join (mk { pt with phase := 9 } [])))
+    else returnRest h
+  let startTo : SourceFn → List (String × Tree) → Option Place → Option Q → Row Q :=
+    fun g as dest resume =>
+    withArgs prm src act scope fuel as fun args =>
+      match ownedAll (args.map (·.2)) with
+      | none => .outside "a starting call's argument that is a reference"
+      | some _ =>
+        match resume with
+        | some r =>
+          let (e, passed) := entryWith g
+          let walk := if dest.isNone then prm.resultRelease pt g else none
+          .finish (.start (mk e passed) args dest r walk)
+        | none => .outside whyNormalExit
+  let makeObject : ObjectOp → List Tree → Place → Row Q := fun op as dest =>
+    match as, next with
+    | [a], some n => withAtom prm src act scope fuel a fun h => op.apply h dest (resumePoint n)
+    | _, none => .outside whyNormalExit
+    | _, _ => .outside "an object's creation or share with other than one argument"
+  -- The join site of the starting call a binding statement binds:
+  -- the starting calls joined there, in order, and where control goes
+  -- once they are joined [WAIT-3].
+  let site : Option (String × List Nat × Option Nat) :=
+    match spawnBinding? s, blockAt f.body pt.pos.dropLast with
+    | some (x, _), some ss =>
+      let b := pt.pos.dropLast
+      let key := siteKey ss (joinSiteOf f.body b ss (pt.pos.getLast?.getD 0) x)
+      some (x, joinsAt f.body b ss key, key)
+    | _, _ => none
+  match s.prod, pt.phase with
+  | _, 4 =>
+    .consume (Place.binding act "%ret") fun h =>
+      (match h with
+       | .owned v => .finish (.ret [v])
+       | _ => .outside whyReturnRef)
+  | _, 5 =>
+    match site with
+    | some (x, chain, _) =>
+      let i := pt.pos.getLast?.getD 0
+      let after : Q := match chain.dropWhile (· != i) with
+        | _ :: j :: _ => mk { pt with pos := pt.pos.dropLast ++ [j], phase := 5 } []
+        | _ => mk { pt with phase := 6 } []
+      .finish (.joinOne (Place.binding act (binderName x pt.pos)) after)
+    | none => .outside "a join point of no binding statement's starting call"
+  | _, 6 =>
+    match site, blockAt f.body pt.pos.dropLast with
+    | some (_, _, key), some ss => jump (joinTarget f.body pt.pos.dropLast ss key)
+    | _, _ => .outside "a join point of no binding statement's starting call"
+  | _, 7 => .finish (.atomicEnd (mk { pt with phase := 8 } []))
+  | _, 8 => jump next
+  | _, 9 => .consume (Place.binding act "%ret") returnRest
+  | "let_stmt", ph =>
+    match formOf s, valueForm? s with
+    | some (_, "tuple"), _ =>
+      if ph == 0 then
+        match s.kids.find? (·.prod == "call") with
+        | some c =>
+          match callOf prm src (.node "expr" [c]) with
+          | some (g, as) => callTo g as (some tmp) (some again)
+          | none => .outside "a result list bound from no function"
+        | none => .outside "a result list bound from no call"
+      else
+        resumed fun h =>
+          match h with
+          | .owned v =>
+            let names := (bindsAfter s).map fun x => Place.binding act (binderName x pt.pos)
+            let parts := (partsOf v).filterMap id
+            if names.length != parts.length then .outside "a result list of another length"
+            else writeAll (names.zip (parts.map Held.owned)) (jump next)
+          | _ => .outside "a result list that is a reference"
+    | some (_, "destructure"), _ =>
+      let ty : List String := match s.kids with
+        | _ :: .leaf t :: _ => [t.text]
+        | _ :: n :: _ => calleePath fuel n
+        | _ => []
+      let take : Place → (Held → Row Q) → Row Q :=
+        if hasLeaf s.kids "move" then (fun p k => .consume p k) else Row.read
+      match s.kids.find? (·.prod == "place") with
+      | none => .outside "a destructuring of no place"
+      | some p =>
+        withPlace prm src act scope fuel p fun q =>
+          take q fun h =>
+            match h, prm.callee src ty with
+            | .owned v, .construction _ fields =>
+              let fbs : List (String × String) := match s.kids.find? (·.prod == "fieldbind_list") with
+                | some fl => (fl.kids.filter (·.prod == "fieldbind")).filterMap fun fb =>
+                    match fb.kids with
+                    | [.leaf fld, _, .leaf b] => some (fld.text, b.text)
+                    | _ => none
+                | none => []
+              let writes : List (Place × Held) := fbs.filterMap fun (fld, b) =>
+                (fields.findIdx? (· == fld)).bind fun i =>
+                  ((partsOf v)[i]?.bind id).map fun pv => (Place.binding act (binderName b pt.pos), Held.owned pv)
+              writeAll writes (jump next)
+            | _, _ => .outside "a destructuring whose type resolves to no struct"
+    | _, some v =>
+      if ph == 0 then
+        match expr? v with
+        | some c => if v.prod == "value_if" then evalThen c (branch 2) else matchOn c
+        | none => .outside "a value form with no condition"
+      else resumed (if v.prod == "value_if" then branch 2 else dispatch none)
+    | _, none =>
+      let x : String := match s.kids with
+        | _ :: .leaf t :: _ => t.text
+        | _ => ""
+      let place := Place.binding act (binderName x pt.pos)
+      match s.kids.find? (·.prod == "ordinary_let_rhs"), s.kids.find? (·.prod == "propagate_let_rhs") with
+      | some rhs, _ =>
+        if ph == 1 then jump next
+        else
+          match expr? rhs with
+          | some e =>
+            match callOf prm src e, spawnOf prm src e, objectOf prm src e with
+            | some (g, as), _, _ => callTo g as (some place) (next.map resumePoint)
+            | none, some (g, as), _ => startTo g as (some place) (next.map point)
+            | none, none, some (op, as) => makeObject op as place
+            | none, none, none => withExpr prm src act scope fuel e fun h => .write place h (jump next)
+          | none => .outside "a binding with no expression"
+      | none, some rhs =>
+        let settle : Held → Row Q :=
+          propagateCont (prm.outcome src) (fun x => .write place (.owned x) (jump next)) returnWith
+        if ph == 0 then
+          match expr? rhs with
+          | some e => evalThen e settle
+          | none => .outside "a propagation with no expression"
+        else resumed settle
+      | none, none => .outside "a binding of no form"
+  | "value_if", ph =>
+    if ph == 0 then
+      match expr? s with
+      | some c => evalThen c (branch 2)
+      | none => .outside "a conditional with no condition"
+    else resumed (branch 2)
+  | "set_stmt", ph =>
+    let target := s.kids.find? (·.prod == "place")
+    let store : Held → Row Q := fun h =>
+      match target with
+      | some p => withPlace prm src act scope fuel p fun q => .write q h (jump next)
+      | none => .outside "an assignment with no target"
+    match updateOf prm src s with
+    | some u =>
+      if ph == 0 then updateRow mk prm src act scope fuel u (next.map resumePoint) else jump next
+    | none =>
+      if ph == 0 then
+        match expr? s with
+        | some e => evalThen e store
+        | none => .outside "an assignment with no right side"
+      else resumed store
+  | "expr_stmt", 1 => jump next
+  | "expr_stmt", _ =>
+    match s.kids with
+    | c :: _ =>
+      match callOf prm src (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
+      | some (g, as), _ => callTo g as none (next.map resumePoint)
+      | none, some (g, as) => startTo g as none (next.map resumePoint)
+      | none, none => withExpr prm src act scope fuel (.node "expr" [c]) fun _ => jump next
+    | [] => .outside "an expression statement with no call"
+  | "return_stmt", ph =>
+    let es := s.kids.filter (·.prod == "expr")
+    if ph == 0 then
+      match es with
+      | [e] => evalThen e returnWith
+      | _ =>
+        if es.any (fun e => (callOf prm src e).isSome) then
+          .outside "a result list holding a call waits for part L13"
+        else
+          withExprs prm src act scope fuel es fun hs =>
+            match ownedAll hs with
+            | some vs => returnWith (.owned (packResults vs))
+            | none => .outside "a result list holding a reference waits for part L4"
+    else resumed returnWith
+  | "give_stmt", ph =>
+    match enclosingInit f.body pt.pos, expr? s with
+    | some (q, x), some e =>
+      let place := Place.binding act (binderName x q)
+      -- A delivery to an initializer outside the atomic block that
+      -- holds it leaves that block.
+      if (atomicAround f.body pt.pos).any (fun a => !inBlock (a ++ [0]) q) then .outside leavingAtomic
+      else
+        let target := followingWith f.body q
+        if ph == 1 then jump target
+        else
+          match callOf prm src e with
+          | some (g, as) => callTo g as (some place) (target.map resumePoint)
+          | none => withExpr prm src act scope fuel e fun h => .write place h (jump target)
+    | none, _ => .outside "a delivery outside a value initializer"
+    | _, none => .outside "a delivery with no expression"
+  | "if_stmt", ph =>
+    let blocks := (blocksOf s).length
+    if ph == 0 then
+      match expr? s with
+      | some c => evalThen c (branch blocks)
+      | none => .outside "a conditional with no condition"
+    else resumed (branch blocks)
+  | "match_stmt", ph =>
+    if ph == 0 then
+      match expr? s with
+      | some c => matchOn c
+      | none => .outside "a match with no scrutinee"
+    else resumed (dispatch none)
+  | "loop_stmt", _ => jump (enterWith f.body pt.pos 0)
+  | "for_stmt", ph =>
+    let binder := Place.binding act (binderName ((bindsIn s 0).headD "") (pt.pos ++ [0]))
+    let lower := Place.binding act (binderName "%lower" pt.pos)
+    let upper := Place.binding act (binderName "%upper" pt.pos)
+    let header : Q := mk { pt with phase := 2 } [.header pt.pos]
+    if ph == 0 then
+      match s.kids.find? (·.prod == "for_binding") with
+      | some b =>
+        match b.kids.filter (·.prod == "atom") with
+        | [lo, hi] =>
+          withAtom prm src act scope fuel lo fun l => withAtom prm src act scope fuel hi fun u =>
+            match l, u with
+            | .owned (.int 64 false _), .owned (.int 64 false _) =>
+              .write lower l (.write upper u (.write binder l (.finish (.goto header))))
+            | _, _ => .outside "a counted loop endpoint that is no u64"
+        | _ => .outside "a counted loop without two endpoints"
+      | none => .outside "a counted loop without a binding"
+    else if ph == 2 then
+      .read binder fun i => .read upper fun u =>
+        match i, u with
+        | .owned (.int 64 false iv), .owned (.int 64 false uv) =>
+          if iv < uv then jump (enterWith f.body pt.pos 0) else jump next
+        | _, _ => .outside "a counted loop binder that is no u64"
+    else
+      .read binder fun i =>
+        match i with
+        | .owned (.int 64 false iv) => .write binder (.owned (.int 64 false (iv + 1))) (.finish (.goto header))
+        | _ => .outside "a counted loop binder that is no u64"
+  | "break_stmt", _ =>
+    match enclosingLoop f.body pt.pos (labelOf s.kids) with
+    | some q => jump (followingWith f.body q)
+    | none => .outside "a break outside its loop"
+  | "continue_stmt", _ =>
+    match enclosingLoop f.body pt.pos (labelOf s.kids) with
+    | some q =>
+      if (stmtAt f.body q).map (·.stmt.prod) == some "for_stmt" then jump (some ((q, 3), []))
+      else jump (enterWith f.body q 0)
+    | none => .outside "a continue outside its loop"
+  | "invariant_stmt", _ => jump next
+  | "atomic_stmt", _ =>
+    -- The statement reads its handle, binds a reference to the whole
+    -- state of the object it names, and begins; its guard is the test
+    -- at its point, read through that binding [SHARE-2, SHARE-3].
+    match atomicTargets s, prm.readOnlyTarget src pt 0, enterWith f.body pt.pos 0 with
+    | [(x, target)], some readOnly, some entry =>
+      let binder := binderName x (pt.pos ++ [0])
+      withPlace prm src act scope fuel target fun q =>
+        .read q fun h =>
+          match h with
+          | .owned (.handle o) =>
+            .write (Place.binding act binder) (.ref ⟨.state o, []⟩)
+              (.finish (.atomicBegin o (atomicHeader prm src pt act pi x readOnly) (point entry)))
+          | _ => .outside "an atomic statement's handle place that holds no handle"
+    | [_], none, _ => .outside "whether an atomic statement's handle is read-only waits for part L3"
+    | [_], _, none => .outside "an atomic statement whose block goes nowhere"
+    | _, _, _ => .outside "an atomic statement naming other than one handle"
+  | _, _ => .outside "no row at this point"
+
+/-- Evaluate each held atom and write its value to the binding that holds
+it, in order, then go on. -/
+def holdAll {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat)
+    (pos : SPos) : List (String × Tree) → Row Q → Row Q
+  | [], next => next
+  | (x, a) :: rest, next => withAtom prm src act scope fuel a fun v =>
+      .write (Place.binding act (binderName x pos)) v (holdAll prm src act scope fuel pos rest next)
+
+/-- The first row of a statement that moves a part: its operands' values,
+then the release of what is left of the bindings it ends [WIN-3]. -/
+def holdRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (pt : SourcePt) (act : ActId)
+    (pi : PosInfo) (m : PartMove) : Row Q :=
+  match prm.remaining pt act m.ended with
+  | none => .outside "what is left of a binding a part moves out of waits for part L4"
+  | some rest => holdAll prm src act pi.scope pi.fuel pt.pos m.held
+      (.finish (.scopeExit [] rest (mk { pt with phase := afterPartMove } [])))
+
+/-- The row at an ordinary source point [GRAM-13]. A member entry first needs
+its site to select the saved caller and redirect the successor. A statement
+that moves a part out of a binding takes the row that ends the binding and
+goes on at `afterPartMove` with its own phase-0 row, over the values that row
+holds [WIN-3]. -/
 def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Row Q :=
   match pt.caller, src.fn? pt.fn with
@@ -1285,327 +1912,13 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
     match info f pt.pos with
     | none => .outside whyNormalExit
     | some pi =>
-      let s := pi.stmt
-      let scope := pi.scope
-      let fuel := pi.fuel
-      let tmp := Place.binding act "%result"
-      let point := fun (q : Arrival) => mk { fn := pt.fn, pos := q.1.1, phase := q.1.2 } q.2
-      let resumePoint := point ∘ stmtContinuation info f pt.pos
-      let jump := edge mk prm info f act pt.pos pt.phase
-      let next := pi.next
-      let again : Q := mk { pt with phase := 1 } []
-      let expr? : Tree → Option Tree := fun n => n.kids.find? (·.prod == "expr")
-      let callTo := callRow mk prm src act scope fuel
-      -- Evaluate an expression, entering a function through phase 1.
-      let evalThen : Tree → (Held → Row Q) → Row Q := fun e k =>
-        match callOf prm src e with
-        | some (g, as) => callTo g as (some tmp) (some again)
-        | none => withExpr prm src act scope fuel e k
-      let resumed : (Held → Row Q) → Row Q := fun k => .consume tmp k
-      let branch : Nat → Held → Row Q := fun blocks h =>
-        match h with
-        | .owned (.agg false 1 .nil) => jump (enterWith f.body pt.pos 0)
-        | .owned (.agg false 0 .nil) => if blocks ≥ 2 then jump (enterWith f.body pt.pos 1) else jump next
-        | _ => .outside "a condition that is no Bool"
-      let dispatch : Held → Row Q := fun h =>
-        match h with
-        | .owned v =>
-          let arms := armsOf s
-          match selectArm prm src arms v with
-          | .error why => .outside why
-          | .ok k =>
-            let binders : List (Place × Held) := match arms[k]?, (arms[k]?.bind fun a => firstLeaf? a.kids) with
-              | some a, some t =>
-                match prm.callee src [t.text] with
-                | .construction _ fields =>
-                  (armBinders a).filterMap fun (fld, b) =>
-                    (fields.findIdx? (· == fld)).bind fun i =>
-                      ((partsOf v)[i]?.bind id).map fun pv =>
-                        (Place.binding act (binderName b (pt.pos ++ [k])), Held.owned pv)
-                | _ => []
-              | _, _ => []
-            writeAll binders (jump (enterWith f.body pt.pos k))
-        | _ => .outside "a scrutinee that is a reference waits for part L4"
-      -- A return releases the values of the bindings in scope; they leave
-      -- scope at the return itself, which records it [REF-2].
-      let returnRest : Held → Row Q := fun h =>
-        match prm.release pt act (pointScopeBy info f pt.pos pt.phase) with
-        | [] =>
-          (match h with
-           | .owned v => .finish (.ret [v])
-           | _ => .outside whyReturnRef)
-        | rel => .write (Place.binding act "%ret") h (.finish (.scopeExit [] rel (mk { pt with phase := 4 } [])))
-      -- A function that starts a call as a whole statement joins every
-      -- context its activation started before it returns, by any edge
-      -- [WAIT-3]. A return or propagation inside an atomic block leaves
-      -- that block (`leavingAtomic`).
-      let returnWith : Held → Row Q := fun h =>
-        if (atomicAround f.body pt.pos).isSome then .outside leavingAtomic
-        else if startsWhole f.body then
-          .write (Place.binding act "%ret") h (.finish (.join (mk { pt with phase := 9 } [])))
-        else returnRest h
-      let startTo : SourceFn → List (String × Tree) → Option Place → Option Q → Row Q :=
-        fun g as dest resume =>
-        withArgs prm src act scope fuel as fun args =>
-          match ownedAll (args.map (·.2)) with
-          | none => .outside "a starting call's argument that is a reference"
-          | some _ =>
-            match resume with
-            | some r =>
-              let (e, passed) := entryWith g
-              let walk := if dest.isNone then prm.resultRelease pt g else none
-              .finish (.start (mk e passed) args dest r walk)
-            | none => .outside whyNormalExit
-      let makeObject : ObjectOp → List Tree → Place → Row Q := fun op as dest =>
-        match op, as, next with
-        | .create kind walk, [a], some n =>
-          withAtom prm src act scope fuel a fun h =>
-            match h with
-            | .owned v => .finish (.create kind walk v dest (resumePoint n))
-            | _ => .outside "an object's value that is a reference"
-        | .share, [a], some n =>
-          withAtom prm src act scope fuel a fun h =>
-            match h with
-            | .ref q =>
-              .read q fun x =>
-                match x with
-                | .owned (.handle o) => .finish (.share o dest (resumePoint n))
-                | _ => .outside "a share of a place that holds no handle"
-            | _ => .outside "a share of a value that is no reference to a handle"
-        | _, _, none => .outside whyNormalExit
-        | _, _, _ => .outside "an object's creation or share with other than one argument"
-      -- The join site of the starting call a binding statement binds:
-      -- the starting calls joined there, in order, and where control goes
-      -- once they are joined [WAIT-3].
-      let site : Option (String × List Nat × Option Nat) :=
-        match spawnBinding? s, blockAt f.body pt.pos.dropLast with
-        | some (x, _), some ss =>
-          let b := pt.pos.dropLast
-          let key := siteKey ss (joinSiteOf f.body b ss (pt.pos.getLast?.getD 0) x)
-          some (x, joinsAt f.body b ss key, key)
-        | _, _ => none
-      match s.prod, pt.phase with
-      | _, 4 =>
-        .consume (Place.binding act "%ret") fun h =>
-          (match h with
-           | .owned v => .finish (.ret [v])
-           | _ => .outside whyReturnRef)
-      | _, 5 =>
-        match site with
-        | some (x, chain, _) =>
-          let i := pt.pos.getLast?.getD 0
-          let after : Q := match chain.dropWhile (· != i) with
-            | _ :: j :: _ => mk { pt with pos := pt.pos.dropLast ++ [j], phase := 5 } []
-            | _ => mk { pt with phase := 6 } []
-          .finish (.joinOne (Place.binding act (binderName x pt.pos)) after)
-        | none => .outside "a join point of no binding statement's starting call"
-      | _, 6 =>
-        match site, blockAt f.body pt.pos.dropLast with
-        | some (_, _, key), some ss => jump (joinTarget f.body pt.pos.dropLast ss key)
-        | _, _ => .outside "a join point of no binding statement's starting call"
-      | _, 7 => .finish (.atomicEnd (mk { pt with phase := 8 } []))
-      | _, 8 => jump next
-      | _, 9 => .consume (Place.binding act "%ret") returnRest
-      | "let_stmt", ph =>
-        match formOf s, valueForm? s with
-        | some (_, "tuple"), _ =>
-          if ph == 0 then
-            match s.kids.find? (·.prod == "call") with
-            | some c =>
-              match callOf prm src (.node "expr" [c]) with
-              | some (g, as) => callTo g as (some tmp) (some again)
-              | none => .outside "a result list bound from no function"
-            | none => .outside "a result list bound from no call"
-          else
-            resumed fun h =>
-              match h with
-              | .owned v =>
-                let names := (bindsAfter s).map fun x => Place.binding act (binderName x pt.pos)
-                let parts := (partsOf v).filterMap id
-                if names.length != parts.length then .outside "a result list of another length"
-                else writeAll (names.zip (parts.map Held.owned)) (jump next)
-              | _ => .outside "a result list that is a reference"
-        | some (_, "destructure"), _ =>
-          let ty : List String := match s.kids with
-            | _ :: .leaf t :: _ => [t.text]
-            | _ :: n :: _ => calleePath fuel n
-            | _ => []
-          let take : Place → (Held → Row Q) → Row Q :=
-            if hasLeaf s.kids "move" then (fun p k => .consume p k) else Row.read
-          match s.kids.find? (·.prod == "place") with
-          | none => .outside "a destructuring of no place"
-          | some p =>
-            withPlace prm src act scope fuel p fun q =>
-              take q fun h =>
-                match h, prm.callee src ty with
-                | .owned v, .construction _ fields =>
-                  let fbs : List (String × String) := match s.kids.find? (·.prod == "fieldbind_list") with
-                    | some fl => (fl.kids.filter (·.prod == "fieldbind")).filterMap fun fb =>
-                        match fb.kids with
-                        | [.leaf fld, _, .leaf b] => some (fld.text, b.text)
-                        | _ => none
-                    | none => []
-                  let writes : List (Place × Held) := fbs.filterMap fun (fld, b) =>
-                    (fields.findIdx? (· == fld)).bind fun i =>
-                      ((partsOf v)[i]?.bind id).map fun pv => (Place.binding act (binderName b pt.pos), Held.owned pv)
-                  writeAll writes (jump next)
-                | _, _ => .outside "a destructuring whose type resolves to no struct"
-        | _, some v =>
-          if ph == 0 then
-            match expr? v with
-            | some c => evalThen c (if v.prod == "value_if" then branch 2 else dispatch)
-            | none => .outside "a value form with no condition"
-          else resumed (if v.prod == "value_if" then branch 2 else dispatch)
-        | _, none =>
-          let x : String := match s.kids with
-            | _ :: .leaf t :: _ => t.text
-            | _ => ""
-          let place := Place.binding act (binderName x pt.pos)
-          match s.kids.find? (·.prod == "ordinary_let_rhs"), s.kids.find? (·.prod == "propagate_let_rhs") with
-          | some rhs, _ =>
-            if ph == 1 then jump next
-            else
-              match expr? rhs with
-              | some e =>
-                match callOf prm src e, spawnOf prm src e, objectOf prm src e with
-                | some (g, as), _, _ => callTo g as (some place) (next.map resumePoint)
-                | none, some (g, as), _ => startTo g as (some place) (next.map point)
-                | none, none, some (op, as) => makeObject op as place
-                | none, none, none => withExpr prm src act scope fuel e fun h => .write place h (jump next)
-              | none => .outside "a binding with no expression"
-          | none, some rhs =>
-            let settle : Held → Row Q :=
-              propagateCont (prm.outcome src) (fun x => .write place (.owned x) (jump next)) returnWith
-            if ph == 0 then
-              match expr? rhs with
-              | some e => evalThen e settle
-              | none => .outside "a propagation with no expression"
-            else resumed settle
-          | none, none => .outside "a binding of no form"
-      | "value_if", ph =>
-        if ph == 0 then
-          match expr? s with
-          | some c => evalThen c (branch 2)
-          | none => .outside "a conditional with no condition"
-        else resumed (branch 2)
-      | "set_stmt", ph =>
-        let target := s.kids.find? (·.prod == "place")
-        let store : Held → Row Q := fun h =>
-          match target with
-          | some p => withPlace prm src act scope fuel p fun q => .write q h (jump next)
-          | none => .outside "an assignment with no target"
-        if ph == 0 then
-          match expr? s with
-          | some e => evalThen e store
-          | none => .outside "an assignment with no right side"
-        else resumed store
-      | "expr_stmt", 1 => jump next
-      | "expr_stmt", _ =>
-        match s.kids with
-        | c :: _ =>
-          match callOf prm src (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
-          | some (g, as), _ => callTo g as none (next.map resumePoint)
-          | none, some (g, as) => startTo g as none (next.map resumePoint)
-          | none, none => withExpr prm src act scope fuel (.node "expr" [c]) fun _ => jump next
-        | [] => .outside "an expression statement with no call"
-      | "return_stmt", ph =>
-        let es := s.kids.filter (·.prod == "expr")
-        if ph == 0 then
-          match es with
-          | [e] => evalThen e returnWith
-          | _ =>
-            if es.any (fun e => (callOf prm src e).isSome) then
-              .outside "a result list holding a call waits for part L13"
-            else
-              withExprs prm src act scope fuel es fun hs =>
-                match ownedAll hs with
-                | some vs => returnWith (.owned (packResults vs))
-                | none => .outside "a result list holding a reference waits for part L4"
-        else resumed returnWith
-      | "give_stmt", _ =>
-        match enclosingInit f.body pt.pos, expr? s with
-        | some (q, x), some e =>
-          let place := Place.binding act (binderName x q)
-          -- A delivery to an initializer outside the atomic block that
-          -- holds it leaves that block.
-          if (atomicAround f.body pt.pos).any (fun a => !inBlock (a ++ [0]) q) then .outside leavingAtomic
-          else
-            match callOf prm src e with
-            | some (g, as) => callTo g as (some place) ((followingWith f.body q).map point)
-            | none => withExpr prm src act scope fuel e fun h => .write place h (jump (followingWith f.body q))
-        | none, _ => .outside "a delivery outside a value initializer"
-        | _, none => .outside "a delivery with no expression"
-      | "if_stmt", ph =>
-        let blocks := (blocksOf s).length
-        if ph == 0 then
-          match expr? s with
-          | some c => evalThen c (branch blocks)
-          | none => .outside "a conditional with no condition"
-        else resumed (branch blocks)
-      | "match_stmt", ph =>
-        if ph == 0 then
-          match expr? s with
-          | some c => evalThen c dispatch
-          | none => .outside "a match with no scrutinee"
-        else resumed dispatch
-      | "loop_stmt", _ => jump (enterWith f.body pt.pos 0)
-      | "for_stmt", ph =>
-        let binder := Place.binding act (binderName ((bindsIn s 0).headD "") (pt.pos ++ [0]))
-        let lower := Place.binding act (binderName "%lower" pt.pos)
-        let upper := Place.binding act (binderName "%upper" pt.pos)
-        let header : Q := mk { pt with phase := 2 } [.header pt.pos]
-        if ph == 0 then
-          match s.kids.find? (·.prod == "for_binding") with
-          | some b =>
-            match b.kids.filter (·.prod == "atom") with
-            | [lo, hi] =>
-              withAtom prm src act scope fuel lo fun l => withAtom prm src act scope fuel hi fun u =>
-                match l, u with
-                | .owned (.int 64 false _), .owned (.int 64 false _) =>
-                  .write lower l (.write upper u (.write binder l (.finish (.goto header))))
-                | _, _ => .outside "a counted loop endpoint that is no u64"
-            | _ => .outside "a counted loop without two endpoints"
-          | none => .outside "a counted loop without a binding"
-        else if ph == 2 then
-          .read binder fun i => .read upper fun u =>
-            match i, u with
-            | .owned (.int 64 false iv), .owned (.int 64 false uv) =>
-              if iv < uv then jump (enterWith f.body pt.pos 0) else jump next
-            | _, _ => .outside "a counted loop binder that is no u64"
+      match partMove? pi.scope pi.stmt with
+      | none => stmtRow mk prm src info pt act f pi
+      | some m =>
+        if pt.phase = 0 then holdRow mk prm src pt act pi m
         else
-          .read binder fun i =>
-            match i with
-            | .owned (.int 64 false iv) => .write binder (.owned (.int 64 false (iv + 1))) (.finish (.goto header))
-            | _ => .outside "a counted loop binder that is no u64"
-      | "break_stmt", _ =>
-        match enclosingLoop f.body pt.pos (labelOf s.kids) with
-        | some q => jump (followingWith f.body q)
-        | none => .outside "a break outside its loop"
-      | "continue_stmt", _ =>
-        match enclosingLoop f.body pt.pos (labelOf s.kids) with
-        | some q =>
-          if (stmtAt f.body q).map (·.stmt.prod) == some "for_stmt" then jump (some ((q, 3), []))
-          else jump (enterWith f.body q 0)
-        | none => .outside "a continue outside its loop"
-      | "invariant_stmt", _ => jump next
-      | "atomic_stmt", _ =>
-        -- The statement reads its handle, binds a reference to the whole
-        -- state of the object it names, and begins; its guard is the test
-        -- at its point, read through that binding [SHARE-2, SHARE-3].
-        match atomicTargets s, prm.readOnlyTarget src pt 0, enterWith f.body pt.pos 0 with
-        | [(x, target)], some readOnly, some entry =>
-          let binder := binderName x (pt.pos ++ [0])
-          withPlace prm src act scope fuel target fun q =>
-            .read q fun h =>
-              match h with
-              | .owned (.handle o) =>
-                .write (Place.binding act binder) (.ref ⟨.state o, []⟩)
-                  (.finish (.atomicBegin o (atomicHeader prm src pt act pi x readOnly) (point entry)))
-              | _ => .outside "an atomic statement's handle place that holds no handle"
-        | [_], none, _ => .outside "whether an atomic statement's handle is read-only waits for part L3"
-        | [_], _, none => .outside "an atomic statement whose block goes nowhere"
-        | _, _, _ => .outside "an atomic statement naming other than one handle"
-      | _, _ => .outside "no row at this point"
+          stmtRow mk prm src info { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase } act f
+            { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }
 
 /-- The row at a point of a source's code, for an activation, with plain
 points. -/

@@ -10,7 +10,7 @@ use super::prepared_state;
 use super::super::derive::{self, Outcome};
 use super::super::relation::{Sum, Written, compare as relation};
 use super::super::state::accesses::Accessed;
-use super::super::state::compare::{Overlap, compare};
+use super::super::state::compare::{Overlap, compare, may_overlap};
 use super::super::state::loops::Iterations;
 use super::super::state::recording::KeptForm;
 use super::super::state::values::{Node, Path, ValueId};
@@ -213,7 +213,9 @@ impl Flow<'_> {
         }).collect::<HashSet<_>>();
         for (block, body) in form.blocks.iter().enumerate() {
             for (index, instruction) in body.instructions.iter().enumerate() {
-                if let IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) = instruction {
+                if let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }
+                    | IrAnalysisInstruction::ContextStart { call, .. }) = instruction
+                {
                     if let Some(signature) = self.protocol.signatures.get(&call.callee) {
                         for &(parameter, _) in &signature.enters {
                             if let Some(argument) = call.arguments.get(parameter) {
@@ -221,7 +223,9 @@ impl Flow<'_> {
                             }
                         }
                     }
-                    if self.supplied(call, "shared_new") && let [initial] = call.arguments.as_slice() {
+                    if let IrInstruction::Analysis(IrAnalysisInstruction::Call { result, .. }) = instruction
+                        && self.supplied(call, "shared_new") && let [initial] = call.arguments.as_slice()
+                    {
                         let value = self.state.class(initial.value)?;
                         let initial_type = self.state.type_of(value);
                         for (condition, declaration) in self.protocol.conditions.iter().enumerate()
@@ -242,8 +246,7 @@ impl Flow<'_> {
             if !matches!(region.kind, crate::ir::IrRegionKind::CountedLoop(_)) { continue }
             let region = IrRegionId::from_index(index).ok_or_else(|| StateFailure("too many loop regions".to_owned()))?;
             let Iterations::Counted(loop_) = self.state.counted_loop(region)? else { continue };
-            let enters = relation(&Sum::term(loop_.lower), Written::Less, &Sum::term(loop_.upper))
-                .map_err(|_| StateFailure("counted endpoint comparison is too large".to_owned()))?;
+            let enters = relation(&Sum::term(loop_.lower), Written::Less, &Sum::term(loop_.upper));
             let first_test = derive::judge(&mut self.state, loop_.entry, &enters)?.outcome;
             self.counted.insert(loop_.header, Counted { first_test, backedges: self.state.back_edges(loop_.header).into_iter().collect() });
         }
@@ -336,7 +339,9 @@ impl Flow<'_> {
     fn instruction(&mut self, point: Point, node: IrNodeId, instruction: &IrAnalysisInstruction, pending: &mut Pending) -> Result<(), StateFailure> {
         match instruction {
             IrAnalysisInstruction::Await { .. } => self.barrier(node, "guarded wait", &pending.owed),
-            IrAnalysisInstruction::Call { call, .. } => self.call(point, call, pending)?,
+            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => {
+                self.call(point, call, pending)?;
+            }
             IrAnalysisInstruction::Take { place, result, .. } if !self.transferred.contains(result) => {
                 self.change(point, node, *place, pending, "handle is consumed while restoration is owed")?;
             }
@@ -426,10 +431,13 @@ impl Flow<'_> {
         if !pending.owed.is_empty() {
             for access in self.state.accesses(point)?.into_iter().filter(|access| access.kind.writes()) {
                 match access.place {
-                    Accessed::Path { root, path } => {
-                        let written = Handle { root, path, holder: None };
+                    Accessed::Places { node, ref roots } => {
                         for owed in &pending.owed {
-                            if owed.handle.affected(&written) { self.debt(call.site, "call writes a handle while restoration is owed", owed); }
+                            let handle = &owed.handle;
+                            let handled = self.state.places_mut().path(handle.root, &handle.path);
+                            if handle.holder.is_some_and(|root| roots.contains(&root)) || may_overlap(self.state.places_mut(), handled, node) {
+                                self.debt(call.site, "call writes a handle while restoration is owed", owed);
+                            }
                         }
                     }
                     unresolved if pending.owed.iter().any(|owed| {

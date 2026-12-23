@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Carried
 
 /-!
 # Probes of part L11's carried set
@@ -283,7 +283,7 @@ def grid : Owned := arrOf [arrOf [good], arrOf [bad, good]]
 def l3inv : Inventory :=
   Inventory.of [("Pair", { fields := [{ name := "lo", ty := Ty.u64 }, { name := "hi", ty := Ty.u8 }] })]
 
-def pairTy : Kernel.Ty := .named (.program Kernel.bundleModule "Pair") [] []
+def pairTy : Kernel.Ty := .named (.program Kernel.bundleModule "Pair") [] [] []
 
 /-- Each step's kind and name, and its type. -/
 def stepText : PartStep Kernel.Ty → String

@@ -37,10 +37,8 @@ theorem Turn.joined (d : Turn c env last m n st) (edit : Edit m st t)
   refine d.finish upd edit.same (fun a ha => by rw [same]; exact ha) g (by rw [eq]; exact roots)
     (edit.sound.move g (fun _ => by rw [edit.same.id]; exact keep _ ⟨_, d.get, d.live⟩))
     (fun x live _ => keep x live) (.none same) ?_
-  intro x live outside
   rw [eq]
-  refine protect (m := m) (n := commit (u.setStrand t) eff) trace ?_ children done live
-    (d.state.used live.present) outside
+  refine ⟨ids, trace, ?_, children, done⟩
   intro a
   by_cases h : a.1 ∈ ids
   · exact .inr (.inr (.inl h))
@@ -52,8 +50,8 @@ theorem Turn.joining (d : Turn c env last m n st) (mode : st.mode = .joining ids
       (ids.map fun j => (j, 0)) 0 cells = .ok a)
     (results : joinResults a st.id st.reach ids = .ok b)
     (eq : let acts := ids.map fun j => ((j, 0) : ActId)
-          let w := b.emit st.id (acts.flatMap (activationEnd b.store))
-          let v := { w with store := acts.foldl Store.dropActivation w.store }
+          let w := b.emit st.id (acts.flatMap (activationEnd b))
+          let v := w.dropActivations acts
           n = commit (v.setStrand (Strand.goto
             { st with steps := st.steps + 1, mode := .run } next)) []) :
     Advance c env last m n st.id := by
@@ -151,7 +149,7 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
                 · cases run
               · cases run
           · rename_i k dest writes pt produced mode
-            obtain ⟨target, _, value⟩ := d.ok.host _ _ _ _ _ mode
+            obtain ⟨target, _, value, _⟩ := d.ok.host _ _ _ _ _ mode
             split at run
             · cases run
             · rename_i v
@@ -224,7 +222,7 @@ theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
   have d : Turn c env last m n t :=
     ⟨state, before, .inr ⟨host, by simp [mode]⟩, after, lookupSelf get, live, by simp [mode]⟩
   have values := localRows.2.1 m n t k dest writes pt before host after d.get mode
-  obtain ⟨target, places, _⟩ := d.ok.host _ _ _ _ _ mode
+  obtain ⟨target, places, _, context⟩ := d.ok.host _ _ _ _ _ mode
   let v := env.inputs.hostOutcome t.origin k
   have edit : Edit m t { t with mode := .host k dest writes pt (some v) } := by
     have ok := d.ok
@@ -232,7 +230,7 @@ theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
       ok.empty, ok.stack, ok.draining, ok.finished, ok.pending, ?_, by simp, by simp⟩
     intro _ _ _ _ _ eq
     cases eq
-    refine ⟨target, places, ?_⟩
+    refine ⟨target, places, ?_, context⟩
     intro z hz
     cases hz
     exact outcomeValue values

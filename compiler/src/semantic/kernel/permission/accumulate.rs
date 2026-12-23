@@ -42,7 +42,7 @@ use crate::ir::{
     IrRootKey, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedConstant, CheckedType, CheckedValue};
+use crate::semantic::model::{CheckedType, CheckedValue};
 use crate::{IrConstant, IrOperation, IrType};
 
 /// One access of a member: where it stands and its place among its
@@ -138,14 +138,14 @@ impl<'a, 'p> Summaries<'a, 'p> {
                 }
             }
         }
-        let tags = accumulating(&mut state, program.constants, &[(points.as_slice(), member.as_slice())], Some(self))?;
+        let tags = accumulating(&mut state, &[(points.as_slice(), member.as_slice())], Some(self))?;
         let mut rows = HashSet::new();
         for met in &member {
             if !met.access.place.may_reach(root) {
                 continue;
             }
             match (tags.get(&(met.point, met.index)), &met.access.place) {
-                (Some(Accumulation::Row(row)), Accessed::Path { .. }) => {
+                (Some(Accumulation::Row(row)), Accessed::Places { .. }) => {
                     rows.insert(*row);
                 }
                 _ => return Ok(None),
@@ -160,10 +160,9 @@ impl<'a, 'p> Summaries<'a, 'p> {
 
 /// The accumulating accesses of `members`, each member's instructions at
 /// its points judged with its own accesses; through calls only where
-/// `summaries` is given. `constants` are the inventory's const items.
+/// `summaries` is given.
 pub(crate) fn accumulating(
     state: &mut State<'_>,
-    constants: &[CheckedConstant],
     members: &[(&[Point], &[Met])],
     mut summaries: Option<&mut Summaries<'_, '_>>,
 ) -> Result<Tags, StateFailure> {
@@ -182,12 +181,12 @@ pub(crate) fn accumulating(
                     if let Some(folding) = folding(state, met, *place, written)? {
                         tags.insert((met.point, met.index), Accumulation::Row(folding.row));
                         foldings.push(folding);
-                    } else if storage_free(state, constants, written, &mut HashMap::new()) {
-                        let marked = marked(state, constants, written)?;
+                    } else if storage_free(state, written, &mut HashMap::new()) {
+                        let marked = marked(state, written)?;
                         tags.insert((met.point, met.index), Accumulation::Mark(marked));
                     }
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) => {
                     if let (Some(summaries), Some(argument)) = (summaries.as_deref_mut(), met.access.argument)
                         && let Some(row) = summaries.summary(call.callee.0, argument as usize)?
                     {
@@ -204,7 +203,7 @@ pub(crate) fn accumulating(
             };
             // A read accumulates only the cell it reads, by that cell's
             // accumulating writes [PAR-4].
-            if !matches!(met.access.place, Accessed::Path { .. }) {
+            if !matches!(met.access.place, Accessed::Places { .. }) {
                 continue;
             }
             let of_cell = foldings
@@ -237,6 +236,11 @@ fn folding(state: &mut State<'_>, met: &Met, place: IrPlaceId, written: ValueId)
     let Some(row) = identity_row(operation, state.type_of(written)) else {
         return Ok(None);
     };
+    // A reference that names one of several places names no one cell for the
+    // row to accumulate.
+    if !state.names_one_place(point, place)? {
+        return Ok(None);
+    }
     let Some(old) = state.place_value(point, place)? else {
         return Ok(None);
     };
@@ -286,7 +290,6 @@ fn identity_row(operation: &IrOperation, ty: Option<CheckedType>) -> Option<&'st
 /// const items alone.
 fn storage_free(
     state: &State<'_>,
-    constants: &[CheckedConstant],
     value: ValueId,
     seen: &mut HashMap<ValueId, bool>,
 ) -> bool {
@@ -295,17 +298,15 @@ fn storage_free(
     }
     seen.insert(value, false);
     let free = match state.node(value) {
-        Node::Constant(_) => true,
+        Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::NamedConst(_) => true,
         Node::Operation { operands, .. } => operands
             .iter()
-            .all(|operand| storage_free(state, constants, *operand, seen)),
+            .all(|operand| storage_free(state, *operand, seen)),
         Node::Construct { fields, .. } => fields
             .iter()
-            .all(|field| storage_free(state, constants, *field, seen)),
-        Node::Offset { value, .. } => storage_free(state, constants, *value, seen),
-        Node::Opaque(defined) => {
-            literal(state, *defined).is_some() || read_const_item(state, constants, *defined).is_some()
-        }
+            .all(|field| storage_free(state, *field, seen)),
+        Node::Offset { value, .. } => storage_free(state, *value, seen),
+        Node::Opaque(defined) => literal(state, *defined).is_some(),
         _ => false,
     };
     seen.insert(value, free);
@@ -325,36 +326,11 @@ fn literal<'s>(state: &'s State<'_>, value: IrValueId) -> Option<&'s CheckedValu
     })
 }
 
-/// The value of the whole const item that the read defining `value` reads,
-/// if it reads one: a const item's place holds no content in the state, so
-/// its read is a value of its own.
-fn read_const_item<'c>(
-    state: &State<'_>,
-    constants: &'c [CheckedConstant],
-    value: IrValueId,
-) -> Option<&'c CheckedValue> {
-    let form = state.form();
-    let place = form.blocks.iter().find_map(|block| {
-        block.instructions.iter().find_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) if *result == value => Some(*place),
-            _ => None,
-        })
-    })?;
-    let place = form.analysis.places.get(place.index())?;
-    if !place.steps.is_empty() {
-        return None;
-    }
-    let IrRootKey::Storage(CheckedPlaceRoot::Constant(id)) = &form.analysis.roots.get(place.base.index())?.key else {
-        return None;
-    };
-    constants.iter().find(|constant| constant.id == *id).map(|constant| &constant.value)
-}
-
 /// What a mark of the storage-free `value` writes, by value equality
 /// [EXEC-1]: a scalar constant by its type and bits, whether a literal or a
 /// const item spells it; a literal of another kind by the first literal of
 /// the form with its value; any other value by itself.
-fn marked(state: &mut State<'_>, constants: &[CheckedConstant], value: ValueId) -> Result<Marked, StateFailure> {
+fn marked(state: &mut State<'_>, value: ValueId) -> Result<Marked, StateFailure> {
     let checked_scalar = |checked: &CheckedValue| match *checked {
         CheckedValue::Unit => Some((CheckedType::Unit, 0)),
         CheckedValue::Bool(value) => Some((CheckedType::Bool, u64::from(value))),
@@ -373,26 +349,27 @@ fn marked(state: &mut State<'_>, constants: &[CheckedConstant], value: ValueId) 
             },
             _ => None,
         },
-        Node::Opaque(defined) => match read_const_item(state, constants, defined) {
-            Some(checked) => checked_scalar(checked),
-            None => {
-                let Some(checked) = literal(state, defined).cloned() else {
-                    return Ok(Marked::Value(value));
-                };
-                if let Some(scalar) = checked_scalar(&checked) {
-                    return Ok(Marked::Scalar(scalar.0, scalar.1));
-                }
-                let first = state.form().blocks.iter().find_map(|block| {
-                    block.instructions.iter().find_map(|instruction| match instruction {
-                        IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value }) if *value == checked => {
-                            Some(*result)
-                        }
-                        _ => None,
-                    })
-                });
-                return Ok(Marked::Value(state.class(first.unwrap_or(defined))?));
-            }
+        Node::NamedConst(_) => match state.declared_values(value).as_deref() {
+            Some([declared]) => checked_scalar(declared),
+            _ => None,
         },
+        Node::Opaque(defined) => {
+            let Some(checked) = literal(state, defined).cloned() else {
+                return Ok(Marked::Value(value));
+            };
+            if let Some(scalar) = checked_scalar(&checked) {
+                return Ok(Marked::Scalar(scalar.0, scalar.1));
+            }
+            let first = state.form().blocks.iter().find_map(|block| {
+                block.instructions.iter().find_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value }) if *value == checked => {
+                        Some(*result)
+                    }
+                    _ => None,
+                })
+            });
+            return Ok(Marked::Value(state.class(first.unwrap_or(defined))?));
+        }
         _ => None,
     };
     Ok(scalar.map_or(Marked::Value(value), |(ty, bits)| Marked::Scalar(ty, bits)))
@@ -439,7 +416,14 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         }
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
         Node::Offset { value, .. } => operands.push(*value),
-        Node::Opaque(_) | Node::Constant(_) | Node::Unspecified => {}
+        Node::Opaque(_)
+        | Node::Constant(_)
+        | Node::ConstGeneric(_)
+        | Node::DerivedConst(_)
+        | Node::NamedConst(_)
+        | Node::Unspecified
+        | Node::Iteration(_)
+        | Node::Target { .. } => {}
         #[cfg(test)]
         Node::WaitParameter(_) => {}
     }

@@ -881,9 +881,9 @@ impl State {
     /// Follows aliases from the longest aliased prefix down.
     pub(super) fn resolve(&self, location: &Location) -> Location {
         let mut current = location.clone();
-        // Aliases point at storage that existed first, so this terminates;
-        // the bound only guards against a malformed alias table.
-        for _ in 0..64 {
+        // Every step names the same storage by another path, and one storage
+        // has one path below an alias, so no alias is followed twice.
+        for _ in 0..=self.slots.len() {
             let mut rewritten = None;
             for length in (0..=current.steps.len()).rev() {
                 let prefix = Location {
@@ -905,7 +905,7 @@ impl State {
                 None => return current,
             }
         }
-        current
+        unreachable!("the aliases of {location:?} lead back to it")
     }
 
     /// Records one written element.

@@ -120,12 +120,13 @@ Two questions, each with its criterion written before the run. The files are
 in `proof/Fixtures/` for its runs, and
 [EnvVariableProbe.lean](first-case-walk/EnvVariableProbe.lean).
 
-**The order of the arrivals.** `Describes` reads the arrivals of an execution
-from the list `Execution` accepts, whose newest machine comes first, and
+**The order of the arrivals.** `Describes` then read the arrivals of an
+execution from the list `Execution` accepts (item 1211 later removed that
+argument), whose newest machine comes first, and
 `FirstCaseFactsWith` gives it `arrivalsOf`, whose `arrivalSteps` takes the
 head of its list as the start. The fixture of the first case gives
 `arrivalsOf` a list from the start, so it does not pass through this
-connection. Does the list `Describes` gives `arrivalsOf` yield the arrivals of
+connection. Does the list `Describes` gave `arrivalsOf` yield the arrivals of
 the execution?
 
 *Comparison.* One execution of the first case, built newest first by a
@@ -200,7 +201,7 @@ The run was repeated with the error mended.
 `runSched` from the start, which the file's theorem `runSched_start` proves
 an `Execution` for any code and schedule.
 
-| What `arrivalsOf` reads | of the list newest first, as `Describes` gives it | of the same machines from the start |
+| What `arrivalsOf` reads | of the list newest first, as `Describes` gave it | of the same machines from the start |
 | --- | --- | --- |
 | Arrivals | 20 | 21 |
 | First three points | `main[2]` phase 4, `main[2]`, `main[1]` phase 2 | `main[0]`, `main[1]`, `main[1]` phase 2 |
@@ -208,7 +209,7 @@ an `Execution` for any code and schedule.
 | Root context's arrivals whose entry is the start's store | 0 of 15 | 15 of 15 |
 | Started context's arrivals whose entry is the store where it first exists | 0 of 5 | 6 of 6 |
 
-The fault holds by the criterion. Read as `Describes` calls it,
+The fault holds by the criterion. Read as `Describes` called it,
 `arrivalsOf` loses one arrival of the started context, begins at the end of
 `main`, gives no arrival its activation's entry and gives the header no
 edge. From the start it gives the fixture's points, the edges and every

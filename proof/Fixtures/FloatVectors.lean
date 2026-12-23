@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.OpTable
 
 /-!
 # The float rows against Lean's floats and fixed vectors (part L5)

@@ -1,9 +1,10 @@
 #!/bin/sh
 # The check of placement.sh: `place` run on a fabricated sysfs shaped like the
 # i9-14900K (CPUs 0-15 the performance cores, adjacent CPUs hyperthread
-# siblings, CPUs 16-31 efficiency cores of one CPU each), against the
-# placements the rule's own description gives. It needs python3 and a POSIX
-# shell, and measures nothing.
+# siblings, CPUs 16-31 efficiency cores of one CPU each) and on one shaped like
+# the NUC (four cores, CPUs n and n+4 siblings), against the placements the
+# rule's own description gives. It needs python3 and a POSIX shell, and measures
+# nothing.
 #
 #   sh placement-check.sh
 set -e
@@ -58,5 +59,27 @@ expect "a client on a server's core is refused" "refused 1" \
 # Two servers on one core are refused.
 expect "two servers on one core are refused" "refused 1" \
     env SERVER_CPU_LIST=2,3 CLIENT_CPU_LIST=16-31 sh -c ". '$HERE/placement.sh'; (place 2 8) >/dev/null 2>&1 && echo ok || echo \"refused \$?\""
+
+# A four-core host whose CPUs n and n+4 are siblings (the NUC): two servers leave
+# two CPUs off CPU 0's core, and PLACE_CLIENT_CPU0 adds that core's after them.
+SMALL=$WORK/small
+mkdir -p "$SMALL/system/cpu"
+echo 0-7 > "$SMALL/system/cpu/online"
+cpu=0
+while [ "$cpu" -lt 8 ]; do
+    topology=$SMALL/system/cpu/cpu$cpu/topology
+    mkdir -p "$topology"
+    echo 0 > "$topology/physical_package_id"
+    echo $((cpu % 4)) > "$topology/core_id"
+    cpu=$((cpu + 1))
+done
+PLACE_SYSFS_DEVICES=$SMALL
+expect "two servers on four cores leave two client CPUs" "1,2|3,7|2" placed 2 4
+PLACE_CLIENT_CPU0=1
+expect "the client also gets CPU 0's core when short" "1,2|3,7,0,4|4" placed 2 4
+expect "CPU 0's core is not added when the client has enough" "1|2,6,3,7|4" placed 1 4
+PLACE_SYSFS_DEVICES=$FAKE
+expect "a host with room is placed as before" "2,4|6,7,8,9|4" placed 2 4
+unset PLACE_CLIENT_CPU0
 
 echo "placement-check: every case behaved"

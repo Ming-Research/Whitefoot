@@ -33,6 +33,7 @@ in a program. Other programs may use different type walks. -/
 structure Params.Walks (prm : Params) (src : Source) (W : Owned → List ObjId) : Prop where
   create : ∀ path k w, prm.callee src path = .object (.create k w) → w = W
   release : ∀ pt act gone, ∀ e ∈ prm.release pt act gone, e.2 = W
+  remaining : ∀ pt act ended rel, prm.remaining pt act ended = some rel → ∀ e ∈ rel, e.2 = W
   resultRelease : ∀ pt f w, prm.resultRelease pt f = some w → w = W
 
 theorem sourceRowOf_fixed {prm : Params} {src : Source} {W : Owned → List ObjId}
@@ -48,15 +49,16 @@ theorem sourceRowOf_fixed {prm : Params} {src : Source} {W : Owned → List ObjI
     obtain ⟨path, eq⟩ := h
     exact hw.create path _ _ eq
   case start =>
-    obtain ⟨_, f, _, eq⟩ := h
+    obtain ⟨_, q, f, _, eq⟩ := h
     intro w someWalk
     rw [eq] at someWalk
     split at someWalk
-    · exact hw.resultRelease pt f w someWalk
+    · exact hw.resultRelease q f w someWalk
     · cases someWalk
   case scopeExit =>
-    obtain ⟨q, gone, rfl⟩ := h
-    exact hw.release q act gone
+    rcases h with ⟨q, gone, rfl⟩ | ⟨q, ended, eq⟩
+    · exact hw.release q act gone
+    · exact hw.remaining q act ended _ eq
 
 theorem sourceRowsFixed (c : SourceCodeK) {W : Owned → List ObjId}
     (hw : c.params.Walks c.source W) : RowsFixed c (atomicHeaderAt c.params c.source) W :=
@@ -310,7 +312,7 @@ private theorem Fixed.set (rows : RowsFixed c hdr W) (before : Fixed hdr W a) (h
 machines. The old strand supplies the guard across a retry. -/
 private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
     StepWalk c env s (fun a m => Fixed hdr W a → Fixed hdr W m) where
-  pending := fun _ hs ok _ hp hf _ hm hw h => h.owed hs ok hp hf hm hw
+  pending := fun _ hs ok _ hp hf _ hm hw h => h.owed hs ok hp hf hm hw.resultRelease
   row := fun _ _ h => h.keep
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
     (by rw [claims_walks, emit_walks])
