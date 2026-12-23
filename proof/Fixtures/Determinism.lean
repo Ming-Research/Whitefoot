@@ -479,17 +479,19 @@ def completedIn (m : Machine P) (s : StrandId) : Bool :=
 that are final, that the orders cover and that meet no exhaustion: each two
 have the same observable behavior, and of each context's events those of one
 are a prefix of those of the other, and the same where the context completed
-in both. There is at least one such machine. -/
-def agree (c : C) (env : Env) (ms : List (Machine P)) : Bool :=
+in both. There is at least one such machine. `alike` compares two lists of
+events of one length. -/
+def agree (c : C) (env : Env) (ms : List (Machine P))
+    (alike : List Event → List Event → Bool := (· == ·)) : Bool :=
   let fs := ms.filter fun m => isFinal c env m && covers env m && !meetsExhaustion env m
   !fs.isEmpty && fs.all fun m => fs.all fun n =>
     history m.trace == history n.trace && optHeldSame m.ended n.ended &&
       ((m.strands ++ n.strands).map (·.id)).all fun s =>
         !(isContext m s || isContext n s) ||
-          (((strandEvents m.trace s).isPrefixOf (strandEvents n.trace s) ||
-              (strandEvents n.trace s).isPrefixOf (strandEvents m.trace s)) &&
-            (!(completedIn m s && completedIn n s) ||
-              strandEvents m.trace s == strandEvents n.trace s))
+          let (l, l') := (strandEvents m.trace s, strandEvents n.trace s)
+          let k := min l.length l'.length
+          alike (l.take k) (l'.take k) &&
+            (!(completedIn m s && completedIn n s) || l.length == l'.length)
 
 /-- The states of every interleaving under `env`, when `fuel` steps reach the
 end of each. -/
@@ -720,5 +722,101 @@ def walkMachines : Option (Machine Pt × Machine Pt) := do
   | _, _ => false
 #guard walkMachines.any fun (m, m') =>
   respectsAlong walkByWord (Env.unordered {}) [[], [], [], []] m m'
+
+/-! ## 8. Two executions whose events part by more than an order of roots
+
+Under the same inputs, which cover both, two final executions of safe code
+differ here even where the roots of a scope end are compared in any order, so
+`InputsDetermineContexts` does not hold of either script. In the first a
+scope exit names a binding of another strand's activation. In the second a
+guard that tested false reads its words again, by a step that no input
+orders. The guards below state what the machine does now; #779, which proves
+`StepsCommute`, has both to correct. -/
+
+/-- Two lists of events alike: the same events in the same order, the roots of
+a scope end in any order. -/
+def eventsAlike : List Event → List Event → Bool :=
+  listSame fun e e' =>
+    match e.kind, e'.kind with
+    | .scopeEnd rs, .scopeEnd rs' => rs.isPerm rs' && { e with kind := e'.kind } == e'
+    | _, _ => e == e'
+
+/-- The machine after `sched` and then, `fuel` times at most, a step of the
+first source that has one. -/
+def finishedAfter (c : C) (env : Env) (sched : List StrandId) (fuel : Nat) : Option (Machine P) :=
+  (after c env sched).map fun m =>
+    (List.range fuel).foldl (fun m _ => ((sources m).findSome? fun a => stepAt c env m a).getD m) m
+
+/-- Whether two executions under `env` end, are covered by its orders, and do
+not agree even up to the order of the roots of a scope end. -/
+def part (c : C) (env : Env) (m m' : Option (Machine P)) : Bool :=
+  match m, m' with
+  | some m, some m' => [m, m'].all (fun m => isFinal c env m && covers env m && m.ended.isSome) &&
+      !agree c env [m, m'] eventsAlike
+  | _, _ => false
+
+/-- The root ends the scope of a binding of the activation that the started
+context's call runs. -/
+def foreignScopeEnd : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
+    fun _ => .finish (.scopeExit [.binding ([0], 1) "x"] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .finish (.call (2, 0) [("x", .owned (u8 1))] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+#guard safe foreignScopeEnd rootReturns.unordered 14
+-- The root's exit comes before the call's return, or after it.
+#guard part foreignScopeEnd rootReturns
+  (finishedAfter foreignScopeEnd rootReturns [[], [0], []] 12)
+  (finishedAfter foreignScopeEnd rootReturns [[], [0], [0], []] 12)
+
+/-- The root waits at a statement on `s` until the word `w` it read is 1 or
+the state is 1. The started context claims the word, making it 1, and then
+executes a statement on `s` that makes the state 1. -/
+def guardReadsAgain : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 4))),
+    fun a => .consume (v a "w2") fun h => .consume (v a "s2") fun g =>
+      .finish (.start (1, 0) [("w", h), ("s", g)] none (0, 5)),
+    fun a => .read (v a "s") (handleOf fun o => .read (v a "w") (handleOf fun wo =>
+      .finish (.atomicBegin o
+        { words := [⟨.word wo, []⟩],
+          test := fun vs => match vs with
+            | [.owned (.int _ _ 1)] => .result true
+            | _ => .read ⟨.state o, []⟩ fun x => .result (heldSame x (.owned (u8 1))) } (0, 6)))),
+    fun _ => .finish (.atomicEnd (0, 7)),
+    fun _ => .finish (.join (0, 8)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "w") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (1, 2))),
+    fun a => .read (v a "s") (handleOf fun o =>
+      .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 3)))),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The root's read of the word, `[0]`'s claim and statement, then two effects
+of the root. -/
+def guardOrder : Env :=
+  { inputs := { sharedOrder := [[], [0], [0], [], []], hostOrder := [[]], firstEnd := [[]] } }
+
+#guard safe guardReadsAgain guardOrder.unordered 24
+-- After `[0]`'s claim the root tests the guard before `[0]`'s statement, finds
+-- it false and reads the word again; or it tests first after the statement,
+-- finds it true, and takes effect without a second read.
+#guard part guardReadsAgain guardOrder
+  (finishedAfter guardReadsAgain guardOrder [[], [], [], [], [], [], [], [0], []] 24)
+  (finishedAfter guardReadsAgain guardOrder [[], [], [], [], [], [], [], [0], [0], [0], [0]] 24)
+-- The same comparison accepts the two executions of section 7, which differ
+-- in the order of the roots alone.
+#guard writtenBindings.any fun (m, m') =>
+  match returned m, returned m' with
+  | some n, some n' => agree membersWriteBindings rootReturns [n, n'] eventsAlike
+  | _, _ => false
 
 end Probe.Determinism
