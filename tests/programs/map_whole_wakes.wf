@@ -1,0 +1,128 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) {
+  match map^[key] {
+    Some(value: found) => {
+      return found^ == value;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn raise(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: unit reads(key), writes(map) {
+  doc "Adds one to the value under the key, below its entry's payload.";
+  match map^[key] {
+    Some(value: v) => {
+      set v^ = v^ +wrap 1_u64;
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn in_the_block(map: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map when holds(map: t, key: a, value: turn) {
+      match t^[a] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+        }
+        None() => {
+        }
+      }
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn by_a_callee(map: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map when holds(map: t, key: a, value: turn) {
+      raise(map: t, key: a);
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn beside_another(map: Shared<ConcurrentHashMap<u64>>, other: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map, u = &other when holds(map: t, key: a, value: turn) {
+      raise(map: t, key: a);
+      raise(map: u, key: a);
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn through_a_borrow(map: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let a = &names[0_u64..1_u64];
+  let turn = first;
+  for @turns (round in 0_u64..100_u64) {
+    atomic t = &map when holds(map: t, key: a, value: turn) {
+      match &t^[a] {
+        Some(value: v) => {
+          set v^ = v^ +wrap 1_u64;
+        }
+        None() => {
+        }
+      }
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn take_turns(form: u64, map: &Shared<ConcurrentHashMap<u64>>, other: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(map), reads(other) waits {
+  for @start (first in 0_u64..2_u64) {
+    let mine = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+    if form == 0_u64 {
+      spawn in_the_block(map: move mine, first: first);
+    } else if form == 1_u64 {
+      spawn by_a_callee(map: move mine, first: first);
+    } else if form == 2_u64 {
+      let second = shared_share::<ConcurrentHashMap<u64>>(shared: other);
+      spawn beside_another(map: move mine, other: move second, first: first);
+    } else {
+      spawn through_a_borrow(map: move mine, first: first);
+    }
+  }
+  return unit;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "Two contexts take turns by a value in a map: each waits until it is even or odd, then adds one below the entry's payload while it holds the map whole, so every turn needs the wake of the turn before. The number of arguments picks how the value is written. A turn that wakes no guard leaves both contexts waiting.";
+  let argument_count = std::text::args_count(args: &inputs.args);
+  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let form = argument_count -wrap 1_u64;
+  let a = &names[0_u64..1_u64];
+  let map = shared_map_new::<u64>(capacity: 2_u64);
+  let other = shared_map_new::<u64>(capacity: 2_u64);
+  atomic slot = &map[a] {
+    set slot^ = Some<u64>(value: 0_u64);
+  }
+  take_turns(form: form, map: &map, other: &other);
+  let yes = True();
+  let done = False();
+  atomic t = &map {
+    set done = holds(map: t, key: a, value: 200_u64);
+  }
+  if done != yes {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

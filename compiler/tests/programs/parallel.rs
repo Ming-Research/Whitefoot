@@ -873,3 +873,44 @@ fn indexed_histogram_and_extrema_preserve_sequential_results() {
 fn map_payload_updates_preserve_absence_on_one_driver_and_on_four() {
     run_on_one_driver_and_on_four("map_payload_updates.wf", 2);
 }
+
+fn whole_wakes(form: usize) {
+    let program = build_program(&compile_program("map_whole_wakes.wf"));
+    let arguments = vec![b"form".as_slice(); form];
+    let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
+    assert_eq!(output.status.code(), Some(0), "form {form}: {output:?}");
+}
+
+#[test]
+fn probe_whole_wakes_in_the_block() {
+    whole_wakes(0);
+}
+
+#[test]
+fn probe_whole_wakes_by_a_callee() {
+    whole_wakes(1);
+}
+
+#[test]
+fn probe_whole_wakes_beside_another() {
+    whole_wakes(2);
+}
+
+#[test]
+fn probe_whole_wakes_through_a_borrow() {
+    whole_wakes(3);
+}
+
+/// Fails on purpose, so that its counts reach the log.
+#[test]
+fn probe_read_wakes() {
+    let clock = "#include <stdint.h>\nuint64_t wf__guard_clock_ns(void) { static uint64_t now = 1; return now += 2000000; }\n";
+    let program = build_program_with_guard_counters(&compile_program("probe_read_wakes.wf"), clock);
+    let mut seen = String::new();
+    for form in 0..4 {
+        let arguments = vec![b"form".as_slice(); form];
+        let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
+        seen.push_str(&format!("form {form}: {output:?}\n"));
+    }
+    panic!("{seen}");
+}
