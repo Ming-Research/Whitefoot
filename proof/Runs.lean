@@ -805,8 +805,11 @@ def Witness.atPoint {σ : StateSetting} (w : Witness) (c : Case σ) (act : ActId
   let a : ArrivalAt σ :=
     { store, entry, history := c.history, place := placesAt store act c.referent,
       took := fun j => w.took.lookup j }
-  let v : SValuation := { base, own := fun x => (w.own.lookup x).orElse fun _ => entryRunOf entry act refParams x,
-                         took := a.took, place := a.place }
+  let own : String → Option Held := fun x =>
+    match w.own.lookup x with
+    | some h => some h
+    | none => entryRunOf entry act refParams x
+  let v : SValuation := { base, own, took := a.took, place := a.place }
   (a, v)
 
 /-- Check both the store reads of `valuesFor` and the frame reads owed by
@@ -920,7 +923,7 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             | none => w
           let setOwn : Witness → String × String → Witness := fun w (n, r) =>
             w.set (isBase n) n (rootHeldBy c.referent store act r)
-          let state := fun p => c.targets[p]?.map (·.state)
+          let state : SPt → Option (State σ) := fun p => c.targets[p]?.map (·.state)
           let w := x.formed.foldl (fun (w : Witness) run =>
             let formed := run.held state (w.atPoint c act dst store entry).2 store
             (w.set false run.name (formed.map (·.1))).set false run.length (formed.map (·.2))) w
