@@ -73,7 +73,8 @@ fn restate(callee: &str, signature: &str, own: &[&str], body: &str) -> (String, 
         let (defines, clauses): (Vec<_>, Vec<_>) =
             declarations.into_iter().partition(|line| line.starts_with("define "));
         let (kept, rest): (Vec<_>, Vec<_>) = own.iter().cloned().partition(|line| line.starts_with("define "));
-        let contract = [kept, defines, rest, clauses].concat();
+        let (ensures, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|line| line.starts_with("ensures "));
+        let contract = [kept, defines, rest, clauses, ensures].concat();
         said(&format!("{callee}{}{MAIN}", relay(signature, &contract, body)))
     });
     (rejection, applied)
@@ -227,11 +228,10 @@ fn a_restatement_beside_a_function_parameter_of_a_definitions_name_is_accepted()
     repaired(restate(&sum_callee(), signature, &[], CALL));
 }
 
-/// [TYPE-6] a named constant of the caller's module is visible in the caller's
-/// contract and not in another module's, whose definition of its name cannot
-/// be restated beside it.
-#[test]
-fn a_restatement_does_not_redeclare_a_constant_of_the_callers_module() {
+/// A callee of another module whose definition has a name the caller's module
+/// declares at its top, `header`, and calls it by `callee`.
+#[track_caller]
+fn never_wrong_across_modules(header: &str, callee: &str) {
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
@@ -246,8 +246,8 @@ fn a_restatement_does_not_redeclare_a_constant_of_the_callers_module() {
     let implementation = format!("{}\n", need("u64", &doubled(8, "n + n", "+"), "d7").trim_end());
     let verdict = |contract: &[String]| {
         let main = format!(
-            "const d3: u64 = 1_u64;\n\n{}{MAIN}",
-            relay(SIGNATURE, contract, "  pkg::lib::need(v: v, n: n);\n")
+            "{header}\n\n{}{MAIN}",
+            relay(SIGNATURE, contract, &format!("  {callee}(v: v, n: n);\n"))
         );
         let records: [(&str, &[u8]); 4] = [
             ("lib/module.wfm", interface.as_bytes()),
@@ -262,4 +262,17 @@ fn a_restatement_does_not_redeclare_a_constant_of_the_callers_module() {
     let rejection = verdict(&[]);
     assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
     never_wrong((rejection.clone(), offered(&rejection).map(|declarations| verdict(&declarations))));
+}
+
+/// [TYPE-6] a named constant of the caller's module is visible in the caller's
+/// contract and not in another module's.
+#[test]
+fn a_restatement_does_not_redeclare_a_constant_of_the_callers_module() {
+    never_wrong_across_modules("const d3: u64 = 1_u64;", "pkg::lib::need");
+}
+
+/// [MOD-4, TYPE-6] so is a file's alias of a module.
+#[test]
+fn a_restatement_does_not_redeclare_an_alias_of_the_callers_file() {
+    never_wrong_across_modules("alias d3 = pkg::lib;", "d3::need");
 }
