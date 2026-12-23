@@ -37,7 +37,11 @@ merged Snowghost has 16 not proved (run 51278640089).
 | An arm whose inputs contradict each other is counted at a join (STATE-4) | no downstream obligation | `11-one-value-pos` accepted by the active checker, refused by the new one | #1704 |
 | Two objects in one `atomic` (SHARE-2 allows one) | Firn `run_exists`, `run_msetnx`, `run_del`, `run_copy` and others of the form `atomic slots = &store^.keys[keys], m = &store^.meta` | Appear once the 89 are answered (run 51303138099) | the program, at the switch |
 
-Three `Bounds` of Snowghost whose length had no value (`afe_attr_at`,
+Snowghost's 14 unanswered are 11 `LocalInvariant` records, each a step the
+draft's grammar does not have: ten a decimal multiplicity (`relocate` has the
+eleventh, a bare name), rewritten at the switch as below; and three `Bounds`.
+
+The three `Bounds` whose length had no value (`afe_attr_at`,
 `element_attr_value_is`, `snapshot_element_attributes`) are answered once main at
 `ca1877160` is merged (run 51292611463).
 
@@ -70,8 +74,13 @@ only. The draft's way, a multiplied step in `apart`, is refused by RANGE-4 in
 the front end under both rule sets (`07-rows-apart`). No downstream loop needs it
 once the above are fixed.
 
-The 415 loops named in #1704's background are of Snowghost's Paged port, which
-is not what the pinned revision contains, so they are not recounted here.
+The 415 loops named in #1704's background are of Snowghost's Paged port, whose
+source is not in the pinned revision. They match the port's own ledger,
+`research/investigations/structure-edits/runs/paged-layout-ledger.md` on
+Snowghost-wf's branch `research/m2-paged-par2`: of the layout loops with a
+counterpart before the port, 413 stay denied and 2 become denied, at source
+`64e6dbfc4b93` with the compiler of 2026-10-07 (that these are the 415 is
+inferred from the sum). They have not been counted with the present compiler.
 #1697's five minimal forms of them are permitted by both checkers
 (run 51156444130).
 
