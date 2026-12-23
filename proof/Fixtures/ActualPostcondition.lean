@@ -36,9 +36,9 @@ def initial (states : Bool) := stateAtEntry env (signature states)
 def after (states : Bool) := (initial states).applyAll acts
 
 def finish (same : Bool) : ArrivalAt env :=
-  { start same with store := storeOf
+  { start same with store := storeOf (
       [("obj", .owned (pairV 0 (if same then 1 else 9) 0)), ("other", o (if same then 9 else 1)),
-       ("p", .ref (pl "obj")), ("q", .ref (target same))] }
+       ("p", .ref (pl "obj")), ("q", .ref (target same))] : List (String × Held)) }
 
 def v (same : Bool) : SValuation :=
   { base := fun x => [("entry p^", pairV 5 9 0), ("entry q^", u 9)].lookup x,
@@ -54,6 +54,16 @@ def returned (same : Bool) : RelFrame env.toRelSetting :=
   returnFrame env [entryOf "p" (T.ref T.pair) (.ref (pl "obj")), entryOf "q" (T.ref u64) (.ref (target same))]
     (entryOf "result" u64 (o 5)) (finish same).entry (finish same).store (finish same).history
 
+/-- The clause over the values the state after the writes gives its reads. -/
+def overValues (same : Bool) : Option Bool :=
+  let st := after true
+  let a := finish same
+  let (t, m) := st.valuesFor ["p"] (fun r => some (entryVerName r)) (some kept.readUses)
+  let w := (v same).supply (m.batch env (pointFrame env st (v same) a))
+  let g := frameOf env t (evalAll env w t) a.entry a.store a.history
+  (kept.checkedValues env m []).map (decideStated env.toRelSetting g)
+
+#eval ("clause over the state's values, separate and same", [false, true].map overValues)
 #eval ("formed", [false, true].map fun s => ((signature s).formed, (initial s).actsFormed acts, (after s).WellFormed))
 #eval ("statement failure", (statedFailure env.toRelSetting (signature true).ctx .postcondition kept).isNone)
 #eval ("derived at the exit",

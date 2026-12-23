@@ -776,6 +776,26 @@ fn swap_gives_each_place_the_others_old_value() {
     });
 }
 
+/// Temporary (#1841): after both writes of `act` the state holds `p^.right` at its entry value.
+#[test]
+fn act_keeps_the_entry_value_of_the_uncompared_field() {
+    let items = "struct Pair {\n  left: u64;\n  right: u64;\n}\n\nfn act(p: &Pair, q: &u64) -> r: unit writes(p.left), writes(q) contract {\n  ensures p^.right == entry(p)^.right;\n} {\n  set p^.left = 0_u64;\n  set q^ = 1_u64;\n  return unit;\n}\n";
+    with_state_of(items, "act", |kept, state| {
+        let at = return_point(&kept.form);
+        let read = |field: u32, version: Version| Read {
+            root: Root::Parameter(0),
+            steps: vec![ReadStep::Referent, ReadStep::Field(field)],
+            version,
+            domain: DomainSide::ProvedBefore,
+        };
+        let right = state.value_of(at, &read(1, Version::AtPoint)).expect("a value");
+        assert!(right.is_some());
+        assert_eq!(right, state.value_of(at, &read(1, Version::Entry)).expect("a value"));
+        let left = state.value_of(at, &read(0, Version::AtPoint)).expect("a value");
+        assert_ne!(left, state.value_of(at, &read(0, Version::Entry)).expect("a value"));
+    });
+}
+
 /// [EFF-5, STATE-1] a call renews only the paths its substituted row writes.
 #[test]
 fn a_call_keeps_the_paths_its_row_does_not_write() {
