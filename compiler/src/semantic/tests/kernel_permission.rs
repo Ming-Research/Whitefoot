@@ -1613,8 +1613,24 @@ fn a_statement_reads_the_key_of_its_entry_through_every_name() {
     let functions = concrete(KEYED_STATEMENTS);
     for (name, first, second, granted) in KEYED_STATEMENT_VERDICTS {
         assert_eq!(grants(&functions, name, first, second), granted, "{}", report(&functions, name));
-        assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
     }
+}
+
+/// [REF-1] a statement whose subscript goes through a reference variable of
+/// several places reads the one the variable names there: the active
+/// checker's other places are counted as its others and are no missing
+/// access, in a `set` target as in a value.
+#[test]
+fn a_moved_variable_in_a_target_s_subscript_leaves_no_access_uncovered() {
+    let functions = concrete(&format!(
+        "{}\nfn moved_index(xs: &[u64], a: &u64, b: &u64) -> result: unit reads(a), reads(b), writes(xs) {{\n  let first = a^;\n  let p = &a^;\n  set p = &b^;\n  if p^ < xs^.len {{\n    set xs^[p^] = 1_u64;\n  }}\n  return unit;\n}}\n\nfn moved_read(xs: &[u64], a: &u64, b: &u64) -> result: u64 reads(xs), reads(a), reads(b) {{\n  let first = a^;\n  let p = &a^;\n  set p = &b^;\n  if p^ < xs^.len {{\n    return xs^[p^];\n  }}\n  return first;\n}}\n",
+        super::permission::KEYED_STATEMENTS
+    ));
+    let missing = ["beside_key", "store_first", "own_keys", "own_count", "moved_read", "moved_key", "moved_index"]
+        .into_iter()
+        .flat_map(|name| uncovered(&functions, name).into_iter().map(move |one| format!("{name}: {one}")))
+        .collect::<Vec<_>>();
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
 }
 
 /// [PAR-2, OP-4] the same reads in a counted loop, where another iteration
