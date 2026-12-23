@@ -348,10 +348,10 @@ fn a_restatement_in_a_public_caller_does_not_redeclare_a_loop_invariant() {
     )));
 }
 
-/// The call of `need` from a caller returning a `u64` under the name `d3`,
+/// The call of `need` from a caller returning a `u64` under the name `name`,
 /// whose generic list is `generics` and whose contract holds `ensures`.
 #[track_caller]
-fn integer_result(generics: &str, ensures: &[&str]) -> (String, Option<String>) {
+fn integer_result(name: &str, generics: &str, ensures: &[&str]) -> (String, Option<String>) {
     let callee = sum_callee();
     let source = |declarations: &[String]| {
         let own = ensures.iter().map(|line| (*line).to_owned());
@@ -361,7 +361,7 @@ fn integer_result(generics: &str, ensures: &[&str]) -> (String, Option<String>) 
         } else {
             format!(" contract {{\n  {}\n}}", contract.join("\n  "))
         };
-        format!("{callee}fn relay{generics}(v: &[u64], n: u64) -> d3: u64 pure{block} {{\n{CALL}  return 0_u64;\n}}\n\n{MAIN}")
+        format!("{callee}fn relay{generics}(v: &[u64], n: u64) -> {name}: u64 pure{block} {{\n{CALL}  return 0_u64;\n}}\n\n{MAIN}")
     };
     let rejection = said(&source(&[]));
     assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
@@ -374,26 +374,26 @@ const PARAMETER_WITH_CONTRACT: &str = "<fn f(x: u64) -> out: u64 pure contract {
 /// names a result, so beside such a clause it is taken.
 #[test]
 fn a_restatement_does_not_redeclare_a_result_binder() {
-    never_wrong(integer_result("", &["ensures d3 == 0_u64;"]));
+    never_wrong(integer_result("d3", "", &["ensures d3 == 0_u64;"]));
 }
 
 /// The same where a function parameter's own contract stands before the
 /// caller's result in the declaration.
 #[test]
 fn a_restatement_does_not_redeclare_a_result_binder_after_a_parameters_contract() {
-    never_wrong(integer_result(PARAMETER_WITH_CONTRACT, &["ensures d3 == 0_u64;"]));
+    never_wrong(integer_result("d3", PARAMETER_WITH_CONTRACT, &["ensures d3 == 0_u64;"]));
 }
 
 /// [FN-9, RANGE-1] a range postcondition is such a clause.
 #[test]
 fn a_restatement_does_not_redeclare_a_result_binder_beside_a_range_postcondition() {
-    never_wrong(integer_result("", &["ensures forall kept(k in 0_u64..v^.len): v^[k] == v^[k];"]));
+    never_wrong(integer_result("d3", "", &["ensures forall kept(k in 0_u64..v^.len): v^[k] == v^[k];"]));
 }
 
 /// [FN-9] with no clause to name it in, a result's name is free.
 #[test]
 fn a_restatement_beside_a_result_binder_no_clause_can_name_is_accepted() {
-    repaired(integer_result("", &[]));
+    repaired(integer_result("d3", "", &[]));
 }
 
 /// [FN-9] nor is it taken beside routed clauses alone, which cannot name it.
@@ -471,4 +471,21 @@ fn a_restatement_in_a_public_caller_does_not_redeclare_an_alias_of_its_interface
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_a_generic_of_its_interface() {
     never_wrong(public_caller_elsewhere("", ["<const d3: u64>", "<const size: u64>"]));
+}
+
+/// [FN-9] a result's name and a route's binder are not live in a `requires`,
+/// so a variable it binds may have either.
+#[test]
+fn a_restatement_binding_a_variable_of_a_results_name_is_accepted() {
+    repaired(integer_result("k", "", &["ensures k == 0_u64;"]));
+}
+
+#[test]
+fn a_restatement_binding_a_variable_of_a_route_binders_name_is_accepted() {
+    repaired(restate(
+        &sum_callee(),
+        "v: &[u64], n: u64) -> result: Option<u64> pure",
+        &["ensures when Some(value: k): k < 4_u64;"],
+        &format!("{CALL}  if n < 1_u64 {{\n    return Some<u64>(value: 0_u64);\n  }}\n"),
+    ));
 }
