@@ -354,7 +354,7 @@ fn main() -> status: std::process::ExitStatus pure {
       return done;
     }
     invariant follows: done <= k;
-    set done = k + 1_u64;
+    set done = done +wrap 1_u64;
   }
   return done;
 }
@@ -365,7 +365,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "RANGE-5",
         sentences: &[
-            "\n  mechanical_fix: remove `apart` to leave the loop sequential, or move the fact whose proof reached the ceiling ahead of the reads that proof does not need\n",
+            "\n  mechanical_fix: remove `apart` to leave the loop sequential, or move the invariant or statement whose proof reached the ceiling ahead of the reads that proof does not need\n",
             " in one iteration by itself reached the 256 instances of one fact one problem holds\n",
         ],
         repaired: &[
@@ -432,7 +432,7 @@ fn main() -> status: std::process::ExitStatus pure {
       return done;
     }
     invariant follows: done <= k;
-    set done = k + 1_u64;
+    set done = done +wrap 1_u64;
   }
   return done;
 }
@@ -506,7 +506,7 @@ fn main() -> status: std::process::ExitStatus pure {
     if cells^[16_u64] > 5_u64 {
       return done;
     }
-    set done = k + 1_u64;
+    set done = done +wrap 1_u64;
   }
   return done;
 }

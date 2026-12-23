@@ -46,8 +46,8 @@ the partial operations: exact `-` and `%`, an exact `cvt`, the length of
 
 1. The certificate starts each execution in the loop's entry state, where the
    loop's header invariant need not hold, but took the body's invariants, what
-   its calls ensure and the recorded operand intervals as facts. They were proved in order, where
-   the header invariant holds. With `done` still 0 and `y <= done`, the branch
+   its calls ensure and the recorded operand intervals as facts. They were
+   proved in order, where the header invariant holds. With `done` still 0 and `y <= done`, the branch
    on `0 < y` is contradictory, and a contradictory state separates any two
    writes. A partial operation did the same without any stated fact: the walk
    held `done - k` as the number `0 - k`, whose type says it is not negative,
@@ -75,7 +75,10 @@ A body invariant, and what a call or a partial operation requires, is proved
 again by [RANGE-3]'s derivation, which is weaker than ordinary entailment on
 products of two variables. An `apart` loop that has a header invariant and
 needs such a fact is rejected although its writes may be apart; removing the
-header invariant or `apart` admits it.
+header invariant or `apart` admits it. So is one where such a proof reaches a
+ceiling of [RANGE-3], whether the certificate needs that fact or not; moving
+the invariant or the statement ahead of the reads that crowd the proof admits
+it.
 
 ## The new checker
 

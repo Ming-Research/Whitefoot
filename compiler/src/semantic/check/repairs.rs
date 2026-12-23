@@ -1197,9 +1197,9 @@ pub(super) const APART_UNPROVED_INVARIANT: &str = "state each invariant one iter
 /// ensures, because one iteration by itself does not prove what it requires.
 pub(super) const APART_UNPROVED_REQUIREMENT: &str = "give each operation and call whose requirements one iteration by itself does not prove operands for which it proves them, and state each invariant so that it proves it, from the iteration's own values, or remove `apart` to leave the loop sequential";
 
-/// [RANGE-5] a fact of the body whose proof in one iteration by itself reached
-/// a structural ceiling [RANGE-3].
-pub(super) const APART_BODY_CAPACITY: &str = "remove `apart` to leave the loop sequential, or move the fact whose proof reached the ceiling ahead of the reads that proof does not need";
+/// [RANGE-5] an invariant or a step's requirement whose proof in one iteration
+/// by itself reached a structural ceiling [RANGE-3].
+pub(super) const APART_BODY_CAPACITY: &str = "remove `apart` to leave the loop sequential, or move the invariant or statement whose proof reached the ceiling ahead of the reads that proof does not need";
 
 /// [OP-2] an exact integer operation's `.defined` domain.
 pub(super) fn integer_domain(case: &GoalCase<'_>, forms: Option<&str>) -> String {

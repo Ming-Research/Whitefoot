@@ -41,7 +41,7 @@ pub(super) struct Again {
     /// Every operation some execution does not prove defined, so that it
     /// yields an unknown there.
     pub(super) operations: BTreeSet<NodePath>,
-    /// The first fact whose proof reached a structural ceiling [RANGE-3].
+    /// The first invariant or step whose proof reached a structural ceiling [RANGE-3].
     pub(super) ceiling: Option<(NodePath, &'static str)>,
     /// What this checker lacks to decide some fact it left unproved.
     pub(super) limit: Option<UnsupportedSemanticFeature>,
