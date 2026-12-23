@@ -1319,6 +1319,163 @@ private def holding (value : Int) (left : CTerm) (op : String) (right : CTerm) (
 #guard reports (holding 0 (.name "n") "/" (.name "low")) == []
 #guard reports (holding 1 (.name "low") "-" (.name "n")) == []
 
+/-! ## Each place that writes a const argument
+
+A term outside `u64` is refused wherever a template writes it [CONST-1], so
+no such place leaves a type that `MT.agrees` excuses in a passing module.
+Each declaration here writes `n + low` once, nothing instantiates it, and
+the module is refused for that term alone. At `low` = 1 it passes. -/
+
+private def bad : TyW := cOp (.name "n") "+" (.name "low")
+private def counterBad : TyW := tyN "Counter" [bad]
+
+private def i32Sig : Sig := { u8Sig with generics := [i32Generic "n"] }
+private def zero : StmtW := retAtom (lit "0" "u8" (mainAt 60 64)) (mainAt 58 65)
+
+/-- `struct Holder<T> { x: u8; }`, `struct Tag<fn h() -> result: u8 pure> { x: u8; }`. -/
+private def holders : List ItemView :=
+  [.decl (EveryKind.holder "Holder" { name := "T" } 100), .decl (EveryKind.holder "Tag" (u8Formal "h") 110)]
+
+/-- `fn leaf<const k: i32>() -> result: u8 pure`, declared and defined. -/
+private def leafSig : Sig := { u8Sig with generics := [i32Generic "k"] }
+private def leafDecl : ItemView :=
+  .decl { kind := .func, name := "leaf", isPublic := true, doc := true, generic := true, header := leafSig,
+          site := at' 120 129 }
+private def leafDef : ItemView :=
+  .decl { fnDef "leaf" rootMain 200 220 [retAtom (lit "0" "u8" (mainAt 210 214)) (mainAt 208 215)] leafSig with
+          generic := true }
+
+private def placing (d : DeclView) (value : Int) : Program :=
+  { TwoScopes.program "base" with
+    records := [
+      (rootIface, { items := [.decl (konst value), .decl counter] ++ holders ++ [leafDecl] }),
+      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9, leafDef, .decl { d with generic := true }] })] }
+
+private def templ (body : List StmtW) (header : Sig := i32Sig) : DeclView := fnDef "g" rootMain 20 90 body header
+
+private def places : List (String × DeclView) :=
+  [("struct field",
+      { kind := .struct, name := "Wrap", header := { generics := [i32Generic "n"] },
+        fields := [{ name := "c", ty := counterBad, site := mainAt 30 40 }], site := mainAt 20 50 }),
+   ("enum payload",
+      { kind := .enum, name := "Either", variants := ["Left", "Right"], header := { generics := [i32Generic "n"] },
+        fields := [{ name := "c", ty := counterBad, variant := some "Left", site := mainAt 30 40 }], site := mainAt 20 50 }),
+   ("interface member",
+      ifaceView "J" [{ name := "run", site := mainAt 30 40,
+                       sig := { params := [{ name := "x", ty := counterBad }],
+                                results := [{ name := "r", ty := tyP "u8" }], row := [.lit "pure"] } }]
+        (mainAt 20 50) [i32Generic "n"]),
+   ("function parameter's signature",
+      templ [zero] { u8Sig with generics := [i32Generic "n",
+        { name := "h", kind := "fn", fnSig := some { u8FnSig with params := [{ name := "x", ty := counterBad }] } }] }),
+   ("result",
+      templ [stmt (.ret [.call (callW (here "g") (mainAt 60 64) [] [cTerm (.name "n")])]) (mainAt 58 65)]
+        { i32Sig with results := [{ name := "r", ty := counterBad }] }),
+   ("element of a run", templ [zero] { i32Sig with params := [{ name := "x", kind := "&", ty := .run :: counterBad }] }),
+   ("nested type argument", templ [zero] { i32Sig with params := [{ name := "x", ty := tyN "Holder" [counterBad] }] }),
+   ("function argument in a type",
+      templ [zero] { i32Sig with params := [{ name := "x", ty := tyN "Tag" [.fnArg (here "leaf") 1 :: bad] }] }),
+   ("call", templ [stmt (.ret [.call (callW (here "leaf") (mainAt 60 64) [] [bad])]) (mainAt 58 65)]),
+   ("construction",
+      templ [letCall "c" { callW (here "Counter") (mainAt 40 50) [("x", lit "1" "u8" (mainAt 44 48))] with bare := [bad] }
+        (mainAt 38 51), zero]),
+   ("destructuring",
+      templ [stmt (.letDestr (here "Counter") [bad] [("x", "y")] false (place "c" (mainAt 44 48)) true) (mainAt 38 51), zero]
+        { i32Sig with params := [{ name := "c", ty := counterBad }] })]
+
+/-- Each place once, and the destructured parameter's type besides. -/
+private def checkPlaces : IO Unit := do
+  for (name, d) in places do
+    let clean := reports (placing d 1)
+    unless clean == [] do
+      throw (IO.userError s!"{name}: at 1 got {reprStr clean}")
+  for (name, d) in places do
+    let got := reports (placing d (-1))
+    let once := outside "n + low" "-1"
+    unless got == (if name == "destructuring" then [once, once] else [once]) do
+      throw (IO.userError s!"{name}: at -1 got {reprStr got}")
+
+#eval checkPlaces
+
+/-! ## Comparison at depth
+
+`calling` with each parameter `x: Counter<...>` written as `x: w` for a type
+`w` that holds the const argument deeper, or behind a reference. TYPE-5
+still tells two consts at or above zero apart, and a const below zero gives
+CONST-1 alone. -/
+
+private def deepen (kind : String) (w : TyW → TyW) (p : Program) : Program :=
+  let param (x : Param) : Param := { x with kind, ty := w x.ty }
+  let atom : AtomW → AtomW := fun | .move pl => if kind == "&" then .read pl else .move pl | a => a
+  let expr : ExprW → ExprW := fun | .call c => .call { c with args := c.args.map fun (n, a) => (n, atom a) } | e => e
+  let state (s : StmtW) : StmtW := { s with kind := match s.kind with | .ret es => .ret (es.map expr) | k => k }
+  let decl (d : DeclView) : DeclView :=
+    { d with header := { d.header with params := d.header.params.map param }, stmts := d.stmts.map state }
+  { p with records := p.records.map fun (f, r) =>
+      (f, { r with items := (r.items.map fun | .decl d => .decl (decl d) | i => i) ++
+              if f == rootIface then holders ++ [leafDecl] else [leafDef] }) }
+
+private def depths : List (String × String × (TyW → TyW)) :=
+  [("reference", "&", id), ("run", "&", (.run :: ·)), ("nested", "", fun t => tyN "Holder" [t]),
+   ("nested twice", "&", fun t => tyN "Holder" [tyN "Holder" [t]]),
+   ("function argument", "", fun t => tyN "Tag" [.fnArg (here "leaf") 1 :: t.drop 1])]
+
+private def checkDepths : IO Unit := do
+  for (name, kind, w) in depths do
+    let expect (what : String) (p : Program) (rs : List (String × List String)) : IO Unit :=
+      let got := reports (deepen kind w p)
+      unless got == rs do throw (IO.userError s!"{name}, {what}: got {reprStr got}")
+    let one := reports (deepen kind w (calling 1 2 "least" "other"))
+    unless one.map (·.1) == ["TYPE-5"] do throw (IO.userError s!"{name}, two consts: got {reprStr one}")
+    expect "one const" (calling 1 2 "near" "base") []
+    expect "one negative const" (calling (-1) (-2) "near" "base")
+      [outside "n + least" "-1", outside "n + low" "-1", outside "n + near" "-1"]
+    expect "two negative consts" (calling (-1) (-2) "least" "other")
+      [outside "n + least" "-1", outside "n + low" "-1", outside "n + least" "-2"]
+
+#eval checkDepths
+
+/-! A const with no value, here one whose value is its own name, is also held
+by its name. CONST-2 refuses it, so excusing its types hides nothing. -/
+
+private def valueless (p : Program) : Program :=
+  { p with records := p.records.map fun (f, r) => (f, { r with items := r.items.map fun
+      | .decl d => .decl (if d.kind == .constDecl then { d with cvalue := [.ident d.name] } else d)
+      | i => i }) }
+
+private def checkValueless : IO Unit := do
+  for (near, target) in [("near", "base"), ("least", "other")] do
+    let got := rules (valueless (calling 1 2 near target))
+    unless !got.isEmpty && got.all (· == "CONST-2") do
+      throw (IO.userError s!"{near} = {target}: got {got}")
+
+#eval checkValueless
+
+/-! What is refused where it is written is the term's own value against
+`u64`. A term outside `i32` and a literal zero divisor wait for an instance,
+and conditions 2 and 3 come before condition 4. -/
+
+#guard reports (holding 1 (.name "n") "+" (.num (2 ^ 31))) == []
+#guard reports (holding 1 (.num (2 ^ 64 - 1)) "*" (.name "n")) == []
+#guard reports (holding 1 (.name "n") "/" (.num 0)) == []
+#guard reports (holding 1 (.num (2 ^ 64)) "*" (.name "n")) ==
+  [outside "18446744073709551616 * n" "18446744073709551616"]
+
+private def remake (constTy : String) (mode : String) (p : Program) : Program :=
+  let tok : WTok → WTok := fun
+    | .const c => .const { c with op := c.op.map fun (o, _, r) => (o, mode, r) }
+    | t => t
+  { p with records := p.records.map fun (f, r) => (f, { r with items := r.items.map fun
+      | .decl d => .decl (if d.kind == .constDecl then
+            { d with constTy := tyP constTy, cvalue := [.num (-1) constTy] }
+          else { d with header := { d.header with params := d.header.params.map fun x => { x with ty := x.ty.map tok } } })
+      | i => i }) }
+
+#guard reports (remake "i32" "wrap" (holding (-1) (.name "n") "+" (.name "low"))) ==
+  [("CONST-1", ["condition 2", "+", "wrap"])]
+#guard reports (remake "i64" "" (holding (-1) (.name "n") "+" (.name "low"))) ==
+  [("CONST-1", ["condition 3", "low", "i64", "i32"])]
+
 end NegativeConst
 
 /-! A type name and a const term have different identities because an alias's
