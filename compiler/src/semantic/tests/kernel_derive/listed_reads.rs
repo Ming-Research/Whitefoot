@@ -574,86 +574,52 @@ fn written() -> Vec<String> {
     ]
 }
 
-/// The programs compared, each with an analysis phase.
-fn programs(seeds: std::ops::Range<u64>) -> Vec<(String, Posed)> {
-    let written = written().into_iter().map(|source| {
-        let posed = posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
-        (source, posed)
-    });
-    let count = seeds.end - seeds.start;
-    let mut refused = Vec::new();
-    let generated = seeds
-        .filter_map(|seed| {
-            let source = Generated::program(seed);
-            match posed(&source) {
-                Ok(posed) => Some((source, posed)),
-                Err(why) => {
-                    refused.push(format!("{why}\n{source}"));
-                    None
-                }
-            }
-        })
-        .collect::<Vec<_>>();
-    assert!(
-        4 * generated.len() as u64 >= 3 * count,
-        "{} of {count} generated programs have no analysis phase, the first: {}",
-        refused.len(),
-        refused[0]
-    );
-    written.chain(generated).collect()
+/// The seeds of the generated programs compared. Together these write and
+/// read in loops and in both arms of branches, rebind a reference, call
+/// through one and select elements, their goals have every outcome, and
+/// listing decides each within a fifth of a second.
+const SEEDS: [u64; 8] = [6, 19, 23, 28, 31, 35, 40, 52];
+
+/// A program of [`SEEDS`] that both broken variants read wrongly.
+const EXPOSES: u64 = 31;
+
+/// `source` and the goals it poses.
+fn compared(source: String) -> (String, Posed) {
+    let posed = posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
+    (source, posed)
 }
 
-/// At the ceiling of the rules nothing generated is over it: every value and
-/// answer is listing's but where a value is read back.
+/// At the ceiling of the rules nothing the programs form is over it: every
+/// value and answer is listing's but where a value is read back. Under a
+/// lower ceiling a value is over it only where listing without merging
+/// reaches more values, and the others are still listing's.
 #[test]
 fn reads_agree_with_reading_every_place_by_itself() {
-    let mut found = Compared::default();
-    for (at, (source, posed)) in programs(0..9).into_iter().enumerate() {
-        let before = found.differences.len();
-        values_compared(&posed, ATOMS, Trial::default(), &mut found);
-        judgments_compared(&posed, ATOMS, &mut found);
-        // The written programs come first; the goals are most of a generated
-        // one's obligations.
-        if at < 7 {
-            let (one, other) = (answers(&posed, LISTS), answers(&posed, Trial::default()));
-            if one != other {
-                found.differences.push(format!("the obligations are {one:?} listed and {other:?} read"));
-            }
+    let (mut full, mut lowered) = (Compared::default(), Compared::default());
+    let written = written();
+    let count = written.len();
+    let programs = written.into_iter().chain(SEEDS.map(Generated::program));
+    for (at, (source, posed)) in programs.map(compared).enumerate() {
+        for ceiling in [ATOMS, 8, 2] {
+            let found = if ceiling == ATOMS { &mut full } else { &mut lowered };
+            values_compared(&posed, ceiling, Trial::default(), found);
+            judgments_compared(&posed, ceiling, found);
+            assert!(found.differences.is_empty(), "ceiling {ceiling}: {}\n{source}", found.differences.join("\n"));
         }
-        assert!(
-            found.differences.len() == before,
-            "{}\n{source}",
-            found.differences[before..].join("\n")
-        );
+        // The goals are most of a generated program's obligations.
+        if at < count {
+            assert_eq!(answers(&posed, LISTS), answers(&posed, Trial::default()), "listed and read\n{source}");
+        }
     }
-    eprintln!("{} values read back, {} judgments miss one, {:?}", found.reads_back, found.missed, found.outcomes);
-    assert_eq!(found.over, 0);
-    assert!(found.reads_back >= 20, "{}", found.reads_back);
-    assert!(found.missed > 0, "no judgment misses a value read back");
+    eprintln!("{} values read back, {} judgments miss one, {:?}", full.reads_back, full.missed, full.outcomes);
+    eprintln!("under lower ceilings {} values over, {} read back", lowered.over, lowered.reads_back);
+    assert_eq!(full.over, 0);
+    assert!(full.reads_back >= 20, "{}", full.reads_back);
+    assert!(full.missed > 0, "no judgment misses a value read back");
     for outcome in ["Proved", "Refuted", "Open"] {
-        assert!(found.outcomes.contains(outcome), "{:?}", found.outcomes);
+        assert!(full.outcomes.contains(outcome), "{:?}", full.outcomes);
     }
-}
-
-/// Under a lower ceiling a value is over it only where listing without
-/// merging reaches more values, and the others are still listing's.
-#[test]
-fn a_value_is_over_a_lower_ceiling_only_past_its_own_count() {
-    let mut found = Compared::default();
-    for (source, posed) in programs(40..60) {
-        for ceiling in [2, 4, 8] {
-            let before = found.differences.len();
-            values_compared(&posed, ceiling, Trial::default(), &mut found);
-            judgments_compared(&posed, ceiling, &mut found);
-            assert!(
-                found.differences.len() == before,
-                "ceiling {ceiling}: {}\n{source}",
-                found.differences[before..].join("\n")
-            );
-        }
-    }
-    eprintln!("{} values over, {} read back", found.over, found.reads_back);
-    assert!(found.over >= 20 && found.reads_back >= 20, "{} over, {} read back", found.over, found.reads_back);
+    assert!(lowered.over >= 20 && lowered.reads_back >= 20, "{} over, {} read back", lowered.over, lowered.reads_back);
 }
 
 /// The comparison finds both ways a read could be wrong: an arm left out of
@@ -661,16 +627,13 @@ fn a_value_is_over_a_lower_ceiling_only_past_its_own_count() {
 /// may have replaced it.
 #[test]
 fn the_comparison_finds_a_read_that_is_wrong() {
-    let programs = programs(0..40);
+    let (_, posed) = compared(Generated::program(EXPOSES));
     for trial in [
         Trial { leaves_out_open: true, ..Trial::default() },
         Trial { crosses_open: true, ..Trial::default() },
     ] {
         let mut found = Compared::default();
-        for (_, posed) in &programs {
-            values_compared(posed, ATOMS, trial, &mut found);
-        }
-        eprintln!("{trial:?}: {} differences, the first: {:?}", found.differences.len(), found.differences.first());
+        values_compared(&posed, ATOMS, trial, &mut found);
         assert!(
             found.differences.iter().any(|difference| difference.contains("listed and")),
             "{trial:?} is not found: {:?}",

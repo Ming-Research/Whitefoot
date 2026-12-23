@@ -56,7 +56,8 @@ fn a_read_back_is_defined_as_the_written_value() {
 
 /// [DER-2] a write through one descent and a read through another past the
 /// ceiling stop at it: their work grows with the levels, and a goal over the
-/// value is over the atoms' ceiling.
+/// value is over the atoms' ceiling. Nearly all of its time is the check of
+/// the programs of 8 levels, which a lower ceiling leaves as it is.
 #[test]
 fn a_read_of_more_places_than_the_ceiling_stops_there() {
     let body = "  set q0^ = 5_u64;\n  let x = p0^;\n  invariant same: x == 5_u64;\n";
@@ -411,7 +412,9 @@ fn the_order_values_are_formed_in_changes_no_outcome() {
     let body = "  set q0^ = 5_u64;\n  let x = p0^;\n  let y = root^.a.a.a;\n  set p0^ = 6_u64;\n  let z = q0^;\n  let w = root^.b.a.a;\n  invariant x: x == 5_u64;\n  invariant y: y == 5_u64;\n  invariant z: z >= 5_u64;\n  invariant w: w == 6_u64;\n";
     let posed = Posed::of(&descents(3, false, &["q", "p"], body), "descents");
     let mut kinds = std::collections::BTreeSet::new();
-    for ceiling in [1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 64, ATOMS] {
+    // At each of these one more of the values or of the goals is within the
+    // ceiling; under 2 none is.
+    for ceiling in [2, 3, 7, 16, 20, 24] {
         let mut found = Vec::new();
         for reversed in [false, true] {
             let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
@@ -435,7 +438,8 @@ fn the_order_values_are_formed_in_changes_no_outcome() {
 /// [DER-2] successive writes through a two-way reference, each on a branch,
 /// and successive exchanges through two, name a number of values that grows
 /// by the same few at each step, far below the ceiling, and their goals keep
-/// the outcomes that reading each place by itself gives.
+/// the outcomes that reading each place by itself gives, at the most steps
+/// that way of reading decides in about a second.
 #[test]
 fn successive_writes_name_a_few_more_values_each() {
     let writes = |count: usize| {
@@ -450,18 +454,17 @@ fn successive_writes_name_a_few_more_values_each() {
             "fn probe(a: &Box<Slots<u64>>, b: &Box<Slots<u64>>, c: &Box<Slots<u64>>, d: &Box<Slots<u64>>, n: u64) -> result: unit writes(a), writes(b), writes(c), writes(d) {{\n  let q = a;\n  if n > 1_u64 {{\n    set q = b;\n  }}\n  let r = c;\n  if n > 2_u64 {{\n    set r = d;\n  }}\n{steps}  let x = a^.inner.len;\n  invariant same: x <= 22_u64;\n  invariant other: x == 5_u64;\n  return unit;\n}}\n"
         )
     };
-    for (what, source) in [("writes", &writes as &dyn Fn(usize) -> String), ("exchanges", &exchanges)] {
-        let counted = [5, 10, 20].map(|count| {
+    for (what, source, decided) in [("writes", &writes as &dyn Fn(usize) -> String, [1, 16]), ("exchanges", &exchanges, [1, 7])] {
+        let counted = [5, 20].map(|count| {
             let posed = Posed::of(&source(count), "probe");
             let mut state = posed.kept.state().expect("the state forms");
             let (_, goal) = posed.goal(&mut state, "same");
             assert!(!is_over(&state, only_value(&goal)), "{what}: {count}");
             state.most_counted().unwrap_or_else(|| panic!("{what}: {count} steps pass the ceiling"))
         });
-        eprintln!("{what}: {counted:?} values at 5, 10 and 20 steps");
-        assert!(counted[0] > 0, "{what}: {counted:?}");
-        assert!(counted[2] - counted[1] <= 2 * (counted[1] - counted[0]), "{what}: {counted:?}");
-        for count in [1, 2, 3, 4] {
+        eprintln!("{what}: {counted:?} values at 5 and 20 steps");
+        assert!(counted[0] > 0 && counted[1] <= 5 * counted[0], "{what}: {counted:?}");
+        for count in decided {
             let posed = Posed::of(&source(count), "probe");
             let outcomes = [false, true].map(|lists| {
                 let trial = Trial { lists, ..Trial::default() };

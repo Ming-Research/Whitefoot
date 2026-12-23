@@ -825,9 +825,7 @@ impl State<'_> {
         } else {
             self.fold_arms(&namings, fold, each, known)?
         };
-        if !self.over() {
-            known.insert(namings, value);
-        }
+        known.insert(namings, value);
         Ok(value)
     }
 
