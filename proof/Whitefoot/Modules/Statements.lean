@@ -123,18 +123,26 @@ def InventoryOnce (p : Program) (n : ModId) : Prop :=
   ∀ x ∈ inventory p n, ∀ y ∈ inventory p n, x.2.name = y.2.name → x.2.kind.domain = y.2.kind.domain → x = y
 
 /-- MOD-5, line 4: when a module's inventory declares each spelling once in
-each domain, a final name resolves in it to at most one declaration. -/
+each domain, a final name that a record of the bound unit writes for a
+module it may name resolves in it to at most one declaration. The unit's
+formation reads each module's records [BUILD-1], so another module's
+interface record, which the lookup reads, is a record of that module and
+its declarations are in the inventory. -/
 def ResolutionAtMostOne : Prop :=
-  ∀ (p : Program) (m : ModId) (f : FileId) (n : ModId) (name : String) (dom : Domain) (d₁ d₂ : DeclView),
+  ∀ (p : Program) (u : BoundUnit) (m : ModId) (f : FileId) (n : ModId) (name : String) (dom : Domain)
+    (d₁ d₂ : DeclView),
+    boundUnit p = .ok u → m ∈ u.modules → n ∈ u.modules → f ∈ p.recordsOf m → p.mayName m n = true →
     InventoryOnce p n → Declares p m f n name dom d₁ → Declares p m f n name dom d₂ → d₁ = d₂
 
 /-- MOD-14: when a module's public signatures pass MOD-14, every path they
 write that resolves names a prelude declaration or a public declaration of
-the module or of a module its row lists. -/
+the module or of a module its row lists. The signatures are those of public
+functions and consts and the types of public fields. -/
 def PublicSignatureVisibleToClients : Prop :=
   ∀ (pr : Params) (p : Program) (m : ModId), mod14 pr p m = [] →
     ∀ d ∈ (p.view m.interfaceFile).decls, d.isPublic = true →
-      ∀ uf ∈ d.clientNames, uf.2 = none → ∀ (dom : Domain) (q : Path) (t : Target),
+      ∀ uf ∈ d.clientNames, uf.2.all (fun n => (d.fields.find? (·.name == n)).any (·.isPublic)) = true →
+      ∀ (dom : Domain) (q : Path) (t : Target),
         uf.1.kind = .path dom q → resolvePath pr p m m.interfaceFile dom q = some t →
         p.isBundleModule m = false → clientTarget p m t = true
 
@@ -163,31 +171,55 @@ theorem composeEntries_accept {α : Type} {pr : Params} {fuel : Nat} {sel : Sele
       List.all_eq_true.mp ended (walkEntry pr fuel checks p e) (List.mem_map_of_mem he)⟩
   · contradiction
 
+/-- A function that a module of the unit declares, or a prelude function. -/
+def FunctionDeclared (p : Program) (ms : List ModId) : DeclRef → Prop
+  | .prel _ => True
+  | .decl n name => n ∈ ms ∧ ∃ x ∈ inventory p n, x.2.kind = .func ∧ x.2.name = name
+
+mutual
+/-- The functions that a function-kind argument names, at every depth. -/
+def FnArg.refs : FnArg → List DeclRef
+  | .formal _ => []
+  | .ref r _ fns => r :: FnArg.refsList fns
+
+def FnArg.refsList : List FnArg → List DeclRef
+  | [] => []
+  | a :: as => FnArg.refs a ++ FnArg.refsList as
+end
+
+/-- Every function-kind argument that a call in the unit writes names a
+function the unit declares. Typing resolves such an argument where it is
+written (FN-2, FN-3, part L3) and the view keeps only its identity, so
+part L3 owes this of a typed program. -/
+def CallArgumentsDeclared (p : Program) (ms : List ModId) : Prop :=
+  ∀ m ∈ ms, ∀ f ∈ p.recordsOf m, ∀ d ∈ (p.view f).decls, ∀ c ∈ d.calls,
+    ∀ q tys fns, c.callee = .func q tys fns → ∀ r ∈ FnArg.refsList fns, FunctionDeclared p ms r
+
 /-- MOD-8, line 4: an entry that composes has a definition, or one the build
-supplies, for every function of its execution closure, once the closure's
-walk has ended. -/
+supplies, for every function of its execution closure. The entry names a
+declared function: MOD-9's resolution check gives it for a module program,
+and part L3's invocation of `main` for a source bundle. Function-kind
+arguments name declared functions, which part L3 gives. An accepted entry's
+walk of its closure has ended (`composeEntries_accept`). -/
 def ComposedClosureDefined : Prop :=
   ∀ (α : Type) (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u →
+    FunctionDeclared p u.modules (entryFunction p.ownRoot e) → CallArgumentsDeclared p u.modules →
     composes pr fuel sel others instanceCheck supplied p u e = .accept →
-    closureEnds pr fuel p (entryFunction p.ownRoot e) = true →
     ∀ x ∈ closure pr fuel p (entryFunction p.ownRoot e),
       (definitionOf p x.1.fn).isSome = true ∨ supplied x.1.fn = true ∨ ∃ n, x.1.fn = .prel n
 
 /-- MOD-17: an entry that states the no-heap requirement and composes has no
-function in its execution closure that uses the heap on its own, once the
-closure's walk has ended and the walks of the parts decided each function's
-use of the heap. -/
+function in its execution closure that uses the heap on its own. An accepted
+entry's walks have ended, so each function's use of the heap is decided. -/
 def NoHeapClosureSound : Prop :=
   ∀ (α : Type) (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u → e.noHeap = true →
     composes pr fuel sel others instanceCheck supplied p u e = .accept →
-    closureEnds pr fuel p (entryFunction p.ownRoot e) = true →
-    (∀ x ∈ closure pr fuel p (entryFunction p.ownRoot e), (usesHeapOnOwn pr fuel p x.1).isSome = true) →
     ∀ x ∈ closure pr fuel p (entryFunction p.ownRoot e), usesHeapOnOwn pr fuel p x.1 = some false
 
 /-- MOD-17, its Rejection line: the function a no-heap rejection names is in

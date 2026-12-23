@@ -354,6 +354,19 @@ What the times show of the kernel's evaluation:
   stopped (runs 48533114620 and 48539895636), and the same proof for a
   record kind that is a variable built (run 48541154230). Which step started
   the evaluation was not found. Item 878 keeps the line test a variable.
+- The same holds of the recognizer. A proof that rewrote `parseFence` of the
+  prelude's function fence in place exhausted a 16 GB runner, alone in its
+  module (run 51287245121). `Prelude/ReadProof.lean` states the steps of the
+  parse of variables instead.
+
+The prelude's function fence (item 515, 47 items, 2,167 tokens, 7,194 bytes)
+is read the same way, from literal items. Its bytes and their raw formation
+(`Prelude/ReadBytes`), the legality of its spellings (`Prelude/ReadTokens`)
+and its items' derivations (`Prelude/ReadItems`) are modules of their own, so
+that no process holds the memory of all three. Lake timed them at
+19 to 24 s, 16 to 20 s and 15 to 20 s, built side by side (run 51287245121,
+2026-12-23). Lexing nine of its lines with the model's own functions took
+8.75 s, and lexing the whole text did not finish (run 51271231971).
 
 Item 878's rows are of 2026-12-10, runs 48539895636 and 48537524558 of the
 check `proof` of the fast workflow, at commits whose checks are those
