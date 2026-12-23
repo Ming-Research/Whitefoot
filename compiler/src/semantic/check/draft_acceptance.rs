@@ -39,6 +39,7 @@
 //! an admitted postcondition datum [FN-9] is judged under REL-6 when the
 //! new checker decides the function. Otherwise the active rejection stands.
 
+use std::collections::HashMap;
 use std::sync::PoisonError;
 
 use super::{CheckStop, TypeContext, repairs};
@@ -78,6 +79,23 @@ struct Failure<'s> {
     /// rejected it and so answered the record with no payload of its own
     /// [PRF-1, PRF-2].
     certificate: Option<&'s Rejection>,
+}
+
+impl<'s> Failure<'s> {
+    /// The call and the clause of a callee's written requirement; `None` for
+    /// any other goal.
+    fn called(&self) -> Option<(&'s NodePath, &'s NodePath)> {
+        if self.kind != RecordKind::CallRequirement {
+            return None;
+        }
+        match self.owed {
+            Owed::Clause { by, .. } => Some((&by.site, &by.clause)),
+            Owed::Record(record) => match &record.subject {
+                ObligationSubject::CallRequirement { requires_clause, .. } => Some((&record.site, requires_clause)),
+                _ => None,
+            },
+        }
+    }
 }
 
 /// Why a function keeps the active verdict under the draft's rules.
@@ -671,7 +689,8 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
 /// The failure reported of `function`'s goals the new checker does not prove
 /// [DIAG-4]: the first in the order the walk judged the body's goals in, a
 /// loop header invariant's inputs and a local invariant's certificate
-/// included, and else that of the first postcondition in source order: the
+/// included, of the requirements one call owes the first in written order
+/// [REL-6], and else that of the first postcondition in source order: the
 /// first subscript it reads whose bound fails at an exit, in the order of the
 /// exits, and else its instance [REL-4], as the active checker reports a
 /// body's obligation before its postconditions;
@@ -738,7 +757,20 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
             body.push(failure);
         }
     }
-    body.sort_by_key(|failure| failure.answer.order);
+    // [REL-3, REL-6] a call owes its requirements in written order, though the
+    // walk judges the ones without a record after the others: they stand where
+    // the first of them was judged, by their clauses.
+    let mut calls: HashMap<&NodePath, usize> = HashMap::new();
+    for failure in &body {
+        if let Some((site, _)) = failure.called() {
+            let first = calls.entry(site).or_insert(failure.answer.order);
+            *first = failure.answer.order.min(*first);
+        }
+    }
+    body.sort_by_key(|failure| match failure.called() {
+        Some((site, clause)) => (calls[site], clause.components(), failure.answer.order),
+        None => (failure.answer.order, &[][..], 0),
+    });
     exits.sort_by_key(|(clause, failure)| {
         let exit = match failure.owed {
             Owed::Record(record) => record.exit.as_ref(),
