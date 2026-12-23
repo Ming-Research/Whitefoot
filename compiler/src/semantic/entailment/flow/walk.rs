@@ -3,6 +3,20 @@
 
 use super::*;
 
+/// The key set a borrow of entries names [SHARE-2], as the terms over it are
+/// stated, or `None` where an offset on the way to it is no [ENT-2] term.
+fn key_set_place(set: &CheckedExpression) -> Option<ResolvedPlace> {
+    match set {
+        CheckedExpression::BorrowAddressed { root, .. } => {
+            root.has_term_offsets().then(|| container_root_path(root))
+        }
+        CheckedExpression::BorrowRangeIndex { place, .. } => {
+            place.has_term_offsets().then(|| place.proof_place())
+        }
+        _ => None,
+    }
+}
+
 impl Reasoning<'_, '_, '_> {
     /// A relation over exclusive exit state needs no result destination.
     /// It is established after the call's effects; enclosing commits and
@@ -881,10 +895,10 @@ impl Analyzer<'_, '_> {
                         );
                     }
                     if let CheckedExpression::BorrowAddressed { root, .. } = value
-                        && matches!(root.ty, CheckedType::Entries { .. })
                         && let Some(crate::semantic::CheckedPlaceStep::Subscript(index)) =
                             root.path.last()
-                        && let CheckedExpression::BorrowAddressed { root: keys, .. } = &index.offset
+                        && index.selects_entries()
+                        && let Some(keys) = key_set_place(&index.offset)
                     {
                         let left = self.reasoning().place_measure_term(
                             CheckedMeasure::Length,
@@ -894,7 +908,7 @@ impl Analyzer<'_, '_> {
                         );
                         let right = self.reasoning().place_measure_term(
                             CheckedMeasure::Length,
-                            container_root_path(keys),
+                            keys,
                             MeasuredKind::KeySet,
                             None,
                         );
@@ -1693,8 +1707,7 @@ impl Analyzer<'_, '_> {
                     else {
                         continue;
                     };
-                    let CheckedExpression::BorrowAddressed { root: set_root, .. } = set.as_ref()
-                    else {
+                    let Some(keys) = key_set_place(set) else {
                         continue;
                     };
                     let targets_root = CheckedContainerRoot {
@@ -1711,7 +1724,7 @@ impl Analyzer<'_, '_> {
                     );
                     let right = self.reasoning().place_measure_term(
                         CheckedMeasure::Length,
-                        container_root_path(set_root),
+                        keys,
                         MeasuredKind::KeySet,
                         None,
                     );

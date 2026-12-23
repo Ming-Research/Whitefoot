@@ -231,6 +231,7 @@ pub(super) fn block_step(unstable: &HashSet<CapturedValue>, step: PlaceStep) -> 
     Some(match step {
         PlaceStep::Descendant(_) => return None,
         PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
+        PlaceStep::Entries(value) => PlaceStep::Entries(stable(value)),
         PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
         PlaceStep::Range(range) => PlaceStep::Range(super::super::places::CapturedRange {
             start: stable(range.start),
