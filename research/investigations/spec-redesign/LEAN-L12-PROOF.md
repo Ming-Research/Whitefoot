@@ -880,9 +880,9 @@ Across contexts, `onPath` in `MemberOrdinaryPath.lean` first proves that
 member records and context identities persist. A second induction uses
 the contexts at the endpoint to classify references, saved destinations,
 queued releases and redirects along the path. A started context receives
-only values. The proof tracks the holder of shared state, uses the handle
-count at each step to keep held objects live and rules out a second
-holder at atomic entry. Thus an outside context can neither change an
+only values. The proof tracks the holder of shared state and rules out a
+second holder at atomic entry. `HeldLive.lean` uses the handle count at
+each step to keep held objects live. Thus an outside context can neither change an
 ordinary binding the member can reach nor write its held state.
 
 `pending` selects the possible write in each cell's reduction accesses
