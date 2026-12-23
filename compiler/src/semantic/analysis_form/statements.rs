@@ -1,6 +1,7 @@
 //! Statements: each checked statement is one region of the statement tree,
 //! built into the current block and the blocks it opens.
 
+use super::super::places::Places;
 use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::super::model::{
     BindingId, CheckedDrop, CheckedEnumType, CheckedExpression, CheckedLoopId,
