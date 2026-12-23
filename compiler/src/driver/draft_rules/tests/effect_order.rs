@@ -92,3 +92,23 @@ fn draft_rules_order_paths_by_their_bytes_and_not_by_their_steps() {
         assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), row.as_str()), "{failure}");
     }
 }
+
+/// The row an [EFF-2] repair tells the writer to declare is in the canonical
+/// order, so it is accepted where it is written. The body's accesses are kept
+/// by declared field and by window part, which is another order: `low` before
+/// `high`, and `next` before `len`.
+#[test]
+fn a_suggested_row_is_accepted_where_it_is_written() {
+    let source = |row: &str| {
+        format!(
+            "struct Span {{\n  low: u64;\n  high: u64;\n}}\n\nfn append_and_zero(span: &Span, rows: &Slots<u8, 8>) -> result: unit {row} contract {{\n  requires rows^.len < rows^.cap;\n}} {{\n  set span^.low = 0_u64;\n  set span^.high = 0_u64;\n  place_back(window: rows, value: 0_u8);\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        )
+    };
+    let suggested = "writes(span.high), writes(span.low), writes(rows.len), writes(rows.next)";
+    for rules in [RuleSet::Draft, RuleSet::Active] {
+        let (failure, _) = rejected(&source("writes(span.high), writes(span.low)"), rules);
+        assert_eq!(failure.rule_id(), Some("EFF-2"), "{failure}");
+        assert!(failure.to_string().contains(&format!("declare the row as `{suggested}`,")), "{failure}");
+        assert_accepted(&source(suggested), rules);
+    }
+}
