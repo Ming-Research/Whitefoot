@@ -139,7 +139,8 @@ pub(crate) struct EntailmentCallee {
     /// postcondition.
     pub(crate) range_boundary: bool,
     /// Whether the callee states a range requirement, which the range
-    /// judgment discharges at each call to it [RANGE-3]; a range
+    /// judgment discharges at each call to it [RANGE-3], or a requirement
+    /// only the draft's formation forms, which the new checker does; a range
     /// postcondition is owed at the callee's own exits and supplies facts at
     /// the call.
     pub(crate) range_requirements: bool,
