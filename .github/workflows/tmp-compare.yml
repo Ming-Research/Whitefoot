@@ -42,7 +42,7 @@ jobs:
         run: |
           mkdir -p /tmp/work
           python3 .github/probe/pairs.py /tmp/work/pairs
-          python3 .github/probe/generate.py /tmp/work/generated 600
+          python3 .github/probe/generate.py /tmp/work/generated 900
           python3 .github/probe/compare.py /tmp/whitefootc-old /tmp/whitefootc-new . /tmp/work > /tmp/compare.txt 2>&1 || code=$?
           grep -v '^==== pair' /tmp/compare.txt | tail -160
           echo ======== ; head -c 60000 /tmp/compare.txt
