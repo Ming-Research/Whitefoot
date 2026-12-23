@@ -44,12 +44,11 @@ fn the_levels_are_the_draft_s() {
 /// [DER-1] step 4: problems refuted at a known level and at none below it.
 #[test]
 fn problems_of_known_levels_are_refuted_there_and_not_below() {
-    // Two values: the first two integers fix each other in one trial, and
-    // the third has none left.
-    assert_eq!(level(&pigeons(3, 2), 3), Some(1));
-    // Three values: a trial places one integer at an end, and two are left
-    // for three.
-    assert_eq!(level(&pigeons(4, 3), 4), Some(2));
+    // An order of three integers over two values is contradictory once two
+    // of its comparisons are assumed; one assumed leaves the third integer
+    // both of its orders with each of the two.
+    assert_eq!(level(&pigeons(3, 2), 3), Some(2));
+    assert_eq!(level(&pigeons(4, 3), 4), Some(3));
     assert_eq!(level(&pigeons(3, 3), 3), None);
 }
 

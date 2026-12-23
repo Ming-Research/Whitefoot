@@ -6,16 +6,16 @@
 //! step finds entailed is added, and the negation of one it finds
 //! contradictory; an instance whose premises are all among the literals adds
 //! its conclusions; a case one of whose literals the solutions fix false, or
-//! whose negation is among the literals, is dropped, and an item left with one case adds it; and a near join's choice
-//! is probed, each of its cases against the literals by the theory step
-//! alone. A set is refuted at level 0 where settling refutes it. At level
+//! whose negation is among the literals, is dropped, and an item left with
+//! one case adds it; and a near join's choice is probed, each of its cases
+//! against the literals by the theory step alone. A set is refuted at level 0 where settling refutes it. At level
 //! n + 1 each open item's cases are tried as well, a case refuted at level n
 //! together with the literals being dropped as a fixed one is.
 //!
 //! The items are a choice that is no join's (a definition by cases, a
 //! combination's ways to hold), an instance's conclusion (its premises all
-//! holding with it, or one of them failing), an exclusion over its gaps, a
-//! disequality as `<` and `>`, and two reads of one version whose subscripts
+//! holding with it, or one of them failing), an exclusion over its gaps, an
+//! inclusion over its members, a disequality as `<` and `>`, and two reads of one version whose subscripts
 //! neither agree nor are held apart. An instance under a join's condition
 //! takes part only once that condition is entailed. Every step only adds
 //! literals, and what lets it add or drop stays true as literals are added,
@@ -177,18 +177,28 @@ impl<'p> Branch<'p> {
     /// Adds literals that rest on `tags`; `Err` with the trials a
     /// contradiction rests on.
     fn add(&mut self, literals: &[Literal], tags: &Tags, work: &mut Work) -> Result<(), Tags> {
-        let new = literals
-            .iter()
-            .filter(|literal| self.known.get(literal).is_none())
-            .collect::<Vec<_>>();
-        for literal in &new {
-            self.reached.extend(literal.atoms());
-            Rc::make_mut(&mut self.known).own.insert((*literal).clone(), tags.clone());
+        self.add_all(&[(literals, tags.clone())], work)
+    }
+
+    /// Adds several sets of literals, each resting on its own trials, in one
+    /// theory step. The values a literal names are reached whether or not it
+    /// was held, so that what is near rests on the literals alone and not on
+    /// the order they came in.
+    fn add_all(&mut self, sets: &[(&[Literal], Tags)], work: &mut Work) -> Result<(), Tags> {
+        let mut new = Vec::new();
+        for (literals, tags) in sets {
+            for literal in *literals {
+                self.reached.extend(literal.atoms());
+                if self.known.get(literal).is_none() {
+                    Rc::make_mut(&mut self.known).own.insert(literal.clone(), tags.clone());
+                    new.push((literal, tags));
+                }
+            }
         }
         if new.is_empty() {
             return Ok(());
         }
-        match self.held.add(new.into_iter().map(|literal| (literal, tags)), &mut work.theory) {
+        match self.held.add(new, &mut work.theory) {
             Some(core) => Err(core),
             None => Ok(()),
         }
@@ -232,8 +242,8 @@ struct Item {
 enum Source {
     Choice(usize),
     Rule(usize),
-    /// An exclusion, a disequality or two reads, which the literals of its
-    /// case close.
+    /// An exclusion, a disequality, an inclusion or two reads, which the
+    /// literals of its case close.
     Literals,
 }
 
@@ -347,7 +357,12 @@ impl<'p> Run<'p> {
     fn root(&mut self) -> Result<Branch<'p>, Tags> {
         let problem = self.problem;
         let mut reached = BTreeSet::new();
-        for given in problem.given.iter().filter(|given| given.reaches) {
+        // One of these is an open item whoever states it.
+        for given in problem
+            .given
+            .iter()
+            .filter(|given| given.reaches || matches!(given.literal.rel, Rel::Ne | Rel::Excluded(_) | Rel::Included(_)))
+        {
             reached.extend(given.literal.atoms());
         }
         for rule in problem.rules.iter().filter(|rule| rule.reaches) {
@@ -459,6 +474,7 @@ impl<'p> Run<'p> {
     fn settle_rules(&mut self, branch: &mut Branch<'p>) -> Result<bool, Tags> {
         let problem = self.problem;
         let mut changed = false;
+        let mut concluded = Vec::new();
         'rules: for (index, rule) in problem.rules.iter().enumerate() {
             if branch.closed[index] {
                 continue;
@@ -472,6 +488,10 @@ impl<'p> Run<'p> {
                     }
                 }
                 branch.live[index] = Some(because);
+                // It is an open item from here on.
+                for literal in rule.guards.iter().chain(&rule.conclusions) {
+                    branch.reached.extend(literal.atoms());
+                }
             }
             let mut because = branch.live[index].clone().unwrap_or_default();
             let mut all = true;
@@ -493,10 +513,13 @@ impl<'p> Run<'p> {
             }
             if all {
                 branch.closed[index] = true;
-                branch.add(&rule.conclusions, &because, &mut self.work)?;
+                concluded.push((rule.conclusions.as_slice(), because));
                 changed = true;
             }
         }
+        // The conclusions of one pass in one theory step: one instance's are
+        // as many as the parts of its element.
+        branch.add_all(&concluded, &mut self.work)?;
         Ok(changed)
     }
 
@@ -686,6 +709,27 @@ impl<'p> Run<'p> {
                     ],
                 },
                 tags: exclusion.tags.clone(),
+            };
+            if Self::open(branch, &item) {
+                items.push(item);
+                if first {
+                    return items;
+                }
+            }
+        }
+        // Several values left to an expression, as where an excluding premise
+        // fails.
+        for (literal, tags) in branch.held.inclusions() {
+            let Rel::Included(set) = &literal.rel else {
+                continue;
+            };
+            let item = Item {
+                source: Source::Literals,
+                cases: set
+                    .iter()
+                    .map(|member| vec![Literal::equal(&literal.lin, &Lin::constant(member.clone()))])
+                    .collect(),
+                tags: tags.clone(),
             };
             if Self::open(branch, &item) {
                 items.push(item);

@@ -302,13 +302,22 @@ pub(super) fn odd_cases(this: &Lin, [left, right]: &[Lin; 2]) -> Vec<Vec<Literal
 }
 
 /// The relation under the negations `relation` starts with, and whether it
-/// is that or its negation.
+/// is that or its negation. A conjunction or a disjunction of one member is
+/// that member.
 fn signed(mut relation: &Relation<ValueId>, mut positive: bool) -> (&Relation<ValueId>, bool) {
-    while let Relation::Not(inner) = relation {
-        relation = inner;
-        positive = !positive;
+    loop {
+        match relation {
+            Relation::Not(inner) => {
+                relation = inner;
+                positive = !positive;
+            }
+            Relation::And(parts) | Relation::Or(parts) => match parts.as_slice() {
+                [only] => relation = only,
+                _ => return (relation, positive),
+            },
+            _ => return (relation, positive),
+        }
     }
-    (relation, positive)
 }
 
 fn is_any(relation: &Relation<ValueId>, positive: bool) -> bool {

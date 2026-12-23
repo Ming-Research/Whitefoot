@@ -443,20 +443,18 @@ fn the_decision_is_not_contradictory_where_a_valuation_satisfies_the_problem() {
 }
 
 /// [DER-1, DIAG-1] an open outcome names each join whose choice is
-/// undecided once the problem's root is probed, and an open item, such as a
-/// fact that is a disjunction, is split, not probed: its one case the theory
-/// leaves consistent is added in its branch, below the root. With `a >= 1`
-/// and the fact `a <= 0 || j == 5`, the join that passes `j == 5` or
-/// `j == 6` is near at the root, since the open item names `j`, and both of
-/// its cases are consistent there; only below the split is it decided. The
-/// outcome is open and names it.
+/// undecided once the problem is settled: a case that only a trial refutes
+/// is not dropped there. With `a >= 2` and the fact `a <= 0 || j == 5`, the
+/// join that passes `j == 5` or `j == 6` is near, since the open item names
+/// `j`, and both of its cases are consistent; the trial of `a <= 0` decides
+/// it. The outcome is open and names it.
 #[test]
-fn an_open_outcome_names_a_join_only_a_split_decides() {
+fn an_open_outcome_names_a_join_only_a_trial_decides() {
     let (a, j, selector) = (0, 1, 2);
     let problem = Problem {
         atoms: plain(3),
         given: vec![Given {
-            literal: Literal::at_most(&c(1), &x(a)),
+            literal: Literal::at_most(&c(2), &x(a)),
             reaches: true,
         }],
         choices: vec![

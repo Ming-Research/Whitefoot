@@ -71,6 +71,11 @@ impl<'a> Held<'a> {
         self.exclusions.iter().map(Rc::as_ref)
     }
 
+    /// The inclusions of the set, with the splits each rests on.
+    pub(crate) fn inclusions(&self) -> impl Iterator<Item = &(Literal, Tags)> {
+        self.included.iter().map(Rc::as_ref)
+    }
+
     /// The inequalities of the set as their literals state them.
     pub(crate) fn bounds(&self) -> impl Iterator<Item = &Lin> {
         self.bounds.iter().map(|bound| &bound.written)
