@@ -990,7 +990,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             let named = IrAtomicUnit { root, map: unit.map };
             statement
                 .ledger
-                .push_group(unit_name(target, parts, unit), unit_mode(target, unit));
+                .push_group(unit_name(target, parts, unit), unit_mode(target, parts, unit));
             let mut table = None;
             if unit.map.is_some() {
                 // A guard takes its locks to write: it keeps what it read
@@ -1859,8 +1859,12 @@ fn selected_entry(place: &IrPlace, root: IrRootId, units: &Units) -> Option<(u32
     Some((units.map(&fields)?, *offset, steps.len() == fields.len() + 1))
 }
 
-/// The lock ledger's name of a part's lock.
+/// The lock ledger's name of a part's lock: the target's own for the one lock
+/// of a state that holds no map.
 fn unit_name(target: &CheckedTarget, parts: &CheckedStateParts, unit: &Unit) -> String {
+    if parts.maps.is_empty() {
+        return target.ledger_name.clone();
+    }
     let path = unit
         .map
         .and_then(|map| parts.maps.get(map as usize))
@@ -1870,7 +1874,10 @@ fn unit_name(target: &CheckedTarget, parts: &CheckedStateParts, unit: &Unit) -> 
 
 /// What the lock ledger says of a part's lock: what it covers and how it is
 /// taken.
-fn unit_mode(target: &CheckedTarget, unit: &Unit) -> String {
+fn unit_mode(target: &CheckedTarget, parts: &CheckedStateParts, unit: &Unit) -> String {
+    if parts.maps.is_empty() {
+        return target.ledger_state.clone();
+    }
     let covers = match (unit.map, unit.key) {
         (None, _) => format!("{} but its maps", target.ledger_state),
         (Some(_), None) => "whole map".to_owned(),

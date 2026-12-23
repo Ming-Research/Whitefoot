@@ -73,7 +73,26 @@ fn main() -> status: ExitStatus pure waits {
   let a = &names[0_u64..1_u64];
   let b = &names[1_u64..2_u64];
   let c = &names[2_u64..3_u64];
-  swap(first: &map[a], second: &map[b]);
+  let boxes = map_new::<Box<u64>>(capacity: 1_u64);
+  let cell = box_new::<u64>(value: 8_u64);
+  set boxes[a] = Some<Box<u64>>(value: move cell);
+  swap(first: &boxes[a], second: &boxes[b]);
+  let exchanged = map_count::<Box<u64>>(map: &boxes);
+  if exchanged != 1_u64 {
+    return exit_status(code: 19_u8);
+  }
+  match &boxes[b] {
+    Some(value: seen) => {
+      if seen^.inner != 8_u64 {
+        return exit_status(code: 20_u8);
+      }
+    }
+    None() => {
+      return exit_status(code: 21_u8);
+    }
+  }
+  set map[b] = map[a];
+  set map[a] = None<u64>();
   let gone = map[a];
   match gone {
     Some(value: unexpected) => {

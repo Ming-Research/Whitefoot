@@ -123,12 +123,17 @@ fn module(statement: &Statement<'_>) -> String {
 
 /// The calls in `text` of the runtime entries that take or release an
 /// object's own lock, in the order written, without the prefix they share.
+/// Each use of the part takes the lock if it is not held yet, so calls of one
+/// entry in a row count once.
 fn object_lock_calls(text: &str) -> Vec<&str> {
-    text.lines()
+    let mut calls = text
+        .lines()
         .filter(|line| line.contains("call "))
         .filter_map(|line| line.split_once("@wf__shared_")?.1.split_once('(').map(|(name, _)| name))
         .filter(|name| ["take", "acquire", "unlock", "unlock_unwritten"].contains(name))
-        .collect()
+        .collect::<Vec<_>>();
+    calls.dedup();
+    calls
 }
 
 fn body(body: &str) -> Vec<String> {
@@ -335,7 +340,7 @@ fn releasing_the_reserve_of_a_map_takes_no_lock_of_it() {
 fn a_statement_that_uses_an_invariant_holds_every_part_whole() {
     let every = |timing: &str| {
         [
-            format!("s^.left): whole map, written  {timing}"),
+            format!("s^.left): whole map, written  {timing}, early"),
             "s^): State but its maps, read  before the guard".to_owned(),
             "s^.right): whole map, read  before the guard".to_owned(),
         ]
@@ -396,11 +401,6 @@ fn a_reference_to_the_whole_state_holds_every_part_whole() {
             "s^): State but its maps, read  on every path",
             "s^.right): whole map, read  on every path"
         ]
-        .map(|line| if line.starts_with("s^.right") {
-            line.to_owned()
-        } else {
-            format!("{line}, early")
-        })
     );
 }
 

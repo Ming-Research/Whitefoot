@@ -1,0 +1,137 @@
+# Temporary: what each map test fails on when one line of the lowering or the
+# runtime is undone, the draft programs under the sanitizers, the active
+# rules' LLVM text against main's, and the runtime's model.
+name: tmp-map-evidence
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  fault:
+    name: ${{ matrix.sanitizer }} ${{ matrix.fault }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {fault: none, sanitizer: address}
+          - {fault: none, sanitizer: thread}
+          - {fault: clears-at-once, sanitizer: none}
+          - {fault: any-key, sanitizer: address}
+          - {fault: pointers-stored, sanitizer: address}
+          - {fault: field-order, sanitizer: none}
+          - {fault: one-unit, sanitizer: none}
+          - {fault: never-written, sanitizer: none}
+          - {fault: always-written, sanitizer: none}
+          - {fault: invariants-ignored, sanitizer: none}
+          - {fault: references-forgotten, sanitizer: address}
+    env:
+      FAULT: ${{ matrix.fault }}
+      SANITIZER: ${{ matrix.sanitizer }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the host toolchain installation
+        run: sh .github/host-toolchain.sh start sanitizers
+      - name: Plant the fault
+        run: |
+          python3 - <<'PY'
+          import os
+          units = "compiler/src/lowering/rewrite/expand/units.rs"
+          values = "compiler/src/lowering/rewrite/represent/map_values.rs"
+          faults = {
+              "none": None,
+              "clears-at-once": ("compiler/src/backend/keyed_table.c", "if (cleared == NULL) {", "if (cleared == NULL || 1) {"),
+              "any-key": (units, "Below::Subscript(Some(key)) if parts.keys.contains(&key) => Some(key)", "Below::Subscript(Some(key)) => Some(key)"),
+              "pointers-stored": (values, "if !self.context.map_values {\n            return Ok(false);", "if self.context.map_values || !self.context.map_values {\n            return Ok(false);"),
+              "field-order": (units, "taken.sort_by(|(left, _), (right, _)| units.path(*left).cmp(&units.path(*right)));", "taken.reverse();"),
+              "one-unit": (units, "maps: field_maps(nominals, state),", "maps: Vec::new(),"),
+              "never-written": (units, "written: used.written,", "written: false,"),
+              "always-written": (units, "written: used.written,", "written: true,"),
+              "invariants-ignored": (units, "reaches.whole || parts.invariants || target", "reaches.whole || target"),
+              "references-forgotten": (values, "unkept: !named,", "unkept: named || !named,"),
+          }
+          fault = faults[os.environ["FAULT"]]
+          if fault:
+              path, old, new = fault
+              text = open(path).read()
+              assert text.count(old) == 1, (path, old, text.count(old))
+              open(path, "w").write(text.replace(old, new))
+          PY
+          git diff
+      - name: Build
+        run: |
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib --test corpus --no-run 2>&1 | grep -v "^ *\(Compiling\|Downloaded\)\|RUNNING" | tail -60
+        shell: bash -o pipefail {0}
+      - name: Wait for the host toolchain
+        run: |
+          sh .github/host-toolchain.sh wait sanitizers
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sudo sysctl -w kernel.core_pattern=core
+      - name: Lock and overlap tests
+        if: matrix.fault != 'none'
+        run: |
+          perl .github/run-check.pl tmp-lib cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib -- draft_rules 2>&1 | grep "FAILED\|test result\|left:\|right:\|panicked" | cut -c1-600 | tail -120
+      - name: Draft programs
+        if: matrix.sanitizer == 'none'
+        run: |
+          perl .github/run-check.pl tmp-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus -- draft_maps 2>&1 | grep "FAILED\|test result\|left:\|right:\|panicked\|failed:" | cut -c1-600 | tail -120
+      - name: Draft programs under the sanitizer
+        if: matrix.sanitizer != 'none'
+        run: |
+          target=test-corpus-asan
+          [ "$SANITIZER" = thread ] && target=test-corpus-tsan
+          make -C compiler $target SANITIZER_FILTER="draft_maps snapshot_export" SANITIZER_STAGE=programs 2>&1 | grep -v " ok$" | grep "FAILED\|test result\|left:\|right:\|panicked\|failed:\|SUMMARY\|ERROR: \|WARNING: Thr\|^ *#[0-9] \|Error \|exit" | cut -c1-500 | head -200
+        shell: bash -o pipefail {0}
+  compare:
+    name: active LLVM text against main's
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build both compilers
+        run: |
+          base=$(git merge-base HEAD origin/main)
+          echo "base $base"
+          git worktree add -q "$RUNNER_TEMP/base" "$base"
+          (cd "$RUNNER_TEMP/base" && perl .github/run-check.pl tmp-base cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc 2>&1 | tail -5)
+          perl .github/run-check.pl tmp-head cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc 2>&1 | tail -5
+          mkdir -p "$RUNNER_TEMP/bin"
+          cp "$(find "$RUNNER_TEMP/base/compiler/target/gate" -name whitefootc -type f | head -1)" "$RUNNER_TEMP/bin/base"
+          cp "$(find compiler/target/gate -name whitefootc -type f | head -1)" "$RUNNER_TEMP/bin/head"
+          cmp "$RUNNER_TEMP/bin/base" "$RUNNER_TEMP/bin/head" && echo "SAME BINARY" || true
+      - name: Compare
+        run: |
+          python3 - <<'PY'
+          import collections, concurrent.futures, glob, os, subprocess
+          bins = [os.environ["RUNNER_TEMP"] + "/bin/" + side for side in ("base", "head")]
+          # Both sides read the base's programs, so a program only this change has is left out.
+          root = os.environ["RUNNER_TEMP"] + "/base"
+          files = sorted(glob.glob(root + "/tests/programs/*.wf") + glob.glob(root + "/tests/conformance/cases/*.wf"))
+          modes = [["--no-overlap"], ["--par"]]
+          def one(job):
+              name, mode = job
+              said = []
+              for binary in bins:
+                  done = subprocess.run([binary, "--emit-llvm", *mode, name], cwd=root, capture_output=True)
+                  said.append((done.returncode, done.stdout, done.stderr))
+              return job, said
+          count = collections.Counter()
+          with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+              for (name, mode), (base, head) in pool.map(one, [(n, m) for n in files for m in modes]):
+                  count[mode[0], "compiled" if base[0] == 0 else "refused", "same" if base == head else "DIFFERENT"] += 1
+                  count["bytes"] += len(base[1])
+                  if base != head and count["shown"] < 20:
+                      count["shown"] += 1
+                      print("==", name, mode, base[0], head[0])
+                      for a, b in zip((base[1] + base[2]).splitlines(), (head[1] + head[2]).splitlines()):
+                          if a != b:
+                              print("-", a[:300]); print("+", b[:300]); break
+          for key, value in sorted(count.items(), key=str): print(key, value)
+          PY
+  model:
+    uses: ./.github/workflows/runtime-model.yml

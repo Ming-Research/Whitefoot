@@ -1,7 +1,7 @@
 //! Programs of the redesigned language that hold concurrent hash maps as
 //! ordinary values, `tests/programs/next/`, compiled under the draft's rules.
 //! Each returns 0, or the number of the first check that failed, which its
-//! `main` describes. Every program runs with the sequential lowering and with
+//! `main` describes. A program runs with the sequential lowering and with
 //! every permitted overlap handed out, since a map must gain no permission by
 //! being a value.
 
@@ -11,10 +11,20 @@ use super::support::{build_program, compile_draft_program};
 
 const LOWERINGS: [OverlapLowering; 2] = [OverlapLowering::Off, OverlapLowering::On];
 
+/// The lowerings a program that compares heap readings exactly runs with.
+/// With every permitted overlap handed out the readings differ whether or not
+/// a map is a value: `tests/programs/memory_statistics.wf` then ends with 1
+/// under the active rules too.
+const HEAP_LOWERINGS: [OverlapLowering; 2] = [OverlapLowering::Off, OverlapLowering::OnWithCallGrain];
+
 /// Runs `next/<name>` `rounds` times on each of `drivers`, in both lowerings,
 /// and requires status 0 and nothing on standard error.
 fn runs(name: &str, drivers: &[&str], rounds: usize) {
-    for lowering in LOWERINGS {
+    runs_lowered(name, LOWERINGS, drivers, rounds);
+}
+
+fn runs_lowered(name: &str, lowerings: [OverlapLowering; 2], drivers: &[&str], rounds: usize) {
+    for lowering in lowerings {
         let program = build_program(&compile_draft_program(name, lowering));
         for &drivers in drivers {
             for round in 0..rounds {
@@ -108,14 +118,14 @@ fn a_map_swapped_whole_keeps_its_identity() {
 /// reading, and a release of its reserve lowers the reading by what it gives.
 #[test]
 fn the_heap_reading_tracks_maps_and_their_reserve() {
-    runs("memory_statistics.wf", &["1"], 1);
-    runs("map_release_reserve.wf", &["1"], 1);
+    runs_lowered("memory_statistics.wf", HEAP_LOWERINGS, &["1"], 1);
+    runs_lowered("map_release_reserve.wf", HEAP_LOWERINGS, &["1"], 1);
 }
 
 /// [SHARE-1] a map whose values hold a meter gives back what it took.
 #[test]
 fn a_map_of_meters_leaves_the_heap_reading_as_it_was() {
-    runs("map_meter_values.wf", &["1"], 1);
+    runs_lowered("map_meter_values.wf", HEAP_LOWERINGS, &["1"], 1);
 }
 
 /// [SHARE-3] the values a clear takes out of a map of a shared state are
@@ -156,25 +166,4 @@ fn statements_on_different_keys_compute_together_until_the_metadata_part() {
         &build("meta_commit_overlap.wf"),
         &build("meta_commit_held.wf"),
     );
-}
-
-#[test]
-fn tmp_active_heap_readings_with_every_overlap() {
-    for name in ["memory_statistics.wf", "shared_meters.wf"] {
-        let Ok(source) = std::fs::read(format!("{}/../tests/programs/{name}", env!("CARGO_MANIFEST_DIR"))) else {
-            println!("absent {name}");
-            continue;
-        };
-        for lowering in [OverlapLowering::Off, OverlapLowering::On, OverlapLowering::OnWithCallGrain] {
-            let module = whitefoot::compile_with_overlap(
-                &[whitefoot::SourceInput::new(name, &source)],
-                whitefoot::CompilerLimits::default(),
-                lowering,
-            )
-            .expect("compiles");
-            let output = build_program(&module).run_with_settings(None, &[("WF_DRIVERS", "1")]);
-            println!("ACTIVE {name} {lowering:?} {:?}", output.status.code());
-        }
-    }
-    panic!("print");
 }
