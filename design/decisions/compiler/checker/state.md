@@ -31,10 +31,6 @@ In the new checker, a read through the reference just written is defined as the 
 - rejected: an agent proposed leaving a read unopened until a proof reaches it, then opening it level by level; the architect rejected it for the owner, because the steps between are further atoms and put some problems over the ceiling that are within it today.
 - rejected: an agent proposed that a rule reading an interval take the written value's for a value read back, so that a product of it is proved; the architect rejected it for the owner, because the draft's rule for intervals, which opens no definition, would have to change.
 
-### decision storage-row-measures-are-values
-In the new checker, the length or capacity a storage row leaves is the value of the sum its Result cells give, from one table; the bounds of a read of it are facts of the call.
-- rejected: an agent proposed a new value and a fact that it equals the sum; a reviewer agent rejected it, because rounds that split a window and append it again then name about twice as many slots each round (data: `research/investigations/storage-row-lengths/README.md`).
-
 ### decision reference-places-have-no-ceiling
 The new checker puts no limit of its own on how many places a reference may name.
 - rejected: an agent proposed a ceiling past which a reference's places count as unknown; the architect rejected it for the owner, because it would refuse programs the draft accepts, and growth belongs to a language rule, not the checker.
