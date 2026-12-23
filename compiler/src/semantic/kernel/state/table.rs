@@ -1251,14 +1251,15 @@ impl State<'_> {
                         let placed = self.class(placed.value)?;
                         let mut slot = window;
                         slot.push(Step::Index(length));
-                        vec![(slot, Written::Value(placed)), (length_path, Written::New)]
+                        let grown = self.offset(length, 1)?;
+                        vec![(slot, Written::Value(placed)), (length_path, Written::Value(grown))]
                     }
                     StorageRow::TakeBack => {
                         let length = self.length(old, &window)?;
                         let last = self.offset(length, -1)?;
                         let mut slot = window;
                         slot.push(Step::Index(last));
-                        vec![(slot, Written::New), (length_path, Written::New)]
+                        vec![(slot, Written::New), (length_path, Written::Value(last))]
                     }
                     _ => {
                         let slot = self.unspecified();
@@ -1326,7 +1327,10 @@ impl State<'_> {
                     Some(changed) => changed.contains(&vec![Step::Measure(word)]),
                     None => word == CheckedMeasure::Length,
                 };
-                return if renewed {
+                return if renewed && word == CheckedMeasure::Length {
+                    let length = self.counted_leaf(old, full)?;
+                    self.offset(length, if matches!(row, StorageRow::InsertAt | StorageRow::PlaceFront) { 1 } else { -1 })
+                } else if renewed {
                     self.fresh(content, &full)
                 } else {
                     self.counted_leaf(old, full)
