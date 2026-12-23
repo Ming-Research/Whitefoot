@@ -340,7 +340,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
 | 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
-| 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
+| 11 #1271 | `Views.lean`, `ValueSources.lean`, `ViewSources.lean` | Part 6: [`viewOf_of`](#the-proof-of-the-view) proves `ViewOf` for one accepted program, `viewOf_of_constructions` from a check of its written constructions, and `viewSources_of` gives `ViewSources` | 2 (`ExpandedArguments`) for `ViewSources`, and no open statement for one program |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
 | 12 #1060 | `Graph.lean`, `GraphEdges.lean`, `GraphSites.lean`, `GraphPaths.lean` | [Written graph](#the-written-graph-1060), `writtenEdges` proves `WrittenEdges` including rejection sites | Merged reader and discovery lemmas, no other statement assumed |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
@@ -606,7 +606,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   both successful construction and the complete `actualCells` projection.
   The latter must agree with `ownedStepTys` on concrete types, including
   the map's owned `Option<V>` entries. A measure adds no owned child,
-  and the `Entries` view retains its non-injective subscript.
+  and the `Entries` view's subscript is injective, since the keys of one set
+  are distinct (#1766).
 
 Only the join supplies those implementations to the consumers and applies
 the implications in dependency order. It checks each new hypothesis at
@@ -2693,6 +2694,248 @@ types of parameters, results and every value a statement evaluates, the
 types `ValueType` holds of (`L3.valueType_iff`). The type equivalence in `ViewOf`
 then holds of an unbound result too.
 
+### Calls and types at an instance (#1271)
+
+[Run 49775462747](https://github.com/Ming-Research/Whitefoot/actions/runs/49775462747)
+checked `proof/Fixtures/Views.lean` at `5848aec8f`. The module premises
+passed, including the source format, binding, report selection and
+verdict. The following comparisons failed in the Lean build.
+
+- Changing just the supplied result of `imin(1_u8, 2_u8)` to the declared
+  type `Hidden` puts it in the entry's value types with no request for it.
+  The guard sought a direct request. The proof of `missingSource` in that
+  revision rules out every `Needed` witness, including field descent and
+  other reachable instances, and refutes the version of `ViewSources`
+  requiring only `ModulesPass`. The proof uses only the three standard
+  axioms. The shared input condition belongs to #1272.
+  Since #1559 the typing reads withhold a result that names a program
+  nominal absent from the operands and type arguments, so this supplier no
+  longer puts `Hidden` in the record and the refutation is removed.
+  `Fixtures/Views.lean` keeps the two guards on it. The record has no
+  `Hidden`, and `ExternalResults` still refuses the supplier.
+  When `main` supplies `Hidden` to `slots_new::<Hidden, 4>()`, there is a
+  request at that site for the nominal inside the result.
+- The written calls `g::<6>()` in `main` and `g::<n + 1>()` in `f::<5>`
+  select the same key under CONST-1 and FN-2. Only the literal call
+  recorded it. The same comparison failed for the callback inside
+  `outer::<fn inner::<fn g::<n + 1>>>()` and the type of the unbound
+  `slots_new::<Hidden, n + 1>()` result. `CArg.subst` evaluates a pair
+  of literals. The former `Modules.substTy` only replaced parameters.
+  The prefix substitution now reads the original tokens from right to
+  left and uses `CArg.foldOp` on substituted operands.
+- TYPE-6 condition 1 rejects a source declaration named `imin`. A
+  prelude callable is outside that inventory. Adding `swap` to the
+  operation names lost its call even though lookup selected the
+  exchange. Giving the exchange and a source function `g` a prelude
+  operation kind lost both calls. These are tests of the metadata
+  allowed by the model. The record projection now uses the same
+  scoped resolution as typing and consults the kind only for a
+  prelude call other than the exchange.
+
+#### One implementation file in two modules
+
+In `proof/Fixtures/ViewShared.lean`, `Shared.source` puts the implementation
+file `library/x/g.wf` in a bundle [PROG-2]. The bundle's `main` calls
+`std::x::g`. This selects the library module [MOD-10], which reads that
+same file [MOD-2]. Each module declares its own private `Hidden` [MOD-3].
+The body of `g` evaluates `slots_new::<Hidden, 4>()`.
+
+[Run 49788430421](https://github.com/Ming-Research/Whitefoot/actions/runs/49788430421/job/153389477320)
+at `74041f3c1` checked the Lean examples for `ModulesPass`, `Entry`,
+`Reachable` and the library instance's `TypeRoot`. The bundle's record
+contained the bundle type. The only two errors were the guards at
+lines 477 and 478. The library's record lacked its own `Slots<Hidden, 4>`
+and contained the bundle's instead. The build exited 1. This run used
+the statement before the external-result premise of #1272.
+
+At that revision `Program.typed` in `Whitefoot/Chapter6.lean` used the
+first module containing the file as the scope of `typedDecl`. The instance
+readers `callsOf` and `typesOf` in `Whitefoot/Modules/Composition.lean`
+selected a definition by module and read the single set of fields in the file.
+The last conjunct of `ViewOf` fixes the key of this reachable instance
+to `encoding.pack key`, so a different encoder cannot supply the missing
+record.
+
+[Run 49792904344](https://github.com/Ming-Research/Whitefoot/actions/runs/49792904344/job/153404800109)
+at `ef2fd6965` checked two further bodies in `Fixtures/Views.lean`.
+
+- Both scopes separately gave the expected template and written type
+  for `helper::<Hidden>()`. The library call record kept its own
+  `helper` and the site 50–68 but carried the bundle's `Hidden`.
+  The written type comparison failed too. The proof of the library
+  module verdict left an open goal containing `resolveFnsAt`, so this
+  run alone establishes no `ModulesPass` for the call example.
+- Each scope separately gave its local owner to `Hidden(x: 1_u8)` and
+  `v.x`. Both uses passed access checking with that owner. The typed
+  library record supplied the bundle owner at both sites, 56–71 and
+  82–85. MOD-5 reported that the row did not list `pkg` at each.
+  The source format and bound unit checks passed. The record failed
+  access checking before an entry verdict.
+
+The model now stores `DeclTyping` by module on the written declaration.
+The instance readers select by the definition's module, and the heap,
+access and prefix checks select by the module under judgment. The record
+retains the written uses and their spans. Erasure drops the per-module
+results as a whole. The arithmetic, operation metadata and shared-file
+examples are in `Fixtures/ViewArguments.lean`, `Fixtures/ViewMetadata.lean`
+and `Fixtures/ViewShared.lean` respectively. The original combined
+`Fixtures.Views` took 247 s in run 49788430421 and 309 s in run
+49792904344. The respective build stages exited 1 after 396.88 s and
+459.06 s against a 290 s budget. These times include failed comparisons.
+
+[Run 49802432236](https://github.com/Ming-Research/Whitefoot/actions/runs/49802432236/job/153437899442)
+at `38187372c` compiled the general projection lemmas in
+`Whitefoot.TypeProof.Views` (5.1 s) and all four fixtures. The shared
+type comparisons now pass in both modules. Both modules also have the
+expected call and written type, and their own field owners. The private
+field of another module still gives MOD-5. This revision proves
+`ModulesPass` in Lean for all three shared-file programs, both metadata
+variants and the arithmetic program. It still predates the extra
+external-result condition. The build exited 1 on a separate fixture,
+`ClosureCounterexamples.layoutWith`, which still supplied the two heap
+inputs directly on the declaration. They belong to the defining root
+module. The four heap assertions are unchanged.
+
+That run rebuilt 488 of 572 modules on an AMD EPYC 9V74. The build took
+811.43 s against 205 s and the executable judgments took 46.16 s against
+45 s, with exit 0 for the latter. The scalar case took 9.5 s, arithmetic
+109 s, metadata 168 s and the shared programs 250 s. These are module
+times, which overlap. Each positive example had reduced the full typed
+module judgments by `cbv` to construct a proof of an empty report list.
+The expansion equations use well-founded recursion, so ordinary kernel
+reduction alone did not discharge these goals. The maintained checks
+evaluate the reports with `#guard` and prove `clean_iff` for the same
+programs. Given the source format and bound unit, checked in Lean for
+each input, the guard succeeds exactly when some content-based selector
+gives `ModulesPass`. This keeps every chapter 5 and 6 judgment in the
+regression. The positive verdicts themselves are now executable checks.
+The unconditional proofs remain at `38187372c`. The scalar counterexample
+still proves the whole premise, and the arithmetic requests now share
+one reduction of the written edges.
+
+[Run 49806334960](https://github.com/Ming-Research/Whitefoot/actions/runs/49806334960/job/153451317818)
+at `f0bf221a4` passed, including the heap fixture (4.8 s). The scalar,
+arithmetic, metadata and shared-file fixtures took 11, 17, 10 and 44 s
+respectively. The AMD EPYC 7763 runner had no source record for the
+restored build. The wide build took 867.38 s against 235 s, including
+118 s for `SyntaxProof.Select` and 106 s for `FirstCaseWalk`. The
+executable judgments took 64.45 s against 45 s. The runs used different
+processors and cache inputs. They show the change in the cost of the
+individual fixtures but do not isolate a change in overall build time.
+
+#### A prelude function supplied as an argument
+
+`PreludeActual` in `Fixtures/ViewShared.lean` uses the same two modules.
+At the revisions of the two runs below, the bundle passed `fn frozen_new`
+to `std::x::g`. The function `g` took one callback and returned unit
+without calling it. Only the library declared interface `I`, with one
+member. The probe varied the signature that the model let the supplier
+associate with the callable name.
+PRE-1 defines the actual records in the appendix. Neither a missing
+record nor a reference to a program's private interface is a PRE-1
+declaration.
+
+[Run 49816636399](https://github.com/Ming-Research/Whitefoot/actions/runs/49816636399/job/153487579646)
+at `ab7cf5d7f` built `ViewResolution`, `ViewSlots` and `Views`. The shared
+fixture took 52 s. With an ordinary empty generic list, the module
+checks and the receiver's `fullList` both succeeded. With an introduction
+of `I`, the module checks and the caller's `fullList` succeeded. The
+receiver found one function position and its completeness guard failed.
+With no signature, the guard that requires either rejection or
+completeness failed too. The proof of `Defined` failed separately at
+line 351, so this run did not establish the contradiction for every
+encoder. It predates #1272's external-result premise.
+
+The two lookups differed in that model. In `Generics.lean`,
+`functionParams` used an empty list for a missing signature, whereas `functionHeader`
+in `TypeProof/Expansion.lean` returned `none`. When a signature existed,
+both used `expandParams` in the module reading the argument. Its group
+lookup could give the same callback different arities across modules.
+The first discrepancy affected `ApplicationChecks` at the written use.
+The second arose when transferring completeness to the receiving
+scope in `ViewOf`, without reading any operation or prelude result.
+
+[Run 49821179861](https://github.com/Ming-Research/Whitefoot/actions/runs/49821179861/job/153503734056)
+at `59a107f8a` checked both counterexamples in Lean. Lines 328–372
+establish `ModulesPass`, `Entry`, `Reachable` and `Defined` in each case.
+The second conjunct of `ViewOf` requires `fullList` in the definition's
+scope. Its value is false for both inputs, independently of the encoder.
+Lines 377–413 also prove `¬ ExpandedArguments` for the statement at
+this revision. The missing-signature input satisfies `ArgumentsPass`
+and the written function token gives an `ArgumentUse`, yet the caller's
+`fullArgument` is false. This contradicts the implication in
+`ApplicationChecks` even without any entry or view.
+
+The only errors were the guards at lines 420 and 425. The empty-header
+control and the comparisons of both scopes' headers succeeded.
+`Fixtures.ViewShared` took 162 s with both concrete module proofs.
+`Whitefoot.TypeProof.Views` took 11 s, including `prelude_header`
+for signatures without group introductions and `full_list_in` for
+scopes agreeing on prelude headers. The wide build rebuilt 460 of
+576 modules on an AMD EPYC 9V74 and exited 1 after 604.36 s against
+205 s. The executable judgments exited 0 after 46.09 s against 45 s.
+
+There are two separate obligations for the proof. Every callable name
+needs a signature, and that signature must give the same sequence of
+kinds in both scopes. In #766 at `6f5387924`, `Prelude.moduleNames` and
+`Prelude.signature` read the same `Prelude.functions` in
+`Whitefoot/Prelude/Records.lean`. The fixed record for `frozen_new`
+has one type parameter. In #1283 at `3b3759c81`, `UseChecks.call`
+and `UseChecks.argument` in `TypeProof/Dependencies.lean` require
+`UseBindings` and `FunctionHeaders` to establish completeness. These
+changes were absent from the tested revision. So was #1272's
+`ExternalResults`, which at `0716c3169` checks operation results,
+prelude results at calls and integer receivers. This run establishes
+no counterexample to those revised statements.
+
+Both counterexamples concern those revisions only. PRE-1's records are
+now the model's own fixed table, so no input can leave a callable without
+a signature or give it an introduction of a program's interface, and the
+two refutations are removed with their inputs. `PreludeActual` keeps the
+part that is still a question about programs. `fn frozen_new::<u8>` is
+accepted with a complete list in both modules, and the bare
+`fn frozen_new` is refused by FN-3 condition 6.
+
+#### The proof of the view
+
+`viewOf_of` in `TypeProof/ViewSources.lean` proves the nine conjuncts of
+`ViewOf` for one program, with the encoder `L3.encoding`, from three
+premises about that program: `ModulesPass`, `ExternalResults` and
+`UnitApplications`, the application checks of the unit's own
+declarations. No statement about other programs enters.
+
+- Induction along the calls from an entry gives each reachable instance
+  closed arguments that fit both of its declarations. An entry has no
+  parameter at either (`entry_header`), also where no definition exists.
+  The boundary's kinds agree with the definition's by MOD-15.
+- The types that signatures, constants and requests supply are complete
+  by the same application checks, read at the receiving declaration.
+- The type of each value is traced to requests by the value induction of
+  `RootValuesConcrete`. `ValueSources.lean` states it for one program and
+  for any property that the supplied types have and field selection and
+  projection keep. `RootValues.lean` instantiates it with concreteness,
+  `ViewSources.lean` with the requests alone. Neither takes `RowsInDomain`.
+- A written call has an expansion exactly where its record has a list.
+  The function arguments in the record come from a memo keyed by binding
+  entries, and `ExpansionMemo.resolves` keeps, for each entry in it, the
+  argument that entry stands for. TYPE-6 makes the binding of a name
+  unique, so a memo hit gives the argument of the occurrence that asks.
+
+`viewOf_of_constructions` replaces `UnitApplications` by `ConstructionKnown`
+at each declaration of the unit, since #1415 proves the other application
+checks. `ConstructionKnown` is decidable for a given program: it asks
+whether each construction the declaration writes names a nominal with a
+header. `Fixtures/ViewSources.lean` runs that check on a program whose
+`main` calls `g::<u8>()`, proves its other two premises and derives its
+`ViewOf` with no hypothesis left.
+
+`viewSources_of` gives `ViewSources` from `ExpandedArguments`.
+`ViewSources` therefore stays open for one reason only. By #1415,
+`ExpandedArguments` rests on `ConstructionHeaders`, and the draft states
+no rejection of `Run::v()`, a construction that names no header
+([above](#kinds-and-scope-of-the-arguments-1415)). `ScopeTypeSources`,
+`ModuleVerdictSources` and the const statements are no premises of it.
+
 ### Typing under a change of entries (#1268)
 
 A source bundle starts at `main` (PROG-3). It has no graph whose entries
@@ -3906,13 +4149,15 @@ passed the following additional guards in the same file.
   admits this operation. Neither test entails the literal clause of
   `Concrete`.
 * With the ordinary fixture table, `slots_new::<u8, 1 + 2>();` passed.
-  `typesOf` at the entry contains the type with the sum and lacks the
-  type with capacity 3. `AtInstance` gives the latter. This contradicts
-  the correspondence required of the root key in `ViewOf` (#1271).
-  `EncodingFaithful` fixes that key even before choosing an encoder.
-  `Modules.substTy` in `Modules/Composition.lean` replaces parameter
-  tokens, whereas `CArg.subst` in `Types.lean` evaluates the sum. This
-  case tests the premise, not the conclusion under that premise.
+  At the time of this trial `typesOf` at the entry contained the type with
+  the sum and lacked the type with capacity 3, which `AtInstance` gives.
+  This contradicted the correspondence required of the root key in
+  `ViewOf`. `EncodingFaithful` fixes that key even before choosing an
+  encoder. `Modules.substTy` in `Modules/Composition.lean` then replaced
+  only parameter tokens, whereas `CArg.subst` in `Types.lean` evaluates
+  the sum. `substTy` now evaluates it too
+  ([#1271](#calls-and-types-at-an-instance-1271)). This case tested the
+  premise, not the conclusion under that premise.
 * Take `struct R<T> { next: R<u8>; }` and call
   `slots_new::<R<u8>, 1>();` in main. The program passed, the result was
   in the view and the demand for `R<u8>` gave no nominal faults.
@@ -4517,8 +4762,8 @@ from `ConstApplicationSources` alone. Its other inputs are proved:
 source format `ModulesPass` carries. An example in
 `TypeProof/BoundaryTypes.lean` composes it with `rootArgumentsLiteral_of`
 and `boundaryConstsQuiet` (#1658), so `RootArgumentsLiteral` now rests on
-`ConstApplicationSources`, whose receivers (#1385) are open, and
-`ModuleVerdictSources`.
+`ConstApplicationSources`, which #1385 derives from `ConstructionHeaders`,
+and `ModuleVerdictSources`.
 `ConstsTraced` stays open in the theorem table until those premises are
 proved.
 
@@ -6142,7 +6387,8 @@ condition 4 with the two types in order. The comparison still separates
 derives `RootValuesConcrete` from `ConstsTraced`, `BoundaryConstsQuiet`,
 `BoundaryConstTypes`, `ConstApplicationSources`, `ModuleVerdictSources`,
 `ExpandedArguments` and the first part of `RootFieldsConcrete`. The
-statement is unchanged and takes no `RowsInDomain`. It applies the
+statement is unchanged and takes no `RowsInDomain`. The proof no longer
+uses `ConstApplicationSources`, which stays in its type. It applies the
 value induction `Scope.values`, which `scopeTypeSources_of` also uses,
 to the property `Ready`. An open type has this property when it lies in
 its declaration's domain and its substitution at the instance is
@@ -6168,13 +6414,13 @@ binders substituted in order.
 
 **Const parameter types.** A body reads a const binder at its declared
 type. The model refuses no non-integer type there, so
-`Facts.constInteger` takes the type from the writer of the argument.
+`Supply.constInteger` takes the type from the writer of the argument.
 `TypeProof/RootReceivers.lean` traces each const position of a reachable
 instance through calls, nested function arguments, bound members and
 binding entries to the application that wrote it. There
 `integerReceivers` in `ExternalResults` checked the receiver at that
-position. `ConstApplicationSources` places the receiver in the header of
-the declaration lookup selects, and `lookupBoundary` in
+position. The head that the record reads there selects the declaration
+lookup selects, whose header holds the receiver, and `lookupBoundary` in
 `TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
 function with a separate interface declaration has its definition in a
 different record. `BoundaryConstTypes`, proved in
@@ -6204,7 +6450,8 @@ statement. A second counterexample, in types that are no integer type, led
 - `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
   joins from `ConstApplicationExpansions` (#1383, proved),
   `ConstApplicationPositions` (proved by #1384) and
-  `ConstApplicationReceivers` (#1385), the one still open;
+  `ConstApplicationReceivers`, which #1385's `constApplicationReceivers_of`
+  gives from `ConstructionHeaders`, the premise still open;
 - `ModuleVerdictSources`, stated by #1269 and finished by #1326 from the
   parts #1327 to #1330;
 - `ExpandedArguments`, which #1415's `expandedArguments_of_graph` gives
@@ -6462,7 +6709,8 @@ instance fails.
 the success implication for actual arguments, the statements below
 and the proof by composition. Parts 2 to 8 can proceed in parallel
 using the shared statements as premises. Part 9 supplies the report
-and success proofs and applies the composition to the proved parts.
+and success proofs and applies the composition to the proved parts
+([below](#reports-success-and-the-composition-1341)).
 
 **Correction.** Keep the point of failure at the source of
 the invalid argument. Check each symbolic slot for which the parameters
@@ -6578,8 +6826,8 @@ Their separate proofs supply the premises of that composition.
 #1342 states those facts and uses them in
 [`entryConstChecks_of`](../../../proof/Whitefoot/TypeProof/EntryConsts.lean).
 #1341 uses these results to discharge the local conditions before
-composing the instance checks. Any chapter premises still needed by
-those proofs belong to #1043.
+composing the instance checks. `ConstructionHeaders` is the one chapter
+premise those proofs still need.
 
 * `constApplication_of_mem` in
   [ConstSources.lean](../../../proof/Whitefoot/TypeProof/ConstSources.lean)
@@ -6867,9 +7115,9 @@ equality of token lists. The comparison proves that the primitive heads
 that the typed view emits the second spelling.
 
 `ViewOf` now requires `enc.pack i = encoding.pack i` at each reachable
-`i`. The producer of `ViewSources` (#1271) can discharge this clause by
-reflexivity for the concrete encoder and still has to establish the rest
-of the view. `ViewOf.agree` transports the requesting instance across
+`i`. The producer of `ViewSources`
+([#1271](#the-proof-of-the-view)) discharges this clause by reflexivity
+for the concrete encoder. `ViewOf.agree` transports the requesting instance across
 views. The laws for arbitrary inputs in `EncodingFaithful`, the
 identity of nominals, the call and type equivalences, and the schedule
 and report statements stay intact.
@@ -6883,6 +7131,35 @@ fact through grouping by row and restoration of the program to the
 actual inspections. Grouping can change the order between rows.
 `Needed` bounds the number of steps. Only the
 eventual completion argument uses its finiteness.
+
+#### Reports, success and the composition (#1341)
+
+`TypeProof/EntryReports.lean` proves `EntryReportsExact`. By the tail
+equation of `BreadthFirst` only row 0 has no parent. At any other row the
+parent is an earlier row and `mem_succsOf` gives a call of the row's key.
+Hence the search in `requestingCall` succeeds, and the call it returns is
+one the parent makes. A parent may call the same key several times, so
+`ReportedAt` speaks of the call the search selected. Each inspection maps
+its faults in order, which gives `ReportsFor` with one report for each
+fault, at the root and below it.
+
+An empty report list clears every row and every visit. The closure's keys
+give each reachable instance a row. `CheckedNominals` gives each request a
+visit with its term, and `SameFaults` carries the empty fault list from
+that visit to the request. In the other direction each row is a reachable
+key and `RequestAt` makes each visit a request of a reachable instance.
+The proof uses neither the walks' completion flags nor `FunctionsChecked`,
+which the statement also offers.
+
+`entryChecksExact_of` in `TypeProof/EntryComposition.lean` joins the nine
+parts. Its one premise is `ConstructionHeaders`, which #1307 covers.
+
+The guards on `entryReports` in `Fixtures/EntryChecks.lean` compare whole
+ordered lists written by hand. They cover nominals that fail at the root,
+a function and a nominal that fail below it, two failures on one path, a
+key with several callers and two entries that pass. After the module checks an
+entry function has no generic argument that could make its own check
+fail, so the root case uses the nominals it requests.
 
 ### Symbolic const arguments after module checking (#1379)
 
@@ -7329,10 +7606,9 @@ destructuring list.
 The split selected for #1379 leaves the executable corrections, regression
 cases, three statements and their conditional composition in the first
 part. The other three parts prove one statement each. They can start
-from the first merge independently. #1341 applies the composition to
-their results and supplies the result to #1342's `entryConstChecks_of`.
-#1043 discharges the remaining chapter premises of the individual
-proofs. The composition itself needs just the three statements.
+from the first merge independently. #1341 supplies the result of the
+composition to #1342's `entryConstChecks_of`. The composition itself needs
+just the three statements.
 
 The statements in [ConstApplications.lean](../../../proof/Whitefoot/TypeProof/ConstApplications.lean)
 share the quantifiers of #1342's
@@ -7433,6 +7709,130 @@ in place of the removed `WrittenValues`.
    scope to recover `ReceivesConst`. A permitted omitted trailing
    capacity cannot change an existing index. Keep the independent
    reporting guarantees of piece 9b on arbitrary records.
+
+#### A callable name without its receiving declaration (#1385)
+
+At `c3013d536`, [the proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/50568377736/job/156034340189)
+checked `CallHeads.PreludeReceiver` in
+[`ConstSources.lean`](../../../proof/Fixtures/ConstSources.lean).
+The model records describe a function with `const n: u64` calling
+`slots_new::<u8, n>()`. Both inputs advertise the same callable. The
+second deletes only its signature from `l3Fixture.prelSig`.
+
+| Input | Source record checks | Module reports and verdict | Expanded argument at index 1 | Collected receiver |
+| --- | --- | --- | --- | --- |
+| Fixture signature | pass | empty, no rejection | `.constant (.param 0)` | `u64` |
+| Signature removed | pass | empty, no rejection | `.constant (.param 0)` | absent |
+
+The guards check the record shape, the actual module judgments, the
+call root and head, the slot's elaboration and the full reader's result.
+The Lean example proves that no type satisfies `ReceivesConst` for the
+second call. Resolution still selects the prelude function. In
+[`Typing.lean`](../../../proof/Whitefoot/Typing.lean), `callTy` checks
+the operands of a non-exchange prelude call with no signature and returns
+no result. In [`Sources.lean`](../../../proof/Whitefoot/TypeProof/Sources.lean),
+the callable prelude branch of `ReceivesConst` requires that signature.
+This is executable evidence for the failing input and a proof of the
+missing receiver, not a kernel proof of the negation of
+`ConstApplicationReceivers`.
+
+[PRE-1](../../../spec/next/kernel-appendix.md) gives `slots_new` its
+complete signature. A writer cannot remove it. #766, merged after that
+run, derives both the callable entries of `moduleNames` and `signature`
+from `Prelude.functions` in
+[`Prelude/Records.lean`](../../../proof/Whitefoot/Prelude/Records.lean),
+and `L3Params.prelSig` reads that lookup. The second input above can no
+longer be stated. The fixture now derives a signature for every callable
+in `moduleNames` and keeps the call as a control, with the symbolic `n`
+and with the literal 3.
+
+A mismatch at a prelude operation needs the call's own typing.
+`TargetOf` covers a prelude callee only where it is the exchange or
+`L3Params.opKind` gives it no kind, so the last clause of `DirectChecks`
+says nothing about a callee that the supplier classifies as an operation.
+`callTy` still compares the written kinds with the PRE-1 header there.
+
+**A construction whose head declares no parameter.** The integrated
+prelude leaves one more application without a receiver. In `RunMember`
+of [`ConstSources.lean`](../../../proof/Fixtures/ConstSources.lean),
+`let x = Run<3>::V();` passes the source record checks, and its module
+has no report and no rejection. The full reader returns the constant at
+index 0, and the collected slot has no receiver. The same holds with a
+symbolic argument. An example proves that no type satisfies
+`ReceivesConst` at that head. The same call on an enum with a `const`
+parameter receives `u64`
+([proof run 51269242742](https://github.com/Ming-Research/Whitefoot/actions/runs/51269242742)
+at `45e6bb7b3`). The guards evaluate the verdict, so this is again
+executable evidence, not a kernel proof of the negation of
+`ConstApplicationReceivers`.
+
+This is the construction with no header that #1415 found, now with an
+argument. `ConstructionHeaders` rules it out and stays open until the
+draft rejects such a callee, which #1307 covers. The receiver proof
+therefore takes `ConstructionHeaders` as its premise, as the proof of
+`ArgumentKindsAndScope` does.
+
+**A const argument after the member.** `extraProg "Run"` in the same
+fixture is `Run::V::<3>()`. TYPE-5 admits no argument there, but without a
+header the construction has no report. The argument's head is the path
+`Run` read as a callable, which module resolution does not find, so
+`ConstHeadAgrees` fails too, and an example proves that. On `Chosen`,
+which has a header, the same call is refused. This is why the statement
+about heads below has a second alternative for a collected argument.
+
+**A construction through an alias of a variant.** With
+`Picked = pkg::Chosen::V`, where the enum `Chosen` has a `const`
+parameter, `Picked<3>()` names a variant, which receives no argument.
+MOD-4 refuses the alias because the enum is generic. `DeclView` held that
+fact twice, as the field `generic`, which MOD-4 read, and as
+`header.generics`, which TYPE-5 reads, and no source record check compared
+them. A record with a `const` parameter and `generic := false` had no
+report and no receiver, although `Chosen` has a header
+([proof run 51287374378](https://github.com/Ming-Research/Whitefoot/actions/runs/51287374378)
+at `f51b48069`). `DeclView.generic` is now computed from `header.generics`,
+so that record cannot be written, and `picked` in `RunMember` has the
+MOD-4 report.
+
+#### The receiver of each const argument (#1385)
+
+[ConstReceivers.lean](../../../proof/Whitefoot/TypeProof/ConstReceivers.lean)
+proves `ConstApplicationReceivers` from `ConstructionHeaders`
+(`constApplicationReceivers_of`), and from it `ConstApplicationSources`
+(`constApplicationSources_of_headers`).
+
+- **Lookup.** `Listed.agrees`: where a type can receive a const at a head,
+  module resolution and TYPE-6 lookup select the same declaration. MOD-4
+  and the inventory conditions of TYPE-6 leave no local declaration and no
+  second target of the spelling.
+- **Form of the head.** `head_place` finds, from the place of a head in a
+  root's tokens, whether it is an item of a written type, a binding's
+  interface, a construction, a call or a binding entry.
+- **Receiver.** Each form has a check of the kinds of the whole list
+  against the header of its head: FN-2, FN-3 and FN-5, and TYPE-5 for a
+  construction. The kind at the argument's index then gives the parameter,
+  whose type is the declared one, or `u64` for a prelude capacity. A list
+  that omits a runtime capacity is shorter and moves no index.
+- **Calls.** The report of a call is empty in an accepted module, so its
+  callee is found, is no operation, function parameter or member where it
+  has a const argument, and constructs no opaque prelude type.
+
+`Known.receives` states the result for one declaration without
+`ConstructionHeaders`: the argument has a receiver, or the declaration
+constructs a nominal without a header. `constApplicationHeads` gives the
+agreement of the two lookups from it, also without that premise: they agree
+at every const argument except at a callable head in such a declaration.
+`writtenConstHeads` gives agreement for each `WrittenConst` with no
+exception. `constApplicationReceivers_of` uses `ConstructionHeaders` only
+to exclude the declarations with such a construction.
+
+**Premises left for #1043.** `ConstApplicationReceivers` and
+`ConstApplicationSources` leave `ConstructionHeaders` alone, which needs a
+rule of the draft that rejects a callee without an inventory row (#1307).
+`entryConstChecks_of` then also takes `ModuleVerdictSources` and
+`WrittenConstsEvaluate`, the second of which follows from
+`ConstApplicationSources` and `ConstNameValues`, proved.
+`InventoryConditionsGiveOnce` is proved. An example at the end of the file
+applies them.
 
 ### Module inputs (#1063)
 
@@ -7654,11 +8054,11 @@ inputs for both origins under `ModulesPass` and the given expansion.
 The specialization `constApplicationPositions` uses only proved lemmas,
 including `constArgumentSources` and `moduleReportSources`. It leaves
 no chapter premise for #1043. In particular it does not use
-`BindingCycleChecks`. The composition for #1341 takes
-`ConstApplicationExpansions` (#1383), which is proved, and still needs
-`ConstApplicationReceivers` (#1385). The other inputs to
-`entryConstChecks_of` remain `ModuleVerdictSources`,
-`InventoryConditionsGiveOnce` and `WrittenConstsEvaluate`.
+`BindingCycleChecks`. The composition of #1341 also uses
+`ConstApplicationExpansions` (#1383), which is proved, and
+`ConstApplicationReceivers`, which #1385 derives from
+`ConstructionHeaders`. It derives the other inputs to
+`entryConstChecks_of` from the same premise.
 
 #### Expansion at the selected const application (#1383)
 
@@ -7858,7 +8258,7 @@ its application. #1318 drops the premise from both statements.
 #1384's `constApplicationPositions`, merged on main at `23cf406cd`,
 introduced the closedness binder without using it, so the merge drops
 that binder and changes nothing else in the proof.
-`ConstApplicationReceivers` is still open. `written_of_slot` and `slot_of_written` in `EntryConsts.lean`
+`written_of_slot` and `slot_of_written` in `EntryConsts.lean`
 lose their closedness argument.
 
 #### Prelude value names
@@ -7966,8 +8366,8 @@ CONST-2's evaluation of the const's own module gives that const.
   Expecting 8 for the five-const chain failed that guard alone
   ([run 50634630175](https://github.com/Ming-Research/Whitefoot/actions/runs/50634630175)).
 - `WrittenConstsEvaluate` stays open for #1043 while
-  `ConstApplicationSources` is: `ConstApplicationReceivers` (#1385) is its
-  open part.
+  `ConstApplicationSources` is, which #1385 derives from
+  `ConstructionHeaders`.
   `ConstNameValues` itself leaves no chapter premise.
 - Size: `ConstNames.lean` has 1,374 lines and the fixture 167, against
   the estimate of 600 to 1,100 for the proof.

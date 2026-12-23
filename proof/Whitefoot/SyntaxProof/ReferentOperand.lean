@@ -420,9 +420,10 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (sr
       withExpr prm src act pi.scope pi.fuel e
         (assign prm src act pi (edge mk prm info fn act pt.pos 0 [] pi.next)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
+  have object : objectOf prm src e = none := by simp only [objectOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
   simp only [sourceRowWith, ordinary, hf, hi, moves]
-  simp only [stmtRow, phase, kind, update, he, call, beq_self_eq_true, ↓reduceIte]
+  simp only [stmtRow, phase, kind, update, he, call, object, beq_self_eq_true, ↓reduceIte]
   rfl
 
 private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
@@ -447,7 +448,7 @@ private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (p
 end ReferentOperand
 
 theorem stepStuckAtDomain : StepStuckAtDomain := by
-  intro c n sp r env m s f st route ready hs direct site stop
+  intro c sp r env m s f st route ready hs direct site stop
   have report := reportStep c env m s st f sp ready hs stop
   unfold referentOperandSite? at site
   split at site <;> try contradiction
@@ -497,7 +498,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   rcases outcome with ⟨why, fail, eq⟩ | ⟨v, es, _, eq⟩
   · rw [eq, Reports] at report
     rw [spelling, route, report] at fail
-    obtain ⟨o, ts, resolved⟩ := (tableDomainFailure n sp [] [va, vb]).mp fail
+    obtain ⟨o, ts, resolved⟩ := (tableDomainFailure sp [] [va, vb]).mp fail
     exact ⟨va, vb, o, ts, events, first, held, resolved⟩
   · rw [eq] at report
     refine False.elim (assign_not_report c.params c.source f.act pi st.reach sp jump ?_
@@ -505,11 +506,11 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
     exact fun _ _ => edge_not_report _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem divisionStuckOnlyAtZero : DivisionStuckOnlyAtZero := by
-  intro c n r env m s f st route ready hs direct site stop
+  intro c r env m s f st route ready hs direct site stop
   obtain ⟨va, vb, o, ts, _, _, held, row⟩ :=
-    stepStuckAtDomain c n "/" r env m s f st route ready hs direct site stop
-  have fail := (tableDomainFailure n "/" [] [va, vb]).mpr ⟨o, ts, row⟩
-  obtain ⟨t, a, b, eq, _, _, domain⟩ := (divisionDomainFailure n [va, vb]).mp fail
+    stepStuckAtDomain c "/" r env m s f st route ready hs direct site stop
+  have fail := (tableDomainFailure "/" [] [va, vb]).mpr ⟨o, ts, row⟩
+  obtain ⟨t, a, b, eq, _, _, domain⟩ := (divisionDomainFailure [va, vb]).mp fail
   obtain ⟨rfl, rest⟩ := List.cons.inj eq
   obtain ⟨rfl, _⟩ := List.cons.inj rest
   exact ⟨t, a, b, held, domain, fun h => (divDomain_unsigned h a b).mp domain⟩

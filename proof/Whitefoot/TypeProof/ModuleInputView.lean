@@ -134,8 +134,8 @@ theorem determined (p q : Program) (m : ModId)
     (hv : ScopeView.of closureScope p m = ScopeView.of closureScope q m) : read p m = read q m := by
   have own : ownView (withEntries p []) m = ownView (withEntries q []) m := by
     rw [ownView_of, ownView_of, hv]
-  have hi : (closureScope p m).map (fun n => (n, p.records.lookup n.interfaceFile)) =
-      (closureScope q m).map (fun n => (n, q.records.lookup n.interfaceFile)) :=
+  have hi : (closureScope p m).map (fun n => (n, (p.records.lookup n.interfaceFile).map (·.forModule n))) =
+      (closureScope q m).map (fun n => (n, (q.records.lookup n.interfaceFile).map (·.forModule n))) :=
     congrArg ScopeView.interfaces hv
   unfold read
   rw [own]
@@ -145,7 +145,9 @@ theorem determined (p q : Program) (m : ModId)
   have r : n ∈ closureScope (ofView m (ownView (withEntries q []) m)).program m :=
     requests_reach _ hn
   rw [ownClosure] at r
-  simp only [hit, mapPairs hi.symm n r]
+  have same := congrArg (Option.map RecordView.untyped) (mapPairs hi.symm n r)
+  rw [erased_projection, erased_projection] at same
+  exact same.symm
 
 end Kernel.L3.ModuleInput
 

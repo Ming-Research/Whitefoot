@@ -254,7 +254,7 @@ def nextTwice (i : Nat) (n : String) : List TyW :=
 
 /-- `public struct name<T>` with one field of each type in `tys`. -/
 def structOf (name : String) (f : FileId) (a : Nat) (tys : List TyW) : DeclView :=
-  { kind := .struct, name, isPublic := true, generic := true, header := { generics := oneType },
+  { kind := .struct, name, isPublic := true, header := { generics := oneType },
     site := ⟨f, a, a + 5⟩
     fields := (Modules.indexed tys).map fun (j, t) =>
       { name := s!"x{j}", isPublic := true, ty := t, site := ⟨f, a + 10 * j + 10, a + 10 * j + 18⟩ } }

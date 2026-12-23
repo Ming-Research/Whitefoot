@@ -141,6 +141,7 @@ fn valid() -> IrFunction {
             roots: vec![root(0, 1), root(1, 0)],
             places: vec![place(0), place(1)],
             loops: Default::default(),
+            returns: Default::default(),
             regions: vec![IrRegion {
                 kind: IrRegionKind::Body,
                 node: None,

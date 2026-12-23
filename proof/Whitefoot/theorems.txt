@@ -400,6 +400,9 @@ ParameterHeadExpansions L3 proved parameterHeadExpansions
 # #1384 TypeProof/ConstPositions.lean uses ConstArgumentSources and
 # ModuleReportSources. The proof needs no open chapter premise.
 ConstApplicationPositions L3 proved constApplicationPositions
+# #1385 TypeProof/ConstReceivers.lean gives constApplicationReceivers_of and
+# constApplicationSources_of_headers from ConstructionHeaders, the one open
+# premise of both.
 ConstApplicationReceivers L3 open
 ConstApplicationSources L3 open
 # #1318 TypeProof/Sources.lean states it and writtenConstsEvaluate_of reads
@@ -463,7 +466,10 @@ RawExchangeSources L3 open
 # #515 TypeProof/PreludeSignatures.lean proves it for the 47 records.
 PreludeSignatureTypes L3 proved preludeSignatureTypes
 
-# #1271, piece 11's part 6: ViewOf
+# #1271, piece 11's part 6: ViewOf. TypeProof/ViewSources.lean gives
+# viewSources_of, whose one open premise is ExpandedArguments. For a single
+# program L3.ViewProof.viewOf_of_constructions gives the view from
+# ModulesPass, ExternalResults and ConstructionKnown at its declarations.
 ViewSources L3 open
 
 # #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
@@ -474,7 +480,7 @@ SuccessfulRootsHold L3 open
 RootInstanceChecks L3 open
 # #1318 TypeProof/WrittenConsts.lean: writtenConstsEvaluate_of derives it
 # from ConstApplicationSources and ConstNameValues; ConstApplicationSources
-# is the open one.
+# is the open one, through ConstructionHeaders (#1385).
 WrittenConstsEvaluate L3 open
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
@@ -495,7 +501,7 @@ RootFieldsConcrete L3 open
 RootCycleTransfer L3 open
 # The sources of the consts of written uses, TypeProof/Sources.lean (#1319).
 # #1553 TypeProof/ConstsTraced.lean proves constsTraced_of from
-# ConstApplicationSources, whose receivers (#1385) are open.
+# ConstApplicationSources, which #1385 derives from ConstructionHeaders.
 ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives it from the
@@ -536,9 +542,9 @@ RootWalksDecide L3 open
 # local literal propagation steps at a successful entry.
 # Part 2 (#1342), TypeProof/EntryConsts.lean proves entryConstChecksAt
 # for one program's declaration facts and written evaluation, including
-# pending signatures. Part 9 (#1341) applies entryConstChecks_of with
-# ConstApplicationSources (#1379), ModuleVerdictSources,
-# InventoryConditionsGiveOnce and WrittenConstsEvaluate (#1318).
+# pending signatures. entryConstChecks_of takes ConstApplicationSources
+# (#1379), ModuleVerdictSources, InventoryConditionsGiveOnce and
+# WrittenConstsEvaluate (#1318).
 EntryConstChecks L3 open
 # Part 14.4.3 (#1343), TypeProof/FunctionChecks.lean proves
 # entryFunctionChecks_of from ModuleVerdictSources.
@@ -552,7 +558,10 @@ EntryRowsRecovered L3 open
 # requestsCovered_of from ModuleVerdictSources.
 RequestsCovered L3 open
 EntryVisitsScheduled L3 proved entryVisitsScheduled
-EntryReportsExact L3 open
+# Part 14.4.9 (#1341), TypeProof/EntryReports.lean.
+EntryReportsExact L3 proved entryReportsExact
+# TypeProof/EntryComposition.lean gives entryChecksExact_of from
+# ConstructionHeaders, its one open premise.
 EntryChecksExact L3 open
 
 # #1266 TypeProof/EntryChecks.lean, piece 14's part 5
@@ -971,9 +980,9 @@ WritesUnderRow L4 proved writesUnderRow
 EffectCover L4 proved effectCover
 
 # #930 OwnProofs/CallSteps.lean and the modules it joins, block F's part 3.
-# callEntryAgrees_of_obligations proves CallEntryAgrees's conclusion for every
-# sequential program; #1796 proves the remaining programs'.
-CallEntryAgrees L4 open
+# #1796 callEntryAgrees (OwnProofs/RowStepsAgree.lean) gives a call's entry,
+# of every program.
+CallEntryAgrees L4 proved callEntryAgrees
 # returnAgrees_of_obligations proves ReturnAgrees's conclusion for every
 # sequential program; #1797 proves the remaining programs'.
 ReturnAgrees L4 open
@@ -984,10 +993,9 @@ UpdateReturnAgrees L4 proved updateReturnAgrees
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
 # #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_push and its
-# general corollary updateEntryApart_of_selections. #930 CallReturn.lean
-# proves updateEntryApart_of_sequential for every sequential program.
-# #1796 proves the remaining programs'.
-UpdateEntryApart L4 open
+# general corollary updateEntryApart_of_selections. #930 and #1796
+# CallReturn.lean proves UpdateEntryApart from the first, of every program.
+UpdateEntryApart L4 proved updateEntryApart
 # #1146 OwnProofs/StackOrder.lean, earlier activations and their references and destinations
 WaitingStackOrder L4 proved waitingStackOrder
 # #1144 A row below the frames that wait, in OwnProofs/Suspended.lean, and saved
@@ -1036,9 +1044,9 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # #1039 OwnProofs/HandlesAtEnd.lean, clause 2
 # releasedExactlyOnce_of_obligations (OwnProofs/HandlesAtEnd.lean) gives the
 # statement from the agreement of the machines a run reaches. The row waits
-# for the frame proofs still open above: calls (#1796), returns (#1797), the
-# steps of waiting strands with the rows of starts, joins, shares and atomic
-# steps (#1811), and their composition (#814).
+# for the frame proofs still open above: returns (#1797), the steps of waiting
+# strands with the rows of starts, joins, shares and atomic steps (#1811), and
+# their composition (#814).
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above that stay open
@@ -1282,7 +1290,6 @@ ShiftPowerBounds L5 proved shiftPowerBounds
 DomainQueriesAgree L5 proved domainQueriesAgree
 CheckedRowsAgree L5 proved checkedRowsAgree
 NearestAgreesWithExact L5 proved nearestAgreesWithExact
-TableFixedNanBits L5 proved tableFixedNanBits
 ResolutionUnique L5 proved resolutionUnique
 ExchangeSamePlaceUnchanged L5 proved exchangeSamePlaceUnchanged
 
@@ -1302,7 +1309,6 @@ ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
 ResultsInResultType L5 proved resultsInResultType
-NanRuleAffectsOnlyNanBits L5 proved nanRuleAffectsOnlyNanBits
 
 # #859 OpProof/Rounding.lean
 RoundIsRounding L5 proved roundIsRounding
@@ -1451,3 +1457,22 @@ SecondCaseSafe L14 proved secondCaseSafe
 SecondCaseEnds L14 proved secondCaseEnds
 SecondCaseCovered L14 proved secondCaseCovered
 SecondCaseOwnership L14 proved secondCaseOwnership
+
+# The safety statement [SAFE-1, SAFE-2, SAFE-3] is not proved. Safety.lean
+# states its three theorems over a reader (`Reader.NeverStuck`,
+# `Reader.FactsHold`, `Reader.RaceFree`), so they are no closed statement and
+# have no line here: #762 defines the reader that reads every view from the
+# records and adds the three as open, and #516 proves them.
+# ChaptersGiveSafety is their composition only, from the chapters' open
+# statements and the premises of SafetyPremises.lean.
+ChaptersGiveSafety L14 proved chaptersGiveSafety
+
+# SafetyMachine.lean: what the machine alone gives
+SafeRunsUnderEnv L14 proved safeRunsUnderEnv
+EndsOnlyByItsSource L14 proved endsOnlyByItsSource
+
+# TargetLayout.lean: STOR-6
+ContiguousAddressesExact L14 proved contiguousAddressesExact
+PagedAddressesExact L14 proved pagedAddressesExact
+SegmentedAddressesExact L14 proved segmentedAddressesExact
+OversizeIsExhaustion L14 proved oversizeIsExhaustion

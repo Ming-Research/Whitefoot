@@ -116,7 +116,11 @@ impl<'s, 'f> Choice<'s, 'f> {
         let value = self.chosen(value);
         match self.state.node(value).clone() {
             Node::Constant(number) => number,
-            Node::Offset { value, by } => self.number(value) + i128::from(by),
+            Node::Sum { terms, constant } => terms
+                .into_iter()
+                .fold(constant.small().expect("a small constant"), |sum, (value, coefficient)| {
+                    sum + self.number(value) * coefficient.small().expect("a small coefficient")
+                }),
             Node::Operation { row, .. }
                 if let Some(IrOperation::Constant(IrConstant::Integer { bits, .. })) = self.state.operation_row(row) =>
             {
@@ -139,6 +143,15 @@ impl<'s, 'f> Choice<'s, 'f> {
             Node::Operation { row, operands } => {
                 let operands = operands.into_iter().map(|operand| self.spelled(operand)).collect::<Vec<_>>();
                 format!("{:?} of {operands:?}", self.state.operation_row(row))
+            }
+            // A state orders a sum's terms by its own numbering.
+            Node::Sum { terms, constant } => {
+                let mut terms = terms
+                    .into_iter()
+                    .map(|(value, coefficient)| format!("{coefficient:?} * {}", self.spelled(value)))
+                    .collect::<Vec<_>>();
+                terms.sort_unstable();
+                format!("{constant:?} + {terms:?}")
             }
             other => {
                 let node = format!("{other:?}");
@@ -179,7 +192,8 @@ fn reached(state: &State<'_>, value: ValueId) -> HashSet<ValueId> {
             Node::ReadBack { written, .. } => vec![*written],
             Node::Operation { operands, .. } => operands.clone(),
             Node::Construct { fields, .. } => fields.clone(),
-            Node::Offset { value, .. } | Node::Sub { value, .. } => vec![*value],
+            Node::Sum { terms, .. } => terms.iter().map(|(value, _)| *value).collect(),
+            Node::Sub { value, .. } => vec![*value],
             _ => Vec::new(),
         };
         pending.extend(below.into_iter().filter(|value| found.insert(*value)));

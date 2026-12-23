@@ -108,7 +108,7 @@ def firstCaseRelSetting : RelSetting where
   rowQuery := opRowQuery
   rowValue r targs tys vs :=
     match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
-    | some ts, some us => opRowValue NanRule.canonical r ts us vs
+    | some ts, some us => opRowValue r ts us vs
     | _, _ => none
   constant _ := none
   Carried := Unit
@@ -206,13 +206,16 @@ def firstCaseParamTys (src : Source) (name : String) : List (String × MT × Boo
       | _ => none
   | none => []
 
-/-- A function's result: its binder and type. -/
+/-- The one result of a function: its binder and type. A function of several
+results has none, as a call of it gives a list, which is no type here. -/
 def firstCaseResult (src : Source) (name : String) : Option (String × Ty) :=
   (firstCaseDecl src name).bind fun d =>
-    ((d.kids.filter (·.prod == "result_binding")).filterMap fun r =>
+    match d.kids.filter (·.prod == "result_binding") with
+    | [r] =>
       match r.kids with
       | .leaf x :: rest => (firstCaseTypeAmong rest).map (x.text, ·)
-      | _ => none).head?
+      | _ => none
+    | _ => none
 
 /-- The type of a literal's value. -/
 def firstCaseLitTy : Owned → Option MT
@@ -308,7 +311,8 @@ def firstCaseRefOf : MT → Option MT
   | .ref _ | .unread _ => none
 
 /-- The type of each binding of a function, by its root: its parameters,
-then, statement by statement, each `let`'s initializer's type, a counted
+then, statement by statement, each `let`'s initializer's type, or that of the
+first expression delivered to it, a counted
 loop's binder and captures the lower endpoint's, and an atomic statement's
 binding a reference to its handle's state. -/
 def firstCaseBindings (prm : Params) (src : Source) (f : SourceFn) : List (String × MT) :=
@@ -325,6 +329,10 @@ def firstCaseBindings (prm : Params) (src : Source) (f : SourceFn) : List (Strin
           match firstCaseExprTyIn prm src env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
+        | _, _ => acc
+      else if s.prod == "give_stmt" then
+        match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind (firstCaseExprTyIn prm src env) with
+        | some (q, x), some t => if (List.lookup (binderName x q) acc).isSome then acc else (binderName x q, t) :: acc
         | _, _ => acc
       else if s.prod == "for_stmt" then
         match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
