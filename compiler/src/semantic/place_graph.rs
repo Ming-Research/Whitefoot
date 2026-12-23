@@ -395,7 +395,7 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
             })
         };
         let ends = self.arms(right);
-        self.ends(
+        let found = self.ends(
             left,
             &|root| {
                 let is_root = |node: &PlaceId| self.nodes[node.index()] == Node::Root(root);
@@ -419,9 +419,10 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
                 };
                 numbered(below)
             },
-        )
-        .into_iter()
-        .all(|set| {
+        );
+        #[cfg(test)]
+        super::places::sets::counted::pairs(sets.borrow().0.len());
+        found.into_iter().all(|set| {
             let sets = &sets.borrow().0;
             ends.iter().any(|end| sets[set].contains(end))
         })

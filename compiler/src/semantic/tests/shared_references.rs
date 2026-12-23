@@ -4,8 +4,8 @@
 //! with the levels.
 
 use super::with_semantics;
-use crate::SemanticOutcome;
 use crate::semantic::places::sets::counted::{self, Work};
+use crate::{SemanticOutcome, SemanticRule};
 
 /// A function that writes both of its references.
 const PUT: &str = "fn put(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {\n  set first^ = 1_u64;\n  set second^ = 2_u64;\n  return unit;\n}\n\n";
@@ -160,6 +160,86 @@ fn grows_with_the_levels(name: &str, shape: impl Fn(usize) -> String) {
     }
 }
 
+/// A function whose references `p0` and below take one of two elements at each
+/// level below `root^[hi]`, or below `root^[lo]` once `lo` no longer has the
+/// value its row names. The places the row writes come first.
+fn rewritten(levels: usize, callee: &str, body: &str) -> String {
+    let each = |text: &dyn Fn(usize) -> String| (0..levels).map(text).collect::<String>();
+    let parameters = each(&|level| format!(", x{level}: u64, y{level}: u64"));
+    let bounds =
+        each(&|level| format!("  requires x{level} < 2_u64;\n  requires y{level} < 2_u64;\n"));
+    // No row names a local's value, so the row to suggest stays short.
+    let locals = each(&|level| format!("  let a{level} = x{level};\n  let b{level} = y{level};\n"));
+    let steps = (0..levels)
+        .rev()
+        .map(|level| {
+            let above = level + 1;
+            format!("  let p{level} = &p{above}^[a{level}];\n  if n > {level}_u64 {{\n    set p{level} = &p{above}^[b{level}];\n  }}\n")
+        })
+        .collect::<String>();
+    let ty = nested(levels + 1);
+    format!(
+        "{callee}fn elements(root: &{ty}, n: u64{parameters}, lo: u64, hi: u64) -> result: unit writes(root[hi]), writes(root[lo]) contract {{\n{bounds}  requires lo < hi;\n  requires hi < 2_u64;\n}} {{\n{locals}  set lo = 0_u64;\n  let p{levels} = &root^[hi];\n  if n > 9_u64 {{\n    set p{levels} = &root^[lo];\n  }}\n{steps}{body}  return unit;\n}}\n"
+    )
+}
+
+/// Holds the search for the place a refused write names to the levels.
+fn finds_the_refused_place(name: &str, rule: SemanticRule, shape: impl Fn(usize) -> String) {
+    let mut before: Option<Work> = None;
+    for levels in [4, 6, 8] {
+        let source = shape(levels);
+        counted::take();
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue, .. } = &outcome else {
+                panic!("{source}\n{outcome:?}");
+            };
+            assert_eq!(issue.rule(), rule, "{source}\n{outcome:?}");
+            let text = format!("{issue:?}");
+            assert!(
+                text.contains("`set lo = 0_u64;`"),
+                "the repair names the write of the index: {text}"
+            );
+        });
+        let work = counted::take();
+        eprintln!("{name}, {levels} levels: {work:?}");
+        // A row's text lists its own entries, which are few here.
+        assert!(work.own <= 4, "{name}, {levels} levels: {work:?}");
+        if let Some(before) = before {
+            assert!(
+                2 * work.pairs <= 5 * before.pairs,
+                "{name}, {levels} levels: {work:?} after {before:?} at two levels fewer"
+            );
+        }
+        before = Some(work);
+    }
+}
+
+#[test]
+fn a_refused_write_through_a_joined_reference_is_found_on_the_graph() {
+    finds_the_refused_place("refused write", SemanticRule::Set1, |levels| {
+        rewritten(levels, "", "  set p0^ = 5_u64;\n")
+    });
+}
+
+#[test]
+fn a_refused_element_write_through_a_joined_range_is_found_on_the_graph() {
+    finds_the_refused_place("refused element", SemanticRule::Set1, |levels| {
+        rewritten(
+            levels,
+            "",
+            "  let run = &p1^[0_u64..1_u64];\n  set run^[0_u64] = 5_u64;\n",
+        )
+    });
+}
+
+#[test]
+fn a_call_that_explains_a_row_is_found_on_the_graph() {
+    let store = "fn store(value: &u64) -> result: unit writes(value) {\n  set value^ = 1_u64;\n  return unit;\n}\n\n";
+    finds_the_refused_place("refused call", SemanticRule::Eff2, |levels| {
+        rewritten(levels, store, "  store(value: p0);\n")
+    });
+}
+
 /// Holds what the graph alone serves to the levels too: for these shapes the
 /// active flow has no question to list.
 fn asks_nothing(name: &str, shape: impl Fn(usize) -> String) {
@@ -224,6 +304,15 @@ fn a_match_on_a_joined_reference_grows_with_its_levels() {
     let shape = |levels| fields(levels, "Option<u64>", body);
     grows_with_the_levels("match", shape);
     asks_nothing("match", shape);
+}
+
+#[test]
+fn a_payload_selected_through_a_joined_reference_grows_with_its_levels() {
+    // The arm selects the payload again, through the reference and an alias.
+    let body = "  let alias = q0;\n  match q0^ {\n    None() => {\n    }\n    Some(..) => {\n      let one = &q0^.Some.value;\n      let other = &alias^.Some.value;\n      set one^ = 5_u64;\n      set other^ = 6_u64;\n    }\n  }\n";
+    let shape = |levels| fields(levels, "Option<u64>", body);
+    grows_with_the_levels("payload", shape);
+    asks_nothing("payload", shape);
 }
 
 #[test]

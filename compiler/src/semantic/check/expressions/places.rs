@@ -1032,7 +1032,7 @@ impl<'unit> Checker<'_, 'unit> {
                 witness.valid
                     && witness.variant == variant
                     && witness.selection.same_target(&selection)
-                    && places.each_among(&witness.places)
+                    && places.provably_same(&witness.places)
             });
         if !established {
             return self.types.declarations.issue_node(

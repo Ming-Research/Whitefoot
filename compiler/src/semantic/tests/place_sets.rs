@@ -13,7 +13,7 @@ use crate::semantic::place_graph::Side;
 use crate::semantic::places::compare::{
     BelowWindow, Comparison, Known, Meeting, below_window, separable_by_position,
 };
-use crate::semantic::places::sets::{Listing, OrderedPath};
+use crate::semantic::places::sets::{Listing, OrderedPath, counted};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceSets, PlaceStep,
     Places, ResolvedPlace, SeparationOracle, UnprovedSeparations, WindowPart, places_overlap,
@@ -605,6 +605,37 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
     assert!(whole > 0, "a depth in whole levels is told apart");
 }
 
+/// Whether two sets are the same is read off their nodes. Here each of many
+/// references has another history, so the places that share a path so far are
+/// another set of them for each path.
+#[test]
+fn two_sets_are_compared_without_the_sets_of_their_histories() {
+    for levels in [6, 10, 14] {
+        let sets = Arc::new(PlaceSets::default());
+        let root = sets.one(&ResolvedPlace::binding(BindingId(0)));
+        let mut references = vec![root; levels];
+        for level in 0..levels {
+            for (at, one) in references.iter_mut().enumerate() {
+                let first = one.below([PlaceStep::Field(0)]);
+                *one = if at == level {
+                    first
+                } else {
+                    first.or(&one.below([PlaceStep::Field(1)]))
+                };
+            }
+        }
+        let joined = Places::join(references);
+        counted::take();
+        assert!(joined.provably_same(&joined));
+        let work = counted::take();
+        eprintln!("histories, {levels} levels: {work:?}");
+        assert!(
+            0 < work.pairs && work.pairs <= 2 * levels * levels,
+            "{levels} levels: {work:?}"
+        );
+    }
+}
+
 /// What the graph makes of a set is what the same change makes of each of its
 /// places.
 #[test]
@@ -686,7 +717,7 @@ fn every_change_of_a_set_is_that_of_its_places() {
         ]
         .map(|(some, set, list)| {
             let expected = among(&some.list, list);
-            assert_eq!(some.set.each_among(set), expected, "case {case}");
+            assert_eq!(some.set.provably_same(set), expected, "case {case}");
             expected
         });
         contained += usize::from(halves[2]);

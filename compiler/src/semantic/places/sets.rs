@@ -423,7 +423,7 @@ impl Places {
     }
 
     /// Whether each place provably is some place of `other`.
-    pub(crate) fn each_among(&self, other: &Self) -> bool {
+    pub(crate) fn provably_same(&self, other: &Self) -> bool {
         let (Some((sets, _)), Some((_, right))) = (&self.0, &other.made(Kept::identified).0) else {
             return self.is_empty();
         };
