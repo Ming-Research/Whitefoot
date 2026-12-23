@@ -340,12 +340,14 @@ theorem retAlike {results : List Owned} (h : Pair Z A (· = st.id) f.origin a b 
     · cases ok
     rcases of_ite ok with ⟨_, ok⟩ | ⟨c4, ok⟩
     · cases ok
-    generalize dests : (if _ then List.zip _ _ else ([] : List (Place × Held))) = ps at ok
-    split at ok
-    · rename_i m₂ w
+    generalize w : writePairs ((m.emit st.id (activationEnd m f.act)).dropActivation f.act) st.id st.writes _ = made
+      at ok
+    cases made with
+    | error why => cases ok
+    | ok m₂ =>
       cases ok
       have p := (h.emitAlike (y := st.id) rfl (activationEnd_alike sa um un)).drop f.act
-      have named := fun (x : Place × Held) (hx : x ∈ ps) => writes_named p.preL p.agree.recordL w hx
+      have named := fun (x : Place × Held) hx => writes_named p.preL p.agree.recordL w (x := x) hx
       obtain ⟨n₂, okn, q, str, ml, mr⟩ := p.writes rfl
         (fun x hx => places { kind := .write, place := x.1 } (named x hx)) w
       have q := q.setStrand { st with frames := g :: rest } rfl
@@ -354,10 +356,9 @@ theorem retAlike {results : List Owned} (h : Pair Z A (· = st.id) f.origin a b 
       refine ⟨_, _, ?_, q, ml.trans (emit_members _ _ _), mr.trans (emit_members _ _ _),
         plain_append (fun k hk => ?_) fun k hk => writes_plain hk⟩
       · simp only [applyControl]
-        rw [ite_eq_right c0, ite_eq_right c1, ite_eq_right c2, ← held, ite_eq_right c3, ite_eq_right c4, dests, okn]
+        rw [ite_eq_right c0, ite_eq_right c1, ite_eq_right c2, ← held, ite_eq_right c3, ite_eq_right c4, okn]
       · obtain ⟨_, rfl⟩ := activationEnd_scope hk
         exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
-    · cases ok
 
 /-- A host call: one that waits, or one that completes in its own step. -/
 theorem hostAlike {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : P}
@@ -556,9 +557,11 @@ theorem ret_leaves {results : List Owned} (here : (m.strand? st.id).isSome = tru
     · cases ok
     rcases of_ite ok with ⟨_, ok⟩ | ⟨_, ok⟩
     · cases ok
-    generalize (if _ then List.zip _ _ else ([] : List (Place × Held))) = ps at ok
-    split at ok
-    · rename_i m₂ w
+    generalize w : writePairs ((m.emit st.id (activationEnd m f.act)).dropActivation f.act) st.id st.writes _ = made
+      at ok
+    cases made with
+    | error why => cases ok
+    | ok m₂ =>
       cases ok
       have acts := (ReplayEffects.writePairs_moves w).1
       have gone : m₂.store.acts.contains f.act = false := by
@@ -568,7 +571,6 @@ theorem ret_leaves {results : List Owned} (here : (m.strand? st.id).isSome = tru
         exact (mem_drop.mp (List.contains_iff_mem.mp c)).2 rfl
       show (m₂.ended.isNone && m₂.store.acts.contains f.act && _) = false
       rw [gone, Bool.and_false, Bool.false_and]
-    · cases ok
 
 end Control
 
