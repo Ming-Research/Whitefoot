@@ -85,7 +85,7 @@ use super::super::model::{
     CheckedMatchSelection, CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind,
     CheckedNumericType, CheckedPlaceStep, CheckedProofMultiplicity, CheckedProofUseSource,
     CheckedRangeSource, CheckedSetTarget, CheckedStatement, CheckedType, CheckedValue, FloatType,
-    IntegerType, MeasureCell, MeasuredKind, SubscriptedTerm,
+    IntegerType, MeasureCell, MeasuredKind,
 };
 use super::super::permission::{PermissionSeparationProof, PermissionSeparationQuery};
 use super::super::places::{
