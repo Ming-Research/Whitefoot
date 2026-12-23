@@ -10391,7 +10391,7 @@ private def slotBeforeTake : Option (List (Bool × Bool × Bool)) := do
   let G : TargetMap := fun k => if k == id then some (.one q) else none
   let atWindow := fun w : RowSelection T =>
     keepsTests st.id (m.originOf st.id) { kind := .write, place := q } w
-  guard (atOrAbove cursor cursor && !intoWindow c "Slots<E>" cursor cursor &&
+  guard (!mayProperPrefix cells c.proves cursor cursor && !intoWindow c "Slots<E>" cursor cursor &&
     cursor.readsBelow cells Sym.own x.before G (.ref q) && atWindow ⟨.ref q, [q], cursor⟩)
   let alternatives : List (RowSelection T) := [⟨.ref first, [first], cursor⟩, ⟨.range q [], [], cursor⟩]
   guard (alternatives.all fun w =>
