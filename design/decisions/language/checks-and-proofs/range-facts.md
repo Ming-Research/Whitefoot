@@ -21,8 +21,8 @@ The derivation runs to completion, and only the problem's size is bounded: more 
 - rejected: an agent proposed ceilings on the branches a derivation opens and the inequalities one elimination holds; the owner rejected it, because both count work that depends on the split and elimination order, so two checkers could accept differently.
 
 ### decision tighten-literals-then-rational
-The theory tightens each inequality a literal forms over the integers, a bound whose end a `!=` excludes included, and then asks only for a rational solution.
-- replaced: tightening an inequality only by the common divisor of its coefficients was on main; the overseer changed it for the owner, because the natural form of growing a full container was refused and a writer had to know to write `< 1` for `== 0`.
+The draft's theory tightens each inequality a literal forms over the integers, a bound whose end a `!=` excludes included, then asks only for a rational solution; the active one skips excluded ends.
+- replaced: tightening an inequality only by the common divisor of its coefficients, in the draft and the new derivation, was on main; the overseer changed it for the owner, because the natural form of growing a full container was refused and a writer had to know to write `< 1` for `== 0`.
 - rejected: an agent proposed treating only the ends of a type's range as strict where a `!=` excludes them; the overseer rejected it for the owner, because it is a special case and still gives no strict bound from `x >= 4` and `x != 4`.
 - rejected: an agent proposed tightening at every elimination step; the owner rejected it, because elimination that also tightens what it derives refutes some sets in one order and not another, an order the specification does not state.
 
@@ -113,6 +113,7 @@ In a generic function a range clause is formed at the symbolic instance, type-pa
 ### decision range-clauses-judged-at-symbolic-instances
 The draft's rules judge all a range clause owes at a generic function's symbolic instance too: a call's requirement, a loop invariant, a postcondition and its selected exit.
 - rejected: an agent proposed asking a range postcondition for a selected exit at concrete instances only; the architect rejected it for the owner, because FN-2 makes such a judgment at every instance and REL-5 condition 7 names no kind of postcondition apart.
+- rejected: an agent proposed judging all of these at concrete instances only; an agent rejected it while the owner's answer was open, because a wrong clause would be reported only at a use with a concrete type, and the draft would need a second rule that sets `forall` apart.
 
 ### decision range-judgment-discharges-leftovers
 In a function with range facts, an ordinary comparison obligation that ordinary entailment leaves open is proved by the range judgment at the same point, and rejected only if that fails too.
