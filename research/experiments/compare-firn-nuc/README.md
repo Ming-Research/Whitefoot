@@ -199,3 +199,46 @@ GET, with 0.89 us read; more connections add noise and no use. Next, with three
 connections: 0 and 0.3 us for each test, 1 us for SET and MSET, and 0 us on one
 server CPU, where this client could replace redis-benchmark too. The 0.3 us
 pieces must be told lower in rps for each test.
+
+Second run, commit 73220da5e, measure.yml runs 51319170166, 51325268080,
+51327427402 and 51329687172. All with redis-load, three connections a client.
+"Added cost read" is the mean `us_per_request` of the candidate minus the
+base's; "predicted" is the fall of the rate that the two medians of
+`us_per_request` give for a busy server. The first row is the first run's.
+
+| piece | added | rounds | added cost read | rps, medians (predicted) | rps, interval |
+| --- | --- | --- | --- | --- | --- |
+| get-d1-c2 | 1 us | 6 | 0.90 us | -10.2 % (-10.4) | -12.2 to -9.4 % |
+| set-d1-c2 | 1 us | 6 | 0.94 us | -11.2 % (-11.2) | -13.2 to -8.4 % |
+| mset-d1-c2 | 1 us | 6 | 0.86 us | -8.8 % (-8.6) | -13.8 to -0.6 % |
+| get-d1-c2 | 0.3 us | 6 | 0.30 us | -3.5 % (-3.1) | -7.0 to -0.9 % |
+| set-d1-c2 | 0.3 us | 6 | 0.32 us | -3.5 % (-3.9) | -6.9 to -1.3 % |
+| mset-d1-c2 | 0.3 us | 6 | 0.40 us | -5.0 % (-4.8) | -6.3 to -1.0 % |
+| get-d1-c2 | 0 | 24 | | | -1.1 to +1.4 % |
+| mset-d1-c2 | 0 | 48 | | | -1.3 to +0.6 % |
+| set-d1-c2 | 0 | 6, ended for time | | | -3.8 to +6.1 % |
+| get-d1-c1 | 0 | 12 | | | -1.1 to +0.7 % |
+| set-d1-c1 | 0 | 48 | | | -1.2 to +0.8 % |
+| mset-d1-c1 | 0 | 12 | | | +0.6 to +4.9 % (told higher) |
+
+On two server CPUs the server was busy 99 % and the busiest client 85 (GET), 86
+(SET) and 68 % (MSET); on one, the clients 49, 48 and 39 %.
+
+Criteria 1 and 2 hold for the three tests, and every 0.3 us piece was told
+lower. Criterion 3 holds for GET and MSET. SET's own piece had 6 rounds before
+the hour, shared by eleven pieces, was spent, so it is open. The 24 unchanged
+pairs of the three `set-d1-c2` pieces (twin over base in each, and the candidate
+of the 0 us piece) give -1.4 to +2.0 % around +0.5 %; that pooling was chosen
+after the run, so it says only that a request of the three pieces alone should
+settle it. One reading varies by 1.8 % (standard deviation).
+
+`mset-d1-c1` was told higher with nothing changed, and so was `us_per_request`
+of `mset-d1-c2`: a single verdict of a few percent from 6 to 12 rounds can be
+chance, and is worth a second request before anything is built on it.
+
+### Conclusion
+
+At depth 1 on two server CPUs, compare `rps` under `redis-load` with three
+connections a client; the server is then what bounds the rate. The readings are
+not to be set beside redis-benchmark's: with nothing changed GET on one server
+CPU reads 157,000 requests/s here and 142,000 there.

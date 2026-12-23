@@ -922,9 +922,6 @@ static void wf_linux_complete_record(
     int32_t completion_result
 ) {
     wf_file_result_head result;
-    if (record->request.kind == WF_FILE_SOCKET_RECEIVE && completion_result > 0) {
-        wf_probe_receive();
-    }
     memset(&result, 0, sizeof(result));
     result.kind = record->request.kind;
     if (record->request.kind == WF_FILE_OPEN_AT) {

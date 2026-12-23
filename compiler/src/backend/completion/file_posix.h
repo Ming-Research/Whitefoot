@@ -152,27 +152,6 @@ static inline void wf_file_apply_uncached_reads(int descriptor) {
     WF_FILE_UNCACHED_APPLY(descriptor);
 }
 
-/* PROBE of item 1831: every received message costs WF_PROBE_NS more. */
-#include <stdlib.h>
-#include <time.h>
-static inline void wf_probe_receive(void) {
-    static long probe = -1;
-    long nanos = __atomic_load_n(&probe, __ATOMIC_RELAXED);
-    struct timespec began, now;
-    if (nanos < 0) {
-        const char *text = getenv("WF_PROBE_NS");
-        nanos = text == NULL ? 0 : atol(text);
-        __atomic_store_n(&probe, nanos, __ATOMIC_RELAXED);
-    }
-    if (nanos == 0) {
-        return;
-    }
-    (void)clock_gettime(CLOCK_MONOTONIC, &began);
-    do {
-        (void)clock_gettime(CLOCK_MONOTONIC, &now);
-    } while ((now.tv_sec - began.tv_sec) * 1000000000L + now.tv_nsec - began.tv_nsec < nanos);
-}
-
 #if defined(__cplusplus)
 }
 #endif

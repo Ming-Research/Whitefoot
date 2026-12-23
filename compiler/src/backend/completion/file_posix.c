@@ -903,9 +903,6 @@ int wf_file_transfer_now(const wf_file_request *request, wf_file_result *result)
     default:
         return 0;
     }
-    if (moved > 0 && request->kind == WF_FILE_SOCKET_RECEIVE) {
-        wf_probe_receive();
-    }
     if (moved >= 0) {
         result->head.value = moved;
         return 1;
