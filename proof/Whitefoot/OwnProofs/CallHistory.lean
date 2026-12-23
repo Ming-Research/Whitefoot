@@ -55,8 +55,8 @@ private def TargetsBelow (n : Nat) (ts : List Place) (base : Option Place) : Pro
 /-- Writes to bindings record every reference they install. A claim
 can also write a binding but its new value cannot be a reference. -/
 private structure RowBelow (n : Nat) (cuts : List Nat) (rows : List RowEvent) : Prop where
-  binds : ∀ r ts base, .refBind r ts base ∈ rows →
-    TargetsBelow n ts base ∧ ∀ k ∈ cuts, ¬RootBelow k r
+  binds : ∀ r ts support, .refBind r ts support ∈ rows →
+    TargetsBelow n ts support.base ∧ ∀ k ∈ cuts, ¬RootBelow k r
   claims : ∀ a v, .access a (some v) ∈ rows → a.claim = true → v.targets = none
 
 section
@@ -261,9 +261,9 @@ private theorem RefsBelow.formation (h : RefsBelow n st) (ha : act.2 < n) {now :
 the call store, or a copy of a reference read in the store before the row. -/
 private theorem RefsBelow.transfer (h : RefsBelow n st) (ha : act.2 < n)
     {c : Ctx Ty} {store : Store} {sa : AState Ty} {es : List (Ev Ty)} {accs : List Access}
-    {r : Root} {ts : List Place} {base : Option Place}
-    (hm : transferBindMatches c val st store act sa es accs r ts base = true) :
-    TargetsBelow n ts base := by
+    {r : Root} {ts : List Place} {support : RefSupport}
+    (hm : transferBindMatches c val st store act sa es accs r ts support = true) :
+    TargetsBelow n ts support.base := by
   cases r with
   | binding a x =>
     simp only [transferBindMatches, Bool.and_eq_true, Bool.or_eq_true] at hm
@@ -272,7 +272,7 @@ private theorem RefsBelow.transfer (h : RefsBelow n st) (ha : act.2 < n)
       · obtain ⟨_, _, hi⟩ := List.any_eq_true.mp ht
         have hi' := (Bool.and_eq_true_iff.mp hi).2
         split at hi'
-        · obtain ⟨_, _, hl⟩ := List.any_eq_true.mp hi'
+        · obtain ⟨_, _, hl⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hi').2
           have parts := argLocHolds_parts hl
           exact h.formation ha parts.1 parts.2
         · cases hi'
@@ -290,13 +290,13 @@ private theorem RefsBelow.transfer (h : RefsBelow n st) (ha : act.2 < n)
 omit [DecidableEq Ty] in
 /-- An atomic statement's begin records a reference to an object's state. -/
 private theorem atomic_targets {evs : List (Ev Ty)} {r : Root} {ts : List Place}
-    {base : Option Place} (h : atomicBindMatches act evs r ts base = true) :
-    TargetsBelow n ts base := by
+    {support : RefSupport} (h : atomicBindMatches act evs r ts support = true) :
+    TargetsBelow n ts support.base := by
   unfold atomicBindMatches at h
   split at h
   · simp only [Bool.and_eq_true] at h
     obtain ⟨⟨_, hb⟩, hts⟩ := h
-    have hb' : base = none := Option.isNone_iff_eq_none.mp hb
+    have hb' : support = ⟨none, []⟩ := beq_iff_eq.mp hb
     subst hb'
     refine ⟨fun q hq => ?_, fun _ hq => nomatch hq⟩
     cases ts with
@@ -333,7 +333,7 @@ private theorem RefsBelow.row {cuts : List Nat} (h : RefsBelow n st) (ha : act.2
     (hx : stepActs c fn prog nodeOf frames val st act before sa node store rows ctl = true)
     (hl : stepLeaves c prog val st act before sa node store rows ctl = true) : RowBelow n cuts rows := by
   constructor
-  · intro r ts base hr
+  · intro r ts support hr
     have hm := (stepLeaves_parts hl).refBindsMatch
     unfold refBindsMatch at hm
     rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hm).2 hr with ⟨cap, hc, hname, hmr⟩ | ht
@@ -341,7 +341,8 @@ private theorem RefsBelow.row {cuts : List Nat} (h : RefsBelow n st) (ha : act.2
       · unfold RefCapture.matchesRecord at hmr
         split at hmr
         · contradiction
-        · obtain ⟨l, hl', hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hmr).1
+        · obtain ⟨l, hl', hit⟩ := List.any_eq_true.mp
+            (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hmr).1).1
           exact h.formation ha (checked.bound good hc l hl').known hit
       · rw [hname]
         exact Nat.not_lt_of_le (older k hk)
@@ -463,7 +464,7 @@ theorem CheckedCall.basesOutside {c : Ctx Ty} {store : Store} {sa : AState Ty}
     {fresh : ActId} (h : CheckedCall c val st store act sa b args written off)
     (hb : EntryBindings b store fresh args) (hr : RefsBelow fresh.2 store) (ha : act.2 < fresh.2) :
     BasesOutside b fresh args := by
-  intro x t ht base es hv
+  intro x t ht base es ks hv
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp ht
   obtain ⟨w, hw, _, _, _, _, _, hs, _⟩ := h.atParam hb hk
   have he := Option.some.inj ((hb.lookup hw).symm.trans (hb.lookup hv))
@@ -572,7 +573,7 @@ private theorem written {r : StrandReach} {code : Row P} {acc evs : List RowEven
   | none => cases v <;> first | exact FitsBelow.none | cases hv
   | some ts =>
     obtain ⟨more, hm⟩ := own_execRow_extends _ _ _ _ _ _ _ he
-    have hit : .refBind a.place.root ts v.base ∈ evs := by
+    have hit : .refBind a.place.root ts v.support ∈ evs := by
       rw [hm]
       exact List.mem_append_left _ (List.mem_append_right _ (by simp [RowEvent.ofWrite, hp, hv]))
     obtain ⟨ht, hn⟩ := hb.binds _ _ _ hit
@@ -699,7 +700,7 @@ theorem trackedStore {m : Machine P} (safe : Creation.Safe m) :
 theorem recordedHolder {m : Machine P} (safe : Creation.Safe m)
     {r : Root} {w : Held} {ts : List Place}
     (hr : m.store.root? r = some w) (ht : w.targets = some ts) :
-    ∃ i, lastBind m.trace r = some (i, ts, w.base) := by
+    ∃ i, lastBind m.trace r = some (i, ts, w.support) := by
   obtain ⟨_, tracked⟩ := trackedStore safe
   exact (tracked.refs r w ts hr ht).2
 
@@ -715,10 +716,33 @@ private theorem earlier_not_ended {act : ActId} {u : Store} {r : Root}
     · simp [ha] at he
   | _ => cases he
 
+/-- Every reference an activation below `n` holds depends on key sets
+rooted below it. -/
+def KeysBelow (n : Nat) (store : Store) : Prop :=
+  ∀ r v, RootBelow n r → store.root? r = some v → ∀ q ∈ v.selectors, RootBelow n q.root
+
+/-- A row's store keeps each activation's key sets no newer than it
+(`StackOrder.refsAfterRow`). -/
+theorem keysAfterRow [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+    {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (n : Nat) :
+    KeysBelow n t := by
+  intro r v below hv q hq
+  cases ht : v.targets with
+  | none => cases v <;> simp [Held.targets, Held.selectors] at ht hq
+  | some ts =>
+    obtain ⟨a, x, rfl, roots⟩ := StackOrder.refsAfterRow h run res (ov_root?_mem hv) ht
+    have near := roots.2 q (List.mem_append_right _ hq)
+    cases hr : q.root with
+    | binding b y =>
+      rw [hr] at near
+      exact Nat.lt_of_le_of_lt near.2 below
+    | _ => trivial
+
 /-- Ending the current activation cannot affect a reference still held
 below it. The recorded base matters even if no element was selected. -/
 theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
-    (h : EarlierRefs act.2 m.store) (safe : Creation.Safe m) (s : StrandId) :
+    (h : EarlierRefs act.2 m.store) (keys : KeysBelow act.2 m.store) (safe : Creation.Safe m) (s : StrandId) :
     KeepsHeldValid act.2 m.store m.trace (m.emit s (activationEnd m act)).trace := by
   intro r hr w ts hw ht hv
   obtain ⟨i, last⟩ := recordedHolder safe hw ht
@@ -755,9 +779,12 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
     refine ⟨List.any_eq_false.mpr ?_, ?_, keep⟩
     · intro q hq ended
       exact Bool.false_ne_true ((away q (below.1 q hq)).symm.trans ended)
-    · cases hb : w.base with
-      | none => rfl
-      | some q => exact away q (below.2 q hb)
+    · refine List.any_eq_false.mpr fun q hq ended => ?_
+      have low : RootBelow act.2 q.root := by
+        rcases List.mem_append.mp hq with hb | hk
+        · exact below.2 q (by simpa [Held.support] using hb)
+        · exact keys r w hr hw q hk
+      exact Bool.false_ne_true ((away q low).symm.trans ended)
 
 structure BelowView (n : Nat) (u v : Store) : Prop where
   root : ∀ r, RootBelow n r → v.root? r = u.root? r
@@ -1114,9 +1141,14 @@ private theorem bindingType (tc : TypeCells Ty) (t : Ty) (x : String) :
       | none => rfl
       | some e => exact own_all_congr (fun q hq => h.typed ht (q := q) (hs.2 q hq) tc e)
 
+omit [DecidableEq Ty] in
+private theorem keysLive (hk : KeysBelow n u) {r : Root} (below : RootBelow n r) {w : Held}
+    (hw : u.root? r = some w) : selectorRootsLive v w = selectorRootsLive u w :=
+  own_all_congr fun q hq => by rw [h.get (hk r w below hw q hq)]
+
 include ha hr in
 omit [DecidableEq Ty] in
-private theorem fits {extra : List Place} (outside : Outside n extra)
+private theorem fits (hk : KeysBelow n u) {extra : List Place} (outside : Outside n extra)
     {b : Body Ty} {a : AState Ty} {holes : List Place}
     (hf : fitsIn tc u b act (extra ++ holes) a = true) : fitsIn tc v b act holes a = true := by
   have same (x : String) := h.fit outside (q := Place.binding act x) ha tc holes
@@ -1138,13 +1170,14 @@ private theorem fits {extra : List Place} (outside : Outside n extra)
     | some w =>
       have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hw) ha
       have he := h.selected outside hs tc holes
+      have hl := h.keysLive hk (r := .binding act x) ha hw
       rw [hw] at before
       cases hi : (List.range b.params.length).find? (tempName "arg" · == x) with
       | none => simpa only [hi] using before
       | some i =>
         cases w with
         | owned _ => simpa only [hi, same] using before
-        | ref _ | range _ _ => simpa only [hi, he] using before
+        | ref _ | range _ _ => simpa only [hi, he, hl] using before
 
 include ha in
 omit [DecidableEq Ty] in
@@ -1169,7 +1202,7 @@ private theorem owners {extra : List Place} {b : Body Ty} {a : AState Ty} {holes
     | _ => rfl
 
 include ha hr ht in
-theorem frame {extra : List Place} (outside : Outside n extra)
+theorem frame (hk : KeysBelow n u) {extra : List Place} (outside : Outside n extra)
     {b : Body Ty} {a : AState Ty} {holes releasing : List Place}
     {tr tr' : History} (hv : KeepsHeldValid n u tr tr')
     (hw : rangesWellFormed v = true)
@@ -1178,7 +1211,7 @@ theorem frame {extra : List Place} (outside : Outside n extra)
   have old := hag
   simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at old ⊢
   obtain ⟨⟨⟨hf, ho⟩, ⟨⟨hap, hty⟩, hp, _⟩⟩, _⟩ := old
-  refine ⟨⟨⟨h.fits ha hr outside hf, h.owners ha (extra := extra) ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
+  refine ⟨⟨⟨h.fits ha hr hk outside hf, h.owners ha (extra := extra) ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
     List.all_eq_true.mpr ?_⟩
   · simpa only [rowsApartHeld, h.binding ha] using hap
   · simpa only [refsTyped, entriesTyped, holderTyped, h.bindingType ha hr ht] using hty
@@ -1195,7 +1228,8 @@ theorem frame {extra : List Place} (outside : Outside n extra)
         rw [h.existsAt q (targets.1 q hq)]
         exact List.all_eq_true.mp he q hq
       have hf' : heldFits tc v holes b g.name w = true := by
-        simpa only [heldFits, h.selected outside hs tc holes] using hfit
+        simpa only [heldFits, h.selected outside hs tc holes,
+          h.keysLive hk (r := .binding act g.name) ha hx] using hfit
       simp only [Option.isSome_none, Bool.false_or, h.binding ha, hx, hts,
         h.location ha hr, hl, he', hv (.binding act g.name) ha w ts hx hts ht0, hf', Bool.true_and]
 

@@ -238,9 +238,11 @@ def constantScope (sc : NameScope) (m : ModId) (n : String) : Option NameScope :
   L3.inventoryScope sc.pr sc.l3 sc.p m n (· == .constDecl)
 
 /-- A prelude signature sees the prelude and its own binders. It has no
-source record whose declarations or aliases participate in lookup. -/
-def preludeScope (pr : Modules.Params) (l3 : L3Params) (n : String) (sig : Modules.Sig) : NameScope :=
-  NameScope.of pr l3 default bundleModule default { kind := .func, name := n, header := sig, site := default }
+source record whose declarations or aliases participate in lookup, and
+PRE-1 is read the same way whatever program calls it. -/
+def preludeScope (n : String) (sig : Modules.Sig) : NameScope :=
+  NameScope.of { ownStorageOnHeap := fun _ => false, partStep := fun _ => [] } { opNames := [] }
+    default bundleModule default { kind := .func, name := n, header := sig, site := default }
 
 /-- The interface a group introduction names, with the scope it is read in. -/
 def groupScope (sc : NameScope) (g : Generic) : Option (DeclRef × NameScope) :=

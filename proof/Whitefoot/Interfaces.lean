@@ -221,6 +221,10 @@ structure CallSite where
   callee : String
   args : List CallArg
   starts : Bool := false
+  /-- Each key set a reference argument depends on [PRE-1], by argument index
+  and resolved path. A reference received at entry retains its caller's sets,
+  which no path of this function names. -/
+  selectors : List (Nat × CodePath) := []
   deriving DecidableEq, Repr
 
 /-- What the parts that own them give of a call marked as a guaranteed
