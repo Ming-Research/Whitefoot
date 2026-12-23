@@ -48,7 +48,7 @@ fn step(me: u64, clock: &Clock, tally: &Shared<Tally>, map: &Shared<ConcurrentHa
   let child_tally = shared_share::<Tally>(shared: tally);
   spawn sleep_and_count(clock: move child_clock, tally: move child_tally);
   compute(clock: clock);
-  atomic all = tally {
+  atomic all = &tally^ {
     set all^.plain = all^.plain +wrap 1_u64;
   }
   compute(clock: clock);
@@ -65,7 +65,7 @@ fn step(me: u64, clock: &Clock, tally: &Shared<Tally>, map: &Shared<ConcurrentHa
     }
   }
   compute(clock: clock);
-  atomic all = tally when all^.turn == me {
+  atomic all = &tally^ when all^.turn == me {
     set all^.turns = all^.turns +wrap 1_u64;
     if me == 5_u64 {
       set all^.turn = 0_u64;
@@ -112,12 +112,12 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
     set plain = all^.plain;
     set slept = all^.slept;
   }
-  let entry = 0_u64;
+  let stored = 0_u64;
   let key = &names[0_u64..1_u64];
   atomic slot = &map[key] {
     match slot^ {
       Some(value: seen) => {
-        set entry = seen^;
+        set stored = seen^;
       }
       None() => {
       }
@@ -132,7 +132,7 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   if slept != 24_u64 {
     return exit_status(code: 3_u8);
   }
-  if entry != 24_u64 {
+  if stored != 24_u64 {
     return exit_status(code: 4_u8);
   }
   return exit_status(code: 0_u8);
