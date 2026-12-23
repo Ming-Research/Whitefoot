@@ -376,12 +376,6 @@ theorem within_writes {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body 
   fun e he hw x slot v root q mem =>
     ⟨q, (writeEntry_iff of rows hb names).mpr ⟨e, he, hw, x, slot, v, root, mem⟩, ov_covers_refl q⟩
 
-/-- A place a structural entry selects is one of the row. -/
-theorem structural_writes {tc : TypeCells Ty} {b : Body Ty} {s : Store} {act : ActId} {q : Place}
-    (h : q ∈ writeEntryPlaces s (b.structuralRow tc) act) : q ∈ writeEntryPlaces s b act := by
-  obtain ⟨e, he, hq⟩ := List.mem_flatMap.mp h
-  exact List.mem_flatMap.mpr ⟨e, (List.mem_filter.mp he).1, hq⟩
-
 theorem reached_rows {m : Machine P} (h : R.Reached m) : rowsOnRefParams R.prog = true := by
   have form := h.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form

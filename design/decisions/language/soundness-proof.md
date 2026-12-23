@@ -322,7 +322,7 @@ L3's function argument kinds and all argument scope conclusions take the program
 - rejected: an agent proposed relating expanded function nodes to written tokens without the record shape; the architect rejected it for the owner, because it adds several hundred to over a thousand lines with no known counterexample and may fail on some malformed record.
 
 ### decision l3-argument-kinds-take-construction-headers-as-a-statement
-L3's kinds and scope proof takes as an open statement that every construction a passing declaration makes names an identity with a header, which the draft does not yet give.
+L3's proofs of argument kinds, scope and const receivers take as an open statement that every construction in a passing declaration names an identity with a header, which the draft does not yet give.
 - rejected: an agent proposed rejecting such a callee in the model's argument checks with a rule and condition of its own; the architect rejected it for the owner, because the model would decide language behavior without the specification, and the construction report proof would grow.
 - rejected: an agent proposed a local premise that the constructed type has a header, supplied by four merged consumers; the architect rejected it for the owner, because four merged proofs would change and the scope type proof could not supply it before the draft gives the rule.
 
@@ -357,8 +357,8 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-forty-four-parts
-Part L4's block D has forty-four parts using merged lemmas directly and parallel results only as premises; in 4c, 4d and 6c2, shared checks reach main before independent proofs.
+### decision l4-block-d-is-proved-in-forty-five-parts
+Part L4's block D has forty-five parts using merged lemmas directly and parallel results only as premises; in 4c, 4d and 6c2, shared checks reach main before independent proofs.
 - replaced: part 4c's formed places and entry occupancy as one item was on main; the architect changed it for the owner, because the typing correction and statements reach the boundary proofs first and three proofs proceed at once, at the cost of three shared statements.
 - rejected: an agent proposed the typing correction with the entry-slot proof as one item, and the shape and existence proofs as another; the architect rejected it for the owner, because the correction would wait for the entry-slot proof, and the other two would be written one after the other.
 - rejected: an agent proposed the typing correction and all three proofs as one item; the architect rejected it for the owner, because the correction would reach main last while other parts prove against the old definitions, and the item, 3,000 to 5,000 lines, would be the chapter's longest.
@@ -443,6 +443,11 @@ The last five consequences in part L4's block G have seven parts, one for shared
 Part L4's block H joins four parts by their statements, one each for trace balance and frees, scope exits and returns, handle counts during execution, and equality at termination.
 - replaced: block H as one item in `Handles.lean` was on main; the architect changed it for the owner, because the shared corrections and trace proofs would wait for all the other proofs and the work could not proceed in parallel.
 - rejected: an agent proposed proving four release clauses together and pairing the terminal clause with handle counting; the architect rejected it for the owner, because the shared corrections would arrive later and one item would still have to prove both counting and termination.
+
+### decision l4-frame-proofs-for-several-strands-come-in-four-items
+Part L4's blocks D, F and H reach programs with several strands in four items: first the shared lemmas with goto and creation, then call entry, function return, and release exactly once.
+- rejected: an agent proposed three items, call entry and function return as one; the architect rejected it for the owner, because that item would be large, its finished entry proof would wait for the return's, and the two could not proceed in parallel.
+- rejected: an agent proposed proving all four in one item; the architect rejected it for the owner, because several thousand lines would cost the most in review and rework, a stalled part would hold up the proved ones, and nothing could proceed in parallel.
 
 ### decision l4-realization-for-several-strands-is-built-in-three-items
 Part L4's realization for several strands is built in three items, each merged on its own: starts and joins; atomic statements and further handles; the transcribed first case's instance theorem.
@@ -883,7 +888,9 @@ L4's call typing checks measure arguments against the storage layout independent
 - rejected: an agent proposed adding each type's declared measure fields to the shared type cells; the architect rejected it for the owner, because the layout suffices for the call proof and a larger interface would change the parallel proofs and their fixtures.
 
 ### decision l4-exchange-keeps-its-second-operand-by-a-premise
-L4's argument premise requires that an exchange's first write leave valid the reference its second operand goes through, which OP-11's exclusion of possible ancestry implies.
+L4's argument premise requires every possible pair of an exchange's targets equal or disjoint, as OP-11 does, and the proof derives that the first write keeps the second operand's reference.
+- replaced: requiring only that the first write leave valid the reference the second operand goes through was on main; the architect changed it for the owner, because it refused lawful exchanges of separate places and admitted one whose first target lies inside the second.
+- rejected: an agent proposed keeping that premise beside the check of every pair; the architect rejected it for the owner, because lawful exchanges of two parameters' separate places would stay refused and outside the safety proof, though almost no proof was left to write.
 - rejected: an agent proposed proving the exchange in an item of its own, its selection an open statement until then; the architect rejected it for the owner, because the case is a few hundred lines and the validity proof would get only an implication.
 - rejected: an agent proposed refusing such an exchange in the checker's own exchange step; the architect rejected it for the owner, because the checker would judge a rule of another part and every proof by cases on its exchange step would change.
 
@@ -931,8 +938,9 @@ Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding, 
 - rejected: an agent proposed that part 6 prove that clause from the checker's judgment, part 5's conclusion left as it was; the architect rejected it for the owner, because the merged skeleton would first follow every reference valid so far, and parts 4 and 5 would be restated with it.
 
 ### decision l4-target-identities-are-a-second-invariant
-Part L4's map of what each frame's target identities stand for, taken anew at loop heads, is a second invariant beside the frame invariant, kept in its induction by obligations of its own.
+Part L4's second invariant, with step obligations of its own, maps each frame's target identities, anew at loop heads, and checks what argument temporaries hold, a range's base and key sets included.
 - rejected: an agent proposed adding the fact and its map to the frame invariant's meaning; the owner rejected it, because the conclusions of the merged start, goto and creation blocks and of the scope exit, call and waiting frame blocks in progress would change, the calls' 6,000 lines included.
+- rejected: an agent proposed a separate fact for the temporaries' types, by its own induction; the architect rejected it for the owner, because every kind of step is split again, a change of the machine's steps then changes both, and the last such induction took about 1,000 lines.
 
 ### decision l4-shared-targets-use-declared-storage-types
 L4 keeps the machine's values and checks the same witness from declared roots at the selected place or range base and the storage bases along both the known path and the mapped suffix.
@@ -944,7 +952,7 @@ Part L4's model gives a storage's descriptor words no typed position, and its pr
 - rejected: an agent proposed a statement of its own, with an induction over every step, that no write lands on a descriptor word; the architect rejected it for the owner, because it repeats each block's proofs by kind of step, a form the owner refused for the release block.
 
 ### decision lean-arrivals-list-the-values-their-edges-make
-Each arrival of the Lean model's symbolic code lists the values of its own its edge makes, a loop header's included, each with the root the machine's store holds it at (`Arrive.owns`).
+Each arrival of the Lean model's symbolic code lists the values of its own its edge makes: a call's writes by reference value, all others, a loop header's included, by root.
 - replaced: the run fixture reading a loop header's values of its own from the header itself was on main; the architect changed it for the owner, because the symbolic code then gives them in one place, which the fixtures and part 4's proof read alike.
 - rejected: an agent proposed leaving arrivals unchanged, the fixtures and part 4 each finding from the state the binding each such value is in; the architect rejected it for the owner, because the inference would be written twice and could disagree, and part 4 would compute it in the kernel too.
 
@@ -971,7 +979,7 @@ L4's `RowEditShares` takes equal stack root types for edits and derives atomic b
 - rejected: an agent proposed concluding the witness under the root types before the access; the architect rejected it for the owner, because the next access starts from the root types after it, so the induction would transport them itself and the premise states the same obligation at the statement.
 
 ### decision l4-last-binding-takes-formed-places-as-a-premise
-L4's `RowLastBinding` is proved from `RowSharingInduction` and the open `RowFormedPlacesPresent`, through `rowLastBinding_at`, which reads that statement at the one access.
+L4's `RowLastBinding` is proved from `RowSharingInduction` and `RowFormedPlacesPresent`, through `rowLastBinding_at`, which reads that statement at the one access.
 - rejected: an agent proposed proving in the same item, by induction over every kind of access, that a row keeps the part counts of its local owners; the architect rejected it for the owner, because it overlaps the proof of `RowHeldFit` and is estimated at several thousand lines.
 - rejected: an agent proposed proving existence only for field and payload targets and leaving slot targets open; the architect rejected it for the owner, because `RowLastBinding` would stay unproved for the slot references of most real code, and the result could not be composed with the rest.
 
@@ -979,3 +987,9 @@ L4's `RowLastBinding` is proved from `RowSharingInduction` and the open `RowForm
 L4 proves a binding leaves its selected slots filled if valid references' and reached parameters' qualifying slots are filled at its event's start, and `RowBindingOccupied` if so at every boundary.
 - rejected: an agent proposed proving the same step but writing every valid reference's event-start occupancy into `RowBindingOccupied` itself; the architect rejected it for the owner, because the statement would be weaker than its name says and its other users would read it changed.
 - rejected: an agent proposed carrying occupancy from the row's entry through every access here; the architect rejected it for the owner, because it must wait for the boundary statement's survival conditions to be relaxed, repeats most of its induction, and needs a premise on the open atomic state.
+
+### decision safety-statement-takes-the-source-reading-as-a-parameter
+The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acceptance and execution read of a source; what their proofs choose is a separate `Witness` that no statement names.
+- rejected: an agent proposed one parameter for the reading and the proofs' data; the architect rejected it for the owner, because whoever checks the guarantees would check that data too, and changing it would change the three statements and the items that depend on them.
+- rejected: an agent proposed taking the reading's faithfulness as a hypothesis; the architect rejected it for the owner, because a loose one makes the statements false of a bad reading, and a tight one hides what the construct table still owes, so it would look guaranteed.
+- rejected: an agent proposed waiting for the concrete reading of any source; the architect rejected it for the owner, because about 20 dependent items would wait with it, and whether the chapters' premises fit together would show only then.

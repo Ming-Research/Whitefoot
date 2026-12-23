@@ -4,8 +4,10 @@ pub(crate) use super::cell_content::{CellContent, ExclusiveContent};
 
 mod atomic;
 mod mentions;
+mod subscript;
 pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
 pub(crate) use mentions::{FunctionMentions, expression_children};
+pub(crate) use subscript::CheckedPlaceSubscript;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FunctionId(pub(crate) u32);
@@ -2079,26 +2081,6 @@ pub(crate) enum CheckedPlaceStep {
     Subscript(Box<CheckedPlaceSubscript>),
 }
 
-/// One subscript occurring inside a storage place [MSR-1, OP-4].
-///
-/// The offset is a logical one and its obligation is against the base's `len`
-/// [WIN-1]; the storage it selects is slot `(r.head + i) mod r.cap`, which the
-/// lowering computes and no rule of the overlap relation mentions.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedPlaceSubscript {
-    /// The base this subscript indexes. Its measure-table row is what the
-    /// [OP-4] obligation `i < r.len` is stated against [MSR-1, WIN-1].
-    pub(crate) base_type: CheckedType,
-    /// The [TYPE-9] element type the subscript selects.
-    pub(crate) element_type: CheckedType,
-    pub(crate) offset: CheckedExpression,
-    pub(crate) obligation: crate::NodePath,
-    pub(crate) target_domain: CheckedTargetDomainObligation,
-    /// [REF-1] the immutable value this index expression produced when the
-    /// place was formed, which is what [OWN-7] and [ENT-5] read.
-    pub(crate) captured: super::places::CapturedValue,
-}
-
 impl CheckedContainerRoot {
     pub(crate) const fn binding(&self) -> Option<BindingId> {
         match self.root {
@@ -2308,6 +2290,9 @@ impl CheckedPlaceStep {
             },
             Self::Measure(measure) => super::goal::GoalProjection::Measure(*measure),
             Self::BoxReferent(_) => super::goal::GoalProjection::Deref,
+            Self::Subscript(index) if index.selects_entries() => {
+                super::goal::GoalProjection::Entries(index.captured)
+            }
             Self::Subscript(index) => {
                 super::goal::GoalProjection::Subscript(index.captured.goal_identity())
             }
@@ -2323,7 +2308,7 @@ impl CheckedPlaceStep {
             },
             Self::Measure(measure) => super::places::PlaceStep::Measure(*measure),
             Self::BoxReferent(_) => super::places::PlaceStep::Deref,
-            Self::Subscript(index) => super::places::PlaceStep::Index(index.captured),
+            Self::Subscript(index) => index.place_step(),
         }
     }
 }
@@ -2592,7 +2577,7 @@ pub(crate) enum CheckedExpression {
         /// Resolved places at formation, including every alternative
         /// of a reference. Split lowering refines captured places from the
         /// body's completed write footprint without resolving aliases again.
-        write_places: Vec<super::places::ResolvedPlace>,
+        write_places: super::places::Places,
     },
     /// The referent value read through such a holder [TYPE-7]. The holder
     /// itself stays a distinct expression, so lowering never has to guess
@@ -3146,7 +3131,6 @@ pub(crate) struct CheckedHeldCall {
     pub(crate) requirement: NodePath,
     /// None denotes the enclosing callable's symbolic caller statement.
     pub(crate) atomic: Option<NodePath>,
-    pub(crate) protected: Vec<super::places::ResolvedPlace>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3216,7 +3200,7 @@ pub(crate) struct CheckedFunction {
     /// owned bindings, constants or immutable incoming-reference anchors,
     /// never mutable reference-holder links to expand again. This inventory is
     /// not authority for the holder's target at any particular program point.
-    pub(crate) reference_origins: Vec<Vec<super::places::ResolvedPlace>>,
+    pub(crate) reference_origins: Vec<super::places::Places>,
     /// Whether the independently established body-entry requirements close to
     /// a contradiction. The contradiction is retained proof metadata.
     pub(crate) body_disposition: CheckedBodyDisposition,

@@ -184,7 +184,7 @@ private theorem paired_refs (ps : List (String × Ty × BindMode)) (front back :
 
 /-- The second part of the argument list contains the very same
 references as the first, in reference-parameter order. -/
-private theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
+theorem entry_pair {b : Body Ty} {args : List (String × Held)} {x : String} {t : Ty}
     (hn : args.map Prod.fst = b.boundNames) (hm : entryArgsMatch b args = true)
     (hp : (x, t, BindMode.ref) ∈ b.params) :
     ∃ v : Held, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets.isSome = true := by
@@ -310,7 +310,7 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
 
-private theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
+theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
     (∃ t, (x, t, BindMode.own) ∈ b.params) ∨
       ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) := by
   rcases List.mem_append.mp hx with hp | hs
@@ -2358,7 +2358,7 @@ private theorem earlier_writes (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace T
 /-- A structural write tests every resolution against every possible target
 and every key set a holder depends on. A holder that survives that fold passed
 each test. -/
-private theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
+theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     (hg : g ∈ (writeEffect c sa p).holders) (hv : g.invalid = none)
     (structural : ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false) :
     ∀ w ∈ resolve sa p, (∀ l ∈ g.targets, mayProperPrefix c.tc c.proves w l = false) ∧
@@ -2394,7 +2394,7 @@ private def PassedWrite (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (g : Holder
 
 private abbrev callWindow (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
   fun s (x, w, k) => endWindowRefs c s x w fun xl t =>
-    callKeeps c k xl t
+    callKeeps c s k xl t
 
 private theorem earlier_windows (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace Ty)) :
     EarlierSources a ((windowChanges c ws).foldl (callWindow c) a) := by
@@ -3806,7 +3806,7 @@ private theorem selectedRoot {act : ActId} {l : Loc Ty} {x : Place}
 An exact page capture may be shorter than the current page. In that
 case only the empty suffix projects storage and the captured elements
 are already selected by the path. A cover keeps its anchor. -/
-private theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place} {d : RowPath}
+theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place} {d : RowPath}
     (hit : locHolds tc val st act l (v.targets.getD []) v.base = true)
     (hq : q ∈ heldRowPlaces d (some v)) :
     concretizesB tc val st act (l.extend (d.steps.map RowStep.toStepR)) q = true := by
@@ -3869,22 +3869,6 @@ theorem localWriteRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Opti
     l.root = .binding name := by
   have hd := resolvedBeforeRow (l := l) (d := d) (Bool.and_eq_true_iff.mp under).1
   exact localSelectionRoot hd hit hx passed root
-
-/-- Follow the successful substituted selection back to the prefix
-the caller's row covers, just as for a direct write. -/
-theorem attributedCover {act : ActId} {l : Loc Ty} {v : Held} {q : Place}
-    {pr : Query Ty → Bool} {row : List RowEntry} {d : RowPath}
-    (hit : locHolds tc val st act l (v.targets.getD []) v.base = true)
-    (hq : q ∈ heldRowPlaces d (some v))
-    (under : underRow tc pr row true (l.extend (d.steps.map RowStep.toStepR)) = true)
-    (outside : OutsideActivation act q ∨ ∃ c, q.root = .constant c) :
-    ∃ e ∈ row, e.cat = .writes ∧
-      ∃ z ∈ heldRowPlaces e.path (st.root? (.binding act (entryName e.path.param))), z.covers q = true := by
-  have conc := writeSelection hit hq
-  obtain ⟨e, he, hw, _, z, hz, covers⟩ := selectedEntry under conc
-    (outside.imp id fun ⟨_, root⟩ => constantSelected under conc root)
-  rw [selPlaces_entry] at hz
-  exact ⟨e, he, hw, z, hz, covers⟩
 
 end
 

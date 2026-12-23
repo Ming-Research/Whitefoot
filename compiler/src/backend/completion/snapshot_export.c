@@ -200,6 +200,29 @@ static void snap_body_word(snap_writer *writer, uint64_t n, unsigned width) {
     snap_body(writer, bytes, width);
 }
 
+/* A scalar's stored bytes. A float type has one NaN, whatever bits its stored
+ * encoding has, so every NaN is written as 0x7fc00000 or 0x7ff8000000000000
+ * [SNAP-2]. The bits are tested as an integer: no float is loaded here. */
+static void snap_scalar(snap_writer *writer, const wf_snapshot_type *type,
+                        const unsigned char *data) {
+    if (type->tag == 9) {
+        uint32_t bits;
+        memcpy(&bits, data, sizeof(bits));
+        if ((bits & UINT32_C(0x7fffffff)) > UINT32_C(0x7f800000)) {
+            snap_body_word(writer, UINT32_C(0x7fc00000), 4);
+            return;
+        }
+    } else if (type->tag == 10) {
+        uint64_t bits;
+        memcpy(&bits, data, sizeof(bits));
+        if ((bits & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000)) {
+            snap_body_word(writer, UINT64_C(0x7ff8000000000000), 8);
+            return;
+        }
+    }
+    snap_body(writer, data, type->width);
+}
+
 static const unsigned char *snap_element(const wf_snapshot_type *type,
                                         const unsigned char *data, uint64_t i) {
     if (type->shape == WF_SNAPSHOT_SEGMENTS) {
@@ -340,7 +363,7 @@ static void snap_encode(snap_writer *writer, const wf_snapshot_type *root,
             frame->state = 1;
             switch (type->shape) {
             case WF_SNAPSHOT_SCALAR:
-                snap_body(writer, frame->data, type->width);
+                snap_scalar(writer, type, frame->data);
                 --depth;
                 continue;
             case WF_SNAPSHOT_BOX:

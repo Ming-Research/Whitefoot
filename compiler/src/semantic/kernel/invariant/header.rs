@@ -238,6 +238,7 @@ fn judge_input(
             guarded: None,
             site: Some(member.site.clone()),
             clause: Some(member.contract.spelling.clone()),
+            relation: Some(member.site.clone()),
             drafts: Vec::new(),
         };
         let Some(record) = member.record else {
