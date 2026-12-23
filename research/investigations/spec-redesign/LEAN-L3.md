@@ -175,8 +175,10 @@ constructs an instance with an empty function list. Recording nested
 bindings only in the FN-6 graph would still miss the leaf in the closure.
 
 Before the [short-walk correction](#short-walks-1062), `check` consumed
-`entryConditions` even if `closureEnds` was false. The hypotheses of `ComposedClosureDefined` and
-`NoHeapClosureSound` in `Modules/Statements.lean` concern that same walk.
+`entryConditions` even if `closureEnds` was false. `ComposedClosureDefined` and
+`NoHeapClosureSound` in `Modules/Statements.lean` then took the walk's end as a
+premise. Acceptance now gives it (`composeEntries_accept`), and #515 proves both
+without that premise.
 Existence of some larger fuel in the two chapter 6 statements alone
 cannot justify using a prefix. Also, `check` can return acceptance when
 there are no named entries. There is then no selected entry to check.
@@ -594,8 +596,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   const argument slots an instance check reads, and no module judgment.
   #1043 derives the TYPE-12 parameters on each side in
   `EntryInputsIndependent` and supplies `Modules.EntryInputsAgree` through
-  `ActualEntryChecks`. #515 applies L13's `EntriesIndependent` to these
-  two operations to preserve `entryConditions` and `composes` for that entry.
+  `ActualEntryChecks`. L13's `EntriesIndependent`, which #515 proves in
+  `Modules/CompositionProof.lean`, turns these two operations into equal
+  `entryConditions` and `composes` for that entry.
 - `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`, which
   `Segments.lean` proves ([Segment readback](#segment-readback-1068)).
   #1069 takes any reader of the segment metadata for `rowCells`.
@@ -3627,9 +3630,10 @@ Since #766 the prelude is PRE-1's 47 records, which no parameter can
 replace. `preludeScope` takes only the name and the signature, so typing,
 `resultTemplates`, FN-4 and the supplied call boundary read every PRE-1
 signature in one scope. `SignatureTypes` no longer takes the program's
-parameters. The prelude half of `RowsInDomain` is the open statement
-`PreludeSignatureTypes`, and `fixture_rows` proves the operation half from
-it. The six-entry provisional table that the earlier proof enumerated no
+parameters. The prelude half of `RowsInDomain` is the statement
+`PreludeSignatureTypes`, which #515 proves in
+`TypeProof/PreludeSignatures.lean`, and `fixture_rows` adds the operation
+half. The six-entry provisional table that the earlier proof enumerated no
 longer exists. The controls for an unknown or bare `Option` result now
 refute `SignatureTypes` directly, since no fixture can substitute a
 signature.
@@ -6220,7 +6224,8 @@ rows that name each other and MOD-10 for a `std` graph that binds a package,
 and pass after it, with every conformance case's verdict unchanged
 ([run 49640290337](https://github.com/Ming-Research/Whitefoot/actions/runs/49640290337)).
 Part L13's `Modules.StdVerdictIndependentOfProgram` takes as a premise that
-the `std` graph binds no package; an accepted program now gives it.
+the `std` graph binds no package; an accepted program now gives it. #515
+proves the statement in `Modules/Locality.lean`.
 
 **Witnesses against `InstancesFinite` as #505 merged it.**
 
@@ -7423,7 +7428,8 @@ in place of the removed `WrittenValues`.
 two programs, any module and fixed suppliers, equal `ScopeView.of
 closureScope` must give a permutation of each judgment's entire list
 of rejections, including repeated sites. This is the premise of
-`ModuleVerdictReadsOnlyInterfaces` in `Modules/Statements.lean`. For a
+`ModuleVerdictReadsOnlyInterfaces` in `Modules/Statements.lean`, which
+#515 proves in `Modules/Locality.lean`. For a
 change of the own graph's entries with both graphs formed, each list on
 the typed inputs must agree in order (`TypeProof/Sources.lean`,
 `EntryJudgmentsIndependent`). Neither comparison assumes acceptance.
