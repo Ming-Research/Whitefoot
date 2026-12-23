@@ -154,6 +154,23 @@ private def calls : List Trial := [
 
 #eval report "calls over runs" calls
 
+/-! ## Endpoints that select no run [REF-4]
+
+`lo <= hi` and `hi <= x.len` are proved before the step, so no accepted
+program forms these. The machine stops at the first two; at a run past an
+array it takes no length, and the comparison has no content for the run. -/
+
+private def outOfBounds (range : String) (above : List String := []) : List String :=
+  match treeOf (program "" (["  let v = array_filled::<u64, 3>(value: 1_u64);"] ++ above ++ [s!"  let last = &{range};", "  let x = 0_u64;"])) with
+  | none => ["the text derives no tree"]
+  | some tree => runProblems tree (symOf tree)
+
+#guard !(outOfBounds "v[2_u64..1_u64]").isEmpty
+#guard !(outOfBounds "part^[0_u64..3_u64]" ["  let part = &v[1_u64..3_u64];"]).isEmpty
+#guard !(outOfBounds "v[2_u64..4_u64]").isEmpty
+#guard (outOfBounds "v[2_u64..3_u64]").isEmpty
+#guard (outOfBounds "part^[0_u64..2_u64]" ["  let part = &v[1_u64..3_u64];"]).isEmpty
+
 /-! ## Control -/
 
 /-- The code that takes a part of a run as if it were a part of the array. -/

@@ -172,6 +172,43 @@ private def returned : List Trial := [
 
 #eval expectNone "values that leave an atomic block" (returned.flatMap Trial.failures)
 
+/-! ## References and nested initializers
+
+A delivery's receiver outlives the block and the statement [GIVE-1]; a
+reference to a place outside the block stays usable after it [REF-2]. -/
+
+private def ones := "let v = array_filled::<u64, 3>(value: 1_u64);"
+private def markDecl := fnText "mark(part: &[u64]) -> made: u64 writes(part)" ["set part^[0_u64] = 9_u64;", "return 3_u64;"]
+
+private def references : List Trial := [
+  trial "a run delivered out of the block, then written"
+    [ones, "let part = if 1_u64 == 1_u64 {", "  atomic value = &cell {", "    set value^ = 2_u64;", "    give &v[value^..3_u64];", "  }",
+     "} else {", "  give &v[0_u64..1_u64];", "}", "set part^[0_u64] = 9_u64;", "let a = v[2_u64];", "let b = v[0_u64];"]
+    2 [("a", 9), ("b", 1)],
+  trial "a run delivered out of the block, then passed to a writer"
+    [ones, "let part = if 1_u64 == 1_u64 {", "  atomic value = &cell {", "    give &v[1_u64..3_u64];", "  }",
+     "} else {", "  give &v[0_u64..1_u64];", "}", "mark(part: part);", "let a = v[1_u64];", "let b = v[0_u64];"]
+    3 [("a", 9), ("b", 1)] markDecl,
+  trial "a reference to a field delivered out of the block, then written"
+    ["let p = Pair(left: 1_u64, right: 2_u64);", "let x = if 1_u64 == 1_u64 {", "  atomic value = &cell {", "    give &p.left;", "  }",
+     "} else {", "  give &p.right;", "}", "set x^ = 9_u64;", "let a = p.left;", "let b = p.right;"]
+    3 [("a", 9), ("b", 2)] DeclaredPlaces.pairDecl,
+  trial "a run formed and written in the block, left by a continue"
+    [ones, "for (i in 0_u64..2_u64) {", "  atomic value = &cell {", "    let part = &v[i..3_u64];", "    set part^[0_u64] = value^;",
+     "    set value^ = value^ +wrap 1_u64;", "    continue;", "  }", "}", "let a = v[0_u64];", "let b = v[1_u64];", "let c = v[2_u64];"]
+    5 [("a", 3), ("b", 4), ("c", 1)],
+  trial "a delivery through two initializers, last in a loop"
+    ["let total = 0_u64;", "for (i in 0_u64..2_u64) {", "  let y = if i == 0_u64 {", "    let x = if i == 0_u64 {", "      atomic value = &cell {",
+     "        set value^ = 4_u64;", "        give value^;", "      }", "    } else {", "      give 1_u64;", "    }", "    give x;", "  } else {",
+     "    atomic value = &cell {", "      give value^;", "    }", "  }", "  set total = total +wrap y;", "}"]
+    4 [("total", 8)],
+  trial "a delivery past an inner initializer's block"
+    ["let y = if 1_u64 == 1_u64 {", "  let k = 5_u64;", "  loop {", "    atomic value = &cell {", "      if value^ == 4_u64 {", "        give k;",
+     "      }", "      set value^ = 4_u64;", "    }", "  }", "} else {", "  give 1_u64;", "}"]
+    4 [("y", 5)]]
+
+#eval expectNone "references and nested deliveries out of an atomic block" (references.flatMap Trial.failures)
+
 /-! ## Handles released on the way out [STOR-3]
 
 `leaves` holds a handle of the object bound outside the atomic statement and
