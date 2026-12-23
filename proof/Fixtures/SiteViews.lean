@@ -74,8 +74,6 @@ def viewCount (n : Nat) : Option Nat :=
   | .run ms => some ms.length
   | _ => none
 
-#eval calledSiteCode.sites
-#eval launches calledSiteCode {} 200 (Machine.start calledSiteCode)
 
 -- The views give the root's first site three members and its second two; the
 -- execution launches two and then three.
