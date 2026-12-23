@@ -21,20 +21,20 @@ theorem lookupRecord (rs : List (FileId × RecordView)) (f : FileId) :
     obtain ⟨k, r⟩ := pair
     cases h : f == k <;> simp [List.lookup, h, ih]
 
-private theorem view (p : Modules.Program) (f : FileId) :
+theorem view (p : Modules.Program) (f : FileId) :
     p.untyped.view f = (p.view f).untyped := by
   unfold Modules.Program.view Modules.Program.untyped
   rw [lookupRecord]
   cases p.records.lookup f <;> rfl
 
-private theorem decls (r : RecordView) : r.untyped.decls = r.decls.map DeclView.untyped := by
+theorem decls (r : RecordView) : r.untyped.decls = r.decls.map DeclView.untyped := by
   simp only [RecordView.decls, RecordView.untyped, Modules.itemDecls, List.filterMap_map,
     List.map_filterMap]
   congr 1
   funext i
   cases i <;> rfl
 
-private theorem aliases (r : RecordView) : r.untyped.aliases = r.aliases := by
+theorem aliases (r : RecordView) : r.untyped.aliases = r.aliases := by
   simp only [RecordView.aliases, RecordView.untyped, List.filterMap_map]
   congr 1
   funext i
@@ -187,7 +187,7 @@ private theorem locals (r : RecordView) : r.untyped.locals = r.locals := by
 
 private theorem records (p : Modules.Program) (n : ModId) : p.untyped.recordsOf n = p.recordsOf n := rfl
 
-private theorem inventory (p : Modules.Program) (n : ModId) :
+theorem inventory (p : Modules.Program) (n : ModId) :
     Modules.inventory p.untyped n = (Modules.inventory p n).map (fun x => (x.1, x.2.untyped)) := by
   let erase := fun x : FileId × DeclView => (x.1, x.2.untyped)
   have all : ((p.untyped.recordsOf n).flatMap fun f => (p.untyped.view f).decls.map (f, ·)) =
@@ -221,12 +221,12 @@ private theorem aliasDecl (p : Modules.Program) (n : ModId) (f : FileId) (dst : 
   rw [eq, List.find?_map]
   <;> rfl
 
-private def eraseTarget : Modules.Target → Modules.Target
+def eraseTarget : Modules.Target → Modules.Target
   | .decl ref d => .decl ref d.untyped
   | .variant ref d name => .variant ref d.untyped name
   | t => t
 
-private def eraseAlias : AliasResult → AliasResult
+def eraseAlias : AliasResult → AliasResult
   | .target t => .target (eraseTarget t)
   | .fails s => .fails s
   | .notNameable n => .notNameable n
@@ -234,7 +234,7 @@ private def eraseAlias : AliasResult → AliasResult
 private theorem domains (t : Modules.Target) : (eraseTarget t).domains = t.domains := by
   cases t <;> rfl
 
-private theorem target (p : Modules.Program) (n : ModId) (f : FileId) (a : AliasView) :
+theorem target (p : Modules.Program) (n : ModId) (f : FileId) (a : AliasView) :
     Modules.aliasTarget p.untyped n f a = eraseAlias (Modules.aliasTarget p n f a) := by
   simp only [Modules.aliasTarget, home, aliasDecl,
     show ∀ b, p.untyped.recordRoot n b = p.recordRoot n b from fun _ => rfl,
@@ -260,7 +260,7 @@ private theorem target (p : Modules.Program) (n : ModId) (f : FileId) (a : Alias
         simp only [Option.map_some, Option.map_none, DeclView.untyped] <;>
         repeat' first | rfl | split
 
-private theorem collision (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
+theorem collision (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
     (earlier : List AliasView) (a : AliasView) (t : Modules.Target) :
     Modules.aliasCollision pr p.untyped n f earlier a (eraseTarget t) =
       Modules.aliasCollision pr p n f earlier a t := by
@@ -291,7 +291,7 @@ theorem mod4 (pr : Modules.Params) (clean : Modules.mod4 pr q m = []) :
   cases eq : Modules.aliasTarget q m f ia.2 <;>
     simp only [eq, eraseAlias, collision] at clean ⊢ <;> assumption
 
-private theorem path (p : Modules.Program) (n : ModId) (f : FileId) (dom : Domain) (a : Modules.Path)
+theorem path (p : Modules.Program) (n : ModId) (f : FileId) (dom : Domain) (a : Modules.Path)
     (s : Modules.Site) : Modules.mod5Path p.untyped n f dom a s = Modules.mod5Path p n f dom a s := by
   simp only [Modules.mod5Path, prefixEq, lookup, show p.untyped.stdRoot = p.stdRoot from rfl,
     show ∀ b, p.untyped.mayName n b = p.mayName n b from fun _ => rfl]
@@ -447,7 +447,7 @@ private theorem resolve (pr : Modules.Params) (p : Modules.Program) (n : ModId) 
     | some => rfl
     | none => simp only [Option.map_none]; split <;> rfl
 
-private theorem resolvedPath (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
+theorem resolvedPath (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
     (dom : Domain) (a : Modules.Path) :
     Modules.resolvePath pr p.untyped n f dom a =
       (Modules.resolvePath pr p n f dom a).map eraseTarget := by

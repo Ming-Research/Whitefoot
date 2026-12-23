@@ -9,9 +9,9 @@ Under MOD-15 a defined function's interface declaration asks no failed const
 question where its definition asks none (`boundaryConstsQuiet`), and at each
 position the two have a const parameter of one integer type or neither has a
 const parameter of an integer type (`boundaryConstTypes`). An integer type is
-one primitive token, which reads alike in every scope. Any other type could
-name a const below zero, whose written name `elabCTerm` keeps, and the two
-headers may write different aliases of one const. -/
+one primitive token, which reads alike in every scope. No other type is
+compared here, since a supplied argument admits only an integer type
+[CONST-1]. -/
 
 namespace Kernel
 namespace L3
