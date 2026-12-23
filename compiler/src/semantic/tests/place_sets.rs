@@ -736,7 +736,7 @@ fn two_sets_are_compared_without_the_sets_of_their_histories() {
 fn every_change_of_a_set_is_that_of_its_places() {
     let mut random = Lcg(17);
     let (mut changed, mut contained, mut missing, mut rewritten) = (0, 0, 0, 0);
-    let (mut found, mut narrowed, mut reselected) = (0, 0, 0);
+    let (mut found, mut narrowed, mut reselected, mut shared_steps) = (0, 0, 0, 0);
     for case in 0..3000 {
         let sets = Arc::new(PlaceSets::default());
         let [(one, _), (other, _)] = references(&mut random, &sets);
@@ -919,6 +919,22 @@ fn every_change_of_a_set_is_that_of_its_places() {
             "case {case}"
         );
         assert_eq!(edges(&covering), edges(&one.list), "case {case}");
+        // What a header reads below each root passes each step the places
+        // below that root pass. The set's covering places do not, where two
+        // roots share a step.
+        for described in one.set.described() {
+            let below = |places: &[ResolvedPlace]| {
+                let root = &described.path;
+                let same = |place: &&ResolvedPlace| {
+                    place.root == root.root && place.atomic_aliases == root.atomic_aliases
+                };
+                edges(&places.iter().filter(same).cloned().collect::<Vec<_>>())
+            };
+            let expected = below(&one.list);
+            assert_eq!(edges(&described.crossed), expected, "case {case}");
+            assert_eq!(below(&described.crossed), expected, "case {case}");
+            shared_steps += usize::from(below(&covering) != expected);
+        }
         assert_eq!(covering.first(), one.list.first(), "case {case}");
         assert_eq!(
             one.set.steps().into_iter().collect::<HashSet<_>>(),
@@ -928,8 +944,9 @@ fn every_change_of_a_set_is_that_of_its_places() {
     }
     assert!(changed >= 100, "{changed} sets changed");
     eprintln!(
-        "{contained} other sets the same, {missing} told apart without a dropped arm, {rewritten} the same after a write, {found} first places past a first arm, {narrowed} sets with some of their places left out, {reselected} the same by their sources"
+        "{contained} other sets the same, {missing} told apart without a dropped arm, {rewritten} the same after a write, {found} first places past a first arm, {narrowed} sets with some of their places left out, {reselected} the same by their sources, {shared_steps} roots whose steps the covering places pass for another root alone"
     );
+    assert!(shared_steps >= 20, "{shared_steps}");
     assert!(narrowed >= 100 && reselected >= 100);
     assert!(contained > 0 && missing >= 20 && rewritten >= 100 && found >= 100);
 }

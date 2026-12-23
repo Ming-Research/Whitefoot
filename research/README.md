@@ -264,6 +264,10 @@ the work-branch and merge boundary.
 - [How the new checker names the lengths the storage rows leave](investigations/storage-row-lengths/README.md):
   the values one read forms after rounds of `append` and `split_off`, with
   each length a new value or the sum its row gives.
+- [What the new checker does not prove downstream](investigations/downstream-gaps/README.md):
+  each obligation and loop permission of Firn, Halo and Snowghost that only
+  the active checker grants, with its cause, a minimal program and the form to
+  write instead where the draft drops the old one.
 - [Facts one iteration of a loop does not have](investigations/apart-iteration-facts/README.md):
   the programs whose permitted loops raced or read out of bounds because a
   proof used what earlier iterations establish, the cause, and the downstream

@@ -1311,7 +1311,8 @@ impl<'s, 'f> Former<'s, 'f> {
         })
     }
 
-    /// Each join's one choice [DER-1]: for each input, the selector at that
+    /// Each join's one choice [DER-1]: for each input the join does not leave
+    /// out [STATE-4], the selector at that
     /// input, each joined value the one that input passes, and the facts that
     /// input's conditions give; or the join bypassed. It names the values it
     /// defines and those its inputs' facts name. A join some of whose inputs
@@ -1324,7 +1325,8 @@ impl<'s, 'f> Former<'s, 'f> {
             let arms = self.state.arm_sources(join).len();
             let selector = Lin::atom(self.atom_at(copy, AtomKey::Selector(join))?);
             let mut alternatives = Vec::with_capacity(arms + 1);
-            for arm in 0..=arms {
+            let left_out = self.state.left_out(join).to_vec();
+            for arm in (0..=arms).filter(|arm| !left_out.contains(arm)) {
                 let mut case = vec![Literal::equal(&selector, &Lin::constant(Num::from(arm as i128)))];
                 if arm < arms {
                     for (value, inputs) in &cases.values {

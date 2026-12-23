@@ -97,7 +97,7 @@ def machines (code : SourceCode) : List (Machine SourcePt) :=
 
 /-- A call's result is a value of its own [CALL-6]: read it from the
 returning row, as `SecondCaseWalk.advance` does. -/
-def returnedWitness {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : FactsCarry)
+def returnedWitness {C : Type} [Code C SourcePt] {σ : StateSetting} (code : C) (c : SrcCode σ) (k : FactsCarry)
     (sa : StepArrival SourcePt) : Option (ActId × Wit) := do
   let .back := sa.how | none
   let act := sa.frame.act
@@ -109,9 +109,11 @@ def returnedWitness {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k 
   let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
   return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
 
-/-- What fails of STATE-1 along the run of a code's `main`. -/
-def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ) : List String :=
-  let ms := machines code
+/-- What fails of STATE-1 along the run of a code's `main`, at the run's
+machines as `alter` gives them. -/
+def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
+    (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
+  let ms := (machines code).map alter
   let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf v == some 0) then []
     else ["the run does not end with status 0"]
   match ms with
@@ -124,13 +126,14 @@ def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ) : L
       factsFrom F k.records wits k.problems arrivals next
     ended ++ last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
 
-/-- What fails of STATE-1 along the run of `main` under a symbolic code. -/
-def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) (prm : RowParams := params) :
-    List String :=
+/-- What fails of STATE-1 along the run of `main` under a symbolic code, at
+the run's machines as `alter` gives them. -/
+def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) (prm : RowParams := params)
+    (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
   let src := readSource tree
   runProblemsOf { source := src, params := prm }
     ({ src, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding } :
-      FactsSpec (sourceStateSettingOf (typeDeclsOf tree)))
+      FactsSpec (sourceStateSettingOf (typeDeclsOf tree))) alter
 
 /-- What fails of a symbolic code beside its run: the first two of its
 transfers that are not formed (`SrcCode.premiseProblems`), which
@@ -811,8 +814,8 @@ private def loopProblems : List String :=
 /-! ### References to a run [REF-4]
 
 Element 0 of the run `v[1..3]` is `v[1]`, so no edge may take the run for the
-whole of `v`. The symbolic code has no edge for the `let` that forms a run, so
-these read the later statement's own edges. -/
+whole of `v`. These read the later statement's own edges; `PartEdges.lean`
+compares programs that form, read and write a run with their symbolic code. -/
 
 private def runDecl := "fn clear(part: &[u64]) -> result: unit writes(part) {\n  set part^[0_u64] = 9_u64;\n  return unit;\n}\n\n"
 
