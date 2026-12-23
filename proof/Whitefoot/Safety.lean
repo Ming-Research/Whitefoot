@@ -1,4 +1,5 @@
 import Whitefoot.StateAcceptance
+import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
 import Whitefoot.SourceViews
