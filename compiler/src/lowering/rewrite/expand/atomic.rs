@@ -411,6 +411,22 @@ impl<'a> Expansion<'_, '_, 'a> {
             .collect()
     }
 
+    /// The places the statement `region` reaches before a statement inside
+    /// it can take their locks: those of its own expressions and, where it
+    /// is a split loop, of its whole body [SHARE-3, PAR-2].
+    fn reaches(&self, region: IrRegionId) -> Result<Vec<Root>, RewriteFailure> {
+        let statement = self.statement(region)?;
+        let mut roots = Vec::new();
+        statement_bindings(statement, &mut roots);
+        if self.split.contains(&region) {
+            let CheckedStatement::CountedRange { body, .. } = statement else {
+                return Err(RewriteFailure::malformed());
+            };
+            block_bindings(body, &mut roots);
+        }
+        Ok(roots)
+    }
+
     /// Expands the atomic statement `region` and gives its lock ledger.
     fn atomic(&mut self, region: IrRegionId) -> Result<AtomicLedger, RewriteFailure> {
         let CheckedStatement::Atomic {
@@ -762,8 +778,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         // reaches, and each exit gives up every group.
         for inner in self.inner_statements(region) {
             let checked = self.statement(inner)?;
-            let mut roots = Vec::new();
-            statement_bindings(checked, &mut roots);
+            let roots = self.reaches(inner)?;
             let reached = statement.reached(&roots);
             let mut blocks = Vec::new();
             if let Some(last) = reached.last().copied() {
