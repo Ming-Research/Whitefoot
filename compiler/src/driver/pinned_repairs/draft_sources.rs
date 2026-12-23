@@ -600,6 +600,50 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    // [REL-6, DIAG-5] a requirement states what a parameter held at entry, so
+    // the requirement offered after the function has assigned one states the
+    // value it assigned and does not name it.
+    RepairPair {
+        name: "draft-source-range-requirement-of-an-assigned-argument.wf",
+        rejected: br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure {
+  set n = 4_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "add `requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;` to the function, so that each caller establishes it",
+        ],
+        repaired: &[br#"fn need(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < n;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64], n: u64) -> result: unit pure contract {
+  requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64;
+} {
+  set n = 4_u64;
+  need(v: v, n: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // [REL-6] a callee's range requirement, spelled over the caller's
     // argument, with its first conclusion not derived.
     RepairPair {
