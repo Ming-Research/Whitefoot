@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CallReturn
 import Whitefoot.OwnProofs.ExitHolding
 import Whitefoot.OwnStatements
 
@@ -274,7 +275,8 @@ theorem ret_last {r : List Owned} (h : applyControl env m1 st f [] (.ret r) accs
        exact .inr (.inr ⟨_, by rw [setStrand_strands, same]⟩))
     | (cases h
        rw [setStrand_strands, Machine.lastReturn_strands]
-       exact .inr (.inl ⟨_, rfl, fun none_ => by simp [none_]⟩))
+       exact .inr (.inl ⟨_, rfl, fun none_ => by
+         first | (simp [none_]; done) | (rename_i got; simp [none_] at got)⟩))
 
 /-- A start appends the strand it starts. -/
 theorem start_full {entry n : P} {args : List (String × Held)} {dest : Option Place}
@@ -330,7 +332,7 @@ theorem atomic_full {c : C} {m m₂ : Machine P} {s : StrandId} {o : ObjId} {hd 
   split at h
   · split at h
     · cases h
-      exact .inl ⟨_, by simp only [setStrand_strands, Machine.emit_strands, hc, hp]⟩
+      exact .inl ⟨_, by simp only [setStrand_strands, Machine.emit_strands, hc, hp]; rfl⟩
     · cases h
   · split at h
     · cases h
@@ -340,7 +342,7 @@ theorem atomic_full {c : C} {m m₂ : Machine P} {s : StrandId} {o : ObjId} {hd 
         exact .inr (by simp only [setStrand_strands, Machine.emit_strands, Strand.goto, hfr, hc, hp])
       · split at h
         · cases h
-          exact .inl ⟨_, by simp only [setStrand_strands, hc, hp]⟩
+          exact .inl ⟨_, by simp only [setStrand_strands, hc, hp]; rfl⟩
         · cases h
 
 end Steps
@@ -373,7 +375,8 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hss
         cases hss
-        exact same (by rw [setStrand_strands, release_strands hr]) rfl (.refl _) hcomp rfl rfl rfl rfl
+        exact same (st' := { st with steps := st.steps + 1, pending := pend ++ rest })
+          (by rw [setStrand_strands, release_strands hr]) rfl (.refl _) hcomp rfl rfl rfl rfl
     | endOfLife o recv =>
       cases hr : endOfLife m st.id o recv with
       | error err => simp [pendingStep, hr] at hss
@@ -381,7 +384,8 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hss
         cases hss
-        exact same (by rw [setStrand_strands, endOfLife_strands hr]) rfl (.refl _) hcomp rfl rfl rfl rfl
+        exact same (st' := { st with steps := st.steps + 1, pending := pend ++ rest })
+          (by rw [setStrand_strands, endOfLife_strands hr]) rfl (.refl _) hcomp rfl rfl rfl rfl
     | drop act =>
       simp only [pendingStep] at hss
       split at hss
@@ -658,7 +662,8 @@ theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : J
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact step_joins starts here old hu
+      have next : Joins R u.strands := step_joins starts here old hu
+      exact next
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate step
