@@ -633,6 +633,7 @@ Rejection: [MOD-7] at the declaration, the function item of another form, payloa
 
 [MOD-15] An interface function declaration has at most one definition among its module's implementation records, and that definition repeats the declaration's complete signature and contract without `public`.
 The two have equal parameter order, names, kinds and types; equal result order, names and types; equal generic order, kinds and bounds; an equal effect row; and equal requires and ensures clauses in written order, compared after resolving every alias to its identity and renaming generic and contract-local binders consistently.
+A name is compared by the declaration it resolves to where it is written, so a const argument's name is renamed only where it names a generic binder, and no name in a type or an effect row is a use of a contract definition. No binding and no interface application in a type is expanded for the comparison. A range clause's variables are contract-local binders, and its name is compared as written.
 `doc` entries are not compared, and a contract definition whose expression is one atom is erased sharing: a use of it corresponds to that atom written in place, while a definition of a compound expression corresponds only to a definition of the same expression at the same position.
 This rule is judged in the interface correspondence stage [DIAG-4].
 Rejection: [MOD-15] at the declaration, the definition that differs, payload its first difference.
@@ -953,7 +954,8 @@ The rejected conditions:
 4. an expression whose mode or type differs from the pair that its position fixes, in the semantic stage, at that expression, payload the expected and the actual mode and type; where [TYPE-7] rejects a reference binding used as a value, this condition forms no rejection;
 5. a binder list whose count differs from its call's result count, or whose callee declares one result, in the semantic stage, at the call, payload the written count and the callee's results;
 6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or, after expansion [FN-3], differ from the nominal's parameters in count or in kind at any corresponding position, in the semantic stage, at the construction;
-7. a construction where an expression statement or a binder list requires a call, in the semantic stage, at the construction.
+7. a construction where an expression statement or a binder list requires a call, in the semantic stage, at the construction;
+8. a construction that writes a variant after a type name, where the name is no source enum's or its enum declares no variant of that spelling, in the semantic stage, at the construction, payload the type name and the variant's spelling.
 
 Rejection: [TYPE-5] at the failed condition's site, payload the condition and the fields that the condition names.
 
@@ -1145,7 +1147,7 @@ The rejected conditions:
 
 1. a bound, a group use or a function argument whose lookup fails, in the resolution stage, at the use, with [TYPE-6]'s lookup payload;
 2. a repeated member of an interface, in the semantic stage, at the later member's signature;
-3. a malformed interface application, a literal or a concrete type among its arguments included, or an argument of the wrong kind, in the semantic stage, at the application, with a repair naming a binding;
+3. a group introduction that names a binding, a malformed interface application, a literal or a concrete type among its arguments included, or an argument of the wrong kind, in the semantic stage, at the introduction or the application, with a repair naming a binding;
 4. a binding entry that is unknown, repeated, extra or out of order, in the semantic stage, at that entry;
 5. a member with no binding entry, in the semantic stage, at the binding declaration;
 6. a raw function argument that denotes no fully instantiated ordinary function and no in-scope function parameter, in the semantic stage, at the argument;
