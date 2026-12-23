@@ -1,0 +1,188 @@
+//! Adversarial programs of a join that leaves an input out [STATE-4, DER-3],
+//! of a checked row's facts after a join [OP-17] and of the state an atomic
+//! statement holds [STATE-3, SHARE-2]. Each expected answer is read from the
+//! draft's rules and from an execution the program does, or cannot, have: a
+//! goal some execution falsifies is never proved.
+
+use super::checked;
+use super::invariants::walk;
+use crate::semantic::kernel::derive::{Outcome, Shortcuts};
+
+/// `stop` never returns where `x` is at least 7, since its two
+/// postconditions contradict that; `may` states no upper bound and returns.
+const CALLEES: &str = "fn stop(x: u64) -> r: u64 pure contract {\n  ensures r > x;\n  ensures r <= 7_u64;\n} {\n  if x < 7_u64 {\n    return 7_u64;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn may(x: u64) -> r: u64 pure {\n  return 9_u64;\n}\n\n";
+
+/// Asserts of each local invariant of `probe` whether it is proved, that the
+/// state is valid and that every input left out was found before a value
+/// after its join was formed.
+fn answers(items: &str, expected: &[(&str, bool)]) {
+    let source = format!("{CALLEES}{items}");
+    let (kept, _) = checked(&source, "probe");
+    let mut state = kept.state().expect("the state forms");
+    let walked = walk(&kept, &mut state, Shortcuts::On);
+    let found = walked
+        .invariants
+        .iter()
+        .map(|(name, outcome)| (name.as_str(), *outcome == Outcome::Proved))
+        .collect::<Vec<_>>();
+    assert_eq!(found, expected, "{:?}\n{items}", walked.invariants);
+    assert_eq!(state.validate(), Ok(()), "{items}");
+    assert_eq!(state.left_out_late, 0, "{items}");
+}
+
+/// `items` proves its goals, and with `stop` replaced by a function that may
+/// return it proves none.
+fn only_where_it_stops(items: &str, goals: &[&str]) {
+    answers(items, &goals.iter().map(|goal| (*goal, true)).collect::<Vec<_>>());
+    let returning = items.replace("stop(", "may(");
+    assert_ne!(returning, items);
+    answers(&returning, &goals.iter().map(|goal| (*goal, false)).collect::<Vec<_>>());
+}
+
+/// [STATE-4, STATE-5] the exits of a loop join as any join does: the `break`
+/// after the call that does not return is left out, so `y` keeps `x`'s value.
+#[test]
+fn a_loop_s_exits_leave_out_a_contradictory_break() {
+    only_where_it_stops(
+        "fn probe(x: u64, w: u64, c: Bool) -> result: unit pure {\n  let before = x *wrap w;\n  let y = x;\n  loop @again {\n    if c {\n      continue @again;\n    }\n    if x >= 7_u64 {\n      set y = stop(x: x);\n      break @again;\n    }\n    break @again;\n  }\n  let after = y *wrap w;\n  invariant same: before == after;\n  return unit;\n}\n",
+        &["same"],
+    );
+}
+
+/// [STATE-4, STATE-5] a join in a loop's body leaves its input out over the
+/// iteration's own values.
+#[test]
+fn a_join_in_a_loop_leaves_out_its_input_at_each_iteration() {
+    only_where_it_stops(
+        "fn probe(n: u64, w: u64) -> result: unit pure {\n  for (k in 0_u64..n) {\n    let before = k *wrap w;\n    let y = k;\n    if k >= 7_u64 {\n      set y = stop(x: k);\n    }\n    let after = y *wrap w;\n    invariant same: before == after;\n  }\n  return unit;\n}\n",
+        &["same"],
+    );
+}
+
+/// [STATE-5] an arm that only the first iteration contradicts is taken in the
+/// second, where `t` is 0 and then `k`: at `k` 2 it is 1.
+#[test]
+fn an_arm_only_the_first_iteration_contradicts_is_kept() {
+    answers(
+        "fn probe(n: u64) -> result: unit pure {\n  let t = 0_u64;\n  for (k in 0_u64..n) {\n    let y = 0_u64;\n    if t > 0_u64 {\n      set y = 5_u64;\n    }\n    invariant none: y == 0_u64;\n    set t = k;\n  }\n  return unit;\n}\n",
+        &[("none", false)],
+    );
+}
+
+/// [STATE-4, REF-1] a reference rebound in the input left out names after the
+/// join the one place it named before, so a write through it writes `a` and
+/// keeps `b`.
+#[test]
+fn a_reference_rebound_in_the_input_left_out_keeps_its_place() {
+    only_where_it_stops(
+        "fn probe(q: u64) -> result: unit pure {\n  let a = 1_u64;\n  let b = 2_u64;\n  let r = &a;\n  if q >= 7_u64 {\n    let never = stop(x: q);\n    set r = &b;\n  }\n  set r^ = 3_u64;\n  invariant written: a == 3_u64;\n  invariant kept: b == 2_u64;\n  return unit;\n}\n",
+        &["written", "kept"],
+    );
+}
+
+/// [STATE-4] where two inputs of three remain, the joined value is one of
+/// theirs: at most 2, and neither 1 nor 2 alone.
+#[test]
+fn two_inputs_that_remain_bound_a_joined_value_by_themselves() {
+    answers(
+        "fn probe(k: u64, q: u64) -> result: unit pure {\n  let y = 0_u64;\n  match k {\n    0_u64 => {\n      set y = 1_u64;\n    }\n    1_u64 => {\n      set y = 2_u64;\n    }\n    else => {\n      if q < 7_u64 {\n        return unit;\n      }\n      set y = stop(x: q);\n      set y = 100_u64;\n    }\n  }\n  invariant most: y <= 2_u64;\n  invariant least: y >= 1_u64;\n  invariant one: y <= 1_u64;\n  invariant two: y >= 2_u64;\n  return unit;\n}\n",
+        &[("most", true), ("least", true), ("one", false), ("two", false)],
+    );
+}
+
+/// [STATE-2, DER-3] the variant an earlier match excluded contradicts the arm
+/// that selects it again: variant atoms are comparisons of one tag.
+#[test]
+fn an_arm_of_an_excluded_variant_is_left_out() {
+    let source = |first: &str| {
+        format!(
+            "fn probe(o: Option<u64>, x: u64, w: u64) -> result: unit pure {{\n  match &o {{\n    Some(value: v) => {{\n      {first}\n    }}\n    None() => {{\n    }}\n  }}\n  let before = x *wrap w;\n  let y = x;\n  match &o {{\n    Some(value: v) => {{\n      set y = v^;\n    }}\n    None() => {{\n    }}\n  }}\n  let after = y *wrap w;\n  invariant same: before == after;\n  return unit;\n}}\n"
+        )
+    };
+    answers(&source("return unit;"), &[("same", true)]);
+    answers(&source("let seen = v^;"), &[("same", false)]);
+}
+
+/// [STATE-4] a contradiction that holds before a nested join holds in each of
+/// its inputs, so after it as well, and the outer join leaves the arm out.
+#[test]
+fn a_contradiction_passes_a_nested_join() {
+    only_where_it_stops(
+        "fn probe(x: u64, w: u64, c: Bool) -> result: unit pure {\n  let before = x *wrap w;\n  let y = x;\n  if x >= 7_u64 {\n    let never = stop(x: x);\n    if c {\n      set y = 1_u64;\n    } else {\n      set y = 2_u64;\n    }\n  }\n  let after = y *wrap w;\n  invariant same: before == after;\n  return unit;\n}\n",
+        &["same"],
+    );
+}
+
+/// [STATE-2] no arrival reaches a join whose every input is contradictory, so
+/// every goal about its joined value is derived there.
+#[test]
+fn a_join_no_input_reaches_proves_what_its_inputs_prove() {
+    only_where_it_stops(
+        "fn probe(x: u64, c: Bool) -> result: unit pure {\n  if x >= 7_u64 {\n    let y = 0_u64;\n    if c {\n      set y = stop(x: x);\n    } else {\n      set y = stop(x: x);\n    }\n    invariant any: y <= 3_u64;\n  }\n  return unit;\n}\n",
+        &["any"],
+    );
+}
+
+/// [OP-17, STATE-4] one checked product computed in both arms, under different
+/// bounds of its operands, is one value after the join: at most the larger of
+/// the two products' bounds, and not the smaller.
+#[test]
+fn a_checked_row_of_two_arms_is_bounded_by_the_weaker() {
+    answers(
+        "fn probe(a: u64, b: u64, c: Bool) -> result: unit pure {\n  let p = 0_u64 *checked 0_u64;\n  if c {\n    if a > 4_u64 {\n      return unit;\n    }\n    if b > 5_u64 {\n      return unit;\n    }\n    set p = a *checked b;\n  } else {\n    if a > 2_u64 {\n      return unit;\n    }\n    if b > 15_u64 {\n      return unit;\n    }\n    set p = a *checked b;\n  }\n  match p {\n    Ok(value: v) => {\n      invariant weaker: v <= 30_u64;\n      invariant stronger: v <= 20_u64;\n    }\n    Err(error: e) => {\n    }\n  }\n  return unit;\n}\n",
+        &[("weaker", true), ("stronger", false)],
+    );
+}
+
+/// [STATE-5, OP-17] what a checked row gave in one iteration bounds no result
+/// of another: at the header `p` is any iteration's.
+#[test]
+fn a_checked_row_s_facts_stay_in_their_iteration() {
+    answers(
+        "fn probe(n: u64) -> result: unit pure {\n  let p = 1_u64 *checked 1_u64;\n  for (k in 0_u64..n) {\n    match p {\n      Ok(value: v) => {\n        invariant first: v <= 1_u64;\n      }\n      Err(error: e) => {\n      }\n    }\n    set p = k *checked 3_u64;\n  }\n  return unit;\n}\n",
+        &[("first", false)],
+    );
+}
+
+const TALLY: &str = "struct Tally {\n  n: u64;\n  invariant few(tally): tally.n <= 9_u64;\n}\n\nstruct Pair {\n  left: Tally;\n  free: u64;\n}\n\n";
+
+/// [STATE-3, SHARE-2] each arrival at an atomic statement gives the state a
+/// version of its own: what one round of a loop saw of the object bounds
+/// nothing in the next, where another strand may have written it.
+#[test]
+fn a_length_seen_in_one_round_is_not_the_next_round_s() {
+    answers(
+        &format!(
+            "{TALLY}fn probe(pair: Shared<Pair>, n: u64) -> result: unit pure waits {{\n  let seen = 0_u64;\n  for (k in 0_u64..n) {{\n    atomic s = &pair {{\n      invariant again: s^.free == seen;\n      set seen = s^.free;\n      invariant now: s^.free == seen;\n    }}\n  }}\n  return unit;\n}}\n"
+        ),
+        &[("again", false), ("now", true)],
+    );
+}
+
+/// [STATE-2, INV-2] the invariant of a part of the held state is a fact at
+/// entry, over that part alone, and a join in the block keeps it where the
+/// other field alone is written.
+#[test]
+fn the_invariant_of_a_held_part_passes_a_join_in_the_block() {
+    answers(
+        &format!(
+            "{TALLY}fn probe(pair: Shared<Pair>, c: Bool) -> result: unit pure waits {{\n  atomic s = &pair {{\n    if c {{\n      set s^.free = 100_u64;\n    }}\n    invariant part: s^.left.n <= 9_u64;\n    invariant other: s^.free <= 9_u64;\n  }}\n  return unit;\n}}\n"
+        ),
+        &[("part", true), ("other", false)],
+    );
+}
+
+/// [STATE-3, SHARE-2] a write in an arm the held state's own invariant
+/// contradicts is left out, and so the state keeps its entry version; the
+/// same arm on a field no invariant bounds is taken.
+#[test]
+fn an_arm_the_held_state_s_invariant_contradicts_is_left_out() {
+    for (field, proved) in [("left.n", true), ("free", false)] {
+        answers(
+            &format!(
+                "{TALLY}fn probe(pair: Shared<Pair>, w: u64) -> result: unit pure waits {{\n  atomic s = &pair {{\n    let before = s^.free *wrap w;\n    if s^.{field} > 9_u64 {{\n      set s^.free = 1_u64;\n    }}\n    let after = s^.free *wrap w;\n    invariant same: before == after;\n  }}\n  return unit;\n}}\n"
+            ),
+            &[("same", proved)],
+        );
+    }
+}
