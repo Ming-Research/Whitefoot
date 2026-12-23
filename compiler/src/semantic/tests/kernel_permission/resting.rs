@@ -881,3 +881,40 @@ fn a_later_sibling_takes_no_fact_an_ended_loop_left_the_outer_certificate() {
         &[true, true, true],
     );
 }
+
+/// [PAR-1] what the innermost loop leaves once it has ended is no fact of its
+/// next execution's iterations: the middle loop's first round has none before
+/// it, so `seen^[0]` is bounded inside by `low` alone. With the middle loop
+/// carrying that bound itself, from a requirement, it is.
+#[test]
+fn what_an_ended_loop_leaves_is_no_fact_of_its_own_iterations() {
+    let inside = replaced(
+        KEPT_BETWEEN,
+        "        let v = data^[y];\n",
+        "        if 0_u64 < j {\n          let at = seen^[0_u64];\n          let v = data^[at];\n        }\n",
+    );
+    let (granted, shown) = loops(&inside, "carried");
+    assert_eq!(granted, [true, false, false], "{shown}");
+    assert!(shown.contains("the bound of a subscript"), "{shown}");
+    let required = replaced(
+        &inside,
+        "  requires 5_u64 <= data^.len;\n",
+        "  requires 5_u64 <= data^.len;\n  requires forall small(x in 0_u64..1_u64): seen^[x] < 4_u64;\n",
+    );
+    assert_granted(&required, "carried", &[true, false, true]);
+}
+
+/// [PAR-1, REL-6] a callee's range requirement is an obligation of the
+/// iteration that makes the call, and the report names the call. By the
+/// caller's own requirement the loop keeps its permission.
+#[test]
+fn a_range_requirement_resting_on_the_header_invariant_names_the_call() {
+    let source = "fn first(part: &[u64], n: u64) -> result: u64 reads(part) contract {\n  requires n <= part^.len;\n  requires forall small(x in 0_u64..n): part^[x] < 4_u64;\n} {\n  if 0_u64 < n {\n    return part^[0_u64];\n  }\n  return 0_u64;\n}\n\nfn summed(count: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {\n  requires count <= seen^.len;\n  requires count <= out^.len;\n} {\n  for (\n    k in 0_u64..count,\n    invariant forall low(x in 0_u64..k): seen^[x] < 4_u64\n  ) {\n    let v = first(part: seen, n: k);\n    set out^[k] = v;\n    let here = seen^[k];\n    if here >= 4_u64 {\n      loop @spin {\n        let idle = 0_u64;\n      }\n    }\n  }\n  return 0_u64;\n}\n";
+    assert_rests(source, "summed", "a requirement of a call `first(part: seen, n: k)");
+    let own = replaced(
+        source,
+        "  requires count <= out^.len;\n",
+        "  requires count <= out^.len;\n  requires forall small(x in 0_u64..count): seen^[x] < 4_u64;\n",
+    );
+    assert_granted(&own, "summed", &[true]);
+}
