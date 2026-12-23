@@ -371,11 +371,13 @@ jobs:
 
       # Branch misses and decoded micro-ops, on a host whose kernel exposes
       # hardware counters (the hosted Xeon 6975P-C does; the hosted EPYC
-      # machines do not). The harness names a host without them.
+      # machines do not). The harness names a host without them. The hosted
+      # image's perf_event_paranoid setting keeps a user's process from them.
       - name: Count records' front-end events
         env:
           CPUS: ${{ inputs.placement_cpus }}
         run: |
+          sudo sysctl -w kernel.perf_event_paranoid=-1
           bash research/investigations/code-placement/placement.sh counters "$RUNNER_TEMP/placement" "$CPUS" \
             > "$RUNNER_TEMP/placement/counters-log.txt"
           {

@@ -32,9 +32,9 @@ on:
         type: boolean
         default: false
       compare_revisions:
-        description: "name=revision pairs; a name ending in -twin measures the same image as its stem, a noise control"
+        description: "name=revision pairs; name further ones to compare their profiles, each revision's compiler having to accept the pinned firn-test"
         type: string
-        default: "base=cea9188d4 main=HEAD main-twin=HEAD"
+        default: "main=HEAD"
       compare_cpus:
         description: Server CPUs for the firn profile; a hosted runner of two physical cores holds one
         type: string
@@ -103,10 +103,21 @@ jobs:
                        -o Dir::Etc::sourceparts=- \
                        -o APT::Update::Error-Mode=any --no-list-cleanup update
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
-                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang lld redis-tools
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends redis-tools
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
                        -o Dir::Etc::sourceparts=- install -y --no-install-recommends linux-tools-common \
             linux-tools-generic "linux-tools-$(uname -r)" || true
+          # The images are built with the pinned LLVM, as the gate's and the
+          # releases' programs are, so that the profile is of the same code;
+          # after apt-get above, which holds the package lock.
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          /usr/bin/clang --version
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
           rustup default stable
           redis-benchmark --version
 
@@ -140,11 +151,6 @@ jobs:
           images=
           for pair in $REVISIONS; do
             name=${pair%%=*}
-            stem=${name%-twin}
-            if [ "$stem" != "$name" ]; then
-              images="$images $name=$RUNNER_TEMP/compare/$stem"
-              continue
-            fi
             tree="$RUNNER_TEMP/tree-$name"
             git worktree add --detach "$tree" "${pair#*=}"
             echo "revision,$name,$(git -C "$tree" rev-parse HEAD)" | tee -a "$RUNNER_TEMP/compare/revisions.csv"

@@ -133,9 +133,9 @@ completion criterion were refused.
   never committed. Run on request by `par-default-accept.yml`, a smoke check on
   a hosted runner that gives no verdict; never a gate, and no gate group runs
   the tools' self-tests. Until
-  the compiler of Whitefoot#468 is on main, a smoke dispatched from main stops
-  at the identity step, which reports the sequential and demand images
-  differing. No result is recorded yet.
+  the compiler of Whitefoot#468 is on main, a smoke dispatched from main is
+  expected to stop at the identity step, the sequential and demand images
+  differing; no run has reached that step to show it. No result is recorded yet.
 - [`measure-declaration/`](measure-declaration/README.md) — the seven
   measurements declared in `wf-agents.toml`: their provisional resolution and
   time limit, and what the functional run on the 14900K checked before the
