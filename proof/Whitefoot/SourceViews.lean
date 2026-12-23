@@ -55,7 +55,7 @@ def startingAt (prm : Params) (src : Source) (ty : SourceTyping) (caller locatio
       { location, place, calleeWaits := gf.waits, referenceParams := gf.refParams, resultDrops := ty.resultDrops g }
     | none => { location, place, calleeWaits := false }
   | .external g =>
-    match targetAt prm caller n with
+    match instanceAt prm caller n with
     | some t => { location, place, calleeWaits := t.waits, referenceParams := t.referenceParams,
                   resultDrops := ty.resultDrops g }
     | none => { location, place, calleeWaits := false }
@@ -134,7 +134,7 @@ def atomicStmtsOf (prm : Params) (src : Source) (ty : SourceTyping) : List Atomi
             let waiting := calls.filterMap fun c =>
               match prm.callee src (callPath c) with
               | .function g => if (src.fn? g).any (·.waits) then some g else none
-              | .external g => if (targetAt prm f.name c).any (·.waits) then some g else none
+              | .external g => if (instanceAt prm f.name c).any (·.waits) then some g else none
               | _ => none
             let guardWrites := (guard.filter (·.prod == "call")).filterMap fun c =>
               match prm.callee src (callPath c) with
@@ -142,7 +142,7 @@ def atomicStmtsOf (prm : Params) (src : Source) (ty : SourceTyping) : List Atomi
               | .function g =>
                 if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
               | .external g =>
-                if (targetAt prm f.name c).any (!·.referenceParams.isEmpty) then
+                if (instanceAt prm f.name c).any (!·.referenceParams.isEmpty) then
                   some s!"the reference arguments of {g}"
                 else none
               | _ => none
@@ -177,7 +177,7 @@ def shareCasesOf (prm : Params) (src : Source) (ty : SourceTyping) : List ShareC
             let instances := (callTargs n.kids).map ty.typeOf
             let op : Option ObjectOp := match prm.callee src (callPath n) with
               | .object op => some op
-              | .external _ => (targetAt prm f.name n).bind (·.object)
+              | .external _ => (instanceAt prm f.name n).bind (·.object)
               | _ => none
             match op with
             | some (.create .shared _) => some (.typeArg location .state instances)

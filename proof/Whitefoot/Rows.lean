@@ -1121,7 +1121,7 @@ def resolveCall (prm : Params) (src : Source) (call : Tree) : Callee :=
 
 /-- The instance a call node in the function `caller` names, by the offset of
 its callee's first token. -/
-def targetAt (prm : Params) (caller : String) (call : Tree) : Option CallTarget :=
+def instanceAt (prm : Params) (caller : String) (call : Tree) : Option CallTarget :=
   ((call.kids.find? (·.prod == "callee")).bind fun c => c.tokens.head?).bind fun t => prm.target caller t.start
 
 /-- Write values to places in order, then go on. -/
@@ -1350,7 +1350,7 @@ def instanceOf? (prm : Params) (src : Source) (caller : String) (marked : Option
     if ["musttail", "spawn"].any fun m => hasLeaf ck m != (marked == some m) then none
     else
       match resolveCall prm src (.node "call" ck) with
-      | .external _ => (targetAt prm caller (.node "call" ck)).map fun t => (t, (callArgs ck).map (·.2))
+      | .external _ => (instanceAt prm caller (.node "call" ck)).map fun t => (t, (callArgs ck).map (·.2))
       | _ => none
   | _ => none
 
