@@ -68,6 +68,42 @@ fn a_loop_header_counts_back_edge_shapes_apart_from_entering_ones() {
     assert_eq!(greatest(&tally, "header back-edge shapes"), 2, "{:?}", tally.rows("test"));
 }
 
+/// A reference a loop rebinds between two aliases of shared state has no
+/// known place, so its header is listed rather than left out of the counts.
+#[test]
+fn a_loop_header_it_cannot_describe_is_listed() {
+    let source = "fn probe(first: &Shared<u64>, second: &Shared<u64>, n: u64) -> result: u64 reads(first), reads(second) waits {
+  let r = 0_u64;
+  atomic a = &first^, b = &second^ {
+    let q = a;
+    for (i in 0_u64..n) {
+      set q = b;
+    }
+    set r = q^;
+  }
+  return r;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    let tally = counted(source.to_owned());
+    let listed = tally.listed.get("header reference not described").cloned().unwrap_or_default();
+    assert!(listed.iter().any(|line| line.contains("probe") && line.contains("entering place unknown")), "{:?}", tally.rows("test"));
+}
+
+/// The same at an ordinary join.
+#[test]
+fn a_join_reference_it_cannot_count_is_listed() {
+    let tally = Arc::new(Mutex::new(Tally::default()));
+    let path = repository().join("tests/conformance/cases/hold-pos-joined-held-alias.wf");
+    count_unit(&tally, &Unit::Case(path, RuleSet::Active), None);
+    let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+    let listed = tally.listed.get("join reference not counted").cloned().unwrap_or_default();
+    assert!(listed.iter().any(|line| line.contains("sample")), "{:?}", tally.rows("test"));
+}
+
 /// Paths that differ only in a subscript are one shape.
 #[test]
 fn paths_that_differ_in_a_subscript_are_one_shape() {
