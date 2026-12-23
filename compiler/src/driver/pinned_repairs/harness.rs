@@ -359,10 +359,9 @@ pub(super) fn run() -> &'static Run {
     })
 }
 
-/// Every pair the draft's rules judge: those of its shared-state rules, of
-/// its relation formation, of the new checker's answers and of its limits on
-/// carried invariants and on generic expansion, and one of the grammar both
-/// rule sets share.
+/// Every pair only the draft's rules carry out: those of its shared-state
+/// rules, of its relation formation, of the new checker's answers and of its
+/// limits on carried invariants and on generic expansion.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
@@ -371,18 +370,18 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
         .chain(std::iter::once(super::draft_sources::over_ceiling()))
         .chain(super::draft_expansion::draft_expansion())
-        .chain(std::iter::once(
-            &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
-        ))
 }
 
-/// Checks the draft's pairs [`draft_pairs`] under the draft's rules once for
-/// the whole test binary.
+/// Checks the draft's pairs [`draft_pairs`], and one pair of the grammar both
+/// rule sets share, under the draft's rules once for the whole test binary.
 pub(super) fn draft_run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
     RUN.get_or_init(|| {
         let mut printed = Vec::new();
-        let results = checked(draft_pairs(), RuleSet::Draft, &mut printed);
+        let pairs = draft_pairs().chain(std::iter::once(
+            &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
+        ));
+        let results = checked(pairs, RuleSet::Draft, &mut printed);
         Run {
             printed,
             ..collected(results)
