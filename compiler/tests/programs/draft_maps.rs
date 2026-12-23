@@ -274,3 +274,18 @@ fn values_cleared_by_two_workers_are_released_after_the_statement() {
 fn entries_of_a_map_in_a_range_are_made_where_they_are_written() {
     runs("map_range_elements.wf", &["1"], 1);
 }
+
+/// [PAR-2, SHARE-3] a loop in a statement that is split and whose rounds are
+/// the first to use the maps reads both under the statement's locks: it never
+/// sees another statement's writes of the two maps half done.
+#[test]
+fn split_reads_in_a_statement_see_no_write_half_done() {
+    for lowering in LOWERINGS {
+        let program = build_program(&compile_draft_program("map_split_reads_held.wf", lowering));
+        for drivers in ["1", "2"] {
+            let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
+            let output = program.run_with_settings(Some("4"), &settings);
+            assert_eq!(output.status.code(), Some(0), "{lowering:?}, drivers {drivers}: {output:?}");
+        }
+    }
+}

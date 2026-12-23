@@ -353,3 +353,74 @@ fn a_loop_that_selects_entries_to_write_is_split_only_over_maps_of_its_iteration
         );
     assert_eq!(splitting(&draft, RuleSet::Draft), ["formed_before", "own_maps", "read_each_round"]);
 }
+
+/// [PAR-1] a named reference that may make an entry never stands beside a
+/// handed-out call that reads the whole map through a reference parameter,
+/// which forms no reference of its own.
+#[test]
+fn a_reference_formed_beside_a_call_that_reads_the_whole_map_ends_the_group() {
+    let source = READS.replace("OWNED", "  set state^.total = 1_u64;\n").replace("HELD", "    set s^.total = 1_u64;\n");
+    let found = [
+        ("reads(map)", "let made = 0_u64;"),
+        ("writes(map)", "let made = &map^[b];"),
+    ]
+    .map(|(row, between)| {
+        let after = if row == "writes(map)" { "  set made^ = Some<u64>(value: one);\n" } else { "" };
+        let calls = format!(
+            "fn size(map: &ConcurrentHashMap<u64>) -> count: u64 reads(map) {{\n  return map_count::<u64>(map: map);\n}}\n\nfn two_sizes(map: &ConcurrentHashMap<u64>) -> sum: u64 {row} {{\n  let b = &names[1_u64..2_u64];\n  let one = size(map: map);\n  {between}\n  let two = size(map: map);\n{after}  return one +wrap two;\n}}\n\nfn owned("
+        );
+        let found = handing_out(&source.replace("fn owned(", &calls));
+        println!("{between}: {found:?}");
+        found.iter().any(|(name, _)| name.starts_with("wf_two_sizes"))
+    });
+    assert_eq!(found, [true, false]);
+}
+
+/// Loops that select the entry to write by a key each round forms, or in one
+/// fixed element of a range.
+const KEYED: &str = "
+fn passed(map: &ConcurrentHashMap<u64>) -> result: unit writes(map) {
+  for (i in 0_u64..2_u64) {
+    let end = i + 1_u64;
+    fill(slot: &map^[&names[i..end]]);
+  }
+  return unit;
+}
+
+fn assigned(map: &ConcurrentHashMap<u64>) -> result: unit writes(map) {
+  for (i in 0_u64..2_u64) {
+    let end = i + 1_u64;
+    set map^[&names[i..end]] = Some<u64>(value: i);
+  }
+  return unit;
+}
+
+fn one_element(maps: &[ConcurrentHashMap<u64>]) -> result: unit writes(maps) contract {
+  requires 0_u64 < maps^.len;
+} {
+  for (i in 0_u64..2_u64) {
+    let end = i + 1_u64;
+    fill(slot: &maps^[0_u64][&names[i..end]]);
+  }
+  return unit;
+}
+";
+
+/// [PAR-2] distinct offsets of the key bytes are no proof of distinct keys,
+/// and an entry made for either changes the one map.
+#[test]
+fn a_loop_that_writes_one_map_by_a_key_of_each_round_is_not_split() {
+    let draft = LOOPS.replace("OTHERS", &format!("{HELD}{KEYED}")).replace(
+        "STORE",
+        "  let map = map_new::<u64>(capacity: 1_u64);\n  let store = shared_new::<ConcurrentHashMap<u64>>(value: move map);\n",
+    );
+    assert_eq!(splitting(&draft, RuleSet::Draft), ["formed_before", "read_each_round"]);
+}
+
+/// [PAR-2] `map_split_reads_held.wf` is about loops in parts only while the
+/// lowering splits both.
+#[test]
+fn the_reading_loops_of_a_statement_are_split() {
+    let source = include_str!("../../../../../tests/programs/next/map_split_reads_held.wf");
+    assert_eq!(splitting(source, RuleSet::Draft), ["by_changing_key", "by_one_key"]);
+}
