@@ -27,6 +27,13 @@ private structure Trial where
   text : String
   holds : List (String × SPos × Int) := []
   stale : List (SPos × String × Int) := []
+  /-- Points of `main` whose state must have the root of a binding in scope. -/
+  rooted : List (SPos × String × SPos) := []
+
+/-- Whether the state at a point of `main` has the root of a binding. -/
+private def hasRoot (text : String) (pos : SPos) (x : String) (at_ : SPos) : Bool :=
+  (treeOf text).any fun tree =>
+    ((Kernel.statesOf (symOf tree) srcDerives).lookup { fn := "main", pos }).any fun st => (st.rootVer (binderName x at_)).isSome
 
 /-- The first two points of a program whose transfers are not formed. -/
 private def unformed (text : String) : List String :=
@@ -41,8 +48,10 @@ private def Trial.failures (t : Trial) : List String :=
   problems t.what t.text ++ (unformed t.text).map (s!"{t.what}: " ++ ·) ++
     (t.holds.filterMap fun (x, pos, n) =>
       if endHolds t.text x pos n then none else some s!"{t.what}: {x} never holds {n}") ++
-    t.stale.filterMap fun (pos, x, n) =>
-      if (derivedValues t.text pos x [n]).isEmpty then none else some s!"{t.what}: the state at {pos} derives {x} = {n}"
+    (t.stale.filterMap fun (pos, x, n) =>
+      if (derivedValues t.text pos x [n]).isEmpty then none else some s!"{t.what}: the state at {pos} derives {x} = {n}") ++
+    t.rooted.filterMap fun (pos, x, at_) =>
+      if hasRoot t.text pos x at_ then none else some s!"{t.what}: the state at {pos} has no root of {x}"
 
 private def pair := "  let p = Pair(left: 1_u64, right: 2_u64);"
 private def taken := "  let m = Taken(amount: 1_u64, spare: 2_u64);"
@@ -95,12 +104,16 @@ private def severalPaths : List Trial :=
       text := program (choiceDecl ++ bumpDecl) ([taken, "  let n = Taken(amount: 5_u64, spare: 6_u64);", "  let k = 4_u64;",
         "  let x = if k == 4_u64 {", "    give &n;", "  } else {", "    give &m;", "  }"] ++ arms "match x^" [] ["      bump(slot: a);"] ++
         ["  let e = m.Taken.spare;", "  let o = n.Taken.amount;", "  let g = o;"]) },
-    { what := "reference rebound in a loop", holds := ends 9 9 4
-      text := program (pairDecl ++ bumpDecl) ([pair, "  let x = &p.left;"] ++ twice ["  bump(slot: x);", "  set x = &p.right;"] ++
-        ["  let u = 0_u64;"] ++ reads) },
     { what := "write through an unknown reference past an owner that ended", holds := ends 9 2 6
       text := program (pairDecl ++ purseDecl) (["  let s = make_purse(first: 6_u64);"] ++ either 3 ++
         ["  let Purse(count: c, ..) = move s;"] ++ twice ["  set x^ = 9_u64;"] ++ reads) } ]
+
+/-- A loop rebinds the reference it writes through: the first iteration writes
+`p.left`, the second `p.right`, and at the header the reference may name either
+[REF-1, STATE-5]. -/
+private def reboundInLoop : List Trial := ["set x^ = 9_u64;", "bump(slot: x);"].map fun write =>
+  { what := s!"reference rebound in a loop, {write}", holds := ends 9 9 3
+    text := program (pairDecl ++ bumpDecl) ([pair, "  let x = &p.left;"] ++ twice ["  " ++ write, "  set x = &p.right;"] ++ reads) }
 
 /-! ## What a call writes [CALL-6, EFF-5] -/
 
@@ -128,7 +141,7 @@ private def calls : List Trial := [
     text := program bumpDecl [array, "  let i = 1_u64;", "  let h = &v[i];", "  set i = 2_u64;", "  bump(slot: h);", "  let e = v[1_u64];",
       "  let o = v[2_u64];"] },
   { what := "call writing an element whose subscript changes in the loop", holds := [("e", [4], 9), ("o", [5], 1)]
-    text := program bumpDecl ([array, "  let i = 1_u64;", "  let h = &v[i];"] ++ twice ["  set i = 2_u64;", "  bump(slot: h);"] ++
+    text := program bumpDecl ([array, "  let j = 1_u64;", "  let h = &v[j];"] ++ twice ["  set j = 2_u64;", "  bump(slot: h);"] ++
       ["  let e = v[1_u64];", "  let o = v[2_u64];"]) },
   { what := "call writing the element of each iteration", holds := [("e", [2], 9), ("o", [3], 1)]
     text := program bumpDecl ([array] ++ twice ["  bump(slot: &v[i]);"] ++ ["  let e = v[1_u64];", "  let o = v[2_u64];"]) },
@@ -162,6 +175,18 @@ private def deliveries : List Trial := [
   { what := "delivery from the second iteration of a loop inside a branch", holds := [("y", [2], 1)]
     text := program "" ["  let k = 0_u64;", "  let x = if k == 0_u64 {", "    loop {", "      if k == 1_u64 {", "        give k;", "      }",
       "      set k = 1_u64;", "    }", "  } else {", "    give 7_u64;", "  }", "  let y = x;"] },
+  { what := "delivered call from an arm with binders, the only one that delivers", holds := [("y", [2], 3), ("o", [3], 9)]
+    rooted := [([2], "x", [1]), ([3], "x", [1])]
+    text := program (choiceDecl ++ bumpDecl) ([taken] ++ arms "let x = match &m" ["      return std::process::exit_status(code: 0_u8);"]
+      ["      give bump(slot: b);"] ++ ["  let y = x;", "  let o = m.Taken.spare;"]) },
+  { what := "delivered call from a branch with a binding, beside a delivered value", holds := [("y", [3], 3)], rooted := [([3], "x", [2])]
+    text := program (pairDecl ++ bumpDecl) [pair, "  let k = 3_u64;", "  let x = if k == 3_u64 {", "    let h = &p.left;",
+      "    give bump(slot: h);", "  } else {", "    give 7_u64;", "  }", "  let y = x;"] },
+  { what := "values delivered at a loop's end", holds := [("e", [1], 1)]
+    text := program "" (twice ["  let x = if i == 0_u64 {", "    give 5_u64;", "  } else {", "    give 7_u64;", "  }"] ++ ["  let e = 1_u64;"]) },
+  { what := "delivered pure call at a loop's end, the other branch leaving", holds := [("e", [1], 1)]
+    text := program pairDecl (twice ["  let x = if i == 0_u64 {", "    give make_pair(first: i);", "  } else {", "    break;", "  }"] ++
+      ["  let e = 1_u64;"]) },
   { what := "chain whose second condition is a call that writes", holds := [("y", [2], 6)] ++ ends 9 2 3
     text := program (pairDecl ++ touchDecl) ([pair, "  let x = if p.left == 5_u64 {", "    give 5_u64;",
       "  } else if touch(slot: &p.left) {", "    give 6_u64;", "  } else {", "    give 7_u64;", "  }", "  let y = x;"] ++ reads) },
@@ -213,6 +238,7 @@ private def report (what : String) (ts : List Trial) : IO Unit := do
   unless bad.isEmpty do throw (IO.userError (what ++ ":\n" ++ "\n".intercalate bad))
 
 #eval report "references with several paths" severalPaths
+#eval report "references rebound in a loop" reboundInLoop
 #eval report "what a call writes" calls
 #eval report "deliveries" deliveries
 #eval report "destructurings" destructured
