@@ -1435,6 +1435,71 @@ private def checkDepths : IO Unit :=
 
 #eval checkDepths
 
+/-! ## Window operations
+
+OP-10 compares a window's element type with an operand's or a second
+window's, and a window operation given as a function argument with its own
+written list. `put` writes the window with `low` and the other type with
+`near`. Two consts at or above zero are told apart, and a const below zero
+gives CONST-1 alone. A shape that is no window is refused beside it. -/
+
+private def slotsOf (e : TyW) : TyW := tyN "Slots" [e, cTerm (.num 4)]
+
+private def windowing (put : List DeclView) (base other : Int) (target : String) : Program :=
+  { TwoScopes.program "base" with
+    records := [
+      (rootIface, { items := [.decl (konst2 "base" base 40), .decl (konst2 "other" other 50), .decl counter] }),
+      (rootMain, { items := [pathAlias "low" false ["base"] rootMain 0 9,
+        pathAlias "near" false [target] rootMain 10 19] ++
+          put.map fun d => .decl { d with generic := true } })] }
+
+private def putting (op : String) (window other : Param) (args : List (String × AtomW)) : List DeclView :=
+  [fnDef "put" rootMain 20 90 [stmt (.call (callW (here op) (mainAt 40 50) args)) (mainAt 38 51), zero]
+    { i32Sig with params := [window, other] }]
+
+private def windows : List (String × List DeclView) :=
+  let low := counterBad
+  let near := tyN "Counter" [cOp (.name "n") "+" (.name "near")]
+  let w : Param := { name := "w", kind := "&", ty := slotsOf low }
+  let v : Param := { name := "v", kind := "&", ty := slotsOf near }
+  let x : Param := { name := "x", ty := near }
+  let index := ("index", lit "0" "u64" (mainAt 43 44))
+  let work : Generic := { name := "work", kind := "fn", fnSig := some {
+    params := [w, x], results := [{ name := "r", ty := tyP "unit" }],
+    row := [.lit "writes", .binder "w", .lit ".next", .lit "writes", .binder "w", .lit ".len"] } }
+  [("place_back", putting "place_back" w x [("window", rd "w" (mainAt 41 42)), ("value", mv "x" (mainAt 45 46))]),
+   ("insert_at", putting "insert_at" w x
+      [("window", rd "w" (mainAt 41 42)), index, ("value", mv "x" (mainAt 45 46))]),
+   ("append", putting "append" w v [("destination", rd "w" (mainAt 41 42)), ("source", rd "v" (mainAt 45 46))]),
+   ("split_off", putting "split_off" w v
+      [("source", rd "w" (mainAt 41 42)), index, ("destination", rd "v" (mainAt 45 46))]),
+   ("function argument",
+      [fnDef "apply" rootMain 100 120 [retAtom (lit "0" "u8" (mainAt 110 114)) (mainAt 108 115)]
+        { u8Sig with generics := [i32Generic "n", work] },
+       fnDef "put" rootMain 20 90
+        [stmt (.ret [.call (callW (here "apply") (mainAt 60 64) []
+          [cTerm (.name "n"), .fnArg (here "place_back") 2 :: (slotsOf low ++ near)])]) (mainAt 58 65)] i32Sig])]
+
+private def noWindow : List DeclView :=
+  let bad : Param := { name := "w", kind := "&", ty := counterBad }
+  putting "place_back" bad { name := "x", ty := tyP "u8" }
+    [("window", rd "w" (mainAt 41 42)), ("value", mv "x" (mainAt 45 46))]
+
+private def checkWindows : IO Unit := do
+  let expect (name : String) (p : Program) (want : List String) : IO Unit := do
+    let got := (rules p).eraseDups
+    unless got.all want.contains && want.all got.contains do
+      throw (IO.userError s!"{name}: got {got}, want {want}")
+  for (name, put) in windows do
+    expect s!"{name}, one const" (windowing put 1 2 "base") []
+    expect s!"{name}, two consts" (windowing put 1 2 "other") ["OP-10"]
+    expect s!"{name}, one negative const" (windowing put (-1) (-2) "base") ["CONST-1"]
+    expect s!"{name}, two negative consts" (windowing put (-1) (-2) "other") ["CONST-1"]
+  expect "no window" (windowing noWindow 1 2 "base") ["OP-10"]
+  expect "no window, negative const" (windowing noWindow (-1) (-2) "base") ["CONST-1", "OP-10"]
+
+#eval checkWindows
+
 /-! A const with no value, here one whose value is its own name, is also held
 by its name. CONST-2 refuses it, so excusing its types hides nothing. -/
 
