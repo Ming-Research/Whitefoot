@@ -958,7 +958,8 @@ of its entry target. -/
 theorem transfer_reference {before : Nat → Option Store} {accs : List Access} {chk : RefCheck} :
     ∀ (is : List Nat) (n m : Nat),
       writeEntryAt m (is.flatMap (passAccesses c)) (transferWrites c before accs n is) = some (.reference chk) →
-      ∃ i x t y, c.body.params[i]? = some (x, t, .ref) ∧ (y = x ∨ y = entryName x) ∧
+      ∃ (i : Nat) (x : String) (t : Ty) (y : String),
+        c.body.params[i]? = some (x, t, BindMode.ref) ∧ (y = x ∨ y = entryName x) ∧
         (is.flatMap (passAccesses c))[m]? = some ⟨.write, [bindingLoc y], false, none⟩
   | [], _, _, h => by simp [writeEntryAt] at h
   | i :: is, n, m, h => by
@@ -1027,14 +1028,15 @@ theorem pass_names {i : Nat} {sa : SAccess Ty} (h : sa ∈ passAccesses c i) :
 /-- A transfer writes each binding once and consumes no binding it wrote. -/
 theorem passes_apart (names : ∀ p ∈ c.body.params, machineName p.1 = false) (distinct : c.body.boundNames.Nodup)
     (n : Nat) : ((List.range n).flatMap (passAccesses c)).Pairwise Apart := by
-  have named : ∀ {i x t mode}, c.body.params[i]? = some (x, t, mode) → machineName x = false :=
+  have named : ∀ {i : Nat} {x : String} {t : Ty} {mode : BindMode}, c.body.params[i]? = some (x, t, mode) →
+      machineName x = false :=
     fun h => names _ (List.mem_of_getElem? h)
   have clash : ∀ {x z : String}, machineName x = false → x ≠ entryName z := by
     intro x z plain eq
     rw [eq, Creation.entry_machine] at plain
     cases plain
-  have once : ∀ {i j x t t' mode mode'}, i < j → c.body.params[i]? = some (x, t, mode) →
-      c.body.params[j]? = some (x, t', mode') → False := by
+  have once : ∀ {i j : Nat} {x : String} {t t' : Ty} {mode mode' : BindMode}, i < j →
+      c.body.params[i]? = some (x, t, mode) → c.body.params[j]? = some (x, t', mode') → False := by
     intro i j x t t' mode mode' lt hi hj
     unfold Body.boundNames at distinct
     have apart := List.pairwise_iff_getElem.mp (List.nodup_append.mp distinct).1
@@ -1195,8 +1197,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
   rw [at_] at at'
   cases at'
   have facts := stepLeaves_parts leaves
-  have place_ := at_
-  obtain ⟨b, body, input, atNode, rfl⟩ := nodeAt?_some at_
+  have atPlace := at_
   have records := facts.refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at records
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -1277,6 +1278,8 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
       | value v => exact leaves
       | reference chk =>
         change w.targets.isSome = true
+        obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some atPlace
+        subst context
         cases moves : node.transfers with
         | false =>
           obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 body
@@ -1289,7 +1292,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
               result := ok }
           exact reference_stored d ⟨row, now, acc, x, added, after, t, path, advance, later⟩ record left at_
         | true =>
-          have formed := nodeFormed_of_programFormed real.2.1 place_
+          have formed := nodeFormed_of_programFormed real.2.1 atPlace
           have single := SelfTransfer.singleton real.2.2.2.1 body atNode formed moves
           have names : namesFormed R.prog = true := real.2.2.2.2.2.2.2.2.1
           have named := List.all_eq_true.mp names b (List.mem_of_getElem? body)
