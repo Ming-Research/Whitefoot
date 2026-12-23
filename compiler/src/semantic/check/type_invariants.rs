@@ -717,7 +717,8 @@ impl<'unit> Checker<'_, 'unit> {
 impl Checker<'_, '_> {
     /// [TYPE-11] each struct construction a `const` initializer writes owes
     /// its struct's type invariants over the written field values, which
-    /// decide it exactly. Judged once the invariants are formed, since an
+    /// decide it exactly, and forms a value whose type is within the carrying
+    /// limit [INV-2]. Judged once the invariants are formed, since an
     /// invariant may name a constant.
     pub(super) fn judge_constant_invariants(&self, items: &[NodeId]) -> Result<(), CheckStop> {
         if self.types.type_invariants.is_empty() {
@@ -778,6 +779,7 @@ impl Checker<'_, '_> {
         for (child, child_value) in nested.iter().zip(nested_values) {
             self.judge_constant_value(*child, child_value)?;
         }
+        self.types.judge_constant_limit(node, value.ty())?;
         let CheckedValue::Struct {
             ty: CheckedType::Nominal(nominal),
             ..

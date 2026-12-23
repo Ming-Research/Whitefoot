@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-22 one iteration's certificate and permission use no fact of the iterations before it
+
+Rules: changed RANGE-5, PAR-2
+
+Summary: A certificate runs each iteration from the loop's entry state, but took as facts the body's own invariants, what its calls ensure, what its partial operations yield and operand intervals, which the ordinary proof may draw from the certified loop's header invariant. Such a fact can contradict the entry state, and a contradiction separates every pair of writes, so two iterations that write one element were certified apart and then overlapped (#1769). RANGE-5 now says that neither execution holds a header invariant of the loop and that, where there is one, an invariant of the body or an operand bound is a fact only where RANGE-3's derivation proves it in that execution's own state, and what a call ensures, or an operation with a domain, a range formation or a window call yields, only where it proves there everything that step requires. Discarding all of them was the alternative; it refuses more loops whose writes are apart, such as one whose inner invariant one iteration proves alone. PAR-2 excluded only affine header invariants and only from Goals; it now excludes range header invariants too, and holds the separations that let two statements of the body overlap and the certificates of loops inside to the same condition. A loop without a header invariant is judged as before.
+
 ## 2026-12-22 a call compares the key sets its reference arguments depend on
 
 Rules: changed EFF-5, SHARE-2, FN-10
