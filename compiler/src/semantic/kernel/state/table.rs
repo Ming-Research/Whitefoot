@@ -1337,6 +1337,10 @@ impl State<'_> {
                     let mut capacity = window.to_vec();
                     capacity.push(Step::Measure(CheckedMeasure::Capacity));
                     let capacity = self.leaf(old, capacity)?;
+                    let capacity = match self.integer(capacity).and_then(|constant| constant.small()) {
+                        Some(constant) => self.subscript_constant(constant)?,
+                        None => capacity,
+                    };
                     let head = self.counted_leaf(old, full)?;
                     let terms = match (row, self.integer(capacity)) {
                         (StorageRow::TakeFront, _) => (vec![(head, Num::ONE)], Num::ONE),
