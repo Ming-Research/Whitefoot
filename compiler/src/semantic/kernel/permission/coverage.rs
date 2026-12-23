@@ -9,7 +9,10 @@
 //! a write. Roots and fields compare as written; a subscript, page, range,
 //! window part or unknown step may be any other, and a path covers a path
 //! above or below it. An access the state does not resolve covers the roots
-//! it may reach.
+//! it may reach. What an atomic target selects by a key or a key set is
+//! storage of its own in the list and an element, or the set's entries, below
+//! the target's binding in the active checker's paths, so there the first step
+//! of such a path that selects elements names the storage itself.
 //!
 //! A reference variable of several places is the one form compared by its
 //! variable and not by each place. The active checker gives every statement
@@ -58,20 +61,6 @@ pub(crate) struct Missing {
     pub(crate) access: String,
 }
 
-/// The storage of each map entry or entry set `form` holds: the active
-/// checker's path of one starts at the map and selects the entries by a
-/// subscript, and the state's starts at the entries [SHARE-2].
-fn entries(form: &IrFunction) -> HashSet<IrRootId> {
-    form.blocks
-        .iter()
-        .flat_map(|block| &block.instructions)
-        .filter_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Hold { key: Some(_), held, .. }) => Some(held.root),
-            _ => None,
-        })
-        .collect()
-}
-
 /// How `body`'s access list covers `footprints`, those of its statements.
 /// A statement no reached instruction belongs to, or whose accesses the
 /// active checker does not resolve, is only counted.
@@ -113,8 +102,8 @@ pub(crate) fn coverage(
             }
         }
     }
-    let entries = entries(form);
     let mut coverage = Coverage::default();
+    let keyed = keyed_roots(form);
     for (index, footprint) in footprints.iter().enumerate() {
         if !reached.contains(&index) {
             coverage.unreached += 1;
@@ -126,7 +115,7 @@ pub(crate) fn coverage(
         };
         let covered = owned
             .iter()
-            .map(|own| accesses[index].iter().any(|access| covers(&state, &entries, access, own)))
+            .map(|own| accesses[index].iter().any(|access| covers(&state, &keyed, access, own)))
             .collect::<Vec<_>>();
         for (own, by_itself) in owned.iter().zip(&covered) {
             let another = || {
@@ -164,7 +153,20 @@ pub(crate) fn coverage(
     Ok(coverage)
 }
 
-fn covers(state: &State<'_>, entries: &HashSet<IrRootId>, access: &Access, own: &OwnAccess) -> bool {
+/// The roots an atomic statement holds by a key: an entry of a shared map, or
+/// the entries of a key set.
+fn keyed_roots(form: &IrFunction) -> HashSet<IrRootId> {
+    form.blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, key: Some(_), .. }) => Some(*root),
+            _ => None,
+        })
+        .collect()
+}
+
+fn covers(state: &State<'_>, keyed: &HashSet<IrRootId>, access: &Access, own: &OwnAccess) -> bool {
     if own.written && !access.kind.writes() {
         return false;
     }
@@ -173,7 +175,7 @@ fn covers(state: &State<'_>, entries: &HashSet<IrRootId>, access: &Access, own: 
         Accessed::Unresolved { within } => within
             .as_ref()
             .is_none_or(|roots| roots.iter().any(|root| names(form, *root, own))),
-        Accessed::Places { node, .. } => !matched((form, entries), state.places(), *node, own, &mut HashMap::new()).is_empty(),
+        Accessed::Places { node, .. } => !matched(form, state.places(), keyed, *node, own, &mut HashMap::new()).is_empty(),
     }
 }
 
@@ -189,8 +191,9 @@ enum Follows {
 /// How far each path of `node` that meets `own`'s follows it; none where
 /// every one of them is apart from it.
 fn matched(
-    (form, entries): (&IrFunction, &HashSet<IrRootId>),
+    form: &IrFunction,
     places: &PlaceGraph<IrRootId, Step>,
+    keyed: &HashSet<IrRootId>,
     node: PlaceId,
     own: &OwnAccess,
     known: &mut HashMap<PlaceId, HashSet<Follows>>,
@@ -201,13 +204,15 @@ fn matched(
     let mut found = HashSet::new();
     for one in places.arms(node) {
         let Some((parent, step)) = places.last(one) else {
-            let selected = matches!(own.path.first(), Some(PlaceStep::Index(_) | PlaceStep::Entries(_)));
             for root in places.roots(one).into_iter().filter(|root| names(form, *root, own)) {
-                found.insert(Follows::Steps(usize::from(selected && entries.contains(&root))));
+                found.insert(Follows::Steps(0));
+                if keyed.contains(&root) && matches!(own.path.first(), Some(PlaceStep::Index(_) | PlaceStep::Entries(_))) {
+                    found.insert(Follows::Steps(1));
+                }
             }
             continue;
         };
-        for above in matched((form, entries), places, parent, own, known) {
+        for above in matched(form, places, keyed, parent, own, known) {
             let Follows::Steps(steps) = above else {
                 found.insert(above);
                 continue;

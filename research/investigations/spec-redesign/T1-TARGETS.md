@@ -24,7 +24,8 @@ first: 228 reject, 156 accept and 104 run cases; none cites a SNAP or HOLD rule.
 | section 4, ready lines of existing cases | 35 | the cases whose target differs from the manifest's verdict or rule and which the draft compiler could not reach when this record was written: 33 reject, 2 accept; #796 moved 10 of them into `t1.jsonl` (section 4) |
 | section 7, read and unchanged | 136 | the cases that cite only ids with one destination and keep their verdict, so the ledger holds no entry: 44 reject, 58 accept, 34 run |
 
-317 + 35 + 136 = 488, as this item wrote them. `t1.jsonl` also held 16 `new-case` entries whose verdict the draft
+317 + 35 + 136 = 488, as this item wrote them; which cases have an entry now is in the ledger,
+`tests/conformance/next/ledger/`, and the ready lines still waiting for the checker are the ones section 4 lists. `t1.jsonl` also held 16 `new-case` entries whose verdict the draft
 compiler reaches, and section 4 held 15 new-case lines it did not reach (their sources are in
 `tests/conformance/next/cases/`). Since #796, `t1.jsonl` also holds the 16 ready lines its new checker reaches (10
 existing cases, 6 new cases). Twelve of its entries were out of the ledger while the new checker did not reach them, and

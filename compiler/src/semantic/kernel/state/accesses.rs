@@ -96,21 +96,12 @@ impl State<'_> {
                 let written = new_contents.iter().map(|write| write.root).collect::<Vec<_>>();
                 self.place_accesses(AccessKind::Write, *place, point, subscripts, &written, &mut accesses)?;
             }
-            IrAnalysisInstruction::Hold { root, key, held, .. } => {
+            IrAnalysisInstruction::Rebind { root, .. } | IrAnalysisInstruction::Hold { root, .. } => {
                 // An atomic statement on an entry of a shared map finds the
                 // entry by what its key names [SHARE-2].
-                if let Some(key) = key {
+                if let IrAnalysisInstruction::Hold { key: Some(key), .. } = instruction {
                     self.key_accesses(*key, subscripts, &mut accesses)?;
                 }
-                for root in [*root, held.root] {
-                    accesses.push(Access {
-                        kind: AccessKind::Write,
-                        place: self.accessed(root, &[]),
-                        argument: None,
-                    });
-                }
-            }
-            IrAnalysisInstruction::Rebind { root, .. } => {
                 accesses.push(Access {
                     kind: AccessKind::Write,
                     place: self.accessed(*root, &[]),

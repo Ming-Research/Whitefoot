@@ -2,12 +2,13 @@
 //! built into the current block and the blocks it opens.
 
 use super::super::places::Places;
-use super::super::SemanticCompilerFailure;
+use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::super::model::{
     BindingId, CheckedDrop, CheckedEnumType, CheckedExpression, CheckedLoopId,
     CheckedLoopInvariant, CheckedMatchArm, CheckedMatchSelection, CheckedMatchType, CheckedMode,
     CheckedSetTarget, CheckedStatement, CheckedTarget, CheckedType,
 };
+use super::roots::Parts;
 use super::{Builder, LoopFrame};
 use crate::ir::{
     IrAnalysisInstruction, IrEnumType, IrIntegerMatchTarget, IrMatchTarget, IrNewContent,
@@ -879,7 +880,10 @@ impl Builder<'_> {
     }
 
     /// An atomic statement: each target's state held, the guard awaited,
-    /// then the body [SHARE-2, SHARE-3].
+    /// then the body [SHARE-2, SHARE-3]. A target's state is storage of its
+    /// own, as a reference parameter's referent is, and its binding a
+    /// reference to the whole of it: the hold gives that storage its content,
+    /// and the binding takes the path that names it.
     fn atomic(
         &mut self,
         node_path: &NodePath,
@@ -902,21 +906,9 @@ impl Builder<'_> {
                 | super::super::model::CheckedTargetKind::MapWhole => None,
             };
             self.offer(&target.node_path)?;
-            let root = self.binding_root(target.binding)?;
-            // The object is a root of its own, which the binding's path names,
-            // so a write through the path reaches it and a rebinding of the
-            // binding leaves it as it is [STATE-3, OWN-7].
-            let storage = self.root(IrRootKey::Storage(super::super::CheckedPlaceRoot::Binding(target.binding)))?;
-            if storage == root {
-                return Err(self.failure);
-            }
+            let root = self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(target.binding)))?;
             self.introduce(root, target_node);
-            self.introduce(storage, target_node);
             let new_content = self.content_value(root)?;
-            let held = IrNewContent {
-                root: storage,
-                content: self.content_value(storage)?,
-            };
             self.emit(
                 target_node,
                 IrAnalysisInstruction::Hold {
@@ -924,13 +916,25 @@ impl Builder<'_> {
                     handle,
                     key,
                     new_content,
-                    held,
                     target: u32::try_from(ordinal).map_err(|_| self.failure)?,
                     kept_by_place: target.kept_by_place,
                 },
             );
             self.set_content(root, new_content);
-            self.set_content(storage, held.content);
+            let state = self.borrow(
+                Parts {
+                    base: root,
+                    steps: Vec::new(),
+                    possible: vec![root],
+                },
+                target.referent,
+                target_node,
+                false,
+                CheckedMode::Reference,
+                None,
+                Places::default(),
+            )?;
+            self.rebind(target.binding, state, target_node, true)?;
         }
         if let Some(guard) = guard {
             let guard = self.expression(guard, node)?;

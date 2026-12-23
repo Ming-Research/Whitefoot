@@ -2,8 +2,9 @@
 //! statement tests of the parent module leave out, each beside a write: the
 //! key set held in a field or a box or named under a subscript, consumed or
 //! replaced whole, named by a reference rebound since, selected by an index changed since, or itself an
-//! entry another key set selects; and the entries used in a guarded call,
-//! written, or reached through a payload, a range or an atomic target.
+//! entry another key set selects; an atomic statement's target, also rebound
+//! in a loop; and the entries used in a guarded call,
+//! written, or reached through a payload or a range.
 //!
 //! The expected verdicts are the rules' own: PAR-1 says a statement that
 //! names a reference reads each key set it depends on, and SHARE-2 which sets
@@ -372,7 +373,7 @@ pub(in super::super) const ROWS: [Row; 30] = [
   }
   return sum;
 }"),
-    row("target_through_a_loop", "total", TOTAL_FILL, false, "fn target_through_a_loop(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+    row("target_rebound_in_a_loop", "total", TOTAL_FILL, false, "fn target_rebound_in_a_loop(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
   let keys = key_set_new(capacity: 2_u64);
   let other = key_set_new(capacity: 2_u64);
   let third = key_set_new(capacity: 2_u64);
@@ -388,7 +389,7 @@ pub(in super::super) const ROWS: [Row; 30] = [
   }
   return sum;
 }"),
-    row("target_through_a_loop_other", "total", TOTAL_FILL, true, "fn target_through_a_loop_other(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+    row("target_rebound_in_a_loop_other", "total", TOTAL_FILL, true, "fn target_rebound_in_a_loop_other(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
   let keys = key_set_new(capacity: 2_u64);
   let other = key_set_new(capacity: 2_u64);
   let third = key_set_new(capacity: 2_u64);

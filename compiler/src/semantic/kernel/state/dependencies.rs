@@ -82,7 +82,7 @@ impl State<'_> {
                 continue;
             }
             match self.origin(value)? {
-                Some(Origin::Storage(root)) => self.held_dependencies(root, found)?,
+                Some(Origin::Storage(_)) => {}
                 Some(Origin::Formed(naming)) => self.formation_dependencies(&naming, found)?,
                 Some(Origin::Joined { arms, .. }) => found.pending.extend(arms),
                 Some(Origin::Described { places, .. }) => {
@@ -98,7 +98,7 @@ impl State<'_> {
     }
 
     /// The key sets the steps of one formation select by, and the reference
-    /// it was formed through.
+    /// it was formed through or the state an atomic statement holds.
     fn formation_dependencies(
         &mut self,
         naming: &Naming,
@@ -115,6 +115,15 @@ impl State<'_> {
                 Ok(())
             }
             From::Root(root) => self.held_dependencies(root, found),
+        }
+    }
+
+    /// The key set an atomic statement selected `root` by [SHARE-2]; none
+    /// where `root` is no state one holds.
+    fn held_dependencies(&mut self, root: IrRootId, found: &mut Found) -> Result<(), StateFailure> {
+        match self.graph.held_keys.get(&root).copied() {
+            Some(key) => self.note_key(key, found),
+            None => Ok(()),
         }
     }
 
@@ -162,15 +171,6 @@ impl State<'_> {
         found.sets.push(key);
         match self.naming_of(key)? {
             Some(naming) => self.formation_dependencies(&naming, found),
-            None => Ok(()),
-        }
-    }
-
-    /// The key set an atomic statement's target selected the entries in the
-    /// storage `root` by [SHARE-2]; any other storage was selected by none.
-    fn held_dependencies(&mut self, root: IrRootId, found: &mut Found) -> Result<(), StateFailure> {
-        match self.held_keys.get(&root).copied() {
-            Some(key) => self.note_key(key, found),
             None => Ok(()),
         }
     }

@@ -18,29 +18,20 @@ A case belongs to the T item of the family of the first rule its manifest line c
 grep -v '^#' tests/conformance/manifest.jsonl | jq -r 'select(.id) | ((.rules // [])[0] // "-") | split("-")[0]' | sort | uniq -c
 ```
 
-gives FN 390, INV 71, PRF 40 and HOLD 23: 524 cases. The owed count is the summary line of
-`python3 -I .github/check-spec-next.py` ("manifest cases still owe a ledger entry"):
+gives FN 390, INV 71, PRF 40 and HOLD 23: 524 cases. This item gave 375 of them that owed a ledger entry one, and
+seven that did not. The seven are removed entries of retired step spellings whose rule
+ids were never ambiguous (`prf1-neg-duplicate-use`, `-duplicate-named-and-relation`, `-duplicate-scaled-use`,
+`-mismatched-coefficient-vector`, `-redundant-mixed-bound`, `-certified-image-after-replacement` and
+`prf1-pos-binder-multiplicity`), so they were never owed.
 
-| | Before the item | After |
-| --- | --- | --- |
-| all manifest cases owed (X) | 1280 | 905 |
-| FN | 335 | 28 |
-| INV | 71 | 12 |
-| PRF | 13 | 8 |
-| HOLD | 16 | 12 |
-
-N1, the T3-family cases that left the owed set, is 375 (1280 - 905: the difference is wholly in the four families, as
-`python3 -I` over both revisions shows). The ledger holds an entry for 382 manifest cases: the other seven are removed
-entries of retired step spellings whose rule ids were never ambiguous (`prf1-neg-duplicate-use`,
-`-duplicate-named-and-relation`, `-duplicate-scaled-use`, `-mismatched-coefficient-vector`, `-redundant-mixed-bound`,
-`-certified-image-after-replacement` and `prf1-pos-binder-multiplicity`), so they were never owed. N2, the rows of #490
-already on the branch, is 0: #490's rows are not merged yet (section 8). The 48 FN, INV and PRF cases still owed each
-have a ready line below (acceptance 2); the 12 HOLD cases still owed are #490's rows.
+Which cases have an entry now is in the ledger, `tests/conformance/next/ledger/`, and the lines still waiting for the
+checker are in `T3-READY-LINES.jsonl` (section 4). `python3 -I .github/check-spec-next.py` counts the manifest cases
+that still owe an entry.
 
 ## 2. What the ledger holds
 
-`tests/conformance/next/ledger/t3.jsonl` has 479 entries. The ledger test judged each one that has a target under
-the draft's rules and found every one at its target.
+When this item was written `tests/conformance/next/ledger/t3.jsonl` had 479 entries; later work has added more. The
+ledger test judged each of the 479 that has a target under the draft's rules and found every one at its target.
 
 | Class | Entries | What they are |
 | --- | --- | --- |
@@ -334,15 +325,10 @@ lines between items, [FORM-2]); all seven were rewritten in canonical form and w
 
 HOLD-1 and `held_clause` do not enter the redesigned specification (the recommendation of `held-contracts`); the owner's
 answer is not in this branch's record, so this item follows the recommendation. #490's rows (the 17 `hold-*` cases and
-`snapshot-pos-function-actual`, `snapshot-pos-forwarded-capture`) are not on this branch, so N2 is 0 and the 12 owed
-`hold-*` rejects stay owed until #490 merges. They agree with this item's four rows if #490 writes them as removed with
-an empty `replaced_by` and the class `capability-retired`: each source writes `requires held(...)`, which chapter 10's
-`requires_clause` does not derive, and the first rule HOLD-1 retires whole. If the owner's answer differs from the
-recommendation, only those 19 rows change, and the four rows here with them.
-
-#490 wrote its 19 rows in that form (the owner chose it in that work's question retired-syntax-ledger), and its merge
-of this item adds them to `t3.jsonl` beside the four rows here, which it had also written and drops in favour of this
-item's: the file then has 498 entries, and the 12 `hold-*` rejects are no longer owed.
+`snapshot-pos-function-actual`, `snapshot-pos-forwarded-capture`) are in `t3.jsonl` beside this item's four, removed
+with an empty `replaced_by` and the class `capability-retired` (the owner chose that form in #490's question
+retired-syntax-ledger): each source writes `requires held(...)`, which chapter 10's `requires_clause` does not derive,
+and the first rule HOLD-1 retires whole.
 
 ## 9. The retired step spellings: a finding of this item
 
@@ -403,7 +389,7 @@ The same standard, and what the other item's ledger says:
 | `inv1-neg-proof-names-redundant-after-l0-header` | t5: `renumbered`, reject PRF-1 | a certificate the header and the exhaustion decide | (a): `prf1-neg-certificate-redundant-after-header-bound` and `-after-exhaustion` ask it; t5's entry is a disagreement (the source stops at GRAM-4) |
 | `inv1-pos-scaled-operation-and-mode-proof-names` | t5: `renumbered`, run 0 | proof-only names `cvt` and `checked` beside a `cvt` call, with scaled certificates | (c): the scaled targets are linear (certificate-free they are accepted), and I found no rule of the new specification that reserves an operation name against an invariant's label (REL-5 asks only that names in one header be distinct), so the question may not survive; T5 decides. t5's entry is a disagreement |
 | `op5-neg-redundant-explicit-use-published` | t5: `renumbered`, reject OP-5 | the test after a certificate that states its comparison is redundant | (a): the target, once derived, is a fact [STATE-2] that decides the test [OP-5]; the case wants named multiplicities (`const two: u8 = 2_u8;`, `use two times (...)`) in the new spelling. t5's entry is a disagreement |
-| `op5-pos-redundant-comparison-not-l0` | none (T5 lists it as owed) | a certificate whose target is nonlinear through definitions does not decide the later test | (a): the basis has no definitions, so the test is not decided and the accept stands; the case wants its steps respelled |
+| `op5-pos-redundant-comparison-not-l0` | none (T5-TARGETS.md, "Pending lines") | a certificate whose target is nonlinear through definitions does not decide the later test | (a): the basis has no definitions, so the test is not decided and the accept stands; the case wants its steps respelled |
 | `mod6-pos-grow-vector-boundary` | t8: `renumbered`, run 17 | the boundary of a generic push through a supplied function, run to 17 | (a): in `fill`, `use counted;` and `use 2 times (index < half);` restate the header's facts, which the basis already has; the step that matters is `use (2_u64 * half <= count);`, because the `/` row's facts are not in the basis. t8's entry is a disagreement (the source stops at GRAM-4) |
 | `msr4-neg-shift-quotient-amount-replaced`, `-multiplier-not-one`, `-other-amount`, `msr4-neg-wrapping-shift-quotient-bound`, `msr4-pos-shift-quotient-digit-stored-as-byte` | none | MSR-4's shift quotient and the power atom; the step `use 10 times remainder_bound` is incidental | (a): the certificate's target is proved by the one derivation from the definitions, so the question stands with the block replaced by `;`; the T1 and T4 items decide whether each OP-6 reject keeps its ground |
 | `gram4-neg-multiplied-use-relation-bare`, `gram4-neg-typed-multiplicity` | none | the retired spellings themselves | they already reject at GRAM-4; the kept id is the rule's |

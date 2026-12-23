@@ -1558,7 +1558,7 @@ fn contract_at_exit(
                 value: result,
                 selected: Selected::Tag(route.tag),
             }];
-            assuming.extend(super::branches::where_variant(walk, state, point, result, route.tag)?);
+            assuming.extend(super::branches::where_variant(state, point, result, route.tag)?);
             assuming
         }
         None => Vec::new(),

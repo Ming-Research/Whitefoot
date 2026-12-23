@@ -38,7 +38,7 @@ use super::{Carried, Subject, lift, naming};
 use crate::NodePath;
 use crate::diagnostic_repairs::DESCRIBED_OPEN;
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrNewContent, IrProof, IrRegionId, IrRootId, IrValueId,
+    IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof, IrRegionId, IrRootId, IrValueId,
 };
 use crate::lowering::{WaitSiteKind, wait_sites};
 use crate::semantic::entailment::EntailmentCallee;
@@ -217,12 +217,12 @@ fn carrying_variant(lifted: &FormedRelation<Read>) -> Option<(Read, u32)> {
 
 /// [REL-6] what an exit's goal of a value that is `variant` assumes: the
 /// variant, and what holds of the value where it holds it.
-fn where_carried(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId, variant: u32) -> Result<Vec<Fact>, StateFailure> {
+fn where_carried(state: &mut State<'_>, point: Point, value: ValueId, variant: u32) -> Result<Vec<Fact>, StateFailure> {
     let mut assuming = vec![Fact::Selection {
         value,
         selected: Selected::Tag(variant),
     }];
-    assuming.extend(where_variant(walk, state, point, value, variant)?);
+    assuming.extend(where_variant(state, point, value, variant)?);
     Ok(assuming)
 }
 
@@ -455,7 +455,7 @@ fn judge(
                     && let Some((holder, variant)) = lifted(owed).ok().as_ref().and_then(carrying_variant)
                     && let Some(value) = binder.resolve(state, &holder)?
                 {
-                    formed.goal.assuming = where_carried(walk, state, point, value, variant)?;
+                    formed.goal.assuming = where_carried(state, point, value, variant)?;
                     held = may_hold(state, point, value, variant)?;
                 }
                 let node = owed
@@ -835,29 +835,40 @@ fn content_of<'b>(state: &mut State<'_>, hold: &Hold, at: Point) -> Result<Binde
 }
 
 /// [STATE-2, SHARE-2] an atomic statement at `point` holds the object of its
-/// target `target`, `held`: the state's carried invariants hold from there,
-/// and each edge that leaves the block owes them again ([`atomic_exits`]).
+/// target `target` in the storage `root`: the state's carried invariants hold
+/// from there, and each edge that leaves the block owes them again
+/// ([`atomic_exits`]).
 pub(crate) fn hold(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
-    (binding, held): (IrNewContent, IrNewContent),
+    (root, content): (IrRootId, IrValueId),
     target: u32,
 ) -> Result<(), StateFailure> {
-    let atomic = state
-        .form()
-        .blocks
-        .get(point.block.index())
-        .and_then(|block| block.origins.get(point.index))
+    let form = state.form();
+    let block = form.blocks.get(point.block.index()).ok_or_else(|| StateFailure("a hold has no block".to_owned()))?;
+    let atomic = block
+        .origins
+        .get(point.index)
         .map(|origin| origin.statement)
         .ok_or_else(|| StateFailure("a hold has no statement".to_owned()))?;
+    // The rebinding after the hold gives the binding the path to the storage.
+    let (binding, reference) = block
+        .instructions
+        .iter()
+        .skip(point.index + 1)
+        .find_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Rebind { root, new_content, .. }) => Some((*root, *new_content)),
+            _ => None,
+        })
+        .ok_or_else(|| StateFailure("a hold gives its binding no path".to_owned()))?;
     let hold = Hold {
         atomic,
         target,
-        root: held.root,
-        ty: type_at(state, held.content)?,
-        binding: binding.root,
-        reference: binding.content,
+        root,
+        ty: type_at(state, content)?,
+        binding,
+        reference,
     };
     let after = Point { index: point.index + 1, ..point };
     let binder = content_of(state, &hold, after)?;

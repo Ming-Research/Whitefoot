@@ -209,7 +209,7 @@ fn at_construct(
             .map(|ty| (Position::Formed, ty))
             .into_iter()
             .collect(),
-        IrAnalysisInstruction::Hold { held, target, .. } => content_type(form, held.content)
+        IrAnalysisInstruction::Hold { new_content, target, .. } => content_type(form, *new_content)
             .map(|ty| (Position::Target(*target), ty))
             .into_iter()
             .collect(),
