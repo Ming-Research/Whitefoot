@@ -35,8 +35,8 @@ use super::derive::Outcome as Derived;
 use super::number::Num;
 use super::derive::problem::{Former, integer_constant};
 use super::relation::{
-    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Relation, Root, Subscript, Sum, Written,
-    WrittenComparison, compare,
+    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Root, Subscript,
+    Sum, Written, WrittenComparison, compare,
 };
 use super::sources::contracts::{Binder, length_text, subscript_bound};
 use super::sources::derivation::{Derivation as Deriving, Judged};
@@ -166,6 +166,9 @@ pub(crate) enum Premise {
     },
     /// A name applied to values [PRF-2].
     Named(Named),
+    /// A step inactive at the function's concrete instance: it states
+    /// nothing and is no failure [PRF-1, REL-3].
+    Inactive,
     /// A step the recorder could not read, and why: the compiler's gap,
     /// judged as unsupported.
     Unread(String),
@@ -328,36 +331,44 @@ pub(crate) fn form(steps: &[Step]) -> Option<Outcome> {
     shapes(steps).err().map(Fault::outcome)
 }
 
-fn shapes(steps: &[Step]) -> Result<Vec<Shape<'_>>, Fault> {
+/// Each step that states something, with what it forms: an inactive step
+/// states nothing [PRF-1].
+fn shapes(steps: &[Step]) -> Result<Vec<(&Step, Shape<'_>)>, Fault> {
     steps
         .iter()
-        .map(|step| match &step.premise {
-            Premise::Comparison {
-                relation,
-                shape,
-                multiplicity,
-                subscripts,
-            } => {
-                // The multiplicity is written before its comparison, so its
-                // failure comes first in source order [PRF-1].
-                if let Some(multiplicity) = multiplicity {
-                    admitted(step, multiplicity)?;
-                }
-                let relation = formation(step, relation.as_ref())?;
-                if multiplicity.is_some() {
-                    scalable(step, shape.as_ref())?;
-                }
-                Ok(Shape::Comparison {
-                    relation,
-                    bound: shape.as_ref().and_then(|shape| shape.bound.as_ref()),
-                    multiplicity: multiplicity.as_ref(),
-                    subscripts,
-                })
-            }
-            Premise::Named(named) => lookup(step, named),
-            Premise::Unread(why) => Err(Fault::Unsupported(format!("the step {} is not read: {why}", step.spelling))),
-        })
+        .filter(|step| !matches!(step.premise, Premise::Inactive))
+        .map(|step| Ok((step, shape(step)?)))
         .collect()
+}
+
+fn shape(step: &Step) -> Result<Shape<'_>, Fault> {
+    match &step.premise {
+        Premise::Comparison {
+            relation,
+            shape,
+            multiplicity,
+            subscripts,
+        } => {
+            // The multiplicity is written before its comparison, so its
+            // failure comes first in source order [PRF-1].
+            if let Some(multiplicity) = multiplicity {
+                admitted(step, multiplicity)?;
+            }
+            let relation = formation(step, relation.as_ref())?;
+            if multiplicity.is_some() {
+                scalable(step, shape.as_ref())?;
+            }
+            Ok(Shape::Comparison {
+                relation,
+                bound: shape.as_ref().and_then(|shape| shape.bound.as_ref()),
+                multiplicity: multiplicity.as_ref(),
+                subscripts,
+            })
+        }
+        Premise::Named(named) => lookup(step, named),
+        Premise::Inactive => Err(Fault::Unsupported(format!("the inactive step {} is formed", step.spelling))),
+        Premise::Unread(why) => Err(Fault::Unsupported(format!("the step {} is not read: {why}", step.spelling))),
+    }
 }
 
 /// Judges the certificate `steps` written for `target` at `point`, the
@@ -425,7 +436,7 @@ pub(crate) fn judge_owed(
     // state names no value for is the compiler's gap, after every condition
     // that needs no value.
     let mut formed = Vec::with_capacity(steps.len());
-    for shape in &shapes {
+    for (_, shape) in &shapes {
         let step = match shape {
             Shape::Comparison {
                 relation,
@@ -454,18 +465,19 @@ pub(crate) fn judge_owed(
     } else {
         None
     };
+    let written = |index: usize| shapes[index].0;
     for (later, step) in compared.iter().enumerate() {
         let by_instance = repeated.and_then(|(first, second)| (second == later).then_some(first));
         if let Some(earlier) = by_instance.or_else(|| formed[..later].iter().position(|other| step.repeats(other))) {
             return Ok(rejected(Prf1 {
-                node: steps[later].node.clone(),
-                step: Some(steps[later].spelling.clone()),
+                node: written(later).node.clone(),
+                step: Some(written(later).spelling.clone()),
                 condition: Condition::Repeated {
-                    earlier: steps[earlier].spelling.clone(),
+                    earlier: written(earlier).spelling.clone(),
                 },
                 derivation: None,
                 repair: vec![Alternative::DeleteStep {
-                    step: steps[later].spelling.clone(),
+                    step: written(later).spelling.clone(),
                 }],
             }));
         }
@@ -473,7 +485,7 @@ pub(crate) fn judge_owed(
     // 4. Each step derived in the entering state, then its products folded,
     // in source order.
     let mut added = Vec::with_capacity(formed.len());
-    for ((step, written), shape) in formed.iter().zip(steps).zip(shapes) {
+    for (step, (written, shape)) in formed.iter().zip(shapes) {
         // A named step's arguments and a comparison's reads are read here,
         // outside the clause and before the step's own claim. A clause's
         // ranges and guards cannot discharge their obligations [REL-4,
@@ -664,7 +676,7 @@ fn named(
     let mut written = Vec::with_capacity(values.len());
     for operand in values {
         let value = match operand {
-            Operand::Place(read, _) => state.value_of(point, read)?,
+            Operand::Place(read, _, _) => state.value_of(point, read)?,
             Operand::Integer(linear, CheckedType::Integer(ty)) => state.linear_value(point, linear, Some(*ty))?,
             Operand::Integer(linear, _) => state.linear_value(point, linear, None)?,
         };
@@ -788,21 +800,23 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
     match formed {
         Ok(formed) => Ok(formed),
         Err(FormationFailure::Pending(read)) => Err(pending(step, read)),
-        Err(FormationFailure::Refused { node, reason }) => Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
-            node: node.clone(),
-            step: Some(step.spelling.clone()),
-            condition: Condition::Formation,
-            derivation: None,
-            repair: vec![
-                Alternative::FormStep {
-                    step: step.spelling.clone(),
-                    reason: *reason,
-                },
-                Alternative::DeleteStep {
-                    step: step.spelling.clone(),
-                },
-            ],
-        })))),
+        Err(FormationFailure::Refused { node, reason }) => {
+            // A bare truth value has no repair of its own yet.
+            let form = (*reason != Refusal::BareTruth).then(|| Alternative::FormStep {
+                step: step.spelling.clone(),
+                reason: *reason,
+            });
+            let delete = Alternative::DeleteStep {
+                step: step.spelling.clone(),
+            };
+            Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
+                node: node.clone(),
+                step: Some(step.spelling.clone()),
+                condition: Condition::Formation,
+                derivation: None,
+                repair: form.into_iter().chain([delete]).collect(),
+            }))))
+        }
         Err(other) => Err(Fault::Unsupported(format!("the step {} does not form: {other:?}", step.spelling))),
     }
 }
@@ -1118,6 +1132,15 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
                 takes,
             },
         ));
+    }
+    // The values after a type invariant's first stand for bound variables,
+    // which are integers [REL-3, REL-5].
+    if let Some(node) = arguments.non_integer(takes - bound) {
+        let refused = FormationFailure::Refused {
+            node: node.clone(),
+            reason: Refusal::NotAnInteger,
+        };
+        formation::<Arguments>(step, Err(&refused))?;
     }
     Ok(Shape::Named { found, lexical, bound: written, arguments })
 }
