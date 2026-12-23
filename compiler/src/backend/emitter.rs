@@ -748,7 +748,7 @@ fn emit_module(
     }
     // Every definition this module emits carries group #0, so each gets
     // LLVM's inline-hint level while the C runtime keeps its defaults
-    // (compiler/inline-hints).
+    // (decision every-emitted-definition-carries-the-inline-hint).
     text.attribute_group(
         0,
         format!(

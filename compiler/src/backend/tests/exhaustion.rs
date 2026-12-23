@@ -119,6 +119,9 @@ fn every_generated_definition_carries_the_stack_probe() {
     assert_stack_probes(&mixed_module(true));
 }
 
+/// Every definition names group #0, and the group carries exactly the probing
+/// method, LLVM's inline hint and `uwtable`.
+///
 /// Called also by retained loop and pair fixtures, which actually emit chunks,
 /// thunks and sequential clones in addition to the mixed fixture's drop glue.
 pub(super) fn assert_stack_probes(module: &str) {
@@ -151,7 +154,7 @@ pub(super) fn assert_stack_probes(module: &str) {
         target.stack_probe_attributes(crate::toolchain::facts().darwin_stack_probe_helper);
     assert!(
         module.contains(&format!("attributes #0 = {{ {attributes} inlinehint uwtable }}")),
-        "the group must name the resolved consumer's probing method:\n{module}"
+        "the group must carry the resolved consumer's probing method and the inline hint:\n{module}"
     );
 }
 

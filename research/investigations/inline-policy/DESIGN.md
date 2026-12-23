@@ -1,6 +1,6 @@
 # How the compiler decides inlining
 
-Status board item wf-inline-policy. This record holds the question, the
+Item #257. This record holds the question, the
 approaches compared, the criteria written before measuring, and the results
 as they arrive, and the design they select.
 
@@ -23,7 +23,7 @@ the shrink branch, an inline hint or always-inline on the removal, LLVM's
 hot/cold splitting before the inliner, and the partial inliner. Only
 `-inline-threshold=2000` did (0.995–0.998 against the base).
 
-The questions, from the board item:
+The questions the item asked:
 
 1. Root: is the witness an accident of where the threshold falls, or does
    Whitefoot's emitted code put many hot functions near it?
@@ -82,8 +82,9 @@ default build. Whether this matters for the witness is measured below.
 
 ## Round 1: census and sweep (hosted runners)
 
-Instrument: `research/experiments/inline-policy/` (README there). The temporary
-workflow builds this branch's compiler with the shrink library of
+Instrument: `research/experiments/inline-policy/` as of commit `d38e10b8f`
+(README there), removed when the investigation closed. The temporary workflow
+built this branch's compiler with the shrink library of
 `claude/hash-shrink`; every arm is a copy of that one binary with a clang
 wrapper beside it, so only the clang arguments differ.
 
@@ -393,7 +394,8 @@ Grounds:
 - It is LLVM's own level, not a number chosen from the witness: rounds 1
   and 2 showed that a threshold picked to recover the witness is a position
   on a cliff (400 recovered less than 325).
-- It is not the withdrawn always-inline policy (storage-placement node): the
+- It is not the withdrawn always-inline policy (decision
+  `small-values-move-by-layout-granules-from-every-source`): the
   hint keeps LLVM's pricing after each callee's own simplification and
   marks no subset by a size budget.
 
@@ -430,7 +432,7 @@ at most 1%; Halo's and v2h's compile times grow by at most 5% in interleaved
 pairs on one hosted runner. Ground: the hint arm measured 5.3%, 0.03%, 3.6%
 and 2.1%, and threshold 325, the cheaper global alternative, grows Halo's
 text by 6.4%; a larger growth means the implementation is not the design
-measured here. The timing acceptance is the board item's, on the
+measured here. The timing acceptance is the item's, on the
 i9-14900K.
 
 ## Round 4: the implemented hint (hosted runners)
@@ -505,7 +507,8 @@ merge (or one whose compiler sources equal it), against its merge base with
   run of this workflow there took five). The interpreters group is left out:
   its wall timer resolves only 0.1 s (compare-perf-wall-time), so its floor
   does not count until compare-timer-resolution fixes it.
-- **Firn.** `redis-bench.yml` compare mode on the 14900K, Firn built by
+- **Firn.** (Not run: round 6 replaces this plan with the measurement
+  `compare-firn`.) `redis-bench.yml` compare mode on the 14900K, Firn built by
   two compilers that differ only in this change: the release Firn pins
   after firn-pin-wf-main, `wf-63b7cbb03820`, and an experiment release of
   that commit with this change's compiler files applied (Firn compiles with

@@ -20,9 +20,12 @@
 # used: its clock ticks every 250 ms. The profile of `perf record` and the
 # comparison against the other servers (redis-bench.sh scale) are not carried.
 #
-# What the request may say (`arguments`): `tests=a,b` (default mset,set,get),
-# `depths=16,1` (default 16,1) and `cpus=1,2` (how many server CPUs, 1 or 2 or
-# both; default 1,2).
+# What the request may say (`arguments`): `tests=a,b` (default mset,set,get; the
+# others are ping_inline, ping_mbulk, incr, lpush, rpush, lpop, rpop, sadd, hset,
+# spop, zadd, zpopmin, lrange_100, lrange_300, lrange_500 and lrange_600, the rest
+# of redis-benchmark's default suite; a test that takes elements away or reads a
+# list runs over elements put there before the timed span), `depths=16,1` (default
+# 16,1) and `cpus=1,2` (how many server CPUs, 1 or 2 or both; default 1,2).
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 
@@ -49,9 +52,19 @@ for n in ${cpus//,/ }; do
       ;;
   esac
 done
+for test in ${tests//,/ }; do
+  case "$test" in
+    ping_inline | ping_mbulk | set | get | incr | lpush | rpush | lpop | rpop | sadd | hset | spop | zadd | zpopmin | \
+      lrange_100 | lrange_300 | lrange_500 | lrange_600 | mset) ;;
+    *)
+      echo "compare-firn: tests= names tests of redis-benchmark's default suite, not $test" >&2
+      exit 1
+      ;;
+  esac
+done
 for list in "$tests" "$depths" "$cpus"; do
   case "$list" in
-    *[!a-z0-9,]* | ,* | *, | *,,*)
+    *[!a-z0-9_,]* | ,* | *, | *,,*)
       echo "compare-firn: $list is not a comma-separated list of words or numbers" >&2
       exit 1
       ;;
@@ -99,6 +112,27 @@ case "$MEASURE_PHASE" in
     depth=${rest%%-c*}
     n=${rest#*-c}
     if [ "$depth" = 1 ]; then requests=400000; else requests=3000000; fi
+    # What the client sends, and what fills the key first: a pop test takes one
+    # element per request, of a set or a sorted set whose members are drawn from
+    # a range so wide that few repeat, and a range test reads a list of 100,000.
+    # A range's replies are long, so it needs fewer requests for a run as long.
+    send="-t $test"
+    fill="" fill_keys=100000
+    case "$test" in
+      lpop) fill=lpush ;;
+      rpop) fill=rpush ;;
+      spop | zpopmin)
+        if [ "$test" = spop ]; then fill=sadd; else fill=zadd; fi
+        fill_keys=1000000000
+        if [ "$requests" -gt 1000000 ]; then requests=1000000; fi
+        ;;
+      lrange_*)
+        fill=lpush
+        elements=${test#lrange_}
+        send="LRANGE mylist 0 $((elements - 1))"
+        if [ "$requests" -gt $((60000000 / elements)) ]; then requests=$((60000000 / elements)); fi
+        ;;
+    esac
 
     # The server's CPUs and the client's, by the rule the comparison uses.
     status=0
@@ -136,8 +170,9 @@ case "$MEASURE_PHASE" in
     run_client() {
       local count=$1 index=0 pids=
       for cpu in ${CLIENT_CPUS//,/ }; do
+        # shellcheck disable=SC2086 # `send` is one or more words
         taskset -c "$cpu" redis-benchmark -p "$port" -c 3 -n $((count / client_threads)) \
-          -r 100000 -d 3 -P "$depth" -t "$test" --csv > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err" &
+          -r 100000 -d 3 -P "$depth" --csv $send > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err" &
         pids="$pids $!"
         index=$((index + 1))
       done
@@ -152,6 +187,14 @@ case "$MEASURE_PHASE" in
     # The keys the test reads exist, as in the comparison's one server, where
     # the sets come before the gets.
     taskset -c "${CLIENT_CPUS%%,*}" redis-benchmark -p "$port" -c 3 -n 300000 -r 100000 -d 3 -P 16 -t set --csv > /dev/null 2>&1
+    if [ -n "$fill" ]; then
+      case "$test" in
+        lrange_*) filled=100000 ;;
+        # The untimed run and the timed one, and the members drawn twice.
+        *) filled=$((requests * 5 / 4)) ;;
+      esac
+      taskset -c "${CLIENT_CPUS%%,*}" redis-benchmark -p "$port" -c 3 -n "$filled" -r "$fill_keys" -d 3 -P 16 -t "$fill" --csv > /dev/null 2>&1
+    fi
     run_client $((requests / 5))
     ticks_before=$(sed 's/^.*) //' "/proc/$server/stat" | awk '{print $12 + $13}')
     began=$(date +%s%N)
