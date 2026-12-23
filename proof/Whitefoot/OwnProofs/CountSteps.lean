@@ -609,14 +609,14 @@ theorem start : Count R (fun _ => 0) (Machine.start R.code : Machine P) := by
 /-- Every machine of an agreed run keeps the count of its handles, but one
 whose execution the host has ended, which says so in its trace and holds what
 the machine before held. -/
-theorem counted {m₀ : Machine P} (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
-    (starts : StartsWalkTheirType R) (reach : R.Reached m₀) (run : R.AgreedRun m) :
+theorem counted (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
+    (starts : StartsWalkTheirType R) (reach : R.Reached m) (run : R.AgreedRun m) :
     Count R (fun _ => 0) m ∨ (m.ended.isSome = true ∧ m.endedByHost = true ∧ HandlesCountedIn m ∧
       ∃ e ∈ m.trace.toList, ∃ status, e.kind = .hostTermination status) := by
   induction run with
   | start _ _ => exact .inl start
   | @step m m' src run taken _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, OpenStates.reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) taken
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := taken
@@ -627,7 +627,7 @@ theorem counted {m₀ : Machine P} (keeps : RowsKeepHandles R) (exits : ExitsWal
         split at taken
         · exact (Option.some.inj taken).symm
         · cases taken
-      rcases old with old | ⟨done, _⟩
+      rcases old here with old | ⟨done, _⟩
       · have next := step keeps exits starts here run old hu
         rw [eq]
         exact .inl ⟨⟨next.registry.shared, next.registry.state, next.registry.registered, next.registry.plain⟩, next.active, next.balance,
@@ -638,7 +638,7 @@ theorem counted {m₀ : Machine P} (keeps : RowsKeepHandles R) (exits : ExitsWal
         cases done
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) taken).elim
     | terminate =>
-      have counted : HandlesCountedIn m := old.elim Count.counted fun h => h.2.2.1
+      have counted : HandlesCountedIn m := (old here).elim Count.counted fun h => h.2.2.1
       obtain ⟨status, ended, _, _, _, _, _, traced⟩ := stepAt_terminate taken
       have recorded := (ReleaseTrace.of_reaches (R := R) reachableWellFormed here.1 here.2.2.1).1
       refine .inr ⟨by rw [ended]; rfl, ?_, counted.terminate taken, _,

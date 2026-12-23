@@ -95,8 +95,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   from EFF-5, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1,
   `writesFromRows` from EFF-2 (part L6), and `callsTyped` from FN-1 (parts L3
   and L6) and GRAM-8 (part L2). `accepted` is acceptance's, so the field
-  takes it. `StatementObjectsLive` is part L12's `HeldObjectsLive` where the
-  handles are counted (#827, #1884). #1877 owes the conjuncts from the other
+  takes it. That the objects atomic statements hold live is no field:
+  `reached_of_realizes` proves it with the count of handles, from `realizes`,
+  `holds`, `constants` and the rows' handle facts. #1877 owes the conjuncts from the other
   judgments and the map between the two views' nodes; #1891 owes the calls
   that this chapter's rows are too coarse to separate. `measuresKept` follows
   from no judgment: it refuses a reference to a measure, which TYPE-2 allows

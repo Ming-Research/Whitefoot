@@ -37,7 +37,7 @@ condition of acceptance.
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
-| `realizes`, `StatementObjectsLive` | `HeldObjectsLive` (L12, open), from the count of handles | #827; #1884 states it of machines already passed, so that it and the count are proved in one induction |
+| the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants` and the rows' three handle facts: `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` | the three facts: #1225 |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of `theorems.txt` gives them | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1877 |
 | `constants` | L3's folded constants | #762 |

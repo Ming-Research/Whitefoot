@@ -125,7 +125,7 @@ variable {R : Realized C P Ty} {m : Machine P}
 
 /-- The place an update of the frame `g` saved, seen from the store at the
 return and from the state at the node the frame resumes at. -/
-theorem site_source (reach : R.Reached m) {g site : Frame P} {prev : Machine P} {sid : StrandId}
+theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached prev) {sid : StrandId}
     {caller : Strand P} {fi k next fa : Nat} {b : Body Ty} {node : Node Ty} {post : Store} {events : List RowEvent}
     {entry : P} {actual : List (String × Held)} {q : Place} {p : RPlace Ty} {args : List (Arg Ty)}
     {ws : List (RPlace Ty)} {a : AState Ty} (run : RunningFrame R.code R.env prev sid caller site)
@@ -137,7 +137,6 @@ theorem site_source (reach : R.Reached m) {g site : Frame P} {prev : Machine P} 
     (entries : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
       ∃ v ts, m.store.root? (.binding g.act (entryName x)) = some v ∧ v.targets = some ts) :
     Source b g.act a.live (StateHeld.Opened R g) m.store q := by
-  have before : R.Reached prev := ⟨reach.1, reach.2.1, run.1, reach.2.2.2⟩
   obtain ⟨node', input, output, atNode', ordinary, start, out⟩ :=
     ExitOthers.row_node before run res (fun _ h => by cases h) point body
   rw [atNode] at atNode'
@@ -154,7 +153,7 @@ theorem site_source (reach : R.Reached m) {g site : Frame P} {prev : Machine P} 
   obtain rfl := Option.some.inj state'
   rcases source with ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, root, live⟩ | st
   · have rows : rowsOnRefParams R.prog = true :=
-      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp reach.1.2.1).2).1
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp before.1.2.1).2).1
     obtain ⟨t, param⟩ := rowParameter rows (List.mem_of_getElem? body) mem
     obtain ⟨v, ts, held, targets⟩ :=
       entries _ t param (List.any_eq_true.mpr ⟨e, mem, by simp⟩)

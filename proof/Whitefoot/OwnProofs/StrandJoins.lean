@@ -646,10 +646,9 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
 
 /-- Every machine a realized run reaches keeps what `Joins` says. -/
 theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : Joins R m.strands := by
-  refine reaches_invariant (fun x => Joins R x.strands) ?_ ?_ reach.2.2.1
+  refine reach.invariant (fun x => Joins R x.strands) ?_ ?_
   · constructor <;> simp [Machine.start, claimed, kids, awaited]
-  · intro m₁ m₂ src hreach old step
-    have here : R.Reached m₁ := ⟨reach.1, reach.2.1, hreach, reach.2.2.2⟩
+  · intro m₁ m₂ src here _ old step
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m₁ s = some m₂ := step
