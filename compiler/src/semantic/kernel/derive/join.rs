@@ -37,7 +37,8 @@
 //! the join carries its bound where c is at most k. A truth value's bound is
 //! over its tag, recorded as the selection of the variant it pins.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
@@ -109,31 +110,46 @@ pub(crate) struct Joined {
     pub(crate) work: Work,
 }
 
-/// The bounds the join at `join` records and the forms it carries, given
-/// the facts each of its inputs ends with, in arm order, and the
-/// derivation's work on them, the input check's included.
-pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>]) -> Result<Joined, StateFailure> {
+/// The inputs of the join at `join` that the basis finds contradictory
+/// [DER-3], given the facts each ends with, in arm order, and the
+/// derivation's work on them.
+pub(crate) fn contradictory_inputs(
+    state: &mut State<'_>,
+    join: IrBlockId,
+    inputs: &[Vec<Fact>],
+) -> Result<(Vec<usize>, Work), StateFailure> {
     let mut work = Work::default();
-    let sources = state.arm_sources(join);
-    let mut remaining = Vec::new();
-    for (arm, facts) in inputs.iter().enumerate() {
-        let Some(source) = sources.get(arm) else {
-            continue;
-        };
-        let point = state.end(*source);
-        let (contradictory, spent) = super::basis_with(state, point, facts, None)?;
+    let mut contradictory = Vec::new();
+    for (arm, (source, facts)) in state.arm_sources(join).into_iter().zip(inputs).enumerate() {
+        let point = state.end(source);
+        let (decided, spent) = super::basis_with(state, point, facts, None)?;
         work.theory.calls += spent.calls;
         work.theory.literals += spent.literals;
-        if !contradictory {
-            remaining.push(arm);
+        if decided {
+            contradictory.push(arm);
         }
     }
+    Ok((contradictory, work))
+}
+
+/// The bounds the join at `join` records and the forms it carries, given
+/// the facts each of its inputs ends with, in arm order, and those of its
+/// inputs the basis finds contradictory, which it leaves out
+/// ([`contradictory_inputs`]), with the derivation's work on them.
+pub(crate) fn bounds(
+    state: &mut State<'_>,
+    join: IrBlockId,
+    inputs: &[Vec<Fact>],
+    contradictory: &[usize],
+) -> Result<Joined, StateFailure> {
+    let sources = state.arm_sources(join);
+    let remaining = (0..sources.len()).filter(|arm| !contradictory.contains(arm)).collect::<Vec<_>>();
     let mut joined = Joined {
         facts: Vec::new(),
         carried: Vec::new(),
         read_for: Vec::new(),
         read: Vec::new(),
-        work,
+        work: Work::default(),
     };
     if remaining.is_empty() {
         return Ok(joined);
@@ -508,6 +524,10 @@ fn candidates(
             source,
         });
     };
+    let mut affine = Affine {
+        at_fork,
+        known: HashMap::new(),
+    };
     let integers = places.iter().filter(|place| !place.truth).collect::<Vec<_>>();
     // State forms: a comparison that a fact at the fork other than a join's
     // bound states under no condition (`stated`), or a form a join that
@@ -547,7 +567,7 @@ fn candidates(
                 let Some(input) = place.arms.get(*arm) else {
                     continue;
                 };
-                let Some(terms) = affine(state, *input, at_fork) else {
+                let Some(terms) = affine.terms(state, *input) else {
                     continue;
                 };
                 if !terms.iter().any(|(value, coefficient)| *value == x0 && !coefficient.is_zero()) {
@@ -589,51 +609,76 @@ fn candidates(
     out
 }
 
-/// The terms of `value` as an affine expression [REL-2] over values that
-/// exist at the fork, its constant left out: a constant has none, a value at
-/// the fork is itself,
-/// an offset is its value's, and an exact `+` or `-` row is the sum or
-/// difference of its operands'. `None` for any other value.
-fn affine(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> Option<Vec<(ValueId, Num)>> {
-    match state.node(value) {
-        Node::Constant(_) => return Some(Vec::new()),
-        Node::Operation { row, operands }
-            if operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_))) =>
-        {
-            return Some(Vec::new());
+/// The terms of values as affine expressions over values that exist at one
+/// join's fork, each value's computed once.
+struct Affine<'a> {
+    at_fork: &'a HashSet<ValueId>,
+    known: HashMap<ValueId, Option<Rc<Terms>>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times a value's terms were computed on this thread.
+    pub(crate) static AFFINE_COMPUTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The terms of a sum, its constant left out.
+type Terms = Vec<(ValueId, Num)>;
+
+impl Affine<'_> {
+    /// The terms of `value` as an affine expression [REL-2], its constant left
+    /// out: a constant has none, a value at the fork is itself, an offset is
+    /// its value's, and an exact `+` or `-` row is the sum or difference of
+    /// its operands'. `None` for any other value.
+    fn terms(&mut self, state: &State<'_>, value: ValueId) -> Option<Rc<Terms>> {
+        if let Some(known) = self.known.get(&value) {
+            return known.clone();
         }
-        _ => {}
+        #[cfg(test)]
+        AFFINE_COMPUTED.with(|computed| computed.set(computed.get() + 1));
+        let terms = self.compute(state, value);
+        self.known.insert(value, terms.clone());
+        terms
     }
-    if at_fork.contains(&value) || exists_everywhere(state, value) {
-        return Some(vec![(value, Num::ONE)]);
-    }
-    match state.node(value) {
-        Node::Offset { value, .. } => affine(state, *value, at_fork),
-        Node::Operation { row, operands } => {
-            let Some(IrOperation::Integer {
-                operation: operation @ (IrIntegerOperation::AddExact | IrIntegerOperation::SubtractExact),
-                ..
-            }) = state.operation_row(*row)
-            else {
-                return None;
-            };
-            let [left, right] = operands.as_slice() else {
-                return None;
-            };
-            let mut terms = affine(state, *left, at_fork)?;
-            let sign = if *operation == IrIntegerOperation::AddExact {
-                Num::ONE
-            } else {
-                Num::from(-1)
-            };
-            terms.extend(
-                affine(state, *right, at_fork)?
-                    .into_iter()
-                    .map(|(value, coefficient)| (value, coefficient.times(&sign))),
-            );
-            Some(merged(terms))
+
+    fn compute(&mut self, state: &State<'_>, value: ValueId) -> Option<Rc<Terms>> {
+        match state.node(value) {
+            Node::Constant(_) => return Some(Rc::default()),
+            Node::Operation { row, operands }
+                if operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_))) =>
+            {
+                return Some(Rc::default());
+            }
+            _ => {}
         }
-        _ => None,
+        if self.at_fork.contains(&value) || exists_everywhere(state, value) {
+            return Some(Rc::new(vec![(value, Num::ONE)]));
+        }
+        match state.node(value) {
+            Node::Offset { value, .. } => self.terms(state, *value),
+            Node::Operation { row, operands } => {
+                let Some(IrOperation::Integer {
+                    operation: operation @ (IrIntegerOperation::AddExact | IrIntegerOperation::SubtractExact),
+                    ..
+                }) = state.operation_row(*row)
+                else {
+                    return None;
+                };
+                let [left, right] = operands.as_slice() else {
+                    return None;
+                };
+                let mut terms = self.terms(state, *left)?.to_vec();
+                let sign = if *operation == IrIntegerOperation::AddExact {
+                    Num::ONE
+                } else {
+                    Num::from(-1)
+                };
+                let right = self.terms(state, *right)?;
+                terms.extend(right.iter().map(|(value, coefficient)| (*value, coefficient.times(&sign))));
+                Some(Rc::new(merged(terms)))
+            }
+            _ => None,
+        }
     }
 }
 

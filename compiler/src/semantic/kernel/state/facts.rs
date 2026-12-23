@@ -170,13 +170,14 @@ pub(crate) fn relation_keys<K: Clone>(relation: &Relation<K>, keys: &mut Vec<K>)
     }
 }
 
-/// The facts of a join of `arms`, each arm's facts at its end: one entry per
-/// fact, guarded by the arms that lack it.
-fn join(block: usize, arms: &[Vec<Fact>]) -> Result<Vec<Fact>, StateFailure> {
+/// The facts of a join of `arms`, each arm's facts at its end, those in
+/// `left_out` aside [STATE-4]: one entry per fact, guarded by the arms that
+/// lack it and those left out, where a remaining arm lacks it.
+fn join(block: usize, arms: &[Vec<Fact>], left_out: &[usize]) -> Result<Vec<Fact>, StateFailure> {
     let join = block_id(block)?;
     let mut joined = Vec::new();
     let mut seen: Vec<&Fact> = Vec::new();
-    for arm in arms {
+    for (_, arm) in arms.iter().enumerate().filter(|(position, _)| !left_out.contains(position)) {
         for fact in arm {
             if seen.contains(&fact) {
                 continue;
@@ -185,10 +186,10 @@ fn join(block: usize, arms: &[Vec<Fact>]) -> Result<Vec<Fact>, StateFailure> {
             let excluded = arms
                 .iter()
                 .enumerate()
-                .filter(|(_, facts)| !facts.contains(fact))
+                .filter(|(position, facts)| left_out.contains(position) || !facts.contains(fact))
                 .map(|(position, _)| position)
                 .collect::<Vec<_>>();
-            joined.push(if excluded.is_empty() {
+            joined.push(if excluded.len() == left_out.len() {
                 fact.clone()
             } else {
                 Fact::Guarded {
@@ -385,15 +386,46 @@ impl State<'_> {
                 0 => Vec::new(),
                 1 => arms.pop().unwrap_or_default(),
                 _ => {
-                    let mut here = join(block, &arms)?;
-                    if !self.graph.is_header(block) {
+                    if self.graph.is_header(block) {
+                        join(block, &arms, &[])?
+                    } else {
+                        self.leave_out(block, &arms)?;
+                        let mut here = join(block, &arms, self.left_out(block_id(block)?))?;
                         here.extend(self.bounds_of(block, arms)?);
+                        here
                     }
-                    here
                 }
             };
             self.cache.entries.push(here);
             self.cache.builds += 1;
+        }
+        Ok(())
+    }
+
+    /// Forms the facts where `block` begins, and so finds the arms its join
+    /// leaves out before a value after the join is asked for.
+    pub(crate) fn enter(&mut self, block: usize) -> Result<(), StateFailure> {
+        match self.graph.rank(block) {
+            Some(position) => self.facts_through(position),
+            None => Ok(()),
+        }
+    }
+
+    /// Finds the arms the join at `block` leaves out, given the facts each
+    /// ends with [STATE-4], asked again only where those changed.
+    fn leave_out(&mut self, block: usize, arms: &[Vec<Fact>]) -> Result<(), StateFailure> {
+        if self.cache.bounds.get(&block).is_some_and(|computed| computed.inputs == arms) {
+            return Ok(());
+        }
+        let (contradictory, work) = derive::join::contradictory_inputs(self, block_id(block)?, arms)?;
+        self.cache.work = derive::add(self.cache.work, work);
+        #[cfg(test)]
+        if self.selected.contains(&block) {
+            let known = self.left_out.get(&block).map_or(&[][..], Vec::as_slice);
+            self.left_out_late += contradictory.iter().filter(|arm| !known.contains(arm)).count();
+        }
+        if !contradictory.is_empty() {
+            self.left_out.insert(block, contradictory);
         }
         Ok(())
     }
@@ -409,7 +441,8 @@ impl State<'_> {
         {
             return Ok(computed.bounds.clone());
         }
-        let joined = derive::join::bounds(self, join, &arms)?;
+        let contradictory = self.left_out.get(&block).cloned().unwrap_or_default();
+        let joined = derive::join::bounds(self, join, &arms, &contradictory)?;
         self.cache.work = derive::add(self.cache.work, joined.work);
         self.carry(block, joined.carried);
         self.cache.bounds.insert(

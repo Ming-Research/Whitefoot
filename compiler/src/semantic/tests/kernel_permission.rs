@@ -2057,6 +2057,42 @@ fn an_inner_invariant_resting_on_the_loops_header_separates_no_iterations() {
     }
 }
 
+/// Each iteration writes at `k` plus the difference of two products that are
+/// one value only where the join between them keeps `k`: at 7 and above the
+/// branch calls a function whose postconditions contradict its argument.
+const NEVER_RETURNS: &str = "fn stop(x: u64) -> r: u64 pure contract {\n  ensures r > x;\n  ensures r <= 7_u64;\n} {\n  if x < 7_u64 {\n    return 7_u64;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn spread(count: u64, w: u64, out: &[u64]) -> result: unit writes(out) contract {\n  requires count <= 1000_u64;\n} {\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n    }\n  ) {\n    let before = k *wrap w;\n    let y = k;\n    if k >= 7_u64 {\n      set y = stop(x: k);\n    }\n    let after = y *wrap w;\n    let gap = before - after;\n    let at = k + gap;\n    if at < out^.len {\n      set out^[at] = k;\n    }\n  }\n  return unit;\n}\n";
+
+/// [PRF-1, STATE-4, DER-3] a certificate's judgment leaves out the input of a
+/// join in the body that the basis finds contradictory, as the function's own
+/// does. Without the callee's bound on its result the branch may return, and
+/// the iterations are not separated.
+#[test]
+fn a_certificate_leaves_out_a_join_input_the_basis_finds_contradictory() {
+    assert_holds(NEVER_RETURNS, "spread");
+    let returning = NEVER_RETURNS.replace("  ensures r <= 7_u64;\n", "");
+    assert_ne!(returning, NEVER_RETURNS);
+    assert_overlaps(&returning, "spread");
+}
+
+/// The inner loop's branch calls a function whose postconditions contradict
+/// `y <= done` alone, and each iteration writes at `k` plus the difference of
+/// two products that are one value only where that branch is left out.
+const NEVER_BEHIND: &str = "fn spinner(a: u64, b: u64) -> r: u64 pure contract {\n  ensures r > b;\n  ensures r <= a;\n} {\n  if b < a {\n    return a;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn trail(count: u64, w: u64, out: &[u64]) -> result: u64 writes(out) contract {\n  requires count <= 1000_u64;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done\n    ) {\n      let before = k *wrap w;\n      let z = k;\n      if r == 1_u64 {\n        set z = spinner(a: y, b: done);\n      }\n      let after = z *wrap w;\n      let gap = before - after;\n      let at = k + gap;\n      if at < out^.len {\n        set out^[at] = k;\n      }\n      set y = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+
+/// [PAR-1, PAR-2, STATE-4] a join leaves no input out on the word of an
+/// invariant that rests on earlier iterations: `y <= done` is preserved only
+/// by the outer loop's `done == k`, which one iteration judged alone does not
+/// hold, so the branch it contradicts remains and the certificate rejects.
+/// Where the inner loop keeps `y` at 0 the invariant holds alone, and the
+/// branch is left out.
+#[test]
+fn a_certificate_keeps_a_join_input_that_only_a_withheld_invariant_contradicts() {
+    assert_overlaps(NEVER_BEHIND, "trail");
+    let alone = NEVER_BEHIND.replace("      set y = k;\n", "      set y = 0_u64;\n");
+    assert_ne!(alone, NEVER_BEHIND);
+    assert_holds(&alone, "trail");
+}
+
 /// `TRAILING_GUARDED` with a loop inside the inner one that copies `y` to `w`
 /// and writes once `w` is above 0: `under` is preserved by `behind` alone, so
 /// it is no fact of an iteration either once `behind` is none.

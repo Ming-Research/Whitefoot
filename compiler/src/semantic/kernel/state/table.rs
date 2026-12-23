@@ -1521,17 +1521,21 @@ impl State<'_> {
     }
 
     /// The value of the arm the join at `block` was reached by: the one value
-    /// where every arm gives it.
+    /// where every arm the join does not leave out gives it [STATE-4].
     pub(super) fn select(&mut self, block: usize, arms: Vec<ValueId>) -> Result<ValueId, StateFailure> {
-        if let Some(first) = arms.first().copied()
-            && self.merges()
-            && arms.iter().all(|arm| *arm == first)
-        {
-            return Ok(first);
-        }
         let join = crate::ir::IrBlockId(
             u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?,
         );
+        if self.merges() {
+            let left_out = self.left_out(join);
+            let mut remaining = arms.iter().enumerate().filter(|(arm, _)| !left_out.contains(arm)).map(|(_, value)| *value);
+            if let Some(first) = remaining.next()
+                && remaining.all(|value| value == first)
+            {
+                return Ok(first);
+            }
+        }
+        self.selected.insert(block);
         Ok(self.values.intern(Node::Select { join, arms }))
     }
 

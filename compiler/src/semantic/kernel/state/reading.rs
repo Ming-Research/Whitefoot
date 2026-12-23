@@ -797,9 +797,11 @@ impl State<'_> {
             };
             found.push(traced);
         }
+        let left_out = self.left_out(Point::at(block, 0)?.block);
+        let mut remaining = found.iter().enumerate().filter(|(arm, _)| !left_out.contains(arm)).map(|(_, traced)| traced);
         if selected.is_none()
-            && let Some(first) = found.first()
-            && found.iter().all(|traced| traced.same(first))
+            && let Some(first) = remaining.next()
+            && remaining.all(|traced| traced.same(first))
         {
             return Ok(first.clone());
         }

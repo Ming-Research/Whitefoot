@@ -569,6 +569,10 @@ impl<'c> Walk<'c> {
             return Ok(());
         };
         let id = IrBlockId::from_index(block).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+        // Every fact of the block's inputs is published by now, and no value
+        // after the join has been asked for: the arms the join leaves out
+        // decide which values it keeps [STATE-4].
+        state.enter(block)?;
         // The carried requirements hold after the written ones, which the
         // walk adds as it reaches their instructions.
         let entry = (state.order().first() == Some(&block)).then(|| invariant::boundary::entry_index(ir));

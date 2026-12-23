@@ -167,6 +167,15 @@ pub(crate) struct State<'f> {
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
     iteration_names: Option<[ValueId; 2]>,
+    /// The arms each join leaves out because the basis finds the facts they
+    /// end with contradictory [DER-3, STATE-4].
+    left_out: HashMap<usize, Vec<usize>>,
+    /// The joins a value that selects among their arms was formed for, which
+    /// an arm left out afterwards does not change.
+    selected: HashSet<usize>,
+    /// How many arms were left out after such a value was formed.
+    #[cfg(test)]
+    pub(crate) left_out_late: usize,
     /// What each truth value a rule asked for states.
     truths: HashMap<ValueId, Rc<Stated>>,
     /// Whether the fact sources publish into this state [`State::note_sources`].
@@ -226,6 +235,10 @@ impl<'f> State<'f> {
             edge_added: HashMap::new(),
             freed_binder: None,
             iteration_names: None,
+            left_out: HashMap::new(),
+            selected: HashSet::new(),
+            #[cfg(test)]
+            left_out_late: 0,
             truths: HashMap::new(),
             sourced: false,
             constants: HashMap::new(),
@@ -674,6 +687,23 @@ impl<'f> State<'f> {
             .iter()
             .filter_map(|edge| u32::try_from(edge.from).ok().map(IrBlockId))
             .collect()
+    }
+
+    /// The arms the join at `block` leaves out [STATE-4], as far as the facts
+    /// that reach it are formed; none where no arm would remain, so that the
+    /// facts of a join no arrival reaches stay contradictory.
+    pub(crate) fn left_out(&self, block: IrBlockId) -> &[usize] {
+        match self.left_out.get(&block.index()) {
+            Some(arms) if !self.unreached(block) => arms,
+            _ => &[],
+        }
+    }
+
+    /// Whether the basis finds every arm of the join at `block` contradictory.
+    pub(crate) fn unreached(&self, block: IrBlockId) -> bool {
+        self.left_out
+            .get(&block.index())
+            .is_some_and(|arms| arms.len() == self.graph.arms(block.index()).len())
     }
 
     /// The block where the arms of the join at `block` fork: its immediate

@@ -14,7 +14,7 @@
 //! `over-ceiling-goal-moves-its-computation-out`): each route an unproved
 //! goal offers adds a fact, which leaves the problem over the ceiling.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::Walk;
 use super::super::derive::Outcome;
@@ -259,7 +259,7 @@ fn routes(
             None => None,
         },
         Claim::Instance(_) => None,
-        _ if !stated || values.is_empty() || !values.iter().all(|value| entry_held(state, *value, 0)) => None,
+        _ if !stated || values.is_empty() || !values.iter().all(|value| entry_held(state, *value)) => None,
         Claim::Relation(relation) => required(walk, state, relation)?,
         _ => Some(obligation.to_owned()),
     };
@@ -397,7 +397,7 @@ impl CalledClause<'_> {
                     let held = (Binder::Body { at: entry, results: None }).resolve(state, &whole)?;
                     (held == Some(*value)).then(|| referent(argument))
                 }
-                None if entry_held(state, *value, 0) => Some(spell(walk, state, entry, *value)?),
+                None if entry_held(state, *value) => Some(spell(walk, state, entry, *value)?),
                 None => None,
             };
             let Some(text) = text else {
@@ -433,20 +433,39 @@ impl CalledClause<'_> {
     }
 }
 
-/// Whether `value` is computed from the parameters' entry values alone.
-fn entry_held(state: &State<'_>, value: ValueId, depth: usize) -> bool {
-    if depth > 16 {
-        return false;
+/// How many operations deep a value computed from entry values is spelled.
+const ENTRY_DEPTH: usize = 16;
+
+/// Whether `value` is computed from the parameters' entry values alone, at
+/// most [`ENTRY_DEPTH`] operations deep. It reads the operands one depth at a
+/// time, each value once at a depth, so an operand many operations share
+/// costs what one use of it does.
+pub(crate) fn entry_held(state: &State<'_>, value: ValueId) -> bool {
+    let mut level = HashSet::from([value]);
+    for _ in 0..=ENTRY_DEPTH {
+        let mut below = HashSet::new();
+        for value in level {
+            #[cfg(test)]
+            ENTRY_READS.with(|reads| reads.set(reads.get() + 1));
+            match state.node(value) {
+                Node::Entry { .. }
+                | Node::Constant(_)
+                | Node::ConstGeneric(_)
+                | Node::DerivedConst(_)
+                | Node::NamedConst(_) => {}
+                Node::Operation { operands, .. } => below.extend(operands.iter().copied()),
+                _ => return false,
+            }
+        }
+        level = below;
     }
-    match state.node(value) {
-        Node::Entry { .. }
-        | Node::Constant(_)
-        | Node::ConstGeneric(_)
-        | Node::DerivedConst(_)
-        | Node::NamedConst(_) => true,
-        Node::Operation { operands, .. } => operands.iter().all(|operand| entry_held(state, *operand, depth + 1)),
-        _ => false,
-    }
+    level.is_empty()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many values [`entry_held`] read on this thread.
+    pub(crate) static ENTRY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The function whose call gave `value`, where a call did.
