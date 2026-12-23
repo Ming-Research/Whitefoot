@@ -539,6 +539,11 @@ Part L12's proofs are split into blocks, one file each under `proof/Whitefoot/Co
 - rejected: an agent proposed seven larger blocks, the three frame blocks as one, the guards with holding, separation with race freedom, and the exchange with the simulation; the owner rejected it, because at most five could be written at once and the simulation block would likely be split again.
 - rejected: an agent proposed that the launch correspondence prove the protection of member places and the restriction to earlier machines itself; the architect rejected it for the owner, because it would repeat proofs of execution history, outside writes and object liveness that other items write.
 
+### decision l12-frame-of-reads-shares-one-correction
+Part L12 has one statement of what a step reads and one file of the lemmas its three classes of step share; the three class proofs are items of their own that rest on it.
+- rejected: an agent proposed proving the class of object steps in the same work as the shared part; the architect rejected it for the owner, because the two other class proofs would wait for one more long proof.
+- rejected: an agent proposed that the three works each write the correction and the shared lemmas on their own branches, the later merges matching the first; the architect rejected it for the owner, because the same part would be written three times.
+
 ### decision taken-member-steps-defined-is-open-beside-the-amended-permission
 `TakenMemberStepsDefined` takes `ObligationsSound` in `MemberFacts` and its row is open, while the compiler already refuses the overlaps the amended PAR-1 and PAR-2 refuse.
 - rejected: an agent proposed proving the frame statements in the change that amends the overlap permission, so that the row is proved there; the owner rejected it, because the frame blocks would join that change, one waiting for the model of calls and effects, and the compiler fix would wait too.

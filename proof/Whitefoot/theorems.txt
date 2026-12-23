@@ -1102,7 +1102,7 @@ FrameRepeatsObjects L12 open
 FrameRepeatsSites L12 open
 
 # #825 ConcurrencyProof/FrameReads.lean, the part of a step's machine its events say
-FrameFromEvents L12 open
+FrameFromEvents L12 proved frameFromEvents
 
 # #1197 ConcurrencyProof/FrameStep.lean, by the walk over every kind of step
 # (ConcurrencyProof/StepWalk.lean)

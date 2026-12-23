@@ -172,6 +172,7 @@ def readsAgreeB (env : Env) (m n m' : Machine P) (s : StrandId) : Bool :=
     (evs.all fun e =>
       (match e.kind with
        | .access a => placeSame n m a.place &&
+         n.store.selectsEntry a.place == m.store.selectsEntry a.place &&
          (match a.place.root with
           | .word w => claimsSame n m w
           | _ => true)
