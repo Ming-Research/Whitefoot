@@ -75,7 +75,6 @@ fn report(cases: Vec<(&str, String)>) {
         let source = format!("{items}{MAIN}");
         for rules in [RuleSet::Active, RuleSet::Draft] {
             let line = format!("## {name} [{rules:?}]\n      {}\n", shown(&source, rules));
-            println!("{line}");
             out.push_str(&line);
         }
     }
