@@ -55,7 +55,9 @@ the work-branch and merge boundary.
   resumption checkpoint reached from the single TODO topic.
 - [Implicit generic expansion](investigations/generic-expansion/README.md):
   how per-origin and pooled limits compare on repeated calls, recursive
-  resets, containers and pinned downstream programs.
+  resets, containers and pinned downstream programs, and [a limit that grows with
+  the written code](investigations/generic-expansion/LIMIT.md), the one
+  chosen for each module's own check and proved in Lean.
 - [Containers over x1](investigations/containers-and-resources/X1-LIBRARY.md):
   complete container operations and representation costs over merged PR #70,
   the restored source-library home, and the next implementation trials.
@@ -259,6 +261,10 @@ the work-branch and merge boundary.
   derivation's time goes per obligation over the corpus and `tests/programs`
   with stand-in facts, and what cheaper procedures prove of the same
   problems.
+- [Facts one iteration of a loop does not have](investigations/apart-iteration-facts/README.md):
+  the programs whose permitted loops raced or read out of bounds because a
+  proof used what earlier iterations establish, the cause, and the downstream
+  ledgers before and after.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the

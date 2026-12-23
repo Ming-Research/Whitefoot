@@ -1,0 +1,250 @@
+import Whitefoot.Prelude.Supplied
+import Whitefoot.Interface.Relations
+import Whitefoot.TypeProof.Storage
+
+/-! # Supplied storage, key-set and scan calls against the draft's rules
+
+Each run links one PRE-1 function, calls it from a caller's bindings and
+compares what the call leaves with OP-10, OP-11, OP-13 and PRE-1. A window is
+compared part by part, so a slot that kept a moved element or a wrong ring
+head fails. A call outside its record's requirement gives no execution. -/
+
+namespace PreludeCallsTesting
+open Kernel Kernel.Prelude
+
+private abbrev PC := CallPoint Nat
+private def u8 : Ty := .int 8 false
+private def byte (n : Nat) := Owned.int 8 false (Int.ofNat n)
+private def word (n : Nat) := Owned.int 64 false (Int.ofNat n)
+private def here := Place.binding ([], 0)
+
+private def value (v : Owned) : Actual PC :=
+  ⟨.byValue false none [] "", fun k => k (.owned v)⟩
+private def ref (name : String) (h : Held) : Actual PC := ⟨.ref [⟨.binding name, []⟩], fun k => k h⟩
+private def borrow (name : String) : Actual PC := ref name (.ref (here name))
+private def moved (name : String) : Actual PC :=
+  ⟨.byValue true (some ⟨.binding name, []⟩) [] "", fun k => .consume (here name) k⟩
+private def returned (p : Place) : Row PC :=
+  .consume p fun h =>
+    match h with
+    | .owned v => .finish (.ret [v])
+    | _ => .outside "a reference result"
+
+/-- Put values and then references into the caller's bindings, make one call
+and return its result, with the machine it leaves. -/
+private def exec (name : String) (types : List Ty) (roots : List (String × Owned))
+    (args : List (Actual PC)) (env : Env := {}) (consts : List CArg := [])
+    (form : Row PC → Row PC := id) : Option (Owned × Machine PC) := do
+  let c ← LinkedCode.ofInstances (Inventory.of []) env.inputs 0 [{ id := "it", name, types, consts }]
+    fun defs i _ =>
+      match defs, i with
+      | _, 0 => roots.foldr (fun (n, v) rest => .write (here n) (.owned v) rest) (form (.finish (.goto (.source 1))))
+      | [d], 1 => d.invoke args (here "res") (.source 2)
+      | _, _ => returned (here "res")
+  let .ended (.owned v) m := run c env 40 | none
+  return (v, m)
+
+private def left (r : Option (Owned × Machine PC)) (names : List String) :
+    Option (Owned × List (Option Held)) :=
+  r.map fun (v, m) => (v, names.map fun n => m.store.get? (here n))
+
+/-- The paths below binding `x` written after the caller's setup. -/
+private def writes (r : Option (Owned × Machine PC)) (x : String) : List Path :=
+  match r with
+  | none => []
+  | some (_, m) => (m.trace.toList.filterMap fun e =>
+      match e.kind with
+      | .access a => if a.kind == .write && a.place.root == (here x).root then some a.place.path else none
+      | _ => none).drop 1
+
+/-- WIN-1: logical element `i` lies at slot `(head + i) mod cap`, and a slot
+with no element holds none. -/
+private def window (cap head : Nat) (xs : List Owned) : Owned :=
+  let slots := (List.range cap).map fun j => xs[(j + cap - head) % cap]?
+  .agg false 0 (Parts.ofList ([word xs.length, word cap, word head, .agg false 0 (Parts.ofList slots)].map some))
+
+private def slotsTy (n : Nat) := Ty.prelude "Slots" [u8] [.lit n]
+private def ringTy (n : Nat) := Ty.prelude "Ring" [u8] [.lit n]
+private def bytes (xs : List Nat) := xs.map byte
+private def own (v : Owned) : Option Held := some (.owned v)
+
+/-! ## Window rows [OP-10] -/
+
+-- The elements wrap around the end of the ring's storage. Insertion at
+-- index 1 moves two of them and keeps the slot of index 0 unwritten.
+private def ringBefore := window 4 2 (bytes [10, 20, 30])
+private def inserted (at_ : Nat) := exec "insert_at" [ringTy 4, u8] [("w", ringBefore)]
+  [borrow "w", value (word at_), value (byte 99)]
+#guard left (inserted 0) ["w"] == some (.unit, [own (window 4 2 (bytes [99, 10, 20, 30]))])
+#guard left (inserted 1) ["w"] == some (.unit, [own (window 4 2 (bytes [10, 99, 20, 30]))])
+#guard left (inserted 3) ["w"] == some (.unit, [own (window 4 2 (bytes [10, 20, 30, 99]))])
+#guard (inserted 4).isNone
+#guard !(writes (inserted 1) "w").contains [] && !(writes (inserted 1) "w").contains (Layout.slotPath 2)
+#guard (exec "insert_at" [slotsTy 1, u8] [("w", window 1 0 (bytes [1]))]
+  [borrow "w", value (word 0), value (byte 2)]).isNone
+
+private def removed (at_ : Nat) := exec "remove_at" [ringTy 4, u8] [("w", ringBefore)] [borrow "w", value (word at_)]
+#guard left (removed 0) ["w"] == some (byte 10, [own (window 4 2 (bytes [20, 30]))])
+#guard left (removed 1) ["w"] == some (byte 20, [own (window 4 2 (bytes [10, 30]))])
+#guard left (removed 2) ["w"] == some (byte 30, [own (window 4 2 (bytes [10, 20]))])
+#guard (removed 3).isNone
+
+private def appended (cap : Nat) := exec "append" [slotsTy cap, ringTy 3]
+  [("d", window cap 0 (bytes [1])), ("s", window 3 2 (bytes [2, 3]))] [borrow "d", borrow "s"]
+#guard left (appended 4) ["d", "s"] ==
+  some (.unit, [own (window 4 0 (bytes [1, 2, 3])), own (window 3 2 [])])
+#guard left (appended 3) ["d", "s"] ==
+  some (.unit, [own (window 3 0 (bytes [1, 2, 3])), own (window 3 2 [])])
+#guard (appended 2).isNone
+#guard !(writes (appended 4) "d").contains [] && !(writes (appended 4) "d").contains (Layout.slotPath 0)
+
+private def split (at_ : Nat) := exec "split_off" [ringTy 3, slotsTy 3]
+  [("s", window 3 2 (bytes [1, 2, 3])), ("d", window 3 0 (bytes [9]))]
+  [borrow "s", value (word at_), borrow "d"]
+#guard left (split 1) ["s", "d"] ==
+  some (.unit, [own (window 3 2 (bytes [1])), own (window 3 0 (bytes [9, 2, 3]))])
+#guard left (split 3) ["s", "d"] ==
+  some (.unit, [own (window 3 2 (bytes [1, 2, 3])), own (window 3 0 (bytes [9]))])
+#guard (split 0).isNone
+#guard (split 4).isNone
+
+-- A front row moves the head by one and no element, and its write ends
+-- every reference into the window.
+private def pushed (head : Nat) := exec "place_front" [ringTy 3, u8] [("w", window 3 head (bytes [5]))]
+  [borrow "w", value (byte 4)]
+#guard left (pushed 0) ["w"] == some (.unit, [own (window 3 2 (bytes [4, 5]))])
+#guard left (pushed 1) ["w"] == some (.unit, [own (window 3 0 (bytes [4, 5]))])
+#guard (writes (pushed 0) "w").contains []
+#guard (exec "place_front" [ringTy 1, u8] [("w", window 1 0 (bytes [5]))] [borrow "w", value (byte 4)]).isNone
+private def popped (xs : List Nat) := exec "take_front" [ringTy 3, u8] [("w", window 3 2 (bytes xs))] [borrow "w"]
+#guard left (popped [4, 5]) ["w"] == some (byte 4, [own (window 3 0 (bytes [5]))])
+#guard (popped []).isNone
+
+private def grown (to : Nat) := exec "grow" [u8] [("b", rebox (window 2 0 (bytes [5])))]
+  [borrow "b", value (word to)]
+#guard left (grown 3) ["b"] == some (.unit, [own (rebox (window 3 0 (bytes [5])))])
+#guard left (grown 2) ["b"] == some (.unit, [own (rebox (window 2 0 (bytes [5])))])
+#guard (grown 1).isNone
+
+/-- Clearing releases the elements in ascending logical order. The first
+element is in the last slot, so storage order is the other one. -/
+private def clearOrder : Option (List ObjId) := do
+  let handle := Ty.prelude "Shared" [u8]
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+    [{ id := "mk", name := "shared_new", types := [u8] },
+     { id := "clear", name := "clear", types := [Ty.prelude "Ring" [handle] [.lit 2], handle] }]
+    fun defs i _ =>
+      match defs, i with
+      | [mk, _], 0 => mk.invoke [value (byte 1)] (here "a") (.source 1)
+      | [mk, _], 1 => mk.invoke [value (byte 2)] (here "b") (.source 2)
+      | _, 2 => .consume (here "a") fun a => .consume (here "b") fun b =>
+        match a, b with
+        | .owned x, .owned y => .write (here "w") (.owned (window 2 1 [x, y])) (.finish (.goto (.source 3)))
+        | _, _ => .outside "expected two handles"
+      | [_, clear], 3 => clear.invoke [borrow "w"] (here "res") (.source 4)
+      | _, _ => returned (here "res")
+  let .ended (.owned .unit) m := run c {} 40 | none
+  guard (m.store.get? (here "w") == own (window 2 1 []))
+  return m.trace.toList.filterMap fun e =>
+    match e.kind with
+    | .endOfLife o _ => some o
+    | _ => none
+#guard clearOrder == some [([], 0), ([], 1)]
+
+/-! ## The exchange [OP-11] and constructions [OP-13] -/
+
+private def boxU8 := Ty.prelude "Box" [u8]
+private def swapped (second : String) := exec "swap" [boxU8]
+  [("a", rebox (byte 1)), ("b", rebox (byte 2))] [borrow "a", borrow second]
+#guard left (swapped "b") ["a", "b"] == some (.unit, [own (rebox (byte 2)), own (rebox (byte 1))])
+#guard left (swapped "a") ["a", "b"] == some (.unit, [own (rebox (byte 1)), own (rebox (byte 2))])
+
+private def segments (ns : List Nat) : Option (List Nat × Option Held) := do
+  let from_ := Held.range (here "ns") ((List.range ns.length).map fun i => (here "ns").below (Layout.slotPath i))
+  let (v, m) ← exec "box_segments_filled" [u8] [("ns", .fullArray (ns.map word))] [ref "ns" from_, value (byte 7)]
+  let .agg true 0 (.full inner .nil) := v | none
+  let some (.agg _ _ slots) := inner.at? [Layout.slots] | none
+  guard (slots.toList == List.replicate ns.sum (some (byte 7)))
+  return (← L3.segmentsLengths inner, m.store.get? (here "ns"))
+#guard segments [2, 0, 1] == some ([2, 0, 1], own (.fullArray ([2, 0, 1].map word)))
+#guard segments [0] == some ([0], own (.fullArray [word 0]))
+#guard segments [] == some ([], own (.fullArray []))
+
+#guard (exec "slots_new" [u8] [] [] {} [.lit 3]).map (·.1) == some (window 3 0 [])
+#guard (exec "ring_new" [u8] [] [] {} [.lit 3]).map (·.1) == some (window 3 0 [])
+#guard (exec "box_ring_new" [u8] [] [value (word 2)]).map (·.1) == some (rebox (window 2 0 []))
+#guard (exec "slots_into_array" [u8] [("w", window 2 0 (bytes [1]))] [moved "w"] {} [.lit 2]).isNone
+
+/-! ## Maps and key sets [PRE-1] -/
+
+private def someByte (n : Nat) := Owned.agg false 1 (.full (byte n) .nil)
+private def none_ := Owned.agg false 0 .nil
+
+/-- One key in the map; `gone` writes `None` under it again. -/
+private def oneKey (gone : Bool) : Option Owned := do
+  let slot := [Layout.slots, Sparse.index [97]]
+  let m ← (Owned.emptyMap 0).setAt slot (some (someByte 4))
+  if gone then m.setAt slot (some none_) else m
+#guard oneKey true == some (Owned.emptyMap 0)
+#guard ((oneKey true).bind mapCount, (oneKey false).bind mapCount) == (some 0, some 1)
+
+-- Inserting one key needs 3 bytes for a while and retains 5: a peak of 8.
+private def env (extent : Nat) : Env :=
+  let maps : MapInputs := { cost := fun _ fresh =>
+    if fresh.isEmpty then {} else { required := [3, 5], moves := [.acquire 3, .acquire 5, .free 3] } }
+  { inputs := { maps, inputValue := fun _ _ => .owned (.int 65 false (Int.ofNat extent)) } }
+
+private def scanWithin (limit : Nat) (gone : Bool := false) (ks : KeySet := {}) (extent : Nat := 2 ^ 64) := do
+  let m ← oneKey gone
+  let r := exec "map_scan_within" [u8] [("m", m), ("ks", ks.owned)]
+    [borrow "m", value (word 0), value (word 1), value (word limit), borrow "ks"] (env extent)
+  let (v, held) ← left r ["m", "ks"]
+  guard (held.head? == some (own m))
+  return (v, held[1]?.join, (writes r "ks").length)
+
+-- `Next` is variant 0 of ScanStep and `Needs` variant 1. A step that needs
+-- more than its limit leaves the set unwritten, and the size it names is
+-- enough for the retry.
+private def next (n : Nat) := Owned.agg false 0 (.full (word n) .nil)
+private def needs (n : Nat) := Owned.agg false 1 (.full (word n) .nil)
+private def held97 : KeySet := { keys := [[97]], bytes := 5 }
+#guard scanWithin 7 == some (needs 8, own (KeySet.owned {}), 0)
+#guard scanWithin 8 == some (next 0, own held97.owned, 1)
+#guard (scanWithin 8 false {} 9).map (·.1) == some (next 9)
+#guard (scanWithin 0 true).map (fun r => (r.1, r.2.1)) == some (next 0, own (KeySet.owned {}))
+#guard (scanWithin 0 false held97).map (fun r => (r.1, r.2.1)) == some (next 0, own held97.owned)
+
+-- A new key takes the index `len` had; a key the set holds keeps its own.
+private def insertKey (n : Nat) := left (exec "key_set_insert" [] [("ks", held97.owned), ("k", .fullArray [byte n])]
+  [borrow "ks", ref "k" (.range (here "k") [(here "k").below (Layout.slotPath 0)])]
+  { inputs := { maps := { cost := fun _ fresh =>
+      if fresh.isEmpty then {} else { required := [2], moves := [.acquire 2] } } } }) ["ks"]
+#guard insertKey 97 == some (word 0, [own held97.owned])
+#guard insertKey 98 == some (word 1, [own (KeySet.owned { keys := [[97], [98]], bytes := 7 })])
+
+/-! ## A window call and the entries its key set selects
+
+`x` is `&m^[sets^[0]]`, formed before the call. The answers are those of the
+cases ref2-neg-one-entry-after-the-window-of-its-key-set-is-cleared,
+ref2-neg-entries-after-a-callee-takes-from-the-window-of-their-key-set and
+ref2-pos-one-entry-after-a-key-set-is-placed-behind-its-own, read from the
+trace of the supplied function's own accesses [REF-2]. -/
+
+private def setsTy := Ty.prelude "Slots" [keySetTy] [.lit 2]
+private def stays (name : String) (args : List (Actual PC)) : Option Bool := do
+  let sets := here "sets"
+  let form := fun (rest : Row PC) =>
+    Row.mapEntries (.ref (here "m")) (.ref (sets.below (Layout.slotPath 0))) fun x => .write (here "x") x rest
+  let (_, m) ← exec name [setsTy, keySetTy]
+    [("m", .emptyMap 0), ("sets", window 2 0 [held97.owned])] (borrow "sets" :: args) {} [] form
+  return refValid m.trace (here "x").root
+
+private def spare := value (KeySet.owned {})
+#guard stays "place_back" [spare] == some true
+#guard stays "insert_at" [value (word 1), spare] == some true
+#guard stays "insert_at" [value (word 0), spare] == some false
+#guard stays "take_back" [] == some false
+#guard stays "remove_at" [value (word 0)] == some false
+#guard stays "clear" [] == some false
+
+end PreludeCallsTesting

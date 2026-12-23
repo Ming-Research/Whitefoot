@@ -571,3 +571,40 @@ does not apply to it.
 | --- | --- | --- | --- |
 | `firn-build` | `wall` 0.01 | 55 minutes | the final default run's twin interval (0.69 in a hundred, rounded up to the next 0.005); probe 1's 2057 s, 1.5 x 2057 s = 51.4 minutes (the owner chose 55 over 60) |
 | `firn-bytes` | none (`{}`) | 1 hour | every twin value equals the base's; `ten-builds`' 2781 s, 1.5 x 2781 s above the hour |
+
+## Slices (item 1808)
+
+The engine runs at most `slice_rounds` rounds in a slice, each slice a job that
+makes the whole preparation again, and judges only once a whole look has run,
+the first being six rounds. `too_long` is the seconds of all slices' jobs
+together; a job ends at the workflow's 60 minutes. No measurement was run for
+this section.
+
+`firn-bytes` is not sliced: its work is its preparation (19 minutes for the
+default, 46 for `ten-builds`, above), so slices would repeat it. Its `too_long`
+stays 1 hour.
+
+Readings of `firn-build`, `firn-test` on four CPUs:
+
+| what | reading | from |
+| --- | --- | --- |
+| a later slice outside its rounds | 143 s (128 s preparation, 15 s of the job) | run 47929086666 |
+| a first slice outside its rounds, compilers and kept builds cold | up to 553 s | run 47918748874 |
+| a round of `cold-check` | 128 s | run 47929086666 |
+| a round of `edit-function-body` | 251 s | run 47918748874; run 48016114906, a job of 1651 s for six |
+| a round of `cold-build` | about 345 s | runs 48021429948 (job 2195 s) and 48558910410 (2209 s) |
+
+That run 48016114906 found its compilers and kept build present is inferred
+from the about 150 s its job took outside six rounds. `none`, `edit-line`,
+`edit-doc-interface` and `edit-doc-body` have not been timed; each is
+**estimated** at no more than 251 s a round.
+
+With `S` the sum of the named scenarios' rounds and 2 rounds a slice, the first
+slice needs `553 + 2 S <= 3600`, so `S <= 1523`. Every scenario but `cold-build`
+is at most `128 + 251 + 4 x 251 = 1383` (estimate): a first slice of 3319 s, and
+six rounds in three slices of `553 + 2 x 143 + 6 x 1383 = 9137` s. All seven are
+at most 1728 and do not fit (a first slice of 4009 s, estimate). The largest
+`S` the slices carry takes `553 + 2 x 143 + 6 x 1523 = 9977` s for six rounds,
+so `too_long` is 3 hours, 10800 s. With 1 round a slice all seven would need
+`553 + 5 x 143 + 6 x 1728 = 11636` s, over 3 hours; with 3 rounds a slice,
+`S <= 1015`.

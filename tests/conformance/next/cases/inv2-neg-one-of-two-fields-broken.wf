@@ -1,0 +1,19 @@
+struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+
+struct Pair {
+  left: Index;
+  right: Index;
+}
+
+fn take(pair: Pair) -> result: unit pure {
+  return unit;
+}
+
+fn spoil(pair: Pair) -> result: unit pure {
+  set pair.right.value = 31_u64;
+  take(pair: pair);
+  return unit;
+}

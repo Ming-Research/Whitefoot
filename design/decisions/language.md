@@ -8,8 +8,9 @@ Every fact a source needs is machine-checked before acceptance and erased before
 - rejected: an agent proposed admitting panics as a language feature; the owner rejected it, because any escape a writer can reach becomes a failure edge in the generated code that no one can audit.
 
 ### decision checking-work-never-grows-exponentially
-Compiling and proof checking never need work that grows exponentially with the size of the program or of its written proofs.
+Checking one module never takes work exponential in the program or its written proofs; checks and builds aim to be about as fast as Rust's and C++'s, and incremental builds must be fast.
 - rejected: an agent proposed admitting exponential families and keeping them practical with timeouts or work budgets; the owner rejected it, because the target projects must stay practical to iterate on, and a checker that is sure to end is not usable for that alone.
+- replaced: the same demand on compiling and checking a whole program was on main; the owner changed it, because a library's body change must not stop an unchanged user from compiling, incremental builds must be fast, and growth over levels in separate modules is an accepted cost.
 
 ### decision an-accepted-program-has-one-behavior
 An accepted program has one observable behavior fixed by the language; no build mode, flag, optimization or backend changes what it does.
