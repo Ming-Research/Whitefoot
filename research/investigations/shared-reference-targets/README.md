@@ -270,7 +270,10 @@ Three of the five places were changed. The same programs afterwards (run
   takes about four times the memory per level: 1.4 GB at 9 levels, both for the
   rejection and for the same program with the suggested row declared, and more
   than 9 GB at 11. At 7 levels the accepted program takes 98 MB before and
-  after the change (runs 51342050355 and 51343327611).
+  after the change (runs 51342050355 and 51343327611). At 9 levels 91% of the
+  accepted program's time is in the active flow, 86% in collecting what the
+  recursive call's writes end (`collect_expression_kills`, run 51345607733), so
+  the switch deletes this too.
 - The split loop was left. Its written paths come from the active loop
   permission, which the switch to the new checker deletes, and the new
   permission keeps none, so what replaces the list is decided there.
