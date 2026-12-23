@@ -14,6 +14,8 @@ import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
 import Fixtures.Dedup
+import Fixtures.MemberEnds
+import Fixtures.MemberStops
 import Fixtures.CallPlaces
 import Fixtures.Determinism
 import Fixtures.Concurrency
@@ -168,6 +170,7 @@ import Fixtures.MemberTransfer
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions
 import Fixtures.JoinOrderParts
+import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.CombinedBoundsTesting
