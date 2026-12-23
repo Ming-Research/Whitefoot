@@ -876,7 +876,7 @@ private theorem bindingSitesEq (i : Nat) (kind : Modules.StmtKind) (sub : Ty →
 
 private theorem intermediateQuestionsEq (i : Nat) (s : StmtW) (sub : Ty → Ty) :
     intermediateQuestions (inContext es cx) i s sub = intermediateQuestions cx i s sub := by
-  simp only [intermediateQuestions, atomEq, exprEq, resolveEq, callEq, cxInv, cxScope, scL3,
+  simp only [intermediateQuestions, exchangeOperand, atomEq, exprEq, resolveEq, callEq, cxInv, cxScope, scL3,
     callTypeSitesEq, resultTemplatesEq]
 
 private theorem rawExchangesEq (sub : Ty → Ty) :
@@ -923,7 +923,10 @@ private theorem valuesEq : valueTypes (inContext es cx) = valueTypes cx := by
 
 private theorem calleeEq (nt i : Nat) (c : CallW) :
     calleeView (inScope es sc) nt i c = calleeView sc nt i c := by
-  simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, resolvedEq]
+  have resolved : calleeOf (inScope es sc) (some i) c = calleeOf sc (some i) c :=
+    congrArg (fun x : TM (Option CalleeIs) => (Id.run (x.run {})).1)
+      (resolveEq (es := es) (cx := { sc, inv := ⟨[]⟩, bounds := [] }) (some i) c)
+  simp only [calleeView, resolved, bindersEq, memberAppEq, scL3, functionView, resolvedEq, ↓boolBranch]
 
 private theorem writtenPartsEq (nt : Nat) :
     writtenParts (inScope es sc) nt = writtenParts sc nt := by

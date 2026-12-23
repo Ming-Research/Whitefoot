@@ -4,7 +4,6 @@ use super::model::{
     BindingId, CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedElement,
     CheckedFloatOperation, CheckedIntegerOperation, CheckedMeasure, CheckedNumericType,
     CheckedPlaceStep, CheckedSetTarget, CheckedType, CheckedValue, FunctionId, MeasuredKind,
-    SubscriptedTerm,
 };
 
 /// One function requirement, split into predicate and occurrence identity.
@@ -279,20 +278,20 @@ impl GoalAdmission {
                 .eq(other.projections.iter().copied().map(admission_projection))
     }
 
-    fn written_view(&self) -> Option<(CheckedType, Vec<GoalProjection>, Option<SubscriptedTerm>)> {
+    fn written_view(&self) -> Option<(CheckedType, Vec<GoalProjection>, bool)> {
         let target = self.written.as_deref()?;
         let (path, offsets) = match target {
-            CheckedSetTarget::Place(_) => (Vec::new(), None),
+            CheckedSetTarget::Place(_) => (Vec::new(), true),
             CheckedSetTarget::Storage(place) => (
                 place
                     .path
                     .iter()
                     .map(CheckedPlaceStep::goal_projection)
                     .collect(),
-                place.subscripted_term(),
+                place.has_term_offsets(),
             ),
             CheckedSetTarget::RangeIndex(place) => {
-                (place.goal_projections(), place.subscripted_term())
+                (place.goal_projections(), place.has_term_offsets())
             }
         };
         // Source occurrence paths and capture sites are diagnostic identity,
@@ -300,7 +299,12 @@ impl GoalAdmission {
         let indexed = matches!(target, CheckedSetTarget::RangeIndex(_))
             || path
                 .iter()
-                .any(|step| matches!(step, GoalProjection::Subscript(_)));
+                .any(|step| {
+                    matches!(
+                        step,
+                        GoalProjection::Subscript(_) | GoalProjection::Entries(_)
+                    )
+                });
         Some((
             target.ty(),
             if indexed {
@@ -308,7 +312,7 @@ impl GoalAdmission {
             } else {
                 Vec::new()
             },
-            indexed.then_some(offsets).flatten(),
+            !indexed || offsets,
         ))
     }
 }
@@ -362,6 +366,9 @@ pub(crate) enum GoalProjection {
     /// [REF-1], and the obligation it owes is discharged there [MSR-4].
     Subscript(super::places::CapturedValue),
     Page(super::places::CapturedValue),
+    /// The entries one `&t^[ks]` formed at a call selects [SHARE-2], by that
+    /// formation's own identity.
+    Entries(super::places::CapturedValue),
     /// One [REF-4] range step of the base reached so far, both endpoints
     /// captured where the range was formed [REF-1].
     ///
@@ -418,6 +425,7 @@ impl GoalProjection {
             Self::Payload { variant, field } => PlaceStep::Payload { variant, field },
             Self::Subscript(offset) => PlaceStep::Index(offset),
             Self::Page(offset) => PlaceStep::Page(offset),
+            Self::Entries(selection) => PlaceStep::Entries(selection),
             Self::Range(range) => PlaceStep::Range(range),
             Self::FormalSubscript { .. } | Self::FormalPlaceSubscript { .. } => {
                 PlaceStep::Index(CapturedValue::unknown())

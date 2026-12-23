@@ -91,16 +91,19 @@ impl Input<'_, '_> {
             // every offset was captured is one; the measure former keeps its
             // own row in `measure_operand`.
             CheckedExpression::ReadStorage { root, .. }
-                if root.readonly_field_term(self.context.nominals)
-                    == Some(SubscriptedTerm::Represented) =>
+                if root.readonly_field_term(self.context.nominals) =>
             {
                 Some(container_root_path(root))
             }
             CheckedExpression::RangeIndex { place, .. }
-                if place.readonly_field_term(self.context.nominals)
-                    == Some(SubscriptedTerm::Represented) =>
+                if place.readonly_field_term(self.context.nominals) =>
             {
                 Some(place.proof_place())
+            }
+            // [ENT-2] clause (a): an enum-payload read is a tracked place,
+            // checked as storage below its root.
+            CheckedExpression::ReadStorage { .. } => {
+                super::super::super::places::tracked_offset_place(expression)
             }
             _ => None,
         }
@@ -152,18 +155,18 @@ impl Input<'_, '_> {
         projections: &[PlaceStep],
     ) -> bool {
         let (indexed, offsets, readonly) = match target {
-            CheckedSetTarget::Place(_) => (false, None, None),
+            CheckedSetTarget::Place(_) => (false, true, false),
             CheckedSetTarget::Storage(place) => (
                 place
                     .path
                     .iter()
                     .any(|step| matches!(step, CheckedPlaceStep::Subscript(_))),
-                place.subscripted_term(),
+                place.has_term_offsets(),
                 place.readonly_field_term(self.context.nominals),
             ),
             CheckedSetTarget::RangeIndex(place) => (
                 true,
-                place.subscripted_term(),
+                place.has_term_offsets(),
                 place.readonly_field_term(self.context.nominals),
             ),
         };
@@ -171,8 +174,8 @@ impl Input<'_, '_> {
             target.ty(),
             root_is_range,
             indexed,
-            !indexed || offsets == Some(SubscriptedTerm::Represented),
-            readonly == Some(SubscriptedTerm::Represented),
+            offsets,
+            readonly,
             projections,
         )
     }
