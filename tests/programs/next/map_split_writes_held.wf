@@ -1,0 +1,169 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct State {
+  left: ConcurrentHashMap<u64>;
+  numbers: Array<u64, 256>;
+  right: ConcurrentHashMap<u64>;
+}
+
+struct Outcome {
+  finished: u64;
+}
+
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn holds(slot: &Option<u64>, value: u64) -> answer: Bool reads(slot) {
+  let found = worth(slot: slot);
+  return found == value;
+}
+
+fn write_numbers(state: &Shared<State>, value: u64, some: Bool, leave: Bool) -> result: unit reads(state) waits {
+  doc "Writes every number in a loop that only one branch of the statement holds. The statement then ends by a return, or goes on to a map that no path used before.";
+  let one = array_filled::<u8, 1>(value: 1_u8);
+  let key = &one[0_u64..1_u64];
+  atomic s = &state^ {
+    if some {
+      for (i in 0_u64..256_u64) {
+        set s^.numbers[i] = value;
+      }
+      if leave {
+        return unit;
+      }
+    }
+    set s^.right[key] = Some<u64>(value: value);
+  }
+  return unit;
+}
+
+fn write_entries(state: &Shared<State>, keys: &KeySet, value: u64, some: Bool, leave: Bool) -> result: unit reads(state), reads(keys) waits {
+  doc "The same with the entries of a key set.";
+  let one = array_filled::<u8, 1>(value: 1_u8);
+  let key = &one[0_u64..1_u64];
+  atomic s = &state^ {
+    if some {
+      let entries = &s^.left[keys^];
+      for (i in 0_u64..keys^.len) {
+        set entries^[i] = Some<u64>(value: value);
+      }
+      if leave {
+        return unit;
+      }
+    }
+    set s^.right[key] = Some<u64>(value: value);
+  }
+  return unit;
+}
+
+fn first_turns(state: Shared<State>, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Waits until the other context has written the entries of a round, then writes the next round's numbers.";
+  let yes = True();
+  let zero = array_filled::<u8, 1>(value: 0_u8);
+  let key = &zero[0_u64..1_u64];
+  for (round in 0_u64..200_u64) {
+    atomic s = &state when holds(slot: &s^.left[key], value: round) {
+    }
+    let next = round + 1_u64;
+    let half = round % 2_u64;
+    let leave = half == 0_u64;
+    write_numbers(state: &state, value: next, some: yes, leave: leave);
+  }
+  atomic o = &outcome {
+    set o^.finished = o^.finished +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn second_turns(state: Shared<State>, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Waits until every number of a round is written, then writes that round's entries.";
+  let yes = True();
+  let zeros = array_filled::<u8, 64>(value: 0_u8);
+  let keys = key_set_new(capacity: 64_u64);
+  for (at in 0_u64..64_u64) {
+    let end = at + 1_u64;
+    key_set_insert(keys: &keys, key: &zeros[0_u64..end]);
+  }
+  for (round in 1_u64..201_u64) {
+    atomic s = &state when s^.numbers[255_u64] == round {
+    }
+    let half = round % 2_u64;
+    let leave = half == 0_u64;
+    write_entries(state: &state, keys: &keys, value: round, some: yes, leave: leave);
+  }
+  atomic o = &outcome {
+    set o^.finished = o^.finished +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn uneven(state: &Shared<State>, some: Bool) -> answer: Bool reads(state) waits {
+  doc "Whether a statement whose loop adds the numbers in one branch sees two different numbers.";
+  let sum = 0_u64;
+  let last = 0_u64;
+  atomic s = &state^ {
+    if some {
+      for (i in 0_u64..256_u64) {
+        let v = s^.numbers[i];
+        set sum = sum +wrap v;
+      }
+      set last = s^.numbers[255_u64];
+    }
+  }
+  let due = last *wrap 256_u64;
+  return sum != due;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Two contexts take turns: each waits for what the other writes in a loop that may run in parts at the same time, in one branch of a statement that then ends by a return or takes another lock. The status is 0, 1 when a statement saw the numbers half written, or 2 when the last values are wrong. A lost wake-up ends the program with every context waiting.";
+  let left = map_new::<u64>(capacity: 1_u64);
+  let right = map_new::<u64>(capacity: 1_u64);
+  let numbers = array_filled::<u64, 256>(value: 0_u64);
+  let start = State(left: move left, numbers: numbers, right: move right);
+  let state = shared_new::<State>(value: move start);
+  let none = Outcome(finished: 0_u64);
+  let outcome = shared_new::<Outcome>(value: none);
+  let yes = True();
+  let zeros = array_filled::<u8, 64>(value: 0_u8);
+  let short = &zeros[0_u64..1_u64];
+  let long = &zeros[0_u64..64_u64];
+  let one = array_filled::<u8, 1>(value: 1_u8);
+  let other = &one[0_u64..1_u64];
+  atomic s = &state {
+    set s^.left[short] = Some<u64>(value: 0_u64);
+  }
+  let state_one = shared_share::<State>(shared: &state);
+  let state_two = shared_share::<State>(shared: &state);
+  let outcome_one = shared_share::<Outcome>(shared: &outcome);
+  let outcome_two = shared_share::<Outcome>(shared: &outcome);
+  spawn first_turns(state: move state_one, outcome: move outcome_one);
+  spawn second_turns(state: move state_two, outcome: move outcome_two);
+  for @rounds (round in 0_u64..200_u64) {
+    let wrong = uneven(state: &state, some: yes);
+    if wrong {
+      return exit_status(code: 1_u8);
+    }
+  }
+  atomic o = &outcome when o^.finished == 2_u64 {
+  }
+  let total = 0_u64;
+  atomic s = &state {
+    let shortest = worth(slot: &s^.left[short]);
+    let longest = worth(slot: &s^.left[long]);
+    let beside = worth(slot: &s^.right[other]);
+    set total = shortest +wrap longest;
+    set total = total +wrap beside;
+  }
+  if total != 600_u64 {
+    return exit_status(code: 2_u8);
+  }
+  return exit_status(code: 0_u8);
+}

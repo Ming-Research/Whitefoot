@@ -693,7 +693,7 @@ def SlotsContiguous (slot : Nat → Nat) (len : Nat) : Prop :=
 -- spec TYPE-12 8e1de2060ee78378
 -- spec TYPE-12 1f763cf381df95c6
 -- spec TYPE-12 518b2edf968ec58b
--- spec TYPE-12 aa216c1232edca84
+-- spec TYPE-12 5bad46fe55e89e43
 -- spec TYPE-12 b132ff42c9bf8352
 -- spec TYPE-12 1008a7f2ffed77d9
 -- spec TYPE-12 4cc54c0059ce4278
@@ -735,7 +735,7 @@ rounded up. -/
 def pageCount (b len : Nat) : Nat := (len + b - 1) / b
 
 -- spec TYPE-12 e7511ce2f854eea3
--- spec TYPE-12 aa216c1232edca84
+-- spec TYPE-12 5bad46fe55e89e43
 -- spec TYPE-12 4cc54c0059ce4278
 /-- What a Measures cell states of the measure's value `v` in every state, by
 the length `len` of the same value and, where the type's row gives a `cap`
