@@ -130,3 +130,19 @@ The probes `measure-*`, `box-*`, `neg-measure-*`, `neg-box-*`,
 this run. The criterion is the one above. Paths is expected to give every
 answer Early gives and to accept each of these probes that the active checker
 accepts.
+
+## The eighth run: what Paths got wrong
+
+Written before the run. The seventh run's Paths formed parts of a joined
+reference, which is no value with parts, and failed three ledger entries and
+four tests. It also went over the 5% on Halo and Snowghost. The eighth run
+corrects the first, reads each input's facts without walking the joins below
+them, and splits the second:
+
+| Arm | What it changes |
+| --- | --- |
+| Paths | as above, with the two corrections |
+| Flat | Paths, a measure below a joined value taking no state and no transition form |
+
+Flat is not STATE-4 as written, which gives those forms to every measure some
+input reads. It asks how much of the cost they are. The criterion stands.
