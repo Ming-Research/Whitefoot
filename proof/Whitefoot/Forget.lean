@@ -25,7 +25,7 @@ def Strand.unstep (st : Strand P) : Strand P := { st with steps := 0 }
 
 /-- Keep the external history and reset each strand's step count. -/
 def Machine.forget (m : Machine P) : Machine P :=
-  { m with trace := (history m.trace).toArray, strands := m.strands.map Strand.unstep, sources := [] }
+  { m with trace := (history m.trace).toArray, strands := m.strands.map Strand.unstep }
 
 /-- A strand's step with `f` applied to the machine it gives, if any. -/
 def StrandStep.map (f : Machine P → Machine P) : StrandStep P → StrandStep P
