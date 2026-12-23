@@ -252,9 +252,9 @@ theorem use_headers (v : InUnit u sc) (use : Use sc s a) : FunctionHeaders sc a 
     · rw [← header_same (group_fields hs)]
       exact inside r zs part
   · refine expansion_headers he v (Selection.Written.referent ?_ sc pt s) a ha
-    rcases written with hr | ⟨_, e, he, _, rfl⟩
+    rcases written with hr | ⟨_, e, bound, _, rfl⟩
     · exact Selection.written_expansion hr
-    · exact Selection.written_entry he
+    · exact Selection.written_entry bound
   · intro r ys sub
     cases sub with
     | nominal _ _ y _ mem sub =>

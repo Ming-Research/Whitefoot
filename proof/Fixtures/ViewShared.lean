@@ -314,6 +314,7 @@ private def freezeG : L3.Instance :=
   ⟨.decl lib "g", [.function (.prel "frozen_new") [.int 8 false]]⟩
 
 private theorem freezeFormat : SourceFormat freeze := by
+  unfold freeze freezeProgram
   apply SourceRecord.program_format (files _ _ _) (SourceRecord.module_paths graphPaths)
   intro f r mem
   have checked : checkedRecords freeze = true := by decide +kernel
