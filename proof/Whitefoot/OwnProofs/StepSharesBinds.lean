@@ -23,6 +23,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
 
 /-! ## Across the writes that follow a row -/
 
+omit [Code C P] in
 /-- A name a waiting frame reads after the row it read before. -/
 theorem named_back {b : Body Ty} {out : AState Ty} (live : m.ended = none) (shares : R.AllShare m)
     (hs : m.strand? s = some st) (hfr : st.frames = f :: callers) (after : After R m st f callers store b out)

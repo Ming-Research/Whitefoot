@@ -984,7 +984,8 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # (#1221).
 ReleasedExactlyOnce L4 open
 
-# #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)
+# #814 FramesAgree from the obligations above that stay open
+# (framesAgree_of_agreeing, OwnProofs/SharesReached.lean)
 FramesAgree L4 open
 
 # #798 DerivationProof/Solve.lean

@@ -96,7 +96,7 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
   | nil => rw [before] at mem; cases mem
   | cons f0 rest =>
     have after : o'.frames = f0 :: rest := stack.trans before
-    refine keeps.land reach wf' (carried reach hfrom.2.2.2.1 ho ho' before after rfl ?_)
+    refine keeps.land reach wf' (SharesKept.carried reach hfrom.2.2.2.1 ho ho' before after rfl ?_)
     rw [before] at mem
     rcases List.mem_cons.mp mem with rfl | hg
     · exact .inl ⟨rfl, rfl⟩

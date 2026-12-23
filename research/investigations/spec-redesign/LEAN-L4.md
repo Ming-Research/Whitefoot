@@ -54,10 +54,12 @@ can use `WritesUnderRow`, which takes nothing from them.
 from the same lemma about a realized step (`stepWriteCover` in
 `OwnProofs/Cover.lean`). Item 814 can use B, C, `WritesUnderRow`,
 `RowEventsAgree` and `EdgeKeepsAgreement` before `SuspendedFramesAgree`
-and `CreateKeepsSuspended`, then the step obligations. Applying `allAgree_of_reached` to the
-nine obligations gives `Realized.ReachableFrames` for H, which also needs
+and `CreateKeepsSuspended`, then the step obligations. Applying
+`allAgree_of_agreeing` (`OwnProofs/SharesReached.lean`), which has the second
+invariant's obligations filled in, to the frame invariant's step obligations
+gives `Realized.ReachableFrames` for H, which also needs
 part L1's `ReachableWellFormed` (item 777). The same obligations give
-`FramesAgree` by `framesAgree_of_obligations` for the statements of G that
+`FramesAgree` by `framesAgree_of_agreeing` for the statements of G that
 use it and for `CallAliasing`.
 
 A block that finds a statement it shares with another block wrong commits, in
@@ -86,10 +88,10 @@ once its corrections merge. Part 5c4e uses 5c4b, 5c4c5 and the results of 5c4d.
 The architect split it in two for the owner (item 1334's question `split`,
 option 1): the node induction first, then the call projection (item 1612),
 which also follows item 930.
-Part 5c5 follows once parts 5c2 and 5c4e,
-the items of block E's scope exit and block F's calls and waiting frames,
-and the proofs of `StartStepAgrees`, `JoinStepAgrees` and
-`OtherStepsAgree` have merged. Part 3 was one item, 920, until its research found the self
+Part 5c5 follows parts 5c2 and 5c4e and
+the items of block E's scope exit and block F's calls and waiting frames.
+It needs no proof of the frame invariant's own step obligations, since each
+of its statements has that invariant at the step's machine. Part 3 was one item, 920, until its research found the self
 transfer's step false under the shared definitions ("The handoff at a self
 transfer and the two writes of a creation (#920)" below); the owner split it
 in three (item 920's question `split`, option 1), so that its corrections
@@ -189,7 +191,7 @@ and takes a parallel part's statement as a premise.
 | 5c4d, the accesses | `OwnProofs/` | `RowEditShares` and `RowPopShares` derive the protection conditions for `RowEditWalk`. The latter covers consumption of the last slot and the length write in `RowPop.lean`. | the comparison and access facts |
 | 5c4e, the node induction (item 1334) | `OwnProofs/RowShares.lean` | `RowBoundaryWitnesses`, `RowKeepsSharing` and `RowCoversApart`, with the atomic begin; part 5b reads the witnesses and the carrying of a reference across an event | parts 5c4b, 5c4c5 and 5c4d |
 | 5c4e, the call projection (item 1612) | `OwnProofs/CallSteps.lean` | `RowCallApart` for 5c5, and `RowSharingInduction` assembled | the node induction and item 930's call-entry lemmas |
-| 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares` | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
+| 5c5 (item 1235), the other steps | `OwnProofs/SharesKept.lean`, `OwnProofs/SharesBound.lean`, `OwnProofs/StepShares.lean`, `OwnProofs/StepSharesBinds.lean`, `OwnProofs/StepSharesCalls.lean`, `OwnProofs/StepSharesReturns.lean`, `OwnProofs/StepSharesWaits.lean`, `OwnProofs/StepSharesOwed.lean`, `OwnProofs/SharesReached.lean` | the twelve obligations from `OwedStepShares` to `AtomicEndStepShares`, of every program, and both invariants from the frame invariant's obligations alone (`allAgree_of_agreeing`) | parts 5c2 and 5c4e, and the lemmas of block E's scope exit and block F's calls and waiting frames |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied` (part 4c) and `ValidRootsLive` and the harness's checks of both | none |
@@ -2213,13 +2215,15 @@ conjuncts 1 and 4.
 `FramesAgree` says that on every machine of a realized run whose execution
 has not ended, every frame of every strand agrees.
 
-`allAgree_of_reached` proves agreement from eleven obligations by
+`allAgree_of_reached` proves agreement from fourteen obligations by
 induction on the run (`reaches_invariant`). A step is a step of the host
 (`HostStepsAgree`), a step the strand owes after a scope exit
 (`OwedStepAgrees`), a row step that ends with one of the five controls a
 realized step of a program that starts and joins no strand can end with
 (`goto`, `scopeExit`, `call`, `ret`, the creation of a shared object), a row
-step that starts a strand (`StartStepAgrees`) or joins (`JoinStepAgrees`),
+step that starts a strand (`StartStepAgrees`), joins (`JoinStepAgrees`),
+gives a further handle (`ShareStepAgrees`), or begins or completes an atomic
+statement (`AtomicBeginStepAgrees`, `AtomicEndStepAgrees`),
 or any other step of a strand (`OtherStepsAgree`); the start is
 `StartAgrees`. Lean checks that the cases are every step: a row step's
 control is one of those (`stepRealizes_controls`). The host's
@@ -5789,20 +5793,22 @@ as its last conjunct, `RowContext` holds the running frame's map
 take `RowEventsAgreeShared` with the map from `StepFrom`, and
 `rowEventsAgree_of_shared` gives `RowEventsAgree`, which the release block
 reads, at reached machines. `allAgree_of_reached` proves both invariants
-from the eleven obligations of each, the host's steps' among them
+from the fourteen obligations of each, the host's steps' among them
 (`HostStepsAgree` and `HostStepsShare`, both proved in
 `OwnProofs/Calls.lean` by part L6, #494: the host produces nothing in a
 realized run, and the second invariant asks nothing once it has terminated
 the execution); the release block and every `…Agrees` statement are
-unchanged. Part 5c5 has nine obligations, not seven: main
+unchanged. Part 5c5 has twelve obligations, not seven: main
 gained the obligations of a step that starts or joins a strand while this
-work was written (#1221), and the second invariant has one of each
-(`StartStepShares`, `JoinStepShares`).
+work was written (#1221), and later those of a further handle and of the
+begin and the completion of an atomic statement (#1223), and the second
+invariant has one of each.
 
 The statements part 5c1 left open in `theorems.txt` under each part were
 `TargetIdentitiesOwn`, `EdgeKeepsSharing` and `StartShares` (5c2),
 `SuffixJudgmentSound` (5c3), `SharedTargetsApart`, `RowKeepsSharing` and
 `RowCoversApart` (5c4), and `OwedStepShares` to `JoinStepShares` (5c5).
+All are proved.
 `RowCoversApart` is `RowInvalidationSound`'s conclusion's REF-2 tests where
 the access's static access and the holder have covers of one identity
 (`RowAccess.SharesCover`), the premise item 1139 takes. `SharedTargetsApart`
@@ -5866,8 +5872,8 @@ values used in the bounds checks.
 For part 5c5's self transfer, `Joins.entry_transfer` gives
 `Transfer 0 ((entryState b).atHeader 0 (reboundAt b 0)) a`.
 `Transfer.shares` takes `Joins.entry_good`, the second conclusion of
-`TargetIdentities.analysis_input` at node zero, `CapturesCarried` and
-agreement and sharing for the parameter bindings in the new store.
+`TargetIdentities.analysis_input` at node zero, `CapturesCarried`,
+well-formed ranges and sharing for the parameter bindings in the new store.
 
 #### What part 5c3 found
 
@@ -7857,6 +7863,51 @@ the argument have the root types of the boundary store. A place the row selects
 below that binding is then compared with the holder's targets by the
 judgment's answer, and with a range's base separately. An empty range, which
 selects no place, still has its base compared.
+
+**What is proved (#1235).** The twelve obligations of the second invariant
+from `OwedStepShares` to `AtomicEndStepShares` hold of every program, with
+strands and atomic statements. `allAgree_of_agreeing`
+(`OwnProofs/SharesReached.lean`) gives both invariants at every reached
+machine from the frame invariant's step obligations alone.
+
+- One frame. `SharesKept.Keeps` is the second invariant of one frame under a
+  valuation, a store and a stack chosen apart. A change of the store that no
+  root the frame's references name sees keeps it (`Keeps.kept`): another
+  strand's step, a release, a dropped activation, fresh bindings and a fresh
+  state root. A put of an owned value at a typed place keeps it where no
+  reference the frame reads selects something strictly inside the place
+  (`Keeps.put`). `Held.selectsInside` counts a range by its base, so a put at
+  the base of an empty range is refused like any other.
+- An edge. `Joins.Transfer.shares` no longer takes the frame's agreement. It
+  used the agreement for a held value, which the shared targets give, and for
+  `rangesWellFormed`, which it now takes.
+- A return and the other writes after a row. The waiting frames keep the
+  places saved for results ready (`PendingHeld`), which
+  `suspendedFramesAgree` carries over the returning row, so a result put in a
+  slot below a waiting frame's target is such a put. A root a caller names
+  has the same type without the returning frame above it. This is so of a
+  state too: where the returning frame's statement has it open, the callers
+  name no state (`callers_stateless`).
+- A call. `rowCallArguments` types each reference argument where it is formed
+  and carries the type to the row's end, for every reference parameter,
+  whether or not the callee's row reaches it or its holder survives the call.
+  `entry_shares` then takes each parameter's entry target as its witness, also
+  at a first node that is a loop head.
+
+`Realized.AllShare` has one more conjunct than #1140 stated, `PreparedAt`: a
+reference an argument temporary holds has the type of the parameter it is
+for. A self transfer is a node of its own. The row before it fills the
+temporaries, and no holder of the state between the two nodes speaks of them,
+so nothing in `targetsShared` gave the type a parameter's new target needs.
+`rowTailSelections` proves the conjunct where the temporaries are filled, and
+at every other machine they hold no reference.
+
+The frame invariant's own step obligations stay open. #1514 owns them of
+programs that are not sequential, #1674 the return to a caller waiting at an
+atomic update, and #814 joins them with `RowEventsAgreeShared`, which is open
+too. `callEntryAgrees_of_obligations` and
+`updateEntryApart_of_sequential` no longer take `RowBoundaryWitnesses` as a
+premise, since it is proved.
 
 A proof that a frame's step keeps a waiting frame (#1144) splits the frame's
 own writes by the declared type of the written place. A primitive place has

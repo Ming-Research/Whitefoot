@@ -169,7 +169,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     (by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self) callerAct callerPoint ended
     (u := (commit m1 e).store) (fun r acc _ => unread r (above r acc)) (by
       intro y held ts root _
-      exact (unread _ (above _ ⟨rfl, Nat.le_refl _⟩)).trans root)
+      exact (unread (.binding f.act y) (above (.binding f.act y) ⟨rfl, Nat.le_refl _⟩)).trans root)
   have low : R.rootTy (caller :: callers) = R.rootTy st.frames := by
     rw [hfr]
     exact rootTy_top callerAct at'.point callerPoint

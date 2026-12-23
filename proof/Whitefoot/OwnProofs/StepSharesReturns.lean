@@ -77,7 +77,7 @@ theorem written_fixed {m1 m2 : Machine P} {s : StrandId} {holding : List ObjId} 
   split at h
   · rename_i _ defined _
     intro c eq
-    have no : d.root.isConstant = false := Access.defined_not_constant defined (by simp)
+    have no : d.root.isConstant = false := ConstantsKept.Access.defined_not_constant defined (by simp)
     rw [eq] at no
     cases no
   · cases h
@@ -116,8 +116,9 @@ theorem last_return {env : Env} {m1 m2 : Machine P} {st : Strand P} {f : Frame P
        done)
     | (rename_i wrote
        cases h
+       have own := written_local (act := f.act) wrote
        exact ⟨_, (Strands.setStrand_strands _ _).trans
-         (congrArg (fun xs => Strands.setL xs _) (lifecycleWrite_strands wrote)), rfl, rfl, written_local wrote⟩)
+         (congrArg (fun xs => Strands.setL xs _) (lifecycleWrite_strands wrote)), rfl, rfl, own⟩)
     | (cases h
        exact ⟨_, (Strands.setStrand_strands _ _).trans
          (congrArg (fun xs => Strands.setL xs _) (Machine.lastReturn_strands _ _ _)), rfl, rfl,
