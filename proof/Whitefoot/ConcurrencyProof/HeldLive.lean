@@ -300,7 +300,7 @@ theorem atomic_record [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : S
       · cases h
       · cases h
         refine Strands.pick (Machine.emit_strands _ _ _)
-          ⟨Same.goto ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ _, ?_, ?_⟩
+          ⟨Same.goto (by constructor <;> rfl) _, ?_, ?_⟩
         · intro o' m
           rw [goto_holding] at m
           exact Or.inr (List.mem_singleton.mp m)
@@ -332,12 +332,12 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
     | joining ids cells next =>
       have hs := ReplaySteps.joining_strands hend look active room hp hm raw
       exact Records.set look active rfl hs
-        (Follows.idle (Same.goto ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ _) (by rw [goto_holding])
+        (Follows.idle (Same.goto (by constructor <;> rfl) _) (by rw [goto_holding])
           (fun _ => by rw [goto_mode]; rfl))
     | host k dest writes next produced =>
       have hs := ReplaySteps.resume_strands hend look active room hp hm raw
       exact Records.set look active rfl hs
-        (Follows.idle (Same.goto ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ _) (by rw [goto_holding])
+        (Follows.idle (Same.goto (by constructor <;> rfl) _) (by rw [goto_holding])
           (fun _ => by rw [goto_mode]; rfl))
     | atomic o hd seen next =>
       obtain ⟨X, hs, same, hh, hb⟩ := atomic_record hend look active room hp hm raw
@@ -588,7 +588,9 @@ def All (u : Machine P) : Prop := ∀ t ∈ u.strands, ∀ o, Holds t o → Aliv
 theorem All.initial [Code C P] (c : C) : All (Machine.start c : Machine P) := by
   intro t ht o held
   cases List.mem_singleton.mp ht
-  simp [Mode.begun] at held
+  rcases held with h | h
+  · exact absurd (show o ∈ ([] : List ObjId) from h) List.not_mem_nil
+  · exact Bool.noConfusion (show false = true from h)
 
 theorem All.step [Code C P] {c : C} {env : Env} {src : StepSource} {u u' : Machine P} (h : All u)
     (inv : OtherStep.Inv u) (counted : HandlesCountedIn u) (step : stepAt c env u src = some u') :

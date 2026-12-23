@@ -364,7 +364,7 @@ structure Built (m u : Machine P) (st : Strand P) (v : Machine P)
 namespace Built
 
 theorem initial (h : Refs m u.store) : Built m u st u :=
-  ⟨rfl, rfl, rfl, h, rfl, .refl, fun _ _ x => x, fun _ x => x, fun _ x _ => x⟩
+  ⟨rfl, rfl, rfl, h, rfl, .refl, fun _ _ x => x, fun _ x => x⟩
 
 theorem store (h : Built m u st v new) {s : Store} (refs : Refs m s)
     (acts : s.acts = v.store.acts) : Built m u st { v with store := s } new :=
