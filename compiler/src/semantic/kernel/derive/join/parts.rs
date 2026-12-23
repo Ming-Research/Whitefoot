@@ -7,19 +7,21 @@
 //! are over the inputs whose holder may be of that variant, and hold where the
 //! joined holder is.
 //!
-//! The parts of a joined value are found from the inputs: the paths some
-//! input's facts name, below the value it passes or below the one another
-//! input does, and the paths the inputs' constructions, writes, loop headers,
-//! reads through references, checked rows and named constants give values to.
-//! A part none of these reach has only its type's range in every input, which
-//! records nothing.
+//! The parts of a joined value are found by a walk down its type that enters
+//! only what can hold a bounded part: where every input the part is over says
+//! something of a value below the one it passes, or one relates such a value to
+//! another, or some input's facts read a measure below. An input says something
+//! of a value its facts name, a constant, a row's result and the parts of
+//! these. Any other part has only its type's range in some input, which records
+//! nothing. The walk enters each joined value once, so its work grows with what
+//! the facts name and the steps to it, and not with the paths a type has.
 
 use std::collections::{HashMap, HashSet};
 
 use super::super::super::number::Num;
 use super::super::super::sources::branches;
 use super::super::super::state::facts::{Fact, Selected};
-use super::super::super::state::values::{Node, Path, Step, ValueId};
+use super::super::super::state::values::{Node, Path, Reading, Step, Taken, Unread, ValueId};
 use super::super::super::state::{State, StateFailure};
 use super::super::problem::{integer_range, range_of};
 use super::{AtFork, Inputs, MEASURES, Place, affine, stated};
@@ -125,15 +127,19 @@ fn order(step: &Step) -> (u32, u32, u32) {
     }
 }
 
-/// What a value is a path below: a value, or the storage a content or an
-/// entry root holds.
-#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+/// What a value is a path below: a value, the storage a content or an entry
+/// root holds, or the place a reference names.
+#[derive(Clone, Eq, Hash, PartialEq)]
 enum Base {
     Value(ValueId),
     Leaf(IrValueId),
     Header(IrValueId),
     Fresh(IrValueId),
     Entry(IrRootId),
+    /// The place a reference names, as reads through it find it.
+    Read(ValueId),
+    /// An element a storage row takes from a window over the atoms' ceiling.
+    Element(Box<(Reading, Taken)>),
 }
 
 /// The base of a value and its path below it, `None` for a value another
@@ -145,28 +151,14 @@ fn based(node: &Node, value: ValueId) -> Option<(Base, Path)> {
         Node::Header { content, path } => (Base::Header(*content), path.clone()),
         Node::Fresh { content, path } => (Base::Fresh(*content), path.clone()),
         Node::Entry { root, path } => (Base::Entry(*root), path.clone()),
+        Node::ReadBack { read, .. } | Node::OverCeiling(Unread::Place(read)) => (Base::Read(read.reference), read.path.clone()),
+        Node::OverCeiling(Unread::Leaf { content, path }) => (Base::Leaf(*content), path.clone()),
+        Node::OverCeiling(Unread::Element { window, taken, below }) => {
+            (Base::Element(Box::new((window.clone(), *taken))), below.clone())
+        }
         Node::Opaque(_) | Node::Operation { .. } | Node::NamedConst(_) => (Base::Value(value), Vec::new()),
         _ => return None,
     })
-}
-
-/// The path of each integer below a value of `ty`, through struct fields.
-fn integers_in(state: &State<'_>, ty: CheckedType, path: &[Step], out: &mut Vec<Path>) {
-    match ty {
-        CheckedType::Integer(_) => out.push(path.to_vec()),
-        CheckedType::Nominal(nominal) => {
-            if let Some(CheckedNominalKind::Struct { fields }) =
-                state.types().nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind)
-            {
-                for (ordinal, field) in (0_u32..).zip(fields) {
-                    let mut below = path.to_vec();
-                    below.push(Step::Field(ordinal));
-                    integers_in(state, field.ty, &below, out);
-                }
-            }
-        }
-        _ => {}
-    }
 }
 
 /// The steps to the parts one step below a value of `ty`: a struct's fields,
@@ -238,32 +230,135 @@ pub(super) fn reads_measure(state: &State<'_>, named: &HashSet<ValueId>, value: 
     false
 }
 
-/// What one input's facts say of values.
+/// What facts say of the values at or below one, as far as a join's bounds of
+/// their parts read it.
+#[derive(Clone, Copy, Default)]
+struct Below {
+    /// An integer is bounded by more than its type.
+    says: bool,
+    /// An integer is related to another value.
+    relates: bool,
+    /// A measure is read.
+    measures: bool,
+    /// An enum value is built or selected as one variant, so an input that
+    /// passes it may be left out of a payload's part.
+    leaves_out: bool,
+}
+
+impl Below {
+    /// What is said of the value at `path`: of a measure, that it is read.
+    fn at(self, path: &[Step]) -> Self {
+        match path.last() {
+            Some(Step::Measure(_)) => Self {
+                measures: true,
+                ..Self::default()
+            },
+            _ => self,
+        }
+    }
+
+    fn or(self, other: Self) -> Self {
+        Self {
+            says: self.says || other.says,
+            relates: self.relates || other.relates,
+            measures: self.measures || other.measures,
+            leaves_out: self.leaves_out || other.leaves_out,
+        }
+    }
+
+    /// What a value holds that is one of two: a part below it is either
+    /// value's own only where both pass one value there.
+    fn both(self, other: Self) -> Self {
+        Self {
+            says: self.says && other.says,
+            relates: self.relates && other.relates,
+            measures: self.measures || other.measures,
+            leaves_out: self.leaves_out && other.leaves_out,
+        }
+    }
+}
+
+/// What the facts of one input, or of all remaining ones, say of values.
 struct Said {
     /// The values they name.
     values: HashSet<ValueId>,
     /// The values a comparison relates to another value.
     related: HashSet<ValueId>,
+    /// The paths named below each base, with what is said there.
+    paths: HashMap<Base, Vec<(Path, Below)>>,
+    /// The joins' values and the writes' values named.
+    joined: HashMap<IrBlockId, Vec<(ValueId, Below)>>,
+    written: Vec<(ValueId, Below)>,
+    /// The ends of the named paths, for a value whose parts its own node does
+    /// not tell; formed where one is met.
+    ends: Option<Vec<Path>>,
+    /// What was found so far below a value, and whether a payload was entered
+    /// above it.
+    known: HashMap<(ValueId, bool), Below>,
+    /// The types the search is below, and whether it had entered a payload
+    /// there: a type inside itself with no payload between has no value.
+    within: Vec<(NominalId, bool)>,
 }
 
 impl Said {
-    fn of(state: &State<'_>, facts: &[Fact]) -> Self {
+    fn of<'a>(state: &State<'_>, facts: impl Iterator<Item = &'a Fact> + Clone) -> Self {
         let mut related = HashSet::new();
-        for fact in facts {
+        let mut selected = HashSet::new();
+        for fact in facts.clone() {
             let body = match fact {
                 Fact::When { fact, .. } => fact.as_ref(),
                 other => other,
             };
+            if let Fact::Selection {
+                value,
+                selected: Selected::Tag(_),
+            } = fact
+            {
+                selected.insert(*value);
+            }
             for (terms, _) in stated(body) {
                 if terms.len() > 1 {
                     related.extend(terms.iter().map(|(value, _)| *value));
                 }
             }
         }
-        Self {
-            values: named_by(state, facts),
+        let values = named_by(state, facts);
+        let mut said = Self {
+            values: HashSet::new(),
             related,
+            paths: HashMap::new(),
+            joined: HashMap::new(),
+            written: Vec::new(),
+            ends: None,
+            known: HashMap::new(),
+            within: Vec::new(),
+        };
+        let mut ordered = values.iter().copied().collect::<Vec<_>>();
+        ordered.sort_unstable();
+        for value in ordered {
+            let integer = matches!(state.type_of(value), None | Some(CheckedType::Integer(_)));
+            let below = Below {
+                says: integer,
+                relates: said.related.contains(&value),
+                measures: false,
+                leaves_out: selected.contains(&value),
+            };
+            if !integer && !below.leaves_out {
+                continue;
+            }
+            match state.node(value) {
+                Node::Select { join, .. } => said.joined.entry(*join).or_default().push((value, below)),
+                Node::Cond { .. } => said.written.push((value, below)),
+                node => {
+                    if let Some((base, path)) = based(node, value) {
+                        let below = below.at(&path);
+                        said.paths.entry(base).or_default().push((path, below));
+                    }
+                }
+            }
         }
+        said.values = values;
+        said
     }
 
     /// Whether a comparison here relates `value` to another value: one a fact
@@ -273,8 +368,10 @@ impl Said {
             || matches!(state.node(value), Node::Sub { value, .. } if matches!(state.node(*value), Node::Operation { .. }))
     }
 
-    /// Whether only its type bounds the integer `value` here.
-    fn misses(&self, state: &State<'_>, value: ValueId, range: &(Num, Num)) -> bool {
+    /// Whether only its type bounds the integer `value` here. A value of a
+    /// join or a write is none of its cases' to a bound, which opens no
+    /// definition; a `measure` of one is computed from theirs.
+    fn misses(&self, state: &State<'_>, value: ValueId, range: &(Num, Num), measure: bool) -> bool {
         let unknown = match state.node(value) {
             Node::Sub { value, .. } => !matches!(state.node(*value), Node::Operation { .. } | Node::NamedConst(_)),
             Node::Opaque(_)
@@ -284,65 +381,18 @@ impl Said {
             | Node::Entry { .. }
             | Node::ReadBack { .. }
             | Node::OverCeiling(_) => true,
+            Node::Select { .. } | Node::Cond { .. } => !measure,
             _ => false,
         };
         unknown && !self.values.contains(&value) && range_of(state, value).is_none_or(|known| known == *range)
-    }
-}
-
-/// The values the remaining inputs' facts name, arranged to find the parts of
-/// a value an input passes. An input's facts may name a part of the value
-/// another input passes, such as a length at the fork that one input tests
-/// before it replaces the container.
-struct Search {
-    values: HashSet<ValueId>,
-    /// The paths read below each base.
-    below: HashMap<Base, Vec<Path>>,
-    /// The joins' values and the writes' values named.
-    joined: HashMap<IrBlockId, Vec<ValueId>>,
-    written: Vec<ValueId>,
-    /// The parts found so far below a value, and whether a payload was entered
-    /// above it.
-    known: HashMap<(ValueId, bool), Vec<Path>>,
-    /// The types the search is below, and whether it had entered a payload
-    /// there: a type inside itself with no payload between has no value.
-    within: Vec<(NominalId, bool)>,
-}
-
-impl Search {
-    fn of(state: &State<'_>, inputs: &Inputs<'_>) -> Self {
-        let mut below: HashMap<Base, Vec<Path>> = HashMap::new();
-        let mut joined: HashMap<IrBlockId, Vec<ValueId>> = HashMap::new();
-        let mut written = Vec::new();
-        let values = named_by(state, inputs.remaining.iter().flat_map(|arm| &inputs.facts[*arm]));
-        let mut ordered = values.iter().copied().collect::<Vec<_>>();
-        ordered.sort_unstable();
-        for value in ordered {
-            match state.node(value) {
-                Node::Select { join, .. } => joined.entry(*join).or_default().push(value),
-                Node::Cond { .. } => written.push(value),
-                node => {
-                    if let Some((base, path)) = based(node, value)
-                        && !path.is_empty()
-                    {
-                        below.entry(base).or_default().push(path);
-                    }
-                }
-            }
-        }
-        Self {
-            values,
-            below,
-            joined,
-            written,
-            known: HashMap::new(),
-            within: Vec::new(),
-        }
     }
 
     /// The path below `whole` at which `part` is read, where the two are made
     /// alike. `failed` holds the pairs that gave none.
     fn path_to(state: &State<'_>, whole: ValueId, part: ValueId, failed: &mut HashSet<(ValueId, ValueId)>) -> Option<Path> {
+        if whole == part {
+            return Some(Vec::new());
+        }
         if !failed.insert((whole, part)) {
             return None;
         }
@@ -358,142 +408,331 @@ impl Search {
             (whole_node, part_node) => {
                 let (base, prefix) = based(whole_node, whole)?;
                 let (other, path) = based(part_node, part)?;
-                (base == other && path.len() > prefix.len() && path.starts_with(&prefix)).then(|| path[prefix.len()..].to_vec())
+                (base == other && path.starts_with(&prefix)).then(|| path[prefix.len()..].to_vec())
             }
         }
     }
 
-    /// The paths of the parts below `value` that the inputs' facts name or
-    /// that how the value was made gives values to, through at most one
-    /// payload, `entered` above the value or below it.
-    fn parts(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Vec<Path>, StateFailure> {
-        if let Some(known) = self.known.get(&(value, entered)) {
-            return Ok(known.clone());
-        }
-        let mut out: Vec<Path> = Vec::new();
-        let mut add = |path: Path| {
-            if !out.contains(&path) {
-                out.push(path);
-            }
-        };
+    /// What is said of the named values among `parts` at or below `value`.
+    fn among(state: &State<'_>, value: ValueId, parts: &[(ValueId, Below)], entered: bool) -> Below {
         let mut failed = HashSet::new();
-        match state.node(value).clone() {
-            Node::Select { join, arms } => {
-                for part in self.joined.get(&join).into_iter().flatten() {
-                    Self::path_to(state, value, *part, &mut failed).into_iter().for_each(&mut add);
-                }
-                for arm in arms {
-                    self.parts(state, arm, entered)?.into_iter().for_each(&mut add);
-                }
-            }
-            Node::Cond { then, otherwise, .. } => {
-                for part in &self.written {
-                    Self::path_to(state, value, *part, &mut failed).into_iter().for_each(&mut add);
-                }
-                for arm in [then, otherwise] {
-                    self.parts(state, arm, entered)?.into_iter().for_each(&mut add);
-                }
-            }
-            Node::Construct { variant, fields, .. } => {
-                let below_payload = entered || variant.is_some();
-                for (ordinal, field) in (0_u32..).zip(fields) {
-                    let step = match variant {
-                        Some(variant) => Step::Payload { variant, field: ordinal },
-                        None => Step::Field(ordinal),
-                    };
-                    if matches!(state.type_of(field), None | Some(CheckedType::Integer(_))) {
-                        add(vec![step]);
-                    }
-                    for below in self.parts(state, field, below_payload)? {
-                        let mut path = vec![step];
-                        path.extend(below);
-                        add(path);
-                    }
-                }
-            }
-            node => {
-                // A checked row's payload has the bounds of its `Ok` result,
-                // which no fact names.
-                if let Node::Operation { .. } = &node
-                    && let Some(CheckedType::Nominal(nominal)) = state.type_of(value)
-                    && let Some(CheckedNominalKind::Enum { variants }) =
-                        state.types().nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind)
-                {
-                    for variant in variants {
-                        let mut leaves = Vec::new();
-                        for (field, declared) in (0_u32..).zip(&variant.fields) {
-                            integers_in(state, declared.ty, &[Step::Payload { variant: variant.tag, field }], &mut leaves);
-                        }
-                        leaves.into_iter().for_each(&mut add);
-                    }
-                }
-                // A named constant's parts have its declaration's bounds,
-                // which no fact names.
-                let constant = match &node {
-                    Node::NamedConst(_) => true,
-                    Node::Sub { value, .. } => matches!(state.node(*value), Node::NamedConst(_)),
-                    _ => false,
-                };
-                if constant && let Some(ty) = state.type_of(value) {
-                    let mut leaves = Vec::new();
-                    integers_in(state, ty, &[], &mut leaves);
-                    leaves.into_iter().filter(|path| !path.is_empty()).for_each(&mut add);
-                }
-                // The parts of a value a write changed, a loop header gives
-                // or a read through a reference finds are each computed on
-                // their own: what was written, what stood there before, a
-                // length a storage row moved, a read of the part.
-                if matches!(
-                    node,
-                    Node::Leaf { .. } | Node::Header { .. } | Node::ReadBack { .. } | Node::OverCeiling(_)
-                ) {
-                    self.computed(state, value, entered)?.into_iter().for_each(&mut add);
-                }
-                if let Some((base, prefix)) = based(&node, value) {
-                    for path in self.below.get(&base).into_iter().flatten() {
-                        if path.len() > prefix.len() && path.starts_with(&prefix) {
-                            add(path[prefix.len()..].to_vec());
-                        }
-                    }
-                }
+        let mut found = Below::default();
+        for (part, below) in parts {
+            if let Some(path) = Self::path_to(state, value, *part, &mut failed)
+                && is_part(&path, entered)
+            {
+                found = found.or(below.at(&path));
             }
         }
-        out.retain(|path| is_part(path, entered));
-        self.known.insert((value, entered), out.clone());
-        Ok(out)
+        found
     }
 
-    /// The paths of the parts below `value`, whose parts are computed one by
-    /// one, found through its type.
-    fn computed(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Vec<Path>, StateFailure> {
-        let mut out = Vec::new();
+    /// What the facts say at or below `value`, a payload `entered` above it or
+    /// not: of the parts they name, and of those that how the value was made
+    /// gives values to.
+    fn below(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Below, StateFailure> {
+        if let Some(known) = self.known.get(&(value, entered)) {
+            return Ok(*known);
+        }
+        let ty = state.type_of(value);
+        let node = state.node(value).clone();
+        let found = match (&node, ty) {
+            (_, Some(CheckedType::Integer(ty))) => Below {
+                says: !self.misses(state, value, &integer_range(ty), false),
+                relates: self.relates(state, value),
+                ..Below::default()
+            },
+            // A constant or an offset is said of whatever type it is noted at.
+            (
+                Node::Constant(_)
+                | Node::ConstGeneric(_)
+                | Node::DerivedConst(_)
+                | Node::Offset { .. }
+                | Node::Iteration(_),
+                _,
+            ) => Below {
+                says: true,
+                ..Below::default()
+            },
+            (_, Some(CheckedType::Unit | CheckedType::Bool | CheckedType::Float(_))) => Below::default(),
+            (Node::Select { join, arms }, _) => {
+                let mut arms = arms.iter();
+                let mut cases = match arms.next() {
+                    Some(arm) => self.below(state, *arm, entered)?,
+                    None => Below::default(),
+                };
+                for arm in arms {
+                    cases = cases.both(self.below(state, *arm, entered)?);
+                }
+                let named = self.joined.get(join).map_or(&[][..], Vec::as_slice);
+                Self::among(state, value, named, entered).or(cases)
+            }
+            (Node::Cond { then, otherwise, .. }, _) => {
+                let cases = self.below(state, *then, entered)?.both(self.below(state, *otherwise, entered)?);
+                Self::among(state, value, &self.written, entered).or(cases)
+            }
+            (Node::Construct { variant, fields, .. }, _) => {
+                let mut found = Below {
+                    leaves_out: variant.is_some(),
+                    ..Below::default()
+                };
+                if variant.is_none() || !entered {
+                    for field in fields {
+                        found = found.or(self.below(state, *field, entered || variant.is_some())?);
+                    }
+                }
+                found
+            }
+            // A row's result has the bounds of its `Ok`, and a named
+            // constant's parts those of its declaration, which no fact names.
+            (Node::Operation { .. } | Node::NamedConst(_), _) => Below {
+                says: true,
+                relates: matches!(node, Node::Operation { .. }),
+                ..self.named(&node, value, entered)
+            },
+            (Node::Sub { value: whole, .. }, _) if matches!(state.node(*whole), Node::NamedConst(_)) => Below {
+                says: true,
+                ..self.named(&node, value, entered)
+            },
+            // The parts of a value a write or a loop changed at a place below
+            // it are each computed on their own; one the loop changes whole is
+            // one iteration's, of which only the facts speak.
+            (Node::Leaf { .. }, _) => self.named(&node, value, entered).or(self.computed(state, value, entered)?),
+            (Node::Header { content, path }, _) => {
+                let named = self.named(&node, value, entered);
+                if state.loop_changes_below(*content, path)? {
+                    named.or(self.computed(state, value, entered)?)
+                } else {
+                    named
+                }
+            }
+            (Node::OverCeiling(_), _) => self.named(&node, value, entered).or(self.over(state, value, entered)?),
+            // A value read back is the written one's equal, which a bound does
+            // not open; only the variant it may hold is the written one's.
+            (Node::ReadBack { written, .. }, _) => Below {
+                leaves_out: self.below(state, *written, entered)?.leaves_out,
+                ..self.named(&node, value, entered)
+            },
+            _ => self.named(&node, value, entered),
+        };
+        self.known.insert((value, entered), found);
+        Ok(found)
+    }
+
+    /// What is said of the paths named at or below a value of its own.
+    fn named(&self, node: &Node, value: ValueId, entered: bool) -> Below {
+        let Some((base, prefix)) = based(node, value) else {
+            return Below::default();
+        };
+        self.paths
+            .get(&base)
+            .into_iter()
+            .flatten()
+            .filter(|(path, _)| path.starts_with(&prefix) && is_part(&path[prefix.len()..], entered))
+            .fold(Below::default(), |found, (_, below)| found.or(*below))
+    }
+
+    /// What is said below `value`, found one step down its type at a time.
+    fn computed(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Below, StateFailure> {
+        let mut found = Below::default();
         let Some(ty) = state.type_of(value) else {
-            return Ok(out);
+            return Ok(found);
         };
         let nominal = match ty {
             CheckedType::Nominal(nominal) => Some((nominal, entered)),
             _ => None,
         };
         if nominal.is_some_and(|nominal| self.within.contains(&nominal)) {
-            return Ok(out);
+            return Ok(found);
         }
         self.within.extend(nominal);
         for step in steps_below(state, ty, entered) {
-            let below = state.sub(value, vec![step])?;
-            match (step, state.type_of(below)) {
-                (Step::Measure(_), _) if !reads_measure(state, &self.values, below) => {}
-                (_, Some(CheckedType::Integer(_))) => out.push(vec![step]),
-                _ => {
-                    for path in self.parts(state, below, entered || matches!(step, Step::Payload { .. }))? {
-                        let mut full = vec![step];
-                        full.extend(path);
-                        out.push(full);
-                    }
-                }
-            }
+            let part = state.sub(value, vec![step])?;
+            found = found.or(match step {
+                Step::Measure(_) => Below {
+                    measures: reads_measure(state, &self.values, part),
+                    ..Below::default()
+                },
+                _ => self.below(state, part, entered || matches!(step, Step::Payload { .. }))?,
+            });
         }
         if nominal.is_some() {
             self.within.pop();
+        }
+        Ok(found)
+    }
+
+    /// What is said below a value over the atoms' ceiling, whose parts may be
+    /// within it: at each end of a path the facts name that its type has.
+    fn over(&mut self, state: &mut State<'_>, value: ValueId, entered: bool) -> Result<Below, StateFailure> {
+        let mut found = Below::default();
+        let Some(ty) = state.type_of(value) else {
+            return Ok(found);
+        };
+        let ends = self.ends.take().unwrap_or_else(|| {
+            let paths = self.paths.values().flatten();
+            let ends = paths.flat_map(|(path, _)| (0..path.len()).map(|from| path[from..].to_vec()));
+            let mut ends = ends.collect::<HashSet<_>>().into_iter().collect::<Vec<_>>();
+            ends.sort_unstable_by_key(|path| path.iter().map(order).collect::<Vec<_>>());
+            ends
+        });
+        for end in &ends {
+            if is_part(end, entered) && has_path(state, ty, end, entered) {
+                let part = state.sub(value, end.clone())?;
+                if part != value {
+                    let entered = entered || end.iter().any(|step| matches!(step, Step::Payload { .. }));
+                    let node = state.node(part).clone();
+                    found = found.or(match (end.last(), &node) {
+                        (Some(Step::Measure(_)), _) => Below {
+                            measures: reads_measure(state, &self.values, part),
+                            ..Below::default()
+                        },
+                        (_, Node::OverCeiling(_)) => self.named(&node, part, entered),
+                        _ => self.below(state, part, entered)?,
+                    });
+                }
+            }
+        }
+        self.ends = Some(ends);
+        Ok(found)
+    }
+}
+
+/// The type one of [`steps_below`]'s steps, no measure, leads to.
+fn type_below(state: &State<'_>, ty: CheckedType, step: &Step) -> Option<CheckedType> {
+    let CheckedType::Nominal(nominal) = ty else {
+        return None;
+    };
+    match (&state.types().nominals.get(nominal.0 as usize)?.kind, step) {
+        (CheckedNominalKind::Struct { fields }, Step::Field(field)) => Some(fields.get(*field as usize)?.ty),
+        (CheckedNominalKind::Enum { variants }, Step::Payload { variant, field }) => {
+            let held = variants.iter().find(|held| held.tag == *variant)?;
+            Some(held.fields.get(*field as usize)?.ty)
+        }
+        (CheckedNominalKind::Box { content, .. }, Step::Deref) => Some(content.read()),
+        _ => None,
+    }
+}
+
+/// Whether a value of `ty` has the parts' path `path` below it.
+fn has_path(state: &State<'_>, ty: CheckedType, path: &[Step], mut entered: bool) -> bool {
+    let mut ty = Some(ty);
+    for step in path {
+        let Some(above) = ty else {
+            return false;
+        };
+        if !steps_below(state, above, entered).contains(step) {
+            return false;
+        }
+        entered |= matches!(step, Step::Payload { .. });
+        ty = type_below(state, above, step);
+    }
+    true
+}
+
+/// What the inputs of a join say, to find the parts of a joined value.
+struct Search {
+    /// What each input's facts say.
+    each: Vec<Said>,
+    /// What the remaining inputs' facts say together: an input's facts may
+    /// read a measure of the value another input passes, such as a length at
+    /// the fork that one input tests before it replaces the container.
+    all: Said,
+}
+
+impl Search {
+    fn of(state: &State<'_>, inputs: &Inputs<'_>) -> Self {
+        Self {
+            each: inputs.facts.iter().map(|facts| Said::of(state, facts.iter())).collect(),
+            all: Said::of(state, inputs.remaining.iter().flat_map(|arm| &inputs.facts[*arm])),
+        }
+    }
+
+    /// Whether a part at or below a joined value may have a bound, `arms`
+    /// being the values the inputs pass and `considered` the inputs the part
+    /// is over.
+    fn enters(
+        &mut self,
+        state: &mut State<'_>,
+        arms: &[ValueId],
+        considered: &[usize],
+        entered: bool,
+    ) -> Result<bool, StateFailure> {
+        let mut any = false;
+        let mut each = true;
+        for arm in considered {
+            if self.all.below(state, arms[*arm], entered)?.measures {
+                return Ok(true);
+            }
+            let below = self.each[*arm].below(state, arms[*arm], entered)?;
+            if below.relates {
+                return Ok(true);
+            }
+            any |= below.says;
+            each &= below.says || below.leaves_out;
+        }
+        Ok(any && each)
+    }
+
+    /// The paths of the parts below the joined value `root` that may have a
+    /// bound, in their order, each joined value entered once.
+    fn paths(
+        &mut self,
+        state: &mut State<'_>,
+        inputs: &Inputs<'_>,
+        root: ValueId,
+    ) -> Result<Vec<Path>, StateFailure> {
+        let mut out = Vec::new();
+        let mut holders: Vec<Holder> = Vec::new();
+        let mut entered = HashSet::new();
+        let mut pending: Vec<(Path, ValueId, Option<usize>)> = vec![(Vec::new(), root, None)];
+        while let Some((path, value, holder)) = pending.pop() {
+            if !entered.insert((value, holder)) {
+                continue;
+            }
+            let Node::Select { arms, .. } = state.node(value).clone() else {
+                continue;
+            };
+            let ty = state.type_of(value).or_else(|| arms.iter().find_map(|arm| state.type_of(*arm)));
+            if matches!(ty, Some(CheckedType::Integer(_))) {
+                out.push(path);
+                continue;
+            }
+            let considered = holder.map_or_else(|| inputs.remaining.to_vec(), |holder: usize| holders[holder].remaining.clone());
+            let Some(ty) = ty else {
+                continue;
+            };
+            if !self.enters(state, &arms, &considered, holder.is_some())? {
+                continue;
+            }
+            let mut steps = steps_below(state, ty, holder.is_some());
+            steps.sort_by_key(order);
+            let first = pending.len();
+            for step in steps {
+                let mut full = path.clone();
+                full.push(step);
+                let holder = match step {
+                    Step::Payload { .. } => match holder_at(state, inputs, root, &full, path.len(), &mut holders)? {
+                        Some(holder) => Some(holder),
+                        None => continue,
+                    },
+                    _ => holder,
+                };
+                let part = state.sub(root, full.clone())?;
+                let Node::Select { join, arms } = state.node(part) else {
+                    continue;
+                };
+                if *join != inputs.join {
+                    continue;
+                }
+                if matches!(step, Step::Measure(_))
+                    && !inputs.remaining.iter().any(|arm| reads_measure(state, &self.all.values, arms[*arm]))
+                {
+                    continue;
+                }
+                pending.push((full, part, holder));
+            }
+            pending[first..].reverse();
         }
         Ok(out)
     }
@@ -509,7 +748,7 @@ pub(super) fn places(
     places: &mut Vec<Place>,
 ) -> Result<Vec<Holder>, StateFailure> {
     let mut holders: Vec<Holder> = Vec::new();
-    let mut searched: Option<(Search, Vec<Said>)> = None;
+    let mut searched: Option<Search> = None;
     let mut seen = HashSet::new();
     for (root, x0) in joined {
         let Node::Select { join: selected, arms } = state.node(*root).clone() else {
@@ -522,19 +761,9 @@ pub(super) fn places(
         if matches!(ty, None | Some(CheckedType::Unit | CheckedType::Bool | CheckedType::Integer(_) | CheckedType::Float(_))) {
             continue;
         }
-        let (search, said) = searched.get_or_insert_with(|| {
-            let said = inputs.facts.iter().map(|facts| Said::of(state, facts)).collect();
-            (Search::of(state, inputs), said)
-        });
-        let mut paths: Vec<Path> = Vec::new();
-        for arm in inputs.remaining {
-            for path in search.parts(state, arms[*arm], false)? {
-                if !paths.contains(&path) {
-                    paths.push(path);
-                }
-            }
-        }
-        paths.sort_by_key(|path| path.iter().map(order).collect::<Vec<_>>());
+        let search = searched.get_or_insert_with(|| Search::of(state, inputs));
+        let paths = search.paths(state, inputs, *root)?;
+        let said = &search.each;
         for path in paths {
             let value = state.sub(*root, path.clone())?;
             let Node::Select { join: selected, arms: passed } = state.node(value).clone() else {
@@ -586,8 +815,8 @@ pub(super) fn places(
                     })
             });
             let free = |arm: &usize| {
-                said[*arm].misses(state, passed[*arm], &range)
-                    && x0.is_none_or(|x0| x0 != passed[*arm] && said[*arm].misses(state, x0, &range))
+                said[*arm].misses(state, passed[*arm], &range, measure)
+                    && x0.is_none_or(|x0| x0 != passed[*arm] && said[*arm].misses(state, x0, &range, measure))
             };
             if !moves
                 && considered.iter().any(free)

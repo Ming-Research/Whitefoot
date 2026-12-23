@@ -793,6 +793,40 @@ fn a_nested_struct_a_loop_replaces_grows_with_its_declarations() {
     );
 }
 
+/// [STATE-4, decision `checking-work-never-grows-exponentially`] each struct
+/// built here holds the one before twice, so its `2^n` integers are one
+/// constant, which bounds them all in one input. Where the other input passes
+/// a value no fact speaks of, no part has a bound; where it passes another
+/// struct built so, every part is one joined value.
+#[test]
+fn a_nested_struct_that_shares_its_fields_grows_with_its_declarations() {
+    let built = |name: &str, value: u64, depth: usize| {
+        let mut text = format!("  let {name}0 = Levela(left: {value}_u64, right: {value}_u64);\n");
+        for level in 1..depth {
+            let below = level - 1;
+            let letter = char::from(b'a' + u8::try_from(level).expect("a letter"));
+            text.push_str(&format!("  let {name}{level} = Level{letter}(left: {name}{below}, right: {name}{below});\n"));
+        }
+        text
+    };
+    for shared in [false, true] {
+        let work = [5, 10].map(|depth| {
+            let top = depth - 1;
+            let (other, passed) = if shared {
+                (built("t", 9, depth), format!("t{top}"))
+            } else {
+                (String::new(), "first".to_owned())
+            };
+            let body = format!(
+                "{}{other}  let kept = if flag {{\n    give s{top};\n  }} else {{\n    give {passed};\n  }}\n  return kept;\n",
+                built("s", 7, depth)
+            );
+            parts_a_nested_struct_s_joins_resolve(depth, &body)
+        });
+        assert!(work[1] <= 5 * work[0].max(1), "shared {shared}, parts resolved at 5 and 10 declarations: {work:?}");
+    }
+}
+
 /// [STATE-4, DER-2] a value read through a reference that may name more places
 /// than a problem holds atoms has its parts too, and they exist at a fork after
 /// the read: the join of two such values bounds both fields by the constant
