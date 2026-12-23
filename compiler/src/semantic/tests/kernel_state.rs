@@ -1782,6 +1782,7 @@ fn holds(state: &State<'_>, condition: &Condition, env: &[(ValueId, i128)]) -> b
     match condition {
         Condition::Equal(left, right) => evaluate(state, *left, env) == evaluate(state, *right, env),
         Condition::Less(left, right) => evaluate(state, *left, env) < evaluate(state, *right, env),
+        Condition::AtOrPast { index, length } => evaluate(state, *index, env) >= evaluate(state, *length, env),
         other => panic!("the test's rows state no {other:?}"),
     }
 }
@@ -1815,6 +1816,71 @@ fn entry_slot(state: &State<'_>, value: ValueId, root: IrRootId, prefix: &[Step]
         },
         _ => None,
     }
+}
+
+/// [OP-10, STATE-3] `split_off` at `p` moves the elements from `p` on to its
+/// destination: its source keeps each element below `p`, though its row
+/// writes every filled slot, and a slot at or past `p` holds a value of its
+/// own, since the row moved the old one away. The length is renewed and the
+/// capacity kept. A destination in the same root is as its declared row
+/// leaves it: the filled slots keep their elements and the free ones are new.
+#[test]
+fn split_off_keeps_only_the_elements_below_its_index() {
+    let items = "struct Halves {\n  low: Slots<u64, 8>;\n  high: Slots<u64, 8>;\n}\n\nfn cut(pair: &Halves, p: u64, k: u64) -> result: u64 writes(pair) contract {\n  requires p <= pair^.low.len;\n  requires pair^.high.len == 0_u64;\n} {\n  split_off(source: &pair^.low, index: p, destination: &pair^.high);\n  return k;\n}\n";
+    with_state_of(items, "cut", |kept, state| {
+        let pair = root(&kept.form, storage(parameter(&kept.function, "pair")));
+        let [p, k] = ["p", "k"].map(|name| parameter_value(kept, state, name));
+        let (call, exit) = (call_point(&kept.form), return_point(&kept.form));
+        let [low, high] = [0, 1].map(Step::Field);
+        let mut at = |point: Point, window: Step, step: Step| {
+            state
+                .value_at(point, pair, &[window, step])
+                .expect("a value")
+                .expect("pair holds a value")
+        };
+        let slot = at(exit, low, Step::Index(k));
+        let split = at(exit, low, Step::Index(p));
+        let received = at(exit, high, Step::Index(k));
+        let filled = at(call, high, Step::Measure(CheckedMeasure::Length));
+        let measures = [
+            (low, CheckedMeasure::Length, false),
+            (low, CheckedMeasure::Capacity, true),
+            (high, CheckedMeasure::Length, false),
+            (high, CheckedMeasure::Capacity, true),
+        ]
+        .map(|(window, measure, unchanged)| {
+            let step = Step::Measure(measure);
+            (window, measure, unchanged, at(call, window, step), at(exit, window, step))
+        });
+        for (window, measure, unchanged, before, after) in measures {
+            assert_eq!(before == after, unchanged, "{window:?} {measure:?}: {:?}", state.node(after));
+        }
+        for index in 0..4_i128 {
+            for position in 0..4_i128 {
+                let env = [(p, index), (k, position), (filled, index)];
+                let value = under(state, slot, &env);
+                assert_eq!(
+                    entry_slot(state, value, pair, &[low], &env),
+                    (position < index).then_some(position),
+                    "p = {index}, k = {position}: low[k] is {:?}, from {:?}",
+                    state.node(value),
+                    state.node(slot)
+                );
+                let value = under(state, received, &env);
+                assert_eq!(
+                    entry_slot(state, value, pair, &[high], &env),
+                    (position < index).then_some(position),
+                    "{index} filled, k = {position}: high[k] is {:?}, from {:?}",
+                    state.node(value),
+                    state.node(received)
+                );
+            }
+            let env = [(p, index)];
+            let value = under(state, split, &env);
+            assert_eq!(entry_slot(state, value, pair, &[low], &env), None, "low[p]: {:?}", state.node(split));
+        }
+        assert_eq!(state.validate(), Ok(()));
+    });
 }
 
 /// The point of the function's first call.
