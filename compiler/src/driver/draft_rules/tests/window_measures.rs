@@ -39,19 +39,17 @@ fn a_literal_subscript_names_the_slot_a_storage_row_does() {
     decided(&source("destination^[3_u64].len == 1_u64")).expect_err("row 0 of the source is row 3");
 }
 
-/// [MSR-2, OP-17] a relation over a type the body does not name forms its
-/// sums and quotients at that type.
+/// [REL-1, OP-17] a relation applies a row at an integer type the body does
+/// not name, and what a requirement says of the application holds of the same
+/// one in the body.
 #[test]
-fn a_relation_may_name_an_integer_type_its_body_does_not() {
-    let pair = "struct Pair {\n  low: u32;\n  high: u32;\n}\n\n";
-    for (required, last, accepted) in [
-        ("pair^.low == 3_u32", "pair^.low + pair^.high >= 3_u32", true),
-        ("pair^.low / 3_u32 == 2_u32", "pair^.low / 3_u32 <= 2_u32", true),
-        ("pair^.low / 3_u32 == 2_u32", "pair^.low / 3_u32 <= 1_u32", false),
-    ] {
-        let source = format!("{pair}{}", probe("pair: &Pair", "pure", &format!("  requires {required};\n"), "", last));
-        assert_eq!(decided(&source).is_ok(), accepted, "{required}, {last}");
-    }
+fn a_relation_may_apply_a_row_at_a_type_its_body_does_not_name() {
+    let source = |last: &str| {
+        let contract = "  requires cvt::<u8, u32>(small) <= 9_u32;\n";
+        probe("small: u8", "pure", contract, "", last)
+    };
+    decided(&source("cvt::<u8, u32>(small) <= 9_u32")).expect("the requirement says so");
+    decided(&source("cvt::<u8, u32>(small) <= 8_u32")).expect_err("the requirement admits 9");
 }
 
 /// [OP-13, OP-17] a grown cell has the capacity its call names and the length
@@ -74,9 +72,9 @@ fn a_grown_cell_has_the_capacity_its_call_names() {
 /// and nothing says an element is there.
 #[test]
 fn a_length_one_branch_changes_keeps_its_bounds_after_the_join() {
-    let body = "  let held = window^.len;\n  if 0_u64 < held {\n    let gone = take_back(window: window);\n  }\n  let left = window^.len;\n";
+    let body = "  let entered = window^.len;\n  if 0_u64 < entered {\n    let gone = take_back(window: window);\n  }\n  let left = window^.len;\n";
     let source = |last: &str| probe("window: &Slots<u64, 8>", "writes(window)", "", body, last);
     decided(&source("left <= 8_u64")).expect("a length is at most the capacity");
     decided(&source("left <= 7_u64")).expect("a full window lost an element");
-    decided(&source("held >= 1_u64")).expect_err("the window may have been empty");
+    decided(&source("entered >= 1_u64")).expect_err("the window may have been empty");
 }

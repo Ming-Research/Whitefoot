@@ -56,7 +56,7 @@ fn each_storage_row_leaves_the_measures_its_result_cells_give() {
         (slots, "requires i <= 9_u64;", "clear(window: x)", |_, _, _| 0, second),
     ];
     for (window, contract, call, first, other) in rows {
-        let effects = if call.contains(": y") { "writes(x), writes(y)" } else { "writes(x), reads(y.len)" };
+        let effects = if call.contains(": y") { "writes(x), writes(y)" } else { "reads(y.len), writes(x)" };
         let items = format!("fn turn(x: &{window}, y: &{window}, i: u64) -> result: u64 {effects} contract {{\n  {contract}\n}} {{\n  let seen = y^.len;\n  {call};\n  return i;\n}}\n");
         with_state_of(&items, "turn", |form, state| {
             let roots = ["x", "y"].map(|name| root(&form.form, storage(parameter(&form.function, name))));

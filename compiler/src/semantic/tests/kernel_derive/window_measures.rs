@@ -81,9 +81,10 @@ fn a_length_a_row_leaves_keeps_the_bounds_of_a_read() {
 fn the_bounds_of_a_length_one_branch_leaves_do_not_reach_past_its_join() {
     let append = "  let free = x^.cap - before;\n  if more <= free {\n    append(destination: x, source: y);\n  }\n";
     let take = "  if 1_u64 <= before {\n    let gone = take_back(window: x);\n  }\n";
+    let mut said = Vec::new();
     for (body, inside, effects, leak) in [
         (append, "    append(destination: x, source: y);\n", "writes(x), writes(y)", "before + more <= 8_u64"),
-        (take, "    let gone = take_back(window: x);\n", "writes(x), reads(y.len)", "before >= 1_u64"),
+        (take, "    let gone = take_back(window: x);\n", "reads(y.len), writes(x)", "before >= 1_u64"),
     ] {
         let body = body.replace(inside, &format!("{inside}    invariant within: {leak};\n"));
         let items = format!("fn turn(x: &Slots<u64, 8>, y: &Slots<u64, 8>) -> result: unit {effects} {{\n  let before = x^.len;\n  let more = y^.len;\n{body}  let now = x^.len;\n  invariant told: now <= 8_u64;\n  invariant leak: {leak};\n  invariant both: now + before <= 16_u64;\n  return unit;\n}}\n");
@@ -91,14 +92,14 @@ fn the_bounds_of_a_length_one_branch_leaves_do_not_reach_past_its_join() {
         let mut state = kept.state().expect("the state forms");
         let outcomes = walk(&kept, &mut state, Shortcuts::On).invariants;
         for (name, outcome) in &outcomes {
-            if name == "leak" {
-                assert!(matches!(outcome, Outcome::Open { .. }), "{leak} after the join: {outcome:?}");
-            } else {
-                assert_eq!(*outcome, Outcome::Proved, "{name} of {leak}");
+            let expected = if name == "leak" { matches!(outcome, Outcome::Open { .. }) } else { *outcome == Outcome::Proved };
+            if !expected {
+                said.push(format!("{name} of {leak}: {outcome:?}"));
             }
         }
         assert_eq!(outcomes.len(), 4, "{outcomes:?}");
     }
+    assert!(said.is_empty(), "{said:?}");
 }
 
 /// A call that moves the elements of `from` from slot `index` on to `to`
@@ -121,7 +122,7 @@ fn rounds(element: &str, rounds: usize, round: impl Fn(usize) -> String) -> Kept
         let _ = write!(more, ", p{at}: u64, q{at}: u64");
         body.push_str(&round(at));
     }
-    let items = format!("fn turn(a: &Slots<{element}, 100>, b: &Slots<{element}, 100>, kept: &Slots<u64, 4>, p: u64, k: u64, m: u64{more}) -> result: u64 writes(a), writes(b), reads(kept.len) {{\n  let seen = kept^.len;\n{body}  return k;\n}}\n");
+    let items = format!("fn turn(a: &Slots<{element}, 100>, b: &Slots<{element}, 100>, kept: &Slots<u64, 4>, p: u64, k: u64, m: u64{more}) -> result: u64 reads(kept.len), writes(a), writes(b) {{\n  let seen = kept^.len;\n{body}  return k;\n}}\n");
     checked(&items, "turn").0
 }
 
