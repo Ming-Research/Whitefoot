@@ -556,11 +556,14 @@ fn without_writes(statements: &[Stmt], start: &[Place]) -> Vec<Stmt> {
 /// by the rule, replace the box it names a part of, and accepts no program
 /// some run of which replaces that box. In half the programs the one write
 /// stands last. In the others a write in a loop may also end one of the
-/// rebound references, which is then what is refused.
+/// rebound references, which is then what is refused. As many programs are
+/// checked of each kind: a run replaces the box, only the rule says a write
+/// may, and none may.
 #[test]
 fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
-    let (mut refused, mut accepted, mut replaced, mut others) = (0, 0, 0, 0);
-    for seed in 0..160_u64 {
+    let (mut refused, mut accepted, mut others) = (0, 0, 0);
+    let mut kinds = [0; 3];
+    for seed in 0..2000_u64 {
         let mut program = program(10_000 + seed);
         if seed % 2 == 0 {
             let last = program.body.pop().expect("a write");
@@ -576,10 +579,13 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
         let kept = maker.place(false);
         let ends = Rule::of(&program).writes.values().flatten().any(|named| may_be(named, &kept));
         let source = format!("{}{}{MAIN}", types("Box<u64>"), function("f", &program, Form::Direct, Some(&kept)));
-        if reached(&program, seed).iter().any(|(_, place)| *place == kept) {
-            assert!(ends, "the rule misses a run's write:\n{source}");
-            replaced += 1;
+        let replaced = reached(&program, seed).iter().any(|(_, place)| *place == kept);
+        assert!(ends || !replaced, "the rule misses a run's write:\n{source}");
+        let kind = &mut kinds[if replaced { 0 } else if ends { 1 } else { 2 }];
+        if *kind == 18 {
+            continue;
         }
+        *kind += 1;
         with_semantics_under(source.as_bytes(), RuleSet::Draft, |outcome| match &outcome {
             SemanticOutcome::Complete(_) => {
                 assert!(!ends, "accepted, though a write may end `kept`:\n{source}");
@@ -601,8 +607,9 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
             _ => panic!("{source}\n{outcome:?}"),
         });
     }
-    eprintln!("{refused} refused, {accepted} accepted, {others} where another reference ends, {replaced} replaced in a run");
-    assert!(refused >= 20 && accepted >= 20 && replaced >= 10, "{refused}, {accepted}, {replaced}");
+    eprintln!("{refused} refused, {accepted} accepted, {others} where another reference ends");
+    assert_eq!(kinds, [18; 3]);
+    assert!(refused >= 12 && accepted >= 9, "{refused}, {accepted}");
 }
 
 /// [REF-1, PRE-1, REF-2] the key sets a rebound reference follows have a
