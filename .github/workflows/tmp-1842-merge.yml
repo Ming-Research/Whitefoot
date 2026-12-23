@@ -1,0 +1,22 @@
+# Temporary (#1842): the modules this round's changes touch. Removed after use.
+name: tmp-1842-merge
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - name: Tests
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- semantic::kernel semantic::tests::kernel_derive semantic::tests::analysis_form driver::tests::restated_requirement driver::tests::relation_formation driver::draft_rules driver::pinned_repairs driver::diagnostic 2>&1 | grep -v ' \.\.\. ok$' | grep -v '^ *Compiling' | cut -c1-1500 | tail -250
