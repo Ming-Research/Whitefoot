@@ -60,21 +60,19 @@ structure FactsCarry where
 section
 variable {σ : StateSetting}
 
-/-- The witness an arrival `a` into machine `m`, whose arrivals are in
-`records`, leaves its activation, with the problem of its edge: where its point has a state and its activation a
+/-- The witness an arrival `a` into machine `m` leaves its activation, with
+the problem of its edge: where its point has a state and its activation a
 witness, the one edge of the code from the activation's last point to this
-one sets it (`witnessArrive`), no edge or more than one being a problem; where
+one sets it (`witnessOver`), no edge or more than one being a problem; where
 either is missing, the witness begins again. -/
-def witAt (F : FactsSpec σ) (records : ArrivalState SourcePt) (m : Machine SourcePt) (wits : List (ActId × Wit))
-    (a : StepArrival SourcePt) :
+def witAt (F : FactsSpec σ) (m : Machine SourcePt) (wits : List (ActId × Wit)) (a : StepArrival SourcePt) :
     Wit × List String :=
   match stateAt F.sym F.derives (SPt.of a.frame.point), wits.lookup a.frame.act with
   | some st, some w =>
     match F.sym.arrive w.last a.frame.point with
     | [x] =>
-      ({ witnessArrive (stateAt F.sym F.derives) st w x (placesAt m.store a.frame.act F.referent)
-          (witnessValuation F.src (arrivalRead σ F.hist F.referent (some records) a.strand a.frame m) a.frame.act a.frame.point)
-          m.store with last := a.frame.point }, [])
+      ({ witnessOver (stateAt F.sym F.derives) st w x (placesAt m.store a.frame.act F.referent) m.store with
+          last := a.frame.point }, [])
     | [] =>
       ({ w with last := a.frame.point },
         [s!"no edge of the symbolic code from {w.last.pos}, phase {w.last.phase}"])
@@ -84,11 +82,11 @@ def witAt (F : FactsSpec σ) (records : ArrivalState SourcePt) (m : Machine Sour
 
 /-- The witnesses after the arrivals `as` into machine `m`, in order, and the
 problem of each arrival's edge with its strand. -/
-def witsAfter (F : FactsSpec σ) (records : ArrivalState SourcePt) (m : Machine SourcePt) (wits : List (ActId × Wit))
+def witsAfter (F : FactsSpec σ) (m : Machine SourcePt) (wits : List (ActId × Wit))
     (as : List (StepArrival SourcePt)) : List (ActId × Wit) × List (StrandId × String) :=
   as.foldl (fun (acc : List (ActId × Wit) × List (StrandId × String)) (a : StepArrival SourcePt) =>
-    ((a.frame.act, (witAt F records m acc.1 a).1) :: acc.1.filter (fun (p : ActId × Wit) => p.1 != a.frame.act),
-      acc.2 ++ (witAt F records m acc.1 a).2.map fun t => (a.strand, t))) (wits, [])
+    ((a.frame.act, (witAt F m acc.1 a).1) :: acc.1.filter (fun (p : ActId × Wit) => p.1 != a.frame.act),
+      acc.2 ++ (witAt F m acc.1 a).2.map fun t => (a.strand, t))) (wits, [])
 
 /-- The problems of the cover of strand `s` in frame `f` of machine `m`, read
 from the records `records` as `readyArrivals` reads it, under the witness of
@@ -118,10 +116,10 @@ def factsFrom (F : FactsSpec σ) (records : ArrivalState SourcePt) (wits : List 
     (problems : List FactsProblem) (as : List (StepArrival SourcePt)) (m : Machine SourcePt) : FactsCarry :=
   { prev := m,
     records := arrivalsInto F.sym.joinOf F.sym.preds records as m,
-    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds records as m) m wits as).1,
+    wits := (witsAfter F m wits as).1,
     problems := problems ++
-      readyProblems F (arrivalsInto F.sym.joinOf F.sym.preds records as m) (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds records as m) m wits as).1
-        (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds records as m) m wits as).2 (as.map (·.strand)) m }
+      readyProblems F (arrivalsInto F.sym.joinOf F.sym.preds records as m) (witsAfter F m wits as).1
+        (witsAfter F m wits as).2 (as.map (·.strand)) m }
 
 /-- The carry at an execution's start machine `m`: its arrivals are each
 strand's running frame. -/

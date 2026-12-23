@@ -3882,13 +3882,13 @@ with the content the statement wrote, which another strand may since have
 written (`Fixtures/FirstCaseStates.lean`, the first control).
 
 Each arrival (`Arrive`) records the join input and the returned result.
-`Arrive.writes` records each place the edge's call writes by the reference
-value the callee writes through and the path below it, and the arrival reads
-what the store holds there (`writtenHeld`). It finds that place in the state
-just after the call (`Arrive.called`), before the header's own values change.
-The state of the point the edge reaches need not have the reference, as where
-a loop ends in the call and the edge passes the loop's header
-(`callAtLoopEndProblems` in `Runs.lean`). A call that writes a run of
+`Arrive.writes` records each write of the edge's call by the reference value
+the callee writes through. Each version the write makes takes what the store
+holds of its whole root after the call (`CallInputs`), and the arrival finds
+those roots among the reference value's paths (`writtenRoots`) in the state
+just after the call (`Arrive.called`). The state of the point the edge
+reaches need not have the reference, as where a loop ends in the call and the
+edge passes the loop's header (`callAtLoopEndProblems` in `Runs.lean`). A call that writes a run of
 elements has no such record, and `unformedCalls` lists it.
 `Arrive.owns` pairs each other value the edge makes, including each
 version with no cases, with its root. These include an object's handle, a

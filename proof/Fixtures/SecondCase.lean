@@ -445,7 +445,7 @@ private def aliasSite : SPt := { fn := "main", pos := [4] }
   unformedCalls broken (statesOf broken secondCaseDerives) == [(aliasSite, "fill")]
 
 -- A reassignment leaves the written root to the reference's value, whose
--- place the arrival reads. Without its record the call is not usable.
+-- paths the arrival reads. Without its record the call is not usable.
 private def reboundWrite := replaceFill ["  let a = array_filled::<u64, 4>(value: 0_u64);", "  let p = &a;",
   "  set p = &values;", "  fill(values: p, count: 1_u64, base: 5_u64);"]
 #guard reboundWrite.any fun t =>

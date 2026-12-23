@@ -78,7 +78,7 @@ def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : 
 
 /-- Check the source projection against the targets that `callReadMap`
 actually writes [CALL-6, STATE-3]. Each outgoing edge must record the write,
-whose place the arrival reads from the reference's value (`writtenHeld`). A
+whose roots the arrival finds by the reference's value (`writtenRoots`). A
 write of a selection, or through a reference to a run, is not recorded. -/
 private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
   let writes := callWrites σ info st.canon
@@ -87,12 +87,10 @@ private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : Ca
     let edges := c.arrivals.flatMap fun (key, es) => if SPt.of key.1 == p then es else []
     !edges.isEmpty && writes.zipIdx.all fun ((ref, row), i) =>
       let targets := st.targetsOf st.nodes.length ref
-      let place := row.path ++ row.suffix
       row.selection == .whole && !targets.isEmpty &&
         (targets.all fun t => t.capture == .plain && t.projection.isNone) &&
         edges.all fun e => e.result == some info.result &&
-          e.writes.any fun (ver, r, path) =>
-            ver == info.writeName i && st.canon r == ref && path.canonical st.canon == place
+          e.writes.any fun (ver, r) => ver == info.writeName i && st.canon r == ref
 
 /-- A continuation supplies a usable caller state only if its argument
 acts are formed, the evaluated arguments match the declaration and

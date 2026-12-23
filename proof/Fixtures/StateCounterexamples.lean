@@ -5599,7 +5599,7 @@ def indexed (r : Bool) : St :=
 def setAtUnformed (r : Bool) : List (SPt × String) :=
   let src : SourcePt := { fn := "caller", pos := [0] }
   let dst : SourcePt := { fn := "caller", pos := [1] }
-  let written := (setAtInfo.writeName 0, "&p", [SStep.index "position"])
+  let written := (setAtInfo.writeName 0, "&p")
   let edge : Arrive stSetting :=
     { src := src, choice := none, result := some setAtInfo.result, writes := [written] }
   let c : SrcCode stSetting :=

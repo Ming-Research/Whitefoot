@@ -913,9 +913,7 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
           let place := placesAt store act c.referent
           -- The call's result and the values the edge makes hold before the
           -- relations on the way are read; the header's own values only after
-          -- its batch, read in the state at the end of the incoming edge. What
-          -- the call wrote is found in the state after the call, since the
-          -- point reached need not have the call's reference; and
+          -- its batch, read in the state at the end of the incoming edge; and
           -- the join's input once every read on the way is made.
           let (edgeOwns, headerOwns) := match x.headerStart with
             | some i => (x.owns.take i, x.owns.drop i)
@@ -925,12 +923,7 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             | none => w
           let setOwn : Witness → String × String → Witness := fun w (n, r) =>
             w.set (isBase n) n (heldAt store place r)
-          let w := edgeOwns.foldl setOwn w
-          let w := match x.writes, x.called.bind (c.targets[·]?) with
-            | _ :: _, some after =>
-              let (_, v) := w.atPoint c act dst store entry
-              (writtenHeld after.state v store x.writes).foldl (fun w (n, h) => w.set false n h) w
-            | _, _ => w
+          let w := (edgeOwns ++ writtenRoots (fun p => c.targets[p]?.map (·.state)) x).foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
           let w := headerOwns.foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.afterHeader

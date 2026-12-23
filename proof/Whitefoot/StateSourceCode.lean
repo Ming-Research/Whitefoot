@@ -101,9 +101,10 @@ structure Arrive (σ : StateSetting) where
   /-- The number of entries in `owns` preceding the header's values.
   With no header all entries are set before `reads`. -/
   headerStart : Option Nat := none
-  /-- Each place the edge's call writes [CALL-6]: the version's name, the
-  reference value the callee writes through and the path below it. -/
-  writes : List (String × String × SPath) := []
+  /-- Each write of the edge's call [CALL-6]: the name its versions take and
+  the reference value the callee writes through, whose paths give the roots
+  written. -/
+  writes : List (String × String) := []
   /-- The point after the edge's call, before anything else the edge passes.
   Its state has each reference value `writes` names. -/
   called : Option SPt := none
@@ -382,7 +383,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
           owns := e.owns,
           writes := e.call.toList.flatMap fun c =>
             (callWrites σ c.info).zipIdx.filterMap fun ((ref, row), i) =>
-              if row.selection == .whole then some (c.info.writeName i, ref, row.path ++ row.suffix) else none,
+              if row.selection == .whole then some (c.info.writeName i, ref) else none,
           called := e.call.map fun _ => e.callPoint }
       ((e.src, e.dst), a.withHeader last hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
