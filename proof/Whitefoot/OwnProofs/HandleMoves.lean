@@ -459,7 +459,7 @@ theorem Moves.args {a : ActId} {args : List (String × Held)} (unique : Unique m
   · exact .inl ((roots (.state o) fun x eq => nomatch eq).symm.trans root)
   · cases r with
     | binding b n => exact .inr (.inl ⟨b, n, rfl⟩)
-    | _ => exact .inl ((roots _ fun x eq => nomatch eq).symm.trans root)
+    | _ => exact .inl ((roots _ (by intro x eq; cases eq)).symm.trans root)
 
 /-- The machine with a new shared object, before its handle is written. -/
 def created (m : Machine P) (o : ObjId) (w : Owned → List ObjId) (v : Owned) : Machine P :=
