@@ -40,7 +40,7 @@ The questions, from the board item:
   measured and withdrawn: it marked 44% of Halo's definitions, grew its text
   by 25.7% and fused unoptimized bodies before their own simplification
   ([in-place-parameters](../in-place-parameters/DESIGN.md#bounded-inlining-measured-outcome-and-withdrawal);
-  the storage-placement node rejects it).
+  decision `small-values-move-by-layout-granules-from-every-source` rejects it).
 - A per-function `function-inline-threshold` attribute cannot raise a
   statically cold call site's threshold of 45: LLVM stops pricing once the
   running cost passes that threshold (same record,
@@ -419,7 +419,7 @@ Not chosen:
   measurement, not this one's.
 
 Separate from this design, recorded for its own board item
-(wf-internal-linkage): internal linkage for the default build (approach B1), which full LTO approximates, makes the
+(#405): internal linkage for the default build (approach B1), which full LTO approximates, makes the
 bench's and the corpus's text 56%–60% smaller and the witness faster, but
 slows iterate by 3%–6% on one runner model in three runs out of three; it
 needs that slowdown attributed before a decision.
@@ -583,9 +583,15 @@ an Intel Core i7-6770HQ (Skylake). Intervals are 95%, in percent of the base.
   every test of redis-benchmark's default suite and fills the keys the pop and
   range tests read; one server CPU): all 19 distinct tests at pipeline depths
   1 and 16 (the twentieth line of the default suite repeats LPUSH), 38 pieces.
-  No `rps` interval lies wholly below the base; nine lie wholly above it.
-  Thirteen pieces ran out of time before the 2% resolution, and `lrange_500` at depth 1 without a conclusion because its
-  twin was off, so a small loss there is not excluded. Runs
+  No `rps` interval lies wholly below the base;
+  nine lie wholly above it. Thirteen pieces ran out of time before the 2%
+  resolution, and `lrange_500` at depth 1 ended without a conclusion because
+  its twin was off. The losses their intervals still allow, where 2% or more:
+  at depth 16 `lrange_100` 11.8%, `incr` 8.8%, `get` 5.3%, `spop` 5.3%, `sadd`
+  4.1%, `set` 3.3% and `zadd` 2.1%; at depth 1 `rpop` 4.5%, `lrange_600` 3.0%,
+  `mset` 2.5% and `lrange_500` 2.0%. The server's CPU time per request, which
+  decides nothing, is wholly higher in one piece, `zadd` at depth 1 (+0.6 to
+  +1.7), whose rate is within 2%. Runs
   [51120476404](https://github.com/Ming-Research/Whitefoot/actions/runs/51120476404),
   [51156892622](https://github.com/Ming-Research/Whitefoot/actions/runs/51156892622) and
   [51152360623](https://github.com/Ming-Research/Whitefoot/actions/runs/51152360623)
