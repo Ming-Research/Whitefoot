@@ -2,6 +2,8 @@ import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.RelProofs
+import Whitefoot.OwnProofs.Overlap
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-! # Protection of frozen values and private words through their lifetimes (#1122)
 
@@ -2503,11 +2505,11 @@ private theorem fresh (law : StepLaw c) (facts : MemberFacts c env J V den T m)
     (pos : MemberPosition c env m y k st start n) {p : Place} (target : Target o p.root)
     (good : Valid o p.root n)
     (own : y <+: o.1) (index : o.2 = (n.counts o.1).creations) :
-    OutsidePreserves c env start m y p ∧
+    OutsidePreserves c env start m y ⟨p.root, []⟩ ∧
       ∀ i, (p.root = .frozen i ∨ p.root = .word i) → ObjectRetained m n i := by
   have actual := (along law (initial c target) facts.reached).1
   have absent := actual.absent (by rw [pos.counts _ own]; exact index)
-  refine ⟨protect law facts hist target (.inr own) (by simp [life, absent]) (fun _ => own), ?_⟩
+  refine ⟨protect law facts hist (p := ⟨p.root, []⟩) target (.inr own) (by simp [life, absent]) (fun _ => own), ?_⟩
   intro i root
   rw [← target.ofObject root]
   simp [ObjectRetained, absent, good.absent index]
@@ -2564,7 +2566,7 @@ private theorem byHandle (law : StepLaw c) (facts : MemberFacts c env J V den T 
     (included : ∀ a ∈ prior, a ∈ RowEvent.accesses evs)
     (sel : SelectsHandle n.store t f (ReadIn prior) o)
     (live : n.liveRoot o p.root = true) :
-    OutsidePreserves c env start m y p ∧
+    OutsidePreserves c env start m y ⟨p.root, []⟩ ∧
       ∀ i, (p.root = .frozen i ∨ p.root = .word i) → ObjectRetained m n i := by
   obtain ⟨t', ht', ctrl, _⟩ := pos.control
   have same := Option.some.inj (ht'.symm.trans lookup)
@@ -2576,7 +2578,7 @@ private theorem byHandle (law : StepLaw c) (facts : MemberFacts c env J V den T 
   have handle := coverReads law facts hist pos base lookup move src.2.2.1 seen included sel
   constructor
   · obtain ⟨ob, found, alive, _⟩ := handle
-    exact protect law facts hist target
+    exact protect law facts hist (p := ⟨p.root, []⟩) target
       ((solo law (launchValid law hist target) pos.alone).2 (present live))
       (by simp [life, found, alive]) (wordOrigin pos need)
   · intro i root
@@ -2622,7 +2624,7 @@ private theorem objectPlaces (law : StepLaw c) (facts : MemberFacts c env J V de
     (pos : MemberPosition c env m y k st start n)
     (src : MemberSources c env V den start m n y) (base : OrdinaryNeedsAgree c env m n y)
     (p : Place) (need : MemberNeeds c env n y p) (target : Target o p.root) :
-    OutsidePreserves c env start m y p ∧
+    OutsidePreserves c env start m y ⟨p.root, []⟩ ∧
       ∀ i, (p.root = .frozen i ∨ p.root = .word i) → ObjectRetained m n i := by
   obtain ⟨t, lookup, loc⟩ := src p need
   rcases loc with ⟨_, _, _, _, rfl⟩ | ⟨next, move, event⟩
@@ -2722,12 +2724,27 @@ theorem frozenNeverChanges : FrozenNeverChanges := by
   exact frozenRootKept C P c env env m m m' o reached (.refl _) path (by simp [found])
     (by simp [found', alive])
 
-/-- Outside steps preserve each needed frozen place and private word.
-Neither execution has retired the identity of a needed frozen place or word. -/
-theorem memberObjectPlaces : MemberObjectPlaces := by
-  intro C P Q code c env J V den T m facts y k st start n hist pos src base p need
-  rintro ⟨o, root⟩
+/-- Outside steps preserve the whole root of each needed frozen place and
+private word, whatever path of it the need names. Neither execution has
+retired the identity of a needed frozen place or word. -/
+theorem memberObjectRoots {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
+    {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop} {start m n : Machine P}
+    {y : StrandId} {k : MemberKey} {st : Strand P} (facts : MemberFacts c env J V den T m)
+    (hist : MemberHistory c env start m y k st) (pos : MemberPosition c env m y k st start n)
+    (src : MemberSources c env V den start m n y) (base : OrdinaryNeedsAgree c env m n y)
+    {p : Place} (need : MemberNeeds c env n y p)
+    (object : ∃ o, p.root = .frozen o ∨ p.root = .word o) :
+    OutsidePreserves c env start m y ⟨p.root, []⟩ ∧
+      ∀ o, (p.root = .frozen o ∨ p.root = .word o) → ObjectRetained m n o := by
+  obtain ⟨o, root⟩ := object
   exact ObjectPlaces.objectPlaces (ObjectPlaces.stepLaw c) facts hist pos src base p need
     (o := o) root
+
+theorem memberObjectPlaces : MemberObjectPlaces := by
+  intro C P Q code c env J V den T m facts y k st start n hist pos src base p need object
+  obtain ⟨kept, retained⟩ := memberObjectRoots facts hist pos src base need object
+  exact ⟨fun u v s before step after outside =>
+    PlaceFrame.agrees_below (kept u v s before step after outside)
+      (ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩), retained⟩
 
 end Kernel
