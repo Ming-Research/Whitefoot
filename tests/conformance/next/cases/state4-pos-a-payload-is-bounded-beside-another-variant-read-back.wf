@@ -11,7 +11,7 @@ fn seven(index: u64) -> result: Slot pure contract {
   return Slot::Found(index: index);
 }
 
-fn probe(left: Bool, flag: Bool, other: Bool) -> result: Slot pure contract {
+fn probe(left: Bool, flag: Bool, other: Bool, third: Bool) -> result: Slot pure contract {
   ensures when Found(index: at): at <= 7_u64;
 } {
   let a = Slot::Absent();
@@ -32,7 +32,12 @@ fn probe(left: Bool, flag: Bool, other: Bool) -> result: Slot pure contract {
     let back = q^;
     give back;
   }
-  return selected;
+  let last = if third {
+    give selected;
+  } else {
+    give seven(index: 3_u64);
+  }
+  return last;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

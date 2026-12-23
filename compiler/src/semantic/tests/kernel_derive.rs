@@ -33,7 +33,7 @@ use crate::semantic::kernel::relation::{Atom, CompareOp, Formed, Linear, Read, R
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
-use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::kernel::state::{Point, State, Trial};
 use crate::semantic::model::CheckedType;
 
 use super::with_semantics;
@@ -727,6 +727,57 @@ fn an_element_of_a_joined_value_is_no_part() {
         })
         .collect::<Vec<_>>();
     assert_eq!(bounded, [vec![count]]);
+}
+
+/// [STATE-4, DER-2] a value read through a reference that may name more places
+/// than a problem holds atoms has its parts too, and they exist at a fork after
+/// the read: the join of two such values bounds both fields by the constant
+/// each input states, and one of them by the field read before the fork.
+#[test]
+fn a_value_read_over_the_ceiling_has_parts_and_exists_at_the_fork() {
+    let items = "struct Size {\n  width: u64;\n  height: u64;\n}\n\nfn choose(left: Bool, flag: Bool, x: Size, y: Size, z: Size, w: Size) -> r: Size pure {\n  let a = x;\n  let b = y;\n  let c = z;\n  let d = w;\n  let p = &a;\n  let q = &c;\n  if left {\n    set p = &b;\n    set q = &d;\n  }\n  let first = p^;\n  let second = q^;\n  let selected = if flag {\n    give first;\n  } else {\n    give second;\n  }\n  return selected;\n}\n";
+    let (kept, _) = checked(items, "choose");
+    let mut state = kept.state().expect("the state forms").tried(1, Trial::default());
+    let mut found = None;
+    for join in (0..kept.form.blocks.len()).map(block_id) {
+        if state.arm_sources(join).len() < 2 {
+            continue;
+        }
+        for value in state.parameter_values(join).expect("the values") {
+            if let Node::Select { arms, .. } = state.node(value)
+                && arms.iter().all(|arm| matches!(state.node(*arm), Node::OverCeiling(_)))
+            {
+                found = Some((join, value, arms.clone()));
+            }
+        }
+    }
+    let (join, joined, passed) = found.expect("a join of two values over the ceiling");
+    let mut field = |value: ValueId, field: u32| state.sub(value, vec![Step::Field(field)]).expect("the field");
+    let limit = field(passed[0], 1);
+    let parts = [field(joined, 0), field(joined, 1)];
+    let mut inputs = Vec::new();
+    for value in passed {
+        let (width, height) = (field(value, 0), field(value, 1));
+        inputs.push(vec![
+            Fact::Relation(at_most(&Sum::term(width), &constant(7))),
+            Fact::Relation(at_most(&Sum::term(height), &constant(7))),
+            Fact::Relation(at_most(&Sum::term(width), &Sum::term(limit))),
+        ]);
+    }
+    let bounded = bounds(&mut state, join, &inputs)
+        .expect("bounds")
+        .facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Bound { relation } => Some(values_of(relation)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    for part in parts {
+        assert!(bounded.contains(&vec![part]), "{part:?} has a bound: {bounded:?}");
+    }
+    let related = |values: &Vec<ValueId>| values.len() == 2 && values.contains(&parts[0]) && values.contains(&limit);
+    assert!(bounded.iter().any(related), "the first field is below the one read before the fork: {bounded:?}");
 }
 
 /// [STATE-4] an arm form is taken from each comparison an input states that

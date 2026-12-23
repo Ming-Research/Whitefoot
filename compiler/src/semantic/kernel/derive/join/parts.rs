@@ -10,8 +10,9 @@
 //! The parts of a joined value are found from the inputs: the paths some
 //! input's facts name, below the value it passes or below the one another
 //! input does, and the paths the inputs' constructions, writes, loop headers,
-//! reads through references, checked rows and named constants give values to. A part none of these
-//! reach has only its type's range in every input, which records nothing.
+//! reads through references, checked rows and named constants give values to.
+//! A part none of these reach has only its type's range in every input, which
+//! records nothing.
 
 use std::collections::{HashMap, HashSet};
 
