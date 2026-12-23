@@ -5502,10 +5502,12 @@ def indexed (r : Bool) : St :=
 def setAtUnformed (r : Bool) : List (SPt × String) :=
   let src : SourcePt := { fn := "caller", pos := [0] }
   let dst : SourcePt := { fn := "caller", pos := [1] }
+  let written := (setAtInfo.writeName 0, "&p", [SStep.index "position"])
+  let edge : Arrive stSetting :=
+    { src := src, choice := none, result := some setAtInfo.result, writes := [written] }
   let c : SrcCode stSetting :=
     { table := [(SPt.of dst, .continuation (SPt.of src) [] setAtInfo [])], nexts := [], order := [SPt.of dst],
-      arrivals := [((src, dst), [{ src, choice := none, result := some setAtInfo.result,
-        writes := [(setAtInfo.writeName 0, "&p", [.index "position"])] }])] }
+      arrivals := [((src, dst), [edge])] }
   unformedCalls c [(SPt.of src, indexed r)]
 #guard setAtUnformed false == []
 #guard setAtUnformed true == [({ fn := "caller", pos := [0] }, "setAt")]
