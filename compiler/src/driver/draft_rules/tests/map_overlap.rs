@@ -457,13 +457,49 @@ MAIN  return std::process::exit_status(code: 0_u8);
 }
 ";
 
+/// A draft program whose statement on one object holds a loop of `body` in
+/// parts, after `guard`.
+fn draft_reads(guard: &str, body: &str) -> String {
+    HELD_READS
+        .replace("STATE", "\nstruct State {\n  left: ConcurrentHashMap<u64>;\n  right: ConcurrentHashMap<u64>;\n  numbers: Array<u64, 2>;\n}\n")
+        .replace("PARAMETERS", "state: &Shared<State>")
+        .replace("ROW", "reads(state)")
+        .replace("TARGETS", &format!("s = &state^{guard}"))
+        .replace("BODY", body)
+        .replace("MAIN", "  let left = map_new::<u64>(capacity: 1_u64);\n  let right = map_new::<u64>(capacity: 1_u64);\n  let numbers = array_filled::<u64, 2>(value: 1_u64);\n  let start = State(left: move left, right: move right, numbers: numbers);\n  let state = shared_new::<State>(value: move start);\n  let sum = read_in_rounds(state: &state);\n")
+}
+
+/// The same under the active rules, on `targets` of two shared maps.
+fn active_reads(targets: &str, body: &str) -> String {
+    HELD_READS
+        .replace("STATE", "")
+        .replace("PARAMETERS", "left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>")
+        .replace("ROW", "reads(left), reads(right)")
+        .replace("TARGETS", targets)
+        .replace("BODY", body)
+        .replace("MAIN", "  let left = shared_map_new::<u64>(capacity: 1_u64);\n  let right = shared_map_new::<u64>(capacity: 1_u64);\n  let sum = read_in_rounds(left: &left, right: &right);\n")
+}
+
+/// A round that reads an entry of the one or the other of two maps.
+const EITHER: &str = "      if at == 0_u64 {
+        set v = worth(slot: &s^.left[a]);
+      } else {
+        set v = worth(slot: &s^.right[a]);
+      }
+";
+
+/// The text of `source` with every permitted overlap handed out.
+fn overlapped(source: &str, rules: RuleSet) -> String {
+    let inputs = [SourceInput::new("held.wf", source.as_bytes())];
+    compile_with_overlap_under(&inputs, CompilerLimits::default(), OverlapLowering::On, rules)
+        .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
+        .into_string()
+}
+
 /// The numbers of locks `read_in_rounds` takes before the call that runs its
 /// loop in parts, by a map and by an object's own lock.
 fn locks_before_the_split(source: &str, rules: RuleSet) -> (usize, usize) {
-    let inputs = [SourceInput::new("held.wf", source.as_bytes())];
-    let module = compile_with_overlap_under(&inputs, CompilerLimits::default(), OverlapLowering::On, rules)
-        .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
-        .into_string();
+    let module = overlapped(source, rules);
     let (before, _) = module
         .split("\ndefine ")
         .filter(|definition| definition.contains("@wf_read_in_rounds("))
@@ -480,36 +516,17 @@ fn locks_before_the_split(source: &str, rules: RuleSet) -> (usize, usize) {
 /// round uses before the loop begins, also where no earlier use took it.
 #[test]
 fn a_statement_holds_what_its_split_loop_reads_before_the_loop() {
-    let draft = |body: &str| {
-        HELD_READS
-            .replace("STATE", "\nstruct State {\n  left: ConcurrentHashMap<u64>;\n  right: ConcurrentHashMap<u64>;\n  numbers: Array<u64, 2>;\n}\n")
-            .replace("PARAMETERS", "state: &Shared<State>")
-            .replace("ROW", "reads(state)")
-            .replace("TARGETS", "s = &state^")
-            .replace("BODY", body)
-            .replace("MAIN", "  let left = map_new::<u64>(capacity: 1_u64);\n  let right = map_new::<u64>(capacity: 1_u64);\n  let numbers = array_filled::<u64, 2>(value: 1_u64);\n  let start = State(left: move left, right: move right, numbers: numbers);\n  let state = shared_new::<State>(value: move start);\n  let sum = read_in_rounds(state: &state);\n")
-    };
-    let active = |body: &str| {
-        HELD_READS
-            .replace("STATE", "")
-            .replace("PARAMETERS", "left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>")
-            .replace("ROW", "reads(left), reads(right)")
-            .replace("TARGETS", "l = &left^, r = &right^")
-            .replace("BODY", body)
-            .replace("MAIN", "  let left = shared_map_new::<u64>(capacity: 1_u64);\n  let right = shared_map_new::<u64>(capacity: 1_u64);\n  let sum = read_in_rounds(left: &left, right: &right);\n")
-    };
     let one = "      set v = worth(slot: &s^.left[a]);\n";
-    let either = "      if at == 0_u64 {\n        set v = worth(slot: &s^.left[a]);\n      } else {\n        set v = worth(slot: &s^.right[a]);\n      }\n";
     let numbers = "      set v = s^.numbers[at];\n";
     let both = "      let w = s^.numbers[at];\n      set v = worth(slot: &s^.left[a]);\n      set v = v +wrap w;\n";
     let found = [
-        ("one map", locks_before_the_split(&draft(one), RuleSet::Draft)),
-        ("one of two maps", locks_before_the_split(&draft(either), RuleSet::Draft)),
-        ("the rest", locks_before_the_split(&draft(numbers), RuleSet::Draft)),
-        ("a map and the rest", locks_before_the_split(&draft(both), RuleSet::Draft)),
+        ("one map", locks_before_the_split(&draft_reads("", one), RuleSet::Draft)),
+        ("one of two maps", locks_before_the_split(&draft_reads("", EITHER), RuleSet::Draft)),
+        ("the rest", locks_before_the_split(&draft_reads("", numbers), RuleSet::Draft)),
+        ("a map and the rest", locks_before_the_split(&draft_reads("", both), RuleSet::Draft)),
         (
             "active, one of two maps",
-            locks_before_the_split(&active(&either.replace("s^.left", "l^").replace("s^.right", "r^")), RuleSet::Active),
+            locks_before_the_split(&active_reads("l = &left^, r = &right^", &EITHER.replace("s^.left", "l^").replace("s^.right", "r^")), RuleSet::Active),
         ),
     ];
     println!("{found:?}");
@@ -521,4 +538,54 @@ fn a_statement_holds_what_its_split_loop_reads_before_the_loop() {
         .map(|(found, _)| found)
         .collect::<Vec<_>>();
     assert!(short.is_empty(), "a split loop runs without a lock: {short:?} of {found:?}");
+}
+
+/// [SHARE-3, PAR-2] the lock report says of what only the rounds of a split
+/// loop use that it is first used at the loop, also behind a guard that takes
+/// another lock and where the rounds read entries locked alone.
+#[test]
+fn the_lock_report_names_a_split_loop_as_the_first_use() {
+    let reported = |source: &str, rules| {
+        let place = source
+            .lines()
+            .position(|line| line.starts_with("    for (i in"))
+            .expect("the statement holds a loop");
+        let at = format!("held.wf:{}:5", place + 1);
+        overlapped(source, rules)
+            .lines()
+            .filter_map(|line| line.strip_prefix(crate::LOCK_LEDGER_PREFIX))
+            .filter(|line| line.starts_with("LOCK read_in_rounds  "))
+            .map(|line| {
+                let (_, lock) = line.split_once("targets(").expect("a line names its target");
+                let (target, _) = lock.split_once(')').expect("a target ends");
+                let when = ["never", "before the guard", "on every path", "on some paths"]
+                    .into_iter()
+                    .find(|when| lock.contains(when))
+                    .expect("a line says when");
+                format!("{target} {when}{}", if lock.contains(&at) { ", the loop" } else { "" })
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        reported(&draft_reads("", EITHER), RuleSet::Draft),
+        ["s^.left on every path, the loop", "s^.right on every path, the loop"]
+    );
+    let guarded = draft_reads(
+        " when map_count::<u64>(map: &s^.left) == 0_u64",
+        "      set v = worth(slot: &s^.right[a]);\n",
+    );
+    assert_eq!(
+        reported(&guarded, RuleSet::Draft),
+        ["s^.left before the guard", "s^.right on every path, the loop"]
+    );
+    let (maps, _) = locks_before_the_split(&guarded, RuleSet::Draft);
+    assert_eq!(maps, 2, "the guard's map and the loop's");
+    let entries = active_reads(
+        "l = &left^[a], r = &right^",
+        &EITHER.replace("&s^.left[a]", "l").replace("s^.right", "r^"),
+    );
+    assert_eq!(
+        reported(&entries, RuleSet::Active).last().map(String::as_str),
+        Some("r on every path, the loop")
+    );
 }

@@ -422,7 +422,8 @@ impl<'a> Expansion<'_, '_, 'a> {
             })
             // A split loop's chunk is a function of its own, in no atomic
             // statement, so what the loop holds takes and enters nothing;
-            // the loop itself is a statement of the block.
+            // the loop itself is a statement of the block, which reaches
+            // what its rounds do (`reaches`).
             .filter(|inner| {
                 !self
                     .split
@@ -430,6 +431,22 @@ impl<'a> Expansion<'_, '_, 'a> {
                     .any(|split| split != inner && self.within(*inner, *split))
             })
             .collect()
+    }
+
+    /// The places the statement `region` reaches before a statement inside
+    /// it can take their locks: those of its own expressions and, where it
+    /// is a split loop, of its whole body [SHARE-3, PAR-2].
+    fn reaches(&self, region: IrRegionId) -> Result<Vec<Root>, RewriteFailure> {
+        let statement = self.statement(region)?;
+        let mut roots = Vec::new();
+        statement_bindings(statement, &mut roots);
+        if self.split.contains(&region) {
+            let CheckedStatement::CountedRange { body, .. } = statement else {
+                return Err(RewriteFailure::malformed());
+            };
+            block_bindings(body, &mut roots);
+        }
+        Ok(roots)
     }
 
     /// Expands the atomic statement `region` and gives its lock ledger.
@@ -659,8 +676,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         // reaches, and each exit gives up every group.
         for inner in self.inner_statements(region) {
             let checked = self.statement(inner)?;
-            let mut roots = Vec::new();
-            statement_bindings(checked, &mut roots);
+            let roots = self.reaches(inner)?;
             let reached = statement.reached(&roots);
             let mut blocks = Vec::new();
             if let Some(last) = reached.last().copied() {
@@ -930,12 +946,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         // through the statement's lock of it.
         let mut split = false;
         for inner in self.split.iter().filter(|inner| self.within(**inner, region)) {
-            let mut roots = Vec::new();
-            statement_bindings(self.statement(*inner)?, &mut roots);
-            if let CheckedStatement::CountedRange { body, .. } = self.statement(*inner)? {
-                block_bindings(body, &mut roots);
-            }
-            split |= roots.iter().any(|root| root.binding == target.binding);
+            split |= self.reaches(*inner)?.iter().any(|root| root.binding == target.binding);
         }
         let functions = self.context.checked_functions;
         let reserve = |function: FunctionId| {

@@ -940,3 +940,18 @@ fn reads_of_a_map_wake_no_guard() {
         "whole, entry, guarded whole, guarded entry, guarded key set, guarded pair of entries, false guard over two maps"
     );
 }
+
+/// [PAR-2, SHARE-2] a loop in a statement that is split, and whose rounds are
+/// the first to use the statement's entries or maps, reads them under the
+/// statement's locks, as another context's writes of both are never half
+/// done.
+#[test]
+fn a_split_loop_in_a_statement_reads_under_its_locks() {
+    let program = build_program(&compile_program_with_overlap("split_loop_in_statement.wf"));
+    for drivers in ["1", "2"] {
+        let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
+        let output = program.run_with_settings(Some("4"), &settings);
+        assert_eq!(output.status.code(), Some(0), "drivers {drivers}: {output:?}");
+        assert!(output.stderr.is_empty(), "drivers {drivers}: {output:?}");
+    }
+}
