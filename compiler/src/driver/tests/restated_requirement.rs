@@ -406,6 +406,7 @@ fn public_caller_elsewhere(header: &str) -> (String, Option<String>) {
     let declared = callee
         .replace("fn need", "public fn need")
         .replace("{\n  return unit;\n}\n\n", "doc \"Requires every element below a sum.\";\n");
+    let body = format!("{}\n", callee.trim_end());
     let verdict = |contract: &[String]| {
         let block = if contract.is_empty() {
             String::new()
@@ -417,7 +418,7 @@ fn public_caller_elsewhere(header: &str) -> (String, Option<String>) {
         let implementation = format!("{head} {{\n  pkg::lib::need(v: v, n: n);\n  return unit;\n}}\n");
         let records: Vec<(&str, &[u8])> = vec![
             ("lib/module.wfm", declared.as_bytes()),
-            ("lib/need.wf", callee.trim_end().as_bytes()),
+            ("lib/need.wf", body.as_bytes()),
             ("mid/module.wfm", interface.as_bytes()),
             ("mid/relay.wf", implementation.as_bytes()),
             ("module.wfm", super::ROOT_INTERFACE),
