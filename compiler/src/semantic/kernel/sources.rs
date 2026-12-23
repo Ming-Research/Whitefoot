@@ -28,6 +28,7 @@ pub(crate) mod obligations;
 pub(crate) mod operations;
 pub(crate) mod payloads;
 mod respell;
+pub(crate) mod separations;
 #[cfg(test)]
 mod tests;
 
@@ -76,6 +77,9 @@ pub(crate) enum Claim {
     /// One instance of a range clause at written values, as a named
     /// certificate step states it [PRF-2].
     Instance(Instance),
+    /// The places of the function's separation judgment of this number stand
+    /// as it asks [EFF-5, REF-2, OP-11].
+    Separation(u32),
 }
 
 /// One goal the derivation judges [DER-1]: the claim, where every fact of
@@ -180,6 +184,12 @@ pub(crate) enum Unsupported {
     /// A type invariant owed at an edge that leaves an atomic block, which
     /// item #477 models [SHARE-2].
     AtomicExit,
+    /// A write beside the protected regions of a block's observation, which
+    /// no rule of the draft judges [HOLD-1].
+    HeldSeparation,
+    /// Two targets of one atomic statement, which the draft gives one target
+    /// alone [SHARE-2].
+    AtomicTargets,
 }
 
 /// A goal the walk formed with no checker record, where it is posed and how
@@ -498,6 +508,8 @@ pub(crate) struct Walk<'c> {
     /// The carried invariants a record answered at a site: the site's block
     /// and index, and which of the site's obligations each is.
     pub(crate) carried: HashSet<(usize, usize, invariant::identity::CarriedIdentity)>,
+    /// What each of the function's separation judgments came to.
+    pub(crate) separations: separations::Judged,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
     #[cfg(test)]
@@ -535,7 +547,7 @@ impl<'c> Walk<'c> {
             .obligations
             .iter()
             .map(|record| match obligations::kind(function, record) {
-                RecordKind::Other => Slot::Other,
+                RecordKind::Condition => Slot::Other,
                 RecordKind::Postcondition | RecordKind::CarriedPostcondition => Slot::Exits(Vec::new()),
                 _ => Slot::Unanswered,
             })
@@ -557,6 +569,7 @@ impl<'c> Walk<'c> {
             spelled: HashMap::new(),
             named: HashMap::new(),
             carried: HashSet::new(),
+            separations: function.separations.iter().map(|_| None).collect(),
             batches: HashMap::new(),
             #[cfg(test)]
             atomic_guard_facts: false,
@@ -623,6 +636,9 @@ impl<'c> Walk<'c> {
             }
             IrAnalysisInstruction::Proof(IrProof::Postcondition { record, value }) => {
                 self.exit(state, derivation, point, *record, *value)
+            }
+            IrAnalysisInstruction::Proof(IrProof::Separation { judgment }) => {
+                separations::judge(self, state, derivation, point, *judgment)
             }
             IrAnalysisInstruction::Read { result, place, .. } => {
                 if payloads::has_own_node(state, *place) {
@@ -729,6 +745,9 @@ impl<'c> Walk<'c> {
                 RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
                 | RecordKind::CertificateBounds,
             ) => return Ok(()),
+            // Its judgment is answered where the places met, and the record
+            // takes the answer once the walk is over.
+            Some(kind) if kind.separation() => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
             _ => {}
         }
@@ -1202,6 +1221,7 @@ impl<'c> Walk<'c> {
 
     /// The sources, each record of this block's kinds answered or listed.
     fn finish(mut self, state: &mut State<'_>, derivation: &mut dyn Derivation) -> Result<Sources, StateFailure> {
+        separations::answer_records(&mut self)?;
         self.collect(state)?;
         if !self.sources.unselected.is_empty() && Self::uninhabited(state, derivation)? {
             self.sources.unselected.clear();

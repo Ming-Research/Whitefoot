@@ -2,7 +2,8 @@
 //! answers may decide a function. These cover subscript bounds [OP-4],
 //! in the body or in a requirement or an invariant of the function [REL-6]
 //! or a step of its certificates [PRF-1], operation and
-//! conversion domains [OP-17], range formation [REF-4],
+//! conversion domains [OP-17], range formation [REF-4], places that may
+//! overlap [EFF-5, OP-11, REF-2],
 //! written call requirements and postconditions, and loop header and local
 //! invariants, a local invariant's certificate included [REL-6, PRF-1,
 //! PRF-2]. These answers do not decide a function with a type invariant's
@@ -33,9 +34,11 @@
 
 use std::sync::PoisonError;
 
+use super::acceptance::separation_kind;
 use super::{CheckStop, TypeContext, repairs};
 use crate::NodePath;
 use crate::semantic::analysis_form::DraftStop;
+use crate::semantic::entailment::{ObligationFamily, separation_residual};
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
@@ -43,7 +46,7 @@ use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::sources::contracts::{is_local, length_text, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
-use crate::semantic::kernel::sources::{Answer, ExitAnswer, Slot, Sources};
+use crate::semantic::kernel::sources::{Answer, ExitAnswer, Slot, Sources, separations};
 use crate::semantic::model::CheckedFunction;
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::{
@@ -131,7 +134,9 @@ impl TypeContext<'_> {
                 );
             }
         };
-        if !sources.unrecorded.is_empty() || sources.answers.len() != function.obligations.len() {
+        if !sources.unrecorded.is_empty()
+            || !separations::unrecorded(function).is_empty()
+            || sources.answers.len() != function.obligations.len() {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
         }
         let Some(failure) = first_failure(function, sources) else {
@@ -235,7 +240,14 @@ impl TypeContext<'_> {
         let Ok(sources) = &**self.draft_runs.get(&function.id).ok_or(Kept::NoRun)? else {
             return Err(Kept::StateFailure);
         };
-        if let Some((record, _)) = sources.unanswered.first() {
+        // A question the draft has no rule for waits on the active checker's
+        // answer alone.
+        if let Some((record, _)) = sources.unanswered.iter().find(|(record, _)| {
+            function
+                .obligations
+                .get(*record as usize)
+                .is_none_or(|entry| !undrafted(obligations::kind(function, entry)))
+        }) {
             return Err(Kept::Unanswered(*record));
         }
         if !sources.unformed.is_empty() {
@@ -261,7 +273,7 @@ impl TypeContext<'_> {
         for (index, record) in function.obligations.iter().enumerate() {
             match obligations::kind(function, record) {
                 kind if decides(kind) => continue,
-                RecordKind::Other => {}
+                kind if undrafted(kind) => {}
                 _ => return Err(Kept::NotJudged(index)),
             }
             match &record.subject {
@@ -292,6 +304,9 @@ impl TypeContext<'_> {
         if let Some(rejection) = failure.certificate {
             return self.certificate_issue(rejection);
         }
+        if failure.kind.separation() {
+            return self.separation_issue(function, failure.record);
+        }
         let payload = failure
             .answer
             .payload
@@ -321,7 +336,12 @@ impl TypeContext<'_> {
             | RecordKind::CarriedPostcondition
             | RecordKind::Construction
             | RecordKind::AtomicExit
-            | RecordKind::Other => return Err(SemanticCompilerFailure::ObligationContract.into()),
+            | RecordKind::CallSeparation
+            | RecordKind::ExchangeSeparation
+            | RecordKind::ReferencePreservation
+            | RecordKind::HeldSeparation
+            | RecordKind::AtomicTargets
+            | RecordKind::Condition => return Err(SemanticCompilerFailure::ObligationContract.into()),
         };
         Ok(SemanticIssue {
             rule,
@@ -331,6 +351,30 @@ impl TypeContext<'_> {
                 disposition: Some(disposition),
                 mechanical_fix,
             },
+            request: None,
+        })
+    }
+
+    /// The rejection of a judgment of places the new checker does not prove
+    /// [EFF-5, OP-11, REF-2], as `record`'s pair of paths shows it.
+    fn separation_issue(&self, function: &CheckedFunction, record: &ObligationRecord) -> Result<SemanticIssue, CheckStop> {
+        let ObligationSubject::Source { family, .. } = record.subject else {
+            return Err(SemanticCompilerFailure::ObligationContract.into());
+        };
+        let (ObligationFamily::CallSeparation(query)
+        | ObligationFamily::ExchangeSeparation(query)
+        | ObligationFamily::ReferencePreservation(query)) = family
+        else {
+            return Err(SemanticCompilerFailure::ObligationContract.into());
+        };
+        let separation = function
+            .call_separations
+            .get(query as usize)
+            .ok_or(SemanticCompilerFailure::ObligationContract)?;
+        Ok(SemanticIssue {
+            rule: record.rule,
+            location: self.declarations.node_location(&record.site)?,
+            kind: separation_kind(function, record.rule, family, separation_residual(separation))?,
             request: None,
         })
     }
@@ -502,7 +546,8 @@ fn relation_of(record: &ObligationRecord) -> Option<(RelationPlace, NodePath)> {
 /// the draft's rules: an operation's domain, a subscript's bounds in the
 /// body, in a requirement or an invariant of the function or in a
 /// certificate's step, whose certificate answers it [PRF-1], a range
-/// formation, a call's written requirement, a written postcondition, a loop
+/// formation, two places that may overlap [EFF-5, OP-11, REF-2], a call's
+/// written requirement, a written postcondition, a loop
 /// header's invariant [STATE-5] and a local invariant with its certificate
 /// [PRF-1]. A carried record of a type invariant [INV-2], which the walk
 /// answers too, keeps its function's active verdict unless a postcondition
@@ -520,14 +565,29 @@ const fn decides(kind: RecordKind) -> bool {
         | RecordKind::CallRequirement
         | RecordKind::Postcondition
         | RecordKind::HeaderInvariant
-        | RecordKind::LocalInvariant => true,
+        | RecordKind::LocalInvariant
+        | RecordKind::CallSeparation
+        | RecordKind::ExchangeSeparation
+        | RecordKind::ReferencePreservation => true,
         RecordKind::RelationBounds(RelationPlace::Postcondition | RelationPlace::TypeInvariant)
         | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
         | RecordKind::AtomicExit
-        | RecordKind::Other => false,
+        | RecordKind::HeldSeparation
+        | RecordKind::AtomicTargets
+        | RecordKind::Condition => false,
     }
+}
+
+/// Whether the active checker alone answers a record of `kind`, which the new
+/// checker's verdict then rests on: a condition, or a question about places
+/// no rule of the draft asks [HOLD-1, SHARE-2].
+const fn undrafted(kind: RecordKind) -> bool {
+    matches!(
+        kind,
+        RecordKind::Condition | RecordKind::HeldSeparation | RecordKind::AtomicTargets
+    )
 }
 
 /// The disposition a payload states.
@@ -589,7 +649,23 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
             body.push(failure);
         }
     }
-    body.sort_by_key(|failure| failure.answer.order);
+    // The records of one judgment share its answer: the first the active
+    // checker leaves unproved too shows it best.
+    let proved_before = |record: &ObligationRecord| {
+        function
+            .obligations
+            .iter()
+            .zip(&function.entailment.answers)
+            .find(|(listed, _)| std::ptr::eq(*listed, record))
+            .and_then(|(_, answer)| *answer)
+            .is_some_and(|answer| answer.discharged(&function.entailment))
+    };
+    body.sort_by_key(|failure| {
+        (
+            failure.answer.order,
+            failure.kind.separation() && proved_before(failure.record),
+        )
+    });
     Some(body.into_iter().next().or_else(|| exits.into_iter().next()))
 }
 

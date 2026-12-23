@@ -1,0 +1,406 @@
+//! How two nodes of the state's graph of places stand to each other where a
+//! condition two steps meet under may be proved: what an overlap, an
+//! exchange, a reference's preservation and its bound ask, each by one walk
+//! of the graph [OWN-7, WIN-2, REF-2, OP-10, OP-11].
+//!
+//! The steps are compared by the one table (`state::compare`), the overlap
+//! permission's pairs among them, and [`Answers`] poses each condition once.
+//! The walk keeps of two paths only what its question reads, so it meets each
+//! pair of nodes a bounded number of times however many paths pass there.
+
+use std::collections::HashMap;
+
+use super::derive::Outcome;
+use super::state::compare::{Answer, position, stored};
+use super::state::sides::Side;
+use super::state::values::{Condition, Step, ValueId};
+use super::state::{Point, State, StateFailure};
+use crate::ir::IrRootId;
+use crate::semantic::place_graph::{self, Inquiry, PlaceGraph, PlaceId, Position};
+
+/// A condition with the iterations its operand groups are of, and the points
+/// of the two iterations' accesses [PAR-2]; both groups of iteration 0, and
+/// no point, in one state.
+pub(crate) type Posed = ((Condition, (u8, u8)), Vec<(u8, Point)>);
+
+/// What each condition posed so far comes to.
+#[derive(Default)]
+pub(crate) struct Answers(HashMap<Posed, Answer>);
+
+impl Answers {
+    /// What `condition`, its operand groups of the iterations `copies`, comes
+    /// to where `judge` finds whether the steps that meet under it are apart,
+    /// asked once; `None` where it decides nothing.
+    pub(crate) fn get(
+        &mut self,
+        (condition, copies): (Condition, (u8, u8)),
+        reached: &[(u8, Point)],
+        judge: impl FnOnce(&Posed) -> Result<Option<Outcome>, StateFailure>,
+    ) -> Result<Answer, StateFailure> {
+        // The groups of these two relations trade places, so each is one
+        // problem in both orders.
+        let posed = match (condition, copies) {
+            (Condition::Equal(left, right), (2, 1)) => (Condition::Equal(right, left), (1, 2)),
+            (Condition::RangesMeet { left, right }, (2, 1)) => (Condition::RangesMeet { left: right, right: left }, (1, 2)),
+            (Condition::Equal(left, right), (0, 0)) if right < left => (Condition::Equal(right, left), (0, 0)),
+            (Condition::RangesMeet { left, right }, (0, 0)) if right < left => {
+                (Condition::RangesMeet { left: right, right: left }, (0, 0))
+            }
+            posed => posed,
+        };
+        let key = (posed, reached.to_vec());
+        if let Some(answer) = self.0.get(&key) {
+            return Ok(*answer);
+        }
+        #[cfg(test)]
+        place_graph::counted::add(0, 1);
+        let answer = match judge(&key)? {
+            Some(Outcome::Proved) => Answer::Fails,
+            Some(Outcome::Refuted) => Answer::Holds,
+            Some(Outcome::OverCeiling(_)) => Answer::OverCeiling,
+            Some(Outcome::Open { .. }) | None => Answer::Open,
+        };
+        self.0.insert(key, answer);
+        Ok(answer)
+    }
+}
+
+/// What a judgment asks of the places of two sides.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Question {
+    /// Whether some place of one side may be storage of one of the other
+    /// [EFF-5].
+    Overlap,
+    /// The same where two places that provably are one, or are two elements
+    /// of one run, may be [OP-11].
+    Exchange,
+    /// Whether a place of the left side may lie above one of the right, or,
+    /// where `include_equal`, at it [REF-2].
+    Prefix {
+        include_equal: bool,
+        /// The right side is the key sets a reference follows: a write of a
+        /// whole set ends the entries it selects [SHARE-2].
+        key_sets: bool,
+    },
+    /// Whether what a place of the right side selects of the left one, a
+    /// window, may end past the window's length [OP-10], which is `length`
+    /// where the graph names several windows.
+    WindowBound { length: Option<ValueId> },
+}
+
+/// What the pairs of paths of two sides give together.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Found {
+    /// Some pair is not proved to stand as the judgment asks.
+    pub(crate) open: bool,
+    /// Some pair surely does not.
+    pub(crate) surely: bool,
+    /// A ceiling left some pair undecided.
+    pub(crate) over: bool,
+}
+
+impl Found {
+    pub(crate) const fn or(self, other: Self) -> Self {
+        Self {
+            open: self.open || other.open,
+            surely: self.surely || other.surely,
+            over: self.over || other.over,
+        }
+    }
+}
+
+/// Which of two paths is the longer.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Longer {
+    Neither,
+    Left,
+    Right,
+}
+
+/// How two paths stand so far. What the question does not read keeps its
+/// first value.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct Standing {
+    surely: bool,
+    over: bool,
+    /// The next position may still separate the two.
+    on: bool,
+    /// Every pair of steps provably selects one storage.
+    same: bool,
+    /// Every pair of steps does, or is two elements of one run.
+    exchange: bool,
+    /// The right path's storage depth less the left's, in half levels, each
+    /// without a range or page step it ends at.
+    depth: i32,
+    left_run: bool,
+    right_run: bool,
+    /// One of them goes through the unknown steps of a loop-carried
+    /// reference, which have no depth.
+    cover: bool,
+    longer: Longer,
+    /// The right path's step below the left path's end is not proved to lie
+    /// within the window.
+    past: bool,
+    /// That step was met.
+    below: bool,
+}
+
+impl Standing {
+    const START: Self = Self {
+        surely: true,
+        over: false,
+        on: true,
+        same: true,
+        exchange: true,
+        depth: 0,
+        left_run: false,
+        right_run: false,
+        cover: false,
+        longer: Longer::Neither,
+        past: false,
+        below: false,
+    };
+
+    /// Whether the two paths, which no position separates, fail `question`.
+    fn fails(self, question: Question) -> bool {
+        match question {
+            Question::Overlap => true,
+            Question::Exchange => !(self.exchange && self.longer == Longer::Neither),
+            Question::Prefix { include_equal, key_sets } => {
+                // A key set's entries lie one level inside it.
+                if self.cover {
+                    let right_contains = self.same && (self.longer == Longer::Left || self.longer == Longer::Neither && !key_sets);
+                    let left_contains = self.same && self.longer != Longer::Left;
+                    return !right_contains || include_equal && left_contains;
+                }
+                let depth =
+                    self.depth + i32::from(self.right_run) - i32::from(self.left_run) + if key_sets { 2 } else { 0 };
+                if include_equal { depth >= 0 } else { depth > 0 }
+            }
+            Question::WindowBound { .. } => self.past,
+        }
+    }
+}
+
+/// Half levels a step adds once another follows it, and whether it is a run
+/// that adds one where the path ends at it.
+const fn storage(step: Step) -> (i32, bool) {
+    match step {
+        Step::Range { .. } | Step::Page(_) | Step::All => (0, true),
+        _ => (2, false),
+    }
+}
+
+/// How a condition posed in one state is decided.
+pub(crate) type Ask<'a, 'f> = &'a mut dyn FnMut(&mut State<'f>, Condition) -> Result<Answer, StateFailure>;
+
+struct Walked<'w, 's, 'f> {
+    state: &'s mut State<'f>,
+    question: Question,
+    left: &'w Side,
+    right: &'w Side,
+    at: Point,
+    ask: Ask<'w, 'f>,
+}
+
+impl Walked<'_, '_, '_> {
+    fn last(&self, node: PlaceId) -> Result<(PlaceId, Step), StateFailure> {
+        self.state
+            .places()
+            .last(node)
+            .ok_or_else(|| StateFailure("a walk met a root below a step".to_owned()))
+    }
+
+    /// Whether the step `node` below a window lies within the window's
+    /// length: what the condition that it does not comes to.
+    fn within(&mut self, node: PlaceId, length: Option<ValueId>) -> Result<Answer, StateFailure> {
+        let (window, step) = self.last(node)?;
+        let conditions = |length| match step {
+            Step::Index(index) => Some(vec![Condition::AtOrPast { index, length }]),
+            Step::Range { end, .. } => Some(vec![Condition::Less(length, end)]),
+            Step::Page(_) => Some(
+                self.right
+                    .pages
+                    .formed(node)?
+                    .iter()
+                    .map(|formed| Condition::Less(length, *formed))
+                    .collect(),
+            ),
+            _ => None,
+        };
+        let length = match self.state.length_at(window, self.at)? {
+            Some(length) => Some(length),
+            None => length,
+        };
+        let Some(conditions) = length.and_then(conditions) else {
+            return Ok(Answer::Open);
+        };
+        let mut found = Answer::Fails;
+        for condition in conditions {
+            match (self.ask)(self.state, condition)? {
+                Answer::Fails => {}
+                other => found = other,
+            }
+        }
+        Ok(found)
+    }
+}
+
+impl Inquiry for Walked<'_, '_, '_> {
+    type Root = IrRootId;
+    type Step = Step;
+    type State = Standing;
+    type Failure = StateFailure;
+
+    fn graph(&self) -> &PlaceGraph<IrRootId, Step> {
+        self.state.places()
+    }
+
+    fn roots(&mut self, left: IrRootId, right: IrRootId) -> Option<Standing> {
+        self.state.may_share(left, right).then_some(Standing {
+            surely: left == right,
+            same: left == right,
+            exchange: left == right,
+            ..Standing::START
+        })
+    }
+
+    fn both(&mut self, above: Standing, left: PlaceId, right: PlaceId) -> Result<Option<Standing>, StateFailure> {
+        let ((left_above, one), (right_above, other)) = (self.last(left)?, self.last(right)?);
+        let mut standing = above;
+        let mut same = false;
+        if above.on {
+            let one = self.state.part_at(one, [Some(left_above), Some(right_above)], self.at)?;
+            let other = self.state.part_at(other, [Some(right_above), Some(left_above)], self.at)?;
+            let formed = [self.left.pages.formed(left), self.right.pages.formed(right)];
+            let (state, ask) = (&mut *self.state, &mut *self.ask);
+            match position(one, other, formed, &|_| true, |condition, _| ask(state, condition))? {
+                Position::Apart => return Ok(None),
+                Position::Meet { surely, on, over } => {
+                    same = surely && on;
+                    standing.surely &= surely;
+                    standing.over |= over;
+                    standing.on = on;
+                }
+            }
+        }
+        match self.question {
+            Question::Overlap => {}
+            Question::Exchange => {
+                standing.exchange &= same
+                    || above.on
+                        && matches!(
+                            (one, other),
+                            (Step::Index(_), Step::Index(_)) | (Step::Key(_), Step::Key(_))
+                        );
+            }
+            Question::Prefix { .. } => {
+                let ((left_depth, left_run), (right_depth, right_run)) = (storage(one), storage(other));
+                standing.same &= same;
+                standing.depth += right_depth - left_depth;
+                (standing.left_run, standing.right_run) = (left_run, right_run);
+                standing.cover |= matches!(one, Step::Tail(_)) || matches!(other, Step::Tail(_));
+            }
+            Question::WindowBound { .. } => {}
+        }
+        Ok(Some(standing))
+    }
+
+    fn left_on(&mut self, above: Standing, left: PlaceId) -> Result<Option<Standing>, StateFailure> {
+        let (_, step) = self.last(left)?;
+        let mut standing = above;
+        match self.question {
+            Question::Overlap => {}
+            Question::Exchange => standing.longer = Longer::Left,
+            Question::Prefix { .. } => {
+                let (depth, run) = storage(step);
+                standing.longer = Longer::Left;
+                standing.depth -= depth;
+                standing.left_run = run;
+                standing.cover |= matches!(step, Step::Tail(_));
+            }
+            // What lies above the window selects nothing of it.
+            Question::WindowBound { .. } => return Ok(None),
+        }
+        Ok(Some(standing))
+    }
+
+    fn right_on(&mut self, above: Standing, right: PlaceId) -> Result<Option<Standing>, StateFailure> {
+        let (_, step) = self.last(right)?;
+        let mut standing = above;
+        match self.question {
+            Question::Overlap => {}
+            Question::Exchange => standing.longer = Longer::Right,
+            Question::Prefix { .. } => {
+                let (depth, run) = storage(step);
+                standing.longer = Longer::Right;
+                standing.depth += depth;
+                standing.right_run = run;
+                standing.cover |= matches!(step, Step::Tail(_));
+            }
+            Question::WindowBound { length } => {
+                if standing.below {
+                    return Ok(Some(standing));
+                }
+                // A descriptor word is no selection of the window's elements.
+                if standing.on && matches!(step, Step::Measure(_)) {
+                    return Ok(None);
+                }
+                let answer = if standing.on { self.within(right, length)? } else { Answer::Open };
+                if answer == Answer::Fails {
+                    return Ok(None);
+                }
+                standing.below = true;
+                standing.past = true;
+                standing.surely &= answer == Answer::Holds;
+                standing.over |= answer == Answer::OverCeiling;
+            }
+        }
+        Ok(Some(standing))
+    }
+}
+
+/// How the places of `left` and `right` stand to `question`, each condition
+/// asked by `ask` and each window's length read at `at`.
+pub(crate) fn found<'f>(
+    state: &mut State<'f>,
+    question: Question,
+    (left, right): (&Side, &Side),
+    at: Point,
+    ask: Ask<'_, 'f>,
+) -> Result<Found, StateFailure> {
+    // [REF-2] a store to one primitive value ends no reference.
+    if left.leaf && matches!(question, Question::Prefix { include_equal: false, .. }) {
+        return Ok(Found::default());
+    }
+    let (left_node, right_node) = match question {
+        // [REF-4] the `len` of a range is no storage.
+        Question::Overlap | Question::Exchange => {
+            let places = state.places_mut();
+            match (stored(places, left.node), stored(places, right.node)) {
+                (Some(left), Some(right)) => (left, right),
+                _ => return Ok(Found::default()),
+            }
+        }
+        Question::Prefix { .. } | Question::WindowBound { .. } => (left.node, right.node),
+    };
+    let mut walked = Walked {
+        state,
+        question,
+        left,
+        right,
+        at,
+        ask,
+    };
+    let mut found = Found::default();
+    for standing in place_graph::ends(&mut walked, left_node, right_node)? {
+        if standing.fails(question) {
+            found = found.or(Found {
+                open: true,
+                surely: standing.surely,
+                over: standing.over,
+            });
+        }
+    }
+    Ok(found)
+}

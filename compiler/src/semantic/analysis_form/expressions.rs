@@ -809,9 +809,13 @@ impl Builder<'_> {
     /// the call with a new content for every root a written reference actual
     /// may name [EFF-2, EFF-5].
     fn call(&mut self, expression: &CheckedExpression, node: IrNodeId) -> Built<IrValueId> {
+        let CheckedExpression::UserCall { call: site, .. } = expression else {
+            return Err(self.failure);
+        };
         let call = self.call_parts(expression, node)?;
         let result = self.value(expression.ty())?;
         self.emit(node, IrAnalysisInstruction::Call { result, call });
+        self.separate_after(site)?;
         Ok(result)
     }
 
@@ -875,6 +879,7 @@ impl Builder<'_> {
             });
         }
         self.offer(call)?;
+        self.separate_before(call)?;
         let mut new_contents = Vec::with_capacity(written_roots.len());
         for root in written_roots {
             let content = self.content_value(root)?;

@@ -147,6 +147,9 @@ pub(crate) enum TargetPart {
         kinds: Vec<StepKind>,
         endpoint: usize,
     },
+    /// The same of the key sets the reference follows [SHARE-2], which have a
+    /// description of their own.
+    KeySet(Box<Self>),
 }
 
 /// A read of the place a reference names, where it may be one of several

@@ -16,7 +16,7 @@ use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::{self, Outcome, Shortcuts};
 use super::super::relation::{Atom, DomainAtom, Relation};
 use super::super::state::loops::CountedLoop;
-use super::super::state::values::ValueId;
+use super::super::state::values::{Condition, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked, one};
 use super::{Claim, Goal};
@@ -41,7 +41,8 @@ impl Judged {
     /// proved.
     pub(crate) fn whole(outcome: Outcome, goal: &Goal) -> Self {
         let residual = match (&outcome, &goal.claim) {
-            (Outcome::Proved, _) | (_, Claim::Clause { .. } | Claim::Instance(_) | Claim::Defined(_)) => Vec::new(),
+            (Outcome::Proved, _)
+            | (_, Claim::Clause { .. } | Claim::Instance(_) | Claim::Defined(_) | Claim::Separation(_)) => Vec::new(),
             (_, Claim::Relation(relation)) => vec![relation.clone()],
         };
         Self { outcome, residual, endpoint: None }
@@ -75,6 +76,12 @@ pub(crate) trait Derivation {
 
     /// Whether the state at `point` is contradictory [STATE-1].
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
+
+    /// Whether two steps that meet where `condition` holds are apart in the
+    /// state at `point` [OWN-7], as [`derive::meeting`] says it.
+    fn meeting(&mut self, state: &mut State<'_>, point: Point, condition: &Condition) -> Result<Outcome, StateFailure> {
+        derive::meeting(state, point, None, &[], &(condition.clone(), (0, 0))).map(|(outcome, _)| outcome)
+    }
 }
 
 /// The one derivation [DER-1], with the work it did for the sources.
@@ -336,6 +343,8 @@ impl Derivation for One {
             Claim::Defined(check) => return range(derive::Posed::Argument(check)),
             Claim::Instance(instance) => return range(derive::Posed::Instance(instance)),
             Claim::Clause { clause, at, roots } => return range(derive::Posed::Clause(clause, *at, roots)),
+            // Its conditions are asked one by one ([`Derivation::meeting`]).
+            Claim::Separation(_) => return Ok(None),
         };
         let judged = self.judge_as(state, point, goal, relation, relation)?;
         if judged.as_ref().is_none_or(|judged| judged.outcome == Outcome::Proved) {
@@ -365,6 +374,12 @@ impl Derivation for One {
         let (decided, theory) = derive::basis_with(state, point, &facts, Some(relation))?;
         self.work = derive::add(self.work, Work { theory, ..Work::default() });
         Ok(decided)
+    }
+
+    fn meeting(&mut self, state: &mut State<'_>, point: Point, condition: &Condition) -> Result<Outcome, StateFailure> {
+        let (outcome, work) = derive::meeting(state, point, None, &[], &(condition.clone(), (0, 0)))?;
+        self.work = derive::add(self.work, work);
+        Ok(outcome)
     }
 }
 
@@ -397,6 +412,10 @@ impl Derivation for TypeRanges {
 
     fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
         Ok(false)
+    }
+
+    fn meeting(&mut self, _: &mut State<'_>, _: Point, _: &Condition) -> Result<Outcome, StateFailure> {
+        Ok(self.outcome.clone())
     }
 
     /// The types' ranges alone decide no target of a certificate.

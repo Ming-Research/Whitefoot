@@ -502,6 +502,7 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         body_disposition,
         allocates: _,
         call_separations,
+        separations,
         permission_separation_queries,
         waiting,
         obligations: _,
@@ -513,7 +514,7 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
          {result:?}\n{declared_state_writes:?}\n{declared_state_reads:?}\n{requirements:?}\n\
          {requirement_places:?}\n{held_parameters:?}\n{held_calls:?}\n{routed_requirements:?}\n\
          {postconditions:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
-         {body_disposition:?}\n{call_separations:?}\n{permission_separation_queries:?}\n\
+         {body_disposition:?}\n{call_separations:?}\n{separations:?}\n{permission_separation_queries:?}\n\
          {waiting:?}"
     )
 }

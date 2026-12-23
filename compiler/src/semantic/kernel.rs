@@ -15,6 +15,7 @@
 pub(crate) mod certificate;
 pub(crate) mod derive;
 pub(crate) mod invariant;
+pub(crate) mod meeting;
 pub(crate) mod number;
 #[cfg_attr(
     not(test),

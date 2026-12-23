@@ -3226,6 +3226,8 @@ pub(crate) struct CheckedFunction {
     /// the pairwise comparison could not separate by syntax alone, each
     /// submitted to the entailment fragment where the call is walked.
     pub(crate) call_separations: Vec<CheckedCallSeparation>,
+    /// The judgments those questions list the pairs of paths of, each once.
+    pub(crate) separations: Vec<CheckedSeparation>,
     /// Finite optional [PAR-1] range questions planned from the complete
     /// structural footprints before entailment walks their first statements.
     pub(crate) permission_separation_queries: Vec<super::permission::PermissionSeparationQuery>,
@@ -3328,6 +3330,112 @@ pub(crate) struct CheckedCallSeparation {
     /// Whether one reference argument supplies both paths [EFF-5], so that
     /// passing only one of them is no repair [DIAG-1].
     pub(crate) one_argument: bool,
+    /// The judgments of [`CheckedFunction::separations`] this pair of paths
+    /// belongs to, by position: more than one where they ask the same of two
+    /// references that name one place.
+    pub(crate) judgments: Vec<u32>,
+}
+
+/// One judgment of places the structural checker leaves to a proof, in its
+/// rule's terms and with no path listed: the new checker answers it once,
+/// over the places its state gives each side.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedSeparation {
+    /// The call or the statement whose accesses it is about.
+    pub(crate) site: NodePath,
+    pub(crate) judgment: CheckedSeparationJudgment,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum CheckedSeparationJudgment {
+    /// One read or write of a call beside each later one that must not
+    /// overlap it [EFF-5], or an exchange's two places [OP-11].
+    Call {
+        exchange: bool,
+        left: CheckedCallAccess,
+        rights: Vec<CheckedCallAccess>,
+    },
+    /// The reference `holder` holds when `event` happens stays valid
+    /// [REF-2].
+    Preserved {
+        event: CheckedReferenceEvent,
+        holder: BindingId,
+        bound: CheckedPreservation,
+    },
+    /// A write beside the protected regions of a block's observation
+    /// [HOLD-1].
+    Held,
+    /// The handle places of two targets of an atomic statement [SHARE-2].
+    AtomicTargets,
+}
+
+/// What a call reads or writes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum CheckedCallAccess {
+    /// The place `steps` below the one the reference argument names: a row
+    /// entry, or a read one of the callee's contract clauses makes; `None`
+    /// where a step has no form the call can give a value.
+    Below {
+        argument: u32,
+        steps: Option<Vec<CheckedCallStep>>,
+    },
+    /// The place a by-value argument is read or moved from, with the places
+    /// its subscripts are read from.
+    Value { argument: u32 },
+    /// Every key set the reference argument follows [SHARE-2].
+    KeySets { argument: u32 },
+}
+
+/// One step below a call's reference argument.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum CheckedCallStep {
+    Field(u32),
+    Deref,
+    Payload {
+        variant: u32,
+        field: u32,
+    },
+    Index(CheckedCallOffset),
+    Page(CheckedCallOffset),
+    Range {
+        start: CheckedCallOffset,
+        end: CheckedCallOffset,
+    },
+    Part(super::places::WindowPart),
+    Measure(CheckedMeasure),
+}
+
+/// The value a subscript of a callee's row or contract has at a call.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum CheckedCallOffset {
+    /// The value of the argument at this position.
+    Argument(u32),
+    /// An expression over the call's arguments, with what each capture its
+    /// subscripts name stands for.
+    Computed {
+        goal: super::goal::GoalExpression,
+        captures: Vec<(super::places::CapturedValue, super::goal::GoalExpression)>,
+    },
+}
+
+/// What may end a reference.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum CheckedReferenceEvent {
+    /// A write or a move a call makes.
+    Call(CheckedCallAccess),
+    /// The write of an assignment's target.
+    Target,
+}
+
+/// What keeps a reference valid through an event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CheckedPreservation {
+    /// The written place does not contain what the reference names, or,
+    /// where a move or a release ends equal places too, is not it.
+    Prefix { include_equal: bool },
+    /// What the reference selects of the written window still lies within
+    /// the window's length after the call [OP-10].
+    WindowBound,
 }
 
 /// Which judgment asks a [`CheckedCallSeparation`].
@@ -3397,15 +3505,28 @@ impl CheckedCallSeparationPositions {
     /// A candidate reading an unnamed value is never proved, and a pair with
     /// no other candidate is one no named position separates [EFF-5, OWN-7].
     pub(crate) fn names_its_values(self) -> bool {
-        use super::places::{CaptureId, CapturedRange, CapturedTerm, CapturedValue};
+        use super::places::{CaptureId, CapturedTerm};
+        self.reads_only(|index| {
+            !matches!(
+                (index.capture, index.term),
+                (CaptureId::Source(_), CapturedTerm::Opaque)
+            )
+        })
+    }
+
+    /// Whether every value this candidate's proof reads was evaluated: the
+    /// new checker gives each such value one of its state, an opaque index
+    /// included, and none to the unknown marker.
+    pub(crate) fn captures_its_values(self) -> bool {
+        self.reads_only(|_| true)
+    }
+
+    /// Whether the candidate reads no unknown marker, and `admits` each
+    /// index it reads.
+    fn reads_only(self, admits: impl Fn(super::places::CapturedValue) -> bool) -> bool {
+        use super::places::{CapturedRange, CapturedValue};
         let captured = |value: CapturedValue| value != CapturedValue::unknown();
-        let named = |index: CapturedValue| {
-            captured(index)
-                && !matches!(
-                    (index.capture, index.term),
-                    (CaptureId::Source(_), CapturedTerm::Opaque)
-                )
-        };
+        let named = |index: CapturedValue| captured(index) && admits(index);
         let named_range = |range: CapturedRange| captured(range.start) && captured(range.end);
         match self {
             Self::Indices(left, right) => named(left) && named(right),

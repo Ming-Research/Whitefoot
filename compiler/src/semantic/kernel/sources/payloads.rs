@@ -139,7 +139,12 @@ pub(crate) fn payload(
         RecordKind::RelationBounds(RelationPlace::Postcondition) => ("REL-6", Some(Place::Postcondition)),
         RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant) => ("REL-6", Some(Place::LoopHeaderInvariant)),
         RecordKind::RelationBounds(RelationPlace::LocalInvariant) => ("REL-6", Some(Place::LocalInvariant)),
-        RecordKind::RelationBounds(RelationPlace::TypeInvariant) | RecordKind::CertificateBounds | RecordKind::Other => {
+        RecordKind::CallSeparation => ("EFF-5", None),
+        RecordKind::ExchangeSeparation => ("OP-11", None),
+        RecordKind::ReferencePreservation => ("REF-2", None),
+        RecordKind::HeldSeparation => ("HOLD-1", None),
+        RecordKind::AtomicTargets => ("SHARE-2", None),
+        RecordKind::RelationBounds(RelationPlace::TypeInvariant) | RecordKind::CertificateBounds | RecordKind::Condition => {
             ("REL-6", None)
         }
     };

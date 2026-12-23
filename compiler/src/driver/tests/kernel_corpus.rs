@@ -231,7 +231,7 @@ fn refuted_records_of(label: &str, states: &[StateRecord]) -> Vec<RefutedRecord>
         if let Some((index, kind)) = &active.refused
             && kind.to_lowercase().contains("refuted")
             && let (Some(slot), Some(record_kind)) = (judged.sources.answers.get(*index), judged.kinds.get(*index))
-            && *record_kind != RecordKind::Other
+            && *record_kind != RecordKind::Condition
         {
             refuted.push(RefutedRecord {
                 kind: *record_kind,
@@ -316,7 +316,7 @@ pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
                 continue;
             };
             let Some(new) = proved_by_the_new(slot) else {
-                compared.unanswered_records += usize::from(*kind != RecordKind::Other);
+                compared.unanswered_records += usize::from(*kind != RecordKind::Condition);
                 continue;
             };
             let Some(discharged) = discharged else {

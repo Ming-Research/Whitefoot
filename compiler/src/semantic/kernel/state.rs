@@ -11,7 +11,8 @@
 //! references name being nodes of one graph, what a read through a reference
 //! that may name several places gives (`reading`), and each instruction's
 //! accesses (`accesses`), which a loop header's write set and the overlap permission
-//! both read. Facts name values, never places, so
+//! both read. What a judgment of places compares is read at the point it is
+//! made (`sides`). Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
 //! another is a new value, which is always sound, so the state answers every
 //! form.
@@ -31,6 +32,7 @@ pub(crate) mod recording;
 mod reading;
 mod references;
 pub(crate) mod rows;
+pub(crate) mod sides;
 mod table;
 mod targets;
 pub(crate) mod types;
@@ -143,6 +145,10 @@ pub(crate) struct State<'f> {
     /// The places each loop header's references may name, solved together
     /// once one is asked for.
     descriptions: Option<targets::Descriptions>,
+    /// The same of the key sets those references follow, and the nodes of the
+    /// key sets each reference value asked for follows [SHARE-2].
+    key_set_descriptions: Option<targets::Descriptions>,
+    key_set_nodes: HashMap<ValueId, Option<Vec<PlaceId>>>,
     /// How many rounds the descriptions took.
     #[cfg(test)]
     pub(crate) description_rounds: usize,
@@ -216,6 +222,8 @@ impl<'f> State<'f> {
             trial: reading::Trial::default(),
             loop_written: HashMap::new(),
             descriptions: None,
+            key_set_descriptions: None,
+            key_set_nodes: HashMap::new(),
             #[cfg(test)]
             description_rounds: 0,
             classing: HashSet::new(),

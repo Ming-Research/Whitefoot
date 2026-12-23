@@ -8,6 +8,7 @@
 //! An access through a reference that may name several places is one access of
 //! all of them, a node of the state's graph of places.
 
+use super::sides::Through;
 use super::table::Subscripts;
 use super::targets::{Offset, Placed, Raw, RawPath, Target};
 use super::values::{Path, Step};
@@ -60,6 +61,8 @@ pub(crate) struct Access {
     pub(crate) place: Accessed,
     /// The reference argument of a call whose row entry the access is.
     pub(crate) argument: Option<u32>,
+    /// Where the pages among the places are found.
+    pub(crate) through: Through,
 }
 
 impl State<'_> {
@@ -105,6 +108,7 @@ impl State<'_> {
                     kind: AccessKind::Write,
                     place: self.accessed(*root, &[]),
                     argument: None,
+                    through: Through::Itself,
                 });
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
@@ -165,6 +169,7 @@ impl State<'_> {
                     kind: AccessKind::Read,
                     place: self.accessed(ir_place.base, &[]),
                     argument: None,
+                    through: Through::Itself,
                 }),
                 IrStep::Page(_) => {
                     let paged = match self.place_naming(place, point, position)? {
@@ -178,11 +183,12 @@ impl State<'_> {
                                 within: Some(self.reachable_roots(place)),
                             },
                             argument: None,
+                            through: Through::Itself,
                         });
                         continue;
                     };
                     let length = self.below_node(paged, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
-                    self.placed_accesses(AccessKind::Read, &length, None, accesses);
+                    self.placed_accesses(AccessKind::Read, &length, (None, Through::Place(place, point)), accesses);
                 }
                 IrStep::Index { offset, .. } if self.is_key(offset) => {
                     self.key_accesses(offset, subscripts, accesses)?;
@@ -219,12 +225,13 @@ impl State<'_> {
         };
         match named {
             Some(named) => {
-                self.placed_accesses(AccessKind::Read, &named, None, accesses);
+                self.placed_accesses(AccessKind::Read, &named, (None, Through::Value(key)), accesses);
             }
             None => accesses.push(Access {
                 kind: AccessKind::Read,
                 place: Accessed::Unresolved { within: None },
                 argument: None,
+                through: Through::Itself,
             }),
         }
         Ok(())
@@ -268,10 +275,11 @@ impl State<'_> {
                 kind,
                 place: Accessed::Unresolved { within: Some(within) },
                 argument: None,
+                through: Through::Itself,
             });
             return Ok(());
         };
-        let named = self.placed_accesses(kind, &placed, None, accesses);
+        let named = self.placed_accesses(kind, &placed, (None, Through::Place(place, point)), accesses);
         for root in reached {
             if !named.contains(root) {
                 accesses.push(Access {
@@ -280,6 +288,7 @@ impl State<'_> {
                         within: Some(vec![*root]),
                     },
                     argument: None,
+                    through: Through::Itself,
                 });
             }
         }
@@ -288,12 +297,12 @@ impl State<'_> {
 
     /// Adds the access of `kind` of the places `placed` holds, and the one of
     /// those with no path within their roots, of the call argument `argument`
-    /// where it is one; the roots they lie in.
+    /// where it is one, reached through `through`; the roots they lie in.
     fn placed_accesses(
         &self,
         kind: AccessKind,
         placed: &Placed,
-        argument: Option<u32>,
+        (argument, through): (Option<u32>, Through),
         accesses: &mut Vec<Access>,
     ) -> Vec<IrRootId> {
         let mut named = Vec::new();
@@ -306,6 +315,7 @@ impl State<'_> {
                     roots: named.clone(),
                 },
                 argument,
+                through,
             });
         }
         if !placed.unresolved.is_empty() {
@@ -316,6 +326,7 @@ impl State<'_> {
                     within: Some(placed.unresolved.clone()),
                 },
                 argument,
+                through,
             });
         }
         named
@@ -347,6 +358,7 @@ impl State<'_> {
                     within: Some(reference.roots.clone()),
                 },
                 argument: at,
+                through: Through::Itself,
             };
             if !known {
                 accesses.push(unknown(AccessKind::Read));
@@ -377,6 +389,7 @@ impl State<'_> {
                             within: Some(vec![*root]),
                         },
                         argument: at,
+                        through: Through::Itself,
                     });
                 }
             }
@@ -398,6 +411,12 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<Vec<IrRootId>, StateFailure> {
         let argument = u32::try_from(position).ok();
+        let reached = (
+            argument,
+            call.arguments
+                .get(position)
+                .map_or(Through::Itself, |argument| Through::Value(argument.value)),
+        );
         let placed = match self.argument_naming(call, position)? {
             Some(naming) => self.named_node(&naming, subscripts)?,
             None => None,
@@ -412,11 +431,12 @@ impl State<'_> {
                 kind,
                 place: Accessed::Unresolved { within },
                 argument,
+                through: Through::Itself,
             });
             return Ok(Vec::new());
         };
         if entries.is_empty() {
-            return Ok(self.placed_accesses(kind, &placed, argument, accesses));
+            return Ok(self.placed_accesses(kind, &placed, reached, accesses));
         }
         let callees = self.callees;
         let callee = callees
@@ -434,12 +454,12 @@ impl State<'_> {
                 node: None,
                 unresolved: roots,
             };
-            return Ok(self.placed_accesses(kind, &unknown, argument, accesses));
+            return Ok(self.placed_accesses(kind, &unknown, reached, accesses));
         };
         let mut named = Vec::new();
         for below in &substituted {
             let entry = self.below_node(placed.clone(), below, subscripts)?;
-            named = self.placed_accesses(kind, &entry, argument, accesses);
+            named = self.placed_accesses(kind, &entry, reached, accesses);
         }
         Ok(named)
     }

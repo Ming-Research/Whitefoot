@@ -15,7 +15,9 @@
 //! ultimate root, the entering path shapes, or a known prefix with unknown
 //! steps below it. The descriptions of all headers are solved together, from
 //! the references alone: no value a place holds is read for them, so a value
-//! of a loop never waits on a description that reads it.
+//! of a loop never waits on a description that reads it. The key sets a
+//! header's reference follows are described by the same rule, apart from its
+//! places [SHARE-2].
 
 use std::collections::{HashMap, HashSet};
 
@@ -83,7 +85,7 @@ impl Raw {
     }
 
     /// The step a read takes, its subscripts values.
-    const fn given(step: Step) -> Self {
+    pub(super) const fn given(step: Step) -> Self {
         match step {
             Step::Field(field) => Self::Field(field),
             Step::Payload { variant, field } => Self::Payload { variant, field },
@@ -232,7 +234,7 @@ pub(super) enum Head {
 }
 
 /// What a reference's own value says of the place it names, one step back.
-enum Origin {
+pub(super) enum Origin {
     Storage(IrRootId),
     /// The place it was formed from, or that of the variable it was read
     /// from.
@@ -299,6 +301,25 @@ struct Slot {
 struct Shapes {
     order: Vec<(IrRootId, Vec<StepKind>)>,
     slots: HashMap<(IrRootId, Vec<StepKind>), Vec<Slot>>,
+}
+
+/// What of a loop header's reference a description says.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Of {
+    /// The places it may name.
+    Places,
+    /// The key sets it follows [SHARE-2].
+    KeySets,
+}
+
+impl Of {
+    /// The identity of a value the description leaves unknown.
+    fn part(self, part: TargetPart) -> TargetPart {
+        match self {
+            Self::Places => part,
+            Self::KeySets => TargetPart::KeySet(Box::new(part)),
+        }
+    }
 }
 
 /// One loop header's reference while the descriptions are solved.
@@ -458,7 +479,7 @@ impl State<'_> {
 
     /// Where the place the reference of value `value` names comes from;
     /// `None` where nothing says.
-    fn origin(&mut self, value: ValueId) -> Result<Option<Origin>, StateFailure> {
+    pub(super) fn origin(&mut self, value: ValueId) -> Result<Option<Origin>, StateFailure> {
         self.parts += 1;
         Ok(match self.values.node(value).clone() {
             // An incoming reference names the storage its parameter root
@@ -499,7 +520,7 @@ impl State<'_> {
 
     /// The storage of `root`, which has no path where the root is a
     /// reference variable.
-    fn root_node(&mut self, root: IrRootId) -> Result<Placed, StateFailure> {
+    pub(super) fn root_node(&mut self, root: IrRootId) -> Result<Placed, StateFailure> {
         Ok(match self.root_named(root)? {
             Some(named) => Placed {
                 node: Some((self.places.root(root), named)),
@@ -514,7 +535,7 @@ impl State<'_> {
 
     /// The places the reference of value `value` names: a node per value,
     /// so the arms of a join share the node each was formed from.
-    fn reference_node(&mut self, value: ValueId, subscripts: Subscripts) -> Result<Option<Placed>, StateFailure> {
+    pub(super) fn reference_node(&mut self, value: ValueId, subscripts: Subscripts) -> Result<Option<Placed>, StateFailure> {
         if let Some(known) = self.reference_nodes.get(&(value, subscripts)) {
             return Ok(known.clone());
         }
@@ -996,7 +1017,7 @@ impl State<'_> {
     /// name in one iteration, one of which it names.
     fn described(&mut self, content: IrValueId) -> Result<Option<Vec<Target>>, StateFailure> {
         if self.descriptions.is_none() {
-            self.describe_headers()?;
+            self.describe_headers(Of::Places)?;
         }
         Ok(self
             .descriptions
@@ -1006,15 +1027,167 @@ impl State<'_> {
             .flatten())
     }
 
+    /// The nodes of the key sets the reference of value `value` follows
+    /// [SHARE-2]: those a subscript of the place it was formed from selects
+    /// entries by, those of the reference it was formed through, and those
+    /// each of these sets was itself reached by. `None` where one is not
+    /// known.
+    pub(super) fn key_set_nodes(&mut self, value: ValueId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
+        if let Some(known) = self.key_set_nodes.get(&value) {
+            return Ok(known.clone());
+        }
+        let nodes = self.key_set_nodes_of(value)?;
+        self.key_set_nodes.insert(value, nodes.clone());
+        Ok(nodes)
+    }
+
+    fn key_set_nodes_of(&mut self, value: ValueId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
+        let mut nodes = Vec::new();
+        match self.origin(value)? {
+            None => return Ok(None),
+            Some(Origin::Storage(_)) => {}
+            Some(Origin::Joined { arms, .. }) => {
+                for arm in arms {
+                    match self.key_set_nodes(arm)? {
+                        Some(arm) => nodes.extend(arm),
+                        None => return Ok(None),
+                    }
+                }
+            }
+            Some(Origin::Formed(naming)) => {
+                let Some((sets, above)) = self.selecting_sets(&naming)? else {
+                    return Ok(None);
+                };
+                for set in sets {
+                    match self.named_node(&set, Subscripts::Classes)? {
+                        Some(Placed { node: Some((node, _)), unresolved }) if unresolved.is_empty() => nodes.push(node),
+                        _ => return Ok(None),
+                    }
+                }
+                for value in above {
+                    match self.key_set_nodes(value)? {
+                        Some(above) => nodes.extend(above),
+                        None => return Ok(None),
+                    }
+                }
+            }
+            Some(Origin::Described { content, .. }) => {
+                let Some(described) = self.described_key_sets(content)? else {
+                    return Ok(None);
+                };
+                for (root, below) in described {
+                    let root = self.root_node(root)?;
+                    match self.below_node(root, &below, Subscripts::Classes)?.node {
+                        Some((node, _)) => nodes.push(node),
+                        None => return Ok(None),
+                    }
+                }
+            }
+        }
+        let mut kept = HashSet::new();
+        nodes.retain(|node| kept.insert(*node));
+        Ok(Some(nodes))
+    }
+
+    /// The key sets the subscripts of `naming` select entries by, and the
+    /// references whose own sets its place depends on as well: the one it is
+    /// below, and those the sets are reached through. `None` where a set is
+    /// not named.
+    #[allow(clippy::type_complexity)]
+    fn selecting_sets(&mut self, naming: &Naming) -> Result<Option<(Vec<Naming>, Vec<ValueId>)>, StateFailure> {
+        let mut sets = Vec::new();
+        let mut above = Vec::new();
+        if let From::Reference(value) = naming.from {
+            above.push(value);
+        }
+        for raw in &naming.below {
+            let Raw::Index(Offset::Ir(offset)) = raw else {
+                continue;
+            };
+            if self.value_type(*offset) != Some(CheckedType::KeySet) {
+                continue;
+            }
+            let Some(set) = self.naming_of(*offset)? else {
+                return Ok(None);
+            };
+            if let From::Reference(value) = set.from {
+                above.push(value);
+            }
+            sets.push(set);
+        }
+        Ok(Some((sets, above)))
+    }
+
+    /// The key sets the reference whose loop-header content is `content` may
+    /// follow in one iteration.
+    fn described_key_sets(&mut self, content: IrValueId) -> Result<Option<Vec<Target>>, StateFailure> {
+        if self.key_set_descriptions.is_none() {
+            self.describe_headers(Of::KeySets)?;
+        }
+        Ok(self
+            .key_set_descriptions
+            .as_ref()
+            .and_then(|descriptions| descriptions.get(&content))
+            .cloned()
+            .flatten())
+    }
+
+    /// Every distinct key set the reference of value `value` may follow, the
+    /// ones the header content `own` itself follows left out; `None` where
+    /// one is not known.
+    fn key_set_targets(&mut self, value: ValueId, own: IrValueId) -> Result<Targets, StateFailure> {
+        let (mut found, mut kept) = (Vec::new(), HashSet::new());
+        let (mut pending, mut visited) = (vec![value], HashSet::new());
+        while let Some(value) = pending.pop() {
+            if !visited.insert(value)
+                || matches!(self.values.node(value), Node::Header { content, path } if *content == own && path.is_empty())
+            {
+                continue;
+            }
+            match self.origin(value)? {
+                None => return Ok(None),
+                Some(Origin::Storage(_)) => {}
+                Some(Origin::Joined { arms, .. }) => pending.extend(arms.into_iter().rev()),
+                Some(Origin::Formed(naming)) => {
+                    let Some((sets, above)) = self.selecting_sets(&naming)? else {
+                        return Ok(None);
+                    };
+                    for set in sets {
+                        let Some(targets) = self.named_places(set, None)? else {
+                            return Ok(None);
+                        };
+                        found.extend(targets.into_iter().filter(|target| kept.insert(target.clone())));
+                    }
+                    pending.extend(above.into_iter().rev());
+                }
+                Some(Origin::Described { content, .. }) => {
+                    let Some(targets) = self.described_key_sets(content)? else {
+                        return Ok(None);
+                    };
+                    found.extend(targets.into_iter().filter(|target| kept.insert(target.clone())));
+                }
+            }
+        }
+        Ok(Some(found))
+    }
+
+    /// The descriptions of `of` as the last round left them.
+    const fn descriptions_of(&mut self, of: Of) -> &mut Option<Descriptions> {
+        match of {
+            Of::Places => &mut self.descriptions,
+            Of::KeySets => &mut self.key_set_descriptions,
+        }
+    }
+
     /// Solves every loop header's description together [REF-1]: each round
     /// reads what the headers' backedges and entering edges give under the
     /// descriptions of the round before, until none changes. A header keeps
     /// what its backedges gave, which only grows, and reads what enters it
     /// anew, so an inner loop follows its outer loop's description without
     /// being solved again from its start.
-    fn describe_headers(&mut self) -> Result<(), StateFailure> {
+    fn describe_headers(&mut self, of: Of) -> Result<(), StateFailure> {
         let mut carried = self.carried_references()?;
-        self.descriptions = Some(
+        *self.descriptions_of(of) = Some(
             carried
                 .iter()
                 .map(|carried| (carried.content, Some(Vec::new())))
@@ -1023,17 +1196,18 @@ impl State<'_> {
         loop {
             #[cfg(test)]
             {
-                self.description_rounds += 1;
+                self.description_rounds += usize::from(of == Of::Places);
             }
             let mut next = Descriptions::new();
             for reference in &mut carried {
-                let described = self.describe(reference)?;
+                let described = self.describe(reference, of)?;
                 next.insert(reference.content, described);
             }
-            if self.descriptions.as_ref() == Some(&next) {
+            let known = self.descriptions_of(of);
+            if known.as_ref() == Some(&next) {
                 return Ok(());
             }
-            self.descriptions = Some(next);
+            *known = Some(next);
         }
     }
 
@@ -1086,10 +1260,10 @@ impl State<'_> {
     }
 
     /// One round's description of `reference`.
-    fn describe(&mut self, reference: &mut Carried) -> Result<Option<Vec<Target>>, StateFailure> {
+    fn describe(&mut self, reference: &mut Carried, of: Of) -> Result<Option<Vec<Target>>, StateFailure> {
         let mut entering = Shapes::default();
         for value in reference.entering.clone() {
-            let Some(targets) = self.contributed(value, reference.content)? else {
+            let Some(targets) = self.contributed(value, reference.content, of)? else {
                 return Ok(None);
             };
             for target in targets {
@@ -1097,7 +1271,7 @@ impl State<'_> {
             }
         }
         for value in reference.continuing.clone() {
-            let Some(targets) = self.contributed(value, reference.content)? else {
+            let Some(targets) = self.contributed(value, reference.content, of)? else {
                 reference.added = None;
                 break;
             };
@@ -1118,7 +1292,7 @@ impl State<'_> {
         }
         let mut described = Vec::new();
         for root in roots {
-            match self.describe_root(reference.content, root, &entering, added)? {
+            match self.describe_root((reference.content, of), root, &entering, added)? {
                 Some(places) => described.extend(places.into_iter().map(|path| (root, path))),
                 None => return Ok(None),
             }
@@ -1126,9 +1300,12 @@ impl State<'_> {
         Ok(Some(described))
     }
 
-    /// The places an edge into the header of `own` gives its reference; a
-    /// reference the iteration kept gives none.
-    fn contributed(&mut self, value: ValueId, own: IrValueId) -> Result<Targets, StateFailure> {
+    /// The places an edge into the header of `own` gives its reference, or
+    /// the key sets it follows; a reference the iteration kept gives none.
+    fn contributed(&mut self, value: ValueId, own: IrValueId, of: Of) -> Result<Targets, StateFailure> {
+        if of == Of::KeySets {
+            return self.key_set_targets(value, own);
+        }
         self.named_places(
             Naming {
                 from: From::Reference(value),
@@ -1252,7 +1429,7 @@ impl State<'_> {
     /// says what the unknown steps end at.
     fn describe_root(
         &mut self,
-        content: IrValueId,
+        (content, of): (IrValueId, Of),
         root: IrRootId,
         entering: &Shapes,
         added: &Shapes,
@@ -1301,11 +1478,11 @@ impl State<'_> {
                         None => {
                             let identity = self.values.intern(Node::Target {
                                 content,
-                                part: TargetPart::Offset {
+                                part: of.part(TargetPart::Offset {
                                     root,
                                     kinds: kinds[..=step].to_vec(),
                                     endpoint,
-                                },
+                                }),
                             });
                             if let Some(named) = slot.named {
                                 self.values.note_named(identity, named)?;
@@ -1318,7 +1495,11 @@ impl State<'_> {
             }
             return Ok(Some(places));
         }
-        let Some(named) = self.reference_named(content, &mut HashMap::new())? else {
+        let named = match of {
+            Of::Places => self.reference_named(content, &mut HashMap::new())?,
+            Of::KeySets => Some(Named::Value(CheckedType::KeySet)),
+        };
+        let Some(named) = named else {
             return Ok(None);
         };
         let mut prefix: Option<(Vec<StepKind>, Vec<Slot>)> = None;
@@ -1347,7 +1528,7 @@ impl State<'_> {
         let mut path = rebuilt(&kinds, slots.iter().filter_map(|slot| slot.offset).collect())?;
         let identity = self.values.intern(Node::Target {
             content,
-            part: TargetPart::Tail,
+            part: of.part(TargetPart::Tail),
         });
         self.values.note_named(identity, named)?;
         path.push(Raw::Tail(identity));

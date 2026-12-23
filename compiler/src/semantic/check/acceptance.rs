@@ -921,43 +921,8 @@ impl<'unit> TypeContext<'unit> {
                     mechanical_fix: super::held::REPAIR.to_owned(),
                 }
             }
-            (SemanticRule::Eff5, ObligationFamily::CallSeparation(query)) => {
-                let separation = function
-                    .call_separations
-                    .get(query as usize)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                let mechanical_fix = repairs::call_separation(
-                    separation.positions.first().copied(),
-                    separation.one_argument,
-                );
-                SemanticIssueKind::UndischargedCallSeparation {
-                    residual,
-                    mechanical_fix: mechanical_fix.to_owned(),
-                }
-            }
-            (SemanticRule::Op11, ObligationFamily::ExchangeSeparation(_)) => {
-                SemanticIssueKind::UndischargedCallSeparation {
-                    residual,
-                    mechanical_fix: "prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation".to_owned(),
-                }
-            }
-            (SemanticRule::Share2, ObligationFamily::AtomicTargetSeparation(_)) => {
-                SemanticIssueKind::UndischargedCallSeparation {
-                    residual,
-                    mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
-                }
-            }
-            (SemanticRule::Ref2, ObligationFamily::ReferencePreservation(query)) => {
-                let use_site = function
-                    .call_separations
-                    .get(query as usize)
-                    .and_then(|query| query.reference_use.as_ref())
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                SemanticIssueKind::InvalidReferenceUse {
-                    binder: use_site.binder.clone(),
-                    event: use_site.event,
-                    mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
-                }
+            (SemanticRule::Eff5 | SemanticRule::Op11 | SemanticRule::Share2 | SemanticRule::Ref2, family) => {
+                separation_kind(function, rule, family, residual)?
             }
             (SemanticRule::Ref4, ObligationFamily::RangeFormation) => {
                 SemanticIssueKind::UndischargedRangeFormationObligation {
@@ -1320,4 +1285,55 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(editable)
     }
+}
+
+/// What a question about two places left unproved reports, `residual` being
+/// what of it is not proved.
+pub(super) fn separation_kind(
+    function: &CheckedFunction,
+    rule: SemanticRule,
+    family: ObligationFamily,
+    residual: String,
+) -> Result<SemanticIssueKind, CheckStop> {
+    Ok(match (rule, family) {
+        (SemanticRule::Eff5, ObligationFamily::CallSeparation(query)) => {
+            let separation = function
+                .call_separations
+                .get(query as usize)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let mechanical_fix = repairs::call_separation(
+                separation.positions.first().copied(),
+                separation.one_argument,
+            );
+            SemanticIssueKind::UndischargedCallSeparation {
+                residual,
+                mechanical_fix: mechanical_fix.to_owned(),
+            }
+        }
+        (SemanticRule::Op11, ObligationFamily::ExchangeSeparation(_)) => {
+            SemanticIssueKind::UndischargedCallSeparation {
+                residual,
+                mechanical_fix: "prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation".to_owned(),
+            }
+        }
+        (SemanticRule::Share2, ObligationFamily::AtomicTargetSeparation(_)) => {
+            SemanticIssueKind::UndischargedCallSeparation {
+                residual,
+                mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
+            }
+        }
+        (SemanticRule::Ref2, ObligationFamily::ReferencePreservation(query)) => {
+            let use_site = function
+                .call_separations
+                .get(query as usize)
+                .and_then(|query| query.reference_use.as_ref())
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            SemanticIssueKind::InvalidReferenceUse {
+                binder: use_site.binder.clone(),
+                event: use_site.event,
+                mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
+            }
+        }
+        _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
+    })
 }

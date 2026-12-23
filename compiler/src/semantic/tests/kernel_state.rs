@@ -619,7 +619,7 @@ fn unknown_steps_overlap_all_but_what_a_prefix_or_a_suffix_separates() {
     assert_eq!(compare(&[Step::Field(0)], &below(0, one, 0)), certain(Meet::Prefix));
     assert_eq!(compare(&below(0, one, 0), &[Step::Field(0)]), certain(Meet::Below(1)));
     assert_eq!(
-        position(Step::Tail(one), Step::Tail(one), &|_| false, |_, _| Err("no condition is asked")),
+        position(Step::Tail(one), Step::Tail(one), [None, None], &|_| false, |_, _| Err("no condition is asked")),
         Ok(Position::Meet {
             surely: false,
             on: false,
@@ -798,9 +798,18 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
     with_state_of(items, "calls", |kept, state| {
         let s = root(&kept.form, storage(let_binding(&kept.function, 2)));
         let t = root(&kept.form, storage(let_binding(&kept.function, 3)));
-        let (point, _) = instructions(&kept.form)
+        let (point, through) = instructions(&kept.form)
             .into_iter()
-            .find(|(_, instruction)| matches!(instruction, IrAnalysisInstruction::Call { .. }))
+            .find_map(|(point, instruction)| match instruction {
+                IrAnalysisInstruction::Call { call, .. } => Some((
+                    point,
+                    call.arguments
+                        .iter()
+                        .map(|argument| Through::Value(argument.value))
+                        .collect::<Vec<_>>(),
+                )),
+                _ => None,
+            })
             .expect("the call of carry");
         let accesses = state.accesses(point).expect("the call's accesses");
         assert_eq!(
@@ -810,11 +819,13 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
                     kind: AccessKind::Read,
                     place: state.accessed(s, &[Step::Field(1)]),
                     argument: Some(0),
+                    through: through[0],
                 },
                 Access {
                     kind: AccessKind::Write,
                     place: state.accessed(t, &[Step::Field(0)]),
                     argument: Some(1),
+                    through: through[1],
                 },
             ],
             "carry(from: &s, to: &t) reads s.b and writes t.a"
