@@ -1041,6 +1041,7 @@ pub(crate) fn launch(
     // has any. Whether one with no formed relation has a record is not
     // known, so it is listed as unformed.
     let recorded = !walk.guarded(point, RecordKind::CallRequirement).is_empty();
+    let listed = walk.sources.unformed.len();
     for contract in contracts.requirements(call.callee) {
         let range = matches!(contract.formed, Ok(FormedRelation::Forall(_)));
         if recorded && matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
@@ -1059,6 +1060,12 @@ pub(crate) fn launch(
             }
             Err(unsupported) => walk.sources.unformed.push(unsupported),
         }
+    }
+    // A requirement is no fact. In an iteration judged alone one that cannot
+    // be judged matters only to what the call ensures, which [`deliver`]
+    // decides [PAR-1].
+    if walk.context.alone.is_some() {
+        walk.sources.unformed.truncate(listed);
     }
     crate::semantic::kernel::invariant::boundary::launch(walk, state, derivation, point, call)
 }
