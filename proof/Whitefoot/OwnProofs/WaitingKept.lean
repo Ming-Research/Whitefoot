@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.CallSteps
+import Whitefoot.OwnProofs.CallEntry
 import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.ExitActs
 import Whitefoot.OwnProofs.ExitBinderSet
