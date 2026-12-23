@@ -24,7 +24,7 @@ namespace StartedCalls
 open Kernel Fixture
 
 /-- What the checks of a symbolic code found. -/
-private structure Found where
+structure Found where
   flow : List SourcePt := []
   missing : List (SPt × String) := []
   unformed : List (SPt × String) := []
@@ -32,7 +32,7 @@ private structure Found where
   rejected : List (String × Option Nat) := []
   deriving BEq, Repr
 
-private def found {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
+def found {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : Found :=
   let states := statesOf c derives
   { flow := incompleteFlow prm src c states
@@ -43,7 +43,7 @@ private def found {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ)
         | .holds .requirement i _ _ => some i
         | _ => none) }
 
-private def compared (what : String) (got want : Found) : List String :=
+def compared (what : String) (got want : Found) : List String :=
   if got == want then [] else [s!"{what}: found {repr got}, not {repr want}"]
 
 /-! ## Programs with contracts -/
@@ -56,12 +56,12 @@ private def decls := "fn gate(x: u8) -> out: u8 pure waits contract {\n  ensures
   "fn need(v: u8) -> r: u8 pure waits contract {\n  requires v >= 5_u8;\n} {\n  return v;\n}\n\n"
 
 /-- The body of `start`, which knows nothing of its parameter `a`. -/
-private def program (body : List String) : String :=
+def program (body : List String) : String :=
   decls ++ "fn start(a: u8) -> total: u8 pure waits {\n" ++ "".intercalate (body.map (· ++ "\n")) ++ "  return a;\n}\n\n" ++
   "fn main() -> status: std::process::ExitStatus pure waits {\n  let total = start(a: 7_u8);\n" ++
   "  return std::process::exit_status(code: total);\n}\n"
 
-private def foundIn (text : String) : Option Found :=
+def foundIn (text : String) : Option Found :=
   (DeclaredPlaces.treeOf text).map fun tree =>
     let src := readSource tree
     let d := typeDeclsOf tree
@@ -80,7 +80,7 @@ private def Case.failures (t : Case) : List String :=
 
 private def boundUnmet := program ["  let q = spawn need(v: a);", "  let t = q;"]
 
-private def eatDecl := "fn eat(token: Token) -> done: unit pure waits {\n  let n = token.number;\n  return unit;\n}\n\n"
+def eatDecl := "fn eat(token: Token) -> done: unit pure waits {\n  let n = token.number;\n  return unit;\n}\n\n"
 
 private def cases : List Case := [
   { what := "bound start, requirement unmet", text := boundUnmet, rejects := some "[0].0 call" },
@@ -109,7 +109,7 @@ private def cases : List Case := [
     text := DeclaredPlaces.program (DeclaredPlaces.purseDecl ++ eatDecl)
       ["  let s = make_purse(first: 6_u64);", "  spawn eat(token: move s.token);"] }]
 
-private def report (what : String) (bad : List String) : IO Unit :=
+def report (what : String) (bad : List String) : IO Unit :=
   unless bad.isEmpty do throw (IO.userError (what ++ ":\n" ++ "\n".intercalate bad))
 
 #eval report "started calls" (cases.flatMap Case.failures)
