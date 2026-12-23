@@ -131,6 +131,11 @@ import Whitefoot.StateProof.ReadMap.Norm
 import Whitefoot.StateProof.ReadMap.Read
 import Whitefoot.StateProof.ReadMap.Clause
 import Whitefoot.StateProof.ReadMap
+import Whitefoot.StateProof.Frozen
+import Whitefoot.StateProof.FrozenValue
+import Whitefoot.StateProof.ReadKey
+import Whitefoot.StateProof.PointReads
+import Whitefoot.StateProof.ValuesFor
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.JoinStages
 import Whitefoot.StateProof.Join
@@ -307,6 +312,7 @@ import Whitefoot.ConcurrencyProof.JoinChildSources
 import Whitefoot.ConcurrencyProof.JoinChildLocal
 import Whitefoot.ConcurrencyProof.JoinLaunchInputs
 import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+import Whitefoot.ConcurrencyProof.SoloAccessesApart
 import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinObjects
 import Whitefoot.ConcurrencyProof.ObjectRoots
@@ -518,6 +524,7 @@ import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
+import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.Aliasing
