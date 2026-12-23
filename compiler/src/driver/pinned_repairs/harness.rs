@@ -360,7 +360,8 @@ pub(super) fn run() -> &'static Run {
 
 /// Every pair the draft's rules judge: those of its shared-state rules, of
 /// its relation formation, of the new checker's answers, of its limit on
-/// carried invariants and of a type that contains itself.
+/// carried invariants, of a type that contains itself and of the references a
+/// loop header describes.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
