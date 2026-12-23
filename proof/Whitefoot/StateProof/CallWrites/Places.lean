@@ -139,8 +139,11 @@ theorem Changed.value {W : Place → Prop} {s t : Store} (C : Changed W s t) {z 
     (h : ∀ q, W q → q.overlaps z = false) : ownedAt t z = ownedAt s z := by
   rw [ownedAt_eq, ownedAt_eq, C.frame z h]
 
-theorem ancestors_shape {s t : Store} {q : Place} (h : ancestorsKept s t q = true) {z : Place}
-    (hz : z.covers q = true) (hne : z ≠ q) : (ownedAt t z).map Owned.shape = (ownedAt s z).map Owned.shape := by
+/-- Above a written place both stores hold an aggregate of one variant and
+one size. -/
+theorem ancestors_agg {s t : Store} {q : Place} (h : ancestorsKept s t q = true) {z : Place}
+    (hz : z.covers q = true) (hne : z ≠ q) : ∃ hp tg ps qs, ownedAt s z = some (.agg hp tg ps) ∧
+      ownedAt t z = some (.agg hp tg qs) ∧ ps.length = qs.length := by
   obtain ⟨r, rfl⟩ := covers_split hz
   have hr : r ≠ [] := by
     intro he
@@ -163,8 +166,14 @@ theorem ancestors_shape {s t : Store} {q : Place} (h : ancestorsKept s t q = tru
     simp only [Bool.and_eq_true, beq_iff_eq] at h1
     obtain ⟨⟨rfl, rfl⟩, h4⟩ := h1
     rw [h2, h3]
-    simp only [ownedOf, Option.map_some, Owned.shape, h4]
+    exact ⟨_, _, _, _, rfl, rfl, h4⟩
   · cases h1
+
+theorem ancestors_shape {s t : Store} {q : Place} (h : ancestorsKept s t q = true) {z : Place}
+    (hz : z.covers q = true) (hne : z ≠ q) : (ownedAt t z).map Owned.shape = (ownedAt s z).map Owned.shape := by
+  obtain ⟨hp, tg, ps, qs, h1, h2, h3⟩ := ancestors_agg h hz hne
+  rw [h1, h2]
+  simp only [Option.map_some, Owned.shape, h3]
 
 /-- A place no written place covers keeps the shape of its value. -/
 theorem Changed.shape {W : Place → Prop} {s t : Store} (C : Changed W s t) {z : Place}
@@ -181,6 +190,28 @@ theorem Changed.shape {W : Place → Prop} {s t : Store} (C : Changed W s t) {z 
     cases hc : z.covers q with
     | false => rfl
     | true => exact absurd ⟨q, hw, hc⟩ hq
+
+/-- A place no written place covers keeps whether it holds a value, and the
+types whose range the value lies in. -/
+theorem Changed.ranged {W : Place → Prop} {s t : Store} (C : Changed W s t) {z : Place}
+    (h : ∀ q, W q → q.covers z = false) : (ownedAt t z).isSome = (ownedAt s z).isSome ∧
+      ∀ ty : σ.Ty, (ownedAt t z).all (fun w => inTypeRange σ (.owned w) ty) =
+        (ownedAt s z).all (fun w => inTypeRange σ (.owned w) ty) := by
+  by_cases hq : ∃ q, W q ∧ z.covers q = true
+  · obtain ⟨q, hw, hc⟩ := hq
+    obtain ⟨hp, tg, ps, qs, h1, h2, _⟩ := ancestors_agg (C.above q hw) hc fun he => by
+      have := h q hw
+      rw [← he, covers_self] at this
+      cases this
+    rw [h1, h2]
+    exact ⟨rfl, fun ty => inRange_tag (t := tg) ty rfl rfl⟩
+  · rw [C.value fun q hw => ?_]
+    · exact ⟨rfl, fun _ => rfl⟩
+    · unfold Place.overlaps
+      rw [h q hw, Bool.false_or]
+      cases hc : z.covers q with
+      | false => rfl
+      | true => exact absurd ⟨q, hw, hc⟩ hq
 
 theorem Changed.shape_at {W : Place → Prop} {s t : Store} (C : Changed W s t) {c : Held} {x : Path}
     (h : ∀ z, placeOf c x = some z → ∀ q, W q → q.covers z = false) :

@@ -233,6 +233,8 @@ structure Returned (st : State σ) (info : CallInfo σ) (u : SValuation) (a a' :
   same : a.sameBut a'
   one : ∀ e ∈ callWrites σ info st.canon, ∃ t ps, chosenTargets st u e = [t] ∧
     rowPlaces σ st u a.store e.1 t e.2 = some ps
+  attributed : ∀ e ∈ callWrites σ info st.canon, ∀ t ps, chosenTargets st u e = [t] →
+    rowPlaces σ st u a.store e.1 t e.2 = some ps → ∀ z ∈ ps, attributedWrite st a t.root z = true
   changed : Changed (WrittenAt st info u a.store) a.store a'.store
   others : ∀ r z, OtherAt st info u a.store r z → ∃ root, root ≠ r ∧ PlaceApart st a root z ∧ PlaceApart st a' root z
   shown : shownAlike σ st u a a' (callPlaces σ st info u a.store) = true
@@ -257,14 +259,20 @@ theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a
     unfold rowPlaces
     simp only [hsel, he, hp]
   have hone : ∀ e ∈ callWrites σ info st.canon, ∃ t ps, chosenTargets st u e = [t] ∧
-      rowPlaces σ st u a.store e.1 t e.2 = some ps ∧ ∀ q ∈ ps, PlaceApart st a t.root q ∧ PlaceApart st a' t.root q ∧
-        ancestorsKept a.store a'.store q = true := by
+      rowPlaces σ st u a.store e.1 t e.2 = some ps ∧ ∀ q ∈ ps, attributedWrite st a t.root q = true ∧
+        PlaceApart st a t.root q ∧ PlaceApart st a' t.root q ∧ ancestorsKept a.store a'.store q = true := by
     intro e hm
     obtain ⟨t, ps, h1, h2, h3⟩ := hwrites e hm
-    exact ⟨t, ps, (hchosen e).trans h1, (hrows _ _ _).trans h2, fun q hq => (h3 q hq).2⟩
-  refine ⟨hsame, fun e hm => ?_, ⟨fun z hz => ?_, ?_⟩, ?_, ?_, htyped⟩
+    exact ⟨t, ps, (hchosen e).trans h1, (hrows _ _ _).trans h2, h3⟩
+  refine ⟨hsame, fun e hm => ?_, fun e hm t ps h1 h2 q hq => ?_, ⟨fun z hz => ?_, ?_⟩, ?_, ?_, htyped⟩
   · obtain ⟨t, ps, h1, h2, _⟩ := hone e hm
     exact ⟨t, ps, h1, h2⟩
+  · obtain ⟨t', ps', h1', h2', h3⟩ := hone e hm
+    rw [h1] at h1'
+    cases h1'
+    rw [h2] at h2'
+    cases h2'
+    exact (h3 q hq).1
   · refine hframe z fun e hm t htm hst qs hqs q hq hov => ?_
     obtain ⟨t', ps, h1, h2, _⟩ := hone e hm
     have h3 : t ∈ chosenTargets st u e := by
@@ -281,14 +289,14 @@ theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a
     cases h1'
     rw [h2] at h2'
     cases h2'
-    exact (h3 q hq).2.2
+    exact (h3 q hq).2.2.2
   · rintro r q ⟨e, hm, t, ps, h1, h2, hne, hq⟩
     obtain ⟨t', ps', h1', h2', h3⟩ := hone e hm
     rw [h1] at h1'
     cases h1'
     rw [h2] at h2'
     cases h2'
-    exact ⟨t.root, hne, (h3 q hq).1, (h3 q hq).2.1⟩
+    exact ⟨t.root, hne, (h3 q hq).2.1, (h3 q hq).2.2.1⟩
   · have hpl : callPlaces σ st info u a.store = callPlaces σ st info v a.store := by
       have hf : RefTarget.selected u (evalAll σ u st) = RefTarget.selected v (evalAll σ v st) := funext hsel
       unfold callPlaces
@@ -370,7 +378,7 @@ theorem written_agrees (laws : StateLaws σ) {st S : State σ} {info : CallInfo 
     · rw [h1] at hafter
       have hn : contentValue (evalAll σ u S) n = none := by rw [contentValue_eq, h2, h1]
       refine formal_after laws hw R.same hc hr C hm hf ((hformal r).trans hf) F hnv hnt R.typed (fun b es he => ?_)
-        fun reg _ => by rw [hn, ← hafter]
+        (fun _ _ => by rw [hn, ← hafter]; exact ⟨rfl, rfl, rfl⟩) fun reg _ => by rw [hn, ← hafter]
       rw [he] at hafter
       cases hafter
     · rw [h2] at hafter
@@ -395,9 +403,32 @@ theorem written_agrees (laws : StateLaws σ) {st S : State σ} {info : CallInfo 
         rw [shapeAt_nil, shapeAt_nil] at h6
         exact Option.some.inj h6
       refine formal_after laws hw R.same hc hr C hm hf ((hformal r).trans hf) F hnv hnt R.typed (fun b es he => ?_)
-        fun reg hreg => ?_
+        (fun hnr hreg => ?_) fun reg hreg => ?_
       · obtain ⟨h4, h5⟩ := hshape b es he
         exact ⟨m, hn, by rw [← (shape_parts h4).2]; exact h5⟩
+      · rw [hn, ← hafter]
+        have hpm : inTypeRange σ (.owned m) ty = true ∧ inTypeRange σ (.owned p) ty = true := by
+          by_cases hwhole : PathAt st info u a.store r []
+          · have hmp := M.under [] [] hwhole (List.prefix_refl _)
+            rw [Writes.at_nil, Writes.at_nil] at hmp
+            rw [Option.some.inj hmp]
+            obtain ⟨e, he, t, ps, g1, g2, g3, z, hz, hq⟩ := hwhole
+            have hat := R.attributed e he t ps g1 g2 z hz
+            rw [g3] at hat
+            have h := whole_range laws hc hr R.same hm hf F hnr (K.path e.1 z [] hq) hat R.typed hafter.symm
+            exact ⟨h, h⟩
+          · obtain ⟨x, hxq⟩ := hx
+            obtain ⟨g1, g2⟩ := (T x hxq).above [] List.nil_prefix fun he => hwhole (by rw [he]; exact hxq)
+            have g3 := M.above [] fun q hq hpre => hwhole (by rw [← List.prefix_nil.1 hpre]; exact hq)
+            rw [shapeAt_nil] at g1 g2 g3
+            rw [shapeAt_nil] at g1 g3
+            obtain ⟨tg, hwt⟩ := shape_tag (show w.shape.isSome = true from g2)
+            have hp1 : p.tag? = some tg := (shape_parts (Option.some.inj g1)).1.symm.trans hwt
+            have hm1 : m.tag? = some tg := (shape_parts (Option.some.inj g3)).1.trans hwt
+            obtain ⟨_, hv0, _⟩ := F.plain hnr (observed_some hreg)
+            rw [ho] at hv0
+            exact ⟨(inRange_tag ty hm1 hwt).trans hv0, (inRange_tag ty hp1 hwt).trans hv0⟩
+        exact ⟨rfl, hpm.1, hpm.2⟩
       · rw [hn, ← hafter]
         refine (region_alike laws F.held _ reg (fun b es he => ?_) fun part hpart z hz => ?_).symm
         · obtain ⟨h4, h5⟩ := hshape b es he

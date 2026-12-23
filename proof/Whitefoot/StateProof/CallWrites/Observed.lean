@@ -27,6 +27,11 @@ def Alike (A B : Option Owned) (part : ObservedPart) : Prop :=
 theorem shape_parts {a b : Owned} (h : a.shape = b.shape) : a.tag? = b.tag? ∧ a.partCount = b.partCount := by
   cases a <;> cases b <;> simp_all [Owned.shape, Owned.tag?, Owned.partCount]
 
+theorem shape_tag {a : Owned} (h : a.shape.isSome = true) : ∃ t, a.tag? = some t := by
+  cases a with
+  | agg _ t _ => exact ⟨t, rfl⟩
+  | _ => cases h
+
 theorem at_append (w : Option Owned) (p q : Path) :
     (w.bind fun x => x.at? (p ++ q)) = (w.bind fun x => x.at? p).bind fun x => x.at? q := by
   cases w with
@@ -37,8 +42,9 @@ theorem at_append (w : Option Owned) (p q : Path) :
 theorem words_alike (laws : StateLaws σ) {A B : Option Owned} {base : Path} {ty : σ.Ty} {a b : Owned}
     (hA : (A.bind fun x => x.at? base) = some a) (hB : (B.bind fun x => x.at? base) = some b)
     (hs : a.shape = b.shape) (q : LayoutQuery)
-    (H : ∀ x ∈ layoutWords σ base ty a q, Alike A B x) :
-    SameLayout σ ty a b q ∧ layoutWords σ base ty b q = layoutWords σ base ty a q := by
+    (H : ∀ x ∈ layoutWords σ false base ty (some a) q, Alike A B x) :
+    SameLayout σ ty a b q ∧ layoutWords σ false base ty (some b) q = layoutWords σ false base ty (some a) q := by
+  rw [layoutWords_list] at H
   have hv : ∀ p ∈ layoutPaths σ ty a q, a.at? p = b.at? p := by
     intro p hp
     have h := (H _ (List.mem_map.2 ⟨p, hp, rfl⟩)).2 rfl
@@ -47,8 +53,7 @@ theorem words_alike (laws : StateLaws σ) {A B : Option Owned} {base : Path} {ty
     exact h
   have hl := laws.layout_stable ty a b q (shape_parts hs).1 (shape_parts hs).2 hv
   refine ⟨hl, ?_⟩
-  unfold layoutWords
-  rw [← hl.1]
+  rw [layoutWords_list, layoutWords_list, ← hl.1]
   apply List.map_congr_left
   intro p hp
   rw [hv p hp]
@@ -64,7 +69,7 @@ theorem index_alike (laws : StateLaws σ) (i : String → Option Int) {o : Obser
     observePath σ i (.index z :: o) base ty (some b) false =
       observePath σ i (.index z :: o) base ty (some a) false := by
   cases he : σ.element ty with
-  | none => rw [observe_index_untyped i z o base ty _ _ he, observe_index_untyped i z o base ty _ _ he]
+  | none => rw [step_index_none i z o base ty _ _ he, step_index_none i z o base ty _ _ he]
   | some el =>
     rw [observe_index i z o base ty el a he] at H
     rw [observe_index i z o base ty el a he, observe_index i z o base ty el b he]
@@ -149,6 +154,23 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
             dsimp only at hl ⊢
             rw [flat_congr l fun j hj => hindex (Int.ofNat j) fun part hp =>
               hl part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hj, hp⟩))]
+        have hstored : ∀ k, (∀ part ∈ storedParts σ i o base ty (some a) false k, Alike A B part) →
+            storedParts σ i o base ty (some b) false k = storedParts σ i o base ty (some a) false k := by
+          intro k hk
+          cases he : σ.element ty with
+          | none => rw [stored_none i o base ty _ _ k he, stored_none i o base ty _ _ k he]
+          | some el =>
+            rw [stored_whole i o base ty el a k he] at hk
+            rw [stored_whole i o base ty el b k he, stored_whole i o base ty el a k he]
+            exact congrArg (List.cons _) (under' _ el fun part hp => hk part (List.mem_cons_of_mem _ hp))
+        have hslots : ∀ l : Option (List Nat), (∀ part ∈ slotsPart σ i o base ty a l, Alike A B part) →
+            slotsPart σ i o base ty b l = slotsPart σ i o base ty a l := by
+          intro l hl
+          cases l with
+          | none => rfl
+          | some l =>
+            exact congrArg (List.cons _) (flat_congr l fun k hk => hstored k fun part hp =>
+              hl part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, hk, hp⟩)))
         cases s with
         | missing => rw [observe_missing, observe_missing]
         | field f =>
@@ -205,9 +227,9 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
           · have hi' : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi' h => hi ⟨lo, hi', h⟩
             rw [observe_group i sel o base ty _ hi'] at H
             rw [observe_group i sel o base ty _ hi', observe_group i sel o base ty _ hi']
-            obtain ⟨hl, hw⟩ := hwords (.offsets sel) fun x hx => H x (List.mem_append_left _ hx)
-            have hl' : σ.rowOffsets ty a sel i = σ.rowOffsets ty b sel i := hl.2 i
-            rw [hw, ← hl', hoffsets _ fun x hx => H x (List.mem_append_right _ hx)]
+            obtain ⟨hl, hw⟩ := hwords (.rowSlots sel) fun x hx => H x (List.mem_append_left _ hx)
+            have hl' : σ.rowSlots ty a sel i = σ.rowSlots ty b sel i := hl.2 i
+            rw [hw, ← hl', hslots _ fun x hx => H x (List.mem_append_right _ hx)]
 
 /-- An observation of a whole content. -/
 theorem observe_alike_whole (laws : StateLaws σ) (i : String → Option Int) (o : ObservationPath) (ty : σ.Ty)
@@ -300,8 +322,166 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
       · have hi' : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi' h => hi ⟨lo, hi', h⟩
         rw [observe_group_range i sel o [] ty _ hi'] at H
         rw [observe_group_range i sel o [] ty _ hi', observe_group_range i sel o [] ty _ hi',
-          ← laws.projection_offsets ty el a b sel i he hcount]
+          ← laws.projection_row_slots ty el a b sel i he hcount]
         exact hoffsets _ H
+
+/-- An observation that shows contents at the place it starts from takes no
+step. -/
+theorem terminal_whole (laws : StateLaws σ) (i : String → Option Int) : ∀ (o : ObservationPath) (base : Path)
+    (ty : σ.Ty) (w : Option Owned), ∀ x ∈ observePath σ i o base ty w false, x.support = false → x.path = base → o = []
+  | [], _, _, _, _, _, _, _ => rfl
+  | s :: o, base, ty, w, x, hx, hsup, hpath => by
+    exfalso
+    have hno : ∀ y : ObservedPart, y.support = true → x = y → False := by
+      intro y hy he
+      rw [he, hy] at hsup
+      cases hsup
+    have hbelow : ∀ (t : Path) (el : σ.Ty) (w' : Option Owned), t ≠ [] →
+        x ∈ observePath σ i o (base ++ t) el w' false → False := by
+      intro t el w' ht h
+      have h1 := observe_prefix i o _ _ _ x h
+      rw [hpath] at h1
+      have h2 := h1.length_le
+      rw [List.length_append] at h2
+      have h3 := List.length_pos_iff.2 ht
+      omega
+    have hindex : ∀ z a, x ∈ observePath σ i (.index z :: o) base ty (some a) false → False := by
+      intro z a hy
+      cases he : σ.element ty with
+      | none =>
+        rw [step_index_none i z o base ty _ _ he, List.mem_singleton] at hy
+        exact hno _ rfl hy
+      | some el =>
+        rw [observe_index i z o base ty el a he] at hy
+        rcases List.mem_append.1 hy with h | h
+        · exact hno x (layoutWords_marks base ty a (.slot z) x h).2 rfl
+        · cases hk : σ.slot ty a z with
+          | none =>
+            rw [hk] at h
+            exact hno _ rfl (List.mem_singleton.1 h)
+          | some k =>
+            rw [hk] at h
+            rcases List.mem_cons.1 h with h | h
+            · exact hno _ rfl h
+            · exact hbelow _ _ _ (slotPath_ne_nil _ _) h
+    have hoff : ∀ a off, x ∈ offsetsPart σ i o base ty a false off → False := by
+      intro a off hy
+      cases off with
+      | none => exact hno _ rfl (List.mem_singleton.1 hy)
+      | some l =>
+        rcases List.mem_cons.1 hy with h | h
+        · exact hno _ rfl h
+        · obtain ⟨j, _, hj⟩ := List.mem_flatMap.1 h
+          exact hindex _ a hj
+    have hslots : ∀ a ks, x ∈ slotsPart σ i o base ty a ks → False := by
+      intro a ks hy
+      cases ks with
+      | none => exact hno _ rfl (List.mem_singleton.1 hy)
+      | some l =>
+        rcases List.mem_cons.1 hy with h | h
+        · exact hno _ rfl h
+        · obtain ⟨k, _, hk⟩ := List.mem_flatMap.1 h
+          cases he : σ.element ty with
+          | none =>
+            rw [stored_none i o base ty _ _ _ he, List.mem_singleton] at hk
+            exact hno _ rfl hk
+          | some el =>
+            rw [stored_whole i o base ty el a k he] at hk
+            rcases List.mem_cons.1 hk with h | h
+            · exact hno _ rfl h
+            · exact hbelow _ _ _ (slotPath_ne_nil _ _) h
+    cases s with
+    | missing =>
+      rw [observe_missing, List.mem_singleton] at hx
+      exact hno _ rfl hx
+    | field f =>
+      cases hf : σ.field ty f with
+      | none =>
+        rw [observePath] at hx
+        simp only [hf, List.mem_singleton] at hx
+        exact hno _ rfl hx
+      | some e =>
+        rw [observe_field i f o base ty e.2 e.1 w hf] at hx
+        split at hx
+        · exact hbelow _ _ _ (List.cons_ne_nil _ _) hx
+        · exact hno _ rfl (List.mem_singleton.1 hx)
+    | payload u f =>
+      cases hv : σ.variants ty with
+      | none =>
+        rw [observePath] at hx
+        simp only [hv, List.mem_singleton] at hx
+        exact hno _ rfl hx
+      | some vs =>
+        cases hf : σ.payloadField ty u f with
+        | none =>
+          rw [observePath] at hx
+          simp only [hv, hf, List.mem_singleton] at hx
+          exact hno _ rfl hx
+        | some e =>
+          rw [observe_payload i u f o base ty e.2 e.1 vs w hv hf] at hx
+          rcases List.mem_cons.1 hx with h | h
+          · exact hno _ rfl h
+          · split at h
+            · exact hbelow _ _ _ (List.cons_ne_nil _ _) h
+            · cases h
+    | index z =>
+      cases w with
+      | none =>
+        rw [observe_index_none, List.mem_singleton] at hx
+        exact hno _ rfl hx
+      | some a => exact hindex z a hx
+    | measure m =>
+      cases w with
+      | none =>
+        rw [step_measure] at hx
+        rcases List.mem_append.1 hx with h | h
+        · exact nomatch (show x ∈ ([] : List ObservedPart) from h)
+        · exact hno _ rfl (List.mem_singleton.1 h)
+      | some a =>
+        rw [observe_measure] at hx
+        rcases List.mem_append.1 hx with h | h
+        · exact hno x (layoutWords_marks base ty a _ x h).2 rfl
+        · have e := List.mem_singleton.1 h
+          cases hq : σ.measurePath ty a m with
+          | none =>
+            rw [hq] at e
+            exact hno _ rfl e
+          | some q =>
+            rw [hq] at e
+            have h1 : base ++ q = base := (congrArg ObservedPart.path e).symm.trans hpath
+            have h2 := congrArg List.length h1
+            rw [List.length_append] at h2
+            have h3 : q = [] := List.length_eq_zero_iff.1 (by omega)
+            exact laws.measure_inside ty a m (by rw [hq, h3])
+    | every =>
+      cases w with
+      | none =>
+        simp only [observePath] at hx
+        rcases List.mem_cons.1 (show x ∈ _ :: List.flatMap _ (List.range 0) from hx) with h | h
+        · exact hno _ rfl h
+        · cases h
+      | some a =>
+        rw [observe_every] at hx
+        rcases List.mem_append.1 hx with h | h
+        · exact hno x (layoutWords_marks base ty a _ x h).2 rfl
+        · rcases List.mem_cons.1 h with h | h
+          · exact hno _ rfl h
+          · obtain ⟨j, _, hj⟩ := List.mem_flatMap.1 h
+            exact hindex _ a hj
+    | group sel =>
+      cases w with
+      | none =>
+        rw [observe_group_none, List.mem_singleton] at hx
+        exact hno _ rfl hx
+      | some a =>
+        by_cases hs : ∃ lo hi, sel = .interval lo hi
+        · obtain ⟨lo, hi, rfl⟩ := hs
+          rw [observe_interval] at hx
+          exact hoff a _ hx
+        · rw [observe_group i sel o base ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
+          rcases List.mem_append.1 hx with h | h
+          · exact hno x (layoutWords_marks base ty a _ x h).2 rfl
+          · exact hslots a _ h
 
 end CallWrites
 end StateProof

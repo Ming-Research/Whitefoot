@@ -468,8 +468,9 @@ theorem fold_reached (laws : StateLaws σ) {st : State σ} (w : WF st) {info : C
       · exact Or.inr ⟨e', List.mem_cons_of_mem _ he', h⟩
     · rintro (h | ⟨e', he', h⟩)
       · exact Or.inl (Or.inl h)
-      · rcases List.mem_cons.1 he' with rfl | he'
-        · exact Or.inl (Or.inr h)
+      · rcases List.mem_cons.1 he' with hee | he'
+        · rw [hee] at h
+          exact Or.inl (Or.inr h)
         · exact Or.inr ⟨e', he', h⟩
 
 end CallWrites

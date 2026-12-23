@@ -10135,13 +10135,14 @@ def placesOf {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValu
   (callWrites σ info st.canon).map fun w =>
     (st.singleTarget w.1).bind fun t => rowPlaces σ st v a.store w.1 t w.2
 
-/-- The word layout of `IndexSupport` with the window part `last`. -/
+/-- The word layout of `IndexSupport`, whose word 0 is the length, with the
+slots of all elements and of the window part `last`. -/
 def layout (rows : List (String × RowRegion)) : StateSetting :=
   { IndexSupport.layout with
     rowWrites := fun _ => rows
-    rowOffsets := fun _ w sel _ => if sel == .window "last" then
-        (IndexSupport.lengthWord w).bind fun n => if 0 < n then some [(n - 1).toNat] else none
-      else none }
+    rowSlots := fun ty w sel idx => if sel == .window "last" then
+        (IndexSupport.lengthWord w).bind fun n => if 0 < n then some [n.toNat] else none
+      else WriteGaps.everySlot IndexSupport.layout.toRelSetting ty w sel idx }
 
 def arrival {rows : List (String × RowRegion)} (w : Owned) : ArrivalAt (layout rows) :=
   let s := storeOf [("xs", .owned w)]
@@ -10477,11 +10478,9 @@ def rows : List (String × RowRegion) :=
   [("p", { path := [], selection := .window "next" }), ("p", { path := [], selection := .measure "len" })]
 def env : StateSetting :=
   { layout rows with
-    toRelSetting := { (layout rows).toRelSetting with
-      slot := fun _ a z => if 0 ≤ z ∧ z.toNat + 1 < a.partCount then some (z.toNat + 1) else none }
-    rowOffsets := fun _ w sel _ => if sel == .window "next" then
-        (IndexSupport.lengthWord w).map fun n => [n.toNat]
-      else none }
+    rowSlots := fun ty w sel idx => if sel == .window "next" then
+        (IndexSupport.lengthWord w).map fun n => [n.toNat + 1]
+      else (layout rows).rowSlots ty w sel idx }
 def info : CallInfo env :=
   { callee := "append", values := [], refs := [("p", "&p")], ctx := { params := [("p", T.ref (T.arr u64))] },
     contract := { params := ["p"], result := "out", requires := [], ensures := [] },
@@ -10510,6 +10509,44 @@ def covers (version : Owned) : Bool :=
   !returned later info (v (before (some (u 8)))) (a (before none)) (a post) && !covers (before (some (u 8)))
 
 end Appended
+
+/-! A referent whose measure is stored as the whole value, and a call that
+writes only the measure. The function observes the measure, which says
+nothing of the type's range, so the premises admit a return that leaves the
+referent outside it, and no version covers that. `StateLaws.measure_inside`
+excludes the setting. -/
+namespace WholeMeasure
+
+def rows : List (String × RowRegion) := [("p", { path := [], selection := .measure "len" })]
+def env : StateSetting :=
+  { layout rows with
+    toRelSetting := { (layout rows).toRelSetting with
+      measure := fun _ m w => match m, w with
+        | "len", .int _ _ z => some z
+        | _, _ => none }
+    measurePath := fun _ _ m => if m == "len" then some [] else none }
+def info : CallInfo env :=
+  { callee := "first", values := [], refs := [("p", "&p")], ctx := { params := [("p", T.ref u64)] },
+    contract := { params := ["p"], result := "out", requires := [], ensures := [] },
+    result := "ret", resultTy := u64, site := "call" }
+def st : State env :=
+  let st := entryRoots env
+    { fn := "first", params := [("p", T.ref u64, true)], ctx := { params := [("p", T.ref u64)] },
+      contract := { params := ["p"], result := "out", ensures := [], requires := [] } }
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := [], writes := rows.map (·.2) }) }
+def a (z : Int) : ArrivalAt env :=
+  { store := storeOf [("xs", o z), ("p", .ref (pl "xs"))], entry := storeOf [("xs", o 1), ("p", .ref (pl "xs"))],
+    history := [rootOf "p"], took := fun _ => none, place := fun x => some (pl (if x == "p^" then "xs" else x)) }
+def v : SValuation :=
+  { base := fun _ => some (u 1), own := fun _ => none, place := (a 1).place, took := (a 1).took }
+def covers (z : Int) : Bool :=
+  WriteGaps.coveredBy (callWritten env st info) (a z) (v.supply [("call write 0#0", some (o z))])
+
+#guard returned st info v (a 1) (a (-1)) && !covers (-1)
+#guard returned st info v (a 1) (a 2) && covers 2
+#guard env.measurePath u64 (u 1) "len" == some [] && (layout []).measurePath u64 (u 1) "len" == some [0]
+
+end WholeMeasure
 
 end CallWriteGaps
 

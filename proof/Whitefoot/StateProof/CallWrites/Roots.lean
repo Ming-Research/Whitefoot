@@ -211,6 +211,16 @@ theorem mem_observed {st : State σ} {d : FormalReads} {memo memo' : List (Strin
   rw [hi]
   exact List.mem_flatten.2 ⟨_, List.mem_map.2 ⟨o, ho, rfl⟩, hp⟩
 
+/-- A formal with a region observes something of each content. -/
+theorem observed_some {st : State σ} {d : FormalReads} {memo : List (String × Option Held)} {entry : Store} {ty : σ.Ty}
+    {w : Option Owned} (h : d.regions σ (frozenIndex st entry memo d) false ≠ []) :
+    observedEach st d memo entry ty w ≠ [] := by
+  intro h0
+  unfold observedEach at h0
+  dsimp only at h0
+  rw [List.map_eq_nil_iff] at h0
+  exact h h0
+
 /-- A place apart from what a formal observes is apart from each part. -/
 theorem protected_parts {st : State σ} {b : ArrivalAt σ} {d : FormalReads} {ver : String} {q : Place} {c : Held}
     {ty : σ.Ty} (h : protectedApart st b d ver q = true) (hc : b.capture d = some c) (ht : st.tyOf ver = some ty) :
@@ -266,7 +276,11 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     | none => a'.store.get? p = a.store.get? p
     | some d => ∀ h ty, contentIn (evalAll σ u st) d.capture = some h → st.tyOf (entryVerName r) = some ty →
         observedEach st d (evalAll σ u st) a.entry ty (captureContents a'.store h) =
-          observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h) := by
+          observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h) ∧
+        ((∀ b es, h ≠ .range b es) → observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h) ≠ [] →
+          (captureContents a'.store h).isSome = (captureContents a.store h).isSome ∧
+          ∀ t : σ.Ty, (captureContents a'.store h).all (fun w => inTypeRange σ (.owned w) t) =
+            (captureContents a.store h).all (fun w => inTypeRange σ (.owned w) t)) := by
   obtain ⟨p1, hp1, hag⟩ := hc.2.2.2.1 (r, ver) hm
   have hp1' : a.place r = some p1 := hp1
   rw [hp] at hp1'
@@ -288,6 +302,34 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     rw [F.entryTy] at hty
     cases hty
     obtain ⟨hacap, hidx⟩ := formal_frame hc hr hm hfo F
+    refine ⟨?_, fun hnr hne => ?_⟩
+    case refine_2 =>
+      cases c with
+      | owned _ =>
+        have hheld := F.held
+        cases hheld
+      | range b es => exact absurd rfl (hnr b es)
+      | ref q =>
+        have hmode : d.mode.isSome = false := (capture_mode F.held).symm
+        obtain ⟨parts, hparts⟩ := List.exists_mem_of_ne_nil _ hne
+        unfold observedEach at hparts
+        dsimp only at hparts
+        obtain ⟨o, ho, _⟩ := List.mem_map.1 hparts
+        obtain ⟨part, hpart⟩ := List.exists_mem_of_ne_nil _ (observePath_ne
+          (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) hmode o [] ty (captureContents a.store (.ref q)))
+        refine C.ranged (σ := σ) (z := q) fun w hw => ?_
+        obtain ⟨root, hne', h⟩ := hf w hw
+        have h1 := protected_parts (placeApart_formal h hm hne' hfo) hacap F.verTy part (mem_observed hidx ho hpart)
+          ⟨q.root, q.path ++ part.path⟩ rfl
+        have h2 := partApart_covers h1
+        cases hcq : w.covers q with
+        | false => rfl
+        | true =>
+          obtain ⟨a1, a2⟩ := covers_iff.1 hcq
+          have h3 : w.covers ⟨q.root, q.path ++ part.path⟩ = true :=
+            covers_iff.2 ⟨a1, a2.trans (List.prefix_append _ _)⟩
+          rw [h2] at h3
+          cases h3
     unfold observedEach
     dsimp only
     apply List.map_congr_left
@@ -338,6 +380,103 @@ theorem ordinary_after {st S : State σ} {a a' : ArrivalAt σ} {u : SValuation} 
     rw [e1, C.content _ hh', C.types _ hh']
     exact ⟨h4, h5⟩
 
+/-- The parts a formal observes after the call are values of their types. -/
+theorem typed_after {st : State σ} {a a' : ArrivalAt σ} {memo : List (String × Option Held)} (hs : a.sameBut a')
+    {r o : String} {d : FormalReads} {c : Held} {ty : σ.Ty} (hm : (r, o) ∈ st.roots) (hf : st.formal? r = some d)
+    (hcap : a.capture d = some c) (hidx : frozenIndex st a.entry (a.inputs d) d = frozenIndex st a.entry memo d)
+    (hty : st.tyOf o = some ty) (htyped : StoreTyped σ st a') {reg : ObservationPath}
+    (hreg : reg ∈ d.regions σ (frozenIndex st a.entry memo d) false) {part : ObservedPart}
+    (hp : part ∈ observePath σ (fun x => frozenIndex st a.entry memo d (.name x)) reg [] ty
+      (captureContents a'.store c) d.mode.isSome) : part.typed = true := by
+  obtain ⟨e1, e2, _, _⟩ := hs
+  have h1 := List.all_eq_true.1 (show st.roots.all _ = true from htyped) (r, o) hm
+  have hcap' : a'.capture d = some c := by
+    unfold ArrivalAt.capture at hcap ⊢
+    rw [e1, e2]
+    exact hcap
+  have hin' : a'.inputs d = a.inputs d := by
+    unfold ArrivalAt.inputs
+    rw [e1, e2]
+  simp only [hf, hcap', hty, Bool.and_eq_true] at h1
+  rw [hin', e1] at h1
+  exact List.all_eq_true.1 h1.2 part (mem_observed hidx hreg hp)
+
+/-- A referent the row writes whole holds a value of its type's range after
+the call: the declared write above it is of contents, since no measure is a
+whole value, and the function observes what it declares it writes. -/
+theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {u : SValuation}
+    (hc : CoversUnder σ st a u) (hr : st.formalsRooted = true) (hs : a.sameBut a') {r o : String}
+    (hm : (r, o) ∈ st.roots) {d : FormalReads} (hf : st.formal? r = some d) {p0 : Place} {c : Held} {ty : σ.Ty}
+    (F : FormalParts st d (evalAll σ u st) a.entry a.store r o p0 c ty) (hnr : ∀ b es, c ≠ .range b es) {z : Place}
+    (hz : placeOf c [] = some z) (hat : attributedWrite st a r z = true) (htyped : StoreTyped σ st a') {p : Owned}
+    (hp : captureContents a'.store c = some p) : inTypeRange σ (.owned p) ty = true := by
+  obtain ⟨hcap, hidx⟩ := formal_frame hc hr hm hf F
+  cases c with
+  | owned _ =>
+    have hheld := F.held
+    cases hheld
+  | range b es => exact absurd rfl (hnr b es)
+  | ref q =>
+    have hmode : d.mode.isSome = false := (capture_mode F.held).symm
+    have hz' : z = ⟨q.root, q.path ++ []⟩ := (Option.some.inj hz).symm
+    rw [hz'] at hat
+    unfold attributedWrite at hat
+    cases hrv : st.rootVer r with
+    | none => simp [hf, hcap, hrv] at hat
+    | some o1 =>
+      obtain ⟨p1, _, hag⟩ := hc.2.2.2.1 (r, o1) (mem_of_lookup _ hrv)
+      unfold RootAgreement at hag
+      rw [hf] at hag
+      dsimp only at hag
+      obtain ⟨c1, ty1, F1⟩ := formalParts_of laws hag
+      have hty1 : ty1 = ty := Option.some.inj (F1.entryTy.symm.trans F.entryTy)
+      have ht1 : st.tyOf o1 = some ty := by
+        rw [← hty1]
+        exact F1.verTy
+      simp only [hf, hcap, hrv, Option.bind_some, ht1, hidx] at hat
+      obtain ⟨row, hrow, h1⟩ := List.any_eq_true.1 hat
+      rw [Bool.and_eq_true] at h1
+      have h2 := h1.2
+      cases hpl : row.places σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty (.ref q)
+          (captureContents a.store (.ref q)) with
+      | none =>
+        rw [hpl] at h2
+        simp at h2
+      | some ps =>
+        rw [hpl] at h2
+        obtain ⟨y, hy, hcov⟩ := List.any_eq_true.1
+          (show ps.any (fun y => y.covers ⟨q.root, q.path ++ []⟩) = true from h2)
+        have hpl' : ((guard ((row.parts σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty
+            (captureContents a.store (.ref q)) false).all (fun part => part.typed && part.backed) = true) :
+              Option Unit).bind fun _ => ((row.parts σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty
+            (captureContents a.store (.ref q)) false).filter fun part => !part.support).mapM
+              (physicalObservation (.ref q))) = some ps := hpl
+        obtain ⟨_, _, hmap⟩ := Option.bind_eq_some_iff.1 hpl'
+        obtain ⟨part, hpart, hphys⟩ := Extend.mapM_mem _ hmap y hy
+        obtain ⟨hin, hsup⟩ := List.mem_filter.1 hpart
+        rw [physical_placeOf] at hphys
+        have hy' : y = ⟨q.root, q.path ++ part.path⟩ := (Option.some.inj hphys).symm
+        have hpath : part.path = [] := by
+          rw [hy'] at hcov
+          exact List.prefix_nil.1 ((List.prefix_append_right_inj q.path).1 (covers_iff.1 hcov).2)
+        have hwhole : row.region (frozenIndex st a.entry (evalAll σ u st) d) = [] :=
+          terminal_whole laws (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) _ [] ty _ part hin
+            (by simpa using hsup) hpath
+        have hreg : row.region (frozenIndex st a.entry (evalAll σ u st) d) ∈
+            d.regions σ (frozenIndex st a.entry (evalAll σ u st) d) false := by
+          unfold FormalReads.regions
+          dsimp only
+          refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨row, ?_, rfl⟩))
+          exact List.mem_append_right _ hrow
+        rw [hwhole] at hreg
+        have h3 : (captureContents a'.store (.ref q)).all (fun x => typedHeld σ (.owned x) ty) = true :=
+          typed_after hs hm hf hcap hidx F.verTy htyped hreg (part :=
+            { path := [], value := captureContents a'.store (.ref q),
+              typed := (captureContents a'.store (.ref q)).all fun x => typedHeld σ (.owned x) ty })
+            (by rw [hmode, observe_nil]; exact List.mem_cons_self)
+        rw [hp] at h3
+        exact inTypeRange_of_typedHeld h3
+
 /-- A formal root agrees with the store after the call where its version is
 observed as the store is. -/
 theorem formal_after (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt σ} {u : SValuation}
@@ -347,13 +486,17 @@ theorem formal_after (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt �
     (F : FormalParts st d (evalAll σ u st) a.entry a.store r o p c ty) (hnv : S.isVer n = true)
     (hnt : S.tyOf n = some ty) (htyped : StoreTyped σ st a')
     (hcount : ∀ b es, c = .range b es → ∃ w, contentValue (evalAll σ u S) n = some w ∧ w.partCount = es.length)
+    (hplain : (∀ b es, c ≠ .range b es) → d.regions σ (frozenIndex st a.entry (evalAll σ u st) d) false ≠ [] →
+      (contentValue (evalAll σ u S) n).isSome = (captureContents a'.store c).isSome ∧
+        (contentValue (evalAll σ u S) n).all (fun w => inTypeRange σ (.owned w) ty) = true ∧
+        (captureContents a'.store c).all (fun w => inTypeRange σ (.owned w) ty) = true)
     (hobs : ∀ reg ∈ d.regions σ (frozenIndex st a.entry (evalAll σ u st) d) false,
       observePath σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) reg [] ty
           (captureContents a'.store c) d.mode.isSome =
         observePath σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) reg [] ty
           (contentValue (evalAll σ u S) n) d.mode.isSome) :
     RootAgreement S (evalAll σ u S) a'.entry a'.store r n p := by
-  obtain ⟨e1, e2, _, _⟩ := hs
+  have e1 := hs.1
   have hpar := parameters_held hc hr hm hf
   obtain ⟨hcap, hidx⟩ := formal_frame hc hr hm hf F
   obtain ⟨hent, hcapv⟩ := wf_known hw (r, d) (known_of_formal hf)
@@ -367,7 +510,8 @@ theorem formal_after (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt �
   unfold RootAgreement
   rw [hfS]
   dsimp only
-  refine FormalParts.agreement laws (c := c) (ty := ty) ⟨?_, ?_, hnt, ?_, hnv, ?_, ?_, ?_, hcount, ?_, ?_⟩
+  refine FormalParts.agreement laws (c := c) (ty := ty) ⟨?_, ?_, hnt, ?_, hnv, ?_, ?_, ?_, hcount,
+    fun hnr hne => hplain hnr fun h0 => hne ?_, ?_, ?_⟩
   · rw [C.content _ hcapH]
     exact F.capture
   · rw [C.types _ hentH]
@@ -379,23 +523,15 @@ theorem formal_after (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt �
     exact F.held
   · rw [e1, C.value hentH]
     exact F.snapshot
+  · rw [e1, hobsS]
+    simp only [observedEach, h0, List.map_nil]
   · intro ps hps part hp
     rw [e1, hobsS] at hps
-    have h1 := List.all_eq_true.1 (show st.roots.all _ = true from htyped) (r, o) hm
-    have hcap' : a'.capture d = some c := by
-      unfold ArrivalAt.capture at hcap ⊢
-      rw [e1, e2]
-      exact hcap
-    have hin' : a'.inputs d = a.inputs d := by
-      unfold ArrivalAt.inputs
-      rw [e1, e2]
-    simp only [hf, hcap', F.verTy, Bool.and_eq_true] at h1
-    rw [hin', e1] at h1
     unfold observedEach at hps
     dsimp only at hps
     obtain ⟨reg, hreg, he⟩ := List.mem_map.1 hps
     rw [← he] at hp
-    exact List.all_eq_true.1 h1.2 part (mem_observed hidx hreg hp)
+    exact typed_after hs hm hf hcap hidx F.verTy htyped hreg hp
   · rw [e1, hobsS, hobsS]
     exact List.map_congr_left hobs
 

@@ -1437,10 +1437,11 @@ a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
-measure `len`, outside which a subscript selects no slot, the parts of a
-value lie apart from one another and from the words that give its layout, a
-type with elements has neither fields nor payload fields, and a named const's
-bounds hold its folded value (L3); `sameTy` is
+measure `len`, outside which a subscript selects no slot, a measure lies in a
+word inside its value, the parts of a value lie apart from one another and
+from the words that give its layout, a type with elements has neither fields
+nor payload fields, and a named const's bounds hold its folded value (L3);
+`sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
 `#`, `?`, `^` or `&`, so no node a transfer makes has a const's name (L3). -/
@@ -1506,6 +1507,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   (`slotsApart`). -/
   slots_apart : ∀ (a : Owned) (ty : σ.Ty) (sel : SRowSelection) (idx : String → Option Int) (q : LayoutQuery),
     slotsApart σ a ty sel idx q = true
+  /-- L3 stores a measure in a word inside its value and never as the whole
+  value, so a call that writes only a measure leaves the value one of its
+  type's range. -/
+  measure_inside : ∀ (ty : σ.Ty) (a : Owned) (m : String), σ.measurePath ty a m ≠ some []
   /-- A selector admitted on a range uses the ordered capture and
   positions. The elements it names cannot depend on the selected values. -/
   projection_row_slots : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
