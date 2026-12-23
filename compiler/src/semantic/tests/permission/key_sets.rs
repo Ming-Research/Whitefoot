@@ -356,7 +356,7 @@ const ENTRY: &str = "fn main() -> status: std::process::ExitStatus pure {
 fn active(row: &Row) -> String {
     with_semantics(format!("{}{ENTRY}", row.items()).as_bytes(), |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
-            return format!("not accepted: {outcome:?}");
+            return format!("not accepted: {:.900}", format!("{outcome:?}"));
         };
         let table = program
             .data

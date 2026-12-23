@@ -12,7 +12,7 @@ use super::{MAIN, concrete, concrete_of, function, judged, kind, only_loop, repo
 fn verdict(items: &str, name: &str, spelled: (&str, &str)) -> String {
     let (outcome, groups) = judged(&format!("{items}{MAIN}"));
     if outcome != "accepted" {
-        return format!("not accepted: {outcome}");
+        return format!("not accepted: {outcome:.900}");
     }
     let functions = concrete_of(groups);
     let (record, permissions) = function(&functions, name);
