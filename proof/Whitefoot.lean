@@ -148,6 +148,7 @@ import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
+import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
@@ -549,6 +550,7 @@ import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.OwnProofs.Suspended
+import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops

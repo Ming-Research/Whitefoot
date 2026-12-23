@@ -2027,7 +2027,7 @@ theorem gotoStepAgrees_of_obligations
   have both : R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
     rw [hfr] at stack ⊢
     exact stack
-  have hw := waiting C P Ty R m s st f callers store evs (.goto n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2 hres
+  have hw := waiting C P Ty R m s st f callers store evs (.goto n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2.2 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := both.1
   obtain ⟨g, i, hg, hz⟩ := realizes_at real run
   rw [hj] at hg
@@ -2078,7 +2078,7 @@ theorem gotoStepAgrees_of_obligations
       have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
       exact edge C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn he ho ha' carried
         (row C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn ordinary
-          ha ho before (Realized.shares_of_running hfrom.2.2.2.2 run hj hb ha) hres)
+          ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2 hres)
     · have he := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha he
       have fit := (stepLeaves_parts leaves).fitsAfter

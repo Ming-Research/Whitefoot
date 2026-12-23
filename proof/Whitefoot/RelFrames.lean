@@ -42,77 +42,85 @@ end
 /-! ## Each name a term holds is a name it reads -/
 
 mutual
-theorem occ_formed : ∀ (t : Term) (e : Bool) (x : String), x ∈ occ t →
-    ∃ r ∈ (t.normAt e).formedReads, r.root? = some x
+/-- Each name a term holds is the root of a read that takes no step. -/
+theorem occ_root : ∀ (t : Term) (e : Bool) (x : String), x ∈ occ t →
+    ∃ r ∈ (t.normAt e).formedReads, (r = .name x ∨ r = .entry (.name x))
   | .lit .., _, _, h => by simp [occ] at h
   | .name y, e, x, h => by
     have hx : x = y := by simpa [occ] using h
     subst hx
     cases e
-    · exact ⟨.name x, by simp [Term.normAt, Term.formedReads], rfl⟩
-    · exact ⟨.entry (.name x), by simp [Term.normAt, Term.formedReads], rfl⟩
+    · exact ⟨.name x, by simp [Term.normAt, Term.formedReads], Or.inl rfl⟩
+    · exact ⟨.entry (.name x), by simp [Term.normAt, Term.formedReads], Or.inr rfl⟩
   | .entry t, _, x, h => by
-    obtain ⟨r, hr, hx⟩ := occ_formed t true x h
+    obtain ⟨r, hr, hx⟩ := occ_root t true x h
     exact ⟨r, hr, hx⟩
   | .field t fl, e, x, h => by
-    obtain ⟨r, hr, hx⟩ := occ_formed t e x h
+    obtain ⟨r, hr, hx⟩ := occ_root t e x h
     exact ⟨r, show r ∈ (t.normAt e).formedReads ++ [Term.field (t.normAt e) fl] by simp [hr], hx⟩
   | .payload t v fl, e, x, h => by
-    obtain ⟨r, hr, hx⟩ := occ_formed t e x h
+    obtain ⟨r, hr, hx⟩ := occ_root t e x h
     exact ⟨r, show r ∈ (t.normAt e).formedReads ++ [Term.payload (t.normAt e) v fl] by simp [hr], hx⟩
   | .deref t, e, x, h => by
-    obtain ⟨r, hr, hx⟩ := occ_formed t e x h
+    obtain ⟨r, hr, hx⟩ := occ_root t e x h
     exact ⟨r, show r ∈ (t.normAt e).formedReads ++ [Term.deref (t.normAt e)] by simp [hr], hx⟩
   | .measure t m, e, x, h => by
-    obtain ⟨r, hr, hx⟩ := occ_formed t e x h
+    obtain ⟨r, hr, hx⟩ := occ_root t e x h
     exact ⟨r, show r ∈ (t.normAt e).formedReads ++ [Term.measure (t.normAt e) m] by simp [hr], hx⟩
   | .index t i, e, x, h => by
     have h' : x ∈ occ t ∨ x ∈ occ i := by simpa [occ] using h
     rcases h' with h' | h'
-    · obtain ⟨r, hr, hx⟩ := occ_formed t e x h'
+    · obtain ⟨r, hr, hx⟩ := occ_root t e x h'
       exact ⟨r, show r ∈ (t.normAt e).formedReads ++ (i.normAt false).formedReads ++
         [Term.index (t.normAt e) (i.normAt false)] by simp [hr], hx⟩
-    · obtain ⟨r, hr, hx⟩ := occ_formed i false x h'
+    · obtain ⟨r, hr, hx⟩ := occ_root i false x h'
       exact ⟨r, show r ∈ (t.normAt e).formedReads ++ (i.normAt false).formedReads ++
         [Term.index (t.normAt e) (i.normAt false)] by simp [hr], hx⟩
   | .row r tys args, _, x, h => by
-    obtain ⟨u, hu, hx⟩ := occs_formed args x h
+    obtain ⟨u, hu, hx⟩ := occs_root args x h
     exact ⟨u, hu, hx⟩
   | .add a b, e, x, h => by
     have h' : x ∈ occ a ∨ x ∈ occ b := by simpa [occ] using h
     rcases h' with h' | h'
-    · obtain ⟨r, hr, hx⟩ := occ_formed a e x h'
+    · obtain ⟨r, hr, hx⟩ := occ_root a e x h'
       exact ⟨r, show r ∈ (a.normAt e).formedReads ++ (b.normAt e).formedReads by simp [hr], hx⟩
-    · obtain ⟨r, hr, hx⟩ := occ_formed b e x h'
+    · obtain ⟨r, hr, hx⟩ := occ_root b e x h'
       exact ⟨r, show r ∈ (a.normAt e).formedReads ++ (b.normAt e).formedReads by simp [hr], hx⟩
   | .sub a b, e, x, h => by
     have h' : x ∈ occ a ∨ x ∈ occ b := by simpa [occ] using h
     rcases h' with h' | h'
-    · obtain ⟨r, hr, hx⟩ := occ_formed a e x h'
+    · obtain ⟨r, hr, hx⟩ := occ_root a e x h'
       exact ⟨r, show r ∈ (a.normAt e).formedReads ++ (b.normAt e).formedReads by simp [hr], hx⟩
-    · obtain ⟨r, hr, hx⟩ := occ_formed b e x h'
+    · obtain ⟨r, hr, hx⟩ := occ_root b e x h'
       exact ⟨r, show r ∈ (a.normAt e).formedReads ++ (b.normAt e).formedReads by simp [hr], hx⟩
   | .mul a b, e, x, h => by
     have h' : x ∈ occ a ∨ x ∈ occ b := by simpa [occ] using h
     rcases h' with h' | h'
-    · obtain ⟨r, hr, hx⟩ := occ_formed a e x h'
+    · obtain ⟨r, hr, hx⟩ := occ_root a e x h'
       exact ⟨r, show r ∈ (a.normAt e).formedReads ++ (b.normAt e).formedReads by simp [hr], hx⟩
-    · obtain ⟨r, hr, hx⟩ := occ_formed b e x h'
+    · obtain ⟨r, hr, hx⟩ := occ_root b e x h'
       exact ⟨r, show r ∈ (a.normAt e).formedReads ++ (b.normAt e).formedReads by simp [hr], hx⟩
 
-theorem occs_formed : ∀ (ts : Terms) (x : String), x ∈ occs ts →
-    ∃ r ∈ Terms.formedReads (Terms.normAt ts), r.root? = some x
+/-- The same, for operands. -/
+theorem occs_root : ∀ (ts : Terms) (x : String), x ∈ occs ts →
+    ∃ r ∈ Terms.formedReads (Terms.normAt ts), (r = .name x ∨ r = .entry (.name x))
   | .nil, _, h => by simp [occs] at h
   | .cons t rest, x, h => by
     have h' : x ∈ occ t ∨ x ∈ occs rest := by simpa [occs] using h
     rcases h' with h' | h'
-    · obtain ⟨r, hr, hx⟩ := occ_formed t false x h'
+    · obtain ⟨r, hr, hx⟩ := occ_root t false x h'
       exact ⟨r, show r ∈ (t.normAt false).formedReads ++ Terms.formedReads (Terms.normAt rest) by
         simp [hr], hx⟩
-    · obtain ⟨r, hr, hx⟩ := occs_formed rest x h'
+    · obtain ⟨r, hr, hx⟩ := occs_root rest x h'
       exact ⟨r, show r ∈ (t.normAt false).formedReads ++ Terms.formedReads (Terms.normAt rest) by
         simp [hr], hx⟩
 end
+
+theorem occ_formed (t : Term) (e : Bool) (x : String) (h : x ∈ occ t) :
+    ∃ r ∈ (t.normAt e).formedReads, r.root? = some x := by
+  obtain ⟨r, hr, hx⟩ := occ_root t e x h
+  refine ⟨r, hr, ?_⟩
+  rcases hx with hx | hx <;> rw [hx] <;> rfl
 
 /-- A name's membership in the names a term reads: a root of one of the reads
 it forms. -/
