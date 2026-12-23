@@ -412,14 +412,14 @@ storage. -/
 def rootsApartFor (p q : RPlace Ty) : Bool := rootsApart p.root q.root && !p.hasDeref && !q.hasDeref
 
 -- spec OWN-7 ac82a01eafe85cfe
--- spec OWN-7 02d878ace106abd6
 /-- The judgment of two resolved places. It is over complete paths: with
 `k < l` proved, `rows^[a][k]` and `rows^[b][l]` are disjoint whatever `a` and
 `b` are; with only `k <= l` proved they are equal or disjoint, so they
 overlap; and `grid[k]` against `grid[i][j]` is decided at `k` against `i`. Two
-places of one length whose every position is transparent are equal or
-disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. Two places
-with different roots that `rootsApart` does not separate, such as the
+places of one length whose every position is transparent are one place or
+separate storages, which the judgment does not tell apart (`sameOrDisjoint`).
+The exchange reads `equalOrDisjoint` instead. Two places with different roots
+that `rootsApart` does not separate, such as the
 referents of two reference parameters, are disjoint where the state answers
 that they are apart (`Query.apart`): the referent of each reference parameter
 [STATE-6] and the state an atomic statement opens [STATE-3] are each a root of
@@ -431,6 +431,34 @@ def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathV
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
   else if rootsApartFor p q then .disjoint
   else if pr (.apart p q) then .disjoint else .overlap
+
+/-- Whether two steps at one position are identical or both index steps. A
+subscript of segments, one of a map by a key and one by a key set are index
+steps too, and two index steps below one base carry the base's one type. The
+entry under a key beside the entries under a key set is left out: the two
+begin places of different kinds, which no exchange takes [OP-11]. -/
+def StepR.sameOrIndex (a b : StepR Ty) : Bool :=
+  a == b || match a, b with
+    | .index t _, .index u _ => t == u
+    | .segment t _, .segment u _ => t == u
+    | .key _, .key _ | .keys _, .keys _ => true
+    | _, _ => false
+
+/-- Whether two step lists have one length and `sameOrIndex` holds at every
+position. -/
+def sameOrIndexSteps : List (StepR Ty) → List (StepR Ty) → Bool
+  | [], [] => true
+  | a :: as, b :: bs => a.sameOrIndex b && sameOrIndexSteps as bs
+  | _, _ => false
+
+-- spec OWN-7 03d558ae4f516e43
+/-- Whether two places are equal or disjoint, whatever their offsets are,
+which the exchange reads [OP-11]: they have one root and one length, and at
+every position their steps are identical or both index steps. No property of
+the subscript enters: two index steps of one base select one slot or two. It
+separates no pair, so `judge` does not read it. -/
+def equalOrDisjoint (p q : RPlace Ty) : Bool :=
+  p.root == q.root && sameOrIndexSteps p.steps q.steps
 
 -- spec OWN-7 b21a9cd8a7e30d38
 /-- Two resolved places overlap exactly when the judgment does not separate
@@ -614,7 +642,7 @@ inductive Sel where
   | one (p : Place)
   | elems (base : Place) (es : List Place)
 
--- spec PRE-1 ceeb7ea59a9e33a2
+-- spec PRE-1 9bbe4bdafe57ebd3
 /-- A map subscript uses the bytes themselves, independently of a scan
 position, capacity or the presence of any other key. -/
 def Place.entry (p : Place) (key : Prelude.MapKey) : Place :=
