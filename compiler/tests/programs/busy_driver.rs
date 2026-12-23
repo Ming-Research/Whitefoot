@@ -329,3 +329,36 @@ fn a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object() {
 fn a_sleeper_wakes_beside_statements_waiting_for_one_held_object() {
     require_sleeper_beside_held_statements("held object", &[b"object", b"alone"]);
 }
+
+/// A driver may pass to another thread while its context computes, and the
+/// context then reaches its next wait on a thread that has lost the driver.
+/// Six contexts reach a start, a statement on an object, one on a map entry, a
+/// guard that waits its turn, a sleep and a join, each after 3 ms of
+/// computation. Every statement takes effect at one point [SHARE-3], so the
+/// totals are exact on every placement and no context is lost or run twice.
+/// The one-driver runs must show a handoff, without which they would test
+/// nothing of this.
+#[test]
+fn contexts_handed_over_at_every_wait_lose_no_statement() {
+    let program = build_program(&compile_program("handed_over_at_every_wait.wf"));
+    for (drivers, no_ring) in [("1", false), ("1", true), ("2", false), ("4", false)] {
+        for _ in 0..4 {
+            let mut settings = vec![("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")];
+            if no_ring {
+                settings.push(("WF_IO_NO_NATIVE_RING", "1"));
+            }
+            let output = program.run_with_settings(None, &settings);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{drivers} driver(s), no ring {no_ring}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                drivers != "1" || driver_total(&output.stderr, "reassignments") > 0,
+                "no handoff at one driver: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+}
