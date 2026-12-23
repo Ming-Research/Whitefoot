@@ -1047,27 +1047,6 @@ starts from. -/
 abbrev startTy (d : RowContext C P Ty) : Root → Option Ty :=
   d.R.rootTy d.st.frames d.m.store
 
-omit [DecidableEq Ty] [Code C P] in
-/-- No statement of a sequential program holds an object's state, so no
-state root has a declared type. -/
-theorem state_untyped {R : Realized C P Ty} (hseq : R.prog.sequential = true) (frames : List (Frame P))
-    (s : Store) (o : ObjId) : R.rootTy frames s (.state o) = none := by
-  unfold Realized.rootTy stackRootTy
-  show List.findSome? _ frames = none
-  apply List.findSome?_eq_none_iff.mpr
-  intro fr _
-  try dsimp only
-  cases hp : (R.nodeOf fr.point).bind fun (fn, _) => R.prog[fn]? with
-  | none => rfl
-  | some b =>
-    have hb : b ∈ R.prog := by
-      cases hn : R.nodeOf fr.point with
-      | none => simp [hn] at hp
-      | some idx =>
-        simp only [hn, Option.bind_some] at hp
-        exact List.mem_of_getElem? hp
-    simp [atomicBinders_of_sequential hseq hb]
-
 /-- Each write of the row at a root that satisfies `F` lies under a reached
 entry target of a parameter, a typed position of the store `s`. -/
 def Covered (d : RowContext C P Ty) (F : Root → Prop) (s : Store) : Prop :=

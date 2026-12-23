@@ -6,7 +6,7 @@
 //! that graph ([`EffectGraph::matches`]). Only a rejection and the active
 //! flow list the paths.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
@@ -170,7 +170,7 @@ impl GrowingPaths {
 
 /// How a path stands beside the entries of a row.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-enum Beside {
+pub(super) enum Beside {
     /// The path is the beginning of the entries below this point of the tree.
     At(usize),
     /// An entry covers it.
@@ -181,7 +181,7 @@ enum Beside {
 
 /// The entries of a row below one root, as the tree of their beginnings.
 #[derive(Default)]
-struct EntryTree {
+pub(super) struct EntryTree {
     /// Whether an entry ends at each point, and the points one step below.
     points: Vec<(bool, Vec<(CheckedEffectStep, usize)>)>,
 }
@@ -189,7 +189,7 @@ struct EntryTree {
 /// Whether a declared page step's containing part and the page are compared
 /// as one run or as two different steps.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PageBesideFilled {
+pub(super) enum PageBesideFilled {
     /// An entry that ends at `filled` covers every page [EFF-2].
     Covered,
     /// [SET-1] asks for an entry with the target's own steps.
@@ -197,7 +197,7 @@ enum PageBesideFilled {
 }
 
 impl EntryTree {
-    fn of<'e>(entries: impl IntoIterator<Item = &'e CheckedStatePath>) -> Self {
+    pub(super) fn of<'e>(entries: impl IntoIterator<Item = &'e CheckedStatePath>) -> Self {
         let mut tree = Self {
             points: vec![(false, Vec::new())],
         };
@@ -219,7 +219,7 @@ impl EntryTree {
         tree
     }
 
-    fn at(&self, point: usize) -> Beside {
+    pub(super) fn at(&self, point: usize) -> Beside {
         if self.points[point].0 {
             Beside::Covered
         } else {
@@ -227,7 +227,12 @@ impl EntryTree {
         }
     }
 
-    fn below(&self, above: Beside, step: CheckedEffectStep, page: PageBesideFilled) -> Beside {
+    pub(super) fn below(
+        &self,
+        above: Beside,
+        step: CheckedEffectStep,
+        page: PageBesideFilled,
+    ) -> Beside {
         let Beside::At(point) = above else {
             return above;
         };
@@ -339,7 +344,7 @@ pub(super) fn effect_path_covers(entry: &CheckedStatePath, access: &CheckedState
 pub(super) struct EffectGraph(Mutex<PlaceGraph<DeclarationId, CheckedEffectStep>>);
 
 impl EffectGraph {
-    fn graph(&self) -> MutexGuard<'_, PlaceGraph<DeclarationId, CheckedEffectStep>> {
+    pub(super) fn graph(&self) -> MutexGuard<'_, PlaceGraph<DeclarationId, CheckedEffectStep>> {
         self.0.lock().expect("effect graph lock")
     }
 
@@ -398,12 +403,44 @@ impl EffectGraph {
     }
 
     pub(super) fn grown(&self, paths: &GrowingPaths) -> Option<EffectPaths> {
-        let all = paths.ended.into_iter().chain(paths.open);
+        let (root, node) = self.node(paths)?;
         Some(EffectPaths {
-            root: paths.root,
-            paths: self.graph().join(all)?,
+            root,
+            paths: node,
             inside_payload: !paths.outside && !paths.covered,
         })
+    }
+
+    /// The one node of `paths`.
+    pub(super) fn node(&self, paths: &GrowingPaths) -> Option<(DeclarationId, PlaceId)> {
+        let all = paths.ended.into_iter().chain(paths.open);
+        self.graph().join(all).map(|node| (paths.root, node))
+    }
+
+    /// The node of the paths of `paths` that have a step.
+    pub(super) fn below_root(&self, paths: &GrowingPaths) -> Option<(DeclarationId, PlaceId)> {
+        let (root, node) = self.node(paths)?;
+        let mut graph = self.graph();
+        let mut arms = graph.arms(node);
+        arms.retain(|arm| graph.last(*arm).is_some());
+        graph.join(arms).map(|node| (root, node))
+    }
+
+    /// `paths`, or, where they are several, their longest common beginning,
+    /// below which no step is read.
+    pub(super) fn folded_paths(&self, paths: &GrowingPaths) -> GrowingPaths {
+        let Some((root, node)) = self.node(paths) else {
+            return paths.clone();
+        };
+        if self.graph().single(node) {
+            return paths.clone();
+        }
+        let common = self.common(root, node);
+        GrowingPaths {
+            open: None,
+            ended: Some(self.graph().path(root, &common.steps)),
+            ..paths.clone()
+        }
     }
 
     /// What a boundary without a body exhibits: its row's own entries.
@@ -435,30 +472,47 @@ impl EffectGraph {
         paths.into_iter().collect()
     }
 
+    /// The struct fields each path of `nodes` starts with, and whether it ends
+    /// there, each pair once.
+    pub(super) fn leading_fields(&self, nodes: &EffectNodes) -> Vec<(Vec<u32>, bool)> {
+        let known = RefCell::new(vec![(Vec::new(), true)]);
+        let numbered = |one: (Vec<u32>, bool)| {
+            let mut known = known.borrow_mut();
+            let at = known.iter().position(|other| *other == one);
+            at.unwrap_or_else(|| {
+                known.push(one);
+                known.len() - 1
+            })
+        };
+        let graph = self.graph();
+        let found = nodes
+            .iter()
+            .flat_map(|(_, node)| {
+                graph.ends(*node, &|_| 0, &|above, step| {
+                    let (mut fields, whole) = known.borrow()[above].clone();
+                    match step {
+                        _ if !whole => above,
+                        CheckedEffectStep::Field(field) => {
+                            fields.push(field);
+                            numbered((fields, true))
+                        }
+                        _ => numbered((fields, false)),
+                    }
+                })
+            })
+            .collect::<BTreeSet<_>>();
+        let known = known.borrow();
+        found.into_iter().map(|at| known[at].clone()).collect()
+    }
+
     /// The row that names every path of `effects`.
+    #[cfg(test)]
     pub(super) fn row(&self, effects: &EffectSet, why: Listing) -> EffectRow {
         EffectRow {
             reads: self.list(&effects.reads, why),
             writes: self.list(&effects.writes, why),
             allocates: effects.allocates,
         }
-    }
-
-    /// The paths of `paths`, listed, each with whether a row can name its every
-    /// step.
-    pub(super) fn named(
-        &self,
-        paths: &GrowingPaths,
-        why: Listing,
-    ) -> Vec<(CheckedStatePath, bool)> {
-        [(paths.ended, false), (paths.open, true)]
-            .into_iter()
-            .flat_map(|(node, whole)| {
-                let nodes = node.map(|node| (paths.root, node)).into_iter().collect();
-                let listed = self.list(&nodes, why).into_iter();
-                listed.map(move |path| (path, whole))
-            })
-            .collect()
     }
 
     /// [EFF-2]'s two-way judgment over a complete row.
@@ -508,7 +562,7 @@ impl EffectGraph {
     }
 
     /// Whether some path of `nodes` lies at or below `entry`.
-    fn exhibits(&self, entry: &CheckedStatePath, nodes: &EffectNodes) -> bool {
+    pub(super) fn exhibits(&self, entry: &CheckedStatePath, nodes: &EffectNodes) -> bool {
         let tree = EntryTree::of([entry]);
         nodes
             .iter()
@@ -530,10 +584,10 @@ impl EffectGraph {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    struct Lcg(u64);
+    pub(in crate::semantic::check) struct Lcg(pub(in crate::semantic::check) u64);
 
     impl Lcg {
         fn below(&mut self, count: usize) -> usize {
@@ -581,15 +635,18 @@ mod tests {
     /// One listed path: its steps, whether a step ended it, and whether it
     /// met a payload or first a cover.
     #[derive(Clone)]
-    struct Listed {
-        path: CheckedStatePath,
+    pub(in crate::semantic::check) struct Listed {
+        pub(in crate::semantic::check) path: CheckedStatePath,
         ended: bool,
         payload: bool,
         cover: bool,
     }
 
     /// An access on the graph beside its listed paths.
-    fn access(random: &mut Lcg, graph: &EffectGraph) -> (Vec<EffectPaths>, Vec<Listed>) {
+    pub(in crate::semantic::check) fn access(
+        random: &mut Lcg,
+        graph: &EffectGraph,
+    ) -> (Vec<EffectPaths>, Vec<Listed>) {
         let mut grown = (0..1 + random.below(2))
             .map(|at| {
                 let root = DeclarationId::from_index(at).expect("a declaration");
@@ -653,7 +710,10 @@ mod tests {
     }
 
     /// [EFF-1, EFF-2] "at or below", step by step.
-    fn covers(entry: &CheckedStatePath, access: &CheckedStatePath) -> bool {
+    pub(in crate::semantic::check) fn covers(
+        entry: &CheckedStatePath,
+        access: &CheckedStatePath,
+    ) -> bool {
         if entry.root != access.root || entry.steps.len() > access.steps.len() {
             return false;
         }
@@ -670,7 +730,11 @@ mod tests {
 
     /// Some beginnings of the paths, so that rows match often, and seldom a
     /// path of no access.
-    fn entries(random: &mut Lcg, paths: &[Listed], other: &[Listed]) -> Vec<CheckedStatePath> {
+    pub(in crate::semantic::check) fn entries(
+        random: &mut Lcg,
+        paths: &[Listed],
+        other: &[Listed],
+    ) -> Vec<CheckedStatePath> {
         let mut found = Vec::new();
         for one in paths {
             if random.flag(3) {

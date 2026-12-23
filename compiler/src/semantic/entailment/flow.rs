@@ -2614,9 +2614,11 @@ mod indexed_goal_kill_tests {
             requirement_places: Vec::new(),
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
+            moved_clauses: Vec::new(),
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
+            entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
@@ -2868,12 +2870,14 @@ mod range_argument_kill_tests {
             requirement_places: Vec::new(),
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
+            moved_clauses: Vec::new(),
             range_facts: Default::default(),
             body: None,
             reference_origins: reference_origins
                 .iter()
                 .map(|places| sets.all(places))
                 .collect(),
+            entry_reference_statements: Vec::new(),
             reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,

@@ -270,6 +270,25 @@ theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : Strand
   rw [← hid]
   exact hss
 
+/-- A strand that runs rows and owes no step has a frame, whose row is
+defined, wherever it steps. -/
+theorem row_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) :
+    ∃ f callers store evs ctl, st.frames = f :: callers ∧ R.result m st f = .ok store evs ctl := by
+  obtain ⟨m'', e, hss⟩ := stepBy_next hfrom.2.2.2.1
+  obtain ⟨hend, ⟨st', hst', hcomp⟩, hexh⟩ := stepStrand_next_shape hss
+  obtain rfl := Option.some.inj (hfrom.2.2.1.symm.trans hst')
+  rw [stepStrand_row hend hst' hcomp hexh hp hm] at hss
+  have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+  unfold rowStep at hss
+  rw [hreach] at hss
+  cases hfr : st.frames with
+  | nil => simp [hfr] at hss
+  | cons f callers =>
+    cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+    | stuck why => simp [hfr, hex] at hss
+    | ok store evs ctl => exact ⟨f, callers, store, evs, ctl, rfl, hex⟩
+
 /-- The machine a realized row step that goes on at `n` leaves: the machine
 just after its row, its strand's running frame at `n`, committed. -/
 theorem goto_machine {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}

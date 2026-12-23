@@ -4,9 +4,16 @@ pub(crate) use super::cell_content::{CellContent, ExclusiveContent};
 
 mod atomic;
 mod mentions;
+mod separation;
 mod subscript;
-pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
+pub(crate) use atomic::{
+    CheckedStateParts, CheckedStateWrite, CheckedTarget, CheckedTargetKind, first_rebinding,
+};
 pub(crate) use mentions::{FunctionMentions, expression_children};
+pub(crate) use separation::{
+    CheckedCallSeparation, CheckedHeldProtectionUse, CheckedReferencePreservationUse,
+    CheckedSeparationOccasion,
+};
 pub(crate) use subscript::CheckedPlaceSubscript;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -229,6 +236,16 @@ pub(crate) struct CheckedAffineRelation {
     /// member. The record carries `a-b <= 0`; this flag says the second
     /// member exists and is the same two sides reversed.
     pub(crate) equality: bool,
+}
+
+impl CheckedAffineRelation {
+    /// Whether a side reads a measure whose place is no [ENT-2] term, for
+    /// which the flow has no value.
+    pub(crate) fn reads_a_computed_place(&self) -> bool {
+        [&self.left, &self.right].into_iter().flat_map(CheckedAffineExpression::postorder).any(|factor| {
+            matches!(&factor.kind, CheckedAffineExpressionKind::Measure(measure) if !measure.measures_a_term())
+        })
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2526,6 +2543,9 @@ pub(crate) enum CheckedExpression {
     BorrowRangeIndex {
         carrier: NodePath,
         place: Box<CheckedRangeElementPlace>,
+        /// As [`Self::BorrowAddressed`] has them.
+        writable: bool,
+        write_places: super::places::Places,
     },
     /// One [MSR-1] measure of a storage shape [TYPE-9], read as its [OP-1]
     /// reader row. One quantity, one name, term and reader alike.
@@ -2572,7 +2592,10 @@ pub(crate) enum CheckedExpression {
         carrier: NodePath,
         root: CheckedContainerRoot,
         /// Whether ordinary ownership and the function's row permit writes
-        /// through every resolved target at this formation [SET-1, EFF-2].
+        /// through every resolved target at this formation [SET-1, EFF-2],
+        /// and the call it is formed as an argument of, if any, may write
+        /// through it by its row. A map's entries are selected to write, and
+        /// the map may change, only where this holds [SHARE-2].
         writable: bool,
         /// Resolved places at formation, including every alternative
         /// of a reference. Split lowering refines captured places from the
@@ -2626,6 +2649,17 @@ pub(crate) enum CheckedExpression {
 }
 
 impl CheckedExpression {
+    /// Whether a measure's place is an [ENT-2] term, as one with a computed
+    /// subscript offset is not; true for an expression that is no measure.
+    pub(crate) fn measures_a_term(&self) -> bool {
+        match self {
+            Self::BufferMeasure { root, .. } => root.has_term_offsets(),
+            Self::ContainerMeasure { root, .. } => root.has_term_offsets(),
+            Self::RangeElementMeasure { place, .. } => place.has_term_offsets(),
+            _ => true,
+        }
+    }
+
     /// Exact PRV-1 carrier node for a positive explicit-dataflow edge.
     pub(crate) const fn carrier(&self) -> Option<&NodePath> {
         match self {
@@ -3133,6 +3167,24 @@ pub(crate) struct CheckedHeldCall {
     pub(crate) atomic: Option<NodePath>,
 }
 
+/// A clause of a function's contract the active formation stops at as a form
+/// it does not implement and the draft's formation forms, under the draft's
+/// rules. The active checker judges it nowhere, so only the new checker's
+/// answers may accept a program that depends on it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct MovedClause {
+    pub(crate) place: super::RelationPlace,
+    /// The node its contract is kept under: a requirement's expression, or a
+    /// postcondition's block.
+    pub(crate) node: NodePath,
+    pub(crate) relation: super::kernel::relation::Relation<super::kernel::relation::Read>,
+    /// Each subscript the relation's reads form.
+    pub(crate) subscripts: Vec<super::kernel::relation::Subscript>,
+    /// The active formation's stop, which a function that keeps the active
+    /// verdict reports.
+    pub(crate) stop: super::SemanticUnsupported,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedFunction {
     /// A function-kind hypothesis belongs to symbolic template checking.
@@ -3190,6 +3242,9 @@ pub(crate) struct CheckedFunction {
     /// constructs this metadata; the shared entailment flow proves every
     /// clause at every selected exit.
     pub(crate) postconditions: Vec<super::postcondition::CheckedPostcondition>,
+    /// The clauses among neither list, `requires` before `ensures`, each in
+    /// source order; none under the active rules.
+    pub(crate) moved_clauses: Vec<MovedClause>,
     /// [RANGE-1] every range clause of the function: its range `requires`,
     /// each loop's range invariants, each counted loop's cross-iteration
     /// certificate, and the certificates the range judgment found to hold.
@@ -3201,6 +3256,12 @@ pub(crate) struct CheckedFunction {
     /// never mutable reference-holder links to expand again. This inventory is
     /// not authority for the holder's target at any particular program point.
     pub(crate) reference_origins: Vec<super::places::Places>,
+    /// Under the draft's rules, the statements that may begin while an
+    /// earlier named reference to an entry of a map, or below one, is still
+    /// valid [REF-2]: an entry a statement on this list left `None` is kept,
+    /// since that reference may name it. Empty under the active rules, whose
+    /// maps keep every entry a hold's statement wrote until the hold ends.
+    pub(crate) entry_reference_statements: Vec<NodePath>,
     /// [SHARE-2] the key sets each reference holder depends on, gathered as
     /// `reference_origins` is and indexed alike.
     pub(crate) reference_key_sets: Vec<super::places::Places>,
@@ -3276,76 +3337,6 @@ impl CheckedContextAwait {
         }
         index
     }
-}
-
-/// One position question the checker could not settle by syntax.
-///
-/// A mandatory call-effect pair [EFF-5], a write's preservation of a later
-/// reference use [REF-2] or two handle places of one atomic statement
-/// [SHARE-2] requires separation [OWN-7]. A window selection additionally
-/// requires its captured bound to survive a call [OP-10].
-/// The checker holds the actual argument spellings and the live
-/// reference state, so it owns the comparison; what it cannot do is discharge
-/// the index or range goal, which is the fixed [ENT-6] families' work under
-/// [MSR-4]'s disposition. This record is that handover, and the diagnostic it
-/// carries cites EFF-5 or OP-11 at the call, SHARE-2 at the target, or REF-2
-/// at the reference use.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedCallSeparation {
-    /// The call, set commit or atomic statement whose proof context answers
-    /// the query: after call transfer for WindowBound, before the write otherwise.
-    pub(crate) site: NodePath,
-    /// The rule whose separation this is, when no reference use names one.
-    pub(crate) occasion: CheckedSeparationOccasion,
-    /// A demanded REF-2 use; preservation is proved at `site` in its occasion
-    /// context and diagnosed at this later use.
-    pub(crate) reference_use: Option<CheckedReferencePreservationUse>,
-    /// HOLD-1 uses the same position families, retaining its call diagnostic.
-    pub(crate) held_use: Option<CheckedHeldProtectionUse>,
-    pub(crate) positions: Vec<CheckedCallSeparationPositions>,
-    /// Erased index expressions instantiated in this call's entry state.
-    /// Their captures serve only this separation, never runtime evaluation.
-    pub(crate) contract_indices: Vec<(super::places::CapturedValue, super::goal::GoalExpression)>,
-    /// The window a position beside one of its parts reads `r.len` of
-    /// [WIN-2]: the place both paths reach above the divergence.
-    pub(crate) window: Option<super::places::ResolvedPlace>,
-    /// The substituted paths as the diagnostic renders them, ending at the
-    /// first differing range frames when their separation is the question.
-    pub(crate) left_spelling: String,
-    pub(crate) right_spelling: String,
-    /// Whether one reference argument supplies both paths [EFF-5], so that
-    /// passing only one of them is no repair [DIAG-1].
-    pub(crate) one_argument: bool,
-}
-
-/// Which judgment asks a [`CheckedCallSeparation`].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedSeparationOccasion {
-    /// A captured window-selection bound [OP-10], judged after this call's
-    /// kills and published exit relations rather than in its entry state.
-    WindowBound,
-    /// Two entries of one call's substituted row [EFF-5].
-    Call,
-    /// Exchange's possible ancestry is refused by OP-11, rather than EFF-5.
-    Exchange,
-    /// Two targets of one atomic statement whose handle places overlap
-    /// unless their positions differ, where one is a whole target [SHARE-2].
-    /// The site is the atomic statement, judged when it begins, and the
-    /// diagnostic cites the later target.
-    AtomicTargets(NodePath),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedReferencePreservationUse {
-    pub(crate) site: NodePath,
-    pub(crate) binder: String,
-    pub(crate) event: &'static str,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedHeldProtectionUse {
-    pub(crate) site: NodePath,
-    pub(crate) requirement: NodePath,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3445,6 +3436,9 @@ pub(crate) struct CheckedEffects {
 
 #[derive(Debug)]
 pub(crate) struct CheckedProgramData {
+    /// The rules the program was judged under, which decide what a map is:
+    /// a shared object's whole state, or an ordinary value.
+    pub(crate) rule_set: crate::RuleSet,
     pub(crate) nominals: Vec<CheckedNominal>,
     /// [BLK-4, DIAG-2] retained confinement for each complete nominal,
     /// including phantom brands. Structural types carry their region and

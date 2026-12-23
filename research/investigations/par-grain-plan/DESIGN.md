@@ -226,7 +226,8 @@ measurements test the bound's constants and its assumptions.
 - A held-out part: half the grid's points and two real programs are not
   looked at while a direction is designed or its constants chosen, and are
   measured only for the verdict.
-- Hosts: the i9-14900K (mixed performance and efficiency cores with SMT) at
+- Hosts (planned before the 14900K stopped timing; the NUC, with four cores,
+  takes its place): the i9-14900K (mixed performance and efficiency cores with SMT) at
   1, 2, 4, 8, 16 and 32 workers and the default; a hosted two-core SMT
   runner; an Apple Silicon runner; one and two cores through CPU affinity,
   as a stand-in for weak targets; and a busy host, with another process

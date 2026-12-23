@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Run the proof driver against a cache built by the pinned Lake. The driver's
 # coverage executable observes the cache before the build can recreate files.
+# A failed build's directory is then kept and restored as the workflows' cache
+# does it: Lake must fail again while the wrong proof is there, and once it is
+# corrected build that module and its importer and nothing the failed build
+# finished.
 set -euo pipefail
 scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-cache.XXXXXX")
@@ -134,4 +138,40 @@ for artifact in "${unowned[@]}"; do
 done
 grep -q '^proof-check: the kept directory has no record of its sources;' "$work/restored.log"
 grep '^proof-check: deleted ' "$work/restored.log"
-exit "$status"
+[ "$status" -eq 0 ] || exit "$status"
+
+# OpRows changes and passes, and A.B has a wrong proof, so its importer
+# Whitefoot is not built.
+keep_and_restore() {
+    tar --format=posix -cf "$work/kept.tar" proof/.lake
+    mv proof/.lake "$work/kept-$1"
+    tar -xf "$work/kept.tar"
+}
+built() { grep -Eq "Built $2( |\$)" "$work/$1/"proof-build-*.log; }
+expect_failed_build() {
+    if bash "$scripts/proof-check.sh" "$work/$1" > "$work/$1.log" 2>&1; then
+        echo "test-proof-cache: $1: a wrong proof passed" >&2
+        exit 1
+    fi
+    if ! grep -Eq '^proof-build-(cached|unestimated) 1$' "$work/$1/stages" \
+        || ! grep -q '^error: .*Whitefoot/A\.B\.lean:' "$work/$1.log"; then
+        echo "test-proof-cache: $1: the build did not fail in A.B" >&2
+        cat "$work/$1.log" >&2
+        exit 1
+    fi
+}
+printf 'def opRows := 7\n' > proof/Whitefoot/OpRows.lean
+printf 'def dotted := 2\ntheorem wrong : dotted = 3 := rfl\n' > proof/Whitefoot/A.B.lean
+expect_failed_build failed
+keep_and_restore failed
+expect_failed_build failed-again
+keep_and_restore failed-again
+printf 'def dotted := 2\ntheorem right : dotted = 2 := rfl\n' > proof/Whitefoot/A.B.lean
+run_driver corrected
+if ! built failed 'Whitefoot\.OpRows' || built failed-again 'Whitefoot\.OpRows' || built corrected 'Whitefoot\.OpRows' \
+    || ! built corrected 'Whitefoot\.«A\.B»' || ! built corrected Whitefoot || built corrected 'Whitefoot\.Keep' \
+    || ! grep '^proof-check: 2 of [0-9]* modules to rebuild (2 changed ' "$work/corrected.log"; then
+    echo "test-proof-cache: the build from a failed build's directory did not build the failed module and its importer alone" >&2
+    cat "$work/failed.log" "$work/failed-again.log" "$work/corrected.log" >&2
+    exit 1
+fi
