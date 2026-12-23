@@ -20,17 +20,17 @@ theorem reportsResolved {α : Type} {cx : TCtx} {pt : Point} {t : CalleeIs}
     (h : Reports (k (some t)) bad) : Reports (resolveCallee cx pt c >>= k) bad :=
   TypingState.reportsAfter (Scope.resolveAt (cx := cx) found) (fun _ eq => eq.symm ▸ h)
 
-private theorem emitted (s : TState) :
-    (Modules.Stage.semantic, r) ∈ ((emit .semantic r).run s).2.staged := by
-  change (Modules.Stage.semantic, r) ∈ s.staged ++ [(.semantic, r)]
+theorem emitted {st : Modules.Stage} (s : TState) :
+    (st, r) ∈ ((emit st r).run s).2.staged := by
+  change (st, r) ∈ s.staged ++ [(st, r)]
   exact List.mem_append_right _ (List.mem_cons_self ..)
 
-theorem reportChecked {α : Type} {cx pt args} {x : α} :
-    Reports (do emit .semantic r; checkOperands cx pt args; pure x) (.semantic, r) := by
+theorem reportChecked {α : Type} {cx pt args} {x : α} {st : Modules.Stage} :
+    Reports (do emit st r; checkOperands cx pt args; pure x) (st, r) := by
   constructor
   intro s
   exact TypingState.operands_retain (cx := cx) (pt := pt) (args := args)
-    (s := ((emit .semantic r).run s).2) (emitted s)
+    (s := ((emit st r).run s).2) (emitted s)
 
 theorem reportOnly {α : Type} {x : α} :
     Reports (do emit .semantic r; pure x) (.semantic, r) :=

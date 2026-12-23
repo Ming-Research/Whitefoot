@@ -103,7 +103,7 @@ theorem find_of_mem {inv : Inventory} {id : DeclId} {x : DeclId × Decl}
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp get) x mem
     simp [eq] at no
 
-private theorem nominal_kind (k : Modules.DeclKind) (c : DeclClass) (hc : c ∈ kindClasses k)
+theorem nominal_kind (k : Modules.DeclKind) (c : DeclClass) (hc : c ∈ kindClasses k)
     (ad : c ∈ [DeclClass.genericType, .nominalType]) : k = .struct ∨ k = .enum := by
   cases k <;> cases c <;> simp_all [kindClasses]
 

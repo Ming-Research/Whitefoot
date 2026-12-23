@@ -184,40 +184,6 @@ theorem Listed.alias_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (h
   · cases coll
   · cases coll
 
-/-- Conditions 3 and 5 of TYPE-6 on a declaration's local name. -/
-theorem Listed.free (S : Listed pr l3 p m f d) {l : LocalDecl} (mem : l ∈ localsOf d) (sort : l.sort ≠ .result) :
-    preludeConflicts pr l3 l.name [l.cls] = [] ∧
-      ∀ e ∈ (Modules.inventory p m).map (·.2), e.name = l.name →
-        ∀ c ∈ kindClasses e.kind, competes c l.cls false = false := by
-  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp mem
-  have ok := local_faults_nil S.inventory S.listed
-  have cond : localCondition pr l3 d.stmts ((Modules.inventory p m).map (·.2)) (localsOf d) k l = none := by
-    have := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).2 (k, l) (indexed_iff.mpr hk)
-    simpa using this
-  have sort' : (l.sort == .result) = false := by simpa using sort
-  unfold localCondition at cond
-  try dsimp only at cond
-  split at cond
-  · contradiction
-  split at cond
-  · contradiction
-  simp only [sort', Bool.false_eq_true, ↓reduceIte] at cond
-  split at cond
-  · contradiction
-  rename_i none3
-  split at cond
-  · contradiction
-  split at cond
-  · contradiction
-  rename_i none5
-  refine ⟨none3, fun e he name c hc => ?_⟩
-  unfold shadowed at none5
-  have flat := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp none5).2 e
-    (List.mem_filter.mpr ⟨he, by simpa using name⟩)
-  have empty := List.map_eq_nil_iff.mp flat
-  have := List.filter_eq_nil_iff.mp empty c hc
-  simpa using this
-
 /-- No local of the declaration shares a use class with what the module level
 gives its spelling. -/
 theorem Listed.no_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (hx : x ∈ d.localDecls)
@@ -232,7 +198,7 @@ theorem Listed.no_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (hx :
     have e : x.decl.sort = localSort x.sort := by cases hp : x.pos <;> simp [Modules.LocalName.decl, hp]
     rw [e]
     rcases sort with h | h <;> rw [h] <;> decide
-  have free := S.free mem sorted
+  have free := local_free S.inventory S.listed mem sorted
   rw [decl_cls, named] at free
   unfold Modules.resolveName at res
   split at res
@@ -788,11 +754,6 @@ theorem typeName_kinds {sc : NameScope} (encoding : ArgumentEncoding) {ws : List
       rw [same] at here
       cases j <;> simp at here
     · cases ok
-
-theorem nominal_kind (k : Modules.DeclKind) (c : DeclClass) (hc : c ∈ kindClasses k)
-    (ad : c ∈ [DeclClass.genericType, .nominalType]) : k = .struct ∨ k = .enum := by
-  revert hc ad
-  cases k <;> cases c <;> decide
 
 theorem Listed.typeName_receives (S : Listed pr l3 p m f d) (args : ArgumentsPass pr l3 p)
     (unit : Selection.InUnit u (NameScope.of pr l3 p m f d)) (path : q ∈ d.paths) {ws : List TyW}
@@ -1494,43 +1455,6 @@ theorem Known.function_receives (K : Known pr l3 p m f d u) (path : q ∈ d.path
 
 /-! ## The declaration a construction names -/
 
-theorem lookup_local {sc : NameScope} {use : NameUse} {l : LocalDecl} (lab : (use.domain == .label) = false)
-    (found : lookup sc use = .ok (.local l)) : l ∈ sc.locals ∧ l.cls ∈ use.admits := by
-  cases hn : use.path.single? with
-  | none =>
-    simp only [lookup, hn] at found
-    split at found <;> cases found
-    rename_i h
-    have mem : Found.local l ∈ [Found.local l] := List.mem_cons_self
-    rw [← h] at mem
-    obtain ⟨_, _, inside⟩ := List.mem_flatMap.mp mem
-    obtain ⟨_, _, e⟩ := List.mem_map.mp inside
-    cases e
-  | some name =>
-    have mem : Found.local l ∈ sc.candidates use := by
-      rw [PartTypes.single_nonlabel lab hn found]
-      exact List.mem_cons_self
-    simp only [NameScope.candidates, hn] at mem
-    obtain ⟨hc, adm⟩ := List.mem_filter.mp mem
-    refine ⟨?_, by simpa [Found.cls] using adm⟩
-    rcases List.mem_append.mp hc with loc | mod
-    · obtain ⟨b, hb, he⟩ := List.mem_map.mp loc
-      cases he
-      exact (List.mem_filter.mp hb).1
-    · exfalso
-      simp only [moduleCandidates] at mod
-      have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
-      rcases List.mem_append.mp orig with own | extra
-      · obtain ⟨_, _, h⟩ := List.mem_flatMap.mp own
-        obtain ⟨_, _, e⟩ := List.mem_map.mp h
-        cases e
-      · split at extra
-        · obtain ⟨_, _, e⟩ := List.mem_map.mp extra
-          cases e
-        · obtain ⟨_, _, e⟩ := List.mem_map.mp extra
-          cases e
-        · cases extra
-
 theorem constructor_source {sc : NameScope} {use : NameUse} {t : Target} {cl : DeclClass}
     (dom : use.domain = .constructor) (get : lookup sc use = .ok (.target t cl)) :
     ((Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName use.path = some t ∧ cl ∈ targetClasses sc.pr sc.l3 t) ∨
@@ -1946,25 +1870,12 @@ theorem Known.construct_receives (K : Known pr l3 p m f d u) {member : Option St
 
 /-! ## The callee of a written call -/
 
-open ApplicationReports (atCall programInv reportsResolved reportOnly reportChecked afterStep mapResult)
+open ApplicationReports (atCall programInv pureResult emitted reportsResolved reportOnly reportChecked afterStep
+  mapResult)
 open TypingState (Reports)
 open Modules (CallW)
 
 variable {i : Nat} {k : CallW}
-
-private theorem pureResult (x : Option CalleeIs) :
-    (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
-
-private theorem emitted {st : Modules.Stage} {r : Modules.Rejection} (t : TState) :
-    (st, r) ∈ ((emit st r).run t).2.staged := by
-  change (st, r) ∈ t.staged ++ [(st, r)]
-  exact List.mem_append_right _ (List.mem_cons_self ..)
-
-theorem reportThen {α : Type} {cx pt args} {x : α} {st : Modules.Stage} {r : Modules.Rejection} :
-    Reports (do emit st r; checkOperands cx pt args; pure x) (st, r) := by
-  constructor
-  intro t
-  exact TypingState.operands_retain (cx := cx) (pt := pt) (args := args) (s := ((emit st r).run t).2) (emitted t)
 
 theorem reportArgs {α : Type} {cx pt ps row args} {x : α} {r : Modules.Rejection} :
     Reports (do emit .semantic r; checkArgs cx pt ps row args; pure x) (.semantic, r) := by
@@ -1992,7 +1903,7 @@ theorem lost_callee {cx : TCtx} {r : Modules.Rejection}
   unfold callTy
   rw [h]
   simp only [bind_assoc, pure_bind]
-  exact reportThen
+  exact reportChecked
 
 /-- An accepted declaration has no report from any call its body writes. -/
 theorem Known.no_report (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writtenCalls) {bad : Staged}
@@ -2134,7 +2045,7 @@ theorem callee_some {member : Option String} {found : Found}
   | some v =>
     cases found with
     | «local» l =>
-      obtain ⟨mem, adm⟩ := lookup_local (use := typeCalleeUse q pt (some v) s) rfl get
+      obtain ⟨_, _, mem, _, _, adm⟩ := lookup_local (u := typeCalleeUse q pt (some v) s) rfl get
       have adm : l.cls ∈ [DeclClass.nominalType, .interface] := adm
       exact (notLocal l mem (by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at adm ⊢
@@ -2158,7 +2069,7 @@ theorem callee_some {member : Option String} {found : Found}
   | none =>
     cases found with
     | «local» l =>
-      obtain ⟨mem, adm⟩ := lookup_local (use := typeCalleeUse q pt none s) rfl get
+      obtain ⟨_, _, mem, _, _, adm⟩ := lookup_local (u := typeCalleeUse q pt none s) rfl get
       have adm : l.cls ∈ [DeclClass.structCtor, .enumVariant] := adm
       exact (notLocal l mem (by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at adm ⊢
@@ -2204,7 +2115,7 @@ theorem callee_some {member : Option String} {found : Found}
 
 theorem fn_local {l : LocalDecl}
     (look : lookup ⟪sc⟫ (fnArgUse q pt s) = .ok (.local l)) : ∃ g ∈ d.header.generics, g.name = l.name := by
-  obtain ⟨mem, adm⟩ := lookup_local (use := fnArgUse q pt s) rfl look
+  obtain ⟨_, _, mem, _, _, adm⟩ := lookup_local (u := fnArgUse q pt s) rfl look
   have adm : l.cls ∈ [DeclClass.function, .fnParam] := adm
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
   have named : x.decl.name = x.name := by cases hp : x.pos <;> simp [Modules.LocalName.decl, hp]
@@ -2380,7 +2291,7 @@ theorem Known.member_app (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writtenC
     unfold callTy
     refine reportsResolved (cx := ⟨⟪sc⟫, programInv ⟪sc⟫, b, ls⟩) found ?_
     simp only [memberCall, hm, bind_assoc, pure_bind]
-    exact reportThen
+    exact reportChecked
   | some mem =>
     cases app : memberApp ⟪sc⟫ r k (some i) with
     | error rej =>
@@ -2388,7 +2299,7 @@ theorem Known.member_app (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writtenC
       unfold callTy
       refine reportsResolved (cx := ⟨⟪sc⟫, programInv ⟪sc⟫, b, ls⟩) found ?_
       simp only [memberCall, hm, app, bind_assoc, pure_bind]
-      exact reportThen
+      exact reportChecked
     | ok pair => exact ⟨mem, pair, dst, rfl, rfl, scope, res⟩
 
 theorem written_app {sc : NameScope} {r : DeclRef} {gi : Nat} {g : Modules.Generic} (some' : k.bare ≠ [])
