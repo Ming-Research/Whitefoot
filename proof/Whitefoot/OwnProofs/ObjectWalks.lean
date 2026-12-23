@@ -249,7 +249,7 @@ theorem Keyed.pending (h : Keyed m) {st : Strand P} {owed : Pending} {es : List 
     | (rename_i he; cases ok; exact (h.life he).keep rfl rfl)
     | (cases ok; exact (h.emit _ _).keep rfl rfl)
 
-theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
+theorem stepWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (fun _ m : Machine P => Keyed m) where
   pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
   row := by
@@ -258,7 +258,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h _ _ _ _ _ _ _ => h.keep rfl rfl
   emit := fun h _ => h.emit _ _
   ended := fun h => h.keep rfl rfl
-  drop := fun h => h.keep rfl rfl
+  drop := fun h _ => h.keep rfl rfl
   write := fun h ok => h.write ok
   counts := fun h _ _ _ _ => h.keep rfl rfl
   call := by
@@ -287,7 +287,7 @@ theorem host (s : StrandId) : HostWalk s (fun _ m : Machine P => Keyed m) where
 theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Keyed m := by
   refine reaches_invariant Keyed rfl ?_ path
   intro u v src _ h step
-  exact (walk c env src.concerns).source (host src.concerns) h step
+  exact (stepWalk c env src.concerns).source (host src.concerns) h step
 
 /-- An object the machine records has a walk. -/
 theorem Keyed.walk? (h : Keyed m) {o : ObjId} {v : Obj} (found : m.obj? o = some v) :

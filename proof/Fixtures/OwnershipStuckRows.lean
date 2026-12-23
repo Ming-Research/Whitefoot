@@ -261,7 +261,7 @@ def jumpsToTransfer : Lowered :=
           nd [.branch (B "more")] [1, 2],
           nd [.transfer 1 1] [],
           nd [.scopeExit [["more"]]] [3],
-          nd [.ret none none] []] }] }
+          nd [retUnit] []] }] }
 
 /-- An atomic statement whose guard reads its state through its binding,
 lowered with a guard that reads binding `x` first, then what it selects. -/
@@ -285,8 +285,9 @@ def guardReading (x : String) : Lowered :=
 -- Each code but the two that read a dead binding meets the premises on the
 -- program alone, and its completed steps realize their nodes.
 #eval expectEq "accepted codes" ([storesReference, claimsField, claimsFresh, jumpsToTransfer, guardReading "missing"].map
-    fun L => (OwnCounter.premisesHold L, OwnCounter.firstUnrealized L))
-  (List.replicate 5 (true, none))
+    fun L => (accepted cells L.pr L.prog, programFormed cells L.pr L.prog, programArgsApart cells L.pr L.prog,
+      OwnCounter.premisesMissed L, OwnCounter.firstUnrealized L))
+  (List.replicate 5 (true, true, true, [], none))
 
 -- `RowsAttemptTheirNode` refuses a read of a binding the node does not name,
 -- a reason the row gives itself, a write of a reference where the node

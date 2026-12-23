@@ -255,16 +255,18 @@ end
 section
 variable {Ty : Type}
 
-/-- Whether every edge to a node that transfers leaves a node with a self-tail
-call, and no function begins at one: a transfer takes the arguments such a
-call captured [FN-10]. `tailCallsTransfer` says that each such call is
-followed by its transfer, not the converse. -/
+/-- Whether every edge to a node that transfers leaves a node that ends with a
+self-tail call and the scope exits after it (`tailCallEnds`), and no function
+begins at one: a transfer takes the arguments such a call captured [FN-10].
+`tailCallsTransfer` says that each such call is followed by its transfer, not
+the converse. -/
 def transfersFollowTailCalls (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
     ((b.nodes[0]?).all fun node => !node.evs.any Ev.isTransfer) &&
       b.nodes.all fun node =>
         (node.succ ++ node.back.toList).all fun k =>
-          ((b.nodes[k]?).all fun n => !n.evs.any Ev.isTransfer) || node.evs.any Ev.isTailCall
+          ((b.nodes[k]?).all fun n => !n.evs.any Ev.isTransfer) ||
+            (node.evs.any Ev.isTailCall && tailCallEnds node.evs)
 
 /-- The places an event writes, takes or exchanges the value of in a way
 chapter 7 judges by the place's own root alone. -/

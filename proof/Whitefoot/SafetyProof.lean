@@ -94,7 +94,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     owned SiteCode SourcePt R.OwnTy (w.realized src env) (h.ownership.realizes free accepts.ownership)
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.guards free)
       h.ownership.transfers h.ownership.named (h.ownership.handles free) (h.ownership.walks free)
-      (h.ownership.edges free) h.ownership.owners
+      (h.ownership.starts free) (h.ownership.edges free) h.ownership.owners
   have ctx : StopsExcluded (R.code src) env .contexts := h.contexts.stops free
   intro m reach s why stuck
   cases owner : stuckOwner why with

@@ -125,6 +125,7 @@ structure OwnershipPremises : Prop where
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
   handles : RaceFreeRuns (R.code src) env → RowsKeepHandles (w.realized src env)
   walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)
+  starts : RaceFreeRuns (R.code src) env → StartsWalkTheirType (w.realized src env)
   edges : RaceFreeRuns (R.code src) env → EdgeInputs (w.realized src env)
 
 /-! ## Chapter 9 -/

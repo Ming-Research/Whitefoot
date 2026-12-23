@@ -240,13 +240,14 @@ def RowStopsExcluded : Prop :=
 /-- EXEC-2: in a realized run each step that shares an object or ends a
 handle of one, by a release or by the completion of an atomic statement,
 names an object with a handle that has not ended. A row that stores a handle
-no value gave it (`RowsKeepHandles`), or a walk that ends one twice
-(`ExitsWalkTheirType`), would break it. -/
+no value gave it (`RowsKeepHandles`), or a walk that ends one twice, of a
+scope exit's release (`ExitsWalkTheirType`) or of a result no binding receives
+(`StartsWalkTheirType`), would break it. -/
 def HandleStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
     R.premises m → RowsAttemptTheirNode R → RowsKeepHandles R → ExitsWalkTheirType R →
-    ¬ StopsAt R.code R.env m s why .handles
+    StartsWalkTheirType R → ¬ StopsAt R.code R.env m s why .handles
 
 /-- STOR-3, LIV-1, OP-12 and WAIT-3: in a realized run each release a step
 owes is of a place that admits its consumption and holds a value; a return
@@ -256,8 +257,8 @@ written to exists and admits the write. -/
 def ReleaseStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
-    R.premises m → RowsAttemptTheirNode R → RowsKeepHandles R → ExitsWalkTheirType R → EdgeInputs R →
-    programReleasesOwners R.tc R.pr R.prog = true → ¬ StopsAt R.code R.env m s why .releases
+    R.premises m → RowsAttemptTheirNode R → RowsKeepHandles R → ExitsWalkTheirType R →
+    StartsWalkTheirType R → EdgeInputs R → programReleasesOwners R.tc R.pr R.prog = true → ¬ StopsAt R.code R.env m s why .releases
 
 /-- EXEC-2: in an execution of any code, an owed end of life is of an object
 that was created, whose creation gave its walk, and whose life has not
@@ -286,7 +287,8 @@ def OwnershipStepsProgress : Prop :=
     constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
     RaceFreeRuns R.code R.env →
     RowsAttemptTheirNode R → GuardsReadTheirPlaces R → transfersFollowTailCalls R.prog = true →
-    programPlacesNamed R.tc R.pr R.prog = true → RowsKeepHandles R → ExitsWalkTheirType R → EdgeInputs R →
-    programReleasesOwners R.tc R.pr R.prog = true → StopsExcluded R.code R.env .ownership
+    programPlacesNamed R.tc R.pr R.prog = true → RowsKeepHandles R → ExitsWalkTheirType R →
+    StartsWalkTheirType R → EdgeInputs R → programReleasesOwners R.tc R.pr R.prog = true →
+    StopsExcluded R.code R.env .ownership
 
 end Kernel
