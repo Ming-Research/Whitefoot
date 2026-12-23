@@ -18,7 +18,7 @@ const FORMS: [(usize, &str, &str); 14] = [
     (3, "requires", "a^.len"),
     (4, "requires", "a^[1_u64]"),
     (10, "requires", "a^[d2]"),
-    (3, "requires", "wrapped"),
+    (3, "requires", "lesser"),
     (2, "requires", "wide"),
     (9, "requires", "2_u64 * d2"),
     (5, "requires", "2_u64 *(i + d0)"),
@@ -36,7 +36,7 @@ fn program(clauses: &str) -> String {
     for at in 1..=10 {
         writeln!(source, "  define d{at} = d{before} + d{before};", before = at - 1).expect("a string takes text");
     }
-    source.push_str("  define wrapped = i +wrap i;\n  define wide = cvt::<u32, u64>(small);\n");
+    source.push_str("  define lesser = imin(i, i);\n  define wide = cvt::<u32, u64>(small);\n");
     source.push_str(clauses);
     source.push_str("} {\n  let seen = a^[0_u64];\n  set r^.low = seen;\n  return seen;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n");
     source
