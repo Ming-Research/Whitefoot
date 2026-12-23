@@ -263,8 +263,9 @@ Context `[1]`'s test reads a binding of the activation that context `[0]`'s
 call runs. The step that reads the claimed word again makes no event, and the
 return names the binding only at its scope's end, which is no access: only the
 guard of the one label and the activations of the other show that the return
-takes away what the test read. The code is not safe, since the test is not
-defined after the return, so `exchangesHold` meets no such pair. -/
+takes away what the test read. After the return the test is not defined, so
+the code is not safe. The exchange statements ask nothing of safety, and say
+nothing of this pair because its labels are not independent. -/
 
 def returnBesideTest : Script := ⟨[
   (claimedByAnother.fns[0]?).getD [],

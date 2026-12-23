@@ -7,9 +7,8 @@ import Whitefoot.TypeProof.Views
 /-! # The typed view of one accepted program
 
 The view relates every reachable instance of an accepted program to its
-typed record. Its premises are the module verdict, the results supplied at
-operations and prelude calls, and the application checks of the unit's own
-declarations. Nothing is asked of any other program. -/
+typed record. Its premises are the module verdict and the results supplied
+at operations and prelude calls. Nothing is asked of any other program. -/
 
 namespace Kernel.L3.ViewProof
 open Modules (Params DeclRef Site TyW)
@@ -400,25 +399,18 @@ theorem viewOf_of (passed : ModulesPass pr l3 sel p u) (given : ExternalResults 
   obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := reachable_scope bound entry reach (.inl body)
   exact value_domain passed given applications hm hd
 
-/-- The same view, where each construction the unit's declarations write
-names a nominal with a header. The other application checks are proved. -/
-theorem viewOf_of_constructions (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
-    (known : ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
-      ConstructionKnown (NameScope.of pr l3 p m f d)) : ViewOf encoding pr l3 p := by
-  refine viewOf_of passed given fun m hm f d hd => ?_
-  have clean := ((inventorySources.2 pr l3 sel p u passed).2.2.2 m hm).1
-  exact applicationChecks_of (applicationReportChecks pr l3 p m hm clean f d hd)
-    (argumentExpansionExists pr l3 p m hm clean f d hd)
-    (fun pass => kindChecks_of_scope (ApplicationReports.inRecord hm hd) pass (known m hm f d hd))
+/-- The same view, with the application checks of the unit's declarations
+proved from the modules' reports. -/
+theorem viewOf_accepted (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p) :
+    ViewOf encoding pr l3 p :=
+  viewOf_of passed given fun m hm f d hd =>
+    (expandedArguments.1 pr l3 p m hm ((inventorySources.2 pr l3 sel p u passed).2.2.2 m hm).1).2 f d hd
 
 end Kernel.L3.ViewProof
 
 namespace Kernel
 
-/-- `ViewSources` from its one open premise. -/
-theorem viewSources_of (ea : ExpandedArguments) : ViewSources :=
-  ⟨L3.encoding, L3.encoding_faithful, fun pr l3 sel p u passed given =>
-    L3.ViewProof.viewOf_of passed given fun m hm f d hd =>
-      (ea.1 pr l3 p m hm ((inventorySources.2 pr l3 sel p u passed).2.2.2 m hm).1).2 f d hd⟩
+theorem viewSources : ViewSources :=
+  ⟨L3.encoding, L3.encoding_faithful, fun _ _ _ _ _ passed given => L3.ViewProof.viewOf_accepted passed given⟩
 
 end Kernel

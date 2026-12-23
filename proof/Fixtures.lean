@@ -14,6 +14,8 @@ import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
 import Fixtures.Dedup
+import Fixtures.MemberEnds
+import Fixtures.MemberStops
 import Fixtures.CallPlaces
 import Fixtures.Determinism
 import Fixtures.Concurrency
@@ -34,6 +36,8 @@ import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseOwnership
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
+import Fixtures.LeavingAtomic
+import Fixtures.LeavingAtomicTesting
 import Fixtures.SpawnResultRelease
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
@@ -156,6 +160,7 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.FrameReads
 import Fixtures.ExchangeCounterexamples
+import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
@@ -165,6 +170,7 @@ import Fixtures.MemberTransfer
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions
 import Fixtures.JoinOrderParts
+import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.CombinedBoundsTesting
@@ -179,9 +185,12 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.DeclaredPlacesTesting
+import Fixtures.DraftAgreement
+import Fixtures.DraftAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.PartEdges
 import Fixtures.PartEdgesTesting
+import Fixtures.RunReferencesTesting
 import Fixtures.StuckOwners
 import Fixtures.SafetyControls
 import Fixtures.StatementStepsTesting

@@ -363,8 +363,8 @@ void *wf__context_operation(void);
 int wf__context_wait(void *operation, void *frame);
 
 /* [WAIT-2] a host operation its start answered: answers 1 when the running
- * context has yielded to another ready context and its frame suspends, and 0
- * when it continues. */
+ * context yields, because the runtime asked its run to or moved its driver
+ * to another thread, and its frame suspends, and 0 when it continues. */
 int wf__context_pass(void *frame);
 
 /* [WAIT-3] a context start: `wf__context_prepare` makes the context and
@@ -693,6 +693,8 @@ void wf__guard_measure_next_acquire(void);
 /* Tests may replace the guard-age clock; production reads the platform's
  * monotonic clock only for registration and object notification sweeps. */
 uint64_t wf__guard_clock_ns(void);
+/* The handoff monitor's clock, which a test may replace. */
+uint64_t wf__monitor_clock_ns(void);
 
 /* Emitted heap storage uses the optional heap.c unit; accounting and reads
  * are always available without allocator references. Resident observation
