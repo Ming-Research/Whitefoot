@@ -5,6 +5,7 @@
 
 use super::refusals::module_judge;
 use super::{MAIN, judge};
+use crate::semantic::contract_questions::asked;
 use crate::{CompilationFailure, CompilationFailureKind, RuleSet};
 
 /// What the draft's judgment of one declaration gives.
@@ -223,4 +224,33 @@ fn the_active_rules_judge_the_postconditions_alone() {
     let refused = member("x: u64", "r: u64", "pure", &[LEAST, "requires x <= 3_u64;", MOST, "ensures 5_u64 <= r;"]);
     let failure = judge(&refused, RuleSet::Active).expect_err("contradictory postconditions");
     assert_eq!(failure.rule_id(), Some("CALL-6"), "{failure}");
+}
+
+/// A contract asks one question for each route it writes, or for the one set
+/// of a contract that routes nothing, and one more where one is
+/// contradictory; a contract with no postcondition asks none.
+#[test]
+fn a_contract_asks_at_most_one_question_more_than_its_routes() {
+    let routed = "r: Result<u64, u64>";
+    let routes = [
+        "ensures when Ok(value: v): x <= v;",
+        "ensures when Err(error: e): e <= x;",
+        "ensures when Err(error: e): 5_u64 <= e;",
+    ];
+    let with_most = |bound: &'static str| [&[bound][..], &routes[..]].concat();
+    for (source, expected) in [
+        (member("x: u64", "r: u64", "pure", &[LEAST, ABOVE]), 1),
+        (member("x: u64", "r: u64", "pure", &[LEAST, MOST, ABOVE]), 2),
+        (function("x: u64", "r: u64", "pure", &[LEAST, "requires x <= 3_u64;", MOST, "ensures 5_u64 <= r;"], "return x;"), 2),
+        (member("x: u64", routed, "pure", &with_most(LEAST)), 2),
+        (member("x: u64", routed, "pure", &with_most("requires x <= 3_u64;")), 3),
+    ] {
+        let (_, counts) = asked(|| judge(&source, RuleSet::Draft));
+        let own = counts.iter().filter(|(name, _)| name.ends_with("apply")).map(|(_, count)| *count).collect::<Vec<_>>();
+        assert_eq!(own, [expected], "{counts:?}\n{source}");
+    }
+    let silent = function("s: Span, x: u64", "t: Span", "pure", &[LEAST], "return s;");
+    let (verdict, counts) = asked(|| judge(&silent, RuleSet::Draft));
+    assert!(verdict.is_ok(), "{verdict:?}");
+    assert!(counts.iter().all(|(name, _)| !name.ends_with("apply")), "{counts:?}");
 }

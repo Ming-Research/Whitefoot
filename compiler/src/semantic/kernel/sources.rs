@@ -21,6 +21,7 @@
 pub(crate) mod audit;
 pub(crate) mod branches;
 pub(crate) mod contracts;
+pub(crate) mod contradiction;
 pub(crate) mod derivation;
 pub(crate) mod loops;
 pub(crate) mod measures;

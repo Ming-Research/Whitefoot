@@ -2,6 +2,7 @@ mod acceptance;
 mod behavior;
 mod cleanup;
 mod contract_reads;
+mod contradictory_contracts;
 mod control;
 mod decision_cell;
 mod carried_limit;
@@ -51,6 +52,8 @@ mod write_admission;
 /// What the draft's acceptance did with each function, for a test.
 #[cfg(test)]
 pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
+#[cfg(test)]
+pub(crate) use contradictory_contracts::questions as contract_questions;
 
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
@@ -651,6 +654,9 @@ struct TypeContext<'unit> {
     /// Under the draft's rules, what the new checker gave of each function
     /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
     draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
+    /// Under the draft's rules, what the new checker's judgment of each
+    /// contract with a postcondition gave [CALL-6].
+    contract_runs: HashMap<FunctionId, super::analysis_form::self_call::ContractRun>,
     /// Under the draft's rules, each goal the new checker proved only because
     /// the state at its point is contradictory [STATE-1], described, in the
     /// functions it decided, for a test that shows a repair is not dead code.
@@ -2128,13 +2134,15 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             postcondition_places.push(places);
         }
         let mut postcondition_selectors = formed_selectors;
-        self.types
-            .declarations
-            .check_published_relation_consistency(
-                signature,
-                &postcondition_selectors,
-                &postcondition_relations,
-            )?;
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            self.types
+                .declarations
+                .check_published_relation_consistency(
+                    signature,
+                    &postcondition_selectors,
+                    &postcondition_relations,
+                )?;
+        }
 
         bindings = parameter_bindings;
         let statements = if summary_source.is_some() {
@@ -3679,6 +3687,7 @@ impl<'unit> TypeContext<'unit> {
             effect_repairs: effect_repairs::RepairMode::Ordinary,
             contracts: Default::default(),
             draft_runs: Default::default(),
+            contract_runs: Default::default(),
             #[cfg(test)]
             draft_contradictions: Default::default(),
             functions_by_declaration: Default::default(),

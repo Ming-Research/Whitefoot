@@ -217,7 +217,7 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
     contradictory_from(state, point, &facts)
 }
 
-#[cfg(test)]
+/// [`contradictory`] with the facts `extra` beside those that hold there.
 pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<bool, StateFailure> {
     let mut facts = state.facts(point)?;
     facts.extend_from_slice(extra);

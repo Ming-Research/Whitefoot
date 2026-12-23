@@ -133,6 +133,31 @@ impl ContractTable {
         keep(contracts, contract);
     }
 
+    /// The contract of the declaration `from`, taken out of the table into
+    /// one of its own as `to`'s, beside every type's invariants: for a
+    /// declaration whose id is no function's of the unit. `None` where it has
+    /// no postcondition.
+    pub(crate) fn take_declaration(&mut self, from: FunctionId, to: FunctionId) -> Option<Self> {
+        let requires = self.requires.remove(&from).unwrap_or_default();
+        let ensures = self.ensures.remove(&from)?;
+        Some(Self {
+            requires: HashMap::from([(to, requires)]),
+            ensures: HashMap::from([(to, ensures)]),
+            invariants: self.invariants.clone(),
+            declaring: self.declaring.clone(),
+            invariant_names: self.invariant_names.clone(),
+            ..Self::default()
+        })
+    }
+
+    /// The name and the declaring struct of the type invariant whose relation
+    /// is formed at `node`.
+    pub(crate) fn invariant_name(&self, node: &NodePath) -> Option<&TypeInvariantName> {
+        self.invariant_names
+            .iter()
+            .find(|named| node.components().starts_with(named.node.components()))
+    }
+
     /// Notes that the active formation stops at the requirement or
     /// postcondition of `function` kept under `node`, and gives its contract;
     /// `None`, nothing noted, where the clause has no plain relation here. A

@@ -454,6 +454,20 @@ fn call_postconditions(
     Ok(owed)
 }
 
+/// What [`deliver`] gives after `call`: [`call_postconditions`], or none
+/// where the build supplies the callee's definition.
+pub(crate) fn guaranteed(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    call: &IrAnalysisCall,
+    result: IrValueId,
+) -> Result<Vec<Owed>, StateFailure> {
+    if walk.context.names.supplied.contains(&call.callee) {
+        return Ok(Vec::new());
+    }
+    call_postconditions(walk, state, call, result)
+}
+
 /// [REL-3] the goal of a record of a type invariant a callee's parameter
 /// carries: the invariant of the record's identity over the argument of its
 /// position, the struct's own or an enum payload's, owed before the call

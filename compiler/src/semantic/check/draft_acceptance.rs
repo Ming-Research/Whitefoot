@@ -19,6 +19,9 @@
 //! invariants [INV-2, REL-3] is rejected before any of this, whichever
 //! records it has: the limit is a rule about types and waits on no answer.
 //!
+//! So is one whose contract is contradictory at its declaration [CALL-6]
+//! ([`super::contradictory_contracts`]), type invariants included.
+//!
 //! A function whose contract has a clause the active formation stops at, or
 //! that calls one, or whose body has a local invariant the flow has no value
 //! for, itself or in its certificate, reports that stop where the new checker
@@ -154,6 +157,10 @@ impl TypeContext<'_> {
                 Ok(issue) => CheckStop::source_issue(issue),
                 Err(stop) => stop,
             }));
+        }
+        // [CALL-6] the contract is judged before anything its body owes.
+        if let Err(stop) = self.contract_verdict(function) {
+            return Some(Err(stop));
         }
         let deciding = self.deciding(function, functions, range);
         #[cfg(test)]

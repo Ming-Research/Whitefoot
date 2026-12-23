@@ -359,14 +359,15 @@ pub(super) fn run() -> &'static Run {
 }
 
 /// Every pair the draft's rules judge: those of its shared-state rules, of
-/// its relation formation, of the new checker's answers and of its limit on
-/// carried invariants.
+/// its relation formation, of the new checker's answers, of its limit on
+/// carried invariants and of its judgment of a contract.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
         .chain(super::draft_relations::DRAFT_RELATIONS)
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
+        .chain(super::draft_contradictory_contracts::DRAFT_CONTRADICTORY_CONTRACTS)
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
         .chain(std::iter::once(super::draft_sources::over_ceiling()))
 }

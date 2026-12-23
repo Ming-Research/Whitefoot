@@ -45,7 +45,7 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, draft_decisions};
+pub(crate) use check::{DraftKept, contract_questions, draft_decisions};
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,
@@ -1600,9 +1600,11 @@ pub enum SemanticIssueKind {
     /// their establishment point, so every goal a caller submits would
     /// discharge from that contradiction alone.
     ContradictoryPublishedRelations {
-        /// The two clause relations whose conjunction is unsatisfiable, as
-        /// rendered from the declared templates.
+        /// The clauses whose conjunction is unsatisfiable, as written.
         relations: Vec<String>,
+        /// The result's variant the clauses are contradictory in, where the
+        /// new checker judged the contract and a clause is routed.
+        route: Option<String>,
         /// The restructuring this contract needs.
         mechanical_fix: &'static str,
     },
@@ -1878,6 +1880,10 @@ pub enum UnsupportedSemanticFeature {
     RangeCallFootprint,
     /// A page's length in a postcondition has no return-site measure term yet.
     PageLengthPostcondition,
+    /// Whether the requirements of a contract are contradictory without its
+    /// postconditions [CALL-6]: the clauses the checker reads are contradictory
+    /// together, and there is a requirement it does not read.
+    ContractConsistency,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.

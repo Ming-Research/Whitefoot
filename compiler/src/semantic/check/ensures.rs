@@ -1942,13 +1942,14 @@ impl<'unit> DeclarationInventory<'unit> {
                 .iter()
                 .zip(relations)
                 .filter(|(selector, _)| !selector.is_routed() || route_key(selector) == route)
-                .map(|(selector, _)| self.postcondition_clause_text(selector))
+                .map(|(selector, _)| self.postcondition_clause_text(&selector.block))
                 .collect::<Result<Vec<_>, _>>()?;
             return self.issue_node(
                 SemanticRule::Call6,
                 function.node,
                 SemanticIssueKind::ContradictoryPublishedRelations {
                     relations: rendered,
+                    route: None,
                     mechanical_fix: "state one consistent relation set: a contract whose clauses cannot hold together publishes every fact at every caller",
                 },
             );
@@ -1958,13 +1959,10 @@ impl<'unit> DeclarationInventory<'unit> {
     /// The written text of one `ensures_clause`, for the [CALL-6]
     /// diagnostic. The clause is quoted as the writer wrote it, because the
     /// judgment is over the written set and the fix is to rewrite it.
-    fn postcondition_clause_text(
-        &self,
-        selector: &CheckedPostconditionSelector,
-    ) -> Result<String, CheckStop> {
+    pub(super) fn postcondition_clause_text(&self, block: &crate::NodePath) -> Result<String, CheckStop> {
         let clause = self
             .tree
-            .node_with_path(&selector.block)
+            .node_with_path(block)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         Ok(self.tree.source_spelling(clause)?.trim().to_owned())
     }

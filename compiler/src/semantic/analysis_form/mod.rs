@@ -15,6 +15,7 @@ mod expressions;
 mod joins;
 mod proof;
 mod roots;
+pub(crate) mod self_call;
 mod statements;
 
 use std::collections::HashMap;
@@ -102,14 +103,7 @@ pub(crate) fn check_form(
         return Ok(None);
     }
     let form = build(function, inputs)?;
-    if cfg!(debug_assertions) {
-        crate::ir::validate::validate_function(&form).map_err(|violation| {
-            SemanticCompilerFailure::AnalysisForm {
-                function: function.id.0,
-                violation,
-            }
-        })?;
-    }
+    validated(function, &form)?;
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
     #[cfg(test)]
@@ -122,6 +116,18 @@ pub(crate) fn check_form(
             .map(|(sources, _)| sources)
             .map_err(|_| DraftStop::State)
     }))
+}
+
+/// In a build with debug assertions, checks `form`, the analysis phase of
+/// `function`, against the phase's invariants.
+fn validated(function: &CheckedFunction, form: &IrFunction) -> Result<(), SemanticCompilerFailure> {
+    if !cfg!(debug_assertions) {
+        return Ok(());
+    }
+    crate::ir::validate::validate_function(form).map_err(|violation| SemanticCompilerFailure::AnalysisForm {
+        function: function.id.0,
+        violation,
+    })
 }
 
 /// Whether the draft check asks, of each goal the new checker proves,

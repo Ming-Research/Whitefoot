@@ -3351,6 +3351,56 @@ pub(crate) struct CheckedFunction {
     pub(crate) entailment: super::entailment::FunctionEntailment,
 }
 
+impl CheckedFunction {
+    /// A declaration's identity and result, with no parameter, clause or
+    /// body.
+    pub(crate) fn declared(
+        id: FunctionId,
+        declaration: DeclarationId,
+        module: crate::ModuleId,
+        name: &str,
+        result: CheckedType,
+    ) -> Self {
+        Self {
+            formal_hypothesis: false,
+            summary_source: None,
+            prelude_element: None,
+            id,
+            declaration,
+            module,
+            name: name.to_owned(),
+            symbol: String::new(),
+            function_actuals: Vec::new(),
+            region_parameters: Vec::new(),
+            parameters: Vec::new(),
+            result_mode: CheckedMode::Own,
+            result,
+            result_nodes: Vec::new(),
+            declared_state_writes: Vec::new(),
+            declared_state_reads: Vec::new(),
+            requirements: Vec::new(),
+            held_parameters: Vec::new(),
+            held_calls: Vec::new(),
+            requirement_places: Vec::new(),
+            routed_requirements: Vec::new(),
+            postconditions: Vec::new(),
+            moved_clauses: Vec::new(),
+            stopped_definition: None,
+            range_facts: super::range_facts::CheckedRangeFacts::default(),
+            body: None,
+            reference_origins: Vec::new(),
+            reference_key_sets: Vec::new(),
+            body_disposition: CheckedBodyDisposition::default(),
+            allocates: false,
+            call_separations: Vec::new(),
+            permission_separation_queries: Vec::new(),
+            waiting: CheckedWaiting::default(),
+            obligations: Vec::new(),
+            entailment: super::entailment::FunctionEntailment::default(),
+        }
+    }
+}
+
 /// [WAIT-1, WAIT-3] the waiting facts of one function body, in source order.
 ///
 /// Permission reads `calls` to deny overlap to a statement that waits, and

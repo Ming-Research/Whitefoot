@@ -1187,6 +1187,7 @@ variant_names! {
         RecursiveNominalLayout, OwnershipJoin, OperationFamily,
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
+        ContractConsistency,
     }
 }
 
@@ -1413,7 +1414,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidPostconditionClause;
     InvalidPostconditionRelation;
     InvalidEntryFormer { mechanical_fix };
-    ContradictoryPublishedRelations { relations, mechanical_fix };
+    ContradictoryPublishedRelations { relations, route, mechanical_fix };
     InvalidPostconditionReturn;
     NoSelectedNormalExit { residual, mechanical_fix };
     UndischargedPostcondition[detail];
