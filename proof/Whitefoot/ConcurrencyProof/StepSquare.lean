@@ -811,12 +811,12 @@ theorem bindingEnds (A : Side c env a m ma mb mba) (B : Side c env b m mb ma mab
     · rw [((B.compared act hB).2 name).2, ((A.agree.activations act hA).2 name).2,
         ((B.agree.activations act hB).2 name).2]
     · rw [B.scope (fun act' name' e h => hB (by cases e; exact h)),
-        unnamed fun e he => (spB.2 e he).2.2.2.2.1 act hA name]
+        unnamed (es := stepEvents m mb) fun e he => (spB.2 e he).2.2.2.2.1 act hA name]
   by_cases hB : ∃ act name, r = .binding act name ∧ act ∈ m.stepActs mb b.concerns
   · obtain ⟨act, name, rfl, hB⟩ := hB
     rw [((B.compared act hB).2 name).2,
       A.scope (fun act' name' e h => hA ⟨act', name', e, h⟩),
-      unnamed fun e he => (spA.2 e he).2.2.2.2.1 act hB name]
+      unnamed (es := stepEvents m ma) fun e he => (spA.2 e he).2.2.2.2.1 act hB name]
   have noA := fun act name e h => hA ⟨act, name, e, h⟩
   have noB := fun act name e h => hB ⟨act, name, e, h⟩
   rw [B.scope noB, A.scope noA, propext (scopes A.reach A.step noA), propext (scopes B.reach B.step noB)]
