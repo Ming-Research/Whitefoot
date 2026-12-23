@@ -37,19 +37,27 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// Whether the parallel lowering offers one of `calls` to another worker.
+/// Whether the parallel lowering of `run`, whose body is `calls`, offers one
+/// of them to another worker. `main` may offer a call of its own.
 fn overlaps(calls: &str) -> bool {
     let source = SOURCE.replace("CALLS", calls);
     let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
-    compile_with_overlap_under(
+    let module = compile_with_overlap_under(
         &inputs,
         CompilerLimits::default(),
         OverlapLowering::On,
         RuleSet::Draft,
     )
     .unwrap_or_else(|failure| panic!("the draft's rules compile the program: {failure}"))
-    .into_string()
-    .contains("call ptr @wf__par_acquire_lane(")
+    .into_string();
+    let offering = module
+        .split("\ndefine ")
+        .filter(|definition| definition.contains("call ptr @wf__par_acquire_lane("))
+        .filter_map(|definition| definition.split_once('@')?.1.split_once('('))
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>();
+    println!("{calls}offered in {offering:?}");
+    offering.iter().any(|name| name.starts_with("wf_run"))
 }
 
 #[test]

@@ -16,7 +16,7 @@ Acceptance and proof discharge follow only the active specification's numbered r
 - replaced: Keeping superseded system-inventory states behind compile-time switches for differential tests was on main; the owner changed it, because the compiler implements one specification, the active one, so such a switch has no consumer and only adds code paths.
 
 ### decision draft-shared-state-rules-run-beside-the-active-ones
-The draft front end can use the new checker's REL-5 answer, and its OP-4, OP-17, REF-4, REL-6 and PRF ones where no type invariant or range clause stands. Acceptance, CLI and caches use active rules.
+The draft's rules judge, lower and run programs only in tests, by the new checker's REL-5 answer and, where no type invariant or range clause stands, its OP-4, OP-17, REF-4, REL-6 and PRF ones.
 - rejected: an agent proposed keeping the draft's verdicts on the active checker and comparing the new checker's conclusions with the targets in a test; the owner rejected it, because the ledger check would not guard the matched cases and downstream programs would get no verdict of the new checker.
 - rejected: an agent proposed bringing the draft's shared-state rules to the front end, lowering, emitter and runtime in one work, as pull request 523 did; the owner rejected it, because six to seven thousand lines across four modules take long to review and to hold the merge order.
 - rejected: an agent proposed merging only the research record and bringing the one-object statement with its lowering after the new checker's state table, derivation and invariants; the owner rejected it, because its lowering would be rewritten and the ledger would have no checker until then.
@@ -43,7 +43,7 @@ The range separations [OWN-7] asks for and a counted loop's range sign goals [PA
 - rejected: an agent proposed a record of retained results private to the parallel permission; the owner rejected it, because one ledger is what lets the permission read a proof the ownership check has already discharged.
 
 ### decision linked-bodies-share-the-callable-abi
-A WF body and a linked body with the same ordinary signature use one callable ABI and the same permission path; a native engine stays inside the call.
+WF and linked bodies with one signature share a callable ABI and permission path, a native engine inside the call; only the draft's lock choice names a host function, `release_map_reserve`.
 - replaced: A hand-checked native qualification version that gated source acceptance was on main; the owner changed it, because ordinary declarations and link-selected implementations have no separate system domain to qualify.
 - replaced: A source staged-loop permission chosen by a native operation or suspension classification was on main; the owner changed it, because ordinary call and loan boundaries must apply equally to source and linked bodies.
 - rejected: an agent proposed special emission for system calls; the owner rejected it, because choosing a native implementation cannot change source acceptance, effect overlap or reference validity [REF-2].

@@ -98,7 +98,14 @@ void *wf__shared_map_new(uint64_t slot_size, uint64_t slot_align, uint64_t capac
     return object;
 }
 
-/* Maps as ordinary values: each is this table's address, wherever it lies. */
+/* Maps as ordinary values: each is this table's address, wherever it lies.
+ *
+ * A program that holds maps so names one object in a statement and writes by
+ * wf__map_own_entry and wf__map_own_entries wherever no entry is locked alone.
+ * Only the active rules' lowering calls wf__shared_map_new,
+ * wf__table_held_entry to write, wf__table_held_entries, wf__table_hold_key,
+ * wf__table_hold_keys, wf__table_hold_slot, wf__keyed_table_clear and the
+ * wf__atomic_group functions, and only those calls give a hold key records. */
 void *wf__map_new(uint64_t slot_size, uint64_t slot_align, uint64_t capacity, uint64_t tag_offset,
                   uint32_t tag_width, uint64_t none_tag) {
     wf_cmap *map = wf_cmap_create_entries(slot_size, slot_align, capacity);

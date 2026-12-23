@@ -56,8 +56,12 @@ A statement holding a set of keys' entries locks their cells in increasing order
 - replaced: Locking in the increasing order of the keys' bytes was on main; the owner changed it, because it made a key set keep byte order for its reader and called `memcmp` at every step of the sort, where tags compare integers (data: `research/investigations/shared-state/DESIGN.md`).
 
 ### decision a-whole-hold-counts-its-own-entries
-A count under a hold of the whole table counts the hold's own entries as they stand, read by their tags, and the users' counts for the rest.
+A count under a hold of the whole table counts the hold's own entries as they stand and the users' counts for the rest; the draft's leaves out its listed entries that are `None`.
 - rejected: an agent proposed forbidding a count after writes under a whole hold; the owner rejected it, because that would be a language rule for a container's detail.
+
+### decision a-map-with-one-user-is-written-without-key-records
+Under the draft, a write to a map owned, under its object's lock or held whole finds its entry directly and lists only entries that may be `None`, removed once no reference names them.
+- rejected: an agent proposed keeping a record of written keys on a map from its first write, as a whole hold does; the architect rejected it for the owner, because N distinct keys then take about N² comparisons and removed entries keep their memory until the map is handed on or released.
 
 ### decision a-map-scan-step-reads-only-the-current-table
 A `map_scan` step reads only the current table, keeps the keys whose position lies in its range and whose slot is not `None`, and writes nothing of the map.
@@ -68,7 +72,7 @@ A `map_scan` step ends at once on a map with no `Some` entry, and otherwise pass
 - rejected: an agent proposed a fixed budget of ten cells per requested key; the owner rejected it, because a server presizes its map, so an empty 2^19-cell map took 5,243 steps at Redis's default count of 10, where Redis ends at once (data: `research/investigations/map-enumeration/DESIGN.md`).
 
 ### decision a-map-clear-releases-values-after-the-hold
-A clear exchanges the map's entries with a new empty map's under the whole hold, and the release runs each value's drop helper after giving the hold up.
+A clear exchanges the map's entries with a new empty map's, and their values are released after the map's whole hold; under the draft, after the statement has given up all its locks.
 - rejected: an agent proposed draining and releasing every value under the hold; the owner rejected it, because releasing them after the hold costs other statements no wait.
 
 ### decision a-map-user-protects-a-table-only-while-active
@@ -84,7 +88,7 @@ A request to select an entry for write, by one key, a set of keys or a set of no
 - rejected: an agent proposed unlocking the cells a read-only hold recorded at its release; the owner rejected it, because a plain per-key read legitimately records cells with their readers counted, where a writer may already be waiting.
 
 ### decision a-map-reserve-release-never-waits
-A release of a map's reserve only tries the map's short lock, answering zero when busy; holding it, it frees the spare cells and the retired tables no user is in.
+A release of a map's reserve only tries the map's short lock, zero when busy, and frees spare cells and retired tables no user is in; a draft statement's direct call takes no lock for it.
 - replaced: Releasing only the spare cells, relying on the caller asking again, was on main; the owner changed it, because a finished statement's publication could pin a retired table for ever, and asking again only retried the short lock, so firn kept getting zero over its memory limit.
 - rejected: an agent proposed waiting for the short lock; the owner rejected it, because firn asks again on its next command, so a wait would add a move's or a reclaim's duration to a command's latency.
 - rejected: an agent proposed a release only inside a statement holding the whole map; the owner rejected it, because each release would then wait for every entry statement under way, while the release needs no such exclusion.

@@ -718,7 +718,7 @@ static void wait_for_readers(cell *c) {
         back_off(&round);
 }
 
-static node *new_node(wf_cmap_user *u, uint64_t bytes) {
+static node *node_memory(wf_cmap_user *u, uint64_t bytes) {
     if (bytes > ENTRY_LARGEST)
         return take(bytes);
     unsigned k = (unsigned)(bytes / ENTRY_GRAIN) - 1;
@@ -745,6 +745,14 @@ static node *new_node(wf_cmap_user *u, uint64_t bytes) {
     /* The node request is live; the rest of the chunk is an allocator
      * reserve. Larger nodes are already counted by the host pool [PRE-2]. */
     WF_CMAP_HEAP_CHANGE((int64_t)bytes);
+    return n;
+}
+
+/* A node in no list, in memory of `bytes`, which holds anything: writing the
+ * length alone would read the list bits beside it. */
+static node *new_node(wf_cmap_user *u, uint64_t bytes) {
+    node *n = node_memory(u, bytes);
+    n->head = 0;
     return n;
 }
 
@@ -1140,7 +1148,6 @@ void *wf_cmap_lock_entry(wf_cmap_user *u, const unsigned char *key, uint64_t len
     } else {
         n = new_node(u, node_bytes(map, length));
         n->length = length;
-        n->listed = 0;
         if (length != 0)
             memcpy(n->bytes, key, (size_t)length);
         memset(slot_of(map, n), 0, (size_t)map->slot_size);
@@ -1965,7 +1972,6 @@ static void fill_slots(wf_cmap_user *u, wf_cmap_holding *hold) {
             } else {
                 n = new_node(u, node_bytes(map, e->length));
                 n->length = e->length;
-                n->listed = 0;
                 if (e->length != 0)
                     memcpy(n->bytes, e->key, (size_t)e->length);
                 memset(slot_of(map, n), 0, (size_t)map->slot_size);
@@ -2461,7 +2467,6 @@ static void *select_own(wf_cmap *map, const unsigned char *key, uint64_t length,
     } else {
         n = new_node(u, node_bytes(map, length));
         n->length = length;
-        n->listed = UNLISTED;
         if (length != 0)
             memcpy(n->bytes, key, (size_t)length);
         memset(slot_of(map, n), 0, (size_t)map->slot_size);
@@ -2614,7 +2619,6 @@ void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length
     else {
         n = new_node(u, node_bytes(map, length));
         n->length = length;
-        n->listed = 0;
         if (length != 0) memcpy(n->bytes, key, (size_t)length);
         memset(slot_of(map, n), 0, (size_t)map->slot_size);
         name_node(c, n);

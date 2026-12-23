@@ -8,8 +8,8 @@ use crate::lowering::rewrite::storage::Storage;
 use crate::lowering::builder::field_maps;
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAtomicStep, IrDrop, IrDropSubject, IrFunction, IrInstruction,
-    IrOperation, IrOwnAccess, IrPlace, IrRecord, IrRecordKind, IrRegionId, IrRegionKind, IrStep,
-    IrTableTake, IrTerminator, IrType, IrValueId,
+    IrNominalKind, IrOperation, IrOwnAccess, IrPlace, IrPlaceStep, IrRecord, IrRecordKind, IrRegionId,
+    IrRegionKind, IrStep, IrTableTake, IrTerminator, IrType, IrValueId,
 };
 
 /// The access that lets the runtime remove nothing.
@@ -132,7 +132,9 @@ impl Representation<'_, '_> {
 
     /// Stores `value` at `address`, which holds `referent` and keeps its
     /// maps: the entries of each are exchanged with those of the value's
-    /// map there, and every other part is stored. Gives the releases owed
+    /// map there, and every other part is stored, the maps' addresses not
+    /// even as they are, since statements that hold no lock of the place read
+    /// them. Gives the releases owed
     /// after the write: the value's maps, which then hold what the place's
     /// maps held, and, when `releases`, each other part displaced.
     pub(super) fn store_keeping_maps(
@@ -148,7 +150,6 @@ impl Representation<'_, '_> {
         }
         let maps = field_maps(self.context.nominals, referent.ty());
         let previous = self.define(out, referent.ty(), IrOperation::Load { address, referent })?;
-        let mut kept = value;
         let mut displaced = previous;
         let mut drops = Vec::with_capacity(maps.len());
         let whole = maps == [Vec::new()];
@@ -166,7 +167,6 @@ impl Representation<'_, '_> {
             if whole {
                 displaced = given;
             } else {
-                kept = self.replace_fields(out, kept, path, stays, None)?;
                 displaced = self.replace_fields(out, displaced, path, given, None)?;
             }
             drops.push(IrDrop {
@@ -174,17 +174,59 @@ impl Representation<'_, '_> {
                 ty,
             });
         }
-        if !whole {
-            out.push(IrInstruction::Store {
-                address,
-                value: kept,
-                referent,
-            });
-        }
+        self.store_beside_maps(out, address, referent, value)?;
         if releases {
             return self.displaced_drops(out, displaced);
         }
         Ok(drops)
+    }
+
+    /// Stores at `address`, which holds `referent`, each part of `value` that
+    /// is not a map at a path of struct fields and holds none.
+    fn store_beside_maps(
+        &mut self,
+        out: &mut Output,
+        address: IrValueId,
+        referent: IrAddressed,
+        value: IrValueId,
+    ) -> Result<(), RewriteFailure> {
+        let context = self.context;
+        let maps = field_maps(context.nominals, referent.ty());
+        if maps.is_empty() {
+            out.push(IrInstruction::Store {
+                address,
+                value,
+                referent,
+            });
+            return Ok(());
+        }
+        if maps == [Vec::new()] {
+            return Ok(());
+        }
+        let IrAddressed::Nominal(nominal) = referent else {
+            return Err(RewriteFailure::malformed());
+        };
+        let IrNominalKind::Struct { fields } = &context.nominals[nominal.index()].kind else {
+            return Err(RewriteFailure::malformed());
+        };
+        for (field, record) in (0_u32..).zip(fields) {
+            if field_maps(context.nominals, record.ty) == [Vec::new()] {
+                continue;
+            }
+            let held = IrAddressed::of(record.ty).ok_or(RewriteFailure::malformed())?;
+            let part = self.define(
+                out,
+                IrType::Address(held),
+                IrOperation::ProjectAddress {
+                    address,
+                    projection: IrPlaceStep::Field { nominal, field },
+                },
+            )?;
+            let (ty, projection) = self.field_projection(value, field, false)?;
+            let stored = self.define(out, ty, projection)?;
+            self.store_beside_maps(out, part, held, stored)?;
+        }
+        Ok(())
     }
 
     /// One step of the atomic statement `statement` in a program that clears

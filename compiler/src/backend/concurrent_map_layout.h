@@ -96,11 +96,15 @@ struct wf_cmap_user {
 
 /* An entry's key and then its slot. `listed` says whether the map lists the
  * node among those an exclusive write may have left None
- * (wf_cmap_own_entry), and in which of its two lists; memory a node is made
- * in holds anything, so whoever makes one clears it. */
+ * (wf_cmap_own_entry), and in which of its two lists. */
 typedef struct node {
-    uint64_t length : 62;
-    uint64_t listed : 2;
+    union {
+        uint64_t head; /* both, for new_node to clear at once */
+        struct {
+            uint64_t length : 62;
+            uint64_t listed : 2;
+        };
+    };
     unsigned char bytes[];
 } node;
 
