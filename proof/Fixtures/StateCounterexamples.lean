@@ -3872,6 +3872,35 @@ def wrong : ArrivalAt stSetting := { a with history := [rootOf "p"] }
 
 end ReferenceRoot
 
+/-! ## A clause that reads a reference's referent only at the entry
+
+`p`'s referent was consumed after the entry, so the store holds nothing
+there now. The clause reads `p^` at the entry alone, and `valuesFor` with
+that request makes no read of the referent's present version. So what
+`valuesFor` reads of `p` holds a value where `p` does, and the clause's own
+reads (`Stated.rootReads`) name the referent only at the entry. -/
+
+namespace EntryReferent
+
+def entered := stateAtEntry stSetting (sig [("p", T.ref u64, true)])
+def st := entered.applyAll [.write "p^" [] .consumed "gone"]
+def a : ArrivalAt stSetting :=
+  { ReferenceRoot.a with store := storeOf [("slot", .ref (pl "obj"))] }
+def v := witness a [("entry p^", u 3)]
+def atEntry : Stated := .rel (.cmp .le (.entry (deref "p")) (lit 5))
+def nowToo : Stated := .rel (.cmp .le (deref "p") (lit 5))
+def after := st.valuesFor ["p"] (fun r => if r == "p^" then some "entry p^" else none) (some atEntry.readUses)
+
+#guard entered.actsFormed [.write "p^" [] .consumed "gone"] && st.WellFormed && covered st a v
+#guard (a.store.get? (pl "obj")).isNone && atEntry.names == ["p"] && nowToo.names == ["p"]
+#guard heldAt stSetting st a ["p"]
+#guard frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [atEntry])
+#guard (after.2.entryDeref "p").isSome && (after.2.deref "p").isNone && covered after.1 a v
+-- A clause that reads the referent now is still refused by its own reads.
+#guard !frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [nowToo])
+
+end EntryReferent
+
 /-! ## A consumed name and a constant with the same spelling
 
 The point frame lacks a root for the consumed binding. L7 then reads the
