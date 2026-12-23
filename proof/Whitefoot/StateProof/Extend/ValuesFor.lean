@@ -268,8 +268,27 @@ def entryLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget) (tar
 def capturedLength (st : State σ) (ref : String) (t : RefTarget) (current initial : Option String) :
     State σ × Option String :=
   if t.capture == .plain || (current.isNone && initial.isNone) then (st, none)
-  else (st.addValue (st.unused ("length " ++ ref)) (.extent (st.canon ref)) (σ.int 64 false),
-    some (st.unused ("length " ++ ref)))
+  else lengthRead st ref
+
+theorem lengthNode_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : String} (href : st.has ref = true) :
+    QuietWF st (st.lengthNode ref).1 := by
+  unfold State.lengthNode
+  dsimp only
+  split
+  · exact ⟨Quiet.refl st, w⟩
+  · exact addNode_wf w fun _ => nodeOk_unused hl st []
+      (plain_pre (pre := "length ") ⟨by decide, by decide⟩ ref) (fun y hy => by
+        have hy' : y ∈ [st.canon ref] := hy
+        rw [List.mem_singleton.1 hy', w.canon href]
+        exact href) rfl
+
+theorem lengthNode_has (hl : StateLaws σ) (st : State σ) (ref : String) :
+    (st.lengthNode ref).1.has (st.lengthNode ref).2 = true := has_of_mem (lengthNode_mem hl st ref)
+
+theorem lengthRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : String} (href : st.has ref = true) :
+    QuietWF st (lengthRead st ref).1 := by
+  have h := lengthNode_wf hl w href
+  exact h.trans (addTypeFacts_wf h.2 _ _ (h.2.isVal_of_kind (lengthNode_mem hl st ref) rfl)).quiet
 
 /-- The targets that guard a selection of `t`. -/
 def guardsOf (t : RefTarget) : List RefTarget := if t.choice.isNone && t.cond.isEmpty then [] else [t]
@@ -332,14 +351,8 @@ theorem mapSelections_step (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap}
         unfold capturedLength
         split
         · exact ⟨L2.inv, Quiet.refl _, none_has⟩
-        · have w2 : WF r2.1 := L2.inv.wf
-          have hs := addValue_wf w2 (name := r2.1.unused ("length " ++ ref)) (sv := .extent (r2.1.canon ref))
-            (ty := σ.int 64 false) fun _ => nodeOk_unused hl r2.1 []
-              (plain_pre (pre := "length ") ⟨by decide, by decide⟩ ref) (fun y hy => by
-                have hy' : y ∈ [r2.1.canon ref] := hy
-                rw [List.mem_singleton.1 hy', w2.canon ref2]
-                exact ref2) rfl
-          exact ⟨L2.inv.step hs rfl, hs.1, some_has (addValue_has_name _ _ _ _)⟩
+        · have hs := lengthRead_wf hl L2.inv.wf ref2
+          exact ⟨L2.inv.step hs rfl, hs.1, some_has ((lengthRead_typed r2.1 ref).has (lengthNode_has hl r2.1 ref))⟩
       generalize e3 : capturedLength r2.1 ref t r1.2.2 r2.2.2 = r3 at L3
       have hg : ∀ {T : State σ}, TargetOk T t → ∀ u ∈ guardsOf t, TargetOk T u := by
         intro T hT u hu
@@ -404,10 +417,9 @@ def alternativeLength (x ref : String) (ts : List RefTarget) (isRange : Bool) (r
   let (s, m) := r
   if !isRange || ((m.deref x).isNone && (m.entryDeref x).isNone) then (s, m)
   else
-    let z := s.unused ("length " ++ ref)
-    let s := s.addNode z (.val (.extent (s.canon ref))) (σ.int 64 false)
-    let (s, len) := s.guardRead ts (some z)
-    (s, { m with length := fun y => if y == x then len else m.length y })
+    let z := s.lengthNode ref
+    let len := z.1.guardRead ts (some z.2)
+    (len.1, { m with length := fun y => if y == x then len.2 else m.length y })
 
 theorem mapAlternatives_eq (st : State σ) (m : ReadMap) (x ref : String) (entryVers : String → Option String) :
     st.mapAlternatives m x ref entryVers =
@@ -479,15 +491,10 @@ theorem mapAlternatives_step (hl : StateLaws σ) {st0 st : State σ} {m : ReadMa
       dsimp only
       split
       · exact ⟨hi, hq⟩
-      · have hs := addNode_wf hs' (name := s.unused ("length " ++ ref)) (k := .val (.extent (s.canon ref)))
-          (ty := σ.int 64 false) fun _ => nodeOk_unused hl s []
-            (plain_pre (pre := "length ") ⟨by decide, by decide⟩ ref) (fun y hy => by
-              have hy' : y ∈ [s.canon ref] := hy
-              rw [List.mem_singleton.1 hy', hs'.canon hrs]
-              exact hrs) rfl
-        have hz := addNode_has s (s.unused ("length " ++ ref)) (.val (.extent (s.canon ref))) (σ.int 64 false)
+      · have hs := lengthNode_wf hl hs' hrs
+        have hz := lengthNode_has hl s ref
         have G := guardRead_inv hl (hi.step hs (m' := m') rfl) (ts := ts)
-          (src := some (s.unused ("length " ++ ref)))
+          (src := some (s.lengthNode ref).2)
           (fun t ht => (hts t ht).mono (hq.trans hs.1).adds.kept) (some_has hz)
         exact ⟨G.inv.step ⟨Quiet.refl _, G.inv.wf⟩ rfl, (hq.trans hs.1).trans G.quiet⟩
 

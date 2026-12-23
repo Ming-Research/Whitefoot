@@ -2772,6 +2772,72 @@ theorem leg_holds (hl : StateLaws σ) {t t1 s : State σ} (hw : s.WellFormed = t
     · exact Or.inl ⟨by simpa using h5, h6⟩
     · exact Or.inr h5
 
+/-! ### The length of a run
+
+`State.lengthNode` gives the one value that is a run's length: a node of the
+state, older or new, whose content is the number of elements the reference
+holds. -/
+
+theorem lengthNode_grow (t : State σ) (ref : String) : Grow t (t.lengthNode ref).1 := by
+  unfold State.lengthNode
+  dsimp only
+  split
+  · exact Grow.refl t
+  · exact grow_addNode (nameFree_prefix t "length " ref (by decide)) _ _
+
+theorem lengthNode_facts (t : State σ) (ref : String) : (t.lengthNode ref).1.facts = t.facts := by
+  unfold State.lengthNode
+  dsimp only
+  split
+  · rfl
+  · exact addNode_facts _ _ _ _
+
+theorem lengthNode_mem (hl : StateLaws σ) (t : State σ) (ref : String) :
+    (⟨(t.lengthNode ref).2, .val (.extent (t.canon ref)), σ.int 64 false⟩ : SNode σ) ∈ (t.lengthNode ref).1.nodes := by
+  unfold State.lengthNode
+  dsimp only
+  split
+  · next m h =>
+    have hm := List.mem_of_find?_eq_some h
+    have hp := List.find?_some h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hp
+    dsimp only
+    rw [hl.same_ty _ _ hp.2, ← hp.1]
+    exact hm
+  · dsimp only
+    rw [addNode_nodes _ _ _ _ (unused_apart t ("length " ++ ref) []).2.1]
+    exact List.mem_cons_self
+
+theorem lengthNode_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = true) {v : SValuation}
+    {ref : String} {b : Place} {es : List Place} {ks : List Place} (hg : Grow (t.lengthNode ref).1 s)
+    (hc : contentIn (evalAll σ v s) (t.canon ref) = some (.range b es ks))
+    (hr : inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) :
+    Holds1 s v (t.lengthNode ref).2 (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) := by
+  refine holds1_of_node hw (hg.mem _ (lengthNode_mem hl t ref)) rfl ?_ hr
+  simp [nodeContent, hc, derefStep]
+
+/-- The length `State.mapSelections` reads, with its type's facts. -/
+def lengthRead (t : State σ) (ref : String) : State σ × Option String :=
+  ((t.lengthNode ref).1.addTypeFacts (t.lengthNode ref).2 (t.lengthNode ref).2 (σ.int 64 false),
+    some (t.lengthNode ref).2)
+
+theorem lengthRead_typed (t : State σ) (ref : String) : Grow (t.lengthNode ref).1 (lengthRead t ref).1 :=
+  grow_addTypeFacts _ _ _ _
+
+theorem lengthRead_grow (t : State σ) (ref : String) : Grow t (lengthRead t ref).1 :=
+  (lengthNode_grow t ref).trans (lengthRead_typed t ref)
+
+theorem lengthRead_facts {t s : State σ} {v : SValuation} {ref : String} {w : Owned}
+    (hv : Holds1 s v (t.lengthNode ref).2 w (σ.int 64 false)) :
+    ∀ f ∈ (lengthRead t ref).1.facts, f ∈ t.facts ∨ TypeFactHolds s v f := by
+  intro f hf
+  rcases addTypeFacts_mem _ _ _ _ hf with h | ⟨_, _, _, h⟩
+  · rw [lengthNode_facts] at h
+    exact Or.inl h
+  · obtain ⟨⟨n, hn, h1, h2, hk⟩, hc⟩ := hv
+    rw [← h1, ← h2] at h
+    exact Or.inr ⟨n, hn, hk, by rw [h1, hc]; rfl, h⟩
+
 /-- The steps of `State.mapSelections` in order. -/
 theorem mapSelections_eq {t : State σ} {m : ReadMap} {x ref : String} {tg : RefTarget}
     {entry : Option (String × String)} {name : String} {activation : Bool} {ver : String} {target : σ.Ty}
@@ -2783,8 +2849,7 @@ theorem mapSelections_eq {t : State σ} {m : ReadMap} {x ref : String} {tg : Ref
         | some e => l1.1.mapLeg l1.2.1 x ref tg target true activation e.1 e.2
       let l3 : State σ × Option String :=
         if tg.capture == .plain || (l1.2.2.isNone && l2.2.2.isNone) then (l2.1, none)
-        else (l2.1.addValue (l2.1.unused ("length " ++ ref)) (.extent (l2.1.canon ref)) (σ.int 64 false),
-          some (l2.1.unused ("length " ++ ref)))
+        else lengthRead l2.1 ref
       let gs := if tg.choice.isNone && tg.cond.isEmpty then [] else [tg]
       let c := l3.1.guardRead gs l1.2.2
       let i := c.1.guardRead gs l2.2.2
@@ -2804,20 +2869,6 @@ theorem addValue_facts_typed {t s : State σ} {v : SValuation} {name : String} {
   · exact Or.inl h
   · obtain ⟨⟨n, hn, rfl, rfl, hk⟩, hc⟩ := hv
     exact Or.inr ⟨n, hn, hk, by rw [hc]; rfl, h⟩
-
-/-- The length of a range's capture. -/
-theorem extent_value {t s : State σ} (hw : s.WellFormed = true) {v : SValuation} {name ref : String} {b : Place}
-    {es : List Place} {ks : List Place} (hh : t.has name = false)
-    (hg : Grow (t.addValue name (.extent (t.canon ref)) (σ.int 64 false)) s)
-    (hc : contentIn (evalAll σ v s) (t.canon ref) = some (.range b es ks))
-    (hr : inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) :
-    Holds1 s v name (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) := by
-  have hmem : (⟨name, .val (.extent (t.canon ref)), σ.int 64 false⟩ : SNode σ) ∈ s.nodes := by
-    apply hg.mem
-    rw [addValue_new_nodes _ _ _ _ hh]
-    exact List.mem_cons_self
-  refine holds1_of_node hw hmem rfl ?_ hr
-  simp [nodeContent, hc, derefStep]
 
 theorem LegHolds.guarded {t s : State σ} (hw : s.WellFormed = true) {v : SValuation} {m : ReadMap} {x : String}
     {target : σ.Ty} {range atEntry : Bool} {W : Owned} {P : Owned → Prop} {o : Option String}
@@ -2876,12 +2927,11 @@ theorem mapSelections_grow {t : State σ} {m : ReadMap} {x ref : String} {tg : R
   obtain ⟨g2, n2, e2⟩ := h2 l2 hl2.symm
   have g3 : ∀ l3 : State σ × Option String, l3 =
       (if (tg.capture == .plain || (l1.2.2.isNone && l2.2.2.isNone)) = true then (l2.1, none)
-        else (l2.1.addValue (l2.1.unused ("length " ++ ref)) (.extent (l2.1.canon ref)) (σ.int 64 false),
-          some (l2.1.unused ("length " ++ ref)))) → Grow l2.1 l3.1 := by
+        else lengthRead l2.1 ref) → Grow l2.1 l3.1 := by
     rintro l3 rfl
     split
     · exact Grow.refl _
-    · exact grow_addValue (nameFree_prefix l2.1 "length " ref (by decide)) _ _
+    · exact lengthRead_grow l2.1 ref
   refine ⟨((g1.trans g2).trans (g3 _ rfl)).trans (((guardRead_grow _ _ _).trans (guardRead_grow _ _ _)).trans
     (guardRead_grow _ _ _)), ?_⟩
   rw [e2]
@@ -2946,8 +2996,7 @@ theorem mapSelections_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFor
   obtain ⟨g2, i2, v2⟩ := h2 l2 hl2.symm
   have h3 : ∀ l3 : State σ × Option String, l3 =
       (if (tg.capture == .plain || (l1.2.2.isNone && l2.2.2.isNone)) = true then (l2.1, none)
-        else (l2.1.addValue (l2.1.unused ("length " ++ ref)) (.extent (l2.1.canon ref)) (σ.int 64 false),
-          some (l2.1.unused ("length " ++ ref)))) → Grow l2.1 l3.1 ∧
+        else lengthRead l2.1 ref) → Grow l2.1 l3.1 ∧
       (Grow l3.1 s → (∀ fact ∈ l3.1.facts, fact ∈ l2.1.facts ∨ TypeFactHolds s v fact) ∧
         (tg.capture = .plain → l3.2 = none) ∧ ∀ b es ks, h = .range b es ks →
           (l1.2.2.isSome = true ∨ l2.2.2.isSome = true) → ∃ z, l3.2 = some z ∧ l3.1.has z = true ∧
@@ -2968,24 +3017,17 @@ theorem mapSelections_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFor
         intro hp
         rw [hp] at hc
         exact hc rfl
-      have g3 := grow_addValue (nameFree_prefix l2.1 "length " ref (by decide))
-        (.extent (l2.1.canon ref)) (σ.int 64 false)
-      refine ⟨g3, fun hgs => ?_⟩
-      have hh := (unused_apart l2.1 ("length " ++ ref) []).2.1
+      refine ⟨lengthRead_grow l2.1 ref, fun hgs => ?_⟩
       have hcan : l2.1.canon ref = t.canon ref := (g1.trans g2).canon href
-      have hval : ∀ b es ks, h = .range b es ks → Holds1 s v (l2.1.unused ("length " ++ ref))
+      have hval : ∀ b es ks, h = .range b es ks → Holds1 s v (l2.1.lengthNode ref).2
           (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) := fun b es ks he =>
-        extent_value hw hh hgs (by rw [hcan, hcap, he]) (hlen b es ks he)
+        lengthNode_value hl hw ((lengthRead_typed l2.1 ref).trans hgs) (by rw [hcan, hcap, he]) (hlen b es ks he)
       refine ⟨?_, fun hp => absurd hp hnp, fun b es ks he _ => ⟨_, rfl, ?_, hval b es ks he⟩⟩
       · obtain ⟨b, es, ks, he⟩ := hkind.1 hnp
-        exact addValue_facts_typed (hval b es ks he)
-      · apply has_of_mem (n := ⟨_, .val (.extent (l2.1.canon ref)), σ.int 64 false⟩)
-        dsimp only
-        rw [addValue_new_nodes _ _ _ _ hh]
-        exact List.mem_cons_self
+        exact lengthRead_facts (hval b es ks he)
+      · exact (lengthRead_typed l2.1 ref).has (has_of_mem (lengthNode_mem hl l2.1 ref))
   generalize hl3 : (if (tg.capture == .plain || (l1.2.2.isNone && l2.2.2.isNone)) = true then (l2.1, none)
-        else (l2.1.addValue (l2.1.unused ("length " ++ ref)) (.extent (l2.1.canon ref)) (σ.int 64 false),
-          some (l2.1.unused ("length " ++ ref)))) = l3 at hg hown ⊢
+        else lengthRead l2.1 ref) = l3 at hg hown ⊢
   obtain ⟨g3, v3⟩ := h3 l3 hl3.symm
   have ha : (if (tg.choice.isNone && tg.cond.isEmpty) = true then [] else [tg]) = [] ∨
       activeChoice v (evalAll σ v s) (if (tg.choice.isNone && tg.cond.isEmpty) = true then [] else [tg]) = true := by
@@ -3082,9 +3124,8 @@ theorem mapAlternatives_eq {t : State σ} {m : ReadMap} {x ref : String} {entryV
       let a := alternativeStep t ts x ref ty entryVers (alternativeStep t ts x ref ty entryVers (t, m) false) true
       if !isRange || ((a.2.deref x).isNone && (a.2.entryDeref x).isNone) then a
       else
-        let z := a.1.unused ("length " ++ ref)
-        let s := a.1.addNode z (.val (.extent (a.1.canon ref))) (σ.int 64 false)
-        let g := s.guardRead ts (some z)
+        let n := a.1.lengthNode ref
+        let g := n.1.guardRead ts (some n.2)
         (g.1, { a.2 with length := fun y => if y == x then g.2 else a.2.length y }) := by
   unfold State.mapAlternatives
   rw [ht, ha]
@@ -3223,7 +3264,7 @@ theorem mapAlternatives_grow (t : State σ) (m : ReadMap) (x ref : String) (entr
       fun y h => (m2.entryDeref y h).trans (m1.entryDeref y h), fun y h => (m2.length y h).trans (m1.length y h)⟩
   split
   · exact ⟨g1.trans g2, m3⟩
-  · refine ⟨(g1.trans g2).trans ((grow_addNode (nameFree_prefix a.1 "length " ref (by decide)) _ _).trans
+  · refine ⟨(g1.trans g2).trans ((lengthNode_grow a.1 ref).trans
       (guardRead_grow _ _ _)), m3.name, m3.requests, m3.shadowed, m3.inputs, m3.deref, m3.entryDeref, fun y h => ?_⟩
     have hne : (y == x) = false := beq_eq_false_iff_ne.2 h
     dsimp only
@@ -3339,13 +3380,11 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
     | _ => exact hlen0
   · next hc =>
     rw [ite_eq_right hc] at hown ⊢
-    have g3 := guardRead_grow (a.1.addNode (a.1.unused ("length " ++ ref)) (.val (.extent (a.1.canon ref)))
-      (σ.int 64 false)) ts (some (a.1.unused ("length " ++ ref)))
-    have g4 := grow_addNode (nameFree_prefix a.1 "length " ref (by decide)) (.val (.extent (a.1.canon ref)))
-      (σ.int 64 false)
+    have g3 := guardRead_grow (a.1.lengthNode ref).1 ts (some (a.1.lengthNode ref).2)
+    have g4 := lengthNode_grow a.1 ref
     obtain ⟨u1, u2⟩ := legs (g4.trans (g3.trans hg)) hown
     refine ⟨fun fact hf => Or.inl ?_, range, hkind, u1, u2, ?_⟩
-    · rw [guardRead_facts, addNode_facts, hfacts] at hf
+    · rw [guardRead_facts, lengthNode_facts, hfacts] at hf
       exact hf
     · have hrange : range = true := by
         cases range
@@ -3353,18 +3392,9 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
         · rfl
       obtain ⟨b, es, ks, rfl⟩ := hkind.1 hrange
       intro _
-      have hh := (unused_apart a.1 ("length " ++ ref) []).2.1
-      have hmem := addNode_mem hh (g3.trans hg)
       have hcan : a.1.canon ref = t.canon ref := (g1.trans g2).canon href
-      have hval : Holds1 s v (a.1.unused ("length " ++ ref)) (.int 64 false (Int.ofNat es.length))
-          (σ.int 64 false) := by
-        refine holds1_of_node hw hmem rfl ?_ (hel b es ks rfl).2
-        simp [nodeContent, hcan, hcap, derefStep]
-      have hhas : (a.1.addNode (a.1.unused ("length " ++ ref)) (.val (.extent (a.1.canon ref)))
-          (σ.int 64 false)).has (a.1.unused ("length " ++ ref)) = true := by
-        apply has_of_mem (n := ⟨_, .val (.extent (a.1.canon ref)), σ.int 64 false⟩)
-        rw [addNode_nodes _ _ _ _ hh]
-        exact List.mem_cons_self
+      have hval := lengthNode_value hl hw (g3.trans hg) (by rw [hcan, hcap]) (hel b es ks rfl).2
+      have hhas : (a.1.lengthNode ref).1.has (a.1.lengthNode ref).2 = true := has_of_mem (lengthNode_mem hl a.1 ref)
       obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 (guardRead_some (ts := ts) hhas)
       refine ⟨y, ?_, guardRead_value hw hg (Or.inr ha) hval y hy⟩
       dsimp only
@@ -3744,12 +3774,11 @@ theorem mapSelections_inputs {t0 t : State σ} {m : ReadMap} {x ref : String} {t
   have h2 := h2 l2 hl2.symm
   have g3 : ∀ l3 : State σ × Option String, l3 =
       (if (tg.capture == .plain || (l1.2.2.isNone && l2.2.2.isNone)) = true then (l2.1, none)
-        else (l2.1.addValue (l2.1.unused ("length " ++ ref)) (.extent (l2.1.canon ref)) (σ.int 64 false),
-          some (l2.1.unused ("length " ++ ref)))) → Grow l2.1 l3.1 := by
+        else lengthRead l2.1 ref) → Grow l2.1 l3.1 := by
     rintro l3 rfl
     split
     · exact Grow.refl _
-    · exact grow_addValue (nameFree_prefix l2.1 "length " ref (by decide)) _ _
+    · exact lengthRead_grow l2.1 ref
   exact (h2.grow (g3 _ rfl)).grow (((guardRead_grow _ _ _).trans (guardRead_grow _ _ _)).trans
     (guardRead_grow _ _ _))
 
@@ -3791,7 +3820,7 @@ theorem mapAlternatives_inputs {t0 : State σ} (t : State σ) (m : ReadMap) (x r
   generalize alternativeStep t ts x ref ty entryVers a1 true = a at h2 ⊢
   split
   · exact h2
-  · exact (h2.grow (grow_addNode (nameFree_prefix a.1 "length " ref (by decide)) _ _)).grow
+  · exact (h2.grow (lengthNode_grow a.1 ref)).grow
       (guardRead_grow _ _ _)
 
 theorem lookup_inputs (g : ReadInput → Option Held) : ∀ (is : List ReadInput), (is.map (·.name)).Nodup →

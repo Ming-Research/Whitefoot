@@ -357,12 +357,7 @@ theorem mapAlternatives_facts (t : State σ) (m : ReadMap) (x ref : String) (ev 
   split
   · exact f2.trans f1
   · dsimp only
-    rw [guardRead_facts]
-    have h1 : ∀ (u : State σ) (name : String) (k : NodeKind) (ty : σ.Ty), (u.addNode name k ty).facts = u.facts := by
-      intro u name k ty
-      unfold State.addNode
-      split <;> rfl
-    rw [h1]
+    rw [guardRead_facts, lengthNode_facts]
     exact f2.trans f1
 
 /-- A referent no clause asks for adds no fact. -/
