@@ -62,6 +62,9 @@ private def bothDecl := "fn both(a: &u64, b: &u64) -> made: u64 writes(a), write
 private def fixDecl := "fn fix(slot: &Pair) -> made: u64 writes(slot.left) {\n  set slot^.left = 9_u64;\n  return 3_u64;\n}\n\n"
 private def touchDecl := "fn touch(slot: &u64) -> made: Bool writes(slot) {\n  set slot^ = 9_u64;\n  return 3_u64 <= 4_u64;\n}\n\n"
 
+private def spendDecl := purseDecl ++ "fn spend(token: Token) -> made: u64 pure {\n  let Token(number: n, ..) = move token;\n  return n;\n}\n\n"
+private def rowDecl := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+
 /-- `x` refers to `p.left` where `k` is 3 and to `p.right` elsewhere. -/
 private def either (k : Nat) : List String := [pair, s!"  let k = {k}_u64;", "  let x = if k == 3_u64 {", "    give &p.left;",
   "  } else {", "    give &p.right;", "  }"]
@@ -107,6 +110,25 @@ private def severalPaths : List Trial :=
     { what := "write through an unknown reference past an owner that ended", holds := ends 9 2 6
       text := program (pairDecl ++ purseDecl) (["  let s = make_purse(first: 6_u64);"] ++ either 3 ++
         ["  let Purse(count: c, ..) = move s;"] ++ twice ["  set x^ = 9_u64;"] ++ reads) } ]
+
+/-- References formed again at each iteration before their use, or beside one
+the loop rebinds, and one below a reference to a part at a subscript that
+changes after it is formed [REF-1]. -/
+private def formedAgain : List Trial := ["set ^ = 9_u64;", "bump(slot: );"].flatMap fun form =>
+  let write := fun (x : String) => "  " ++ (if form == "bump(slot: );" then s!"bump(slot: {x});" else s!"set {x}^ = 9_u64;")
+  let decls := pairDecl ++ bumpDecl
+  [ { what := s!"reference rebound in a loop before its use, {form}", holds := ends 1 9 3
+      text := program decls ([pair, "  let x = &p.left;"] ++ twice ["  set x = &p.right;", write "x"] ++ reads) },
+    { what := s!"reference declared and rebound in a loop's body, {form}", holds := ends 8 9 2
+      text := program decls ([pair] ++ twice ["  let x = &p.left;", "  set x^ = 8_u64;", "  set x = &p.right;", write "x"] ++ reads) },
+    { what := s!"reference beside one the loop rebinds, {form}", holds := ends 9 2 4
+      text := program decls ([pair, "  let x = &p.left;", "  let y = &p.left;"] ++ twice ["  set x = &p.right;", write "y"] ++ reads) },
+    { what := s!"reference rebound in a loop and again after it, {form}", holds := ends 9 2 5
+      text := program decls ([pair, "  let x = &p.right;"] ++ twice ["  set x = &p.right;"] ++ ["  set x = &p.left;", write "x"] ++ reads) },
+    { what := s!"element below a reference to a field, its subscript changed, {form}", holds := [("e", [7], 9), ("o", [8], 1), ("u", [9], 5)]
+      text := program (rowDecl ++ bumpDecl) ["  let z = array_filled::<u64, 3>(value: 1_u64);", "  let r = Row(used: 5_u64, cells: z);",
+        "  let i = 1_u64;", "  let h = &r.cells;", "  let q = &h^[i];", "  set i = 2_u64;", write "q", "  let e = r.cells[1_u64];",
+        "  let o = r.cells[2_u64];", "  let u = r.used;"] } ]
 
 /-! ## What a call writes [CALL-6, EFF-5] -/
 
@@ -161,6 +183,9 @@ private def calls : List Trial := [
 
 /-! ## Deliveries [GIVE-1] -/
 
+private def spent := ["  let x = if k == 3_u64 {", "    let s = make_purse(first: 6_u64);", "    give spend(token: move s.token);", "  } else {",
+  "    give 7_u64;", "  }"]
+
 private def deliveries : List Trial := [
   { what := "delivery from a loop inside a branch", holds := [("y", [2], 6)]
     text := program "" ["  let k = 3_u64;", "  let x = if k == 3_u64 {", "    loop {", "      let w = 6_u64;", "      give w;", "    }",
@@ -198,7 +223,20 @@ private def deliveries : List Trial := [
       "    give Missing();", "  }"] ++ arms "let x = match m" ["      give 1_u64;"] ["      give b;"] ++ ["  let y = x;"]) },
   { what := "branch that returns", holds := [("y", [2], 7)]
     text := program "" ["  let k = 3_u64;", "  let x = if k == 1_u64 {", "    return std::process::exit_status(code: 0_u8);", "  } else {",
-      "    give 7_u64;", "  }", "  let y = x;"] }]
+      "    give 7_u64;", "  }", "  let y = x;"] },
+  { what := "delivered call taking a part, from a branch with a binding", holds := [("y", [2], 6)], rooted := [([2], "x", [1])]
+    text := program spendDecl (["  let k = 3_u64;"] ++ spent ++ ["  let y = x;"]) },
+  { what := "delivered call taking a part, at a loop's end", holds := [("e", [2], 1)]
+    text := program spendDecl (["  let k = 3_u64;"] ++ twice spent ++ ["  let e = 1_u64;"]) },
+  { what := "part delivered from a branch with a binding", holds := [("n", [2], 6)], rooted := [([2], "t", [1])]
+    text := program purseDecl ["  let k = 3_u64;", "  let t = if k == 3_u64 {", "    let s = make_purse(first: 6_u64);", "    give move s.token;",
+      "  } else {", "    give Token(number: 1_u64, mark: 1_u64);", "  }", "  let n = t.number;"] },
+  { what := "part taken apart in a branch, its field delivered", holds := [("y", [2], 6)], rooted := [([2], "x", [1])]
+    text := program purseDecl ["  let k = 3_u64;", "  let x = if k == 3_u64 {", "    let s = make_purse(first: 6_u64);",
+      "    let Token(number: n, ..) = move s.token;", "    give n;", "  } else {", "    give 7_u64;", "  }", "  let y = x;"] },
+  { what := "delivered call leaving a loop, its initializer last in another", holds := ends 9 2 3
+    text := program (pairDecl ++ bumpDecl) ([pair, "  let k = 3_u64;"] ++ twice ["  let x = if k == 3_u64 {", "    loop {", "      let h = &p.left;",
+      "      give bump(slot: h);", "    }", "  } else {", "    give 7_u64;", "  }"] ++ reads) }]
 
 /-! ## Destructurings [OWN-13, WIN-3] -/
 
@@ -224,13 +262,17 @@ private def destructured : List Trial := [
       "    let Token(number: n, mark: m) = move s.token;", "  }", "  let e = k;"] },
   { what := "parameter taken apart", holds := [("y", [2], 14)]
     text := program (purseDecl ++ "fn total(purse: Purse) -> made: u64 pure {\n  let Purse(count: c, token: t) = move purse;\n" ++
-      "  let Token(number: n, ..) = move t;\n  return c +wrap n;\n}\n\n") [purse, "  let x = total(purse: move s);", "  let y = x;"] }]
+      "  let Token(number: n, ..) = move t;\n  return c +wrap n;\n}\n\n") [purse, "  let x = total(purse: move s);", "  let y = x;"] },
+  { what := "part moved to a place behind a reference to a part", holds := [("e", [4], 6), ("c", [5], 8)]
+    text := program purseDecl [purse, "  let t = make_purse(first: 5_u64);", "  let h = &t.token;", "  set h^ = move s.token;",
+      "  let e = t.token.number;", "  let c = t.count;"] }]
 
 private def report (what : String) (ts : List Trial) : IO Unit := do
   let bad := ts.flatMap Trial.failures
   unless bad.isEmpty do throw (IO.userError (what ++ ":\n" ++ "\n".intercalate bad))
 
 #eval report "references with several paths" severalPaths
+#eval report "references formed again" formedAgain
 #eval report "what a call writes" calls
 #eval report "deliveries" deliveries
 #eval report "destructurings" destructured
