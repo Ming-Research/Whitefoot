@@ -15956,16 +15956,21 @@ an attempt is defined.
   nothing compared them before.
 - `transfersFollowTailCalls`: a transfer is reached only from a self-tail
   call. `tailCallsTransfer` says the converse.
-- `programPlacesNamed`: a place is rooted at a binding or a constant, a place
-  changed at no constant, and the binding a captured subscript is read from is
+- `programPlacesNamed`: a place an event names or its guard reads is rooted at
+  a binding or a constant, and the binding a captured subscript is read from is
   live. The analysis judges a place's own root and not a subscript's binding,
-  so without this the first access of a place can be a read of a dead binding.
+  and no place of a guard, so without this the first access of a place, or a
+  guard's read, can be of a dead binding (`guardSubscript` in
+  `proof/Fixtures/OwnershipStuckRows.lean`). That no write is of a constant
+  follows from `rowsCover` and is not asked again.
 
 **How far the first is checked.** It is not too strict: a completed row that
 makes no claim and realizes its node meets it (`attempts_of_realized`,
-transfers included). It is strong enough for the first access of every row
-(`firstAccessesDefined`, given `FramesAgree`, which is open). For an ordinary node the frame
-invariant's store at the start of the row decides that access. For a transfer
+transfers included), in an execution whose derived facts and constants hold
+(`Realized.Reached`), which chapter 7's premises give. It is
+strong enough for the first access of every row (`firstAccessesDefined`, given
+`FramesAgree`, which is open). For an ordinary node the frame invariant's
+store at the start of the row decides that access. For a transfer
 the argument temporaries have to be there: `TransferArguments.lean` proves it
 as an instance of the induction of `FrameSteps.lean`, whose keeping steps now
 also keep a frame's activation and its argument temporaries.
@@ -15976,16 +15981,19 @@ binding's is judged in the row's final store, and an update's marked first
 argument is compared with the destination of the control. `attemptRealizes`
 passes the first and takes the access's own place for the second.
 
-A third part is left out because its proof from the relation was not
-attempted: that a write the node's event makes of a reference stores one.
-`Written.leaves` accepts any value there, and `recordsFollow` compares the
-references recorded and not that one is missing. For a completed row
-`matchRefRecords` finds a missing one at the row's end. The gap gives no stop
-at that write, which is of a whole binding, and each later access is compared
-at its own place all the same. A proof that needs the binding to hold a
-reference in the middle of a stuck row (#1893) adds the clause, and
-`attempts_of_realized` then has to give it by counting records against
-captures.
+A write of a reference is compared too. `Written.leaves` accepts any value
+where an event writes a reference, since other checks judge the reference of a
+completed row, so `attemptRealizes` asks by `Written.stores` that the value is
+a reference. That it is of the whole binding is the static access's place.
+`storesOwned` (`proof/Fixtures/OwnershipStuckRows.lean`) stores an integer in a
+reference variable and is stuck at its use in the same row, so
+`RealizesProgram` accepts it; the comparison refuses it. A completed row gives
+the clause: a formed binding has its record at its own access
+(`RowRun.source_records`), an atomic statement's binding the record of the
+row's only write (`atomicBindingRecorded`), an argument temporary what `preparedRefsMatch` reads once the call has
+written its temporaries, and a transfer's bindings what `transferLeaves` and
+`entryHeld` read in the final store, which each write reaches because a
+transfer writes a binding once.
 
 **The groups.** A text can come from steps of two groups, so a stop is named by
 its site and its text. `stopSites` gives each with its rules, and

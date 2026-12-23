@@ -22,7 +22,7 @@ claims, which no event of a node makes.
 other checks judge the reference. That such a write stores one is read back
 from them (`reference_stored`, `transfer_stored`): a binding the node forms
 has its record at its own access (`RowRun.source_records`), an atomic
-statement's binding the only record its row can make, an argument temporary
+statement's binding the record of its row's only write, an argument temporary
 what `preparedRefsMatch` finds once the call's temporaries are written, and a
 transfer's binding what `transferLeaves` and `entryHeld` find in the final
 store, no later access of the row being of the same binding.
@@ -1297,8 +1297,8 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
           have passed := facts.transferLeaves
           have entered := facts.entryHeld
           rw [single] at made passed entered at_
-          refine transfer_stored (c := ctxAt R.tc (R.pr fn) b j) f.point (fun p mem => ?_) named.1 ok made passed entered path
-            advance later left at_
+          refine transfer_stored (c := ctxAt R.tc (R.pr fn) b j) f.point (fun p mem => ?_) named.1 ok made
+            passed entered path advance later left at_
           have plain := List.all_eq_true.mp named.2 p.1
             (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr
               ⟨p, List.mem_append_left _ mem, rfl⟩)))

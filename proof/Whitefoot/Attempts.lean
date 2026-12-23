@@ -16,8 +16,8 @@ nothing about the rows `RealizesProgram` already judges.
 The other premises here are read of what no row shows: which place each read
 of an atomic statement's guard names (`GuardsReadTheirPlaces`), that a
 transfer is reached only from a self-tail call (`transfersFollowTailCalls`),
-and that the roots and subscripts of a program's places name bindings the
-state holds (`programPlacesNamed`).
+and that the roots and subscripts of a program's places, a guard's included,
+name bindings the state holds (`programPlacesNamed`).
 -/
 
 namespace Kernel

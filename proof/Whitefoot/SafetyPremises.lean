@@ -115,9 +115,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `guards`: each read an atomic statement's guard attempts is its
   statement's next (`GuardsReadTheirPlaces`; part L2, #1225).
 - `transfers`, `named` and `owners`: the bodies' transfers follow self-tail
-  calls, their places name bindings the state holds, and their edges leave no
-  owner to a return or a scope's end. Each is decided on the bodies and is of
-  the form the construct table gives them (part L2, #762).
+  calls, their places and their guards' name bindings the state holds, and
+  their edges leave no owner to a return or a scope's end. Each is decided on
+  the bodies and is of the form the construct table gives them (part L2,
+  #762).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
