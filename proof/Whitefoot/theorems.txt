@@ -570,7 +570,8 @@ NodropNeverReleased L4 proved nodropNeverReleased
 # it and the induction's obligations (rowEventsAgree_of_shared,
 # allAgree_of_reached)
 RowEventsAgree L4 open
-RowEventsAgreeShared L4 open
+# OwnProofs/RowAgrees.lean applies it to the proofs of its premises (#1514).
+RowEventsAgreeShared L4 proved rowEventsAgreeShared
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
 # #921 OwnProofs/RowEstablished.lean, block D, part 4a: the three fits, and
@@ -603,16 +604,13 @@ RowEntriesApart L4 proved rowEntriesApart
 # and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of), through
 # RowLastBinding.rowLastBinding_at, which takes the formed places' conclusion
 # at the one access (FormedPlacesPresentAt). RowSharingInduction is proved, and
-# rowLastBinding_of' (OwnProofs/RowBoundary.lean, #1575) composes it with
-# rowFormedPlacesPresent_of. Its premise is RowSelectionKept.
-RowLastBinding L4 open
+# OwnProofs/RowBoundary.lean composes it with rowFormedPlacesPresent.
+RowLastBinding L4 proved rowLastBinding
 # The places a source binding records exist at its access. It
 # follows from RowFormedStep (OwnProofs/RowFormed.lean), which is proved, and
 # the boundary before each event shaped and selected. #1575's
-# OwnProofs/RowBoundary.lean gives both there (RowBoundary.boundary_sound),
-# and rowFormedPlacesPresent_of the statement. Its premise is
-# RowSelectionKept.
-RowFormedPlacesPresent L4 open
+# OwnProofs/RowBoundary.lean gives both there (RowBoundary.boundary_sound).
+RowFormedPlacesPresent L4 proved rowFormedPlacesPresent
 # #1611 OwnProofs/RowFormed.lean states the steps the boundary induction
 # (#1575) uses at each binding: the shape at each event boundary
 # (BoundaryShaped: live own-mode bindings, reached entry targets and the open
@@ -644,10 +642,9 @@ EntryOccupancyKept L4 proved entryOccupancyKept
 # and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
 # RowOccupied.BoundaryOccupied (each valid holder's qualifying slots are filled
 # at the boundary) and RowOccupied.EntryInnerFilled over the parameters the row
-# reaches, which entryInnerFilled proves (#1636). rowBindingOccupied_of
-# (OwnProofs/RowBoundary.lean, #1575) proves the first and composes the two. Its
-# premise is RowSelectionKept.
-RowBindingOccupied L4 open
+# reaches, which entryInnerFilled proves (#1636). OwnProofs/RowBoundary.lean
+# (#1575) proves the first and composes the two.
+RowBindingOccupied L4 proved rowBindingOccupied
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
 RowOwnersLive L4 proved rowOwnersLive
@@ -711,34 +708,30 @@ ShareStepShares L4 open
 AtomicBeginStepShares L4 open
 AtomicEndStepShares L4 open
 
-# #1136 OwnProofs/RowKept.lean, block D, part 6b.
-# rowSelectionKept_of_sequential gives RowSelectionKept for each sequential
-# program; of a program that is not sequential it is still to be proved
-# (#1221).
-RowSelectionKept L4 open
+# Block D, part 6b: the clauses of one access in OwnProofs/RowKept.lean (#1136),
+# joined for every program in OwnProofs/RowSelection.lean (#1514).
+RowSelectionKept L4 proved rowSelectionKept
 
 # Block D, part 6c2a (#1518), statements in OwnProofs/Interface.lean.
-# Parts 6c2b (#1575) and 6c2d (#1577), respectively. rowSelectedOccupied_of
-# (OwnProofs/RowBoundary.lean) reads the first at the row's last boundary. Its
-# premise is RowSelectionKept.
-RowSelectedOccupied L4 open
+# Parts 6c2b (#1575) and 6c2d (#1577), respectively. OwnProofs/RowBoundary.lean
+# reads the first at the row's last boundary.
+RowSelectedOccupied L4 proved rowSelectedOccupied
 # #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
 # from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the
 # statement below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
-# rowEventsAgree_of_obligations. It stays open while RowSelectedOccupied is.
+# rowEventsAgree_of_obligations. OwnProofs/RowAgrees.lean applies both (#1514).
 # What a pending destination holds
 # (RowOwners.dest_holds, #1647) keeps it clear of a storage's slots component.
-RowHeldFit L4 open
+RowHeldFit L4 proved rowHeldFit
 # #930 states the selection and occupancy of every holder
 # valid at an event boundary, which the call proof reads before the call's event,
 # with each reached entry target strictly inside an outside selected place
 # filled, and each reached entry target outside the activation that is a filled
 # slot where the row starts still one at every boundary (the entry-window
-# clause, which entryOccupancyKept proves, #1636). rowBoundarySelected_of
-# (OwnProofs/RowBoundary.lean, #1575) proves it by induction over the node's
-# events, with the shape at each boundary. Its premise is RowSelectionKept,
-# proved for sequential programs alone.
-RowBoundarySelected L4 open
+# clause, which entryOccupancyKept proves, #1636). OwnProofs/RowBoundary.lean
+# (#1575) proves it by induction over the node's events, with the shape at each
+# boundary.
+RowBoundarySelected L4 proved rowBoundarySelected
 # The declared type of the open statement's state at a row's end, from the run
 # invariant StatementBindings.bindersTyped_reached (#1620,
 # OwnProofs/StatementBindingsTyped.lean): every statement binding that names an

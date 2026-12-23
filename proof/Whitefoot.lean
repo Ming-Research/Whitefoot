@@ -536,7 +536,9 @@ import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
+import Whitefoot.OwnProofs.RowSelection
 import Whitefoot.OwnProofs.RowBoundary
+import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.Aliasing

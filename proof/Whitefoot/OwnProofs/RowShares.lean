@@ -1323,6 +1323,40 @@ theorem typedBelow_store {G : TargetMap} {l : Loc Ty} {held : Held}
       have next : stepsFrom tc val u start suf = stepsFrom tc val s start suf := after
       exact ⟨⟨wf, by rw [next]; exact walkOk⟩, bases'⟩
 
+/-- A selection under root types that agree but at state roots, of a reference
+that selects no state. -/
+theorem known_rt {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (hw : w.Known tc val act s rt b h) (nd : .deref ∉ w.loc.known.steps)
+    (wf : rangesWellFormed s = true)
+    (outside : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → ∀ o, q.root ≠ .state o)
+    (agree : ∀ r, (∀ o, r ≠ .state o) → rt' r = rt r) :
+    w.Known tc val act s rt' b h ∧ ∀ x, w.loc.known.root ≠ .state x := by
+  obtain ⟨stored, targets, member, holds, qualified, known⟩ := hw
+  obtain ⟨q0, hq0⟩ : ∃ q, q ∈ w.targets ∨ w.held.base = some q := by
+    cases hh : w.held with
+    | owned v => rw [hh] at targets; cases targets
+    | ref p =>
+      rw [hh] at targets
+      exact ⟨p, .inl (by rw [← Option.some.inj targets]; simp)⟩
+    | range b' es => exact ⟨b', .inr rfl⟩
+  obtain ⟨kt, notState⟩ := knownTyped_rt nd wf holds outside hq0 agree
+  have selOutside : ∀ z, w.held.sel? = some z → ∀ o, selRoot z ≠ .state o := by
+    intro z hz o
+    cases hh : w.held with
+    | owned v => rw [hh] at hz; cases hz
+    | ref p =>
+      rw [hh] at hz targets
+      cases hz
+      exact outside p (.inl (by rw [← Option.some.inj targets]; simp)) o
+    | range b' es =>
+      rw [hh] at hz
+      cases hz
+      exact outside b' (by rw [hh]; exact .inr rfl) o
+  refine ⟨⟨stored, targets, member, holds, ?_, by rw [kt]; exact known⟩, notState⟩
+  rw [qualified_congr (u := s) (rt' := rt') (rt := rt)
+    (fun t z hz => selectionTyped_rt (agree _ (selOutside z hz)) t)]
+  exact qualified
+
 /-- A witness under root types that agree but at state roots, of a reference
 that selects no state. -/
 theorem witness_rt {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
@@ -1331,36 +1365,15 @@ theorem witness_rt {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {
     (outside : ∀ q, (q ∈ w.held.targets.getD [] ∨ w.held.base = some q) → ∀ o, q.root ≠ .state o)
     (agree : ∀ r, (∀ o, r ≠ .state o) → rt' r = rt r) :
     w.Witness tc val act G s rt' b h ∧ ∀ x, w.loc.known.root ≠ .state x := by
-  obtain ⟨⟨stored, targets, member, holds, qualified, known⟩, below⟩ := hw
-  have nd : .deref ∉ w.loc.known.steps := fun m => resolved _ m rfl
+  have targets := hw.1.2.1
+  obtain ⟨known, notState⟩ := known_rt hw.1 (fun m => resolved _ m rfl) wf
+    (fun q hq => outside q (by rw [targets]; exact hq)) agree
   obtain ⟨q0, hq0⟩ : ∃ q, q ∈ w.held.targets.getD [] ∨ w.held.base = some q := by
     cases hh : w.held with
     | owned v => rw [hh] at targets; cases targets
     | ref p => exact ⟨p, .inl (by simp [Held.targets])⟩
     | range b' es => exact ⟨b', .inr rfl⟩
-  have toTargets : ∀ q, q ∈ w.targets ∨ w.held.base = some q → q ∈ w.held.targets.getD [] ∨ w.held.base = some q := by
-    intro q hq
-    rw [targets]
-    exact hq
-  have hq0' : q0 ∈ w.targets ∨ w.held.base = some q0 := by rw [targets] at hq0; exact hq0
-  obtain ⟨kt, notState⟩ := knownTyped_rt nd wf holds (fun q hq => outside q (toTargets q hq)) hq0' agree
-  have selOutside : ∀ z, w.held.sel? = some z → ∀ o, selRoot z ≠ .state o := by
-    intro z hz o
-    cases hh : w.held with
-    | owned v => rw [hh] at hz; cases hz
-    | ref p =>
-      rw [hh] at hz
-      cases hz
-      exact outside p (by rw [hh]; simp [Held.targets]) o
-    | range b' es =>
-      rw [hh] at hz
-      cases hz
-      exact outside b' (by rw [hh]; exact .inr rfl) o
-  refine ⟨⟨⟨stored, targets, member, holds, ?_, by rw [kt]; exact known⟩,
-    typedBelow_rt suffix outside hq0 agree below⟩, notState⟩
-  rw [qualified_congr (u := s) (rt' := rt') (rt := rt)
-    (fun t z hz => selectionTyped_rt (agree _ (selOutside z hz)) t)]
-  exact qualified
+  exact ⟨⟨known, typedBelow_rt suffix outside hq0 agree hw.2⟩, notState⟩
 
 /-- A witness in a store that agrees at every typed root, at the holder's
 binding and at what the location's root reads. -/

@@ -112,8 +112,26 @@ private theorem Logged.write (h : Logged u t) {p : Place} {x : Held} {acc : Acce
         | none => simp [Store.put, hu] at hp
         | some y => cases y <;> simp [Store.put, hu] at hp
 
-/-- A claim records the access alone. Realization rules out a reference
-as its result, including when the row is inside an atomic statement. -/
+/-- One access of a row. A claim records the access alone. Realization rules
+out a reference as its result, including when the row is inside an atomic
+statement. -/
+private theorem Logged.advance {reach : StrandReach} {row next : Row P} {acc : Access} {added : List RowEvent}
+    (h : Logged u t) (step : RowAdvance reach row u acc added next v)
+    (claims : ∀ b w, RowEvent.access b (some w) ∈ added → b.claim = true → w.targets = none) :
+    Logged v (appendEvents t s a (added.map RowEvent.toEvKind)) := by
+  cases step with
+  | read => exact h.quiet _ (by simp [RowEvent.toEvKind])
+  | consume _ _ _ hp =>
+    exact (h.plain hp (by intros; contradiction)).quiet _ (by simp [RowEvent.toEvKind])
+  | write _ _ hp => exact h.write (acc := acc) hp
+  | @claim p update k _ _ old value _ ha _ _ _ hp =>
+    refine Logged.quiet ?_ _ (by simp [RowEvent.toEvKind])
+    cases value with
+    | none => cases hp; exact h
+    | some x =>
+      have hx := claims acc x (by simp) (by rw [ha])
+      exact h.plain hp (by rintro _ ⟨⟩; exact hx)
+
 private theorem Logged.row {reach : StrandReach} {row : Row P} {es : List RowEvent} {ctl : Control P}
     (h : Logged u t) (run : execRow reach row u [] = .ok v es ctl)
     (claims : ∀ acc w, RowEvent.access acc (some w) ∈ es → acc.claim = true → w.targets = none) :
@@ -123,18 +141,18 @@ private theorem Logged.row {reach : StrandReach} {row : Row P} {es : List RowEve
   intro r w prior acc added next z _ step rest ih
   rw [List.map_append, append_more]
   obtain ⟨more, he⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
-  cases step with
-  | read => exact ih.quiet _ (by simp [RowEvent.toEvKind])
-  | consume _ _ _ hp =>
-    exact (ih.plain hp (by intros; contradiction)).quiet _ (by simp [RowEvent.toEvKind])
-  | write _ _ hp => exact ih.write (acc := acc) hp
-  | @claim p update k _ _ old value _ ha _ _ _ hp =>
-    refine Logged.quiet ?_ _ (by simp [RowEvent.toEvKind])
-    cases value with
-    | none => cases hp; exact ih
-    | some x =>
-      have hx := claims acc x (by rw [he]; simp) (by rw [ha])
-      exact ih.plain hp (by rintro _ ⟨⟩; exact hx)
+  exact ih.advance step fun b x hb => claims b x (by rw [he]; simp [hb])
+
+private theorem Logged.upto {reach : StrandReach} {start row : Row P} {es : List RowEvent}
+    (h : Logged u t) (path : RowPrefix reach start u row v es)
+    (claims : ∀ acc w, RowEvent.access acc (some w) ∈ es → acc.claim = true → w.targets = none) :
+    Logged v (appendEvents t s a (es.map RowEvent.toEvKind)) := by
+  induction path with
+  | entry => simpa using h
+  | step _ step ih =>
+    rw [List.map_append, append_more]
+    exact (ih fun b x hb => claims b x (List.mem_append_left _ hb)).advance step
+      fun b x hb => claims b x (List.mem_append_right _ hb)
 
 private theorem Logged.drop (h : Logged u t) (act : ActId) : Logged (u.dropActivation act) t :=
   fun _ _ _ hr ht => h _ _ _ (Store.root?_of_dropActivation hr) ht
@@ -554,6 +572,15 @@ theorem recordedAfter (reach : R.Reached m) {st : Strand P} {f : Frame P}
     Logged u (m.afterRow s u es).trace := by
   have logged := ((kept reach).after reach run res s).1.2
   rwa [Machine.afterRow_store] at logged
+
+/-- Before each access of a row, the trace so far records what each binding
+that holds a reference selects. -/
+theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
+    Logged x.before (d.m.afterRow d.strand x.before x.prior).trace := by
+  rw [RowKept.trace_after _ (recording d.reached)]
+  obtain ⟨_, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
+  exact (recordedAt d.reached).upto x.path fun b y hb =>
+    StackOrder.claims_plain d.stepChecks.1 b y (by rw [whole]; simp [hb])
 
 theorem recordsAt (reach : R.Reached m) (act : ActId) (state : AState Ty) :
     records m.store m.trace act state (accessible act) := by

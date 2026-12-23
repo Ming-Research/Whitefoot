@@ -11,8 +11,8 @@ import Whitefoot.OpProof.WindowFacts
 The access may change the contents of a target. Existence and the type of
 its position read only its proper prefixes. The selection, its bounds and
 the typed positions along its known path are replayed by `RowEditWalk`,
-from the classification of the edit the matched static access gives. The
-trace and the declared types of the roots are those of a sequential program.
+from the classification of the edit the matched static access gives.
+`RowSelection.lean` joins these clauses into `RowSelectionKept`.
 -/
 
 namespace Kernel
@@ -376,27 +376,14 @@ variable [DecidableEq Ty]
 
 /-! ## The reference in the trace
 
-Track all recorded bindings through the actual prefix. This identifies
-the targets and base checked by `refValid` with the ones in `keepsTests`.
+The last record of the reference identifies the targets and base checked by
+`refValid` with the ones in `keepsTests`.
 -/
 
 open Creation
 
 variable {C P : Type} [Code C P] {d : RowContext C P Ty} {x : RowAccess d.toRowRun}
   {h : Holder Ty} {w : RowSelection Ty}
-
-theorem absent_id (xs : List (ObjId × Obj)) :
-    ∃ n : Nat, ∀ pair ∈ xs, pair.1.2 < n := by
-  induction xs with
-  | nil => exact ⟨0, by simp⟩
-  | cons x xs ih =>
-    obtain ⟨n, bound⟩ := ih
-    refine ⟨n + x.1.2 + 1, ?_⟩
-    intro y hy
-    rcases List.mem_cons.mp hy with rfl | mem
-    · omega
-    · have := bound y mem
-      omega
 
 theorem trace_after (m : Machine P) (hr : m.record = true) (id : StrandId) (u : Store)
     (es : List RowEvent) :
@@ -411,18 +398,6 @@ theorem trace_after (m : Machine P) (hr : m.record = true) (id : StrandId) (u : 
   unfold Machine.afterRow
   rw [claims, Machine.emit, ite_eq_left hr]
   rfl
-
-theorem tracked_prefix {o : ObjId} {r : StrandReach} {start row : Row P} {u : Store}
-    {es prior : List RowEvent} {tr : History} (id origin : StrandId)
-    (tracked : Tracked o u tr) (records : Records o es) (writes : r.writeHolding = [])
-    (path : RowPrefix r start u row s prior) (sub : ∀ e ∈ prior, e ∈ es) :
-    Tracked o s (appendEvents tr id origin (prior.map RowEvent.toEvKind)) := by
-  induction path with
-  | entry => simpa using tracked
-  | step _ advance ih =>
-    rw [List.map_append, append_more]
-    exact (ih (fun e he => sub e (List.mem_append_left _ he))).advance writes advance
-      (fun e he => records e (sub e (List.mem_append_right _ he)))
 
 omit [DecidableEq Ty] in
 theorem valid_access {r : Root} {tr : History} {i : Nat} {a : Access} {id origin : StrandId}
@@ -463,23 +438,16 @@ theorem valid_advance {r : Root} {tr : History} {i : Nat} {id origin : StrandId}
     exact valid_push (by rw [last_push]; exact last) valid _
       (by simp [last_push, ne]) (by simp [invEvOf])
 
-theorem valid (hseq : d.R.prog.sequential = true) (before : RowSelected d.toRowRun h x.before x.prior w)
+theorem valid (record : d.m.record = true)
+    (last : ∃ i, lastBind (d.m.afterRow d.strand x.before x.prior).trace (.binding d.f.act h.name) =
+      some (i, w.targets, w.held.base))
+    (before : RowSelected d.toRowRun h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (keep : keepsTests d.strand (d.m.originOf d.strand) x.access w = true) :
     refValid (d.m.afterRow d.strand x.after (x.prior ++ x.added)).trace (.binding d.f.act h.name) = true := by
-  have real := d.reached.1
-  have ho := origins (R := d.R) hseq real
-  have safe := safe_reached hseq real (origins_at (R := d.R) hseq real) d.reached.2.2.1
-  obtain ⟨n, hn⟩ := absent_id d.m.objects
-  have tr := safe.tracked ([], n) (fun ob mem => Nat.lt_irrefl n (hn _ mem))
-  have recs := (ho _ _ _ _ _ _ _ d.running d.result _ tr).1
-  have writes := (safe.strands d.st (List.mem_of_find?_eq_some d.running.2.2.1)).1
-  obtain ⟨tail, full⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  have atStart := tracked_prefix d.strand (d.m.originOf d.strand) tr recs writes x.path
-    (by intro e he; rw [full]; exact List.mem_append_left _ (List.mem_append_left _ he))
-  obtain ⟨i, last⟩ := (atStart.refs _ _ _ before.root before.places).2
+  obtain ⟨i, last⟩ := last
   have hv := before.valid
-  rw [trace_after _ safe.record] at hv ⊢
+  rw [trace_after _ record] at hv last ⊢
   rw [List.map_append, append_more]
   exact valid_advance last hv keep x.advance free
 
@@ -775,13 +743,9 @@ abbrev holes (d : RowContext C P Ty) :=
   rowHoles d.m.store d.b d.f.act d.ctl.pendingDest
 
 /-- The declared types of the stack's roots, read in the store the row
-starts from. In a sequential program they are those of every store. -/
+starts from. -/
 abbrev startTy (d : RowContext C P Ty) : Root → Option Ty :=
   d.R.rootTy d.st.frames d.m.store
-
-theorem at_start (hseq : d.R.prog.sequential = true) (s : Store) :
-    d.R.rootTy d.st.frames s = startTy d :=
-  Realized.rootTy_store hseq d.st.frames s d.m.store
 
 omit [DecidableEq Ty] [Code C P] in
 /-- No statement of a sequential program holds an object's state, so no
@@ -1111,13 +1075,16 @@ theorem fit_held {F : Root → Prop} (cov : Covered d F d.m.store) (x : RowAcces
         exact fun q mem => one q mem e (typed q mem) (fit q mem)
   · contradiction
 
-/-! ## Joining the clauses of the same selection -/
+/-! ## The typed positions of a selection
 
-theorem typed_held {b : Body Ty} {act : ActId} {held : Held}
+The declared types of the roots may be read in two stores: an atomic begin
+gives the state it opens a type. -/
+
+theorem typed_held {rt' : Root → Option Ty} {b : Body Ty} {act : ActId} {held : Held}
     (before : s.root? (.binding act h.name) = some held)
     (after : t.root? (.binding act h.name) = some held)
-    (pres : ∀ q ∈ held.targets.getD [], ∀ ty, typedAt tc s rt ty q = true → typedAt tc t rt ty q = true)
-    (old : holderTyped tc s rt b act h = true) : holderTyped tc t rt b act h = true := by
+    (pres : ∀ q ∈ held.targets.getD [], ∀ ty, typedAt tc s rt ty q = true → typedAt tc t rt' ty q = true)
+    (old : holderTyped tc s rt b act h = true) : holderTyped tc t rt' b act h = true := by
   unfold holderTyped at old ⊢
   split
   · rename_i u hd
@@ -1473,84 +1440,6 @@ theorem bindings_kept (before : RowSelected d.toRowRun h x.before x.prior w) {v 
     simp [rootSel, ho] at hy
   · trivial
 
-/-! ## Joining the clauses of the same selection -/
-
-theorem preserve (hseq : d.R.prog.sequential = true)
-    (matched : x.Matched) (survives : x.SurvivesTo h) (before : RowSelected d.toRowRun h x.before x.prior w)
-    (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (keep : x.Keeps h w) :
-    RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
-  have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
-  have words := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).2
-  have trace := valid hseq before free tests
-  have same (eq : x.before = x.after) : RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
-    refine RowSelected.intro ?_ before.places before.member ?_ ?_ trace ?_ ?_ ?_ ?_
-    all_goals rw [← eq]
-    · exact before.root
-    · exact before.selection
-    · exact before.existsAt
-    · exact before.typed
-    · exact before.fits
-    · exact before.2.1
-    · exact before.2.2
-  rcases edit_of_advance x.advance with eq | ⟨wr, edit, _⟩
-  · exact same eq
-  rcases edit with eq | ⟨value, hput⟩
-  · exact same eq
-  have law : LawfulCells d.R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
-    exact law
-  have resolved : .deref ∉ w.loc.known.steps := by
-    obtain ⟨_, _, _, cut, hm, _⟩ := survives
-    exact (RowEdit.witness_resolved (d := d.toRowRun) cut.1 hm before.member).1
-  have wf : rangesWellFormed x.before = true :=
-    (Bool.and_eq_true_iff.mp ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).2).2
-  obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
-    d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
-    h w law wf x.advance resolved
-    (bindings_kept before hput words) tests).1 (RowEdit.selected_known before) (classify x matched words)
-  obtain ⟨root, places, member, selection, qualified, known⟩ := after
-  rw [Realized.rootTy_store hseq d.st.frames x.before x.after] at qualified known
-  have edit : Edit x.before x.after x.access.place := Or.inr ⟨value, hput⟩
-  have safe := fun q (m : q ∈ w.targets) => protected_targets tests wr m
-  have typed := before.typed
-  rw [at_start hseq] at typed
-  refine RowSelected.intro root places member selection ?_ trace ?_ ?_ qualified known
-  · exact List.all_eq_true.mpr fun q m =>
-      edit.existsAt (safe q m) (List.all_eq_true.mp before.existsAt q m)
-  · rw [at_start hseq]
-    refine typed_held before.root root ?_ typed
-    rw [before.places]
-    exact fun q m _ => edit.typed (safe q m)
-  · intro out
-    refine fit_held (entry d) x (fun z mem => List.mem_append_left _ (List.mem_append_right _ mem))
-      before.root typed ?_ (before.fits out)
-    rw [before.places]
-    intro q mem ty typed
-    have outq : outsideAct d.f.act q = true := List.all_eq_true.mp (Bool.and_eq_true_iff.mp out).1 q mem
-    cases hq : q.root with
-    | binding act name =>
-      exact .inr (.inr ⟨act, name, hq, by simpa [outsideAct, hq] using outq⟩)
-    | constant c => exact .inl ⟨c, hq⟩
-    | state o => simp [typedAt, hq, startTy, state_untyped hseq] at typed
-    | frozen o => simp [typedAt, hq, startTy, Realized.rootTy, stackRootTy] at typed
-    | word o => simp [typedAt, hq, startTy, Realized.rootTy, stackRootTy] at typed
-
 end RowKept
-
-/-- `RowSelectionKept` for each sequential program. -/
-theorem rowSelectionKept_of_sequential :
-    ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.R.prog.sequential = true →
-      ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
-      ¬ BindsRoot (.binding d.f.act h.name) x.added →
-      RowSelected d.toRowRun h x.before x.prior w → x.Keeps h w →
-      RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
-  intro C P Ty _ _ d hseq x h w matched survives free before keep
-  exact RowKept.preserve hseq matched survives before free keep
-
-/-- The conclusion is `RowSelectionKept`'s, for every sequential program. -/
-example (hseq : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
-      d.R.prog.sequential = true) :
-    RowSelectionKept :=
-  fun C P Ty _ _ d => rowSelectionKept_of_sequential C P Ty d (hseq C P Ty d)
 
 end Kernel
