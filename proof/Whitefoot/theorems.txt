@@ -741,21 +741,26 @@ RowBoundaryWitnesses L4 proved RowShares.rowBoundaryWitnesses
 RowKeepsSharing L4 proved RowShares.rowKeepsSharing
 RowCoversApart L4 proved RowShares.rowCoversApart
 RowCallApart L4 proved rowCallApart
-# Part 5c5, OwnProofs/StepShares.lean
-OwedStepShares L4 open
-GotoStepShares L4 open
-ScopeExitStepShares L4 open
-CreateStepShares L4 open
-CallEntryShares L4 open
-ReturnShares L4 open
-OtherStepsShare L4 open
-StartStepShares L4 open
-JoinStepShares L4 open
-# #1223 the steps that share a handle and begin and complete an atomic
-# statement (OwnProofs/Interface.lean)
-ShareStepShares L4 open
-AtomicBeginStepShares L4 open
-AtomicEndStepShares L4 open
+# Part 5c5 (#1235), of every program: OwnProofs/StepShares.lean (an edge),
+# StepSharesBinds.lean (a creation, a further handle, a start),
+# StepSharesCalls.lean, StepSharesReturns.lean, StepSharesWaits.lean (a join,
+# an atomic begin, a waiting strand) and StepSharesOwed.lean.
+# SharesReached.lean gives both invariants at every reached machine from the
+# frame invariant's step obligations that stay open below.
+OwedStepShares L4 proved owedStepShares
+GotoStepShares L4 proved gotoStepShares
+ScopeExitStepShares L4 proved scopeExitStepShares
+CreateStepShares L4 proved createStepShares
+CallEntryShares L4 proved callEntryShares
+ReturnShares L4 proved returnShares
+OtherStepsShare L4 proved otherStepsShare
+StartStepShares L4 proved startStepShares
+JoinStepShares L4 proved joinStepShares
+# The steps that share a handle and begin and complete an atomic statement,
+# stated by #1223
+ShareStepShares L4 proved shareStepShares
+AtomicBeginStepShares L4 proved atomicBeginStepShares
+AtomicEndStepShares L4 proved atomicEndStepShares
 
 # #1136 OwnProofs/RowKept.lean, block D, part 6b.
 # rowSelectionKept_of_sequential gives RowSelectionKept for each sequential
@@ -996,7 +1001,7 @@ UpdateReturnAgrees L4 proved updateReturnAgrees
 # Block F's part 4 shares #931's argument and resume-edge corrections.
 # #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_push and its
 # general corollary updateEntryApart_of_selections. #930 CallReturn.lean
-# proves updateEntryApart_of_sequential from RowBoundaryWitnesses.
+# proves updateEntryApart_of_sequential for every sequential program.
 # The remaining programs belong to #1514.
 UpdateEntryApart L4 open
 # #1146 OwnProofs/StackOrder.lean, earlier activations and their references and destinations
@@ -1050,7 +1055,8 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # (#1221).
 ReleasedExactlyOnce L4 open
 
-# #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)
+# #814 FramesAgree from the obligations above that stay open
+# (framesAgree_of_agreeing, OwnProofs/SharesReached.lean)
 FramesAgree L4 open
 
 # #798 DerivationProof/Solve.lean
