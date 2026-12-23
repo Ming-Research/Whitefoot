@@ -33,11 +33,12 @@ instance fixtureTypes : TypeSys T where
     | .range _ _ | .page _ => some t
     | .below _ _ => none
 
-/-- The names positions take: value parameters and the literals at calls. -/
-def positionNames : List String := ["i", "j", "k", "zero", "one"]
+/-- The names positions take, value parameters, loop binders and the literals
+at calls, each with the symbol it stands for. -/
+def positionNames : List (String × Nat) :=
+  [("i", 100), ("j", 101), ("k", 102), ("zero", 103), ("one", 104), ("n", 200)]
 
-/-- The symbol a position name stands for. -/
-def positionSym (n : String) : Option Sym := (positionNames.findIdx? (· == n)).map fun i => .at (100 + i)
+def positionSym (n : String) : Option Sym := (positionNames.lookup n).map .at
 
 /-- A resolved step of a place of type `t`. -/
 def stepIn (t : T) : RStep → Option (StepR T)
@@ -52,26 +53,28 @@ def stepIn (t : T) : RStep → Option (StepR T)
   | .below _ _ => none
 
 /-- The resolved steps of a place of type `t`, each of a type that has it. -/
-def stepsIn : T → List RStep → Option (List (StepR T))
+def stepsIn (tc : TypeCells T) : T → List RStep → Option (List (StepR T))
   | _, [] => some []
   | t, s :: rest =>
-    (stepIn t s).bind fun x => (stepTy cells t x).bind fun u => (stepsIn u rest).map (x :: ·)
+    (stepIn t s).bind fun x => (stepTy tc t x).bind fun u => (stepsIn tc u rest).map (x :: ·)
 
 /-- The location a path of a body names. -/
-def resolveIn (b : Body T) (p : CodePath) : Option (Loc T) :=
-  (b.placeTy cells ⟨p.root, []⟩).bind fun t =>
+def resolveIn (tc : TypeCells T) (b : Body T) (p : CodePath) : Option (Loc T) :=
+  (b.placeTy tc ⟨p.root, []⟩).bind fun t =>
     match p.steps.span (!·.isBelow) with
     | (anchor, .below h x :: suffix) =>
-      (stepsIn t anchor).bind fun a => (b.decl? x).bind fun d => (stepsIn d.1 suffix).map fun s =>
+      (stepsIn tc t anchor).bind fun a => (b.decl? x).bind fun d => (stepsIn tc d.1 suffix).map fun s =>
         .cover ⟨p.root, a⟩ (h, x) s
-    | (steps, _) => (stepsIn t steps).map fun s => .path ⟨p.root, s⟩
+    | (steps, _) => (stepsIn tc t steps).map fun s => .path ⟨p.root, s⟩
 
 /-- A program in both views. Function `k` of chapter 7's is named `f` and its
-number. -/
+number. `answers` gives what the state at a node of chapter 9's answers. -/
 structure Both where
   low : Lowered
   prog : Prog T Clause
   nodes : List (List Nat)
+  tc : TypeCells T := cells
+  answers : Nat → Nat → Query T → Bool := fun k _ q => low.facts.contains (k, q)
 
 def fnName (k : Nat) : String := s!"f{k}"
 
@@ -79,18 +82,18 @@ def Both.map (x : Both) : ViewMap where
   name := fnName
   node k j := ((x.nodes[k]?).getD []).getD j 0
 
-/-- The state of chapter 9's node: chapter 7's facts of the function, over the
-paths of its body. -/
-def Both.states (x : Both) (name : String) (_ : Nat) : OverlapAt T :=
+/-- The state of chapter 9's node: its answers, over the paths of the
+function's body. -/
+def Both.states (x : Both) (name : String) (i : Nat) : OverlapAt T :=
   match (List.range x.low.prog.length).find? (fnName · == name) with
   | some k =>
-    { tc := cells,
+    { tc := x.tc,
       pr := fun q => match q with
         | .apart _ _ => false
-        | q => x.low.facts.contains (k, q)
-      resolve := resolveIn ((x.low.prog[k]?).getD {}),
+        | q => x.answers k i q
+      resolve := resolveIn x.tc ((x.low.prog[k]?).getD {}),
       opened := ((x.low.prog[k]?).getD {}).atomicBinders }
-  | none => { tc := cells, pr := fun _ => false, resolve := fun _ => none, opened := [] }
+  | none => { tc := x.tc, pr := fun _ => false, resolve := fun _ => none, opened := [] }
 
 /-- The answers at a node of chapter 7's, chapter 9's own (`ViewsAgree`). -/
 def Both.pr (x : Both) (k j : Nat) (q : Query T) : Bool :=
@@ -103,26 +106,26 @@ def Both.clauses (x : Both) : List (String × Bool) :=
   [("functions", functionsAgree x.low.prog x.prog x.map), ("signatures", signaturesAgree x.low.prog x.prog x.map),
     ("bodies", bodiesAgree x.low.prog x.prog x.states x.map), ("rows", rowsAgree x.low.prog x.prog x.states x.map),
     ("nodes", nodesAgree x.low.prog x.prog x.map),
-    ("accesses", accessesAgree cells x.pr x.low.prog x.prog x.states x.map),
-    ("arguments", argumentsAgree cells x.pr x.low.prog x.prog x.states x.map),
+    ("accesses", accessesAgree x.tc x.pr x.low.prog x.prog x.states x.map),
+    ("arguments", argumentsAgree x.tc x.pr x.low.prog x.prog x.states x.map),
     ("writes", writesFromRows x.low.prog)]
 
 /-- The clauses that refuse a program. -/
 def Both.refusedBy (x : Both) : List String := (x.clauses.filter (!·.2)).map (·.1)
 
-def Both.agrees (x : Both) : Bool := viewsAgree cells x.pr x.low.prog x.prog x.states x.map
+def Both.agrees (x : Both) : Bool := viewsAgree x.tc x.pr x.low.prog x.prog x.states x.map
 
 /-- Whether both chapters accept the program. -/
 def Both.acceptedByBoth (x : Both) : Bool :=
-  accepted cells x.pr x.low.prog && x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone
+  accepted x.tc x.pr x.low.prog && x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone
 
 /-- The premises of `RealizesProgram` a call's and a row's judgments give. -/
 def Both.derived (x : Both) : List (String × Bool) :=
-  [("programArgsApart", programArgsApart cells x.pr x.low.prog), ("refArgsApart", refArgsApart cells x.pr x.low.prog),
-    ("tailArgsFromParams", tailArgsFromParams cells x.pr x.low.prog), ("rowsCover", rowsCover cells x.pr x.low.prog),
-    ("callsTyped", callsTyped cells x.low.prog),
-    ("writtenStructural", writtenStructural cells x.pr x.low.prog),
-    ("constantsKept", constantsKept cells x.pr x.low.prog), ("constArgsUnwritten", constArgsUnwritten x.prog)]
+  [("programArgsApart", programArgsApart x.tc x.pr x.low.prog), ("refArgsApart", refArgsApart x.tc x.pr x.low.prog),
+    ("tailArgsFromParams", tailArgsFromParams x.tc x.pr x.low.prog), ("rowsCover", rowsCover x.tc x.pr x.low.prog),
+    ("callsTyped", callsTyped x.tc x.low.prog),
+    ("writtenStructural", writtenStructural x.tc x.pr x.low.prog),
+    ("constantsKept", constantsKept x.tc x.pr x.low.prog), ("constArgsUnwritten", constArgsUnwritten x.prog)]
 
 /-- What a positive case shows, empty where all of it holds. -/
 def Both.failures (x : Both) : List String :=

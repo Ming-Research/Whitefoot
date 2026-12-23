@@ -6,3 +6,5 @@ Whitefoot.ViewsProof.Covered
 Whitefoot.ViewsProof.Typed
 Fixtures.TwoViews
 Fixtures.ViewsAgree
+Fixtures.ViewsCases
+Fixtures.ViewsRefused

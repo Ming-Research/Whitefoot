@@ -1,0 +1,154 @@
+import Fixtures.ViewsAgree
+import Whitefoot.SecondCaseBodies
+
+/-!
+# More programs the views agree on
+
+Each program holds a form `Fixtures/ViewsAgree.lean` has none of: a whole
+program with counted loops, a copied element beside a written one, a
+reference a loop carries, a named constant passed to be read, and two fields
+of one binding written through two parameters.
+-/
+
+namespace ViewsFixture
+
+open Kernel OwnFixture
+open Probe.Calls (Clause ent)
+
+/-! ## The second whole program
+
+`main` fills an array through `fill`, sums it through `total` and tests the
+sum (`Whitefoot/SecondCaseBodies.lean`). The states answer as part L8's do. -/
+
+def secondCase : Both where
+  low := { prog := secondCaseProg }
+  prog := [
+    fn 0 (bnd [] []) [
+      step 1, (callTo 1 [.ref [own SecondCaseBody.valuesM], litArg, litArg], [2], []),
+      (callTo 2 [.ref [own SecondCaseBody.valuesM]] 1, [3], []), step 4, (.other, [5, 7], []), step 6, done, step 8,
+      done],
+    fn 1 (bnd [refP "values" "Array<u64>", valP "count" "u64", valP "base" "u64"] [ent .writes "values" []]) [
+      step 1, (.other, [2, 6], []), step 3, step 4 [wr (par "values" [.index "i"])], step 5, step 1, step 7, done],
+    fn 2 (bnd [refP "values" "Array<u64>"] [ent .reads "values" []] ["u64"]) [
+      step 1, step 2, (.other, [3, 7], []), step 4 [rd (par "values" [.index "n"])], step 5, step 6, step 2, step 8,
+      gives "u64"]]
+  nodes := [[0, 1, 2, 3, 4, 5, 6, 7, 8], [0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7, 8]]
+  tc := secondCaseCells
+  answers := secondCasePr
+
+/-! ## A copied element beside a written one -/
+
+/-- `f(v: &a, x: a[1], i: 0)`, whose row is `writes(v[i])` and whose body is
+`v[i] = x`. The element is read before the callee runs. -/
+def copiedElement : Both where
+  low := { prog := [{
+      locals := [("a", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (B "a"), .own (bare (at_ "a" [.index "Array<u64>" (.at 104)])), .own (lit (u 0))] [B "a"]
+          none false] [2],
+        nd [.scopeExit [["a"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("v", "Array<u64>", .ref), ("x", "u64", .own), ("i", "u64", .own)],
+        row := [rowWrites "v"], syms := [(.at 100, "i")],
+        nodes := [
+          nd [.assign (via "v" [.index "Array<u64>" (.at 100)]) (.leaf (bare (B "x")))] [1],
+          nd [.scopeExit [["x", "i"]]] [2],
+          nd [retUnit] []] }],
+           facts := [(0, .ltLen (.at 104) (B "a")), (1, .ltLen (.at 100) (via "v"))] }
+  prog := [
+    fn 0 (bnd [] []) [step 1,
+      (callTo 1 [.ref [own "a"], copyArg (own "a" [.index "one"]), litArg], [2], []), step 3, done],
+    fn 1 (bnd [refP "v" "Array<u64>", valP "x" "u64", valP "i" "u64"] [ent .writes "v" [.index "i"]])
+      [step 1 [wr (par "v" [.index "i"])], step 2, done]]
+  nodes := [[0, 1, 2, 3], [0, 1, 2]]
+
+/-! ## A reference a loop carries -/
+
+/-- `walk(t: &OuterPair)`: `cur` starts at `t^.0`, the loop moves it to
+`t^.1`, and after the loop `cur^.1 = 7` and `clear(cur^.0)` write below the
+place it then names, which the loop head knows only to lie below `t^`. -/
+def carried : Both where
+  low := { prog := [{
+      locals := [("t", "OuterPair", .own)],
+      nodes := [
+        nd [.init "t" (.leaf (lit (strct [strct [strct [u 1], u 2], strct [strct [u 3], u 4]])))] [1],
+        nd [.call 1 [.ref (B "t")] [B "t"] none false] [2],
+        nd [.scopeExit [["t"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("t", "OuterPair", .ref)], row := [rowWrites "t"],
+        locals := [("more", "bool", .own), ("cur", "Outer", .ref)],
+        nodes := [
+          nd [.init "more" (.leaf (lit (bool true)))] [1],
+          nd [.formRef "cur" (via "t" [.field 0])] [2],
+          nd [.branch (B "more")] [3, 5],
+          nd [.formRef "cur" (via "t" [.field 1])] [4],
+          nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+          nd [.assign (via "cur" [.field 1]) (.leaf (lit (u 7)))] [6],
+          nd [.call 2 [.ref (via "cur" [.field 0])] [via "cur" [.field 0, .field 0]] none false] [7],
+          nd [.scopeExit [["more", "cur", "t"]]] [8],
+          nd [retUnit] []] },
+      { params := [("r", "Inner", .ref)], row := [rowWrites "r" [.field 0]],
+        nodes := [nd [.assign (via "r" [.field 0]) (.leaf (lit (u 0)))] [1], nd [retUnit] []] }] }
+  prog := [
+    fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "t"]], [2], []), step 3, done],
+    fn 1 (bnd [refP "t" "OuterPair"] [ent .writes "t" []]) [
+      step 1, step 2, (.other, [3, 5], []), step 4, step 2, step 6 [wr (par "t" [.below 2 "cur", .field "1"])],
+      (callTo 2 [.ref [par "t" [.below 2 "cur", .field "0"]]], [7], []), step 8, done],
+    fn 2 (bnd [refP "r" "Inner"] [ent .writes "r" [.field "0"]]) [step 1 [wr (par "r" [.field "0"])], done]]
+  nodes := [[0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7, 8], [0, 1]]
+
+/-! ## A named constant -/
+
+/-- `first(&C)`, whose body returns `r^.0`. -/
+def constantRead : Both where
+  low := { prog := [{
+      consts := [("C", "Pair")], locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.call 1 [.ref ⟨.constant "C", []⟩] [] (some "x") false] [1],
+        nd [.scopeExit [["x"]]] [2],
+        nd [retStatus 0] []] },
+      { params := [("r", "Pair", .ref)], result := some "u64", row := [rowReads "r" [.field 0]],
+        nodes := [nd [.ret (some (.leaf (bare (via "r" [.field 0])))) none] []] }],
+           consts := [("C", strct [u 1, u 2])] }
+  prog := [
+    fn 0 (bnd [] []) [(callTo 1 [.ref [⟨.constant "C", []⟩]] 1, [1], []), step 2, done],
+    fn 1 (bnd [refP "r" "Pair"] [ent .reads "r" [.field "0"]] ["u64"]) [gives "u64" [rd (par "r" [.field "0"])]]]
+  nodes := [[0, 1, 2], [0]]
+
+/-! ## Two fields of one binding -/
+
+/-- `set(&o.0, &o.1)`, whose row is `writes(a), writes(b)`. -/
+def twoFields : Both where
+  low := { prog := [{
+      locals := [("o", "OuterPair", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [strct [strct [u 1], u 2], strct [strct [u 3], u 4]])))] [1],
+        nd [.call 1 [.ref (at_ "o" [.field 0]), .ref (at_ "o" [.field 1])]
+          [at_ "o" [.field 0], at_ "o" [.field 1]] none false] [2],
+        nd [.scopeExit [["o"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("a", "Outer", .ref), ("b", "Outer", .ref)], row := [rowWrites "a", rowWrites "b"],
+        nodes := [
+          nd [.assign (via "a" [.field 1]) (.leaf (lit (u 5)))] [1],
+          nd [.assign (via "b" [.field 1]) (.leaf (lit (u 6)))] [2],
+          nd [retUnit] []] }] }
+  prog := [
+    fn 0 (bnd [] []) [step 1,
+      (callTo 1 [.ref [own "o" [.field "0"]], .ref [own "o" [.field "1"]]], [2], []), step 3, done],
+    fn 1 (bnd [refP "a" "Outer", refP "b" "Outer"] [ent .writes "a" [], ent .writes "b" []])
+      [step 1 [wr (par "a" [.field "1"])], step 2 [wr (par "b" [.field "1"])], done]]
+  nodes := [[0, 1, 2, 3], [0, 1, 2]]
+
+def morePositives : List (String × Both) :=
+  [("secondCase", secondCase), ("copiedElement", copiedElement), ("carried", carried), ("constantRead", constantRead),
+    ("twoFields", twoFields)]
+
+#eval expectNone "views that should agree" (morePositives.flatMap fun (n, x) => x.failures.map fun f => s!"{n}: {f}")
+
+-- The loop's reference is known only below `t^` where the body writes it.
+#guard match (carried.low.prog[1]?).bind fun b => ((analyzeBody cells (carried.pr 1) b).pass.ins[5]?).bind id with
+  | some st => (resolve st (via "cur" [.field 1])) == [.cover ⟨.refParam "t", []⟩ (2, "cur") [.field 1]]
+  | none => false
+
+end ViewsFixture

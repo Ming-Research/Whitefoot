@@ -190,3 +190,5 @@ import Fixtures.StartedCalls
 import Fixtures.StartedCallsTesting
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
+import Fixtures.ViewsCases
+import Fixtures.ViewsRefused
