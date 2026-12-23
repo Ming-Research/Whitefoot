@@ -113,14 +113,17 @@ forms no goal for that bound.
 Answering an invariant's subscript made the new checker decide
 `ent5-pos-grow-loop-filled-measure`, a counted loop that grows a cell each
 iteration, and reject it (run 51180242529): the growth row writes the whole
-cell, so by the text of STATE-5 the header knew neither the cell's length nor
+cell, so by the text STATE-5 then had the header knew neither the cell's length nor
 its elements. The owner's decision `growth-keeps-filled-facts` keeps both, and
 refused proving them again in the loop. The checker's header therefore treats
 a growth as writing the capacity alone, as the state after the row does, while
 any other write of the loop renews what it writes; the row's effects, which
 decide reference validity and parallel permission, stay the whole cell. The
-draft's STATE-5 and its Lean model do not say so yet; a separate item states it
-there.
+draft now says so in general (item 1771): STATE-3 defines the places a step
+changes, for a call of an operation table row those its Result cells do not
+give unchanged, and STATE-5 and the state after the step both read that
+definition. So a ring's front rows keep the capacity at a header too, and
+`split_off` keeps its source's elements below the index in straight-line code.
 
 ## Cause H: variants and routed bounds through joins (item 1654)
 
