@@ -59,7 +59,7 @@ theorem HeadKeyed.covers (h : HeadKeyed rb xs) (names : List String) :
   rw [Holder.joinCovers_dependencies] at hd
   exact h y hy named d hd
 
-theorem keyed_part {t : Nat × String} {same : List (Loc Ty)} (hs : ∀ x ∈ same, AllKeyed x) {l : Loc Ty}
+theorem keyed_part {t : Nat × String} {same : List (Loc Ty)} (_hs : ∀ x ∈ same, AllKeyed x) {l : Loc Ty}
     (hl : AllKeyed l) : AllKeyed (summarizePart t same l) := by
   unfold summarizePart
   split
@@ -106,6 +106,7 @@ theorem HeadKeyed.enter (h : HeadKeyed rb xs) (live : List String) {summary : Li
       (fun _ hds d hd => keyed_contribute hds
         (hs g (List.mem_of_find?_eq_some hf) (by rw [same]; exact named) d hd))
 
+omit [DecidableEq Ty] in
 theorem HeadKeyed.keep {old new : List (Holder Ty)} (ho : HeadKeyed rb old) (hn : HeadKeyed rb new) :
     HeadKeyed rb (keepHolders old new) := by
   intro x hx

@@ -239,24 +239,24 @@ theorem after_forms (o : ObjId) (e : Event) :
   cases e.kind with
   | share x =>
     by_cases h : x = o
-    · exact .inr (.inl ⟨by rw [h]; rfl, fun _ => if_pos h⟩)
-    · exact .inl fun _ => if_neg h
+    · exact .inr (.inl ⟨by rw [h]; rfl, fun _ => ite_eq_left h⟩)
+    · exact .inl fun _ => ite_eq_right h
   | atomicBegin x =>
     by_cases h : x = o
-    · exact .inr (.inl ⟨by rw [h]; rfl, fun _ => if_pos h⟩)
-    · exact .inl fun _ => if_neg h
+    · exact .inr (.inl ⟨by rw [h]; rfl, fun _ => ite_eq_left h⟩)
+    · exact .inl fun _ => ite_eq_right h
   | handleEnd x =>
     by_cases h : x = o
     · exact .inr (.inr (.inr ⟨by rw [h]; rfl, fun _ => by simp [h]⟩))
-    · exact .inl fun _ => if_neg h
+    · exact .inl fun _ => ite_eq_right h
   | endOfLife x b =>
     by_cases h : x = o
     · exact .inr (.inr (.inr ⟨by rw [h]; rfl, fun _ => by simp [h]⟩))
-    · exact .inl fun _ => if_neg h
+    · exact .inl fun _ => ite_eq_right h
   | access a =>
     by_cases h : a.claim = true ∧ a.place.root = .word o
-    · exact .inr (.inr (.inl fun _ => if_pos h))
-    · exact .inl fun _ => if_neg h
+    · exact .inr (.inr (.inl fun _ => ite_eq_left h))
+    · exact .inl fun _ => ite_eq_right h
   | _ => exact .inl fun _ => rfl
 
 /-- Two events that do not both use an object, unless each only adds a handle
@@ -760,6 +760,7 @@ variable (A : Side c env a m ma mb mba) (B : Side c env b m mb ma mab)
     e.kind.objectUse = some (o, u) → e'.kind.objectUse = some (o, u') → u = true ∧ u' = true)
 include A B use
 
+omit [Code C P] A B in
 theorem created_apart {o : ObjId} (h : ∃ e ∈ stepEvents m ma, e.kind = .create o)
     (h' : ∃ e ∈ stepEvents m mb, e.kind = .create o) : False := by
   obtain ⟨e, he, k⟩ := h

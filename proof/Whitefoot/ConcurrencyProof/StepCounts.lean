@@ -775,7 +775,7 @@ theorem produceTally {env : Env} {s : StrandId} (hr : a.record = true) (ok : pro
     cases ok
     exact ⟨_, rfl, (markTally (Tally.writes (emitTally (es := [.host]) (by exact hr) s rfl rfl rfl) hpairs)).setStrand _⟩
 
-theorem terminateTally {env : Env} (hr : a.record = true) (ok : terminateStep env a = some n) :
+theorem terminateTally {env : Env} (_hr : a.record = true) (ok : terminateStep env a = some n) :
     ∃ b, n = commit b [.host, .ending] ∧ Tally a b [.host, .ending] := by
   unfold terminateStep at ok
   split at ok <;> try contradiction
@@ -784,7 +784,7 @@ theorem terminateTally {env : Env} (hr : a.record = true) (ok : terminateStep en
   cases ok
   refine ⟨_, rfl, rfl, rfl, rfl, rfl,
     [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }], ?_, rfl, rfl, rfl⟩
-  simp [hr]
+  simp
 
 end StepCounts
 
