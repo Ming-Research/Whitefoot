@@ -202,7 +202,9 @@ def stopTable : List (StopOwner × List ReasonText) :=
      -- The entry of a definition the build supplies, in a code that links none.
      -- `LinkedCode` enters it; the reader's code does not link (#1848).
      .exact whyUnlinked,
-     -- A starting call bound to a result list (#1848).
+     -- A result list bound from a function with several results and no source
+     -- body whose instance the reader does not name (`Params.target`, #762). A
+     -- starting call there, which WAIT-3 refuses, gives this text too.
      .exact "a result list bound from no function",
      -- An object made as a whole statement or in a result list, by a reader
      -- that takes its function for an operation and not for one with no source
