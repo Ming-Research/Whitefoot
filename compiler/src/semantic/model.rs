@@ -3278,6 +3278,12 @@ pub(crate) struct CheckedFunction {
     /// never mutable reference-holder links to expand again. This inventory is
     /// not authority for the holder's target at any particular program point.
     pub(crate) reference_origins: Vec<Vec<super::places::ResolvedPlace>>,
+    /// Under the draft's rules, the statements that may begin while an
+    /// earlier named reference to an entry of a map, or below one, is still
+    /// valid [REF-2]: an entry a statement on this list left `None` is kept,
+    /// since that reference may name it. Empty under the active rules, whose
+    /// maps keep every entry a hold's statement wrote until the hold ends.
+    pub(crate) entry_reference_statements: Vec<NodePath>,
     /// Whether the independently established body-entry requirements close to
     /// a contradiction. The contradiction is retained proof metadata.
     pub(crate) body_disposition: CheckedBodyDisposition,
@@ -3513,6 +3519,9 @@ pub(crate) struct CheckedEffects {
 
 #[derive(Debug)]
 pub(crate) struct CheckedProgramData {
+    /// The rules the program was judged under, which decide what a map is:
+    /// a shared object's whole state, or an ordinary value.
+    pub(crate) rule_set: crate::RuleSet,
     pub(crate) nominals: Vec<CheckedNominal>,
     /// [BLK-4, DIAG-2] retained confinement for each complete nominal,
     /// including phantom brands. Structural types carry their region and

@@ -37,7 +37,7 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedCallSeparation, CheckedContainerRoot, CheckedEffectStep, CheckedExpression,
     CheckedLoopId, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep,
-    CheckedRangeRoot, CheckedRangeSource, CheckedStatePath, CheckedTargetDomainObligation,
+    CheckedRangeRoot, CheckedRangeSource, CheckedShared, CheckedStatePath, CheckedTargetDomainObligation,
     CheckedType, WindowShape,
 };
 use super::super::places::{
@@ -2789,6 +2789,52 @@ impl<'unit> DeclarationInventory<'unit> {
 }
 
 impl<'unit> TypeContext<'unit> {
+    /// Whether a reference in `bindings` that is still valid may name an
+    /// entry of a map or storage below one. A path whose steps are not all
+    /// known, as after a loop that rebinds its reference, may.
+    pub(super) fn names_map_entry(
+        &self,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<bool, CheckStop> {
+        for reference in bindings
+            .values()
+            .filter_map(|local| local.reference.as_ref())
+            .filter(|reference| reference.is_valid())
+        {
+            for path in &reference.paths {
+                let known = match path.root {
+                    PlaceRoot::Binding(root) => bindings.values().any(|local| local.binding == root),
+                    PlaceRoot::Constant(_) => true,
+                };
+                if !known || path.has_descendant() {
+                    return Ok(true);
+                }
+                for (position, step) in path.path.iter().enumerate() {
+                    if !matches!(step, PlaceStep::Index(_)) {
+                        continue;
+                    }
+                    let base = ResolvedPlace {
+                        root: path.root,
+                        path: path.path[..position].to_vec(),
+                        atomic_aliases: Vec::new(),
+                    };
+                    if let Some(CheckedType::Nominal(base)) = self.resolved_place_type(&base, bindings)?
+                        && matches!(
+                            self.nominal(base)?.kind,
+                            CheckedNominalKind::Shared {
+                                shape: CheckedShared::Map { .. },
+                                ..
+                            }
+                        )
+                    {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Whether forming `path` crosses a readonly member, and whether it
     /// crosses frozen content, which a cover of it keeps [REF-1]. A cover
     /// states what it has crossed, also where its root is not in scope and

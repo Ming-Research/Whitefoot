@@ -493,6 +493,8 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         range_facts,
         body,
         reference_origins,
+        // Empty under the active rules, the only ones a receipt is kept for.
+        entry_reference_statements: _,
         body_disposition,
         allocates: _,
         call_separations,

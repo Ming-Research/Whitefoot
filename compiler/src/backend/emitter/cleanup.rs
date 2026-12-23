@@ -361,17 +361,46 @@ pub(super) fn shared_runtime_declarations() -> Module {
         ("wf__watch_table", "void", &["ptr", "ptr"]),
         ("wf__watch_park", "i32", &["ptr", "ptr", "ptr"]),
     ];
+    declare_all(&mut module, &declarations);
+    module
+}
+
+/// The runtime's entries for maps as ordinary values, which only a program
+/// under the draft's rules has.
+pub(super) fn map_value_declarations() -> Module {
+    let mut module = Module::default();
+    declare_all(
+        &mut module,
+        &[
+            (
+                "wf__map_new",
+                "ptr",
+                &["i64", "i64", "i64", "i64", "i32", "i64"],
+            ),
+            ("wf__map_own_entry", "ptr", &["ptr", "ptr", "i64", "i32"]),
+            ("wf__map_own_entries", "void", &["ptr", "ptr", "i32"]),
+            ("wf__map_settle", "void", &["ptr"]),
+            ("wf__map_take_contents", "ptr", &["ptr"]),
+            ("wf__map_clear", "void", &["ptr", "ptr"]),
+            ("wf__statement_begin", "void", &["ptr"]),
+            ("wf__statement_end", "void", &["ptr"]),
+        ],
+    );
+    module
+}
+
+/// Declares each function by its name, result type and parameter types.
+fn declare_all(module: &mut Module, declarations: &[(&str, &str, &[&str])]) {
     for (name, result, parameters) in declarations {
         module.declare(Signature::new(
-            name,
-            result,
+            *name,
+            *result,
             parameters
                 .iter()
                 .map(|ty| Parameter::unnamed(*ty))
                 .collect(),
         ));
     }
-    module
 }
 
 /// [PROV-6, WIN-1] one run's release: its window is visited, in ascending

@@ -1,0 +1,19 @@
+# Temporary: compile errors and the tests near maps and lowering, with full output.
+name: tmp-draft-maps
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  lib:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get install -y lld clang >/dev/null 2>&1 || true
+      - name: Build
+        run: perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib --no-run 2>&1 | grep -v "^ *Compiling" | tail -400
+        shell: bash -o pipefail {0}
+      - name: Library tests
+        run: perl .github/run-check.pl tmp-lib cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib -- draft_rules lowering:: ir:: backend::emitter shared_maps atomic_groups references receipts prelude 2>&1 | grep -v "\.\.\. ok$" | tail -500
+        shell: bash -o pipefail {0}

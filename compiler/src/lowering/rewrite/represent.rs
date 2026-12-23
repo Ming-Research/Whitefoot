@@ -18,6 +18,7 @@ use std::collections::HashMap;
 
 mod atomic;
 mod indexed;
+mod map_values;
 pub(super) mod sources;
 
 use self::atomic::{MapState, Table};
@@ -38,7 +39,7 @@ use crate::semantic::{
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
-    IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
+    IrOwnAccess, IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
     IrRootKey, IrSourceCall, IrSourceSignature, IrStep, IrTerminator, IrType, IrValueId, IrWindowShape,
     NodePath,
 };
@@ -274,6 +275,8 @@ pub(crate) fn represent<'c>(
 
     let rejoined = rejoined(&function.blocks, &layout.added);
     let held = held_values(function);
+    let arguments = argument_values(function);
+    let records = map_values::first_free_record(function);
     let callbacks = std::mem::take(&mut layout.callbacks).into_iter().map(Some).collect();
     let mut representation = Representation {
         function,
@@ -299,6 +302,11 @@ pub(crate) fn represent<'c>(
         scrutinees: HashMap::new(),
         scrutinee_addresses: HashMap::new(),
         held,
+        arguments,
+        own: map_values::UNKNOWN_ACCESS,
+        passing: std::collections::HashSet::new(),
+        cleared: HashMap::new(),
+        records,
         destructured: HashMap::new(),
         tail_entry: layout.tail_entry,
         tail_parameters,
@@ -508,6 +516,17 @@ struct Representation<'f, 'c> {
     /// The values a holder is bound to: among a match's payloads, those
     /// whose binder borrows the payload rather than owning it.
     held: std::collections::HashSet<IrValueId>,
+    /// The values the function's calls take as arguments.
+    arguments: std::collections::HashSet<IrValueId>,
+    /// What an exclusive write of a map's entry by the instruction being
+    /// rewritten tells the runtime.
+    own: IrOwnAccess,
+    /// The statements that passed an entry's address to a call they make.
+    passing: std::collections::HashSet<IrRegionId>,
+    /// Each atomic statement's list of the maps it clears.
+    cleared: HashMap<IrRegionId, crate::IrRecord>,
+    /// The first record number the function's statements leave free.
+    records: u32,
     /// Each field a destructuring `let` binds, by its value: the struct it
     /// is projected from where its binding is written, its ordinal and the
     /// node of the destructuring.
@@ -660,6 +679,25 @@ fn held_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
             }
             _ => None,
         })
+        .collect()
+}
+
+/// The values `function`'s calls take as arguments.
+fn argument_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Analysis(
+                IrAnalysisInstruction::Call { call, .. }
+                | IrAnalysisInstruction::ContextStart { call, .. }
+                | IrAnalysisInstruction::GuardedCall { call, .. },
+            ) => Some(&call.arguments),
+            _ => None,
+        })
+        .flatten()
+        .map(|argument| argument.value)
         .collect()
 }
 
@@ -1531,6 +1569,7 @@ impl Representation<'_, '_> {
                 continue;
             };
             let new_contents = analysis.new_contents();
+            self.own = map_values::UNKNOWN_ACCESS;
             let borrowing = match &analysis {
                 IrAnalysisInstruction::Read { result, place, .. } => {
                     self.borrowing_match(block, origin.statement, *result, *place)?
@@ -1635,6 +1674,7 @@ impl Representation<'_, '_> {
                         rewritten.node = Some(origin.node);
                     }
                     let written = self.place(place)?.clone();
+                    self.own = self.own_access(origin.statement, false)?;
                     // [WIN-3] a commit over a live value whose type derives a
                     // release reads that value after the right-hand side and
                     // before the write, and releases it after the write.
@@ -1647,6 +1687,13 @@ impl Representation<'_, '_> {
                         .ok_or(RewriteFailure::malformed())?;
                     let mut displaced = Vec::new();
                     match written.steps.as_slice() {
+                        // [SHARE-3] a map another statement may reach stays
+                        // where it is.
+                        _ if self.keeps_maps(&written, self.value_type(value)?)? => {
+                            let (address, referent) = self.place_address(&mut rewritten, &written, &state)?;
+                            displaced =
+                                self.store_keeping_maps(&mut rewritten, address, referent, value, releases)?;
+                        }
                         [] => match self.storage(written.base)? {
                             Storage::Value => {
                                 let [content] = new_contents.as_slice() else {
@@ -1835,6 +1882,11 @@ impl Representation<'_, '_> {
                 IrAnalysisInstruction::Read { result, place, .. } => {
                     let read = self.place(place)?.clone();
                     match read.steps.as_slice() {
+                        // [OP-12] a value that holds a map is read only to
+                        // be moved and written back.
+                        _ if self.reads_out_maps(result, &read)? => {
+                            self.take_keeping_maps(&mut rewritten, result, &read, &state)?;
+                        }
                         [] => match self.storage(read.base)? {
                             Storage::Value => {
                                 let content = state
@@ -1922,7 +1974,12 @@ impl Representation<'_, '_> {
                         .steps
                         .iter()
                         .any(|step| matches!(step, IrStep::Payload { .. } | IrStep::Deref));
-                    if !cleanup.is_empty() || below_field {
+                    if self.reads_out_maps(result, &taken)? {
+                        if !cleanup.is_empty() || !residual_drops.is_empty() {
+                            return Err(RewriteFailure::malformed());
+                        }
+                        self.take_keeping_maps(&mut rewritten, result, &taken, &state)?;
+                    } else if !cleanup.is_empty() || below_field {
                         if !residual_drops.is_empty() {
                             return Err(RewriteFailure::malformed());
                         }
@@ -1989,7 +2046,20 @@ impl Representation<'_, '_> {
                         _ => {
                             // A borrow may write what it names unless a
                             // statement holds that storage only to read it.
-                            let write = writable == Some(true) && !self.read_targets.contains(&borrowed.base);
+                            // Where maps are ordinary values, a match that
+                            // borrows an entry creates none: an arm that has
+                            // a payload to write has a present one.
+                            let matched = self.context.map_values && self.matches_borrow(block, arm, result);
+                            let write = writable == Some(true)
+                                && !self.read_targets.contains(&borrowed.base)
+                                && !matched;
+                            if write && Self::selects_entry(&borrowed) {
+                                let keep = self.held.contains(&result) || !self.arguments.contains(&result);
+                                self.own = self.own_access(arm, keep)?;
+                                if !keep {
+                                    self.passing.insert(arm);
+                                }
+                            }
                             self.borrow(&mut rewritten, result, &borrowed, &state, write)?;
                             // [REF-1] a match of a borrowed place, `match
                             // &r^`, whose arms bind payloads reads the enum
@@ -2052,6 +2122,9 @@ impl Representation<'_, '_> {
                     kept_by_place,
                     ..
                 } => self.hold(&mut rewritten, root, handle, key, new_content, kept_by_place)?,
+                IrAnalysisInstruction::Atomic(step) if self.context.clears_maps => {
+                    self.clearing_step(&mut rewritten, origin.statement, step)?;
+                }
                 IrAnalysisInstruction::Atomic(step) => self.atomic_step(&mut rewritten, step)?,
                 // A self transfer in tail position passes its arguments back
                 // to the tail entry in place of a call; the return it ends
@@ -3611,7 +3684,7 @@ impl Representation<'_, '_> {
         deferred: &mut Deferred,
         write: bool,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
-        for step in steps {
+        for (position, step) in steps.iter().enumerate() {
             if let IrStep::Index { offset, .. } = step {
                 Self::put_offset(out, deferred, *offset);
             }
@@ -3630,16 +3703,25 @@ impl Representation<'_, '_> {
                     return Err(RewriteFailure::unsupported("the entries of a key set a map holds"));
                 }
                 let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
-                address = self.define(
-                    out,
-                    IrType::Address(entry),
+                // Where maps are ordinary values, storage below an entry is
+                // reached only while the entry holds a value [REF-1], so
+                // only an access of the entry itself creates one.
+                let operation = if self.context.map_values && write && position + 1 == steps.len() {
+                    IrOperation::MapOwnEntry {
+                        nominal: map,
+                        table,
+                        key: *offset,
+                        access: self.own,
+                    }
+                } else {
                     IrOperation::TableHeldEntry {
                         nominal: map,
                         table,
                         key: *offset,
-                        write,
-                    },
-                )?;
+                        write: write && !self.context.map_values,
+                    }
+                };
+                address = self.define(out, IrType::Address(entry), operation)?;
                 referent = entry;
                 continue;
             }

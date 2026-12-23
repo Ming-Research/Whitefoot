@@ -348,7 +348,6 @@ impl CompilationFailure {
             // place where this lowering builds none, is a capability stop
             // after semantic acceptance, never a source verdict.
             LoweringFailure::UnimplementedPreludeRow(_)
-            | LoweringFailure::MapValue(_)
             | LoweringFailure::Rewrite {
                 stop: crate::RewriteStop::Unsupported(_),
                 ..

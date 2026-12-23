@@ -558,16 +558,22 @@ impl Representation<'_, '_> {
                 referent: IrAddressed::Nominal(map),
             },
         )?;
-        let entries = self.define(
-            out,
-            IrType::EntriesReference { element },
+        let operation = if self.context.map_values && held.write {
+            IrOperation::MapOwnEntries {
+                table,
+                set,
+                element,
+                access: self.own,
+            }
+        } else {
             IrOperation::TableHeldEntries {
                 table,
                 set,
                 write: held.write,
                 element,
-            },
-        )?;
+            }
+        };
+        let entries = self.define(out, IrType::EntriesReference { element }, operation)?;
         Ok((entries, IrAddressed::Entries { element }))
     }
 

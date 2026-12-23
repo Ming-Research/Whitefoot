@@ -28,6 +28,7 @@ fn record_storage(kind: IrRecordKind) -> String {
         IrRecordKind::TableEntry => format!("[{} x i8]", crate::backend::TABLE_ENTRY_SIZE),
         IrRecordKind::TableHold => format!("[{} x i8]", crate::backend::TABLE_HOLD_SIZE),
         IrRecordKind::Watch => format!("[{} x i8]", crate::backend::WATCH_SIZE),
+        IrRecordKind::Cleared => "ptr".to_owned(),
     }
 }
 
@@ -96,7 +97,10 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
             | IrOperation::WatchBegin { record }
             | IrOperation::WatchObject { record, .. }
             | IrOperation::WatchTable { record, .. }
-            | IrOperation::WatchPark { record, .. } => *record,
+            | IrOperation::WatchPark { record, .. }
+            | IrOperation::StatementOpen { record }
+            | IrOperation::StatementBegin { record }
+            | IrOperation::StatementEnd { record } => *record,
             IrOperation::KeySetNew { .. } => {
                 scratch.push(*result);
                 continue;
@@ -497,6 +501,160 @@ impl FunctionEmitter<'_, '_> {
         writeln!(self.output, "  br label %{done}")?;
         self.output.open_block(done);
         Ok(())
+    }
+
+    /// [SHARE-1] a new map as an ordinary value: a table whose nodes keep a
+    /// slot of its entry type, of that type's size and alignment, told where
+    /// an entry's count-sized tag lies and that `None`'s is 0.
+    pub(super) fn emit_map_new(
+        &mut self,
+        result: IrValueId,
+        ty: IrType,
+        nominal: IrNominalId,
+        capacity: IrValueId,
+    ) -> Result<(), BackendFailure> {
+        if ty != IrType::Nominal(nominal) {
+            return Err(BackendFailure::InvalidIr);
+        }
+        let entry = self.checked_entry(nominal)?;
+        let entry_type = self.output.type_name(self.program, entry)?;
+        let tag_bytes = self.entry_tag_width(nominal)?.div_ceil(8);
+        self.names(&["wf__map_new"]);
+        writeln!(
+            self.output,
+            "  {} = call ptr @wf__map_new(i64 ptrtoint (ptr getelementptr ({entry_type}, ptr null, i64 1) to i64), i64 ptrtoint (ptr getelementptr ({{ i8, {entry_type} }}, ptr null, i64 0, i32 1) to i64), i64 {}, i64 0, i32 {tag_bytes}, i64 0)",
+            self.value_name(result),
+            self.value_name(capacity)
+        )
+        .map_err(|_| BackendFailure::TextEmission)
+    }
+
+    /// The address of one entry of a map no other context reaches, made
+    /// holding `None` when absent.
+    pub(super) fn emit_map_own_entry(
+        &mut self,
+        result: IrValueId,
+        nominal: IrNominalId,
+        table: IrValueId,
+        key: IrValueId,
+        access: crate::ir::IrOwnAccess,
+    ) -> Result<(), BackendFailure> {
+        if self.value_type(table) != Some(IrType::Nominal(nominal)) {
+            return Err(BackendFailure::InvalidIr);
+        }
+        self.checked_entry(nominal)?;
+        let bare = self.bare(result);
+        self.key_parts(&bare, key)?;
+        self.names(&["wf__map_own_entry"]);
+        writeln!(
+            self.output,
+            "  {} = call ptr @wf__map_own_entry(ptr {}, ptr %{bare}.key, i64 %{bare}.length, i32 {})",
+            self.value_name(result),
+            self.value_name(table),
+            access.bits()
+        )
+        .map_err(|_| BackendFailure::TextEmission)
+    }
+
+    /// The entries a key set names in a map no other context reaches, each
+    /// made first; the reference keeps the map and the set, and each access
+    /// looks its key up.
+    pub(super) fn emit_map_own_entries(
+        &mut self,
+        result: IrValueId,
+        ty: IrType,
+        table: IrValueId,
+        set: IrValueId,
+        access: crate::ir::IrOwnAccess,
+    ) -> Result<(), BackendFailure> {
+        if !self.names_table(table)? {
+            return Err(BackendFailure::InvalidIr);
+        }
+        let table = self.value_name(table);
+        self.names(&["wf__map_own_entries"]);
+        writeln!(
+            self.output,
+            "  call void @wf__map_own_entries(ptr {table}, ptr {}, i32 {})",
+            self.value_name(set),
+            access.bits()
+        )
+        .map_err(|_| BackendFailure::TextEmission)?;
+        let first = crate::backend::TABLE_READ_FIRST.to_string();
+        self.emit_entries_reference(result, ty, &table, &first, set)
+    }
+
+    /// A new map with the entries `table` held, which holds none after.
+    pub(super) fn emit_map_take_contents(
+        &mut self,
+        result: IrValueId,
+        ty: IrType,
+        table: IrValueId,
+    ) -> Result<(), BackendFailure> {
+        if !self.names_table(table)? || self.value_type(table) != Some(ty) {
+            return Err(BackendFailure::InvalidIr);
+        }
+        self.names(&["wf__map_take_contents"]);
+        writeln!(
+            self.output,
+            "  {} = call ptr @wf__map_take_contents(ptr {})",
+            self.value_name(result),
+            self.value_name(table)
+        )
+        .map_err(|_| BackendFailure::TextEmission)
+    }
+
+    /// Removes the `None` entries exclusive writes left in a map.
+    pub(super) fn emit_map_settle(
+        &mut self,
+        result: IrValueId,
+        table: IrValueId,
+    ) -> Result<(), BackendFailure> {
+        if !self.names_table(table)? {
+            return Err(BackendFailure::InvalidIr);
+        }
+        let arguments = format!("ptr {}", self.value_name(table));
+        self.emit_unit_call(result, "wf__map_settle", &arguments)
+    }
+
+    /// Empties a map, whose drop helper releases the entries at once or once
+    /// the running statement has given up what it holds.
+    pub(super) fn emit_map_clear(
+        &mut self,
+        result: IrValueId,
+        table: IrValueId,
+    ) -> Result<(), BackendFailure> {
+        let Some(IrType::Nominal(nominal)) = self.value_type(table) else {
+            return Err(BackendFailure::InvalidIr);
+        };
+        self.checked_entry(nominal)?;
+        let release = super::cleanup::drop_helper_symbol(self.nominal(nominal)?);
+        self.names(&[release.as_str()]);
+        let arguments = format!("ptr {}, ptr @{release}", self.value_name(table));
+        self.emit_unit_call(result, "wf__map_clear", &arguments)
+    }
+
+    /// One step of a statement's list of the maps it clears: emptied, given
+    /// to the runtime, or ended with the release of what it lists.
+    pub(super) fn emit_statement_clears(
+        &mut self,
+        result: IrValueId,
+        record: IrRecord,
+        call: Option<&'static str>,
+    ) -> Result<(), BackendFailure> {
+        if record.kind() != IrRecordKind::Cleared {
+            return Err(BackendFailure::InvalidIr);
+        }
+        match call {
+            Some(call) => {
+                let arguments = format!("ptr {}", record_name(record));
+                self.emit_unit_call(result, call, &arguments)
+            }
+            None => {
+                writeln!(self.output, "  store ptr null, ptr {}", record_name(record))
+                    .map_err(|_| BackendFailure::TextEmission)?;
+                self.emit_constant(result, IrType::Unit, IrConstant::Unit)
+            }
+        }
     }
 
     /// Empties a table: the runtime settles the statement's own entries,

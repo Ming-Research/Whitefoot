@@ -50,3 +50,10 @@ fn a_key_released_on_one_path_is_not_read_after_it() {
 fn statements_on_two_maps_of_one_object_are_inside_together() {
     runs(include_str!("../programs/two_maps_held_at_once.wf"));
 }
+
+/// [REF-1, REF-2] references to entries of a map no other context reaches
+/// name them while other entries are made and removed.
+#[test]
+fn references_to_entries_stay_on_them_through_other_writes() {
+    runs(include_str!("../programs/map_references_held.wf"));
+}

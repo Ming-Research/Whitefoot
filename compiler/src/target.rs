@@ -1362,7 +1362,7 @@ fn validate_located_allocation(
             IrOperation::SharedNew { .. } | IrOperation::DecisionCellNew { .. } => {
                 crate::backend::SHARED_STATE_OFFSET
             }
-            IrOperation::ConcurrentHashMapNew { .. } => 16,
+            IrOperation::ConcurrentHashMapNew { .. } | IrOperation::MapNew { .. } => 16,
             _ => layouts.target.runtime_allocation_alignment(),
         };
         let ceiling = match operation {
@@ -1422,7 +1422,21 @@ fn validate_located_allocation(
     })
 }
 
+/// The `Option<V>` a map nominal's entries hold.
+fn map_entry(program: &IrProgram, nominal: crate::IrNominalId) -> Option<IrType> {
+    match program.nominal(nominal)?.kind() {
+        IrNominalKind::Shared {
+            shape: IrShared::Map { entry },
+            ..
+        } => Some(*entry),
+        _ => None,
+    }
+}
+
 fn allocation_payload(program: &IrProgram, operation: &IrOperation) -> Option<IrType> {
+    if let IrOperation::MapNew { nominal, .. } = operation {
+        return map_entry(program, *nominal);
+    }
     let nominal = match operation {
         IrOperation::BoxNew { nominal, .. }
         | IrOperation::SegmentsFill { nominal, .. }
@@ -1642,32 +1656,24 @@ fn validate_target_obligation(
         }
         // [SHARE-1] a table keeps each entry's `Option<V>` in a slot of a
         // node the runtime carves, aligned to at most 16 bytes.
-        IrOperation::ConcurrentHashMapNew { nominal, .. } => {
+        IrOperation::ConcurrentHashMapNew { nominal, .. } | IrOperation::MapNew { nominal, .. } => {
             if result_type != IrType::Nominal(*nominal) {
                 return Err(TargetLayoutFailure::InvalidIr);
             }
-            let IrNominalKind::Shared {
-                state: IrType::Nominal(map),
-                shape: IrShared::Object,
-            } = program
-                .nominal(*nominal)
-                .ok_or(TargetLayoutFailure::InvalidIr)?
-                .kind()
-            else {
-                return Err(TargetLayoutFailure::InvalidIr);
+            let map = match (operation, program.nominal(*nominal).map(crate::IrNominal::kind)) {
+                (IrOperation::MapNew { .. }, _) => *nominal,
+                (
+                    _,
+                    Some(IrNominalKind::Shared {
+                        state: IrType::Nominal(map),
+                        shape: IrShared::Object,
+                    }),
+                ) => *map,
+                _ => return Err(TargetLayoutFailure::InvalidIr),
             };
-            let IrNominalKind::Shared {
-                shape: IrShared::Map { entry },
-                ..
-            } = program
-                .nominal(*map)
-                .ok_or(TargetLayoutFailure::InvalidIr)?
-                .kind()
-            else {
-                return Err(TargetLayoutFailure::InvalidIr);
-            };
+            let entry = map_entry(program, map).ok_or(TargetLayoutFailure::InvalidIr)?;
             let slot = layouts
-                .layout(*entry)
+                .layout(entry)
                 .map_err(|failure| as_object(failure, TargetObject::RuntimeSizedAllocation))?;
             if slot.size > layouts.target.runtime_allocation_max() || slot.align > 16 {
                 return Err(TargetLayoutFailure::Unrepresentable(

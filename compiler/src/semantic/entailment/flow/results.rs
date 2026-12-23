@@ -2065,6 +2065,7 @@ fn probe(flag: Bool, inner: Bool) -> result: u64 pure {
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
+            entry_reference_statements: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),

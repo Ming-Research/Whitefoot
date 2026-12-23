@@ -1,12 +1,9 @@
 //! The bindings an atomic statement's guard and body reach, which the
-//! rewrite's atomic expansion groups and takes, and the builder's map-table
-//! and record helpers.
-use super::IrBuilder;
+//! rewrite's atomic expansion groups and takes.
 use crate::semantic::{
     BindingId, CheckedArrayRoot, CheckedContainerRoot, CheckedExpression, CheckedPlaceStep,
     CheckedRangeElementPlace, CheckedRangeSource, CheckedSetTarget, CheckedStatement,
 };
-use crate::{IrNominalId, IrNominalKind, IrShared, IrType};
 #[derive(Clone, Copy)]
 pub(in crate::lowering) struct Root {
     pub(in crate::lowering) binding: BindingId,
@@ -17,21 +14,6 @@ impl Root {
     }
     fn path(binding: BindingId, _steps: &[CheckedPlaceStep]) -> Self {
         Self { binding }
-    }
-}
-impl IrBuilder<'_> {
-    pub(super) fn table_nominal(&self, ty: IrType) -> Option<IrNominalId> {
-        let IrType::Nominal(nominal) = ty else {
-            return None;
-        };
-        matches!(
-            self.nominals[nominal.index()].kind,
-            IrNominalKind::Shared {
-                shape: IrShared::Map { .. },
-                ..
-            }
-        )
-        .then_some(nominal)
     }
 }
 /// The bindings the statements of a block, nested blocks included, reach
