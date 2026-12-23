@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.FrameReads
 import Whitefoot.Reachability
 import Whitefoot.StepCongr
 
@@ -24,6 +25,7 @@ namespace Kernel
 namespace AlikeProof
 
 open StepCongr FrameStep
+open FrameReads (KindsAlike mem_notes)
 
 variable {C P : Type} {a b m n : Machine P} {ta tb : List Event} {s t : Store}
 
@@ -126,103 +128,15 @@ theorem likeStores : StoreCongr StoreLike where
 
 /-! ## Events that end scopes with their roots in another order -/
 
-/-- The same kinds of events, the roots of a scope end in any order. -/
-inductive KindsLike : List EvKind → List EvKind → Prop
-  | nil : KindsLike [] []
-  | same (k : EvKind) {l l' : List EvKind} (h : KindsLike l l') : KindsLike (k :: l) (k :: l')
-  | ends {rs rs' : List Root} (p : rs.Perm rs') {l l' : List EvKind} (h : KindsLike l l') :
-      KindsLike (.scopeEnd rs :: l) (.scopeEnd rs' :: l')
-
-theorem KindsLike.refl : ∀ l : List EvKind, KindsLike l l
-  | [] => .nil
-  | k :: l => .same k (KindsLike.refl l)
-
-theorem KindsLike.append {k k' l l' : List EvKind} (h : KindsLike k k') (g : KindsLike l l') :
-    KindsLike (k ++ l) (k' ++ l') := by
-  induction h with
-  | nil => exact g
-  | same k _ ih => exact .same k ih
-  | ends p _ ih => exact .ends p ih
-
-theorem KindsLike.shapes {ks ks' : List EvKind} (h : KindsLike ks ks') (x o : StrandId) :
+theorem shapes_alike {ks ks' : List EvKind} (h : KindsAlike ks ks') (x o : StrandId) :
     (ks.map fun k => ({ strand := x, kind := k, origin := o } : Event)).map Event.shape =
       (ks'.map fun k => ({ strand := x, kind := k, origin := o } : Event)).map Event.shape := by
   induction h with
   | nil => rfl
   | same k _ ih => simp only [List.map_cons, ih]
-  | ends p _ ih =>
+  | scope p _ ih =>
     simp only [List.map_cons, ih]
     exact congrArg (· :: _) (Prod.ext rfl (funext fun r => p.count_eq r))
-
-/-- The bindings ended after a scope end: those before it and the bindings it
-names. -/
-theorem mem_scopeEnd (r : Root) : ∀ (rs A : List Root), r ∈ Machine.noteBindingEvent A (.scopeEnd rs) ↔
-    r ∈ A ∨ (r ∈ rs ∧ ∃ act name, r = .binding act name)
-  | [], A => by
-    show r ∈ A ↔ _
-    simp
-  | x :: xs, A => by
-    have ih := mem_scopeEnd r xs
-    by_cases hx : ∃ act name, x = .binding act name
-    · obtain ⟨act, name, rfl⟩ := hx
-      have step : r ∈ (if A.contains (Root.binding act name) then A else .binding act name :: A) ↔
-          r ∈ A ∨ r = .binding act name := by
-        split
-        · rename_i hc
-          constructor
-          · exact .inl
-          · rintro (h | rfl)
-            · exact h
-            · exact List.contains_iff_mem.mp hc
-        · rw [List.mem_cons]
-          exact Or.comm
-      refine (ih (if A.contains (Root.binding act name) then A else .binding act name :: A)).trans
-        ((or_congr step Iff.rfl).trans ?_)
-      constructor
-      · rintro ((h | e) | ⟨h, e⟩)
-        · exact .inl h
-        · exact .inr ⟨e ▸ List.mem_cons_self, act, name, e⟩
-        · exact .inr ⟨List.mem_cons_of_mem _ h, e⟩
-      · rintro (h | ⟨h, e⟩)
-        · exact .inl (.inl h)
-        · rcases List.mem_cons.mp h with h | h
-          · exact .inl (.inr h)
-          · exact .inr ⟨h, e⟩
-    · have same : Machine.noteBindingEvent A (.scopeEnd (x :: xs)) =
-          Machine.noteBindingEvent A (.scopeEnd xs) := by
-        cases x <;> first | rfl | exact absurd ⟨_, _, rfl⟩ hx
-      rw [same, ih]
-      refine or_congr Iff.rfl (and_congr_left fun e => ?_)
-      rw [List.mem_cons]
-      constructor
-      · exact .inr
-      · rintro (h | h)
-        · exact absurd (h ▸ e) hx
-        · exact h
-
-theorem mem_note {A B : List Root} (h : ∀ r, r ∈ A ↔ r ∈ B) (k : EvKind) (r : Root) :
-    r ∈ Machine.noteBindingEvent A k ↔ r ∈ Machine.noteBindingEvent B k := by
-  cases k with
-  | scopeEnd rs => rw [mem_scopeEnd, mem_scopeEnd, h]
-  | access x =>
-    simp only [Machine.noteBindingEvent]
-    split
-    · rw [List.mem_filter, List.mem_filter, h]
-    · exact h r
-  | refBind =>
-    simp only [Machine.noteBindingEvent]
-    rw [List.mem_filter, List.mem_filter, h]
-  | _ => exact h r
-
-theorem KindsLike.notes {ks ks' : List EvKind} (g : KindsLike ks ks') :
-    ∀ {A B : List Root}, (∀ r, r ∈ A ↔ r ∈ B) →
-      ∀ r, r ∈ ks.foldl Machine.noteBindingEvent A ↔ r ∈ ks'.foldl Machine.noteBindingEvent B := by
-  induction g with
-  | nil => exact fun h => h
-  | same k _ ih => exact fun h => ih (mem_note h k)
-  | ends p _ ih =>
-    refine fun h => ih fun r => ?_
-    rw [mem_scopeEnd, mem_scopeEnd, h, p.mem_iff]
 
 /-! ## Machines -/
 
@@ -281,10 +195,10 @@ theorem Like.origin (h : Like ta tb a b) (x : StrandId) : a.originOf x = b.origi
   unfold Machine.originOf
   rw [h.strands]
 
-theorem Like.emits (h : Like ta tb a b) (x : StrandId) {ks ks' : List EvKind} (g : KindsLike ks ks') :
+theorem Like.emits (h : Like ta tb a b) (x : StrandId) {ks ks' : List EvKind} (g : KindsAlike ks ks') :
     Like ta tb (a.emit x ks) (b.emit x ks') := by
   have hn : Like ta tb (a.noteBindings ks) (b.noteBindings ks') :=
-    { h with bindingEnds := g.notes h.bindingEnds }
+    { h with bindingEnds := fun r => mem_notes g (h.bindingEnds r) }
   by_cases ha : a.record = true
   · have hb : b.record = true := h.record.symm.trans ha
     rw [emit_eq a x ks ha, emit_eq b x ks' hb]
@@ -295,7 +209,7 @@ theorem Like.emits (h : Like ta tb a b) (x : StrandId) {ks ks' : List EvKind} (g
     · show (b.trace ++ (emitted b x ks').toArray).toList = _
       rw [trace_toList_append, hu, List.append_assoc]
     · unfold emitted
-      rw [List.map_append, List.map_append, he, h.origin, g.shapes]
+      rw [List.map_append, List.map_append, he, h.origin, shapes_alike g]
   · have hb : ¬ b.record = true := fun e => ha (h.record.trans e)
     have ea : a.emit x ks = a.noteBindings ks := ite_eq_right ha
     have eb : b.emit x ks' = b.noteBindings ks' := ite_eq_right hb
@@ -303,7 +217,7 @@ theorem Like.emits (h : Like ta tb a b) (x : StrandId) {ks ks' : List EvKind} (g
     exact hn
 
 theorem Like.leaves (h : Like ta tb a b) (act : ActId) :
-    KindsLike (activationEnd a act) (activationEnd b act) := by
+    KindsAlike (activationEnd a act) (activationEnd b act) := by
   have e : (fun r => !a.endedBindings.contains r) = fun r => !b.endedBindings.contains r := by
     funext r
     congr 1
@@ -323,7 +237,7 @@ theorem Like.leaves (h : Like ta tb a b) (act : ActId) :
   | cons x xs =>
     cases l' with
     | nil => cases p.symm.nil_eq
-    | cons y ys => exact .ends p .nil
+    | cons y ys => exact .scope p .nil
 
 theorem Like.drop (h : Like ta tb a b) (act : ActId) :
     Like ta tb (a.dropActivation act) (b.dropActivation act) :=
@@ -557,17 +471,43 @@ theorem sameRespectsSteps : SameRespectsSteps := by
   obtain ⟨n', step', alike, _, external⟩ := AlikeProof.steps g g' h.toAlike step
   exact ⟨n', step', alike, external h.external⟩
 
-theorem Machine.Alike.testsGuard {P : Type} {m n : Machine P} (h : Machine.Alike m n) (s : StrandId) :
-    m.testsGuard s = n.testsGuard s := by
-  unfold Machine.testsGuard
-  rw [h.strands]
+/-- The test of a guard reads the same in both machines. -/
+theorem AlikeProof.Like.guardReads {P : Type} {ta tb : List Event} {m n : Machine P}
+    (h : AlikeProof.Like ta tb m n) (s : StrandId) : m.guardReads s = n.guardReads s := by
+  unfold Machine.guardReads
+  rw [h.strands s]
+  cases n.strand? s with
+  | none => rfl
+  | some st =>
+    simp only [h.store.test]
+
+/-- A step from two alike machines to alike machines begins, ends, leaves,
+drops or joins the same activations. -/
+theorem Machine.Alike.stepActs {P : Type} {m n m' n' : Machine P} (h : Machine.Alike m m')
+    (k : Machine.Alike n n') (s : StrandId) (act : ActId) : act ∈ m.stepActs n s ↔ act ∈ m'.stepActs n' s := by
+  have before : ∀ x, m.store.acts.contains x = m'.store.acts.contains x := fun x => by
+    rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]
+    exact h.acts x
+  have since : ∀ x, n.store.acts.contains x = n'.store.acts.contains x := fun x => by
+    rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]
+    exact k.acts x
+  unfold Machine.stepActs
+  rw [List.mem_append, List.mem_append]
+  refine or_congr ?_ ?_
+  · rw [List.mem_filter, List.mem_filter, List.mem_append, List.mem_append, before, since, h.acts, k.acts]
+  · rw [h.strands s]
+    cases m'.strand? s with
+    | none => exact Iff.rfl
+    | some st =>
+      simp only [k.ended, since, k.strands s]
 
 theorem alikeRespectsSteps : AlikeRespectsSteps := by
   intro C P _ c env m m' n src g g' h step
   obtain ⟨n', step', alike, events, _⟩ := AlikeProof.steps g g' h step
-  refine ⟨n', step', ⟨rfl, events.symm, ?_⟩, alike⟩
+  have start := h.like (AlikeProof.distinct_of_reaches g.reached) (AlikeProof.distinct_of_reaches g'.reached)
+  refine ⟨n', step', ⟨rfl, events.symm, ?_, fun act => (h.stepActs alike src.concerns act).symm⟩, alike⟩
   cases src with
-  | strand s => exact (h.testsGuard s).symm
+  | strand s => exact (start.guardReads s).symm
   | _ => rfl
 
 end Kernel

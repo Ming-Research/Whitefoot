@@ -32,7 +32,7 @@ structure Found where
   rejected : List (String × Option Nat) := []
   deriving BEq, Repr
 
-def found {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
+def found {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : Found :=
   let states := statesOf c derives
   { flow := incompleteFlow prm src c states

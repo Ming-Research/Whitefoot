@@ -21,13 +21,14 @@
 # is one test of the results. One entry of the verdict ledger is named
 # `ledger/<id>`, its id in tests/conformance/next/ledger/: the ledger test then
 # judges only the entries named (WHITEFOOT_LEDGER_ENTRIES), and each is one
-# test of the results. A test that walks the whole corpus or the whole ledger
-# is not run by this workflow: `fast-state.sh names` refuses it before
-# anything is built, from the list `.github/fast-whole-walks.txt` of main's
-# commit (decision fast-checks-never-run-a-whole-walk), and the results say of
-# the name that it failed, with the part to name instead; the full check runs
-# the whole walk. A `ledger/<id>` is refused for a commit whose ledger test
-# does not read the entries named.
+# test of the results. A test that walks the whole corpus or the whole ledger,
+# or that the list `.github/fast-whole-walks.txt` of main's commit names
+# (decision fast-checks-never-run-a-whole-walk), is not run by this workflow:
+# `fast-state.sh names` skips it before anything is built, and the results record
+# the name as a skipped test with the reason; the reason names the part to name
+# instead where the list gives one, and the full check runs the test whole. A
+# `conformance/<id>` or `ledger/<id>` is refused, as a failed test, for a commit
+# whose corpus or ledger test does not read the names named.
 #
 # The tests run asking libtest for each test's seconds (`-Z unstable-options
 # --report-time`), which .github/junit.py writes as the testcase's time, so
@@ -197,13 +198,13 @@ jobs:
       # One name a line, or names apart by white space where the input holds no
       # line break; each trimmed and listed in the log, and sorted by
       # `fast-state.sh names` from the commit's sources (the files `names`,
-      # `cases`, `ledger`, `named` and `refused` in $RUNNER_TEMP): a name that
-      # is the form of a libtest name, words of letters, digits and `_` joined
-      # by `::`, is given to cargo; `conformance/` and a case's id, of
+      # `cases`, `ledger`, `named`, `skipped` and `refused` in $RUNNER_TEMP): a
+      # name that is the form of a libtest name, words of letters, digits and
+      # `_` joined by `::`, is given to cargo; `conformance/` and a case's id, of
       # lowercase letters, digits and `-`, to the corpus test; `ledger/` and an
       # entry's id to the ledger test; a name on the list of whole walks is
-      # refused with the part to name instead. Any other is no test's name: it
-      # is said, and given to none.
+      # skipped, with the part to name instead where the list gives one. Any
+      # other is no test's name: it is said, and given to none.
       - name: Read the names
         id: names
         env:
@@ -385,8 +386,9 @@ jobs:
 
       # Where no name was the form of a test's, nothing ran and the file holds
       # an empty suite: the engine says of each name that no test has it. A name
-      # refused is a failed test of its name that says the part to name instead
-      # (`--refused`); the results are read by main's .github/junit.py.
+      # skipped is a skipped test of its name with the reason (`--skipped`); a
+      # name refused, which this commit cannot read, is a failed test of its
+      # name (`--refused`). The results are read by main's .github/junit.py.
       - name: Name the results
         if: ${{ !cancelled() }}
         env:
@@ -398,10 +400,10 @@ jobs:
         run: |
           if [ "$ANY" != true ]; then
             python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
-              --refused "$RUNNER_TEMP/refused"
+              --skipped "$RUNNER_TEMP/skipped" --refused "$RUNNER_TEMP/refused"
             exit 0
           fi
-          more=(--named "$RUNNER_TEMP/named" --refused "$RUNNER_TEMP/refused" --listed "$RUNNER_TEMP/list.log")
+          more=(--named "$RUNNER_TEMP/named" --skipped "$RUNNER_TEMP/skipped" --refused "$RUNNER_TEMP/refused" --listed "$RUNNER_TEMP/list.log")
           if [ -s "$RUNNER_TEMP/cases" ] || [ -s "$RUNNER_TEMP/ledger" ]; then more+=(--cases-log "$RUNNER_TEMP/cases.log"); fi
           if [ -s "$RUNNER_TEMP/budget-out" ]; then more+=(--budget-out "$(cat "$RUNNER_TEMP/budget-out")"); fi
           python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
