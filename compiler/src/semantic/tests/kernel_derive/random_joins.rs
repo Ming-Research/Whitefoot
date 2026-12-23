@@ -24,8 +24,9 @@ impl Stream {
 }
 
 const TYPES: &str = "enum Slot {\n  Empty();\n  Full(value: Cell);\n}\n\nstruct Cell {\n  f: u64;\n  g: u64;\n}\n\nstruct Pair {\n  a: Cell;\n  b: Cell;\n  s: Slot;\n}\n\nstruct Quad {\n  a: Pair;\n  b: Pair;\n}\n\n";
-const KINDS: [&str; 5] = ["u64", "Cell", "Pair", "Quad", "Slot"];
 
+/// Writes one program. A kind is a type by number: `u64`, `Cell`, `Pair`,
+/// `Quad` and `Slot`.
 struct Maker {
     random: Stream,
     vars: Vec<(String, usize)>,

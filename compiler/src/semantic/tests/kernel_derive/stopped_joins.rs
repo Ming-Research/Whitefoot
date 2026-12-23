@@ -104,12 +104,12 @@ fn every_way_of_choosing_a_part_stops_at_the_ceiling() {
 /// a redundant condition is found by.
 #[test]
 fn a_joined_value_past_the_ceiling_keeps_the_bound_its_join_records() {
-    let rest = "  if v0 > 10_u64 {\n    set v0 = 10_u64;\n  }\n  let x = v0;\n  invariant held: x <= 10_u64;\n  let y = x *wrap x;\n  invariant product: y <= 100_u64;\n";
+    let rest = "  if v0 > 10_u64 {\n    set v0 = 10_u64;\n  }\n  let x = v0;\n  invariant bounded: x <= 10_u64;\n  let y = x *wrap x;\n  invariant product: y <= 100_u64;\n";
     let posed = Posed::of(&chain(5, Taking::Branch, rest), "probe");
     let found = [4096, 16].map(|ceiling| {
         let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
         walk(&posed.kept, &mut state, Shortcuts::On);
-        ["held", "product"].map(|name| {
+        ["bounded", "product"].map(|name| {
             let (point, goal) = posed.goal(&mut state, name);
             let range = interval(&mut state, point, only_value(&goal)).expect("an interval");
             (range, basis(&mut state, point, Some(&goal)).expect("the basis"))
