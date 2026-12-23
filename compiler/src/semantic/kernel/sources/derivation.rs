@@ -72,7 +72,7 @@ pub(crate) trait Derivation {
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure>;
 
     /// Whether the facts at `point` are contradictory by the theory step
-    /// with no branch split [OP-18], where an operation row publishes
+    /// with no case tried [OP-18], where an operation row publishes
     /// nothing [OP-17].
     fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
 

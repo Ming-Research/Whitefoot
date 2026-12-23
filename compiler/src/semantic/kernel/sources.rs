@@ -999,7 +999,7 @@ impl<'c> Walk<'c> {
     }
 
     /// Whether an operation row publishes nothing at `point`, whose facts the
-    /// theory step finds contradictory with no branch split [OP-17, OP-18].
+    /// theory step finds contradictory with no case tried [OP-17, OP-18].
     fn row_silent(
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
