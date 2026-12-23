@@ -87,14 +87,17 @@ private def argumentOutside : Program :=
 
 #guard undefinedReached argumentOutside (entry "main")
 
--- A bundle's call names a library module that the record's references omit,
--- so the unit does not select the module whose declaration is pending.
-private def callOutside : Program :=
-  { bundleOf [fnItem "main" [{ callee := .func (stdP ["process", "exit_status"]) [] [], site := default }]] with
+-- A call's own path is one of its record's references, so the unit selects
+-- the library module, whose pending declaration then refuses the entry.
+private def callPending : Program :=
+  { bundleOf [] with
     records := [(rootMain, { items := [fnItem "main"
       [{ callee := .func (stdP ["process", "exit_status"]) [] [], site := default }]] }),
       (processFile, processInterface)] }
 
-#guard undefinedReached callOutside (entry "main")
+#guard match boundUnit callPending with
+  | .ok u => u.modules.any (·.pkg == stdDir)
+  | _ => false
+#guard !undefinedReached callPending (entry "main")
 
 end Kernel.Modules.Fixtures.StatementPremises
