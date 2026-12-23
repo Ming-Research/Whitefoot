@@ -1,0 +1,50 @@
+fn spread(count: u64, steps: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= 1000000_u64;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    let second = base + 1_u64;
+    let third = base + 2_u64;
+    let last = base + 3_u64;
+    if last < out^.len {
+      set out^[base] = k;
+      set out^[second] = k;
+      set out^[third] = k;
+      set out^[last] = k;
+    }
+    if k < 1_u64 {
+      let total = 0_u64;
+      for (
+        j in 0_u64..steps,
+        invariant few: j <= 3_u64
+      ) {
+        let p = base +wrap j;
+        if p < out^.len {
+          let v = out^[p];
+          set total = total +wrap v;
+        }
+        if 3_u64 <= j {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      if base < out^.len {
+        set out^[base] = total;
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let n = 1000000_u64;
+  let out = box_array_filled::<u64>(count: 4000000_u64, value: 0_u64);
+  let done = spread(count: n, steps: n, out: &out.inner[0_u64..4000000_u64]);
+  return std::process::exit_status(code: 0_u8);
+}

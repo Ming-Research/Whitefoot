@@ -27,7 +27,7 @@ jobs:
           for source in research/investigations/apart-iteration-facts/probes/nested/*.wf; do
             name=$(basename "$source" .wf)
             echo "=== $name"
-            "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | sed "s#$(dirname "$source")/##" | grep -E '^PAR (loop|split|offer|group|call)|settled|peek|error|marker|pair:|source:' | cut -c1-260 | head -24
+            "$compiler" --par --par-ledger "$source" -o "$RUNNER_TEMP/$name.ledger" 2>&1 | sed "s#$(dirname "$source")/##" | grep -E '^PAR (loop|split|offer|group|call)|run|permitted.*(settled|settled|peek|error|marker|pair:|source:' | cut -c1-260 | head -24
             for mode in order par; do
               flag=
               [ "$mode" = par ] && flag=--par

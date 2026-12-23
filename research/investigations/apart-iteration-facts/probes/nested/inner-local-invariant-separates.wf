@@ -22,7 +22,7 @@ fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 read
           let at = seen^[before];
           if at < 1000000_u64 {
             invariant small: at < 4_u64;
-            let p = base + at;
+            let p = base +wrap at;
             if p < out^.len {
               let v = out^[p];
               set total = total +wrap v;
