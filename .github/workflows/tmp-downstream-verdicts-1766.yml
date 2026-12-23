@@ -71,8 +71,10 @@ jobs:
             git clone --quiet "$repository" "$RUNNER_TEMP/$pin"
             cd "$RUNNER_TEMP/$pin"
             head=$(git rev-parse HEAD)
+            [ "$pin" != firn-test ] || git submodule update -q --init deps/halo-wf
             compare "$pin" "head $head" "${words[@]}"
             git checkout --quiet "$commit"
+            [ "$pin" != firn-test ] || git submodule update -q --init deps/halo-wf
             compare "$pin" "pin $commit" "${words[@]}"
           done < "$pins"
           exit "$status"

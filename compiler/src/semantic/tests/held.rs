@@ -99,7 +99,7 @@ fn an_owned_descendant_written_in_an_earlier_iteration_is_not_protected() {
 /// statement's target is `target`.
 fn held_entry(target: &str, body: &str) -> Vec<u8> {
     format!(
-        "fn observe(entry: &Option<u64>) -> result: u64 reads(entry) contract {{\n  requires held(entry);\n}} {{\n  match entry^ {{\n    Some(value: kept) => {{\n      return kept^;\n    }}\n    None() => {{\n      return 0_u64;\n    }}\n  }}\n}}\n\nfn sample(m: &Shared<ConcurrentHashMap<u64>>, first: &KeySet, second: &KeySet) -> result: unit reads(m), reads(first), reads(second) waits {{\n  atomic {target} {{\n{body}  }}\n  return unit;\n}}\n"
+        "fn observe(slot: &Option<u64>) -> result: u64 reads(slot) contract {{\n  requires held(slot);\n}} {{\n  match slot^ {{\n    Some(value: kept) => {{\n      return kept^;\n    }}\n    None() => {{\n      return 0_u64;\n    }}\n  }}\n}}\n\nfn sample(m: &Shared<ConcurrentHashMap<u64>>, first: &KeySet, second: &KeySet) -> result: unit reads(m), reads(first), reads(second) waits {{\n  atomic {target} {{\n{body}  }}\n  return unit;\n}}\n"
     )
     .into_bytes()
 }
@@ -110,7 +110,7 @@ fn held_entry(target: &str, body: &str) -> Vec<u8> {
 fn a_held_entry_is_apart_from_another_position_of_its_target() {
     assert_accepts(&held_entry(
         "entries = &m^[first^]",
-        "    if 1_u64 < entries^.len {\n      let seen = observe(entry: &entries^[0_u64]);\n      set entries^[1_u64] = Some<u64>(value: seen);\n    }\n",
+        "    if 1_u64 < entries^.len {\n      let seen = observe(slot: &entries^[0_u64]);\n      set entries^[1_u64] = Some<u64>(value: seen);\n    }\n",
     ));
 }
 
@@ -121,7 +121,7 @@ fn a_held_entry_may_be_an_entry_of_another_key_set() {
     assert_rule_kind(
         &held_entry(
             "whole = &m^",
-            "    let left = &whole^[first^];\n    let right = &whole^[second^];\n    if 0_u64 < left^.len {\n      if 1_u64 < right^.len {\n        let seen = observe(entry: &left^[0_u64]);\n        set right^[1_u64] = Some<u64>(value: seen);\n      }\n    }\n",
+            "    let left = &whole^[first^];\n    let right = &whole^[second^];\n    if 0_u64 < left^.len {\n      if 1_u64 < right^.len {\n        let seen = observe(slot: &left^[0_u64]);\n        set right^[1_u64] = Some<u64>(value: seen);\n      }\n    }\n",
         ),
         SemanticRule::Hold1,
         |_| true,
@@ -135,7 +135,7 @@ fn a_held_entry_may_be_an_entry_a_later_iteration_selects() {
     assert_rule_kind(
         &held_entry(
             "whole = &m^",
-            "    let chosen = first;\n    for (i in 0_u64..2_u64) {\n      let entries = &whole^[chosen^];\n      if 1_u64 < entries^.len {\n        let seen = observe(entry: &entries^[0_u64]);\n        set entries^[1_u64] = Some<u64>(value: seen);\n      }\n      set chosen = second;\n    }\n",
+            "    let chosen = first;\n    for (i in 0_u64..2_u64) {\n      let entries = &whole^[chosen^];\n      if 1_u64 < entries^.len {\n        let seen = observe(slot: &entries^[0_u64]);\n        set entries^[1_u64] = Some<u64>(value: seen);\n      }\n      set chosen = second;\n    }\n",
         ),
         SemanticRule::Hold1,
         |_| true,
