@@ -29,12 +29,27 @@ fn through_measure(window: &Slots<u64, 4>, xs: &[u64]) -> result: u64 reads(xs),
   return kept^;
 }
 
-fn through_payload(held: &Maybe, xs: &[u64]) -> result: u64 reads(xs), writes(held) {
-  match &held^ {
+fn pushed(window: &Slots<u64, 4>) -> result: u64 writes(window) contract {
+  requires window^.len < window^.cap;
+} {
+  place_back(window: window, value: 6_u64);
+  return 88_u64;
+}
+
+fn store_after_growth(window: &Slots<u64, 4>, xs: &[u64]) -> result: unit writes(window), writes(xs) contract {
+  requires window^.len < window^.cap;
+  requires 4_u64 < xs^.len;
+} {
+  set xs^[window^.len] = pushed(window: window);
+  return unit;
+}
+
+fn through_payload(slot: &Maybe, xs: &[u64]) -> result: u64 reads(xs), writes(slot) {
+  match &slot^ {
     Held(value: at) => {
-      if held^.Held.value < xs^.len {
-        let kept = &xs^[held^.Held.value];
-        set held^.Held.value = 0_u64;
+      if slot^.Held.value < xs^.len {
+        let kept = &xs^[slot^.Held.value];
+        set slot^.Held.value = 0_u64;
         return kept^;
       }
       return 99_u64;
@@ -82,8 +97,16 @@ fn main() -> status: std::process::ExitStatus pure {
   if by_measure != 11_u64 {
     return std::process::exit_status(code: 4_u8);
   }
-  let held = Maybe::Held(value: 2_u64);
-  let by_payload = through_payload(held: &held, xs: &xs[0_u64..4_u64]);
+  let ys = array_filled::<u64, 5>(value: 20_u64);
+  store_after_growth(window: &window, xs: &ys[0_u64..5_u64]);
+  if ys[3_u64] != 88_u64 {
+    return std::process::exit_status(code: 7_u8);
+  }
+  if ys[2_u64] != 20_u64 {
+    return std::process::exit_status(code: 8_u8);
+  }
+  let slot = Maybe::Held(value: 2_u64);
+  let by_payload = through_payload(slot: &slot, xs: &xs[0_u64..4_u64]);
   if by_payload != 12_u64 {
     return std::process::exit_status(code: 5_u8);
   }

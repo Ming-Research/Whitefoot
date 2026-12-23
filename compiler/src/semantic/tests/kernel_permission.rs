@@ -1605,6 +1605,18 @@ fn a_call_that_selects_entries_reads_their_keys() {
     }
 }
 
+/// [PAR-1, OP-4, REF-1] the same reads through a moved reference variable and
+/// a struct's key set, and of a store to an entry.
+#[test]
+fn a_statement_reads_the_key_of_its_entry_through_every_name() {
+    use super::permission::{KEYED_STATEMENT_VERDICTS, KEYED_STATEMENTS};
+    let functions = concrete(KEYED_STATEMENTS);
+    for (name, first, second, granted) in KEYED_STATEMENT_VERDICTS {
+        assert_eq!(grants(&functions, name, first, second), granted, "{}", report(&functions, name));
+        assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
+    }
+}
+
 /// [PAR-2, OP-4] the same reads in a counted loop, where another iteration
 /// may write the key.
 #[test]

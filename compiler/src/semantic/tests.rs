@@ -89,6 +89,7 @@ mod source_proofs;
 mod struct_equality;
 mod value_equality;
 mod windows;
+mod written_subscripts;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{

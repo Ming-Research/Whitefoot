@@ -2656,6 +2656,98 @@ fn a_call_that_selects_entries_keeps_its_order_with_a_write_of_their_keys() {
     }
 }
 
+/// Statements that select a shared map's entry by a key they reach another way
+/// than [`KEYED_CALLS`] do: through a reference variable that was moved, and
+/// through a struct's key set; and stores to an entry, which read the key too.
+pub(super) const KEYED_STATEMENTS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Request {
+  keys: KeySet;
+  count: u64;
+}
+
+fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
+  set out^[0_u64] = 98_u8;
+  return unit;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+fn bump(x: &u64) -> result: unit writes(x) {
+  set x^ = 1_u64;
+  return unit;
+}
+
+fn moved_key(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, b: &Array<u8, 2>) -> result: unit writes(m), reads(a), writes(b) {
+  let key = &a^[0_u64..1_u64];
+  set key = &b^[0_u64..1_u64];
+  spell(out: b);
+  set m^[key] = None<u8>();
+  return unit;
+}
+
+fn beside_key(m: &ConcurrentHashMap<u8>, a: &Array<u8, 2>, b: &Array<u8, 2>) -> result: unit writes(m), reads(a), writes(b) {
+  let key = &a^[0_u64..1_u64];
+  spell(out: b);
+  set m^[key] = None<u8>();
+  return unit;
+}
+
+fn store_first(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: unit writes(m), writes(name) {
+  set m^[&name^[0_u64..1_u64]] = None<u8>();
+  spell(out: name);
+  return unit;
+}
+
+fn own_keys(m: &ConcurrentHashMap<u8>, r: &Request) -> result: u64 reads(m), writes(r) {
+  fill(keys: &r^.keys);
+  let found = &m^[r^.keys];
+  return found^.len;
+}
+
+fn own_count(m: &ConcurrentHashMap<u8>, r: &Request) -> result: u64 reads(m), writes(r) {
+  bump(x: &r^.count);
+  let found = &m^[r^.keys];
+  return found^.len;
+}
+"#;
+
+/// Whether the two statements of each function of [`KEYED_STATEMENTS`] may
+/// overlap, by how each begins, under both checkers.
+pub(super) const KEYED_STATEMENT_VERDICTS: [(&str, &str, &str, bool); 5] = [
+    ("moved_key", "spell(", "set m^", false),
+    ("beside_key", "spell(", "set m^", true),
+    ("store_first", "set m^", "spell(", false),
+    ("own_keys", "fill(", "let found", false),
+    ("own_count", "bump(", "let found", true),
+];
+
+/// [PAR-1, OP-4] a statement that finds an entry reads the key's bytes or the
+/// key set through any name for them, a store as a read does.
+#[test]
+fn a_statement_reads_the_key_of_its_entry_through_every_name() {
+    let table = permission_of(KEYED_STATEMENTS.as_bytes());
+    let label = |text: &str| match text {
+        "set m^" => "a set statement",
+        "let found" => "a let statement",
+        call => call.trim_end_matches('('),
+    };
+    let verdicts = KEYED_STATEMENT_VERDICTS.map(|(function, first, second, _)| {
+        let pairs = &function_table(&table, function).pairs;
+        let pair = pairs
+            .iter()
+            .find(|pair| {
+                pair.first.callee_name == label(first) && pair.second.callee_name == label(second)
+            })
+            .unwrap_or_else(|| panic!("{function} has the pair: {pairs:?}"));
+        (function, first, second, pair.verdict.is_eligible())
+    });
+    assert_eq!(verdicts, KEYED_STATEMENT_VERDICTS);
+}
+
 /// [PAR-1] a run means every source-ordered pair, including nonadjacent
 /// members. The benign scalar statement reaches neither range, so the two
 /// calls and that statement form one run only when the first/third captured
