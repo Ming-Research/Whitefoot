@@ -10521,6 +10521,7 @@ def rows : List (String × RowRegion) := [("p", { path := [], selection := .meas
 def env : StateSetting :=
   { layout rows with
     toRelSetting := { (layout rows).toRelSetting with
+      hasMeasure := fun _ m => m == "len"
       measure := fun _ m w => match m, w with
         | "len", .int _ _ z => some z
         | _, _ => none }

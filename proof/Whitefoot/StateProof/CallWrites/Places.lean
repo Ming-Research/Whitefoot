@@ -204,7 +204,9 @@ theorem Changed.ranged {W : Place → Prop} {s t : Store} (C : Changed W s t) {z
       rw [← he, covers_self] at this
       cases this
     rw [h1, h2]
-    exact ⟨rfl, fun ty => inRange_tag (t := tg) ty rfl rfl⟩
+    refine ⟨rfl, fun ty => ?_⟩
+    show inTypeRange σ (.owned (.agg hp tg qs)) ty = inTypeRange σ (.owned (.agg hp tg ps)) ty
+    exact inRange_tag (t := tg) ty rfl rfl
   · rw [C.value fun q hw => ?_]
     · exact ⟨rfl, fun _ => rfl⟩
     · unfold Place.overlaps
