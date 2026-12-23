@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::search::Problem;
+use super::Ceiling;
 use super::super::relation::Relation;
 
 /// The deepest level asked of a problem; one not proved at it is above.
@@ -141,13 +142,15 @@ pub(crate) fn inequalities(count: usize) {
     INEQUALITIES.set(INEQUALITIES.get().max(count));
 }
 
-/// A problem over a ceiling, of this size.
-pub(crate) fn over_ceiling(size: usize) {
+/// A problem over `ceiling`, of this size. Where a value's own definition
+/// names more values than a problem holds atoms, the size is that of the
+/// problem without them.
+pub(crate) fn over_ceiling(ceiling: Ceiling, size: usize) {
     with(|counts| {
         counts.problems.push(ProblemCount {
             over_ceiling: true,
             size,
-            kind: "over".to_owned(),
+            kind: format!("over {ceiling:?}"),
             ..ProblemCount::default()
         });
     });

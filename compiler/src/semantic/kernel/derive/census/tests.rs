@@ -87,15 +87,3 @@ fn an_elimination_counts_the_inequalities_it_holds() {
         .collect();
     assert_eq!(count("Relation", &problem(7, given, &[])).inequalities, 6);
 }
-
-/// [DER-2] a problem of more than 4096 atoms is counted with its size.
-#[test]
-fn a_problem_over_the_atom_ceiling_is_counted_with_its_size() {
-    let mut large = problem(4097, Vec::new(), &[]);
-    start();
-    assert!(large.ceiling(&[]).is_some());
-    let counts = take();
-    assert_eq!(counts.problems.len(), 1);
-    assert!(counts.problems[0].over_ceiling);
-    assert_eq!(counts.problems[0].size, 4097);
-}

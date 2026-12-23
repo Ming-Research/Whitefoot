@@ -1,0 +1,29 @@
+struct Row {
+  f: u64;
+  g: u64;
+}
+
+fn set_f(row: &Row) -> result: unit writes(row.f) {
+  set row^.f = 5_u64;
+  return unit;
+}
+
+fn need(part: &[Row]) -> result: unit pure contract {
+  requires forall small(q in 0_u64..part^.len): part^[q].f < 1_u64;
+} {
+  return unit;
+}
+
+fn probe(rows: &[Row]) -> result: unit writes(rows) contract {
+  requires 1_u64 <= rows^.len;
+  requires forall small(k in 0_u64..rows^.len): rows^[k].f < 1_u64;
+} {
+  let part = &rows^[0_u64..1_u64];
+  set_f(row: &part^[0_u64]);
+  need(part: part);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

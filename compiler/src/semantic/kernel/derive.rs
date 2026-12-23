@@ -302,6 +302,14 @@ enum Closing {
     Clause(Clause),
 }
 
+/// An obligation whose problem with the goal's negation is over `ceiling`.
+#[cfg_attr(not(test), expect(unused_variables, reason = "only the test counts read the problem"))]
+fn over(negation: &Problem, ceiling: Ceiling) -> Formed {
+    #[cfg(test)]
+    census::over_ceiling(ceiling, negation.size());
+    Formed::Over(ceiling)
+}
+
 /// A formed problem's two problems: with the alternatives where its goal
 /// fails, and with those where it holds; with no goal, the problem alone.
 /// Step 1 forms the instances of the state's range clauses in both, at the
@@ -350,12 +358,17 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>,
         }
     };
     hold(&mut negation, negated.clone(), true);
-    match negation.ceiling(&clauses) {
-        Some(ceiling) => return Ok(Some(Formed::Over(ceiling))),
-        None if over_instances => return Ok(Some(Formed::Over(Ceiling::Instances))),
+    let most_atoms = former.state.ceiling();
+    match negation.ceiling(&clauses, most_atoms) {
+        _ if former.over_atoms => return Ok(Some(over(&negation, Ceiling::Atoms))),
+        Some(ceiling) => return Ok(Some(over(&negation, ceiling))),
+        None if over_instances => return Ok(Some(over(&negation, Ceiling::Instances))),
         None => {}
     }
     former.open_reads(&mut negation)?;
+    if former.over_atoms {
+        return Ok(Some(over(&negation, Ceiling::Atoms)));
+    }
     // The goal's own literals select other reads, so the problem where it
     // holds forms its own instances; one over the ceiling refutes nothing.
     let mut affirmed = match closing {
@@ -373,9 +386,12 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>,
             Some(base)
         }
     }
-    .and_then(|mut problem| problem.ceiling(&clauses).is_none().then_some(problem));
+    .and_then(|mut problem| problem.ceiling(&clauses, most_atoms).is_none().then_some(problem));
     if let Some(problem) = &mut affirmed {
         former.open_reads(problem)?;
+        if former.over_atoms {
+            affirmed = None;
+        }
     }
     Ok(Some(Formed::Problems(Box::new(Problems {
         negation,
