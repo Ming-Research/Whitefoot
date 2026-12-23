@@ -54,6 +54,16 @@ pub(crate) struct AnalysisInputs<'a> {
     pub(crate) names: SourceNames<'a>,
 }
 
+/// The names a function's declarations give its contract's scope, by the
+/// resolver's records.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Declared {
+    /// Its contract's `define`s and its `const` generics.
+    pub(crate) values: Vec<String>,
+    /// Its range clauses' names and its body's invariant names [INV-1].
+    pub(crate) invariants: Vec<String>,
+}
+
 /// The source text the new checker's obligation keys and payloads name a
 /// node, a function or a module by [DIAG-1, DIAG-2], and which functions'
 /// definitions the build supplies [SCOPE-3] and which
@@ -64,9 +74,8 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) node: &'a (dyn Fn(&NodePath) -> Option<String> + Sync),
     #[cfg(test)]
     pub(crate) location: &'a (dyn Fn(&NodePath) -> Option<(String, u64)> + Sync),
-    /// The source text of each whole declaration of a function instance: its
-    /// definition and, where an interface declares it too, that one [MOD-7].
-    pub(crate) declarations: &'a (dyn Fn(super::model::FunctionId) -> Vec<String> + Sync),
+    /// What the declarations of a function declare that its contract sees.
+    pub(crate) declared: &'a (dyn Fn(super::model::FunctionId) -> Declared + Sync),
     /// The values declared at the top of a function instance's module that it
     /// sees [TYPE-6]: the module's named constants, and its files' aliases of
     /// constants and modules.
@@ -202,7 +211,7 @@ impl<'a> ProgramAnalysis<'a> {
                     node: &|_: &NodePath| -> Option<String> { None },
                     #[cfg(test)]
                     location: &|_: &NodePath| None,
-                    declarations: &|_: super::model::FunctionId| -> Vec<String> { Vec::new() },
+                    declared: &|_: super::model::FunctionId| Declared::default(),
                     module_values: &|_: super::model::FunctionId| -> Vec<String> { Vec::new() },
                     result_names: &|_: super::model::FunctionId| -> Vec<String> { Vec::new() },
                     function: &|_: super::model::FunctionId| -> Option<String> { None },

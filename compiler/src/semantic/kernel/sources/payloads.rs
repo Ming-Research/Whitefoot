@@ -603,8 +603,8 @@ fn restatement(
     }
     // The restatement goes into every declaration of the function [MOD-7],
     // so none of them may declare a name it takes.
-    let declarations = &walk.context.names.declarations;
-    let (Some(name), false) = (range_text::clause_name(clause), declarations.is_empty()) else {
+    let declared = &walk.context.names.declared;
+    let Some(name) = range_text::clause_name(clause) else {
         return Ok(None);
     };
     let mut taken = walk
@@ -614,15 +614,9 @@ fn restatement(
         .iter()
         .map(|parameter| parameter.name.as_str())
         .collect::<Vec<_>>();
-    taken.extend(
-        declarations
-            .iter()
-            .flat_map(|text| range_text::declared_values(text)),
-    );
+    taken.extend(declared.values.iter().map(String::as_str));
     taken.extend(walk.context.names.module_values.iter().map(String::as_str));
-    if declarations
-        .iter()
-        .any(|text| range_text::declared_invariants(text).contains(&name))
+    if declared.invariants.iter().any(|held| held == name)
         || range_text::bound_names(clause)
             .iter()
             .any(|bound| taken.contains(bound))

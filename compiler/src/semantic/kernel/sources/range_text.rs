@@ -137,43 +137,6 @@ pub(super) fn places_of<'t>(text: &'t str, name: &str) -> Vec<Option<Vec<Selecti
         .collect()
 }
 
-/// The words of the source `text`.
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
-    text.split(move |character| !word(character))
-        .filter(|found| !found.is_empty())
-}
-
-/// The definitions and const generics the function declaration `text`
-/// declares, which a definition or a bound variable of its contract would
-/// redeclare [TYPE-6]. What the body declares is not visible in the contract,
-/// and a function parameter is no value.
-pub(super) fn declared_values(text: &str) -> Vec<&str> {
-    let mut declared = Vec::new();
-    let mut declares = false;
-    for word in words(text) {
-        if declares {
-            declared.push(word);
-        }
-        declares = word == "define" || word == "const";
-    }
-    declared
-}
-
-/// The invariant names the function declaration `text` declares: those of its
-/// range clauses and of its loops' and local invariants [INV-1].
-pub(super) fn declared_invariants(text: &str) -> Vec<&str> {
-    let mut declared = Vec::new();
-    let mut names = false;
-    for word in words(text) {
-        if names && word != "forall" {
-            declared.push(word);
-        }
-        names = word == "forall" || word == "invariant";
-    }
-    declared
-}
-
 /// The variables the range clause `text` binds.
 pub(super) fn bound_names(text: &str) -> Vec<&str> {
     let bound = names(text).into_iter().filter(|name| text[name.end..].starts_with(" in "));

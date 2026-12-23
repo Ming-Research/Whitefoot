@@ -43,7 +43,7 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrTerminator,
     IrValueId,
 };
-use crate::semantic::analysis_form::AnalysisInputs;
+use crate::semantic::analysis_form::{AnalysisInputs, Declared};
 use crate::semantic::RelationPlace;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
@@ -282,9 +282,9 @@ pub(crate) struct Names {
     pub(crate) module: String,
     /// The function instance.
     pub(crate) function: String,
-    /// The source text of each whole declaration of the function: its
-    /// definition and, where an interface declares it too, that one.
-    pub(crate) declarations: Vec<String>,
+    /// What the function's declarations declare: its definition and, where
+    /// an interface declares it too, that one.
+    pub(crate) declared: Declared,
     /// The values declared at the top of the function's module that it sees.
     pub(crate) module_values: Vec<String>,
     /// The names the function's results and routes give a value.
@@ -333,7 +333,7 @@ impl Names {
         Self {
             module: (inputs.names.module)(function.module).unwrap_or_default(),
             function: function.name.clone(),
-            declarations: (inputs.names.declarations)(function.id),
+            declared: (inputs.names.declared)(function.id),
             module_values: (inputs.names.module_values)(function.id),
             result_names: (inputs.names.result_names)(function.id),
             functions: callees

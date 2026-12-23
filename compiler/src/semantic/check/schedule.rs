@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class};
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::semantic::SemanticCompilerFailure;
-use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
+use crate::semantic::analysis_form::{AnalysisInputs, Declared, SourceNames, check_form};
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
     VerifiedPostconditionSummary, analyze_function, analyze_function_candidate,
@@ -167,7 +167,7 @@ impl Checker<'_, '_> {
                 let node = |path: &crate::NodePath| names.node(path);
                 #[cfg(test)]
                 let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
-                let declarations = |id: crate::semantic::model::FunctionId| names.declarations(id);
+                let own = |id: crate::semantic::model::FunctionId| names.own(id);
                 let module_values =
                     |id: crate::semantic::model::FunctionId| names.module_values(id);
                 let result_names = |id: crate::semantic::model::FunctionId| names.result_names(id);
@@ -191,7 +191,7 @@ impl Checker<'_, '_> {
                         node: &node,
                         #[cfg(test)]
                         location: &location,
-                        declarations: &declarations,
+                        declared: &own,
                         module_values: &module_values,
                         result_names: &result_names,
                         function: &function,
@@ -452,8 +452,7 @@ impl Checker<'_, '_> {
                     let node = |path: &crate::NodePath| names.node(path);
                     #[cfg(test)]
                     let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
-                    let declarations =
-                        |id: crate::semantic::model::FunctionId| names.declarations(id);
+                    let own = |id: crate::semantic::model::FunctionId| names.own(id);
                     let module_values =
                         |id: crate::semantic::model::FunctionId| names.module_values(id);
                     let result_names =
@@ -478,7 +477,7 @@ impl Checker<'_, '_> {
                             node: &node,
                             #[cfg(test)]
                             location: &location,
-                            declarations: &declarations,
+                            declared: &own,
                             module_values: &module_values,
                             result_names: &result_names,
                             function: &function,
@@ -715,6 +714,8 @@ struct CheckerNames<'t> {
     /// instance, by its id: its definition and, where an interface declares it
     /// too, that declaration [MOD-7].
     declared: Vec<Vec<(crate::NodePath, crate::SourceId)>>,
+    /// What the declarations of each function instance declare, by its id.
+    own: Vec<Declared>,
     /// The names each function instance's results give a value, by its id:
     /// each result's name and each route's binder [FN-9].
     result_names: Vec<Vec<String>>,
@@ -753,6 +754,65 @@ impl<'t> CheckerNames<'t> {
                     .collect()
             })
             .collect::<Vec<Vec<_>>>();
+        // What each function item declares, from one pass over the
+        // resolver's records.
+        let mut items: HashMap<&[u32], Declared> = declared
+            .iter()
+            .flatten()
+            .map(|(node, _)| (node.components(), Declared::default()))
+            .collect();
+        let longest = items.keys().map(|path| path.len()).max().unwrap_or(0);
+        for record in resolved.declarations() {
+            let node = record.origin().node();
+            let invariant = match record.role() {
+                DeclarationRole::Invariant | DeclarationRole::RangeFact => true,
+                DeclarationRole::ConstGeneric => false,
+                // A `let` of the body is not visible in the contract.
+                DeclarationRole::Let
+                    if types.declarations.tree.node_with_path(node).is_some_and(|node| {
+                        matches!(
+                            types.declarations.tree.production(node),
+                            Ok(Production::ContractDefine)
+                        )
+                    }) =>
+                {
+                    false
+                }
+                _ => continue,
+            };
+            let path = node.components();
+            let item = (1..=path.len().min(longest)).find(|end| items.contains_key(&path[..*end]));
+            if let Some(found) = item.and_then(|end| items.get_mut(&path[..end])) {
+                let names = if invariant {
+                    &mut found.invariants
+                } else {
+                    &mut found.values
+                };
+                names.push(record.spelling().to_owned());
+            }
+        }
+        let own = declared
+            .iter()
+            .map(|declarations| {
+                let mut own = Declared::default();
+                for (node, _) in declarations {
+                    if let Some(found) = items.get(node.components()) {
+                        own.values.extend_from_slice(&found.values);
+                        own.invariants.extend_from_slice(&found.invariants);
+                    }
+                }
+                own
+            })
+            .collect();
+        // [FN-9] the binders of each declaration's routes.
+        let mut routes: HashMap<&crate::NodePath, Vec<&str>> = HashMap::new();
+        for clause in resolved.postconditions() {
+            let binders = clause.fields.iter();
+            routes
+                .entry(&clause.function)
+                .or_default()
+                .extend(binders.map(|field| field.candidate.spelling.as_str()));
+        }
         Self {
             tree: &types.declarations.tree,
             bundle: types
@@ -783,18 +843,15 @@ impl<'t> CheckerNames<'t> {
                             .split_once(':')
                             .map(|(name, _)| name.trim().to_owned())
                     });
-                    let clauses = resolved.postconditions().iter();
-                    let routes = clauses
-                        .filter(|clause| {
-                            declarations
-                                .iter()
-                                .any(|(node, _)| *node == clause.function)
-                        })
-                        .flat_map(|clause| &clause.fields)
-                        .map(|field| field.candidate.spelling.clone());
+                    let routes = declarations
+                        .iter()
+                        .filter_map(|(node, _)| routes.get(node))
+                        .flatten()
+                        .map(|binder| (*binder).to_owned());
                     results.chain(routes).collect()
                 })
                 .collect(),
+            own,
             declared,
             module_values: types
                 .declarations
@@ -854,9 +911,11 @@ impl<'t> CheckerNames<'t> {
         seen.map(|(_, _, name)| name.clone()).collect()
     }
 
-    fn declarations(&self, function: crate::semantic::model::FunctionId) -> Vec<String> {
-        let records = self.declared.get(function.0 as usize).into_iter().flatten();
-        records.filter_map(|(node, _)| self.node(node)).collect()
+    fn own(&self, function: crate::semantic::model::FunctionId) -> Declared {
+        self.own
+            .get(function.0 as usize)
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn function(&self, function: crate::semantic::model::FunctionId) -> Option<String> {
