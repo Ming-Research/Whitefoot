@@ -1,2 +1,2 @@
-new: Whitefoot.ObligationProblem.RelProof
-state: Fixtures.TmpDebug
+new: Whitefoot.ObligationProblem.Interp Fixtures.DerivedObligations
+state: Whitefoot

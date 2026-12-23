@@ -416,8 +416,13 @@ structure AtDen (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Inter
 structure NumDen (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) (r : Res σ) (e : Affine) (t : Term) : Prop where
   val : ∀ x, evalVal σ.toRelSetting f t = some x → (r.sure = true → ∃ z, x = .int z) ∧
     ∀ z, x = .int z → e.eval I.val = z
-  need : C.needs = true → r.sure = true → ∀ ds, r.need = some ds → (∀ d ∈ ds, d.holds I) →
+  need : C.needs = true → r.ints = true → ∀ ds, r.need = some ds → (∀ d ∈ ds, d.holds I) →
     ∃ z, evalVal σ.toRelSetting f t = some (.int z)
+
+theorem Res.ints_of_sure {r : Res σ} (h : r.sure = true) : r.ints = true := by
+  unfold Res.ints
+  rw [h]
+  rfl
 
 /-- What a term's translation says of it. -/
 def Den (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) (r : Res σ) (t : Term) : Prop :=
@@ -474,9 +479,20 @@ theorem Den.num (R : Reading E C f I) {r : Res σ} {t : Term} {e : Affine} (D : 
         rw [List.append_nil] at h6
         rw [h6]
         rfl
-    · obtain ⟨c, b, w, h1, h2, _⟩ := A.need hn ds hd hh
+    · obtain ⟨c, b, w, h1, h2, h4⟩ := A.need hn ds hd hh
       obtain ⟨_, _, h3⟩ := A.read _ _ _ h1
-      obtain ⟨b, s, z, rfl⟩ := (h3 w h2).2.1 hsu
+      have h5 : ∃ b s z, w = .int b s z := by
+        unfold Res.ints at hsu
+        rw [hs, Bool.or_eq_true] at hsu
+        rcases hsu with hsu | hsu
+        · exact (h3 w h2).2.1 hsu
+        · obtain ⟨⟨lo, hi⟩, hr⟩ := Option.isSome_iff_exists.1 hsu
+          unfold inTypeRange at h4
+          rw [hr] at h4
+          cases w with
+          | int b s z => exact ⟨b, s, z, rfl⟩
+          | _ => cases h4
+      obtain ⟨b, s, z, rfl⟩ := h5
       exact ⟨z, by rw [A.val, h1, valueOf_of h2]; rfl⟩
 
 /-- A part's facts hold where what they are under gives it a value. -/

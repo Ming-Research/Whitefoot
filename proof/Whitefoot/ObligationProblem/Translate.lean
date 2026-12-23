@@ -332,9 +332,16 @@ def tagConds (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (n : Nat) : Tr
   let a ← E.endAt C v p .tag
   return [Der.variantLit a n true]
 
-/-- What two operands need, where each is known to be an integer. -/
+/-- Whether a term is an integer where its needs hold, which give the part it
+reads a value in its type's range. -/
+def Res.ints (r : Res σ) : Bool :=
+  r.sure || match r.shape with
+    | .num _ => false
+    | .at _ _ ty => (σ.range ty).isSome
+
+/-- What two operands need, where each is an integer then. -/
 def Res.needs (x y : Res σ) : Option (List Lit) :=
-  if x.sure && y.sure then both x.need y.need else none
+  if x.ints && y.ints then both x.need y.need else none
 
 /-- The translation of a term over the state's values. -/
 def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
@@ -380,7 +387,7 @@ def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
       match σ.element ty with
       | some ty' => do
         let e ← ri.num E C
-        r.step E C v (p ++ [.sub e]) ty' (slotConds E C v p e) (if ri.sure then ri.need else none)
+        r.step E C v (p ++ [.sub e]) ty' (slotConds E C v p e) (if ri.ints then ri.need else none)
       | none => .error .none
     | _ => .error .none
   | .measure t m => do
@@ -711,10 +718,11 @@ def fieldsTr (E : Env σ) (x : String) : Nat → List (SStep × String) → Tr �
 /-- The ways a conditional version is made: under its condition, and each way
 it keeps the old content, which is another case of a join its condition names,
 and, where it also asks for an active target, one no literal says anything
-of. -/
+of. There are none where its condition names what is no input of a join. -/
 def Env.selectCases (E : Env σ) (x : String) : List Cond :=
   match E.st.node? x with
   | some ⟨_, .ver (.cond c choice _ _), _⟩ =>
+    if !(c.all fun t => decide (t.input < E.arity t.join)) then [] else
     c :: ((c.flatMap fun t => (List.range (E.arity t.join + 1)).filterMap fun i =>
       if i == t.input then none else some [⟨t.join, i⟩]) ++ (if choice.isSome then [[]] else []))
   | _ => []
@@ -749,8 +757,8 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let a ← E.key (.join j)
       return [(self, .joined a ((← ins.mapM fun y => E.ver (.node y)).map some))]
     else .error .none
-  | .ver (.cond c _ chosen other) =>
-    if (c.all fun t => decide (t.input < E.arity t.join)) &&
+  | .ver (.cond _ _ chosen other) =>
+    if !(E.selectCases n.name).isEmpty &&
         [chosen, other].all fun y => (E.st.tyOf y).any (σ.sameTy n.ty) then do
       let a ← E.key (.select n.name)
       let new ← E.ver (.node chosen)
@@ -918,7 +926,7 @@ def joinTr (E : Env σ) (facts : List (List Lit × Lit)) (a : Nat) : Key → Tr 
       names := facts.flatMap fun f => if (f.1.flatMap Lit.atoms).contains a then f.2.atoms else [] })
   | .select x => do
     let cases ← (E.selectCases x).mapM fun c => c.mapM (tookTr E)
-    return some { id := a, sel := a, cases }
+    return if cases.isEmpty then none else some { id := a, sel := a, cases }
   | _ => .ok none
 
 def Env.add (E : Env σ) : Miss σ → Env σ

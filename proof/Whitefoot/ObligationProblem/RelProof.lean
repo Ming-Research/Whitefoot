@@ -20,11 +20,16 @@ mutual
 theorem same_refl : ∀ a : Owned, a.same a = true
   | .int _ _ _ | .float _ _ | .unit | .handle _ => by simp [Owned.same]
   | .agg h t ps => by simp [Owned.same, sameParts_refl ps]
+  | .keyed s => by simp [Owned.same, sameSparse_refl s]
 
 theorem sameParts_refl : ∀ a : Parts, Parts.same a a = true
   | .nil => rfl
   | .full v r => by simp [Parts.same, same_refl v, sameParts_refl r]
   | .vacant r => by simp [Parts.same, sameParts_refl r]
+
+theorem sameSparse_refl : ∀ a : Sparse, Sparse.same a a = true
+  | .nil => rfl
+  | .cell g p r => by simp [Sparse.same, sameParts_refl p, sameSparse_refl r]
 end
 
 /-! ## Types of the terms that have a value -/
@@ -338,7 +343,7 @@ theorem operands_den (laws : StateLaws σ) (R : Reading E C f I) :
             obtain ⟨z, rfl⟩ := h6 hsu'
             rw [h1 vs' h5, List.map_cons, List.map_cons, h7 z rfl]
       · obtain ⟨a, b, ha, hb, rfl⟩ := both_some hds
-        obtain ⟨z, hz⟩ := N.need hn hsu' a ha fun d hd => hh d (List.mem_append_left _ hd)
+        obtain ⟨z, hz⟩ := N.need hn (Res.ints_of_sure hsu') a ha fun d hd => hh d (List.mem_append_left _ hd)
         obtain ⟨vs, hvs⟩ := h2 hn b hb fun d hd => hh d (List.mem_append_right _ hd)
         exact ⟨.int z :: vs, by simp only [evalVals, hz, hvs]⟩
       · exact (List.mem_append.1 hl).elim (D.2 l) (h3 l)
@@ -363,6 +368,9 @@ theorem domain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {
     rw [he h4]
     simp only [evalQuery, h4, hv, DomKey.at]
     rw [← h1 vs hv]
+    cases σ.rowValue q tys ats vs with
+    | none => rfl
+    | some v => cases v <;> rfl
   have hkd := R.doms hk (y.1.map (Affine.eval I.val))
   have hmd := R.doms hm (y.1.map (Affine.eval I.val))
   simp only [Bool.false_eq_true, ↓reduceIte] at hkd
@@ -396,7 +404,7 @@ theorem cmpLit_iff {op : Cmp} {a b : Affine} :
     Der.Affine.eval_add, Der.Affine.eval_sub, Der.Affine.eval_ofConst, Cmp.eval, decide_eq_true_eq] <;> omega
 
 theorem needs_some {x y : Res σ} {ds : List Lit} (h : x.needs y = some ds) :
-    x.sure = true ∧ y.sure = true ∧ ∃ a b, x.need = some a ∧ y.need = some b ∧ ds = a ++ b := by
+    x.ints = true ∧ y.ints = true ∧ ∃ a b, x.need = some a ∧ y.need = some b ∧ ds = a ++ b := by
   unfold Res.needs at h
   split at h
   · next hs =>
@@ -456,7 +464,7 @@ theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Te
       exact ⟨op.eval m n, by simp only [evalRel, hm, hn']⟩
 
 /-- A term whose translation's needs hold has a value. -/
-theorem Den.some (R : Reading E C f I) {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs = true)
+theorem Den.valued (R : Reading E C f I) {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs = true)
     {ds : List Lit} (hd : r.need = some ds) (hh : ∀ d ∈ ds, d.holds I) :
     ∃ v, evalVal σ.toRelSetting f t = some v := by
   cases hs : r.shape with
@@ -477,8 +485,10 @@ theorem paired_den (laws : StateLaws σ) (R : Reading E C f I) {a b : Term} {x :
   have Dy := termTr_den laws R a y hy
   split at h
   · next hab =>
-    cases rel_term_beq_eq _ _ hab
-    cases pure_ok h
+    have hx := pure_ok h
+    have he := rel_term_beq_eq _ _ hab
+    subst he
+    subst hx
     have ht : Lit.top.holds I := by
       have h0 : (0 : Affine).eval I.val = 0 := Der.Affine.eval_ofConst _ _
       simp [Lit.top, Lit.holds, h0]
@@ -494,7 +504,7 @@ theorem paired_den (laws : StateLaws σ) (R : Reading E C f I) {a b : Term} {x :
         rw [hv v h1] at htr
         cases htr
         exact ⟨fun _ => rfl, fun _ => ht⟩
-    · obtain ⟨v, h1⟩ := Dy.some R hn hds hh
+    · obtain ⟨v, h1⟩ := Dy.valued R hn hds hh
       exact ⟨true, hv v h1⟩
   · obtain ⟨z, hz, h⟩ := bind_ok h
     split at h
@@ -525,8 +535,8 @@ theorem paired_den (laws : StateLaws σ) (R : Reading E C f I) {a b : Term} {x :
             simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, p2 m rfl, p4 n rfl, beq_iff_eq]
             omega
       · obtain ⟨d1, d2, h1, h2, rfl⟩ := both_some hds
-        obtain ⟨m, hm⟩ := Ny.need hn hs'.1 d1 h1 fun d hd => hh d (List.mem_append_left _ hd)
-        obtain ⟨n, hn'⟩ := Nz.need hn hs'.2 d2 h2 fun d hd => hh d (List.mem_append_right _ hd)
+        obtain ⟨m, hm⟩ := Ny.need hn (Res.ints_of_sure hs'.1) d1 h1 fun d hd => hh d (List.mem_append_left _ hd)
+        obtain ⟨n, hn'⟩ := Nz.need hn (Res.ints_of_sure hs'.2) d2 h2 fun d hd => hh d (List.mem_append_right _ hd)
         exact ⟨m == n, by simp only [evalRel, hm, hn']⟩
 
 theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bool} {vn : String} {x : RelRes}
@@ -581,26 +591,25 @@ theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bo
     · cases h
   · cases h
 
+/-- A truth row of two truth values. -/
+def onTruths : TruthRow → Bool → Bool → Bool
+  | .band, p, q => p && q
+  | .bor, p, q => p || q
+  | .bxor, p, q => p != q
+  | .bnot, _, _ => false
+
 theorem rowLit_den {k : TruthRow} {a b l : Lit} {p q : Bool} (h : rowLit (σ := σ) k a b = .ok l)
     (ha : a.holds I ↔ p = true) (hb : b.holds I ↔ q = true) :
-    l.holds I ↔ (match k with
-      | .band => p && q
-      | .bor => p || q
-      | .bxor => p != q
-      | .bnot => false) = true := by
-  cases k <;> cases h <;> simp only [Lit.holds, ha, hb] <;> cases p <;> cases q <;> simp
+    l.holds I ↔ onTruths k p q = true := by
+  cases k <;> cases h <;> simp only [Lit.holds, ha, hb, onTruths] <;> cases p <;> cases q <;> simp
 
 theorem truth2_den {k : TruthRow} {a b : Rel} {x y : RelRes} {l : Lit} (h : rowLit (σ := σ) k x.lit y.lit = .ok l)
     (X : RelDen C f I x a) (Y : RelDen C f I y b) :
     RelDen C f I ⟨l, both x.need y.need, x.facts ++ y.facts, x.made ++ y.made⟩ (.truth2 k a b) := by
   have hv : ∀ p q, evalRel σ.toRelSetting f a = some p → evalRel σ.toRelSetting f b = some q →
-      evalRel σ.toRelSetting f (.truth2 k a b) = some (match k with
-        | .band => p && q
-        | .bor => p || q
-        | .bxor => p != q
-        | .bnot => false) := by
+      evalRel σ.toRelSetting f (.truth2 k a b) = some (onTruths k p q) := by
     intro p q hp hq
-    cases k <;> first | (cases h; done) | simp only [evalRel, hp, hq]
+    cases k <;> first | (cases h; done) | simp only [evalRel, hp, hq, onTruths]
   refine ⟨fun t ht => ?_, fun hn ds hds hh => ?_, fun l hl => (List.mem_append.1 hl).elim (X.facts l) (Y.facts l)⟩
   · cases hp : evalRel σ.toRelSetting f a with
     | none => cases k <;> simp [evalRel, hp] at ht

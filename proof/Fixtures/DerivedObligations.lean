@@ -167,6 +167,11 @@ def st (bounded : Bool) : St := stateAtEntry stSetting (sig [("xs", .arr u64, fa
 #guard ObligationProblem.derives (st true) (.defined .localInvariant 0 (at_ "xs" "i"))
 #guard !ObligationProblem.derives (st false) (.defined .localInvariant 0 (at_ "xs" "i"))
 
+-- A map is the same value as itself, and no other: what `P unchanged` compares
+-- of a map, and what the definedness of a read of one compares.
+#guard (Owned.keyed (.cell 2 .nil .nil)).same (.keyed (.cell 2 .nil .nil))
+#guard !(Owned.keyed (.cell 2 .nil .nil)).same (.keyed (.cell 1 .nil .nil))
+
 end Undefined
 
 end DerivedObligations
