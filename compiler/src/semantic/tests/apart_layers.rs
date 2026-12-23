@@ -419,6 +419,25 @@ fn a_pair_in_an_arm_a_condition_around_it_separates_keeps_its_overlap() {
     assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
 }
 
+/// The call before the match is needed here, together with a requirement that
+/// does not separate the pair alone, or through an invariant that restates
+/// what it ensures. A proof without it does not exist, and the pair yields.
+#[test]
+fn a_pair_in_an_arm_that_needs_the_call_beside_another_fact_yields() {
+    for (required, before, callee) in [
+        ("  requires 4_u64 <= b;\n", "settled(value: a)", "settled"),
+        (
+            "",
+            "ordered(low: a, high: b);\n  invariant restated: a <= b",
+            "ordered",
+        ),
+    ] {
+        let judged = stamped_in_an_arm(required, None, before);
+        assert!(overlap(&judged, [callee, "sort_n"]), "{judged:?}");
+        assert!(!overlap(&judged, ["stamp", "stamp"]), "{judged:?}");
+    }
+}
+
 /// The invariant says that `low` is `a`, so a proof of `a <= b` may pass
 /// through it, although the function requires `a <= b`.
 #[test]
