@@ -1,0 +1,20 @@
+fn helper(source: &Array<Array<u64, 1>, 3>, target: &Array<u64, 1>, p: &u64) -> result: unit writes(target) contract {
+  requires p^ < 3_u64;
+  requires source^[p^].len == 1_u64;
+} {
+  set target^[0_u64] = 1_u64;
+  return unit;
+}
+
+fn caller(rows: &Array<Array<u64, 1>, 3>, p: &u64, j: u64) -> result: unit writes(rows) contract {
+  requires j < 3_u64;
+  requires p^ < 3_u64;
+  requires p^ != j;
+} {
+  helper(source: rows, target: &rows^[j], p: p);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

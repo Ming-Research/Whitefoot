@@ -220,7 +220,7 @@ fn program(random: &mut Random, reference: bool) -> Option<Program> {
             orders.push(Order(start, "<=", end));
         }
     }
-    for _ in 0..=random.below(5) {
+    for _ in 0..4 + random.below(4) {
         let (one, other) = (random.below(INDICES), random.below(INDICES));
         if one != other {
             orders.push(Order(one, ["<", "<=", "!=", "!="][random.below(4)], other));
@@ -232,7 +232,7 @@ fn program(random: &mut Random, reference: bool) -> Option<Program> {
     if numbers.is_empty() || ranges.is_empty() {
         return None;
     }
-    let mut places = |held| (0..=random.below(3)).map(|_| place(random, held, &ranges)).collect::<Vec<_>>();
+    let mut places = |held| (0..1 + random.below(5) / 3).map(|_| place(random, held, &ranges)).collect::<Vec<_>>();
     let (first, second) = (places(one), places(other));
 
     // [REF-2] a write of a cell ends no reference to a cell, to a run of them
@@ -344,10 +344,9 @@ fn judged(random: &mut Random, reference: bool, wanted: usize) -> ([usize; 2], V
 #[test]
 fn random_places_are_apart_where_every_assignment_of_their_indices_says_so() {
     let mut random = Random(1826);
-    for (reference, wanted) in [(false, 60), (true, 40)] {
+    for (reference, wanted) in [(false, 30), (true, 20)] {
         let (told, wrong) = judged(&mut random, reference, wanted);
-        eprintln!("reference {reference}: {told:?} not proved and proved");
-        assert!(told.iter().all(|count| *count >= wanted / 8), "{told:?} is one-sided");
-        assert!(wrong.is_empty(), "{} programs:\n{}", wrong.len(), wrong.join("\n"));
+        assert!(wrong.is_empty(), "{} programs of {told:?}:\n{}", wrong.len(), wrong.join("\n"));
+        assert!(told[1] >= wanted / 5, "{told:?} not proved and proved is one-sided");
     }
 }

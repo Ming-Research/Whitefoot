@@ -20,9 +20,7 @@ fn probe(window: &Slots<u64, 8>, k: u64) -> result: u64 writes(window) contract 
 } {
   let e = &window^[k];
   drop_last(window: window);
-  if window^.len < window^.cap {
-    push(window: window);
-  }
+  push(window: window);
   return e^;
 }
 

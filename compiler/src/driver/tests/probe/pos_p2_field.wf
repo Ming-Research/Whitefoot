@@ -1,0 +1,24 @@
+struct Bounds {
+  lo: u64;
+}
+
+fn helper(source: &Array<Array<u64, 1>, 3>, target: &Array<u64, 1>, b: Bounds) -> result: unit writes(target) contract {
+  requires b.lo < 3_u64;
+  requires source^[b.lo].len == 1_u64;
+} {
+  set target^[0_u64] = 1_u64;
+  return unit;
+}
+
+fn caller(rows: &Array<Array<u64, 1>, 3>, b: Bounds, j: u64) -> result: unit writes(rows) contract {
+  requires j < 3_u64;
+  requires b.lo < 3_u64;
+  requires b.lo != j;
+} {
+  helper(source: rows, target: &rows^[j], b: b);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

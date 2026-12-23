@@ -13,7 +13,8 @@ fn probe(i: u64, j: u64) -> result: u64 pure waits contract {
   requires j < 4_u64;
   requires i != j;
 } {
-  let cells = array_filled::<Cell, 4>(value: Cell(value: 0_u64));
+  let zero = Cell(value: 0_u64);
+  let cells = array_filled::<Cell, 4>(value: zero);
   let pending = spawn both(first: &cells[i], second: &cells[j]);
   let done = pending;
   return cells[0_u64].value;

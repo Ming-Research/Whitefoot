@@ -1,9 +1,10 @@
 fn helper(source: &[u64], target: &[u64], i: u64, m: u64, j: u64) -> result: unit writes(target[j]) contract {
+  define before = i - 1_u64;
   requires source^.len == 3_u64;
   requires target^.len == 3_u64;
   requires j < 3_u64;
   requires m < 3_u64;
-  requires forall before(k in 0_u64..1_u64): source^[i - 1_u64] == 0_u64;
+  requires forall early(k in 0_u64..1_u64): source^[before] == 0_u64;
   requires forall named(k in 0_u64..1_u64): source^[m] == 0_u64;
 } {
   set target^[j] = 1_u64;
