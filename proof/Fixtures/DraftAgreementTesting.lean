@@ -134,6 +134,30 @@ private def refused : String := "SET-1 145..147"
     stmt (.forLoop none "i" (lit "0" "u64" (cat 126 127)) (lit "3" "u64" (cat 128 129)) 0) (cat 125 150),
     write "s" [0], rebind "s" p1 [0]], refused)]
 
+-- A second name keeps the path it was given [REF-1], a counted loop may run no
+-- iteration, and an arm of a value initializer ends at its delivery [GIVE-2].
+private def count3 (inner : Nat) (scope : List Nat := []) : StmtW :=
+  stmt (.forLoop none "i" (lit "0" "u64" (cat 126 127)) (lit "3" "u64" (cat 128 129)) inner) (cat 125 150) scope
+private def anyLoop (label : Option String) (inner : Nat) (scope : List Nat := []) : StmtW :=
+  stmt (.loop label inner) (cat 125 150) scope
+private def jump (k : StmtKind) (scope : List Nat) : StmtW := stmt k (cat 141 142) scope
+private def valued (first second : List StmtW) : List StmtW :=
+  [refIs "s" and1, stmt (.letValue "z" 0) (cat 125 143), branch 1 2 [0]] ++ first ++ [give (n1 "u8") [0, 1]] ++ second ++
+    [give (n1 "u8") [0, 2]]
+#eval agree [
+  ("t = s, then s = &a, write t", set1 [refIs "s" p1, refIs "t" (rd "s" (cat 126 127)), rebind "s" and1, write "t"], refused),
+  ("t = s, then s = p, write t", set1 [refIs "s" and1, refIs "t" (rd "s" (cat 126 127)), rebind "s" p1, write "t"], ""),
+  ("s = &p^", set1 [refIs "s" and1, rebind "s" (.borrow (place "p" (cat 135 137) [.referent])), write "s"], refused),
+  ("p, then &a in a counted loop", set1 [refIs "s" p1, count3 0, rebind "s" and1 [0], write "s"], refused),
+  ("p, then &a in a loop that breaks after it", set1 [refIs "s" p1, anyLoop none 0, rebind "s" and1 [0], jump (.brk none) [0], write "s"], ""),
+  ("p, continued to the outer loop", set1 [refIs "s" and1, anyLoop (some "@o") 0, write "s" [0], anyLoop none 1 [0],
+    rebind "s" p1 [0, 1], jump (.cont (some "@o")) [0, 1]], refused),
+  ("p, before a return in a loop", set1 [refIs "s" and1, count3 0, write "s" [0], branch 1 2 [0], rebind "s" p1 [0, 1],
+    jump (.ret [.atom (lit "unit" "" (cat 141 142))]) [0, 1]], ""),
+  ("p in one valued arm", set1 (valued [rebind "s" p1 [0, 1]] [] ++ [write "s"]), refused),
+  ("p in the other arm alone", set1 (valued [rebind "s" p1 [0, 1]] [write "s" [0, 2]]), ""),
+  ("p, then &a before each delivery", set1 (valued [rebind "s" p1 [0, 1], rebind "s" and1 [0, 1]] [] ++ [write "s"]), "")]
+
 #eval agree [
   ("a copy of a copy", set1 [refIs "s" p1, refIs "t" (rd "s" (cat 126 127)), write "t"], refused),
   ("a borrow through a reference", set1 [refIs "s" (.borrow (place "p" (cat 126 128) [.referent])), write "s"], refused),
@@ -170,6 +194,21 @@ private def givenBinder (scrut : AtomW) (row : List STok) : String :=
   ("binders of p^, written row", givenBinder (rd "p" (cat 127 129) [.referent]) writesP, ""),
   ("binders of &e", givenBinder (.borrow (place "e" (cat 127 129))) [.lit "pure"], ""),
   ("binders of &p^", givenBinder (.borrow (place "p" (cat 127 129) [.referent])) [.lit "pure"], refused)]
+
+-- `match p^ { A(a: v) => { <body> } B(b: w) => {} }` in a pure `fn f(p: &Two)`, beside `let o = 1_u8; let s = &o;`.
+private def inArm (body after : List StmtW) : String :=
+  let f := unitDecl "f" [] 100 ([stmt (.letE "o" (.atom (lit "1" "u8" (cat 122 123)))) (cat 121 124),
+      refIs "s" (.borrow (place "o" (cat 126 127))),
+      stmt (.matchS (.atom (rd "p" (cat 127 129) [.referent])) [
+        { head := .variant "A" [("a", "v")] false, inner := 0, site := cat 131 132 },
+        { head := .variant "B" [("b", "w")] false, inner := 1, site := cat 133 134 }]) (cat 126 142)] ++ body ++ after)
+    [{ name := "p", kind := "&", ty := tyN "Two" }]
+  sitesOf ["SET-1", "TYPE-5", "TYPE-6", "TYPE-7"] (constructed [two, .decl f, mainWith []])
+#eval agree [
+  ("a binder rebound", inArm [rebind "v" (.borrow (place "o" (cat 135 136))) [0], write "v" [0]] [], ""),
+  ("rebound to a binder", inArm [rebind "s" (rd "v" (cat 135 136)) [0]] [write "s"], refused),
+  ("rebound to a binder, then back", inArm [rebind "s" (rd "v" (cat 135 136)) [0],
+    rebind "s" (.borrow (place "o" (cat 135 136))) [0]] [write "s"], "")]
 
 /-! ## Payloads of a generic prelude enum through a reference [OWN-13] -/
 
