@@ -667,17 +667,17 @@ fn a_loop_whose_invariant_separates_two_overlapping_statements_is_refused() {
 }
 
 /// `follows` rests on `counted`, and so many reads stand before it that its
-/// proof in one execution reaches a ceiling [RANGE-3]. The one write is
-/// separated without it.
+/// proof in one execution reaches a ceiling [RANGE-3]: seventeen select 289
+/// instances of `level`. The one write is separated without it.
 fn crowded(reads: usize) -> String {
     let guards = (0..reads)
         .map(|cell| format!("    if cells^[{cell}_u64] > 5_u64 {{\n      return done;\n    }}\n"))
         .collect::<String>();
     format!(
         "fn trail(count: u64, cells: &[u64], out: &[u64]) -> result: u64 reads(cells), writes(out) contract {{
-  requires cells^.len == 400_u64;
+  requires cells^.len == 40_u64;
   requires count <= out^.len;
-  requires forall known(x in 0_u64..cells^.len): cells^[x] == 0_u64;
+  requires forall level(x in 0_u64..cells^.len, y in 0_u64..cells^.len): cells^[x] == cells^[y];
 }} {{
   let done = 0_u64;
   for (
@@ -698,19 +698,19 @@ fn crowded(reads: usize) -> String {
 
 #[test]
 fn a_ceiling_met_proving_a_body_fact_again_is_a_rejection_that_names_it() {
-    permissions(&crowded(200), "trail");
-    let pair = not_apart(&crowded(300));
+    permissions(&crowded(12), "trail");
+    let pair = not_apart(&crowded(17));
     assert!(pair.contains("256 instances"), "{pair}");
     assert!(pair.contains("done <= k"), "{pair}");
     // What an operation requires is proved again at the same cost, and moving
     // every operation ahead of the reads admits the loop, as the repair says.
     let follows = "    invariant follows: done <= k;\n";
     let next = "    let next = k + 1_u64;\n";
-    let pair = not_apart(&crowded(300).replace(follows, next));
+    let pair = not_apart(&crowded(17).replace(follows, next));
     assert!(pair.contains("256 instances"), "{pair}");
     assert!(pair.contains("k + 1_u64"), "{pair}");
     let write = "    set out^[k] = 1_u64;\n";
-    let ahead = crowded(300)
+    let ahead = crowded(17)
         .replace(follows, "")
         .replace("set done = done +wrap 1_u64;", "set done = next;")
         .replace(write, &format!("{next}{write}"));
