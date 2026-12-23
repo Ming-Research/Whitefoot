@@ -163,7 +163,7 @@ theorem call_apart (d : RowContext C P Ty) {entry resume : P} {args : List (Stri
       cases h
   · cases root.symm.trans (same.trans state)
   · exfalso
-    have good := RowBinding.state_good (d := d) (List.dropLast_prefix d.node.evs)
+    have good := RowBinding.state_good (d := d.toRowRun) (List.dropLast_prefix d.node.evs)
     rw [(d.toRowRun.capturePositions d.node.evs.dropLast).2.2.1] at good
     have binder : y ∈ d.b.atomicBinders :=
       good.resolve_root (p := p) (fun z eq =>

@@ -238,7 +238,7 @@ theorem written_state (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     {l : Loc Ty} (loc : l ∈ sa.locs) {y : String} (root : l.known.root = .state y) :
     y ∈ d.b.atomicBinders := by
   have here : e ∈ d.node.evs := by rw [events]; simp
-  have good := RowBinding.state_good (d := d) (pre := pre) ⟨e :: post, events.symm⟩
+  have good := RowBinding.state_good (d := d.toRowRun) (pre := pre) ⟨e :: post, events.symm⟩
   refine rooted_event (allow := RowBinding.StateRoot d.b) (fun z name eq => by cases eq) good k
     (fun p hp name eq => (RowTail.place_not_state d.toRowRun here hp name eq).elim) sa mem nonread l loc y ?_
   rw [← root]
