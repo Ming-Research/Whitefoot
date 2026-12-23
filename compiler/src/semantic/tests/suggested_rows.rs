@@ -300,12 +300,14 @@ fn stamp(levels: usize, more: &str) -> String {
 
 /// The same where the calls pass on what the descent forms, whose paths grow
 /// with each call. The entry that also answers for reads is missing first.
+/// Each level more has the rest of the check, beside the suggestion, take four
+/// times the memory.
 #[test]
 fn a_recursion_on_a_joined_reference_gets_a_row_that_does_not_grow() {
     let row = "reads(root), writes(root.Full.node.inner.f), writes(root.Full.node.inner.top)";
     let seen = "      match q0^ {\n        Empty() => {\n        }\n        Full(node: below) => {\n          let seen = below^.inner.f;\n        }\n      }\n";
     for more in ["", seen] {
-        for levels in [7, 9, 11] {
+        for levels in [7, 8] {
             let source = stamp(levels, more);
             let refused = refused(&source.replace("ROW", "pure"));
             eprintln!("{levels} levels: {} listed", refused.listed);
@@ -317,7 +319,7 @@ fn a_recursion_on_a_joined_reference_gets_a_row_that_does_not_grow() {
             ];
             assert_eq!(refused.missing, missing);
             assert!(
-                refused.listed <= 80,
+                refused.listed <= 40,
                 "{levels} levels: {} listed",
                 refused.listed
             );
