@@ -173,6 +173,7 @@ import Whitefoot.StateProof.CallWrites.Roots
 import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
+import Whitefoot.StateProof.CarriedOwed
 import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
@@ -192,6 +193,9 @@ import Whitefoot.CarriedLimitDecide
 import Whitefoot.CarriedLimitCompletion
 import Whitefoot.CarriedLimitCosts
 import Whitefoot.CarriedLimitProofs
+import Whitefoot.DeclaredInvariants
+import Whitefoot.DeclaredInvariantStatements
+import Whitefoot.DeclaredInvariantProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
@@ -748,8 +752,13 @@ import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.GraphPaths
+import Whitefoot.ExpansionLimit
+import Whitefoot.ExpansionLimitStatements
+import Whitefoot.TypeProof.ExpansionTable
+import Whitefoot.TypeProof.ExpansionLimit
 import Whitefoot.TypeProof.GraphSites
 import Whitefoot.TypeProof.GraphEdges
+import Whitefoot.TypeProof.ExpansionCover
 import Whitefoot.TypeProof.Graph
 import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
@@ -790,6 +799,7 @@ import Whitefoot.TypeProof.InputCalls
 import Whitefoot.TypeProof.RecursionGraph
 import Whitefoot.TypeProof.RecursionReads
 import Whitefoot.TypeProof.RecursionSources
+import Whitefoot.TypeProof.ExpansionModules
 import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InputArgumentReports
