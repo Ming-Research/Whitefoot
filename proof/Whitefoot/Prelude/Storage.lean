@@ -108,7 +108,7 @@ def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
 
 /-- The source of a split keeps its element references below the split: take
 out just the slots that leave it, then write its length. -/
-private def shortenWindow (q : Place) (before after : Owned) (next : Row P) : Row P :=
+def shortenWindow (q : Place) (before after : Owned) (next : Row P) : Row P :=
   match natAt? before [Layout.len], natAt? after [Layout.len], natAt? after [Layout.head],
       natAt? after [Layout.cap] with
   | some old, some len, some head, some cap =>
