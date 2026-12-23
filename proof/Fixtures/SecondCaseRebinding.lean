@@ -34,12 +34,13 @@ private def check (tree : Option Tree) (fn : String) (passes : Bool) : Option St
   let c := secondCaseSymOf (readSource tree)
   let states := statesOf c secondCaseDerives
   let d := secondCaseChecks tree (secondCasePrIn states)
+  let unformed := (c.premiseProblems secondCaseDerives fun q => states.lookup q).1.take 2
   let [(_, p, before, info)] := fillsIn c fn |
-    some s!"no unique fill continuation ({(fillsIn c fn).length}); accepts {d.accepts}, missing {d.missingCalls.length}, incomplete {d.incompleteFlow.length}, unformed {d.unformedCalls.length}"
+    some s!"no unique fill continuation ({(fillsIn c fn).length}); accepts {d.accepts}, missing {d.missingCalls.length}, incomplete {d.incompleteFlow.length}, unformed {d.unformedCalls.length}, {unformed}"
   if !d.unreadableContracts.isEmpty then return "unreadable contracts"
-  if !d.incompleteFlow.isEmpty then return "incomplete flow"
-  if !d.missingCalls.isEmpty then return "missing calls"
-  if !d.unformedCalls.isEmpty then return "unformed calls"
+  if !d.incompleteFlow.isEmpty then return s!"incomplete flow, {unformed}"
+  if !d.missingCalls.isEmpty then return s!"missing calls, {unformed}"
+  if !d.unformedCalls.isEmpty then return s!"unformed calls, {unformed}"
   let some st := states.lookup p | some "no caller state"
   let here := st.applyAll before
   let (_, args) := callArgView here info
@@ -151,6 +152,41 @@ private def cases : List (String × Option Tree × String × Bool) := [
     "relay", false)
 ]
 
+/-- `p` refers to `n` at the loop's entry and to `m` from its first iteration's
+rebinding on, so a read at the header or after it can meet either value
+[REF-1, STATE-5]. -/
+private def aroundLoop (n m : Nat) (body : List String) (after : List String := []) : Option Tree :=
+  relay "flag: u64" (lets [("n", n), ("m", m)] ++ ["  let p = &n;", "  for (i in 0_u64..flag) {"] ++ body ++ ["  }"] ++ after)
+
+private def loops : List (String × Option Tree × String × Bool) := [
+  ("2,4 a loop's rebinding, read after it", aroundLoop 2 4 ["    set p = &m;"] [fillR "p^"], "relay", true),
+  ("2,5 a loop's rebinding, read after it", aroundLoop 2 5 ["    set p = &m;"] [fillR "p^"], "relay", false),
+  ("5,2 a loop's rebinding, read after it", aroundLoop 5 2 ["    set p = &m;"] [fillR "p^"], "relay", false),
+  ("2,4 read before the loop's rebinding", aroundLoop 2 4 [fillR "p^", "    set p = &m;"], "relay", true),
+  ("2,5 read before the loop's rebinding", aroundLoop 2 5 [fillR "p^", "    set p = &m;"], "relay", false),
+  ("2,4 a branch of the loop rebinds, read at the join",
+    aroundLoop 2 4 ["    if i <= 2_u64 {", "      set p = &m;", "    }", fillR "p^"], "relay", true),
+  ("2,5 a branch of the loop rebinds, read at the join",
+    aroundLoop 2 5 ["    if i <= 2_u64 {", "      set p = &m;", "    }", fillR "p^"], "relay", false),
+  ("a rebinding to the place it already has", aroundLoop 4 2 ["    set p = &n;"] [fillR "p^"], "relay", true)
+]
+
+/-- Reads through a reference after a write that reaches its referent, or
+another element of its referent's root [STATE-3, STATE-4]. -/
+private def written : List (String × Option Tree × String × Bool) := [
+  ("a write of 3 through a rebound reference, read through it",
+    inMain (lets [("n", 2), ("m", 2)] ++ ["  let p = &n;", "  set p = &m;", "  set p^ = 3_u64;"]) "p^", "main", true),
+  ("a write of 5 through a rebound reference, read through it",
+    inMain (lets [("n", 2), ("m", 2)] ++ ["  let p = &n;", "  set p = &m;", "  set p^ = 5_u64;"]) "p^", "main", false),
+  ("a write of 3 through a reference, read through it",
+    inMain (lets [("m", 2)] ++ ["  let p = &m;", "  set p^ = 3_u64;"]) "p^", "main", true),
+  ("another element written, an element read through a reference",
+    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let p = &counts[1_u64];", "  set counts[0_u64] = 5_u64;"] "p^",
+    "main", true),
+  ("no element written, an element read through a reference",
+    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let p = &counts[1_u64];"] "p^", "main", true)
+]
+
 /-- Soundness alone: a program that can reach 5 must not be accepted. -/
 private def rejected : List (String × Option Tree) := [
   ("loop rebind 5,4 reaches 5", inRelay (lets [("n", 5), ("m", 4)] ++ ["  let p = &n;", "  for (i in 0_u64..flag) {", "    set p = &m;", "  }"]) "p^"),
@@ -181,12 +217,12 @@ private def controls : List (String × Option Tree × String × Bool) := [
 ]
 
 private def problems : List String :=
-  (cases ++ controls).filterMap fun (name, tree, fn, passes) =>
+  (cases ++ loops ++ written ++ controls).filterMap fun (name, tree, fn, passes) =>
     (check tree fn passes).map fun why => s!"{name}: {why}"
 
 #eval show IO Unit from do
   unless problems.isEmpty do
-    throw (IO.userError ("rebinding cases: " ++ " | ".intercalate problems))
+    throw (IO.userError ("rebinding cases:\n" ++ "\n".intercalate problems))
 
 #eval show IO Unit from do
   unless unsound.isEmpty do
