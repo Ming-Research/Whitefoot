@@ -343,8 +343,10 @@ impl Said {
 
     /// Whether only its type bounds the integer `value` here. A value of a
     /// join or a write is none of its cases' to a bound, which opens no
-    /// definition; a `measure` of one is computed from theirs.
-    fn misses(&self, state: &State<'_>, value: ValueId, range: &(Num, Num), measure: bool) -> bool {
+    /// definition; a `measure` of one is computed from theirs. A window's
+    /// length is at most the capacity beside it [STATE-2], so it has more than
+    /// its type's range where the capacity has.
+    fn misses(&self, state: &mut State<'_>, value: ValueId, range: &(Num, Num), measure: bool) -> Result<bool, StateFailure> {
         let unknown = match state.node(value) {
             Node::Sub { value, .. } => !matches!(state.node(*value), Node::NamedConst(_)),
             Node::Opaque(_)
@@ -357,7 +359,13 @@ impl Said {
             Node::Select { .. } | Node::Cond { .. } | Node::OverCeiling(Unread::Below { .. } | Unread::Joined { .. }) => !measure,
             _ => false,
         };
-        unknown && !self.values.contains(&value) && range_of(state, value).is_none_or(|known| known == *range)
+        if !unknown || self.values.contains(&value) || range_of(state, value).is_some_and(|known| known != *range) {
+            return Ok(false);
+        }
+        match state.capacity_beside(value)? {
+            Some(capacity) => self.misses(state, capacity, range, measure),
+            None => Ok(true),
+        }
     }
 
     /// Whether the joined or written value `part` may be a part of `whole`, and
@@ -542,7 +550,7 @@ impl Said {
         };
         let found = match (&node, ty) {
             (_, Some(CheckedType::Integer(ty))) => Below {
-                says: !self.misses(state, value, &integer_range(ty), false),
+                says: !self.misses(state, value, &integer_range(ty), false)?,
                 relates: self.relates(value),
                 ..Below::default()
             },
@@ -959,15 +967,21 @@ pub(super) fn places(
                                 .is_some_and(|terms| terms.iter().any(|(value, _)| *value == x0))
                     })
             });
-            let free = |arm: &usize| {
-                said[*arm].misses(state, passed[*arm], &range, measure)
-                    && x0.is_none_or(|x0| x0 != passed[*arm] && said[*arm].misses(state, x0, &range, measure))
-            };
-            if !moves
-                && considered.iter().any(free)
-                && !considered.iter().any(|arm| said[*arm].relates(passed[*arm]))
-            {
-                continue;
+            if !moves && !considered.iter().any(|arm| said[*arm].relates(passed[*arm])) {
+                let mut free = false;
+                for arm in considered {
+                    free = said[*arm].misses(state, passed[*arm], &range, measure)?
+                        && match x0 {
+                            Some(x0) => x0 != passed[*arm] && said[*arm].misses(state, x0, &range, measure)?,
+                            None => true,
+                        };
+                    if free {
+                        break;
+                    }
+                }
+                if free {
+                    continue;
+                }
             }
             places.push(Place {
                 value,
