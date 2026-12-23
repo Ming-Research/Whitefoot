@@ -452,11 +452,12 @@ theorem Like.out (h : Machine.Alike a b) (k : Like a.trace.toList b.trace.toList
 
 /-- A source's step from one of two alike machines, both reached, is taken
 from the other. -/
-theorem steps [Code C P] {c : C} {env : Env} (ga : Good c env a) (gb : Good c env b)
-    (h : Machine.Alike a b) {env' : Env} {src : StepSource} (step : stepAt c env' a src = some m) :
+theorem steps [Code C P] {c : C} {env env' : Env}
+    (ra : Reaches c env (Machine.start c) a) (rb : Reaches c env (Machine.start c) b)
+    (h : Machine.Alike a b) {src : StepSource} (step : stepAt c env' a src = some m) :
     ∃ n, stepAt c env' b src = some n ∧ Machine.Alike m n ∧ EventsAlike (stepEvents a m) (stepEvents b n) ∧
       (history a.trace = history b.trace → history m.trace = history n.trace) := by
-  have start := h.like (distinct_of_reaches ga.reached) (distinct_of_reaches gb.reached)
+  have start := h.like (distinct_of_reaches ra) (distinct_of_reaches rb)
   rcases start.step c env' src with ⟨none, _⟩ | ⟨m', n, k, ha, hb⟩
   · rw [none] at step
     cases step
@@ -468,7 +469,7 @@ end AlikeProof
 
 theorem sameRespectsSteps : SameRespectsSteps := by
   intro C P _ c env m m' n a g g' h step
-  obtain ⟨n', step', alike, _, external⟩ := AlikeProof.steps g g' h.toAlike step
+  obtain ⟨n', step', alike, _, external⟩ := AlikeProof.steps g.reached g'.reached h.toAlike step
   exact ⟨n', step', alike, external h.external⟩
 
 /-- The test of a guard reads the same in both machines. -/
@@ -504,7 +505,7 @@ theorem Machine.Alike.stepActs {P : Type} {m n m' n' : Machine P} (h : Machine.A
 theorem alikeRespectsSteps : AlikeRespectsSteps := by
   intro C P _ c env m m' n src g g' h step
   obtain ⟨n', step', alike, events, _⟩ := AlikeProof.steps g g' h step
-  have start := h.like (AlikeProof.distinct_of_reaches g.reached) (AlikeProof.distinct_of_reaches g'.reached)
+  have start := h.like (AlikeProof.distinct_of_reaches g) (AlikeProof.distinct_of_reaches g')
   refine ⟨n', step', ⟨rfl, events.symm, ?_, fun act => (h.stepActs alike src.concerns act).symm⟩, alike⟩
   cases src with
   | strand s => exact (start.guardReads s).symm

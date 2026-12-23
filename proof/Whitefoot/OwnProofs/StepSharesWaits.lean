@@ -373,14 +373,15 @@ theorem dropped_set {a : ActId} {x : String} (v : Held) : ∀ (acts : List ActId
     rw [drop_set ne, dropped_set v acts _ fun mem => no (List.mem_cons_of_mem _ mem)]
     rfl
 
-/-- The step of a strand at a join writes the joined strands' results and
-drops their first activations. -/
+/-- The step of a strand at a join writes the joined strands' results, ends
+their first activations and drops them. -/
 theorem joining_writes {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P} {e : List Effect}
     {ids : List StrandId} {next : P} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
     (hm : st.mode = .joining ids [] next) (h : stepStrand c env m s = .next n e) :
     ∃ w, joinResults (m.emit s (ids.map EvKind.join)) s st.reach ids = .ok w ∧
-      n.store = dropped (ids.map fun i => (i, 0)) w.store := by
+      n.store = dropped (ids.map fun i => (i, 0)) w.store ∧
+      n.trace = (w.emit s ((ids.map fun i => (i, 0)).flatMap (activationEnd w))).trace := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · cases h
@@ -391,9 +392,10 @@ theorem joining_writes {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P}
     split at h
     · rename_i m₄ h₄
       cases h
-      refine ⟨m₄, h₄, ?_⟩
-      simp only [ControlSame.setStrand_store, Machine.dropActivations, Machine.emit_store]
-      rfl
+      refine ⟨m₄, h₄, ?_, ?_⟩
+      · simp only [ControlSame.setStrand_store, Machine.dropActivations, Machine.emit_store]
+        rfl
+      · rfl
     · cases h
   · cases h
 
@@ -423,7 +425,9 @@ theorem joinResults_none {r : StrandReach} : ∀ (ids : List StrandId) {n w : Ma
 
 theorem joinResults_one {r : StrandReach} {i : StrandId} {n w : Machine P} {y : Strand P} {d : Place} {v : Held}
     (h : joinResults n s r [i] = .ok w) (hy : n.strand? i = some y) (to : y.resultTo = some d)
-    (result : y.result = some v) (straight : d.redirectBy r.redirect = d) : n.store.put d (some v) = some w.store := by
+    (result : y.result = some v) (straight : d.redirectBy r.redirect = d) :
+    n.store.put d (some v) = some w.store ∧
+      w.trace = (n.emit s (EvKind.ofWrite { kind := .write, place := d } d v)).trace := by
   simp only [joinResults, hy, to, result, straight] at h
   cases write : lifecycleWrite n s r.writeHolding d v with
   | error err => simp [write] at h
@@ -434,8 +438,11 @@ theorem joinResults_one {r : StrandReach} {i : StrandId} {n w : Machine P} {y : 
     split at write
     · rename_i t _ put
       cases write
-      rw [Machine.emit_store]
-      exact put
+      refine ⟨?_, ?_⟩
+      · rw [Machine.emit_store]
+        exact put
+      · simp only [Machine.emit]
+        split <;> rfl
     · cases write
 
 theorem joinResults_result {r : StrandReach} {i : StrandId} {n w : Machine P} {y : Strand P} {d : Place}
@@ -458,6 +465,27 @@ theorem out_of (reach : R.Reached m) {fn j : Nat} {b : Body Ty} {node : Node Ty}
   simp only [Joins.output, input, atNode, Option.getD_some] at left
   exact ⟨Realized.outAt_of (R := R) body left, Creation.formed_at reach.1.2.1 body ins atNode⟩
 
+/-- A joined strand has completed, so a strand with a frame is not one of
+those a join goes on from. -/
+theorem joined_frameless (reach : R.Reached m) {ids : List StrandId} (done : waitingAtJoin m ids = none)
+    {t : StrandId} {o : Strand P} (ho : m.strand? t = some o) (frames : o.frames ≠ []) : t ∉ ids := by
+  intro hi
+  have no := List.find?_eq_none.mp (show ids.find? _ = none from done) t hi
+  have omem : o ∈ m.strands := List.mem_of_find?_eq_some ho
+  exact frames (((reached_strands reach.1 reach.2.2.1).2.2 o omem).done (by simpa [ho] using no))
+
+omit [Code C P] [DecidableEq Ty] in
+/-- Dropping the first activations of the joined strands leaves what every
+other strand reads. -/
+theorem dropped_reads {ids : List StrandId} (u : Store) {t : StrandId} {holding : List ObjId} (no : t ∉ ids)
+    {r : Root} (reads : StrandLocal.Readable t holding r) :
+    (dropped (ids.map fun i => (i, 0)) u).root? r = u.root? r := by
+  refine StoreSame.foldDrop_same _ u fun a ha y eq => ?_
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
+  subst eq
+  have same : i = t := reads
+  exact no (same ▸ hi)
+
 /-- A step of a strand that joins goes on at the join's edge. -/
 theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g : Frame P}
     {rest : List (Frame P)} {ids : List StrandId} {next : P} (hfr : st.frames = g :: rest)
@@ -475,7 +503,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   have done := Hold.joining_done live hs running unspent hp hm hss
   obtain ⟨X, strands, xid, _, _, _, _, _, _, _, stack⟩ :=
     Strands.joining_strands live hs running unspent hp hm hfr hss
-  obtain ⟨w, results, stored⟩ := joining_writes live hs running unspent hp hm hss
+  obtain ⟨w, results, stored, _⟩ := joining_writes live hs running unspent hp hm hss
   have stored : (commit n e).store = dropped (ids.map fun i => (i, 0)) w.store := stored
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := own_strand hfrom strands (xid.trans sid)
@@ -484,24 +512,12 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   have top : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have ids' : ∀ g ∈ st.frames, g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live mem g hg).trans sid
-  -- a joined strand has completed, so it has no frame and is not this one
-  have ended : ∀ i ∈ ids, ∀ y, m.strand? i = some y → y.completed = true := by
-    intro i hi y hy
-    have no := List.find?_eq_none.mp done i hi
-    simpa [hy] using no
-  have apart : ∀ {t : StrandId} {o : Strand P}, m.strand? t = some o → o.frames ≠ [] → t ∉ ids := by
-    intro t o ho frames hi
-    have omem : o ∈ m.strands := List.mem_of_find?_eq_some ho
-    exact frames (((reached_strands reach.1 reach.2.2.1).2.2 o omem).done (ended t hi o ho))
+  have apart : ∀ {t : StrandId} {o : Strand P}, m.strand? t = some o → o.frames ≠ [] → t ∉ ids :=
+    fun ho frames => joined_frameless reach done ho frames
   have notMine : s ∉ ids := apart hs (by rw [hfr]; exact List.cons_ne_nil _ _)
   have lower : ∀ (u : Store) (t : StrandId) (holding : List ObjId), t ∉ ids → ∀ r, StrandLocal.Readable t holding r →
-      (dropped (ids.map fun i => (i, 0)) u).root? r = u.root? r := by
-    intro u t holding no r reads
-    refine StoreSame.foldDrop_same _ u fun a ha y eq => ?_
-    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
-    subst eq
-    have same : i = t := reads
-    exact no (same ▸ hi)
+      (dropped (ids.map fun i => (i, 0)) u).root? r = u.root? r :=
+    fun u _ _ no _ reads => dropped_reads u no reads
   let u : Store := dropped (ids.map fun i => (i, 0)) m.store
   have below := same_keeps reach live hfrom.2.1 shares hs (u := u) fun r reads => lower m.store s st.holding notMine r reads
   have ranges : rangesWellFormed u = true := dropped_ranges (ranges_at live hfrom.2.1 hs top)
@@ -554,7 +570,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
       | owned o => exact ⟨o, rfl⟩
       | ref q => cases plain
       | range q es => cases plain
-    have put := joinResults_one results found to result (Strand.reached_nil shape.redirect _)
+    have put := (joinResults_one results found to result (Strand.reached_nil shape.redirect _)).1
     rw [Machine.emit_store] at put
     obtain ⟨y', hy', child⟩ := childs i (List.mem_singleton_self i)
     obtain rfl := Option.some.inj (hy.symm.trans hy')
@@ -633,6 +649,56 @@ theorem binder_type (reach : R.Reached m) (mem : st ∈ m.strands) (hfr : st.fra
     have e := inv.agree o _ _ ⟨f, b, y, binder hy, hyv, rfl⟩ hnx
     simp [e, decl]
 
+/-- A guard that takes effect opens the statement at the block it goes on to,
+whose binding names the object the strand then holds. -/
+theorem effect_saved (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st) {g : Frame P}
+    {rest : List (Frame P)} (hfr : st.frames = g :: rest) (reached : R.Reached m') (ended : m'.ended = none)
+    {X : Strand P} (own : m'.strand? s = some X) {next : P} (stack : X.frames = { g with point := next } :: rest)
+    {o : ObjId} (holding : X.holding = [o]) (stored : m'.store = m.store) {fn j k : Nat} {b : Body Ty}
+    {node : Node Ty} (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (atNode : b.nodes[j]? = some node) (nextAt : R.nodeOf next = some (fn, k))
+    (edge : k ∈ node.succ ∨ node.back = some k) (atomic : b.hasAtomic = true) {x : String} {p : RPlace Ty}
+    {guard : List (RPlace Ty)} (only : node.evs = [.atomicBegin x p guard]) :
+    m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) := by
+  obtain ⟨before, _⟩ := atomicStackHolds C P Ty R m s st reach live hs
+  rw [hfr] at before
+  unfold ExitFacts.stackHolding at before
+  obtain ⟨f0, j0, b0, p0, h0, before⟩ := before
+  rw [point] at p0
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj p0)
+  rw [body] at h0
+  obtain rfl := Option.some.inj h0
+  simp only [atomic, ↓reduceIte] at before
+  obtain ⟨l, label⟩ : ∃ l, ExitFacts.labelAt b j = some l := by
+    unfold ExitFacts.labelAt
+    cases eq : (b.opensOnEntry[j]?).bind id with
+    | none => simp only [eq] at before
+    | some l => exact ⟨l, rfl⟩
+  have closed := StateLanding.closed_of_formed reach.1.2.1 body
+  obtain ⟨l', opened⟩ := StateLanding.closed_out closed atNode label
+  have now := opened
+  unfold Node.openAfter at now
+  rw [only] at now
+  obtain ⟨_, rfl⟩ := StateLanding.begin_open now
+  have there := StateLanding.label_next closed (StateLanding.edges_of_formed reach.1.2.1 body) atomic atNode
+    edge label opened
+  obtain ⟨after, _⟩ := atomicStackHolds C P Ty R m' s X reached ended own
+  rw [stack, holding] at after
+  unfold ExitFacts.stackHolding at after
+  obtain ⟨f0, j0, b0, p0, h0, after⟩ := after
+  have p0 : R.nodeOf next = some (f0, j0) := p0
+  rw [nextAt] at p0
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj p0)
+  rw [body] at h0
+  obtain rfl := Option.some.inj h0
+  simp only [atomic, ↓reduceIte] at after
+  unfold ExitFacts.labelAt at there
+  simp only [there] at after
+  obtain ⟨o', eq, saved, _⟩ := after
+  obtain rfl := (List.cons.inj eq).1
+  rw [stored] at saved
+  exact saved
+
 /-- A step of a strand whose atomic statement has begun and not taken
 effect. -/
 theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g : Frame P}
@@ -676,45 +742,8 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
         List.mem_filterMap.mpr ⟨.atomicBegin x p guard, by rw [only]; simp, rfl⟩⟩
     have atomic := StateLanding.atomic_of_binder binder
     -- the statement is open at the next node, whose binding names the object it holds
-    have saved : m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) := by
-      obtain ⟨before, _⟩ := atomicStackHolds C P Ty R m s st reach live hs
-      rw [hfr] at before
-      unfold ExitFacts.stackHolding at before
-      obtain ⟨f0, j0, b0, p0, h0, before⟩ := before
-      rw [point] at p0
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj p0)
-      rw [body] at h0
-      obtain rfl := Option.some.inj h0
-      simp only [atomic, ↓reduceIte] at before
-      obtain ⟨l, label⟩ : ∃ l, ExitFacts.labelAt b j = some l := by
-        unfold ExitFacts.labelAt
-        cases eq : (b.opensOnEntry[j]?).bind id with
-        | none => simp only [eq] at before
-        | some l => exact ⟨l, rfl⟩
-      have closed := StateLanding.closed_of_formed reach.1.2.1 body
-      obtain ⟨l', opened⟩ := StateLanding.closed_out closed atNode label
-      have now := opened
-      unfold Node.openAfter at now
-      rw [only] at now
-      obtain ⟨_, rfl⟩ := StateLanding.begin_open now
-      have there := StateLanding.label_next closed (StateLanding.edges_of_formed reach.1.2.1 body) atomic atNode
-        edge label opened
-      obtain ⟨after, _⟩ := atomicStackHolds C P Ty R _ s X reached ended own
-      rw [stack, holding] at after
-      unfold ExitFacts.stackHolding at after
-      obtain ⟨f0, j0, b0, p0, h0, after⟩ := after
-      have p0 : R.nodeOf next = some (f0, j0) := p0
-      rw [nextAt] at p0
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj p0)
-      rw [body] at h0
-      obtain rfl := Option.some.inj h0
-      simp only [atomic, ↓reduceIte] at after
-      unfold ExitFacts.labelAt at there
-      simp only [there] at after
-      obtain ⟨o', eq, saved, _⟩ := after
-      obtain rfl := (List.cons.inj eq).1
-      rw [stored] at saved
-      exact saved
+    have saved : m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) :=
+      effect_saved reach live hs hfr reached ended own stack holding stored point body atNode nextAt edge atomic only
     obtain ⟨t, decl, stateTy⟩ := binder_type reach mem hfr point body binder saved
     have wf : rangesWellFormed (commit n e).store = true := by
       rw [stored]
@@ -763,22 +792,7 @@ theorem _root_.Kernel.otherStepsShare : OtherStepsShare := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   rcases shape.mode with hm | ⟨g, rest, ids, next, hfr, hm, joins⟩ | ⟨g, rest, o, hd, seen, next, hfr, hm, _, waits⟩
-  · exfalso
-    apply hrow
-    refine ⟨hm, ?_⟩
-    obtain ⟨m'', e, hss⟩ := stepBy_next hfrom.2.2.2.1
-    obtain ⟨hend, ⟨st', hst', hcomp⟩, hexh⟩ := stepStrand_next_shape hss
-    obtain rfl := Option.some.inj (hfrom.2.2.1.symm.trans hst')
-    rw [stepStrand_row hend hst' hcomp hexh hp hm] at hss
-    have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-    unfold rowStep at hss
-    rw [hreach] at hss
-    cases hfr : st.frames with
-    | nil => simp [hfr] at hss
-    | cons f callers =>
-      cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
-      | stuck why => simp [hfr, hex] at hss
-      | ok store evs ctl => exact ⟨f, callers, store, evs, ctl, rfl, hex⟩
+  · exact (hrow ⟨hm, row_of_stepFrom hfrom hp hm⟩).elim
   · exact joining_shares hfrom hp hfr hm joins
   · exact atomic_shares hfrom hp hfr hm waits
 

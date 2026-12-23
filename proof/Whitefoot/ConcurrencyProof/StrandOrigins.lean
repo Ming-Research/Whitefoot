@@ -1410,9 +1410,11 @@ theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all :
         rw [frames, bg.mode] at hi
         cases hi
 
-theorem everyone_step {C : Type} [Code C P] {c : C} {env : Env} {src : StepSource} (inv : Inv m)
-    (all : Everyone m) (step : stepAt c env m src = some n) : Everyone n := by
-  have rel := stepAt_rel inv step
+/-- A step other than the host's termination is one of a strand that is
+there. -/
+theorem moved {C : Type} [Code C P] {c : C} {env : Env} {src : StepSource} (inv : Inv m)
+    (all : Everyone m) (step : stepAt c env m src = some n) :
+    src = .terminate ∨ ∃ x y, m.strand? src.concerns = some x ∧ Moved m n src.concerns x y := by
   cases src with
   | strand s =>
     simp only [stepAt] at step
@@ -1422,7 +1424,7 @@ theorem everyone_step {C : Type} [Code C P] {c : C} {env : Env} {src : StepSourc
     split at step
     · cases step
       obtain ⟨y, mv⟩ := own inv (all s x hs) hs raw
-      exact (mv.commits eff).everyone rel all hs
+      exact .inr ⟨x, y, hs, mv.commits eff⟩
     · cases step
   | host s =>
     simp only [stepAt] at step
@@ -1431,10 +1433,14 @@ theorem everyone_step {C : Type} [Code C P] {c : C} {env : Env} {src : StepSourc
       | none => simp [produceStep, hs] at step
       | some x =>
         obtain ⟨y, mv⟩ := produced (all s x hs) hs step
-        exact mv.everyone rel all hs
+        exact .inr ⟨x, y, hs, mv⟩
     · cases step
-  | terminate =>
-    simp only [stepAt] at step
+  | terminate => exact .inl rfl
+
+theorem everyone_step {C : Type} [Code C P] {c : C} {env : Env} {src : StepSource} (inv : Inv m)
+    (all : Everyone m) (step : stepAt c env m src = some n) : Everyone n := by
+  rcases moved inv all step with rfl | ⟨x, y, hs, mv⟩
+  · simp only [stepAt] at step
     split at step
     · unfold terminateStep at step
       split at step
@@ -1447,6 +1453,7 @@ theorem everyone_step {C : Type} [Code C P] {c : C} {env : Env} {src : StepSourc
         · cases step
       · cases step
     · cases step
+  · exact mv.everyone (stepAt_rel inv step) all hs
 
 theorem everyone_start {C : Type} [Code C P] (c : C) : Everyone (Machine.start c : Machine P) := by
   intro t y hy
@@ -1494,6 +1501,24 @@ theorem originsApart {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches 
 theorem frameLive {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) m)
     (hs : m.strand? s = some x) (hf : f ∈ x.frames) : f.act ∈ m.store.acts :=
   (everyone reach s x hs).live f.act (List.mem_append_left _ (List.mem_map_of_mem hf))
+
+/-- At a reached machine two strands that are there run in different
+origins. -/
+theorem runningApart {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) m)
+    (hs : m.strand? s = some x) (ht : m.strand? t = some y) (one : m.originOf s = m.originOf t) : s = t :=
+  have inv := inv_reaches reach (inv_start c)
+  ((everyone reach s x hs).origin inv hs).unique (one ▸ (everyone reach t y ht).origin inv ht) ⟨x, hs⟩ ⟨y, ht⟩
+
+/-- A strand a step adds is one its running origin started. -/
+theorem started {C : Type} [Code C P] {c : C} {env : Env} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) (live : src ≠ .terminate)
+    (ne : t ≠ src.concerns) (absent : m.strand? t = none) (here : n.strand? t = some y) :
+    ∃ j, t = m.originOf src.concerns ++ [j] := by
+  obtain ⟨_, _, _, mv⟩ := (moved (inv_reaches reach (inv_start c)) (everyone reach) step).resolve_left live
+  rcases mv.others t y ne here with old | ⟨_, j, _, e⟩
+  · rw [absent] at old
+    cases old
+  · exact ⟨j, e⟩
 
 end StrandOrigins
 end Kernel

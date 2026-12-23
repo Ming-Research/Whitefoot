@@ -391,12 +391,21 @@ def alikeB (m n : Machine P) : Bool :=
     ((m.trace.toList ++ n.trace.toList).map (·.strand)).all fun s =>
       eventsAlikeB (strandEvents m.trace s) (strandEvents n.trace s)
 
+/-- The host's termination has come at none of the places of the order of host
+effects that the steps from `m` to `ma` and to `mb` together take. -/
+def terminationClear (u : Env) (m ma mb : Machine P) : Bool :=
+  (List.range (((stepEvents m ma).filter Event.host).length + ((stepEvents m mb).filter Event.host).length)).all
+    fun i => !terminatesBy u (m.hostDone + i)
+
 /-- `StepsExchangeDiamond` at one machine, under every order open, with `ind`
-for the independence of two labels. -/
-def diamondBy (ind : StepLabel → StepLabel → Bool) (c : C) (u : Env) (m : Machine P) : Bool :=
+for the independence of two labels; with `terminated`, also of two steps
+between which the host's termination comes, of which the statement says
+nothing. -/
+def diamondBy (ind : StepLabel → StepLabel → Bool) (c : C) (u : Env) (m : Machine P)
+    (terminated : Bool := false) : Bool :=
   let steps := stepsFrom c u m
   steps.all fun (a, ma) => steps.all fun (b, mb) =>
-    a == b || !ind (stepLabelOf m ma a) (stepLabelOf m mb b) ||
+    a == b || !(terminated || terminationClear u m ma mb) || !ind (stepLabelOf m ma a) (stepLabelOf m mb b) ||
       match stepAt c u ma b, stepAt c u mb a with
       | some mab, some mba =>
         labelAlikeB (stepLabelOf ma mab b) (stepLabelOf m mb b) && labelAlikeB (stepLabelOf mb mba a) (stepLabelOf m ma a) &&
@@ -422,7 +431,8 @@ def sequenceBy (ind : StepLabel → StepLabel → Bool) (c : C) (u : Env) (m : M
 def sequenceAt (c : C) (u : Env) (m : Machine P) : Bool := sequenceBy independentB c u m
 
 /-- The corrected definitions fit each other at one machine: of two
-independent steps possible there, each leaves what the other reads in
+independent steps possible there between which the host's termination does not
+come (`terminationClear`), each leaves what the other reads in
 agreement (`ReadsAgree`), so `FrameRepeats` gives each after the other; and of
 two taken one after the other, the second reads alike before the first, and
 the first after the second. -/
@@ -430,7 +440,7 @@ def readsKeptAt (c : C) (u : Env) (m : Machine P) : Bool :=
   let steps := stepsFrom c u m
   steps.all fun (a, ma) =>
     steps.all (fun (b, mb) =>
-      a == b || !independentB (stepLabelOf m ma a) (stepLabelOf m mb b) ||
+      a == b || !terminationClear u m ma mb || !independentB (stepLabelOf m ma a) (stepLabelOf m mb b) ||
         (readsAgreeB u m ma mb b.concerns && readsAgreeB u m mb ma a.concerns)) &&
     (stepsFrom c u ma).all fun (b, m₂) =>
       a == b || !independentB (stepLabelOf m ma a) (stepLabelOf ma m₂ b) ||
@@ -464,14 +474,13 @@ def respectsAt (c : C) (u : Env) (m : Machine P) : Bool :=
       | _, _ => true
 
 /-- The exchange statements at every state of every interleaving of `c`
-under `env` with every order open, of code no execution of which has a stuck
-strand or a race (`Good`), with `FrameRepeats` one step apart and that
-independent steps keep what each other reads. -/
+under `env` with every order open, with `FrameRepeats` one step apart and that
+independent steps keep what each other reads. The code need not be safe
+(`Fixtures/ExchangeUnsafe.lean` runs the form on code that is not). -/
 def exchangesHold (c : C) (env : Env) (fuel : Nat) : Bool :=
   let u := env.unordered
-  Probe.Determinism.safe c u fuel &&
-    (statesOf c u fuel).all fun m => diamondAt c u m && sequenceAt c u m && respectsAt c u m &&
-      frameRepeatsAt c u m && readsKeptAt c u m
+  (statesOf c u fuel).all fun m => diamondAt c u m && sequenceAt c u m && respectsAt c u m &&
+    frameRepeatsAt c u m && readsKeptAt c u m
 
 /-- The pairs of independent steps of different sources at one state. -/
 def independentPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
@@ -489,9 +498,10 @@ def independentPairs (c : C) (u : Env) (fuel : Nat) : Nat :=
 #guard exchangesHold (guardOnWord true) {} 20
 #guard exchangesHold localWrite takeAll 16
 -- `twoHosts` under its members' host outcomes: with `takeAll`'s, which are
--- the unit value, its root's exit reads no code and is stuck, and no state is
--- `Good`.
+-- the unit value, its root's exit reads no code and is stuck, and the
+-- statements hold all the same.
 #guard !Probe.Determinism.safe twoHosts takeAll.unordered 16
+#guard exchangesHold twoHosts takeAll 16
 #guard exchangesHold twoHosts { memberOrder with overlap := fun _ _ => true } 16
 #guard exchangesHold hostAccumulate takeAll 16
 -- The forms compare pairs: each script but the in-order `reduction` has

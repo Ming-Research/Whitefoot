@@ -743,7 +743,7 @@ RowCallApart L4 proved rowCallApart
 # StepSharesCalls.lean, StepSharesReturns.lean, StepSharesWaits.lean (a join,
 # an atomic begin, a waiting strand) and StepSharesOwed.lean.
 # SharesReached.lean gives both invariants at every reached machine from the
-# frame invariant's step obligations that stay open below.
+# frame invariant's step obligation that stays open below, a return's.
 OwedStepShares L4 proved owedStepShares
 GotoStepShares L4 proved gotoStepShares
 ScopeExitStepShares L4 proved scopeExitStepShares
@@ -934,37 +934,27 @@ OwedObjectReleaseAgrees L4 proved owedObjectReleaseAgrees
 OwedDiscardAgrees L4 proved owedDiscardAgrees
 OwedDropAgrees L4 proved owedDropAgrees
 
-# #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
-# and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
-# statement about the step of a strand that joins, and #1223 about the steps
-# of a strand whose atomic statement has begun. #1811 proves it for every
-# program
-OtherStepsAgree L4 open
+# #1811 OwnProofs/OtherSteps.lean, the steps of a strand that waits at a join
+# or at an atomic statement
+OtherStepsAgree L4 proved otherStepsAgree
+# #819 OwnProofs/Calls.lean, block F's part 1
 HostStepsAgree L4 proved hostStepsAgree
 HostStepsShare L4 proved hostStepsShare
 
-# #1221 the steps that start and join a strand (OwnProofs/Interface.lean).
-# #1799 startStepAgrees_of_obligations (OwnProofs/StartStep.lean) gives the
-# start from RowEventsAgreeShared and OtherStrandsAgree, for every program.
-# #1514 proves the two premises, and #1811 closes the row.
-StartStepAgrees L4 open
-# #1799 joinStepAgrees_of_obligations (OwnProofs/RowStatements.lean) gives this
-# from OtherStrandsAgree, for every program. #1514 proves the premise, and
-# #1811 closes the row.
-JoinStepAgrees L4 open
+# #1221 the steps that start and join a strand (OwnProofs/Interface.lean),
+# #1799 proved from RowEventsAgreeShared and OtherStrandsAgree
+# (OwnProofs/StartStep.lean, OwnProofs/RowStatements.lean), and closed in
+# OwnProofs/OtherSteps.lean
+StartStepAgrees L4 proved startStepAgrees
+JoinStepAgrees L4 proved joinStepAgrees
 
 # #1223 the steps that share a handle and begin and complete an atomic
-# statement (OwnProofs/Interface.lean).
-# #1799 shareStepAgrees_of_obligations (OwnProofs/ShareStep.lean) gives the
-# share from RowEventsAgreeShared and OtherStrandsAgree, for every program.
-# #1514 proves the two premises, and #1811 closes the row.
-ShareStepAgrees L4 open
-# #1799 atomicBeginStepAgrees_of_obligations and
-# atomicEndStepAgrees_of_obligations (OwnProofs/RowStatements.lean) give these
-# from RowEventsAgreeShared and OtherStrandsAgree, for every program. #1514
-# proves the two premises, and #1811 closes the rows.
-AtomicBeginStepAgrees L4 open
-AtomicEndStepAgrees L4 open
+# statement (OwnProofs/Interface.lean), #1799 proved from the same two
+# (OwnProofs/ShareStep.lean, OwnProofs/RowStatements.lean), and closed in
+# OwnProofs/OtherSteps.lean
+ShareStepAgrees L4 proved shareStepAgrees
+AtomicBeginStepAgrees L4 proved atomicBeginStepAgrees
+AtomicEndStepAgrees L4 proved atomicEndStepAgrees
 
 # #929 OwnProofs/Cover.lean, block F's part 2
 WritesUnderRow L4 proved writesUnderRow
@@ -1035,12 +1025,11 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # #1039 OwnProofs/HandlesAtEnd.lean, clause 2
 # releasedExactlyOnce_of_obligations (OwnProofs/HandlesAtEnd.lean) gives the
 # statement from the agreement of the machines a run reaches. The row waits
-# for the frame proofs still open above: returns (#1797), the steps of waiting
-# strands with the rows of starts, joins, shares and atomic steps (#1811), and
-# their composition (#814).
+# for the frame proofs still open above: returns (#1797), and their
+# composition (#814).
 ReleasedExactlyOnce L4 open
 
-# #814 FramesAgree from the obligations above that stay open
+# #814 FramesAgree from ReturnAgrees, which stays open
 # (framesAgree_of_agreeing, OwnProofs/SharesReached.lean)
 FramesAgree L4 open
 
@@ -1099,6 +1088,12 @@ FrameFromEvents L12 proved frameFromEvents
 FrameWrites L12 proved frameWrites
 FrameRecords L12 proved frameRecords
 
+# #1873 ConcurrencyProof/StepActs.lean and ConcurrencyProof/StepCounts.lean: what
+# the exchange of two steps (ConcurrencyProof/StepSquare.lean) rests on besides
+# the frame statements
+FrameActivationsExist L12 proved frameActivationsExist
+StepCountsFromEvents L12 proved stepCountsFromEvents
+
 # #827 ConcurrencyProof/Invariants.lean
 MembersJoinedByStarter L12 proved membersJoinedByStarter
 HolderPrefixesMembers L12 proved holderPrefixesMembers
@@ -1127,8 +1122,10 @@ ChapterTwelveRaceFree L12 open
 # #832 ConcurrencyProof/Exchange.lean
 StepsExchange L12 open
 StepsExchangeDiamond L12 open
-AlikeRespectsSteps L12 proved alikeRespectsSteps
 OrdersReadBack L12 open
+
+# #778, with part L1's SameRespectsSteps
+AlikeRespectsSteps L12 proved alikeRespectsSteps
 
 # #833 ConcurrencyProof/Serial.lean
 SerialMatchesInOrder L12 open
