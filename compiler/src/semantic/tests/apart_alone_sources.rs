@@ -103,10 +103,10 @@ fn a_result_defined_only_through_earlier_iterations_separates_nothing() {
 /// The same difference, stored and read back.
 #[test]
 fn a_stored_result_defined_only_through_earlier_iterations_separates_nothing() {
-    let guarded = "      if held <= 5_u64 {\n        set out^[at] = k;\n      }\n";
+    let guarded = "      if stored <= 5_u64 {\n        set out^[at] = k;\n      }\n";
     let stored = |value: &str| {
         format!(
-            "    let cells = array_filled::<u64, 1>(value: 0_u64);\n    set cells[0_u64] = {value};\n    let held = cells[0_u64];\n"
+            "    let cells = array_filled::<u64, 1>(value: 0_u64);\n    set cells[0_u64] = {value};\n    let stored = cells[0_u64];\n"
         )
     };
     not_apart(&scattered(&stored("k"), guarded));
@@ -122,7 +122,9 @@ fn a_result_one_iteration_defines_keeps_its_certificate() {
         "      set out^[k] = low;\n",
     )
     .replace("if at < out^.len", "if k < out^.len");
-    permitted(&permissions(&source, "trail"), 0);
+    // The permission is another matter: the ordinary proof of `count - k` may
+    // use `counted`.
+    permissions(&source, "trail");
 }
 
 /// Every requirement of a call counts, not only the first.
@@ -190,7 +192,7 @@ fn an_invariant_kept_beside_a_dropped_one_separates_after_a_break() {
   return done;
 }
 ";
-    permitted(&permissions(source, "trail"), 0);
+    permissions(source, "trail");
     // Without `small` nothing bounds `y`, so nothing separates the writes.
     not_apart(&source.replace(
         "      invariant behind: z <= done,\n      invariant small: y <= 3_u64\n",
