@@ -350,7 +350,7 @@ private def observed (src : Program) (sameTypes : Bool) : Bool :=
 -- a different type in each callee [FN-2].
 private def withHolder : Program :=
   let d : DeclView := {
-    kind := .struct, name := "Holder", generic := true, site := cat 40 50,
+    kind := .struct, name := "Holder", site := cat 40 50,
     header := { generics := [{ name := "action", kind := "fn", fnSig := some unitSig }] } }
   let c := { callW (here "Holder") (cat 205 215) with bare := [[.fnArg (here "work") 0]] }
   atOneSite [.decl d] [letCall "h" c (cat 202 216)]

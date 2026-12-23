@@ -227,7 +227,7 @@ def Description.judged (d : Description) (alter : Body Ty → Body Ty := id) : J
     copy
     typed := callsTyped d.cells [b]
     pairs := (exchangePairs (entryState b) (d.place d.first) (d.place d.second)).map fun x =>
-      judgeLoc c.tc c.proves x.1 x.2
+      exchangeVerdict c.tc c.proves x.1 x.2
     apart := programArgsApart d.cells pr [b]
     op11 := (programOp11 d.cells pr (fun _ _ _ => copy) [b]).map fun (k, v) => (k, siteOf v) }
 
@@ -275,12 +275,14 @@ body with its row, which part L6 does [EFF-1], so the source has no report. -/
 #eval expect "the second target left out of the row" { besideField with row := [("a", [])] }.judged
   { pairs := [.overlap], apart := false, op11 := [((0, 0, 0), some "OP-11 at exchange")] }
 
-/-! ## An entry of a map with a local [TYPE-12]
+/-! ## Entries of a map [TYPE-12, OWN-7]
 
-The fixtures of the abstract machine have no map, so this case is judged and
-not run. Two subscripts of one `Entries` overlap [TYPE-12], so an entry is
-exchanged with a local, an `Option` of the value type as an entry is. The key set that selects the entries is a local's, or
-lies in an entry of the map itself. -/
+The fixtures of the abstract machine have no map, so these cases are judged
+and not run. An entry is exchanged with a local, an `Option` of the value type
+as an entry is; the key set that selects the entry is a local's, or lies in an
+entry of the map itself. Two entries are exchanged whichever keys or key sets
+select them, though nothing tells their keys apart; an entry under a key and
+one below a key set begin places of different kinds and are not. -/
 
 private def groupTy := Ty.named (.program Kernel.bundleModule "Group") [] [] []
 private def mapTy := Ty.prelude "ConcurrentHashMap" [groupTy]
@@ -309,6 +311,29 @@ private def entryExchanged (inside entryFirst : Bool) : List Bool :=
   [formed.isEmpty, evTyped c.tc [c.body] 0 c.body (.swap p q), (evStep c s (.swap p q)).2.isEmpty,
     argumentsApart c s (.swap p q), (judgeOp11 (exchangeOf c false s p q)).accepts]
 
+/-- `entryExchanged`'s five answers for the exchange of two entries of `m`,
+where `many` says of each whether it is an entry of a key set's selection or
+the entry under one key. -/
+private def entriesExchanged (many : Bool × Bool) : List Bool :=
+  let c : Ctx Ty := {
+    tc := groupCells
+    body := {
+      params := [("m", mapTy, .own), ("keys", keySetTy, .own), ("others", keySetTy, .own)]
+      locals := [("entries", entriesTy, .ref), ("rest", entriesTy, .ref)] }
+    node := 0
+    pr := fun _ q => match q with
+      | .ltLen .. | .variant .. => true
+      | _ => false }
+  let m : RPlace Ty := ⟨.binding "m", []⟩
+  let entry := fun (selected : Bool) (r : String) (k : Sym) =>
+    if selected then (⟨.binding r, [.deref, .index entriesTy k]⟩ : RPlace Ty) else m.extend [.key k]
+  let (p, q) := (entry many.1 "entries" 8, entry many.2 "rest" 9)
+  let (s, first) := evStep c (entryState c.body) (.formEntries "entries" m ⟨.binding "keys", []⟩ 6)
+  let (s, second) := evStep c s (.formEntries "rest" m ⟨.binding "others", []⟩ 7)
+  [first.isEmpty && second.isEmpty, evTyped c.tc [c.body] 0 c.body (.swap p q),
+    (evStep c s (.swap p q)).2.isEmpty, argumentsApart c s (.swap p q),
+    (judgeOp11 (exchangeOf c false s p q)).accepts]
+
 /-! ## OP-11 at the exchanges the machine runs
 
 `programOp11` over the bodies of `ExchangeRuns.lean`, whose types are the
@@ -320,6 +345,10 @@ open OwnFixture OwnCounter
 #eval expectEq "an entry exchanged with a local"
   ([(false, false), (false, true), (true, false), (true, true)].map fun (inside, first) => entryExchanged inside first)
   (List.replicate 4 (List.replicate 5 true))
+
+#eval expectEq "two entries of one map exchanged"
+  ([(true, true), (false, false), (true, false), (false, true)].map entriesExchanged)
+  (List.replicate 2 (List.replicate 5 true) ++ List.replicate 2 [true, true, true, false, false])
 
 private def op11Of (L : Lowered) (tc : TypeCells T := OwnFixture.cells) : List ((Nat × Nat × Nat) × Option String) :=
   let copyAt := fun (fn j k : Nat) =>
