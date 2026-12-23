@@ -35,6 +35,7 @@ use crate::{DeclarationId, NodePath};
 use super::with_semantics;
 
 mod adversarial;
+mod held_facts;
 mod named;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";

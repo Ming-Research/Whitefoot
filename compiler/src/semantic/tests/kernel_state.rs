@@ -1845,6 +1845,48 @@ fn a_write_through_a_reference_to_either_target_renews_both_states() {
     }
 }
 
+/// [SHARE-2, EFF-5, STATE-1] a call writes one target through its row, in a
+/// loop or not: where the targets may be one object, the other's state is a
+/// new value.
+#[test]
+fn a_call_that_writes_one_target_renews_the_others_state() {
+    let call = "    stir(c: t);\n";
+    let looped = "    for (i in 0_u64..3_u64) {\n      stir(c: t);\n    }\n";
+    for write in [call, looped] {
+        let items = format!(
+            "fn stir(c: &Counter) -> result: unit writes(c.count) {{\n  set c^.count = 7_u8;\n  return unit;\n}}\n\nfn probe(left: Shared<Counter>, right: Shared<Counter>) -> result: u8 pure waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {{\n    set a = u^.count;\n{write}    set b = u^.count;\n  }}\n  return b;\n}}\n"
+        );
+        held_reads(&items, "probe", |state, reads| {
+            let [before, after] = reads.as_slice() else {
+                panic!("two reads: {reads:?}");
+            };
+            assert_ne!(before, after, "{write}: {:?}", state.node(*after));
+        });
+    }
+}
+
+/// [SHARE-2, STATE-1] two entry targets on two handles may be one entry, the
+/// handles one map and the keys one key: a write of one entry leaves the
+/// other a new value.
+#[test]
+fn a_write_of_one_held_entry_renews_another() {
+    let read = |into: &str| {
+        format!("    match u^ {{\n      Some(value: v) => {{\n        set {into} = v^;\n      }}\n      None() => {{\n      }}\n    }}\n")
+    };
+    let items = format!(
+        "fn probe(left: Shared<ConcurrentHashMap<u8>>, right: Shared<ConcurrentHashMap<u8>>, k: &[u8], l: &[u8]) -> result: u8 reads(k), reads(l) waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left[k], u = &right[l] {{\n{}    set t^ = Some<u8>(value: 9_u8);\n{}  }}\n  return b;\n}}\n",
+        read("a"),
+        read("b"),
+    );
+    held_reads(&items, "probe", |_, reads| {
+        let half = reads.len() / 2;
+        assert!(half > 0 && reads.len() % 2 == 0, "the same reads twice: {reads:?}");
+        for (before, after) in reads[..half].iter().zip(&reads[half..]) {
+            assert_ne!(before, after);
+        }
+    });
+}
+
 // Adversarial tests: each checks a value of the table against what the
 // operation or rule it cites makes the program hold, by evaluating the
 // table's conditional values under concrete subscripts.

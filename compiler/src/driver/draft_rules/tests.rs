@@ -12,6 +12,7 @@ mod corners;
 mod effect_order;
 mod joined_references;
 mod misplaced_types;
+mod node_forms;
 mod node_limit;
 mod refusals;
 mod relation_subscripts;

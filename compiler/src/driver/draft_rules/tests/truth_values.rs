@@ -92,3 +92,23 @@ fn draft_rules_refuse_a_domain_query_as_a_variant_atoms_operand() {
     assert!(format!("{failure}\n").contains("\n  condition: 2\n  reason: NotAVariant\n"), "{failure}");
     assert_eq!(cited, "fits is True", "{failure}");
 }
+
+/// [REL-2, REL-5] an operation's result is a value a guard's variant atom may
+/// test, and condition 5 keys the variant by that value as it is written: one
+/// comparison cannot be both true and not, and two comparisons can.
+#[test]
+fn draft_rules_test_a_float_comparisons_result_in_a_guard() {
+    let near = |guards: &str| {
+        probe(&format!(
+            "  define ok = fge(v, 0.0_f64);\n  define again = fge(v, 0.0_f64);\n  define high = fge(v, 1.0_f64);\n  requires forall near(q in 0_u64..4_u64) when {guards};\n"
+        ))
+    };
+    assert_accepted(&near("ok is True: q <= x"), RuleSet::Draft);
+    assert_accepted(&near("ok is not True: high is True"), RuleSet::Draft);
+    for conclusion in ["ok", "again"] {
+        let source = near(&format!("ok is not True: {conclusion} is True"));
+        let (failure, _) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+        assert!(format!("{failure}\n").contains("\n  condition: 5\n  reason: ConflictingVariants\n"), "{failure}");
+    }
+}
