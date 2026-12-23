@@ -1057,14 +1057,14 @@ fn main() -> status: std::process::ExitStatus pure {
     let (expected, _, _) = effect_mismatch(&source.replace("ROW", "reads(spare), writes(window)"));
     assert_eq!(
         expected,
-        "reads(window[from]), reads(window.len), writes(window[to])"
+        "reads(window.len), reads(window[from]), writes(window[to])"
     );
     assert_complete(source.replace("ROW", &expected).as_bytes());
 }
 
 /// Recursive writes widen to the complete argument suffix in their category,
 /// subsume reads below it, retain sibling writes and the dispatch read above
-/// them, and leave a different parameter's entry in EFF-1 written order.
+/// them, and stand in EFF-1's order: by parameter, then by the path's bytes.
 #[test]
 fn a_recursive_write_repair_is_canonical_and_carries_out_eff2() {
     let source = r#"enum Node {
@@ -1091,7 +1091,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let (expected, missing, extra) = effect_mismatch(source);
     assert_eq!(
         expected,
-        "reads(root.inner), reads(value), writes(root.inner.Leaf.byte), writes(root.inner.Branch.next)"
+        "reads(root.inner), reads(value), writes(root.inner.Branch.next), writes(root.inner.Leaf.byte)"
     );
     assert_eq!(
         missing,

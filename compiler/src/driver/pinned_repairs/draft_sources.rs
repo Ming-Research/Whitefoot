@@ -74,7 +74,7 @@ fn main() -> status: std::process::ExitStatus pure {
   high: u64;
 }
 
-fn append_and_zero(span: &Span, rows: &Slots<u8, 8>) -> result: unit writes(span.low) contract {
+fn append_and_zero(span: &Span, rows: &Slots<u8, 8>) -> result: unit writes(span.high), writes(span.low) contract {
   requires rows^.len < rows^.cap;
 } {
   set span^.low = 0_u64;
