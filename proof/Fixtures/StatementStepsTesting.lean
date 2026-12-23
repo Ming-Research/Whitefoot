@@ -16,7 +16,10 @@ const is selected by its value [GRAM-12, CONST-2], and a call that makes an
 object gives its handle to whatever takes the call's value [EXEC-2].
 
 The programs with shared objects run under the first concurrent case's
-setting, whose types have handles, and the others under the fragment's. Each
+setting, whose types have handles, and the others under the fragment's. The
+stand-in derivation reads no value past a write beside it and no field of a
+call's result (`IntervalTheory.readTerm`), so what a postcondition says of one
+result, and which places an exchange leaves alone, are read from the state. Each
 control changes one step of the code, or drops one edge of it, and is found.
 -/
 
@@ -26,21 +29,18 @@ open Kernel Fixture
 
 /-- A program, the bindings that own a value a release takes, the values
 bindings of `main` hold in its run, each by its name and its statement, and
-values the state at a statement does and does not derive for a binding. -/
+values the state at a statement does not derive for a binding. -/
 private structure Trial where
   what : String
   text : String
   owned : List String := []
   holds : List (String × SPos × Int) := []
-  derives : List (SPos × String × Int) := []
   stale : List (SPos × String × Int) := []
 
 private def Trial.failures (t : Trial) : List String :=
   problems t.what t.text (prm := releasing t.owned) ++ unfinished t.what t.text (releasing t.owned) ++
     (t.holds.filterMap fun (x, pos, n) =>
       if endHolds t.text x pos n then none else some s!"{t.what}: {x} never holds {n}") ++
-    (t.derives.filterMap fun (pos, x, n) =>
-      if derivedValues t.text pos x [n] == [n] then none else some s!"{t.what}: the state at {pos} does not derive {x} = {n}") ++
     t.stale.filterMap fun (pos, x, n) =>
       if (derivedValues t.text pos x [n]).isEmpty then none else some s!"{t.what}: the state at {pos} derives {x} = {n}"
 
@@ -64,12 +64,15 @@ private def halvesDecl := fnText "halves(n: u64) -> (a: u64, b: u64) pure" ["ret
 
 private def listUsed := program halvesDecl ["  let (a, b) = halves(n: 6_u64);", "  let c = a +wrap b;", "  let y = c;"]
 
+private def ensured := program
+  "fn halves(n: u64) -> (a: u64, b: u64) pure contract {\n  ensures b == 4_u64;\n} {\n  return n, 4_u64;\n}\n\n"
+  ["  let (c, d) = halves(n: 6_u64);", "  let y = d;"]
+
 private def lists : List Trial := [
   { what := "results used in an operation", text := listUsed, holds := [("a", [0], 6), ("b", [0], 4), ("y", [2], 10)] },
   { what := "postcondition on the second result"
-    text := program "fn halves(n: u64) -> (a: u64, b: u64) pure contract {\n  ensures b == 4_u64;\n} {\n  return n, 4_u64;\n}\n\n"
-      ["  let (c, d) = halves(n: 6_u64);", "  let y = d;"]
-    holds := [("y", [1], 4)], derives := [([1], "d", 4)], stale := [([1], "c", 4)] },
+    text := ensured
+    holds := [("y", [1], 4)], stale := [([1], "c", 4)] },
   { what := "list returned with a release", owned := ["keep"]
     text := program (tokenDecl ++ fnText "kept(n: u64) -> (a: u64, b: u64) pure"
         [keep, "let m = keep.mark;", "return n +wrap 1_u64, m;"])
@@ -84,6 +87,29 @@ private def lists : List Trial := [
     holds := [("b", [0, 0, 0], 4), ("y", [1], 1)] }]
 
 #eval report "result lists" lists
+
+/-- The state at a statement of `main`. -/
+private def stateAt (tree : Tree) (pos : SPos) : Option (State (sourceStateSettingOf (typeDeclsOf tree))) :=
+  (Kernel.statesOf (symOf tree) srcDerives).lookup { fn := "main", pos }
+
+/-- The numbers the facts of the state at `pos` make a field of a call's
+result equal to, where the binding `x` holds the value read from that field. -/
+private def statedOf (text : String) (pos : SPos) (x : String × SPos) : List Int :=
+  (treeOf text).toList.flatMap fun tree => (stateAt tree pos).toList.flatMap fun st =>
+    let field : Option (String × String) := do
+      let ver ← st.rootVer (binderName x.1 x.2)
+      let .ver (.value v) := (← st.node? ver).kind | none
+      let .val (.read list [.field f]) := (← st.node? (st.canon v)).kind | none
+      let .ver (.value given) := (← st.node? list).kind | none
+      return (st.canon given, f)
+    st.facts.filterMap fun a =>
+      match a.stated with
+      | .rel (.cmp .eq (.field (.name given) f) (.lit _ _ n)) => if a.plain && field == some (given, f) then some n else none
+      | _ => none
+
+-- The postcondition `b == 4` is a fact about the second binding's value alone.
+#guard statedOf ensured [1] ("d", [0]) == [4]
+#guard statedOf ensured [1] ("c", [0]) == []
 
 /-! ## Propagations [ERR-3] -/
 
@@ -150,7 +176,11 @@ private def starts : List Trial := [
 
 #eval report "whole-statement starts" starts
 
-/-! ## The exchange [OP-11] -/
+/-! ## The exchange [OP-11]
+
+Most trials exchange numbers, each read after it. OP-11 rejects an exchange of
+copy places, which neither the rows nor the code judges, and their steps are
+those of owned places, which the first trial exchanges. -/
 
 private def swapped (place other : String) := s!"  swap(first: &{place}, second: &{other});"
 private def scalars := ["  let a = 1_u64;", "  let b = 2_u64;"]
@@ -172,7 +202,12 @@ private def elementsInLoop := program "" (array ++ thrice [swapped "v[0_u64]" "v
 private def fields := program threeDecl ([three, swapped "p.left" "p.right"] ++ reads "p.left" "p.right" ++
   ["  let m = p.mid;", "  let e = m;"])
 
+private def elements := program "" (array ++ [swapped "v[0_u64]" "v[2_u64]"] ++ reads "v[0_u64]" "v[2_u64]" ++
+  ["  let m = v[1_u64];", "  let e = m;"])
+
 private def exchanges : List Trial := [
+  crossed "two owned bindings" (program tokenDecl (["  let a = Token(number: 1_u64, mark: 3_u64);",
+    "  let b = Token(number: 2_u64, mark: 4_u64);", swapped "a" "b"] ++ reads "a.number" "b.number")) 3,
   crossed "two bindings" (program "" (scalars ++ [swapped "a" "b"] ++ reads "a" "b")) 3,
   crossed "two bindings, the exchange bound" (program "" (scalars ++ ["  let u = swap(first: &a, second: &b);"] ++ reads "a" "b")) 3,
   crossed "two bindings, the exchange delivered" (program "" (scalars ++ ["  let u = if a == 1_u64 {",
@@ -183,13 +218,36 @@ private def exchanges : List Trial := [
     reads "p.left" "q.left")) 5,
   { what := "one place twice", holds := [("y", [2], 1)]
     text := program "" ["  let a = 1_u64;", swapped "a" "a", "  let y = a;", "  let w = y;"] },
-  { crossed "two fields of one struct" fields 2 with derives := [([6], "m", 7)] },
+  crossed "two fields of one struct" fields 2,
   crossed "two fields of one struct in a loop" fieldsInLoop 2,
-  { crossed "two elements" (program "" (array ++ [swapped "v[0_u64]" "v[2_u64]"] ++ reads "v[0_u64]" "v[2_u64]" ++
-      ["  let m = v[1_u64];", "  let e = m;"])) 4 with derives := [([8], "m", 7)] },
+  crossed "two elements" elements 4,
   crossed "two elements in a loop" elementsInLoop 4]
 
 #eval report "exchanges" exchanges
+
+/-- The places of a root the calls before a statement of `main` give new
+values, a literal subscript as its number. -/
+private def callsWrite (text : String) (pos : SPos) (root : String) : List (List String) :=
+  (treeOf text).toList.flatMap fun tree => (stateAt tree pos).toList.flatMap fun st =>
+    st.nodes.filterMap fun n =>
+      match n.kind with
+      | .ver (.region _ _ src row) =>
+        if src.root != root || row.selection != .whole then none
+        else (st.singleTarget src.ref).map fun t => pathText ((t.path ++ row.path ++ row.suffix).map fun (s : SStep) =>
+          match s with
+          | .index i => (match st.termOf i with | .lit _ _ z => .index (toString z) | _ => .index i)
+          | s => s)
+      | _ => none
+
+-- An exchange in a straight program writes its two places and no third place
+-- of their root, whose value stays the one it held [OP-11, STATE-3].
+#eval show IO Unit from do
+  let only := fun (what text : String) (pos : SPos) (root : String) (places : List (List String)) =>
+    let got := callsWrite text pos root
+    expect s!"{what}: the exchange writes {got}, not {places}" (got.length == places.length && places.all got.contains)
+  let bad := only "two fields of one struct" fields [2] (binderName "p" [0]) [[".left"], [".right"]] ++
+    only "two elements" elements [4] (binderName "v" [0]) [["[0]"], ["[2]"]]
+  unless bad.isEmpty do throw (IO.userError (" | ".intercalate bad))
 
 #eval show IO Unit from do
   let listed := fun (text : String) (loop : SPos) (writes : List (String × List String)) =>
