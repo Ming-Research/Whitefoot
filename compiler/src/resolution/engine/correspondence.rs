@@ -496,9 +496,9 @@ fn push_use(usage: &LexicalUseRecord, tokens: &mut Vec<Token>, scope: &Scope) {
             return;
         }
         // An erased `define` used where `walk` does not expand it, as under
-        // `entry` or in `held`, still compares as what it defines. A `define`
-        // of one name is that name; any other is bracketed as a `define`.
-        // Whether the form is admitted is its own rule's question.
+        // `entry`, still compares as what it defines. A `define` of one name
+        // is that name; any other is bracketed as a `define`. Whether the
+        // form is admitted is its own rule's question.
         if let Some(expansion) = scope.expansions.get(&declaration) {
             if let [
                 Token::Open(Production::Atom),
