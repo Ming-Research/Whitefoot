@@ -12194,14 +12194,17 @@ and `refsAt`, `reachableWellFormed` (the store's roots have distinct keys),
    (`exit_other`), so `t`'s stack agrees at the machine before the step
    (`AllAgree`) and the stack lemma moves it to the machine after.
 
-**The writeback condition of #930.** `CallEntryAgrees` and `ReturnAgrees`
-are still open on main, and this proof does not use them. It reads of a
+**The writeback condition of #930.** This proof uses neither
+`CallEntryAgrees` nor `ReturnAgrees`. It reads of a
 waiting caller only what `waitsHeld` reads, the entry copies and prepared
 arguments of the caller's activation and of the activation above it, both
 activations of `t` (`waitsHeld_congr`), and the saved destinations in the
-frame records of `t`, which the step leaves as they were. So the check that
-#930's writeback condition adds no dependence on another strand is not yet
-made against a merged statement; it has to be made when #930 merges.
+frame records of `t`, which the step leaves as they were. At a call's entry
+the writeback condition adds no dependence on another strand:
+`callEntryAgrees` holds of every program and takes the other strands' frames
+from `otherStrandsAgree`. That theorem covers the other strands at a return's
+step too, but `ReturnAgrees` is open: its proof is of sequential programs
+only, and #1797 has the resumed caller's frame in the others.
 
 **Not done.** No fixture was added that makes two strands hold one object
 and shows `t` then disagreeing; the plan made it optional. The exclusion
@@ -13913,8 +13916,8 @@ from a machine that no longer exercises the fault.
   `OwnProofs/RowNext.lean` directly. `CreateStepAgrees` uses both waiting
   obligations and the lemmas of `OwnProofs/RowCreate.lean`.
   Its `created_frame` judges the running frame at the two writes. The new
-  object is none the strand holds (`WaitingCreate.unheld`, from the count
-  before the row), so no root the frame reads changes at the first write.
+  object is none the strand holds (`Hold.unheld` in `ExitHolding.lean`, from the
+  count before the row), so no root the frame reads changes at the first write.
   `RowControl.handle_receiver` gives the conditions on the handle's binding,
   and `passedRefsOutside` comes from the frame's agreement after the row.
   That older frames cannot select the handle's binding is the separate
@@ -14079,7 +14082,9 @@ argument. `UpdatePush.writeSelections` asks the call proof for the
 selections and soundness of that comparison. For a consumption it
 also asks for the argument's concrete target covering the write.
 `ov_apart_of_covers` then gives separation from the write.
-`UpdateEntryApart` remains open until that input is supplied.
+`UpdatePush.matchWrites` (`CallReturn.lean`) supplies that input for every
+program, and `updateEntryApart` proves `UpdateEntryApart` from it
+("A call's entry of every program (#1796)", below).
 `WaitingDestApart` carries the conclusion between the same two
 activations across a step.
 
