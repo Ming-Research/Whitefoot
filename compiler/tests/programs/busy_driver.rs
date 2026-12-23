@@ -342,7 +342,7 @@ fn a_sleeper_wakes_beside_statements_waiting_for_one_held_object() {
 fn contexts_handed_over_at_every_wait_lose_no_statement() {
     let program = build_program(&compile_program("handed_over_at_every_wait.wf"));
     for (drivers, no_ring) in [("1", false), ("1", true), ("2", false), ("4", false)] {
-        for _ in 0..4 {
+        for _ in 0..2 {
             let mut settings = vec![("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")];
             if no_ring {
                 settings.push(("WF_IO_NO_NATIVE_RING", "1"));

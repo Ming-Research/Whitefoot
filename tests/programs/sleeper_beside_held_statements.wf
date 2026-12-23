@@ -140,20 +140,18 @@ fn run(shape: u64, drivers: u64, clock: &Clock, wake: &Shared<Wake>) -> result: 
         spawn add_entry(map: move first_map);
         let second_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
         spawn add_entry(map: move second_map);
+      } else if shape == 1_u64 {
+        let first_low = shared_share::<u64>(shared: &low);
+        let first_held = shared_share::<u64>(shared: &target);
+        spawn add_pair(first: move first_low, second: move first_held);
+        let second_held = shared_share::<u64>(shared: &target);
+        let second_high = shared_share::<u64>(shared: &high);
+        spawn add_pair(first: move second_held, second: move second_high);
       } else {
-        if shape == 1_u64 {
-          let first_low = shared_share::<u64>(shared: &low);
-          let first_held = shared_share::<u64>(shared: &target);
-          spawn add_pair(first: move first_low, second: move first_held);
-          let second_held = shared_share::<u64>(shared: &target);
-          let second_high = shared_share::<u64>(shared: &high);
-          spawn add_pair(first: move second_held, second: move second_high);
-        } else {
-          let first_only = shared_share::<u64>(shared: &target);
-          spawn add_object(target: move first_only);
-          let second_only = shared_share::<u64>(shared: &target);
-          spawn add_object(target: move second_only);
-        }
+        let first_only = shared_share::<u64>(shared: &target);
+        spawn add_object(target: move first_only);
+        let second_only = shared_share::<u64>(shared: &target);
+        spawn add_object(target: move second_only);
       }
     }
   }
