@@ -47,6 +47,10 @@ The new derivation first runs its own decision on the given literals connected t
 - rejected: an agent proposed porting ENT-6's AUTO and MSR-4's steps to values as written; the owner rejected it, because a second linear prover proves part of what the theory step does, with twice the code and one more Lean ground (data: `research/investigations/derivation-shortcuts/RESULTS.md`).
 - rejected: an agent proposed a difference closure before the shortcut, if it could save 1% of a build; the architect rejected it for the owner, because on Firn, Halo and Snowghost it could save at most 0.84% (data: `research/investigations/derivation-shortcuts/DOWNSTREAM.md`).
 
+### decision join-choices-are-probed-never-split
+A join's choice is probed and never split into cases, in the draft's DER-1 step 4, its Lean model and the new derivation alike.
+- rejected: an agent proposed trying a join's cases nested up to k levels like other open items; the architect rejected it for the owner, because the draft's rule and Lean proof would change and the checking work would grow.
+
 ### decision near-values-only-grow
 A join's choice is near through values that only grow along a branch, compared by name, in the draft's DER-1 step 4, its Lean model and the new derivation's search alike.
 - replaced: near through the items still open in the branch, in the draft and its model, was on main; the owner changed it, because a value stopped being near once its item was split or decided, so the outcome depended on the order (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).

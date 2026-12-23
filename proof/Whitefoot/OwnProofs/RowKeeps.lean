@@ -479,6 +479,7 @@ theorem machine_none {n : String} (h : machineName n = true) {t : Ty} {m : BindM
 
 /-! ## Events that write only whole bindings -/
 
+omit [DecidableEq Ty] in
 /-- The operand places of a source are the event's. -/
 theorem src_places {src : Src Ty} : ∀ l ∈ src.leaves, ∀ p m, l = .use p m → p ∈ src.places := by
   intro l hl p m eq

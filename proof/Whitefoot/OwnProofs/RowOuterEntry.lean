@@ -90,7 +90,7 @@ theorem lookup_record {act : ActId} {g : String} {o : Option Sel} :
             | true =>
               have gx : g = x := beq_iff_eq.mp hgx
               subst gx
-              simp [boundSoFar, List.lookup] at h
+              simp [boundSoFar] at h
               exact ⟨ts, base, List.mem_cons_self, h⟩
           · simp [boundSoFar, ha] at h
         | _ => simp [boundSoFar] at h
@@ -200,6 +200,7 @@ end Records
 section Steps
 variable {Ty : Type} [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- One step of a selection selects places under the places it starts
 from, the referent step aside. -/
 theorem sel_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {x z : Sel} {a : StepR Ty}
