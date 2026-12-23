@@ -13,9 +13,12 @@
 //! says. A rebinding changes only the reference variable; a hold renews its
 //! root. A join keeps a value every arm gives and selects by arm otherwise,
 //! and a loop header keeps the entry value of a path no write in the loop
-//! may reach. A growth row's Result value cell keeps the window's length and
-//! elements, so at a header, as after the row, it writes the capacity alone
-//! (decision growth-keeps-filled-facts).
+//! may reach. A storage row changes of the places its declared row writes only
+//! those its Result cells do not give unchanged [STATE-3, OP-17]: a growth the
+//! capacity, a row at a ring's front all but the capacity, and a row at an
+//! index no slot below it. A header reads the same description of the first
+//! two as the state after the row (`StorageRow::changes`); it keeps no slot
+//! for the third, since a header's subscript stands for any offset [STATE-5].
 
 use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare, may_overlap};
@@ -59,12 +62,6 @@ pub(super) enum Looked {
 /// The paths a write writes, each with the value it leaves there, or none
 /// where that is a new one.
 type Writes = Vec<(Path, Option<ValueId>)>;
-
-/// The path below a cell that a growth row's Result value cell gives a new
-/// value: the capacity [OP-10, OP-17].
-const fn renewed_by_growth() -> [Step; 2] {
-    [Step::Deref, Step::Measure(CheckedMeasure::Capacity)]
-}
 
 impl State<'_> {
     /// The value class of `value`.
@@ -639,6 +636,68 @@ impl State<'_> {
         {
             return Ok(looked);
         }
+        let declared = self.declared(content, root, previous, point, call, path)?;
+        if self.storage_row(call)? == Some(StorageRow::SplitOff) {
+            return self.split((content, root, previous), call, path, declared);
+        }
+        Ok(declared)
+    }
+
+    /// `split_off`'s new content at `path`, where `declared` is what its
+    /// declared row leaves there: a slot of the source below the index keeps
+    /// its element [OP-10, OP-17], and every other path is as declared.
+    fn split(
+        &mut self,
+        (content, root, previous): (IrValueId, IrRootId, Option<IrValueId>),
+        call: &IrAnalysisCall,
+        path: &[Step],
+        declared: Looked,
+    ) -> Result<Looked, StateFailure> {
+        let (Looked::Value(renewed), Some(old)) = (&declared, previous) else {
+            return Ok(declared);
+        };
+        let renewed = *renewed;
+        let (Some(naming), Some(index)) = (self.argument_naming(call, 0)?, call.arguments.get(1)) else {
+            return Ok(declared);
+        };
+        let index = self.class(index.value)?;
+        let aggregate = self.aggregate(content, path);
+        let left = self.fold(vec![naming], Folded::Write(aggregate), &mut |state, targets| {
+            let [target] = targets else {
+                return Ok(None);
+            };
+            let window = match state.target_path(target)? {
+                Some(window) if target.0 == root => window,
+                _ => return Ok(Some(renewed)),
+            };
+            let Overlap::Meet {
+                mut conditions,
+                meet: Meet::Below(position),
+            } = compare(path, &window)
+            else {
+                return Ok(Some(renewed));
+            };
+            let Step::Index(slot) = path[position] else {
+                return Ok(Some(renewed));
+            };
+            conditions.push(Condition::Less(slot, index));
+            let kept = state.leaf(old, path.to_vec())?;
+            Ok(Some(state.cond(conditions, kept, renewed)))
+        })?;
+        Ok(Looked::Value(left.unwrap_or(renewed)))
+    }
+
+    /// What a call's declared row leaves at `path`: a new value at each path
+    /// it writes, and the value before the call elsewhere.
+    fn declared(
+        &mut self,
+        content: IrValueId,
+        root: IrRootId,
+        previous: Option<IrValueId>,
+        point: Point,
+        call: &IrAnalysisCall,
+        path: &[Step],
+    ) -> Result<Looked, StateFailure> {
         let Some(written) = self.written_arguments(call, root)? else {
             return Ok(Looked::Value(self.fresh(content, path)));
         };
@@ -791,7 +850,9 @@ impl State<'_> {
         path: &[Step],
     ) -> Result<Option<Looked>, StateFailure> {
         let windows = match row {
-            // Their rows renew exactly what the cell moves or clears.
+            // The declared rows of `append` and `clear` renew exactly what
+            // the cell moves or clears; [`Self::split`] keeps the slots
+            // `split_off` leaves.
             StorageRow::Append | StorageRow::SplitOff | StorageRow::Clear => return Ok(None),
             StorageRow::Exchange => 2,
             _ => 1,
@@ -893,9 +954,12 @@ impl State<'_> {
                         vec![(slot, None), (length_path, None)]
                     }
                     _ => {
-                        let mut capacity = window;
-                        capacity.extend(renewed_by_growth());
-                        vec![(capacity, None)]
+                        let slot = self.unspecified();
+                        let changed = row.changes(slot).unwrap_or_else(|| vec![Vec::new()]);
+                        changed
+                            .into_iter()
+                            .map(|below| ([window.as_slice(), &below].concat(), None))
+                            .collect()
                     }
                 };
                 self.apply(content, (previous, None), path, writes).map(Some)
@@ -939,11 +1003,14 @@ impl State<'_> {
     ) -> Result<ValueId, StateFailure> {
         let mut full = window.to_vec();
         full.extend_from_slice(rest);
-        let front = matches!(row, StorageRow::PlaceFront | StorageRow::TakeFront);
         let index = match rest.first() {
             Some(Step::Measure(measure)) => {
-                let renewed = measure.support_word() == CheckedMeasure::Length
-                    || (front && *measure == CheckedMeasure::Head);
+                let word = measure.support_word();
+                let slot = self.unspecified();
+                let renewed = match row.changes(slot) {
+                    Some(changed) => changed.contains(&vec![Step::Measure(word)]),
+                    None => word == CheckedMeasure::Length,
+                };
                 return if renewed {
                     Ok(self.fresh(content, &full))
                 } else {
@@ -1043,7 +1110,7 @@ impl State<'_> {
         })))
     }
 
-    /// The places an instruction of `header`'s loop writes through an access
+    /// The places an instruction of `header`'s loop changes through an access
     /// that may reach `root`, their subscripts unspecified; `None` where one
     /// is not known.
     fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
@@ -1055,8 +1122,8 @@ impl State<'_> {
         Ok(writes)
     }
 
-    /// The write accesses of `root` in `header`'s loop [STATE-5], from each
-    /// instruction's accesses: `None` where one is not resolved, or where an
+    /// The places of `root` that `header`'s loop changes [STATE-5], from each
+    /// instruction's write accesses and what its storage row says of them: `None` where one is not resolved, or where an
     /// instruction gives the root a new content with no write access there.
     fn find_loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         let form = self.form;
@@ -1080,26 +1147,26 @@ impl State<'_> {
                 {
                     return Ok(None);
                 }
-                let grows = match instruction {
+                let row = match instruction {
                     IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => {
-                        self.storage_row(call)?.is_some_and(StorageRow::relocates)
+                        self.storage_row(call)?
                     }
-                    _ => false,
+                    _ => None,
                 };
+                let slot = self.unspecified();
+                let changed = row.and_then(|row| row.changes(slot)).unwrap_or_else(|| vec![Vec::new()]);
                 let mut reached = false;
                 for access in self.accesses_with(Point::at(block, index)?, Subscripts::Unspecified)? {
                     if access.kind != AccessKind::Write || !access.place.may_reach(root) {
                         continue;
                     }
                     match access.place {
-                        Accessed::Places { mut node, .. } => {
-                            if grows {
-                                node = renewed_by_growth()
-                                    .into_iter()
-                                    .fold(node, |at, step| self.places.step(at, step));
-                            }
-                            if !writes.contains(&node) {
-                                writes.push(node);
+                        Accessed::Places { node, .. } => {
+                            for below in &changed {
+                                let node = below.iter().fold(node, |at, step| self.places.step(at, *step));
+                                if !writes.contains(&node) {
+                                    writes.push(node);
+                                }
                             }
                             reached = true;
                         }
@@ -1202,7 +1269,7 @@ impl State<'_> {
         match (subscripts, offset) {
             (Subscripts::Classes, Offset::Ir(value)) => self.class(value),
             (Subscripts::Classes, Offset::Carried(value)) => Ok(value),
-            (Subscripts::Unspecified, _) => Ok(self.values.intern(Node::Unspecified)),
+            (Subscripts::Unspecified, _) => Ok(self.unspecified()),
         }
     }
 
