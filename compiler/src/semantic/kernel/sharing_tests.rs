@@ -143,12 +143,11 @@ fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
 fn a_chain_of_subscripts_is_evaluated_once_per_define() {
     let program = |size: usize| {
         let last = size - 1;
-        let element = |before: &str| format!("rows^[{before}].len");
-        let defines = chain(size, "n + n", |before| format!("{} + {}", element(before), element(before)));
-        let parameters = "rows: &Array<Slots<u8, 8>, 4>, n: u64";
+        let defines = chain(size, "n", |before| format!("grid^[{before}][{before}].next"));
+        let parameters = "grid: &Array<Array<Cell, 4>, 4>, n: u64";
         let need = function("need", parameters, &format!("{defines}  requires d{last} < 4_u64;\n"), "");
-        let relay = function("relay", parameters, "", "  need(rows: rows, n: n);\n");
-        format!("{need}{relay}{MAIN}")
+        let relay = function("relay", parameters, "", "  need(grid: grid, n: n);\n");
+        format!("struct Cell {{\n  next: u64;\n}}\n\n{need}{relay}{MAIN}")
     };
     let said = grows_with_the_chain(&[Tally::Define, Tally::Term], program);
     for said in said {
