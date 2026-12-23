@@ -368,30 +368,33 @@ fn a_pair_two_arms_deep_yields_to_the_run_around_both() {
 }
 
 /// The two calls of `stamp` in an arm of a match after `before`, in a
-/// function that also requires `required`.
-fn stamped_in_an_arm(required: &str, before: &str, stamps: &str) -> FunctionPermissions {
-    permissions(
-        &format!(
-            "{CALLEES}{STAMP}{SPLIT}{required}}} {{
-  let first = {before};
+/// function that also requires `required`, or inside `condition`.
+fn stamped_in_an_arm(required: &str, condition: Option<&str>, before: &str) -> FunctionPermissions {
+    let mut body = format!(
+        "  let first = {before};
   match sort_n(n: a) {{
     Ok(value: good) => {{
-{stamps}    }}
+      stamp(part: &part^[0_u64..a], value: 1_u64);
+      stamp(part: &part^[b..end], value: 2_u64);
+    }}
     Err(error: bad) => {{
       let none = bad;
     }}
   }}
-  return first;
-}}
 "
-        ),
+    );
+    if let Some(condition) = condition {
+        let inside = body
+            .lines()
+            .map(|line| format!("  {line}\n"))
+            .collect::<String>();
+        body = format!("  if {condition} {{\n{inside}  }}\n");
+    }
+    permissions(
+        &format!("{CALLEES}{STAMP}{SPLIT}{required}}} {{\n{body}  return a;\n}}\n"),
         "split",
     )
 }
-
-const PAIR: &str = "      stamp(part: &part^[0_u64..a], value: 1_u64);
-      stamp(part: &part^[b..end], value: 2_u64);
-";
 
 /// `a <= b` is what the function requires, so the two ranges are apart with no
 /// fact of the call before the match: of `settled`, which only says that its
@@ -402,25 +405,16 @@ fn a_pair_in_an_arm_a_requirement_separates_keeps_its_overlap() {
         ("settled(value: a)", "settled"),
         ("ordered(low: a, high: b)", "ordered"),
     ] {
-        let judged = stamped_in_an_arm("  requires a <= b;\n", before, PAIR);
+        let judged = stamped_in_an_arm("  requires a <= b;\n", None, before);
         assert!(overlap(&judged, [callee, "sort_n"]), "{judged:?}");
         assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
     }
 }
 
-/// The same where a condition around the pair says it, which every execution
-/// of the pair has tested itself.
+/// The same where a condition around the call and the match says it.
 #[test]
 fn a_pair_in_an_arm_a_condition_around_it_separates_keeps_its_overlap() {
-    let judged = stamped_in_an_arm(
-        "",
-        "settled(value: a)",
-        "      if a <= b {
-        stamp(part: &part^[0_u64..a], value: 1_u64);
-        stamp(part: &part^[b..end], value: 2_u64);
-      }
-",
-    );
+    let judged = stamped_in_an_arm("", Some("a <= b"), "settled(value: a)");
     assert!(overlap(&judged, ["settled", "sort_n"]), "{judged:?}");
     assert!(eligible(&judged, ["stamp", "stamp"]), "{judged:?}");
 }
