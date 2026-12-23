@@ -3032,8 +3032,7 @@ static void holds_whole(void) {
         fail("a map held whole miscounted its entries (count, entries)", wf_cmap_count(whole_map), 10);
     one[0] = 0;
     eleven[0] = 42;
-    if (!wf_cmap_hold_release(&hold, VALUE_TAG))
-        fail("a release of held entries said it wrote nothing", 0, 0);
+    wf_cmap_hold_release(&hold, VALUE_TAG);
     pthread_join(beside, NULL);
     unsigned char first;
     if (read_present(user, whole_keys[1], 12, &first) || !read_present(user, whole_keys[11], 12, &first) ||
@@ -3046,8 +3045,7 @@ static void holds_whole(void) {
     wf_cmap_hold_take(user, &hold);
     if (!hold.whole || wf_cmap_count(whole_map) != 10)
         fail("a hold of the whole map with no key miscounted (whole, count)", hold.whole, wf_cmap_count(whole_map));
-    if (wf_cmap_hold_release(&hold, VALUE_TAG))
-        fail("a hold of the whole map with no key said it wrote", 0, 0);
+    wf_cmap_hold_release(&hold, VALUE_TAG);
     wf_cmap_destroy(whole_map);
 }
 
@@ -3175,8 +3173,7 @@ static void maps_swap(void) {
         nanosleep(&pause, NULL);
     }
     wf_cmap_swap(swap_map, other, VALUE_TAG);
-    if (!wf_cmap_hold_release(&hold, VALUE_TAG))
-        fail("a hold of the whole map that swapped its entries said it wrote nothing", 0, 0);
+    wf_cmap_hold_release(&hold, VALUE_TAG);
     pthread_join(waiter, NULL);
     if (atomic_load(&swap_waited) != 2 || counted_value(swap_map, 0) != 77)
         fail("a statement that waited out a swap missed the map's new entries (fresh, value)",
@@ -3210,8 +3207,7 @@ static void maps_swap(void) {
             if (atomic_load(&moved->cells[i].key) & LOCKED)
                 fail("a swap left a hold's cell locked in the other map (cell)", i, 0);
     }
-    if (!wf_cmap_hold_release(&hold, VALUE_TAG))
-        fail("a hold whose map was swapped said it wrote nothing", 0, 0);
+    wf_cmap_hold_release(&hold, VALUE_TAG);
     if (wf_cmap_count(swap_map) != 0 || counted_value(swap_map, 100) != 0)
         fail("a hold taken before a swap left entries in the map (count)", wf_cmap_count(swap_map), 0);
     /* Swapped back, the entries the hold settled are lockable again. */
@@ -3244,8 +3240,9 @@ static void maps_swap(void) {
 /* The keyed tables' functions (keyed_table.c): a table no guard watches
  * never enters a write's slow path; with a watch registered, a statement
  * that may have written enters it as it ends, and one that only read, or
- * held the table whole and only counted, does not; a whole hold that
- * swapped does. Each also does what the map's own function does. */
+ * held the table whole and only counted, does not, whatever keys its hold
+ * has; a whole hold that swapped, or wrote below an entry it looked up,
+ * does. Each also does what the map's own function does. */
 static void tables_wake_writers(void) {
     test_driver = 0;
     void *table = wf_cmap_create_entries(16, 8, 0);
@@ -3277,7 +3274,7 @@ static void tables_wake_writers(void) {
         wf__table_hold_take(&hold);
         for (uint64_t i = 0; i < 2; i++)
             *(uint64_t *)wf__table_hold_slot(&hold, i) = (i == 0 ? 2u : 1u) + 10 * (uint64_t)watched;
-        wf__table_hold_release(&hold, VALUE_TAG);
+        wf__table_hold_release_written(&hold, VALUE_TAG);
         wf__key_set_free(set.store);
         if (atomic_load(&written_calls) != before + 2 * (uint64_t)watched)
             fail("a hold's release disagrees with the table's watches (watched)", (uint64_t)watched, 0);
@@ -3290,6 +3287,29 @@ static void tables_wake_writers(void) {
 
         if (atomic_load(&written_calls) != before + 2 * (uint64_t)watched)
             fail("a whole hold that only counted woke a table's watches (watched)", (uint64_t)watched, 0);
+        /* A guarded read locks its entry, or holds it through a hold, as a
+         * write does, and wakes nothing when released as unwritten. */
+        wf__table_lock_entry(table, (const unsigned char *)"key", 3, 0, &entry);
+        wf__table_unlock_entry_unwritten(&entry, 1);
+        wf__table_hold_begin(&hold, table);
+        wf__table_hold_key(&hold, (const unsigned char *)"key", 3);
+        wf__table_hold_take(&hold);
+        wf__table_hold_release(&hold, VALUE_TAG);
+        if (atomic_load(&written_calls) != before + 2 * (uint64_t)watched)
+            fail("an unwritten release of a held entry woke a table's watches (watched)", (uint64_t)watched, 0);
+        /* A write below an entry only looked up leaves the hold without a
+         * key, so only the release's own word wakes the watches. */
+        wf__table_hold_begin(&hold, table);
+        wf__table_hold_whole(&hold);
+        wf__table_hold_take(&hold);
+        slot = wf__table_held_entry(table, (const unsigned char *)"key", 3, 0);
+        slot[1] = 6;
+        if (hold.count != 0)
+            fail("a lookup added a key to its hold (keys)", hold.count, 0);
+        wf__table_hold_release_written(&hold, VALUE_TAG);
+        if (atomic_load(&written_calls) != before + 3 * (uint64_t)watched)
+            fail("a written release disagrees with the table's watches (watched, wakes)", (uint64_t)watched,
+                 atomic_load(&written_calls) - before);
         if (!watched)
             wf__watch_table(watch, table);
     }
@@ -3317,10 +3337,38 @@ static void tables_wake_writers(void) {
     wf__table_hold_whole(&hold);
     wf__table_hold_take(&hold);
     wf__keyed_table_swap(table, fresh, VALUE_TAG);
-    wf__table_hold_release(&hold, VALUE_TAG);
+    wf__table_hold_release_written(&hold, VALUE_TAG);
     if (atomic_load(&written_calls) != before + 1 || wf__keyed_table_count(table, VALUE_TAG) != 0 || wf__keyed_table_count(fresh, VALUE_TAG) != 3)
         fail("a whole hold that swapped did not wake the watches, or the swap moved no entries (wakes, count)",
              atomic_load(&written_calls) - before, wf__keyed_table_count(fresh, VALUE_TAG));
+    /* A group's release wakes a map once when any of the targets that name
+     * it may have written it, and never a map none may have written. Three
+     * targets name two maps, `table` first or `beside` last twice; the last
+     * target of the pair is the written one. */
+    wf_cmap *beside = wf_cmap_create_entries(16, 8, 0);
+    for (int pair = 0; pair < 2; pair++) {
+        void *maps[3] = {table, pair == 0 ? table : (void *)beside, beside};
+        void *written = maps[pair + 1];
+        for (int watched = 0; watched < 2; watched++) {
+            ((wf_cmap *)table)->watch.count = (written == table) == (watched != 0);
+            beside->watch.count = (written == (void *)beside) == (watched != 0);
+            wf_cmap_holding holds[3];
+            wf_atomic_target targets[3];
+            for (int i = 0; i < 3; i++) {
+                wf__table_hold_begin(&holds[i], maps[i]);
+                wf__table_hold_whole(&holds[i]);
+                targets[i] = (wf_atomic_target){.object = maps[i], .hold = &holds[i], .wrote = i == pair + 1};
+            }
+            uint64_t calls = atomic_load(&written_calls);
+            wf__atomic_group_take(targets, 3);
+            wf__atomic_group_release(targets, 3, VALUE_TAG);
+            if (atomic_load(&written_calls) != calls + (uint64_t)watched)
+                fail("a group's release disagrees with its targets' writes (written map watched, wakes)",
+                     (uint64_t)watched, atomic_load(&written_calls) - calls);
+        }
+    }
+    beside->watch.count = 0;
+    wf__keyed_table_free(beside);
     uint64_t drained = 0;
     while (wf__keyed_table_drain(fresh) != NULL)
         drained++;
