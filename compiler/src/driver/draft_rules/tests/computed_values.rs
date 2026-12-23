@@ -1,0 +1,200 @@
+//! Values a contract or a loop header computes: the sums a contract's
+//! subscripts and operands name [REL-2], and the endpoints of a counted loop
+//! [GRAM-13, STATE-5]. A sum in a contract is an integer: it assumes nothing
+//! of the operation a body computes it with, which still owes its domain
+//! [OP-17].
+
+use super::contract_subscript_corners::Expected::{Accepted, Rejected};
+use super::contract_subscript_corners::assert_verdicts;
+use super::refusals::{module_judge, module_verdict_of};
+use super::requirement_subscripts::{decided, field};
+use super::{MAIN, judge, rejected};
+use crate::{CompilationFailureKind, RuleSet};
+
+const ROWS: &str = "rows: &[Slots<u8, 8>], i: u64";
+
+/// `probe` over [`ROWS`] with `contract`, returning 0 after `body`.
+fn probe(contract: &str, body: &str) -> String {
+    format!("fn probe({ROWS}) -> r: u64 pure contract {{\n{contract}}} {{\n{body}  return 0_u64;\n}}\n")
+}
+
+/// Each sum is one value wherever a contract writes it, so the subscript it
+/// is has the length of one element, and it is owed below its base's length
+/// and no less than zero.
+#[test]
+fn a_contract_reads_the_element_at_a_multiple_and_at_a_difference() {
+    let twice = "  define at = i * 2_u64;\n";
+    let left = "  define at = 10_u64 - i;\n";
+    let read = "  requires rows^[at].len == 1_u64;\n  requires 1_u64 <= rows^[at].len;\n";
+    let masked = "  define at = iand(sum, 7_u64);\n";
+    let clause = "  requires forall small(k in 0_u64..rows^[at].len): k < 9_u64;\n";
+    let few = "  requires i < 4_u64;\n  requires 7_u64 <= rows^.len;\n";
+    let eleven = "  requires 11_u64 <= rows^.len;\n";
+    let mut programs = Vec::new();
+    for (name, define, bounds, unbounded) in [
+        ("twice", twice, few.to_owned(), "  requires 7_u64 <= rows^.len;\n".to_owned()),
+        ("a difference", left, format!("  requires i <= 10_u64;\n{eleven}"), eleven.to_owned()),
+        ("a difference with no length", left, format!("  requires i <= 10_u64;\n{eleven}"), "  requires i <= 10_u64;\n".to_owned()),
+    ] {
+        for (place, uses, cited) in [("a subscript", read, "[at]"), ("a range's end", clause, "")] {
+            programs.push((format!("{name} in {place}"), probe(&format!("{define}{bounds}{uses}"), ""), Accepted));
+            programs.push((format!("{name} in {place}, unbounded"), probe(&format!("{define}{unbounded}{uses}"), ""), Rejected("REL-6", cited)));
+        }
+    }
+    for (name, sum) in [("twice", "i * 2_u64"), ("a difference", "10_u64 - i"), ("two and one", "i * 2_u64 + 1_u64")] {
+        let define = if name == "two and one" {
+            "  define even = i * 2_u64;\n  define sum = even + 1_u64;\n".to_owned()
+        } else {
+            format!("  define sum = {sum};\n")
+        };
+        programs.push((
+            format!("{name} masked"),
+            probe(&format!("{define}{masked}  requires 8_u64 <= rows^.len;\n{read}"), ""),
+            Accepted,
+        ));
+        programs.push((
+            format!("{name} masked, unbounded"),
+            probe(&format!("{define}{masked}  requires 7_u64 <= rows^.len;\n{read}"), ""),
+            Rejected("REL-6", "[at]"),
+        ));
+    }
+    let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
+    assert_verdicts(&programs);
+}
+
+/// [OP-17] a contract that reads the element at a sum says nothing of the
+/// sum's domain: the body that computes it owes it, whether the sum is a
+/// subscript or a row's operand, and computes the contract's value where the
+/// domain holds.
+#[test]
+fn a_body_owes_the_sum_its_contract_reads() {
+    let compute = |sum: &str| format!("  let n = {sum};\n");
+    let mut programs = Vec::new();
+    for sum in ["i * 2_u64", "10_u64 - i"] {
+        let masked = format!("  define sum = {sum};\n  define at = iand(sum, 7_u64);\n  requires 8_u64 <= rows^.len;\n  requires rows^[at].len == 1_u64;\n");
+        programs.push((format!("{sum} masked"), probe(&masked, &compute(sum)), Rejected("OP-17", "")));
+        programs.push((
+            format!("{sum} masked, its domain required"),
+            probe(&format!("  requires i <= 10_u64;\n{masked}"), &compute(sum)),
+            Accepted,
+        ));
+    }
+    let same = |sum: &str, bound: &str, at: &str| {
+        format!(
+            "fn need(length: u64) -> r: u64 pure contract {{\n  requires length == 1_u64;\n}} {{\n  return length;\n}}\n\nfn probe({ROWS}) -> r: u64 reads(rows) contract {{\n  define at = {sum};\n  requires i <= {bound};\n  requires 21_u64 <= rows^.len;\n  requires rows^[at].len == 1_u64;\n}} {{\n  let spot = {at};\n  return need(length: rows^[spot].len);\n}}\n"
+        )
+    };
+    for (sum, other) in [("i * 2_u64", "i * 1_u64"), ("10_u64 - i", "9_u64 +wrap i")] {
+        programs.push((format!("{sum} is the body's"), same(sum, "10_u64", sum), Accepted));
+        programs.push((format!("{sum} is not {other}"), same(sum, "10_u64", other), Rejected("REL-6", "")));
+    }
+    let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
+    assert_verdicts(&programs);
+}
+
+/// A range fact over the elements below a computed subscript reaches a call
+/// that owes the same clause at the same sum.
+#[test]
+fn a_range_fact_at_a_computed_subscript_reaches_a_call() {
+    let need = "fn need(source: &[Slots<u64, 8>], at: u64) -> r: u64 pure contract {\n  requires at < source^.len;\n  requires forall small(k in 0_u64..source^[at].len): source^[at][k] <= 3_u64;\n} {\n  return 0_u64;\n}\n\n";
+    let clause = "  requires forall small(k in 0_u64..source^[at].len): source^[at][k] <= 3_u64;\n";
+    let call = |sum: &str, clause: &str| {
+        format!("{need}fn probe(source: &[Slots<u64, 8>], i: u64) -> r: u64 pure contract {{\n  define at = {sum};\n  requires i < 3_u64;\n  requires at < source^.len;\n{clause}}} {{\n  let spot = {sum};\n  return need(source: source, at: spot);\n}}\n")
+    };
+    let mut programs = Vec::new();
+    for sum in ["i + 0_u64", "i + 1_u64", "i * 2_u64", "10_u64 - i"] {
+        programs.push((sum, call(sum, clause), Accepted));
+        programs.push((sum, call(sum, ""), Rejected("REL-6", "")));
+    }
+    assert_verdicts(&programs);
+}
+
+/// [REL-6] an unproved bound of a computed subscript names the subscript as
+/// its clause writes it.
+#[test]
+fn an_unproved_computed_subscript_is_spelled_as_written() {
+    for (define, instance) in [("i * 2_u64", "at < rows^.len"), ("10_u64 - i", "at < rows^.len")] {
+        let source = probe(&format!("  define at = {define};\n  requires rows^[at].len == 1_u64;\n"), "") + MAIN;
+        let failure = decided(&source).expect_err(&source);
+        let text = failure.to_string();
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
+        assert_eq!(field(&text, "instance"), instance, "{text}");
+    }
+}
+
+const NODES: &str = "public struct Node {\n  public readonly count: u64;\n  public tag: u64;\n}\n\n";
+
+/// A loop over `nodes` to `end`, whose body owes `use_of_k`.
+fn looped(bounds: &str, end: &str, body: &str) -> String {
+    format!(
+        "fn probe(nodes: &[Node], b: &[u8], a: &[Slots<u8, 8>], c: &[Slots<u8, 8>], i: u64) -> r: u64 reads(nodes), reads(b), reads(a) contract {{\n{bounds}}} {{\n  let n = 0_u64;\n  for (k in 0_u64..{end}) {{\n{body}    set n = n +wrap 1_u64;\n  }}\n  return n;\n}}\n"
+    )
+}
+
+/// [GRAM-13, STATE-5] under the draft a counted loop's endpoint is any `u64`
+/// atom, whose places' subscripts owe their bounds, and its value bounds the
+/// binder.
+#[test]
+fn a_counted_endpoint_is_any_value_under_the_draft_rules() {
+    let bounds = "  requires b^.len < nodes^.len;\n  requires b^.len < a^.len;\n  requires i < c^.len;\n  requires i < nodes^.len;\n  requires c^[i].len < a^.len;\n";
+    let below = "    let byte = a^[b^.len][k];\n";
+    let mut found = Vec::new();
+    for (bounds, end, body, accepted) in [
+        (bounds, "nodes^[b^.len].count", "", true),
+        (bounds, "nodes^[b^.len].tag", "", true),
+        (bounds, "nodes^[i].tag", "", true),
+        (bounds, "a^[b^.len].len", below, true),
+        (bounds, "a^[c^[i].len].len", "", true),
+        ("  requires i < c^.len;\n", "nodes^[b^.len].count", "", false),
+        ("  requires i < c^.len;\n", "a^[c^[i].len].len", "", false),
+        (bounds, "a^[c^[i].len].len", below, false),
+    ] {
+        let (verdict, text) = module_verdict_of(NODES, &looped(bounds, end, body));
+        let right = verdict == accepted && (accepted || (text.starts_with("rejected") && text.contains("Decided") && text.contains("OP-4")));
+        if !right {
+            found.push(format!("{end} {body} should be {accepted}: {text}"));
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// [ENT-2] the active rules admit a measure and a readonly field below a
+/// subscript whose offset is a measure of a place without one, for which the
+/// flow has no term, so it stops as unsupported; every other computed
+/// endpoint is rejected.
+#[test]
+fn an_active_counted_endpoint_below_a_measure_stops() {
+    let bounds = "  requires b^.len < nodes^.len;\n  requires b^.len < a^.len;\n  requires i < c^.len;\n  requires i < nodes^.len;\n  requires c^[i].len < a^.len;\n";
+    for (end, expected) in [
+        ("nodes^[i].count", None),
+        ("a^[i].len", Some("OP-4")),
+        ("nodes^[b^.len].count", Some("")),
+        ("a^[b^.len].len", Some("")),
+        ("nodes^[b^.len].tag", Some("ENT-2")),
+        ("nodes^[i].tag", Some("ENT-2")),
+        ("a^[c^[i].len].len", Some("ENT-2")),
+        ("b^.len", None),
+    ] {
+        let verdict = module_judge(NODES, &looped(bounds, end, ""), RuleSet::Active);
+        match (expected, &verdict) {
+            (None, Ok(())) => {}
+            (Some(""), Err(failure)) => {
+                assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{end}: {failure}");
+            }
+            (Some(rule), Err(failure)) => assert_eq!(failure.rule_id(), Some(rule), "{end}: {failure}"),
+            _ => panic!("{end}: {verdict:?}"),
+        }
+    }
+}
+
+/// A single file's endpoint is judged as a module's is, at the endpoint.
+#[test]
+fn an_endpoint_below_a_nested_subscript_is_cited_whole() {
+    let source = format!(
+        "fn probe(a: &[Slots<u8, 8>], c: &[Slots<u8, 8>], i: u64) -> r: u64 reads(a), reads(c) contract {{\n  requires i < c^.len;\n  requires c^[i].len < a^.len;\n}} {{\n  let n = 0_u64;\n  for (k in 0_u64..a^[c^[i].len].len) {{\n    set n = n +wrap 1_u64;\n  }}\n  return n;\n}}\n{MAIN}"
+    );
+    let (failure, cited) = rejected(&source, RuleSet::Active);
+    assert_eq!((failure.rule_id(), cited), (Some("ENT-2"), "a^[c^[i].len].len"), "{failure}");
+    let verdict = judge(&source, RuleSet::Draft);
+    assert!(verdict.is_ok(), "{verdict:?}");
+}

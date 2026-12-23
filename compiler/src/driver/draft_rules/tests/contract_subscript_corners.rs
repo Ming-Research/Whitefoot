@@ -10,7 +10,7 @@ use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
 #[derive(Clone, Copy, Debug)]
-enum Expected {
+pub(super) enum Expected {
     /// Accepted, `probe` decided by the new checker.
     Accepted,
     /// Rejected under the rule at the source text, wherever it is where the
@@ -40,7 +40,7 @@ fn wrong(items: &str, expected: Expected) -> Option<String> {
     (!right).then(|| format!("expected {expected:?}, {made:?}\n{text}\n{items}"))
 }
 
-fn assert_verdicts(programs: &[(&str, String, Expected)]) {
+pub(super) fn assert_verdicts(programs: &[(&str, String, Expected)]) {
     let found = programs
         .iter()
         .filter_map(|(name, items, expected)| wrong(items, *expected).map(|text| format!("== {name}: {text}")))
