@@ -547,6 +547,7 @@ fn an_unchanged_claim_holds_of_the_elements_no_write_reaches() {
     };
     let but = |index: &str| format!("\n  ensures forall kept(k in 0_u64..v^.len) when k != {index}: v^[k] unchanged;");
     let through = "  put(part: &v^[1_u64..3_u64], i: 0_u64);";
+    let part = "  let part = &v^[1_u64..3_u64];\n  put(part: part, i: 0_u64);";
     let window = |body: &str| probe("s: &Slots<u64, 8>", "writes(s)", "  requires s^.len == 3_u64;\n  ensures forall kept(k in 0_u64..s^.len): s^[k] unchanged;", body);
     assert_verdicts(&[
         ("every element but the written one", own(" when k != i", write), true),
@@ -558,8 +559,11 @@ fn an_unchanged_claim_holds_of_the_elements_no_write_reaches() {
         ("every element from the written one on", own(" when i <= k", write), false),
         ("the slice's written element is the base's second", called("part^[k] unchanged", &but("1_u64"), through), true),
         ("the slice's written element is not the base's first", called("part^[k] unchanged", &but("0_u64"), through), false),
-        ("the elements beside the callee's", called("part^[k].first unchanged", "", &format!("{through}\n  need_first(v: &v^[2_u64..4_u64]);")), true),
-        ("the callee's element among them", called("part^[k].first unchanged", "", &format!("{through}\n  need_first(v: &v^[1_u64..4_u64]);")), false),
+        ("the callee's other element", called("part^[k].first unchanged", "", &format!("{part}\n  need_first(v: &part^[1_u64..2_u64]);")), true),
+        ("the callee's written element", called("part^[k].first unchanged", "", &format!("{part}\n  need_first(v: &part^[0_u64..1_u64]);")), false),
+        ("a slice past the callee's", called("part^[k].first unchanged", "", &format!("{through}\n  need_first(v: &v^[3_u64..4_u64]);")), true),
+        // Elements of two slices are told apart by the slices alone [OWN-7].
+        ("a slice that overlaps the callee's", called("part^[k].first unchanged", "", &format!("{through}\n  need_first(v: &v^[2_u64..4_u64]);")), false),
         ("a window that lost its last element", window("  let gone = take_back(window: s);"), true),
         ("a window whose last element was replaced", window("  let gone = take_back(window: s);\n  place_back(window: s, value: 9_u64);"), false),
     ]);
