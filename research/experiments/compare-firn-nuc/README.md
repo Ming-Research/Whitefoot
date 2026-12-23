@@ -242,3 +242,20 @@ At depth 1 on two server CPUs, compare `rps` under `redis-load` with three
 connections a client; the server is then what bounds the rate. The readings are
 not to be set beside redis-benchmark's: with nothing changed GET on one server
 CPU reads 157,000 requests/s here and 142,000 there.
+
+### The three pieces alone, with the client as it merged
+
+`measure/compare-firn` with `depths=1 cpus=2`, commit 8efba99b5, measure.yml
+runs 51356296498, 51358918026, 51360689141 and 51363038354. The compiler is the
+base's, so this is the comparison of a version with itself. Since 73220da5e
+`redis-load` compares a reply as its bytes arrive, so that a short wrong one
+ends the run; a right reply takes the same system calls, and the added-cost
+readings above were not repeated.
+
+| piece | rounds | rps, interval | server busy | client busy |
+| --- | --- | --- | --- | --- |
+| get-d1-c2 | 24 | -1.85 to +0.53 % | 99 % | 85 % |
+| set-d1-c2 | 48 | -1.13 to +1.10 % | 99 % | 85 % |
+| mset-d1-c2 | 48 | -0.86 to +1.87 % | 99 % | 69 % |
+
+Criteria 1 and 3 hold for all three, SET's open one included.
