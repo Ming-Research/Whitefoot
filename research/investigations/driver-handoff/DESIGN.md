@@ -1125,7 +1125,7 @@ that never stops, takes from a map:
 | Shape | Result | Run |
 |---|---|---|
 | Adding 200 other keys to a small map while a block holds one entry (`a_map_grows_beside_a_held_entry`) | 250 ms or more at 1 and 2 drivers: a move of the table waits for the held cell | [51465856320](https://github.com/Ming-Research/Whitefoot/actions/runs/51465856320) on a743590a6 |
-| The same beside a statement that waits for the held entry (`other_keys_go_on_beside_a_statement_waiting_for_a_held_entry`) | 250 ms or more at 2 drivers; at 1 driver the keys' context started only after the block ended, which the program did not yet count | 51466154111 |
+| The same beside a statement that waits for the held entry (`other_keys_go_on_beside_a_statement_waiting_for_a_held_entry`) | 250 ms or more at 1 and 2 drivers: the statement waiting past its patience holds the whole map, and the table's move waits as above; this program does not tell the two apart | [51466873035](https://github.com/Ming-Research/Whitefoot/actions/runs/51466873035) on 5121c4d87 |
 | Contexts that only begin statements on map entries of their own, beside a sleeper (`a_sleeper_wakes_beside_contexts_that_only_begin_map_statements`) | 250 ms or more late at 1 and 2 drivers: a statement whose first target is in a map never passes its driver on | [51465570892](https://github.com/Ming-Research/Whitefoot/actions/runs/51465570892) on 05e8edb1e |
 
 The last shape has no endless block, so today's WAIT-2 already promises the
