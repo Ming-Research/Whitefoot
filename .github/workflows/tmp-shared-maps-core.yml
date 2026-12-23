@@ -1,0 +1,72 @@
+name: tmp-shared-maps-core
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WHITEFOOT_CHECK_TIMEOUT: 1500
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          echo "core_pattern: $(cat /proc/sys/kernel/core_pattern)"
+      - name: Build the unfixed and the fixed test binaries
+        run: |
+          build() {
+            perl .github/run-check.pl "tmp-build-$1" cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run > "$RUNNER_TEMP/$1.log" 2>&1 || { tail -30 "$RUNNER_TEMP/$1.log"; exit 1; }
+            bin=$(sed -n 's/.*Executable.*(\([^)]*\)).*/\1/p' "$RUNNER_TEMP/$1.log" | tail -1)
+            [ -x "$bin" ] || bin="compiler/$bin"
+            cp "$bin" "$RUNNER_TEMP/$1"
+          }
+          file=compiler/src/backend/tests/shared_maps.rs
+          sed -i 's/compile_link_and_run(&damaged, Some(NO_CORE_DUMP), &\[\])/compile_link_and_run(\&damaged, None, \&[])/' $file
+          git diff --stat
+          git diff --quiet && exit 1
+          build unfixed
+          git checkout -q $file
+          build fixed
+      - name: Run
+        run: |
+          cat > "$RUNNER_TEMP/repeat.py" <<'PY'
+          import concurrent.futures, subprocess, sys, time
+          temp, failed = sys.argv[1], []
+          def one(binary, name):
+              began = time.time()
+              test = f"backend::tests::shared_maps::whole_target_{name}_detects_read_selection_in_write_position"
+              run = subprocess.run([f"{temp}/{binary}", "--exact", test], capture_output=True, text=True, errors="replace", cwd="compiler")
+              return run.returncode, time.time() - began, run.stdout + run.stderr
+          def campaign(label, binary, name, total, width):
+              with concurrent.futures.ThreadPoolExecutor(width) as pool:
+                  results = list(pool.map(lambda _: one(binary, name), range(total)))
+              bad = [r for r in results if r[0] != 0 or "1 passed" not in r[2]]
+              late = sum("exceeded its deadline" in r[2] for r in bad)
+              dumped = sum("dumped core" in r[2] for r in bad)
+              slow = sum(r[1] > 8 for r in results)
+              print(f"=== {label}: {total} runs, {width} at once, failed {len(bad)} (deadline {late}, core dumped {dumped}), over 8 s {slow}, longest {max(r[1] for r in results):.2f} s", flush=True)
+              if bad:
+                  print(bad[0][2][-2000:], flush=True)
+              return bad, slow
+          red, _ = campaign("red: unfixed callee alone", "unfixed", "callee", 1, 1)
+          if not any("dumped core" in r[2] for r in red):
+              failed.append("the unfixed callee test did not fail on the core-dump assertion")
+          bad, slow = campaign("control: unfixed guard", "unfixed", "guard", 24, 8)
+          if not bad and not slow:
+              failed.append("the control showed no slow run")
+          for name, total in [("guard", 104), ("entry", 24), ("alias", 24), ("count", 24), ("callee", 24)]:
+              bad, _ = campaign(f"fixed {name}", "fixed", name, total, 8)
+              if bad:
+                  failed.append(f"fixed {name} failed")
+          print("core_pattern:", open("/proc/sys/kernel/core_pattern").read().strip())
+          sys.exit("; ".join(failed) or 0)
+          PY
+          perl .github/run-check.pl tmp-repeat python3 -I "$RUNNER_TEMP/repeat.py" "$RUNNER_TEMP"
