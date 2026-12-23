@@ -331,9 +331,13 @@ follows from what the step function reads:
 
 `repeatsWithin` checks `FrameRepeats` at every two states of small scripts for
 each class, with a number of pairs of different states that is not zero.
+For the class of sites `sitesRepeat` asks for such a pair at each kind of
+step: a site taken together, a site in order, a start, a join, the join of one
+strand and the step of a joining strand.
 `exchangesHold` checks that each of two independent steps leaves what the other
 reads in agreement (`readsKeptAt`). These are enumerations within a bound and
-no proof of `FrameRepeats` or of the exchange statements.
+no proof of `FrameRepeats` or of the exchange statements. Section 7 says which
+parts of `FrameRepeats` are proved.
 
 Item #832 asked for seven changes before block X could be proved:
 
@@ -2107,14 +2111,14 @@ names and leaves `X` open (section 8).
 | F1 | 824 | `ConcurrencyProof/FrameRows.lean` | `FrameRepeatsRows`: the steps of the class of rows, a row that goes on, calls, returns, makes a host call, takes an input or ends the execution, and a strand at a host call | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
 | F | 825 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/FrameReads.lean` | the corrected `ReadsAgree`, `FrameRepeatsFor` and `StepLabel` of section 3; `FrameFromEvents`, proved; the lemmas F1 to F3 share: a row, a lifecycle write and the end of an activation taken alike, and the operations of a step that keep the agreement | nothing | yes, once, in `StepWalk.lean` |
 | F2 | 1859 | `ConcurrencyProof/FrameObjects.lean` | `FrameRepeatsObjects`: creation, share, close, scope exit, the beginning and end of an atomic statement, an owed release or end of life, and the steps of a begun statement | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
-| F3 | 826 | `ConcurrencyProof/FrameSites.lean` | `FrameRepeatsSites`: an overlap site under either choice, a start, a join, and the step of a strand that is joining | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
+| F3 | 826 | `ConcurrencyProof/FrameSites.lean` | `FrameRepeatsSites`, proved: an overlap site under either choice, a start, a join, and the step of a strand that is joining | nothing; rests on the shared lemmas of `FrameReads.lean` and on two steps built side by side in `FrameSample.lean` (#1873) | yes |
 | W | 1197 | `ConcurrencyProof/StepWalk.lean`, `ConcurrencyProof/FrameStep.lean` | `FrameWrites` and `FrameRecords` whole, proved, by one walk over every kind of step that `ConcurrencyProof/MemberRestrict.lean` shares | nothing | yes, once, in `StepWalk.lean` |
 | I | 827 | `ConcurrencyProof/HeldLive.lean`, `ConcurrencyProof/Invariants.lean` | `MembersJoinedByStarter`, `HolderPrefixesMembers`, `ReferencesStayInContext`, `HeldObjectsLive`, all proved | nothing | yes, once, in `HeldLive.lean`; `ReferencesStayInContext` takes the ordinary run's invariant (`MemberOrdinaryControl.lean`) |
 | G1 | 828 | `ConcurrencyProof/Guards.lean`, `ConcurrencyProof/FrameReach.lean` | `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites`, both proved. `FrameReach.lean` says of no guard: a frame below another stays while that one does, a starter's frame stays while the strand it started has one, and so no step of another source ends an activation a waiting strand's frame may name (`FrameReach.kept`) | nothing; it uses `frameWrites` and `frameRecords` | yes |
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` and `FrozenNeverChanges` are proved | no (inferred) |
-| E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), which the last of F1 to F3 deletes if none of them uses it | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
+| E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), of which F3 uses the start and the lemmas on two steps side by side, and the last of F1 to F3 deletes what none of them uses | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
 | X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `OrdersReadBack` | the frame statements, `FrameFromEvents` among them, `EventsStayWithTheirStrand`; the theorems of E | no (inferred) |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
 | M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame statements, the invariants, `ReachableWellFormed` | yes |
@@ -3914,6 +3918,19 @@ statement with the reads of its row; the three steps a strand owes, a
 release, an end of life and a drop; and a begun statement's word read, effect
 and reread. `ForgetProof.lean` splits the step function in the same cases for
 two machines.
+
+F3's route (#826): `FrameRepeatsSites` is proved with no premise
+(`frameRepeatsSites`). The start is `repeats_start` of `FrameSample.lean`. A
+site in either order and the two joins are `repeats_control` after `rowAlike`.
+The step of a joining strand adds up the copies of the cells and moves the
+results, each operation taken alike by both machines (`Quiet`), and then ends
+the first activations of the strands it joins. The members of a site take
+their identities from the counts of the site's origin, on which the machines
+agree, so neither machine has them before the step (`Fresh`). Under the first
+form of `ReadsAgree` the statement was false at the last of these: a join
+records the end of the scopes that have not ended in the first activation of
+each strand it joins, and the first form did not compare those activations.
+`endedApart` and `tailApart` (section 2) are the two instances.
 
 Item 835 is the delivery of F1 to F3 and proves nothing of its own. A
 starts now, and S has merged (PR708); Z starts when the other blocks have

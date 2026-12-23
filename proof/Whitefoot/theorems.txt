@@ -1078,7 +1078,7 @@ FrameRepeatsRows L12 open
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
-FrameRepeatsSites L12 open
+FrameRepeatsSites L12 proved frameRepeatsSites
 
 # #825 ConcurrencyProof/FrameReads.lean, the part of a step's machine its events say
 FrameFromEvents L12 proved frameFromEvents
