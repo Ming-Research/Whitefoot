@@ -595,7 +595,7 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             }),
         }
     }
-    let holders = parts::places(state, inputs, &wholes, &mut places)?;
+    let holders = parts::places(state, inputs, &wholes, &at_fork, &mut places)?;
     Ok(Bounded {
         places,
         holders,

@@ -20,7 +20,7 @@ use super::super::super::state::facts::{Fact, Selected};
 use super::super::super::state::values::{Node, Path, Step, ValueId};
 use super::super::super::state::{State, StateFailure};
 use super::super::problem::{integer_range, range_of};
-use super::{Inputs, Place, exists_everywhere, stated};
+use super::{Inputs, Place, affine, exists_everywhere, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::semantic::model::{CheckedNominalKind, CheckedType};
 
@@ -328,6 +328,13 @@ impl Read {
         out
     }
 
+    /// Whether a comparison here relates `value` to another value: one a fact
+    /// states, or a row's result to its operands, which no fact names.
+    fn relates(&self, state: &State<'_>, value: ValueId) -> bool {
+        self.related.contains(&value)
+            || matches!(state.node(value), Node::Sub { value, .. } if matches!(state.node(*value), Node::Operation { .. }))
+    }
+
     /// Whether only its type bounds the integer `value` here.
     fn misses(&self, state: &State<'_>, value: ValueId, range: &(Num, Num)) -> bool {
         let unknown = match state.node(value) {
@@ -345,6 +352,7 @@ pub(super) fn places(
     state: &mut State<'_>,
     inputs: &Inputs<'_>,
     joined: &[(ValueId, Option<ValueId>)],
+    at_fork: &HashSet<ValueId>,
     places: &mut Vec<Place>,
 ) -> Result<Vec<Holder>, StateFailure> {
     let mut holders: Vec<Holder> = Vec::new();
@@ -401,20 +409,37 @@ pub(super) fn places(
             if holder.is_none() && considered.iter().all(|arm| passed[*arm] == passed[considered[0]]) {
                 continue;
             }
-            // An input in which only its type bounds the part has the ends of
-            // that range as the suprema of v and -v, so these record nothing.
-            // A form that names another value too comes from an input that
-            // relates the part to it, and is wanted wherever one does.
-            let range = integer_range(ty);
-            if considered.iter().any(|arm| reads[*arm].misses(state, passed[*arm], &range))
-                && !considered.iter().any(|arm| reads[*arm].related.contains(&passed[*arm]))
-            {
-                continue;
-            }
             let x0 = match x0 {
                 Some(x0) if measure && holder.is_none() => Some(state.sub(*x0, path)?),
                 _ => None,
             };
+            // An input in which only its type bounds the part has the ends of
+            // that range as the suprema of v and -v, so these record nothing.
+            // A relative form comes from an input that relates the part to
+            // another value. A state or transition form names x0, and records
+            // nothing either where x0 is another value that only its type
+            // bounds there, no carried form names it and no input's value is
+            // an expression over it.
+            let range = integer_range(ty);
+            let moves = x0.is_some_and(|x0| {
+                !state.carried_at(&[x0], state.fork(inputs.join)).is_empty()
+                    || considered.iter().any(|arm| {
+                        passed[*arm] != x0
+                            && affine(state, passed[*arm], at_fork)
+                                .is_some_and(|terms| terms.iter().any(|(value, _)| *value == x0))
+                    })
+            });
+            let free = |arm: &usize| {
+                let read = &reads[*arm];
+                read.misses(state, passed[*arm], &range)
+                    && x0.is_none_or(|x0| x0 != passed[*arm] && read.misses(state, x0, &range))
+            };
+            if !moves
+                && considered.iter().any(free)
+                && !considered.iter().any(|arm| reads[*arm].relates(state, passed[*arm]))
+            {
+                continue;
+            }
             places.push(Place {
                 value,
                 arms: passed,
