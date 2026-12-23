@@ -530,7 +530,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   obtain ⟨initial, position, mid, snapshot, read, posT, slotB⟩ := CheckedCall.firstUpdate (d := ctx) call
     row he cut good shared facts.held ok type layout tags pend sel matched fit
     (ctx.entryUpdateSlot all selected he cut good shared ok pend sel matched)
-    (ctx.holderUpdateSlot all selected he cut good shared ok pend sel matched)
+    (ctx.holderUpdateSlot all selected he cut pend)
   have nc : ∀ c, dest.root ≠ .constant c := fun _ root =>
     ctx.updateNotConstant all he cut good shared ok pend sel matched root
   have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by

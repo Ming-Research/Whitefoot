@@ -251,7 +251,7 @@ theorem Realized.StepFrom.callOthers {entry resume : P} {args : List (String × 
   obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
   simp only [applyControl] at hc
   cases hc
-  rw [ExitOthers.commit_strand?, ExitOthers.strand?_set_of_id (s := s) h.strandId ne]
+  rw [ExitOthers.commit_strand?, ExitOthers.strand?_set_of_id (s := s) (by exact h.strandId) ne]
   simp only [Machine.strand?, Machine.setCounts, Machine.emit_strands, hstr]
 
 /-- Recover the checked argument list, independently of the location

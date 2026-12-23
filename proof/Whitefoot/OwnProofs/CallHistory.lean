@@ -1230,7 +1230,7 @@ private theorem present_of_selFits {tc : TypeCells Ty} {s : Store} {t : Ty} {x :
     · exact present_of_holdsFit (List.all_eq_true.mp h q (by simpa [Sel.places] using mem))
     · cases h
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A slot that holds a value is in its storage's window where the root it
 lies under fits its type but at places that do not cover the slot
 (`slotOfFit`). -/

@@ -1651,20 +1651,12 @@ or strictly under a reached entry target or the state of the open statement,
 destination is a reached entry target itself: the row's written places cover
 it, and the waiting frame that owns or holds it keeps it. -/
 theorem RowContext.holderUpdateSlot (d : RowContext C P Ty)
-    (all : d.R.AllAgree d.m) (selectedAt : RowBoundarySelected) {G : TargetMap} {p : RPlace Ty} {fa : Nat}
+    (all : d.R.AllAgree d.m) (selectedAt : RowBoundarySelected) {p : RPlace Ty} {fa : Nat}
     {actuals : List (Arg Ty)}
     {ws : List (RPlace Ty)} {before : Store} {prior : List RowEvent} {dest : Place} {old : Owned}
     (last : d.node.evs.getLast? = some (.update p fa actuals ws))
     (cut : d.boundary d.node.evs.dropLast before prior)
-    (good : Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs))
-    (shared : targetsShared d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before)
-      d.b d.f.act G (stateBeforeLast d.context d.input d.node.evs) = true)
-    (ok : (evStep d.context (stateBeforeLast d.context d.input d.node.evs)
-      (.update p fa actuals ws)).2 = [])
-    (pending : d.ctl.pendingDest = [dest])
-    (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
-    (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
-      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
+    (pending : d.ctl.pendingDest = [dest]) :
     ∀ g ∈ (stateBeforeLast d.context d.input d.node.evs).holders,
       g.invalid = none → holderOf d.context p = some g.name → ∀ x,
       (before.root? (.binding d.f.act g.name)).bind Held.sel? = some x →
@@ -3637,6 +3629,7 @@ theorem Realized.StepFrom.callKeys (h : R.StepFrom m s st m')
   exact RowContext.callKeysApart (h.callContext hp hm hs hr hfn hb hn ha ho he hc) he hc hcb call row named
     hg hv hw tests hq source
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame with a statement open waits at a node inside one. -/
 private theorem opened_binder {g : Frame P} {fn k : Nat} {b : Body Ty}
     (point : R.nodeOf g.point = some (fn, k)) (body : R.prog[fn]? = some b)
