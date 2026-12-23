@@ -434,6 +434,10 @@ impl Said {
                     Node::Cond { conditions, then, otherwise },
                     Node::Cond { conditions: others, then: held, otherwise: kept },
                 ) if conditions == others => self.each_holds(state, &[*then, *otherwise], &[*held, *kept], entered)?,
+                // Where every input or case has one value there, that value is
+                // the part.
+                (Node::Select { arms, .. }, _) => self.each_holds(state, arms, &vec![part; arms.len()], entered)?,
+                (Node::Cond { then, otherwise, .. }, _) => self.each_holds(state, &[*then, *otherwise], &[part, part], entered)?,
                 (Node::Construct { variant, fields, .. }, _) if variant.is_none() || !entered => {
                     self.one_holds(state, fields, part, entered || variant.is_some())?
                 }
