@@ -969,9 +969,9 @@ WritesUnderRow L4 proved writesUnderRow
 EffectCover L4 proved effectCover
 
 # #930 OwnProofs/CallSteps.lean and the modules it joins, block F's part 3.
-# callEntryAgrees_of_obligations proves CallEntryAgrees's conclusion for every
-# sequential program; #1796 proves the remaining programs'.
-CallEntryAgrees L4 open
+# #1796 callEntryAgrees (OwnProofs/RowStepsAgree.lean) gives a call's entry,
+# of every program.
+CallEntryAgrees L4 proved callEntryAgrees
 # returnAgrees_of_obligations proves ReturnAgrees's conclusion for every
 # sequential program; #1797 proves the remaining programs'.
 ReturnAgrees L4 open
@@ -982,10 +982,9 @@ UpdateReturnAgrees L4 proved updateReturnAgrees
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
 # #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_push and its
-# general corollary updateEntryApart_of_selections. #930 CallReturn.lean
-# proves updateEntryApart_of_sequential for every sequential program.
-# #1796 proves the remaining programs'.
-UpdateEntryApart L4 open
+# general corollary updateEntryApart_of_selections. #930 and #1796
+# CallReturn.lean proves UpdateEntryApart from the first, of every program.
+UpdateEntryApart L4 proved updateEntryApart
 # #1146 OwnProofs/StackOrder.lean, earlier activations and their references and destinations
 WaitingStackOrder L4 proved waitingStackOrder
 # #1144 A row below the frames that wait, in OwnProofs/Suspended.lean, and saved
@@ -1035,7 +1034,7 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # releasedExactlyOnce_of_obligations gives the statement for each sequential
 # program from FramesAgree's obligations. #1798 proves clauses 2, 4 and 5 and
 # the count for the other programs. The row then waits for the frame proofs
-# still open above: calls (#1796), returns (#1797), the steps of waiting strands
+# still open above: returns (#1797), the steps of waiting strands
 # with the rows of starts, joins, shares and atomic steps (#1811), and their
 # composition (#814).
 ReleasedExactlyOnce L4 open
