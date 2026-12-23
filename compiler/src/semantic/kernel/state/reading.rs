@@ -766,15 +766,22 @@ impl State<'_> {
     /// asks for the place its own names, so the reads can double at each such
     /// join: what they find is counted here, and past the ceiling no further
     /// arm is asked. An arm past it puts the whole read past it, as it would
-    /// if the arms were read one by one, so the arms' order changes nothing.
+    /// if the arms were read one by one, so the arms' order changes nothing. An
+    /// arm the join leaves out [STATE-4] is not asked, and decides none of it.
     fn before_join(&mut self, asked: &Asked, contents: &Contents, block: usize) -> Result<Traced, StateFailure> {
         let ends = Traced::At(contents.clone());
         let selected = match self.values.node(asked.reference) {
             Node::Select { join, arms } if join.index() == block => Some(arms.clone()),
             _ => None,
         };
+        let left_out = self.left_out(Point::at(block, 0)?.block).to_vec();
+        // What each remaining arm finds; nothing for one left out.
         let mut found = Vec::new();
         for (arm, edge) in self.graph.arms(block).into_iter().enumerate() {
+            if left_out.contains(&arm) {
+                found.push(None);
+                continue;
+            }
             let entering = self.entering(contents, block, &edge.arguments)?;
             let traced = match &selected {
                 None => self.traced(asked, &entering)?,
@@ -797,10 +804,9 @@ impl State<'_> {
                     }
                 }
             };
-            found.push(traced);
+            found.push(Some(traced));
         }
-        let left_out = self.left_out(Point::at(block, 0)?.block);
-        let mut remaining = found.iter().enumerate().filter(|(arm, _)| !left_out.contains(arm)).map(|(_, traced)| traced);
+        let mut remaining = found.iter().flatten();
         if selected.is_none()
             && let Some(first) = remaining.next()
             && remaining.all(|traced| traced.same(first))
@@ -808,23 +814,31 @@ impl State<'_> {
             return Ok(first.clone());
         }
         let most = self.most();
-        let (mut values, mut tally) = (Vec::with_capacity(found.len()), Tally::default());
-        for traced in &found {
+        let (mut values, mut tally) = (Vec::new(), Tally::default());
+        let mut written = true;
+        for traced in found.iter().flatten() {
             match traced {
                 Traced::Written { value, tally: own, .. } => {
                     values.push(*value);
                     tally.add(own, most);
                 }
-                Traced::At(_) => {}
+                Traced::At(_) => written = false,
                 Traced::Over(_) => tally = Tally::Over,
             }
         }
         if tally.is_over() {
             return Ok(Traced::Over(contents.clone()));
         }
-        if values.is_empty() || values.len() < found.len() {
+        let Some(first) = values.first().copied().filter(|_| written) else {
             return Ok(ends);
-        }
+        };
+        // The selection has a value for each arm; one left out has the first
+        // remaining one's, as `set_aside` gives it.
+        let mut given = values.into_iter();
+        let values = found
+            .iter()
+            .map(|traced| traced.as_ref().and_then(|_| given.next()).unwrap_or(first))
+            .collect::<Vec<_>>();
         Ok(Traced::Written {
             contents: contents.clone(),
             value: self.chosen(Selector::Join(block), &values)?,
