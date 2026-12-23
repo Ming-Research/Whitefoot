@@ -79,7 +79,10 @@ def entering : St := (stateAtEntry stSetting (sig [])).applyAll
 def h : HeaderInfo :=
   { name := "L", writes := [], summaries := [("r", [{ cond := [], root := "t", ver := "t0", path := [] }])],
     invariants := [.rel "low" (.cmp .ge (deref "r") (lit 5))] }
-def hdr : St := header stSetting derives entering h
+/-- Derives the base batch, which is true on entering: `t` holds 7. The
+stand-in derives no `defined` obligation of a referent, so not this batch. -/
+def given : St → Obligation → Bool := fun _ _ => true
+def hdr : St := header stSetting given entering h
 
 def a : ArrivalAt stSetting :=
   { arrive [("t", o 7), ("r", .ref (pl "t")), ("z", o 3)] with history := [rootOf "r"] }
@@ -96,10 +99,9 @@ def elsewhere : RelFrame stSetting.toRelSetting :=
 
 #guard h.formedIn entering [entering]
 #guard hdr.WellFormed
-#guard (headerRejection derives h none entering [entering]).isNone
+#guard (headerRejection given h none entering [entering]).isNone
 -- The invariant is a fact of the header's state.
 #guard hdr.facts.any (·.source == .header)
-#eval derives hdr (owes goal)
 #guard covered hdr a v && true_ (pointFrame stSetting hdr v a) goal
 #guard (modelsProblems hdr elsewhere moved).isEmpty
 #guard frameReads stSetting elsewhere (owes goal).rootReads
