@@ -216,7 +216,7 @@ fn render(statements: &[Stmt], form: Form, depth: usize, conditions: &mut usize,
                 writeln!(text, "{pad}}}")
             }
             Stmt::Loop(own, body) => {
-                writeln!(text, "{pad}for (i{own} in 0_u64..n) {{").expect("a string");
+                writeln!(text, "{pad}for (turn{own} in 0_u64..n) {{").expect("a string");
                 render(body, form, depth + 1, conditions, text);
                 writeln!(text, "{pad}}}")
             }
