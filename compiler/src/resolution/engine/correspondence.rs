@@ -402,11 +402,11 @@ impl Tables<'_> {
             && let Some(usage) = self.uses.get(&(key.0, key.1 + 2))
         {
             tokens.push(Token::Text(spelling[..2].to_vec()));
-            tokens.push(use_token(usage, spelling, scope)?);
+            push_use(usage, tokens, scope);
             return Ok(());
         }
         if let Some(usage) = self.uses.get(&key) {
-            tokens.push(use_token(usage, spelling, scope)?);
+            push_use(usage, tokens, scope);
             return Ok(());
         }
         if self.route_binders.contains(&key) {
@@ -488,22 +488,36 @@ fn name(spelling: &[u8]) -> Result<String, ResolutionCompilerFailure> {
         .map_err(|_| ResolutionCompilerFailure::InvalidNameEncoding)
 }
 
-/// The token of one resolved use written as `spelling`.
-fn use_token(
-    usage: &LexicalUseRecord,
-    spelling: &[u8],
-    scope: &Scope,
-) -> Result<Token, ResolutionCompilerFailure> {
+/// Appends what one resolved use compares as.
+fn push_use(usage: &LexicalUseRecord, tokens: &mut Vec<Token>, scope: &Scope) {
     if let ResolvedTarget::Source { declaration, .. } = usage.target() {
         if let Some(ordinal) = scope.binders.get(&BinderKey::Declaration(declaration)) {
-            return Ok(Token::BinderUse(*ordinal));
+            tokens.push(Token::BinderUse(*ordinal));
+            return;
         }
-        // An erased `define` written where neither expansion applies, as
-        // under `entry`, has no identity two headers share: compare what is
-        // written, and leave the refusal of the form to its own rule.
-        if scope.expansions.contains_key(&declaration) {
-            return Ok(Token::Name(name(spelling)?));
+        // An erased `define` used where `walk` does not expand it, as under
+        // `entry` or in `held`, still compares as what it defines. A `define`
+        // of one name is that name; any other is bracketed as a `define`.
+        // Whether the form is admitted is its own rule's question.
+        if let Some(expansion) = scope.expansions.get(&declaration) {
+            if let [
+                Token::Open(Production::Atom),
+                Token::Open(Production::Place),
+                Token::Open(Production::Pbase),
+                name,
+                Token::Close,
+                Token::Close,
+                Token::Close,
+            ] = expansion.as_slice()
+            {
+                tokens.push(name.clone());
+            } else {
+                tokens.push(Token::Open(Production::ContractDefine));
+                tokens.extend_from_slice(expansion);
+                tokens.push(Token::Close);
+            }
+            return;
         }
     }
-    Ok(Token::Use(usage.target()))
+    tokens.push(Token::Use(usage.target()));
 }
