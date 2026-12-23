@@ -58,7 +58,7 @@ that the function keeps the active verdict for another reason.
 | 13 `jump_to^` in a header invariant | refuses the clause | refuses the clause | the front end's formation |
 | 14, 25 a measure or payload written directly as a subscript | accepts; the control rejects, OP-4 | same | repair 4; unsupported (CompositeValues) before |
 | 25 the same measure subscript in a guard and in the read after it | rejects, OP-4 | accepts; the control rejects | repair 4; the active checker compares no fact on it, because a measure offset is no ENT-2 term |
-| 15 page length in `ensures` | unsupported | same | #1669: the subscript of a postcondition is unanswered; see below |
+| 15 page length in `ensures` | unsupported | same | the subscript of a postcondition is unanswered; see below |
 | 17 `bor(x < 2, x > 2)` | rejects | new proves; the control stays open | #1664 |
 | 17 product of two elements | rejects | rejects, OP-17, decided by the new checker | the draft's own rule: see below |
 | 18 rebound cursor | rejects | not decided | #1664 |
@@ -177,10 +177,11 @@ reads. The loop permission collects its reads apart, in `loop_permission.rs`,
 and missed the same two, so iterations could overlap although one wrote the key
 every iteration reads (`fixed_bytes`, `fixed_variable` and `fixed_set` in
 `tests/loop_permission/keys.rs`, run 51210910101; not run under `--par`). It now
-takes them from the same function, `key_places` (run 51210911978). A loop whose iterations each write and read their own key keeps its permission
-where the key is a borrow written in the subscript, and loses it in the active
-checker where a `let` names the key or the set first, as other reads through
-such a reference do. A use of the reference after its formation is #1755's.
+takes them from the same function, `key_places` (run 51210911978). A loop whose
+iterations each write and read their own key keeps its permission where the key
+is a borrow written in the subscript, and loses it in the active checker where a
+`let` names the key or the set first, as other reads through such a reference
+do. A use of the reference after its formation is #1755's.
 
 ### The page length in a postcondition (item 15)
 
@@ -188,8 +189,9 @@ The new checker now has a value for a page's length in a relation: TYPE-9's
 extent, as REF-4 gives it to a page reference. The program still stops,
 because the subscript `pages[k]` of the postcondition is a record the new
 checker does not answer, so the function keeps the active result. #1669
-answers it. `15-page-length-ensures-pos` with its `ensures` is the minimal
-example.
+answers the subscripts of requirements, invariants and certificate steps, and
+leaves those of postconditions until #1715 has merged.
+`15-page-length-ensures-pos` with its `ensures` is the minimal example.
 
 ## One definition of accesses (item 16)
 
