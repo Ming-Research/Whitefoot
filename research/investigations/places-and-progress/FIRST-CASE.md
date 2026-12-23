@@ -671,6 +671,21 @@ checks the first 12 and 20 levels, then all of them in a module of its own.
 The criterion stays the one above. If the whole fails it, the prefixes show
 how its cost grows.
 
+**Second run** (commit `08ff08d71`, fast workflow run 51386716541, EPYC
+7763). There are 46 levels; the widest holds 91 states. The kernel accepts
+every level in 26.1 s, the module's process peaking at 5 695 704 KiB (5.43
+GiB) from 1 812 444 KiB after its imports. The first 12 levels took 1.7 s and
+the first 20, in the same process after them, 8.3 s with a peak of 3 080 380
+KiB. The time meets the criterion; the memory, above 4 GiB, does not.
+
+**Third comparison, written before its run.** Three modules, each a process
+of its own: every level with machines compared by their strands' frames
+before the rest (`sameQuick`); the same without the test at each machine,
+which tells the test's cost from the steps' and comparisons'; and the levels
+from the twenty-third on, the earlier ones only followed, which is what the
+larger half of a proof split in two would cost. The criterion stays. Where
+the whole passes, one module holds the proof; where only the half does, two.
+
 ## What other items use of this work
 
 | Item | Uses | Dependency |

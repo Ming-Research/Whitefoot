@@ -108,6 +108,28 @@ def levelSizes : Nat → List M → List Nat
 
 #guard levels false 100 start
 
+/-- `Machine.sameKeyB`, comparing the strands' frames first: machines of one
+level mostly differ there, and their stores share long prefixes. -/
+def sameQuick (x y : M) : Bool :=
+  decide (x.strands.map Strand.frames = y.strands.map Strand.frames) && x.sameKeyB y
+
+def distinctQuick (xs : List M) : List M :=
+  xs.foldl (fun S x => let x := x.forget; if S.any (sameQuick · x) then S else x :: S) []
+
+def levelsQuick (node : M → Bool) : Nat → List M → Bool
+  | _, [] => true
+  | 0, _ :: _ => false
+  | n + 1, L =>
+    let ms := L.map fix
+    ms.all node && levelsQuick node n (distinctQuick (ms.flatMap (nextMachines relayCode env0)))
+
+/-- The level `n` steps after `L`. -/
+def advance : Nat → List M → List M
+  | 0, L => L
+  | n + 1, L => advance n (distinctQuick ((L.map fix).flatMap (nextMachines relayCode env0)))
+
+#guard levelsQuick relayNode 100 start
+
 private theorem relay_walks (src : Source) : relayParams.Walks src Owned.handles where
   create := by
     intro path k w eq
