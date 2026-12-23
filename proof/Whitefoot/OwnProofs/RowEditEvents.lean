@@ -308,9 +308,7 @@ theorem endWindowRefs_steps (c : Ctx Ty) (a : AState Ty) (x : RPlace Ty) (w : Ty
 def windowStepFn (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
   fun s (x, w, k) =>
     endWindowRefs c s x w fun xl t =>
-      match k with
-      | .removes => false
-      | .inserts => ((windowBound xl t).map c.after).getD false
+      callKeeps c k xl t
 
 /-- The fold of a call's arguments, with its accumulated rejections. -/
 def argsFrom (c : Ctx Ty) (args : List (Arg Ty)) (s : AState Ty) (rs : List OwnRejection) :
@@ -405,9 +403,7 @@ theorem callStep_steps (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) (writ
       intro b
       obtain ⟨x, t, k⟩ := w
       obtain ⟨e1, t1⟩ := endWindowRefs_steps c b x t (fun xl t' =>
-        match k with
-        | .removes => false
-        | .inserts => ((windowBound xl t').map c.after).getD false)
+        callKeeps c k xl t')
       obtain ⟨e2, t2⟩ := ih (windowStepFn c b (x, t, k))
       exact ⟨_, t1.trans t2⟩
   obtain ⟨evs2, s2⟩ := writesSteps writes (argsFrom c args a []).1
