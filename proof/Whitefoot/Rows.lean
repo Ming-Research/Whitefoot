@@ -1153,7 +1153,8 @@ def runBorrow? (p : Tree) : Option RunBorrow := do
   let .leaf _ :: lo :: rest := last.kids | none
   let .node "range_tail" [_, hi] ← rest.find? (·.prod == "range_tail") | none
   let above := p.kids.dropLast
-  let holder := if above.getLast?.any isReferentStep then some (Tree.node p.prod above.dropLast) else none
+  -- The base before the steps is one leaf too, as a referent step is.
+  let holder := if (above.drop 1).getLast?.any isReferentStep then some (Tree.node p.prod above.dropLast) else none
   return { base := .node p.prod above, holder, step := last, lo, hi }
 
 /-- Go on from what a run is taken of: the reference a place holds, or the
