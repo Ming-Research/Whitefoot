@@ -6,3 +6,4 @@ Whitefoot.OwnProofs.CountSteps
 Whitefoot.OwnProofs.TerminalHandles
 Whitefoot.OwnProofs.HandlesAtEnd
 Whitefoot.OwnProofs.ReleaseOwners
+Fixtures.OwnershipTesting
