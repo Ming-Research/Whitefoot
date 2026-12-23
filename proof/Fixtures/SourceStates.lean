@@ -1,7 +1,7 @@
 import Whitefoot.StateSourceCode
 import Std.Data.HashMap
 import Fixtures.FragmentRelations
-import Whitefoot.IntervalTheory
+import Whitefoot.ObligationProblem.Derives
 
 /-!
 # The fragment's states over part L2's rows, by part L8's rules
@@ -126,23 +126,20 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
     rowPaths := fun f x => if ((d.reads.lookup f).getD []).contains x then [{ path := [] }] else []
-    -- The exchange writes both of its places [OP-11].
-    rowWrites := fun f =>
-      if f == "swap" then [("first", { path := [] }), ("second", { path := [] })]
-      else ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
+    rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
-    theoryContra := IntervalTheory.contra (fragmentSettingOf d)
-    theorySup := IntervalTheory.sup (fragmentSettingOf d) }
+    theoryContra := ObligationProblem.contra (fragmentSettingOf d)
+    theorySup := ObligationProblem.sup (fragmentSettingOf d) }
 
 /-- The setting of the fragment's cases. -/
 abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}
 
 abbrev SrcState := State sourceStateSetting
 
-/-- The stand-in derivation. -/
+/-- The one derivation. -/
 def srcDerives {d : TypeDecls} : State (sourceStateSettingOf d) → Obligation → Bool :=
-  IntervalTheory.derives (sourceStateSettingOf d)
+  ObligationProblem.derives
 
 /-! ## What the library's code reads of the fragment -/
 
@@ -207,12 +204,6 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
   let exitStatus : DeclaredFn (sourceStateSettingOf d) :=
     { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
       resultTy := statusTy, ctx := { params := [("code", Whitefoot.Ty.int .u8)], results := [("result", statusTy)] } }
-  let exchange := fun (ty : Whitefoot.Ty) => (refTy ty).map fun ref =>
-    ({ params := ["first", "second"],
-       contract := { params := ["first", "second"], result := "result", requires := [], ensures := [] },
-       resultTy := .unit,
-       ctx := { params := [("first", ref), ("second", ref)], results := [("result", .unit)] } } :
-      DeclaredFn (sourceStateSettingOf d))
   let declared := fun (name : String) =>
     if name == "std::process::exit_status" then some exitStatus
     else
@@ -224,8 +215,7 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     refOf := refTy,
     stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
-    localInvariant := fun f pos => localInv (relsOf f) pos,
-    exchange }
+    localInvariant := fun f pos => localInv (relsOf f) pos }
 
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/
 def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (sourceStateSettingOf d) :=
@@ -250,13 +240,13 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
     | .base => "entry"
     | .value x =>
       match st.node? x with
-      | some ⟨_, .val .own, _⟩ => "call"
+      | some ⟨_, .val .own, _⟩ | some ⟨_, .val (.handed _), _⟩ => "call"
       | _ => if ver.endsWith " written" then "write" else "binding"
     | .write _ _ (.value x) | .slots _ _ _ (.value x) =>
       match st.node? x with
-      | some ⟨_, .val .own, _⟩ => "call"
+      | some ⟨_, .val .own, _⟩ | some ⟨_, .val (.handed _), _⟩ => "call"
       | _ => "write"
-    | .write _ _ .effect | .slots _ _ _ .effect | .region .. => "call"
+    | .write _ _ .effect | .slots _ _ _ .effect | .region .. | .stored .. => "call"
     | .write _ _ _ | .slots .. => "write"
     | .cond .. => "write through a reference"
     | .joined _ _ => "join"

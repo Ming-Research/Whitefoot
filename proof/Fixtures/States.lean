@@ -1,7 +1,7 @@
 import Whitefoot.CoverCheck
 import Whitefoot.StateStatements
 import Fixtures.Relations
-import Whitefoot.IntervalTheory
+import Whitefoot.ObligationProblem.Derives
 
 /-!
 # Probes of part L8's state
@@ -105,13 +105,13 @@ def stSetting : StateSetting :=
     rowWrites := tRowWrites
     component := fun f => [f]
     carriedClause := tCarried
-    theoryContra := IntervalTheory.contra RelProbe.setting
-    theorySup := IntervalTheory.sup RelProbe.setting }
+    theoryContra := ObligationProblem.contra RelProbe.setting
+    theorySup := ObligationProblem.sup RelProbe.setting }
 
 abbrev St := State stSetting
 
-/-- The stand-in derivation. -/
-def derives : St → Obligation → Bool := IntervalTheory.derives stSetting
+/-- The one derivation. -/
+def derives : St → Obligation → Bool := ObligationProblem.derives
 
 def pl (x : String) : Place := ⟨rootOf x, []⟩
 

@@ -794,7 +794,7 @@ that. -/
 namespace UntakenValue
 
 def cxI : StateSetting :=
-  cxWith tRowCmp (IntervalTheory.contra RelProbe.setting) (IntervalTheory.sup RelProbe.setting)
+  cxWith tRowCmp (ObligationProblem.contra RelProbe.setting) (ObligationProblem.sup RelProbe.setting)
 
 abbrev CxI := State cxI
 
@@ -1144,6 +1144,8 @@ def namedJoins (st : Cx) : List String :=
       | .val (.refRead reads selection) =>
         selection.joins.map (·.2.choice) ++ reads.flatMap fun r => ofCond r.target.cond
       | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.flatMap fun t => ofCond t.cond
+      | .val (.handed call) => call.targets.flatMap fun t => ofCond t.target.cond
+      | .ver (.stored _ call _ t) => (t :: call.targets).flatMap fun t => ofCond t.target.cond
       | _ => []
 
 /-- `TookKept`, decided. -/
@@ -1272,7 +1274,7 @@ def boundOf (st : CxI) (x : String) : Option Int :=
 
 #guard joined.rootVer "x" == some "J x" && joined.has "J x value"
 #guard boundOf joined "J x value" == some 7
-#guard IntervalTheory.derives cxI joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 7))) none)
+#guard ObligationProblem.derives (σ := cxI) joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 7))) none)
 
 end LiteralBound
 
@@ -1546,7 +1548,7 @@ namespace InvariantRoots
 
 open UntakenValue (cxI CxI)
 
-def derivesI : CxI → Obligation → Bool := IntervalTheory.derives cxI
+def derivesI : CxI → Obligation → Bool := ObligationProblem.derives (σ := cxI)
 
 def sigX : EntrySig cxI :=
   { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
@@ -4656,7 +4658,7 @@ def domains (σ : RelSetting) (f : RelFrame σ) (route : Option Route) (k : Int)
 #guard !(owed (some rt)).all fun goal => frameReads cfg bare goal.rootReads
 #guard !decideDefinedFrom rel elem selected [{ var := "i", lo := lit 0, hi := n "missing" }]
 #guard !decideDefinedFrom rel elem selected [{ var := "i", lo := n "missing", hi := lit 0 }]
-#guard !(IntervalTheory.derives cfg {} (.scopedDefined .postcondition 0
+#guard !(ObligationProblem.derives (σ := cfg) {} (.scopedDefined .postcondition 0
   [{ var := "i", lo := lit 0, hi := lit 2 }] elem))
 
 -- The field belongs to the route for both the bound's read and the body.
@@ -5722,7 +5724,7 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
 example (r : Bool) :
     CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
       (entryOf "result" u64 (o 0)) := by
-  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_⟩
+  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_, rfl, rfl⟩
   · cases r <;> rfl
   · intro p hp
     apply StateProof.get?_put_apart (put_second r)
@@ -6122,7 +6124,7 @@ def frame : RelFrame cx.toRelSetting := returnFrame cx [] (entryOf "out" u64 (o 
 theorem not_returned :
     ¬ CallReturned cx ({} : Cx) info (val a []) a a [] (entryOf "out" u64 (o 0)) := by
   intro h
-  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2
+  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2.1
   have hn := hk "N" _ _ rfl
   have hn' : (none : Option Held) = some (.owned (u 8)) := hn
   cases hn'
@@ -9301,7 +9303,7 @@ def positive : CxI := moved.addFact "positive" [] (.rel (.cmp .ge (n "vy") (lit 
 #guard cxI.theoryContra refuted && refuted.all (evalRel cxI.toRelSetting frame0 · == some true)
 #guard cxI.theorySup (scaled 8) (n "vy") == some 1 && (scaled 8).all (evalRel cxI.toRelSetting frame0 · == some true)
 #guard evalRel cxI.toRelSetting frame0 (.cmp .le (n "vy") (.lit 128 true 1)) == some false
-#guard (probsF positive 0 5).isEmpty && IntervalTheory.derives cxI positive .falsum
+#guard (probsF positive 0 5).isEmpty && ObligationProblem.derives (σ := cxI) positive .falsum
 
 /-- The first arrival's stores hold `N` at 0, and it folds to 8. -/
 theorem stores_apart : ¬ ConstantsInStore cxI.toRelSetting frame0 := by
@@ -9316,7 +9318,7 @@ neither law fails in that frame, and the join still carries the false form.
 So the join's own folding needs the premise on the stores. -/
 
 def unfolded : RelSetting := { RelProbe.setting with constant := fun _ => none }
-def cxP : StateSetting := cxWith tRowCmp (IntervalTheory.contra unfolded) (IntervalTheory.sup unfolded)
+def cxP : StateSetting := cxWith tRowCmp (ObligationProblem.contra unfolded) (ObligationProblem.sup unfolded)
 
 def sigP : EntrySig cxP :=
   { fn := "f", params := ([("x", u64, false), ("y", u64, false)] : List (String × T × Bool)),

@@ -1,5 +1,6 @@
 import Whitefoot.ObligationProblem.ModelProof
 import Whitefoot.ObligationProblem.MeasureProof
+import Whitefoot.StateProof.Values
 
 /-!
 # The facts of a problem hold at an arrival
@@ -427,14 +428,14 @@ theorem Base.truth_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below 
             evalVal σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) (E.st.termOf y) = some (Val.ofOwned wy) := by
           intro y wy hy hwy
           obtain ⟨m, hm, rfl, sv, hk⟩ := isVal_mem hy
-          exact evalVal_termOf B.wf hm hk (Growing.contentValue_some hwy) entry now hist
+          exact ValueActs.evalVal_termOf B.wf hm hk (Growing.contentValue_some hwy) entry now hist
         obtain ⟨b', h1, h2⟩ := B.laws.row_cmp r op wa wb w _ _ (frameOf σ E.st (evalAll σ v E.st) entry now hist) hop happ (termOf hva hwa) (termOf hvb hwb)
         have hlit := ((relTr_den B.laws (B.reading hJ (c := []) rfl false) _ x hx).truth b' h1).1
         have htv : J.val tag = ((((contentValue (evalAll σ v E.st) name).bind Owned.tag?).getD 0 : Nat) : Int) := B.key_val hJ htag
         rw [hw, h2] at htv
         cases b' with
         | true => exact Or.inl ⟨hlit.2 rfl, htv⟩
-        | false => exact Or.inr ⟨fun hh => by cases hlit.1 hh, htv⟩
+        | false => exact Or.inr ⟨fun hh => Bool.false_ne_true (hlit.1 hh), htv⟩
       · cases h
         intro t ht
         cases ht
@@ -459,8 +460,12 @@ theorem Base.exLe_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E
   cases pure_ok h
   simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var, B.ex_val hJ ha, B.ex_val hJ hb]
   cases hx : (contentValue (evalAll σ v E.st) x).isSome with
-  | false => split <;> simp
-  | true => simp [hxy hx]
+  | false => cases (contentValue (evalAll σ v E.st) y).isSome <;> decide
+  | true =>
+    have h1 := hxy hx
+    generalize (contentValue (evalAll σ v E.st) y).isSome = b at h1 ⊢
+    subst h1
+    decide
 
 theorem Base.exAll_hold (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {x : String}
     {ys : List String} {fs : List (List Lit × Lit)}
@@ -573,10 +578,11 @@ theorem Base.ex_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (
         have hav : J.val a = (E.joinVal v j : Int) := B.key_val hJ ha
         simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
           Der.Affine.eval_ofConst, hav] at hsel
-        have htook := (joinVal_iff (E := E) hlt).1 (by omega)
+        have htook := (joinVal_iff (E := E) (v := v) hlt).1 (by omega)
         refine B.exLe_holds hJ hl (take fun w hw => ?_)
-        simp only [nodeContent, htook, hy] at hw
-        exact isSome_of hw
+        have hw' : contentIn (evalAll σ v E.st) y = some (.owned w) := by
+          simpa only [nodeContent, htook, hy] using hw
+        exact isSome_of hw'
       · cases h
     · next c choice chosen other =>
       intro g hg hc

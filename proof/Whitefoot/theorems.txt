@@ -118,6 +118,10 @@ EntryWellFormed L8 proved entryWellFormed
 ActsExtend L8 proved actsExtend
 CallExtends L8 proved callExtends
 
+# #1790 StateProof/Extend/Call.lean: a premise of piece 9b's implication, for calls of
+# operation table rows
+StateProof.CallReads.TableReads L8 proved tableReads
+
 # #1710 StateProof/Extend/Header.lean
 HeaderExtends L8 proved headerExtends
 
@@ -965,13 +969,9 @@ EffectCover L4 proved effectCover
 # #1796 callEntryAgrees (OwnProofs/RowStepsAgree.lean) gives a call's entry,
 # of every program.
 CallEntryAgrees L4 proved callEntryAgrees
-# returnAgrees_of_obligations proves ReturnAgrees's conclusion for every
-# sequential program; #1797 proves the remaining programs'.
-ReturnAgrees L4 open
-# #1674 OwnProofs/UpdateReturn.lean proves the return to a caller waiting at an
-# update of a sequential program. UpdateReturnAgrees is stated of those
-# programs; ReturnAgrees covers the return of the others and is #1797's.
-UpdateReturnAgrees L4 proved updateReturnAgrees
+# #1797 OwnProofs/ReturnStep.lean, with the write of the result (#1674) in
+# OwnProofs/UpdateReturn.lean.
+ReturnAgrees L4 proved returnAgrees
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
 # #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_push and its
@@ -1026,11 +1026,10 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # #1039 OwnProofs/HandlesAtEnd.lean, clause 2
 # releasedExactlyOnce_of_obligations (OwnProofs/HandlesAtEnd.lean) gives the
 # statement from the agreement of the machines a run reaches. The row waits
-# for the frame proofs still open above: returns (#1797), and their
-# composition (#814).
+# for the composition of the frame proofs above, which are all proved (#814).
 ReleasedExactlyOnce L4 open
 
-# #814 FramesAgree from ReturnAgrees, which stays open
+# #814 FramesAgree from ReturnAgrees, which is proved
 # (framesAgree_of_agreeing, OwnProofs/SharesReached.lean)
 FramesAgree L4 open
 
@@ -1085,7 +1084,7 @@ FrameRepeatsRows L12 open
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
-FrameRepeatsSites L12 open
+FrameRepeatsSites L12 proved frameRepeatsSites
 
 # #825 ConcurrencyProof/FrameReads.lean, the part of a step's machine its events say
 FrameFromEvents L12 proved frameFromEvents
@@ -1112,8 +1111,8 @@ HeldObjectsLive L12 proved heldObjectsLive
 SoloHeldObjectsLive L12 proved soloHeldObjectsLive
 
 # #828 ConcurrencyProof/Guards.lean
-GuardHoldsAtEffect L12 open
-GuardChangesOnlyByWrites L12 open
+GuardHoldsAtEffect L12 proved guardHoldsAtEffect
+GuardChangesOnlyByWrites L12 proved guardChangesOnlyByWrites
 
 # #829 ConcurrencyProof/Holding.lean
 ReadOnlyNeverWrites L12 open
