@@ -33,3 +33,6 @@ jobs:
             echo "wrong exits: $wrong of 200 with 4 workers, $one of 20 with 1; race reports: $races of 40"
             if [ "$races" -gt 0 ]; then grep -v "^$" "$last" | head -24; fi
           done
+      - name: Whole-corpus comparisons of the two checkers
+        if: always()
+        run: perl .github/run-check.pl key-set-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::kernel_corpus
