@@ -1,0 +1,32 @@
+# Temporary, #1886: the whole ledger and the new checker's own tests.
+name: tmp-1886-walk
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up GitHub's machine
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/fast-cache
+        with:
+          role: tests
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Walk
+        run: |
+          mapfile -t cargo_args < <(bash .github/fast-state.sh cargo-args)
+          perl .github/run-check.pl tmp/walk cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" --locked --offline --lib --test=corpus --no-fail-fast -- \
+            semantic::tests::kernel semantic::kernel:: driver::tests::kernel_corpus driver::tests::redundancy_corpus driver::draft_rules \
+            the_ledger_reaches_its_target_under_the_draft_rules > "$RUNNER_TEMP/walk.log" 2>&1 || status=$?
+          grep -n "FAILED\|panicked at\|test result\|^error" -A6 "$RUNNER_TEMP/walk.log" | cut -c1-700 | head -n 400
+          exit "${status:-0}"
