@@ -280,6 +280,50 @@ structure RangeSource where
   projection : Option String
   deriving DecidableEq, Repr
 
+/-- One path of a reference passed to a call of an operation table row: the
+target, the range its root's version is read in, and the version the root had
+before the call. -/
+structure TableTarget where
+  target : RefTarget
+  src : RangeSource
+  before : String
+  deriving DecidableEq
+
+/-- An operand of a call of an operation table row: a value, or a reference
+by its paths, which stands for the window it names. -/
+inductive TableOperand where
+  | value (x : String)
+  | ref (targets : List TableTarget)
+  deriving DecidableEq
+
+/-- A call of an operation table row through its record [OP-17]: the row and
+the operands, in the order of the record's parameters. The operands are
+values and versions of the state before the call. -/
+structure TableCall where
+  op : String
+  operands : List TableOperand
+  deriving DecidableEq
+
+/-- The names a target's window is read through. -/
+def TableTarget.reads (t : TableTarget) : List String :=
+  t.before :: t.src.ref :: (t.src.projection.toList ++ choiceReads t.target.choice)
+
+/-- The targets of a call's reference operands. -/
+def TableCall.targets (c : TableCall) : List TableTarget :=
+  c.operands.flatMap fun
+    | .ref ts => ts
+    | .value _ => []
+
+/-- The values a call takes by value. -/
+def TableCall.values (c : TableCall) : List String :=
+  c.operands.flatMap fun
+    | .value x => [x]
+    | .ref _ => []
+
+/-- The names a call's operands are read through. -/
+def TableCall.reads (c : TableCall) : List String :=
+  c.values ++ c.targets.flatMap TableTarget.reads
+
 /-- A symbolic value. Its operands and the versions it reads are named: each
 is a node of the state. -/
 inductive SVal where
@@ -314,6 +358,10 @@ inductive SVal where
   /-- A mapped read requires the same active target as a write. The
   conditions include every join between the header and the read. -/
   | guarded (targets : List RefTarget) (source : Option String)
+  /-- The result of a call of an operation table row: what the row's Result
+  value cell gives at the operands [STATE-3, OP-17], and a value of its own
+  where the cell gives none. -/
+  | handed (call : TableCall)
   deriving DecidableEq
 
 /-- What a write leaves at and below the place it writes [STATE-3]: a written
@@ -346,6 +394,12 @@ inductive Ver where
   the places takes the part there of the version's one input, the root's
   content after the call. -/
   | region (old before : String) (src : RangeSource) (row : RowRegion)
+  /-- What a call of an operation table row leaves in a window it is passed:
+  the version `old` with the window that the call's `k`-th reference operand
+  names, where `target` is its path, holding what the row's cells give there
+  after the call [STATE-3, OP-17]. Where they give nothing the version is
+  `old`, whose written places hold a value of their own. -/
+  | stored (old : String) (call : TableCall) (k : Nat) (target : TableTarget)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
   | cond (c : Cond) (choice : Option TargetChoice) (chosen other : String)
@@ -428,6 +482,11 @@ structure StateSetting extends RelSetting where
   /-- The operation table row a function is the record of, where it is one
   [OP-17] (L5). -/
   rowOp : String → Option String := fun _ => none
+  /-- What an operation table row gives at its operands, a reference operand
+  being the window it names: each such window's content after the row, in
+  operand order, and the row's result; none where the cells give none
+  [OP-17] (L5). -/
+  rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String
@@ -456,7 +515,8 @@ A row not listed changes what it writes. `insert_at`, `remove_at` and
 below the index as before. A header's subscripts stand for any offset
 [STATE-5], so the elements below the index are among the places a header
 takes as changed either way, and a larger list only leaves more to a value of
-its own. -/
+its own. Only a header reads this list: the state after one call takes what
+the row gives each place from `rowStored`. -/
 def changedPlaces (op : String) (writes : List (String × RowRegion)) : List (String × RowRegion) :=
   match op with
   | "grow" | "grow_paged" =>

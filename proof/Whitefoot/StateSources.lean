@@ -1298,6 +1298,8 @@ def placementFresh (st : State σ) (root : String) : Bool :=
       | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
       | .val (.slot _ src _) | .val (.projection _ src)
       | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => src.root != root
+      | .val (.handed call) => call.targets.all (·.src.root != root)
+      | .ver (.stored _ call _ t) => t.src.root != root && call.targets.all (·.src.root != root)
       | _ => true
 
 def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=

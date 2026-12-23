@@ -44,11 +44,20 @@ def tableTy (op : String) : T → Option Ty
   | .int 64 false => some Ty.u64
   | _ => none
 
-/-- The setting: each record writes every window it is passed whole. -/
+/-- What a record's row gives at its operands, by the row's own function
+[OP-17]. -/
+def rowGives (op : String) (operands : List (T × Owned)) : Option (List Owned × Owned) := do
+  let (row, _) ← records.lookup op
+  let r ← row.eval Layouts.machine (← operands.mapM fun o => tableTy op o.1) (operands.map (·.2))
+  some (r.windows, r.result)
+
+/-- The setting: each record writes every window it is passed whole and
+gives what its row does. -/
 def tables : StateSetting :=
   { cells with
     rowOp := fun f => (records.lookup f).map fun _ => f
-    rowWrites := fun f => (paramsOf f).filterMap fun (x, isRef) => if isRef then some (x, { path := [] }) else none }
+    rowWrites := fun f => (paramsOf f).filterMap fun (x, isRef) => if isRef then some (x, { path := [] }) else none
+    rowStored := rowGives }
 
 /-! ## The state after a call -/
 

@@ -221,13 +221,13 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
     | .base => "entry"
     | .value x =>
       match st.node? x with
-      | some ⟨_, .val .own, _⟩ => "call"
+      | some ⟨_, .val .own, _⟩ | some ⟨_, .val (.handed _), _⟩ => "call"
       | _ => if ver.endsWith " written" then "write" else "binding"
     | .write _ _ (.value x) | .slots _ _ _ (.value x) =>
       match st.node? x with
-      | some ⟨_, .val .own, _⟩ => "call"
+      | some ⟨_, .val .own, _⟩ | some ⟨_, .val (.handed _), _⟩ => "call"
       | _ => "write"
-    | .write _ _ .effect | .slots _ _ _ .effect | .region .. => "call"
+    | .write _ _ .effect | .slots _ _ _ .effect | .region .. | .stored .. => "call"
     | .write _ _ _ | .slots .. => "write"
     | .cond .. => "write through a reference"
     | .joined _ _ => "join"
