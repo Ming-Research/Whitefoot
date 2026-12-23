@@ -64,8 +64,8 @@ structure Ctx where
   /-- the pairs of reads that are items, fixed at the problem's root
   (`openPairs`) -/
   pairs : List (Read × Read)
-  /-- every literal a set can gain (`Elab.universe`) -/
-  universe : List Lit
+  /-- every literal a set can gain (`Elab.gains`) -/
+  gains : List Lit
 
 /-- Whether the theory step finds the literals contradictory, with the join
 bounds and type ranges. -/
@@ -228,7 +228,7 @@ among the literals. Every case is of literals of the universe, which makes
 settling end. -/
 def Ctx.changes (c : Ctx) (ls : List Lit) : List (List Lit) → Bool
   | [] => true
-  | [w] => w.all (fun l => c.universe.contains l) && !w.all (fun l => ls.contains l)
+  | [w] => w.all (fun l => c.gains.contains l) && !w.all (fun l => ls.contains l)
   | _ => false
 
 /-- The first of the values `f` gives a list that `p` holds of. -/
@@ -241,7 +241,7 @@ elements before it. -/
 def rotate {α : Type} (k : Nat) (l : List α) : List α := l.drop (k % l.length) ++ l.take (k % l.length)
 
 /-- How many literals of the universe the set does not hold. -/
-def Ctx.room (c : Ctx) (ls : List Lit) : Nat := (c.universe.filter (fun l => !ls.contains l)).length
+def Ctx.room (c : Ctx) (ls : List Lit) : Nat := (c.gains.filter (fun l => !ls.contains l)).length
 
 /-- The cases left by a source that change the set, of the source the
 strategy comes to first. -/
@@ -287,14 +287,14 @@ def Elab.source (e : Elab) (pairs : List (Read × Read)) : List Lit :=
 /-- Every literal a set of the problem can gain: those of the problem and of
 its items' cases, and those of the cases of an exclusion, of its negation and
 of a disequality among them, whose own are items no more. -/
-def Elab.universe (e : Elab) (pairs : List (Read × Read)) : List Lit :=
+def Elab.gains (e : Elab) (pairs : List (Read × Read)) : List Lit :=
   e.source pairs ++ (e.source pairs).flatMap (fun l => ((litCases l).getD []).flatten)
 
 /-- What the decision reads of the completed problem under a strategy, the
 pairs of reads that are items being `pairs`. -/
 def Elab.ctxWith (e : Elab) (s : Strategy) (pairs : List (Read × Read)) : Ctx :=
   ⟨s, e.st.reads, e.st.bounds, e.st.facts, e.st.insts, e.st.defs.map (·.cases), e.st.choices, pairs,
-    e.universe pairs⟩
+    e.gains pairs⟩
 
 /-- What the decision reads of the completed problem under a strategy. -/
 def Elab.ctx (e : Elab) (s : Strategy) : Ctx :=

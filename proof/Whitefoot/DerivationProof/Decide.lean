@@ -194,11 +194,11 @@ theorem next_none {c : Ctx} {t : Bool} {lower : List Lit → Bool} {ls : List Li
 the universe and one of which the set does not hold, or none. -/
 theorem changes_true {c : Ctx} {ls : List Lit} {left : List (List Lit)}
     (h : c.changes ls left = true) :
-    left = [] ∨ ∃ w, left = [w] ∧ (∀ l ∈ w, l ∈ c.universe) ∧ ∃ l ∈ w, l ∉ ls := by
+    left = [] ∨ ∃ w, left = [w] ∧ (∀ l ∈ w, l ∈ c.gains) ∧ ∃ l ∈ w, l ∉ ls := by
   rcases left with _ | ⟨w, _ | ⟨v, rest⟩⟩
   · exact Or.inl rfl
   · refine Or.inr ⟨w, rfl, ?_⟩
-    have h' : (w.all (fun l => c.universe.contains l) && !w.all (fun l => ls.contains l)) = true := h
+    have h' : (w.all (fun l => c.gains.contains l) && !w.all (fun l => ls.contains l)) = true := h
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h'
     refine ⟨fun l hl => List.contains_iff_mem.1 (List.all_eq_true.1 h1 l hl), ?_⟩
     apply Classical.byContradiction
@@ -209,7 +209,7 @@ theorem changes_true {c : Ctx} {ls : List Lit} {left : List (List Lit)}
     cases h2
   · exact absurd (show false = true from h) (by decide)
 
-theorem room_lt {c : Ctx} {ls w : List Lit} (hu : ∀ l ∈ w, l ∈ c.universe) (hw : ∃ l ∈ w, l ∉ ls) :
+theorem room_lt {c : Ctx} {ls w : List Lit} (hu : ∀ l ∈ w, l ∈ c.gains) (hw : ∃ l ∈ w, l ∉ ls) :
     c.room (ls ++ w) < c.room ls := by
   obtain ⟨l, hl, hn⟩ := hw
   unfold Ctx.room
@@ -266,7 +266,7 @@ theorem close_settled {c : Ctx} {t : Bool} {lower : List Lit → Bool} :
 theorem Settled.keeps {c : Ctx} {t : Bool} {lower : List Lit → Bool} {ls : List Lit}
     (h : Settled c t lower ls) {src : Source} (hs : src ∈ c.sources t ls) :
     c.left lower ls src ≠ [] ∧
-      ∀ w, c.left lower ls src = [w] → (∀ l ∈ w, l ∈ c.universe) → ∀ l ∈ w, l ∈ ls := by
+      ∀ w, c.left lower ls src = [w] → (∀ l ∈ w, l ∈ c.gains) → ∀ l ∈ w, l ∈ ls := by
   have h1 := h.still src hs
   constructor
   · intro h2
@@ -276,7 +276,7 @@ theorem Settled.keeps {c : Ctx} {t : Bool} {lower : List Lit → Bool} {ls : Lis
     apply Classical.byContradiction
     intro hn
     rw [h2] at h1
-    have h3 : (w.all (fun l => c.universe.contains l) && !w.all (fun l => ls.contains l)) = false := h1
+    have h3 : (w.all (fun l => c.gains.contains l) && !w.all (fun l => ls.contains l)) = false := h1
     rw [List.all_eq_true.2 (fun l hl => List.contains_iff_mem.2 (hu l hl)), Bool.true_and,
       Bool.not_eq_false'] at h3
     exact hn (List.contains_iff_mem.1 (List.all_eq_true.1 h3 l hl))
