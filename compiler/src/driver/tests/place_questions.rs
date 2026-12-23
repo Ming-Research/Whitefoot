@@ -16,11 +16,14 @@ use crate::{CompilerLimits, RuleSet, SourceInput};
 /// Each question of `kind` in `source`, by whether the new checker proves
 /// it, `None` where it is not answered, and the active checker's refusal.
 pub(super) fn answers(name: &str, source: &[u8], kind: &str) -> (Vec<Option<bool>>, Option<String>) {
-    answers_under(name, source, kind, RuleSet::Active)
+    let (answers, refusal) = answers_under(name, source, RuleSet::Active);
+    let of_kind = answers.into_iter().filter(|(answered, _)| answered == kind).map(|(_, proved)| proved);
+    (of_kind.collect(), refusal)
 }
 
-/// [`answers`] where the check judges `source` under `rules`.
-pub(super) fn answers_under(name: &str, source: &[u8], kind: &str, rules: RuleSet) -> (Vec<Option<bool>>, Option<String>) {
+/// Each record of `source` with its kind, by whether the new checker proves
+/// it, where the check judges the source under `rules`, and its refusal.
+pub(super) fn answers_under(name: &str, source: &[u8], rules: RuleSet) -> (Vec<(String, Option<bool>)>, Option<String>) {
     let relations = Relations::start();
     let recording = Recording::judging_sources();
     let refusal = check_under(&[SourceInput::new(name, source)], CompilerLimits::default(), rules)
@@ -33,13 +36,12 @@ pub(super) fn answers_under(name: &str, source: &[u8], kind: &str, rules: RuleSe
         let Some(Ok(judged)) = &record.judged else {
             continue;
         };
-        for (slot, record_kind) in judged.sources.answers.iter().zip(&judged.kinds) {
-            if format!("{record_kind:?}") == kind {
-                answers.push(match slot {
-                    Slot::One(answer) => Some(answer.outcome == Outcome::Proved),
-                    _ => None,
-                });
-            }
+        for (slot, kind) in judged.sources.answers.iter().zip(&judged.kinds) {
+            let proved = match slot {
+                Slot::One(answer) => Some(answer.outcome == Outcome::Proved),
+                _ => None,
+            };
+            answers.push((format!("{kind:?}"), proved));
         }
     }
     (answers, refusal)
