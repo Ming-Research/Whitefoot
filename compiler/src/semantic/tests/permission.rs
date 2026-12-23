@@ -3480,3 +3480,44 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
         assert_eq!(planned.before, None);
     });
 }
+
+/// [PAR-1, OWN-7, SHARE-2] two key sets may hold one key at different
+/// positions, so positions separate entries only within one selection.
+#[test]
+fn positions_separate_the_entries_of_one_key_set_selection_only() {
+    let source = br#"fn put(slot: &Option<u8>) -> result: unit writes(slot) {
+  set slot^ = Some<u8>(value: 1_u8);
+  return unit;
+}
+
+fn two_sets(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: unit reads(first), reads(second), writes(m) {
+  let left = &m^[first^];
+  let right = &m^[second^];
+  if 0_u64 < left^.len {
+    if 1_u64 < right^.len {
+      put(slot: &left^[0_u64]);
+      put(slot: &right^[1_u64]);
+    }
+  }
+  return unit;
+}
+
+fn one_set(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  if 1_u64 < entries^.len {
+    put(slot: &entries^[0_u64]);
+    put(slot: &entries^[1_u64]);
+  }
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    assert_eq!(
+        pair_of(&table, "one_set", "put", "put").verdict,
+        PermissionVerdict::PermittedEligible
+    );
+    assert!(matches!(
+        denial(pair_of(&table, "two_sets", "put", "put"), 1),
+        Denial::Footprint { .. }
+    ));
+}

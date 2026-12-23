@@ -1,0 +1,21 @@
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<Box<u64>>(capacity: 2_u64);
+  let first = key_set_new(capacity: 2_u64);
+  let second = key_set_new(capacity: 2_u64);
+  let seen = 0_u64;
+  atomic left = &store[first], right = &store[second] {
+    if 0_u64 < left^.len {
+      match left^[0_u64] {
+        Some(value: kept) => {
+          if 1_u64 < right^.len {
+            set right^[1_u64] = None<Box<u64>>();
+          }
+          set seen = kept^.inner;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}

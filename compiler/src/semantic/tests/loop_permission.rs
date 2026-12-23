@@ -3993,3 +3993,43 @@ fn indexed_aliased_roots_require_identical_or_disjoint_resolved_places() {
         "{reason}"
     );
 }
+
+/// [PAR-2, OWN-7, SHARE-2] each iteration selects entries by a set of its
+/// own, and two sets may hold one key at different positions.
+#[test]
+fn entries_of_a_key_set_each_iteration_selects_are_shared_writes() {
+    let source = br#"fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: unit reads(sets), writes(m) {
+  for (at in 0_u64..sets^.len) {
+    let own = &sets^[at];
+    let entries = &m^[own^];
+    if at < entries^.len {
+      set entries^[at] = Some<u8>(value: 1_u8);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    denied(source, "spread", 2);
+}
+
+/// [PAR-2, SHARE-2] one selection's positions name distinct entries.
+#[test]
+fn entries_of_one_key_set_are_an_element_family() {
+    let source = br#"fn fill(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  for (at in 0_u64..entries^.len) {
+    set entries^[at] = Some<u8>(value: 1_u8);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    permitted(source, "fill");
+}
