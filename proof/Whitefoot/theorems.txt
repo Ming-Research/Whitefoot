@@ -609,11 +609,11 @@ RowEntriesApart L4 open
 # rowFormedPlacesPresent_of. Its premises are RowSelectionKept and
 # OpenStateShapedOnEntry.
 RowLastBinding L4 open
-# The places a source binding records exist at its access. #1611's
-# OwnProofs/RowFormed.lean derives it from RowFormedStep, which is proved, and
-# every event boundary shaped and selected. #1575's
-# OwnProofs/RowBoundary.lean gives both at each boundary
-# (RowBoundary.boundary_sound), and rowFormedPlacesPresent_of the statement.
+# The places a source binding records exist at its access. It
+# follows from RowFormedStep (OwnProofs/RowFormed.lean), which is proved, and
+# the boundary before each event shaped and selected. #1575's
+# OwnProofs/RowBoundary.lean gives both there (RowBoundary.boundary_sound),
+# and rowFormedPlacesPresent_of the statement.
 # Its premises are RowSelectionKept and OpenStateShapedOnEntry.
 RowFormedPlacesPresent L4 open
 # #1611 OwnProofs/RowFormed.lean states the steps the boundary induction

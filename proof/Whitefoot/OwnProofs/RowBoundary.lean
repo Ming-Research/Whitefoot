@@ -215,13 +215,6 @@ def Sound (d : RowContext C P Ty) (h : Holder Ty) (w : RowSelection Ty) (u : Sto
     heldFits d.R.tc u (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) ∧
   Filled d u w
 
-/-- A row that begins no statement keeps the root types it started with. -/
-theorem types_here (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
-    (x : RowAccess d.toRowRun) : d.R.rootTy d.st.frames x.before = RowKept.startTy d :=
-  d.toRowRun.prefix_invariant (Q := fun u => d.R.rootTy d.st.frames u = RowKept.startTy d) rfl
-    (fun y before => (RowShares.access_types d noBegin y).trans before) _
-    (Nat.le_of_lt (RowFormedStep.access_index d.toRowRun x)) x.path rfl
-
 /-- An access that a reference survives keeps the fit of what it selects
 outside the activation, but at the places of `rowEntryTargets`. -/
 theorem fit_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) (x : RowAccess d.toRowRun)
@@ -232,7 +225,7 @@ theorem fit_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
     (fit : heldFits d.R.tc x.before (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) :
     heldFits d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true := by
   have typed := selected.typed
-  rw [types_here d noBegin x] at typed
+  rw [RowShape.types_at noBegin x] at typed
   refine RowKept.fit_held (h := h) (foreign_covered d) x (fun z hz => List.mem_append_left _ hz)
     selected.root typed ?_ fit
   rw [selected.places]
@@ -491,14 +484,6 @@ theorem segment (d : RowRun C P Ty) {Q : Store → List RowEvent → Prop} {row0
       rw [eqs, eqe]
       exact step x (by omega) (by omega) (ih (by omega) (by omega) x.row x.before x.prior x.path hx)
 
-/-- The first boundary is the row's start. -/
-theorem start_cut (d : RowContext C P Ty) {s : Store} {prior : List RowEvent} (cut : d.boundary [] s prior) :
-    s = d.m.store ∧ prior = [] := by
-  obtain ⟨_, count, row, path, _⟩ := cut
-  exact path.same_cut d.f.point
-    (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act) (initial := d.m.store))
-    (by rw [count]; rfl)
-
 /-- A reference valid after an event that records no binding of it was valid
 before the event. -/
 theorem holder_before (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s s' : Store}
@@ -510,7 +495,7 @@ theorem holder_before (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
   by_cases begins : ∃ n q g, e = .atomicBegin n q g
   · obtain ⟨n, q, g, rfl⟩ := begins
     obtain ⟨rfl, _, _⟩ := RowShares.begin_alone (d := d.toRowRun) split
-    obtain ⟨_, rfl⟩ := start_cut d cut
+    obtain ⟨_, rfl⟩ := RowShape.start_cut cut
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [here]
     exact OuterEntry.valid_before d cut' mem valid (by rw [whole]; simpa using free)
@@ -577,7 +562,7 @@ theorem BoundarySound.fits (B : BoundarySound d pre s prior) (split : d.node.evs
     have len := congrArg List.length (split.symm.trans (d.toRowRun.atomic_only hev))
     simp only [List.length_append, List.length_cons, List.length_nil] at len
     obtain rfl : pre = [] := List.eq_nil_of_length_eq_zero (by omega)
-    obtain ⟨rfl, rfl⟩ := start_cut d cut
+    obtain ⟨rfl, rfl⟩ := RowShape.start_cut cut
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [here] at gm
     obtain ⟨w, chosen, fit⟩ := selected_on_entry d g gm valid
@@ -594,7 +579,7 @@ theorem boundary_sound (kept : RowSelectionKept) (openShape : OpenStateShapedOnE
   intro pre s prior len cut
   rcases List.eq_nil_or_concat pre with rfl | ⟨pre0, e, rfl⟩
   · refine ⟨RowShape.rowShapeStart_of_openState openShape C P Ty d s prior cut, fun h mem valid => ?_⟩
-    obtain ⟨rfl, rfl⟩ := start_cut d cut
+    obtain ⟨rfl, rfl⟩ := RowShape.start_cut cut
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [here] at mem
     exact start_sound openShape d mem valid
