@@ -3028,5 +3028,48 @@ example : ¬ Kernel.L3.ConstructionKnown mainScope := by
   rw [noHeader] at h
   cases h
 
+-- With a const argument, `let s = Run<3>::v();` leaves an application
+-- whose head declares no parameter to receive it (#1385). The control
+-- names a variant of an enum with a const parameter.
+private def constCall (name : String) : CallW :=
+  { call with callee := here name, bare := [[.const three]] }
+
+private def chosen : DeclView :=
+  { kind := .enum, name := "Chosen", generic := true, site := cat 1 20,
+    header := { generics := [{ kind := "const", name := "k", ty := tyP "u64" }] },
+    variants := ["v"] }
+
+private def constProg (name : String) : Program :=
+  constructed [.decl chosen, .decl (mainCalling [stmt (.letE "s" (.call (constCall name))) (cat 40 51)])]
+
+private def constReads (name : String) (receiver : Option Kernel.Ty) : Bool :=
+  let p := constProg name
+  VerdictInputs.sourceRecords p && VerdictInputs.clean fixtureParams l3Fixture p &&
+  (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
+    (match Kernel.L3.FullArguments.read sc (some 0) (cat 40 50) [[.const three]] with
+     | some [.constant (.lit 3)] => true
+     | _ => false) &&
+    (d.constSlots sc).map (fun a => (a.head, a.position, a.receiver)) == [(0, 0, receiver)]
+
+#guard constReads "Chosen" (some Kernel.Ty.u64)
+#guard constReads "Run" none
+
+example (d : DeclView) (j : Nat) (ty : Kernel.Ty) :
+    ¬ Kernel.L3.ReceivesConst
+      (Kernel.NameScope.of fixtureParams l3Fixture (constProg "Run") Kernel.bundleModule constructedFile d)
+      .typeName (here "Run") j ty := by
+  have target : resolvePath fixtureParams (constProg "Run") Kernel.bundleModule constructedFile
+      .typeName (here "Run") = some (.prelude "Run" .typeName) := rfl
+  have absent : (Kernel.Prelude.decls.any fun x => x.1 == Kernel.DeclId.prelude "Run") = false := rfl
+  unfold Kernel.L3.ReceivesConst
+  simp only [Kernel.NameScope.of, target,
+    show (Kernel.Modules.Domain.typeName == Kernel.Modules.Domain.typeName) = true from rfl, ↓reduceIte]
+  rintro ⟨decl, mem, _⟩
+  have found : (Kernel.Prelude.decls.any fun x => x.1 == Kernel.DeclId.prelude "Run") = true :=
+    List.any_eq_true.mpr ⟨_, mem, by simp⟩
+  rw [absent] at found
+  cases found
+
 end RunMember
 end Kernel.Modules.Fixtures.ConstSources
