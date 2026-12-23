@@ -104,3 +104,15 @@ fn the_ledgers_cases_of_the_storage_rows_are_decided() {
         decided_of(name, refused).expect_err("the row leaves something else");
     }
 }
+
+/// [STATE-4, OP-17] a program whose claim an empty row refutes is rejected: a
+/// branch that takes an element where there is one says nothing, after its
+/// join, of a row that had none, though the row is named by another subscript
+/// of the same number.
+#[test]
+fn a_row_one_branch_shortens_may_have_been_empty_before_it() {
+    let body = "  let before = rows^[r].len;\n  let held = rows^[i].len;\n  if 1_u64 <= held {\n    let gone = take_back(window: &rows^[i]);\n  }\n  let now = rows^[r].len;\n";
+    let source = |last: &str| probe("rows: &Array<Slots<u64, 8>, 4>, i: u64, r: u64", "writes(rows)", "  requires i < 4_u64;\n  requires r == i;\n", body, last);
+    decided(&source("now <= 8_u64")).expect("a length is at most the capacity");
+    decided(&source("before + now >= 1_u64")).expect_err("the row may be empty before and after");
+}
