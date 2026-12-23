@@ -228,10 +228,11 @@ fn a_restatement_beside_a_function_parameter_of_a_definitions_name_is_accepted()
     repaired(restate(&sum_callee(), signature, &[], CALL));
 }
 
-/// A callee of another module whose definition has a name the caller's module
-/// declares at its top, `header`, and calls it by `callee`.
+/// A callee of another module, whose definitions have the names `d0` to `d7`,
+/// called by `callee` from a file that begins with `header`, beside another
+/// file of the caller's module holding `sibling`.
 #[track_caller]
-fn never_wrong_across_modules(header: &str, callee: &str) {
+fn across_modules(header: &str, sibling: Option<&str>, callee: &str) -> (String, Option<String>) {
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
@@ -246,33 +247,46 @@ fn never_wrong_across_modules(header: &str, callee: &str) {
     let implementation = format!("{}\n", need("u64", &doubled(8, "n + n", "+"), "d7").trim_end());
     let verdict = |contract: &[String]| {
         let main = format!(
-            "{header}\n\n{}{MAIN}",
+            "{header}{}{MAIN}",
             relay(SIGNATURE, contract, &format!("  {callee}(v: v, n: n);\n"))
         );
-        let records: [(&str, &[u8]); 4] = [
+        let mut records: Vec<(&str, &[u8])> = vec![
             ("lib/module.wfm", interface.as_bytes()),
             ("lib/need.wf", implementation.as_bytes()),
             ("module.wfm", super::ROOT_INTERFACE),
             ("main.wf", main.as_bytes()),
         ];
+        records.extend(sibling.map(|text| ("other.wf", text.as_bytes())));
         let inputs = super::module_inputs(&graph, &records);
         crate::driver::check_module_program_under(&graph, &inputs, CompilerLimits::default(), RuleSet::Draft)
             .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };
     let rejection = verdict(&[]);
     assert!(rejection.contains("REL-6"), "the call owes the requirement: {rejection}");
-    never_wrong((rejection.clone(), offered(&rejection).map(|declarations| verdict(&declarations))));
+    (rejection.clone(), offered(&rejection).map(|declarations| verdict(&declarations)))
 }
 
 /// [TYPE-6] a named constant of the caller's module is visible in the caller's
 /// contract and not in another module's.
 #[test]
 fn a_restatement_does_not_redeclare_a_constant_of_the_callers_module() {
-    never_wrong_across_modules("const d3: u64 = 1_u64;", "pkg::lib::need");
+    never_wrong(across_modules("const d3: u64 = 1_u64;\n\n", None, "pkg::lib::need"));
 }
 
 /// [MOD-4, TYPE-6] so is a file's alias of a module.
 #[test]
 fn a_restatement_does_not_redeclare_an_alias_of_the_callers_file() {
-    never_wrong_across_modules("alias d3 = pkg::lib;", "d3::need");
+    never_wrong(across_modules("alias d3 = pkg::lib;\n\n", None, "d3::need"));
+}
+
+/// [MOD-4] an alias is visible in its own file alone.
+#[test]
+fn a_restatement_beside_another_files_alias_of_a_definitions_name_is_accepted() {
+    repaired(across_modules("", Some("alias d3 = pkg::lib;\n"), "pkg::lib::need"));
+}
+
+/// [MOD-4, TYPE-6] an alias of a function is a callable, as its target is.
+#[test]
+fn a_restatement_beside_an_alias_of_a_function_of_a_definitions_name_is_accepted() {
+    repaired(across_modules("alias d3 = pkg::lib::need;\n\n", None, "d3"));
 }
