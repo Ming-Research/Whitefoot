@@ -691,9 +691,9 @@ struct CheckerNames<'t> {
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
     /// Whether the build supplies each function instance's definition, by
-    /// its id, under the draft's rules or where a test records states and
-    /// empty elsewhere; read before the analyses because the declaration inventory is not shared between
-    /// the threads they run on.
+    /// its id, under the draft's rules or where a test records states, and
+    /// empty elsewhere; read before the analyses because the declaration
+    /// inventory is not shared between the threads they run on.
     supplied: &'t [bool],
 }
 
