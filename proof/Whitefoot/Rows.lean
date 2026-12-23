@@ -225,6 +225,10 @@ structure RowParams where
   names a read-only handle, a `SharedRead` [SHARE-1, SHARE-2]; none, which
   the row reports, until that part gives it. -/
   readOnlyTarget : Source → SourcePt → Nat → Option Bool := fun _ _ _ => none
+  /-- Part L3, consts: the value of the const item a source names so
+  [CONST-2], which a match's arm labelled by that name selects [GRAM-12];
+  none, which the row reports, until that part gives it. -/
+  constant : Source → String → Option Owned := fun _ _ => none
 
 /-- What a transfer passes on its way to the point it reaches, neither of
 which makes a step of its own: the header of an ordinary loop whose body it
@@ -1250,7 +1254,7 @@ def withExpr {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
         | [.ref a _, .ref b _] => .exchange a b (k (.owned .unit))
         | _ => .outside "the exchange takes two references"
     | .function _ => .outside "a function call outside a call position"
-    | .object _ => .outside "an object's creation or share outside a binding's right side"
+    | .object _ => .outside "an object's creation or share whose handle no binding, assignment, delivery or return takes"
     | .unresolved why => .outside why
   | _ => .outside "an expression of no form"
 
@@ -1283,13 +1287,23 @@ def testKind? (s : Tree) : Option String :=
   | "match_stmt" | "value_match" => some "match_stmt"
   | _ => none
 
-/-- The phase at which the conditional or `match` statement `s` tests its
-value: at 1, once a function its expression calls has returned; else at the
-second row, where it moves a part; else at 0. -/
-def testPhase (prm : RowParams) (src : Source) (scope : List (String × String)) (s : Tree) : Nat :=
-  if ((((valueForm? s).getD s).kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome then 1
+/-- The expression whose outcome a `let` propagates, if it propagates one
+[ERR-3]. -/
+def propagated? (s : Tree) : Option Tree :=
+  (s.kids.find? (·.prod == "propagate_let_rhs")).bind fun rhs => rhs.kids.find? (·.prod == "expr")
+
+/-- The phase at which the statement `s` has the value of its expression `e`:
+at 1, once a function the expression calls has returned; else at the second
+row, where the statement moves a part; else at 0. -/
+def valuePhase (prm : RowParams) (src : Source) (scope : List (String × String)) (s : Tree) (e : Option Tree) : Nat :=
+  if (e.bind (callOf prm src)).isSome then 1
   else if (partMove? scope s).isSome then afterPartMove
   else 0
+
+/-- The phase at which the conditional or `match` statement `s` tests its
+value. -/
+def testPhase (prm : RowParams) (src : Source) (scope : List (String × String)) (s : Tree) : Nat :=
+  valuePhase prm src scope s (((valueForm? s).getD s).kids.find? (·.prod == "expr"))
 
 /-- The function a starting call calls, with its named arguments: an
 expression that is a call marked `spawn` whose callee resolves to a function
@@ -1486,8 +1500,9 @@ def atomicHeaderBy (info : PosLookup) (prm : RowParams) (src : Source) (pt : Sou
 abbrev atomicHeaderAt := atomicHeaderBy posInfo
 
 /-- The arm a scrutinee's value selects: the variant arm of its tag, the
-literal arm of its integer, or the final else arm when no value arm has it
-[GRAM-12]. An arm naming a const waits for part L3's const values. -/
+arm of its integer, written as a literal or as the name of a const with that
+value (`RowParams.constant`), or the final else arm when no value arm has it
+[GRAM-12]. -/
 def selectArm (prm : RowParams) (src : Source) (arms : List Tree) (v : Owned) : Except String Nat :=
   let headed := (List.range arms.length).zip arms
   let hit : Option (Except String Nat) := headed.findSome? fun (i, a) =>
@@ -1498,7 +1513,11 @@ def selectArm (prm : RowParams) (src : Source) (arms : List Tree) (v : Owned) : 
         | .construction tag _, some vt => if tag == vt then some (Except.ok i) else none
         | _, _ => none
       else if t.text == "else" then none
-      else if t.shape == .lower then some (.error "an arm naming a const waits for part L3")
+      else if t.shape == .lower then
+        match prm.constant src t.text, intOf v with
+        | some w, some x => if intOf w == some x then some (.ok i) else none
+        | some _, none => none
+        | none, _ => some (.error "an arm naming a const waits for part L3")
       else
         match literalValue t, intOf v with
         | .ok w, some x => if intOf w == some x then some (.ok i) else none
@@ -1561,9 +1580,10 @@ A binding statement's call is joined at its join point (phase 5), which writes t
 binding, and the site's edge follows
 (phase 6), so at a block's end the join comes before the releases of its
 scope exit; a function that starts a call as a whole statement joins every
-context it started before each return (phase 9) [WAIT-3]. A binding of
+context it started before each return (phase 9) [WAIT-3]. A call of
 `shared_new` or `shared_share`, as the callee resolves them, creates an
-object or a further handle [EXEC-2]. An atomic statement reads its handle,
+object or a further handle, written to the binding or to a delivery's
+receiver, or kept for phase 1 by an assignment or a return [EXEC-2]. An atomic statement reads its handle,
 binds the reference to the object's state and begins; its block's end
 completes it (phase 7) and its edge follows (phase 8) [SHARE-2, SHARE-3]. A
 `musttail` call waits for the machine's tail transfer. -/
@@ -1580,11 +1600,19 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
   let again : Q := mk { pt with phase := 1 } []
   let expr? : Tree → Option Tree := fun n => n.kids.find? (·.prod == "expr")
   let callTo := callRow mk prm src act scope fuel
-  -- Evaluate an expression, entering a function through phase 1.
+  -- Make an object or a further handle, written at `dest`, and go on at `q`.
+  let makeObject : ObjectOp → List Tree → Place → Option Q → Row Q := fun op as dest q =>
+    match as, q with
+    | [a], some n => withAtom prm src act scope fuel a fun h => op.apply h dest n
+    | _, none => .outside whyNormalExit
+    | _, _ => .outside "an object's creation or share with other than one argument"
+  -- Evaluate an expression, entering a function or making an object
+  -- through phase 1.
   let evalThen : Tree → (Held → Row Q) → Row Q := fun e k =>
-    match callOf prm src e with
-    | some (g, as) => callTo g as (some tmp) (some again)
-    | none => withExpr prm src act scope fuel e k
+    match callOf prm src e, objectOf prm src e with
+    | some (g, as), _ => callTo g as (some tmp) (some again)
+    | none, some (op, as) => makeObject op as tmp (some again)
+    | none, none => withExpr prm src act scope fuel e k
   let resumed : (Held → Row Q) → Row Q := fun k => .consume tmp k
   let branch : Nat → Held → Row Q := fun blocks h =>
     match h with
@@ -1650,11 +1678,6 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
           let walk := if dest.isNone then prm.resultRelease pt g else none
           .finish (.start (mk e passed) args dest r walk)
         | none => .outside whyNormalExit
-  let makeObject : ObjectOp → List Tree → Place → Row Q := fun op as dest =>
-    match as, next with
-    | [a], some n => withAtom prm src act scope fuel a fun h => op.apply h dest (resumePoint n)
-    | _, none => .outside whyNormalExit
-    | _, _ => .outside "an object's creation or share with other than one argument"
   -- The join site of the starting call a binding statement binds:
   -- the starting calls joined there, in order, and where control goes
   -- once they are joined [WAIT-3].
@@ -1751,7 +1774,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
             match callOf prm src e, spawnOf prm src e, objectOf prm src e with
             | some (g, as), _, _ => callTo g as (some place) (next.map resumePoint)
             | none, some (g, as), _ => startTo g as (some place) (next.map point)
-            | none, none, some (op, as) => makeObject op as place
+            | none, none, some (op, as) => makeObject op as place (next.map resumePoint)
             | none, none, none => withExpr prm src act scope fuel e fun h => .write place h (jump next)
           | none => .outside "a binding with no expression"
       | none, some rhs =>
@@ -1818,9 +1841,10 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
         let target := followingWith f.body q
         if ph == 1 then jump target
         else
-          match callOf prm src e with
-          | some (g, as) => callTo g as (some place) (target.map resumePoint)
-          | none => withExpr prm src act scope fuel e fun h => .write place h (jump target)
+          match callOf prm src e, objectOf prm src e with
+          | some (g, as), _ => callTo g as (some place) (target.map resumePoint)
+          | none, some (op, as) => makeObject op as place (target.map resumePoint)
+          | none, none => withExpr prm src act scope fuel e fun h => .write place h (jump target)
     | none, _ => .outside "a delivery outside a value initializer"
     | _, none => .outside "a delivery with no expression"
   | "if_stmt", ph =>
