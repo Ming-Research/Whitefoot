@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.CallEntry
+import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.SharesKept
@@ -8,8 +10,9 @@ import Whitefoot.OwnProofs.SharesKept
 A join of one binding, a creation and a further handle each put an owned value
 at a whole own-mode binding of the running frame, which then goes on along an
 edge. A reference the analysis holds valid after the write selects nothing
-strictly inside of the binding (`surviving_clear`), so the frame's targets stay
-shared across the put, and no older frame reads the binding (`bound_lands`).
+strictly inside of the binding (`surviving_clear`) and depends on no key set in
+it (`surviving_missed`), so the frame's targets stay shared across the put, and
+no older frame reads the binding (`bound_lands`).
 -/
 
 namespace Kernel
@@ -80,7 +83,7 @@ theorem primitive_clear {tc : TypeCells Ty} {b : Body Ty} {d : Place} {holder : 
     | ref =>
       cases x with
       | owned v => rfl
-      | ref q =>
+      | ref q _ =>
         simp only [Held.qualified, hd, Held.sel?, RowEdit.selectionTyped, beq_iff_eq] at qualified
         have no := RowEditAccess.primitive_no_proper prim address qualified
         cases under : d.covers q with
@@ -105,7 +108,7 @@ theorem primitive_clear {tc : TypeCells Ty} {b : Body Ty} {d : Place} {holder : 
             simp only at same
             rw [same, path]
           simp [Held.selectsInside, eq]
-      | range q es =>
+      | range q es _ =>
         cases base : RowEdit.storageAt tc s rt q with
         | none => simp [Held.qualified, hd, Held.sel?, RowEdit.selectionTyped, base] at qualified
         | some a => exact RowEditAccess.primitive_no_cover prim address base
@@ -130,11 +133,11 @@ theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.dec
       obtain ⟨one, base⟩ := Creation.selected_whole holds
       cases held : w.held with
       | owned v => rfl
-      | ref q =>
+      | ref q _ =>
         rw [held, one] at targets
         have eq : q = Place.binding act x := by simpa [Held.targets] using targets
         simp [Held.selectsInside, eq]
-      | range q es =>
+      | range q es _ =>
         rw [held] at base
         cases base
     · obtain ⟨q0, hq0⟩ := some_target hw
@@ -150,13 +153,49 @@ theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.dec
           exact (root (start_binding outside start same)).elim
       cases held : w.held with
       | owned v => rfl
-      | ref q =>
+      | ref q _ =>
         rw [held] at targets
         have mem : q ∈ w.targets := by
           rw [← Option.some.inj targets]
           exact List.mem_singleton_self q
         simp [Held.selectsInside, away q (.inl mem)]
-      | range q es => exact away q (.inr (by rw [held]; rfl))
+      | range q es _ => exact away q (.inr (by rw [held]; rfl))
+
+/-- A reference the analysis holds valid after a write of a whole own-mode
+binding depends on no key set in the binding: an argument's lies outside the
+activation, and the write ends every reference that depends on one a location
+in the binding selects [PRE-1, REF-2]. -/
+theorem surviving_missed (law : LawfulCells c.tc) {a : AState Ty} {x : String} {T : Ty}
+    (decl : c.body.decl? x = some (T, .own)) (mem : h ∈ (writeEffect c a (wholeOf x)).holders)
+    (valid : h.invalid = none) (keys : HolderKeys c.tc val s rt c.body act G h)
+    (apart : entryKeysApart s c.body act) (wf : rangesWellFormed s = true) (typed : rt (.binding act x) = some T)
+    (outside : passedRefsOutside s act = true) {held : Held} (root : s.root? (.binding act h.name) = some held) :
+    ∀ k ∈ held.selectors, (Place.binding act x).covers k = false := by
+  intro k hk
+  cases hit : (Place.binding act x).covers k with
+  | false => rfl
+  | true =>
+    exfalso
+    have here : k.root = .binding act x := (ov_covers_iff.mp hit).1
+    rcases keys held root k hk with entry | ⟨d, hd, _, v, _, reads⟩
+    · have out := (apart k entry).1
+      simp [outsideAct, here] at out
+    · have reads := KeySets.reads_iff.mp reads
+      cases prim : c.tc.primitive T with
+      | true =>
+        have miss := RowKeyEdits.primitive_misses law prim (a := Place.binding act x)
+          (by simp [RowEdit.addressTy, Place.binding, typed, RowEdit.route]) reads
+        rw [hit] at miss
+        cases miss
+      | false =>
+        obtain ⟨z, start, eq⟩ := reads_start wf reads
+        have same := start_binding outside start (eq.symm.trans here)
+        have test := (survivesWrite mem valid (by simp [Body.placeTy, wholeOf, decl, stepsTy, prim])
+          (.path (wholeOf x)) (by simp [resolve, wholeOf])).2 d hd
+        have hits : mayPrefixOrSelf c.tc c.proves (.path (wholeOf x)) d.selector = true :=
+          LiveTargets.whole_hits c x (by rw [← same]; cases d.selector <;> rfl)
+        rw [test] at hits
+        cases hits
 
 end Survives
 
@@ -194,8 +233,8 @@ theorem moved_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     (edge : k ∈ node.succ ∨ node.back = some k) (wf : rangesWellFormed m'.store = true)
     (top : ∀ y ∈ out.holders, y.invalid = none → (∃ a, R.stateAt fn k = some a ∧
         ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
-      ∃ w : RowSelection Ty, w.Witness R.tc (R.val m f) f.act G m'.store (R.rootTy st.frames m'.store) b y)
-    (prepared : R.PreparedAt m'.store st.frames f)
+      HolderShared R.tc (R.val m f) m'.store (R.rootTy st.frames m'.store) b f.act G y)
+    (apart : entryKeysApart m'.store b f.act) (prepared : R.PreparedAt m'.store st.frames f)
     (keeps : ∀ g ∈ callers, Keeps R (R.val m g) m'.store st.frames g) :
     ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
   have types : R.rootTy X.frames = R.rootTy st.frames := by
@@ -205,18 +244,14 @@ theorem moved_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
   rw [stack] at mem
   rcases List.mem_cons.mp mem with rfl | hg
   · refine ⟨edge_lands (G := G) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) act body atNode left next edge
-    wf
-      fun a state y hy valid kept => ?_, ?_⟩
+    wf (fun a state y hy valid kept => ?_) apart, ?_⟩
     · rw [types]
-      refine shared_of_witnesses fun y' mem' _ => ?_
-      rw [List.mem_singleton.mp mem']
       exact top y hy valid ⟨a, state, kept⟩
-    · intro fn' j' b' point' body' i x t param held z root sel
+    · intro fn' j' b' point' body'
       rw [next] at point'
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
-      rw [act] at root
-      rw [types]
-      exact prepared fn j b' point body' i x t param held z root sel
+      rw [types, act]
+      exact prepared fn j b' point body'
   · refine waiting_lands hfrom hfr own stack hg hg wf ?_
     exact (keeps g hg).types (congrFun types m'.store)
 
@@ -252,8 +287,8 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     {u : Store} (wf : rangesWellFormed u = true)
     (top : ∀ y ∈ out.holders, y.invalid = none → (∃ a, R.stateAt fn k = some a ∧
         ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
-      ∃ w : RowSelection Ty, w.Witness R.tc (R.val m f) f.act G u (R.rootTy st.frames u) b y)
-    (prepared : R.PreparedAt u st.frames f) (keeps : ∀ g ∈ callers, Keeps R (R.val m g) u st.frames g)
+      HolderShared R.tc (R.val m f) u (R.rootTy st.frames u) b f.act G y)
+    (apart : entryKeysApart u b f.act) (prepared : R.PreparedAt u st.frames f) (keeps : ∀ g ∈ callers, Keeps R (R.val m g) u st.frames g)
     (below : ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r)
     (outside : passedRefsOutside u f.act = true) (names : ReferenceNames.Names u f.act b) {v : Owned}
     (put : u.put (Place.binding f.act x) (some (.owned v)) = some m'.store) :
@@ -299,30 +334,39 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     simp [Realized.rootTy, stackRootTy, point, body, decl]
   have place : typedAt R.tc u (R.rootTy st.frames u) T (Place.binding f.act x) = true := by
     simp [typedAt, Place.binding, typed, typeUnder, Place.covers]
+  have plain : ∀ y : Held, some (Held.owned v) = some y → y.targets = none := fun y eq => by
+    cases eq
+    rfl
+  have refs : RefsKept u m'.store f.act := .of_put put plain free
   have temps : R.PreparedAt m'.store st.frames f := by
-    intro fn' j' b' point' body' i y t param held z root sel
+    intro fn' j' b' point' body'
+    refine ⟨fun i y t param held z root sel => ?_, prepared_kept refs (prepared fn' j' b' point' body').2⟩
     have before : u.root? (.binding f.act (tempName "arg" i)) = some held := by
       rw [← root, set]
       refine (Store.root?_setRoot_other _ _ fun eq => ?_).symm
       have name : tempName "arg" i = x := (Root.binding.inj eq).2
       rw [← name, Creation.argument_machine] at user
       cases user
-    have apart := RowTail.anchor_outside outside before sel x
+    have away := RowTail.anchor_outside outside before sel x
     rw [types, RowTail.typed_congr (s := m'.store) (u := u) (by
       rw [set]
-      exact Store.root?_setRoot_other _ _ apart)]
-    exact prepared fn' j' b' point' body' i y t param held z before sel
+      exact Store.root?_setRoot_other _ _ away)]
+    exact (prepared fn' j' b' point' body').1 i y t param held z before sel
   refine ⟨wf', moved_lands (G := G) hfrom hfr own stack act point body atNode left next edge wf'
-    (fun y hy valid kept => ?_) temps fun g hg => ?_⟩
-  · obtain ⟨w, hw⟩ := top y hy valid kept
-    obtain ⟨resolved, suffix⟩ := paths y hy valid w.loc hw.1.2.2.1
-    refine ⟨w, ?_⟩
-    rw [types]
+    (fun y hy valid kept => ?_) (apart_kept refs apart) temps fun g hg => ?_⟩
+  · have shared := top y hy valid kept
     have mem : y ∈ (writeEffect (ctxAt R.tc (R.pr fn) b j) before (wholeOf x)).holders := by
       rw [← output]
       exact hy
-    exact witness_put law hw resolved suffix wf put (fun c eq => by cases eq) place
-      (surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl mem valid hw resolved wf typed outside) free
+    rw [types]
+    refine shared.put law (paths y hy valid) wf put plain (fun c eq => by cases eq) place (fun held root => ?_)
+      (fun held root k hk _ => surviving_missed (c := ctxAt R.tc (R.pr fn) b j) law decl mem valid shared.2 apart wf
+        typed outside root k hk) free
+    obtain ⟨w, hw⟩ := shared.1
+    have clear := surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl mem valid hw
+      (paths y hy valid w.loc hw.1.2.2.1).1 wf typed outside
+    rw [Option.some.inj (root.symm.trans hw.1.1)]
+    exact clear
   · have other : ∀ r, ExitFacts.accessible g.act r → r ≠ .binding f.act x := by
       intro r reached eq
       subst eq
@@ -331,7 +375,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       rw [set]
       exact Store.root?_setRoot_other _ _ (other r reached)
     exact Keeps.kept reach wf (.of_same fun n => same _ ⟨rfl, Nat.le_refl _⟩)
-      (fun r named => same r (below g hg r named)) (fun r _ => congrFun types r) (keeps g hg)
+      (fun r named => same r (below g hg r named)) (fun r _ _ => congrFun types r) (keeps g hg)
 
 end Step
 

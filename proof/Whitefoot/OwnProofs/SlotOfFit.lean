@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.CallFill
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.RelProofs
 
 /-!
@@ -97,6 +98,10 @@ theorem part_fit_except {n : Nat} {ex : List Path}
   | nil =>
     simp only [partTy, hv] at hi
     simp only [hv] at hb
+    by_cases ks : tc.keySet t = true ∧ (tc.fields t).isEmpty = true
+    · have none : tc.fields t = [] := by simpa using ks.2
+      simp [none] at hi
+    rw [ite_eq_right ks] at hb
     obtain ⟨w, hget, hfit⟩ := field_at_except (k := 0) hb hi (by simpa using kept)
     exact ⟨w, by simp [Owned.at?, hget], by simpa using hfit⟩
   | cons fs rest =>
@@ -108,20 +113,69 @@ theorem part_fit_except {n : Nat} {ex : List Path}
       obtain ⟨w, hget, hfit⟩ := field_at_except (k := 0) hb hi (by simpa using kept)
       exact ⟨w, by simp [Owned.at?, hget], by simpa using hfit⟩
 
-/-- In a storage value that fits but at the relative paths `ex` the window
-exempts exactly the slots `ex` names, and a slot none of them names fits the
+/-- A map that fits but at the relative paths `ex` has the parts of a map. The
+entry of a key it does not store fits, and so does each entry it stores that
+`ex` does not name [PRE-1]. -/
+theorem keyed_fit_except {n : Nat} {ex : List Path}
+    (hf : fitsF tc (n + 1) t (.agg heap tag ps) ex = true) (top : ex.contains [] = false)
+    (he : tc.elem t = some e) (keyed : tc.keyed t = true) :
+    ∃ cap s, ps = RowKept.mapParts cap s ∧ fitsF tc n e (.agg false 0 .nil) [] = true ∧
+      s.fits (fitsF tc n e) (pathsUnder ex Layout.slots) 0 = true := by
+  simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, keyed] at hf
+  have shape := hf.2
+  obtain ⟨cap, s, rfl⟩ : ∃ cap s, ps = RowKept.mapParts cap s := by
+    split at shape
+    · first | exact ⟨_, _, rfl⟩ | (refine ⟨_, _, ?_⟩; assumption)
+    · contradiction
+  simp only [RowKept.mapParts, Bool.and_eq_true] at shape
+  exact ⟨cap, s, rfl, shape.1.2, shape.2⟩
+
+theorem map_read {cap : Int} {s : Sparse} {j : Nat} :
+    (Owned.agg heap tag (RowKept.mapParts cap s)).at? [Layout.slots, j] = s.get j := by
+  simp only [RowKept.mapParts, Layout.slots, Owned.at?, Parts.get?]
+  cases s.get j <;> rfl
+
+/-- An entry read from a map fits but at the exemptions under it, stored or
+not. -/
+theorem entry_fit_except {n j : Nat} {holes : List Path} {s : Sparse}
+    (absent : fitsF tc n e (.agg false 0 .nil) [] = true) (fits : s.fits (fitsF tc n e) holes 0 = true)
+    (read : s.get j = some w) (kept : (pathsUnder holes j).contains [] = false) :
+    fitsF tc n e w (pathsUnder holes j) = true := by
+  cases hq : s.find? j with
+  | none =>
+    have eq : some (Owned.agg false 0 .nil) = some w := by
+      rw [← read]; simp [Sparse.get, hq, Sparse.unpack]
+    rw [← Option.some.inj eq]
+    exact fitsF_with_holes tc n e _ _ absent
+  | some qs =>
+    have found := RowKept.find_of_fits s 0 fits j qs hq
+    rw [Nat.zero_add] at found
+    obtain ⟨ne, fit⟩ := found.resolve_left (by rw [kept]; exact Bool.false_ne_true)
+    have eq : some (Owned.agg false 1 qs) = some w := by
+      rw [← read]
+      cases qs with
+      | nil => exact absurd rfl ne
+      | vacant _ | full _ _ => simp [Sparse.get, hq, Sparse.unpack]
+    rw [← Option.some.inj eq]
+    exact fit
+
+/-- A storage that fits but at the relative paths `ex` is a map, or its window
+exempts exactly the slots `ex` names. A slot none of them names fits the
 element type but at the exemptions under it. -/
 theorem storage_fit_except {n : Nat} {ex : List Path}
     (hf : fitsF tc (n + 1) t (.agg heap tag ps) ex = true) (top : ex.contains [] = false)
     (he : tc.elem t = some e) :
-    windowShapedExcept tc t (.agg heap tag ps)
-        (fun j => (pathsUnder (pathsUnder ex Layout.slots) j).contains []) = true ∧
+    (tc.keyed t = true ∨ windowShapedExcept tc t (.agg heap tag ps)
+        (fun j => (pathsUnder (pathsUnder ex Layout.slots) j).contains []) = true) ∧
     ∀ j w, (Owned.agg heap tag ps).at? [Layout.slots, j] = some w →
       (pathsUnder (pathsUnder ex Layout.slots) j).contains [] = false →
       fitsF tc n e w (pathsUnder (pathsUnder ex Layout.slots) j) = true := by
-  simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he] at hf
+  by_cases keyed : tc.keyed t = true
+  · obtain ⟨cap, s, rfl, absent, fits⟩ := keyed_fit_except hf top he keyed
+    exact ⟨.inl keyed, fun j w ha kept => entry_fit_except absent fits (map_read.symm.trans ha) kept⟩
+  simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, keyed] at hf
   obtain ⟨hw, hs⟩ := hf.2
-  refine ⟨hw, ?_⟩
+  refine ⟨.inr hw, ?_⟩
   intro j w ha kept
   split at hs
   · simp only [Layout.slots, Owned.at?, Parts.get?] at ha
@@ -155,6 +209,7 @@ theorem occupied_slot_except {j : Nat} {free : Nat → Bool}
       rw [shape.1.1.1] at bound
       have hit := shape.2 j (List.mem_range.mpr bound)
       rw [kept, Bool.false_or, hx] at hit
+      refine Bool.or_eq_true_iff.mpr (.inr ?_)
       simpa [descriptor, wordAt, ov_get_below get, Layout.len, Layout.head, Layout.cap,
         Owned.at?, Parts.get?] using hit
     · contradiction
@@ -190,8 +245,9 @@ theorem slotOfFit {j : Nat} : ∀ (l : Path) {q : Place} {t : Ty} {n : Nat} {v :
           Bool.eq_false_iff.mpr fun mem =>
             free _ (mem_pathsUnder.mp (mem_pathsUnder.mp (List.contains_iff_mem.mp mem)))
               (List.prefix_refl _)
-        simpa [Place.below] using
-          occupied_slot_except hb get (storage_fit_except fit top el).1 kept (by simpa using hw)
+        rcases (storage_fit_except fit top el).1 with keyed | shape
+        · exact SlotFilled.keyed_slot hb keyed j
+        · simpa [Place.below] using occupied_slot_except hb get shape kept (by simpa using hw)
       | _ => simp [fitsF, hp, hh, show ([] : Path) ∉ ex from fun mem => free [] mem ⟨_, rfl⟩] at fit
   | i :: rest, q, t, n, v, ex, get, fit, free, addr, route, base, read => by
     have top : ex.contains [] = false :=

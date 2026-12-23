@@ -40,8 +40,8 @@ theorem IdsBelow.exit (ha : IdsBelow n a) (ns : List String) : IdsBelow n (a.exi
   fun x hx => ha x (List.mem_filter.mp hx).1
 
 theorem IdsBelow.bindRef (ha : IdsBelow n a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, Below n l) (subjects : RefSubjects Ty := {}) {capturedRange : Bool} :
-    IdsBelow n (a.bindRef x ls subjects capturedRange) := by
+    (hl : ∀ l ∈ ls, Below n l) (subjects : RefSubjects Ty := {}) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
+    IdsBelow n (a.bindRef x ls subjects capturedRange deps) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact ha g (List.mem_filter.mp hm).1
@@ -184,6 +184,15 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
   | read | test | storeRef | branch | transfer | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p
+  | formEntries x p _ _ =>
+    simp only [evStep]
+    split
+    · unfold AState.bindEntries
+      apply ha.bindRef
+      intro l hl
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
+      exact (ha.resolve p u hu).extend _
+    all_goals exact ha
   | formRange x p lo hi =>
     simp only [evStep, formRange]
     split
@@ -670,7 +679,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         unfold v
         rw [locHolds_atHeader, known_header]
         exact hh
-      obtain ⟨u, hu, _, sel⟩ := ht (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
+      obtain ⟨u, hu, _, sel⟩ := ht.1 (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
         ⟨l.atHeader k y.name, conv, resolved_atHeader hd, kept⟩
       have located := layouts x hx hv hm ⟨v, by
         simp only [holderLocated, he, hts]
@@ -691,9 +700,9 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         intro u p hu root pre
         exact ⟨stable_known tc val store rootTy act ts held.base (t := (k, x.name)) hu.1 root pre,
           fun hne => (hne rfl).elim⟩
-      obtain ⟨u, hu, ⟨_, hh'⟩, hb'⟩ := ht keep
+      obtain ⟨u, hu, ⟨_, hh'⟩, hb'⟩ := ht.1 keep
         ⟨l, hl, ⟨hd, hh⟩, readsAway hb⟩
-      have hval := (hc x hx hv).2 hm u hu
+      have hval := ((hc x hx hv).2 hm).1 u hu
       have syms : ∀ i ∈ u.known.steps.flatMap StepR.syms, val' i = val i :=
         fun i h => hval i (Loc.mem_syms_of_known h)
       refine ⟨u, hu, Bool.and_eq_true_iff.mpr
@@ -800,14 +809,19 @@ theorem startShares : StartShares := by
   have hem : b.params = [] := by simpa [entryTakesNothing, hb] using hp
   have hn := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb ha)).1
   have hin := Realized.stateAt_of (R := R) hb (Joins.entry_empty R.tc (R.pr 0) b hem hn)
-  refine ⟨⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl⟩, ?_⟩
-  intro fn j b' point body i x t param
-  have point : R.nodeOf (Code.entry R.code) = some (fn, j) := point
-  rw [he] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  rw [hb] at body
-  obtain rfl := Option.some.inj body
-  rw [hem] at param
-  cases param
+  refine ⟨⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl, ?_, ?_⟩, ?_⟩
+  · intro _ member
+    cases member
+  · rintro q ⟨x, member, _⟩
+    rw [hem] at member
+    cases member
+  · intro fn j b' point body i x t param
+    have point : R.nodeOf (Code.entry R.code) = some (fn, j) := point
+    rw [he] at point
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+    rw [hb] at body
+    obtain rfl := Option.some.inj body
+    rw [hem] at param
+    cases param
 
 end Kernel

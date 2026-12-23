@@ -1,4 +1,7 @@
 import Whitefoot.Value
+import Whitefoot.Sparse
+import Whitefoot.Prelude.Maps
+import Whitefoot.Prelude.MapRows
 import Whitefoot.Store
 import Whitefoot.Step
 import Whitefoot.Strand
@@ -25,6 +28,14 @@ import Whitefoot.Rows
 import Whitefoot.Forms
 import Whitefoot.Example
 import Whitefoot.Embed
+import Whitefoot.Literal
+import Whitefoot.Prelude.Text
+import Whitefoot.Prelude.Read
+import Whitefoot.Prelude.Records
+import Whitefoot.Prelude.Boundary
+import Whitefoot.Prelude.Storage
+import Whitefoot.Prelude.Supplied
+import Whitefoot.Prelude.Statements
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxProof.FloatInterval
@@ -226,6 +237,7 @@ import Whitefoot.SecondCaseProof.Acceptance
 import Whitefoot.SecondCaseWalk
 import Whitefoot.SecondCaseOwnership
 import Whitefoot.FirstCaseProbe
+import Whitefoot.FirstCaseProof.Prelude
 import Whitefoot.FirstCaseProof.Tokens
 import Whitefoot.FirstCaseProof.Items
 import Whitefoot.FirstCaseProof.Segments
@@ -437,6 +449,13 @@ import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
+import Whitefoot.OwnProofs.SelectorIdentities
+import Whitefoot.OwnProofs.KeySetCalls
+import Whitefoot.OwnProofs.KeySetEdges
+import Whitefoot.OwnProofs.KeySetEdits
+import Whitefoot.OwnProofs.KeySetHeads
+import Whitefoot.OwnProofs.RowKeyEdits
+import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
@@ -482,7 +501,9 @@ import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.LiveTargets
+import Whitefoot.OwnProofs.LiveSelectors
 import Whitefoot.OwnProofs.ValidRootsLive
+import Whitefoot.OwnProofs.ReleaseWork
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
@@ -573,6 +594,7 @@ import Whitefoot.OwnProofs.StepSharesCalls
 import Whitefoot.OwnProofs.StepSharesOwed
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
+import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
@@ -595,6 +617,7 @@ import Whitefoot.OpProof.Values
 import Whitefoot.OpProof.Rounding
 import Whitefoot.OpProof.Accumulate
 import Whitefoot.OpProof.WindowFacts
+import Whitefoot.PartUpdates
 import Whitefoot.OpProof.Windows
 import Whitefoot.OpProof.Singles
 import Whitefoot.OpProof.Compose
@@ -900,8 +923,14 @@ L7's `Carried` and `carries`, with its proofs in `CarriedNames.lean` and
 `CarriedProofs.lean`; part L12 the judgments and statements of chapter 12,
 concurrency and overlap permission, with the statements its proofs share in
 `ConcurrencyLemmas.lean` and one file for each block of those proofs under
-`ConcurrencyProof/`; part L13, under `Modules/`, chapter 5's module graph,
-packages, module verdicts and composition; part L14 chapter 1's safety
+`ConcurrencyProof/`. Part L13 covers chapter 5's module graph, packages,
+module verdicts and composition in `Modules/`. Appendix A's declarations
+come from `Prelude.decls` in `Types.lean` and the function records in
+`Prelude/Records.lean`. `Prelude/Boundary.lean` instantiates them and
+`Prelude/Supplied.lean` links the resulting calls to machine rows.
+`Sparse.lean` proves stability of map entries. `Prelude/Maps.lean` and
+`Prelude/MapRows.lean` give key-set and scan behavior, including the
+inputs an execution can choose. Part L14 covers chapter 1's safety
 statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
 whose arrivals are those of `Arrivals.lean` and whose symbolic code is

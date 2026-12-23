@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CallEntry
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.SharesKept
 
@@ -18,6 +19,35 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
 
 /-! ## Steps that move the frame along an edge -/
+
+/-- A self transfer gives each reference parameter's entry binding what the
+argument temporary held, so what the function may write stays apart from the
+key sets of its arguments, as the call compared them. -/
+theorem transfer_apart (d : SelfTransfer.TransferRow P Ty)
+    (rows : ∀ e ∈ d.c.body.row, ∃ t, (e.path.param, t, BindMode.ref) ∈ d.c.body.params)
+    (roots : ExitFacts.parameterRoots d.m.store d.act d.c.body)
+    (passed : entryKeysApart d.m.store d.c.body d.act) (separate : argumentKeysApart d.m.store d.c.body d.act) :
+    entryKeysApart d.store d.c.body d.act := by
+  rintro q ⟨x, hx, v, get, hq⟩
+  obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hq
+  have key : ArgumentKey d.m.store d.c.body d.act q ∧ outsideAct d.act q = true := by
+    rcases d.entry_refs get (by rw [targets]; rfl) with prior | ⟨j, y, t, param, temp⟩
+    · have key : EntryKey d.m.store d.c.body d.act q := ⟨x, hx, v, prior, hq⟩
+      exact ⟨.inl key, (passed q key).1⟩
+    · refine ⟨.inr ⟨j, y, t, v, param, temp, hq⟩, ?_⟩
+      have away := ((roots j y t param (tempName "arg" j) (by simp) v ts temp targets).2 q
+        (by simp [RefSupport.places, Held.support, hq])).2
+      cases root : q.root with
+      | binding a z =>
+        have other : a ≠ d.act := fun eq => away z (by rw [root, eq])
+        simp [outsideAct, root, other]
+      | _ => simp [outsideAct, root]
+  refine ⟨key.2, fun e he writes p hp => ?_⟩
+  obtain ⟨t, param⟩ := rows e he
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp param
+  obtain ⟨h, temp, _, entry, _⟩ := d.reference hj
+  rw [entry] at hp
+  exact separate q key.1 e he writes j t hj p (by rw [temp]; exact hp)
 
 /-- A self transfer keeps the invariant: each parameter takes the reference its
 argument temporary held, of the parameter's type, and the row writes nothing
@@ -68,6 +98,14 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
   rw [stack] at hg'
   rcases List.mem_cons.mp hg' with rfl | below
   · have start : 0 < b.nodes.length := Nat.lt_of_le_of_lt (Nat.zero_le _) (List.getElem?_eq_some_iff.mp at'.atNode).1
+    have passed : entryKeysApart m.store b f.act := by
+      obtain ⟨fn', j', b', _, _, point', body', _, held⟩ := (shares live s st hs f top).1
+      rw [at'.point] at point'
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+      rw [at'.body] at body'
+      obtain rfl := Option.some.inj body'
+      exact held.2.2
+    obtain ⟨typed, separate⟩ := (shares live s st hs f top).2 fn j b at'.point at'.body
     obtain ⟨a', G, state, shared⟩ := entry_shares (v := R.val m' { f with point := n }) (u := store)
       (rt := R.rootTy X.frames store) (act := f.act) reach at'.body start ranges (by
         intro x t param
@@ -76,11 +114,11 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
         obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.mp some
         obtain ⟨z, sel⟩ := targets_sel targets
         refine ⟨held, z, root, entry, sel, ?_⟩
-        have typed := (shares live s st hs f top).2 fn j b at'.point at'.body i x t hi held z temp sel
+        have typed := typed i x t hi held z temp sel
         have roots := StackOrder.parameterRoots reach f.act b i x t hi (tempName "arg" i) (by simp) held ts temp
           targets
         have older : Suspended.Older f.act (selRoot z) := by
-          obtain ⟨reached, outside⟩ := of_selects roots (sel_selects targets sel)
+          obtain ⟨reached, outside⟩ := of_points roots (.inl (sel_selects targets sel))
           cases r : selRoot z with
           | binding c y =>
             rw [r] at reached outside
@@ -92,21 +130,30 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
           | word o => exact True.intro
         rw [typesX, types, RowTail.typed_congr (s := store) (u := m.store) (by
           cases z <;> exact sameRow.root _ older)]
-        exact typed)
+        exact typed) (transfer_apart d
+        (fun _ he => rowParameter (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp reach.1.2.1).2).1
+          (List.mem_of_getElem? at'.body) he) (StackOrder.parameterRoots reach f.act b) passed separate)
     refine ⟨⟨fn, 0, b, a', G, next, at'.body, state, ?_⟩, ?_⟩
     · rw [stored]
       exact shared
-    · intro fn' j' b' point body i x t param held z root sel
+    · intro fn' j' b' point body
       have point : R.nodeOf n = some (fn', j') := point
       rw [next] at point
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
       rw [at'.body] at body
       obtain rfl := Option.some.inj body
-      rw [stored] at root
-      have none := d.cleared (i := i) (List.getElem?_eq_some_iff.mp param).1
-      have root : d.store.root? (.binding d.act (tempName "arg" i)) = some held := root
-      rw [none] at root
-      cases root
+      have clear : ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
+          m'.store.root? (.binding f.act (tempName "arg" i)) = none := by
+        intro i x t param
+        rw [stored]
+        exact d.cleared (i := i) (List.getElem?_eq_some_iff.mp param).1
+      refine ⟨fun i x t param held _ root _ => ?_, fun _ _ e _ _ i t param p hp => ?_⟩
+      · have root : m'.store.root? (.binding f.act (tempName "arg" i)) = some held := root
+        rw [clear i x t param] at root
+        cases root
+      · have hp : p ∈ heldRowPlaces e.path (m'.store.root? (.binding f.act (tempName "arg" i))) := hp
+        rw [clear i _ t param, heldRowPlaces_none] at hp
+        cases hp
   · have lt := (List.pairwise_cons.mp order).1 g below
     have mem' : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_of_mem _ below
     have named : ∀ r, Named R m.store g r → Suspended.Older f.act r := by
@@ -121,7 +168,7 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
     refine waiting_lands hfrom hfr own stack below below wf ?_
     rw [stored]
     exact Keeps.kept reach old (.of_same fun x => sameRow.root _ lt) (fun r names => sameRow.root r (named r names))
-      (fun r _ => by rw [typesX, types]) (shares live s st hs g mem')
+      (fun r _ _ => by rw [typesX, types]) (shares live s st hs g mem')
 
 /-- A row that goes on at a node of its function. -/
 theorem _root_.Kernel.gotoStepShares : GotoStepShares := by
@@ -142,7 +189,7 @@ theorem _root_.Kernel.gotoStepShares : GotoStepShares := by
       · exact edge
       · rw [kind] at no
         cases no
-    exact allShare_moved hfrom hp hm hfr hres at' kind stored strands id rfl next edge
+    exact allShare_moved hfrom hp hm hfr hres at' kind stored strands id rfl next edge (fun _ _ _ eq => by cases eq)
 
 /-- A row that leaves scopes. -/
 theorem _root_.Kernel.scopeExitStepShares : ScopeExitStepShares := by
@@ -159,7 +206,7 @@ theorem _root_.Kernel.scopeExitStepShares : ScopeExitStepShares := by
     refine ordinary_of hfrom.1 at' fun callee i last => ?_
     have control := at'.control
     simp [controlMatches, last, Ev.goesOn, Ev.endsStep] at control
-  exact allShare_moved hfrom hp hm hfr hres at' kind stored strands id rfl next edge
+  exact allShare_moved hfrom hp hm hfr hres at' kind stored strands id rfl next edge (fun _ _ _ eq => by cases eq)
 
 /-- The node an atomic statement's end goes on at. -/
 theorem next_of_atomicEnd {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
@@ -196,7 +243,7 @@ theorem _root_.Kernel.atomicEndStepShares : AtomicEndStepShares := by
   have id := ExitOthers.strand_id hfrom.2.2.1
   obtain ⟨⟨x, last⟩, k, next, edge⟩ := next_of_atomicEnd (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
   have kind := ordinary_of hfrom.1 at' fun callee i eq => by rw [last] at eq; cases eq
-  exact allShare_moved hfrom hp hm hfr hres at' kind stored strands id rfl next edge
+  exact allShare_moved hfrom hp hm hfr hres at' kind stored strands id rfl next edge (fun _ _ _ eq => by cases eq)
 
 end StepShares
 end Kernel

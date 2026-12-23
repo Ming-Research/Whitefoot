@@ -10,8 +10,9 @@ import Whitefoot.OwnProofs.StoreEdits
 A frame that waits agrees with its state in one store, and a chain of edits
 (`StoreEdits.Chain`) leads to another. `Carries` states what the edits must
 respect for the frame to agree in the second store as well: they keep the live
-bindings, the entry targets its row reaches and what its valid references
-select, and they are in no binding that is not live. `Carries.agrees` is the
+bindings, the entry targets its row reaches, what its valid references
+select and the key sets those depend on, and they are in no binding that is
+not live. `Carries.agrees` is the
 agreement in the second store. The row of an ordinary node and the write a
 return makes to an update's target both go through it.
 -/
@@ -109,7 +110,7 @@ statement's binding holds. -/
 theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List Place} {base : Option Place}
     {x : String} {r : Root} (resolved : Joins.Resolved l) (holds : locHolds tc val s act l ts base = true)
     (root : l.root = .state x) (sel : ExitHistory.Selects ts base r) :
-    ∃ q, s.root? (.binding act x) = some (.ref q) := by
+    ∃ q ks, s.root? (.binding act x) = some (.ref q ks) := by
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
@@ -126,7 +127,7 @@ theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List
   simp only [rootSel] at found
   split at found
   · rename_i held
-    exact ⟨_, held⟩
+    exact ⟨_, _, held⟩
   · exact (found rfl).elim
 
 end Names
@@ -140,7 +141,7 @@ variable {Ty : Type} [DecidableEq Ty] {k : Limits} {tc : TypeCells Ty} {val : Va
 /-- Edits in no binding that may hold a reference are in none a reference is
 read through: its own, an entry copy or an open statement's. -/
 theorem still_read (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
-    (named : ∀ x q, s.root? (.binding act x) = some (.ref q) → ReferenceNames.MayHoldRef b x)
+    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
     {z : Holder Ty} {w : RowSelection Ty} (resolved : Joins.Resolved w.loc)
     (known : w.Known tc val act s rt b z) : ∀ n ∈ readThrough z.name w.loc.root, k.still (.binding act n) := by
   obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
@@ -165,14 +166,14 @@ theorem still_read (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.b
     rcases hn with rfl | rfl
     · exact here
     · obtain ⟨_, sel⟩ := ReferenceNames.selects_some known.2.1
-      obtain ⟨q, held⟩ := state_held resolved known.2.2.2.1 lr sel
-      exact still _ (named _ q held)
+      obtain ⟨q, ks, held⟩ := state_held resolved known.2.2.2.1 lr sel
+      exact still _ (named _ q ks held)
 
 /-- What a valid reference selected in the first store it selects in the
 second, where the edits are in no binding that may hold a reference. -/
 theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
     (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
-    (named : ∀ x q, s.root? (.binding act x) = some (.ref q) → ReferenceNames.MayHoldRef b x)
+    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
     {z : Holder Ty} (resolved : ∀ l ∈ z.targets, Joins.Resolved l) {w : RowSelection Ty}
     (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
     (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
@@ -200,9 +201,11 @@ structure Carries (k : Limits) (tc : TypeCells Ty) (val : Valuation) (rt rt' : R
   entryTypes : ∀ (i : Nat) (x : String) (u : Ty), b.params[i]? = some (x, u, .ref) →
     ∀ v, s.root? (.binding act (entryName x)) = some v → ∀ z ∈ v.targets.getD [], rt' z.root = rt z.root
   resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l
-  named : ∀ x q, s.root? (.binding act x) = some (.ref q) → ReferenceNames.MayHoldRef b x
+  named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x
   known : ∀ z ∈ a.holders, z.invalid = none → ∃ w : RowSelection Ty, w.Known tc val act s rt b z ∧
     (∀ q ∈ w.targets, k.kept q ∧ rt' q.root = rt q.root) ∧ ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])
+  keys : ∀ z ∈ a.holders, z.invalid = none → ∀ v, s.root? (.binding act z.name) = some v →
+    ∀ y ∈ v.selectors, k.kept (y.below [Layout.slots])
   valid : ∀ z ∈ a.holders, z.invalid = none → refValid tr (.binding act z.name) = true →
     refValid tr' (.binding act z.name) = true
   fit : ∀ z u, k.kept z → typedAt tc s rt u z = true → holdsFitExcept tc s u z L = true →
@@ -422,15 +425,21 @@ theorem agrees (old : frameAgrees tc val s tr rt b act L [] a = true) :
     have typedZ : bindingTyped tc s rt act u z.name = true := by
       have was := List.all_eq_true.mp typedParts.2 z mem
       simpa [valid, holderTyped, decl] using was
+    have both : selFitsExcept tc s L u w.held.sel? = true ∧ selectorRootsLive s w.held = true := by
+      simpa [heldFits, decl] using fits
     have fits' : selFitsExcept tc t L' u w.held.sel? = true :=
       h.sel_fits root typedZ (fun q hq => (keptTargets q (by simpa [targets] using hq)).1)
-        (by simpa [heldFits, decl] using fits)
+        both.1
+    have live : selectorRootsLive t w.held = true := List.all_eq_true.mpr fun y hy =>
+      h.chain.sameHead (h.keys z mem valid _ known.1 y hy) (ov_covers_below y _) below_lt
+        (Q := fun x => selectorBacked x = true) (fun same old => same.backed_eq.trans old)
+        (List.all_eq_true.mp both.2 y hy)
     simp only [Option.isSome_none, Bool.false_or, known'.1, targets, Bool.and_eq_true]
     refine ⟨⟨⟨List.any_eq_true.mpr ⟨w.loc, known.2.2.1, known'.2.2.2.1⟩, ?_⟩, h.valid z mem valid ref⟩, ?_⟩
     · exact List.all_eq_true.mpr fun q hq =>
         h.chain.existsAt (keptTargets q hq).1 (List.all_eq_true.mp exist q hq)
     · simp only [heldFits, decl, referentHoles]
-      exact fits'
+      exact Bool.and_eq_true_iff.mpr ⟨fits', live⟩
 
 end Carries
 

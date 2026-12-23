@@ -29,7 +29,8 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-- What the edits of a chain respect: the places they keep, the places they
 stay apart from, and the typed places under which they may write the root of
-a kept place. The base of a range is kept through its slots component. -/
+a kept place. The base of a range is kept through its slots component, and so
+is a key set a reference depends on. -/
 structure Limits where
   kept : Place → Prop
   apart : Place → Prop
@@ -100,6 +101,15 @@ theorem Step.address (h : Step k tc rt s p t) (kept : k.kept z) :
   · rfl
   · exact RowEdit.addressTy_put put (no_shorter (h.protect z kept))
 
+/-- A place a part of which is kept keeps its address type. -/
+theorem Step.part (h : Step k tc rt s p t) {q : Place} {i : Nat} {l : Path} (kept : k.kept (q.below (i :: l))) :
+    RowEdit.addressTy tc t rt q = RowEdit.addressTy tc s rt q := by
+  rcases h.edit with rfl | ⟨w, put⟩
+  · rfl
+  · refine RowEdit.addressTy_put put fun cover => ?_
+    rw [not_covers (h.protect _ kept) (ov_covers_below q _) below_lt] at cover
+    cases cover
+
 /-- A storage of which a kept place is a part keeps its type. -/
 theorem Step.storage (h : Step k tc rt s p t) {q : Place} {i : Nat} {l : Path} (kept : k.kept (q.below (i :: l))) :
     RowEdit.storageAt tc t rt q = RowEdit.storageAt tc s rt q := by
@@ -157,8 +167,8 @@ theorem Step.above (h : Step k tc rt s p t) (kept : k.kept z) {q : Place} (above
 whose range's base, it keeps. -/
 private theorem Step.tests {w : RowSelection Ty} (st : Step k tc rt s p t)
     (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots])) :
-    keepsTests ([] : StrandId) ([] : StrandId) { kind := .write, place := p } w = true := by
-  simp only [keepsTests, invEvOf, Bool.and_eq_true, Bool.not_eq_true']
+    keepsPathTests ([] : StrandId) ([] : StrandId) { kind := .write, place := p } w = true := by
+  simp only [keepsPathTests, invEvOf, Bool.and_eq_true, Bool.not_eq_true']
   constructor
   · refine Bool.eq_false_iff.mpr fun bad => ?_
     obtain ⟨q, mem, hit⟩ := List.any_eq_true.mp bad
@@ -187,10 +197,11 @@ private theorem no_storage {w : RowSelection Ty} {q : Place} (away : ∀ z, k.ke
     exact away _ (base x mem) q (ov_covers_trans cover (ov_covers_below x _)) lt (ov_covers_refl q)
   cases hh : w.held with
   | owned => simp [hh, Held.targets] at held
-  | ref x => exact none_ x (by simp [hh, Held.targets] at held; simp [← held])
-  | range x _ => exact noBase x (by simp [hh, Held.base])
+  | ref x _ => exact none_ x (by simp [hh, Held.targets] at held; simp [← held])
+  | range x _ _ => exact noBase x (by simp [hh, Held.base])
 
-private theorem Step.effect (st : Step k tc rt s p t) :
+/-- An edit as `RowEdit` reads the effect of a write. -/
+theorem Step.effect (st : Step k tc rt s p t) :
     t = s ∨ ∃ v, s.put p v = some t ∧ AccessKind.write ≠ .read := by
   rcases st.edit with rfl | ⟨v, put⟩
   · exact .inl rfl
@@ -276,18 +287,13 @@ theorem Chain.above (h : Chain k tc rt s t) (kept : k.kept z) {q : Place} (above
   | refl => rfl
   | step _ st ih => exact (st.above kept above lt).trans ih
 
-/-- A proper ancestor of a kept place that held an aggregate holds one. -/
-theorem Chain.aggregate (h : Chain k tc rt s t) (kept : k.kept z) {q : Place} (above : q.covers z = true)
-    (lt : q.path.length < z.path.length) (old : ∃ hp tag ps, s.get? q = some (.owned (.agg hp tag ps))) :
-    ∃ hp tag ps, t.get? q = some (.owned (.agg hp tag ps)) := by
+/-- What values of one head share, a proper ancestor of a kept place keeps. -/
+theorem Chain.sameHead (h : Chain k tc rt s t) (kept : k.kept z) {q : Place} (above : q.covers z = true)
+    (lt : q.path.length < z.path.length) {Q : Option Held → Prop} (same : ∀ {a b}, SameHead a b → Q a → Q b)
+    (old : Q (s.get? q)) : Q (t.get? q) := by
   induction h with
   | refl => exact old
-  | step _ st ih =>
-    obtain ⟨hp, tag, ps, eq⟩ := ih
-    have head := st.edit.head (st.protect z kept q above lt)
-    rw [eq] at head
-    generalize Store.get? _ q = y at head ⊢
-    cases head <;> exact ⟨_, _, _, rfl⟩
+  | step _ st ih => exact same (st.edit.head (st.protect z kept q above lt)) ih
 
 /-- A kept place has its typed position under any declared types of the
 roots. -/
@@ -302,6 +308,12 @@ theorem Chain.address (h : Chain k tc rt s t) (kept : k.kept z) :
   induction h with
   | refl => rfl
   | step _ st ih => exact (st.address kept).trans ih
+
+theorem Chain.part (h : Chain k tc rt s t) {q : Place} {i : Nat} {l : Path} (kept : k.kept (q.below (i :: l))) :
+    RowEdit.addressTy tc t rt q = RowEdit.addressTy tc s rt q := by
+  induction h with
+  | refl => rfl
+  | step _ st ih => exact (st.part kept).trans ih
 
 theorem Chain.storage (h : Chain k tc rt s t) {q : Place} {i : Nat} {l : Path} (kept : k.kept (q.below (i :: l))) :
     RowEdit.storageAt tc t rt q = RowEdit.storageAt tc s rt q := by

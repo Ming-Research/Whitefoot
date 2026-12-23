@@ -813,7 +813,7 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
   have hroot : ∃ old, st.rootVer t.root = some old := by
     rcases throughPlace_at hp with ⟨_, h6⟩ | ⟨_, q, h6⟩
     · exact placeAtPath_root h6
-    · obtain ⟨_, _, _, _, x, _, h7, _⟩ := address_parts h6
+    · obtain ⟨_, _, _, _, x, _, h7, _⟩ := address_parts (rangeAddress_spec h6).1
       cases hr : st.rootVer t.root with
       | some old => exact ⟨old, rfl⟩
       | none =>
