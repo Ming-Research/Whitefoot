@@ -191,7 +191,8 @@ postcondition at the symbolic instance, which FN-2 judges like any other instanc
 
 70 ready lines reached their targets and moved to the ledger, 66 of T2 and 4 of T3, `inv1-neg-false-target-with-range-fact`
 among them. A walk of the waiting lines of every record whose case holds a `forall` (run 51233935207) moved 15 more, 12
-of T8, 2 of T1 and 1 of T7, and showed one target that the redesigned rules do not give:
+of T8, 2 of T1 and 1 of T7, and run 51283551379 one more of T7, `par3-neg-certificate-over-sorted-starts`. The first
+of these runs showed one target that the redesigned rules do not give:
 `range3-neg-unchanged-copied-window` assigns a copy of the whole array back, so each element keeps its content, and
 `P unchanged` is the equality of the two versions' reads [MSR-3, STATE-3]. It is accepted, and
 `msr3-pos-an-element-written-and-given-back-is-unchanged` is the same for one element. A field that is written and
@@ -200,7 +201,7 @@ element is a value of its own there, and DER-1 opens no unchanged atom into part
 for a type parameter and for parts with no `==`, and no target of this item needs it.
 `msr3-neg-an-element-whose-field-is-written-and-given-back` rejects at REL-6, and the claim written for each field is
 accepted (`msr3-pos-the-fields-of-an-element-are-unchanged-after-one-is-given-back`; run 51259629840). The lines that wait,
-with the cause that run 51233935207 printed:
+with the cause that run 51283551379 printed on this item's code after its last merge of main:
 
 | Lines | Stopped by | Waits for |
 | --- | --- | --- |
@@ -208,8 +209,10 @@ with the cause that run 51233935207 printed:
 | `inv1-pos-*-arena-invariant-*` (3), `inv1-neg-arena-invariant-step-names-no-first-value`, `inv1-neg-loop-range-invariant-name-before-loop`, `-after-loop` | the active front end refuses at INV-1 or TYPE-11 | the switch |
 | `range2-neg-call-formal-row-not-narrowed`, `range3-neg-unrelated-formal-index-write`, `-range-write`, and the three `fn4-*` lines of O434 | a function formal's contract: the active verdict stays, or RANGE-1 refuses the formal's clause | the switch |
 | `type11-neg-range-writer-exit`, `range3-neg-helper-length-only`, `ent5-neg-grow-then-element-write-invariant`, `share1-neg-frozen-range-type-invariant` | a type invariant with a range clause | item 1103 |
-| `par3-*-certificate-*` (2) and `share2-pos-binding-named-only-in-*-apart-use-one-object` (2) of T7 | the active rules judge `apart` | C9 |
+| `par3-pos-certificate-over-ordered-runs` and `share2-pos-binding-named-only-in-*-apart-use-one-object` (2) of T7, `range5-neg-order-changed-old-inverse` of T2 group F | the active rules judge `apart` | C9 |
 | `range1-neg-unchanged-*` of T8, `msr3-neg-entry-range-type-invariant` of T1 | the active formation refuses the relation at RANGE-1 or MSR-3 | the switch |
+| `gram9-neg-range-binder-call` and `range1-neg-bool-guard-*` (4) of LEAN-L2.md | the active grammar refuses the form at GRAM-9 or GRAM-5 | the switch |
+| `range5-pos-children-fresh-values` and `der1-pos-a-guarded-range-fact-after-one-arm-writes` of T2 group G | DER-1 step 4 has no case for an undecided guard: REL-6 | item 1749 |
 
 The checks behind it: O375's argument forms (a whole array, a slice, a slice of a slice, each named or formed in the
 argument) read the base's elements, since a read through a slice is a read of its base [REF-4]; each has a control that
