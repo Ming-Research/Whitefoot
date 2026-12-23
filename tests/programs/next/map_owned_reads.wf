@@ -45,9 +45,6 @@ fn main() -> status: ExitStatus pure waits {
       return exit_status(code: 4_u8);
     }
   }
-  let keys = key_set_new(capacity: 2_u64);
-  key_set_insert(keys: &keys, key: a);
-  key_set_insert(keys: &keys, key: d);
   let sum = 0_u64;
   for (i in 0_u64..1000000_u64) {
     let slot = &map[a];
@@ -65,28 +62,9 @@ fn main() -> status: ExitStatus pure waits {
   if sum != 2000000_u64 {
     return exit_status(code: 5_u8);
   }
-  let picked = 0_u64;
-  for (i in 0_u64..100000_u64) {
-    let entries = &map[keys];
-    let v = 0_u64;
-    if 1_u64 < entries^.len {
-      match entries^[1_u64] {
-        Some(value: seen) => {
-          set v = seen^;
-        }
-        None() => {
-          set v = 9_u64;
-        }
-      }
-    }
-    set picked = picked +wrap v;
-  }
-  if picked != 300000_u64 {
-    return exit_status(code: 6_u8);
-  }
   let counted = map_count::<u64>(map: &map);
   if counted != 1_u64 {
-    return exit_status(code: 7_u8);
+    return exit_status(code: 6_u8);
   }
   return exit_status(code: 0_u8);
 }

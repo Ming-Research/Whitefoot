@@ -9,18 +9,18 @@ fn main() -> status: ExitStatus pure {
   let b = &names[1_u64..2_u64];
   let map = map_new::<u64>(capacity: 1_u64);
   let start = None<u64>();
-  let held = &start;
+  let named = &start;
   for (round in 0_u64..4_u64) {
     let passing = &map[a];
     let again = &map[a];
-    match held^ {
+    match named^ {
       Some(value: unexpected) => {
         return exit_status(code: 1_u8);
       }
       None() => {
       }
     }
-    set held^ = Some<u64>(value: 7_u64);
+    set named^ = Some<u64>(value: 7_u64);
     let read = map[b];
     match read {
       Some(value: seen) => {
@@ -37,10 +37,10 @@ fn main() -> status: ExitStatus pure {
         }
       }
     }
-    set held^ = None<u64>();
-    set held = &map[b];
+    set named^ = None<u64>();
+    set named = &map[b];
   }
-  set held^ = Some<u64>(value: 9_u64);
+  set named^ = Some<u64>(value: 9_u64);
   let last = map[b];
   match last {
     Some(value: seen) => {

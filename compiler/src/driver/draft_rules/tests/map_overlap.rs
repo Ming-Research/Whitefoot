@@ -76,18 +76,14 @@ fn writes_of_one_map_never_run_at_the_same_time() {
     );
 }
 
-/// [PAR-1] calls that only read entries may run at the same time. The runtime's
-/// write path makes an absent entry and may remove another or move the index,
-/// with no lock, so no reference such calls get may be formed by it.
-#[test]
-fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
-    let calls = "  let one = weigh(slot: &pair^.left[a]);\n  let two = weigh(slot: &pair^.left[b]);\n  set pair^.total = one +wrap two;\n";
-    let source = SOURCE
-        .replace("  right: ConcurrentHashMap<u64>;\n", "  right: ConcurrentHashMap<u64>;\n  total: u64;\n")
-        .replace("right: move right)", "right: move right, total: 0_u64)")
-        .replace(
-            "fn run(",
-            "fn weigh(slot: &Option<u64>) -> value: u64 reads(slot) {
+const READS: &str = "const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct State {
+  left: ConcurrentHashMap<u64>;
+  total: u64;
+}
+
+fn weigh(slot: &Option<u64>) -> value: u64 reads(slot) {
   match slot^ {
     Some(value: seen) => {
       return seen^;
@@ -98,9 +94,34 @@ fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
   }
 }
 
-fn run(",
-        )
-        .replace("CALLS", calls);
+fn owned(state: &State) -> result: unit writes(state) {
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+OWNED  return unit;
+}
+
+fn held_whole(state: &Shared<State>) -> result: unit reads(state) waits {
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  atomic s = &state^ {
+HELD  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let left = map_new::<u64>(capacity: 1_u64);
+  let start = State(left: move left, total: 0_u64);
+  owned(state: &start);
+  let state = shared_new::<State>(value: move start);
+  held_whole(state: &state);
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// The functions of a parallel lowering of `READS` that hand out a call and
+/// also select an entry by the runtime's write path.
+fn mixing(owned: &str, held: &str) -> Vec<String> {
+    let source = READS.replace("OWNED", owned).replace("HELD", held);
     let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
     let module = compile_with_overlap_under(
         &inputs,
@@ -110,16 +131,44 @@ fn run(",
     )
     .unwrap_or_else(|failure| panic!("the draft's rules compile the program: {failure}"))
     .into_string();
-    let unsafe_definitions = module
+    module
         .split("\ndefine ")
         .filter(|definition| {
             definition.contains("call ptr @wf__par_acquire_lane(") && definition.contains("@wf__map_own_entry(")
         })
         .filter_map(|definition| definition.split_once('@')?.1.split_once('('))
-        .map(|(name, _)| name)
-        .collect::<Vec<_>>();
-    assert!(
-        unsafe_definitions.is_empty(),
-        "these hand out a call that reads the map and select an entry by the write path: {unsafe_definitions:?}"
-    );
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
+/// [PAR-1] calls that only read a map may run at the same time. The runtime's
+/// write path makes an absent entry and may remove another or move the index,
+/// with no lock, so a reference formed beside such a call must not use it.
+#[test]
+fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
+    let two_entries = "  let one = weigh(slot: &state^.left[a]);\n  let two = weigh(slot: &state^.left[b]);\n  set state^.total = one +wrap two;\n";
+    let count_beside = "  let one = map_count::<u64>(map: &state^.left);\n  let two = weigh(slot: &state^.left[b]);\n  set state^.total = one +wrap two;\n";
+    let named = "  let first = &state^.left[a];\n  let one = weigh(slot: first);\n  let second = &state^.left[b];\n  let two = weigh(slot: second);\n  set state^.total = one +wrap two;\n";
+    let plain = "    set s^.total = 1_u64;\n";
+    let mut wrong = Vec::new();
+    for (kind, calls) in [
+        ("two entries", two_entries),
+        ("a count beside an entry", count_beside),
+        ("named references", named),
+    ] {
+        let found = mixing(calls, plain);
+        if !found.is_empty() {
+            wrong.push((kind, found));
+        }
+    }
+    assert!(wrong.is_empty(), "an owned map's reads are formed by the write path beside a handed-out call: {wrong:?}");
+}
+
+/// [PAR-1, SHARE-3] the same in a statement that holds the map whole and
+/// clears it after the calls, which selects no entry.
+#[test]
+fn overlapped_reads_of_a_map_held_whole_write_nothing_of_it() {
+    let block = "    let one = weigh(slot: &s^.left[a]);\n    let two = weigh(slot: &s^.left[b]);\n    set s^.total = one +wrap two;\n    map_clear::<u64>(map: &s^.left);\n";
+    let found = mixing("  set state^.total = 1_u64;\n", block);
+    assert!(found.is_empty(), "a held map's reads are formed by the write path beside a handed-out call: {found:?}");
 }

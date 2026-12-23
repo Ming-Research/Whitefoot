@@ -210,7 +210,7 @@ fn maps_of_a_struct_inside_a_state_follow_its_value() {
 /// cleared left its block early and while others wait for a false guard.
 #[test]
 fn a_clear_after_a_statement_was_left_releases_at_once() {
-    runs("map_clears_leaving.wf", &["1"], 2);
+    runs_lowered("map_clears_leaving.wf", HEAP_LOWERINGS, &["1"], 2);
 }
 
 /// [PAR-1, PAR-2] reads of an owned map's entries, which may run at the same
@@ -228,6 +228,19 @@ fn reads_of_an_owned_map_agree_on_every_worker_count() {
                     "{lowering:?}, workers {workers}, round {round}: {output:?}"
                 );
             }
+        }
+    }
+}
+
+/// [PAR-2, SHARE-2] a loop that forms and reads a key set's entries of an
+/// owned map in each round is built by both lowerings and keeps its sum.
+#[test]
+fn a_fold_over_key_set_entries_of_an_owned_map_keeps_its_sum() {
+    for lowering in LOWERINGS {
+        let program = build_program(&compile_draft_program("map_key_set_fold.wf", lowering));
+        for workers in ["1", "4"] {
+            let output = program.run_with_workers(Some(workers));
+            assert_eq!(output.status.code(), Some(0), "{lowering:?}, workers {workers}: {output:?}");
         }
     }
 }
