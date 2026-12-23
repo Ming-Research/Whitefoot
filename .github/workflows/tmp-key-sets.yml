@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['--lib driver::pinned_repairs', '--lib a_join_supersedes_an_index_one_edge_wrote']
+        part: ['--lib driver::pinned_repairs', '--lib semantic::', '--lib driver::tests', '--test corpus -- conformance::adapter']
     steps:
       - uses: actions/checkout@v4
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml

@@ -583,8 +583,9 @@ impl ReferenceInfo {
     /// and the meet of the validity facts, because a check must hold on every
     /// incoming edge.
     ///
-    /// An index one edge superseded is superseded after the join too, so the
-    /// same capture on both edges stays one member rather than two.
+    /// An index one edge superseded is superseded after the join too, in the
+    /// paths and the key sets alike, so the same capture on both edges stays
+    /// one member rather than two.
     pub(super) fn join(&mut self, other: &Self) {
         if !self
             .selection
@@ -607,19 +608,22 @@ impl ReferenceInfo {
         let superseded = self
             .paths
             .iter()
+            .chain(&self.anchors)
             .flat_map(ResolvedPlace::superseded_indices)
             .collect::<Vec<_>>();
         if !superseded.is_empty() {
-            let mut joined = Vec::with_capacity(self.paths.len());
-            for mut path in std::mem::take(&mut self.paths) {
-                for (capture, binding) in &superseded {
-                    path.supersede_capture(*capture, *binding);
+            for places in [&mut self.paths, &mut self.anchors] {
+                let mut joined = Vec::with_capacity(places.len());
+                for mut place in std::mem::take(places) {
+                    for (capture, binding) in &superseded {
+                        place.supersede_capture(*capture, *binding);
+                    }
+                    if !joined.contains(&place) {
+                        joined.push(place);
+                    }
                 }
-                if !joined.contains(&path) {
-                    joined.push(path);
-                }
+                *places = joined;
             }
-            self.paths = joined;
         }
         if let ReferenceValidity::Invalid(event) = &other.validity {
             self.invalidate(event.clone());
