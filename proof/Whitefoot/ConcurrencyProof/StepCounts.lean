@@ -54,7 +54,7 @@ def effectsOf : EvKind → List Effect
 def Plain (k : EvKind) : Prop := effectsOf k = []
 
 theorem plainAccess {x : Access} (h : x.shared = false) : Plain (.access x) := by
-  unfold Plain effectsOf
+  show (if x.shared = true then [Effect.shared] else []) = []
   rw [h]
   rfl
 
@@ -76,7 +76,7 @@ theorem effects_count (e : Event) (own : Effect.inner ∉ effectsOf e.kind) {x :
   | shared =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, Event.shared, ha]
-    | _ => first | rfl | simp [effectsOf, ordered, Event.shared, List.count_cons]
+    | _ => first | rfl | simp [effectsOf, ordered, Event.shared]
   | host =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, Event.host, ha]
@@ -85,7 +85,7 @@ theorem effects_count (e : Event) (own : Effect.inner ∉ effectsOf e.kind) {x :
   | handleEnd i =>
     cases k with
     | access a => cases ha : a.shared <;> simp [effectsOf, ordered, ha]
-    | handleEnd i' => by_cases h : i' = i <;> simp [effectsOf, ordered, List.count_cons, h]
+    | handleEnd i' => by_cases h : i' = i <;> simp [effectsOf, ordered, h]
     | _ => first | rfl | simp [effectsOf, ordered, List.count_cons]
   | ending =>
     cases k with
@@ -341,8 +341,8 @@ theorem endedOf_new {i : ObjId} {b : Obj} (h : u.objects = n.objects ++ [(i, b)]
   | none =>
     show ((([(i, b)] : List (ObjId × Obj)).find? (·.1 == o)).map (·.2) |>.map (·.ended)).getD 0 = 0
     by_cases e : (i == o) = true
-    · simp [List.find?_cons, e, fresh]
-    · simp [List.find?_cons, e]
+    · simp [e, fresh]
+    · simp [e]
 
 theorem Tally.create (h : Tally y m n es) {hs : List ObjId} {i : ObjId} {k : ObjKind} {w : Owned → List ObjId}
     {v : Owned} {p : Place} (ok : Kernel.create n y hs i k w v p = .ok u) : Tally y m u es := by
@@ -359,14 +359,14 @@ theorem Tally.share (h : Tally y m n es) {hs : List ObjId} {i : ObjId} {p : Plac
   simp only [Kernel.share] at ok
   split at ok <;> try contradiction
   split at ok <;> try contradiction
-  exact Tally.write ((h.setObj (by assumption) (by rfl)).emit (plainOne rfl)) ok
+  exact Tally.write ((h.setObj (by assumption) (by rfl)).emit (plainOne (by exact rfl))) ok
 
 theorem Tally.begin (h : Tally y m n es) {i : ObjId} (ok : beginStatement n y i = .ok u) : Tally y m u es := by
   simp only [beginStatement] at ok
   split at ok <;> try contradiction
   split at ok <;> try contradiction
   cases ok
-  exact (h.setObj (by assumption) (by rfl)).emit (plainOne rfl)
+  exact (h.setObj (by assumption) (by rfl)).emit (plainOne (by exact rfl))
 
 /-- The end of a handle, one ordered effect of its object. -/
 theorem handleTally (hr : n.record = true) {i : ObjId} {ob ob' : Obj} (found : n.obj? i = some ob)
@@ -381,9 +381,9 @@ theorem handleTally (hr : n.record = true) {i : ObjId} {ob ob' : Obj} (found : n
     by_cases e : o = i
     · subst e
       rw [endedOf_of (FrameReads.obj?_set found ob'), endedOf_of found, one]
-      simp [List.count_cons]
+      simp
     · have miss : List.count (Effect.handleEnd o) [Effect.handleEnd i] = 0 := by
-        simp [List.count_cons, Ne.symm e]
+        simp [Ne.symm e]
       rw [miss, Nat.add_zero]
       unfold endedOf
       rw [FrameStep.obj?_setObj_other n ob' e]
@@ -433,7 +433,7 @@ theorem completeTally {is : List ObjId} {ps : List Pending} (hr : n.record = tru
     split at ok <;> try contradiction
     rename_i rest
     cases ok
-    have base : Tally y n (n.emit y [.atomicEnd i]) [] := (Tally.refl n).emit (plainOne rfl)
+    have base : Tally y n (n.emit y [.atomicEnd i]) [] := (Tally.refl n).emit (plainOne (by exact rfl))
     have one := base.before (Machine.emit_strands _ _ _) (endOne (base.record.trans hr) first)
     have t := one.trans ((endHandle_strands first).trans (Machine.emit_strands _ _ _))
       (ih (one.record.trans hr) rest)
@@ -458,7 +458,7 @@ theorem releaseTally (hr : n.record = true) {w : Owned → List ObjId} {p : Plac
     dsimp only at ok
     split at ok
     · exact base.before same (endMany (base.record.trans hr) ok)
-    · have freed := base.emit (ks := [.free v.allocations]) (plainOne rfl)
+    · have freed := base.emit (ks := [.free v.allocations]) (plainOne (by exact rfl))
       exact freed.before ((Machine.emit_strands _ _ _).trans same) (endMany (freed.record.trans hr) ok)
   | ref _ _ =>
     rw [none' fun v e => by rw [got] at e; cases e]
@@ -477,9 +477,9 @@ theorem Tally.life (h : Tally y m n es) {i : ObjId} {r : Option Place} {ps : Lis
   repeat' split at ok
   all_goals first
     | contradiction
-    | (cases ok; exact (h.setObj (by assumption) (by rfl)).emit (plainOne rfl))
+    | (cases ok; exact (h.setObj (by assumption) (by rfl)).emit (plainOne (by exact rfl)))
     | (cases ok
-       refine (((h.setObj (by assumption) (by rfl)).emit (plainOne rfl)).store _).emit ?_
+       refine (((h.setObj (by assumption) (by rfl)).emit (plainOne (by exact rfl))).store _).emit ?_
        intro e he
        simp only [List.mem_cons, List.not_mem_nil, or_false] at he
        rcases he with rfl | rfl
@@ -694,7 +694,8 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
       have sh : effectsOf (.access { kind := .consume, place := st.reached handle }) = [] := plainConsume _
       refine ⟨_, rfl, Tally.setStrand ?_ _⟩
       refine Tally.trans (es := [Effect.shared]) ?_ ?_ (endOne ?_ hc)
-      · refine (h.store _).before rfl (emitTally (by exact hr) _ ?_ (by simp) fun _ => rfl)
+      · refine (h.store _).before rfl (emitTally (es := [.shared]) (by exact hr) _ ?_
+          (fun h => nomatch List.mem_singleton.mp h) fun _ => rfl)
         rw [List.flatMap_cons, sh]
         rfl
       · exact Machine.emit_strands _ _ _
@@ -707,7 +708,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
       refine adds_none (Tally.setStrand ?_ _)
       split
       · exact h
-      · exact h.emit (plainOne rfl)
+      · exact h.emit (plainOne (by exact rfl))
     · cases ok
   case atomicBegin =>
     split at ok
@@ -738,8 +739,8 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
         split at ok
         · rename_i hd
           cases ok
-          have called := g.before rfl (emitTally (es := [.host]) (by exact hr) _ rfl (by simp) fun _ => rfl)
-          exact ⟨_, rfl, ((called.writes hw).write hd).setStrand _⟩
+          exact ⟨_, rfl, (((g.before rfl (emitTally (es := [.host]) (by exact hr) _ (by exact rfl) (by simp)
+            fun _ => rfl)).writes hw).write hd).setStrand _⟩
         · cases ok
   case input =>
     split at ok
@@ -835,7 +836,7 @@ theorem atomics (hr : a.record = true) {st : Strand P} {o : ObjId} {header : Ato
       rw [show ({ kind := .read, place := p } : Access).place.root = _ from root]
       rfl
     have one : effectsOf (.access { kind := .read, place := p }) = [.shared] := by
-      unfold effectsOf
+      show (if ({ kind := .read, place := p } : Access).shared = true then [Effect.shared] else []) = [.shared]
       rw [word]
       rfl
     rw [List.flatMap_cons, one]
@@ -871,7 +872,8 @@ theorem strandTally {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId} (hr
   cases hp : x.pending with
   | cons p rest =>
     simp only [hp] at ok
-    exact owed hr ok
+    have t := owed hr ok
+    exact t
   | nil =>
     cases mode : x.mode <;> simp only [hp, mode] at ok
     case run =>
@@ -907,9 +909,12 @@ theorem strandTally {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId} (hr
       · split at ok
         · rename_i hw
           cases ok
-          exact (Tally.write (emitTally (es := [.host]) (by exact hr) _ rfl (by simp) fun _ => rfl) hw).setStrand _
+          exact (Tally.write (emitTally (es := [.host]) (by exact hr) _ (by exact rfl) (by simp) fun _ => rfl)
+            hw).setStrand _
         · cases ok
-    case atomic => exact atomics hr ok
+    case atomic =>
+      have t := atomics hr ok
+      exact t
 
 theorem stepEvents_append {new : List Event} (tr : n.trace.toList = m.trace.toList ++ new) :
     stepEvents m n = new := by
@@ -966,7 +971,7 @@ theorem produceTally {env : Env} {s : StrandId} (hr : a.record = true) (ok : pro
     cases made
     cases ok
     exact ⟨_, rfl, (markTally
-      (Tally.writes (emitTally (es := [.host]) (by exact hr) s rfl (by simp) fun _ => rfl) hpairs)).setStrand _⟩
+      (Tally.writes (emitTally (es := [.host]) (by exact hr) s (by exact rfl) (by simp) fun _ => rfl) hpairs)).setStrand _⟩
 
 /-- The host's termination makes one event, a host effect and an end. -/
 theorem terminated {env : Env} (hr : a.record = true) (ok : terminateStep env a = some n) :
