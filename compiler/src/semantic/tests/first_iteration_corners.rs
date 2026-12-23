@@ -16,9 +16,9 @@ fn at_most(at: u64, data: &[u64]) -> result: u64 reads(data) contract {
   return data^[at];
 }
 
-fn held_below(at: u64, data: &[u64]) -> result: u64 pure contract {
+fn small_below(at: u64, data: &[u64]) -> result: u64 pure contract {
   requires at <= data^.len;
-  requires forall held(x in 0_u64..at): data^[x] <= 5_u64;
+  requires forall small(x in 0_u64..at): data^[x] <= 5_u64;
 } {
   return 0_u64;
 }
@@ -154,7 +154,7 @@ fn a_range_requirement_does_not_take_the_binder_as_the_first_value() {
         "a callee's range requirement",
         probe(
             &["count <= data^.len"],
-            "for (k in 0_u64..count) {\n let v = held_below(at: k, data: data);\n SPIN }\n",
+            "for (k in 0_u64..count) {\n let v = small_below(at: k, data: data);\n SPIN }\n",
         ),
         SemanticRule::Range3,
     )];
