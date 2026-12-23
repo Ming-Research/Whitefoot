@@ -418,6 +418,71 @@ fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
 }
 "#;
 
+/// `pick` requires `low` of the payload while `choice` holds `Held`.
+const CALLED_ROUTED: &str = r#"struct Small {
+  amount: u64;
+  invariant low(small): small.amount <= 9_u64;
+}
+
+enum Choice {
+  Held(small: Small);
+}
+
+fn pick(k: u64, choice: Choice) -> result: u64 pure contract {
+  ensures result == k;
+} {
+  return k;
+}
+
+fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let small = Small(amount: 0_u64);
+    let choice = Choice::Held(small: small);
+    let at = pick(k: k, choice: choice);
+    invariant here: at == k;
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+"#;
+
+/// `pick` requires a Boolean value, which is no comparison.
+const CALLED_BOOLEAN: &str = r#"fn pick(k: u64, open: Bool) -> result: u64 pure contract {
+  requires open;
+  ensures result == k;
+} {
+  return k;
+}
+
+fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let open = k < count;
+    let at = pick(k: k, open: open);
+    invariant here: at == k;
+    if at < out^.len {
+      set out^[at] = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+"#;
+
 /// `settled` requires a range fact that only the header's `low` gives.
 const CALLED_RANGE: &str = r#"fn settled(n: u64, seen: &[u64]) -> result: u64 pure contract {
   requires n <= seen^.len;
@@ -711,4 +776,27 @@ fn what_a_call_ensures_is_a_fact_only_where_one_iteration_proves_its_requirement
         );
     assert_ne!(required, CALLED_RANGE);
     permissions(&required, "trail");
+}
+
+#[test]
+fn what_a_call_ensures_is_no_fact_where_a_requirement_is_routed_or_no_comparison() {
+    for (source, requirement, call) in [
+        (
+            CALLED_ROUTED,
+            "  invariant low(small): small.amount <= 9_u64;\n",
+            "what `pick(k: k, choice: choice)`",
+        ),
+        (
+            CALLED_BOOLEAN,
+            "  requires open;\n",
+            "what `pick(k: k, open: open)`",
+        ),
+    ] {
+        let pair = not_apart(source);
+        assert!(pair.contains(call), "{pair}");
+        // Nothing else keeps the two writes from being apart.
+        let without = source.replace(requirement, "");
+        assert_ne!(without, source);
+        permitted(&permissions(&without, "trail"), 0);
+    }
 }
