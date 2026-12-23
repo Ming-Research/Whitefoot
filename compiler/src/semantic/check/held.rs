@@ -9,7 +9,7 @@ use super::super::model::{CheckedHeldProtectionUse, CheckedMode, CheckedNominalK
 use super::generics::{GenericArgument, GenericSubstitution};
 use super::super::place_graph::Side;
 use super::super::places::compare::{Comparison, Known, Meeting};
-use super::super::places::{CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace};
+use super::super::places::{CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace};
 use super::separations::{OpenPairs, OpenRule, block_step, held_open};
 
 pub(super) const REPAIR: &str = "declare one nonempty held group of distinct reference parameters on a nonwaiting callable with a pure or reads row; pass references from one atomic block or the enclosing declared held group, and prove writes disjoint from their protected regions or move those writes outside the block";
@@ -190,7 +190,9 @@ impl Checker<'_, '_> {
         let local = bindings.values().find(|local| local.binding == root).ok_or(SemanticCompilerFailure::InvalidResolution)?;
         let mut ty = local.ty;
         let mut range = local.mode.is_range();
-        for step in &path.path {
+        // [SHARE-2] an indexed target's own type is what its selector chose.
+        let selected = self.types.atomic_index_prefix(local.declaration, path)?;
+        for step in &path.path[selected..] {
             if matches!(step, PlaceStep::Index(_) | PlaceStep::Page(_)) && range {
                 range = false;
                 continue;
@@ -236,6 +238,10 @@ impl Checker<'_, '_> {
                     CheckedNominalKind::Shared { shape: CheckedShared::Map { entry }, .. } => *entry,
                     _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
                 },
+                (PlaceStep::Entries(_), ty) => {
+                    range = true;
+                    self.types.table_entry_of(Some(ty))?.ok_or(SemanticCompilerFailure::InvalidResolution)?
+                }
                 (PlaceStep::Part(_), ty) => ty,
                 (PlaceStep::Measure(_), _) => return Ok(true),
                 _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
@@ -257,7 +263,7 @@ impl Checker<'_, '_> {
     /// [`block_step`] widens those captures before either structural separation
     /// or a proof request; unchanged ordinary bindings and value-determined
     /// offsets retain the existing ENT-6 admission.
-    fn unstable_captures<'p>(&self, places: impl IntoIterator<Item = &'p Places>, writes: &[(NodeId, Places)], bindings: &HashMap<DeclarationId, LocalBinding>) -> HashSet<CapturedValue> {
+    fn unstable_captures<'p>(&self, places: impl IntoIterator<Item = &'p Places>, writes: &[(NodeId, Places)], bindings: &HashMap<DeclarationId, LocalBinding>) -> Result<HashSet<CapturedValue>, CheckStop> {
         let stable = |value: &CapturedValue| match value.term {
             CapturedTerm::Literal(_) | CapturedTerm::Const(_) => true,
             CapturedTerm::Binding(binding) => {
@@ -270,8 +276,33 @@ impl Checker<'_, '_> {
             | CapturedTerm::SupersededPlace(_)
             | CapturedTerm::Opaque => false,
         };
-        let captured = places.into_iter().flat_map(Places::steps).flat_map(PlaceStep::captured).collect::<HashSet<_>>();
-        captured.into_iter().filter(|value| !stable(value)).collect()
+        let mut unstable = HashSet::new();
+        for step in places.into_iter().flat_map(Places::steps).collect::<HashSet<_>>() {
+            if let PlaceStep::Entries(selection) = step {
+                if !self.selected_once(selection)? { unstable.insert(selection); }
+            } else {
+                unstable.extend(step.captured().filter(|value| !stable(value)));
+            }
+        }
+        Ok(unstable)
+    }
+
+    /// Whether one block evaluates the borrow that formed `selection` at most
+    /// once: no loop lies between the borrow and the atomic statement holding
+    /// it. The selection then names one key set's entries at every state of
+    /// the block, so its positions still separate them [SHARE-2].
+    fn selected_once(&self, selection: CapturedValue) -> Result<bool, CheckStop> {
+        let CaptureId::Source(occurrence) = selection.capture else { return Ok(false); };
+        let tree = &self.types.declarations.tree;
+        let mut node = NodeId::from_index(occurrence as usize);
+        while let Some(current) = node {
+            match tree.production(current)? {
+                Production::AtomicStmt => return Ok(true),
+                Production::LoopStmt | Production::ForStmt => return Ok(false),
+                _ => node = tree.parent(current)?,
+            }
+        }
+        Ok(true)
     }
 
     /// OWN-7 owns field, payload, window and prefix separation. Descriptor
@@ -284,7 +315,7 @@ impl Checker<'_, '_> {
     pub(super) fn check_held_protection(&mut self, writes: &[(NodeId, Places)], bindings: &HashMap<DeclarationId, LocalBinding>, calls: &[(NodeId, Vec<Places>)]) -> Result<(), CheckStop> {
         if calls.is_empty() || writes.is_empty() { return Ok(()); }
         let compared = calls.iter().flat_map(|(_, regions)| regions).chain(writes.iter().map(|(_, write)| write));
-        let unstable = Rc::new(self.unstable_captures(compared, writes, bindings));
+        let unstable = Rc::new(self.unstable_captures(compared, writes, bindings)?);
         let reading = |step| block_step(&unstable, step);
         let comparison = Comparison { reading: Some(&reading), support: true, ..Comparison::of(Known::Block) };
         for (node, regions) in calls {

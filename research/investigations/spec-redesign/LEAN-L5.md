@@ -40,8 +40,8 @@ verdict on it. `exchangeOf` (`Whitefoot/ExchangeOf.lean`) makes the pairs from
 the locations chapter 7 resolves, and `exchangeCopy` (`Whitefoot/Chapter6.lean`)
 gives the copy answer from the source. The judgment had read equal and disjoint
 targets as given answers, which no program supplied. The equality allowance
-across index steps is OWN-7's `.sameOrDisjoint`, so chapter 8 has no walk of its
-own for it. [Part L4](LEAN-L4.md#the-targets-of-an-exchange-1471) has the
+across index steps is in OWN-7's verdict on the pair (`exchangeVerdict`), so
+chapter 8 has no walk of its own for it. [Part L4](LEAN-L4.md#the-targets-of-an-exchange-1471) has the
 comparison with its argument premise and the verdict at every exchange of a
 program.
 

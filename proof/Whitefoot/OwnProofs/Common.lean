@@ -487,6 +487,35 @@ theorem writePairs_strands {s : StrandId} {holding : List ObjId} {pairs : List (
       simp only [writePairs, h1] at h
       rw [ih h, lifecycleWrite_strands h1]
 
+/-- A return to an older frame that steps drops the returning activation,
+writes its results to the frame's destinations, as many as it has if it has
+any, and goes on with the caller on top. -/
+theorem applyControl_ret_cons {env : Env} {n n' : Machine P} {x : Strand P} {f g : Frame P}
+    {rest : List (Frame P)} {results : List Owned} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env n x f (g :: rest) (.ret results) accs eff = .next n' e) :
+    ∃ y, writePairs ((n.emit x.id (activationEnd n f.act)).dropActivation f.act) x.id x.writes
+        (if !f.dests.isEmpty then (f.dests.map x.reached).zip (results.map Held.owned) else []) = .ok y ∧
+      n' = y.setStrand { x with frames := g :: rest } ∧ e = eff ∧
+      (f.dests ≠ [] → results.length = f.dests.length) := by
+  simp only [applyControl, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Bool.and_false] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  rename_i length
+  split at h
+  · cases h
+  split at h
+  · first | cases h | simp at h
+  split at h
+  · rename_i y hw
+    cases h
+    refine ⟨y, hw, rfl, rfl, fun some => ?_⟩
+    cases hd : f.dests with
+    | nil => exact absurd hd some
+    | cons d ds => simpa [hd] using length
+  · cases h
+
 /-- An object's creation changes no strand. -/
 theorem create_strands {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {kind : ObjKind}
     {walk : Owned → List ObjId} {value : Owned} {dest : Place}
