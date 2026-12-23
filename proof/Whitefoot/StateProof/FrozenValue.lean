@@ -1106,17 +1106,17 @@ theorem kept_succ (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n :
           exact hv
   | add a b =>
     simp only [Term.add.sizeOf_spec] at hs'
-    obtain ⟨ga, gb⟩ := Good.sides (w := a) (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
+    obtain ⟨ga, gb⟩ := Good.sides (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
     simp only [evalVal] at hv ⊢
     exact sides_kept H (by omega) (by omega) ga gb (· + ·) hv
   | sub a b =>
     simp only [Term.sub.sizeOf_spec] at hs'
-    obtain ⟨ga, gb⟩ := Good.sides (w := a) (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
+    obtain ⟨ga, gb⟩ := Good.sides (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
     simp only [evalVal] at hv ⊢
     exact sides_kept H (by omega) (by omega) ga gb (· - ·) hv
   | mul a b =>
     simp only [Term.mul.sizeOf_spec] at hs'
-    obtain ⟨ga, gb⟩ := Good.sides (w := a) (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
+    obtain ⟨ga, gb⟩ := Good.sides (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
     simp only [evalVal] at hv ⊢
     exact sides_kept H (by omega) (by omega) ga gb (· * ·) hv
 

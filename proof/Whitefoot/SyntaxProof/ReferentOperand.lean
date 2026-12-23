@@ -406,7 +406,7 @@ private theorem noPartMoves {scope refScope : List (String × String)} {fuel : N
     have operands : (rowExprs s).flatMap operandsOf = [a, b] := by simp [rowExprs, kind, he, operandsOf, kids]
     unfold endedOwners updateOperands
     rw [operands]
-    cases isInPlaceUpdate s.kids <;> simp [List.filterMap_cons, first, second] <;> rfl
+    cases isInPlaceUpdate s.kids <;> simp [first, second] <;> rfl
   simp only [partMove?, none_ended]
 
 set_option maxHeartbeats 1000000 in
