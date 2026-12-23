@@ -25,14 +25,13 @@ fn results(bundle: &str, step: usize, sanitize: bool, long: bool) -> Vec<String>
                 line.push_str(" ok");
                 continue;
             }
-            let arguments: &[&str] = if sanitize { &["-fsanitize=address"] } else { &[] };
             let text = if sanitize {
                 module.sanitized(crate::Sanitizer::Address).into_string()
             } else {
                 module.into_string()
             };
             let directory = test_directory();
-            let executable = build_linked_executable(&text, None, arguments, &directory);
+            let executable = build_linked_executable(&text, None, &[], &directory);
             let output = Command::new(executable).env("WF_WORKERS", "4").bounded_output().expect("run");
             let error = String::from_utf8_lossy(&output.stderr);
             let report = error.lines().find(|line| line.contains("Sanitizer")).unwrap_or("");
@@ -50,10 +49,33 @@ fn hand_a() {
     panic!("{}", lines.join("\n"));
 }
 
+/// Every clang of the child process adds the sanitizer.
 #[test]
 fn hand_sanitized() {
-    let lines = results(include_str!("probe_1844/hand.txt"), 1, true, false);
-    panic!("{}", lines.iter().filter(|line| !line.contains("STOP")).cloned().collect::<Vec<_>>().join("\n"));
+    let output = Command::new(std::env::current_exe().expect("this test program"))
+        .args(["--exact", "backend::tests::probe_1844::child", "--nocapture"])
+        .env("CCC_OVERRIDE_OPTIONS", "# +-fsanitize=address")
+        .bounded_output()
+        .expect("run the child");
+    panic!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr).chars().take(1500).collect::<String>());
+}
+
+#[test]
+fn child() {
+    if std::env::var_os("CCC_OVERRIDE_OPTIONS").is_none() {
+        return;
+    }
+    let bundle = include_str!("probe_1844/hand.txt");
+    std::thread::scope(|scope| {
+        for program in bundle.split("=== ").skip(1) {
+            scope.spawn(move || {
+                let line = results(&format!("=== {program}"), 1, true, false).join("");
+                if !line.contains("STOP") {
+                    println!("{line}");
+                }
+            });
+        }
+    });
 }
 
 fn random(bundle: &str) {
