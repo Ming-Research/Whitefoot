@@ -13,9 +13,9 @@
 //! relations is assumed for it [REL-3, REL-4, REL-6].
 //!
 //! In an iteration judged alone [PAR-1] the loop's own invariants are no
-//! facts, and one of a loop inside it is a fact only where each of its
-//! inputs, its bounds included, is derived there as well: the walk lists each it added and did not
-//! derive at a next-header input, and is made again without them.
+//! facts, and one of a loop inside it is a fact only where it and its bounds
+//! are derived there as well at each input: the walk lists each it added and
+//! did not derive at a next-header input, and is made again without them.
 //!
 //! The base batch is judged as the walk enters the header, every entering
 //! arm's block walked before it. Once the last next input has been
