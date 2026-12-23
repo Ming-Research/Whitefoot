@@ -27,7 +27,8 @@ fn chain(size: usize, first: &str, next: impl Fn(&str) -> String) -> String {
 }
 
 fn function(name: &str, parameters: &str, contract: &str, body: &str) -> String {
-    format!("fn {name}({parameters}) -> result: unit pure contract {{\n{contract}}} {{\n{body}  return unit;\n}}\n\n")
+    let contract = if contract.is_empty() { String::new() } else { format!(" contract {{\n{contract}}}") };
+    format!("fn {name}({parameters}) -> result: unit pure{contract} {{\n{body}  return unit;\n}}\n\n")
 }
 
 /// The draft check's rejection of `source`, or `accepted`, and what it counted.
