@@ -238,11 +238,11 @@ def rowPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
   return ps
 
 /-- What a write leaves at its place under a valuation: the written value,
-the value the name stands for in the state, any value for an effect write,
-or no value for a consumption. -/
+which is the value the name stands for in the state and exists there, any
+value for an effect write, or no value for a consumption. -/
 def WriteGives {σ : StateSetting} (st : State σ) (memo : List (String × Option Held)) (h : Option Held) :
     WriteKind → Prop
-  | .value x => h = contentIn memo (st.canon x)
+  | .value x => h = contentIn memo (st.canon x) ∧ h.isSome = true
   | .effect => True
   | .consumed => h = none
 
