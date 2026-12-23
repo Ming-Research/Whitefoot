@@ -1652,15 +1652,11 @@ impl<'unit> TypeContext<'unit> {
         endpoint: &CheckedExpression,
     ) -> Result<bool, CheckStop> {
         match endpoint {
-            CheckedExpression::ArrayMeasure { .. } | CheckedExpression::RangeMeasure { .. } => {
-                return Ok(true);
-            }
-            // A measure over a place with any other offset is no term.
-            CheckedExpression::BufferMeasure { root, .. } => return Ok(root.has_term_offsets()),
-            CheckedExpression::ContainerMeasure { root, .. } => return Ok(root.has_term_offsets()),
-            CheckedExpression::RangeElementMeasure { place, .. } => {
-                return Ok(place.has_term_offsets());
-            }
+            CheckedExpression::ArrayMeasure { .. }
+            | CheckedExpression::RangeMeasure { .. }
+            | CheckedExpression::BufferMeasure { .. }
+            | CheckedExpression::ContainerMeasure { .. }
+            | CheckedExpression::RangeElementMeasure { .. } => return Ok(endpoint.measures_a_term()),
             CheckedExpression::ReadStorage { root, .. }
                 if root.readonly_field_term(&self.nominals) =>
             {

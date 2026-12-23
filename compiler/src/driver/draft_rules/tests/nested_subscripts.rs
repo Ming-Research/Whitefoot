@@ -189,24 +189,32 @@ fn a_binding_of_a_nested_clause_stops() {
 /// differ, and beside a write of another run it is separated.
 #[test]
 fn a_nested_read_beside_a_written_argument_stops_unless_its_root_differs() {
-    let source = |run: &str, writes: &str| {
+    let source = |run: &str, effects: &str| {
         format!(
-            "fn mark({PLACES}, row: &Slots<u8, 8>) -> r: u64 writes(row.next), writes(row.len) contract {{\n{BOUNDS}{AT_MOST}  requires row^.len < row^.cap;\n}} {{\n  place_back(window: row, value: 0_u8);\n  return 0_u64;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], spare: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 {writes}, reads(b) contract {{\n  requires 5_u64 < rows^.len;\n  requires 5_u64 < spare^.len;\n  requires 0_u64 < b^.len;\n}} {{\n  let at = b^[0_u64].len;\n  if at < rows^.len {{\n    if at != 5_u64 {{\n      if rows^[at].len <= 3_u64 {{\n        if {run}^[5_u64].len < 8_u64 {{\n          return mark(a: rows, b: b, i: 0_u64, row: &{run}^[5_u64]);\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n{MAIN}"
+            "fn mark({PLACES}, row: &Slots<u8, 8>) -> r: u64 writes(row.next), writes(row.len) contract {{\n{BOUNDS}{AT_MOST}  requires row^.len < row^.cap;\n}} {{\n  place_back(window: row, value: 0_u8);\n  return 0_u64;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], spare: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 {effects} contract {{\n  requires 5_u64 < rows^.len;\n  requires 5_u64 < spare^.len;\n  requires 0_u64 < b^.len;\n}} {{\n  let at = b^[0_u64].len;\n  if at < rows^.len {{\n    if at != 5_u64 {{\n      if rows^[at].len <= 3_u64 {{\n        if {run}^[5_u64].len < 8_u64 {{\n          return mark(a: rows, b: b, i: 0_u64, row: &{run}^[5_u64]);\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n{MAIN}"
         )
     };
-    unsupported(&source("rows", "writes(rows)"));
-    let apart = source("spare", "reads(rows), writes(spare)");
+    unsupported(&source("rows", "reads(b), writes(rows)"));
+    let apart = source("spare", "reads(rows), reads(b), writes(spare)");
     let verdict = decided(&apart);
     assert!(verdict.is_ok(), "{apart}{verdict:?}");
 }
 
-/// A local invariant's nested subscript keeps the active formation's stop:
-/// its judgment and its certificate are keyed by the record that formation
-/// makes.
+/// A local invariant's nested subscript stops under both rule sets, in its
+/// target and in a relation a step writes: its judgment and its certificate
+/// are keyed by the record the active formation makes, whose flow has no
+/// value for a measure below a computed offset.
 #[test]
 fn a_local_invariant_s_nested_subscript_stops() {
-    let source = declared("probe", "").replace("  return 0_u64;\n", "  invariant low: 0_u64 <= a^[b^[i].len].len;\n  return 0_u64;\n");
-    unsupported(&program(&[&source]));
+    let read = "0_u64 <= a^[b^[i].len].len";
+    for invariant in [format!("invariant low: {read};"), format!("invariant low: 0_u64 <= i {{\n    use ({read});\n  }}")] {
+        let body = format!("  {invariant}\n  return 0_u64;\n");
+        let source = program(&[&declared("probe", "").replace("  return 0_u64;\n", &body)]);
+        for rules in [RuleSet::Active, RuleSet::Draft] {
+            let failure = judge(&source, rules).expect_err(&source);
+            assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{rules:?} {source}{failure}");
+        }
+    }
 }
 
 /// Proof receipts kept in memory.

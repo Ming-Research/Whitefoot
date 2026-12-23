@@ -60,6 +60,36 @@ struct OrderedRelationNormalization {
 }
 
 impl<'unit> Checker<'_, 'unit> {
+    /// [`Self::check_ordered_affine_relation`] for a local invariant's target
+    /// or a relation one of its steps writes. The flow has no value for a
+    /// measure below a computed subscript offset, which a contract clause
+    /// stops at too.
+    fn check_local_relation(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        allowed_values: &HashSet<DeclarationId>,
+        loop_depth: usize,
+        owner: AffineProofOwner,
+    ) -> Result<CheckedAffineRelation, CheckStop> {
+        let relation =
+            self.check_ordered_affine_relation(context, node, bindings, allowed_values, loop_depth, owner)?;
+        let computed = [&relation.left, &relation.right]
+            .into_iter()
+            .flat_map(CheckedAffineExpression::postorder)
+            .any(|factor| {
+                matches!(&factor.kind, CheckedAffineExpressionKind::Measure(measure) if !measure.measures_a_term())
+            });
+        if computed {
+            return self
+                .types
+                .declarations
+                .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
+        }
+        Ok(relation)
+    }
+
     pub(super) fn check_local_invariant(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -100,7 +130,7 @@ impl<'unit> Checker<'_, 'unit> {
             },
             node,
         );
-        let formed = self.check_ordered_affine_relation(
+        let formed = self.check_local_relation(
             context,
             node,
             bindings,
@@ -150,7 +180,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .invariant_use_multiplicity(check_context, premise_node, bindings)?
             };
             let source = if relation_form {
-                CheckedProofUseSource::Relation(self.check_ordered_affine_relation(
+                CheckedProofUseSource::Relation(self.check_local_relation(
                     context,
                     premise,
                     bindings,

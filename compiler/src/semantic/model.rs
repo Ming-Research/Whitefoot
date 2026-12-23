@@ -2641,6 +2641,17 @@ pub(crate) enum CheckedExpression {
 }
 
 impl CheckedExpression {
+    /// Whether a measure's place is an [ENT-2] term, as one with a computed
+    /// subscript offset is not; true for an expression that is no measure.
+    pub(crate) fn measures_a_term(&self) -> bool {
+        match self {
+            Self::BufferMeasure { root, .. } => root.has_term_offsets(),
+            Self::ContainerMeasure { root, .. } => root.has_term_offsets(),
+            Self::RangeElementMeasure { place, .. } => place.has_term_offsets(),
+            _ => true,
+        }
+    }
+
     /// Exact PRV-1 carrier node for a positive explicit-dataflow edge.
     pub(crate) const fn carrier(&self) -> Option<&NodePath> {
         match self {
