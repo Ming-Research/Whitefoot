@@ -6894,12 +6894,13 @@ The clause reads the saved destinations and the references the frames
 hold (`waitsHeld`). The caller has no prepared references. Each
 place a `writes` entry of the frame above selects, below its entry targets
 and its argument temporaries, is a place of the waiting frame's own
-activation, is rooted at no binding, or lies under such a place of the
-waiting frame's own row (`coverHeld`). It writes only live bindings in that
-activation (`liveHeld`) and stays apart from any protected destination
-(`apartFromDest`). A structural one, at a type with parts, lies under a
-structural entry of the waiting frame's row and preserves each valid
-reference and range base (`protectHeld`).
+activation, is in the state of an object while the waiting frame has a
+statement open, or lies under such a place of the waiting frame's own row
+(`coverHeld`). It writes only live bindings in that activation (`liveHeld`)
+and stays apart from any protected destination (`apartFromDest`). A
+structural one, at a type with parts, is covered so by the structural
+entries of the waiting frame's row alone and preserves each valid reference
+and range base (`protectHeld`).
 `stackChecks` checks each pair on accepted runs. The guards below isolate
 the first three checks. `OwnershipPayloadWrites.lean` checks which writes the
 last is asked of. `OwnershipTesting.lean` exercises the destination and
@@ -6915,7 +6916,7 @@ only reads. -/
       (match st.frames with
        | _ :: g :: _ =>
          let covered := fun s =>
-           (writeEntryPlaces s bg f.act).all (coverHeld g.act (writeEntryPlaces s bf g.act))
+           (writeEntryPlaces s bg f.act).all (coverHeld g.act false (writeEntryPlaces s bf g.act))
          covered m.store &&
            !covered (m.store.setRoot (.binding f.act (entryName "q")) (some (.ref (Place.binding ([], 0) "y"))))
        | _ => false)

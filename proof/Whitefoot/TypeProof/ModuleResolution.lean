@@ -607,7 +607,8 @@ theorem path_located {r : DeclRef} {dom : Domain}
     (h : Modules.resolvePath pr p m f dom q = some (.decl r d)) : Located p m f r d := by
   unfold Modules.resolvePath at h
   split at h
-  · exact name_located h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact name_located h
   · split at h <;> try contradiction
     rename_i dest destEq
     split at h <;> try contradiction
