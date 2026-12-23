@@ -3075,5 +3075,47 @@ example (d : DeclView) (j : Nat) (ty : Kernel.Ty) :
   rw [absent] at found
   cases found
 
+-- ConstructionKnown excludes that program: its construction names the
+-- prelude's `Run`, which has no header.
+private def constScope : Kernel.NameScope :=
+  Kernel.NameScope.of fixtureParams l3Fixture (constProg "Run") Kernel.bundleModule constructedFile
+    (((constProg "Run").view constructedFile).decls.getD 2 chosen)
+
+#guard constScope.d.name == "f"
+
+example : ¬ Kernel.L3.ConstructionKnown constScope := by
+  intro known
+  let c : CallW := { callW (here "Run") (cat 50 75) (member := some "V") with bare := [[.const three]] }
+  have first : (0, c) ∈ constScope.d.writtenCalls :=
+    List.mem_of_getElem? (l := constScope.d.writtenCalls) (i := 0) (a := (0, c)) (by rfl)
+  have h := known c.site (.prelude "Run") [.constant (.lit 3)]
+    ⟨some 0, c, .inl ⟨0, rfl, first⟩, rfl, ⟨some "V", rfl⟩, .const _ _ _ _ _ (by rfl)⟩
+  have noHeader : (Kernel.L3.nominalHeader constScope (.prelude "Run")).isSome = false := by rfl
+  rw [noHeader] at h
+  cases h
+
+-- `Run::V::<3>()` writes the argument after the member, where TYPE-5
+-- admits none. Without a header the construction gives no report, and
+-- the list's head, the type name `Run`, is no callable.
+private def extraProg (name : String) (arg : TyW := [.const three]) : Program :=
+  CallHeads.program (callW (here name) (cat 50 75) [] [arg] (some "V")) [] [chosen]
+
+#guard VerdictInputs.sourceRecords (extraProg "Run")
+#guard VerdictInputs.clean fixtureParams l3Fixture (extraProg "Run")
+#guard argumentsPass fixtureParams l3Fixture (extraProg "Run")
+#guard (slotsOf fixtureParams l3Fixture (extraProg "Run") "f").map
+  (fun a => (a.head, a.position, a.receiver)) == [(0, 0, none)]
+#guard !VerdictInputs.clean fixtureParams l3Fixture (extraProg "Chosen")
+
+example (d : DeclView) (pt : Kernel.Point) (s : Site) :
+    ¬ Kernel.L3.ConstHeadAgrees
+      (Kernel.NameScope.of fixtureParams l3Fixture (extraProg "Run") Kernel.bundleModule constructedFile d)
+      pt s .callable (here "Run") := by
+  have target : resolvePath fixtureParams (extraProg "Run") Kernel.bundleModule constructedFile
+      .callable (here "Run") = none := rfl
+  rintro ⟨t, cls, found, _⟩
+  simp only [Kernel.NameScope.of, target] at found
+  cases found
+
 end RunMember
 end Kernel.Modules.Fixtures.ConstSources
