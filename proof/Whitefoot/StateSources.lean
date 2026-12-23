@@ -1149,7 +1149,30 @@ def selectedReadTargets (st : State σ) (ref : String) (v : SValuation)
     targets.filterMap fun (name, t) =>
       if origin == some name && t.selected v memo then some t else none
 
-/-- Resolve an ordinary path through the reference as it is now, then pair
+/-- The read of a value of type `ty` along `suffix` below one target of the
+reference value `ref`, whose targets the node `origin` stores: of the
+version the target's root holds now, along the target's path and the suffix.
+Below a run the suffix begins with an element's offset among those the
+reference captured. The read of the version must then be known for the whole
+of the place the run lies in, since that offset is not one of the place. -/
+def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (origin : String) (target : RefTarget) :
+    Option RefRead := do
+  guard target.projection.isNone
+  let version ← st.rootVer target.root
+  if target.capture == .plain then
+    let path := target.path ++ suffix
+    guard (st.isVer version && path.subscripts.all st.isVal && st.versionRead target.root path)
+    let selected ← (st.tyOf version).bind fun base => pathTy σ base path
+    guard (σ.sameTy selected ty)
+    return { target, version, path, origin }
+  else
+    let offset := match suffix with
+      | .index _ :: _ => true
+      | _ => false
+    guard (offset && st.isVer version && suffix.subscripts.all st.isVal && st.versionRead target.root target.path)
+    return { target, version, path := suffix, origin, source := some (st.rangeSource target.root ref) }
+
+/-- Resolve a path through the reference as it is now, then pair
 each target with the version its root holds at the read. -/
 def refReads (st : State σ) (ref : String) (suffix : SPath) :
     Option (σ.Ty × RefSelection × List RefRead) := do
@@ -1157,25 +1180,20 @@ def refReads (st : State σ) (ref : String) (suffix : SPath) :
   let ty ← (st.tyOf (st.canon ref)).bind σ.referent >>= fun ty => pathTy σ ty suffix
   let (selection, targets) ← st.readTargets ref
   guard (!targets.isEmpty)
-  let reads ← targets.mapM fun (origin, target) => do
-    guard (target.capture == .plain && target.projection.isNone)
-    let version ← st.rootVer target.root
-    let path := target.path ++ suffix
-    guard (st.isVer version && path.subscripts.all st.isVal && st.versionRead target.root path)
-    let selected ← (st.tyOf version).bind fun base => pathTy σ base path
-    guard (σ.sameTy selected ty)
-    return ({ target, version, path, origin } : RefRead)
+  let reads ← targets.mapM fun (origin, target) => st.refReadAt ty ref suffix origin target
   return (ty, selection, reads)
 
 /-- Two reads with the same selection, versions and paths share one value.
-Changing a selected root's version leaves the earlier read's facts on it. -/
+Changing a selected root's version leaves the earlier read's facts on it. A
+read of one element of a run is no read of its version along a path, since
+the offset is one of the run's. -/
 def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
   if let some (ty, selection, reads) := st.refReads ref path then Id.run do
     if let [r] := reads then
-      if selection.joins.isEmpty && r.target.cond.isEmpty && r.target.choice.isNone then
+      if selection.joins.isEmpty && r.target.cond.isEmpty && r.target.choice.isNone && r.source.isNone then
         return st.readVer name r.version r.path
     let sameReads := fun (r s : RefRead) =>
-      r.origin == s.origin && r.version == s.version && r.path == s.path &&
+      r.origin == s.origin && r.version == s.version && r.path == s.path && r.source == s.source &&
         r.target.cond == s.target.cond && r.target.choice == s.target.choice
     if let some older := st.nodes.find? (fun n => match n.kind with
       | .val (.refRead rs selected) => selected == selection && listSame sameReads reads rs && σ.sameTy ty n.ty
@@ -1214,6 +1232,11 @@ def canonWrite (st : State σ) : WriteKind → WriteKind
   | .value x => .value (st.canon x)
   | w => w
 
+/-- A term with each name of a value it reads replaced by the value the name
+stands for. A fact names values and not the names given them again. -/
+def canonTerm (st : State σ) (t : Term) : Term :=
+  t.substMany (t.names.map fun x => (x, .name (st.canon x)))
+
 -- spec STATE-2 a4926a6a26dc2751
 /-- A step's transfer. A fact enters only by one of STATE-2's rows, at the
 point or on the edge it names and under the condition of the branches taken
@@ -1231,7 +1254,7 @@ def perform (st : State σ) : Act σ → State σ
   | .constant name c => st.constRead name c
   | .own name ty => st.addValue name .own ty
   | .form name root path ty extent => st.formRef name root path ty extent
-  | .formRange name len root path ty sel e => st.formRange name len root path ty sel e
+  | .formRange name len root path ty sel e => st.formRange name len root path ty sel (st.canonTerm e)
   | .refPart name ref path ty => st.refPart name ref path ty
   | .declare x root v ver => st.declare x root v ver
   | .write root place w ver => st.write root (place.canonical st.canon) (st.canonWrite w) ver
@@ -1296,6 +1319,7 @@ def placementFresh (st : State σ) (root : String) : Bool :=
     st.nodes.all fun n =>
       match n.kind with
       | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
+      | .val (.refRead reads _) => reads.all fun r => r.source.all (·.root != root)
       | .val (.slot _ src _) | .val (.projection _ src)
       | .ver (.slots _ src _ _) | .ver (.region _ _ src _) => src.root != root
       | _ => true
@@ -1371,7 +1395,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .formRange name len root path ty sel e =>
     st.fresh name && st.fresh len &&
       name != len && st.referenceRange root path ty &&
-      sel.operands.all st.readsVal && st.termReadsValues e &&
+      sel.operands.all st.readsVal && st.termReadsValues (st.canonTerm e) &&
       match sel with
       | .plain | .formal _ => false
       | .interval mode _ _ (some parent) =>
@@ -1452,7 +1476,8 @@ its name would change the root's content. A branch expands a row's
 operands and a whole read reuses a stored value directly. Both can put
 these names in facts, so they must name values. The branch states an operand
 of a truth row as a relation, so it has the truth type. A reusable read, including
-one occupying its canonical name, must carry the selected type. -/
+one occupying its canonical name, must carry the selected type; that of an
+element of a run has the type its reference gives an element. -/
 def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
@@ -1462,7 +1487,8 @@ def nodeKinds (st : State σ) : Bool :=
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
       | .val (.refRead reads _) => reads.all fun r =>
-        st.isVer r.version && ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty)
+        st.isVer r.version && (r.source.isSome ||
+          ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty))
       | _ => true
 
 -- spec STATE-1 6b86ef172e8ca499

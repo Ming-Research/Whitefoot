@@ -23,18 +23,19 @@
 # without the model changing in the same work; a push to main with such a
 # change runs it again.
 #
-# The Lake build directory, `proof/.lake`, is kept between runs: a run restores
-# the newest one that a run of this workflow on main saved for the same Lean
-# toolchain and lakefile, and the build then compiles only the modules whose
-# source or imports changed, and the whole model when none is restored. Only a
-# run on main that no engine request started saves one, and the build stage of a
-# run that restored one runs as `proof-build-cached`, whose budget follows the
+# The Lake build directory, `proof/.lake`, is kept between runs under a name
+# that holds the Lean toolchain and lakefile and the Git tree of `proof/`. A run
+# starts from the kept build of this workflow that leaves the least to rebuild
+# (.github/proof-sources.pl), and builds the whole model when there is none. A
+# passed build of a run on main, the engine's check of a commit to merge
+# included, is kept where none is of its sources. The build stage of a run that
+# restored one runs as `proof-build-cached`, whose budget follows the
 # estimated time of the modules it rebuilds, or as `proof-build-unestimated`
-# when the cache has no source record or there is no estimate
-# (.github/proof-check.sh). The time each module took is kept in an entry of its
-# own, `proof-times-`, saved on main the same way and restored only when no
-# Lake directory is, so that a build from nothing runs as `proof-build`, held to
-# a budget that follows the estimated time of the whole model.
+# when there is no estimate (.github/proof-check.sh). The time each module took
+# is kept in an entry of its own, `proof-times-`, under the same rule: the
+# choice of the start needs it, and with it a build from nothing runs as
+# `proof-build`, held to a budget that follows the estimated time of the whole
+# model.
 # The log names the CPU model.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
@@ -62,6 +63,7 @@ on:
       - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
+      - .github/proof-sources.pl
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -76,6 +78,7 @@ on:
       - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
+      - .github/proof-sources.pl
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -141,7 +144,7 @@ jobs:
           if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
               tests/programs/bound_context_block_end.wf \
               .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh \
-              .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
+              .github/proof-sources.pl .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -163,6 +166,10 @@ jobs:
     # Set where a stage was stopped for memory; the job `Test results` says it.
     outputs:
       note: ${{ steps.memory.outputs.note }}
+    # Listing the cache's entries needs the read scope.
+    permissions:
+      contents: read
+      actions: read
     steps:
       # The pull request's head, the revision a merge would take.
       - uses: actions/checkout@v4
@@ -187,41 +194,55 @@ jobs:
             bash .github/test-proof-cache.sh
           fi
 
-      # The Lake build directory that the runs of proof.yml on main kept: the
-      # newest one of this toolchain and lakefile restores by the prefix of
-      # the key, and the build then compiles only the modules whose source,
-      # or whose imports, changed since (Lake compares content hashes). With
-      # none restored the build starts from nothing, as it did before, and
-      # its stage keeps the row `proof-build`; with one it runs as
-      # `proof-build-cached`, held to a budget that follows the estimated time of
-      # what it rebuilds, or as `proof-build-unestimated` when the cache has no
-      # source record or there is no estimate (.github/proof-check.sh).
-      - name: Restore the kept Lake build directory
-        id: lake-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: proof/.lake
-          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-          restore-keys: |
-            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      # The script that chooses the kept build is this workflow's, so that an
+      # older commit's check starts by the same rule.
+      - name: Take the script that chooses the kept build
+        id: scripts
+        run: |
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
 
-      - name: Name the kept build directory
-        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
-        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
-
-      # How long each module took in the last passing build of main, a few
-      # tens of kilobytes. A build from nothing estimates the whole model from
-      # it (.github/proof-check.sh); a build with a directory restored reads
-      # the stamps in the directory and needs no such entry.
+      # How long each module took in main's last passing build, a few tens of
+      # kilobytes that only proof.yml on main saves. The choice below, a build
+      # from nothing and one from a failed build's directory estimate from it.
       - name: Restore the kept module timings
         id: times-cache
-        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
         uses: actions/cache/restore@v4
         with:
           path: proof/whitefoot-times
-          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
           restore-keys: |
             proof-times-${{ runner.os }}-
+
+      # The build of this workflow that leaves the least to rebuild, among
+      # those of these sources' history or else of main's, with the next ones
+      # after it (.github/proof-sources.pl). The build then compiles only the
+      # modules whose source or imports changed (Lake compares content hashes),
+      # as `proof-build-cached`. With none it starts from nothing.
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" formal
+
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        env:
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: |
+          echo "Restored $MATCHED"
+          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
       # the proofs, the draft model's theorem table, the conformance comparison,
@@ -230,6 +251,7 @@ jobs:
       # others, and the step ends with a summary of the failures. The fast
       # workflow's check `proof` runs the same script.
       - name: Lean models and proofs
+        id: models
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
       - name: Say what was stopped for memory
@@ -240,27 +262,32 @@ jobs:
             echo "note=$(paste -sd' ' "$RUNNER_TEMP/proof-logs/memory")" >> "$GITHUB_OUTPUT"
           fi
 
-      # Only a run on main that no engine request started keeps the build
-      # directory (a push to main, or a run started by hand on main), so that
-      # the runs of works and pull requests, which differ from main in their
-      # own files only, restore main's and never fill the repository's cache
-      # with an entry of their own each. An exact hit has nothing new to keep.
+      # A run on main's file keeps its build where the build stage passed and
+      # none is kept of these sources. The engine's check of a commit to merge
+      # is such a run, so main's next checks start from it as soon as it is
+      # merged. A run on another ref keeps nothing: only that ref could read it.
+      - name: Name the build to keep
+        id: keep
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.models.outcome == 'success' || steps.models.outcome == 'failure') }}
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          KEPT: ${{ steps.start.outputs.kept }}
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" formal "$KEPT" "$MATCHED"
+
       - name: Keep the Lake build directory
-        if: ${{ !cancelled() && steps.lake-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && !inputs.call }}
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
         uses: actions/cache/save@v4
         with:
           path: proof/.lake
-          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+          key: ${{ steps.keep.outputs.key }}
 
-      # The module timings a passing build left, kept under the same rule as the
-      # directory: only a run on main that no engine request started saves them,
-      # and not when the entry for these sources exists.
       - name: Keep the module timings
-        if: ${{ !cancelled() && steps.times-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && !inputs.call && hashFiles('proof/whitefoot-times') != '' }}
+        if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}
         uses: actions/cache/save@v4
         with:
           path: proof/whitefoot-times
-          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.

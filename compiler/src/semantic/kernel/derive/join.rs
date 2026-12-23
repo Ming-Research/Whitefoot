@@ -41,7 +41,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
-use super::super::state::values::{Node, Path, Step, ValueId};
+use super::super::state::values::{Node, Path, Step, Unread, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin, Literal};
 use super::super::number::Num;
@@ -444,7 +444,10 @@ fn bounded(
         joined.push((value, None, false));
     }
     for (value, x0, measure) in joined {
-        let Node::Select { join: selected, arms } = state.node(value).clone() else {
+        if !matches!(state.type_of(value), None | Some(CheckedType::Integer(_) | CheckedType::Bool)) {
+            continue;
+        }
+        let Some((selected, arms)) = state.joined_inputs(value)? else {
             continue;
         };
         // A measure is a place where some input reads it [STATE-4]: where
@@ -506,7 +509,7 @@ fn part_measures(state: &State<'_>, inputs: &[Vec<Fact>], remaining: &[usize]) -
             continue;
         }
         let named = match state.node(value) {
-            Node::Select { arms, .. } => {
+            Node::Select { arms, .. } | Node::OverCeiling(Unread::Joined { arms, .. }) => {
                 pending.extend(arms.iter().rev());
                 continue;
             }
@@ -515,7 +518,10 @@ fn part_measures(state: &State<'_>, inputs: &[Vec<Fact>], remaining: &[usize]) -
                 continue;
             }
             Node::Entry { root, path } => Some((*root, path)),
-            Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
+            Node::Leaf { content, path }
+            | Node::Header { content, path }
+            | Node::Fresh { content, path }
+            | Node::OverCeiling(Unread::Leaf { content, path }) => {
                 state.content_root(*content).map(|root| (root, path))
             }
             _ => None,
