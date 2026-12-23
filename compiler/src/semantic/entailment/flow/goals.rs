@@ -353,7 +353,7 @@ impl Input<'_, '_> {
             // are not all captured terms or constants names no one element,
             // so it has no goal identity either.
             CheckedExpression::ContainerMeasure { measure, root }
-                if root.subscripted_term() == Some(SubscriptedTerm::Represented) =>
+                if root.has_term_offsets() =>
             {
                 let measured = root.measured()?;
                 let argument = self.goal_container_place(root)?;
@@ -373,10 +373,7 @@ impl Input<'_, '_> {
             CheckedExpression::ReadStorage { root, .. } if admitted_partial => {
                 let Some((CheckedPlaceStep::Subscript(index), prefix)) = root.path.split_last()
                 else {
-                    if root
-                        .place_path()
-                        .contains(&PlaceStep::Index(CapturedValue::unknown()))
-                    {
+                    if !root.has_term_offsets() {
                         return None;
                     }
                     return self.goal_container_place(root);
@@ -410,7 +407,7 @@ impl Input<'_, '_> {
                 )
             }
             CheckedExpression::BufferMeasure { measure, root }
-                if root.subscripted_term() == Some(SubscriptedTerm::Represented) =>
+                if root.has_term_offsets() =>
             {
                 let argument = self.goal_place_datum(
                     &root.proof_place(),
@@ -449,7 +446,7 @@ impl Input<'_, '_> {
                 )
             }
             CheckedExpression::RangeElementMeasure { measure, place, .. }
-                if place.subscripted_term() == Some(SubscriptedTerm::Represented) =>
+                if place.has_term_offsets() =>
             {
                 let measured = place.measured()?;
                 let argument = self.goal_place_datum(&place.proof_place(), place.ty)?;
