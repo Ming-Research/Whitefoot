@@ -324,6 +324,10 @@ impl Problem {
     /// any: the atoms' where both are [DER-2].
     pub(crate) fn ceiling(&mut self, clauses: &[Clause]) -> Option<Ceiling> {
         let instances = self.instantiate(clauses);
+        #[cfg(test)]
+        if self.size() > ATOMS || instances.is_err() {
+            super::census::over_ceiling(self.size());
+        }
         if self.size() > ATOMS {
             return Some(Ceiling::Atoms);
         }

@@ -78,7 +78,7 @@ struct Plan {
 
 /// The shard a function name belongs to among `count`, by the FNV-1a hash
 /// of its bytes, which no run or machine changes.
-fn shard_of(name: &str, count: u64) -> u64 {
+pub(super) fn shard_of(name: &str, count: u64) -> u64 {
     let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
     hash % count
 }
@@ -359,7 +359,7 @@ fn studied(plan: Plan, check: impl FnOnce() -> Result<(), String>) -> Result<Stu
 }
 
 /// The program `graph` names checked as every module's own verdict does.
-fn check_program(graph_path: &Path) -> Result<(), String> {
+pub(super) fn check_program(graph_path: &Path) -> Result<(), String> {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_program_graph(graph_path, limits).map_err(|error| format!("{error:?}"))?;
     let directory = graph_path.parent().ok_or_else(|| "the module graph has no directory".to_owned())?;

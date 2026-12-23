@@ -481,6 +481,8 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
         }
         current.insert(inequality, why);
     }
+    #[cfg(test)]
+    super::census::inequalities(current.0.len());
     loop {
         // The atom with the fewest products, least identity first.
         let mut counts: BTreeMap<AtomId, (usize, usize)> = BTreeMap::new();
@@ -532,6 +534,8 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
             }
         }
         current = next;
+        #[cfg(test)]
+        super::census::inequalities(current.0.len());
     }
     // What is left names `keep` alone: a * t + b <= 0, a bound -b / a on t,
     // kept as a fraction with a positive denominator.

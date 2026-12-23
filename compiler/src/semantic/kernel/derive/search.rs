@@ -100,6 +100,8 @@ pub(crate) struct Work {
     pub(crate) probes_below: usize,
     pub(crate) decided_by_probes: usize,
     pub(crate) splits: usize,
+    /// The cases of splits examined; one a backjump skips is not.
+    pub(crate) cases: usize,
     /// Decisions the shortcut proved [`super::shortcut`].
     pub(crate) shortcut: usize,
     pub(crate) theory: TheoryWork,
@@ -126,6 +128,16 @@ struct Branch {
     decided: Vec<bool>,
     fired: Vec<bool>,
     reached: BTreeSet<AtomId>,
+}
+
+/// One case of a split: the units it adds, and the position of the unit it
+/// replaces where it splits a literal.
+type Case = (Vec<Unit>, Option<usize>);
+
+/// An open item and its cases, with the choice it decides where it is one.
+struct Item {
+    choice: Option<usize>,
+    cases: Vec<Case>,
 }
 
 struct Run<'p> {
@@ -381,12 +393,7 @@ impl Run<'_> {
             .find(|index| !branch.decided[*index] && problem.choices[*index].join.is_none())
         {
             branch.decided[index] = true;
-            let tags = Tags::single(depth);
-            let cases = problem.choices[index]
-                .alternatives
-                .iter()
-                .map(|alternative| (Unit::resting_on(alternative, &tags).collect::<Vec<_>>(), None))
-                .collect();
+            let cases = self.choice_cases(index, depth);
             return self.split(&branch, cases, depth);
         }
         let solved = self.theory.solve(&branch.units);
@@ -396,42 +403,49 @@ impl Run<'_> {
                 return self.search(branch, depth);
             }
             ReadPair::Split { equal, apart } => {
-                let tags = Tags::single(depth);
-                let mut cases = vec![(Unit::resting_on(&equal, &tags).collect::<Vec<_>>(), None)];
-                for literal in apart {
-                    cases.push((vec![Unit { literal, tags: tags.clone() }], None));
-                }
+                let cases = pair_cases(&equal, apart, depth);
                 return self.split(&branch, cases, depth);
             }
             ReadPair::Settled => {}
         }
-        for (position, unit) in branch.units.iter().enumerate() {
-            let literal = &unit.literal;
-            let (value, _) = solved.substituted(&literal.lin);
-            if value.is_constant() {
-                continue;
-            }
-            let mut tags = unit.tags.clone();
-            tags.insert(depth);
-            let alternatives: Vec<Vec<Literal>> = match &literal.rel {
-                Rel::Excluded(set) => gaps(&literal.lin, set),
-                Rel::Included(set) => set
-                    .iter()
-                    .map(|member| vec![Literal::equal(&literal.lin, &Lin::constant(member.clone()))])
-                    .collect(),
-                Rel::Ne => vec![
-                    vec![Literal::below(&literal.lin, &Lin::default())],
-                    vec![Literal::below(&Lin::default(), &literal.lin)],
-                ],
-                Rel::Le | Rel::Eq | Rel::Domain { .. } => continue,
-            };
-            let cases = alternatives
-                .into_iter()
-                .map(|alternative| (Unit::resting_on(&alternative, &tags).collect::<Vec<_>>(), Some(position)))
-                .collect();
+        if let Some(cases) = branch
+            .units
+            .iter()
+            .enumerate()
+            .find_map(|(position, unit)| literal_cases(position, unit, &solved, depth))
+        {
             return self.split(&branch, cases, depth);
         }
         Outcome::Open
+    }
+
+    /// The cases of the choice at `index`, one for each alternative.
+    fn choice_cases(&self, index: usize, depth: usize) -> Vec<Case> {
+        let tags = Tags::single(depth);
+        self.problem.choices[index]
+            .alternatives
+            .iter()
+            .map(|alternative| (Unit::resting_on(alternative, &tags).collect::<Vec<_>>(), None))
+            .collect()
+    }
+
+    /// The branch a case makes of `branch`.
+    fn case_branch(branch: &Branch, (case, replaces): Case) -> Branch {
+        let mut units = branch.units.clone();
+        if let Some(position) = replaces {
+            units.remove(position);
+        }
+        let mut reached = branch.reached.clone();
+        for unit in &case {
+            reached.extend(unit.literal.atoms());
+        }
+        units.extend(case);
+        Branch {
+            units,
+            decided: branch.decided.clone(),
+            fired: branch.fired.clone(),
+            reached,
+        }
     }
 
     /// Tries each case of the split at `depth` in order, each in place of
@@ -439,22 +453,9 @@ impl Run<'_> {
     fn split(&mut self, branch: &Branch, cases: Vec<(Vec<Unit>, Option<usize>)>, depth: usize) -> Outcome {
         self.work.splits += 1;
         let mut core = Tags::default();
-        for (case, replaces) in cases {
-            let mut units = branch.units.clone();
-            if let Some(position) = replaces {
-                units.remove(position);
-            }
-            let mut reached = branch.reached.clone();
-            for unit in &case {
-                reached.extend(unit.literal.atoms());
-            }
-            units.extend(case);
-            let next = Branch {
-                units,
-                decided: branch.decided.clone(),
-                fired: branch.fired.clone(),
-                reached,
-            };
+        for case in cases {
+            self.work.cases += 1;
+            let next = Self::case_branch(branch, case);
             let refuted = match self.contradiction(&next.units) {
                 Some(why) => why,
                 None => match self.search(next, depth + 1) {
@@ -494,21 +495,7 @@ impl Run<'_> {
             else {
                 continue;
             };
-            let differing = first_subscripts
-                .iter()
-                .zip(second_subscripts)
-                .enumerate()
-                .filter(|(_, (left, right))| solved.substituted(left).0 != solved.substituted(right).0)
-                .map(|(index, _)| index)
-                .collect::<Vec<_>>();
-            let equal = differing
-                .iter()
-                .map(|index| Literal::equal(&first_subscripts[*index], &second_subscripts[*index]))
-                .collect::<Vec<_>>();
-            let apart = differing
-                .iter()
-                .map(|index| Literal::unequal(&first_subscripts[*index], &second_subscripts[*index]))
-                .collect::<Vec<_>>();
+            let (equal, apart) = pair_literals(first_subscripts, second_subscripts, solved);
             let mut with = units.to_vec();
             with.extend(Unit::resting_on(&equal, &Tags::single(depth)));
             match (self.contradiction(&with), apart.as_slice()) {
@@ -586,3 +573,67 @@ impl Run<'_> {
         pairs
     }
 }
+
+/// What keeps two reads one element, and each way of holding them apart, over
+/// the positions their solved subscripts differ at.
+fn pair_literals(first: &[Lin], second: &[Lin], solved: &super::theory::Solved) -> (Vec<Literal>, Vec<Literal>) {
+    let differing = first
+        .iter()
+        .zip(second)
+        .enumerate()
+        .filter(|(_, (left, right))| solved.substituted(left).0 != solved.substituted(right).0)
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>();
+    let equal = differing
+        .iter()
+        .map(|index| Literal::equal(&first[*index], &second[*index]))
+        .collect();
+    let apart = differing
+        .iter()
+        .map(|index| Literal::unequal(&first[*index], &second[*index]))
+        .collect();
+    (equal, apart)
+}
+
+/// The cases of a split on two reads that may be one element.
+fn pair_cases(equal: &[Literal], apart: Vec<Literal>, depth: usize) -> Vec<Case> {
+    let tags = Tags::single(depth);
+    let mut cases = vec![(Unit::resting_on(equal, &tags).collect::<Vec<_>>(), None)];
+    for literal in apart {
+        cases.push((vec![Unit { literal, tags: tags.clone() }], None));
+    }
+    cases
+}
+
+/// The cases of a split on the unit at `position`, where it is an open
+/// exclusion, inclusion or disequality.
+fn literal_cases(position: usize, unit: &Unit, solved: &super::theory::Solved, depth: usize) -> Option<Vec<Case>> {
+    let literal = &unit.literal;
+    let (value, _) = solved.substituted(&literal.lin);
+    if value.is_constant() {
+        return None;
+    }
+    let mut tags = unit.tags.clone();
+    tags.insert(depth);
+    let alternatives: Vec<Vec<Literal>> = match &literal.rel {
+        Rel::Excluded(set) => gaps(&literal.lin, set),
+        Rel::Included(set) => set
+            .iter()
+            .map(|member| vec![Literal::equal(&literal.lin, &Lin::constant(member.clone()))])
+            .collect(),
+        Rel::Ne => vec![
+            vec![Literal::below(&literal.lin, &Lin::default())],
+            vec![Literal::below(&Lin::default(), &literal.lin)],
+        ],
+        Rel::Le | Rel::Eq | Rel::Domain { .. } => return None,
+    };
+    Some(
+        alternatives
+            .into_iter()
+            .map(|alternative| (Unit::resting_on(&alternative, &tags).collect::<Vec<_>>(), Some(position)))
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod bounded;

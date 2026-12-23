@@ -848,11 +848,15 @@ impl State<'_> {
     /// One round's description of `reference`.
     fn describe(&mut self, reference: &mut Carried) -> Result<Option<Vec<Target>>, StateFailure> {
         let mut entering = Shapes::default();
+        #[cfg(test)]
+        let mut entered = HashSet::new();
         for value in reference.entering.clone() {
             let Some(targets) = self.contributed(value, reference.content)? else {
                 return Ok(None);
             };
             for target in targets {
+                #[cfg(test)]
+                entered.insert(target.clone());
                 self.shape(reference.header, target, &mut entering);
             }
         }
@@ -883,7 +887,58 @@ impl State<'_> {
                 None => return Ok(None),
             }
         }
+        #[cfg(test)]
+        for root in described.iter().map(|(root, _)| *root).collect::<HashSet<_>>() {
+            let count = |shapes: &Shapes| shapes.order.iter().filter(|(at, _)| *at == root).count();
+            let seeds = if count(&entering) > 0 { &entering } else { added };
+            crate::semantic::kernel::derive::census::header(
+                (reference.content.0, root.index()),
+                crate::semantic::kernel::derive::census::HeaderPaths {
+                    shapes: count(seeds),
+                    entering: entered.iter().filter(|(at, _)| *at == root).count(),
+                    described: described.iter().filter(|(at, _)| *at == root).count(),
+                },
+            );
+        }
         Ok(Some(described))
+    }
+
+    /// Counts the distinct places each reference holder names at each of its
+    /// loop headers, through their descriptions, and at each ordinary join
+    /// (#1751).
+    #[cfg(test)]
+    pub(crate) fn census_paths(&mut self) -> Result<(), StateFailure> {
+        use crate::semantic::kernel::derive::census;
+        if self.descriptions.is_none() {
+            self.describe_headers()?;
+        }
+        let form = self.form;
+        for block in self.graph.order.clone() {
+            if self.graph.is_header(block) || self.graph.incoming[block].len() < 2 {
+                continue;
+            }
+            for (slot, (content, _)) in form.blocks[block].parameters.iter().enumerate() {
+                let Some(IrParameterOf::Content(root)) = form.blocks[block].parameter_roles.get(slot).map(|role| role.of) else {
+                    continue;
+                };
+                if !matches!(form.analysis.roots[root.index()].key, IrRootKey::Holder(_)) {
+                    continue;
+                }
+                let value = self.class(*content)?;
+                let naming = Naming {
+                    from: From::Reference(value),
+                    below: Vec::new(),
+                };
+                if let Some(targets) = self.named_places(naming, None)? {
+                    let mut per_root = HashMap::new();
+                    for (root, _) in targets {
+                        *per_root.entry(root).or_insert(0_usize) += 1;
+                    }
+                    per_root.into_values().for_each(census::join);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The places an edge into the header of `own` gives its reference; a

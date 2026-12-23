@@ -19,6 +19,8 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
+#[cfg(test)]
+pub(crate) mod census;
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
@@ -221,7 +223,11 @@ pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[F
 fn contradictory_from(state: &mut State<'_>, point: Point, facts: &[Fact]) -> Result<(bool, Work), StateFailure> {
     match form(state, point, None, facts, None)? {
         None | Some(Formed::Over(_)) => Ok((false, Work::default())),
-        Some(Formed::Problems(problems)) => Ok(problems.negation.contradictory()),
+        Some(Formed::Problems(problems)) => {
+            #[cfg(test)]
+            census::problem("contradiction", &problems.negation);
+            Ok(problems.negation.contradictory())
+        }
     }
 }
 
@@ -423,6 +429,8 @@ fn decide_formed(
         Formed::Over(ceiling) => return Ok((Outcome::OverCeiling(ceiling), Work::default())),
         Formed::Problems(problems) => *problems,
     };
+    #[cfg(test)]
+    census::problem(kind_of(&goal()), &negation);
     let mut work = Work::default();
     if try_shortcut && let Some((proved, more)) = shortcut::decide(&negation, &negated) {
         work = add(work, more);
@@ -598,6 +606,7 @@ pub(crate) fn add(left: Work, right: Work) -> Work {
         probes_below: left.probes_below + right.probes_below,
         decided_by_probes: left.decided_by_probes + right.decided_by_probes,
         splits: left.splits + right.splits,
+        cases: left.cases + right.cases,
         shortcut: left.shortcut + right.shortcut,
         theory: TheoryWork {
             calls: left.theory.calls + right.theory.calls,
@@ -694,6 +703,14 @@ pub(crate) fn basis_with(
         theory.contradiction(&set, &mut work).is_some()
     });
     Ok((decided, work))
+}
+
+/// What posed a goal, from its description: the variant of the relation or
+/// range judgment, or the meeting of two steps.
+#[cfg(test)]
+fn kind_of(goal: &str) -> &str {
+    let goal = goal.strip_prefix("Some(").unwrap_or(goal);
+    goal.split(['(', ' ']).next().map_or("goal", |kind| if kind == "the" { "meeting" } else { kind })
 }
 
 /// The literals a problem gives with no case.

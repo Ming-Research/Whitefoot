@@ -1,0 +1,83 @@
+//! The study's counts over small programs. The levels are those #1714's
+//! model gives for the same shapes, the paths are counted from the source.
+
+use super::*;
+
+/// The counts of one program's functions, which must be judged.
+fn counted(source: String) -> Tally {
+    let tally = Arc::new(Mutex::new(Tally::default()));
+    count_unit(&tally, &Unit::Text("counted.wf".to_owned(), source), None);
+    let tally = std::mem::take(&mut *tally.lock().unwrap_or_else(PoisonError::into_inner));
+    assert!(tally.names.contains("probe"), "probe is judged: {:?} {:?}", tally.names, tally.unsupported);
+    assert!(tally.unsupported.is_empty(), "{:?}", tally.unsupported);
+    assert!(!tally.listed.contains_key("violation"), "{:?}", tally.listed.get("violation"));
+    tally
+}
+
+fn greatest(tally: &Tally, quantity: &str) -> usize {
+    tally.greatest.get(quantity).map_or(0, |(value, _)| *value)
+}
+
+fn deepest(tally: &Tally) -> Vec<String> {
+    tally.histograms.keys().filter(|(name, _)| *name == "level").map(|(_, level)| level.clone()).collect()
+}
+
+/// Three Bools need two levels and four need three.
+#[test]
+fn exclusive_or_goals_need_one_level_more_for_each_bool() {
+    for (n, level) in [(3, "2"), (4, "3")] {
+        let tally = counted(shapes::exclusive_ors(n));
+        let levels = deepest(&tally);
+        assert_eq!(levels.iter().filter(|level| *level != "open").max().map(String::as_str), Some(level), "{n}: {:?}", tally.rows("test"));
+    }
+}
+
+/// Four pairwise distinct integers of three values need three levels.
+#[test]
+fn a_pigeonhole_of_four_needs_three_levels() {
+    let tally = counted(shapes::pigeonhole(4));
+    assert!(deepest(&tally).contains(&"3".to_owned()), "{:?}", tally.rows("test"));
+}
+
+/// A two-way descent of three choices names eight places at its last join.
+#[test]
+fn a_two_way_descent_names_two_to_the_n_places_at_its_join() {
+    let tally = counted(shapes::plain_read(3));
+    assert_eq!(greatest(&tally, "join places"), 8, "{:?}", tally.rows("test"));
+}
+
+/// The loop rebinds to a longer path, so its description is one cover; the
+/// entering set still counts eight shapes.
+#[test]
+fn a_loop_header_counts_the_entering_shapes_before_the_cover() {
+    let tally = counted(shapes::loop_reslice(3));
+    assert_eq!(greatest(&tally, "header shapes"), 8, "{:?}", tally.rows("test"));
+    assert_eq!(greatest(&tally, "header described places"), 1, "{:?}", tally.rows("test"));
+}
+
+/// Paths that differ only in a subscript are one shape.
+#[test]
+fn paths_that_differ_in_a_subscript_are_one_shape() {
+    let tally = counted(shapes::loop_subscripts());
+    assert_eq!(greatest(&tally, "header shapes"), 1, "{:?}", tally.rows("test"));
+    assert_eq!(greatest(&tally, "header entering places"), 2, "{:?}", tally.rows("test"));
+}
+
+/// Three conjoined disjunctions expand into eight alternatives.
+#[test]
+fn conjoined_disjunctions_multiply_their_alternatives() {
+    let source = "fn probe(a: Bool, b: Bool, c: Bool, d: Bool, e: Bool, f: Bool, x: u64) -> result: u64 pure contract {
+  requires band(band(bor(a, b), bor(c, d)), bor(e, f));
+  requires x < 10_u64;
+} {
+  let y = x + 1_u64;
+  return y;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    let tally = counted(source.to_owned());
+    assert_eq!(greatest(&tally, "alternatives"), 8, "{:?}", tally.rows("test"));
+}

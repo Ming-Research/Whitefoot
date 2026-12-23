@@ -1,0 +1,415 @@
+//! The counting study (#1751): the new checker's fact sources and overlap
+//! permission over every built function of a program, with what
+//! [`crate::semantic::kernel::derive::census`] counts of each.
+//!
+//! The command line runs no derivation, so a check under the active rules (or
+//! the draft's, for the draft's cases) hands each built function to the study,
+//! which judges its sources there; the permission is judged when the
+//! permission recording finishes. The ignored test [`census_over_target`]
+//! runs on demand (research/investigations/checker-case-counts); the other
+//! tests run the same functions over small programs whose counts are derived
+//! by hand.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use super::conformance_walk::{cases_in, over_cases};
+use super::shortcut_study::{check_program, shard_of};
+use crate::ir::IrFunction;
+use crate::semantic::AnalysisInputs;
+use crate::semantic::kernel::derive::census::{self, Counts, Level, MAX_LEVEL, PROBE_LEVEL, ProblemCount};
+use crate::semantic::kernel::derive::Shortcuts;
+use crate::semantic::kernel::permission::recording::Recording as Permissions;
+use crate::semantic::kernel::relation::recording::Recording as Relations;
+use crate::semantic::kernel::sources::{self, Context, Names, Vacuity};
+use crate::semantic::kernel::state::recording::Recording as States;
+use crate::semantic::kernel::state::{State, Types};
+use crate::semantic::model::CheckedFunction;
+use crate::{CompilerLimits, RuleSet, SourceInput};
+
+/// The most lines listed for one kind of exception.
+const LISTED: usize = 200;
+
+/// What the study keeps of every function it judged.
+#[derive(Default)]
+struct Tally {
+    functions: usize,
+    /// Functions already counted, by name and counts: a library function
+    /// built for each program is counted once.
+    seen: HashSet<String>,
+    names: BTreeSet<String>,
+    unsupported: BTreeMap<String, usize>,
+    /// The histograms, by quantity and bucket.
+    histograms: BTreeMap<(&'static str, String), usize>,
+    /// The greatest value of each quantity and where it occurs.
+    greatest: BTreeMap<&'static str, (usize, String)>,
+    /// The exceptions, by kind: where each occurs.
+    listed: BTreeMap<&'static str, Vec<String>>,
+}
+
+/// The bucket of a count: each number to 16, then powers of two.
+fn bucket(value: usize) -> String {
+    if value <= 16 {
+        format!("{value:05}")
+    } else {
+        let top = value.next_power_of_two();
+        format!("{:05}-{top:05}", top / 2 + 1)
+    }
+}
+
+impl Tally {
+    fn quantity(&mut self, name: &'static str, value: usize, place: &str) {
+        *self.histograms.entry((name, bucket(value))).or_default() += 1;
+        let greatest = self.greatest.entry(name).or_insert((value, place.to_owned()));
+        if value > greatest.0 {
+            *greatest = (value, place.to_owned());
+        }
+    }
+
+    fn list(&mut self, kind: &'static str, place: String) {
+        self.listed.entry(kind).or_default().push(place);
+    }
+
+    fn problem(&mut self, problem: &ProblemCount, place: &str) {
+        let place = format!("{place} {} size={} cases={}", problem.kind, problem.size, problem.cases);
+        self.quantity("size", problem.size, &place);
+        if problem.over_ceiling {
+            self.list("over a ceiling", place);
+            return;
+        }
+        self.quantity("open items", problem.items, &place);
+        self.quantity("cases", problem.cases, &place);
+        self.quantity("splits", problem.splits, &place);
+        self.quantity("inequalities", problem.inequalities, &place);
+        let level = match problem.level {
+            None => "open".to_owned(),
+            Some(Level::At(level)) => level.to_string(),
+            Some(Level::Above) => format!("above {MAX_LEVEL}"),
+            Some(Level::Unknown) => "unknown".to_owned(),
+        };
+        *self.histograms.entry(("level", level)).or_default() += 1;
+        match problem.level {
+            None => self.list("open", place.clone()),
+            Some(Level::At(level)) if level > PROBE_LEVEL => self.list("level above 2", format!("{place} level={level}")),
+            Some(Level::Above) => self.list("level above 2", format!("{place} level above {MAX_LEVEL}")),
+            Some(Level::Unknown) => self.list("level unknown", place.clone()),
+            Some(Level::At(_)) => {}
+        }
+        if problem.only_with_joins {
+            self.list("proved at 2 only where joins nest", place.clone());
+        }
+        if let Some(violation) = &problem.violation {
+            self.list("violation", format!("{place}: {violation}"));
+        }
+    }
+
+    fn function(&mut self, unit: &str, name: &str, counts: &Counts) {
+        self.functions += 1;
+        self.names.insert(name.to_owned());
+        let key = format!("{name} {:?} {:?} {:?} {:?}", counts.problems, counts.expansions, counts.headers, counts.joins);
+        if !self.seen.insert(key) {
+            return;
+        }
+        let place = format!("{unit}: {name}");
+        for problem in &counts.problems {
+            self.problem(problem, &place);
+        }
+        for expansion in &counts.expansions {
+            self.quantity("relation nodes", expansion.nodes, &place);
+            self.quantity("alternatives", expansion.alternatives, &place);
+            self.quantity("alternative literals", expansion.literals, &place);
+        }
+        for paths in counts.headers.values() {
+            self.quantity("header shapes", paths.shapes, &place);
+            self.quantity("header entering places", paths.entering, &place);
+            self.quantity("header described places", paths.described, &place);
+        }
+        for places in &counts.joins {
+            self.quantity("join places", *places, &place);
+        }
+    }
+
+    fn rows(&self, target: &str) -> Vec<String> {
+        let mut rows = vec![format!("functions = {}", self.functions)];
+        rows.extend(self.unsupported.iter().map(|(why, count)| format!("unsupported: {why} = {count}")));
+        rows.extend(self.histograms.iter().map(|((name, bucket), count)| format!("histogram {name} {bucket} = {count}")));
+        rows.extend(self.greatest.iter().map(|(name, (value, place))| format!("greatest {name} = {value} at {place}")));
+        for (kind, places) in &self.listed {
+            rows.push(format!("listed {kind} = {}", places.len()));
+            rows.extend(places.iter().take(LISTED).map(|place| format!("  {kind}: {place}")));
+        }
+        rows.into_iter().map(|row| format!("CENSUS {target} {row}")).collect()
+    }
+}
+
+/// One checked unit: a case, a program or a downstream graph.
+#[derive(Clone)]
+enum Unit {
+    /// A source file or a module program's directory, under these rules.
+    Case(PathBuf, RuleSet),
+    /// A downstream module graph, under the active rules.
+    Graph(PathBuf),
+    /// A source text, under the active rules.
+    Text(String, String),
+}
+
+impl Unit {
+    fn name(&self) -> String {
+        match self {
+            Self::Case(path, rules) => {
+                let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("?");
+                if *rules == RuleSet::Draft { format!("{name} (draft)") } else { name.to_owned() }
+            }
+            Self::Graph(path) => path.display().to_string(),
+            Self::Text(name, _) => name.clone(),
+        }
+    }
+
+    /// Checks the unit; a rejection is no failure of the study, whose
+    /// functions are those the check built.
+    fn check(&self) {
+        let limits = CompilerLimits::default();
+        match self {
+            Self::Graph(path) => {
+                drop(check_program(path));
+            }
+            Self::Text(name, source) => {
+                drop(crate::check_under(&[SourceInput::new(name, source.as_bytes())], limits, RuleSet::Active));
+            }
+            Self::Case(path, rules) if path.is_dir() => {
+                if let Ok(graph) = crate::form_module_program_graph(&path.join("modules.wfg"), limits)
+                    && let Ok(sources) = crate::discover_module_sources(path, &graph)
+                {
+                    let inputs = sources
+                        .iter()
+                        .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
+                        .collect::<Vec<_>>();
+                    drop(crate::check_module_program_under(&graph, &inputs, limits, *rules));
+                    for entry in graph.entries() {
+                        drop(crate::check_module_entry_under(
+                            &graph,
+                            &inputs,
+                            crate::ModuleEntry::Named(entry.name()),
+                            limits,
+                            *rules,
+                        ));
+                    }
+                }
+            }
+            Self::Case(path, rules) => {
+                if let Ok(bytes) = std::fs::read(path) {
+                    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("case.wf");
+                    drop(crate::check_under(&[SourceInput::new(name, &bytes)], limits, *rules));
+                }
+            }
+        }
+    }
+}
+
+/// Judges one built function's fact sources and counts them.
+fn visit(
+    tally: &Mutex<Tally>,
+    unit: &str,
+    shard: Option<(u64, u64)>,
+    function: &CheckedFunction,
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+) {
+    if shard.is_some_and(|(index, count)| shard_of(&function.name, count) != index) {
+        return;
+    }
+    let names = Names::of(function, form, inputs);
+    let types = Types {
+        nominals: inputs.nominals,
+        elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
+    };
+    census::start();
+    let judged = State::new(form, function.id, inputs.callees, types).and_then(|mut state| {
+        let context = Context {
+            function,
+            contracts: inputs.contracts,
+            names: &names,
+            vacuity: Vacuity::Unasked,
+            alone: None,
+        };
+        sources::judge_state(&mut state, &context, Shortcuts::On)?;
+        state.census_paths()
+    });
+    let counts = census::take();
+    let mut tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Err(failure) = judged {
+        let why = failure.0.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect::<String>();
+        *tally.unsupported.entry(why).or_default() += 1;
+    }
+    tally.function(unit, &function.name, &counts);
+}
+
+/// Counts one unit into `tally`: the fact sources of each function, and the
+/// overlap permission of the unit's functions.
+fn count_unit(tally: &Arc<Mutex<Tally>>, unit: &Unit, shard: Option<(u64, u64)>) {
+    let name = unit.name();
+    let visited = Arc::clone(tally);
+    let in_visit = name.clone();
+    let permissions = Permissions::start();
+    let states = States::visiting(move |function, form, inputs| visit(&visited, &in_visit, shard, function, form, inputs));
+    // The active rules fill the unit's contract table only where a recording
+    // asks them to.
+    let relations = Relations::contracts_only();
+    unit.check();
+    drop(states);
+    drop(relations.finish());
+    census::start();
+    let groups = permissions.finish();
+    let counts = census::take();
+    // The permission's problems are counted once, on one shard.
+    if shard.is_none_or(|(index, _)| index == 0) {
+        let mut tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+        for failed in groups.iter().flat_map(|group| &group.functions).filter(|f| f.permissions.is_err()) {
+            *tally.unsupported.entry(format!("permission of {}", failed.function)).or_default() += 1;
+        }
+        let permission_problems = Counts {
+            problems: counts.problems,
+            ..Counts::default()
+        };
+        tally.function(&name, "the permission", &permission_problems);
+    }
+}
+
+fn variable(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
+}
+
+/// The units of a target.
+fn units_of(target: &str) -> Vec<Unit> {
+    let keep = |path: &Path| path.is_dir() || path.extension().is_some_and(|extension| extension == "wf");
+    let cases = |directory: &str, rules| cases_in(directory, keep).into_iter().map(move |path| Unit::Case(path, rules));
+    match target {
+        "conformance" => cases("tests/conformance/cases", RuleSet::Active).collect(),
+        "next" => {
+            let mut units = cases("tests/conformance/next/cases", RuleSet::Draft).collect::<Vec<_>>();
+            units.extend(ledger_cases().into_iter().map(|path| Unit::Case(path, RuleSet::Draft)));
+            units
+        }
+        "programs" => programs(&repository().join("tests/programs")).into_iter().map(|path| Unit::Case(path, RuleSet::Active)).collect(),
+        "shapes" => shapes::all().into_iter().map(|(name, source)| Unit::Text(name, source)).collect(),
+        "firn" | "halo" | "snowghost" => {
+            let source = PathBuf::from(variable("WHITEFOOT_CENSUS_SOURCE"));
+            let graph = source.join(match target {
+                "firn" => "firn/modules.wfg",
+                "halo" => "tests/halo-e2e/modules.wfg",
+                _ => "renderer/modules.wfg",
+            });
+            assert!(graph.is_file(), "the checkout has no {}", graph.display());
+            vec![Unit::Graph(graph)]
+        }
+        other => panic!("unknown target {other}"),
+    }
+}
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the package is under the repository root").to_owned()
+}
+
+/// Each `.wf` file and module program directory below `directory`.
+fn programs(directory: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(directory).expect("the directory reads") {
+        let path = entry.expect("an entry reads").path();
+        if path.is_dir() && !path.join("modules.wfg").is_file() {
+            found.extend(programs(&path));
+        } else if path.is_dir() || path.extension().is_some_and(|extension| extension == "wf") {
+            found.push(path);
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The case of each ledger row that is not among the draft's own cases.
+fn ledger_cases() -> Vec<PathBuf> {
+    let root = repository().join("tests/conformance");
+    let mut found = BTreeSet::new();
+    for entry in std::fs::read_dir(root.join("next/ledger")).expect("the ledger reads") {
+        let text = std::fs::read_to_string(entry.expect("an entry reads").path()).expect("a ledger file reads");
+        for row in text.lines() {
+            let Some(id) = row.split("\"id\": \"").nth(1).and_then(|rest| rest.split('"').next()) else {
+                continue;
+            };
+            for path in [root.join("cases").join(format!("{id}.wf")), root.join("cases").join(id)] {
+                if path.exists() {
+                    found.insert(path);
+                }
+            }
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// The names of the functions the library's sources define, to tell which of
+/// them the counted programs built.
+fn library_functions() -> BTreeSet<String> {
+    crate::library::RECORDS
+        .iter()
+        .filter(|(path, _)| path.ends_with(".wf"))
+        .flat_map(|(_, text)| text.lines())
+        .filter_map(|line| line.trim_start().strip_prefix("fn "))
+        .filter_map(|rest| rest.split(['(', ':', '<']).next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The study over one target, `WHITEFOOT_CENSUS_TARGET` (`conformance`,
+/// `next`, `programs`, `shapes`, `firn`, `halo` or `snowghost`), with
+/// `_SOURCE` a downstream checkout, `_SHARD` the share of functions judged as
+/// `INDEX/COUNT`, and `_SKIP` and `_ONLY` comma-separated parts of unit names
+/// to leave out or keep.
+#[test]
+#[ignore = "research study run on demand"]
+fn census_over_target() {
+    let target = variable("WHITEFOOT_CENSUS_TARGET");
+    let shard = std::env::var("WHITEFOOT_CENSUS_SHARD").ok().map(|shard| {
+        let (index, count) = shard.split_once('/').expect("the shard is INDEX/COUNT");
+        (index.parse::<u64>().expect("a number"), count.parse::<u64>().expect("a number"))
+    });
+    let parts = |name: &str| {
+        std::env::var(name)
+            .unwrap_or_default()
+            .split(',')
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let (skip, only) = (parts("WHITEFOOT_CENSUS_SKIP"), parts("WHITEFOOT_CENSUS_ONLY"));
+    let units = units_of(&target)
+        .into_iter()
+        .filter(|unit| {
+            let name = unit.name();
+            !skip.iter().any(|part| name.contains(part)) && (only.is_empty() || only.iter().any(|part| name.contains(part)))
+        })
+        .collect::<Vec<_>>();
+    // A module program's graph is checked alone; the rest run side by side.
+    let tally = Arc::new(Mutex::new(Tally::default()));
+    let indexes = (0..units.len()).map(|index| PathBuf::from(index.to_string())).collect::<Vec<_>>();
+    over_cases(&indexes, |index| {
+        let unit = &units[index.to_str().and_then(|i| i.parse::<usize>().ok()).expect("an index")];
+        println!("CENSUS {target} start {}", unit.name());
+        count_unit(&tally, unit, shard);
+        println!("CENSUS {target} done {}", unit.name());
+    });
+    let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+    for row in tally.rows(&target) {
+        println!("{row}");
+    }
+    let library = library_functions();
+    let unvisited = library.iter().filter(|name| !tally.names.contains(*name)).cloned().collect::<Vec<_>>();
+    println!("CENSUS {target} library functions not built = {}: {}", unvisited.len(), unvisited.join(" "));
+    assert!(tally.functions > 0, "no function of {target} was judged");
+    assert!(!tally.listed.contains_key("violation"), "a bounded proof the full search denies");
+}
+
+mod shapes;
+
+mod counts;
