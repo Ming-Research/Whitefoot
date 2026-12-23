@@ -1,4 +1,6 @@
 import Fixtures.ExchangeCounterexamples
+import Whitefoot.ConcurrencyProof.FrameSample
+import Whitefoot.ConcurrencyProof.StepSquare
 
 /-!
 # The exchange statements at every reached machine (#1873)
@@ -199,5 +201,38 @@ def withValue (m : M) (y x : Held) : M :=
 -- one a step writes.
 #guard (statesOf localWrite takeAll.unordered 16).any fun m =>
   alikeB m m && !alikeB m (withValue m (.owned (pair 0 0)) (.owned (pair 0 9)))
+
+/-! ## What the proofs of the exchange rest on
+
+`theorems.txt` does not list these theorems, since no statement of part L12
+names them. Each rests on the three axioms of Lean's logic alone. -/
+
+/-- info: 'Kernel.StrandOrigins.originsApart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Kernel.StrandOrigins.originsApart
+
+/-- info: 'Kernel.StepActs.begun_exist' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Kernel.StepActs.begun_exist
+
+/-- info: 'Kernel.StepActs.stepActs_same' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Kernel.StepActs.stepActs_same
+
+/-- info: 'Kernel.StepSquare.commute' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Kernel.StepSquare.commute
+
+/-- info: 'Kernel.FrameSample.repeats_call' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Kernel.FrameSample.repeats_call
+
+/-- info: 'Kernel.FrameSample.repeats_share' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Kernel.FrameSample.repeats_share
+
+/-- info: 'Kernel.FrameSample.repeats_start' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Kernel.FrameSample.repeats_start
 
 end Probe.ExchangeUnsafe
