@@ -5,7 +5,8 @@ import Std.Data.String.ToNat
 # Piece 9b of part L8's proofs: the reads of a call's continuation (#1681)
 
 `callReadMapAgrees_of` proves `CallReadMapAgrees` from piece 3's
-`TransfersExtend`, the premise of an implication. It reads the lemmas of
+`TransfersExtend` and from `TableReads`, which `tableReads`
+(`StateProof/Extend/Call.lean`) proves, the premises of an implication. It reads the lemmas of
 `StateProof/Basics.lean`, `StateProof/Growing.lean` and
 `StateProof/Selections.lean` directly.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
