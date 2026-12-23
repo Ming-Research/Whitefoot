@@ -1214,7 +1214,11 @@ theorem setConditionsEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia i
     setConditions a pt target pl live = setConditions b pt target pl live := by
   have refs : readOnlyReferences a = readOnlyReferences b := by
     simp only [readOnlyReferences, R.d, givesReadOnlyEq R]
-  simp only [setConditions, writableRooted, readOnlyRootEq R, refs]
+  have root : writableRooted a pt target pl = writableRooted b pt target pl := by
+    obtain ⟨mt, root⟩ := pl
+    cases root <;> simp only [writableRooted, readOnlyRootEq R, refs]
+  unfold setConditions
+  rw [root]
 
 theorem assignEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     {target : PlaceW} {e : ExprW} {live : Bool} (E : ExprSrc key a cx.sc pt e) :

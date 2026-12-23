@@ -757,7 +757,11 @@ private theorem setConditionsEq (pt : Point) (target : PlaceW) (pl : PlaceTy) (l
     setConditions (inScope es sc) pt target pl live = setConditions sc pt target pl live := by
   have refs : readOnlyReferences (inScope es sc) = readOnlyReferences sc := by
     simp only [readOnlyReferences, scDecl, givesReadOnlyEq]
-  simp only [setConditions, writableRooted, readOnlyRootEq, refs]
+  have root : writableRooted (inScope es sc) pt target pl = writableRooted sc pt target pl := by
+    obtain ⟨mt, root⟩ := pl
+    cases root <;> simp only [writableRooted, readOnlyRootEq, refs]
+  unfold setConditions
+  rw [root]
 
 private theorem assignEq (pt : Point) (pl : PlaceW) (e : ExprW) (live : Bool) :
     assignTy (inContext es cx) pt pl e live = assignTy cx pt pl e live := by
@@ -872,7 +876,15 @@ private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyT
   rintro ⟨i, ⟨block, kind, site⟩⟩ ⟨c, pending⟩
   simp only [inLoop, referencesEq]
   refine sameBind fun _ => ?_
-  cases kind <;>
+  cases kind
+  case give e =>
+    simp only [exprEq, cxLocals]
+    refine sameBind fun m => ?_
+    split
+    · rename_i path x xpt xsc _
+      cases (c.locals.lookup (x, xpt, .block xsc)).isNone <;> cases m <;> rfl
+    · rfl
+  all_goals
     simp only [exprEq, cxScope, lookupEq, localEq, cxLocals, binderEq, destrEq,
       assignEq, callEq, atomEq, jumpEq, matchEq, ↓boolBranch]
   all_goals

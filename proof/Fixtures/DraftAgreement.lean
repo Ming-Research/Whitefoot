@@ -215,8 +215,9 @@ private def inner : List (Nat × Site) := [(0, cat 48 57), (1, cat 50 56)]
     [(0, cat 41 57), (1, cat 43 49), (3, cat 50 56)])]), "TYPE-8 43..49 TYPE-8 50..56"),
   ("no recorded sites", typed8 (fieldRun sRunU8 false []), "TYPE-8 40..58")]
 
--- `&M<B>`, where `B` supplies `Run<u8>`, is reported alike as a function's own
--- parameter and as a parameter of its function parameter's signature.
+-- `&M<B>`, where `B` supplies `Run<u8>`, writes no such form, so the report is
+-- at the enclosing site, for a function's own parameter and for a parameter of
+-- its function parameter's signature alike.
 private def suppliedRun (nested : Bool) : String :=
   let x : Param := { name := "x", kind := "&", ty := tyN "M" [tyN "B"] }
   let sites (root : Nat) := spans root [(0, cat 304 320), (1, cat 311 319)]
@@ -226,8 +227,8 @@ private def suppliedRun (nested : Bool) : String :=
     else { unitDecl "k" [] 300 [] [x] with argumentSites := sites 0 }
   " ".intercalate (((reports (constructed [ofT, .decl (bindingView "B" "I" [runU8] [] (cat 330 340)), grouped, .decl d,
     mainWith []])).filter fun r => r.rule == "TYPE-8" && r.site.start < 330).map placed)
-#eval agree [("own parameter", suppliedRun false, "TYPE-8 311..319"),
-  ("signature", suppliedRun true, "TYPE-8 311..319")]
+#eval agree [("own parameter", suppliedRun false, "TYPE-8 300..301"),
+  ("signature", suppliedRun true, "TYPE-8 300..301")]
 
 /-! ## A selection through a reference [OWN-13]
 
