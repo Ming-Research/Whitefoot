@@ -3882,9 +3882,7 @@ makes its steps:
 - a propagation, tested at the point that has the operand's value: edge 0
   knows a success, reads its payload in the same way and binds it; edge 1
   knows a failure and goes where the return it makes goes (`leavesVia`), and
-  is missing where that return ends the activation at once [ERR-3]. Inside an
-  atomic block both are missing, since the row of a failure ends outside the
-  model there, and `incompleteFlow` names the point;
+  is missing where that return ends the activation at once [ERR-3];
 - `set` of a binding, of a part of one, and of a place reached through any
   reference, whether or not the code knows the root it refers to;
 - an object's creation or share as the value of a `set` or a `return`, which
@@ -3904,6 +3902,13 @@ makes its steps:
   state a root of its own (`Act.atomic`), forms the binding's reference to
   it and adds the guard's fact; a `set` through the binding writes through
   the reference; the block's end (phase 7) ends the state's scope;
+- a statement that leaves an atomic block before its end: the edge that
+  evaluates its value and ends the block's bindings, the statement's
+  completion (phase 12), which ends the state's scope, and the leaving
+  statement's own edge from there (phase 13) [SHARE-2, STOR-3]. A return, and
+  the return a failed propagation makes, then joins the calls the activation
+  started (phase 14), where the function starts a call as a whole statement,
+  and goes on as at phase 9;
 - a `match` whose every arm is a variant, an integer literal, a const of an
   integer type whose value `RowParams.constant` gives, or `else`: one edge for
   each arm, with the arm's fact (`Act.arm`), a const's the same as its
@@ -3917,6 +3922,19 @@ makes its steps:
 A place's steps are a field, an enum's payload field, each a step of the
 path, or a subscript, whose offset is read first.
 
+A borrow of a run of elements, `&v[lo..hi]`, evaluates its base, then `lo`,
+then `hi`, and forms the reference with its length `hi - lo`
+(`Act.formRange`) [REF-4]. A part of another run, `&part^[lo..hi]`, names
+that run as its parent. The act states the root and the path the storage lies
+at, so the parent's must be known: a part of a run has no edge where the
+parent was bound by a delivery, where its reference is bound again, or where
+it lies below a subscript. An arrival lists each run its edge forms with the
+state that forms it (`Arrive.formed`), and its elements are computed from the
+base and the endpoints there (`Wit.withRuns`), so that the comparison with
+what the machine stored sees a wrong range. The reference to one element of a
+run held by a binding of the function, `&part^[i]`, forms no reference the
+state admits, as `refPart` asks for a reference to one place.
+
 A call of a declared function, a function of the source or one the rows
 carry out as an operation, such as `std::process::exit_status`, is a call
 [CALL-6]: its arguments' acts, then its continuation, its result a value of
@@ -3924,28 +3942,18 @@ its own. So is the exchange, `swap(first: &p, second: &q)`, whose declaration
 at the type of its places `SourceStateParams.exchange` gives and which writes
 both of them [OP-11]: a loop's header lists both, and a third place of the
 same root keeps its value. `Act.row` is used only for the
-operation table's rows. A delivery, a return or a propagation that leaves an
-atomic block, an atomic statement whose guard calls a declared function, and
-a statement whose expression refers to a run of elements, such as
-`&v[1_u64..3_u64]`, have no edge. The rows themselves end outside the model at
-the first (`leavingAtomic`) and the last, so a run gives nothing to compare
-such an edge with. A result list that holds a call ends there too.
+operation table's rows. An atomic statement whose guard calls a declared
+function, and a statement whose expression refers to a part of a run whose
+place is not known, as above, have no edge, though the rows carry both out. A
+result list that holds a call has none either, nor has an element of a run no
+reference holds, `v[lo..hi][i]` [OP-4], and the rows end outside the model at
+both.
 
 `incompleteFlow` names each point a run may reach from which the code lacks a
 state or an edge its row takes, so it also finds what no run of a test
 program reaches. `Fixtures/StatementStepsTesting.lean` runs both checks over
-these statements.
-
-What a run of elements lacks was measured on four programs, in
-`proof/Fixtures/ProbeGaps.lean` at commit 909342ee9 (run 51303174891), each
-over `let v = array_filled::<u64, 3>(value: 1_u64);`:
-
-| program | the machine | the comparison |
-|---|---|---|
-| `let part = &v[1_u64..3_u64];` | stops: "a run of elements waits for part L4" | not reached |
-| the same, then `let y = part^[0_u64];` | stops at the same place | not reached |
-| `let y = part_sum(part: &v[1_u64..3_u64]);` | stops at the same place | not reached |
-| `let y = part_sum(part: &v);`, the whole array for a parameter `&[u64]` | ends with 0, `y` holding 1 | at `part_sum`'s entry the root `part^` disagrees with its observations or entry snapshot |
+these statements, and `Fixtures/LeavingAtomic.lean` over those that leave an
+atomic block.
 
 A place reached through a reference is written, read or referred to again by
 the reference's value (`Act.through`, `Act.readThrough`, `Act.refPart`),
@@ -3988,8 +3996,9 @@ holds of its whole root after the call (`CallInputs`), and the arrival finds
 those roots among the reference value's paths (`writtenRoots`) in the state
 just after the call (`Arrive.called`). The state of the point the edge
 reaches need not have the reference, as where a loop ends in the call and the
-edge passes the loop's header (`callAtLoopEndProblems` in `Runs.lean`). A call that writes a run of
-elements has no such record, and `unformedCalls` lists it.
+edge passes the loop's header (`callAtLoopEndProblems` in `Runs.lean`). A write through a reference to a
+run is recorded as any other. A call whose row writes a selection of its
+place has no such record, and `unformedCalls` lists it.
 `Arrive.owns` pairs each other value the edge makes, including each
 version with no cases, with its root. These include an object's handle, a
 starting call's result, an atomic statement's state, a header's versions
