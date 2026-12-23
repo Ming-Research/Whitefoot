@@ -2505,6 +2505,74 @@ fn main() -> status: std::process::ExitStatus pure waits {
     });
 }
 
+/// [SHARE-2] in a function that may write a map, a selection formed as the
+/// argument of a call that writes nothing through it makes no cell and notes
+/// no key, for one entry and for a key set's. One handed to a call that
+/// writes, and one bound to a name, select to write.
+#[test]
+fn a_selection_handed_to_a_reading_call_writes_nothing_of_the_map() {
+    let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn look(slot: &Option<u8>) -> result: unit reads(slot) {
+  return unit;
+}
+
+fn put(slot: &Option<u8>) -> result: unit writes(slot) {
+  set slot^ = Some<u8>(value: 1_u8);
+  return unit;
+}
+
+fn count(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn one_entry(map: &ConcurrentHashMap<u8>) -> result: unit writes(map) {
+  let key = &names[0_u64..1_u64];
+  look(slot: &map^[key]);
+  put(slot: &map^[key]);
+  let named = &map^[key];
+  look(slot: named);
+  return unit;
+}
+
+fn key_set(map: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(keys), writes(map) {
+  let read = count(entries: &map^[keys^]);
+  let named = &map^[keys^];
+  let again = count(entries: named);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let keys = key_set_new(capacity: 2_u64);
+  atomic t = &store {
+    one_entry(map: t);
+    key_set(map: t, keys: &keys);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    with_ir(source, |program| {
+        let selections = |name| {
+            function(program, name)
+                .blocks()
+                .iter()
+                .flat_map(|block| block.instructions())
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Define {
+                        operation:
+                            IrOperation::TableHeldEntry { write, .. } | IrOperation::TableHeldEntries { write, .. },
+                        ..
+                    } => Some(*write),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(selections("one_entry"), [false, true, true]);
+        assert_eq!(selections("key_set"), [false, true]);
+    });
+}
+
 #[test]
 fn table_reads_and_borrows_materialize_only_writable_roots() {
     let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];

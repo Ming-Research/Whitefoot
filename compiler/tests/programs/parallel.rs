@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 
 use super::support::{
     build_program, build_program_from_fragments, build_program_with_guard_counters, compile_program,
-    compile_program_with_overlap, fixture_directory,
+    compile_program_with_overlap, compile_program_without_overlap, fixture_directory,
 };
 use crate::support::run_command;
 use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
@@ -930,5 +930,130 @@ fn reads_of_a_map_wake_no_guard() {
         woken,
         ["1", "1", "1", "1", "1", "1", "2"],
         "whole, entry, guarded whole, guarded entry, guarded key set, guarded pair of entries, false guard over two maps"
+    );
+}
+
+/// [PAR-2, SHARE-2] a loop in a statement that is split, and whose rounds are
+/// the first to use the statement's entries or maps, reads them under the
+/// statement's locks, as another context's writes of both are never half
+/// done.
+#[test]
+fn a_split_loop_in_a_statement_reads_under_its_locks() {
+    let program = build_program(&compile_program_with_overlap("split_loop_in_statement.wf"));
+    for drivers in ["1", "2"] {
+        let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
+        let output = program.run_with_settings(Some("4"), &settings);
+        assert_eq!(output.status.code(), Some(0), "drivers {drivers}: {output:?}");
+        assert!(output.stderr.is_empty(), "drivers {drivers}: {output:?}");
+    }
+}
+
+/// The definition of the Whitefoot function `name` in `module`.
+fn definition<'module>(module: &'module str, name: &str) -> &'module str {
+    let symbol = format!("@wf_{name}(");
+    let start = module
+        .match_indices("\ndefine ")
+        .map(|(at, _)| at + 1)
+        .find(|at| module[*at..].lines().next().is_some_and(|line| line.contains(&symbol)))
+        .unwrap_or_else(|| panic!("the module defines {name}"));
+    let length = module[start..].find("\n}").expect("a definition ends");
+    &module[start..start + length]
+}
+
+/// Runs each form of `program`, by its number of arguments, in a process of
+/// its own, so that a report of one form hides no other, with its calls
+/// handed out and its loops split, and once built without either. Gives what
+/// each form that did not end with status 0 did.
+fn failed_forms(program: &str, parallel: &str, forms: usize) -> Vec<String> {
+    let parallel = build_program(parallel);
+    let sequential = build_program(&compile_program_without_overlap(program));
+    let mut failed = Vec::new();
+    for form in 0..forms {
+        let arguments = vec![b"form".as_slice(); form];
+        let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", "2")];
+        for (build, program) in [("parallel", &parallel), ("sequential", &sequential)] {
+            let output = program.run_with_settings_and_arguments(Some("4"), &settings, &arguments);
+            if output.status.code() != Some(0) || !output.stderr.is_empty() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let report = stderr.lines().find(|line| line.starts_with("SUMMARY")).unwrap_or_default();
+                failed.push(format!("form {form}, {build}: {:?} {report}", output.status));
+            }
+        }
+    }
+    failed
+}
+
+/// [SHARE-3, PAR-2] a loop that is the first to use what its statement names
+/// still runs in parts, which take no lock, so the statement takes the locks
+/// before it: of one object, of one map and of two, for a loop in a loop and
+/// for one in a branch. Without a lock a statement reads another's write half
+/// done.
+#[test]
+fn a_statement_locks_what_its_split_loop_is_the_first_to_use() {
+    let parallel = compile_program_with_overlap("split_loop_locks.wf");
+    let mut unlocked = Vec::new();
+    for name in ["one_object", "one_map", "two_maps", "nested_loop", "in_branch"] {
+        let split = format!("@wf__par_split_{name}");
+        let (before, _) = definition(&parallel, name)
+            .split_once(&split)
+            .unwrap_or_else(|| panic!("{name}'s loop is split"));
+        let locks = [
+            "@wf__shared_acquire(",
+            "@wf__shared_take(",
+            "@wf__table_hold_take(",
+            "@wf__atomic_group_acquire(",
+            "@wf__atomic_group_take(",
+        ];
+        if !locks.iter().any(|lock| before.contains(lock)) {
+            unlocked.push(name);
+        }
+    }
+    let failed = failed_forms("split_loop_locks.wf", &parallel, 5);
+    assert!(
+        unlocked.is_empty() && failed.is_empty(),
+        "no lock before the split loop: {unlocked:?}\n{}",
+        failed.join("\n")
+    );
+}
+
+/// [PAR-1, SHARE-2] in a statement that holds a map whole, a call that reads
+/// all of it runs beside one that reads an entry or a key set's entries it is
+/// handed, since selecting those writes nothing. A named reference that may
+/// be written selects its entry to write, so the call before it ends first,
+/// also where the reference is only read.
+#[test]
+fn a_whole_map_read_runs_beside_no_selection_that_writes() {
+    let parallel = compile_program_with_overlap("read_beside_selection.wf");
+    let failed = failed_forms("read_beside_selection.wf", &parallel, 6);
+    let handed_out = ["beside_count", "beside_scan", "beside_key_set", "around_written", "around_read", "before_named"]
+        .map(|name| (name, definition(&parallel, name).contains("@wf__par_acquire_lane(")));
+    assert!(failed.is_empty(), "handed out: {handed_out:?}\n{}", failed.join("\n"));
+    assert_eq!(
+        handed_out,
+        [
+            ("beside_count", true),
+            ("beside_scan", true),
+            ("beside_key_set", true),
+            ("around_written", false),
+            ("around_read", false),
+            ("before_named", false),
+        ]
+    );
+}
+
+/// [PAR-2, SHARE-2] a loop that selects a held map's entries by a key set in
+/// every round runs in parts where it only reads them, also in a function
+/// that writes the map elsewhere, and in place where it writes the map, since
+/// each selection to write notes its keys in the statement's one record.
+#[test]
+fn a_loop_that_selects_a_held_maps_entries_is_split_only_to_read_them() {
+    let parallel = compile_program_with_overlap("key_set_loops.wf");
+    let failed = failed_forms("key_set_loops.wf", &parallel, 4);
+    let split = ["fill", "fill_beside", "total", "total_and_clear"]
+        .map(|name| (name, definition(&parallel, name).contains("@wf__par_split_")));
+    assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
+    assert_eq!(
+        split,
+        [("fill", false), ("fill_beside", false), ("total", true), ("total_and_clear", true)]
     );
 }

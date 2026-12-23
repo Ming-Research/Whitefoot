@@ -1,0 +1,36 @@
+name: tmp-atomic-overlap
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  forms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build
+        shell: bash -o pipefail {0}
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh start sanitizers
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib --test corpus --no-run 2>&1 | grep -A8 "^error\|^warning\|Finished\|exit" | tail -60
+          sh .github/host-toolchain.sh wait sanitizers > /dev/null
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - name: Library
+        if: ${{ !cancelled() }}
+        run: perl .github/run-check.pl tmp-lib cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib -- a_selection_handed_to a_loop_that_selects_entries_to_write 2>&1 | grep -v "^ *Compiling\|^$" | cut -c1-900 | tail -40
+      - name: Without a sanitizer
+        if: ${{ !cancelled() }}
+        run: perl .github/run-check.pl tmp-plain cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus -- split_loop a_whole_map_read a_loop_that_selects 2>&1 | grep -v "^ *Compiling\|^$" | cut -c1-900 | tail -60
+      - name: ThreadSanitizer
+        if: ${{ !cancelled() }}
+        run: |
+          for name in a_statement_locks_what a_split_loop_in_a_statement a_whole_map_read a_loop_that_selects; do
+            make -C compiler test-corpus-tsan SANITIZER_FILTER="$name" SANITIZER_STAGE=programs > "$RUNNER_TEMP/tsan.log" 2>&1 || true
+            grep "^test \|panicked\|^form\|handed out\|split\|no lock\|deadline\|left:\|right:" "$RUNNER_TEMP/tsan.log" | cut -c1-900 | head -40
+          done

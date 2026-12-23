@@ -259,3 +259,28 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     denied(source, "gather", 2);
 }
+
+/// [PAR-2, SHARE-2] a selection of entries to write notes its keys in the
+/// statement's one record of the map, so no two iterations form one at the
+/// same time, although each writes an entry of its own through a selection
+/// formed before the loop. Where the loop writes nothing of the map, its
+/// selections only look entries up.
+#[test]
+fn a_loop_that_selects_entries_to_write_in_each_iteration_enters_the_map() {
+    let source = r#"fn fill(m: &ConcurrentHashMap<u8>, keys: &KeySet, others: &KeySet) -> result: unit reads(keys), reads(others), writes(m) {
+  let entries = &m^[keys^];
+  for (at in 0_u64..entries^.len) {
+    let beside = &m^[others^];
+    set entries^[at] = Some<u8>(value: 1_u8);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    denied(source.as_bytes(), "fill", 2);
+    let reading = source.replace("    set entries^[at] = Some<u8>(value: 1_u8);\n", "    let count = beside^.len;\n");
+    permitted(reading.as_bytes(), "fill");
+}
