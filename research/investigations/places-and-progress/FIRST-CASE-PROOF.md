@@ -409,9 +409,9 @@ joins them. The three have merged:
 
 The frame lemma (#1197, PR822) has merged too: `FrameWrites`,
 `FrameRecords`, `FirstCaseWaitingChildKept` and `FirstCaseWaitingChildMet`
-are proved; on the relay program `RelayWaitingChildMet` is proved and
-`RelayWaitingChildKept` rests on the native walk of its 104 628 machines,
-as #1197's criterion chose.
+are proved; on the relay program `RelayWaitingChildMet` is proved, and
+#1209 proved `RelayWaitingChildKept` over its 828 distinct machines
+([FIRST-CASE.md](FIRST-CASE.md#the-relay-program-distinct-states-item-1209)).
 
 The fourth part is this item's, and nothing it reads is still to merge:
 

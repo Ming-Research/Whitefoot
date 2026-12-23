@@ -963,9 +963,9 @@ Across contexts, `onPath` in `MemberOrdinaryPath.lean` first proves that
 member records and context identities persist. A second induction uses
 the contexts at the endpoint to classify references, saved destinations,
 queued releases and redirects along the path. A started context receives
-only values. The proof tracks the holder of shared state, uses the handle
-count at each step to keep held objects live and rules out a second
-holder at atomic entry. Thus an outside context can neither change an
+only values. The proof tracks the holder of shared state and rules out a
+second holder at atomic entry. `HeldLive.lean` uses the handle count at
+each step to keep held objects live. Thus an outside context can neither change an
 ordinary binding the member can reach nor write its held state.
 
 `pending` selects the possible write in each cell's reduction accesses
@@ -1216,9 +1216,10 @@ tests. Words were first kept by their confinement at the isolated machine;
 prospective selection. In the fixture `afterPosition` uses the same
 candidate. The separate `protectedLive` check rules out a difference
 at a protected live frozen value even without a current selection.
-The row and pending proofs will need to show that creation installs the
-same root, a dead record persists and cleanup of a dead root changes
-nothing still compared.
+`Cleaned.agrees` in `ReplayCleanup.lean` shows that cleanup of a dead root
+changes nothing still compared, and `OtherStep.Life` that a dead record
+persists. The row proof will need to show that creation installs the same
+root.
 
 In `ConcurrencyProof/MemberHandles.lean`, `selectedHandleOfReads` follows
 concrete reads by induction on `SelectsHandle`, from a binding or held
@@ -1232,27 +1233,33 @@ at a source gives an actual stored handle under the same root by
 frozen link. For `shareSource` the selection uses the whole row's reads.
 The place proofs of section 7 supply protection against outside writes.
 
-**Obligations for the pending proof after #1033.** A release can end
-several handles of one object. Count occurrences in the walk, using its
-permutation of the value's handles. The store contribution to the count suffices before
-the release. The `put_count` lemma in `OwnProofs/HandleCount.lean` relates
-that contribution to clearing a place. Its `release_account` takes a
-successful release, so it cannot prove success. Prove success by
-induction on `endHandles`, subtracting one occurrence at each step.
-For an end of life use the head's receiver, walk and root facts from
-`MemberResources`. Keep program releases in order even when only one
-execution queues object cleanup.
+**The pending proof (#1125).** `memberPendingTransfers` in
+`ConcurrencyProof/MemberPending.lean` proves `MemberPendingTransfers`. A
+release can end several handles of one object. `walkBound` counts the
+occurrences in the walk, using its permutation of the value's handles from
+`MemberResources`, and `put_count` in `OwnProofs/HandleCount.lean` bounds
+them by what the store holds before the release. `endHandlesOk` then ends
+them by induction, one occurrence at each step. The place can be cleared
+because it exists (`StorePut.putDefined`). For an end of life the
+receiver, walk and root come from `MemberResources`.
 
-On the solo side try induction on the lexicographic pair of the number
-of live object records and the number of pending releases. A successful
-end of life clears a live flag and may queue a release. A release adds
-only ends of life. Advance only until the next program release or an
-empty queue. On the actual side process a single pending step. Verify
-that neither side's cleanup can consume the state a member holds and
-that changing a live flag cannot reclassify a pending program release.
-The actual prefix count includes the holder. `StepsAlone` starts at a
-taken launch, so an invariant requiring reachability from entry under
-the solo choices needs a separate argument here.
+The actual side takes one step. If the head is object cleanup, the run
+alone stays. If the head is a program release or a drop, the run alone
+has the same head, and `needs` or the agreement at the member's own
+bindings makes its step the same change (`MemberEdits.Edited`). The run alone then takes the
+cleanup that step may have queued, up to its next program place or an
+empty queue (`settle`). That ends because a cleanup step lowers the weight
+of the live records plus the length of the queue: an end of life clears a
+live flag and may queue one release, and a release queues only ends of
+life. The cleanup step itself is `cleanupStep` in `ReplayCleanup.lean`,
+which `memberReplayCleanup_of` uses too.
+
+Neither side's cleanup reaches a place still compared, since it changes
+only the root of a dead object. Nor does it reclassify a pending program
+release: an object the member's statement writes counts its holder's
+handle, so it stays live (`filterTail`). `soloHeld` gives that count in
+the run alone: a holder there is the member itself or a strand it inherited
+the object from at its start (`SoloHeld.keptAlong`).
 
 ### A field inside a second cell (#1034)
 
@@ -2063,7 +2070,7 @@ names and leaves `X` open (section 8).
 | F2 | 1859 | `ConcurrencyProof/FrameObjects.lean` | `FrameRepeatsObjects`: creation, share, close, scope exit, the beginning and end of an atomic statement, an owed release or end of life, and the steps of a begun statement | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
 | F3 | 826 | `ConcurrencyProof/FrameSites.lean` | `FrameRepeatsSites`: an overlap site under either choice, a start, a join, and the step of a strand that is joining | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
 | W | 1197 | `ConcurrencyProof/StepWalk.lean`, `ConcurrencyProof/FrameStep.lean` | `FrameWrites` and `FrameRecords` whole, proved, by one walk over every kind of step that `ConcurrencyProof/MemberRestrict.lean` shares | nothing | yes, once, in `StepWalk.lean` |
-| I | 827 | `ConcurrencyProof/Invariants.lean` | `MembersJoinedByStarter`, `HolderPrefixesMembers`, `ReferencesStayInContext`, `HeldObjectsLive` | `FrameWrites`, `FrameRecords`, `FrameRepeats`; `ReachableWellFormed`, `CreationFresh` (part L1) | yes |
+| I | 827 | `ConcurrencyProof/HeldLive.lean`, `ConcurrencyProof/Invariants.lean` | `MembersJoinedByStarter`, `HolderPrefixesMembers`, `ReferencesStayInContext`, `HeldObjectsLive`, all proved | nothing | yes, once, in `HeldLive.lean`; `ReferencesStayInContext` takes the ordinary run's invariant (`MemberOrdinaryControl.lean`) |
 | G1 | 828 | `ConcurrencyProof/Guards.lean` | `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` | the frame statements | yes |
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
@@ -2239,10 +2246,10 @@ one `MemberStepResult`. When its effects are in turn, `MemberAdvance`
 keeps the input launch through that very step, as required by the
 prefix proof below. The endpoint proof still uses unconditional definedness.
 
-| Open statement | Separate proof after #1033 | Case |
+| Statement | Separate proof after #1033 | Case |
 | --- | --- | --- |
 | `MemberRowTransfers` | `MemberRows.lean` | Empty list. Execute the row, including a call, return, nested launch or the scheduling of releases. |
-| `MemberPendingTransfers` | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
+| `MemberPendingTransfers`, proved | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
 
 In `Interpreter.lean`, `stepStrand` dispatches on that list before the
 mode. `MemberControl` already requires the running mode. Filtering the
@@ -2251,8 +2258,8 @@ even though the actual strand must release the frozen root. Splitting
 the unfiltered list suffices for `memberStepTransfers_of` in #1033.
 Neither branch needs a successful actual step or the prefix induction
 as an input. The two proofs can proceed independently after #1033.
-The conditional composition leaves all three rows open until their
-exact statements have proofs.
+#1125 proved the second. `MemberRowTransfers` stays open, and with it
+`MemberStepTransfers`, which the composition gives from both.
 
 **The six parts of #1126.** The architect chose this division for the
 owner. #1034 keeps the field witness of section 4, corrects the shared
@@ -2672,9 +2679,12 @@ every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
 - the child's record keeps its reach and member flag, and owes releases `Good`
   admits as consumptions, ends of life that receive nothing and drops, but a
   cleanup release at the head (`Queue`);
-- each object the reach holds is alive (`liveAt` at the launch; `liveStep`:
-  `State.support` finds the statement that holds it, `State.positive` gives
-  it a handle, and `OtherStep.Life` keeps a live object with a handle alive).
+- each object the reach holds is alive (`liveAt` at the launch, `liveStep`
+  across a step). Both take the liveness of the objects statements hold
+  (`HeldLive.All`) as an argument, since `Ordinary.State` does not carry it.
+  `State.support` finds the statement that holds the object,
+  `HeldLive.heldCounted` gives the object a handle, and
+  `HeldLive.keepCounted` keeps an object with a handle alive across the step.
 
 The child's record at the launch comes from `Launch.childRecord`
 (`JoinLaunch.lean`, beside `Launch.childStart`): it runs, owes nothing, is a
@@ -3633,8 +3643,8 @@ the proof needed besides the statements of #1130:
   `Contributions` pairs with the varied one. #1168 left it open; #1629
   proves it without premises in `ConcurrencyProof/SoloHeld.lean`, from
   the ordinary run's invariant at the member's launch and the member's
-  own steps, borrowing neither of #827's open `HeldObjectsLive` and
-  `HolderPrefixesMembers`.
+  own steps. The liveness of held objects across a step is one fact there
+  and in `HeldObjectsLive` (`ConcurrencyProof/HeldLive.lean`, #827).
 - *The child's launch.* The child's clause of `JoinLaunch.stack` now also
   says that the child owes nothing at its launch, which the child's record
   along its run starts from; it only strengthens a conclusion.
