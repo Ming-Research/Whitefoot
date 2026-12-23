@@ -101,7 +101,7 @@ private def loweredWitness (st : S) (a : A)
   let some w := prev | return { last := pt }
   if w.last == pt then return w
   let [edge] := secondCaseSym.arrive w.last pt | none
-  let mut next := witnessOver (fun p => secondCaseStates.lookup p) st w edge a.place a.store
+  let mut next := witnessOver (fun p => secondCaseStates.lookup p) st w edge fun r => (a.place r).bind a.store.get?
   if let some name := edge.result then
     let v ← result
     next := { next with own := (name, .owned v) :: next.own.filter (·.1 != name) }

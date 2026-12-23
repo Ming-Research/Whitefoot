@@ -252,7 +252,7 @@ private theorem relay_walks (src : Source) : relayParams.Walks src Owned.handles
 
 theorem relay_codeFixed :
     CodeFixed relayCode (atomicHeaderAt relayParams relaySource) Owned.handles :=
-  codeFixed_of_rows (sourceRowsFixed relayCode (relay_walks _))
+  codeFixed_of_rows (sourceRowsFixed relayCode (relay_walks _)) (fun _ h => absurd h List.not_mem_nil)
 
 /-- Every step of the relay case's root context keeps the context it started
 while that context waits at `consume`'s guard above `relay`'s frame, and its

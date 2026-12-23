@@ -4699,7 +4699,7 @@ of the edge with `r` holding the constant `Y`. -/
 
 def rebindEdge (b : Body T) (h : Nat) (extra : Root × Held) : Option (Bool × Bool) := do
   let L : Lowered := { prog := [b] }
-  let R : Realized Lowered Pt T := ⟨L, {}, cells, L.pr, L.prog, some, fun _ _ => ringVal⟩
+  let R : Realized Lowered Pt T := ⟨L, {}, cells, L.pr, L.prog, { node := some }, fun _ _ => ringVal⟩
   guard (accepted cells L.pr L.prog && programFormed cells L.pr L.prog)
   let node ← b.nodes[h]?
   guard (node.back == some h)

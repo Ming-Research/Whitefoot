@@ -1282,31 +1282,32 @@ private theorem Frames.ordered {s : Store} {fs : List (Frame P)} (h : Frames fs)
     simpa only [List.all_eq_true] using refs.outside e lt hv
 
 /-- What one strand keeps: the order of its frames, each frame's activation
-counted by its origin, and a completed context's result holding no
-reference. -/
-private structure Stack (cnt : StrandId → Counts) (x : Strand P) : Prop where
+counted by its origin, a completed context's result holding no reference,
+and no frame of the root context below activation `low`. -/
+private structure Stack (low : Nat) (cnt : StrandId → Counts) (x : Strand P) : Prop where
   frames : Frames x.frames
   counted : ∀ g ∈ x.frames, g.act.2 < (cnt g.act.1).acts
   result : ∀ v, x.result = some v → v.targets = none
+  floor : ∀ g ∈ x.frames, g.act.1 = [] → low ≤ g.act.2
 
-private theorem Stack.grow {cnt cnt' : StrandId → Counts} {x : Strand P} (h : Stack cnt x)
-    (g : ∀ y, (cnt y).acts ≤ (cnt' y).acts) : Stack cnt' x :=
-  ⟨h.frames, fun k hk => Nat.lt_of_lt_of_le (h.counted k hk) (g _), h.result⟩
+private theorem Stack.grow {low : Nat} {cnt cnt' : StrandId → Counts} {x : Strand P} (h : Stack low cnt x)
+    (g : ∀ y, (cnt y).acts ≤ (cnt' y).acts) : Stack low cnt' x :=
+  ⟨h.frames, fun k hk => Nat.lt_of_lt_of_le (h.counted k hk) (g _), h.result, h.floor⟩
 
-private theorem Stack.congr {cnt : StrandId → Counts} {x y : Strand P} (h : Stack cnt x)
-    (hf : y.frames = x.frames) (hr : y.result = x.result) : Stack cnt y :=
+private theorem Stack.congr {low : Nat} {cnt : StrandId → Counts} {x y : Strand P} (h : Stack low cnt x)
+    (hf : y.frames = x.frames) (hr : y.result = x.result) : Stack low cnt y :=
   ⟨by rw [hf]; exact h.frames, fun k hk => h.counted k (by rw [← hf]; exact hk),
-    fun v hv => h.result v (by rw [← hr]; exact hv)⟩
+    fun v hv => h.result v (by rw [← hr]; exact hv), fun k hk => h.floor k (by rw [← hf]; exact hk)⟩
 
 /-- The running frame moved within its activation. -/
-private theorem Stack.top {cnt : StrandId → Counts} {x y : Strand P} {f g : Frame P}
-    {fs : List (Frame P)} (h : Stack cnt x) (hx : x.frames = f :: fs) (hy : y.frames = g :: fs)
+private theorem Stack.top {low : Nat} {cnt : StrandId → Counts} {x y : Strand P} {f g : Frame P}
+    {fs : List (Frame P)} (h : Stack low cnt x) (hx : x.frames = f :: fs) (hy : y.frames = g :: fs)
     (ha : g.act = f.act) (ho : g.origin = f.origin) (hd : g.dests = f.dests)
-    (hr : y.result = x.result) : Stack cnt y := by
+    (hr : y.result = x.result) : Stack low cnt y := by
   have hf := h.frames
   rw [hx] at hf
   obtain ⟨o, d, below, rest⟩ := hf
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · rw [hy]
     exact ⟨by rw [ho, ha]; exact o, by rw [hd, ha]; exact d, by rw [ha]; exact below, rest⟩
   · intro k hk
@@ -1317,25 +1318,31 @@ private theorem Stack.top {cnt : StrandId → Counts} {x y : Strand P} {f g : Fr
     · exact h.counted k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
   · rw [hr]
     exact h.result
+  · intro k hk
+    rw [hy] at hk
+    rcases List.mem_cons.mp hk with rfl | hk
+    · rw [ha]
+      exact h.floor f (by rw [hx]; exact List.mem_cons_self)
+    · exact h.floor k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
 
-private theorem stacks_set {cnt : StrandId → Counts} {xs ys : List (Strand P)} {y : Strand P}
-    (e : xs = ys) (old : ∀ x ∈ ys, Stack cnt x) (new : Stack cnt y) :
-    ∀ x ∈ Strands.setL xs y, Stack cnt x := by
+private theorem stacks_set {low : Nat} {cnt : StrandId → Counts} {xs ys : List (Strand P)} {y : Strand P}
+    (e : xs = ys) (old : ∀ x ∈ ys, Stack low cnt x) (new : Stack low cnt y) :
+    ∀ x ∈ Strands.setL xs y, Stack low cnt x := by
   subst e
   intro x hx
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx
-  show Stack cnt (if z.id == y.id then y else z)
+  show Stack low cnt (if z.id == y.id then y else z)
   split
   · exact new
   · exact old z hz
 
 /-- What every machine of a realized run keeps. -/
-private def Inv (m : Machine P) : Prop :=
-  Refs m.store ∧ ∀ x ∈ m.strands, Stack m.counts x
+private def Inv (low : Nat) (m : Machine P) : Prop :=
+  Refs m.store ∧ ∀ x ∈ m.strands, Stack low m.counts x
 
 private theorem inv_start [Code C P] (c : C)
     (shared : ∀ (i : Nat) x, (Code.entryStart (P := P) c).objects[i]? = some x → x.kind = .shared) :
-    Inv (Machine.start c : Machine P) := by
+    Inv (Code.entryStart (P := P) c).act.2 (Machine.start c : Machine P) := by
   refine ⟨?_, ?_⟩
   · intro r v hv ts ht
     obtain ⟨x, rfl, _⟩ := Machine.start_reference hv ht
@@ -1370,11 +1377,15 @@ private theorem inv_start [Code C P] (c : C)
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     refine ⟨⟨rfl, fun _ h => by simp at h, fun _ h => by simp at h, trivial⟩, ?_,
-      fun _ h => by simp at h⟩
-    intro g hg
-    simp only [List.mem_singleton] at hg
-    subst hg
-    exact (Machine.start_acts (EntryStart.act_mem (Code.entryStart c))).2
+      fun _ h => by simp at h, ?_⟩
+    · intro g hg
+      simp only [List.mem_singleton] at hg
+      subst hg
+      exact (Machine.start_acts (EntryStart.act_mem (Code.entryStart c))).2
+    · intro g hg _
+      simp only [List.mem_singleton] at hg
+      subst hg
+      exact Nat.le_refl _
 
 /-! ## Steps outside the row -/
 
@@ -1657,14 +1668,14 @@ theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P
 saved destinations lie below its new activation, pops or moves the running
 frame, starts a strand whose one frame begins its own origin, or writes
 only owned values. -/
-private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Frame P}
+private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Frame P}
     {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (hc : applyControl env M1 x f callers ctl accs eff = .next u e)
     (hM1s : M1.strands = m.strands) (hM1c : ∀ o, M1.counts o = m.counts o) (refs : Refs M1.store)
-    (stacks : ∀ y ∈ m.strands, Stack m.counts y) (grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts)
-    (pos : ∀ y, 0 < (u.counts y).acts) (hx : x.frames = f :: callers) (sx : Stack m.counts x)
-    (push : Push f.act ctl) (ok : (ctl.realizable || ctl.concurrent) = true) : Inv u := by
-  have old : ∀ y ∈ m.strands, Stack u.counts y := fun y hy => (stacks y hy).grow grow
+    (stacks : ∀ y ∈ m.strands, Stack low m.counts y) (grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts)
+    (pos : ∀ y, 0 < (u.counts y).acts) (hx : x.frames = f :: callers) (sx : Stack low m.counts x)
+    (push : Push f.act ctl) (ok : (ctl.realizable || ctl.concurrent) = true) : Inv low u := by
+  have old : ∀ y ∈ m.strands, Stack low u.counts y := fun y hy => (stacks y hy).grow grow
   have sx' := sx.grow grow
   have hF := sx.frames
   rw [hx] at hF
@@ -1707,7 +1718,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     · rw [Strands.setStrand_strands]
       refine stacks_set (by simp only [Strands.setCounts_strands, Machine.emit_strands, hM1s]) old
         ⟨⟨rfl, fun d hd' => (hpush.2 d hd').below ho.symm top, ?_, ho, hd, below, rest⟩, ?_,
-          sx'.result⟩
+          sx'.result, ?_⟩
       · intro k hk
         rcases List.mem_cons.mp hk with rfl | hk
         · exact ⟨ho.symm, top⟩
@@ -1719,20 +1730,28 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
         · rcases List.mem_cons.mp hk with rfl | hk
           · exact sx'.counted f (by rw [hx]; exact List.mem_cons_self)
           · exact sx'.counted k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
+      · intro k hk root
+        have here := sx.floor f (by rw [hx]; exact List.mem_cons_self)
+        rcases List.mem_cons.mp hk with rfl | hk
+        · exact Nat.le_trans (here (ho.symm.trans root)) (Nat.le_of_lt top)
+        · rcases List.mem_cons.mp hk with rfl | hk
+          · exact here root
+          · exact sx.floor k (by rw [hx]; exact List.mem_cons_of_mem _ hk) root
   case ret r =>
     refine ⟨refs.after (ret_store .refl hc), ?_⟩
     rcases Strands.ret_strands hc with h2 | ⟨_, res, hres, h2⟩ | ⟨_, _, _, h2⟩ | ⟨g, rest', hcn, h2⟩
     · rw [h2, hM1s]
       exact old
     · rw [h2]
-      refine stacks_set hM1s old ⟨trivial, fun _ h => by simp at h, fun v hv => ?_⟩
+      refine stacks_set hM1s old ⟨trivial, fun _ h => by simp at h, fun v hv => ?_, fun _ h => by simp at h⟩
       obtain ⟨w, rfl, _⟩ := hres v hv
       rfl
     · rw [h2]
-      exact stacks_set hM1s old ⟨trivial, fun _ h => by simp at h, sx'.result⟩
+      exact stacks_set hM1s old ⟨trivial, fun _ h => by simp at h, sx'.result, fun _ h => by simp at h⟩
     · rw [h2]
       subst hcn
-      refine stacks_set hM1s old ⟨rest, fun k hk => ?_, sx'.result⟩
+      refine stacks_set hM1s old ⟨rest, fun k hk => ?_, sx'.result,
+        fun k hk => sx'.floor k (by rw [hx]; exact List.mem_cons_of_mem _ hk)⟩
       exact sx'.counted k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
   case create kind walk value dest next =>
     simp only [applyControl] at hc
@@ -1760,7 +1779,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     · rw [Strands.setStrand_strands]
       intro y hy
       obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
-      show Stack _ (if z.id == _ then _ else z)
+      show Stack _ _ (if z.id == _ then _ else z)
       split
       · exact sx'.top hx rfl rfl rfl rfl rfl
       · simp only [Machine.emit_strands, Strands.setCounts_strands, hM1s, List.mem_append,
@@ -1768,11 +1787,15 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
         rcases hz with hz | rfl
         · exact old z hz
         · refine ⟨⟨rfl, fun _ h => by simp at h, fun _ h => by simp at h, trivial⟩, ?_,
-            fun _ h => by simp at h⟩
-          intro k hk
-          simp only [List.mem_singleton] at hk
-          subst hk
-          exact pos _
+            fun _ h => by simp at h, ?_⟩
+          · intro k hk
+            simp only [List.mem_singleton] at hk
+            subst hk
+            exact pos _
+          · intro k hk root
+            simp only [List.mem_singleton] at hk
+            subst hk
+            simp at root
   case join next =>
     simp only [applyControl] at hc
     cases hc
@@ -1825,14 +1848,14 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- A step of one strand keeps the invariant; the other strands keep their
 frames while their origins' counts grow. -/
-private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} (h : R.Reached m)
-    (inv : Inv m) (grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts) (pos : ∀ y, 0 < (u.counts y).acts)
-    (hu : stepStrand R.code R.env m sid = .next u e) : Inv u := by
+private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : List Effect} (h : R.Reached m)
+    (inv : Inv low m) (grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts) (pos : ∀ y, 0 < (u.counts y).acts)
+    (hu : stepStrand R.code R.env m sid = .next u e) : Inv low u := by
   have shape := reached_strands h.1 h.2.2.1
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape hu
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have stk := inv.2 st hmem
-  have old : ∀ x ∈ m.strands, Stack u.counts x := fun x hx => (inv.2 x hx).grow grow
+  have old : ∀ x ∈ m.strands, Stack low u.counts x := fun x hx => (inv.2 x hx).grow grow
   have stk' := stk.grow grow
   cases hp : st.pending with
   | cons p ps =>
@@ -1913,8 +1936,9 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       · exact stacks_set rfl old (stk'.congr hf' hres)
       · exact stacks_set rfl old (stk'.top hfr hf' rfl rfl rfl hres)
 
-private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
-  refine reaches_invariant Inv
+private theorem reached {m : Machine P} (h : R.Reached m) :
+    Inv (Code.entryStart (P := P) R.code).act.2 m := by
+  refine reaches_invariant (Inv (Code.entryStart (P := P) R.code).act.2)
     (inv_start R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_ h.2.2.1
   intro m m' src hrm inv step
   have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm (FrameStep.inv_start R.code)) step
@@ -1932,7 +1956,7 @@ private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
     subst eq
     have grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts := fun y => (rel.grow y).1
     have pos : ∀ y, 0 < (u.counts y).acts := rel.now.first
-    change Inv u
+    change Inv _ u
     exact strandStep hr inv grow pos hu
   | host s => exact (Strands.StrandsShape.no_production (reached_strands h.1 hrm) step).elim
   | terminate =>
@@ -1951,6 +1975,26 @@ theorem object_owned {m : Machine P} (h : R.Reached m) {k : ObjKind} {o : ObjId}
 theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
+
+/-- No frame runs an activation numbered below the entry's. -/
+theorem entryFirst {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, g.act.1 = [] → (Code.entryStart (P := P) R.code).act.2 ≤ g.act.2 :=
+  ((reached h).2 st mem).floor
+
+/-- A binding of a frame is none of the entry's caller's. -/
+theorem callerTy_none {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands)
+    {g : Frame P} (hg : g ∈ st.frames) (x : String) : R.nodeOf.callerTy (.binding g.act x) = none := by
+  cases typed : R.nodeOf.callerTy (.binding g.act x) with
+  | none => rfl
+  | some t =>
+    simp only [NodeMap.callerTy] at typed
+    split at typed
+    · rename_i eq
+      obtain ⟨v, lent⟩ := (StartState.realized h.1).typed x t typed
+      have low := entryFirst h mem g hg (by rw [eq])
+      rw [EntryStart.act_of_caller (List.mem_map_of_mem lent), eq] at low
+      exact absurd low (by decide)
+    · cases typed
 
 /-- A frame's origin is its activation's. -/
 theorem frameOrigin {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
@@ -1977,6 +2021,14 @@ theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : m.store.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
+
+/-- Each reference of the store is held by a binding, and reaches what that
+binding's activation may. -/
+theorem refsIn {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
+    (hv : (r, v) ∈ m.store.roots) (ht : v.targets = some ts) :
+    ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) := by
+  obtain ⟨a, x, eq, lim⟩ := (reached h).1 r v hv ts ht
+  exact ⟨a, x, eq, lim.roots⟩
 
 /-- Only bindings hold references. -/
 theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}

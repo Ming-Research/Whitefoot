@@ -726,15 +726,11 @@ def takeWitness (act : ActId) : List (ActId × Witness) → Option Witness × Li
   | [] => (none, [])
   | (a, w) :: rest => if a == act then (some w, rest) else (rest.lookup act, (a, w) :: rest.filter (·.1 != act))
 
-/-- What a store holds at the place of a root of an activation. -/
-def heldAt (store : Store) (place : String → Option Place) (r : String) : Option Held :=
-  (place r).bind store.get?
-
-/-- Whether the roots of an activation, at the places `place` gives them,
-hold these contents. -/
-def sameRoots (store : Store) (place : String → Option Place) : List String → List (Option Held) → Bool
+/-- Whether the roots of an activation, `held` giving what each holds, hold
+these contents. -/
+def sameRoots (held : String → Option Held) : List String → List (Option Held) → Bool
   | [], [] => true
-  | r :: rs, k :: ks => sameHeld (heldAt store place r) k && sameRoots store place rs ks
+  | r :: rs, k :: ks => sameHeld (held r) k && sameRoots held rs ks
   | _, _ => false
 
 /-- The edge a conditional or a `match` at a point takes, numbered as the
@@ -796,7 +792,8 @@ def Cover.fail (cv : Cover) (why : String) : Cover :=
 /-- One activation's arrival and valuation at a point on its walk: its
 roots placed where `placesAt` puts them, a reference parameter's referent
 where the reference points, the parameters' versions at entry read from the
-entry store and the other versions with no cases from the witness. -/
+entry store, a run a parameter received among them, and the other versions
+with no cases from the witness. -/
 def Witness.atPoint {σ : StateSetting} (w : Witness) (c : Case σ) (act : ActId) (dst : SourcePt)
     (store entry : Store) : ArrivalAt σ × SValuation :=
   let fn := c.code.source.fn? dst.fn
@@ -809,7 +806,11 @@ def Witness.atPoint {σ : StateSetting} (w : Witness) (c : Case σ) (act : ActId
   let a : ArrivalAt σ :=
     { store, entry, history := c.history, place := placesAt store act c.referent,
       took := fun j => w.took.lookup j }
-  let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
+  let own : String → Option Held := fun x =>
+    match w.own.lookup x with
+    | some h => some h
+    | none => entryRunOf entry act refParams x
+  let v : SValuation := { base, own, took := a.took, place := a.place }
   (a, v)
 
 /-- Check both the store reads of `valuesFor` and the frame reads owed by
@@ -823,18 +824,18 @@ def checkReads {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst
   | .ok b =>
     if b.checks.isEmpty then (cv, w)
     else
-      let place := placesAt store act c.referent
-      if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots store place b.roots k) then (cv, w)
+      let held := rootHeldBy c.referent store act
+      if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots held b.roots k) then (cv, w)
       else
         let (a, v) := w.atPoint c act dst store entry
         let cv := b.checks.foldl (fun cv (st, xs, ts) =>
           let cv := if st.bindingsApart xs then cv
             else cv.fail s!"{dst.fn} at {dst.pos}: binding shadows a constant among {xs}"
-          let cv := if Kernel.heldAt σ st a xs then cv
+          let cv := if heldAt σ st a xs then cv
             else cv.fail s!"{dst.fn} at {dst.pos}: heldAt failed on the way to the point for {xs}"
           if frameReads σ (pointFrame σ st v a) ts then cv
           else cv.fail s!"{dst.fn} at {dst.pos}: frameReads failed on the way to the point for {xs}") cv
-        let key := b.roots.map fun r => heldAt store place r
+        let key := b.roots.map held
         (cv, { w with seen := w.seen.insert b.index (key, w.gen) })
 
 /-- The fragment has no named constants. This discharges constant
@@ -855,7 +856,7 @@ def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : 
   | none => (cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: the machine arrives at a point with no state", w)
   | some t =>
     let again := match w.seen[t.index]? with
-      | some (k, g) => g == w.gen && sameRoots store (placesAt store act c.referent) t.roots k
+      | some (k, g) => g == w.gen && sameRoots (rootHeldBy c.referent store act) t.roots k
       | none => false
     if again then ({ cv with again := cv.again + 1 }, w)
     else
@@ -866,7 +867,7 @@ def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : 
       -- The carried forms come first: a false one makes later facts false, and
       -- only the first failures are kept.
       let cv := (checkCarried σ t.state a v ++ r.problems).foldl (fun cv why => cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}") cv
-      let key := t.roots.map fun r => heldAt store a.place r
+      let key := t.roots.map (rootHeldBy c.referent store act)
       (cv, { w with seen := w.seen.insert t.index (key, w.gen) })
 
 /-- An arrival of an activation at a point: from its function's entry
@@ -911,7 +912,6 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             match hop.target.bind (fun (t : StateTarget σ) => t.state.node? n) with
             | some ⟨_, .ver .base, _⟩ => true
             | _ => false
-          let place := placesAt store act c.referent
           -- The call's result and the values the edge makes hold before the
           -- relations on the way are read; the header's own values only after
           -- its batch, read in the state at the end of the incoming edge; and
@@ -923,8 +923,12 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
             | some n => w.setOwn n result
             | none => w
           let setOwn : Witness → String × String → Witness := fun w (n, r) =>
-            w.set (isBase n) n (heldAt store place r)
-          let w := (edgeOwns ++ writtenRoots (fun p => c.targets[p]?.map (·.state)) x).foldl setOwn w
+            w.set (isBase n) n (rootHeldBy c.referent store act r)
+          let state : SPt → Option (State σ) := fun p => c.targets[p]?.map (·.state)
+          let w := x.formed.foldl (fun (w : Witness) run =>
+            let formed := run.held state (w.atPoint c act dst store entry).2 store
+            (w.set false run.name (formed.map (·.1))).set false run.length (formed.map (·.2))) w
+          let w := (edgeOwns ++ writtenRoots state x).foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
           let w := headerOwns.foldl setOwn w
           let (cv, w) := checkReads c cv act dst w store entry e.afterHeader

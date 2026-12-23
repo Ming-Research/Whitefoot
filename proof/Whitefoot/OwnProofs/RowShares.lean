@@ -261,7 +261,9 @@ private theorem typed_binder (d : RowRun C P Ty) {s : Store} {g : Frame P} {b : 
   obtain ⟨t', decl⟩ := binder_ref d hprog hn
   simp only [Realized.rootTy, stackRootTy] at typed
   cases hf : d.st.frames.find? (·.act == g.act) with
-  | none => simp [hf] at typed
+  | none =>
+    have away := List.find?_eq_none.mp hf g hg
+    simp at away
   | some h =>
     have hact : h.act = g.act := by simpa using List.find?_some hf
     obtain rfl := frames_unique d h (List.mem_of_find?_eq_some hf) g hg hact
