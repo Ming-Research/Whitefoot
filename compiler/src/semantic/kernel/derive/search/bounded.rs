@@ -23,8 +23,14 @@ impl Problem {
     /// Whether the problem is refuted within `level` nested trials; `None`
     /// where more than `trials` cases were tried.
     pub(crate) fn contradictory_within(&self, level: u8, join_items: bool, trials: usize) -> Option<bool> {
+        self.trials_within(level, join_items, trials).0
+    }
+
+    /// [`Problem::contradictory_within`] with the case trials it made.
+    pub(crate) fn trials_within(&self, level: u8, join_items: bool, trials: usize) -> (Option<bool>, usize) {
         let mut left = trials;
-        self.run().within(self.root(), level, join_items, &mut left)
+        let answer = self.run().within(self.root(), level, join_items, &mut left);
+        (answer, trials - left)
     }
 
     /// The items open at the saturated root.

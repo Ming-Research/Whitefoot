@@ -15,17 +15,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::conformance_walk::{cases_in, over_cases};
-use super::shortcut_study::{check_program, shard_of};
+use super::shortcut_study::{answers_of, check_program, outcome_name, shard_of};
 use crate::ir::IrFunction;
 use crate::semantic::AnalysisInputs;
 use crate::semantic::kernel::derive::census::{self, Counts, Level, MAX_LEVEL, PROBE_LEVEL, ProblemCount};
 use crate::semantic::kernel::derive::Shortcuts;
 use crate::semantic::kernel::permission::recording::Recording as Permissions;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
-use crate::semantic::kernel::sources::{self, Context, Names, Vacuity};
+use crate::semantic::kernel::sources::{self, Context, Names, Sources, Vacuity, obligations};
 use crate::semantic::kernel::state::recording::Recording as States;
 use crate::semantic::kernel::state::{State, Types};
 use crate::semantic::model::CheckedFunction;
+use crate::{NodePath, semantic::kernel::derive::Outcome};
 use crate::{CompilerLimits, RuleSet, SourceInput};
 
 /// The most lines listed for one kind of exception.
@@ -46,6 +47,12 @@ struct Tally {
     greatest: BTreeMap<&'static str, (usize, String)>,
     /// The exceptions, by kind: where each occurs.
     listed: BTreeMap<&'static str, Vec<String>>,
+    /// The totals over the problems, by quantity.
+    sums: BTreeMap<&'static str, usize>,
+    /// The records proved only where a join's choice nests, whose nodes are
+    /// spelled once the unit's check ends: the function, the node and what
+    /// is asked there.
+    flipped: Vec<(String, NodePath, String)>,
 }
 
 /// The bucket of a count: each number to 16, then powers of two.
@@ -83,6 +90,12 @@ impl Tally {
         self.quantity("cases", problem.cases, &place);
         self.quantity("splits", problem.splits, &place);
         self.quantity("inequalities", problem.inequalities, &place);
+        for (name, trials) in ["trials with joins kept", "trials with joins nested"].into_iter().zip(problem.trials) {
+            match trials {
+                Some(trials) => *self.sums.entry(name).or_default() += trials,
+                None => *self.sums.entry(if name.ends_with("kept") { "out of trials, joins kept" } else { "out of trials, joins nested" }).or_default() += 1,
+            }
+        }
         let level = match problem.level {
             None => "open".to_owned(),
             Some(Level::At(level)) => level.to_string(),
@@ -122,7 +135,13 @@ impl Tally {
             self.quantity("alternatives", expansion.alternatives, &place);
             self.quantity("alternative literals", expansion.literals, &place);
         }
-        for paths in counts.headers.values() {
+        for ((_, root), paths) in &counts.headers {
+            if paths.shapes > 1 {
+                self.list(
+                    "header shapes above 1",
+                    format!("{place} root={root} entering={} added={}", paths.entering_shapes, paths.added_shapes),
+                );
+            }
             self.quantity("header shapes", paths.shapes, &place);
             self.quantity("header entering places", paths.entering, &place);
             self.quantity("header described places", paths.described, &place);
@@ -141,7 +160,8 @@ impl Tally {
             .iter()
             .filter(|((name, _), _)| *name == "level")
             .map(|((_, level), count)| format!("level {level}: {count}"));
-        greatest.chain(levels).collect::<Vec<_>>().join(", ")
+        let sums = self.sums.iter().map(|(name, total)| format!("{name}={total}"));
+        greatest.chain(levels).chain(sums).collect::<Vec<_>>().join(", ")
     }
 
     fn rows(&self, target: &str) -> Vec<String> {
@@ -154,6 +174,7 @@ impl Tally {
         }
         rows.extend(histograms.into_iter().map(|(name, buckets)| format!("histogram {name} = {}", buckets.join(" "))));
         rows.extend(self.greatest.iter().map(|(name, (value, place))| format!("greatest {name} = {value} at {place}")));
+        rows.extend(self.sums.iter().map(|(name, total)| format!("sum {name} = {total}")));
         for (kind, places) in &self.listed {
             rows.push(format!("listed {kind} = {}", places.len()));
             let mut times: BTreeMap<&str, usize> = BTreeMap::new();
@@ -251,24 +272,63 @@ fn visit(
         constants: inputs.constants,
     };
     census::start();
-    let judged = State::new(form, function.id, inputs.callees, types).and_then(|mut state| {
-        let context = Context {
-            function,
-            contracts: inputs.contracts,
-            names: &names,
-            vacuity: Vacuity::Unasked,
-            alone: None,
-        };
-        sources::judge_state(&mut state, &context, Shortcuts::On)?;
-        state.census_paths()
+    let context = Context {
+        function,
+        contracts: inputs.contracts,
+        names: &names,
+        vacuity: Vacuity::Unasked,
+        alone: None,
+    };
+    let judge = || {
+        State::new(form, function.id, inputs.callees, types).and_then(|mut state| {
+            let (sources, _) = sources::judge_state(&mut state, &context, Shortcuts::On)?;
+            Ok((sources, state))
+        })
+    };
+    let judged = judge().and_then(|(sources, mut state)| {
+        state.census_paths()?;
+        Ok(sources)
     });
     let counts = census::take();
+    // The same judgment with joins nested, where something is left to prove.
+    let flipped = match &judged {
+        Ok(kept) if unproved(kept) => census::nesting_joins(judge).map(|(nested, _)| flips(function, kept, &nested)),
+        _ => Ok(Vec::new()),
+    };
     let mut tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+    match flipped {
+        Ok(flipped) => tally.flipped.extend(flipped.into_iter().map(|(node, asked)| (function.name.clone(), node, asked))),
+        Err(failure) => *tally.unsupported.entry(format!("joins nested: {}", failure.0)).or_default() += 1,
+    }
     if let Err(failure) = judged {
         let why = failure.0.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect::<String>();
         *tally.unsupported.entry(why).or_default() += 1;
     }
     tally.function(unit, &function.name, &counts);
+}
+
+fn unproved(sources: &Sources) -> bool {
+    sources.answers.iter().flat_map(answers_of).any(|answer| answer.outcome != Outcome::Proved)
+}
+
+/// The records of `function` with an answer `kept` leaves unproved and
+/// `nested` proves, each as its node and what it asks.
+fn flips(function: &CheckedFunction, kept: &Sources, nested: &Sources) -> Vec<(NodePath, String)> {
+    let mut out = Vec::new();
+    for ((record, kept), nested) in function.obligations.iter().zip(&kept.answers).zip(&nested.answers) {
+        let flips = answers_of(kept)
+            .into_iter()
+            .zip(answers_of(nested))
+            .filter(|(kept, nested)| kept.outcome != Outcome::Proved && nested.outcome == Outcome::Proved)
+            .map(|(kept, _)| outcome_name(&kept.outcome))
+            .collect::<Vec<_>>();
+        if !flips.is_empty() {
+            let kind = format!("{:?}", obligations::kind(function, record));
+            let asked = format!("{:?} {} answers={} {:?}", record.rule, kind.chars().take(160).collect::<String>(), flips.len(), flips);
+            out.push((record.site.clone(), asked));
+        }
+    }
+    out
 }
 
 /// Counts one unit into `tally`: the fact sources of each function, and the
@@ -289,6 +349,18 @@ fn count_unit(tally: &Arc<Mutex<Tally>>, unit: &Unit, shard: Option<(u64, u64)>)
     census::start();
     let groups = permissions.finish();
     let counts = census::take();
+    {
+        let mut tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+        for (function, node, asked) in std::mem::take(&mut tally.flipped) {
+            let text = groups
+                .iter()
+                .flat_map(|group| &group.functions)
+                .filter(|record| record.function == function)
+                .find_map(|record| record.spellings.get(&node))
+                .map_or_else(|| format!("{node:?}"), |spelling| format!("{} `{}`", spelling.module, spelling.text.replace('\n', " ")));
+            tally.list("record proved only where joins nest", format!("{name}: {function}: {text}: {asked}"));
+        }
+    }
     // The permission's problems are counted once, on one shard.
     if shard.is_none_or(|(index, _)| index == 0) {
         let mut tally = tally.lock().unwrap_or_else(PoisonError::into_inner);

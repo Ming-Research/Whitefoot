@@ -70,6 +70,9 @@ pub(crate) struct ProblemCount {
     pub(crate) only_with_joins: bool,
     /// A bounded proof the full search or a deeper bound denies: a defect.
     pub(crate) violation: Option<String>,
+    /// The case trials of a decision at [`PROBE_LEVEL`], without and with a
+    /// join's choice nested; none where they ran out.
+    pub(crate) trials: [Option<usize>; 2],
 }
 
 /// The distinct paths of one holder and root at a loop's header.
@@ -82,6 +85,10 @@ pub(crate) struct HeaderPaths {
     pub(crate) entering: usize,
     /// The places of the settled description.
     pub(crate) described: usize,
+    /// The static shapes that enter, and those the backedges add: a
+    /// reference the loop rebinds has some added.
+    pub(crate) entering_shapes: usize,
+    pub(crate) added_shapes: usize,
 }
 
 /// The size of one expansion of a relation into alternatives.
@@ -105,6 +112,23 @@ pub(crate) struct Counts {
 thread_local! {
     static COUNTS: RefCell<Option<Counts>> = const { RefCell::new(None) };
     static INEQUALITIES: Cell<usize> = const { Cell::new(0) };
+    static NESTING_JOINS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `work` with this thread's verdicts also taking a proof that nests a
+/// join's choice (setting B), which a study compares with the checker's own.
+pub(crate) fn nesting_joins<T>(work: impl FnOnce() -> T) -> T {
+    let kept = NESTING_JOINS.replace(true);
+    let result = work();
+    NESTING_JOINS.set(kept);
+    result
+}
+
+/// Whether [`nesting_joins`] proves a problem the full search leaves open.
+pub(crate) fn proved_nesting_joins(problem: &Problem) -> bool {
+    NESTING_JOINS.get()
+        && problem.has_join_choice()
+        && problem.contradictory_within(PROBE_LEVEL, true, TRIALS) == Some(true)
 }
 
 /// Counts this thread's derivation from now on.
@@ -214,6 +238,11 @@ fn count_with(kind: &str, problem: &Problem, bounded: &dyn Fn(u8, bool) -> Optio
     if !settled && problem.has_join_choice() {
         count.only_with_joins = bounded(PROBE_LEVEL, true) == Some(true);
     }
+    let limit = TRIAL_LIMIT.load(Ordering::Relaxed);
+    count.trials = [false, true].map(|joins| {
+        let (answer, used) = problem.trials_within(PROBE_LEVEL, joins, limit);
+        answer.is_some().then_some(used)
+    });
     count
 }
 
@@ -257,6 +286,8 @@ pub(crate) fn header(key: (u32, usize), paths: HeaderPaths) {
         kept.shapes = kept.shapes.max(paths.shapes);
         kept.entering = kept.entering.max(paths.entering);
         kept.described = kept.described.max(paths.described);
+        kept.entering_shapes = kept.entering_shapes.max(paths.entering_shapes);
+        kept.added_shapes = kept.added_shapes.max(paths.added_shapes);
     });
 }
 

@@ -163,7 +163,7 @@ fn run(
 }
 
 /// The answers of one record's slot.
-fn answers_of(slot: &Slot) -> Vec<&Answer> {
+pub(super) fn answers_of(slot: &Slot) -> Vec<&Answer> {
     match slot {
         Slot::One(answer) => vec![answer.as_ref()],
         Slot::Exits(exits) => exits
@@ -178,7 +178,7 @@ fn answers_of(slot: &Slot) -> Vec<&Answer> {
     }
 }
 
-fn outcome_name(outcome: &Outcome) -> &'static str {
+pub(super) fn outcome_name(outcome: &Outcome) -> &'static str {
     match outcome {
         Outcome::Proved => "proved",
         Outcome::Refuted => "refuted",

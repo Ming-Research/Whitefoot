@@ -1137,6 +1137,8 @@ impl State<'_> {
                     shapes: count(seeds),
                     entering: entered.iter().filter(|(at, _)| *at == root).count(),
                     described: described.iter().filter(|(at, _)| *at == root).count(),
+                    entering_shapes: count(&entering),
+                    added_shapes: count(added),
                 },
             );
         }

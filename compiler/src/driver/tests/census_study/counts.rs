@@ -85,3 +85,15 @@ fn main() -> status: std::process::ExitStatus pure {
     let tally = counted(source.to_owned());
     assert_eq!(greatest(&tally, "alternatives"), 8, "{:?}", tally.rows("test"));
 }
+
+/// The generic append's frame holds a record that the checker's rules leave
+/// open and a proof that nests a join's choice closes; the study names it.
+#[test]
+fn a_record_only_nested_joins_prove_is_listed() {
+    let tally = Arc::new(Mutex::new(Tally::default()));
+    let path = repository().join("tests/conformance/cases/range2-pos-helper-append-affine-frame.wf");
+    count_unit(&tally, &Unit::Case(path, RuleSet::Active), None);
+    let tally = tally.lock().unwrap_or_else(PoisonError::into_inner);
+    let listed = tally.listed.get("record proved only where joins nest").cloned().unwrap_or_default();
+    assert!(listed.iter().any(|record| record.contains("push_item")), "{:?}", tally.rows("test"));
+}

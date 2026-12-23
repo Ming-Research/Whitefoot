@@ -113,6 +113,18 @@ pub(super) fn reslices(n: usize) -> String {
     )
 }
 
+/// `n` additions of one, each under a flag, and a subtraction that is safe
+/// only up to five of them: past five it stays open with every join near.
+pub(super) fn join_chain(n: usize) -> String {
+    let flags = (1..=n).map(|index| format!("f{index}: Bool")).collect::<Vec<_>>().join(", ");
+    let body = (1..=n)
+        .map(|index| format!("  if f{index} {{\n    set x = x + 1_u64;\n  }}\n"))
+        .collect::<String>();
+    format!(
+        "fn probe({flags}) -> result: u64 pure {{\n  let x = 0_u64;\n{body}  let y = 5_u64 - x;\n  return y;\n}}\n{MAIN}"
+    )
+}
+
 /// Every shape the study counts, by name.
 pub(super) fn all() -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -127,6 +139,9 @@ pub(super) fn all() -> Vec<(String, String)> {
     }
     for n in 8..=10 {
         out.push((format!("plain-read-{n}.wf"), plain_read(n)));
+    }
+    for n in [4, 8, 16, 32] {
+        out.push((format!("join-chain-{n}.wf"), join_chain(n)));
     }
     for n in 3..=8 {
         out.push((format!("reslices-{n}.wf"), reslices(n)));
