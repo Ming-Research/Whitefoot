@@ -1031,7 +1031,7 @@ end State
 
 /-- A step of a program point's symbolic code, each a transfer of STATE-3 or
 a source of STATE-2: a literal, the read of a place, a row's application, a
-measure's read, a constant's read and a value of its own enter as values;
+construction from its fields' values, a measure's read, a constant's read and a value of its own enter as values;
 a reference's formation, a payload binder's referent, a binding's coming to
 exist, a write of a place and a write through a reference change roots; a
 branch's edge and a selection's arm add their facts; the entry of an
@@ -1044,6 +1044,7 @@ inductive Act (σ : StateSetting) where
   | read (name root : String) (path : SPath)
   | readThrough (name ref : String) (path : SPath)
   | row (name r : String) (args : List String) (ty : σ.Ty)
+  | construct (name : String) (tag : Nat) (fields : List (SStep × String)) (ty : σ.Ty)
   | measure (name x m : String)
   | constant (name c : String)
   | own (name : String) (ty : σ.Ty)
@@ -1213,6 +1214,8 @@ def perform (st : State σ) : Act σ → State σ
   | .read name root path => st.readPlace name root path
   | .readThrough name ref path => st.readThrough name ref path
   | .row name r args ty => st.applyRow name r args ty
+  | .construct name tag fields ty =>
+    st.addValue name (.construct tag (fields.map fun (s, x) => (s, st.canon x))) ty
   | .measure name x m => st.measureRead name x m
   | .constant name c => st.constRead name c
   | .own name ty => st.addValue name .own ty
@@ -1347,6 +1350,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         | _ => false
   | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome
   | .row name r args _ => st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)
+  | .construct name _ fields _ => st.fresh name && fields.all fun f => st.readsVal f.2
   | .measure name x _ => st.fresh name && st.readsVal x
   | .constant name k => st.fresh name && st.constantFormed k
   | .own name _ => st.fresh name
@@ -1442,6 +1446,7 @@ def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
       | .val (.row r args) => args.all st.isVal && st.truthOperands r args
+      | .val (.construct _ fields) => fields.all fun f => st.isVal f.2
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
@@ -1451,8 +1456,8 @@ def nodeKinds (st : State σ) : Bool :=
 
 -- spec STATE-1 6b86ef172e8ca499
 /-- A state is well formed when its nodes' names are distinct, each node
-reads only older nodes, roots name versions, row operands and the
-operand of a `.value` version name values, a truth row's operands of the
+reads only older nodes, roots name versions, row operands, a construction's
+fields and the operand of a `.value` version name values, a truth row's operands of the
 truth type (`nodeKinds`), no node
 has the name of a named const, each fact
 reads only values of the state, named consts and its own bound variables,

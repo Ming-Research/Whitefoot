@@ -204,7 +204,7 @@ case.
 
 | Report | Cases | Verdict on the head | Reading |
 | --- | --- | --- | --- |
-| O373 | `msr6-pos-a-const-generic-in-a-local-invariant` (index within) and `msr6-neg-a-const-generic-local-invariant-past-the-end` (index 4) | accept; the index-4 case rejects at REL-6 since #1656: the invariant's two subscript records are still unanswered, so the active rejection stands, cited as REL-6 | no "unsupported" stop; a const generic is a value (kernel tests, run 50809124227 red before); the definedness of a read inside an invariant [REL-4] is the gap that remains, which item 1669 takes. `msr6-pos-a-const-generic-is-an-affine-atom` and `msr6-neg-a-const-generic-affine-atom-is-unproved` already show a proved and a refused invariant naming a const generic |
+| O373 | `msr6-pos-a-const-generic-in-a-local-invariant` (index within) and `msr6-neg-a-const-generic-local-invariant-past-the-end` (index 4) | accept; the index-4 case rejects at REL-6, since #1669 by the new checker's own decision | no "unsupported" stop; a const generic is a value (kernel tests, run 50809124227 red before); the definedness of a read inside an invariant [REL-4] is owed at the invariant's point, before the invariant (#1669). `msr6-pos-a-const-generic-is-an-affine-atom` and `msr6-neg-a-const-generic-affine-atom-is-unproved` already show a proved and a refused invariant naming a const generic |
 | O402 (1) | the ready line `rel2-pos-ensures-sum-of-two-entry-lengths` | waits for the switch | REL-2 admits the sum; the active formation refuses FN-9 |
 | O402 (2) | `rel1-pos-a-variant-requirement`, `rel1-neg-a-variant-requirement-unproved` | ready lines: GRAM-2 | REL-1 admits `p is Some` |
 | O402 (3) | `rel2-pos-a-routed-postcondition-reads-one-element`, `-unguarded` | ready lines: GRAM-5 | a one-element range `forall at(k in index..index + 1)` states the element's fact; the draft's `range_binder` takes affine bounds, the active one atoms |
@@ -224,7 +224,7 @@ case.
 | Report | Verdict | Ground |
 | --- | --- | --- |
 | #474 stand-ins, #484 counterexamples | stage I checks invariants and certificates on the real derivation. Of #484's type-invariant counterexamples, those stage II reaches are rejected; the C7 container ones are not reached | stages I and II above |
-| O373 | the "unsupported" stop is gone, and a const generic is a value, also where a type fixes a measure at it. The definedness of a read inside an invariant is not answered yet, so O373's index-4 case keeps the active OP-4 and waits as a ready line for item 1669 | witness table |
+| O373 | the "unsupported" stop is gone, and a const generic is a value, also where a type fixes a measure at it. The definedness of a read inside an invariant is answered at the invariant's point (#1669), and O373's index-4 case is in the ledger at REL-6 | witness table |
 | O375 | reproduces on the active checker. The new checker's verdict waits for stage III (item 1664) | witness table |
 | O387 | 44 clauses counted. Precise effects could remove 7 (4 class A, 3 B-n); 37 need EFF-2 row truncation or the prelude's front rows. The class A clauses are redundant under both rule sets (trial below) | O387 table below |
 | O402 | (1) sums of entry lengths in postconditions: REL-2 admits them, the active formation refuses FN-9. (2) `requires p is Some`: REL-1 admits it, the active grammar refuses GRAM-2. (3) an element's field at a returned index: a one-element range states it, REL-2 admits its affine bound, the active grammar refuses GRAM-5. All three wait for the switch | witness table |
