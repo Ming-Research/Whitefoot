@@ -630,7 +630,8 @@ impl State<'_> {
     /// itself where it is the whole sum, which needs no row, and any other
     /// through the exact `+` and `-` rows at the integer type of a term whose
     /// coefficient is 1, one value for one sum, as the program's own
-    /// application of those rows to those operands is [OP-17]. `None` for any other sum.
+    /// application of those rows to those operands is [OP-17]. `None` for any
+    /// other sum.
     pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
         let Some(start) = terms.iter().position(|(_, coefficient)| *coefficient == Num::ONE) else {
             return Ok(None);

@@ -4,7 +4,7 @@
 //! follow. Every verdict follows from the row's Result cells.
 
 use super::MAIN;
-use super::requirement_subscripts::decided;
+use super::requirement_subscripts::{decided, decided_of};
 
 /// `probe` over `parameters`, with `contract`, `body` and the invariant
 /// `last`.
@@ -78,4 +78,29 @@ fn a_length_one_branch_changes_keeps_its_bounds_after_the_join() {
     decided(&source("left <= 8_u64")).expect("a length is at most the capacity");
     decided(&source("left <= 7_u64")).expect("a full window lost an element");
     decided(&source("entered >= 1_u64")).expect_err("the window may have been empty");
+}
+
+/// The text of a case the verdict ledger holds.
+macro_rules! case {
+    ($name:literal) => {
+        include_str!(concat!("../../../../../tests/conformance/next/cases/", $name, ".wf"))
+    };
+}
+
+/// [OP-17, STATE-3] the ledger's cases of what these rows leave are decided by
+/// the new checker, each accepted program and its control: the ledger shows the
+/// draft's verdict, which the active checker gives where the new one does not.
+#[test]
+fn the_ledgers_cases_of_the_storage_rows_are_decided() {
+    for (name, accepted, refused) in [
+        ("join", case!("state3-pos-append-carries-the-moved-elements"), case!("state3-neg-append-moves-each-element-to-its-own-slot")),
+        ("join", case!("op17-pos-append-adds-the-two-lengths"), case!("op17-neg-append-adds-no-more-than-the-two-lengths")),
+        ("cut", case!("state3-pos-split-off-carries-the-moved-elements"), case!("state3-neg-split-off-moves-each-element-to-its-own-slot")),
+        ("refill", case!("state3-pos-clear-leaves-an-empty-window-to-refill"), case!("state3-neg-clear-leaves-no-element")),
+        ("turn", case!("op17-pos-place-front-turns-the-head-as-its-row-states"), case!("op17-neg-place-front-turns-the-head-no-other-way")),
+        ("turn", case!("op17-pos-take-front-turns-the-head-as-its-row-states"), case!("op17-neg-take-front-turns-the-head-no-other-way")),
+    ] {
+        decided_of(name, accepted).expect("the row leaves what the program says");
+        decided_of(name, refused).expect_err("the row leaves something else");
+    }
 }

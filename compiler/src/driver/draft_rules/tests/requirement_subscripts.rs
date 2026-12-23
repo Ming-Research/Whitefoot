@@ -35,10 +35,15 @@ fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
 /// The draft's verdict on `source`, the new checker having decided every
 /// instance of `probe`.
 pub(super) fn decided(source: &str) -> Result<(), CompilationFailure> {
+    decided_of("probe", source)
+}
+
+/// [`decided`] of the functions whose names start with `name`.
+pub(super) fn decided_of(name: &str, source: &str) -> Result<(), CompilationFailure> {
     let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
     let made = made
         .iter()
-        .filter(|(function, _)| function.starts_with("probe"))
+        .filter(|(function, _)| function.starts_with(name))
         .map(|(_, decision)| decision)
         .collect::<Vec<_>>();
     let accepted = verdict.is_ok();
