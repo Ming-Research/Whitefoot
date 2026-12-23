@@ -121,7 +121,8 @@ theorem Event.key_of_host {e : Event} (h : e.host = true) : e.key = e := by
   obtain ⟨_, k, _, _⟩ := e
   cases k <;> first | rfl | cases h
 
-/-- Whether an event is a strand's or the host's is read from its shape. -/
+/-- The shapes of the events that pass a test which ignores the roots of a
+scope's end are the shapes that pass it. -/
 theorem shapes_filter (p : Event → Bool) (hp : ∀ e : Event, p e.key = p e) (l : List Event) :
     (l.filter p).map Event.shape = (l.map Event.shape).filter (fun x => p x.1) := by
   rw [List.filter_map]

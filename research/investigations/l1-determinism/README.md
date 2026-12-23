@@ -241,7 +241,8 @@ leaves the execution not ended and that the orders still cover; a step that
 ends the execution (`halt`) is one that the orders still cover; two machines
 are equivalent (`eqv`) when they hold the same value at each root, the same
 activations, objects and strands whatever the order of their lists, the same
-counts and end, the same external history and the same events of each strand
+counts and end, the same external history and the same events of each strand,
+the roots a scope's end names in any order
 (`Machine.Same`, which `same` of the fixture tests); a machine is good when an execution with every
 order open reaches it and the code's executions are safe; `ev` is
 `sourceEvents`, a strand's own events (`strandEvents`) and none for the
@@ -255,20 +256,21 @@ there that proves it:
 | Field | Lemma on the machine | Rests on | In the library |
 |---|---|---|---|
 | `refl`, `symm`, `trans` | the equivalence is one | its definition | proved, `Machine.Same.refl`, `.symm`, `.trans` |
-| `bisim`, `haltEqv`, `evEqv`, `outEqv` | a step from an equivalent machine gives an equivalent machine | every function of the machine reads a list only through a lookup by identity | `SameRespectsSteps`; `evEqv` and `outEqv` follow from `Machine.Same` |
+| `bisim`, `haltEqv`, `evEqv`, `outEqv` | a step from an equivalent machine gives an equivalent machine | every function of the machine reads a list only through a lookup by identity | proved, `sameRespectsSteps`; `evEqv` and `outEqv` follow from `Machine.Same` |
 | `goodStep` | a step keeps a machine reachable | an execution under the inputs is one with every order open | proved, `openOrdersAllowEveryStep` (`OpenOrders.lean`) |
 | `diamond` | two steps of different strands commute | below | `StepsCommute` |
 | `kept` | a step that ends the execution is the same step after another strand's step | as `diamond`; the other step takes no host effect, the next place of that order being the end's | `EndIsKept` |
-| `oneEnd` | one strand at most can end the execution | both ends would take the same place of the order of host effects | `OneEndInTurn` |
+| `oneEnd` | one strand at most can end the execution | both ends would take the same place of the order of host effects, whose entries name origins, and no two strands run in one origin | proved, `oneEndInTurn` |
 | `exclusive` | a strand's next step ends the execution or does not | the step function | proved, `innerStep_of_endStep` |
-| `evStep`, `evHalt` | a step adds events to its own strand only | every event carries the strand whose step made it | `EventsStayWithTheirStrand` |
-| `compStops`, `compStep`, `compHalt` | a completed strand takes no step and stays completed | the step function | `compStops` proved, `stepAt_completed`; `compStep` and `compHalt`, `CompletedStays` |
+| `evStep`, `evHalt` | a step adds events to its own strand only | every event carries the strand whose step made it | proved, `eventsStayWithTheirStrand` |
+| `compStops`, `compStep`, `compHalt` | a completed strand takes no step and stays completed | the step function | `compStops` proved, `stepAt_completed`; `compStep` and `compHalt` proved, `completedStays` |
 
 Two statements of the library are no field. `OrdersStayCovered` lets an
 execution whose end the orders cover be read as a path of these steps, each
-covered; `ReachableWellFormed` states the invariants of identity the proofs
-of `SameRespectsSteps` and `StepsCommute` are read to cite, the reading being
-the one below and unchecked until those proofs exist.
+covered (proved, `ordersStayCovered`); `ReachableWellFormed` states the
+invariants of identity. The proof of `SameRespectsSteps` cites two of them, that
+no root and no strand is listed twice; that of `StepsCommute` is read to cite
+it, the reading being the one below and unchecked until that proof exists.
 `inputsDetermineContexts_of` proves `InputsDetermineContexts` from the
 statements of this column.
 
@@ -314,7 +316,53 @@ of `reachFrom`, `direct` and `HappensBefore`). That characterization is now
 `EndOfLifeOnce` are invariants of every reachable machine, of the kind
 `diamond` uses.
 
-### An alternative for the equivalence, not tried
+### What compares two machines, and what does not hold
+
+Two of these statements were false of the machine as first stated, each
+shown by a script of `Fixtures/Determinism.lean`, and two more causes make
+`InputsDetermineContexts` false still. At a53f7dfd2, where `same` compared as
+`Machine.Same` then did, exactly the three guards of the first two rows failed
+(run 51389715954).
+
+| Script | What it shows | Settled by |
+|---|---|---|
+| `membersWriteBindings` (section 7) | Two overlapped members each write a binding of their starter; which wrote first orders the store's roots, and the end of the starter's activation lists its roots in that order. The two machines were the same and their next step gave events that differed, against `SameRespectsSteps`; the two executions ended with events that differed, against `InputsDetermineContexts`. | Events are compared up to the order of the roots a scope's end names (`EventsAlike`, `Event.shape`) |
+| `walkByWord` (section 7) | The value a context reads chooses the walk an object's creation gives. No event of the creation records it, so the two machines were the same, and the ends of life they reached released the object's handles in different orders, against `SameRespectsSteps`. | `Machine.Same` compares each object's walk |
+| `foreignScopeEnd` (section 8) | A scope exit names a binding of another strand's activation; whether that activation's return still ends the binding depends on which came first. | open, #779 |
+| `guardReadsAgain` (section 8) | A guard whose test was false reads its words again after another strand's claim, by a step no input orders, so how often it reads a word differs. | open, #779 |
+
+The scripts of section 8 are safe over every order and their executions end
+within the inputs' orders, so `InputsDetermineContexts` is false.
+`inputsDetermineContexts_of` proves it from `StepsCommute` and `EndIsKept`
+and statements that are proved, so at least one of those two is false as
+well. #779 owns the correction.
+
+`Machine.Same` is part L12's `Machine.Alike` with an equal external history,
+so part L1 and part L12's exchange of steps compare machines by one relation
+(`Alike.lean`). A step from two related machines is compared once:
+`StepCongr.lean` walks the step function for any relation that gives each
+read a step makes and is kept by each operation a step is made of
+(`Congr`). Its users give it a relation:
+
+- `ForgetProof.lean`, machines equal but for what is set aside, for
+  `StepsIgnoreTraceAndCounts` and the walks of the first concurrent case;
+- `ConcurrencyProof/AlikeProof.lean`, alike machines, for `SameRespectsSteps`
+  and `AlikeRespectsSteps`;
+- `ConcurrencyProof/DeterminismSteps.lean`, a machine and itself, with what
+  the step has kept of the machine it began at, for
+  `EventsStayWithTheirStrand`, `CompletedStays` and `OrdersStayCovered`.
+
+`OneEndInTurn` also takes that no two strands of a reached machine run in one
+origin (`ConcurrencyProof/StrandOrigins.lean`).
+
+### Alternatives for the equivalence, not taken
+
+Two would leave events compared exactly. The machine could sort the roots
+before a scope's end lists them. It would then record an order that no rule
+gives, for the sake of the theorem, `Machine.Same` and `Machine.Alike` would
+stay two relations, and the order an object's walk releases handles in would
+still need a comparison of its own. The other is a state whose lists are all
+kept sorted, as follows.
 
 The equivalence `eqv` and the lemmas of the row `bisim` exist because the
 machine keeps its roots, activations, objects and strands in lists whose order
@@ -327,18 +375,19 @@ equality apart from the trace: `bisim` would need no proof, a later change of
 a function of the machine would owe no lemma beside it, and `bisim` would need
 no `good`.
 
-It was not tried. Its costs, read from the code: it rewrites the functions of
+It was not taken. Its costs, read from the code: it rewrites the functions of
 `Store.lean`, `Objects.lean` and `Interpreter.lean` that hold these lists; the
 interpreter's `pick` takes the first strand in the order of the list, so a
 fixture that guards an exact trace may change; and `CreationFresh` is stated
 of the list of objects, where it would have to be stated of the step that
-creates one. It is to be weighed before `bisim` is proved function by
-function.
+creates one. The proofs already built on the lists, about 48,000 lines, would
+be redone. The proof of `bisim` by one walk over the step function costs
+less, and the walk also serves the other statements above.
 
 ### What is not shown
 
-The local properties are tested on eight scripts and argued from a reading of
-the code; their proof is the work this record divides. The statement may
-still be false in a way neither the scripts nor the reading found; the proof
-of `diamond` is what would find it. The record measures no size beyond the
+`diamond` and `kept` are tested on eight scripts and argued from a reading of
+the code; `foreignScopeEnd` and `guardReadsAgain` show where the reading
+missed a case. The statement may be false in a further way neither the
+scripts nor the reading found; the proof of `diamond` is what would find it. The record measures no size beyond the
 three files it checked.

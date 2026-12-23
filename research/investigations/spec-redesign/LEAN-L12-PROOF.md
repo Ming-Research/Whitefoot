@@ -1893,9 +1893,11 @@ root, the same activations, objects, walks, strands, counts and members, the
 same end and counts of ordered effects, and each strand's events alike
 (`EventsAlike`: the same events, the roots a scope's end names in any order,
 since the order a store lists an activation's roots follows the order they
-were written). It relates the histories strand by strand; the order of host
-events across strands is the order of the labels, which the rearrangement
-changes only by `Swaps` of adjacent independent labels. Block M2 shows that
+were written). `Machine.Same` of part L1 is this relation with an equal
+external history, and `AlikeRespectsSteps` is proved with `SameRespectsSteps`
+in `ConcurrencyProof/AlikeProof.lean` (item 778). It relates the histories
+strand by strand; the order of host events across strands is the order of the
+labels, which the rearrangement changes only by `Swaps` of adjacent independent labels. Block M2 shows that
 the serial order needs only exchanges that move a taken member's step past an
 adjacent step outside that member, which `HostOrderAdmits` allows when their
 accesses do not conflict (inferred, no proof written).
@@ -1908,10 +1910,9 @@ orders, the order of shared effects and each object's order of handle ends
 giving at most one of them the turn; an argument of its own for a guard's
 evaluation beside another strand's claim, which `StepLabel.Independent` calls
 dependent and which both may be allowed, the evaluation making no ordered
-effect; unique keys of roots, strands, objects and origins, which
-`ReachableWellFormed` is to give, to read `Machine.Same` from `Machine.Alike`;
-and equal histories, which hold because at most one of the two steps takes a
-host effect under covering orders. Item 779 decides whether it takes the
+effect; and equal histories, which `Machine.Same` adds to `Machine.Alike` and
+which hold because at most one of the two steps takes a host effect under
+covering orders. Item 779 decides whether it takes the
 exchange statements as premises.
 
 **The rearrangement apart from the machine.** `proof/Whitefoot/Confluence.lean`
@@ -1980,7 +1981,8 @@ names and leaves `X` open (section 8).
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
 | R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` and `FrozenNeverChanges` are proved | no (inferred) |
-| X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `AlikeRespectsSteps`, `OrdersReadBack` | the frame statements, the invariants | no (inferred) |
+| E | 778 | `StepCongr.lean`, `ConcurrencyProof/AlikeProof.lean` | `AlikeRespectsSteps`, proved, with part L1's `SameRespectsSteps` | nothing | yes, once for every comparison of two machines, in `StepCongr.lean` |
+| X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `OrdersReadBack` | the frame statements, the invariants | no (inferred) |
 | M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statement of reads by `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and the five parts of #1031 below, with their premises proved by then | no |
